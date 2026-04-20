@@ -10,7 +10,7 @@ export default function TargetSection() {
       ref={sectionRef}
       className="relative h-screen flex flex-col items-center justify-center overflow-hidden bg-[#021732]"
     >
-      <Crosshair color={isAiming ? '#C9922A' : '#377EA3'} containerRef={sectionRef} />
+      <Crosshair color={isAiming ? '#C9922A' : '#377EA3'} containerRef={sectionRef} targeted={isAiming} />
 
       {/* Full-width horizontal line */}
       <div

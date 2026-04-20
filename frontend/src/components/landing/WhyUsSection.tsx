@@ -80,7 +80,7 @@ export default function WhyUsSection() {
             itemClassName="max-w-3xl mx-auto"
           >
             <div
-              className="relative w-full h-full rounded-[32px] overflow-hidden flex flex-col justify-between p-10"
+              className="relative w-full rounded-[32px] flex flex-col justify-between p-10 min-h-[420px]"
               style={{
                 background: 'linear-gradient(135deg, rgba(15,35,65,0.98) 0%, rgba(8,22,48,0.99) 100%)',
                 border: `1px solid rgba(${reason.accent === '#C9922A' ? '201,146,42' : reason.accent === '#9CCBE6' ? '156,203,230' : reason.accent === '#E8B84B' ? '232,184,75' : '55,126,163'},0.18)`,

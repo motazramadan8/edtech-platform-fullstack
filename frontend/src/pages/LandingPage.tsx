@@ -2,7 +2,6 @@ import { lazy, Suspense } from 'react';
 import Navbar from '../components/landing/Navbar';
 import HeroSection from '../components/landing/HeroSection';
 import SkillsSection from '../components/landing/SkillsSection';
-import WhyUsSection from '../components/landing/WhyUsSection';
 import VocabSection from '../components/landing/VocabSection';
 import LectureSection from '../components/landing/LectureSection';
 import GradesSection from '../components/landing/GradesSection';
@@ -38,7 +37,6 @@ export default function LandingPage() {
         </ErrorBoundary>
       </Suspense>
 
-      <WhyUsSection />
       <VocabSection />
       <LectureSection />
 
