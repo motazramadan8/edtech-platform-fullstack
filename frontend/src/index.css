@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+@theme {
+  --color-chosen-blue: #021732;
+  --color-atlantic: #194E6B;
+  --color-astral: #377EA3;
+  --color-maya: #9CCBE6;
+  --color-concrete-white: #F2F2F2;
+  --color-gold: #C9922A;
+  --color-gold-light: #E8B84B;
+}
+
+:root {
+  --color-1: #9CCBE6;
+  --color-2: #377EA3;
+  --color-3: #194E6B;
+  --color-4: #F2F2F2;
+  --gold: #C9922A;
+  --gold-light: #E8B84B;
+}
+
+* { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  margin: 0;
+  background-color: #021732;
+  color: #F2F2F2;
+  font-family: 'Alexandria', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: #021732; }
+::-webkit-scrollbar-thumb { background: #194E6B; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #377EA3; }
+
+#root { width: 100%; min-height: 100vh; }
+
+/* ── Typography ── */
+.font-display {
+  font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+}
+
+/* ── Section badge ── */
+.section-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 1rem;
+  background: linear-gradient(135deg, rgba(201,146,42,0.12), rgba(232,184,75,0.06));
+  border: 1px solid rgba(201, 146, 42, 0.35);
+  border-radius: 100px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #E8B84B;
+}
+
+/* ── Gold gradient text ── */
+.text-gold {
+  background: linear-gradient(135deg, #C9922A 0%, #E8B84B 50%, #C9922A 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* ── Glass card ── */
+.glass-card {
+  background: rgba(15, 35, 60, 0.6);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(156, 203, 230, 0.1);
+  border-radius: 1.5rem;
+  transition: border-color 0.3s ease, transform 0.3s ease;
+}
+
+.glass-card:hover {
+  border-color: rgba(201, 146, 42, 0.3);
+}
+
+/* ── Gold divider ── */
+.gold-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.gold-divider::before,
+.gold-divider::after {
+  content: '';
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(201,146,42,0.4), transparent);
+  flex: 1;
+}
+
+/* ── Glow effects ── */
+.glow-gold {
+  box-shadow: 0 0 40px rgba(201, 146, 42, 0.2), 0 0 80px rgba(201, 146, 42, 0.08);
+}
+.glow-blue {
+  box-shadow: 0 0 40px rgba(55, 126, 163, 0.25), 0 0 80px rgba(55, 126, 163, 0.1);
+}
+
+/* ── Gold buttons ── */
+.btn-gold {
+  background: linear-gradient(135deg, #C9922A, #E8B84B);
+  color: #021732;
+  font-weight: 700;
+  border-radius: 100px;
+  transition: all 0.3s ease;
+  box-shadow: 0 4px 20px rgba(201, 146, 42, 0.3);
+}
+.btn-gold:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 30px rgba(201, 146, 42, 0.45);
+}
+
+.btn-outline {
+  border: 1.5px solid rgba(156, 203, 230, 0.35);
+  color: #9CCBE6;
+  border-radius: 100px;
+  transition: all 0.3s ease;
+}
+.btn-outline:hover {
+  border-color: rgba(201, 146, 42, 0.5);
+  color: #E8B84B;
+  background: rgba(201, 146, 42, 0.06);
+}
+
+/* ── Grid pattern ── */
+.grid-pattern {
+  background-image:
+    linear-gradient(rgba(156, 203, 230, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(156, 203, 230, 0.03) 1px, transparent 1px);
+  background-size: 60px 60px;
+}
+
+/* ── Animations ── */
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-12px); }
+}
+.animate-float { animation: float 4s ease-in-out infinite; }
+.animate-float-delay { animation: float 4s ease-in-out 1.5s infinite; }
+
+@keyframes shimmer {
+  0% { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+.shimmer-text {
+  background: linear-gradient(90deg, #C9922A 0%, #E8B84B 30%, #fff8e7 50%, #E8B84B 70%, #C9922A 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+  animation: shimmer 4s linear infinite;
+}
+
+@keyframes pulse-ring {
+  0% { transform: scale(0.9); opacity: 0.6; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+.pulse-ring { animation: pulse-ring 2.5s ease-out infinite; }
