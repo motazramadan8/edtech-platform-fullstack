@@ -4,6 +4,7 @@ import FallingText from '../reactbits/FallingText/FallingText';
 export default function VocabSection() {
   const sectionRef = useRef<HTMLDivElement>(null);
   const [inView, setInView] = useState(false);
+  const [runKey, setRunKey] = useState(0);
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -12,11 +13,13 @@ export default function VocabSection() {
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
+          setRunKey(k => k + 1); // force full remount of FallingText
           setInView(true);
-          observer.disconnect();
+        } else {
+          setInView(false);
         }
       },
-      { threshold: 0.4 }
+      { threshold: 0.3 }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -41,6 +44,7 @@ export default function VocabSection() {
       <div ref={sectionRef} className="relative h-[500px] w-full max-w-4xl mx-auto">
         {inView && (
           <FallingText
+            key={runKey}
             text="vocabulary grammar reading listening writing speaking translation pronunciation fluency comprehension idioms phrases tenses articles prepositions conjunctions"
             highlightWords={['vocabulary', 'grammar', 'fluency']}
             trigger="auto"
