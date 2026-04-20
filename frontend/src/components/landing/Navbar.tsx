@@ -34,7 +34,7 @@ export default function Navbar() {
         </div>
 
         {/* Desktop nav */}
-        <div className="hidden lg:flex flex-1 justify-center min-w-0">
+        <div className="hidden lg:flex flex-1 justify-center min-w-0 overflow-hidden">
           <GooeyNav
             items={navItems}
             initialActiveIndex={0}
