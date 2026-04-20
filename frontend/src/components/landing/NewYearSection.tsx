@@ -64,7 +64,7 @@ export default function NewYearSection() {
         >
           ابدأ قوي
           <br />
-          <span className="text-gold font-display italic">من أول يوم</span>
+          <span className="text-gold font-display">من أول يوم</span>
         </h2>
 
         <p className="text-[#9CCBE6]/75 text-lg sm:text-xl max-w-lg mb-10 leading-relaxed">

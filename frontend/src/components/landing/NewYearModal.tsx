@@ -103,7 +103,7 @@ export default function NewYearModal() {
           <h2 className="text-3xl sm:text-5xl font-black text-[#F2F2F2] mb-3 leading-tight">
             ابدأ قوي
             <br />
-            <span className="text-gold font-display italic">من أول يوم</span>
+            <span className="text-gold font-display">من أول يوم</span>
           </h2>
 
           <p className="text-[#9CCBE6]/70 text-base sm:text-lg max-w-lg mb-8 leading-relaxed">

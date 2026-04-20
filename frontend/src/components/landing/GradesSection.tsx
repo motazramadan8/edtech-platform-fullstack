@@ -107,7 +107,7 @@ export default function GradesSection() {
           </div>
           <h2 className="text-3xl sm:text-5xl font-black text-[#F2F2F2] mb-4 leading-tight">
             اختار
-            <span className="text-gold font-display italic"> صفّك</span>
+            <span className="text-gold font-display"> صفّك</span>
           </h2>
           <p className="text-[#9CCBE6]/60 text-base max-w-xl mx-auto">
             محتوى مخصص لكل صف من صفوف الثانوية العامة

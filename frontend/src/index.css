@@ -27,7 +27,7 @@ body {
   margin: 0;
   background-color: #021732;
   color: #F2F2F2;
-  font-family: 'Alexandria', system-ui, -apple-system, sans-serif;
+  font-family: 'Noto Sans Arabic', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -41,7 +41,7 @@ body {
 
 /* ── Typography ── */
 .font-display {
-  font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  font-family: 'Noto Naskh Arabic', 'Noto Sans Arabic', serif;
 }
 
 /* ── Section badge ── */

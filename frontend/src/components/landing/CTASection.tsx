@@ -47,7 +47,7 @@ export default function CTASection() {
         <h2 className="text-4xl sm:text-6xl font-black text-[#F2F2F2] mb-5 leading-tight">
           مستنّي إيه؟
           <br />
-          <span className="text-gold font-display italic">ابدأ دلوقتي</span>
+          <span className="text-gold font-display">ابدأ دلوقتي</span>
         </h2>
         <p className="text-[#9CCBE6]/65 text-lg max-w-2xl mx-auto mb-12 leading-relaxed">
           انضم لآلاف الطلاب اللي بيذاكروا مع Captain English وحققوا نتيجة مميزة في الإنجليزي

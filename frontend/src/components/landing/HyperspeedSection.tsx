@@ -20,7 +20,7 @@ export default function HyperspeedSection() {
         </div>
         <h2 className="text-4xl sm:text-6xl lg:text-7xl font-black text-[#F2F2F2] mb-5 leading-tight">
           بسرعة الضوء
-          <span className="block text-gold font-display italic">⚡ Light Speed</span>
+          <span className="block text-gold font-display">⚡ Light Speed</span>
         </h2>
         <p className="text-[#F2F2F2]/70 text-lg max-w-xl mx-auto mb-10">
           منهج الثانوية العامة كامل — منظم ومرتب — تقدر تخلصه في وقت قياسي

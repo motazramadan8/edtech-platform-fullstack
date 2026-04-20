@@ -56,7 +56,7 @@ export default function WhyUsSection() {
         </div>
         <h2 className="text-3xl sm:text-5xl font-black text-[#F2F2F2] mb-4 leading-tight">
           ليه تختار{' '}
-          <span className="text-gold font-display italic">Captain English؟</span>
+          <span className="text-gold font-display">Captain English؟</span>
         </h2>
         <p className="text-[#9CCBE6]/55 text-base max-w-xl mx-auto">
           ستة أسباب تخليك تختار المنصة الصح

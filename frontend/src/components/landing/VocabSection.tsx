@@ -34,7 +34,7 @@ export default function VocabSection() {
         </div>
         <h2 className="text-3xl sm:text-5xl font-black text-[#F2F2F2] mb-4 leading-tight">
           المفردات
-          <span className="text-gold font-display italic"> هتبقى أسهل حاجة</span>
+          <span className="text-gold font-display"> هتبقى أسهل حاجة</span>
         </h2>
         <p className="text-[#9CCBE6]/60 text-base max-w-xl mx-auto">
           شوف السحر — حفظ المفردات مع Captain English بطريقة مختلفة

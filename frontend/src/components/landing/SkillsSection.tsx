@@ -65,7 +65,7 @@ export default function SkillsSection() {
         <h2 className="text-3xl sm:text-5xl font-black text-[#F2F2F2] mb-4 leading-tight">
           كل مهارات اللغة الإنجليزية
           <br />
-          <span className="text-gold font-display italic">في مكان واحد</span>
+          <span className="text-gold font-display">في مكان واحد</span>
         </h2>
         <p className="text-[#9CCBE6]/60 text-base max-w-xl mx-auto">
           نغطي جميع مهارات اللغة الإنجليزية المطلوبة في منهج الثانوية العامة

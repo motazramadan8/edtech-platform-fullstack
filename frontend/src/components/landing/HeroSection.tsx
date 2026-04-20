@@ -245,7 +245,7 @@ export default function HeroSection() {
           >
             تعلّم الإنجليزي
             <br />
-            <span className="text-gold font-display italic">بطريقة مختلفة</span>
+            <span className="text-gold font-display">بطريقة مختلفة</span>
           </h1>
 
           <p

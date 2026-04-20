@@ -87,7 +87,7 @@ export default function LectureSection() {
           </div>
           <h2 className="text-3xl sm:text-5xl font-black text-[#F2F2F2] mb-4 leading-tight">
             كل درس فيه
-            <span className="text-gold font-display italic"> كل حاجة</span>
+            <span className="text-gold font-display"> كل حاجة</span>
           </h2>
           <p className="text-[#9CCBE6]/60 text-base max-w-xl mx-auto">
             كل محاضرة مكتملة بفيديو الشرح + ملف PDF + اختبار + حل الأسئلة
