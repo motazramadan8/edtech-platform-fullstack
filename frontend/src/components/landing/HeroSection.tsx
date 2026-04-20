@@ -232,10 +232,10 @@ export default function HeroSection() {
           <div
             className="absolute inset-0 rounded-[36px] pointer-events-none"
             style={{
-              background: "rgba(2,23,50,0.62)",
+              background: "rgba(2,23,50,0.36)",
               backdropFilter: "blur(2px)",
               WebkitBackdropFilter: "blur(2px)",
-              border: "1px solid rgba(156,203,230,0.07)",
+              border: "1px solid rgba(156,203,230,0.05)",
             }}
           />
 
