@@ -1,47 +1,117 @@
 @import "tailwindcss";
 
+/* ── Project design tokens ── */
 @theme {
   --color-chosen-blue: #021732;
-  --color-atlantic: #194E6B;
-  --color-astral: #377EA3;
-  --color-maya: #9CCBE6;
-  --color-concrete-white: #F2F2F2;
-  --color-gold: #C9922A;
-  --color-gold-light: #E8B84B;
+  --color-atlantic: #194e6b;
+  --color-astral: #377ea3;
+  --color-maya: #9ccbe6;
+  --color-concrete-white: #f2f2f2;
+  --color-gold: #c9922a;
+  --color-gold-light: #e8b84b;
+}
+
+/* ── shadcn/ui CSS variable mappings (Tailwind v4) ── */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/* ── shadcn dark navy theme values ── */
+:root {
+  --radius: 0.5rem;
+  --background: #021732;
+  --foreground: #f2f2f2;
+  --card: #0d2543;
+  --card-foreground: #f2f2f2;
+  --popover: #0d2543;
+  --popover-foreground: #f2f2f2;
+  --primary: #c9922a;
+  --primary-foreground: #021732;
+  --secondary: #194e6b;
+  --secondary-foreground: #f2f2f2;
+  --muted: #0d2543;
+  --muted-foreground: #9ccbe6;
+  --accent: #377ea3;
+  --accent-foreground: #f2f2f2;
+  --destructive: #ef4444;
+  --border: #194e6b;
+  --input: #0a1f3c;
+  --ring: #377ea3;
 }
 
 :root {
-  --color-1: #9CCBE6;
-  --color-2: #377EA3;
-  --color-3: #194E6B;
-  --color-4: #F2F2F2;
-  --gold: #C9922A;
-  --gold-light: #E8B84B;
+  --color-1: #9ccbe6;
+  --color-2: #377ea3;
+  --color-3: #194e6b;
+  --color-4: #f2f2f2;
+  --gold: #c9922a;
+  --gold-light: #e8b84b;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
-html { scroll-behavior: smooth; }
+html {
+  scroll-behavior: smooth;
+}
 
 body {
   margin: 0;
   background-color: #021732;
-  color: #F2F2F2;
-  font-family: 'Noto Sans Arabic', system-ui, -apple-system, sans-serif;
+  color: #f2f2f2;
+  font-family:
+    "Noto Sans Arabic",
+    system-ui,
+    -apple-system,
+    sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-::-webkit-scrollbar { width: 5px; }
-::-webkit-scrollbar-track { background: #021732; }
-::-webkit-scrollbar-thumb { background: #194E6B; border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: #377EA3; }
+::-webkit-scrollbar {
+  width: 5px;
+}
+::-webkit-scrollbar-track {
+  background: #021732;
+}
+::-webkit-scrollbar-thumb {
+  background: #194e6b;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #377ea3;
+}
 
-#root { width: 100%; min-height: 100vh; }
+#root {
+  width: 100%;
+  min-height: 100vh;
+}
 
 /* ── Typography ── */
 .font-display {
-  font-family: 'Noto Naskh Arabic', 'Noto Sans Arabic', serif;
+  font-family: "Noto Naskh Arabic", "Noto Sans Arabic", serif;
 }
 
 /* ── Section badge ── */
@@ -50,19 +120,23 @@ body {
   align-items: center;
   gap: 0.5rem;
   padding: 0.35rem 1rem;
-  background: linear-gradient(135deg, rgba(201,146,42,0.12), rgba(232,184,75,0.06));
+  background: linear-gradient(
+    135deg,
+    rgba(201, 146, 42, 0.12),
+    rgba(232, 184, 75, 0.06)
+  );
   border: 1px solid rgba(201, 146, 42, 0.35);
   border-radius: 100px;
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #E8B84B;
+  color: #e8b84b;
 }
 
 /* ── Gold gradient text ── */
 .text-gold {
-  background: linear-gradient(135deg, #C9922A 0%, #E8B84B 50%, #C9922A 100%);
+  background: linear-gradient(135deg, #c9922a 0%, #e8b84b 50%, #c9922a 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -75,7 +149,9 @@ body {
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(156, 203, 230, 0.1);
   border-radius: 1.5rem;
-  transition: border-color 0.3s ease, transform 0.3s ease;
+  transition:
+    border-color 0.3s ease,
+    transform 0.3s ease;
 }
 
 .glass-card:hover {
@@ -90,23 +166,32 @@ body {
 }
 .gold-divider::before,
 .gold-divider::after {
-  content: '';
+  content: "";
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(201,146,42,0.4), transparent);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(201, 146, 42, 0.4),
+    transparent
+  );
   flex: 1;
 }
 
 /* ── Glow effects ── */
 .glow-gold {
-  box-shadow: 0 0 40px rgba(201, 146, 42, 0.2), 0 0 80px rgba(201, 146, 42, 0.08);
+  box-shadow:
+    0 0 40px rgba(201, 146, 42, 0.2),
+    0 0 80px rgba(201, 146, 42, 0.08);
 }
 .glow-blue {
-  box-shadow: 0 0 40px rgba(55, 126, 163, 0.25), 0 0 80px rgba(55, 126, 163, 0.1);
+  box-shadow:
+    0 0 40px rgba(55, 126, 163, 0.25),
+    0 0 80px rgba(55, 126, 163, 0.1);
 }
 
 /* ── Gold buttons ── */
 .btn-gold {
-  background: linear-gradient(135deg, #C9922A, #E8B84B);
+  background: linear-gradient(135deg, #c9922a, #e8b84b);
   color: #021732;
   font-weight: 700;
   border-radius: 100px;
@@ -120,13 +205,13 @@ body {
 
 .btn-outline {
   border: 1.5px solid rgba(156, 203, 230, 0.35);
-  color: #9CCBE6;
+  color: #9ccbe6;
   border-radius: 100px;
   transition: all 0.3s ease;
 }
 .btn-outline:hover {
   border-color: rgba(201, 146, 42, 0.5);
-  color: #E8B84B;
+  color: #e8b84b;
   background: rgba(201, 146, 42, 0.06);
 }
 
@@ -140,18 +225,38 @@ body {
 
 /* ── Animations ── */
 @keyframes float {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-12px); }
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-12px);
+  }
 }
-.animate-float { animation: float 4s ease-in-out infinite; }
-.animate-float-delay { animation: float 4s ease-in-out 1.5s infinite; }
+.animate-float {
+  animation: float 4s ease-in-out infinite;
+}
+.animate-float-delay {
+  animation: float 4s ease-in-out 1.5s infinite;
+}
 
 @keyframes shimmer {
-  0% { background-position: -200% center; }
-  100% { background-position: 200% center; }
+  0% {
+    background-position: -200% center;
+  }
+  100% {
+    background-position: 200% center;
+  }
 }
 .shimmer-text {
-  background: linear-gradient(90deg, #C9922A 0%, #E8B84B 30%, #fff8e7 50%, #E8B84B 70%, #C9922A 100%);
+  background: linear-gradient(
+    90deg,
+    #c9922a 0%,
+    #e8b84b 30%,
+    #fff8e7 50%,
+    #e8b84b 70%,
+    #c9922a 100%
+  );
   background-size: 200% auto;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -160,7 +265,15 @@ body {
 }
 
 @keyframes pulse-ring {
-  0% { transform: scale(0.9); opacity: 0.6; }
-  100% { transform: scale(1.35); opacity: 0; }
+  0% {
+    transform: scale(0.9);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
 }
-.pulse-ring { animation: pulse-ring 2.5s ease-out infinite; }
+.pulse-ring {
+  animation: pulse-ring 2.5s ease-out infinite;
+}

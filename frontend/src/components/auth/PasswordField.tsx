@@ -1,0 +1,38 @@
+import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { FormField } from '@/components/auth/FormField'
+
+interface PasswordFieldProps {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+}
+
+export function PasswordField({ label, value, onChange, placeholder = '••••••••' }: PasswordFieldProps) {
+  const [show, setShow] = useState(false)
+
+  return (
+    <FormField label={label} required>
+      <div className="relative">
+        <Input
+          type={show ? 'text' : 'password'}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          className="pe-20"
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => setShow((v) => !v)}
+          className="absolute left-2 top-1/2 -translate-y-1/2 h-7 text-xs text-maya/45 hover:text-maya px-2"
+        >
+          {show ? 'إخفاء' : 'إظهار'}
+        </Button>
+      </div>
+    </FormField>
+  )
+}

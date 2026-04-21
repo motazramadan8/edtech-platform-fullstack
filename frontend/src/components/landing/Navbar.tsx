@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import GooeyNav from "../reactbits/GooeyNav/GooeyNav";
+import { Button } from "@/components/ui/button";
 
 const navItems = [
   { label: "الرئيسية", href: "#hero" },
@@ -59,11 +60,13 @@ export default function Navbar() {
           </a>
 
           {/* Hamburger */}
-          <button
+          <Button
+            type="button"
+            variant="ghost"
             aria-label="Open menu"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((v) => !v)}
-            className="lg:hidden w-10 h-10 flex flex-col items-center justify-center gap-1.5 rounded-lg border border-[#194E6B]/60 hover:border-gold/50 transition-colors"
+            className="lg:hidden w-10 h-10 p-0 flex flex-col items-center justify-center gap-1.5 rounded-lg border border-atlantic/60 hover:border-gold/50 transition-colors"
           >
             <span
               className={`block h-0.5 w-5 bg-[#F2F2F2] transition-transform duration-300 ${
@@ -80,7 +83,7 @@ export default function Navbar() {
                 menuOpen ? "-translate-y-2 -rotate-45" : ""
               }`}
             />
-          </button>
+          </Button>
         </div>
       </header>
 

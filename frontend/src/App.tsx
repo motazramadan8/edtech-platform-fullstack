@@ -1,6 +1,6 @@
-import './index.css';
-import LandingPage from './pages/LandingPage';
+import "./index.css";
+import Router from "@/router";
 
 export default function App() {
-  return <LandingPage />;
+  return <Router />;
 }

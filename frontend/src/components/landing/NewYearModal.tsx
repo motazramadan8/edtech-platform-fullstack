@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import Ballpit from "../reactbits/Ballpit/Ballpit";
+import { Button } from "@/components/ui/button";
 
 export default function NewYearModal() {
   const [visible, setVisible] = useState(false);
@@ -72,17 +73,15 @@ export default function NewYearModal() {
         {/* Content */}
         <div className="relative z-10 flex flex-col items-center text-center px-8 py-14">
           {/* Close button */}
-          <button
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
             onClick={handleClose}
-            className="absolute top-4 left-4 w-9 h-9 rounded-full flex items-center justify-center transition-all duration-200 hover:scale-110"
-            style={{
-              background: "rgba(201,146,42,0.15)",
-              border: "1px solid rgba(201,146,42,0.3)",
-              color: "#E8B84B",
-            }}
+            className="absolute top-4 left-4 w-9 h-9 rounded-full p-0 transition-all duration-200 hover:scale-110 text-gold-light hover:text-gold border border-gold/30 bg-gold/15 hover:bg-gold/25"
           >
             ✕
-          </button>
+          </Button>
 
           {/* Logo */}
           <div className="relative mb-6">
@@ -152,12 +151,14 @@ export default function NewYearModal() {
             >
               سجّل مجاناً الآن ←
             </a>
-            <button
+            <Button
+              type="button"
+              variant="outline"
               onClick={handleClose}
-              className="btn-outline px-10 py-4 text-base font-semibold"
+              className="btn-outline px-10 py-4 text-base font-semibold h-auto"
             >
               استكشف المنصة أولاً
-            </button>
+            </Button>
           </div>
         </div>
 
