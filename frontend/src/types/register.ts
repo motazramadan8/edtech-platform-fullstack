@@ -1,36 +1,61 @@
-export type EducationType = 'general' | 'international' | ''
+// 'general' = ثانوية عامة/بكالوريا/أزهري
+// 'international' = IG
+// 'adult' = متعلم بالغ
+export type EducationType = 'general' | 'international' | 'adult' | ''
 
 export interface RegisterFormData {
   educationType: EducationType
+
+  // Names (general + IG)
   firstName: string
   secondName: string
   thirdName: string
   lastName: string
+
+  // Personal
   age: string
-  gender: string
-  nationality: string
-  governorate: string
-  grade: string
-  educationSystem: string
-  school: string
+  gender: string          // 'M' | 'F'
+  nationalityId: string   // FK id
+  governorateId: string   // FK id
+
+  // Academic (general only)
+  academicGrade: string         // '1' | '2' | '3'
+  educationSystemId: string     // FK id
+  schoolName: string
   guardianOccupation: string
-  personalPhone: string
+
+  // Contact
+  personalPhone: string    // login phone for school students
   fatherPhone: string
   motherPhone: string
   email: string
-  contactDay: string
-  contactTime: string
+  contactDay: string       // 'sun' | 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat'
+  contactTimeId: string    // FK id
+
+  // IG + adult
   whatsapp: string
+
+  // Adult learner
+  currentEnglishLevelId: string  // FK id
+  learningGoal: string
+  occupation: string
+
+  // Required documents (school + IG, ALL nationalities)
+  birthCertificate: File | null
+  nationalIdCard: File | null
+
+  // Extra documents (non-Egyptian school only)
   residencePermit: File | null
-  nationalityCert: File | null
+  originalNationalityDoc: File | null
   passportCopy: File | null
-  password: string
+
+  // Account
   confirmPassword: string
 }
 
 export type FormUpdater = <K extends keyof RegisterFormData>(
   field: K,
-  value: RegisterFormData[K]
+  value: RegisterFormData[K],
 ) => void
 
 export const INITIAL_FORM: RegisterFormData = {
@@ -41,22 +66,26 @@ export const INITIAL_FORM: RegisterFormData = {
   lastName: '',
   age: '',
   gender: '',
-  nationality: '',
-  governorate: '',
-  grade: '',
-  educationSystem: '',
-  school: '',
+  nationalityId: '',
+  governorateId: '',
+  academicGrade: '',
+  educationSystemId: '',
+  schoolName: '',
   guardianOccupation: '',
   personalPhone: '',
   fatherPhone: '',
   motherPhone: '',
   email: '',
   contactDay: '',
-  contactTime: '',
+  contactTimeId: '',
   whatsapp: '',
+  currentEnglishLevelId: '',
+  learningGoal: '',
+  occupation: '',
+  birthCertificate: null,
+  nationalIdCard: null,
   residencePermit: null,
-  nationalityCert: null,
+  originalNationalityDoc: null,
   passportCopy: null,
-  password: '',
   confirmPassword: '',
 }

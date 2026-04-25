@@ -1,25 +1,25 @@
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FormField } from '@/components/auth/FormField'
-import { DAYS, TIME_SLOTS } from '@/constants/register'
 import type { RegisterFormData, FormUpdater } from '@/types/register'
+import type { RegistrationChoices } from '@/types/api'
 
 type StepFields = Pick<
   RegisterFormData,
-  'personalPhone' | 'fatherPhone' | 'motherPhone' | 'email' | 'contactDay' | 'contactTime'
+  'personalPhone' | 'fatherPhone' | 'motherPhone' | 'email' | 'contactDay' | 'contactTimeId'
 >
 
-interface GeneralContactStepProps {
+interface Props {
   form: StepFields
   upd: FormUpdater
+  choices?: RegistrationChoices
 }
 
-export function GeneralContactStep({ form, upd }: GeneralContactStepProps) {
+export function GeneralContactStep({ form, upd, choices }: Props) {
   return (
     <div className="space-y-4">
-      <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">
-        بيانات التواصل
-      </p>
+      <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">بيانات التواصل</p>
+
       <FormField label="رقم الهاتف الشخصي" required>
         <Input
           type="tel"
@@ -30,6 +30,7 @@ export function GeneralContactStep({ form, upd }: GeneralContactStepProps) {
           className="text-right"
         />
       </FormField>
+
       <div className="grid grid-cols-2 gap-3">
         <FormField label="رقم هاتف الأب" required>
           <Input
@@ -52,6 +53,7 @@ export function GeneralContactStep({ form, upd }: GeneralContactStepProps) {
           />
         </FormField>
       </div>
+
       <FormField label="البريد الإلكتروني (اختياري)">
         <Input
           type="email"
@@ -62,20 +64,26 @@ export function GeneralContactStep({ form, upd }: GeneralContactStepProps) {
           className="text-right"
         />
       </FormField>
+
       <div className="grid grid-cols-2 gap-3">
         <FormField label="يوم التواصل المفضل" required>
           <Select value={form.contactDay || undefined} onValueChange={(v) => upd('contactDay', v)}>
             <SelectTrigger><SelectValue placeholder="اختر يوم..." /></SelectTrigger>
             <SelectContent>
-              {DAYS.map((d) => <SelectItem key={d} value={d}>{d}</SelectItem>)}
+              {(choices?.weekdays ?? []).map((d) => (
+                <SelectItem key={d.key} value={d.key}>{d.value}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </FormField>
+
         <FormField label="وقت التواصل المفضل" required>
-          <Select value={form.contactTime || undefined} onValueChange={(v) => upd('contactTime', v)}>
+          <Select value={form.contactTimeId || undefined} onValueChange={(v) => upd('contactTimeId', v)}>
             <SelectTrigger><SelectValue placeholder="اختر وقت..." /></SelectTrigger>
             <SelectContent>
-              {TIME_SLOTS.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+              {(choices?.contact_time_slots ?? []).map((t) => (
+                <SelectItem key={t.id} value={t.id.toString()}>{t.label_ar}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </FormField>

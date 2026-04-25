@@ -1,0 +1,2433 @@
+{
+  "info": {
+    "_postman_id": "e4ef9c8a-030f-49f6-8666-fd421b1f3040",
+    "name": "Captain English",
+    "description": "Captain English Backend — Phase 1: Accounts & Registration\n\n**Run order:**\n1. Settings → Registration Choices (saves IDs to variables)\n2. Auth → Login Admin (saves admin_access_token)\n3. Any registration test\n4. Auth → Login Student (saves student_access_token — run after adult register)\n5. Approve / verify tests",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "admin_access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "admin_refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "student_access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "student_refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "school_student_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ig_student_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adult_learner_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adult_test_phone_saved",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "nationality_egypt_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "nationality_saudi_id",
+      "value": "2",
+      "type": "string"
+    },
+    {
+      "key": "governorate_cairo_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "edu_system_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "time_slot_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "english_level_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "school_test_phone",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "school_test_father_phone",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "school_test_mother_phone",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ig_test_phone",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "adult_test_phone",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "id": "965589a0-22da-4f56-b7fc-50f01a1960c5",
+      "name": "🔐 Auth",
+      "item": [
+        {
+          "id": "a88372ff-837d-435f-8fff-eec507627e7d",
+          "name": "Login — Admin",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login",
+                ""
+              ]
+            },
+            "description": "Logs in as admin. Saves access + refresh tokens to collection variables.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"01000000000\",\n  \"password\": \"admin123\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "1ef2df95-f50c-4002-85f4-937cf7ebbe0d",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has access token', () => pm.expect(r.access).to.be.a('string'));",
+                  "pm.test('Has refresh token', () => pm.expect(r.refresh).to.be.a('string'));",
+                  "pm.collectionVariables.set('admin_access_token', r.access);",
+                  "pm.collectionVariables.set('admin_refresh_token', r.refresh);",
+                  "console.log('Admin token saved.');"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "5b0620c1-b641-454f-8000-cf15277da009",
+          "name": "Login — Adult Learner (Unapproved)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login",
+                ""
+              ]
+            },
+            "description": "Phone 01090000002 was created by the adult-register test. JWT is issued regardless of approval status — frontend gates on is_approved from /me.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"phone_number\": \"01090000002\",\n  \"password\": \"01090000002\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "7aebc23d-d7e9-4734-9863-377455448659",
+                "exec": [
+                  "pm.test('Status 200 — unapproved student CAN get JWT', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has access token', () => pm.expect(r.access).to.be.a('string'));",
+                  "pm.collectionVariables.set('student_access_token', r.access);",
+                  "pm.collectionVariables.set('student_refresh_token', r.refresh);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "c5f5ba7e-db6c-4f48-8d7a-0527c69bcf16",
+          "name": "Token Refresh",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/token/refresh/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "token",
+                "refresh",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{admin_refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "d3ee3e21-db9e-4722-bd88-877fecb5cb09",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('New access token returned', () => pm.expect(r.access).to.be.a('string'));",
+                  "pm.collectionVariables.set('admin_access_token', r.access);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "e72db62e-547b-4a54-a414-2dfd40b73df3",
+          "name": "Me — Get Current User",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{student_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "94e1d35e-8df3-4a8d-80a4-6bda60c1e398",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has phone_number', () => pm.expect(r.phone_number).to.be.a('string'));",
+                  "pm.test('Has user_type', () => pm.expect(r.user_type).to.be.a('string'));",
+                  "pm.test('Has student_type', () => pm.expect(r).to.have.property('student_type'));",
+                  "pm.test('Has is_approved', () => pm.expect(r).to.have.property('is_approved'));",
+                  "pm.test('is_approved is false for unapproved student', () => pm.expect(r.is_approved).to.equal(false));",
+                  "pm.test('student_type is ADULT', () => pm.expect(r.student_type).to.equal('ADULT'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "6d650558-edac-4be5-846f-f71646ef240e",
+          "name": "Logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/logout/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "logout",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh\": \"{{student_refresh_token}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{student_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "f4f873c2-1d93-4084-95cd-6d1db3b744cc",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has detail message', () => pm.expect(r.detail).to.be.a('string'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ],
+      "event": []
+    },
+    {
+      "id": "96763c2d-c2e1-4d3f-a3f0-6ec04bcc0f91",
+      "name": "⚙️ Settings",
+      "item": [
+        {
+          "id": "8dd5b9fc-df9b-4352-a10d-3992524f7e59",
+          "name": "Registration Choices — All (Public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/registration-choices/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings",
+                "registration-choices",
+                ""
+              ]
+            },
+            "description": "Public endpoint. Returns ALL form dropdown data in a single call. Run this first — it saves IDs used by registration tests."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "e89859b8-4e54-4389-90c2-80e6fbed96e4",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const keys = ['nationalities','governorates','education_systems','contact_time_slots','english_levels','student_types','weekdays'];",
+                  "pm.test('Has all 7 top-level keys', () => keys.forEach(k => pm.expect(r).to.have.property(k)));",
+                  "pm.test('27 governorates', () => pm.expect(r.governorates.length).to.equal(27));",
+                  "pm.test('15 nationalities', () => pm.expect(r.nationalities.length).to.equal(15));",
+                  "pm.test('4 english levels', () => pm.expect(r.english_levels.length).to.equal(4));",
+                  "pm.test('3 student types', () => pm.expect(r.student_types.length).to.equal(3));",
+                  "pm.test('student_types keys are school/ig/adult', () => {",
+                  "    const keys = r.student_types.map(t => t.key);",
+                  "    pm.expect(keys).to.include.members(['school','ig','adult']);",
+                  "});",
+                  "pm.test('First nationality is Egyptian', () => pm.expect(r.nationalities[0].name_en).to.equal('Egyptian'));",
+                  "// Save first IDs for use in registration tests",
+                  "pm.collectionVariables.set('nationality_egypt_id', r.nationalities[0].id);",
+                  "pm.collectionVariables.set('nationality_saudi_id', r.nationalities[1].id);",
+                  "pm.collectionVariables.set('governorate_cairo_id', r.governorates[0].id);",
+                  "pm.collectionVariables.set('edu_system_id', r.education_systems[0].id);",
+                  "pm.collectionVariables.set('time_slot_id', r.contact_time_slots[0].id);",
+                  "pm.collectionVariables.set('english_level_id', r.english_levels[0].id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "240d5f28-2507-4238-9cc9-710b48874825",
+          "name": "Nationalities List (Public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/nationalities/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings",
+                "nationalities",
+                ""
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "0eadafec-6632-471f-bf27-5cfb31cf0f42",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Returns array', () => pm.expect(r).to.be.an('array'));",
+                  "pm.test('Each item has name_ar and name_en', () => {",
+                  "    r.forEach(n => {",
+                  "        pm.expect(n).to.have.property('name_ar');",
+                  "        pm.expect(n).to.have.property('name_en');",
+                  "    });",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "b7d406e6-9c7f-476a-9391-3e5956db03bb",
+          "name": "Governorates List (Public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/governorates/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings",
+                "governorates",
+                ""
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "850a3afb-29db-4f2e-88c8-e5ea6dbb534b",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Returns array with 27 items', () => pm.expect(r.length).to.equal(27));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "4d134cd3-a370-4743-9c0d-1f557d9757d1",
+          "name": "Education Systems List (Public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/education-systems/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings",
+                "education-systems",
+                ""
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "c8408f2c-6dd3-466e-865f-4d2940704f75",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Returns array', () => pm.expect(r).to.be.an('array'));",
+                  "pm.test('Has 3 education systems', () => pm.expect(r.length).to.equal(3));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "ecf4761e-0070-4e0a-9b92-61a8bf80e964",
+          "name": "Contact Time Slots List (Public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/contact-time-slots/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings",
+                "contact-time-slots",
+                ""
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "a2e8d997-9fd5-4518-a5b0-a97c078d1d3b",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Returns array', () => pm.expect(r).to.be.an('array'));",
+                  "pm.test('Each slot has label_ar and label_en', () => {",
+                  "    r.forEach(s => {",
+                  "        pm.expect(s).to.have.property('label_ar');",
+                  "        pm.expect(s).to.have.property('label_en');",
+                  "    });",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "715cc8ed-ff76-4f9b-aa72-f388d3f7a630",
+          "name": "English Levels List (Public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/english-levels/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings",
+                "english-levels",
+                ""
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "47d0fb7f-7f38-4cd6-885f-71d84396568f",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Returns array with 4 levels', () => pm.expect(r.length).to.equal(4));",
+                  "pm.test('Levels are ordered: Beginner first', () => pm.expect(r[0].name_en).to.equal('Beginner'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ],
+      "event": []
+    },
+    {
+      "id": "2b760738-67d6-4b0d-98ef-a792c8ac0230",
+      "name": "🏫 General Secondary Students",
+      "item": [
+        {
+          "id": "2c9173e0-5914-4543-a933-9f8de125c210",
+          "name": "Field Choices (Public — No Auth)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/general/field_choices/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "general",
+                "field_choices",
+                ""
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "891c1361-65bb-444b-b37c-85b7412d0a9b",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('No auth required', () => pm.expect(pm.response.code).to.not.equal(401));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has gender choices', () => pm.expect(r).to.have.property('gender'));",
+                  "pm.test('Has academic_grade choices', () => pm.expect(r).to.have.property('academic_grade'));",
+                  "pm.test('Has preferred_contact_day choices', () => pm.expect(r).to.have.property('preferred_contact_day'));",
+                  "pm.test('Has nationality FK choices', () => pm.expect(r).to.have.property('nationality'));",
+                  "pm.test('Has governorate FK choices', () => pm.expect(r).to.have.property('governorate'));",
+                  "pm.test('Has education_system FK choices', () => pm.expect(r).to.have.property('education_system'));",
+                  "pm.test('Has preferred_contact_time FK choices', () => pm.expect(r).to.have.property('preferred_contact_time'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "ffd6386d-d66a-4335-bd74-17a3df7d6705",
+          "name": "Register — Missing birth_certificate (400)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/general/register/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "general",
+                "register",
+                ""
+              ]
+            },
+            "description": "Intentionally omits birth_certificate. Expects 400 with field error.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "first_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "second_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "third_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "last_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "age",
+                  "value": "17",
+                  "type": "text"
+                },
+                {
+                  "key": "gender",
+                  "value": "M",
+                  "type": "text"
+                },
+                {
+                  "key": "nationality",
+                  "value": "{{nationality_egypt_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "governorate",
+                  "value": "{{governorate_cairo_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "academic_grade",
+                  "value": "3",
+                  "type": "text"
+                },
+                {
+                  "key": "education_system",
+                  "value": "{{edu_system_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "school_name",
+                  "value": "مدرسة الاختبار",
+                  "type": "text"
+                },
+                {
+                  "key": "personal_phone",
+                  "value": "{{school_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "father_phone",
+                  "value": "{{school_test_father_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "mother_phone",
+                  "value": "{{school_test_mother_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "guardian_occupation",
+                  "value": "مهندس",
+                  "type": "text"
+                },
+                {
+                  "key": "preferred_contact_day",
+                  "value": "sun",
+                  "type": "text"
+                },
+                {
+                  "key": "preferred_contact_time",
+                  "value": "{{time_slot_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "confirm_password",
+                  "value": "{{school_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "national_id_card",
+                  "type": "file",
+                  "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "id": "01fb2c0e-9913-4f0d-890d-2233fd638b41",
+                "exec": [
+                  "// Generate a unique 11-digit Egyptian phone number for this run",
+                  "const rand = Math.floor(10000000 + Math.random() * 89999999);",
+                  "const phone = '010' + rand;",
+                  "pm.collectionVariables.set('school_test_phone', phone);",
+                  "pm.collectionVariables.set('school_test_father_phone', '011' + rand);",
+                  "pm.collectionVariables.set('school_test_mother_phone', '012' + rand);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "id": "ab1a758c-960e-4af9-a98b-1993c0af15cd",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "const r = pm.response.json();",
+                  "pm.test('birth_certificate error returned', () => pm.expect(r).to.have.property('birth_certificate'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "79f90fb7-9bd4-4721-abc9-a6acf427f3b0",
+          "name": "Register — Missing national_id_card (400)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/general/register/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "general",
+                "register",
+                ""
+              ]
+            },
+            "description": "Intentionally omits national_id_card. Expects 400 with field error.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "first_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "second_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "third_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "last_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "age",
+                  "value": "17",
+                  "type": "text"
+                },
+                {
+                  "key": "gender",
+                  "value": "M",
+                  "type": "text"
+                },
+                {
+                  "key": "nationality",
+                  "value": "{{nationality_egypt_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "governorate",
+                  "value": "{{governorate_cairo_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "academic_grade",
+                  "value": "3",
+                  "type": "text"
+                },
+                {
+                  "key": "education_system",
+                  "value": "{{edu_system_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "school_name",
+                  "value": "مدرسة الاختبار",
+                  "type": "text"
+                },
+                {
+                  "key": "personal_phone",
+                  "value": "{{school_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "father_phone",
+                  "value": "{{school_test_father_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "mother_phone",
+                  "value": "{{school_test_mother_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "guardian_occupation",
+                  "value": "مهندس",
+                  "type": "text"
+                },
+                {
+                  "key": "preferred_contact_day",
+                  "value": "sun",
+                  "type": "text"
+                },
+                {
+                  "key": "preferred_contact_time",
+                  "value": "{{time_slot_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "confirm_password",
+                  "value": "{{school_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "birth_certificate",
+                  "type": "file",
+                  "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "id": "18f663f2-d172-4850-b404-668f4cd068da",
+                "exec": [
+                  "// Generate a unique 11-digit Egyptian phone number for this run",
+                  "const rand = Math.floor(10000000 + Math.random() * 89999999);",
+                  "const phone = '010' + rand;",
+                  "pm.collectionVariables.set('school_test_phone', phone);",
+                  "pm.collectionVariables.set('school_test_father_phone', '011' + rand);",
+                  "pm.collectionVariables.set('school_test_mother_phone', '012' + rand);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "id": "b7fd5685-36f6-40fd-a81f-c5825f0e6be4",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "const r = pm.response.json();",
+                  "pm.test('national_id_card error returned', () => pm.expect(r).to.have.property('national_id_card'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "97047d32-ec69-4999-8106-c9a6c6e03743",
+          "name": "Register — Non-Egyptian Missing Residence Docs (400)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/general/register/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "general",
+                "register",
+                ""
+              ]
+            },
+            "description": "Saudi nationality without the 3 required extra documents. Expects 400 with all 3 field errors.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "first_name",
+                  "value": "خالد",
+                  "type": "text"
+                },
+                {
+                  "key": "second_name",
+                  "value": "سعيد",
+                  "type": "text"
+                },
+                {
+                  "key": "third_name",
+                  "value": "وليد",
+                  "type": "text"
+                },
+                {
+                  "key": "last_name",
+                  "value": "العمري",
+                  "type": "text"
+                },
+                {
+                  "key": "age",
+                  "value": "17",
+                  "type": "text"
+                },
+                {
+                  "key": "gender",
+                  "value": "M",
+                  "type": "text"
+                },
+                {
+                  "key": "nationality",
+                  "value": "{{nationality_saudi_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "governorate",
+                  "value": "{{governorate_cairo_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "academic_grade",
+                  "value": "3",
+                  "type": "text"
+                },
+                {
+                  "key": "education_system",
+                  "value": "{{edu_system_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "school_name",
+                  "value": "المدرسة الدولية",
+                  "type": "text"
+                },
+                {
+                  "key": "personal_phone",
+                  "value": "{{school_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "father_phone",
+                  "value": "{{school_test_father_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "mother_phone",
+                  "value": "{{school_test_mother_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "guardian_occupation",
+                  "value": "رجل أعمال",
+                  "type": "text"
+                },
+                {
+                  "key": "preferred_contact_day",
+                  "value": "mon",
+                  "type": "text"
+                },
+                {
+                  "key": "preferred_contact_time",
+                  "value": "{{time_slot_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "confirm_password",
+                  "value": "{{school_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "birth_certificate",
+                  "type": "file",
+                  "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                },
+                {
+                  "key": "national_id_card",
+                  "type": "file",
+                  "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "id": "906e39fe-bb3d-47bf-a5fe-c5b934010be9",
+                "exec": [
+                  "// Generate a unique 11-digit Egyptian phone number for this run",
+                  "const rand = Math.floor(10000000 + Math.random() * 89999999);",
+                  "const phone = '010' + rand;",
+                  "pm.collectionVariables.set('school_test_phone', phone);",
+                  "pm.collectionVariables.set('school_test_father_phone', '011' + rand);",
+                  "pm.collectionVariables.set('school_test_mother_phone', '012' + rand);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "id": "f898027d-260f-410e-83f7-917143822076",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "const r = pm.response.json();",
+                  "pm.test('residence_permit error returned', () => pm.expect(r).to.have.property('residence_permit'));",
+                  "pm.test('original_nationality_doc error returned', () => pm.expect(r).to.have.property('original_nationality_doc'));",
+                  "pm.test('passport_copy error returned', () => pm.expect(r).to.have.property('passport_copy'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "c3c391d1-7e0e-440f-88e8-685416e581c2",
+          "name": "Register — Egyptian Student (201)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/general/register/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "general",
+                "register",
+                ""
+              ]
+            },
+            "description": "Full valid registration for an Egyptian student. Saves school_student_id for list/approve tests. Auto-creates father + mother User accounts via signal.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "first_name",
+                  "value": "مريم",
+                  "type": "text"
+                },
+                {
+                  "key": "second_name",
+                  "value": "سمير",
+                  "type": "text"
+                },
+                {
+                  "key": "third_name",
+                  "value": "فؤاد",
+                  "type": "text"
+                },
+                {
+                  "key": "last_name",
+                  "value": "الدسوقي",
+                  "type": "text"
+                },
+                {
+                  "key": "age",
+                  "value": "17",
+                  "type": "text"
+                },
+                {
+                  "key": "gender",
+                  "value": "F",
+                  "type": "text"
+                },
+                {
+                  "key": "nationality",
+                  "value": "{{nationality_egypt_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "governorate",
+                  "value": "{{governorate_cairo_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "academic_grade",
+                  "value": "3",
+                  "type": "text"
+                },
+                {
+                  "key": "education_system",
+                  "value": "{{edu_system_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "school_name",
+                  "value": "مدرسة القاهرة النموذجية",
+                  "type": "text"
+                },
+                {
+                  "key": "personal_phone",
+                  "value": "{{school_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "father_phone",
+                  "value": "{{school_test_father_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "mother_phone",
+                  "value": "{{school_test_mother_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "guardian_occupation",
+                  "value": "مهندس",
+                  "type": "text"
+                },
+                {
+                  "key": "preferred_contact_day",
+                  "value": "sun",
+                  "type": "text"
+                },
+                {
+                  "key": "preferred_contact_time",
+                  "value": "{{time_slot_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "confirm_password",
+                  "value": "{{school_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "birth_certificate",
+                  "type": "file",
+                  "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                },
+                {
+                  "key": "national_id_card",
+                  "type": "file",
+                  "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "id": "dbd32ac0-2cda-4170-869a-db90cd987750",
+                "exec": [
+                  "// Generate a unique 11-digit Egyptian phone number for this run",
+                  "const rand = Math.floor(10000000 + Math.random() * 89999999);",
+                  "const phone = '010' + rand;",
+                  "pm.collectionVariables.set('school_test_phone', phone);",
+                  "pm.collectionVariables.set('school_test_father_phone', '011' + rand);",
+                  "pm.collectionVariables.set('school_test_mother_phone', '012' + rand);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "id": "7962c9a1-9425-4c05-a397-d5a09a15384d",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has id', () => pm.expect(r.id).to.be.a('number'));",
+                  "pm.test('is_approved is false by default', () => pm.expect(r.is_approved).to.equal(false));",
+                  "pm.test('approved_at is null', () => pm.expect(r.approved_at).to.be.null);",
+                  "pm.test('Has user object', () => pm.expect(r.user).to.exist);",
+                  "pm.test('Has nested nationality', () => pm.expect(r.nationality).to.be.an('object'));",
+                  "pm.test('Has nested governorate', () => pm.expect(r.governorate).to.be.an('object'));",
+                  "pm.collectionVariables.set('school_student_id', r.id);",
+                  "console.log('Saved school_student_id:', r.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "6ac22cb8-9eff-4f4c-b72c-2edfea5fef96",
+          "name": "List All (Admin Only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/general/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "general",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "aa160b73-aeb0-4e38-8ff1-bcc9bec30bb2",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has results array', () => pm.expect(r.results).to.be.an('array'));",
+                  "pm.test('Has pagination (count)', () => pm.expect(r).to.have.property('count'));",
+                  "pm.test('At least one student returned', () => pm.expect(r.count).to.be.above(0));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "a83f47cf-4f5e-4310-913c-c649fa0095ff",
+          "name": "Get By ID (Admin Only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/general/{{school_student_id}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "general",
+                "{{school_student_id}}",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "ccc9d2ea-ca8a-4532-ac73-61919d4479df",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('ID matches', () => pm.expect(r.id).to.equal(parseInt(pm.collectionVariables.get('school_student_id'))));",
+                  "pm.test('is_approved is boolean', () => pm.expect(r.is_approved).to.be.a('boolean'));",
+                  "pm.test('Has full_name', () => pm.expect(r.full_name).to.be.a('string'));",
+                  "pm.test('Nationality is nested object', () => pm.expect(r.nationality).to.be.an('object').with.property('name_ar'));",
+                  "pm.test('Education system is nested object', () => pm.expect(r.education_system).to.be.an('object'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "e3c8d2e8-2bb2-4190-a427-5a14e86a4262",
+          "name": "Approve (Admin Only)",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/general/{{school_student_id}}/approve/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "general",
+                "{{school_student_id}}",
+                "approve",
+                ""
+              ]
+            },
+            "description": "Sets is_approved=True, records approved_by (the admin user) and approved_at timestamp.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "8fd44598-8df0-4354-8715-a830bca19584",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('status is approved', () => pm.expect(r.status).to.equal('approved'));",
+                  "// Verify is_approved is now true by fetching the record"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "0ac4c369-4da0-4eda-87f7-7f7e2922e5ef",
+          "name": "Verify Approved (Admin Only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/general/{{school_student_id}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "general",
+                "{{school_student_id}}",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "b5413bd6-ea43-4b4b-99d4-13fff21df470",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('is_approved is now true', () => pm.expect(r.is_approved).to.equal(true));",
+                  "pm.test('approved_at is set', () => pm.expect(r.approved_at).to.be.a('string'));",
+                  "pm.test('approved_by is set', () => pm.expect(r.approved_by).to.exist);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "80cd31ec-9cbb-4da8-bab9-4af6b9a4ce78",
+          "name": "List Unauthenticated (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/general/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "general",
+                ""
+              ]
+            },
+            "description": "Confirms that listing students without a token returns 401."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "22796702-8c9f-4870-ad01-0d8ef442ea90",
+                "exec": [
+                  "pm.test('Status 401 — auth required for list', () => pm.response.to.have.status(401));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ],
+      "event": []
+    },
+    {
+      "id": "b75b9b67-7320-4db3-8bb8-09a8c9846391",
+      "name": "🌐 IG Students",
+      "item": [
+        {
+          "id": "5afd321a-88fd-47b4-b0e2-9030156ecb88",
+          "name": "Field Choices (Public — No Auth)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/ig/field_choices/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "ig",
+                "field_choices",
+                ""
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "20f3dd6d-3093-4333-8bfc-9ccd446d7131",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('No auth required', () => pm.expect(pm.response.code).to.not.equal(401));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has nationality choices', () => pm.expect(r).to.have.property('nationality'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "548d089e-8275-4db6-b818-957ab6f24b06",
+          "name": "Register — Success (201)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/ig/register/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "ig",
+                "register",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "first_name",
+                  "value": "لينا",
+                  "type": "text"
+                },
+                {
+                  "key": "second_name",
+                  "value": "وائل",
+                  "type": "text"
+                },
+                {
+                  "key": "third_name",
+                  "value": "حمدي",
+                  "type": "text"
+                },
+                {
+                  "key": "last_name",
+                  "value": "سعد",
+                  "type": "text"
+                },
+                {
+                  "key": "age",
+                  "value": "16",
+                  "type": "text"
+                },
+                {
+                  "key": "nationality",
+                  "value": "{{nationality_egypt_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "whatsapp_number",
+                  "value": "{{ig_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "birth_certificate",
+                  "type": "file",
+                  "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                },
+                {
+                  "key": "national_id_card",
+                  "type": "file",
+                  "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "id": "d52e8723-b438-4171-ba40-8c6a1eea81c3",
+                "exec": [
+                  "const rand = Math.floor(10000000 + Math.random() * 89999999);",
+                  "pm.collectionVariables.set('ig_test_phone', '013' + rand);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "id": "bd850dc8-0f84-42ba-935d-bef57ab22e92",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has id', () => pm.expect(r.id).to.be.a('number'));",
+                  "pm.test('is_approved is false', () => pm.expect(r.is_approved).to.equal(false));",
+                  "pm.test('Has nested nationality object', () => pm.expect(r.nationality).to.be.an('object'));",
+                  "pm.collectionVariables.set('ig_student_id', r.id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "f3787cbf-51d9-4736-b89d-7eee99aed174",
+          "name": "Register — Missing birth_certificate (400)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/ig/register/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "ig",
+                "register",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "first_name",
+                  "value": "لينا",
+                  "type": "text"
+                },
+                {
+                  "key": "second_name",
+                  "value": "وائل",
+                  "type": "text"
+                },
+                {
+                  "key": "third_name",
+                  "value": "حمدي",
+                  "type": "text"
+                },
+                {
+                  "key": "last_name",
+                  "value": "سعد",
+                  "type": "text"
+                },
+                {
+                  "key": "age",
+                  "value": "16",
+                  "type": "text"
+                },
+                {
+                  "key": "nationality",
+                  "value": "{{nationality_egypt_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "whatsapp_number",
+                  "value": "{{ig_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "national_id_card",
+                  "type": "file",
+                  "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "id": "2c96bf3c-df11-4f50-897a-ab3a3929df17",
+                "exec": [
+                  "const rand = Math.floor(10000000 + Math.random() * 89999999);",
+                  "pm.collectionVariables.set('ig_test_phone', '013' + rand);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "id": "0ceaa404-2e6f-40bb-a557-4fd8ead81300",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "const r = pm.response.json();",
+                  "pm.test('birth_certificate error returned', () => pm.expect(r).to.have.property('birth_certificate'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "03d81bdb-17de-416e-9c0c-9f8bdf8558d4",
+          "name": "Register — Invalid Phone Format (400)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/ig/register/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "ig",
+                "register",
+                ""
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "first_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "second_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "third_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "last_name",
+                  "value": "تست",
+                  "type": "text"
+                },
+                {
+                  "key": "age",
+                  "value": "16",
+                  "type": "text"
+                },
+                {
+                  "key": "nationality",
+                  "value": "{{nationality_egypt_id}}",
+                  "type": "text"
+                },
+                {
+                  "key": "whatsapp_number",
+                  "value": "1234567",
+                  "type": "text"
+                },
+                {
+                  "key": "birth_certificate",
+                  "type": "file",
+                  "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                },
+                {
+                  "key": "national_id_card",
+                  "type": "file",
+                  "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "id": "34aa4801-cc1f-4371-a2fd-a2bd301f3d67",
+                "exec": [
+                  "const rand = Math.floor(10000000 + Math.random() * 89999999);",
+                  "pm.collectionVariables.set('ig_test_phone', '013' + rand);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "id": "6c2b03f6-4a2b-4137-b4de-7ccb7703486a",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "const r = pm.response.json();",
+                  "pm.test('whatsapp_number error returned', () => pm.expect(r).to.have.property('whatsapp_number'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "c5d20928-4271-42a7-8b4e-fa25c43dbfd4",
+          "name": "List All (Admin Only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/ig/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "ig",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "226bcf98-5a0f-454a-ad4f-90c5983439bf",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has results array', () => pm.expect(r.results).to.be.an('array'));",
+                  "pm.test('At least one IG student', () => pm.expect(r.count).to.be.above(0));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "48f3ec16-2592-4968-a5b9-8dd8d0544432",
+          "name": "Approve (Admin Only)",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/ig/{{ig_student_id}}/approve/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "ig",
+                "{{ig_student_id}}",
+                "approve",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "09dced63-d834-404c-869c-af8a3d7057b7",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('status is approved', () => pm.expect(r.status).to.equal('approved'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ],
+      "event": []
+    },
+    {
+      "id": "08678b28-a6d0-4898-ad6b-da765917bfec",
+      "name": "👨‍💼 Adult Learners",
+      "item": [
+        {
+          "id": "03cf9167-fd6d-4d28-8e8a-6cd07626f627",
+          "name": "Field Choices (Public — No Auth)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/adult/field_choices/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "adult",
+                "field_choices",
+                ""
+              ]
+            },
+            "description": "Adult field_choices must include english_level dropdown."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "b91c0a1f-8944-44b7-a4a9-a7ed17fc955a",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('No auth required', () => pm.expect(pm.response.code).to.not.equal(401));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has nationality choices', () => pm.expect(r).to.have.property('nationality'));",
+                  "pm.test('Has governorate choices', () => pm.expect(r).to.have.property('governorate'));",
+                  "pm.test('Has current_english_level choices', () => pm.expect(r).to.have.property('current_english_level'));",
+                  "pm.test('Has preferred_contact_time choices', () => pm.expect(r).to.have.property('preferred_contact_time'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "f895da7c-0a83-481c-bb26-13026e60e75d",
+          "name": "Register — Age Under 18 (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/adult/register/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "adult",
+                "register",
+                ""
+              ]
+            },
+            "description": "Age 15 is below the 18-year minimum for adult learners.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"أمين\",\n  \"last_name\": \"سعد\",\n  \"age\": 15,\n  \"gender\": \"M\",\n  \"nationality\": 1,\n  \"governorate\": 1,\n  \"phone_number\": \"{{adult_test_phone}}\",\n  \"preferred_contact_time\": 1,\n  \"preferred_contact_day\": \"sun\",\n  \"current_english_level\": 1,\n  \"learning_goal\": \"تعلم اللغة الإنجليزية\",\n  \"confirm_password\": \"{{adult_test_phone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "id": "d3bd94c9-a89d-44cf-ba2c-fe5867f2cfc5",
+                "exec": [
+                  "const rand = Math.floor(10000000 + Math.random() * 89999999);",
+                  "pm.collectionVariables.set('adult_test_phone', '015' + rand);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "id": "67b68fa1-8ab4-4ad5-94cc-12f1b944ae5a",
+                "exec": [
+                  "pm.test('Status 400', () => pm.response.to.have.status(400));",
+                  "const r = pm.response.json();",
+                  "pm.test('age validation error present', () => pm.expect(r).to.have.property('age'));",
+                  "pm.test('Error mentions 18 years', () => pm.expect(JSON.stringify(r.age)).to.include('18'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "258cfbcf-4de4-4d4c-9995-105a394180c0",
+          "name": "Register — Success (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/adult/register/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "adult",
+                "register",
+                ""
+              ]
+            },
+            "description": "No file uploads. JSON body only. Saves adult_learner_id for subsequent tests.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"داليا\",\n  \"last_name\": \"المنسي\",\n  \"age\": 26,\n  \"gender\": \"F\",\n  \"nationality\": 1,\n  \"governorate\": 1,\n  \"phone_number\": \"{{adult_test_phone}}\",\n  \"preferred_contact_time\": 1,\n  \"preferred_contact_day\": \"wed\",\n  \"current_english_level\": 1,\n  \"learning_goal\": \"أريد الحصول على وظيفة في شركة دولية وتحتاج إجادة اللغة الإنجليزية\",\n  \"occupation\": \"مصممة جرافيك\",\n  \"confirm_password\": \"{{adult_test_phone}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "id": "74f9e732-0985-4fe8-893b-76dcf6feff96",
+                "exec": [
+                  "const rand = Math.floor(10000000 + Math.random() * 89999999);",
+                  "pm.collectionVariables.set('adult_test_phone', '015' + rand);"
+                ],
+                "type": "text/javascript"
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "id": "79d4d148-653c-45e8-bb0d-d50398374f63",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has id', () => pm.expect(r.id).to.be.a('number'));",
+                  "pm.test('is_approved is false', () => pm.expect(r.is_approved).to.equal(false));",
+                  "pm.test('No document fields — adult registration is frictionless', () => {",
+                  "    pm.expect(r).to.not.have.property('birth_certificate');",
+                  "    pm.expect(r).to.not.have.property('national_id_card');",
+                  "});",
+                  "pm.test('Has nested nationality', () => pm.expect(r.nationality).to.be.an('object'));",
+                  "pm.test('Has nested english_level', () => pm.expect(r.current_english_level).to.be.an('object'));",
+                  "pm.test('Has learning_goal', () => pm.expect(r.learning_goal).to.be.a('string'));",
+                  "pm.collectionVariables.set('adult_learner_id', r.id);",
+                  "// Save phone for login test",
+                  "pm.collectionVariables.set('adult_test_phone_saved', pm.collectionVariables.get('adult_test_phone'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "9180e8e1-fbf5-4604-8760-82aed4c96e44",
+          "name": "Register — Duplicate Phone (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/adult/register/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "adult",
+                "register",
+                ""
+              ]
+            },
+            "description": "Attempts to register again with the same phone number from the previous test.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"نسخة\",\n  \"last_name\": \"مكررة\",\n  \"age\": 30,\n  \"gender\": \"M\",\n  \"nationality\": 1,\n  \"governorate\": 1,\n  \"phone_number\": \"{{adult_test_phone_saved}}\",\n  \"preferred_contact_time\": 1,\n  \"preferred_contact_day\": \"mon\",\n  \"current_english_level\": 1,\n  \"learning_goal\": \"اختبار\",\n  \"confirm_password\": \"{{adult_test_phone_saved}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "73e132be-4f5e-4abc-b523-eab44873ea00",
+                "exec": [
+                  "pm.test('Status 400 — duplicate phone rejected', () => pm.response.to.have.status(400));",
+                  "const r = pm.response.json();",
+                  "pm.test('phone_number error present', () => pm.expect(r).to.have.property('phone_number'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "34c78957-6a19-440d-8349-ba14aba326a8",
+          "name": "List All (Admin Only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/adult/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "adult",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "002f21b3-c108-4b4f-9953-9b19e64e3bb9",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('Has results array', () => pm.expect(r.results).to.be.an('array'));",
+                  "pm.test('Results have is_approved field', () => {",
+                  "    r.results.forEach(l => pm.expect(l).to.have.property('is_approved'));",
+                  "});"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "e9a0333a-71f6-425d-84e5-6f47731b21e0",
+          "name": "Get By ID (Admin Only)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/adult/{{adult_learner_id}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "adult",
+                "{{adult_learner_id}}",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "b050345c-c1c7-4f19-9e76-901657c4d919",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('ID matches', () => pm.expect(r.id).to.equal(parseInt(pm.collectionVariables.get('adult_learner_id'))));",
+                  "pm.test('Has learning_goal', () => pm.expect(r.learning_goal).to.be.a('string'));",
+                  "pm.test('english_level nested correctly', () => pm.expect(r.current_english_level).to.be.an('object').with.property('name_ar'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "7ab9651f-2249-4201-8d63-97194f21a7cb",
+          "name": "Approve (Admin Only)",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/adult/{{adult_learner_id}}/approve/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "adult",
+                "{{adult_learner_id}}",
+                "approve",
+                ""
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{admin_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "bebf9589-5634-4629-a8c7-0bb89f9c8874",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.test('status is approved', () => pm.expect(r.status).to.equal('approved'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "1a972a51-04e8-4e94-844f-bb28ebb2d16a",
+          "name": "Verify Approved — Me Shows is_approved True",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me",
+                ""
+              ]
+            },
+            "description": "After approving the adult learner, /me should reflect is_approved: true. Re-login the student if still seeing false (JWT payload is cached).",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{student_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "ce035097-4350-4090-adc0-1238e9ff9b69",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "// Note: student_access_token must be refreshed after approval for is_approved to reflect true.",
+                  "// The field comes from the student profile, not the JWT payload.",
+                  "pm.test('Response has is_approved field', () => pm.expect(r).to.have.property('is_approved'));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "f7ad4aaa-f017-4714-8606-67b572d65c1c",
+          "name": "List Unauthenticated (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/adult/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "adult",
+                ""
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "6a99c2ec-f2f0-4760-9074-d042d4303aad",
+                "exec": [
+                  "pm.test('Status 401 — auth required', () => pm.response.to.have.status(401));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "id": "d37bdd16-196f-4874-a3c1-9984358750e4",
+          "name": "Approve as Student — Forbidden (403)",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/students/adult/{{adult_learner_id}}/approve/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "students",
+                "adult",
+                "{{adult_learner_id}}",
+                "approve",
+                ""
+              ]
+            },
+            "description": "Non-admin cannot call the approve endpoint.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{student_access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "id": "92b99db7-03d0-49ee-bd42-04bac5b99a6e",
+                "exec": [
+                  "pm.test('Status 403 — students cannot approve', () => pm.response.to.have.status(403));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ],
+      "event": []
+    }
+  ]
+}

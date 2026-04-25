@@ -8,9 +8,10 @@ interface PasswordFieldProps {
   value: string
   onChange: (value: string) => void
   placeholder?: string
+  disabled?: boolean
 }
 
-export function PasswordField({ label, value, onChange, placeholder = '••••••••' }: PasswordFieldProps) {
+export function PasswordField({ label, value, onChange, placeholder = '••••••••', disabled }: PasswordFieldProps) {
   const [show, setShow] = useState(false)
 
   return (
@@ -21,6 +22,7 @@ export function PasswordField({ label, value, onChange, placeholder = '•••
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          disabled={disabled}
           className="pe-20"
         />
         <Button

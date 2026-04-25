@@ -1,24 +1,23 @@
-import { Link } from "react-router-dom";
-import { motion } from "motion/react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Alert } from "@/components/ui/alert";
-import { AuthLogo } from "@/components/auth/AuthLogo";
-import { UserTypeTabs } from "@/components/auth/UserTypeTabs";
-import { PasswordField } from "@/components/auth/PasswordField";
-import { FormField } from "@/components/auth/FormField";
-import { useLoginForm } from "@/hooks/useLoginForm";
+import { Link } from 'react-router-dom'
+import { motion } from 'motion/react'
+import { Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Alert } from '@/components/ui/alert'
+import { AuthLogo } from '@/components/auth/AuthLogo'
+import { UserTypeTabs } from '@/components/auth/UserTypeTabs'
+import { PasswordField } from '@/components/auth/PasswordField'
+import { FormField } from '@/components/auth/FormField'
+import { useLoginForm } from '@/hooks/useLoginForm'
 
-export default function SignInPage() {
+export default function LoginPage() {
   const {
-    userType,
-    setUserType,
-    phone,
-    setPhone,
-    password,
-    setPassword,
+    userType, setUserType,
+    phone, setPhone,
+    password, setPassword,
+    isLoading, fieldError,
     handleSubmit,
-  } = useLoginForm();
+  } = useLoginForm()
 
   return (
     <div
@@ -32,29 +31,19 @@ export default function SignInPage() {
         className="w-full max-w-md relative z-10"
         initial={{ opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: "easeOut" }}
+        transition={{ duration: 0.5, ease: 'easeOut' }}
       >
         <AuthLogo />
 
         <div className="glass-card p-8">
-          <h2 className="text-xl font-bold text-center text-foreground mb-1">
-            تسجيل الدخول
-          </h2>
-          <p className="text-maya/55 text-sm text-center mb-7">
-            أهلاً بك! سجّل دخولك للمتابعة
-          </p>
+          <h2 className="text-xl font-bold text-center text-foreground mb-1">تسجيل الدخول</h2>
+          <p className="text-maya/55 text-sm text-center mb-7">أهلاً بك! سجّل دخولك للمتابعة</p>
 
           <UserTypeTabs value={userType} onChange={setUserType} />
 
-          {userType === "parent" && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-            >
-              <Alert
-                variant="info"
-                className="mb-5 text-center leading-relaxed"
-              >
+          {userType === 'parent' && (
+            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}>
+              <Alert variant="info" className="mb-5 text-center leading-relaxed">
                 يُنشأ حساب ولي الأمر تلقائيًا عند تسجيل الطالب.
                 <br />
                 <span className="text-xs opacity-70">
@@ -74,6 +63,7 @@ export default function SignInPage() {
                 required
                 dir="ltr"
                 className="text-right"
+                disabled={isLoading}
               />
             </FormField>
 
@@ -81,23 +71,35 @@ export default function SignInPage() {
               label="كلمة المرور"
               value={password}
               onChange={setPassword}
+              disabled={isLoading}
             />
+
+            {fieldError && (
+              <Alert variant="destructive" className="text-center text-sm py-2">
+                {fieldError}
+              </Alert>
+            )}
 
             <Button
               type="submit"
               className="w-full h-auto py-3 rounded-xl text-base mt-2"
+              disabled={isLoading}
             >
-              تسجيل الدخول
+              {isLoading ? (
+                <span className="flex items-center justify-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  جارٍ تسجيل الدخول...
+                </span>
+              ) : (
+                'تسجيل الدخول'
+              )}
             </Button>
           </form>
 
-          {userType === "student" && (
+          {userType === 'student' && (
             <p className="text-center text-sm text-maya/55 mt-6">
-              ليس لديك حساب؟{" "}
-              <Link
-                to="/register"
-                className="text-gold-light hover:text-gold font-bold transition-colors"
-              >
+              ليس لديك حساب؟{' '}
+              <Link to="/register" className="text-gold-light hover:text-gold font-bold transition-colors">
                 سجّل الآن
               </Link>
             </p>
@@ -105,11 +107,9 @@ export default function SignInPage() {
         </div>
 
         <p className="text-center text-xs text-maya/30 mt-6">
-          <Link to="/" className="hover:text-maya/60 transition-colors">
-            ← العودة للصفحة الرئيسية
-          </Link>
+          <Link to="/" className="hover:text-maya/60 transition-colors">← العودة للصفحة الرئيسية</Link>
         </p>
       </motion.div>
     </div>
-  );
+  )
 }

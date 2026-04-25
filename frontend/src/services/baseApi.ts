@@ -1,0 +1,67 @@
+import {
+  createApi,
+  fetchBaseQuery,
+  type BaseQueryFn,
+  type FetchArgs,
+  type FetchBaseQueryError,
+} from '@reduxjs/toolkit/query/react'
+import type { RootState } from '@/store'
+import { setCredentials, clearCredentials } from '@/features/auth/authSlice'
+
+const rawBaseQuery = fetchBaseQuery({
+  baseUrl: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000',
+  prepareHeaders: (headers, { getState }) => {
+    const token = (getState() as RootState).auth.token
+    if (token) headers.set('Authorization', `Bearer ${token}`)
+    return headers
+  },
+})
+
+// Prevents multiple simultaneous refresh calls
+let refreshPromise: Promise<void> | null = null
+
+const baseQueryWithReauth: BaseQueryFn<
+  string | FetchArgs,
+  unknown,
+  FetchBaseQueryError
+> = async (args, api, extraOptions) => {
+  let result = await rawBaseQuery(args, api, extraOptions)
+
+  if (result.error?.status === 401) {
+    if (!refreshPromise) {
+      refreshPromise = (async () => {
+        const refreshToken = localStorage.getItem('refreshToken')
+        if (!refreshToken) {
+          api.dispatch(clearCredentials())
+          return
+        }
+        const refreshResult = await rawBaseQuery(
+          { url: '/api/auth/token/refresh/', method: 'POST', body: { refresh: refreshToken } },
+          api,
+          extraOptions,
+        )
+        if (refreshResult.data) {
+          const data = refreshResult.data as { access: string; refresh?: string }
+          api.dispatch(setCredentials({ token: data.access }))
+          if (data.refresh) localStorage.setItem('refreshToken', data.refresh)
+        } else {
+          api.dispatch(clearCredentials())
+          localStorage.removeItem('refreshToken')
+        }
+      })()
+    }
+
+    await refreshPromise
+    refreshPromise = null
+    result = await rawBaseQuery(args, api, extraOptions)
+  }
+
+  return result
+}
+
+export const baseApi = createApi({
+  reducerPath: 'api',
+  baseQuery: baseQueryWithReauth,
+  tagTypes: ['Me'],
+  endpoints: () => ({}),
+})

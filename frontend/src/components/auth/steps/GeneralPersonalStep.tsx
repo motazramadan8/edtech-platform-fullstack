@@ -4,22 +4,17 @@ import { FormField } from '@/components/auth/FormField'
 import { NameFieldsGrid } from '@/components/auth/steps/NameFieldsGrid'
 import type { RegisterFormData, FormUpdater } from '@/types/register'
 
-type StepFields = Pick<
-  RegisterFormData,
-  'firstName' | 'secondName' | 'thirdName' | 'lastName' | 'age' | 'gender'
->
+type StepFields = Pick<RegisterFormData, 'firstName' | 'secondName' | 'thirdName' | 'lastName' | 'age' | 'gender'>
 
-interface GeneralPersonalStepProps {
+interface Props {
   form: StepFields
   upd: FormUpdater
 }
 
-export function GeneralPersonalStep({ form, upd }: GeneralPersonalStepProps) {
+export function GeneralPersonalStep({ form, upd }: Props) {
   return (
     <div className="space-y-4">
-      <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">
-        الاسم الرباعي
-      </p>
+      <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">الاسم الرباعي</p>
       <NameFieldsGrid form={form} upd={upd} />
       <div className="grid grid-cols-2 gap-3">
         <FormField label="السن" required>
@@ -34,12 +29,10 @@ export function GeneralPersonalStep({ form, upd }: GeneralPersonalStepProps) {
         </FormField>
         <FormField label="النوع" required>
           <Select value={form.gender || undefined} onValueChange={(v) => upd('gender', v)}>
-            <SelectTrigger>
-              <SelectValue placeholder="اختر..." />
-            </SelectTrigger>
+            <SelectTrigger><SelectValue placeholder="اختر..." /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="ذكر">ذكر</SelectItem>
-              <SelectItem value="أنثى">أنثى</SelectItem>
+              <SelectItem value="M">ذكر</SelectItem>
+              <SelectItem value="F">أنثى</SelectItem>
             </SelectContent>
           </Select>
         </FormField>

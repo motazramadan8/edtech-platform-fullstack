@@ -1,16 +1,19 @@
-import { Link } from "react-router-dom";
-import { motion, AnimatePresence } from "motion/react";
-import { Button } from "@/components/ui/button";
-import { Alert } from "@/components/ui/alert";
-import { AuthLogo } from "@/components/auth/AuthLogo";
-import { StepIndicator } from "@/components/auth/StepIndicator";
-import { EducationTypeStep } from "@/components/auth/steps/EducationTypeStep";
-import { GeneralPersonalStep } from "@/components/auth/steps/GeneralPersonalStep";
-import { GeneralAcademicStep } from "@/components/auth/steps/GeneralAcademicStep";
-import { GeneralContactStep } from "@/components/auth/steps/GeneralContactStep";
-import { AccountStep } from "@/components/auth/steps/AccountStep";
-import { IntlPersonalStep } from "@/components/auth/steps/IntlPersonalStep";
-import { useRegisterForm } from "@/hooks/useRegisterForm";
+import { Link } from 'react-router-dom'
+import { motion, AnimatePresence } from 'motion/react'
+import { Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Alert } from '@/components/ui/alert'
+import { AuthLogo } from '@/components/auth/AuthLogo'
+import { StepIndicator } from '@/components/auth/StepIndicator'
+import { EducationTypeStep } from '@/components/auth/steps/EducationTypeStep'
+import { GeneralPersonalStep } from '@/components/auth/steps/GeneralPersonalStep'
+import { GeneralAcademicStep } from '@/components/auth/steps/GeneralAcademicStep'
+import { GeneralContactStep } from '@/components/auth/steps/GeneralContactStep'
+import { AccountStep } from '@/components/auth/steps/AccountStep'
+import { IntlPersonalStep } from '@/components/auth/steps/IntlPersonalStep'
+import { AdultPersonalStep } from '@/components/auth/steps/AdultPersonalStep'
+import { AdultLearningStep } from '@/components/auth/steps/AdultLearningStep'
+import { useRegisterForm } from '@/hooks/useRegisterForm'
 
 export default function SignUpPage() {
   const {
@@ -20,41 +23,53 @@ export default function SignUpPage() {
     direction,
     isGeneral,
     isIntl,
+    isAdult,
     isLastStep,
     isNonEgyptian,
     totalSteps,
     labels,
     cardTitle,
     cardSubtitle,
+    choices,
+    choicesLoading,
+    isSubmitting,
     upd,
     goNext,
     goPrev,
     handleSubmit,
     selectEducationType,
-  } = useRegisterForm();
+  } = useRegisterForm()
 
   function renderStep() {
     if (step === 1)
+      return <EducationTypeStep value={form.educationType} onSelect={selectEducationType} />
+
+    if (choicesLoading && step > 1)
       return (
-        <EducationTypeStep
-          value={form.educationType}
-          onSelect={selectEducationType}
-        />
-      );
+        <div className="flex items-center justify-center py-12">
+          <Loader2 className="h-6 w-6 animate-spin text-astral" />
+        </div>
+      )
+
     if (isGeneral) {
-      if (step === 2) return <GeneralPersonalStep form={form} upd={upd} />;
-      if (step === 3) return <GeneralAcademicStep form={form} upd={upd} />;
-      if (step === 4) return <GeneralContactStep form={form} upd={upd} />;
-      if (step === 5)
-        return (
-          <AccountStep form={form} upd={upd} isNonEgyptian={isNonEgyptian} />
-        );
+      if (step === 2) return <GeneralPersonalStep form={form} upd={upd} choices={choices} />
+      if (step === 3) return <GeneralAcademicStep form={form} upd={upd} choices={choices} />
+      if (step === 4) return <GeneralContactStep form={form} upd={upd} choices={choices} />
+      if (step === 5) return <AccountStep form={form} upd={upd} isNonEgyptian={isNonEgyptian} showDocs />
     }
+
     if (isIntl) {
-      if (step === 2) return <IntlPersonalStep form={form} upd={upd} />;
-      if (step === 3) return <AccountStep form={form} upd={upd} />;
+      if (step === 2) return <IntlPersonalStep form={form} upd={upd} choices={choices} />
+      if (step === 3) return <AccountStep form={form} upd={upd} showDocs />
     }
-    return null;
+
+    if (isAdult) {
+      if (step === 2) return <AdultPersonalStep form={form} upd={upd} choices={choices} />
+      if (step === 3) return <AdultLearningStep form={form} upd={upd} choices={choices} />
+      if (step === 4) return <AccountStep form={form} upd={upd} showDocs={false} />
+    }
+
+    return null
   }
 
   return (
@@ -69,20 +84,12 @@ export default function SignUpPage() {
         <AuthLogo size="sm" />
 
         {step > 1 && (
-          <StepIndicator
-            currentStep={step}
-            totalSteps={totalSteps}
-            labels={labels}
-          />
+          <StepIndicator currentStep={step} totalSteps={totalSteps} labels={labels} />
         )}
 
         <div className="glass-card p-6 sm:p-8">
-          <h2 className="text-xl font-bold text-center text-foreground mb-1">
-            {cardTitle}
-          </h2>
-          <p className="text-maya/55 text-sm text-center mb-6">
-            {cardSubtitle}
-          </p>
+          <h2 className="text-xl font-bold text-center text-foreground mb-1">{cardTitle}</h2>
+          <p className="text-maya/55 text-sm text-center mb-6">{cardSubtitle}</p>
 
           <form onSubmit={handleSubmit}>
             <AnimatePresence mode="wait" custom={direction}>
@@ -92,7 +99,7 @@ export default function SignUpPage() {
                 initial={{ opacity: 0, x: direction * 30 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: direction * -30 }}
-                transition={{ duration: 0.22, ease: "easeOut" }}
+                transition={{ duration: 0.22, ease: 'easeOut' }}
               >
                 {renderStep()}
               </motion.div>
@@ -110,6 +117,7 @@ export default function SignUpPage() {
                   type="button"
                   variant="outline"
                   onClick={goPrev}
+                  disabled={isSubmitting}
                   className="flex-1 h-auto py-3 rounded-xl text-sm"
                 >
                   ← السابق
@@ -117,14 +125,23 @@ export default function SignUpPage() {
                 {isLastStep ? (
                   <Button
                     type="submit"
+                    disabled={isSubmitting}
                     className="flex-1 h-auto py-3 rounded-xl text-sm"
                   >
-                    إنشاء الحساب ✓
+                    {isSubmitting ? (
+                      <span className="flex items-center justify-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        جارٍ إنشاء الحساب...
+                      </span>
+                    ) : (
+                      'إنشاء الحساب ✓'
+                    )}
                   </Button>
                 ) : (
                   <Button
                     type="button"
                     onClick={goNext}
+                    disabled={choicesLoading}
                     className="flex-1 h-auto py-3 rounded-xl text-sm"
                   >
                     التالي →
@@ -136,11 +153,8 @@ export default function SignUpPage() {
         </div>
 
         <p className="text-center text-sm text-maya/55 mt-6">
-          لديك حساب بالفعل؟{" "}
-          <Link
-            to="/login"
-            className="text-gold-light hover:text-gold font-bold transition-colors"
-          >
+          لديك حساب بالفعل؟{' '}
+          <Link to="/login" className="text-gold-light hover:text-gold font-bold transition-colors">
             تسجيل الدخول
           </Link>
         </p>
@@ -151,5 +165,5 @@ export default function SignUpPage() {
         </p>
       </div>
     </div>
-  );
+  )
 }

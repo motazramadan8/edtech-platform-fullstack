@@ -1,32 +1,57 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { type RegisterFormData, type FormUpdater, INITIAL_FORM } from '@/types/register'
+import { useGetRegistrationChoicesQuery } from '@/services/settingsApi'
+import {
+  useRegisterSchoolStudentMutation,
+  useRegisterIGStudentMutation,
+  useRegisterAdultLearnerMutation,
+} from '@/services/studentsApi'
+import type { ApiValidationError } from '@/types/api'
 
 const GENERAL_LABELS = ['النظام', 'الاسم', 'الدراسة', 'التواصل', 'الحساب']
-const INTL_LABELS = ['النظام', 'البيانات', 'الحساب']
+const INTL_LABELS    = ['النظام', 'البيانات', 'الحساب']
+const ADULT_LABELS   = ['النظام', 'الشخصية', 'التعلم', 'الحساب']
 
 export function useRegisterForm() {
+  const navigate = useNavigate()
   const [step, setStep] = useState(1)
   const [form, setForm] = useState<RegisterFormData>(INITIAL_FORM)
   const [error, setError] = useState('')
   const [direction, setDirection] = useState(1)
 
-  const isGeneral = form.educationType === 'general'
-  const isIntl = form.educationType === 'international'
-  const totalSteps = isGeneral ? 5 : isIntl ? 3 : 1
-  const isLastStep = isGeneral ? step === 5 : isIntl ? step === 3 : false
-  const isNonEgyptian =
-    form.nationality.trim() !== '' &&
-    form.nationality.trim() !== 'مصري' &&
-    form.nationality.trim() !== 'مصرية'
+  // Fetch all registration choices once — drives all dynamic dropdowns
+  const { data: choices, isLoading: choicesLoading } = useGetRegistrationChoicesQuery()
 
-  const labels = isGeneral ? GENERAL_LABELS : isIntl ? INTL_LABELS : ['النظام']
+  const [registerSchool,  { isLoading: schoolLoading  }] = useRegisterSchoolStudentMutation()
+  const [registerIG,      { isLoading: igLoading      }] = useRegisterIGStudentMutation()
+  const [registerAdult,   { isLoading: adultLoading   }] = useRegisterAdultLearnerMutation()
+
+  const isSubmitting = schoolLoading || igLoading || adultLoading
+
+  const isGeneral = form.educationType === 'general'
+  const isIntl    = form.educationType === 'international'
+  const isAdult   = form.educationType === 'adult'
+
+  const totalSteps = isGeneral ? 5 : isIntl ? 3 : isAdult ? 4 : 1
+  const isLastStep = step === totalSteps && step > 1
+
+  // Determine whether the selected nationality is non-Egyptian
+  const selectedNationality = choices?.nationalities.find(
+    (n) => n.id.toString() === form.nationalityId,
+  )
+  const isNonEgyptian = !!selectedNationality && selectedNationality.name_en !== 'Egyptian'
+
+  const labels = isGeneral ? GENERAL_LABELS : isIntl ? INTL_LABELS : isAdult ? ADULT_LABELS : ['النظام']
 
   const cardTitle =
     step === 1
       ? 'إنشاء حساب جديد'
       : isGeneral
         ? 'التسجيل – الثانوية العامة'
-        : 'التسجيل – كورسات إنترناشيونال'
+        : isIntl
+          ? 'التسجيل – كورسات إنترناشيونال'
+          : 'التسجيل – متعلم بالغ'
 
   const cardSubtitle =
     step === 1 ? 'اختر نوع التسجيل المناسب لك' : `خطوة ${step} من ${totalSteps}`
@@ -38,22 +63,37 @@ export function useRegisterForm() {
 
   function validate(): boolean {
     if (step === 1) return form.educationType !== ''
+
     if (isGeneral) {
       if (step === 2)
         return !!(form.firstName && form.secondName && form.thirdName && form.lastName && form.age && form.gender)
       if (step === 3)
-        return !!(form.nationality && form.governorate && form.grade && form.educationSystem && form.school && form.guardianOccupation)
+        return !!(form.nationalityId && form.governorateId && form.academicGrade && form.educationSystemId && form.schoolName && form.guardianOccupation)
       if (step === 4)
-        return !!(form.personalPhone && form.fatherPhone && form.motherPhone && form.contactDay && form.contactTime)
-      if (step === 5)
-        return !!(form.password && form.confirmPassword && form.password === form.confirmPassword)
+        return !!(form.personalPhone && form.fatherPhone && form.motherPhone && form.contactDay && form.contactTimeId)
+      if (step === 5) {
+        if (!form.birthCertificate || !form.nationalIdCard) return false
+        if (isNonEgyptian && (!form.residencePermit || !form.originalNationalityDoc || !form.passportCopy)) return false
+        return !!(form.confirmPassword)
+      }
     }
+
     if (isIntl) {
       if (step === 2)
-        return !!(form.firstName && form.secondName && form.thirdName && form.lastName && form.nationality && form.age && form.whatsapp)
+        return !!(form.firstName && form.secondName && form.thirdName && form.lastName && form.nationalityId && form.age && form.whatsapp)
       if (step === 3)
-        return !!(form.password && form.confirmPassword && form.password === form.confirmPassword)
+        return !!(form.birthCertificate && form.nationalIdCard && form.confirmPassword)
     }
+
+    if (isAdult) {
+      if (step === 2)
+        return !!(form.firstName && form.lastName && form.age && form.gender && form.nationalityId && form.governorateId)
+      if (step === 3)
+        return !!(form.personalPhone && form.contactDay && form.contactTimeId && form.currentEnglishLevelId && form.learningGoal)
+      if (step === 4)
+        return !!form.confirmPassword
+    }
+
     return true
   }
 
@@ -73,17 +113,31 @@ export function useRegisterForm() {
     setStep((s) => s - 1)
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!validate()) {
       setError('يرجى ملء جميع الحقول المطلوبة')
       return
     }
-    // TODO: connect to backend
-    console.log('Register:', form)
+
+    try {
+      if (isGeneral)  await registerSchool(form).unwrap()
+      else if (isIntl) await registerIG(form).unwrap()
+      else if (isAdult) await registerAdult(form).unwrap()
+
+      navigate('/pending-approval')
+    } catch (err: unknown) {
+      const data = (err as { data?: ApiValidationError })?.data
+      if (data) {
+        const firstField = Object.values(data)[0]
+        setError(Array.isArray(firstField) ? firstField[0] : 'حدث خطأ، يرجى المحاولة مرة أخرى')
+      } else {
+        setError('حدث خطأ في الاتصال، يرجى المحاولة مرة أخرى')
+      }
+    }
   }
 
-  function selectEducationType(type: 'general' | 'international') {
+  function selectEducationType(type: 'general' | 'international' | 'adult') {
     upd('educationType', type)
     setDirection(1)
     setStep(2)
@@ -96,12 +150,16 @@ export function useRegisterForm() {
     direction,
     isGeneral,
     isIntl,
+    isAdult,
     isLastStep,
     isNonEgyptian,
     totalSteps,
     labels,
     cardTitle,
     cardSubtitle,
+    choices,
+    choicesLoading,
+    isSubmitting,
     upd,
     goNext,
     goPrev,

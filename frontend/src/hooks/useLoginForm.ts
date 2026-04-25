@@ -1,15 +1,45 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useAppDispatch } from '@/store/hooks'
+import { setCredentials, setUser } from '@/features/auth/authSlice'
+import { useLoginMutation, useLazyMeQuery } from '@/services/authApi'
 import type { UserRole } from '@/types/index'
+import type { ApiValidationError } from '@/types/api'
 
 export function useLoginForm() {
+  const dispatch = useAppDispatch()
+  const navigate = useNavigate()
   const [userType, setUserType] = useState<UserRole>('student')
   const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
+  const [fieldError, setFieldError] = useState('')
 
-  function handleSubmit(e: React.FormEvent) {
+  const [login, { isLoading }] = useLoginMutation()
+  const [fetchMe] = useLazyMeQuery()
+
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    // TODO: connect to backend
-    console.log({ userType, phone, password })
+    setFieldError('')
+    try {
+      const tokens = await login({ phone_number: phone, password }).unwrap()
+
+      // Persist refresh token, keep access in memory only
+      localStorage.setItem('refreshToken', tokens.refresh)
+      dispatch(setCredentials({ token: tokens.access }))
+
+      // Fetch user profile to get is_approved + student_type
+      const user = await fetchMe().unwrap()
+      dispatch(setUser(user))
+
+      if (user.user_type === 'STUDENT' && user.is_approved === false) {
+        navigate('/pending-approval')
+      } else {
+        navigate('/')
+      }
+    } catch (err: unknown) {
+      const data = (err as { data?: ApiValidationError & { detail?: string } })?.data
+      setFieldError(data?.detail ?? 'رقم الهاتف أو كلمة المرور غير صحيحة')
+    }
   }
 
   return {
@@ -19,6 +49,8 @@ export function useLoginForm() {
     setPhone,
     password,
     setPassword,
+    isLoading,
+    fieldError,
     handleSubmit,
   }
 }

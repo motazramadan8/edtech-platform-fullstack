@@ -4,7 +4,7 @@ import type { EducationType } from '@/types/register'
 
 interface EducationTypeStepProps {
   value: EducationType
-  onSelect: (type: 'general' | 'international') => void
+  onSelect: (type: 'general' | 'international' | 'adult') => void
 }
 
 const OPTIONS = [
@@ -19,6 +19,12 @@ const OPTIONS = [
     icon: '🌍',
     title: 'كورسات إنترناشيونال (IG)',
     desc: 'للطلاب في النظام الدولي',
+  },
+  {
+    type: 'adult' as const,
+    icon: '💼',
+    title: 'تحسين اللغة الإنجليزية – للبالغين',
+    desc: 'للراشدين الراغبين في تحسين مستواهم (١٨+ سنة)',
   },
 ]
 
@@ -38,7 +44,7 @@ export function EducationTypeStep({ value, onSelect }: EducationTypeStepProps) {
             'w-full h-auto p-5 rounded-2xl border-2 text-right hover:scale-[1.01] active:scale-[0.99]',
             value === type
               ? 'border-gold bg-gold/10 hover:bg-gold/10'
-              : 'border-atlantic/40 hover:border-astral/60 bg-atlantic/10 hover:bg-atlantic/20'
+              : 'border-atlantic/40 hover:border-astral/60 bg-atlantic/10 hover:bg-atlantic/20',
           )}
         >
           <div className="flex items-center gap-4">
