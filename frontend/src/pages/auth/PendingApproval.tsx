@@ -1,14 +1,16 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { Clock, CheckCircle2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AuthLogo } from '@/components/auth/AuthLogo'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { useLogoutMutation } from '@/services/authApi'
 import { useAppDispatch } from '@/store/hooks'
 import { clearCredentials } from '@/features/auth/authSlice'
 
 export default function PendingApprovalPage() {
   const dispatch = useAppDispatch()
+  const navigate = useNavigate()
   const [logout] = useLogoutMutation()
 
   async function handleLogout() {
@@ -17,17 +19,27 @@ export default function PendingApprovalPage() {
       await logout({ refresh }).unwrap()
     } finally {
       localStorage.removeItem('refreshToken')
+      localStorage.removeItem('pendingApproval')
       dispatch(clearCredentials())
     }
   }
 
+  function handleCheckStatus() {
+    localStorage.removeItem('pendingApproval')
+    navigate('/login')
+  }
+
   return (
     <div
-      className="min-h-screen bg-chosen-blue grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
+      className="min-h-screen bg-background grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
       dir="rtl"
     >
       <div className="absolute top-1/3 right-1/3 w-[500px] h-[500px] rounded-full bg-astral/5 blur-[140px] pointer-events-none" />
       <div className="absolute bottom-1/4 left-1/4 w-80 h-80 rounded-full bg-gold/5 blur-[100px] pointer-events-none" />
+
+      <div className="absolute top-4 left-4 z-20">
+        <ThemeToggle />
+      </div>
 
       <motion.div
         className="w-full max-w-md relative z-10"
@@ -58,7 +70,7 @@ export default function PendingApprovalPage() {
             تم استلام طلب التسجيل بنجاح. سيقوم فريقنا بمراجعته والتواصل معك في أقرب وقت ممكن.
           </p>
 
-          <div className="bg-atlantic/30 rounded-xl p-4 mb-6 text-right space-y-2">
+          <div className="bg-muted dark:bg-atlantic/30 rounded-xl p-4 mb-6 text-right space-y-2">
             <div className="flex items-start gap-2 text-sm text-maya/70">
               <span className="text-gold mt-0.5">•</span>
               <span>سيتم إرسال إشعار إليك عند تفعيل الحساب</span>
@@ -82,10 +94,10 @@ export default function PendingApprovalPage() {
               تسجيل الخروج
             </Button>
             <Button
-              asChild
               className="flex-1 h-auto py-3 rounded-xl text-sm"
+              onClick={handleCheckStatus}
             >
-              <Link to="/login">تسجيل الدخول</Link>
+              التحقق من الموافقة
             </Button>
           </div>
         </div>

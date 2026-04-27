@@ -1,18 +1,22 @@
 @import "tailwindcss";
 
-/* ── Project design tokens ── */
+/* ── Class-based dark mode ── */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ── Project design tokens (static) ── */
 @theme {
   --color-chosen-blue: #021732;
   --color-atlantic: #194e6b;
   --color-astral: #377ea3;
-  --color-maya: #9ccbe6;
   --color-concrete-white: #f2f2f2;
   --color-gold: #c9922a;
   --color-gold-light: #e8b84b;
 }
 
-/* ── shadcn/ui CSS variable mappings (Tailwind v4) ── */
+/* ── Dynamic tokens + shadcn/ui CSS variable mappings (Tailwind v4) ── */
 @theme inline {
+  /* maya adapts: dark navy in light mode → readable; sky-blue in dark mode → readable */
+  --color-maya: var(--maya);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -37,9 +41,35 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* ── shadcn dark navy theme values ── */
+/* ── Light mode (default) ── */
 :root {
   --radius: 0.5rem;
+  /* maya = brand navy in light mode → high contrast on white backgrounds */
+  --maya: #194e6b;
+  --background: #f0f7ff;
+  --foreground: #021732;
+  --card: #ffffff;
+  --card-foreground: #021732;
+  --popover: #ffffff;
+  --popover-foreground: #021732;
+  --primary: #c9922a;
+  --primary-foreground: #021732;
+  --secondary: #e0eef8;
+  --secondary-foreground: #194e6b;
+  --muted: #e8f3fa;
+  --muted-foreground: #377ea3;
+  --accent: #d4eaf5;
+  --accent-foreground: #194e6b;
+  --destructive: #ef4444;
+  --border: #c0dced;
+  --input: #e8f3fa;
+  --ring: #377ea3;
+}
+
+/* ── Dark mode ── */
+.dark {
+  /* maya = sky blue in dark mode → high contrast on dark backgrounds */
+  --maya: #9ccbe6;
   --background: #021732;
   --foreground: #f2f2f2;
   --card: #0d2543;
@@ -61,6 +91,7 @@
 }
 
 :root {
+  /* GooeyNav particle colors — always dark-themed, used inside .dark landing container */
   --color-1: #9ccbe6;
   --color-2: #377ea3;
   --color-3: #194e6b;
@@ -79,8 +110,8 @@ html {
 
 body {
   margin: 0;
-  background-color: #021732;
-  color: #f2f2f2;
+  background-color: var(--background);
+  color: var(--foreground);
   font-family:
     "Noto Sans Arabic",
     system-ui,
@@ -88,20 +119,22 @@ body {
     sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
+/* ── Scrollbar ── */
 ::-webkit-scrollbar {
   width: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: #021732;
+  background: var(--background);
 }
 ::-webkit-scrollbar-thumb {
-  background: #194e6b;
+  background: var(--border);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #377ea3;
+  background: var(--muted-foreground);
 }
 
 #root {
@@ -144,18 +177,32 @@ body {
 
 /* ── Glass card ── */
 .glass-card {
-  background: rgba(15, 35, 60, 0.6);
+  background: rgba(255, 255, 255, 0.88);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(156, 203, 230, 0.1);
+  border: 1px solid rgba(55, 126, 163, 0.2);
   border-radius: 1.5rem;
+  box-shadow: 0 4px 32px rgba(2, 23, 50, 0.08);
   transition:
     border-color 0.3s ease,
+    box-shadow 0.3s ease,
     transform 0.3s ease;
 }
 
 .glass-card:hover {
+  border-color: rgba(201, 146, 42, 0.35);
+  box-shadow: 0 8px 40px rgba(2, 23, 50, 0.12);
+}
+
+.dark .glass-card {
+  background: rgba(15, 35, 60, 0.6);
+  border: 1px solid rgba(156, 203, 230, 0.1);
+  box-shadow: none;
+}
+
+.dark .glass-card:hover {
   border-color: rgba(201, 146, 42, 0.3);
+  box-shadow: none;
 }
 
 /* ── Gold divider ── */
@@ -204,12 +251,22 @@ body {
 }
 
 .btn-outline {
-  border: 1.5px solid rgba(156, 203, 230, 0.35);
-  color: #9ccbe6;
+  border: 1.5px solid rgba(55, 126, 163, 0.4);
+  color: #194e6b;
   border-radius: 100px;
   transition: all 0.3s ease;
 }
 .btn-outline:hover {
+  border-color: rgba(201, 146, 42, 0.5);
+  color: #c9922a;
+  background: rgba(201, 146, 42, 0.06);
+}
+
+.dark .btn-outline {
+  border-color: rgba(156, 203, 230, 0.35);
+  color: #9ccbe6;
+}
+.dark .btn-outline:hover {
   border-color: rgba(201, 146, 42, 0.5);
   color: #e8b84b;
   background: rgba(201, 146, 42, 0.06);
@@ -218,9 +275,15 @@ body {
 /* ── Grid pattern ── */
 .grid-pattern {
   background-image:
+    linear-gradient(rgba(55, 126, 163, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(55, 126, 163, 0.07) 1px, transparent 1px);
+  background-size: 60px 60px;
+}
+
+.dark .grid-pattern {
+  background-image:
     linear-gradient(rgba(156, 203, 230, 0.03) 1px, transparent 1px),
     linear-gradient(90deg, rgba(156, 203, 230, 0.03) 1px, transparent 1px);
-  background-size: 60px 60px;
 }
 
 /* ── Animations ── */

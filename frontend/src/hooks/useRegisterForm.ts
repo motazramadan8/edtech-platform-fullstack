@@ -125,6 +125,7 @@ export function useRegisterForm() {
       else if (isIntl) await registerIG(form).unwrap()
       else if (isAdult) await registerAdult(form).unwrap()
 
+      localStorage.setItem('pendingApproval', 'true')
       navigate('/pending-approval')
     } catch (err: unknown) {
       const data = (err as { data?: ApiValidationError })?.data

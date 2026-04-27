@@ -32,8 +32,10 @@ export function useLoginForm() {
       dispatch(setUser(user))
 
       if (user.user_type === 'STUDENT' && user.is_approved === false) {
+        localStorage.setItem('pendingApproval', 'true')
         navigate('/pending-approval')
       } else {
+        localStorage.removeItem('pendingApproval')
         navigate('/')
       }
     } catch (err: unknown) {

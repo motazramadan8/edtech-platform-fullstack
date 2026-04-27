@@ -22,7 +22,7 @@ const NewYearSection = lazy(
 
 export default function LandingPage() {
   return (
-    <div className="bg-chosen-blue min-h-screen" dir="rtl">
+    <div className="dark bg-chosen-blue min-h-screen" dir="rtl">
       <NewYearModal />
       <Navbar />
       <HeroSection />

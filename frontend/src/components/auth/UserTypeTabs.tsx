@@ -9,7 +9,7 @@ interface UserTypeTabsProps {
 
 export function UserTypeTabs({ value, onChange }: UserTypeTabsProps) {
   return (
-    <div className="flex rounded-xl overflow-hidden border border-atlantic/50 mb-6 p-1 bg-chosen-blue/60 gap-1">
+    <div className="flex rounded-xl overflow-hidden border border-border dark:border-atlantic/50 mb-6 p-1 bg-foreground/5 dark:bg-chosen-blue/60 gap-1">
       {(['student', 'parent'] as const).map((type) => (
         <Button
           key={type}

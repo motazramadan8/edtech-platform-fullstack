@@ -13,6 +13,7 @@ import { AccountStep } from '@/components/auth/steps/AccountStep'
 import { IntlPersonalStep } from '@/components/auth/steps/IntlPersonalStep'
 import { AdultPersonalStep } from '@/components/auth/steps/AdultPersonalStep'
 import { AdultLearningStep } from '@/components/auth/steps/AdultLearningStep'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { useRegisterForm } from '@/hooks/useRegisterForm'
 
 export default function SignUpPage() {
@@ -74,11 +75,15 @@ export default function SignUpPage() {
 
   return (
     <div
-      className="min-h-screen bg-chosen-blue grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
+      className="min-h-screen bg-background grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
       dir="rtl"
     >
       <div className="absolute top-1/3 right-1/4 w-[500px] h-[500px] rounded-full bg-astral/5 blur-[140px] pointer-events-none" />
       <div className="absolute bottom-1/4 left-1/3 w-80 h-80 rounded-full bg-gold/5 blur-[100px] pointer-events-none" />
+
+      <div className="absolute top-4 left-4 z-20">
+        <ThemeToggle />
+      </div>
 
       <div className="w-full max-w-lg relative z-10">
         <AuthLogo size="sm" />
@@ -120,7 +125,7 @@ export default function SignUpPage() {
                   disabled={isSubmitting}
                   className="flex-1 h-auto py-3 rounded-xl text-sm"
                 >
-                  ← السابق
+                  → السابق
                 </Button>
                 {isLastStep ? (
                   <Button
@@ -144,7 +149,7 @@ export default function SignUpPage() {
                     disabled={choicesLoading}
                     className="flex-1 h-auto py-3 rounded-xl text-sm"
                   >
-                    التالي →
+                    التالي ←
                   </Button>
                 )}
               </div>

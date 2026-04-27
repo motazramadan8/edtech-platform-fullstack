@@ -23,7 +23,7 @@ export function StepIndicator({ currentStep, totalSteps, labels }: StepIndicator
                     ? 'bg-linear-to-br from-gold to-gold-light text-chosen-blue'
                     : isActive
                       ? 'bg-linear-to-br from-astral to-maya text-chosen-blue ring-2 ring-maya/30'
-                      : 'bg-atlantic/30 text-maya/35 border border-atlantic/40'
+                      : 'bg-muted dark:bg-atlantic/30 text-foreground/40 dark:text-maya/35 border border-border dark:border-atlantic/40'
                 )}
               >
                 {isDone ? '✓' : step}
@@ -31,7 +31,7 @@ export function StepIndicator({ currentStep, totalSteps, labels }: StepIndicator
               <span
                 className={cn(
                   'text-[10px] mt-1 text-center w-14 leading-tight',
-                  isActive ? 'text-maya' : isDone ? 'text-gold-light/65' : 'text-maya/30'
+                  isActive ? 'text-muted-foreground dark:text-maya' : isDone ? 'text-gold-light/65' : 'text-muted-foreground/60 dark:text-maya/30'
                 )}
               >
                 {labels[i]}
@@ -41,7 +41,7 @@ export function StepIndicator({ currentStep, totalSteps, labels }: StepIndicator
               <div
                 className={cn(
                   'w-6 sm:w-10 h-px mt-4 mx-0.5 shrink-0 transition-all duration-300',
-                  isDone ? 'bg-linear-to-r from-gold-light to-gold' : 'bg-atlantic/30'
+                  isDone ? 'bg-linear-to-r from-gold-light to-gold' : 'bg-border dark:bg-atlantic/30'
                 )}
               />
             )}

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import GooeyNav from "../reactbits/GooeyNav/GooeyNav";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/ThemeToggle";
 
 const navItems = [
   { label: "الرئيسية", href: "#hero" },
@@ -46,6 +47,7 @@ export default function Navbar() {
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <ThemeToggle />
           <a
             href="/login"
             className="text-[#9CCBE6]/70 hover:text-[#9CCBE6] transition-colors text-sm font-medium hidden md:block"

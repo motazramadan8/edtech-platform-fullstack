@@ -8,6 +8,7 @@ import { AuthLogo } from '@/components/auth/AuthLogo'
 import { UserTypeTabs } from '@/components/auth/UserTypeTabs'
 import { PasswordField } from '@/components/auth/PasswordField'
 import { FormField } from '@/components/auth/FormField'
+import { ThemeToggle } from '@/components/ThemeToggle'
 import { useLoginForm } from '@/hooks/useLoginForm'
 
 export default function LoginPage() {
@@ -21,11 +22,15 @@ export default function LoginPage() {
 
   return (
     <div
-      className="min-h-screen bg-chosen-blue grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
+      className="min-h-screen bg-background grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
       dir="rtl"
     >
       <div className="absolute top-1/3 right-1/3 w-[500px] h-[500px] rounded-full bg-astral/5 blur-[140px] pointer-events-none" />
       <div className="absolute bottom-1/4 left-1/4 w-80 h-80 rounded-full bg-gold/5 blur-[100px] pointer-events-none" />
+
+      <div className="absolute top-4 left-4 z-20">
+        <ThemeToggle />
+      </div>
 
       <motion.div
         className="w-full max-w-md relative z-10"
