@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+import { Navigate } from "react-router-dom";
 import Navbar from "@/components/landing/Navbar";
 import HeroSection from "@/components/landing/HeroSection";
 import SkillsSection from "@/components/landing/SkillsSection";
@@ -21,6 +22,11 @@ const NewYearSection = lazy(
 );
 
 export default function LandingPage() {
+  const hasSession = !!localStorage.getItem('refreshToken')
+  const isPending = localStorage.getItem('pendingApproval') === 'true'
+
+  if (hasSession && !isPending) return <Navigate to="/dashboard" replace />
+
   return (
     <div className="dark bg-chosen-blue min-h-screen" dir="rtl">
       <NewYearModal />

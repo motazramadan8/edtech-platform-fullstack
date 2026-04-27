@@ -1,0 +1,122 @@
+import { useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
+import { LayoutGrid, BookOpen, User, ChevronLeft, ChevronRight } from 'lucide-react'
+
+const NAV = [
+  { icon: LayoutGrid, label: 'الرئيسية', to: '/dashboard' },
+  { icon: BookOpen, label: 'الكورسات', to: '/courses' },
+  { icon: User, label: 'حسابي', to: '/account' },
+]
+
+export function DashboardSidebar() {
+  const location = useLocation()
+  const [collapsed, setCollapsed] = useState(false)
+
+  function isActive(to: string) {
+    if (to === '/dashboard') return location.pathname === '/dashboard'
+    return location.pathname.startsWith(to)
+  }
+
+  return (
+    <aside
+      className={`
+        relative flex-shrink-0 flex flex-col
+        bg-chosen-blue border-l border-white/5
+        transition-[width] duration-300 ease-in-out overflow-hidden
+        ${collapsed ? 'w-[72px]' : 'w-60'}
+      `}
+    >
+      {/* Subtle top accent line */}
+      <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-gold/40 to-transparent" />
+
+      {/* Collapse toggle */}
+      <button
+        onClick={() => setCollapsed((v) => !v)}
+        aria-label={collapsed ? 'توسيع القائمة' : 'طي القائمة'}
+        className="absolute -left-3 top-6 z-20 w-6 h-6 rounded-full border border-white/10 bg-atlantic flex items-center justify-center shadow-lg hover:bg-astral/50 transition-colors duration-200 cursor-pointer"
+      >
+        {collapsed
+          ? <ChevronLeft className="w-3 h-3 text-concrete-white/60" />
+          : <ChevronRight className="w-3 h-3 text-concrete-white/60" />
+        }
+      </button>
+
+      {/* Logo area */}
+      <div
+        className={`flex items-center gap-3 border-b border-white/5 flex-shrink-0 ${
+          collapsed ? 'justify-center px-3 py-5' : 'px-5 py-5'
+        }`}
+      >
+        {/* Badge icon — always visible */}
+        <div className="flex-shrink-0 w-9 h-9 rounded-xl overflow-hidden ring-2 ring-gold/20 shadow-md">
+          <img
+            src="/logo-dark.svg"
+            alt="Captain English"
+            className="w-full h-full object-cover"
+            style={{ objectPosition: '50% 30%' }}
+          />
+        </div>
+
+        {/* Brand name — hidden when collapsed */}
+        {!collapsed && (
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-concrete-white leading-tight tracking-wide">
+              Captain
+            </p>
+            <p className="text-sm font-bold text-gold leading-tight tracking-wide">
+              English
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Navigation */}
+      <nav className="flex flex-col gap-1 p-3 flex-1 mt-2">
+        {collapsed && (
+          <div className="w-full h-px bg-white/5 mb-2" />
+        )}
+
+        {NAV.map(({ icon: Icon, label, to }) => {
+          const active = isActive(to)
+          return (
+            <Link
+              key={to}
+              to={to}
+              title={collapsed ? label : undefined}
+              className={`
+                flex items-center gap-3 rounded-xl text-sm font-medium
+                transition-all duration-200 cursor-pointer group
+                ${collapsed ? 'justify-center px-2 py-3' : 'px-4 py-3'}
+                ${active
+                  ? 'bg-gold text-chosen-blue shadow-md'
+                  : 'text-concrete-white/50 hover:bg-white/5 hover:text-concrete-white'
+                }
+              `}
+            >
+              <Icon
+                className={`flex-shrink-0 transition-transform duration-200 ${active ? '' : 'group-hover:scale-110'}`}
+                style={{ width: 18, height: 18 }}
+              />
+              {!collapsed && (
+                <span className="whitespace-nowrap">{label}</span>
+              )}
+              {/* Active indicator dot when collapsed */}
+              {collapsed && active && (
+                <span className="sr-only">{label}</span>
+              )}
+            </Link>
+          )
+        })}
+      </nav>
+
+      {/* Footer */}
+      {!collapsed && (
+        <div className="p-4 border-t border-white/5">
+          <p className="text-[10px] text-concrete-white/20 text-center tracking-widest uppercase">
+            © 2026 Captain English
+          </p>
+        </div>
+      )}
+    </aside>
+  )
+}

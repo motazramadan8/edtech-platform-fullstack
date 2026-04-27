@@ -1,0 +1,195 @@
+import { CheckCircle, Bookmark, Zap, BookOpen, TrendingUp } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
+import { CourseCard } from '@/components/dashboard/CourseCard'
+import { useGetCoursesQuery } from '@/services/coursesApi'
+
+// ── Stat card ──────────────────────────────────────────────────────────────────
+function StatCard({
+  value,
+  label,
+  icon: Icon,
+}: {
+  value: number | string
+  label: string
+  icon: React.ElementType
+}) {
+  return (
+    <div className="relative flex flex-col justify-between p-5 rounded-2xl bg-atlantic overflow-hidden min-h-[110px] shadow-md shadow-atlantic/30 cursor-default select-none group">
+      {/* Subtle glow ring */}
+      <div className="absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/10" />
+
+      {/* Top row: label left, value right */}
+      <div className="flex items-start justify-between gap-2">
+        <div className="w-10 h-10 rounded-xl bg-chosen-blue/50 flex items-center justify-center flex-shrink-0">
+          <Icon className="w-5 h-5 text-gold-light" />
+        </div>
+        <span className="text-4xl font-bold text-gold-light leading-none tabular-nums">
+          {value}
+        </span>
+      </div>
+
+      {/* Label */}
+      <p className="text-sm text-concrete-white/75 mt-3 font-medium">{label}</p>
+
+      {/* Decorative arc */}
+      <div className="absolute -bottom-4 -left-4 w-20 h-20 rounded-full bg-white/[0.04]" />
+    </div>
+  )
+}
+
+// ── Progress widget ────────────────────────────────────────────────────────────
+function ProgressWidget() {
+  const pct = 0
+  return (
+    <div className="h-full rounded-2xl border border-border bg-card p-6 flex flex-col items-center justify-center gap-4 shadow-sm">
+      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">تقدمك</p>
+
+      {/* Circular progress */}
+      <div className="relative w-28 h-28">
+        <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="42" fill="none" stroke="currentColor" strokeWidth="10" className="text-accent" />
+          <circle
+            cx="50" cy="50" r="42" fill="none"
+            stroke="currentColor" strokeWidth="10"
+            strokeLinecap="round"
+            strokeDasharray={`${2 * Math.PI * 42}`}
+            strokeDashoffset={`${2 * Math.PI * 42 * (1 - pct / 100)}`}
+            className="text-gold transition-all duration-700"
+          />
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span className="text-2xl font-bold text-gold">{pct}%</span>
+        </div>
+      </div>
+
+      <p className="text-xs text-muted-foreground text-center leading-relaxed max-w-[160px]">
+        مقياس لكمية الدروس السابقة والمنتهية في كورساتك الحالية
+      </p>
+    </div>
+  )
+}
+
+// ── Activity chart ─────────────────────────────────────────────────────────────
+function ActivityChart() {
+  const days = ['الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد']
+  const thisWeek = [0, 0, 0, 0, 0, 0, 0]
+  const lastWeek = [0, 0, 0, 0, 0, 0, 0]
+  const maxVal = Math.max(...thisWeek, ...lastWeek, 1)
+
+  return (
+    <div className="h-full rounded-2xl border border-border bg-card p-5 flex flex-col gap-4 shadow-sm">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <p className="text-sm font-bold text-foreground">نشاطك التعليمي</p>
+        <div className="flex items-center gap-4 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-astral inline-block" />
+            هذا الأسبوع
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-gold inline-block" />
+            الأسبوع الماضي
+          </span>
+        </div>
+      </div>
+
+      {/* Bar chart */}
+      <div className="flex items-end justify-between gap-1.5 flex-1 pb-1 min-h-[80px]">
+        {days.map((day, i) => {
+          const thisH = thisWeek[i] === 0 ? 3 : (thisWeek[i] / maxVal) * 100
+          const lastH = lastWeek[i] === 0 ? 3 : (lastWeek[i] / maxVal) * 100
+          return (
+            <div key={day} className="flex flex-col items-center gap-1 flex-1 group">
+              <div className="w-full flex gap-0.5 items-end h-20">
+                <div
+                  className="flex-1 rounded-t-sm bg-astral/30 group-hover:bg-astral/60 transition-colors"
+                  style={{ height: `${thisH}%`, minHeight: 3 }}
+                />
+                <div
+                  className="flex-1 rounded-t-sm bg-gold/30 group-hover:bg-gold/60 transition-colors"
+                  style={{ height: `${lastH}%`, minHeight: 3 }}
+                />
+              </div>
+              <span className="text-[9px] text-muted-foreground whitespace-nowrap leading-none">{day}</span>
+            </div>
+          )
+        })}
+      </div>
+
+      <p className="text-xs text-muted-foreground text-center pb-1">
+        ابدأ أول كورس علشان نقدر نعرضلك بيانات نشاطك التعليمي بشكل دقيق
+      </p>
+    </div>
+  )
+}
+
+// ── Dashboard page ─────────────────────────────────────────────────────────────
+export default function Dashboard() {
+  const { data, isLoading, isError } = useGetCoursesQuery()
+  const courseCount = data?.results.length ?? 0
+  const preview = data?.results.slice(0, 3) ?? []
+
+  return (
+    <DashboardLayout>
+      {/* Stats row */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+        <StatCard value={0} label="كورسات مكتملة" icon={CheckCircle} />
+        <StatCard value={courseCount} label="كورساتك الحالية" icon={Zap} />
+        <StatCard value={0} label="الفيديوهات المحفوظة" icon={Bookmark} />
+      </div>
+
+      {/* Progress + Activity */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8" style={{ minHeight: 220 }}>
+        <ProgressWidget />
+        <div className="lg:col-span-2">
+          <ActivityChart />
+        </div>
+      </div>
+
+      {/* Courses section header */}
+      <div className="flex items-center justify-between mb-5">
+        <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+          <TrendingUp className="w-4 h-4 text-gold" />
+          الكورسات المقترحة
+        </h2>
+        <Link
+          to="/courses"
+          className="text-xs text-gold hover:text-gold-light transition-colors font-medium flex items-center gap-1 cursor-pointer"
+        >
+          عرض الكل
+        </Link>
+      </div>
+
+      {isLoading && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="h-64 rounded-2xl bg-accent animate-pulse" />
+          ))}
+        </div>
+      )}
+
+      {isError && (
+        <div className="flex flex-col items-center justify-center py-16 text-muted-foreground border border-dashed border-border rounded-2xl">
+          <BookOpen className="w-10 h-10 mb-3 opacity-30" />
+          <p className="text-sm">حدث خطأ في تحميل الكورسات. حاول مجدداً.</p>
+        </div>
+      )}
+
+      {data && data.results.length === 0 && (
+        <div className="flex flex-col items-center justify-center py-16 text-muted-foreground border border-dashed border-border rounded-2xl">
+          <BookOpen className="w-10 h-10 mb-3 opacity-40" />
+          <p className="font-medium">لا توجد كورسات متاحة حالياً</p>
+          <p className="text-xs mt-1">تابعنا لمعرفة الكورسات الجديدة</p>
+        </div>
+      )}
+
+      {preview.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {preview.map((course) => (
+            <CourseCard key={course.id} course={course} />
+          ))}
+        </div>
+      )}
+    </DashboardLayout>
+  )
+}

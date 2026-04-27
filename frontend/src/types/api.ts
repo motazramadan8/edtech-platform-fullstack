@@ -65,3 +65,112 @@ export interface StudentRegistrationResponse {
 export interface ApiValidationError {
   [field: string]: string[]
 }
+
+// ── Courses API ────────────────────────────────────────────────────────────────
+
+export type AssessmentType = 'EXAM' | 'QUIZ'
+export type QuestionType = 'CHOICES' | 'REWRITE' | 'TRUE_FALSE' | 'MULTI_CHOICES'
+
+export interface EducationSystemRef {
+  id: number
+  name_ar: string
+  name_en: string
+}
+
+export interface QuestionChoice {
+  id: number
+  text: string
+  is_correct: boolean
+  order: number
+}
+
+export interface Question {
+  id: number
+  question_type: QuestionType
+  text: string
+  image: string | null
+  order: number
+  max_selections: number | null
+  choices: QuestionChoice[]
+}
+
+export interface AssessmentList {
+  id: number
+  title: string
+  assessment_type: AssessmentType
+  time_limit: number | null
+  order: number
+  question_count: number
+}
+
+export interface Assessment extends AssessmentList {
+  description: string
+  questions: Question[]
+}
+
+export interface Lecture {
+  id: number
+  title: string
+  description: string
+  video_url: string
+  video_file: string | null
+  duration: number | null
+  order: number
+}
+
+export interface Document {
+  id: number
+  title: string
+  description: string
+  file: string
+  order: number
+}
+
+export interface CourseModule {
+  id: number
+  title: string
+  description: string
+  order: number
+  lecture_count: number
+  document_count: number
+  assessment_count: number
+  lectures: Lecture[]
+  documents: Document[]
+  assessments: AssessmentList[]
+  children: CourseModule[]
+}
+
+export interface CourseModuleSummary {
+  id: number
+  title: string
+  description: string
+  order: number
+  lecture_count: number
+  document_count: number
+  assessment_count: number
+}
+
+export interface CourseList {
+  id: number
+  title: string
+  description: string
+  thumbnail: string | null
+  is_for_all_systems: boolean
+  education_systems: EducationSystemRef[]
+  english_level: number | null
+  english_level_name: string | null
+  order: number
+  module_count: number
+}
+
+export interface Course extends CourseList {
+  modules: CourseModuleSummary[]
+  created_at: string
+}
+
+export interface PaginatedResponse<T> {
+  count: number
+  next: string | null
+  previous: string | null
+  results: T[]
+}

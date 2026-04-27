@@ -36,7 +36,7 @@ export function useLoginForm() {
         navigate('/pending-approval')
       } else {
         localStorage.removeItem('pendingApproval')
-        navigate('/')
+        navigate('/dashboard')
       }
     } catch (err: unknown) {
       const data = (err as { data?: ApiValidationError & { detail?: string } })?.data

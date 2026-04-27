@@ -1,10 +1,16 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import LandingPage from '@/pages/landing/LandingPage'
-import Login from '@/pages/auth/Login'
-import Register from '@/pages/auth/Register'
-import PendingApproval from '@/pages/auth/PendingApproval'
-import PageNotFound from '@/pages/layout/PageNotFound'
-import { PendingGuard } from '@/components/auth/PendingGuard'
+import { BrowserRouter, Routes, Route } from "react-router-dom";
+import LandingPage from "@/pages/landing/LandingPage";
+import Login from "@/pages/auth/Login";
+import Register from "@/pages/auth/Register";
+import PendingApproval from "@/pages/auth/PendingApproval";
+import Dashboard from "@/pages/dashboard/Dashboard";
+import CoursesPage from "@/pages/dashboard/CoursesPage";
+import CourseDetail from "@/pages/dashboard/CourseDetail";
+import LecturePage from "@/pages/dashboard/LecturePage";
+import AssessmentPage from "@/pages/dashboard/AssessmentPage";
+import PageNotFound from "@/pages/layout/PageNotFound";
+import { PendingGuard } from "@/components/auth/PendingGuard";
+import { AuthGuard } from "@/components/auth/AuthGuard";
 
 export default function Router() {
   return (
@@ -28,8 +34,50 @@ export default function Router() {
           }
         />
         <Route path="/pending-approval" element={<PendingApproval />} />
+
+        <Route
+          path="/dashboard"
+          element={
+            <AuthGuard>
+              <Dashboard />
+            </AuthGuard>
+          }
+        />
+        <Route
+          path="/courses"
+          element={
+            <AuthGuard>
+              <CoursesPage />
+            </AuthGuard>
+          }
+        />
+        <Route
+          path="/courses/:courseId"
+          element={
+            <AuthGuard>
+              <CourseDetail />
+            </AuthGuard>
+          }
+        />
+        <Route
+          path="/courses/:courseId/lectures/:lectureId"
+          element={
+            <AuthGuard>
+              <LecturePage />
+            </AuthGuard>
+          }
+        />
+        <Route
+          path="/courses/:courseId/assessments/:assessmentId"
+          element={
+            <AuthGuard>
+              <AssessmentPage />
+            </AuthGuard>
+          }
+        />
+
         <Route path="*" element={<PageNotFound />} />
       </Routes>
     </BrowserRouter>
-  )
+  );
 }

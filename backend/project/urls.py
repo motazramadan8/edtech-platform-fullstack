@@ -8,6 +8,7 @@ urlpatterns = [
     path('api/auth/', include('accounts.urls')),
     path('api/students/', include('students.urls')),
     path('api/settings/', include('settings_app.urls')),
+    path('api/courses/', include('courses.urls')),
 ]
 
 if settings.DEBUG:
