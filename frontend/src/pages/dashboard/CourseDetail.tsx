@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
   BookOpen, Video, FileText, ClipboardList,
-  ChevronDown, ChevronUp, Clock, Layers, ArrowRight, Play, Download,
+  ChevronDown, ChevronUp, Clock, Layers, ArrowRight, Play,
 } from 'lucide-react'
 import { useGetCourseQuery, useGetCourseModulesQuery } from '@/services/coursesApi'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
@@ -202,12 +202,10 @@ function ModuleNode({ module, depth = 0, defaultOpen = false, courseId }: {
                   icon={FileText}
                   color="bg-gold/10 text-gold"
                   label={doc.title}
-                  href={doc.file ? `${API_URL}${doc.file}` : undefined}
+                  to={`/courses/${courseId}/documents/${doc.id}`}
                   meta={
                     doc.file
-                      ? <span className="text-xs font-semibold text-astral bg-astral/10 px-2.5 py-0.5 rounded-md flex items-center gap-1">
-                          <Download className="w-3 h-3" /> تحميل
-                        </span>
+                      ? <span className="text-xs font-semibold text-gold bg-gold/10 px-2.5 py-0.5 rounded-md">عرض</span>
                       : <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-md">غير متاح</span>
                   }
                 />

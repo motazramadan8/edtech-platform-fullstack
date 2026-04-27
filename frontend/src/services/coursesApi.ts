@@ -4,6 +4,7 @@ import type {
   CourseList,
   CourseModule,
   Lecture,
+  Document,
   Assessment,
   PaginatedResponse,
 } from "@/types/api";
@@ -30,6 +31,10 @@ export const coursesApi = baseApi.injectEndpoints({
     >({
       query: ({ courseId, moduleId }) =>
         `/api/courses/${courseId}/modules/${moduleId}/`,
+    }),
+    getDocument: builder.query<Document, { courseId: number; documentId: number }>({
+      query: ({ courseId, documentId }) =>
+        `/api/courses/${courseId}/documents/${documentId}/`,
     }),
     getLecture: builder.query<Lecture, { courseId: number; lectureId: number }>(
       {
@@ -59,6 +64,7 @@ export const {
   useGetCourseQuery,
   useGetCourseModulesQuery,
   useGetCourseModuleQuery,
+  useGetDocumentQuery,
   useGetLectureQuery,
   useGetAssessmentDirectQuery,
   useGetAssessmentQuery,
