@@ -12,6 +12,7 @@ export function DashboardHeader() {
     dispatch(clearCredentials())
     localStorage.removeItem('refreshToken')
     localStorage.removeItem('pendingApproval')
+    localStorage.removeItem('userType')
   }
 
   const phone = user?.phone_number ?? ''

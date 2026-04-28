@@ -4,6 +4,7 @@ from .views import (
     CourseViewSet, CourseModuleViewSet,
     AssessmentDetailViewSet, LectureDetailViewSet,
     DocumentDetailViewSet, CourseAssessmentViewSet,
+    SubmitAssessmentView,
 )
 
 router = DefaultRouter()
@@ -18,4 +19,5 @@ urlpatterns = router.urls + [
     path('<int:course_pk>/lectures/<int:pk>/', LectureDetailViewSet.as_view({'get': 'retrieve'}), name='course-lecture-detail'),
     path('<int:course_pk>/documents/<int:pk>/', DocumentDetailViewSet.as_view({'get': 'retrieve'}), name='course-document-detail'),
     path('<int:course_pk>/assessments/<int:pk>/', CourseAssessmentViewSet.as_view({'get': 'retrieve'}), name='course-assessment-detail'),
+    path('<int:course_pk>/assessments/<int:pk>/submit/', SubmitAssessmentView.as_view(), name='course-assessment-submit'),
 ]

@@ -4,7 +4,7 @@ import {
   ArrowRight, Clock, ClipboardList, CheckCircle, XCircle,
   ChevronLeft, ChevronRight, AlertCircle, BookOpen, Bookmark, BookmarkCheck,
 } from "lucide-react";
-import { useGetAssessmentDirectQuery, useGetCourseQuery } from "@/services/coursesApi";
+import { useGetAssessmentDirectQuery, useGetCourseQuery, useSubmitAssessmentMutation } from "@/services/coursesApi";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import type { Question } from "@/types/api";
 
@@ -563,12 +563,14 @@ export default function AssessmentPage() {
 
   const { data: course } = useGetCourseQuery(cId);
   const { data: assessment, isLoading, isError } = useGetAssessmentDirectQuery({ courseId: cId, assessmentId: aId });
+  const [submitAssessment] = useSubmitAssessmentMutation();
 
   const [phase, setPhase] = useState<Phase>("start");
   const [answers, setAnswers] = useState<Record<number, Answer>>({});
   const [marked, setMarked] = useState<Record<number, boolean>>({});
   const [currentIdx, setCurrentIdx] = useState(0);
   const [submitError, setSubmitError] = useState<number[] | null>(null);
+  const [startTime, setStartTime] = useState<number>(0);
 
   const timeLimitSeconds = assessment?.time_limit ? assessment.time_limit * 60 : null;
   const { left: timeLeft, fmt: timerFmt, expired } = useTimer(
@@ -579,7 +581,14 @@ export default function AssessmentPage() {
   const handleSubmit = useCallback(() => {
     setSubmitError(null);
     setPhase("submitted");
-  }, []);
+    // Save to backend (fire-and-forget — UI already shows client-side results)
+    const duration = Math.round((Date.now() - startTime) / 1000);
+    const payload: Record<number, { selected_choice_ids: number[]; text_answer: string }> = {};
+    for (const [qid, ans] of Object.entries(answers)) {
+      payload[Number(qid)] = { selected_choice_ids: ans.selectedIds, text_answer: ans.text };
+    }
+    submitAssessment({ courseId: cId, assessmentId: aId, duration_seconds: duration, answers: payload });
+  }, [startTime, answers, submitAssessment, cId, aId]);
 
   // Timer expiry force-submits regardless of completion
   useEffect(() => {
@@ -592,6 +601,7 @@ export default function AssessmentPage() {
     setAnswers({});
     setMarked({});
     setSubmitError(null);
+    setStartTime(Date.now());
   }
 
   function handleRetry() {

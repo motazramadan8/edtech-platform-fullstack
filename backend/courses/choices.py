@@ -4,8 +4,8 @@ ASSESSMENT_TYPE_CHOICES = [
 ]
 
 QUESTION_TYPE_CHOICES = [
-    ('CHOICES', 'اختيار واحد'),
-    ('REWRITE', 'إعادة كتابة الجملة'),
+    ('MCQ', 'اختيار واحد'),
+    ('MULTI_SELECT', 'اختيار متعدد'),
     ('TRUE_FALSE', 'صح أم خطأ'),
-    ('MULTI_CHOICES', 'اختيار متعدد'),
+    ('SHORT_ANSWER', 'إجابة قصيرة'),
 ]

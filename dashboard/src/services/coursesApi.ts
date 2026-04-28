@@ -1,0 +1,154 @@
+import { baseApi } from "./baseApi";
+import type { Course, CourseModule, Lecture, Document, Assessment, Question, QuestionChoice } from "@/types";
+
+export const coursesApi = baseApi.injectEndpoints({
+  endpoints: (build) => ({
+    // ── Courses (no pagination — returns array directly) ──────────────────
+    getCourses: build.query<Course[], void>({
+      query: () => "dashboard/courses/",
+      providesTags: ["Course"],
+    }),
+    getCourse: build.query<Course, number>({
+      query: (id) => `dashboard/courses/${id}/`,
+      providesTags: (_r, _e, id) => [{ type: "Course", id }],
+    }),
+    createCourse: build.mutation<Course, Partial<Course>>({
+      query: (body) => ({ url: "dashboard/courses/", method: "POST", body }),
+      invalidatesTags: ["Course"],
+    }),
+    updateCourse: build.mutation<Course, { id: number } & Partial<Course>>({
+      query: ({ id, ...body }) => ({ url: `dashboard/courses/${id}/`, method: "PATCH", body }),
+      invalidatesTags: ["Course"],
+    }),
+    deleteCourse: build.mutation<void, number>({
+      query: (id) => ({ url: `dashboard/courses/${id}/`, method: "DELETE" }),
+      invalidatesTags: ["Course"],
+    }),
+
+    // ── Modules ───────────────────────────────────────────────────────────
+    getCourseModules: build.query<CourseModule[], number>({
+      query: (courseId) => `dashboard/modules/?course=${courseId}`,
+      providesTags: (_r, _e, id) => [{ type: "Module", id }],
+    }),
+    createModule: build.mutation<CourseModule, Partial<CourseModule>>({
+      query: (body) => ({ url: "dashboard/modules/", method: "POST", body }),
+      invalidatesTags: ["Module"],
+    }),
+    updateModule: build.mutation<CourseModule, { id: number } & Partial<CourseModule>>({
+      query: ({ id, ...body }) => ({ url: `dashboard/modules/${id}/`, method: "PATCH", body }),
+      invalidatesTags: ["Module"],
+    }),
+    deleteModule: build.mutation<void, number>({
+      query: (id) => ({ url: `dashboard/modules/${id}/`, method: "DELETE" }),
+      invalidatesTags: ["Module"],
+    }),
+
+    // ── Lectures ──────────────────────────────────────────────────────────
+    getModuleLectures: build.query<Lecture[], number>({
+      query: (moduleId) => `dashboard/lectures/?module=${moduleId}`,
+      providesTags: ["Module"],
+    }),
+    createLecture: build.mutation<Lecture, Partial<Lecture>>({
+      query: (body) => ({ url: "dashboard/lectures/", method: "POST", body }),
+      invalidatesTags: ["Module"],
+    }),
+    uploadLecture: build.mutation<Lecture, FormData>({
+      query: (body) => ({ url: "dashboard/lectures/", method: "POST", body }),
+      invalidatesTags: ["Module"],
+    }),
+    updateLecture: build.mutation<Lecture, { id: number } & Partial<Lecture>>({
+      query: ({ id, ...body }) => ({ url: `dashboard/lectures/${id}/`, method: "PATCH", body }),
+      invalidatesTags: ["Module"],
+    }),
+    deleteLecture: build.mutation<void, number>({
+      query: (id) => ({ url: `dashboard/lectures/${id}/`, method: "DELETE" }),
+      invalidatesTags: ["Module"],
+    }),
+
+    // ── Documents ─────────────────────────────────────────────────────────
+    getModuleDocuments: build.query<Document[], number>({
+      query: (moduleId) => `dashboard/documents/?module=${moduleId}`,
+      providesTags: ["Module"],
+    }),
+    createDocument: build.mutation<Document, FormData>({
+      query: (body) => ({ url: "dashboard/documents/", method: "POST", body }),
+      invalidatesTags: ["Module"],
+    }),
+    deleteDocument: build.mutation<void, number>({
+      query: (id) => ({ url: `dashboard/documents/${id}/`, method: "DELETE" }),
+      invalidatesTags: ["Module"],
+    }),
+
+    // ── Assessments ───────────────────────────────────────────────────────
+    getAllAssessments: build.query<Assessment[], { course?: number; type?: string }>({
+      query: ({ course, type } = {}) => ({
+        url: "dashboard/assessments/",
+        params: { course, type },
+      }),
+      providesTags: ["Module"],
+    }),
+    getModuleAssessments: build.query<Assessment[], number>({
+      query: (moduleId) => `dashboard/assessments/?module=${moduleId}`,
+      providesTags: ["Module"],
+    }),
+    createAssessment: build.mutation<Assessment, Partial<Assessment>>({
+      query: (body) => ({ url: "dashboard/assessments/", method: "POST", body }),
+      invalidatesTags: ["Module"],
+    }),
+    updateAssessment: build.mutation<Assessment, { id: number } & Partial<Assessment>>({
+      query: ({ id, ...body }) => ({ url: `dashboard/assessments/${id}/`, method: "PATCH", body }),
+      invalidatesTags: ["Module"],
+    }),
+    deleteAssessment: build.mutation<void, number>({
+      query: (id) => ({ url: `dashboard/assessments/${id}/`, method: "DELETE" }),
+      invalidatesTags: ["Module"],
+    }),
+
+    // ── Questions ─────────────────────────────────────────────────────────
+    getAssessmentQuestions: build.query<Question[], number>({
+      query: (assessmentId) => `dashboard/questions/?assessment=${assessmentId}`,
+      providesTags: ["Module"],
+    }),
+    createQuestion: build.mutation<Question, Partial<Question>>({
+      query: (body) => ({ url: "dashboard/questions/", method: "POST", body }),
+      invalidatesTags: ["Module"],
+    }),
+    updateQuestion: build.mutation<Question, { id: number } & Partial<Question>>({
+      query: ({ id, ...body }) => ({ url: `dashboard/questions/${id}/`, method: "PATCH", body }),
+      invalidatesTags: ["Module"],
+    }),
+    uploadQuestionImage: build.mutation<Question, { id: number; formData: FormData }>({
+      query: ({ id, formData }) => ({ url: `dashboard/questions/${id}/`, method: "PATCH", body: formData }),
+      invalidatesTags: ["Module"],
+    }),
+    deleteQuestion: build.mutation<void, number>({
+      query: (id) => ({ url: `dashboard/questions/${id}/`, method: "DELETE" }),
+      invalidatesTags: ["Module"],
+    }),
+
+    // ── Choices ───────────────────────────────────────────────────────────
+    createChoice: build.mutation<QuestionChoice, Partial<QuestionChoice>>({
+      query: (body) => ({ url: "dashboard/choices/", method: "POST", body }),
+      invalidatesTags: ["Module"],
+    }),
+    updateChoice: build.mutation<QuestionChoice, { id: number } & Partial<QuestionChoice>>({
+      query: ({ id, ...body }) => ({ url: `dashboard/choices/${id}/`, method: "PATCH", body }),
+      invalidatesTags: ["Module"],
+    }),
+    deleteChoice: build.mutation<void, number>({
+      query: (id) => ({ url: `dashboard/choices/${id}/`, method: "DELETE" }),
+      invalidatesTags: ["Module"],
+    }),
+  }),
+});
+
+export const {
+  useGetCoursesQuery, useGetCourseQuery, useCreateCourseMutation, useUpdateCourseMutation, useDeleteCourseMutation,
+  useGetCourseModulesQuery, useCreateModuleMutation, useUpdateModuleMutation, useDeleteModuleMutation,
+  useGetModuleLecturesQuery, useCreateLectureMutation, useUploadLectureMutation, useUpdateLectureMutation, useDeleteLectureMutation,
+  useGetModuleDocumentsQuery, useCreateDocumentMutation, useDeleteDocumentMutation,
+  useGetAllAssessmentsQuery, useGetModuleAssessmentsQuery,
+  useCreateAssessmentMutation, useUpdateAssessmentMutation, useDeleteAssessmentMutation,
+  useGetAssessmentQuestionsQuery, useCreateQuestionMutation, useUpdateQuestionMutation, useUploadQuestionImageMutation, useDeleteQuestionMutation,
+  useCreateChoiceMutation, useUpdateChoiceMutation, useDeleteChoiceMutation,
+} = coursesApi;

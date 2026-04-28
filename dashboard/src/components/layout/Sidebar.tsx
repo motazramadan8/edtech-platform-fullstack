@@ -1,0 +1,147 @@
+import { NavLink, useNavigate } from "react-router-dom";
+import {
+  LayoutDashboard, BookOpen, GraduationCap,
+  Users, BarChart3, Activity, Settings, LogOut, FileText,
+} from "lucide-react";
+import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { logout } from "@/services/authSlice";
+import { useStaffLogoutMutation } from "@/services/authApi";
+
+const nav = [
+  { to: "/",          icon: LayoutDashboard, label: "Overview"          },
+  { to: "/courses",   icon: BookOpen,         label: "Courses"           },
+  { to: "/exams",     icon: FileText,         label: "Exams & Quizzes"   },
+  { to: "/students",  icon: GraduationCap,    label: "Students"          },
+  { to: "/staff",     icon: Users,            label: "Staff Users"       },
+  { to: "/reports",   icon: BarChart3,        label: "Reports"           },
+  { to: "/behavior",  icon: Activity,         label: "Behavior Tracking" },
+  { to: "/settings",  icon: Settings,         label: "Settings"          },
+];
+
+export function Sidebar() {
+  const dispatch = useAppDispatch();
+  const navigate = useNavigate();
+  const { user, refreshToken } = useAppSelector((s) => s.auth);
+  const [staffLogout] = useStaffLogoutMutation();
+
+  async function handleLogout() {
+    if (refreshToken) {
+      try { await staffLogout({ refresh: refreshToken }); } catch {}
+    }
+    dispatch(logout());
+    navigate("/login");
+  }
+
+  return (
+    <aside style={{
+      position: "fixed", left: 0, top: 0, width: 220, height: "100vh",
+      background: "linear-gradient(180deg, #0A1422 0%, #0C1728 100%)",
+      borderRight: "1px solid #1A2E48",
+      display: "flex", flexDirection: "column", zIndex: 30,
+    }}>
+      {/* Logo */}
+      <div style={{
+        padding: "24px 18px 20px",
+        borderBottom: "1px solid #1A2E48",
+      }}>
+        {/* Captain icon */}
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{
+            width: 38, height: 38, borderRadius: 10, flexShrink: 0,
+            background: "linear-gradient(135deg, #1A5FA0 0%, #0E3D75 100%)",
+            boxShadow: "0 0 16px rgba(26,95,160,0.4)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            position: "relative",
+          }}>
+            {/* Captain icon SVG */}
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2L4 7v5c0 5 3.5 9.7 8 11 4.5-1.3 8-6 8-11V7L12 2z" fill="rgba(255,255,255,0.15)" stroke="white" strokeWidth="1.5" strokeLinejoin="round"/>
+              <path d="M9 12l2 2 4-4" stroke="white" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+            {/* Gold dot */}
+            <div style={{
+              position: "absolute", top: -3, right: -3,
+              width: 8, height: 8, borderRadius: "50%",
+              background: "#C99020", border: "2px solid #0A1422"
+            }} />
+          </div>
+          <div>
+            <div style={{
+              fontFamily: "'Marion', Georgia, serif",
+              fontWeight: 700, fontSize: 13,
+              color: "#EDF2FA", letterSpacing: 0.3, lineHeight: 1.1,
+            }}>
+              Captain English
+            </div>
+            <div style={{ fontSize: 10, color: "#4A6480", marginTop: 2, letterSpacing: 0.5 }}>
+              Admin Dashboard
+            </div>
+          </div>
+        </div>
+
+        {/* Gold accent */}
+        <div style={{
+          marginTop: 16, height: 1,
+          background: "linear-gradient(90deg, #C99020 0%, rgba(201,144,32,0.3) 60%, transparent 100%)",
+        }} />
+      </div>
+
+      {/* Navigation */}
+      <nav style={{ flex: 1, overflowY: "auto", padding: "12px 10px" }}>
+        <div style={{ fontSize: 10, fontWeight: 600, color: "#2E5080", letterSpacing: 1, padding: "6px 10px 8px", textTransform: "uppercase" }}>
+          Navigation
+        </div>
+        {nav.map(({ to, icon: Icon, label }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={to === "/"}
+            className={({ isActive }) => `nav-item ${isActive ? "active" : ""}`}
+          >
+            <Icon size={15} style={{ flexShrink: 0 }} />
+            <span>{label}</span>
+          </NavLink>
+        ))}
+      </nav>
+
+      {/* User footer */}
+      <div style={{ borderTop: "1px solid #1A2E48", padding: "14px 10px 12px" }}>
+        <div style={{
+          display: "flex", alignItems: "center", gap: 10,
+          padding: "8px 10px", borderRadius: 10,
+          background: "rgba(255,255,255,0.03)",
+          border: "1px solid #1A2E48",
+          marginBottom: 6,
+        }}>
+          <div style={{
+            width: 30, height: 30, borderRadius: 8, flexShrink: 0,
+            background: "linear-gradient(135deg, #1A5FA0, #0E3D75)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            fontSize: 12, fontWeight: 700, color: "white",
+          }}>
+            {user?.phone_number?.[0] ?? "S"}
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: "#EDF2FA", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {user?.phone_number ?? "Staff"}
+            </div>
+            <div style={{ fontSize: 10, color: "#4A6480" }}>
+              {user?.is_superuser ? "Superuser" : "Staff"}
+            </div>
+          </div>
+        </div>
+
+        <button
+          onClick={handleLogout}
+          className="nav-item"
+          style={{ width: "100%", border: "none", background: "none", textAlign: "left" }}
+          onMouseEnter={(e) => { e.currentTarget.style.color = "#FCA5A5"; e.currentTarget.style.background = "rgba(239,68,68,0.08)"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.color = ""; e.currentTarget.style.background = ""; }}
+        >
+          <LogOut size={14} />
+          <span>Sign out</span>
+        </button>
+      </div>
+    </aside>
+  );
+}

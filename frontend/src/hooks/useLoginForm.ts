@@ -30,8 +30,12 @@ export function useLoginForm() {
       // Fetch user profile to get is_approved + student_type
       const user = await fetchMe().unwrap()
       dispatch(setUser(user))
+      localStorage.setItem('userType', user.user_type)
 
-      if (user.user_type === 'STUDENT' && user.is_approved === false) {
+      if (user.user_type === 'PARENT') {
+        localStorage.removeItem('pendingApproval')
+        navigate('/parent-dashboard')
+      } else if (user.user_type === 'STUDENT' && user.is_approved === false) {
         localStorage.setItem('pendingApproval', 'true')
         navigate('/pending-approval')
       } else {

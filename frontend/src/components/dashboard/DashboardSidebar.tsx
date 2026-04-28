@@ -1,16 +1,23 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { LayoutGrid, BookOpen, User, ChevronLeft, ChevronRight } from 'lucide-react'
+import { LayoutGrid, BookOpen, User, LineChart, ChevronLeft, ChevronRight } from 'lucide-react'
 
-const NAV = [
+const STUDENT_NAV = [
   { icon: LayoutGrid, label: 'الرئيسية', to: '/dashboard' },
   { icon: BookOpen, label: 'الكورسات', to: '/courses' },
+  { icon: User, label: 'حسابي', to: '/account' },
+]
+
+const PARENT_NAV = [
+  { icon: LineChart, label: 'متابعة الطالب', to: '/parent-dashboard' },
   { icon: User, label: 'حسابي', to: '/account' },
 ]
 
 export function DashboardSidebar() {
   const location = useLocation()
   const [collapsed, setCollapsed] = useState(false)
+  const isParent = localStorage.getItem('userType') === 'PARENT'
+  const NAV = isParent ? PARENT_NAV : STUDENT_NAV
 
   function isActive(to: string) {
     if (to === '/dashboard') return location.pathname === '/dashboard'

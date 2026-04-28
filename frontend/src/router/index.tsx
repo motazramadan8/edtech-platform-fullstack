@@ -9,9 +9,11 @@ import CourseDetail from "@/pages/dashboard/CourseDetail";
 import LecturePage from "@/pages/dashboard/LecturePage";
 import DocumentPage from "@/pages/dashboard/DocumentPage";
 import AssessmentPage from "@/pages/dashboard/AssessmentPage";
+import ParentDashboard from "@/pages/dashboard/ParentDashboard";
 import PageNotFound from "@/pages/layout/PageNotFound";
 import { PendingGuard } from "@/components/auth/PendingGuard";
 import { AuthGuard } from "@/components/auth/AuthGuard";
+import { ParentGuard } from "@/components/auth/ParentGuard";
 
 export default function Router() {
   return (
@@ -82,6 +84,15 @@ export default function Router() {
             <AuthGuard>
               <AssessmentPage />
             </AuthGuard>
+          }
+        />
+
+        <Route
+          path="/parent-dashboard"
+          element={
+            <ParentGuard>
+              <ParentDashboard />
+            </ParentGuard>
           }
         />
 

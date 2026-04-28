@@ -1,0 +1,263 @@
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Eye, EyeOff, Shield } from "lucide-react";
+import { useStaffLoginMutation } from "@/services/authApi";
+import { setCredentials, setUser } from "@/services/authSlice";
+import { useAppDispatch } from "@/store/hooks";
+
+export function LoginPage() {
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [error, setError] = useState("");
+  const dispatch = useAppDispatch();
+  const navigate = useNavigate();
+  const [login, { isLoading }] = useStaffLoginMutation();
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    try {
+      const result = await login({ phone_number: phone, password }).unwrap();
+      dispatch(setCredentials({ access: result.access, refresh: result.refresh }));
+
+      const meRes = await fetch(
+        `${import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000"}/api/auth/me/`,
+        { headers: { Authorization: `Bearer ${result.access}` } }
+      );
+      if (meRes.ok) {
+        const me = await meRes.json();
+        if (!me.is_staff && !me.is_superuser) {
+          dispatch({ type: "auth/logout" });
+          setError("Access denied — staff accounts only.");
+          return;
+        }
+        dispatch(setUser(me));
+      }
+      navigate("/");
+    } catch {
+      setError("Invalid credentials. Please try again.");
+    }
+  }
+
+  return (
+    <div
+      className="min-h-screen flex"
+      style={{ background: "linear-gradient(135deg, #070D1A 0%, #0C1628 50%, #0A1530 100%)" }}
+    >
+      {/* Left panel — branding */}
+      <div
+        className="hidden lg:flex lg:w-1/2 flex-col items-center justify-center relative overflow-hidden"
+        style={{ background: "linear-gradient(160deg, #0D1F3C 0%, #0A1428 60%, #070D1A 100%)" }}
+      >
+        {/* Grid overlay */}
+        <div
+          className="absolute inset-0 opacity-[0.04]"
+          style={{
+            backgroundImage: "linear-gradient(#3A8DE8 1px,transparent 1px), linear-gradient(90deg, #3A8DE8 1px, transparent 1px)",
+            backgroundSize: "40px 40px",
+          }}
+        />
+
+        {/* Glow orb */}
+        <div
+          className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 rounded-full opacity-20"
+          style={{ background: "radial-gradient(circle, #1D5CA8 0%, transparent 70%)" }}
+        />
+
+        <div className="relative z-10 text-center px-12">
+          {/* Captain logo placeholder */}
+          <div className="w-24 h-24 mx-auto mb-8 rounded-2xl flex items-center justify-center relative"
+            style={{
+              background: "linear-gradient(135deg, #1D5CA8 0%, #0D3A78 100%)",
+              boxShadow: "0 0 40px rgba(29, 92, 168, 0.5), inset 0 1px 0 rgba(255,255,255,0.1)"
+            }}
+          >
+            <Shield className="w-12 h-12 text-white" />
+            {/* Gold accent corner */}
+            <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full" style={{ background: "#C9A227" }} />
+          </div>
+
+          <h1
+            className="text-4xl font-black tracking-tight mb-2"
+            style={{ color: "#E8EEF8", fontFamily: "'Alexandria', sans-serif", letterSpacing: "-0.02em" }}
+          >
+            CAPTAIN<br />
+            <span style={{ color: "#C9A227" }}>ENGLISH</span>
+          </h1>
+          <div className="w-16 h-0.5 mx-auto my-4" style={{ background: "linear-gradient(90deg, #C9A227, transparent)" }} />
+          <p className="text-sm" style={{ color: "#7A90B5" }}>
+            Internal Management Platform
+          </p>
+
+          {/* Feature list */}
+          <div className="mt-12 space-y-3 text-left">
+            {[
+              "Full course & content management",
+              "Student approval workflow",
+              "Real-time behavior analytics",
+              "Staff access control",
+            ].map((f) => (
+              <div key={f} className="flex items-center gap-3">
+                <div className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: "#C9A227" }} />
+                <span className="text-sm" style={{ color: "#7A90B5" }}>{f}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Bottom gold line */}
+        <div className="absolute bottom-0 left-0 right-0 h-px" style={{ background: "linear-gradient(90deg, transparent, #C9A227, transparent)" }} />
+      </div>
+
+      {/* Right panel — login form */}
+      <div className="flex-1 flex flex-col items-center justify-center px-6 relative">
+        {/* Mobile logo */}
+        <div className="lg:hidden text-center mb-8">
+          <div className="w-14 h-14 mx-auto mb-3 rounded-xl flex items-center justify-center"
+            style={{ background: "linear-gradient(135deg, #1D5CA8, #0D3A78)", boxShadow: "0 0 24px rgba(29,92,168,0.4)" }}
+          >
+            <Shield className="w-7 h-7 text-white" />
+          </div>
+          <p className="text-xs font-semibold tracking-widest uppercase" style={{ color: "#C9A227" }}>Captain English</p>
+        </div>
+
+        <div className="w-full max-w-sm">
+          <div className="mb-8">
+            <h2 className="text-2xl font-bold mb-1" style={{ color: "#E8EEF8", fontFamily: "'Alexandria', sans-serif" }}>
+              Staff Sign In
+            </h2>
+            <p className="text-sm" style={{ color: "#7A90B5" }}>
+              Authorized personnel only
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit}>
+            <div
+              className="rounded-2xl p-6 space-y-5"
+              style={{
+                background: "#0C1628",
+                border: "1px solid #1C2E4A",
+                boxShadow: "0 8px 40px rgba(0,0,0,0.4)"
+              }}
+            >
+              {/* Phone input */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold uppercase tracking-widest" style={{ color: "#7A90B5" }}>
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  placeholder="01xxxxxxxxx"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  required
+                  autoFocus
+                  className="w-full rounded-lg px-4 py-3 text-sm transition-all duration-200 focus:outline-none"
+                  style={{
+                    background: "#111F38",
+                    border: "1px solid #2A4570",
+                    color: "#E8EEF8",
+                    fontFamily: "'Alexandria', sans-serif",
+                  }}
+                  onFocus={(e) => {
+                    e.target.style.borderColor = "#2270CC";
+                    e.target.style.boxShadow = "0 0 0 3px rgba(29,92,168,0.2)";
+                  }}
+                  onBlur={(e) => {
+                    e.target.style.borderColor = "#2A4570";
+                    e.target.style.boxShadow = "none";
+                  }}
+                />
+              </div>
+
+              {/* Password input */}
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold uppercase tracking-widest" style={{ color: "#7A90B5" }}>
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPass ? "text" : "password"}
+                    placeholder="••••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    className="w-full rounded-lg px-4 py-3 pr-11 text-sm transition-all duration-200 focus:outline-none"
+                    style={{
+                      background: "#111F38",
+                      border: "1px solid #2A4570",
+                      color: "#E8EEF8",
+                      fontFamily: "'Alexandria', sans-serif",
+                    }}
+                    onFocus={(e) => {
+                      e.target.style.borderColor = "#2270CC";
+                      e.target.style.boxShadow = "0 0 0 3px rgba(29,92,168,0.2)";
+                    }}
+                    onBlur={(e) => {
+                      e.target.style.borderColor = "#2A4570";
+                      e.target.style.boxShadow = "none";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass(!showPass)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 transition-colors"
+                    style={{ color: "#445A7A" }}
+                    onMouseEnter={(e) => (e.currentTarget.style.color = "#7A90B5")}
+                    onMouseLeave={(e) => (e.currentTarget.style.color = "#445A7A")}
+                  >
+                    {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Error */}
+              {error && (
+                <div
+                  className="rounded-lg px-4 py-3 text-sm flex items-center gap-2"
+                  style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.25)", color: "#FCA5A5" }}
+                >
+                  <span className="text-red-400">⚠</span>
+                  {error}
+                </div>
+              )}
+
+              {/* Submit */}
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full py-3 rounded-lg font-bold text-sm transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                style={{
+                  background: "linear-gradient(135deg, #1D5CA8 0%, #2270CC 100%)",
+                  color: "white",
+                  fontFamily: "'Alexandria', sans-serif",
+                  boxShadow: "0 4px 20px rgba(29,92,168,0.4)",
+                }}
+                onMouseEnter={(e) => !isLoading && ((e.currentTarget.style.boxShadow = "0 6px 28px rgba(29,92,168,0.55)"), (e.currentTarget.style.transform = "translateY(-1px)"))}
+                onMouseLeave={(e) => ((e.currentTarget.style.boxShadow = "0 4px 20px rgba(29,92,168,0.4)"), (e.currentTarget.style.transform = "none"))}
+              >
+                {isLoading ? (
+                  <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
+                  </svg>
+                ) : null}
+                {isLoading ? "Signing in..." : "Sign In"}
+              </button>
+            </div>
+          </form>
+
+          <p className="text-center text-xs mt-6" style={{ color: "#2A4570" }}>
+            Unauthorized access is prohibited and monitored.
+          </p>
+        </div>
+
+        {/* Version tag */}
+        <div className="absolute bottom-6 text-xs" style={{ color: "#1C2E4A" }}>
+          Captain English Admin v1.0
+        </div>
+      </div>
+    </div>
+  );
+}

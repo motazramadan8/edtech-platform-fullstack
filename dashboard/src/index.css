@@ -1,0 +1,269 @@
+@import "tailwindcss";
+
+/* ═══════════════════════════════════════════════════════
+   CAPTAIN ENGLISH — Admin Dashboard Design System
+   Fonts: Marion Bold (headings) · Alexandria (body)
+   Colors: Navy · Captain Blue · Courage Gold
+═══════════════════════════════════════════════════════ */
+
+:root {
+  /* ── Backgrounds */
+  --navy-950: #060C18;
+  --navy-900: #0B1524;
+  --navy-800: #0F1E34;
+  --navy-700: #152640;
+  --navy-600: #1C3254;
+  --navy-500: #253F66;
+
+  /* ── Borders */
+  --border-dim:    #1A2E48;
+  --border-medium: #243D5E;
+  --border-bright: #2E5080;
+
+  /* ── Captain Blue */
+  --blue-700: #0E3D75;
+  --blue-600: #1A5FA0;
+  --blue-500: #2273C4;
+  --blue-400: #3A8FE0;
+  --blue-glow: rgba(26, 95, 160, 0.4);
+
+  /* ── Courage Gold */
+  --gold-700: #8A6210;
+  --gold-600: #C99020;
+  --gold-500: #E4A832;
+  --gold-muted: rgba(201, 144, 32, 0.15);
+
+  /* ── Text */
+  --text-100: #EDF2FA;
+  --text-300: #8FA8CC;
+  --text-500: #4A6480;
+
+  /* ── Status */
+  --green: #10B981;
+  --amber: #F59E0B;
+  --red:   #EF4444;
+}
+
+/* ── Reset */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-font-smoothing: antialiased; }
+
+body {
+  font-family: 'Alexandria', 'Segoe UI', system-ui, sans-serif;
+  background: var(--navy-950);
+  color: var(--text-100);
+  min-height: 100vh;
+  font-size: 14px;
+  line-height: 1.6;
+}
+#root { min-height: 100vh; }
+
+/* ── Scrollbar */
+::-webkit-scrollbar       { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-medium); border-radius: 4px; }
+
+/* ── Typography */
+.heading {
+  font-family: 'Marion', Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+/* ── Brand card */
+.ce-card {
+  background: var(--navy-800);
+  border: 1px solid var(--border-dim);
+  border-radius: 14px;
+}
+.ce-card-raised {
+  background: var(--navy-700);
+  border: 1px solid var(--border-medium);
+  border-radius: 14px;
+}
+
+/* ── Glow orb decoration */
+.glow-orb {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  filter: blur(60px);
+  opacity: 0.12;
+}
+
+/* ── Gold line accent */
+.gold-bar {
+  height: 2px;
+  background: linear-gradient(90deg, var(--gold-600) 0%, var(--gold-500) 40%, transparent 100%);
+  border-radius: 1px;
+}
+
+/* ── Sidebar nav active state */
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-300);
+  text-decoration: none;
+  transition: all 0.18s ease;
+  cursor: pointer;
+  margin-bottom: 2px;
+}
+.nav-item:hover {
+  background: var(--navy-700);
+  color: var(--text-100);
+}
+.nav-item.active {
+  background: linear-gradient(135deg, rgba(26,95,160,0.25) 0%, rgba(26,95,160,0.1) 100%);
+  color: var(--blue-400);
+  border: 1px solid rgba(26,95,160,0.3);
+  font-weight: 600;
+}
+
+/* ── Stat card */
+.stat-card {
+  background: var(--navy-800);
+  border: 1px solid var(--border-dim);
+  border-radius: 14px;
+  padding: 20px;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.2s, transform 0.2s;
+}
+.stat-card:hover {
+  border-color: var(--border-medium);
+  transform: translateY(-2px);
+}
+
+/* ── Table rows */
+.ce-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border-dim);
+  transition: background 0.15s;
+}
+.ce-row:hover { background: var(--navy-700); }
+.ce-row:last-child { border-bottom: none; }
+
+/* ── Input */
+.ce-input {
+  width: 100%;
+  background: var(--navy-700);
+  border: 1px solid var(--border-medium);
+  border-radius: 10px;
+  padding: 11px 14px;
+  color: var(--text-100);
+  font-family: 'Alexandria', sans-serif;
+  font-size: 13px;
+  transition: all 0.2s;
+  outline: none;
+}
+.ce-input::placeholder { color: var(--text-500); }
+.ce-input:focus {
+  border-color: var(--blue-500);
+  box-shadow: 0 0 0 3px rgba(26,95,160,0.2);
+}
+
+/* ── Buttons */
+.btn-primary {
+  background: linear-gradient(135deg, var(--blue-600) 0%, var(--blue-500) 100%);
+  color: white;
+  border: none;
+  border-radius: 10px;
+  padding: 11px 22px;
+  font-family: 'Alexandria', sans-serif;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 4px 16px var(--blue-glow);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.btn-primary:hover {
+  background: linear-gradient(135deg, var(--blue-500) 0%, var(--blue-400) 100%);
+  box-shadow: 0 6px 24px var(--blue-glow);
+  transform: translateY(-1px);
+}
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+.btn-secondary {
+  background: var(--navy-700);
+  color: var(--text-300);
+  border: 1px solid var(--border-medium);
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-family: 'Alexandria', sans-serif;
+  font-weight: 500;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.btn-secondary:hover { background: var(--navy-600); color: var(--text-100); }
+
+.btn-gold {
+  background: linear-gradient(135deg, var(--gold-600) 0%, var(--gold-500) 100%);
+  color: var(--navy-950);
+  border: none;
+  border-radius: 10px;
+  padding: 11px 22px;
+  font-family: 'Alexandria', sans-serif;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 4px 16px rgba(201,144,32,0.35);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.btn-gold:hover { transform: translateY(-1px); box-shadow: 0 6px 24px rgba(201,144,32,0.5); }
+
+.btn-danger {
+  background: rgba(239,68,68,0.12);
+  color: #FCA5A5;
+  border: 1px solid rgba(239,68,68,0.25);
+  border-radius: 10px;
+  padding: 9px 18px;
+  font-family: 'Alexandria', sans-serif;
+  font-weight: 500;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.btn-danger:hover { background: rgba(239,68,68,0.2); }
+
+/* ── Badges */
+.badge { display: inline-flex; align-items: center; gap: 4px; border-radius: 20px; padding: 3px 10px; font-size: 11px; font-weight: 600; }
+.badge-blue    { background: rgba(26,95,160,0.2);  color: var(--blue-400);  border: 1px solid rgba(26,95,160,0.3); }
+.badge-green   { background: rgba(16,185,129,0.15); color: #34D399;          border: 1px solid rgba(16,185,129,0.25); }
+.badge-amber   { background: rgba(245,158,11,0.15); color: #FCD34D;          border: 1px solid rgba(245,158,11,0.25); }
+.badge-red     { background: rgba(239,68,68,0.15);  color: #FCA5A5;          border: 1px solid rgba(239,68,68,0.25); }
+.badge-gold    { background: var(--gold-muted);     color: var(--gold-500);  border: 1px solid rgba(201,144,32,0.3); }
+.badge-dim     { background: rgba(255,255,255,0.05); color: var(--text-300); border: 1px solid var(--border-dim); }
+
+/* ── Icon circle */
+.icon-circle {
+  width: 40px; height: 40px;
+  border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
+}
+.icon-blue   { background: rgba(26,95,160,0.2);  color: var(--blue-400); }
+.icon-gold   { background: var(--gold-muted);     color: var(--gold-500); }
+.icon-green  { background: rgba(16,185,129,0.15); color: #34D399; }
+.icon-amber  { background: rgba(245,158,11,0.15); color: #FBBF24; }
+.icon-red    { background: rgba(239,68,68,0.15);  color: #FCA5A5; }

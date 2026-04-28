@@ -20,7 +20,7 @@ class UserSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ['id', 'phone_number', 'user_type', 'student_type', 'is_active', 'date_joined', 'is_approved']
+        fields = ['id', 'phone_number', 'user_type', 'student_type', 'is_active', 'is_staff', 'is_superuser', 'date_joined', 'is_approved']
         read_only_fields = ['id', 'date_joined']
 
     def get_is_approved(self, obj):

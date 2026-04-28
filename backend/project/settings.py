@@ -26,6 +26,8 @@ INSTALLED_APPS = [
     'students',
     'settings_app',
     'courses',
+    'tracking',
+    'dashboard_api',
 ]
 
 MIDDLEWARE = [

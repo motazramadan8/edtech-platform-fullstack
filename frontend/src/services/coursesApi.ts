@@ -6,6 +6,7 @@ import type {
   Lecture,
   Document,
   Assessment,
+  AssessmentAttemptResult,
   PaginatedResponse,
 } from "@/types/api";
 
@@ -56,6 +57,21 @@ export const coursesApi = baseApi.injectEndpoints({
       query: ({ courseId, moduleId, assessmentId }) =>
         `/api/courses/${courseId}/modules/${moduleId}/assessments/${assessmentId}/`,
     }),
+    submitAssessment: builder.mutation<
+      AssessmentAttemptResult,
+      {
+        courseId: number
+        assessmentId: number
+        duration_seconds: number
+        answers: Record<number, { selected_choice_ids: number[]; text_answer: string }>
+      }
+    >({
+      query: ({ courseId, assessmentId, ...body }) => ({
+        url: `/api/courses/${courseId}/assessments/${assessmentId}/submit/`,
+        method: 'POST',
+        body,
+      }),
+    }),
   }),
 });
 
@@ -68,4 +84,5 @@ export const {
   useGetLectureQuery,
   useGetAssessmentDirectQuery,
   useGetAssessmentQuery,
+  useSubmitAssessmentMutation,
 } = coursesApi;

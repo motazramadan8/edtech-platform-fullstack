@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 from settings_app.models import EducationSystem, EnglishLevel
 from .choices import ASSESSMENT_TYPE_CHOICES, QUESTION_TYPE_CHOICES
@@ -152,3 +153,31 @@ class QuestionChoice(models.Model):
 
     def __str__(self):
         return f'{"✓" if self.is_correct else "✗"} {self.text}'
+
+
+class AssessmentAttempt(models.Model):
+    """Stores a student's full submission for one assessment attempt."""
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='assessment_attempts', verbose_name='المستخدم'
+    )
+    assessment = models.ForeignKey(
+        Assessment, on_delete=models.CASCADE,
+        related_name='attempts', verbose_name='التقييم'
+    )
+    score = models.PositiveIntegerField(default=0, verbose_name='الإجابات الصحيحة')
+    total_scoreable = models.PositiveIntegerField(default=0, verbose_name='الأسئلة القابلة للتقييم')
+    score_pct = models.FloatField(default=0.0, verbose_name='النسبة المئوية')
+    duration_seconds = models.PositiveIntegerField(default=0, verbose_name='المدة (ثانية)')
+    submitted_at = models.DateTimeField(auto_now_add=True, verbose_name='وقت التسليم')
+    # answers: list of dicts, one per question, with full context for display
+    # [{id, text, type, selected_ids, text_answer, correct_ids, is_correct, choices:[{id,text}]}]
+    answers = models.JSONField(default=list, verbose_name='الإجابات')
+
+    class Meta:
+        verbose_name = 'محاولة اختبار'
+        verbose_name_plural = 'محاولات الاختبارات'
+        ordering = ['-submitted_at']
+
+    def __str__(self):
+        return f'{self.user} — {self.assessment} ({self.score_pct:.0f}%)'

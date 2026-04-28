@@ -174,3 +174,92 @@ export interface PaginatedResponse<T> {
   previous: string | null
   results: T[]
 }
+
+// ── Parent Dashboard API ───────────────────────────────────────────────────────
+
+export interface ParentStudentInfo {
+  id: number
+  name: string
+  phone: string
+  grade: string
+  school: string
+  governorate: string
+  is_approved: boolean
+}
+
+export interface ParentCourseProgress {
+  course_id: number
+  title: string
+  thumbnail: string | null
+  lectures_watched: number
+  total_lectures: number
+  completion_pct: number
+  visit_count: number
+  watch_time_minutes: number
+  last_accessed: string | null
+}
+
+export interface AttemptAnswerRecord {
+  id: number
+  text: string
+  type: 'CHOICES' | 'REWRITE' | 'TRUE_FALSE' | 'MULTI_CHOICES'
+  selected_ids: number[]
+  text_answer: string
+  correct_ids: number[]
+  is_correct: boolean | null
+  choices: { id: number; text: string }[]
+}
+
+export interface AssessmentAttemptResult {
+  id: number
+  score: number
+  total_scoreable: number
+  score_pct: number
+  submitted_at: string
+}
+
+export interface ParentAssessmentScore {
+  id: number
+  type: 'QUIZ' | 'EXAM'
+  title: string
+  assessment_id: number
+  score: number
+  total_scoreable: number
+  score_pct: number
+  duration_seconds: number
+  submitted_at: string
+  answers: AttemptAnswerRecord[]
+}
+
+export interface WeeklyActivity {
+  date: string
+  day_ar: string
+  sessions: number
+  page_views: number
+}
+
+export interface HourActivity {
+  hour: number
+  event_count: number
+}
+
+export interface StudentAnalytics {
+  student: ParentStudentInfo
+  last_login: string | null
+  total_sessions: number
+  avg_session_duration_minutes: number
+  total_watch_time_minutes: number
+  lectures_watched: number
+  lectures_total: number
+  lectures_not_watched: number
+  courses_count: number
+  course_progress: ParentCourseProgress[]
+  assessment_scores: ParentAssessmentScore[]
+  weekly_activity: WeeklyActivity[]
+  activity_by_hour: HourActivity[]
+  most_active_hour: number | null
+}
+
+export interface ParentDashboardResponse {
+  students: StudentAnalytics[]
+}

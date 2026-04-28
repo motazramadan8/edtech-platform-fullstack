@@ -1,0 +1,170 @@
+export interface User {
+  id: number;
+  phone_number: string;
+  user_type: "STUDENT" | "TEACHER" | "ADMIN";
+  is_staff: boolean;
+  is_superuser: boolean;
+  date_joined: string;
+}
+
+export interface AuthState {
+  user: User | null;
+  accessToken: string | null;
+  refreshToken: string | null;
+}
+
+export interface Course {
+  id: number;
+  title: string;
+  description: string;
+  thumbnail: string | null;
+  is_active: boolean;
+  is_for_all_systems: boolean;
+  order: number;
+  created_at: string;
+  updated_at: string;
+  module_count?: number;
+}
+
+export interface CourseModule {
+  id: number;
+  course: number;
+  parent: number | null;
+  title: string;
+  description: string;
+  order: number;
+  is_active: boolean;
+  children?: CourseModule[];
+  lecture_count?: number;
+  document_count?: number;
+  assessment_count?: number;
+}
+
+export interface Lecture {
+  id: number;
+  module: number;
+  title: string;
+  description: string;
+  video_url: string;
+  duration: number | null;
+  order: number;
+  is_active: boolean;
+}
+
+export interface Document {
+  id: number;
+  module: number;
+  title: string;
+  file: string;
+  description: string;
+  order: number;
+  is_active: boolean;
+}
+
+export interface Assessment {
+  id: number;
+  module: number;
+  module_title?: string;
+  course_title?: string;
+  title: string;
+  description: string;
+  assessment_type: "QUIZ" | "EXAM";
+  time_limit: number | null;
+  order: number;
+  is_active: boolean;
+  question_count?: number;
+  questions?: Question[];
+}
+
+export interface Question {
+  id: number;
+  assessment: number;
+  question_type: "MCQ" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER";
+  text: string;
+  image: string | null;
+  order: number;
+  max_selections: number | null;
+  choices?: QuestionChoice[];
+}
+
+export interface QuestionChoice {
+  id: number;
+  question: number;
+  text: string;
+  is_correct: boolean;
+  order: number;
+}
+
+export interface Student {
+  id: number;
+  full_name: string;
+  first_name: string;
+  second_name?: string;
+  third_name?: string;
+  last_name: string;
+  age: number | null;
+  gender: string;
+  phone_number: string;
+  personal_phone: string;
+  father_phone?: string;
+  mother_phone?: string;
+  email: string | null;
+  guardian_occupation?: string;
+  academic_grade: string;
+  school_name: string;
+  education_system: number | null;
+  education_system_name?: string;
+  nationality: number | null;
+  nationality_name?: string;
+  governorate: number | null;
+  governorate_name?: string;
+  preferred_contact_day?: string;
+  preferred_contact_time: number | null;
+  contact_time_label?: string;
+  birth_certificate: string | null;
+  national_id_card: string | null;
+  residence_permit: string | null;
+  original_nationality_doc: string | null;
+  passport_copy: string | null;
+  is_approved: boolean;
+  approved_at: string | null;
+  created_at: string;
+  user: number;
+}
+
+export interface BehaviorEvent {
+  id: number;
+  user: number;
+  session_id: string;
+  event_type: string;
+  page: string;
+  metadata: Record<string, unknown>;
+  timestamp: string;
+}
+
+export interface BehaviorSession {
+  id: number;
+  user: number;
+  session_id: string;
+  started_at: string;
+  ended_at: string | null;
+  total_idle_seconds: number;
+  page_views: number;
+  user_phone?: string;
+}
+
+export interface PaginatedResponse<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}
+
+export interface DashboardStats {
+  total_students: number;
+  pending_students: number;
+  total_courses: number;
+  active_courses: number;
+  total_sessions_today: number;
+  avg_session_duration: number;
+}

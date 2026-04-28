@@ -3,12 +3,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { FormField } from '@/components/auth/FormField'
 import { NameFieldsGrid } from '@/components/auth/steps/NameFieldsGrid'
 import type { RegisterFormData, FormUpdater } from '@/types/register'
+import type { RegistrationChoices } from '@/types/api'
 
 type StepFields = Pick<RegisterFormData, 'firstName' | 'secondName' | 'thirdName' | 'lastName' | 'age' | 'gender'>
 
 interface Props {
   form: StepFields
   upd: FormUpdater
+  choices?: RegistrationChoices
 }
 
 export function GeneralPersonalStep({ form, upd }: Props) {
