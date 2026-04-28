@@ -756,7 +756,7 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
               <p className="text-sm font-medium text-[#445A7A]">No questions yet</p>
               <p className="text-xs text-[#2E5080] mt-1">Click to add the first question</p>
             </div>
-          } : questions.map((q, i) => (
+          ) : questions.map((q, i) => (
             <QuestionItem
               key={q.id}
               question={q}
