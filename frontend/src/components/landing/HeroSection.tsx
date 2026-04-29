@@ -119,7 +119,7 @@ export default function HeroSection() {
       />
 
       {/* ── Logo + badge ─────────────────────────────────────────── */}
-      <div
+      {/* <div
         className="absolute flex flex-col items-center gap-2 animate-fade-up"
         style={{ top: "88px", left: "50%", transform: "translateX(-50%)", zIndex: 6, animationDelay: "0.05s" }}
         dir="rtl"
@@ -137,7 +137,7 @@ export default function HeroSection() {
           </svg>
           <span>منصة الثانوية العامة الأولى في مصر</span>
         </div>
-      </div>
+      </div> */}
 
       {/* ── Paragraph + buttons ──────────────────────────────────── */}
       <div
