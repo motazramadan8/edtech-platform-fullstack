@@ -9,8 +9,8 @@
   --color-atlantic: #194e6b;
   --color-astral: #377ea3;
   --color-concrete-white: #f2f2f2;
-  --color-gold: #c9922a;
-  --color-gold-light: #e8b84b;
+  --color-gold: #98b8d4;        /* silver-steel — replaces old gold */
+  --color-gold-light: #cce4f8;  /* bright silver highlight */
 }
 
 /* ── Dynamic tokens + shadcn/ui CSS variable mappings (Tailwind v4) ── */
@@ -96,8 +96,8 @@
   --color-2: #377ea3;
   --color-3: #194e6b;
   --color-4: #f2f2f2;
-  --gold: #c9922a;
-  --gold-light: #e8b84b;
+  --gold: #98b8d4;        /* silver-steel */
+  --gold-light: #cce4f8;  /* bright silver */
 }
 
 * {
@@ -155,21 +155,21 @@ body {
   padding: 0.35rem 1rem;
   background: linear-gradient(
     135deg,
-    rgba(201, 146, 42, 0.12),
-    rgba(232, 184, 75, 0.06)
+    rgba(152, 184, 212, 0.10),
+    rgba(204, 228, 248, 0.04)
   );
-  border: 1px solid rgba(201, 146, 42, 0.35);
+  border: 1px solid rgba(152, 184, 212, 0.28);
   border-radius: 100px;
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #e8b84b;
+  color: #cce4f8;
 }
 
-/* ── Gold gradient text ── */
+/* ── Silver gradient text (kept as .text-gold for class compat) ── */
 .text-gold {
-  background: linear-gradient(135deg, #c9922a 0%, #e8b84b 50%, #c9922a 100%);
+  background: linear-gradient(135deg, #6a9ab8 0%, #cce4f8 45%, #f0f8ff 50%, #cce4f8 55%, #6a9ab8 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -205,7 +205,7 @@ body {
   box-shadow: none;
 }
 
-/* ── Gold divider ── */
+/* ── Silver divider ── */
 .gold-divider {
   display: flex;
   align-items: center;
@@ -218,7 +218,7 @@ body {
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(201, 146, 42, 0.4),
+    rgba(152, 184, 212, 0.35),
     transparent
   );
   flex: 1;
@@ -227,8 +227,8 @@ body {
 /* ── Glow effects ── */
 .glow-gold {
   box-shadow:
-    0 0 40px rgba(201, 146, 42, 0.2),
-    0 0 80px rgba(201, 146, 42, 0.08);
+    0 0 40px rgba(152, 184, 212, 0.22),
+    0 0 80px rgba(152, 184, 212, 0.08);
 }
 .glow-blue {
   box-shadow:
@@ -236,18 +236,19 @@ body {
     0 0 80px rgba(55, 126, 163, 0.1);
 }
 
-/* ── Gold buttons ── */
+/* ── Silver buttons (kept as .btn-gold for class compat) ── */
 .btn-gold {
-  background: linear-gradient(135deg, #c9922a, #e8b84b);
+  background: linear-gradient(135deg, #4e7a9c, #98b8d4, #4e7a9c);
   color: #021732;
   font-weight: 700;
   border-radius: 100px;
   transition: all 0.3s ease;
-  box-shadow: 0 4px 20px rgba(201, 146, 42, 0.3);
+  box-shadow: 0 4px 20px rgba(100, 160, 210, 0.28);
 }
 .btn-gold:hover {
   transform: translateY(-2px);
-  box-shadow: 0 8px 30px rgba(201, 146, 42, 0.45);
+  box-shadow: 0 8px 32px rgba(152, 184, 212, 0.40);
+  background: linear-gradient(135deg, #5a8aae, #b0d0ec, #5a8aae);
 }
 
 .btn-outline {
@@ -303,6 +304,83 @@ body {
   animation: float 4s ease-in-out 1.5s infinite;
 }
 
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.animate-fade-up {
+  opacity: 0;
+  animation: fade-up 0.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes glow-breathe {
+  0%, 100% { opacity: 0.4; transform: scale(1); }
+  50%       { opacity: 0.7; transform: scale(1.08); }
+}
+.glow-breathe {
+  animation: glow-breathe 5s ease-in-out infinite;
+}
+
+/* ── Cinematic section divider (SVG wave) ── */
+.wave-divider {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+  line-height: 0;
+  pointer-events: none;
+}
+.wave-divider svg {
+  display: block;
+  width: 100%;
+}
+
+/* ── Gradient border card ── */
+.gradient-border {
+  position: relative;
+  border-radius: 1.5rem;
+}
+.gradient-border::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(152,184,212,0.40), rgba(55,126,163,0.18), rgba(152,184,212,0.10));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* ── UK blueprint grid (for SkillsSection differentiation) ── */
+.blueprint-pattern {
+  background-image:
+    linear-gradient(rgba(100, 150, 210, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(100, 150, 210, 0.04) 1px, transparent 1px),
+    linear-gradient(rgba(100, 150, 210, 0.015) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(100, 150, 210, 0.015) 1px, transparent 1px);
+  background-size: 80px 80px, 80px 80px, 20px 20px, 20px 20px;
+}
+
+/* ── Vertical line pattern (for LectureSection) ── */
+.column-pattern {
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent,
+    transparent 119px,
+    rgba(100, 150, 200, 0.03) 120px
+  );
+}
+
 @keyframes shimmer {
   0% {
     background-position: -200% center;
@@ -314,11 +392,11 @@ body {
 .shimmer-text {
   background: linear-gradient(
     90deg,
-    #c9922a 0%,
-    #e8b84b 30%,
-    #fff8e7 50%,
-    #e8b84b 70%,
-    #c9922a 100%
+    #5a86a8 0%,
+    #98b8d4 28%,
+    #e8f4ff 50%,
+    #98b8d4 72%,
+    #5a86a8 100%
   );
   background-size: 200% auto;
   -webkit-background-clip: text;

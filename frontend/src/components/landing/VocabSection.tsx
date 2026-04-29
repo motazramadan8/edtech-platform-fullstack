@@ -1,19 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import FallingText from '../reactbits/FallingText/FallingText';
 
+// London Underground tube-line decorations
+const TUBE_LINES = [
+  { color: '#E32017', label: 'Central',      x: '8%',  y: '15%', w: '18%' },
+  { color: '#003688', label: 'Piccadilly',   x: '78%', y: '22%', w: '14%' },
+  { color: '#9B0056', label: 'Victoria',     x: '5%',  y: '72%', w: '12%' },
+  { color: '#00782A', label: 'District',     x: '75%', y: '78%', w: '16%' },
+  { color: '#F3A9BB', label: 'Hammersmith',  x: '40%', y: '8%',  w: '20%' },
+];
+
 export default function VocabSection() {
   const sectionRef = useRef<HTMLDivElement>(null);
-  const [inView, setInView] = useState(false);
-  const [runKey, setRunKey] = useState(0);
+  const [inView, setInView]   = useState(false);
+  const [runKey, setRunKey]   = useState(0);
 
   useEffect(() => {
     const el = sectionRef.current;
     if (!el) return;
-
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
-          setRunKey(k => k + 1); // force full remount of FallingText
+          setRunKey(k => k + 1);
           setInView(true);
         } else {
           setInView(false);
@@ -26,40 +34,119 @@ export default function VocabSection() {
   }, []);
 
   return (
-    <section className="relative py-20 bg-[#021732] overflow-hidden">
-      <div className="text-center mb-8 px-4">
-        <div className="section-badge mb-5 mx-auto w-fit">
-          <span>📖</span>
-          <span>المفردات</span>
+    <section
+      className="relative py-24 overflow-hidden"
+      style={{ background: 'linear-gradient(180deg, #021732 0%, #04111e 50%, #021732 100%)' }}
+    >
+      {/* London Underground colour-band accents (very subtle) */}
+      {TUBE_LINES.map((line) => (
+        <div
+          key={line.label}
+          className="absolute pointer-events-none hidden lg:block"
+          style={{
+            left: line.x,
+            top: line.y,
+            width: line.w,
+            height: '3px',
+            background: line.color,
+            opacity: 0.06,
+            borderRadius: '2px',
+          }}
+          aria-hidden="true"
+        />
+      ))}
+
+      {/* Circle-line roundel watermark — bottom right */}
+      <div
+        className="absolute bottom-12 right-10 pointer-events-none hidden lg:block"
+        style={{ opacity: 0.035 }}
+        aria-hidden="true"
+      >
+        <svg width="80" height="80" viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="40" cy="40" r="36" fill="none" stroke="#cce4f8" strokeWidth="6" />
+          <rect x="4" y="32" width="72" height="16" fill="#cce4f8" />
+        </svg>
+      </div>
+
+      {/* Top wave */}
+      <div className="absolute top-0 left-0 right-0 overflow-hidden pointer-events-none" style={{ height: "55px" }}>
+        <svg viewBox="0 0 1440 55" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full">
+          <path d="M0,28 C360,0 1080,55 1440,28 L1440,0 L0,0 Z" fill="#021732" />
+        </svg>
+      </div>
+
+      <div className="max-w-5xl mx-auto px-4">
+        {/* Header */}
+        <div className="text-center mb-12">
+          <div className="flex items-center justify-center gap-4 mb-5">
+            <div className="h-px w-12 bg-gradient-to-r from-transparent to-[rgba(152,184,212,0.35)]" />
+            <div className="section-badge">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
+                <path d="m9 9.5 3 3 3-3"/>
+              </svg>
+              <span>المفردات</span>
+            </div>
+            <div className="h-px w-12 bg-gradient-to-l from-transparent to-[rgba(152,184,212,0.35)]" />
+          </div>
+
+          <h2
+            className="font-black text-[#F2F2F2] mb-5 leading-[1.05] tracking-tight"
+            style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)" }}
+          >
+            المفردات
+            <span className="text-gold font-display"> هتبقى أسهل حاجة</span>
+          </h2>
+          <p className="text-[#9CCBE6]/55 text-base max-w-lg mx-auto leading-relaxed">
+            شوف السحر — حفظ المفردات مع Captain English بطريقة مختلفة
+          </p>
         </div>
-        <h2 className="text-3xl sm:text-5xl font-black text-[#F2F2F2] mb-4 leading-tight">
-          المفردات
-          <span className="text-gold font-display"> هتبقى أسهل حاجة</span>
-        </h2>
-        <p className="text-[#9CCBE6]/60 text-base max-w-xl mx-auto">
-          شوف السحر — حفظ المفردات مع Captain English بطريقة مختلفة
+
+        {/* Physics playground */}
+        <div
+          ref={sectionRef}
+          className="relative h-[460px] w-full rounded-3xl overflow-hidden"
+          style={{
+            background: "rgba(1,10,22,0.55)",
+            border: "1px solid rgba(152,184,212,0.07)",
+            boxShadow: "inset 0 1px 0 rgba(152,184,212,0.05)",
+          }}
+        >
+          {/* Inner gradient */}
+          <div
+            className="absolute inset-0 pointer-events-none rounded-3xl"
+            style={{
+              background:
+                "radial-gradient(ellipse 70% 50% at 50% 100%, rgba(80,130,200,0.04) 0%, transparent 70%)",
+            }}
+          />
+
+          {inView && (
+            <FallingText
+              key={runKey}
+              text="vocabulary grammar reading listening writing speaking translation pronunciation fluency comprehension idioms phrases tenses articles prepositions conjunctions"
+              highlightWords={['vocabulary', 'grammar', 'fluency']}
+              trigger="auto"
+              backgroundColor="transparent"
+              wireframes={false}
+              gravity={0.56}
+              fontSize="1.5rem"
+              mouseConstraintStiffness={0.9}
+            />
+          )}
+        </div>
+
+        <p className="text-center text-[#9CCBE6]/30 text-xs mt-4 tracking-wide">
+          يتفعّل تلقائياً عند الوصول للقسم
         </p>
       </div>
 
-      <div ref={sectionRef} className="relative h-[500px] w-full max-w-4xl mx-auto">
-        {inView && (
-          <FallingText
-            key={runKey}
-            text="vocabulary grammar reading listening writing speaking translation pronunciation fluency comprehension idioms phrases tenses articles prepositions conjunctions"
-            highlightWords={['vocabulary', 'grammar', 'fluency']}
-            trigger="auto"
-            backgroundColor="transparent"
-            wireframes={false}
-            gravity={0.56}
-            fontSize="1.5rem"
-            mouseConstraintStiffness={0.9}
-          />
-        )}
+      {/* Bottom wave */}
+      <div className="wave-divider" style={{ height: "55px" }}>
+        <svg viewBox="0 0 1440 55" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M0,28 C480,0 960,55 1440,28 L1440,55 L0,55 Z" fill="#021732" />
+        </svg>
       </div>
-
-      <p className="text-center text-[#9CCBE6]/40 text-sm mt-4">
-        يتفعّل تلقائياً عند الوصول للقسم
-      </p>
     </section>
   );
 }

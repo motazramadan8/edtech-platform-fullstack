@@ -7,7 +7,7 @@ const grades = [
     english: "First Secondary",
     grade: "1",
     desc: "الأساس — ابني قاعدتك اللغوية الصح من البداية",
-    color: "#194E6B",
+    color: "#4e7a9c",
     units: 8,
     hours: "120+",
   },
@@ -16,7 +16,7 @@ const grades = [
     english: "Second Secondary",
     grade: "2",
     desc: "الوسط — تعمّق في المهارات وجهّز نفسك للثانوية",
-    color: "#377EA3",
+    color: "#7aa8c8",
     units: 10,
     hours: "150+",
   },
@@ -25,47 +25,133 @@ const grades = [
     english: "Third Secondary",
     grade: "3",
     desc: "القمة — ركّز على الامتحانات وحقق الـ 60/60",
-    color: "#9CCBE6",
+    color: "#cce4f8",
     units: 12,
     hours: "200+",
   },
 ];
 
+// Dover White Cliffs — jagged cliff top silhouette
+function DoverCliffsDivider() {
+  return (
+    <svg
+      viewBox="0 0 1440 80"
+      preserveAspectRatio="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className="w-full h-full"
+    >
+      {/* Rough cliff-top edge, then filled downward */}
+      <path
+        d="M0,55 L60,42 L110,50 L160,32 L220,45 L280,28 L340,44 L390,22 L440,38 L500,18 L550,35 L610,15 L660,34 L720,20 L770,38 L820,16 L880,40 L930,22 L990,44 L1040,28 L1100,46 L1160,30 L1210,50 L1270,35 L1340,48 L1380,38 L1440,52 L1440,80 L0,80 Z"
+        fill="#04101e"
+      />
+    </svg>
+  );
+}
+
 export default function GradesSection() {
   return (
-    <section id="grades" className="relative py-24 bg-[#021732]">
-      <div className="max-w-6xl mx-auto px-4">
+    <section
+      id="grades"
+      className="relative pb-28 overflow-hidden"
+      style={{ background: "linear-gradient(180deg, #021732 0%, #04101e 40%, #04101e 80%, #021732 100%)" }}
+    >
+      {/* Heritage — radial spotlight from above, like a cathedral or hall */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        <div
+          style={{
+            position: "absolute", top: "-10%", left: "50%", transform: "translateX(-50%)",
+            width: "600px", height: "700px",
+            background: "radial-gradient(ellipse at top, rgba(100,155,210,0.07) 0%, rgba(50,90,150,0.04) 40%, transparent 70%)",
+          }}
+        />
+        {/* Side ambient glows */}
+        <div
+          style={{
+            position: "absolute", top: "30%", left: "-5%",
+            width: "400px", height: "500px",
+            background: "radial-gradient(circle, rgba(50,100,160,0.05) 0%, transparent 65%)",
+            filter: "blur(40px)",
+          }}
+        />
+        <div
+          style={{
+            position: "absolute", top: "30%", right: "-5%",
+            width: "400px", height: "500px",
+            background: "radial-gradient(circle, rgba(50,100,160,0.05) 0%, transparent 65%)",
+            filter: "blur(40px)",
+          }}
+        />
+      </div>
+
+      {/* Dover Cliffs top divider */}
+      <div className="absolute top-0 left-0 right-0 pointer-events-none" style={{ height: "80px" }}>
+        <DoverCliffsDivider />
+      </div>
+
+      <div className="max-w-6xl mx-auto px-4 relative z-10 pt-20">
+
+        {/* Header */}
         <div className="text-center mb-16">
-          <div className="section-badge mb-5 mx-auto w-fit">
-            <span>🎓</span>
-            <span>الصفوف الدراسية</span>
+          <div className="flex items-center justify-center gap-4 mb-5">
+            <div className="h-px w-12 bg-gradient-to-r from-transparent to-[rgba(152,184,212,0.35)]" />
+            <div className="section-badge">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
+                <path d="M6 12v5c3 3 9 3 12 0v-5"/>
+              </svg>
+              <span>الصفوف الدراسية</span>
+            </div>
+            <div className="h-px w-12 bg-gradient-to-l from-transparent to-[rgba(152,184,212,0.35)]" />
           </div>
-          <h2 className="text-3xl sm:text-5xl font-black text-[#F2F2F2] mb-4 leading-tight">
+
+          <h2
+            className="font-black text-[#F2F2F2] mb-5 leading-[1.05] tracking-tight"
+            style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)" }}
+          >
             اختار
             <span className="text-gold font-display"> صفّك</span>
           </h2>
-          <p className="text-[#9CCBE6]/60 text-base max-w-xl mx-auto">
+          <p className="text-[#9CCBE6]/55 text-base max-w-lg mx-auto leading-relaxed">
             محتوى مخصص لكل صف من صفوف الثانوية العامة
           </p>
         </div>
 
+        {/* Grade cards */}
         <div className="flex flex-wrap justify-center gap-8">
           {grades.map((grade) => (
-            <TiltedCard
-              key={grade.grade}
-              containerHeight="420px"
-              containerWidth="310px"
-              scaleOnHover={1.05}
-              rotateAmplitude={10}
-              showMobileWarning={false}
-              showTooltip={false}
-              displayOverlayContent={true}
-              overlayContent={<GradeCard grade={grade} />}
-              imageSrc={`https://placehold.co/310x420/0d2744/9CCBE6?text=Grade+${grade.grade}`}
-              altText={grade.year}
-            />
+            <div key={grade.grade} className="relative">
+              {/* Per-card ambient glow */}
+              <div
+                className="absolute -inset-6 rounded-full opacity-25 pointer-events-none"
+                style={{
+                  background: `radial-gradient(circle, ${grade.color}55 0%, transparent 70%)`,
+                  filter: "blur(35px)",
+                }}
+              />
+              <TiltedCard
+                containerHeight="420px"
+                containerWidth="310px"
+                scaleOnHover={1.04}
+                rotateAmplitude={10}
+                showMobileWarning={false}
+                showTooltip={false}
+                displayOverlayContent={true}
+                overlayContent={<GradeCard grade={grade} />}
+                imageSrc={`https://placehold.co/310x420/060f1e/8BAABF?text=Grade+${grade.grade}`}
+                altText={grade.year}
+              />
+            </div>
           ))}
         </div>
+      </div>
+
+      {/* Bottom wave back to main bg */}
+      <div className="wave-divider z-[2]" style={{ height: "60px" }}>
+        <svg viewBox="0 0 1440 60" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M0,0 C480,60 960,0 1440,0 L1440,60 L0,60 Z" fill="#021732" />
+        </svg>
       </div>
     </section>
   );

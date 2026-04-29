@@ -12,13 +12,16 @@ import NewYearModal from "@/components/landing/NewYearModal";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { SectionLoader } from "@/components/landing/SectionLoader";
 
-// Lazy load heavy WebGL sections
+// Lazy load heavy WebGL + canvas sections
 const TargetSection = lazy(() => import("@/components/landing/TargetSection"));
 const HyperspeedSection = lazy(
   () => import("@/components/landing/HyperspeedSection"),
 );
 const NewYearSection = lazy(
   () => import("@/components/landing/NewYearSection"),
+);
+const GlobeSection = lazy(
+  () => import("@/components/landing/GlobeSection"),
 );
 
 export default function LandingPage() {
@@ -54,6 +57,12 @@ export default function LandingPage() {
       <Suspense fallback={<SectionLoader />}>
         <ErrorBoundary>
           <NewYearSection />
+        </ErrorBoundary>
+      </Suspense>
+
+      <Suspense fallback={<SectionLoader />}>
+        <ErrorBoundary>
+          <GlobeSection />
         </ErrorBoundary>
       </Suspense>
 

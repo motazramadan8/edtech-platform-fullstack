@@ -1,211 +1,227 @@
-import { lazy, Suspense } from "react";
+import { useEffect, useRef, useState } from 'react';
 import CurvedLoop from "../reactbits/CurvedLoop/CurvedLoop";
-import { HelmIcon } from "./icons/HelmIcon";
 import { AnchorIcon } from "./icons/AnchorIcon";
-import { CompassCornerTL } from "./icons/CompassCornerTL";
-import { CompassCornerTR } from "./icons/CompassCornerTR";
 
-const HeroCanvas = lazy(() => import("./HeroCanvas"));
+const VIDEOS = [
+  '/videos/BIG-BEN-TO-DOVER.mp4',
+  '/videos/DOVER-TO-BIG-BEN.mp4',
+];
+const HOLD_MS  = 2800; // freeze on last frame between videos
+const FADE_MS  = 900;  // crossfade duration
+
+const VIDEO_STYLE: React.CSSProperties = {
+  position: 'absolute',
+  inset: 0,
+  width: '100%',
+  height: '100%',
+  objectFit: 'cover',
+  filter: 'brightness(0.55) contrast(1.08) saturate(0.82)',
+  transition: `opacity ${FADE_MS}ms ease`,
+};
 
 export default function HeroSection() {
+  // Two stacked video elements — we crossfade between them
+  const refA   = useRef<HTMLVideoElement>(null);
+  const refB   = useRef<HTMLVideoElement>(null);
+  const [slot, setSlot] = useState<0 | 1>(0); // which slot is currently "on-top"
+  const holdRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Helper: return ref for slot index
+  const slotRef = (s: 0 | 1) => (s === 0 ? refA : refB);
+
+  useEffect(() => {
+    // Preload video B silently so first switch is instant
+    const b = refB.current;
+    if (b) { b.src = VIDEOS[1]; b.load(); }
+
+    // Start video A
+    const a = refA.current;
+    if (!a) return;
+    a.src = VIDEOS[0];
+    a.load();
+    a.play().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const active   = slotRef(slot).current;
+    const inactive = slotRef(slot === 0 ? 1 : 0).current;
+    if (!active || !inactive) return;
+
+    const onEnded = () => {
+      // Last frame of active video freezes here during hold period
+      holdRef.current = setTimeout(() => {
+        // Inactive element has already been preloaded — play it
+        inactive.play().catch(() => {});
+
+        // Crossfade: bring inactive to front
+        setSlot(s => (s === 0 ? 1 : 0));
+
+        // While the new video plays, preload the next one back into
+        // the now-hidden element so the NEXT switch is also seamless
+        const nextVideoSrc = VIDEOS[slot === 0 ? 0 : 1]; // slot is stale closure; we want current active's video src
+        setTimeout(() => {
+          // active is now the "behind" layer — reload it with the following video
+          active.src = nextVideoSrc;
+          active.load();
+        }, FADE_MS + 200); // wait for crossfade to finish before touching it
+      }, HOLD_MS);
+    };
+
+    active.addEventListener('ended', onEnded);
+    return () => {
+      active.removeEventListener('ended', onEnded);
+      if (holdRef.current) clearTimeout(holdRef.current);
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slot]);
+
   return (
     <section
       id="hero"
-      className="relative h-screen overflow-hidden bg-[#021732] grid-pattern"
+      className="relative h-screen overflow-hidden"
+      style={{ background: "#010d1c" }}
     >
-      {/* 3D ship wheel canvas */}
-      <div className="absolute inset-0 m-auto w-[90%] h-[90%] flex items-center justify-center">
-        <Suspense fallback={null}>
-          <HeroCanvas />
-        </Suspense>
-      </div>
-      {/* Vignette */}
-      {/* <div
-        className="absolute inset-0 z-[1] pointer-events-none"
+      {/* ── Video A ──────────────────────────────────────────────── */}
+      <video
+        ref={refA}
+        muted
+        playsInline
+        style={{ ...VIDEO_STYLE, opacity: slot === 0 ? 1 : 0, zIndex: slot === 0 ? 2 : 1 }}
+      />
+
+      {/* ── Video B ──────────────────────────────────────────────── */}
+      <video
+        ref={refB}
+        muted
+        playsInline
+        style={{ ...VIDEO_STYLE, opacity: slot === 1 ? 1 : 0, zIndex: slot === 1 ? 2 : 1 }}
+      />
+
+      {/* ── Top fade — navbar ────────────────────────────────────── */}
+      <div
+        className="absolute top-0 left-0 right-0 pointer-events-none"
         style={{
-          background: [
-            "radial-gradient(ellipse 70% 60% at 50% 50%, transparent 0%, rgba(2,23,50,0.40) 60%, rgba(2,23,50,0.90) 100%)",
-            "linear-gradient(to bottom, rgba(2,23,50,0.60) 0%, transparent 20%, transparent 72%, rgba(2,23,50,0.82) 100%)",
-          ].join(", "),
+          height: "200px",
+          zIndex: 4,
+          background: "linear-gradient(to bottom, rgba(1,8,20,0.72) 0%, transparent 100%)",
         }}
-      /> */}
-      {/* ── Compass-rose corner pieces ── */}
-      <div className="absolute top-[88px] left-6 hidden lg:block z-[2]">
-        <CompassCornerTL />
-      </div>
-      <div className="absolute top-[88px] right-6 hidden lg:block z-[2]">
-        <CompassCornerTR />
-      </div>
+      />
 
-      {/* ── Hero content ── */}
-      <div className="absolute inset-0 z-[2] flex flex-col items-center justify-center px-6 pt-5 text-center">
-        {/* Captain's bridge label */}
-        {/* <div className="mb-3 flex items-center gap-2">
-          <div className="h-px w-8 bg-gradient-to-r from-transparent to-gold/40" />
-          <span className="text-[10px] tracking-[0.35em] text-gold/50 font-mono uppercase">
-            Captain's Bridge
-          </span>
-          <div className="h-px w-8 bg-gradient-to-l from-transparent to-gold/40" />
-        </div> */}
+      {/* ── Bottom gradient — blends into next section ───────────── */}
+      <div
+        className="absolute bottom-0 left-0 right-0 pointer-events-none"
+        style={{
+          height: "52%",
+          zIndex: 4,
+          background:
+            "linear-gradient(to top, #021732 0%, rgba(2,23,50,0.88) 38%, transparent 100%)",
+        }}
+      />
 
-        {/* Badge */}
-        <div className="section-badge mb-6">
-          <HelmIcon />
+      {/* ── Logo + badge ─────────────────────────────────────────── */}
+      <div
+        className="absolute flex flex-col items-center gap-2 animate-fade-up"
+        style={{ top: "88px", left: "50%", transform: "translateX(-50%)", zIndex: 6, animationDelay: "0.05s" }}
+        dir="rtl"
+      >
+        <img
+          src="/logos/logo-original.png"
+          alt="Captain English"
+          className="h-11 w-auto object-contain"
+          style={{ filter: "drop-shadow(0 0 18px rgba(100,155,210,0.38))" }}
+        />
+        <div className="section-badge">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/>
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+          </svg>
           <span>منصة الثانوية العامة الأولى في مصر</span>
         </div>
+      </div>
 
-        {/* Logo */}
-        <div className="mb-6">
-          <div className="relative inline-flex items-center justify-center">
-            <div
-              className="absolute inset-0 rounded-full pulse-ring border border-gold/30"
-              style={{ transform: "scale(1.6)" }}
-            />
-            <div
-              className="absolute inset-0 rounded-full pointer-events-none"
-              style={{
-                background:
-                  "radial-gradient(circle, rgba(201,146,42,0.18) 0%, transparent 70%)",
-                transform: "scale(3.5)",
-              }}
-            />
-            <img
-              src="/logos/iconmark.png"
-              alt="Captain English logo"
-              className="relative w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-lg"
-            />
-          </div>
-        </div>
-
-        {/* Headline + sub — frosted glass slab gives clean contrast over the wheel */}
-        <div className="relative mb-8 text-center px-10 py-6">
-          {/* Backdrop behind text only */}
-          <div
-            className="absolute inset-0 rounded-[36px] pointer-events-none"
-            style={{
-              background: "rgba(2,23,50,0.36)",
-              backdropFilter: "blur(2px)",
-              WebkitBackdropFilter: "blur(2px)",
-              border: "1px solid rgba(156,203,230,0.05)",
-            }}
-          />
-
-          <h1
-            className="relative font-black text-[#F2F2F2] leading-[1.05] tracking-tight mb-4"
-            style={{ fontSize: "clamp(2.8rem, 8vw, 5.8rem)" }}
-          >
-            تعلّم الإنجليزي
-            <br />
-            <span className="text-gold font-display">بطريقة مختلفة</span>
-          </h1>
-
+      {/* ── Paragraph + buttons ──────────────────────────────────── */}
+      <div
+        className="absolute inset-0 flex flex-col justify-end pb-28 px-6 sm:px-12 lg:px-20"
+        style={{ zIndex: 5 }}
+        dir="rtl"
+      >
+        <div className="max-w-md animate-fade-up" style={{ animationDelay: "0.16s" }}>
           <p
-            className="relative text-[#9CCBE6]/80 max-w-lg mx-auto leading-relaxed"
-            style={{ fontSize: "clamp(1rem, 1.8vw, 1.15rem)" }}
+            className="text-[#9CCBE6]/80 leading-relaxed mb-7"
+            style={{ fontSize: "clamp(0.95rem, 1.4vw, 1.1rem)" }}
           >
             منصة متكاملة لطلاب الثانوية العامة في مصر —{" "}
-            <span className="text-[#9CCBE6]/95">
-              فيديوهات، تمارين تفاعلية، واختبارات مستمرة
-            </span>
+            <span className="text-[#9CCBE6]/95">فيديوهات، تمارين تفاعلية، واختبارات</span>
           </p>
+          <div className="flex flex-row gap-3">
+            <a
+              href="/register"
+              className="btn-gold px-8 py-3.5 text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+            >
+              <AnchorIcon />
+              ابدأ رحلتك الآن
+            </a>
+            <a
+              href="#grades"
+              className="btn-outline px-7 py-3.5 text-sm font-semibold inline-block cursor-pointer"
+            >
+              اعرف أكثر
+            </a>
+          </div>
         </div>
+      </div>
 
-        {/* CTAs */}
-        <div className="flex flex-col sm:flex-row gap-4 mb-10">
-          <a
-            href="/register"
-            className="btn-gold px-10 py-4 text-base font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <AnchorIcon />
-            ابدأ رحلتك الآن
-          </a>
-          <a
-            href="#grades"
-            className="btn-outline px-10 py-4 text-base font-semibold inline-block cursor-pointer"
-          >
-            اعرف أكثر
-          </a>
-        </div>
-
-        {/* Course heading label */}
-        <div className="flex items-center gap-3 mb-3 w-full max-w-sm">
-          <div className="h-px flex-1 bg-gradient-to-r from-transparent to-gold/25" />
-          <span className="text-[9px] tracking-[0.3em] text-gold/40 font-mono uppercase whitespace-nowrap">
-            HEADING ↗ 60/60
-          </span>
-          <div className="h-px flex-1 bg-gradient-to-l from-transparent to-gold/25" />
-        </div>
-
-        {/* Stats — ship's manifest */}
-        <div
-          className="flex items-center gap-8 sm:gap-12 px-8 py-4 rounded-2xl"
-          style={{
-            background: "rgba(25,78,107,0.20)",
-            border: "1px solid rgba(156,203,230,0.12)",
-            backdropFilter: "blur(16px)",
-          }}
-        >
+      {/* ── Stats bar ────────────────────────────────────────────── */}
+      <div
+        className="absolute left-0 right-0 animate-fade-up"
+        style={{ bottom: "28px", zIndex: 6, animationDelay: "0.38s" }}
+        dir="rtl"
+      >
+        <div className="flex items-center justify-center">
           {[
-            { num: "+10,000", label: "طالب مسجّل" },
-            { num: "+500", label: "درس متاح" },
-            { num: "60/60", label: "هدفنا الوحيد" },
+            { num: "+10,000", label: "طالب مسجّل"   },
+            { num: "+500",    label: "درس متاح"     },
+            { num: "60/60",   label: "هدفنا الوحيد" },
           ].map((stat, i) => (
-            <div key={stat.label} className="flex items-center gap-8 sm:gap-12">
+            <div key={stat.label} className="flex items-center">
+              {i > 0 && (
+                <div className="w-px h-8 mx-10 sm:mx-14 bg-gradient-to-b from-transparent via-[rgba(152,184,212,0.18)] to-transparent" />
+              )}
               <div className="text-center">
-                <div className="font-display text-xl sm:text-2xl font-black text-gold leading-none">
+                <div className="font-display text-xl sm:text-2xl font-black leading-none shimmer-text">
                   {stat.num}
                 </div>
-                <div className="text-maya/50 text-xs mt-1">{stat.label}</div>
+                <div className="text-[#9CCBE6]/32 text-[10px] mt-1 tracking-wide">{stat.label}</div>
               </div>
-              {i < 2 && (
-                <div className="flex flex-col items-center gap-0.5">
-                  <div className="w-px h-2 bg-gold/30" />
-                  <div className="w-1 h-1 rounded-full bg-gold/40" />
-                  <div className="w-px h-2 bg-gold/30" />
-                </div>
-              )}
             </div>
           ))}
         </div>
       </div>
-      {/* ── Marquee strip ── */}
-      <div className="absolute bottom-10 left-0 right-0 z-[2] pointer-events-none overflow-hidden">
+
+      {/* ── Marquee ──────────────────────────────────────────────── */}
+      <div
+        className="absolute bottom-5 left-0 right-0 pointer-events-none overflow-hidden"
+        style={{ zIndex: 6 }}
+      >
         <CurvedLoop
           marqueeText="استوعب المنهج • وفّر في الوقت • احصل على الدرجة النهائية • "
           speed={2}
-          curveAmount={120}
+          curveAmount={60}
           direction="left"
           interactive={false}
-          className="text-[#377EA3]/60 font-semibold text-xs sm:text-sm"
+          className="text-[#377EA3]/18 font-semibold text-xs"
         />
       </div>
-      {/* ── Compass-needle scroll indicator ── */}
-      <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-[3] flex flex-col items-center gap-1">
-        <svg
-          width="18"
-          height="26"
-          viewBox="0 0 18 26"
-          fill="none"
-          aria-label="Scroll down"
-          className="animate-bounce"
-        >
-          {/* North needle — gold */}
-          <polygon
-            points="9,1 12,13 9,11 6,13"
-            fill="#C9922A"
-            fillOpacity="0.55"
-          />
-          {/* South needle — blue */}
-          <polygon
-            points="9,25 12,13 9,15 6,13"
-            fill="#9CCBE6"
-            fillOpacity="0.25"
-          />
-          <circle cx="9" cy="13" r="2" fill="#C9922A" fillOpacity="0.45" />
+
+      {/* ── Scroll indicator ─────────────────────────────────────── */}
+      <div
+        className="absolute bottom-2 left-1/2 -translate-x-1/2 flex flex-col items-center"
+        style={{ zIndex: 7 }}
+      >
+        <svg width="14" height="20" viewBox="0 0 18 26" fill="none" className="animate-bounce" style={{ animationDuration: "2s" }}>
+          <polygon points="9,1 12,13 9,11 6,13" fill="rgba(152,184,212,0.28)" />
+          <polygon points="9,25 12,13 9,15 6,13" fill="rgba(156,203,230,0.10)" />
         </svg>
-        <span className="text-[8px] text-[#9CCBE6]/25 tracking-[0.3em] font-mono uppercase">
-          scroll
-        </span>
       </div>
     </section>
   );

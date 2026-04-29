@@ -18,23 +18,23 @@ export default function HeroCanvas() {
 
     // ── Materials ─────────────────────────────────────────────────
     const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xC9922A,
-      emissive: 0xA87020,
-      emissiveIntensity: 0.55,
+      color: 0x7899b4,
+      emissive: 0x3a5c78,
+      emissiveIntensity: 0.45,
       metalness: 0.95,
       roughness: 0.12,
     });
     const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xE8B84B,
-      emissive: 0xD09830,
-      emissiveIntensity: 0.85,
+      color: 0xd0e8f8,
+      emissive: 0x8aafc8,
+      emissiveIntensity: 0.70,
       metalness: 1.0,
       roughness: 0.05,
     });
     const rimMat = new THREE.MeshStandardMaterial({
-      color: 0xB8821A,
-      emissive: 0x905010,
-      emissiveIntensity: 0.40,
+      color: 0x4e7a9c,
+      emissive: 0x2a4a64,
+      emissiveIntensity: 0.35,
       metalness: 0.98,
       roughness: 0.08,
     });
@@ -135,8 +135,8 @@ export default function HeroCanvas() {
 
     const C_MAYA   = new THREE.Color('#9CCBE6');
     const C_ASTRAL = new THREE.Color('#377EA3');
-    const C_GOLD   = new THREE.Color('#C9922A');
-    const C_LGOLD  = new THREE.Color('#E8B84B');
+    const C_GOLD   = new THREE.Color('#5a7a94');
+    const C_LGOLD  = new THREE.Color('#a8c8e0');
     const C_WHITE  = new THREE.Color('#F2F2F2');
 
     for (let i = 0; i < TOTAL; i++) {
@@ -198,8 +198,8 @@ export default function HeroCanvas() {
     glowCvs.width = 256; glowCvs.height = 256;
     const gc = glowCvs.getContext('2d')!;
     const glowGrd = gc.createRadialGradient(128, 128, 0, 128, 128, 128);
-    glowGrd.addColorStop(0,   'rgba(201,146,42,0.30)');
-    glowGrd.addColorStop(0.3, 'rgba(201,146,42,0.14)');
+    glowGrd.addColorStop(0,   'rgba(80,140,210,0.25)');
+    glowGrd.addColorStop(0.3, 'rgba(60,120,190,0.12)');
     glowGrd.addColorStop(0.6, 'rgba(55,126,163,0.08)');
     glowGrd.addColorStop(1,   'rgba(0,0,0,0)');
     gc.fillStyle = glowGrd;
@@ -216,7 +216,7 @@ export default function HeroCanvas() {
     // ── Lighting ──────────────────────────────────────────────────
     scene.add(new THREE.AmbientLight(0x194E6B, 0.9));
 
-    const goldLight = new THREE.PointLight(0xC9922A, 4.5, 14);
+    const goldLight = new THREE.PointLight(0x9CCBE6, 3.5, 14);
     goldLight.position.set(2, 2, 3);
     scene.add(goldLight);
 

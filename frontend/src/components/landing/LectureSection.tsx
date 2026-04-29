@@ -6,194 +6,263 @@ const units = [
     id: 'reading',
     label: 'Reading',
     labelAr: 'القراءة',
-    color: '#194E6B',
-    icon: '📖',
+    color: '#5a8aae',
     count: '12 درس',
     items: [
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>🎥</span> فيديو الشرح</div>,
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>📄</span> ملف PDF</div>,
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>📝</span> الاختبار</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> فيديو الشرح</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> ملف PDF</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> الاختبار</div>,
     ],
   },
   {
     id: 'grammar',
     label: 'Grammar',
     labelAr: 'القواعد',
-    color: '#377EA3',
-    icon: '✏️',
+    color: '#7aa8c8',
     count: '18 درس',
     items: [
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>🎥</span> فيديو الشرح</div>,
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>📄</span> ملف PDF</div>,
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>📝</span> الاختبار</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> فيديو الشرح</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> ملف PDF</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> الاختبار</div>,
     ],
   },
   {
     id: 'writing',
     label: 'Writing',
     labelAr: 'الكتابة',
-    color: '#C9922A',
-    icon: '🖊️',
+    color: '#98b8d4',
     count: '8 دروس',
     items: [
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>🎥</span> فيديو الشرح</div>,
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>📄</span> ملف PDF</div>,
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>📝</span> الاختبار</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> فيديو الشرح</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> ملف PDF</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> الاختبار</div>,
     ],
   },
   {
     id: 'vocabulary',
     label: 'Vocabulary',
     labelAr: 'المفردات',
-    color: '#194E6B',
-    icon: '🔤',
+    color: '#cce4f8',
     count: '10 دروس',
     items: [
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>🎥</span> فيديو الشرح</div>,
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>📄</span> ملف PDF</div>,
-      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><span>📝</span> الاختبار</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg> فيديو الشرح</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> ملف PDF</div>,
+      <div className="flex items-center gap-2 text-[#021732] text-xs font-bold px-2"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> الاختبار</div>,
     ],
   },
 ];
 
 const contentTypes = [
-  { icon: '🎥', label: 'فيديو شرح', desc: 'شرح احترافي مصوّر' },
-  { icon: '📄', label: 'ملف PDF', desc: 'ملخص منظم للدرس' },
-  { icon: '📝', label: 'اختبار', desc: 'أسئلة على الدرس' },
-  { icon: '✅', label: 'حل الأسئلة', desc: 'حل نموذجي كامل' },
+  {
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <polygon points="5 3 19 12 5 21 5 3"/>
+      </svg>
+    ),
+    label: 'فيديو شرح',
+    desc: 'شرح احترافي مصوّر',
+  },
+  {
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <line x1="16" y1="13" x2="8" y2="13"/>
+        <line x1="16" y1="17" x2="8" y2="17"/>
+      </svg>
+    ),
+    label: 'ملف PDF',
+    desc: 'ملخص منظم للدرس',
+  },
+  {
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+        <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+      </svg>
+    ),
+    label: 'اختبار',
+    desc: 'أسئلة على الدرس',
+  },
+  {
+    icon: (
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <polyline points="20 6 9 17 4 12"/>
+      </svg>
+    ),
+    label: 'حل الأسئلة',
+    desc: 'حل نموذجي كامل',
+  },
 ];
 
 export default function LectureSection() {
   const [openId, setOpenId] = useState<string | null>(null);
-
   const toggle = (id: string) => setOpenId(prev => (prev === id ? null : id));
 
   return (
     <section
-      className="relative py-24 overflow-hidden"
-      style={{ background: 'linear-gradient(180deg, #021732 0%, #071e38 50%, #021732 100%)' }}
+      className="relative py-28 overflow-hidden column-pattern"
+      style={{ background: 'linear-gradient(180deg, #021732 0%, #030e1c 60%, #021732 100%)' }}
     >
-      {/* Gold top border */}
+      {/* Scholarly ambient — slightly cooler / more academic blue */}
+      <div className="absolute inset-0 pointer-events-none">
+        <div
+          style={{
+            position: "absolute", top: "20%", left: "50%", transform: "translateX(-50%)",
+            width: "900px", height: "600px",
+            background: "radial-gradient(ellipse at center, rgba(60,100,160,0.05) 0%, transparent 65%)",
+          }}
+        />
+      </div>
+
+      {/* Top accent */}
       <div
-        className="absolute top-0 left-1/2 -translate-x-1/2 w-64 h-px"
-        style={{ background: 'linear-gradient(90deg, transparent, #C9922A, transparent)' }}
+        className="absolute top-0 left-1/2 -translate-x-1/2 h-px w-64"
+        style={{ background: 'linear-gradient(90deg, transparent, rgba(152,184,212,0.30), transparent)' }}
       />
 
       <div className="max-w-6xl mx-auto px-4">
+
+        {/* Header */}
         <div className="text-center mb-16">
-          <div className="section-badge mb-5 mx-auto w-fit">
-            <span>🗂️</span>
-            <span>محتوى المحاضرات</span>
+          <div className="flex items-center justify-center gap-4 mb-5">
+            <div className="h-px w-12 bg-gradient-to-r from-transparent to-[rgba(152,184,212,0.35)]" />
+            <div className="section-badge">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+              <span>محتوى المحاضرات</span>
+            </div>
+            <div className="h-px w-12 bg-gradient-to-l from-transparent to-[rgba(152,184,212,0.35)]" />
           </div>
-          <h2 className="text-3xl sm:text-5xl font-black text-[#F2F2F2] mb-4 leading-tight">
+          <h2
+            className="font-black text-[#F2F2F2] mb-5 leading-[1.05] tracking-tight"
+            style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)" }}
+          >
             كل درس فيه
             <span className="text-gold font-display"> كل حاجة</span>
           </h2>
-          <p className="text-[#9CCBE6]/60 text-base max-w-xl mx-auto">
+          <p className="text-[#9CCBE6]/55 text-base max-w-xl mx-auto leading-relaxed">
             كل محاضرة مكتملة بفيديو الشرح + ملف PDF + اختبار + حل الأسئلة
           </p>
         </div>
 
-        {/* Folder cards with accordion */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mb-16">
-          {units.map((unit) => {
-            const isOpen = openId === unit.id;
-            return (
+        {/* Side-by-side */}
+        <div className="flex flex-col lg:flex-row gap-12 items-start">
+
+          {/* Feature list */}
+          <div className="w-full lg:w-5/12 flex flex-col gap-4">
+            <h3 className="font-bold text-[#9CCBE6]/60 text-xs tracking-[0.18em] uppercase mb-1">ما يحتويه كل درس</h3>
+            {contentTypes.map((item, idx) => (
               <div
-                key={unit.id}
-                className="group relative flex flex-col items-center gap-4 cursor-pointer"
-                onClick={() => toggle(unit.id)}
+                key={item.label}
+                className="flex items-center gap-4 p-5 rounded-2xl transition-all duration-300 hover:scale-[1.02] cursor-default"
+                style={{
+                  background: "rgba(2,9,20,0.55)",
+                  border: "1px solid rgba(152,184,212,0.07)",
+                }}
+                onMouseEnter={e => {
+                  (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(152,184,212,0.22)";
+                  (e.currentTarget as HTMLDivElement).style.boxShadow = "0 0 24px rgba(100,150,200,0.08)";
+                }}
+                onMouseLeave={e => {
+                  (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(152,184,212,0.07)";
+                  (e.currentTarget as HTMLDivElement).style.boxShadow = "none";
+                }}
               >
-                {/* Card background */}
                 <div
-                  className="absolute inset-0 rounded-3xl transition-all duration-300"
+                  className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
                   style={{
-                    background: isOpen
-                      ? `linear-gradient(135deg, rgba(${unit.color === '#C9922A' ? '201,146,42' : unit.color === '#377EA3' ? '55,126,163' : '25,78,107'},0.15) 0%, rgba(8,22,48,0.8) 100%)`
-                      : 'rgba(15,30,55,0.4)',
-                    border: `1px solid ${isOpen ? unit.color + '40' : 'rgba(156,203,230,0.08)'}`,
-                    boxShadow: isOpen ? `0 0 40px ${unit.color}15` : 'none',
-                    transform: isOpen ? 'translateY(-4px)' : undefined,
+                    background: "rgba(152,184,212,0.10)",
+                    color: "#cce4f8",
+                    border: "1px solid rgba(152,184,212,0.18)",
                   }}
-                />
-
-                {/* Gold top accent */}
+                >
+                  {item.icon}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="font-bold text-[#F2F2F2] text-sm mb-0.5">{item.label}</div>
+                  <div className="text-[#9CCBE6]/50 text-xs">{item.desc}</div>
+                </div>
+                {/* Step number */}
                 <div
-                  className="absolute top-0 left-1/2 -translate-x-1/2 h-0.5 rounded-full transition-all duration-500"
-                  style={{
-                    width: isOpen ? '70%' : '0%',
-                    background: `linear-gradient(90deg, transparent, ${unit.color}, transparent)`,
-                  }}
-                />
-
-                <div className="relative z-10 flex flex-col items-center gap-3 py-8 px-4 w-full">
-                  {/* Folder component */}
-                  <div className="pointer-events-none">
-                    <Folder
-                      color={unit.color}
-                      size={1.3}
-                      items={unit.items}
-                      open={isOpen}
-                    />
-                  </div>
-
-                  {/* Label */}
-                  <div className="text-center mt-2">
-                    <div
-                      className="font-display font-bold text-base transition-colors duration-300"
-                      style={{ color: isOpen ? unit.color : '#F2F2F2' }}
-                    >
-                      {unit.label}
-                    </div>
-                    <div className="text-[#9CCBE6]/55 text-xs mt-0.5">{unit.labelAr}</div>
-                    <div
-                      className="text-xs font-bold mt-2 px-2 py-0.5 rounded-full"
-                      style={{
-                        background: `${unit.color}18`,
-                        color: unit.color,
-                        border: `1px solid ${unit.color}30`,
-                      }}
-                    >
-                      {unit.count}
-                    </div>
-                  </div>
-
-                  {/* Open indicator */}
-                  <div
-                    className="text-xs transition-all duration-300"
-                    style={{ color: isOpen ? unit.color : 'rgba(156,203,230,0.35)' }}
-                  >
-                    {isOpen ? '▲ إغلاق' : '▼ فتح'}
-                  </div>
+                  className="text-[10px] font-mono font-bold shrink-0"
+                  style={{ color: "rgba(152,184,212,0.25)" }}
+                >
+                  0{idx + 1}
                 </div>
               </div>
-            );
-          })}
-        </div>
+            ))}
+          </div>
 
-        {/* Content-type feature grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {contentTypes.map((item) => (
-            <div
-              key={item.label}
-              className="glass-card p-6 text-center group cursor-default"
-            >
-              <div
-                className="w-8 h-0.5 mx-auto mb-4 rounded-full opacity-0 group-hover:opacity-100 transition-opacity"
-                style={{ background: 'linear-gradient(90deg, #C9922A, #E8B84B)' }}
-              />
-              <div className="text-3xl mb-3">{item.icon}</div>
-              <div className="text-[#F2F2F2] font-semibold text-sm mb-1">{item.label}</div>
-              <div className="text-[#9CCBE6]/50 text-xs">{item.desc}</div>
+          {/* Folder grid */}
+          <div className="w-full lg:w-7/12">
+            <h3 className="font-bold text-[#9CCBE6]/60 text-xs tracking-[0.18em] uppercase mb-5">المواد الدراسية</h3>
+            <div className="grid grid-cols-2 gap-4">
+              {units.map((unit) => {
+                const isOpen = openId === unit.id;
+                return (
+                  <div
+                    key={unit.id}
+                    className="relative flex flex-col items-center gap-3 cursor-pointer rounded-3xl p-5 transition-all duration-300"
+                    onClick={() => toggle(unit.id)}
+                    style={{
+                      background: isOpen
+                        ? `rgba(20,45,75,0.70)`
+                        : 'rgba(5,15,30,0.60)',
+                      border: `1px solid ${isOpen ? `${unit.color}30` : 'rgba(152,184,212,0.07)'}`,
+                      boxShadow: isOpen ? `0 0 28px ${unit.color}12` : 'none',
+                      transform: isOpen ? 'translateY(-3px)' : undefined,
+                    }}
+                  >
+                    {/* Top accent line */}
+                    <div
+                      className="absolute top-0 left-1/2 -translate-x-1/2 h-0.5 rounded-full transition-all duration-500"
+                      style={{
+                        width: isOpen ? '60%' : '0%',
+                        background: `linear-gradient(90deg, transparent, ${unit.color}, transparent)`,
+                      }}
+                    />
+                    <div className="pointer-events-none">
+                      <Folder color={unit.color} size={1.2} items={unit.items} open={isOpen} />
+                    </div>
+                    <div className="text-center">
+                      <div
+                        className="font-display font-bold text-sm transition-colors duration-300"
+                        style={{ color: isOpen ? unit.color : '#F2F2F2' }}
+                      >
+                        {unit.label}
+                      </div>
+                      <div className="text-[#9CCBE6]/50 text-xs mt-0.5">{unit.labelAr}</div>
+                      <div
+                        className="text-xs font-bold mt-2 px-2.5 py-0.5 rounded-full inline-block"
+                        style={{
+                          background: `${unit.color}12`,
+                          color: unit.color,
+                          border: `1px solid ${unit.color}25`,
+                        }}
+                      >
+                        {unit.count}
+                      </div>
+                    </div>
+                    <div
+                      className="text-[10px] tracking-wide transition-all duration-300"
+                      style={{ color: isOpen ? unit.color : 'rgba(152,184,212,0.25)' }}
+                    >
+                      {isOpen ? '▲ إغلاق' : '▼ فتح'}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
-          ))}
+          </div>
         </div>
       </div>
 
-      {/* Gold bottom border */}
+      {/* Bottom accent */}
       <div
-        className="absolute bottom-0 left-1/2 -translate-x-1/2 w-64 h-px"
-        style={{ background: 'linear-gradient(90deg, transparent, #C9922A, transparent)' }}
+        className="absolute bottom-0 left-1/2 -translate-x-1/2 h-px w-64"
+        style={{ background: 'linear-gradient(90deg, transparent, rgba(152,184,212,0.25), transparent)' }}
       />
     </section>
   );
