@@ -20,21 +20,28 @@ const HyperspeedSection = lazy(
 const NewYearSection = lazy(
   () => import("@/components/landing/NewYearSection"),
 );
-const GlobeSection = lazy(
-  () => import("@/components/landing/GlobeSection"),
-);
+const GlobeSection = lazy(() => import("@/components/landing/GlobeSection"));
 
 export default function LandingPage() {
-  const hasSession = !!localStorage.getItem('refreshToken')
-  const isPending = localStorage.getItem('pendingApproval') === 'true'
+  const hasSession = !!localStorage.getItem("refreshToken");
+  const isPending = localStorage.getItem("pendingApproval") === "true";
 
-  if (hasSession && !isPending) return <Navigate to="/dashboard" replace />
+  if (hasSession && !isPending) return <Navigate to="/dashboard" replace />;
 
   return (
     <div className="dark bg-chosen-blue min-h-screen" dir="rtl">
       <NewYearModal />
       <Navbar />
       <HeroSection />
+
+      <GradesSection />
+
+      <Suspense fallback={<SectionLoader />}>
+        <ErrorBoundary>
+          <GlobeSection />
+        </ErrorBoundary>
+      </Suspense>
+
       <SkillsSection />
 
       <Suspense fallback={<SectionLoader />}>
@@ -52,17 +59,9 @@ export default function LandingPage() {
         </ErrorBoundary>
       </Suspense>
 
-      <GradesSection />
-
       <Suspense fallback={<SectionLoader />}>
         <ErrorBoundary>
           <NewYearSection />
-        </ErrorBoundary>
-      </Suspense>
-
-      <Suspense fallback={<SectionLoader />}>
-        <ErrorBoundary>
-          <GlobeSection />
         </ErrorBoundary>
       </Suspense>
 
