@@ -29,6 +29,15 @@ const grades = [
     units: 12,
     hours: "200+",
   },
+  {
+    year: "Fluency",
+    english: "Adult Learners",
+    grade: "adult",
+    desc: "في أي عمر ومن أي مستوى — الإنجليزي مش بس للمدارس",
+    color: "#C9922A",
+    units: 6,
+    hours: "∞",
+  },
 ];
 
 // Dover White Cliffs — jagged cliff top silhouette
@@ -111,10 +120,10 @@ export default function GradesSection() {
             style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)" }}
           >
             اختار
-            <span className="text-gold font-display"> صفّك</span>
+            <span className="text-gold font-display"> مستواك</span>
           </h2>
           <p className="text-[#9CCBE6]/55 text-base max-w-lg mx-auto leading-relaxed">
-            محتوى مخصص لكل صف من صفوف الثانوية العامة
+            محتوى مخصص لكل صف من الثانوية العامة — وكمان للمتعلم البالغ في أي مرحلة
           </p>
         </div>
 

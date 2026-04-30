@@ -12,64 +12,157 @@ interface GradeCardProps {
 
 export function GradeCard({ grade }: GradeCardProps) {
   const isFeatured = grade.grade === '3'
+  const isAdult    = grade.grade === 'adult'
+
   return (
     <div
       className="relative w-[280px] h-[390px] rounded-3xl p-6 flex flex-col justify-between overflow-hidden"
       style={{
-        background: isFeatured
-          ? 'linear-gradient(145deg, #1a3a5c, #0d2744)'
-          : 'linear-gradient(145deg, #102840, #0a1f35)',
-        border: isFeatured ? '1px solid rgba(201,146,42,0.4)' : '1px solid rgba(156,203,230,0.1)',
-        boxShadow: isFeatured ? '0 0 40px rgba(201,146,42,0.12)' : 'none',
+        background: isAdult
+          ? 'linear-gradient(145deg, #2a1a06, #1a1006)'
+          : isFeatured
+            ? 'linear-gradient(145deg, #1a3a5c, #0d2744)'
+            : 'linear-gradient(145deg, #102840, #0a1f35)',
+        border: isAdult
+          ? '1px solid rgba(201,146,42,0.55)'
+          : isFeatured
+            ? '1px solid rgba(201,146,42,0.4)'
+            : '1px solid rgba(156,203,230,0.1)',
+        boxShadow: isAdult
+          ? '0 0 50px rgba(201,146,42,0.18), inset 0 1px 0 rgba(201,146,42,0.12)'
+          : isFeatured
+            ? '0 0 40px rgba(201,146,42,0.12)'
+            : 'none',
       }}
     >
+      {/* Background watermark */}
       <div
-        className="absolute top-2 left-4 font-display font-black text-[8rem] leading-none select-none pointer-events-none"
-        style={{ color: isFeatured ? 'rgba(201,146,42,0.08)' : 'rgba(156,203,230,0.05)' }}
+        className="absolute top-2 left-3 font-display font-black leading-none select-none pointer-events-none"
+        style={{
+          fontSize: isAdult ? '5.5rem' : '8rem',
+          color: isAdult
+            ? 'rgba(201,146,42,0.10)'
+            : isFeatured
+              ? 'rgba(201,146,42,0.08)'
+              : 'rgba(156,203,230,0.05)',
+          top: isAdult ? '1rem' : undefined,
+        }}
       >
-        {grade.grade}
+  {isAdult ? 'F' : grade.grade}
       </div>
 
-      {isFeatured && (
+      {/* Top badge */}
+      {isAdult ? (
+        <div className="flex items-center gap-2 mb-3">
+          <div
+            className="flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold"
+            style={{
+              background: 'rgba(201,146,42,0.15)',
+              border: '1px solid rgba(201,146,42,0.35)',
+              color: '#C9922A',
+            }}
+          >
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+              <circle cx="12" cy="7" r="4"/>
+            </svg>
+            <span>للكبار</span>
+          </div>
+          <div
+            className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold"
+            style={{ background: 'rgba(201,146,42,0.08)', color: 'rgba(201,146,42,0.70)' }}
+          >
+            <span>جديد</span>
+          </div>
+        </div>
+      ) : isFeatured ? (
         <div className="section-badge mb-3 w-fit text-xs">
-          <span>⭐</span>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+          </svg>
           <span>الأهم</span>
         </div>
-      )}
+      ) : null}
 
       <div className="relative">
-        <p className="text-maya/50 text-xs font-semibold mb-1 uppercase tracking-[0.15em]">
+        <p
+          className="text-xs font-semibold mb-1 uppercase tracking-[0.15em]"
+          style={{ color: isAdult ? 'rgba(201,146,42,0.60)' : 'rgba(156,203,230,0.50)' }}
+        >
           {grade.english}
         </p>
-        <h3 className="text-foreground text-xl font-black leading-tight">{grade.year}</h3>
+        <h3
+          className="font-black leading-tight"
+          style={{
+            color: isAdult ? '#C9922A' : '#F2F2F2',
+            fontSize: isAdult ? '2rem' : undefined,
+          }}
+        >
+          {grade.year}
+        </h3>
       </div>
 
-      <p className="text-maya/65 text-sm leading-relaxed">{grade.desc}</p>
+      <p
+        className="text-sm leading-relaxed"
+        style={{ color: isAdult ? 'rgba(201,146,42,0.70)' : 'rgba(156,203,230,0.65)' }}
+      >
+        {grade.desc}
+      </p>
 
       <div className="grid grid-cols-2 gap-3">
-        <div className="bg-chosen-blue/50 rounded-xl p-3 text-center border border-atlantic/20">
-          <div className={`font-display font-black text-xl ${isFeatured ? 'text-gold' : 'text-maya'}`}>
+        <div
+          className="rounded-xl p-3 text-center"
+          style={{
+            background: isAdult ? 'rgba(201,146,42,0.08)' : 'rgba(2,23,50,0.50)',
+            border: isAdult ? '1px solid rgba(201,146,42,0.20)' : '1px solid rgba(55,126,163,0.20)',
+          }}
+        >
+          <div
+            className="font-display font-black text-xl"
+            style={{ color: isAdult ? '#C9922A' : isFeatured ? '#C9922A' : '#9CCBE6' }}
+          >
             {grade.units}
           </div>
-          <div className="text-maya/45 text-xs">وحدة</div>
+          <div className="text-[#9CCBE6]/45 text-xs">{isAdult ? 'مستوى' : 'وحدة'}</div>
         </div>
-        <div className="bg-chosen-blue/50 rounded-xl p-3 text-center border border-atlantic/20">
-          <div className={`font-display font-black text-xl ${isFeatured ? 'text-gold' : 'text-maya'}`}>
+        <div
+          className="rounded-xl p-3 text-center"
+          style={{
+            background: isAdult ? 'rgba(201,146,42,0.08)' : 'rgba(2,23,50,0.50)',
+            border: isAdult ? '1px solid rgba(201,146,42,0.20)' : '1px solid rgba(55,126,163,0.20)',
+          }}
+        >
+          <div
+            className="font-display font-black text-xl"
+            style={{ color: isAdult ? '#C9922A' : isFeatured ? '#C9922A' : '#9CCBE6' }}
+          >
             {grade.hours}
           </div>
-          <div className="text-maya/45 text-xs">ساعة محتوى</div>
+          <div className="text-[#9CCBE6]/45 text-xs">{isAdult ? 'بلا حدود' : 'ساعة محتوى'}</div>
         </div>
       </div>
 
       <a
         href="/register"
-        className={`block text-center py-3 rounded-2xl font-bold text-sm transition-all ${
-          isFeatured
-            ? 'btn-gold'
-            : 'bg-atlantic/40 hover:bg-atlantic/60 text-maya border border-atlantic/40'
-        }`}
+        className="block text-center py-3 rounded-2xl font-bold text-sm transition-all cursor-pointer"
+        style={
+          isAdult
+            ? {
+                background: 'linear-gradient(135deg, rgba(201,146,42,0.22), rgba(201,146,42,0.12))',
+                border: '1px solid rgba(201,146,42,0.45)',
+                color: '#C9922A',
+              }
+            : isFeatured
+              ? undefined
+              : {
+                  background: 'rgba(55,126,163,0.20)',
+                  border: '1px solid rgba(55,126,163,0.30)',
+                  color: '#9CCBE6',
+                }
+        }
+        {...(isAdult || isFeatured ? {} : {})}
       >
-        اشترك الآن
+        {isAdult ? 'ابدأ تعلّمك الآن' : 'اشترك الآن'}
       </a>
     </div>
   )
