@@ -8,30 +8,56 @@ interface GradeCardProps {
     units: number
     hours: string
   }
+  isDark: boolean
 }
 
-export function GradeCard({ grade }: GradeCardProps) {
+export function GradeCard({ grade, isDark }: GradeCardProps) {
   const isFeatured = grade.grade === '3'
   const isAdult    = grade.grade === 'adult'
+
+  // Card background
+  const cardBg = isAdult
+    ? isDark
+      ? 'linear-gradient(145deg, #2a1a06, #1a1006)'
+      : 'linear-gradient(145deg, #fff8eb, #fff1d6)'
+    : isFeatured
+      ? isDark
+        ? 'linear-gradient(145deg, #1a3a5c, #0d2744)'
+        : 'linear-gradient(145deg, #daeeff, #c8e5ff)'
+      : isDark
+        ? 'linear-gradient(145deg, #102840, #0a1f35)'
+        : 'linear-gradient(145deg, #eaf4ff, #d8ecff)'
+
+  // Text colors
+  const headingColor = isAdult ? '#C9922A' : isDark ? '#F2F2F2' : '#0a2540'
+  const subColor     = isAdult ? 'rgba(201,146,42,0.65)' : isDark ? 'rgba(156,203,230,0.52)' : 'rgba(25,78,107,0.55)'
+  const descColor    = isAdult ? 'rgba(201,146,42,0.72)' : isDark ? 'rgba(156,203,230,0.65)' : 'rgba(10,37,64,0.65)'
+  const statBoxBg    = isDark ? 'rgba(2,23,50,0.50)' : 'rgba(255,255,255,0.60)'
+  const statBoxBd    = isAdult
+    ? 'rgba(201,146,42,0.22)'
+    : isDark ? 'rgba(55,126,163,0.20)' : 'rgba(55,126,163,0.25)'
+  const statNumColor = isAdult ? '#C9922A' : isFeatured ? '#C9922A' : isDark ? '#9CCBE6' : '#194e6b'
+  const statLabelColor = isDark ? 'rgba(156,203,230,0.45)' : 'rgba(10,37,64,0.45)'
+  const wmColor      = isAdult
+    ? 'rgba(201,146,42,0.10)'
+    : isFeatured
+      ? 'rgba(201,146,42,0.08)'
+      : isDark ? 'rgba(156,203,230,0.05)' : 'rgba(55,126,163,0.07)'
 
   return (
     <div
       className="relative w-[280px] h-[390px] rounded-3xl p-6 flex flex-col justify-between overflow-hidden"
       style={{
-        background: isAdult
-          ? 'linear-gradient(145deg, #2a1a06, #1a1006)'
-          : isFeatured
-            ? 'linear-gradient(145deg, #1a3a5c, #0d2744)'
-            : 'linear-gradient(145deg, #102840, #0a1f35)',
+        background: cardBg,
         border: isAdult
           ? '1px solid rgba(201,146,42,0.55)'
           : isFeatured
-            ? '1px solid rgba(201,146,42,0.4)'
-            : '1px solid rgba(156,203,230,0.1)',
+            ? `1px solid ${isDark ? 'rgba(201,146,42,0.40)' : 'rgba(55,126,163,0.40)'}`
+            : `1px solid ${isDark ? 'rgba(156,203,230,0.1)' : 'rgba(55,126,163,0.22)'}`,
         boxShadow: isAdult
           ? '0 0 50px rgba(201,146,42,0.18), inset 0 1px 0 rgba(201,146,42,0.12)'
           : isFeatured
-            ? '0 0 40px rgba(201,146,42,0.12)'
+            ? `0 0 40px ${isDark ? 'rgba(201,146,42,0.12)' : 'rgba(55,126,163,0.15)'}`
             : 'none',
       }}
     >
@@ -40,15 +66,11 @@ export function GradeCard({ grade }: GradeCardProps) {
         className="absolute top-2 left-3 font-display font-black leading-none select-none pointer-events-none"
         style={{
           fontSize: isAdult ? '5.5rem' : '8rem',
-          color: isAdult
-            ? 'rgba(201,146,42,0.10)'
-            : isFeatured
-              ? 'rgba(201,146,42,0.08)'
-              : 'rgba(156,203,230,0.05)',
+          color: wmColor,
           top: isAdult ? '1rem' : undefined,
         }}
       >
-  {isAdult ? 'F' : grade.grade}
+        {isAdult ? 'F' : grade.grade}
       </div>
 
       {/* Top badge */}
@@ -85,60 +107,28 @@ export function GradeCard({ grade }: GradeCardProps) {
       ) : null}
 
       <div className="relative">
-        <p
-          className="text-xs font-semibold mb-1 uppercase tracking-[0.15em]"
-          style={{ color: isAdult ? 'rgba(201,146,42,0.60)' : 'rgba(156,203,230,0.50)' }}
-        >
+        <p className="text-xs font-semibold mb-1 uppercase tracking-[0.15em]" style={{ color: subColor }}>
           {grade.english}
         </p>
-        <h3
-          className="font-black leading-tight"
-          style={{
-            color: isAdult ? '#C9922A' : '#F2F2F2',
-            fontSize: isAdult ? '2rem' : undefined,
-          }}
-        >
+        <h3 className="font-black leading-tight" style={{ color: headingColor, fontSize: isAdult ? '2rem' : undefined }}>
           {grade.year}
         </h3>
       </div>
 
-      <p
-        className="text-sm leading-relaxed"
-        style={{ color: isAdult ? 'rgba(201,146,42,0.70)' : 'rgba(156,203,230,0.65)' }}
-      >
+      <p className="text-sm leading-relaxed" style={{ color: descColor }}>
         {grade.desc}
       </p>
 
       <div className="grid grid-cols-2 gap-3">
-        <div
-          className="rounded-xl p-3 text-center"
-          style={{
-            background: isAdult ? 'rgba(201,146,42,0.08)' : 'rgba(2,23,50,0.50)',
-            border: isAdult ? '1px solid rgba(201,146,42,0.20)' : '1px solid rgba(55,126,163,0.20)',
-          }}
-        >
-          <div
-            className="font-display font-black text-xl"
-            style={{ color: isAdult ? '#C9922A' : isFeatured ? '#C9922A' : '#9CCBE6' }}
-          >
-            {grade.units}
-          </div>
-          <div className="text-[#9CCBE6]/45 text-xs">{isAdult ? 'مستوى' : 'وحدة'}</div>
+        <div className="rounded-xl p-3 text-center"
+          style={{ background: isAdult ? 'rgba(201,146,42,0.08)' : statBoxBg, border: `1px solid ${statBoxBd}` }}>
+          <div className="font-display font-black text-xl" style={{ color: statNumColor }}>{grade.units}</div>
+          <div className="text-xs" style={{ color: statLabelColor }}>{isAdult ? 'مستوى' : 'وحدة'}</div>
         </div>
-        <div
-          className="rounded-xl p-3 text-center"
-          style={{
-            background: isAdult ? 'rgba(201,146,42,0.08)' : 'rgba(2,23,50,0.50)',
-            border: isAdult ? '1px solid rgba(201,146,42,0.20)' : '1px solid rgba(55,126,163,0.20)',
-          }}
-        >
-          <div
-            className="font-display font-black text-xl"
-            style={{ color: isAdult ? '#C9922A' : isFeatured ? '#C9922A' : '#9CCBE6' }}
-          >
-            {grade.hours}
-          </div>
-          <div className="text-[#9CCBE6]/45 text-xs">{isAdult ? 'بلا حدود' : 'ساعة محتوى'}</div>
+        <div className="rounded-xl p-3 text-center"
+          style={{ background: isAdult ? 'rgba(201,146,42,0.08)' : statBoxBg, border: `1px solid ${statBoxBd}` }}>
+          <div className="font-display font-black text-xl" style={{ color: statNumColor }}>{grade.hours}</div>
+          <div className="text-xs" style={{ color: statLabelColor }}>{isAdult ? 'بلا حدود' : 'ساعة محتوى'}</div>
         </div>
       </div>
 
@@ -152,15 +142,12 @@ export function GradeCard({ grade }: GradeCardProps) {
                 border: '1px solid rgba(201,146,42,0.45)',
                 color: '#C9922A',
               }
-            : isFeatured
-              ? undefined
-              : {
-                  background: 'rgba(55,126,163,0.20)',
-                  border: '1px solid rgba(55,126,163,0.30)',
-                  color: '#9CCBE6',
-                }
+            : {
+                background: isDark ? 'rgba(55,126,163,0.20)' : 'rgba(55,126,163,0.12)',
+                border: `1px solid ${isDark ? 'rgba(55,126,163,0.30)' : 'rgba(55,126,163,0.35)'}`,
+                color: isDark ? '#9CCBE6' : '#194e6b',
+              }
         }
-        {...(isAdult || isFeatured ? {} : {})}
       >
         {isAdult ? 'ابدأ تعلّمك الآن' : 'اشترك الآن'}
       </a>

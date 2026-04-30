@@ -45,7 +45,7 @@ const links = [
 
 export default function Footer() {
   return (
-    <footer className="relative py-14 px-4 overflow-hidden" style={{ background: "#010d1c" }}>
+    <footer className="relative py-14 px-4 overflow-hidden" style={{ background: "var(--lp-bg-footer)", transition: 'background 0.4s ease' }}>
       {/* Gold top rule */}
       <div
         className="absolute top-0 left-0 right-0 h-px"
@@ -66,25 +66,26 @@ export default function Footer() {
             <div className="flex items-center gap-3">
               <img src="/logos/iconmark.png" alt="Captain English" className="h-10 w-10 object-contain" />
               <div>
-                <div className="font-display font-bold text-base text-[#F2F2F2]">
+                <div className="font-display font-bold text-base" style={{ color: 'var(--lp-text-h)' }}>
                   Captain <span className="text-gold">English</span>
                 </div>
-                <div className="text-[#9CCBE6]/40 text-xs mt-0.5">منصة الثانوية العامة الأولى في مصر</div>
+                <div className="text-xs mt-0.5" style={{ color: 'var(--lp-text-muted)' }}>منصة الثانوية العامة الأولى في مصر</div>
               </div>
             </div>
-            <p className="text-[#9CCBE6]/35 text-xs leading-relaxed max-w-xs">
+            <p className="text-xs leading-relaxed max-w-xs" style={{ color: 'var(--lp-text-muted)' }}>
               تعلّم الإنجليزي بطريقة مختلفة مع منصة متكاملة لطلاب الثانوية العامة في مصر.
             </p>
           </div>
 
           {/* Links */}
           <div className="flex flex-col gap-3">
-            <div className="text-[#9CCBE6]/50 text-xs font-bold tracking-widest uppercase mb-1">روابط مهمة</div>
+            <div className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>روابط مهمة</div>
             {links.map((link) => (
               <a
                 key={link.label}
                 href={link.href}
-                className="text-[#9CCBE6]/45 text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer"
+                className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer"
+                style={{ color: 'var(--lp-text-body)' }}
               >
                 {link.label}
               </a>
@@ -93,7 +94,7 @@ export default function Footer() {
 
           {/* Social */}
           <div className="flex flex-col gap-3">
-            <div className="text-[#9CCBE6]/50 text-xs font-bold tracking-widest uppercase mb-1">تابعنا</div>
+            <div className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>تابعنا</div>
             <div className="flex items-center gap-3">
               {socialLinks.map((social) => (
                 <a
@@ -129,7 +130,7 @@ export default function Footer() {
 
         {/* Bottom row */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="text-[#9CCBE6]/25 text-xs">
+          <div className="text-xs" style={{ color: 'var(--lp-text-muted)' }}>
             © 2025 Captain English. جميع الحقوق محفوظة.
           </div>
           <div className="flex items-center gap-2">
@@ -137,7 +138,7 @@ export default function Footer() {
               className="w-1.5 h-1.5 rounded-full"
               style={{ background: "rgba(201,146,42,0.5)" }}
             />
-            <span className="text-[#9CCBE6]/25 text-xs">صُنع بشغف لطلاب مصر</span>
+            <span className="text-xs" style={{ color: 'var(--lp-text-muted)' }}>صُنع بشغف لطلاب مصر</span>
           </div>
         </div>
       </div>

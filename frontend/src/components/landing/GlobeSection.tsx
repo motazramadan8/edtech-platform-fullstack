@@ -1,6 +1,4 @@
-import { lazy, Suspense } from 'react';
-
-const GlobeCanvas = lazy(() => import('./GlobeCanvas'));
+import GlobeCanvas from './GlobeCanvas';
 
 const ukPillars = [
   {
@@ -92,12 +90,12 @@ function BigBenSVG({ className }: { className?: string }) {
   );
 }
 
-export default function GlobeSection() {
+export default function GlobeSection({ isDark }: { isDark: boolean }) {
   return (
     <section
       id="globe"
       className="relative py-24 overflow-hidden"
-      style={{ background: 'linear-gradient(180deg, #021732 0%, #020b18 50%, #021732 100%)' }}
+      style={{ background: 'var(--lp-bg-s2)', transition: 'background 0.4s ease' }}
     >
       {/* Subtle Union Jack watermark */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-[0.018]">
@@ -146,14 +144,7 @@ export default function GlobeSection() {
                   filter: "blur(20px)",
                 }}
               />
-              <Suspense fallback={
-                <div className="w-full h-full rounded-full flex items-center justify-center"
-                  style={{ background: "rgba(2,11,24,0.6)", border: "1px solid rgba(152,184,212,0.08)" }}>
-                  <div className="w-12 h-12 rounded-full border-2 border-[rgba(152,184,212,0.2)] border-t-[rgba(152,184,212,0.7)] animate-spin" />
-                </div>
-              }>
-                <GlobeCanvas />
-              </Suspense>
+              <GlobeCanvas dark={isDark ? 1 : 0} />
 
               {/* London marker label */}
               <div
@@ -180,15 +171,15 @@ export default function GlobeSection() {
             </div>
 
             <h2
-              className="font-black text-[#F2F2F2] mb-6 leading-[1.05] tracking-tight"
-              style={{ fontSize: "clamp(2rem, 5vw, 3.5rem)" }}
+              className="font-black mb-6 leading-[1.05] tracking-tight"
+              style={{ fontSize: "clamp(2rem, 5vw, 3.5rem)", color: 'var(--lp-text-h)' }}
             >
               اللغة من مصدرها
               <br />
               <span className="text-gold font-display">لندن • المملكة المتحدة</span>
             </h2>
 
-            <p className="text-[#9CCBE6]/60 leading-relaxed mb-10 max-w-md" style={{ fontSize: "1rem" }}>
+            <p className="leading-relaxed mb-10 max-w-md" style={{ fontSize: "1rem", color: 'var(--lp-text-body)' }}>
               المنهج المصري مبني على اللغة الإنجليزية البريطانية الرسمية. نغطي كل ما تحتاجه من نطق أوكسفورد لمعايير GCSE — من القاهرة إلى لندن، بخط واحد.
             </p>
 
@@ -199,15 +190,15 @@ export default function GlobeSection() {
                   key={pillar.en}
                   className="flex items-center gap-3 p-4 rounded-xl transition-all duration-300 hover:scale-[1.02] cursor-default group"
                   style={{
-                    background: "rgba(2,11,24,0.55)",
-                    border: "1px solid rgba(152,184,212,0.08)",
+                    background: "var(--lp-card-bg)",
+                    border: "1px solid var(--lp-card-border)",
                   }}
                   onMouseEnter={e => {
-                    (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(152,184,212,0.22)";
-                    (e.currentTarget as HTMLDivElement).style.boxShadow = "0 0 20px rgba(100,150,200,0.08)";
+                    (e.currentTarget as HTMLDivElement).style.borderColor = "var(--lp-divider)";
+                    (e.currentTarget as HTMLDivElement).style.boxShadow = "0 0 20px var(--lp-glow)";
                   }}
                   onMouseLeave={e => {
-                    (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(152,184,212,0.08)";
+                    (e.currentTarget as HTMLDivElement).style.borderColor = "var(--lp-card-border)";
                     (e.currentTarget as HTMLDivElement).style.boxShadow = "none";
                   }}
                 >
@@ -222,8 +213,8 @@ export default function GlobeSection() {
                     {pillar.icon}
                   </div>
                   <div className="min-w-0">
-                    <div className="font-bold text-[#cce4f8] text-xs tracking-wide mb-0.5">{pillar.en}</div>
-                    <div className="text-[#9CCBE6]/50 text-xs leading-tight">{pillar.ar}</div>
+                    <div className="font-bold text-xs tracking-wide mb-0.5" style={{ color: 'var(--lp-text-h)' }}>{pillar.en}</div>
+                    <div className="text-xs leading-tight" style={{ color: 'var(--lp-text-body)' }}>{pillar.ar}</div>
                   </div>
                 </div>
               ))}
@@ -232,7 +223,7 @@ export default function GlobeSection() {
             {/* Coordinates hint */}
             <div className="flex items-center gap-3 mt-8">
               <div className="h-px flex-1 bg-gradient-to-r from-transparent to-[rgba(152,184,212,0.2)]" />
-              <span className="text-[9px] tracking-[0.3em] text-[#9CCBE6]/30 font-mono uppercase whitespace-nowrap">
+              <span className="text-[9px] tracking-[0.3em] font-mono uppercase whitespace-nowrap" style={{ color: 'var(--lp-text-muted)' }}>
                 51°30'N 0°07'W → 30°03'N 31°14'E
               </span>
               <div className="h-px flex-1 bg-gradient-to-l from-transparent to-[rgba(152,184,212,0.2)]" />
@@ -244,7 +235,7 @@ export default function GlobeSection() {
       {/* Big Ben silhouette — right edge decoration */}
       <div
         className="absolute bottom-0 left-6 pointer-events-none hidden lg:block"
-        style={{ color: "rgba(152,184,212,0.045)", height: "260px", width: "80px" }}
+        style={{ color: "var(--lp-divider)", height: "260px", width: "80px", opacity: 0.3 }}
       >
         <BigBenSVG className="w-full h-full" />
       </div>

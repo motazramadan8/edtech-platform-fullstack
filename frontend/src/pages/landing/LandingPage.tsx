@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+import { useTheme } from "@/hooks/useTheme";
 import { Navigate } from "react-router-dom";
 import Navbar from "@/components/landing/Navbar";
 import HeroSection from "@/components/landing/HeroSection";
@@ -25,20 +26,25 @@ const GlobeSection = lazy(() => import("@/components/landing/GlobeSection"));
 export default function LandingPage() {
   const hasSession = !!localStorage.getItem("refreshToken");
   const isPending = localStorage.getItem("pendingApproval") === "true";
+  const { isDark, toggle } = useTheme();
 
   if (hasSession && !isPending) return <Navigate to="/dashboard" replace />;
 
   return (
-    <div className="dark bg-chosen-blue min-h-screen" dir="rtl">
+    <div
+      className={`${isDark ? "dark" : ""} min-h-screen`}
+      dir="rtl"
+      style={{ background: "var(--lp-bg)", transition: "background 0.4s ease" }}
+    >
       <NewYearModal />
-      <Navbar />
+      <Navbar isDark={isDark} onToggleTheme={toggle} />
       <HeroSection />
 
-      <GradesSection />
+      <GradesSection isDark={isDark} />
 
       <Suspense fallback={<SectionLoader />}>
         <ErrorBoundary>
-          <GlobeSection />
+          <GlobeSection isDark={isDark} />
         </ErrorBoundary>
       </Suspense>
 

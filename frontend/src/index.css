@@ -100,6 +100,47 @@
   --gold-light: #cce4f8;  /* bright silver */
 }
 
+/* ── Landing-page section color system ──────────────────────────── */
+/* Light mode (default) */
+:root {
+  --lp-bg:           #f0f6ff;
+  --lp-bg-s1:        #e8f1fb;
+  --lp-bg-s2:        #e2ecf8;
+  --lp-bg-deep:      #d8e5f5;
+  --lp-bg-cta:       #dde8f4;
+  --lp-bg-footer:    #cddaea;
+  --lp-text-h:       #0a1e35;
+  --lp-text-body:    rgba(15, 50, 90, 0.68);
+  --lp-text-muted:   rgba(15, 50, 90, 0.38);
+  --lp-card-bg:      rgba(255, 255, 255, 0.88);
+  --lp-card-border:  rgba(55, 126, 163, 0.20);
+  --lp-glow:         rgba(55, 126, 163, 0.07);
+  --lp-divider:      rgba(55, 126, 163, 0.18);
+  --lp-badge-bg:     rgba(55, 126, 163, 0.10);
+  --lp-badge-border: rgba(55, 126, 163, 0.28);
+  --lp-badge-text:   #194e6b;
+}
+
+/* Dark mode overrides */
+.dark {
+  --lp-bg:           #010d1c;
+  --lp-bg-s1:        #021a30;
+  --lp-bg-s2:        #021732;
+  --lp-bg-deep:      #04101e;
+  --lp-bg-cta:       #060f1e;
+  --lp-bg-footer:    #010d1c;
+  --lp-text-h:       #f2f2f2;
+  --lp-text-body:    rgba(156, 203, 230, 0.55);
+  --lp-text-muted:   rgba(156, 203, 230, 0.32);
+  --lp-card-bg:      rgba(2, 9, 20, 0.55);
+  --lp-card-border:  rgba(152, 184, 212, 0.08);
+  --lp-glow:         rgba(80, 130, 190, 0.06);
+  --lp-divider:      rgba(152, 184, 212, 0.15);
+  --lp-badge-bg:     rgba(25, 78, 107, 0.35);
+  --lp-badge-border: rgba(55, 126, 163, 0.30);
+  --lp-badge-text:   rgba(156, 203, 230, 0.75);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -153,22 +194,28 @@ body {
   align-items: center;
   gap: 0.5rem;
   padding: 0.35rem 1rem;
-  background: linear-gradient(
-    135deg,
-    rgba(152, 184, 212, 0.10),
-    rgba(204, 228, 248, 0.04)
-  );
-  border: 1px solid rgba(152, 184, 212, 0.28);
+  background: var(--lp-badge-bg);
+  border: 1px solid var(--lp-badge-border);
   border-radius: 100px;
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #cce4f8;
+  color: var(--lp-badge-text);
+  transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease;
 }
 
-/* ── Silver gradient text (kept as .text-gold for class compat) ── */
+/* ── Accent gradient text — gold in light mode, silver in dark mode ── */
 .text-gold {
+  /* Light mode: warm gold/amber so it's visible on light backgrounds */
+  background: linear-gradient(135deg, #b07a1a 0%, #c9922a 45%, #e8b84b 50%, #c9922a 55%, #b07a1a 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.dark .text-gold {
+  /* Dark mode: silver-steel so it pops on dark backgrounds */
   background: linear-gradient(135deg, #6a9ab8 0%, #cce4f8 45%, #f0f8ff 50%, #cce4f8 55%, #6a9ab8 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -382,27 +429,23 @@ body {
 }
 
 @keyframes shimmer {
-  0% {
-    background-position: -200% center;
-  }
-  100% {
-    background-position: 200% center;
-  }
+  0%   { background-position: -200% center; }
+  100% { background-position:  200% center; }
 }
 .shimmer-text {
-  background: linear-gradient(
-    90deg,
-    #5a86a8 0%,
-    #98b8d4 28%,
-    #e8f4ff 50%,
-    #98b8d4 72%,
-    #5a86a8 100%
-  );
+  background: linear-gradient(90deg, #194e6b 0%, #377ea3 28%, #9ccbe6 50%, #377ea3 72%, #194e6b 100%);
   background-size: 200% auto;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
   animation: shimmer 4s linear infinite;
+}
+.dark .shimmer-text {
+  background: linear-gradient(90deg, #5a86a8 0%, #98b8d4 28%, #e8f4ff 50%, #98b8d4 72%, #5a86a8 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
 }
 
 @keyframes pulse-ring {
@@ -417,4 +460,28 @@ body {
 }
 .pulse-ring {
   animation: pulse-ring 2.5s ease-out infinite;
+}
+
+/* ── HyperspeedSection overlay — dark in dark mode, light in light mode ── */
+.hyper-overlay {
+  background: rgba(220, 232, 245, 0.25);
+}
+.dark .hyper-overlay {
+  background: rgba(2, 23, 50, 0.40);
+}
+
+/* ── BallpitSection vignette — adapts to theme ── */
+.ballpit-overlay {
+  background: radial-gradient(ellipse 70% 70% at 50% 50%, rgba(230, 240, 255, 0.50) 0%, rgba(210, 228, 248, 0.78) 100%);
+}
+.dark .ballpit-overlay {
+  background: radial-gradient(ellipse 70% 70% at 50% 50%, rgba(2, 23, 50, 0.45) 0%, rgba(2, 23, 50, 0.72) 100%);
+}
+
+/* ── CircularText ring color — visible in both themes ── */
+.circular-text-ring {
+  color: rgba(55, 126, 163, 0.55);
+}
+.dark .circular-text-ring {
+  color: rgba(152, 184, 212, 0.40);
 }

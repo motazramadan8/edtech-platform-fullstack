@@ -36,7 +36,7 @@ export default function VocabSection() {
   return (
     <section
       className="relative py-24 overflow-hidden"
-      style={{ background: 'linear-gradient(180deg, #021732 0%, #04111e 50%, #021732 100%)' }}
+      style={{ background: 'var(--lp-bg-s2)', transition: 'background 0.4s ease' }}
     >
       {/* London Underground colour-band accents (very subtle) */}
       {TUBE_LINES.map((line) => (
@@ -71,7 +71,7 @@ export default function VocabSection() {
       {/* Top wave */}
       <div className="absolute top-0 left-0 right-0 overflow-hidden pointer-events-none" style={{ height: "55px" }}>
         <svg viewBox="0 0 1440 55" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full">
-          <path d="M0,28 C360,0 1080,55 1440,28 L1440,0 L0,0 Z" fill="#021732" />
+          <path d="M0,28 C360,0 1080,55 1440,28 L1440,0 L0,0 Z" style={{ fill: 'var(--lp-bg-s2)' }} />
         </svg>
       </div>
 
@@ -91,13 +91,13 @@ export default function VocabSection() {
           </div>
 
           <h2
-            className="font-black text-[#F2F2F2] mb-5 leading-[1.05] tracking-tight"
-            style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)" }}
+            className="font-black mb-5 leading-[1.05] tracking-tight"
+            style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)", color: 'var(--lp-text-h)' }}
           >
             المفردات
             <span className="text-gold font-display"> هتبقى أسهل حاجة</span>
           </h2>
-          <p className="text-[#9CCBE6]/55 text-base max-w-lg mx-auto leading-relaxed">
+          <p className="text-base max-w-lg mx-auto leading-relaxed" style={{ color: 'var(--lp-text-body)' }}>
             شوف السحر — حفظ المفردات مع Captain English بطريقة مختلفة
           </p>
         </div>
@@ -107,9 +107,8 @@ export default function VocabSection() {
           ref={sectionRef}
           className="relative h-[460px] w-full rounded-3xl overflow-hidden"
           style={{
-            background: "rgba(1,10,22,0.55)",
-            border: "1px solid rgba(152,184,212,0.07)",
-            boxShadow: "inset 0 1px 0 rgba(152,184,212,0.05)",
+            background: "var(--lp-card-bg)",
+            border: "1px solid var(--lp-card-border)",
           }}
         >
           {/* Inner gradient */}
@@ -136,7 +135,7 @@ export default function VocabSection() {
           )}
         </div>
 
-        <p className="text-center text-[#9CCBE6]/30 text-xs mt-4 tracking-wide">
+        <p className="text-center text-xs mt-4 tracking-wide" style={{ color: 'var(--lp-text-muted)' }}>
           يتفعّل تلقائياً عند الوصول للقسم
         </p>
       </div>
@@ -144,7 +143,7 @@ export default function VocabSection() {
       {/* Bottom wave */}
       <div className="wave-divider" style={{ height: "55px" }}>
         <svg viewBox="0 0 1440 55" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M0,28 C480,0 960,55 1440,28 L1440,55 L0,55 Z" fill="#021732" />
+          <path d="M0,28 C480,0 960,55 1440,28 L1440,55 L0,55 Z" style={{ fill: 'var(--lp-bg-s2)' }} />
         </svg>
       </div>
     </section>

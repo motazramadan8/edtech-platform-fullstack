@@ -84,7 +84,7 @@ export default function HeroSection() {
     >
       <div
         className="sticky top-0 overflow-hidden"
-        style={{ height: '100vh', background: '#010d1c' }}
+        style={{ height: '100vh', background: 'var(--lp-bg)' }}
       >
         {/* ── Video A ──────────────────────────────────────────── */}
         <video
@@ -116,7 +116,7 @@ export default function HeroSection() {
           className="absolute bottom-0 left-0 right-0 pointer-events-none"
           style={{
             height: '52%', zIndex: 4,
-            background: 'linear-gradient(to top, #021732 0%, rgba(2,23,50,0.88) 38%, transparent 100%)',
+            background: 'linear-gradient(to top, var(--lp-bg-s2) 0%, rgba(2,23,50,0.5) 38%, transparent 100%)',
           }}
         />
 

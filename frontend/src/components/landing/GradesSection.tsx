@@ -1,6 +1,10 @@
 import TiltedCard from "../reactbits/TiltedCard/TiltedCard";
 import { GradeCard } from "./GradeCard";
 
+interface GradesSectionProps {
+  isDark: boolean;
+}
+
 const grades = [
   {
     year: "الصف الأول الثانوي",
@@ -53,18 +57,18 @@ function DoverCliffsDivider() {
       {/* Rough cliff-top edge, then filled downward */}
       <path
         d="M0,55 L60,42 L110,50 L160,32 L220,45 L280,28 L340,44 L390,22 L440,38 L500,18 L550,35 L610,15 L660,34 L720,20 L770,38 L820,16 L880,40 L930,22 L990,44 L1040,28 L1100,46 L1160,30 L1210,50 L1270,35 L1340,48 L1380,38 L1440,52 L1440,80 L0,80 Z"
-        fill="#04101e"
+        style={{ fill: 'var(--lp-bg-deep)' }}
       />
     </svg>
   );
 }
 
-export default function GradesSection() {
+export default function GradesSection({ isDark }: GradesSectionProps) {
   return (
     <section
       id="grades"
       className="relative pb-28 overflow-hidden"
-      style={{ background: "linear-gradient(180deg, #021732 0%, #04101e 40%, #04101e 80%, #021732 100%)" }}
+      style={{ background: "linear-gradient(180deg, var(--lp-bg-s2) 0%, var(--lp-bg-deep) 40%, var(--lp-bg-deep) 80%, var(--lp-bg-s2) 100%)", transition: 'background 0.4s ease' }}
     >
       {/* Heritage — radial spotlight from above, like a cathedral or hall */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
@@ -116,13 +120,13 @@ export default function GradesSection() {
           </div>
 
           <h2
-            className="font-black text-[#F2F2F2] mb-5 leading-[1.05] tracking-tight"
-            style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)" }}
+            className="font-black mb-5 leading-[1.05] tracking-tight"
+            style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)", color: 'var(--lp-text-h)' }}
           >
             اختار
             <span className="text-gold font-display"> مستواك</span>
           </h2>
-          <p className="text-[#9CCBE6]/55 text-base max-w-lg mx-auto leading-relaxed">
+          <p className="text-base max-w-lg mx-auto leading-relaxed" style={{ color: 'var(--lp-text-body)' }}>
             محتوى مخصص لكل صف من الثانوية العامة — وكمان للمتعلم البالغ في أي مرحلة
           </p>
         </div>
@@ -147,7 +151,7 @@ export default function GradesSection() {
                 showMobileWarning={false}
                 showTooltip={false}
                 displayOverlayContent={true}
-                overlayContent={<GradeCard grade={grade} />}
+                overlayContent={<GradeCard grade={grade} isDark={isDark} />}
                 imageSrc={`https://placehold.co/310x420/060f1e/8BAABF?text=Grade+${grade.grade}`}
                 altText={grade.year}
               />
@@ -159,7 +163,7 @@ export default function GradesSection() {
       {/* Bottom wave back to main bg */}
       <div className="wave-divider z-[2]" style={{ height: "60px" }}>
         <svg viewBox="0 0 1440 60" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M0,0 C480,60 960,0 1440,0 L1440,60 L0,60 Z" fill="#021732" />
+          <path d="M0,0 C480,60 960,0 1440,0 L1440,60 L0,60 Z" style={{ fill: 'var(--lp-bg-s2)' }} />
         </svg>
       </div>
     </section>

@@ -38,7 +38,7 @@ export default function CTASection() {
     <section
       id="cta"
       className="relative py-32 overflow-hidden grid-pattern"
-      style={{ background: 'linear-gradient(180deg, #021732 0%, #060f1e 45%, #021732 100%)' }}
+      style={{ background: 'var(--lp-bg-cta)', transition: 'background 0.4s ease' }}
     >
       {/* Multi-layer ambient glow */}
       <div className="absolute inset-0 pointer-events-none">
@@ -54,14 +54,14 @@ export default function CTASection() {
       {/* Big Ben silhouette — right side */}
       <div
         className="absolute bottom-0 right-16 pointer-events-none hidden xl:block"
-        style={{ color: "rgba(152,184,212,0.04)", height: "320px", width: "100px" }}
+        style={{ color: "var(--lp-divider)", height: "320px", width: "100px", opacity: 0.35 }}
       >
         <BigBenBg />
       </div>
       {/* Big Ben silhouette — left side (mirrored) */}
       <div
         className="absolute bottom-0 left-16 pointer-events-none hidden xl:block"
-        style={{ color: "rgba(152,184,212,0.03)", height: "260px", width: "80px", transform: "scaleX(-1)" }}
+        style={{ color: "var(--lp-divider)", height: "260px", width: "80px", transform: "scaleX(-1)", opacity: 0.25 }}
       >
         <BigBenBg />
       </div>
@@ -81,7 +81,7 @@ export default function CTASection() {
               text="JOIN NOW • انضم الآن • JOIN NOW • انضم الآن • "
               spinDuration={12}
               onHover="speedUp"
-              className="text-[rgba(152,184,212,0.40)]"
+              className="circular-text-ring"
             />
             <div className="absolute inset-0 flex items-center justify-center">
               <div className="relative">
@@ -112,14 +112,14 @@ export default function CTASection() {
         </div>
 
         <h2
-          className="font-black text-[#F2F2F2] mb-6 leading-[1.0] tracking-tight"
-          style={{ fontSize: "clamp(2.8rem, 8vw, 5.5rem)" }}
+          className="font-black mb-6 leading-[1.0] tracking-tight"
+          style={{ fontSize: "clamp(2.8rem, 8vw, 5.5rem)", color: 'var(--lp-text-h)' }}
         >
           مستنّي إيه؟
           <br />
           <span className="text-gold font-display">ابدأ دلوقتي</span>
         </h2>
-        <p className="text-[#9CCBE6]/60 text-lg max-w-2xl mx-auto mb-14 leading-relaxed">
+        <p className="text-lg max-w-2xl mx-auto mb-14 leading-relaxed" style={{ color: 'var(--lp-text-body)' }}>
           انضم لآلاف الطلاب اللي بيذاكروا مع Captain English وحققوا نتيجة مميزة في الإنجليزي
         </p>
 
@@ -165,7 +165,7 @@ export default function CTASection() {
                 <div className="font-display text-3xl sm:text-5xl font-black mb-2 shimmer-text">
                   {stat.num}
                 </div>
-                <div className="text-[#9CCBE6]/45 text-sm">{stat.label}</div>
+                <div className="text-sm" style={{ color: 'var(--lp-text-muted)' }}>{stat.label}</div>
               </div>
             ))}
           </div>

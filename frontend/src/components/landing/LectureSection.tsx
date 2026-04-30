@@ -102,7 +102,7 @@ export default function LectureSection() {
   return (
     <section
       className="relative py-28 overflow-hidden column-pattern"
-      style={{ background: 'linear-gradient(180deg, #021732 0%, #030e1c 60%, #021732 100%)' }}
+      style={{ background: 'var(--lp-bg-s2)', transition: 'background 0.4s ease' }}
     >
       {/* Scholarly ambient — slightly cooler / more academic blue */}
       <div className="absolute inset-0 pointer-events-none">
@@ -136,13 +136,13 @@ export default function LectureSection() {
             <div className="h-px w-12 bg-gradient-to-l from-transparent to-[rgba(152,184,212,0.35)]" />
           </div>
           <h2
-            className="font-black text-[#F2F2F2] mb-5 leading-[1.05] tracking-tight"
-            style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)" }}
+            className="font-black mb-5 leading-[1.05] tracking-tight"
+            style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)", color: 'var(--lp-text-h)' }}
           >
             كل درس فيه
             <span className="text-gold font-display"> كل حاجة</span>
           </h2>
-          <p className="text-[#9CCBE6]/55 text-base max-w-xl mx-auto leading-relaxed">
+          <p className="text-base max-w-xl mx-auto leading-relaxed" style={{ color: 'var(--lp-text-body)' }}>
             كل محاضرة مكتملة بفيديو الشرح + ملف PDF + اختبار + حل الأسئلة
           </p>
         </div>
@@ -152,21 +152,21 @@ export default function LectureSection() {
 
           {/* Feature list */}
           <div className="w-full lg:w-5/12 flex flex-col gap-4">
-            <h3 className="font-bold text-[#9CCBE6]/60 text-xs tracking-[0.18em] uppercase mb-1">ما يحتويه كل درس</h3>
+            <h3 className="font-bold text-xs tracking-[0.18em] uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>ما يحتويه كل درس</h3>
             {contentTypes.map((item, idx) => (
               <div
                 key={item.label}
                 className="flex items-center gap-4 p-5 rounded-2xl transition-all duration-300 hover:scale-[1.02] cursor-default"
                 style={{
-                  background: "rgba(2,9,20,0.55)",
-                  border: "1px solid rgba(152,184,212,0.07)",
+                  background: "var(--lp-card-bg)",
+                  border: "1px solid var(--lp-card-border)",
                 }}
                 onMouseEnter={e => {
-                  (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(152,184,212,0.22)";
-                  (e.currentTarget as HTMLDivElement).style.boxShadow = "0 0 24px rgba(100,150,200,0.08)";
+                  (e.currentTarget as HTMLDivElement).style.borderColor = "var(--lp-divider)";
+                  (e.currentTarget as HTMLDivElement).style.boxShadow = "0 0 24px var(--lp-glow)";
                 }}
                 onMouseLeave={e => {
-                  (e.currentTarget as HTMLDivElement).style.borderColor = "rgba(152,184,212,0.07)";
+                  (e.currentTarget as HTMLDivElement).style.borderColor = "var(--lp-card-border)";
                   (e.currentTarget as HTMLDivElement).style.boxShadow = "none";
                 }}
               >
@@ -181,8 +181,8 @@ export default function LectureSection() {
                   {item.icon}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <div className="font-bold text-[#F2F2F2] text-sm mb-0.5">{item.label}</div>
-                  <div className="text-[#9CCBE6]/50 text-xs">{item.desc}</div>
+                  <div className="font-bold text-sm mb-0.5" style={{ color: 'var(--lp-text-h)' }}>{item.label}</div>
+                  <div className="text-xs" style={{ color: 'var(--lp-text-body)' }}>{item.desc}</div>
                 </div>
                 {/* Step number */}
                 <div
@@ -197,7 +197,7 @@ export default function LectureSection() {
 
           {/* Folder grid */}
           <div className="w-full lg:w-7/12">
-            <h3 className="font-bold text-[#9CCBE6]/60 text-xs tracking-[0.18em] uppercase mb-5">المواد الدراسية</h3>
+            <h3 className="font-bold text-xs tracking-[0.18em] uppercase mb-5" style={{ color: 'var(--lp-text-muted)' }}>المواد الدراسية</h3>
             <div className="grid grid-cols-2 gap-4">
               {units.map((unit) => {
                 const isOpen = openId === unit.id;
@@ -209,8 +209,8 @@ export default function LectureSection() {
                     style={{
                       background: isOpen
                         ? `rgba(20,45,75,0.70)`
-                        : 'rgba(5,15,30,0.60)',
-                      border: `1px solid ${isOpen ? `${unit.color}30` : 'rgba(152,184,212,0.07)'}`,
+                        : 'var(--lp-card-bg)',
+                      border: `1px solid ${isOpen ? `${unit.color}30` : 'var(--lp-card-border)'}`,
                       boxShadow: isOpen ? `0 0 28px ${unit.color}12` : 'none',
                       transform: isOpen ? 'translateY(-3px)' : undefined,
                     }}

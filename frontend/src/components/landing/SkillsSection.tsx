@@ -16,7 +16,7 @@ export default function SkillsSection() {
     <section
       id="skills"
       className="relative pb-24 overflow-hidden blueprint-pattern"
-      style={{ background: '#021a30' }}
+      style={{ background: 'var(--lp-bg-s1)', transition: 'background 0.4s ease' }}
     >
       {/* Blueprint ambient — top centre */}
       <div
@@ -49,15 +49,15 @@ export default function SkillsSection() {
         </div>
 
         <h2
-          className="font-black text-[#F2F2F2] mb-5 leading-[1.05] tracking-tight"
-          style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)" }}
+          className="font-black mb-5 leading-[1.05] tracking-tight"
+          style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)", color: 'var(--lp-text-h)' }}
         >
           كل مهارات اللغة الإنجليزية
           <br />
           <span className="text-gold font-display">في مكان واحد</span>
         </h2>
 
-        <p className="text-[#9CCBE6]/55 text-base max-w-lg mx-auto leading-relaxed">
+        <p className="text-base max-w-lg mx-auto leading-relaxed" style={{ color: 'var(--lp-text-body)' }}>
           نغطي جميع مهارات اللغة الإنجليزية المطلوبة في منهج الثانوية العامة
         </p>
 
@@ -88,7 +88,7 @@ export default function SkillsSection() {
       {/* Wave transition to next section */}
       <div className="wave-divider z-[2]" style={{ height: "55px" }}>
         <svg viewBox="0 0 1440 55" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
-          <path d="M0,28 C360,55 1080,0 1440,28 L1440,55 L0,55 Z" fill="#021732" />
+          <path d="M0,28 C360,55 1080,0 1440,28 L1440,55 L0,55 Z" style={{ fill: 'var(--lp-bg-s2)' }} />
         </svg>
       </div>
     </section>

@@ -8,7 +8,8 @@ export default function TargetSection() {
   return (
     <section
       ref={sectionRef}
-      className="relative h-screen flex flex-col items-center justify-center overflow-hidden bg-[#021732]"
+      className="relative h-screen flex flex-col items-center justify-center overflow-hidden"
+      style={{ background: 'var(--lp-bg)', transition: 'background 0.4s ease' }}
     >
       <Crosshair color={isAiming ? '#C9922A' : '#377EA3'} containerRef={sectionRef} targeted={isAiming} />
 
@@ -74,10 +75,10 @@ export default function TargetSection() {
             }}
           >
             <span
-              className="font-display font-black leading-none text-[#F2F2F2]"
+              className="font-display font-black leading-none"
               style={{
                 fontSize: 'clamp(5rem, 12vw, 10rem)',
-                textShadow: '0 0 60px rgba(255,255,255,0.06)',
+                color: 'var(--lp-text-h)',
               }}
             >
               60
@@ -124,16 +125,17 @@ export default function TargetSection() {
           style={{ background: isAiming ? '#C9922A' : 'rgba(55,126,163,0.5)' }}
         />
 
-        <h2 className="text-xl sm:text-3xl font-bold text-[#F2F2F2] mb-3 pointer-events-none transition-all duration-300">
+        <h2 className="text-xl sm:text-3xl font-bold mb-3 pointer-events-none transition-all duration-300"
+          style={{ color: 'var(--lp-text-h)' }}>
           {isAiming ? 'هدف محدد — نجاح مضمون' : 'في الإنجليزي — لا أقل من ذلك'}
         </h2>
-        <p className="text-[#9CCBE6]/60 text-base max-w-lg mx-auto pointer-events-none">
+        <p className="text-base max-w-lg mx-auto pointer-events-none" style={{ color: 'var(--lp-text-body)' }}>
           {isAiming
             ? 'حرّك الماوس فوق العلامة لترى كيف يوصّلك Captain English للهدف'
             : 'Captain English مصمم خصيصاً ليوصلك لأعلى درجة في الثانوية العامة'}
         </p>
 
-        <p className="text-[#9CCBE6]/30 text-xs mt-6 pointer-events-none animate-pulse">
+        <p className="text-xs mt-6 pointer-events-none animate-pulse" style={{ color: 'var(--lp-text-muted)' }}>
           ← مرّر الماوس فوق الأرقام
         </p>
       </div>

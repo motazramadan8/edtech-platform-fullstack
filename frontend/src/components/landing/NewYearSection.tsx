@@ -2,7 +2,8 @@ import Ballpit from '../reactbits/Ballpit/Ballpit';
 
 export default function NewYearSection() {
   return (
-    <section className="relative h-screen flex flex-col items-center justify-center overflow-hidden bg-[#021732]">
+    <section className="relative h-screen flex flex-col items-center justify-center overflow-hidden"
+      style={{ background: 'var(--lp-bg)', transition: 'background 0.4s ease' }}>
 
       {/* Ballpit — gold & brand celebration colors */}
       <div className="absolute inset-0 z-0">
@@ -22,18 +23,12 @@ export default function NewYearSection() {
       </div>
 
       {/* Gradient vignette so content stays readable */}
-      <div
-        className="absolute inset-0 z-[5] pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(ellipse 70% 70% at 50% 50%, rgba(2,23,50,0.45) 0%, rgba(2,23,50,0.72) 100%)',
-        }}
-      />
+      <div className="ballpit-overlay absolute inset-0 z-[5] pointer-events-none" />
 
       {/* Bottom fade into next section */}
       <div
         className="absolute bottom-0 left-0 right-0 h-40 z-[6] pointer-events-none"
-        style={{ background: 'linear-gradient(to bottom, transparent, #021732)' }}
+        style={{ background: 'linear-gradient(to bottom, transparent, var(--lp-bg))' }}
       />
 
       {/* Content */}
@@ -59,17 +54,17 @@ export default function NewYearSection() {
         </div>
 
         <h2
-          className="font-black text-[#F2F2F2] mb-5 leading-[1.1] tracking-tight"
-          style={{ fontSize: 'clamp(2.6rem, 7vw, 5rem)' }}
+          className="font-black mb-5 leading-[1.1] tracking-tight"
+          style={{ color: 'var(--lp-text-h)', fontSize: 'clamp(2.6rem, 7vw, 5rem)' }}
         >
           ابدأ قوي
           <br />
           <span className="text-gold font-display">من أول يوم</span>
         </h2>
 
-        <p className="text-[#9CCBE6]/75 text-lg sm:text-xl max-w-lg mb-10 leading-relaxed">
+        <p className="text-lg sm:text-xl max-w-lg mb-10 leading-relaxed" style={{ color: 'var(--lp-text-body)' }}>
           العام الدراسي الجديد فرصتك الذهبية تبدأ صح مع{' '}
-          <span className="text-[#9CCBE6]">Captain English</span> — المنصة اللي هتوصّلك لـ{' '}
+          <span style={{ color: 'var(--lp-text-h)' }}>Captain English</span> — المنصة اللي هتوصّلك لـ{' '}
           <span className="text-gold font-bold">60/60</span>
         </p>
 
@@ -90,7 +85,7 @@ export default function NewYearSection() {
             <div key={stat.label} className="flex items-center gap-8">
               <div className="text-center">
                 <div className="font-display text-xl sm:text-2xl font-black text-gold">{stat.num}</div>
-                <div className="text-[#9CCBE6]/55 text-xs mt-0.5">{stat.label}</div>
+                <div className="text-xs mt-0.5" style={{ color: 'var(--lp-text-muted)' }}>{stat.label}</div>
               </div>
               {i < 2 && <div className="w-px h-6 bg-[#194E6B]" />}
             </div>

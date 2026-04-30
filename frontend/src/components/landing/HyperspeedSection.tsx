@@ -9,8 +9,8 @@ export default function HyperspeedSection() {
         <Hyperspeed effectOptions={hyperspeedPresets.one} />
       </div>
 
-      {/* Dark overlay for readability */}
-      <div className="absolute inset-0 z-[5] bg-[#021732]/40 pointer-events-none" />
+      {/* Overlay for readability — light in light mode, dark in dark mode */}
+      <div className="hyper-overlay absolute inset-0 z-[5] pointer-events-none" />
 
       {/* Content overlay */}
       <div className="relative z-10 text-center px-4">
@@ -18,11 +18,12 @@ export default function HyperspeedSection() {
           <span>⚡</span>
           <span>السرعة القصوى</span>
         </div>
-        <h2 className="text-4xl sm:text-6xl lg:text-7xl font-black text-[#F2F2F2] mb-5 leading-tight">
+        <h2 className="text-4xl sm:text-6xl lg:text-7xl font-black mb-5 leading-tight"
+          style={{ color: 'var(--lp-text-h)' }}>
           بسرعة الضوء
-          <span className="block text-gold font-display">⚡ Light Speed</span>
+          <span className="block text-gold font-display">Light Speed ⚡</span>
         </h2>
-        <p className="text-[#F2F2F2]/70 text-lg max-w-xl mx-auto mb-10">
+        <p className="text-lg max-w-xl mx-auto mb-10" style={{ color: 'var(--lp-text-body)' }}>
           منهج الثانوية العامة كامل — منظم ومرتب — تقدر تخلصه في وقت قياسي
         </p>
         <div className="section-badge mx-auto w-fit cursor-default">

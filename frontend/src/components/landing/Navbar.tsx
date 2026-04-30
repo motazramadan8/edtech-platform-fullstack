@@ -1,6 +1,11 @@
 import { useState, useEffect } from "react";
 import GooeyNav from "../reactbits/GooeyNav/GooeyNav";
 
+interface NavbarProps {
+  isDark?: boolean;
+  onToggleTheme?: () => void;
+}
+
 const navItems = [
   { label: "الرئيسية", href: "#hero" },
   { label: "المهارات", href: "#skills" },
@@ -9,7 +14,7 @@ const navItems = [
   { label: "سجل الآن", href: "#cta" },
 ];
 
-export default function Navbar() {
+export default function Navbar({ isDark = true, onToggleTheme }: NavbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -33,15 +38,17 @@ export default function Navbar() {
           className="flex items-center justify-between px-4 sm:px-5 py-3 rounded-2xl transition-all duration-500"
           style={{
             background: scrolled
-              ? "rgba(1,13,28,0.92)"
-              : "rgba(1,13,28,0.55)",
+              ? isDark ? "rgba(1,13,28,0.92)" : "rgba(240,246,255,0.95)"
+              : isDark ? "rgba(1,13,28,0.55)" : "rgba(240,246,255,0.75)",
             backdropFilter: "blur(20px)",
             WebkitBackdropFilter: "blur(20px)",
             border: scrolled
-              ? "1px solid rgba(156,203,230,0.12)"
-              : "1px solid rgba(156,203,230,0.06)",
+              ? isDark ? "1px solid rgba(156,203,230,0.12)" : "1px solid rgba(55,126,163,0.18)"
+              : isDark ? "1px solid rgba(156,203,230,0.06)" : "1px solid rgba(55,126,163,0.10)",
             boxShadow: scrolled
-              ? "0 8px 40px rgba(0,0,0,0.4), inset 0 1px 0 rgba(156,203,230,0.04)"
+              ? isDark
+                ? "0 8px 40px rgba(0,0,0,0.4), inset 0 1px 0 rgba(156,203,230,0.04)"
+                : "0 4px 24px rgba(55,126,163,0.12)"
               : "none",
           }}
         >
@@ -62,6 +69,7 @@ export default function Navbar() {
               animationTime={600}
               particleCount={12}
               colors={[1, 2, 3, 1, 2, 3, 1, 4]}
+              textColor={isDark ? 'white' : '#194e6b'}
             />
           </div>
 
@@ -69,7 +77,8 @@ export default function Navbar() {
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <a
               href="/login"
-              className="text-[#9CCBE6]/60 hover:text-[#9CCBE6] transition-colors duration-200 text-sm font-medium hidden md:block"
+              className="transition-colors duration-200 text-sm font-medium hidden md:block"
+              style={{ color: isDark ? "rgba(156,203,230,0.60)" : "rgba(25,78,107,0.70)" }}
             >
               تسجيل الدخول
             </a>
@@ -79,6 +88,32 @@ export default function Navbar() {
             >
               انضم الآن
             </a>
+
+            {/* Theme toggle */}
+            <button
+              type="button"
+              aria-label={isDark ? "تفعيل الوضع الفاتح" : "تفعيل الوضع الداكن"}
+              onClick={onToggleTheme}
+              className="w-9 h-9 flex items-center justify-center rounded-lg transition-colors duration-200 cursor-pointer"
+              style={{
+                border: `1px solid ${isDark ? "rgba(156,203,230,0.18)" : "rgba(55,126,163,0.25)"}`,
+                background: isDark ? "rgba(156,203,230,0.06)" : "rgba(55,126,163,0.08)",
+                color: isDark ? "#9CCBE6" : "#194e6b",
+              }}
+            >
+              {isDark ? (
+                /* Sun icon */
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4"/>
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+                </svg>
+              ) : (
+                /* Moon icon */
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+                </svg>
+              )}
+            </button>
 
             {/* Hamburger */}
             <button
@@ -114,7 +149,7 @@ export default function Navbar() {
           menuOpen ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
         }`}
         style={{
-          background: "rgba(1,13,28,0.96)",
+          background: isDark ? "rgba(1,13,28,0.96)" : "rgba(240,246,255,0.97)",
           backdropFilter: "blur(16px)",
           WebkitBackdropFilter: "blur(16px)",
         }}
@@ -135,8 +170,8 @@ export default function Navbar() {
               key={item.href}
               href={item.href}
               onClick={() => setMenuOpen(false)}
-              className="text-[#F2F2F2] text-2xl font-display font-bold hover:text-gold transition-colors duration-200 animate-fade-up"
-              style={{ animationDelay: `${0.05 * i}s` }}
+              className="text-2xl font-display font-bold hover:text-gold transition-colors duration-200 animate-fade-up"
+              style={{ color: isDark ? '#F2F2F2' : '#0a1e35', animationDelay: `${0.05 * i}s` }}
             >
               {item.label}
             </a>
@@ -145,7 +180,8 @@ export default function Navbar() {
           <a
             href="/login"
             onClick={() => setMenuOpen(false)}
-            className="text-[#9CCBE6]/60 hover:text-[#9CCBE6] transition-colors text-base font-medium"
+            className="transition-colors text-base font-medium"
+            style={{ color: isDark ? 'rgba(156,203,230,0.60)' : 'rgba(25,78,107,0.70)' }}
           >
             تسجيل الدخول
           </a>
