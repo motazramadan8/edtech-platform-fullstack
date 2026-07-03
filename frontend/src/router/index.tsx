@@ -6,6 +6,7 @@ import PendingApproval from "@/pages/auth/PendingApproval";
 import Dashboard from "@/pages/dashboard/Dashboard";
 import CoursesPage from "@/pages/dashboard/CoursesPage";
 import CourseDetail from "@/pages/dashboard/CourseDetail";
+import ModuleDetail from "@/pages/dashboard/ModuleDetail";
 import LecturePage from "@/pages/dashboard/LecturePage";
 import DocumentPage from "@/pages/dashboard/DocumentPage";
 import AssessmentPage from "@/pages/dashboard/AssessmentPage";
@@ -59,6 +60,14 @@ export default function Router() {
           element={
             <AuthGuard>
               <CourseDetail />
+            </AuthGuard>
+          }
+        />
+        <Route
+          path="/courses/:courseId/modules/:moduleId"
+          element={
+            <AuthGuard>
+              <ModuleDetail />
             </AuthGuard>
           }
         />
