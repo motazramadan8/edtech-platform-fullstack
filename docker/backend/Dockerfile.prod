@@ -1,0 +1,18 @@
+# Django 6 requires Python 3.12+
+FROM python:3.13-slim
+
+WORKDIR /app
+
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+
+COPY backend/requirements.txt backend/requirements-prod.txt ./
+RUN pip install --upgrade pip && pip install -r requirements-prod.txt
+
+COPY ./backend ./
+
+EXPOSE 8000
+
+# Migrate and collect static on every start so new migrations/assets ship
+# automatically on redeploy, then serve with gunicorn (no --reload in prod).
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py collectstatic --noinput && gunicorn project.wsgi:application --bind 0.0.0.0:8000 --workers 3"]

@@ -5,6 +5,11 @@ import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
+function mediaUrl(path: string | null | undefined): string | null {
+  if (!path) return null
+  return path.startsWith('http') ? path : `${API_URL}${path}`
+}
+
 export default function DocumentPage() {
   const { courseId, documentId } = useParams<{ courseId: string; documentId: string }>();
   const cId = Number(courseId);
@@ -13,7 +18,7 @@ export default function DocumentPage() {
   const { data: course } = useGetCourseQuery(cId);
   const { data: document, isLoading, isError } = useGetDocumentQuery({ courseId: cId, documentId: dId });
 
-  const fileUrl = document?.file ? `${API_URL}${document.file}` : null;
+  const fileUrl = mediaUrl(document?.file);
 
   if (isLoading) {
     return (

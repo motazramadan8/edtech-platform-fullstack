@@ -1,5 +1,5 @@
 import { useDispatch, useSelector } from 'react-redux'
-import { Bell, LogOut } from 'lucide-react'
+import { LogOut } from 'lucide-react'
 import { clearCredentials, selectCurrentUser } from '@/features/auth/authSlice'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import type { AppDispatch } from '@/store'
@@ -31,13 +31,13 @@ export function DashboardHeader() {
         <ThemeToggle />
 
         {/* Notifications */}
-        <button
+        {/* <button
           aria-label="الإشعارات"
           className="relative w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors duration-200 cursor-pointer"
         >
           <Bell style={{ width: 18, height: 18 }} />
           <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-gold ring-2 ring-card" />
-        </button>
+        </button> */}
 
         {/* Divider */}
         <div className="w-px h-6 bg-border mx-1" />

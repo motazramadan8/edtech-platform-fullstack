@@ -487,6 +487,22 @@
         "documentation": {}
     },
     {
+        "label": "migrations",
+        "importPath": "django.db",
+        "description": "django.db",
+        "isExtraImport": true,
+        "detail": "django.db",
+        "documentation": {}
+    },
+    {
+        "label": "models",
+        "importPath": "django.db",
+        "description": "django.db",
+        "isExtraImport": true,
+        "detail": "django.db",
+        "documentation": {}
+    },
+    {
         "label": "models",
         "importPath": "django.db",
         "description": "django.db",
@@ -3156,6 +3172,15 @@
         "documentation": {}
     },
     {
+        "label": "Migration",
+        "kind": 6,
+        "importPath": "backend.courses.migrations.0004_add_module_image",
+        "description": "backend.courses.migrations.0004_add_module_image",
+        "peekOfCode": "class Migration(migrations.Migration):\n    dependencies = [\n        ('courses', '0003_assessmentattempt'),\n    ]\n    operations = [\n        migrations.AddField(\n            model_name='coursemodule',\n            name='image',\n            field=models.ImageField(blank=True, null=True, upload_to='courses/modules/', verbose_name='صورة الوحدة'),\n        ),",
+        "detail": "backend.courses.migrations.0004_add_module_image",
+        "documentation": {}
+    },
+    {
         "label": "QuestionChoiceInline",
         "kind": 6,
         "importPath": "backend.courses.admin",
@@ -3295,7 +3320,7 @@
         "kind": 6,
         "importPath": "backend.courses.models",
         "description": "backend.courses.models",
-        "peekOfCode": "class CourseModule(models.Model):\n    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='modules', verbose_name='الكورس')\n    parent = models.ForeignKey(\n        'self', on_delete=models.CASCADE, null=True, blank=True,\n        related_name='children', verbose_name='الوحدة الأم',\n        help_text='اتركه فارغاً للوحدات الرئيسية. اختر وحدة أم لإنشاء وحدة فرعية.'\n    )\n    title = models.CharField(max_length=200, verbose_name='عنوان الوحدة')\n    description = models.TextField(blank=True, verbose_name='وصف الوحدة')\n    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')",
+        "peekOfCode": "class CourseModule(models.Model):\n    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='modules', verbose_name='الكورس')\n    parent = models.ForeignKey(\n        'self', on_delete=models.CASCADE, null=True, blank=True,\n        related_name='children', verbose_name='الوحدة الأم',\n        help_text='اتركه فارغاً للوحدات الرئيسية. اختر وحدة أم لإنشاء وحدة فرعية.'\n    )\n    title = models.CharField(max_length=200, verbose_name='عنوان الوحدة')\n    description = models.TextField(blank=True, verbose_name='وصف الوحدة')\n    image = models.ImageField(upload_to='courses/modules/', blank=True, null=True, verbose_name='صورة الوحدة')",
         "detail": "backend.courses.models",
         "documentation": {}
     },
@@ -3385,7 +3410,7 @@
         "kind": 6,
         "importPath": "backend.courses.serializers",
         "description": "backend.courses.serializers",
-        "peekOfCode": "class AssessmentListSerializer(serializers.ModelSerializer):\n    question_count = serializers.IntegerField(source='questions.count', read_only=True)\n    class Meta:\n        model = Assessment\n        fields = ('id', 'title', 'assessment_type', 'time_limit', 'order', 'question_count')\nclass LectureSerializer(serializers.ModelSerializer):\n    class Meta:\n        model = Lecture\n        fields = ('id', 'title', 'description', 'video_url', 'video_file', 'duration', 'order')\nclass DocumentSerializer(serializers.ModelSerializer):",
+        "peekOfCode": "class AssessmentListSerializer(serializers.ModelSerializer):\n    question_count = serializers.IntegerField(source='questions.count', read_only=True)\n    class Meta:\n        model = Assessment\n        fields = ('id', 'title', 'description', 'assessment_type', 'time_limit', 'order', 'question_count')\nclass LectureSerializer(serializers.ModelSerializer):\n    class Meta:\n        model = Lecture\n        fields = ('id', 'title', 'description', 'video_url', 'video_file', 'duration', 'order')\nclass DocumentSerializer(serializers.ModelSerializer):",
         "detail": "backend.courses.serializers",
         "documentation": {}
     },
@@ -3421,7 +3446,7 @@
         "kind": 6,
         "importPath": "backend.courses.serializers",
         "description": "backend.courses.serializers",
-        "peekOfCode": "class CourseModuleSummarySerializer(serializers.ModelSerializer):\n    lecture_count = serializers.IntegerField(source='lectures.count', read_only=True)\n    document_count = serializers.IntegerField(source='documents.count', read_only=True)\n    assessment_count = serializers.IntegerField(source='assessments.count', read_only=True)\n    class Meta:\n        model = CourseModule\n        fields = ('id', 'title', 'description', 'order', 'lecture_count', 'document_count', 'assessment_count')\nclass CourseSerializer(serializers.ModelSerializer):\n    modules = CourseModuleSummarySerializer(many=True, read_only=True)\n    education_systems = serializers.SerializerMethodField()",
+        "peekOfCode": "class CourseModuleSummarySerializer(serializers.ModelSerializer):\n    lecture_count = serializers.IntegerField(source='lectures.count', read_only=True)\n    document_count = serializers.IntegerField(source='documents.count', read_only=True)\n    assessment_count = serializers.IntegerField(source='assessments.count', read_only=True)\n    class Meta:\n        model = CourseModule\n        fields = ('id', 'title', 'description', 'image', 'order', 'lecture_count', 'document_count', 'assessment_count')\nclass CourseSerializer(serializers.ModelSerializer):\n    modules = CourseModuleSummarySerializer(many=True, read_only=True)\n    education_systems = serializers.SerializerMethodField()",
         "detail": "backend.courses.serializers",
         "documentation": {}
     },
@@ -3601,7 +3626,7 @@
         "kind": 6,
         "importPath": "backend.dashboard_api.serializers",
         "description": "backend.dashboard_api.serializers",
-        "peekOfCode": "class DashModuleSerializer(serializers.ModelSerializer):\n    children_count = serializers.IntegerField(source='children.count', read_only=True)\n    lecture_count   = serializers.IntegerField(source='lectures.count', read_only=True)\n    doc_count       = serializers.IntegerField(source='documents.count', read_only=True)\n    assessment_count= serializers.IntegerField(source='assessments.count', read_only=True)\n    class Meta:\n        model = CourseModule\n        fields = ['id', 'course', 'parent', 'title', 'description', 'order',\n                  'is_active', 'children_count', 'lecture_count', 'doc_count', 'assessment_count']\nclass DashLectureSerializer(serializers.ModelSerializer):",
+        "peekOfCode": "class DashModuleSerializer(serializers.ModelSerializer):\n    children_count = serializers.IntegerField(source='children.count', read_only=True)\n    lecture_count   = serializers.IntegerField(source='lectures.count', read_only=True)\n    doc_count       = serializers.IntegerField(source='documents.count', read_only=True)\n    assessment_count= serializers.IntegerField(source='assessments.count', read_only=True)\n    class Meta:\n        model = CourseModule\n        fields = ['id', 'course', 'parent', 'title', 'description', 'image', 'order',\n                  'is_active', 'children_count', 'lecture_count', 'doc_count', 'assessment_count']\nclass DashLectureSerializer(serializers.ModelSerializer):",
         "detail": "backend.dashboard_api.serializers",
         "documentation": {}
     },

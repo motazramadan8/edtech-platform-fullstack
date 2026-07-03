@@ -82,7 +82,7 @@ class DashModuleSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CourseModule
-        fields = ['id', 'course', 'parent', 'title', 'description', 'order',
+        fields = ['id', 'course', 'parent', 'title', 'description', 'image', 'order',
                   'is_active', 'children_count', 'lecture_count', 'doc_count', 'assessment_count']
 
 

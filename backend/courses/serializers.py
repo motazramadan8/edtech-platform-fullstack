@@ -30,7 +30,7 @@ class AssessmentListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Assessment
-        fields = ('id', 'title', 'assessment_type', 'time_limit', 'order', 'question_count')
+        fields = ('id', 'title', 'description', 'assessment_type', 'time_limit', 'order', 'question_count')
 
 
 class LectureSerializer(serializers.ModelSerializer):
@@ -57,7 +57,7 @@ class CourseModuleSerializer(serializers.ModelSerializer):
     class Meta:
         model = CourseModule
         fields = (
-            'id', 'title', 'description', 'order',
+            'id', 'title', 'description', 'image', 'order',
             'lecture_count', 'document_count', 'assessment_count',
             'lectures', 'documents', 'assessments', 'children',
         )
@@ -74,7 +74,7 @@ class CourseModuleSummarySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CourseModule
-        fields = ('id', 'title', 'description', 'order', 'lecture_count', 'document_count', 'assessment_count')
+        fields = ('id', 'title', 'description', 'image', 'order', 'lecture_count', 'document_count', 'assessment_count')
 
 
 class CourseSerializer(serializers.ModelSerializer):

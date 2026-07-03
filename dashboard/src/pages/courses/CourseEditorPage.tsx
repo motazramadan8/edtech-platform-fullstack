@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import {
   ArrowLeft, Plus, Trash2, ChevronRight, ChevronDown, Save,
   FolderOpen, Video, FileText, HelpCircle, Upload, Link, Eye, EyeOff,
-  GripVertical, Pencil, Check, X, Clock, AlertCircle,
+  GripVertical, Pencil, Check, X, Clock, AlertCircle, Image,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,11 +16,11 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
-  useGetCourseQuery, useUpdateCourseMutation,
-  useGetCourseModulesQuery, useCreateModuleMutation, useUpdateModuleMutation, useDeleteModuleMutation,
+  useGetCourseQuery, useUpdateCourseMutation, useUploadCourseThumbnailMutation,
+  useGetCourseModulesQuery, useCreateModuleMutation, useUpdateModuleMutation, useDeleteModuleMutation, useUploadModuleImageMutation,
   useGetModuleLecturesQuery, useCreateLectureMutation, useUploadLectureMutation, useUpdateLectureMutation, useDeleteLectureMutation,
   useGetModuleDocumentsQuery, useCreateDocumentMutation, useDeleteDocumentMutation,
-  useGetModuleAssessmentsQuery, useCreateAssessmentMutation, useDeleteAssessmentMutation,
+  useGetModuleAssessmentsQuery, useCreateAssessmentMutation, useUpdateAssessmentMutation, useDeleteAssessmentMutation,
   useGetAssessmentQuestionsQuery, useCreateQuestionMutation, useUpdateQuestionMutation, useUploadQuestionImageMutation, useDeleteQuestionMutation,
   useCreateChoiceMutation, useUpdateChoiceMutation, useDeleteChoiceMutation,
 } from "@/services/coursesApi";
@@ -52,11 +52,13 @@ function buildTree(modules: CourseModule[]): TreeNode[] {
 function InlineEdit({
   value,
   onSave,
+  placeholder,
   className,
   inputClassName,
 }: {
   value: string;
   onSave: (v: string) => void;
+  placeholder?: string;
   className?: string;
   inputClassName?: string;
 }) {
@@ -64,7 +66,7 @@ function InlineEdit({
   const [draft, setDraft] = useState(value);
 
   function save() {
-    if (draft.trim() && draft !== value) onSave(draft.trim());
+    if (draft.trim() !== value) onSave(draft.trim());
     setEditing(false);
   }
 
@@ -73,12 +75,14 @@ function InlineEdit({
       <input
         autoFocus
         value={draft}
+        placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={save}
         onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEditing(false); }}
         className={cn(
           "bg-[#111F38] border border-[#2270CC] rounded-lg px-2 py-1 text-sm text-[#E8EEF8]",
           "focus:outline-none focus:ring-2 focus:ring-[#1D5CA8]/60 w-full",
+          "placeholder:text-[#2E5080]",
           inputClassName
         )}
       />
@@ -90,7 +94,7 @@ function InlineEdit({
       onClick={() => { setDraft(value); setEditing(true); }}
       className={cn("text-left hover:text-[#3A8DE8] transition-colors cursor-text group/edit flex items-center gap-1.5", className)}
     >
-      {value}
+      {value || (placeholder && <span className="text-[#2E5080] italic">{placeholder}</span>)}
       <Pencil className="w-3 h-3 opacity-0 group-hover/edit:opacity-50 shrink-0" />
     </button>
   );
@@ -244,7 +248,7 @@ function AddLectureForm({ moduleId, order, onDone }: { moduleId: number; order: 
   const [createLecture] = useCreateLectureMutation();
   const [uploadLecture] = useUploadLectureMutation();
   const [mode, setMode] = useState<"url" | "file">("url");
-  const [form, setForm] = useState({ title: "", video_url: "", duration: "" });
+  const [form, setForm] = useState({ title: "", description: "", video_url: "", duration: "" });
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -257,6 +261,7 @@ function AddLectureForm({ moduleId, order, onDone }: { moduleId: number; order: 
         const fd = new FormData();
         fd.append("module", String(moduleId));
         fd.append("title", form.title);
+        fd.append("description", form.description);
         fd.append("video_file", file);
         fd.append("order", String(order));
         fd.append("is_active", "true");
@@ -266,11 +271,11 @@ function AddLectureForm({ moduleId, order, onDone }: { moduleId: number; order: 
         await createLecture({
           module: moduleId,
           title: form.title,
+          description: form.description,
           video_url: form.video_url,
           duration: form.duration ? parseInt(form.duration) : null,
           order,
           is_active: true,
-          description: "",
         });
       }
       onDone();
@@ -306,6 +311,14 @@ function AddLectureForm({ moduleId, order, onDone }: { moduleId: number; order: 
         value={form.title}
         onChange={(e) => setForm({ ...form, title: e.target.value })}
         autoFocus
+      />
+
+      <Textarea
+        label="Description (optional)"
+        placeholder="What does this lecture cover?"
+        value={form.description}
+        onChange={(e) => setForm({ ...form, description: e.target.value })}
+        rows={2}
       />
 
       {mode === "url" ? (
@@ -392,8 +405,15 @@ function LectureRow({ lecture, onUpdate, onDelete }: {
           onSave={(v) => onUpdate({ title: v })}
           className="text-sm font-medium text-[#E8EEF8]"
         />
+        <InlineEdit
+          value={lecture.description || ""}
+          onSave={(v) => onUpdate({ description: v })}
+          placeholder="Add description..."
+          className="text-xs text-[#445A7A] mt-0.5"
+          inputClassName="text-xs"
+        />
         {lecture.video_url && (
-          <p className="text-xs text-[#445A7A] truncate mt-0.5">{lecture.video_url}</p>
+          <p className="text-xs text-[#2E5080] truncate mt-0.5">{lecture.video_url}</p>
         )}
       </div>
       {durMin && (
@@ -781,7 +801,18 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
   const module = modules.find((m) => m.id === moduleId);
 
   const [updateModule] = useUpdateModuleMutation();
+  const [uploadModuleImage] = useUploadModuleImageMutation();
   const [deleteModule] = useDeleteModuleMutation();
+  const moduleImgRef = useRef<HTMLInputElement>(null);
+
+  async function handleModuleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("image", file);
+    await uploadModuleImage({ id: moduleId, formData: fd });
+    e.target.value = "";
+  }
 
   const { data: lectures = [] } = useGetModuleLecturesQuery(moduleId);
   const [updateLecture] = useUpdateLectureMutation();
@@ -792,12 +823,14 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
   const [createDocument] = useCreateDocumentMutation();
   const [deleteDocument] = useDeleteDocumentMutation();
   const docFileRef = useRef<HTMLInputElement>(null);
+  const [docDescription, setDocDescription] = useState("");
 
   const { data: assessments = [] } = useGetModuleAssessmentsQuery(moduleId);
   const [createAssessment] = useCreateAssessmentMutation();
   const [deleteAssessment] = useDeleteAssessmentMutation();
   const [showAddAssessment, setShowAddAssessment] = useState(false);
-  const [assessmentForm, setAssessmentForm] = useState({ title: "", assessment_type: "QUIZ" as "QUIZ" | "EXAM", time_limit: "" });
+  const [assessmentForm, setAssessmentForm] = useState({ title: "", description: "", assessment_type: "QUIZ" as "QUIZ" | "EXAM", time_limit: "" });
+  const [updateAssessment] = useUpdateAssessmentMutation();
   const [questionAssessment, setQuestionAssessment] = useState<Assessment | null>(null);
 
   if (!module) return null;
@@ -812,9 +845,12 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
     const fd = new FormData();
     fd.append("module", String(moduleId));
     fd.append("title", file.name.replace(/\.[^.]+$/, ""));
+    fd.append("description", docDescription);
     fd.append("file", file);
     fd.append("order", String(documents.length));
     await createDocument(fd);
+    setDocDescription("");
+    e.target.value = "";
   }
 
   async function handleAddAssessment() {
@@ -822,34 +858,57 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
     await createAssessment({
       module: moduleId,
       title: assessmentForm.title,
+      description: assessmentForm.description,
       assessment_type: assessmentForm.assessment_type,
       time_limit: assessmentForm.time_limit ? parseInt(assessmentForm.time_limit) : null,
       order: assessments.length,
       is_active: true,
-      description: "",
     });
-    setAssessmentForm({ title: "", assessment_type: "QUIZ", time_limit: "" });
+    setAssessmentForm({ title: "", description: "", assessment_type: "QUIZ", time_limit: "" });
     setShowAddAssessment(false);
   }
 
   return (
     <div className="flex flex-col h-full">
       {/* Module header */}
-      <div className="flex items-center gap-3 px-6 py-4 border-b border-[#1C2E4A] shrink-0">
-        <div className="w-8 h-8 rounded-lg bg-[#1A5FA0]/15 border border-[#1A5FA0]/25 flex items-center justify-center">
-          <FolderOpen className="w-3.5 h-3.5 text-[#3A8DE8]" />
+      <div className="flex items-start gap-3 px-6 py-4 border-b border-[#1C2E4A] shrink-0">
+        {/* Module image thumbnail / upload */}
+        <div
+          className="w-16 h-16 rounded-lg border border-[#1C2E4A] overflow-hidden flex-shrink-0 cursor-pointer group/img relative"
+          onClick={() => moduleImgRef.current?.click()}
+          title="Click to upload module image"
+        >
+          {module.image ? (
+            <img src={module.image} alt="" className="w-full h-full object-cover" />
+          ) : (
+            <div className="w-full h-full bg-[#1A5FA0]/10 flex items-center justify-center">
+              <Image className="w-5 h-5 text-[#2E5080]" />
+            </div>
+          )}
+          <div className="absolute inset-0 bg-black/50 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center">
+            <Upload className="w-4 h-4 text-white" />
+          </div>
         </div>
+        <input ref={moduleImgRef} type="file" accept="image/*" className="hidden" onChange={handleModuleImageUpload} />
+
         <div className="flex-1 min-w-0">
           <InlineEdit
             value={module.title}
             onSave={(v) => updateModule({ id: moduleId, title: v })}
             className="text-sm font-semibold text-[#E8EEF8]"
           />
-          <p className="text-xs text-[#445A7A] mt-0.5">
+          <InlineEdit
+            value={module.description || ""}
+            onSave={(v) => updateModule({ id: moduleId, description: v })}
+            placeholder="Add module description..."
+            className="text-xs text-[#445A7A] mt-0.5"
+            inputClassName="text-xs"
+          />
+          <p className="text-[10px] text-[#2E5080] mt-1">
             {lectures.length} lectures · {documents.length} docs · {assessments.length} assessments
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           <div className="flex items-center gap-2">
             <Switch
               checked={module.is_active}
@@ -949,19 +1008,27 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
 
           {/* ── Documents ── */}
           <TabsContent value="documents" className="flex-1 overflow-hidden flex flex-col px-6 pb-6">
-            <div className="flex items-center justify-between py-3 shrink-0">
-              <span className="text-xs text-[#445A7A]">
-                {documents.length > 0 ? `${documents.length} document${documents.length !== 1 ? "s" : ""}` : "No documents yet"}
-              </span>
-              <Button size="sm" onClick={() => docFileRef.current?.click()}>
-                <Upload className="w-3.5 h-3.5" /> Upload PDF
-              </Button>
+            <div className="flex flex-col gap-2 py-3 shrink-0">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-[#445A7A]">
+                  {documents.length > 0 ? `${documents.length} document${documents.length !== 1 ? "s" : ""}` : "No documents yet"}
+                </span>
+                <Button size="sm" onClick={() => docFileRef.current?.click()}>
+                  <Upload className="w-3.5 h-3.5" /> Upload PDF
+                </Button>
+                <input
+                  ref={docFileRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.ppt,.pptx"
+                  className="hidden"
+                  onChange={handleDocUpload}
+                />
+              </div>
               <input
-                ref={docFileRef}
-                type="file"
-                accept=".pdf,.doc,.docx,.ppt,.pptx"
-                className="hidden"
-                onChange={handleDocUpload}
+                value={docDescription}
+                onChange={(e) => setDocDescription(e.target.value)}
+                placeholder="Description for next upload (optional)..."
+                className="w-full rounded-lg bg-[#111F38] border border-[#1C2E4A] px-2.5 py-1.5 text-xs text-[#E8EEF8] placeholder:text-[#445A7A] focus:outline-none focus:ring-1 focus:ring-[#2270CC]"
               />
             </div>
 
@@ -983,6 +1050,9 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-[#E8EEF8] truncate">{doc.title}</p>
+                      {doc.description && (
+                        <p className="text-xs text-[#445A7A] truncate mt-0.5">{doc.description}</p>
+                      )}
                       {doc.file && (
                         <a href={doc.file} target="_blank" rel="noopener noreferrer" className="text-xs text-[#3A8DE8] hover:underline mt-0.5 block">
                           Open file ↗
@@ -1025,6 +1095,13 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                       onChange={(e) => setAssessmentForm({ ...assessmentForm, title: e.target.value })}
                       autoFocus
                     />
+                    <Textarea
+                      label="Description (optional)"
+                      placeholder="Instructions or overview for students..."
+                      value={assessmentForm.description}
+                      onChange={(e) => setAssessmentForm({ ...assessmentForm, description: e.target.value })}
+                      rows={2}
+                    />
                     <div className="grid grid-cols-2 gap-3">
                       <Select
                         label="Type"
@@ -1059,9 +1136,9 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                     <p className="text-xs text-[#2E5080] mt-1">Add quizzes and exams to this module</p>
                   </div>
                 ) : assessments.map((a: Assessment) => (
-                  <div key={a.id} className="group flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-[#0F1E34] transition-colors">
+                  <div key={a.id} className="group flex items-start gap-3 py-2.5 px-3 rounded-lg hover:bg-[#0F1E34] transition-colors">
                     <div className={cn(
-                      "w-8 h-8 rounded-lg flex items-center justify-center shrink-0",
+                      "w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5",
                       a.assessment_type === "EXAM"
                         ? "bg-red-500/10 border border-red-500/20"
                         : "bg-[#1A5FA0]/12 border border-[#1A5FA0]/20"
@@ -1069,7 +1146,18 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                       <HelpCircle className={cn("w-3.5 h-3.5", a.assessment_type === "EXAM" ? "text-red-400" : "text-[#3A8DE8]")} />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-[#E8EEF8] truncate">{a.title}</p>
+                      <InlineEdit
+                        value={a.title}
+                        onSave={(v) => updateAssessment({ id: a.id, title: v })}
+                        className="text-sm font-medium text-[#E8EEF8]"
+                      />
+                      <InlineEdit
+                        value={a.description || ""}
+                        onSave={(v) => updateAssessment({ id: a.id, description: v })}
+                        placeholder="Add description..."
+                        className="text-xs text-[#445A7A] mt-0.5"
+                        inputClassName="text-xs"
+                      />
                       <div className="flex items-center gap-2 mt-0.5">
                         <Badge variant={a.assessment_type === "EXAM" ? "danger" : "default"} className="text-[10px]">
                           {a.assessment_type}
@@ -1114,8 +1202,10 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
 function CourseInfoPanel({ courseId }: { courseId: number }) {
   const { data: course } = useGetCourseQuery(courseId);
   const [updateCourse] = useUpdateCourseMutation();
+  const [uploadCourseThumbnail] = useUploadCourseThumbnailMutation();
   const [description, setDescription] = useState(course?.description ?? "");
   const [saved, setSaved] = useState(false);
+  const thumbRef = useRef<HTMLInputElement>(null);
 
   if (!course) return null;
 
@@ -1125,12 +1215,59 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
     setTimeout(() => setSaved(false), 2000);
   }
 
+  async function handleThumbnailUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("thumbnail", file);
+    await uploadCourseThumbnail({ id: courseId, formData: fd });
+    e.target.value = "";
+  }
+
+  const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
+  const thumbSrc = course.thumbnail
+    ? (course.thumbnail.startsWith("http") ? course.thumbnail : `${API_URL}${course.thumbnail}`)
+    : null;
+
   return (
     <div className="p-8 max-w-2xl">
       <h2 className="text-base font-semibold text-[#E8EEF8] mb-1">Course Overview</h2>
       <p className="text-xs text-[#445A7A] mb-6">Edit the course details. Select a module from the sidebar to manage its content.</p>
 
       <div className="space-y-5">
+        {/* Thumbnail */}
+        <div>
+          <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-2">Course Thumbnail</p>
+          <div className="flex items-start gap-4">
+            <div
+              className="w-32 h-20 rounded-xl border border-[#1C2E4A] overflow-hidden cursor-pointer group/thumb relative flex-shrink-0"
+              onClick={() => thumbRef.current?.click()}
+            >
+              {thumbSrc ? (
+                <img src={thumbSrc} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <div className="w-full h-full bg-[#1A5FA0]/10 flex flex-col items-center justify-center gap-1">
+                  <Image className="w-6 h-6 text-[#2E5080]" />
+                  <span className="text-[10px] text-[#2E5080]">No image</span>
+                </div>
+              )}
+              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center">
+                <Upload className="w-5 h-5 text-white" />
+              </div>
+            </div>
+            <div className="text-xs text-[#445A7A] space-y-1 pt-1">
+              <p>Click the thumbnail to upload an image.</p>
+              <p className="text-[#2E5080]">Recommended: 16:9, at least 800×450px. JPG or PNG.</p>
+              <Button size="sm" variant="outline" onClick={() => thumbRef.current?.click()}>
+                <Upload className="w-3 h-3" /> {thumbSrc ? "Replace" : "Upload"}
+              </Button>
+            </div>
+          </div>
+          <input ref={thumbRef} type="file" accept="image/*" className="hidden" onChange={handleThumbnailUpload} />
+        </div>
+
+        <Separator />
+
         <Textarea
           label="Description"
           placeholder="What will students learn in this course? Describe the topics, level, and outcomes..."

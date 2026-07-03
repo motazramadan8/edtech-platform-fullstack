@@ -1,9 +1,14 @@
 import { useParams, Link } from 'react-router-dom'
-import { ArrowRight, Clock, Video, ExternalLink, BookOpen } from 'lucide-react'
+import { ArrowRight, Clock, Video, BookOpen } from 'lucide-react'
 import { useGetLectureQuery, useGetCourseQuery } from '@/services/coursesApi'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+
+function mediaUrl(path: string | null | undefined): string | null {
+  if (!path) return null
+  return path.startsWith('http') ? path : `${API_URL}${path}`
+}
 
 function getYouTubeId(url: string): string | null {
   const m = url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|v\/))([^&?/\s]{11})/)
@@ -60,7 +65,7 @@ function VideoPlayer({ videoUrl, videoFile }: { videoUrl?: string; videoFile?: s
   if (videoFile) {
     return (
       <div className="w-full aspect-video rounded-2xl overflow-hidden bg-chosen-blue shadow-lg">
-        <video controls className="w-full h-full" src={`${API_URL}${videoFile}`}>
+        <video controls className="w-full h-full" src={mediaUrl(videoFile)!}>
           متصفحك لا يدعم تشغيل الفيديو.
         </video>
       </div>
@@ -144,7 +149,7 @@ export default function LecturePage() {
                     <Clock className="w-4 h-4" /> {lecture.duration} دقيقة
                   </span>
                 )}
-                {lecture.video_url && (
+                {/* {lecture.video_url && (
                   <a
                     href={lecture.video_url}
                     target="_blank"
@@ -153,7 +158,7 @@ export default function LecturePage() {
                   >
                     <ExternalLink className="w-3.5 h-3.5" /> فتح في المصدر
                   </a>
-                )}
+                )} */}
               </div>
             </div>
 

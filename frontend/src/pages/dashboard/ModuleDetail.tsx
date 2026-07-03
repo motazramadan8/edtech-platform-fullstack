@@ -5,6 +5,13 @@ import {
   ChevronDown, ChevronUp, Clock, Layers, ArrowRight, Play,
 } from 'lucide-react'
 import { useGetCourseQuery, useGetCourseModuleQuery } from '@/services/coursesApi'
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+
+function mediaUrl(path: string | null | undefined): string | null {
+  if (!path) return null
+  return path.startsWith('http') ? path : `${API_URL}${path}`
+}
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import type { CourseModule } from '@/types/api'
 
@@ -34,6 +41,7 @@ function ContentRow({
   icon: Icon,
   color,
   label,
+  description,
   meta,
   to,
   href,
@@ -41,17 +49,23 @@ function ContentRow({
   icon: React.ElementType
   color: string
   label: string
+  description?: string
   meta?: React.ReactNode
   to?: string
   href?: string
 }) {
   const inner = (
     <div className="flex items-center gap-3 px-5 py-3 hover:bg-accent/40 transition-colors duration-150 cursor-pointer group">
-      <div className={`w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 ${color}`}>
+      <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${color}`}>
         <Icon className="w-3.5 h-3.5" />
       </div>
-      <span className="text-sm text-foreground flex-1 group-hover:text-gold transition-colors duration-150">{label}</span>
-      {meta && <div className="flex items-center gap-1.5 flex-shrink-0">{meta}</div>}
+      <div className="flex-1 min-w-0">
+        <span className="text-sm text-foreground group-hover:text-gold transition-colors duration-150 block">{label}</span>
+        {description && (
+          <span className="text-xs text-muted-foreground line-clamp-1 block mt-0.5">{description}</span>
+        )}
+      </div>
+      {meta && <div className="flex items-center gap-1.5 shrink-0">{meta}</div>}
     </div>
   )
 
@@ -150,6 +164,7 @@ function SubModuleNode({ module, depth = 0, courseId }: {
                   icon={Play}
                   color="bg-astral/10 text-astral"
                   label={lec.title}
+                  description={lec.description || undefined}
                   to={`/courses/${courseId}/lectures/${lec.id}`}
                   meta={
                     lec.duration
@@ -167,6 +182,7 @@ function SubModuleNode({ module, depth = 0, courseId }: {
                   icon={FileText}
                   color="bg-gold/10 text-gold"
                   label={doc.title}
+                  description={doc.description || undefined}
                   to={`/courses/${courseId}/documents/${doc.id}`}
                   meta={
                     doc.file
@@ -182,6 +198,7 @@ function SubModuleNode({ module, depth = 0, courseId }: {
                   icon={ClipboardList}
                   color="bg-atlantic/10 text-atlantic"
                   label={asmnt.title}
+                  description={asmnt.description || undefined}
                   to={`/courses/${courseId}/assessments/${asmnt.id}`}
                   meta={
                     <>
@@ -280,7 +297,19 @@ export default function ModuleDetail() {
       {module && (
         <>
           {/* Module header card */}
-          <div className="rounded-2xl bg-gradient-to-br from-atlantic to-chosen-blue p-6 mb-6 border border-border shadow-sm">
+          <div className="rounded-2xl overflow-hidden border border-border shadow-sm mb-6">
+            {/* Image banner */}
+            {module.image ? (
+              <div className="h-40 sm:h-52 relative">
+                <img
+                  src={mediaUrl(module.image)!}
+                  alt={module.title}
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-atlantic/80 to-transparent" />
+              </div>
+            ) : null}
+            <div className={`bg-gradient-to-br from-atlantic to-chosen-blue p-6 ${module.image ? '' : 'rounded-2xl'}`}>
             <h1 className="text-xl sm:text-2xl font-bold text-concrete-white leading-snug mb-2">
               {module.title}
             </h1>
@@ -308,6 +337,7 @@ export default function ModuleDetail() {
                   {module.assessment_count} تمرين
                 </span>
               )}
+            </div>
             </div>
           </div>
 
@@ -342,6 +372,7 @@ export default function ModuleDetail() {
                     icon={Play}
                     color="bg-astral/10 text-astral"
                     label={lec.title}
+                    description={lec.description || undefined}
                     to={`/courses/${cId}/lectures/${lec.id}`}
                     meta={
                       lec.duration
@@ -358,6 +389,7 @@ export default function ModuleDetail() {
                     icon={FileText}
                     color="bg-gold/10 text-gold"
                     label={doc.title}
+                    description={doc.description || undefined}
                     to={`/courses/${cId}/documents/${doc.id}`}
                     meta={
                       doc.file
@@ -372,6 +404,7 @@ export default function ModuleDetail() {
                     icon={ClipboardList}
                     color="bg-atlantic/10 text-atlantic"
                     label={asmnt.title}
+                    description={asmnt.description || undefined}
                     to={`/courses/${cId}/assessments/${asmnt.id}`}
                     meta={
                       <>

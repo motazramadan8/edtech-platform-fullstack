@@ -10,6 +10,11 @@ import type { Question } from "@/types/api";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
+function mediaUrl(path: string | null | undefined): string | null {
+  if (!path) return null
+  return path.startsWith('http') ? path : `${API_URL}${path}`
+}
+
 // ── Types ──────────────────────────────────────────────────────────────────────
 
 type Phase = "start" | "active" | "submitted";
@@ -319,7 +324,7 @@ function QuestionCard({
       {question.image && (
         <div className="mb-4 rounded-xl overflow-hidden border border-border bg-accent/30">
           <img
-            src={`${API_URL}${question.image}`}
+            src={mediaUrl(question.image)!}
             alt="صورة السؤال"
             className="w-full object-contain max-h-96"
           />
@@ -430,12 +435,14 @@ function QuestionCard({
 
 function StartScreen({
   title,
+  description,
   type,
   questionCount,
   timeLimit,
   onStart,
 }: {
   title: string;
+  description?: string;
   type: string;
   questionCount: number;
   timeLimit: number | null;
@@ -453,6 +460,9 @@ function StartScreen({
           {isExam ? "امتحان" : "اختبار قصير"}
         </span>
         <h1 className="text-xl font-bold text-foreground mt-3 leading-snug">{title}</h1>
+        {description && (
+          <p className="text-sm text-muted-foreground mt-2 leading-relaxed">{description}</p>
+        )}
       </div>
 
       <div className="flex items-center gap-6 text-sm">
@@ -689,6 +699,7 @@ export default function AssessmentPage() {
       {phase === "start" && (
         <StartScreen
           title={assessment.title}
+          description={assessment.description || undefined}
           type={assessment.assessment_type}
           questionCount={questions.length}
           timeLimit={assessment.time_limit}

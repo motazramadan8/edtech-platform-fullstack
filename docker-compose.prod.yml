@@ -1,0 +1,72 @@
+services:
+  pgdb:
+    image: postgres:17.2
+    container_name: captain_english_postgres
+    restart: unless-stopped
+    volumes:
+      - postgres_data:/var/lib/postgresql/data/
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    # No ports published to the host - only reachable from other containers
+    # on this compose network.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  django:
+    build:
+      context: .
+      dockerfile: ./docker/backend/Dockerfile.prod
+    container_name: captain_english_django
+    restart: unless-stopped
+    # Bound to localhost only - the host Nginx reverse-proxies to it.
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./backend/staticfiles:/app/staticfiles
+      - ./backend/media:/app/media
+    env_file:
+      - ./backend/.env.prod
+    environment:
+      DB_ENGINE: django.db.backends.postgresql
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_HOST: pgdb
+      DB_PORT: 5432
+    depends_on:
+      pgdb:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: ./docker/frontend/Dockerfile.prod
+      args:
+        VITE_API_URL: https://api.awaad-english.com
+    container_name: captain_english_frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - django
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: ./docker/dashboard/Dockerfile.prod
+      args:
+        VITE_API_URL: https://api.awaad-english.com
+    container_name: captain_english_dashboard
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:80"
+    depends_on:
+      - django
+
+volumes:
+  postgres_data:

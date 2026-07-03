@@ -42,6 +42,14 @@ export const coursesApi = baseApi.injectEndpoints({
       query: (id) => ({ url: `dashboard/modules/${id}/`, method: "DELETE" }),
       invalidatesTags: ["Module"],
     }),
+    uploadModuleImage: build.mutation<CourseModule, { id: number; formData: FormData }>({
+      query: ({ id, formData }) => ({ url: `dashboard/modules/${id}/`, method: "PATCH", body: formData }),
+      invalidatesTags: ["Module"],
+    }),
+    uploadCourseThumbnail: build.mutation<Course, { id: number; formData: FormData }>({
+      query: ({ id, formData }) => ({ url: `dashboard/courses/${id}/`, method: "PATCH", body: formData }),
+      invalidatesTags: ["Course"],
+    }),
 
     // ── Lectures ──────────────────────────────────────────────────────────
     getModuleLectures: build.query<Lecture[], number>({
@@ -144,7 +152,8 @@ export const coursesApi = baseApi.injectEndpoints({
 
 export const {
   useGetCoursesQuery, useGetCourseQuery, useCreateCourseMutation, useUpdateCourseMutation, useDeleteCourseMutation,
-  useGetCourseModulesQuery, useCreateModuleMutation, useUpdateModuleMutation, useDeleteModuleMutation,
+  useUploadCourseThumbnailMutation,
+  useGetCourseModulesQuery, useCreateModuleMutation, useUpdateModuleMutation, useDeleteModuleMutation, useUploadModuleImageMutation,
   useGetModuleLecturesQuery, useCreateLectureMutation, useUploadLectureMutation, useUpdateLectureMutation, useDeleteLectureMutation,
   useGetModuleDocumentsQuery, useCreateDocumentMutation, useDeleteDocumentMutation,
   useGetAllAssessmentsQuery, useGetModuleAssessmentsQuery,

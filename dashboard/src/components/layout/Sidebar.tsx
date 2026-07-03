@@ -1,7 +1,7 @@
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, BookOpen, GraduationCap,
-  Users, BarChart3, Activity, Settings, LogOut, FileText,
+  Users, BarChart3, Settings, LogOut, FileText,
 } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { logout } from "@/services/authSlice";
@@ -14,7 +14,7 @@ const nav = [
   { to: "/students",  icon: GraduationCap,    label: "Students"          },
   { to: "/staff",     icon: Users,            label: "Staff Users"       },
   { to: "/reports",   icon: BarChart3,        label: "Reports"           },
-  { to: "/behavior",  icon: Activity,         label: "Behavior Tracking" },
+  // { to: "/behavior",  icon: Activity,         label: "Behavior Tracking" },
   { to: "/settings",  icon: Settings,         label: "Settings"          },
 ];
 
@@ -26,7 +26,7 @@ export function Sidebar() {
 
   async function handleLogout() {
     if (refreshToken) {
-      try { await staffLogout({ refresh: refreshToken }); } catch {}
+      try { await staffLogout({ refresh: refreshToken }); } catch { /* empty */ }
     }
     dispatch(logout());
     navigate("/login");

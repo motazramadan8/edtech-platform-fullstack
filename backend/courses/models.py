@@ -43,6 +43,7 @@ class CourseModule(models.Model):
     )
     title = models.CharField(max_length=200, verbose_name='عنوان الوحدة')
     description = models.TextField(blank=True, verbose_name='وصف الوحدة')
+    image = models.ImageField(upload_to='courses/modules/', blank=True, null=True, verbose_name='صورة الوحدة')
     order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')
     is_active = models.BooleanField(default=True, verbose_name='نشط')
 

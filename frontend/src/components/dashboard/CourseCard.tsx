@@ -4,12 +4,17 @@ import type { CourseList } from '@/types/api'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 
+function mediaUrl(path: string | null | undefined): string | null {
+  if (!path) return null
+  return path.startsWith('http') ? path : `${API_URL}${path}`
+}
+
 interface Props {
   course: CourseList
 }
 
 export function CourseCard({ course }: Props) {
-  const thumbnailSrc = course.thumbnail ? `${API_URL}${course.thumbnail}` : null
+  const thumbnailSrc = mediaUrl(course.thumbnail)
 
   return (
     <Link

@@ -9,6 +9,11 @@ import type { CourseModule } from '@/types/api'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 
+function mediaUrl(path: string | null | undefined): string | null {
+  if (!path) return null
+  return path.startsWith('http') ? path : `${API_URL}${path}`
+}
+
 const CARD_GRADIENTS = [
   'from-atlantic to-chosen-blue',
   'from-chosen-blue to-astral',
@@ -44,9 +49,18 @@ function ModuleCard({ module, index, courseId }: {
     >
       {/* Cover */}
       <div className={`relative bg-gradient-to-br ${gradient} h-32 flex items-end`}>
-        <span className="absolute top-2 left-3 text-6xl font-black text-white/10 leading-none select-none">
-          {index + 1}
-        </span>
+        {module.image && (
+          <img
+            src={mediaUrl(module.image)!}
+            alt={module.title}
+            className="absolute inset-0 w-full h-full object-cover"
+          />
+        )}
+        {!module.image && (
+          <span className="absolute top-2 left-3 text-6xl font-black text-white/10 leading-none select-none">
+            {index + 1}
+          </span>
+        )}
         <div className="absolute top-3 right-3 flex gap-1.5">
           {lectures > 0 && (
             <span className="flex items-center gap-0.5 text-[11px] text-white/80 bg-black/30 backdrop-blur-sm px-2 py-0.5 rounded-full">
@@ -112,7 +126,7 @@ export default function CourseDetail() {
   const { data: course, isLoading: courseLoading, isError: courseError } = useGetCourseQuery(id)
   const { data: modules, isLoading: modulesLoading } = useGetCourseModulesQuery(id)
 
-  const thumbnailSrc = course?.thumbnail ? `${API_URL}${course.thumbnail}` : null
+  const thumbnailSrc = mediaUrl(course?.thumbnail)
 
   return (
     <DashboardLayout>

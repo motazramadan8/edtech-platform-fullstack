@@ -32,6 +32,7 @@ export interface CourseModule {
   parent: number | null;
   title: string;
   description: string;
+  image: string | null;
   order: number;
   is_active: boolean;
   children?: CourseModule[];

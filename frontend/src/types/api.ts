@@ -97,6 +97,7 @@ export interface Question {
 export interface AssessmentList {
   id: number
   title: string
+  description: string
   assessment_type: AssessmentType
   time_limit: number | null
   order: number
@@ -130,6 +131,7 @@ export interface CourseModule {
   id: number
   title: string
   description: string
+  image: string | null
   order: number
   lecture_count: number
   document_count: number
@@ -144,6 +146,7 @@ export interface CourseModuleSummary {
   id: number
   title: string
   description: string
+  image: string | null
   order: number
   lecture_count: number
   document_count: number
