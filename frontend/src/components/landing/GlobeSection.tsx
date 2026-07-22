@@ -1,49 +1,49 @@
 import GlobeCanvas from './GlobeCanvas';
 
-const ukPillars = [
-  {
-    en: 'Oxford English',
-    ar: 'المرجع الأكاديمي الأصيل',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
-        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
-      </svg>
-    ),
-  },
-  {
-    en: 'BBC Pronunciation',
-    ar: 'النطق البريطاني الرسمي',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
-        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
-      </svg>
-    ),
-  },
-  {
-    en: 'Dover to Cairo',
-    ar: 'خط تواصل مباشر مع الثقافة',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="10"/>
-        <line x1="2" y1="12" x2="22" y2="12"/>
-        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
-      </svg>
-    ),
-  },
-  {
-    en: 'GCSE Standard',
-    ar: 'مطابق لمعايير امتحان الثانوية',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <circle cx="12" cy="8" r="6"/>
-        <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>
-      </svg>
-    ),
-  },
-];
+// const ukPillars = [
+//   {
+//     en: 'Oxford English',
+//     ar: 'المرجع الأكاديمي الأصيل',
+//     icon: (
+//       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+//         <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+//         <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+//       </svg>
+//     ),
+//   },
+//   {
+//     en: 'BBC Pronunciation',
+//     ar: 'النطق البريطاني الرسمي',
+//     icon: (
+//       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+//         <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+//         <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+//         <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+//       </svg>
+//     ),
+//   },
+//   {
+//     en: 'Dover to Cairo',
+//     ar: 'خط تواصل مباشر مع الثقافة',
+//     icon: (
+//       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+//         <circle cx="12" cy="12" r="10"/>
+//         <line x1="2" y1="12" x2="22" y2="12"/>
+//         <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+//       </svg>
+//     ),
+//   },
+//   {
+//     en: 'GCSE Standard',
+//     ar: 'مطابق لمعايير امتحان الثانوية',
+//     icon: (
+//       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+//         <circle cx="12" cy="8" r="6"/>
+//         <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>
+//       </svg>
+//     ),
+//   },
+// ];
 
 // Big Ben silhouette SVG
 function BigBenSVG({ className }: { className?: string }) {
@@ -184,7 +184,7 @@ export default function GlobeSection({ isDark }: { isDark: boolean }) {
             </p>
 
             {/* UK pillars grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {ukPillars.map((pillar) => (
                 <div
                   key={pillar.en}
@@ -218,7 +218,7 @@ export default function GlobeSection({ isDark }: { isDark: boolean }) {
                   </div>
                 </div>
               ))}
-            </div>
+            </div> */}
 
             {/* Coordinates hint */}
             <div className="flex items-center gap-3 mt-8">

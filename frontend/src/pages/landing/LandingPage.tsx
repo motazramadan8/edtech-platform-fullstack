@@ -3,21 +3,21 @@ import { useTheme } from "@/hooks/useTheme";
 import { Navigate } from "react-router-dom";
 import Navbar from "@/components/landing/Navbar";
 import HeroSection from "@/components/landing/HeroSection";
-import SkillsSection from "@/components/landing/SkillsSection";
-import VocabSection from "@/components/landing/VocabSection";
+// import SkillsSection from "@/components/landing/SkillsSection";
+// import VocabSection from "@/components/landing/VocabSection";
 import LectureSection from "@/components/landing/LectureSection";
 import GradesSection from "@/components/landing/GradesSection";
-import CTASection from "@/components/landing/CTASection";
+// import CTASection from "@/components/landing/CTASection";
 import Footer from "@/components/landing/Footer";
 import NewYearModal from "@/components/landing/NewYearModal";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { SectionLoader } from "@/components/landing/SectionLoader";
 
 // Lazy load heavy WebGL + canvas sections
-const TargetSection = lazy(() => import("@/components/landing/TargetSection"));
-const HyperspeedSection = lazy(
-  () => import("@/components/landing/HyperspeedSection"),
-);
+// const TargetSection = lazy(() => import("@/components/landing/TargetSection"));
+// const HyperspeedSection = lazy(
+//   () => import("@/components/landing/HyperspeedSection"),
+// );
 const NewYearSection = lazy(
   () => import("@/components/landing/NewYearSection"),
 );
@@ -48,22 +48,23 @@ export default function LandingPage() {
         </ErrorBoundary>
       </Suspense>
 
-      <SkillsSection />
+      {/* <SkillsSection /> */}
 
-      <Suspense fallback={<SectionLoader />}>
+      {/* <Suspense fallback={<SectionLoader />}>
         <ErrorBoundary>
           <TargetSection />
         </ErrorBoundary>
-      </Suspense>
+      </Suspense> */}
 
-      <VocabSection />
+      {/* <VocabSection /> */}
+
       <LectureSection />
 
-      <Suspense fallback={<SectionLoader />}>
+      {/* <Suspense fallback={<SectionLoader />}>
         <ErrorBoundary>
           <HyperspeedSection />
         </ErrorBoundary>
-      </Suspense>
+      </Suspense> */}
 
       <Suspense fallback={<SectionLoader />}>
         <ErrorBoundary>
@@ -71,7 +72,7 @@ export default function LandingPage() {
         </ErrorBoundary>
       </Suspense>
 
-      <CTASection />
+      {/* <CTASection /> */}
       <Footer />
     </div>
   );

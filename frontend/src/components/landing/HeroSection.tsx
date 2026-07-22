@@ -1,14 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import CurvedLoop from "../reactbits/CurvedLoop/CurvedLoop";
 import { AnchorIcon } from "./icons/AnchorIcon";
 
-const VIDEOS = [
-  '/videos/BIG-BEN-TO-DOVER.mp4',
-  '/videos/DOVER-TO-BIG-BEN.mp4',
-];
+const VIDEO_SRC = '/videos/BIG-BEN-TO-DOVER.mp4';
 
-// Total scrollable height beyond the sticky viewport (each video gets half)
-const SCROLL_VH = 400; // 4 screens of scroll to scrub through both videos
+// Total scrollable height beyond the sticky viewport, scrubbed across the single video
+const SCROLL_VH = 400;
 
 const VIDEO_STYLE: React.CSSProperties = {
   position: 'absolute',
@@ -17,31 +14,24 @@ const VIDEO_STYLE: React.CSSProperties = {
   height: '100%',
   objectFit: 'cover',
   filter: 'brightness(0.55) contrast(1.08) saturate(0.82)',
-  transition: 'opacity 0.25s ease',
 };
 
 export default function HeroSection() {
-  const wrapRef      = useRef<HTMLDivElement>(null);
-  const refA         = useRef<HTMLVideoElement>(null);
-  const refB         = useRef<HTMLVideoElement>(null);
-  const slotRef      = useRef<0 | 1>(0);      // avoids stale closure in listener
-  const [slot, setSlot] = useState<0 | 1>(0);
+  const wrapRef  = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
 
-  // ── Load both videos (paused) on mount ──────────────────────────
+  // ── Load video (paused) on mount ─────────────────────────────────
   useEffect(() => {
-    const a = refA.current;
-    const b = refB.current;
-    if (a) { a.src = VIDEOS[0]; a.load(); }
-    if (b) { b.src = VIDEOS[1]; b.load(); }
+    const v = videoRef.current;
+    if (v) { v.src = VIDEO_SRC; v.load(); }
   }, []);
 
   // ── Scroll → seek ────────────────────────────────────────────────
   useEffect(() => {
     const onScroll = () => {
       const wrap = wrapRef.current;
-      const a    = refA.current;
-      const b    = refB.current;
-      if (!wrap || !a || !b) return;
+      const v    = videoRef.current;
+      if (!wrap || !v) return;
 
       const wrapTop  = wrap.getBoundingClientRect().top + window.scrollY;
       const scrolled = window.scrollY - wrapTop;
@@ -51,18 +41,8 @@ export default function HeroSection() {
       // progress: 0 (section just entered) → 1 (section about to leave)
       const p = Math.max(0, Math.min(1, scrolled / budget));
 
-      if (p < 0.5) {
-        // ── First half: Video A ────────────────────────────────────
-        if (slotRef.current !== 0) { slotRef.current = 0; setSlot(0); }
-        if (a.readyState >= 2 && a.duration) {
-          a.currentTime = (p / 0.5) * a.duration;
-        }
-      } else {
-        // ── Second half: Video B ───────────────────────────────────
-        if (slotRef.current !== 1) { slotRef.current = 1; setSlot(1); }
-        if (b.readyState >= 2 && b.duration) {
-          b.currentTime = ((p - 0.5) / 0.5) * b.duration;
-        }
+      if (v.readyState >= 2 && v.duration) {
+        v.currentTime = p * v.duration;
       }
     };
 
@@ -86,20 +66,12 @@ export default function HeroSection() {
         className="sticky top-0 overflow-hidden"
         style={{ height: '100vh', background: 'var(--lp-bg)' }}
       >
-        {/* ── Video A ──────────────────────────────────────────── */}
+        {/* ── Hero video ───────────────────────────────────────── */}
         <video
-          ref={refA}
+          ref={videoRef}
           muted
           playsInline
-          style={{ ...VIDEO_STYLE, opacity: slot === 0 ? 1 : 0, zIndex: slot === 0 ? 2 : 1 }}
-        />
-
-        {/* ── Video B ──────────────────────────────────────────── */}
-        <video
-          ref={refB}
-          muted
-          playsInline
-          style={{ ...VIDEO_STYLE, opacity: slot === 1 ? 1 : 0, zIndex: slot === 1 ? 2 : 1 }}
+          style={{ ...VIDEO_STYLE, zIndex: 2 }}
         />
 
         {/* ── Top fade ─────────────────────────────────────────── */}

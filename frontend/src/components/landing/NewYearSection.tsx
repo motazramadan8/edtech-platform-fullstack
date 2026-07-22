@@ -1,10 +1,12 @@
-import Ballpit from '../reactbits/Ballpit/Ballpit';
+import Ballpit from "../reactbits/Ballpit/Ballpit";
 
 export default function NewYearSection() {
   return (
-    <section className="relative h-screen flex flex-col items-center justify-center overflow-hidden"
-      style={{ background: 'var(--lp-bg)', transition: 'background 0.4s ease' }}>
-
+    <section
+      className="relative h-screen flex flex-col items-center justify-center overflow-hidden"
+      style={{ background: "var(--lp-bg)", transition: "background 0.4s ease" }}
+      id="cta"
+    >
       {/* Ballpit — gold & brand celebration colors */}
       <div className="absolute inset-0 z-0">
         <Ballpit
@@ -13,7 +15,10 @@ export default function NewYearSection() {
           friction={0.88}
           wallBounce={0.92}
           followCursor={true}
-          colors={[0xC9922A, 0xE8B84B, 0x9CCBE6, 0x377EA3, 0xF2F2F2, 0xC9922A, 0xE8B84B]}
+          colors={[
+            0xc9922a, 0xe8b84b, 0x9ccbe6, 0x377ea3, 0xf2f2f2, 0xc9922a,
+            0xe8b84b,
+          ]}
           minSize={0.4}
           maxSize={0.9}
           lightIntensity={250}
@@ -28,17 +33,21 @@ export default function NewYearSection() {
       {/* Bottom fade into next section */}
       <div
         className="absolute bottom-0 left-0 right-0 h-40 z-[6] pointer-events-none"
-        style={{ background: 'linear-gradient(to bottom, transparent, var(--lp-bg))' }}
+        style={{
+          background: "linear-gradient(to bottom, transparent, var(--lp-bg))",
+        }}
       />
 
       {/* Content */}
       <div className="relative z-10 flex flex-col items-center text-center px-6 max-w-3xl mx-auto">
-
         {/* Floating logo */}
         <div className="relative mb-8">
           <div
             className="absolute inset-0 rounded-full blur-3xl"
-            style={{ background: 'rgba(201,146,42,0.25)', transform: 'scale(2)' }}
+            style={{
+              background: "rgba(201,146,42,0.25)",
+              transform: "scale(2)",
+            }}
           />
           <img
             src="/logos/logo-original.png"
@@ -55,16 +64,23 @@ export default function NewYearSection() {
 
         <h2
           className="font-black mb-5 leading-[1.1] tracking-tight"
-          style={{ color: 'var(--lp-text-h)', fontSize: 'clamp(2.6rem, 7vw, 5rem)' }}
+          style={{
+            color: "var(--lp-text-h)",
+            fontSize: "clamp(2.6rem, 7vw, 5rem)",
+          }}
         >
           ابدأ قوي
           <br />
           <span className="text-gold font-display">من أول يوم</span>
         </h2>
 
-        <p className="text-lg sm:text-xl max-w-lg mb-10 leading-relaxed" style={{ color: 'var(--lp-text-body)' }}>
-          العام الدراسي الجديد فرصتك الذهبية تبدأ صح مع{' '}
-          <span style={{ color: 'var(--lp-text-h)' }}>Captain English</span> — المنصة اللي هتوصّلك لـ{' '}
+        <p
+          className="text-lg sm:text-xl max-w-lg mb-10 leading-relaxed"
+          style={{ color: "var(--lp-text-body)" }}
+        >
+          العام الدراسي الجديد فرصتك الذهبية تبدأ صح مع{" "}
+          <span style={{ color: "var(--lp-text-h)" }}>Captain English</span> —
+          المنصة اللي هتوصّلك لـ{" "}
           <span className="text-gold font-bold">60/60</span>
         </p>
 
@@ -72,20 +88,27 @@ export default function NewYearSection() {
         <div
           className="flex items-center gap-8 mb-10 px-8 py-5 rounded-2xl"
           style={{
-            background: 'rgba(201,146,42,0.08)',
-            border: '1px solid rgba(201,146,42,0.2)',
-            backdropFilter: 'blur(12px)',
+            background: "rgba(201,146,42,0.08)",
+            border: "1px solid rgba(201,146,42,0.2)",
+            backdropFilter: "blur(12px)",
           }}
         >
           {[
-            { num: '+10,000', label: 'طالب مسجّل' },
-            { num: '+500', label: 'درس' },
-            { num: '60/60', label: 'الهدف' },
+            { num: "+10,000", label: "طالب مسجّل" },
+            { num: "+500", label: "درس" },
+            { num: "60/60", label: "الهدف" },
           ].map((stat, i) => (
             <div key={stat.label} className="flex items-center gap-8">
               <div className="text-center">
-                <div className="font-display text-xl sm:text-2xl font-black text-gold">{stat.num}</div>
-                <div className="text-xs mt-0.5" style={{ color: 'var(--lp-text-muted)' }}>{stat.label}</div>
+                <div className="font-display text-xl sm:text-2xl font-black text-gold">
+                  {stat.num}
+                </div>
+                <div
+                  className="text-xs mt-0.5"
+                  style={{ color: "var(--lp-text-muted)" }}
+                >
+                  {stat.label}
+                </div>
               </div>
               {i < 2 && <div className="w-px h-6 bg-[#194E6B]" />}
             </div>
@@ -94,10 +117,16 @@ export default function NewYearSection() {
 
         {/* CTAs */}
         <div className="flex flex-col sm:flex-row gap-4">
-          <a href="/register" className="btn-gold px-12 py-5 text-lg font-bold inline-block">
-            سجّل مجاناً الآن  ←
+          <a
+            href="/register"
+            className="btn-gold px-12 py-5 text-lg font-bold inline-block"
+          >
+            سجّل مجاناً الآن ←
           </a>
-          <a href="#grades" className="btn-outline px-12 py-5 text-lg font-semibold inline-block">
+          <a
+            href="#grades"
+            className="btn-outline px-12 py-5 text-lg font-semibold inline-block"
+          >
             اعرف أكثر
           </a>
         </div>

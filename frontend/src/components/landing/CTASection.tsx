@@ -36,7 +36,6 @@ function BigBenBg() {
 export default function CTASection() {
   return (
     <section
-      id="cta"
       className="relative py-32 overflow-hidden grid-pattern"
       style={{ background: 'var(--lp-bg-cta)', transition: 'background 0.4s ease' }}
     >
