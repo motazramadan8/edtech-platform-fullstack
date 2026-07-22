@@ -1,91 +1,183 @@
-import { Link } from 'react-router-dom'
-import { BookOpen, Layers, Tag, ArrowLeft } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import {
+  BookOpen, Layers, Lock, CheckCircle2, Calendar,
+  LogIn, ShoppingCart, Loader2, Check,
+} from 'lucide-react'
 import type { CourseList } from '@/types/api'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
-
-function mediaUrl(path: string | null | undefined): string | null {
-  if (!path) return null
-  return path.startsWith('http') ? path : `${API_URL}${path}`
-}
+import { mediaUrl, formatPrice } from '@/lib/format'
+import { useAddToCartMutation } from '@/services/paymentsApi'
 
 interface Props {
   course: CourseList
 }
 
+// Max module titles shown on a card before collapsing into "+N وحدة أخرى".
+const MAX_MODULES = 4
+
+function formatDate(iso: string | undefined): string {
+  if (!iso) return ''
+  return new Date(iso).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
 export function CourseCard({ course }: Props) {
+  const navigate = useNavigate()
+  const [addToCart, { isLoading }] = useAddToCartMutation()
+
   const thumbnailSrc = mediaUrl(course.thumbnail)
+  const owned = course.is_enrolled
+  const locked = !course.has_access && !course.is_free
+  const modules = course.modules_preview ?? []
+
+  async function handleSubscribe() {
+    if (course.in_cart) {
+      navigate('/checkout')
+      return
+    }
+    try {
+      await addToCart(course.id).unwrap()
+    } catch {
+      /* already owned / in cart — state refetches */
+    }
+    navigate('/checkout')
+  }
 
   return (
-    <Link
-      to={`/courses/${course.id}`}
-      className="group flex flex-col rounded-2xl border border-border bg-card overflow-hidden shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
-    >
-      {/* Thumbnail */}
-      <div className="relative h-44 bg-accent overflow-hidden flex-shrink-0">
-        {thumbnailSrc ? (
-          <img
-            src={thumbnailSrc}
-            alt={course.title}
-            loading="lazy"
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-atlantic/10 to-astral/10">
-            <BookOpen className="w-14 h-14 text-atlantic/30" />
+    <div className="flex flex-col rounded-2xl border border-border bg-card overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-200 p-3">
+      {/* Clickable media + info */}
+      <Link
+        to={`/courses/${course.id}`}
+        className="group flex flex-col focus-visible:outline-none"
+      >
+        {/* Thumbnail */}
+        <div className="relative aspect-video rounded-xl bg-accent overflow-hidden">
+          {thumbnailSrc ? (
+            <img
+              src={thumbnailSrc}
+              alt={course.title}
+              loading="lazy"
+              className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-atlantic/10 to-astral/10">
+              <BookOpen className="w-14 h-14 text-atlantic/30" />
+            </div>
+          )}
+
+          {/* Level badge */}
+          {course.english_level_name && (
+            <span className="absolute top-2.5 right-2.5 text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/90 text-chosen-blue shadow-sm">
+              {course.english_level_name}
+            </span>
+          )}
+
+          {/* Status / price badge */}
+          <div className="absolute top-2.5 left-2.5">
+            {owned ? (
+              <span className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500 text-white shadow-sm">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                مُفعّل
+              </span>
+            ) : course.is_free ? (
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-astral text-white shadow-sm">
+                مجاني
+              </span>
+            ) : (
+              <span className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-chosen-blue text-gold-light shadow-sm">
+                <Lock className="w-3 h-3" />
+                {formatPrice(course.price)}
+              </span>
+            )}
           </div>
-        )}
-
-        {/* Overlay gradient on hover */}
-        <div className="absolute inset-0 bg-gradient-to-t from-chosen-blue/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
-
-        {/* English level badge */}
-        {course.english_level_name && (
-          <span className="absolute top-3 right-3 text-xs font-bold px-2.5 py-1 rounded-full bg-gold text-chosen-blue shadow-sm">
-            {course.english_level_name}
-          </span>
-        )}
-
-        {/* Arrow icon on hover */}
-        <div className="absolute bottom-3 left-3 w-8 h-8 rounded-full bg-gold flex items-center justify-center opacity-0 group-hover:opacity-100 translate-y-2 group-hover:translate-y-0 transition-all duration-200 shadow-md">
-          <ArrowLeft className="w-4 h-4 text-chosen-blue" />
         </div>
-      </div>
 
-      {/* Body */}
-      <div className="flex flex-col flex-1 p-5 gap-3">
-        <h3 className="font-bold text-base text-foreground line-clamp-2 leading-snug group-hover:text-gold transition-colors duration-200">
+        {/* Title */}
+        <h3 className="font-bold text-[15px] text-foreground leading-snug mt-3 mb-1 line-clamp-2 group-hover:text-astral transition-colors">
           {course.title}
         </h3>
 
-        {course.description && (
-          <p className="text-sm text-muted-foreground line-clamp-2 leading-relaxed">
-            {course.description}
-          </p>
+        {/* Price line */}
+        {!owned && (
+          course.is_free ? (
+            <p className="text-sm font-bold text-astral mb-2">مجاناً</p>
+          ) : (
+            <p className="text-sm font-bold text-astral mb-2">
+              {formatPrice(course.price)}
+            </p>
+          )
         )}
 
-        {/* Footer */}
-        <div className="mt-auto pt-3 border-t border-border flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
-          <span className="flex items-center gap-1.5">
-            <Layers className="w-3.5 h-3.5 text-astral flex-shrink-0" />
-            <span>{course.module_count} وحدة</span>
-          </span>
+        {course.description && (
+          <p className="text-xs text-muted-foreground line-clamp-1 mb-2">{course.description}</p>
+        )}
 
-          {course.is_for_all_systems ? (
-            <span className="flex items-center gap-1.5 text-gold font-semibold">
-              <Tag className="w-3.5 h-3.5 flex-shrink-0" />
-              لجميع الطلاب
+        {/* Units list — capped preview so long courses don't break the card */}
+        {modules.length > 0 && (
+          <ul className="border-t border-border pt-2.5 mt-1 space-y-1">
+            {modules.slice(0, MAX_MODULES).map((m) => (
+              <li key={m.id} className="text-[13px] text-muted-foreground truncate">
+                {m.title}
+              </li>
+            ))}
+            {course.top_module_count > MAX_MODULES && (
+              <li className="text-[12px] font-semibold text-astral">
+                + {course.top_module_count - MAX_MODULES} وحدة أخرى
+              </li>
+            )}
+          </ul>
+        )}
+
+        {/* Meta */}
+        <div className="flex items-center gap-3 mt-3 text-[11px] text-muted-foreground/80">
+          <span className="flex items-center gap-1">
+            <Layers className="w-3.5 h-3.5 text-astral" />
+            {course.module_count} وحدة
+          </span>
+          {course.created_at && (
+            <span className="flex items-center gap-1">
+              <Calendar className="w-3.5 h-3.5" />
+              {formatDate(course.created_at)}
             </span>
-          ) : (
-            course.education_systems.slice(0, 2).map((es) => (
-              <span key={es.id} className="flex items-center gap-1">
-                <Tag className="w-3.5 h-3.5 text-astral flex-shrink-0" />
-                {es.name_ar}
-              </span>
-            ))
           )}
         </div>
+      </Link>
+
+      {/* Actions */}
+      <div className="flex flex-col gap-2 mt-3 pt-3 border-t border-border">
+        <Link
+          to={`/courses/${course.id}`}
+          className="flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-bold bg-maya/10 text-maya hover:bg-maya/20 transition-colors"
+        >
+          <LogIn className="w-4 h-4" />
+          الدخول للكورس
+        </Link>
+
+        {owned ? (
+          <div className="flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <Check className="w-4 h-4" />
+            أنت مشترك في الكورس
+          </div>
+        ) : locked ? (
+          <button
+            onClick={handleSubscribe}
+            disabled={isLoading}
+            className="flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-bold bg-atlantic text-concrete-white hover:bg-astral transition-colors disabled:opacity-60 cursor-pointer"
+          >
+            {isLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : course.in_cart ? (
+              <>
+                <ShoppingCart className="w-4 h-4" />
+                في السلة — إتمام الدفع
+              </>
+            ) : (
+              <>
+                <ShoppingCart className="w-4 h-4" />
+                الاشتراك في الكورس !
+              </>
+            )}
+          </button>
+        ) : null}
       </div>
-    </Link>
+    </div>
   )
 }

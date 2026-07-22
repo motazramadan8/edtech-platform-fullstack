@@ -104,14 +104,15 @@ class CourseModuleInline(admin.TabularInline):
 
 @admin.register(Course)
 class CourseAdmin(admin.ModelAdmin):
-    list_display = ('title', 'is_for_all_systems', 'english_level', 'order', 'is_active', 'created_at')
+    list_display = ('title', 'price', 'is_for_all_systems', 'english_level', 'order', 'is_active', 'created_at')
     list_filter = ('is_active', 'is_for_all_systems', 'english_level', 'education_systems')
-    list_editable = ('order', 'is_active')
+    list_editable = ('price', 'order', 'is_active')
+    search_fields = ('title',)
     filter_horizontal = ('education_systems',)
     inlines = [CourseModuleInline]
     fieldsets = (
         (None, {
-            'fields': ('title', 'description', 'thumbnail', 'order', 'is_active')
+            'fields': ('title', 'description', 'thumbnail', 'price', 'order', 'is_active')
         }),
         ('الجمهور المستهدف', {
             'fields': ('is_for_all_systems', 'education_systems', 'english_level'),

@@ -1,12 +1,17 @@
 import { useDispatch, useSelector } from 'react-redux'
-import { LogOut } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { LogOut, ShoppingCart } from 'lucide-react'
 import { clearCredentials, selectCurrentUser } from '@/features/auth/authSlice'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { useGetCartQuery } from '@/services/paymentsApi'
 import type { AppDispatch } from '@/store'
 
 export function DashboardHeader() {
   const dispatch = useDispatch<AppDispatch>()
   const user = useSelector(selectCurrentUser)
+  const isParent = localStorage.getItem('userType') === 'PARENT'
+  const { data: cart } = useGetCartQuery(undefined, { skip: isParent })
+  const cartCount = cart?.item_count ?? 0
 
   function handleLogout() {
     dispatch(clearCredentials())
@@ -28,6 +33,21 @@ export function DashboardHeader() {
 
       {/* Left: actions */}
       <div className="flex items-center gap-1.5">
+        {!isParent && (
+          <Link
+            to="/cart"
+            aria-label="سلة الشراء"
+            className="relative w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors duration-200 cursor-pointer"
+          >
+            <ShoppingCart style={{ width: 18, height: 18 }} />
+            {cartCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-gold text-chosen-blue text-[10px] font-bold flex items-center justify-center ring-2 ring-card tabular-nums">
+                {cartCount}
+              </span>
+            )}
+          </Link>
+        )}
+
         <ThemeToggle />
 
         {/* Notifications */}

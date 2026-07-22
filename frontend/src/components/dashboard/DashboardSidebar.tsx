@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { LayoutGrid, BookOpen, User, LineChart, ChevronLeft, ChevronRight } from 'lucide-react'
+import { LayoutGrid, BookOpen, User, LineChart, Receipt, ChevronLeft, ChevronRight } from 'lucide-react'
 
 const STUDENT_NAV = [
   { icon: LayoutGrid, label: 'الرئيسية', to: '/dashboard' },
   { icon: BookOpen, label: 'الكورسات', to: '/courses' },
+  { icon: Receipt, label: 'طلباتي', to: '/orders' },
   { icon: User, label: 'حسابي', to: '/account' },
 ]
 

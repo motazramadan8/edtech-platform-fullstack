@@ -9,6 +9,7 @@ urlpatterns = [
     path('api/students/', include('students.urls')),
     path('api/settings/', include('settings_app.urls')),
     path('api/courses/', include('courses.urls')),
+    path('api/payments/', include('payments.urls')),
     path('api/dashboard/', include('dashboard_api.urls')),
     path('api/tracking/', include('tracking.urls')),
     path('api/parent/', include('accounts.parent_urls')),

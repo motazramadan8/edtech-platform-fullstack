@@ -13,6 +13,8 @@ from courses.models import Course, CourseModule, Lecture, Document, Assessment, 
 from students.models import GeneralSecondaryStudent
 from tracking.models import BehaviorSession, BehaviorEvent
 from settings_app.models import Nationality, Governorate, EducationSystem, ContactTimeSlot, EnglishLevel
+from payments.models import Order, Enrollment
+from payments.choices import ORDER_STATUS_PAID, ORDER_STATUS_PENDING, ORDER_STATUS_CANCELLED
 
 from .serializers import (
     DashCourseSerializer, DashModuleSerializer, DashLectureSerializer,
@@ -21,6 +23,7 @@ from .serializers import (
     NationalitySerializer, GovernorateSerializer, EducationSystemSerializer,
     ContactTimeSlotSerializer, EnglishLevelSerializer,
     BehaviorSessionSerializer, BehaviorEventSerializer,
+    DashOrderSerializer, DashEnrollmentSerializer,
 )
 
 User = get_user_model()
@@ -241,12 +244,64 @@ class BehaviorEventViewSet(ModelViewSet):
 
 
 # ─── Dashboard stats ────────────────────────────────────────────────────────
+class DashboardOrderViewSet(NoPagination, ModelViewSet):
+    """Read + status management for purchase orders (grant / revoke licenses)."""
+    permission_classes = [IsStaff]
+    serializer_class = DashOrderSerializer
+    http_method_names = ['get', 'head', 'options', 'post']
+
+    def get_queryset(self):
+        qs = (
+            Order.objects.select_related('user')
+            .prefetch_related('items')
+            .order_by('-created_at')
+        )
+        status_param = self.request.query_params.get('status')
+        if status_param:
+            qs = qs.filter(status=status_param)
+        return qs
+
+    @action(detail=True, methods=['post'])
+    def approve(self, request, pk=None):
+        """Mark the order paid and grant course licenses to the student."""
+        order = self.get_object()
+        order.mark_paid()
+        return Response(self.get_serializer(order).data)
+
+    @action(detail=True, methods=['post'])
+    def cancel(self, request, pk=None):
+        order = self.get_object()
+        if order.status == ORDER_STATUS_PAID:
+            return Response(
+                {'detail': 'لا يمكن إلغاء طلب تم تفعيله بالفعل.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        order.status = ORDER_STATUS_CANCELLED
+        order.save(update_fields=['status'])
+        return Response(self.get_serializer(order).data)
+
+
+class DashboardEnrollmentViewSet(NoPagination, ModelViewSet):
+    """Manage granted licenses directly (list / grant / revoke)."""
+    permission_classes = [IsStaff]
+    serializer_class = DashEnrollmentSerializer
+    http_method_names = ['get', 'head', 'options', 'post', 'delete']
+
+    def get_queryset(self):
+        qs = Enrollment.objects.select_related('user', 'course').order_by('-created_at')
+        course = self.request.query_params.get('course')
+        if course:
+            qs = qs.filter(course_id=course)
+        return qs
+
+
 class DashboardStatsView(APIView):
     permission_classes = [IsStaff]
 
     def get(self, request):
         today = timezone.now().date()
         sessions_today = BehaviorSession.objects.filter(started_at__date=today)
+        paid_orders = Order.objects.filter(status=ORDER_STATUS_PAID)
         return Response({
             'total_students':      GeneralSecondaryStudent.objects.count(),
             'pending_students':    GeneralSecondaryStudent.objects.filter(is_approved=False).count(),
@@ -254,6 +309,9 @@ class DashboardStatsView(APIView):
             'active_courses':      Course.objects.filter(is_active=True).count(),
             'total_sessions_today': sessions_today.count(),
             'avg_session_duration': int(sessions_today.aggregate(a=Avg('total_idle_seconds'))['a'] or 0),
+            'pending_orders':      Order.objects.filter(status=ORDER_STATUS_PENDING).count(),
+            'total_revenue':       float(paid_orders.aggregate(s=Sum('total_amount'))['s'] or 0),
+            'paid_orders':         paid_orders.count(),
         })
 
 

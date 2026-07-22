@@ -10,6 +10,9 @@ import ModuleDetail from "@/pages/dashboard/ModuleDetail";
 import LecturePage from "@/pages/dashboard/LecturePage";
 import DocumentPage from "@/pages/dashboard/DocumentPage";
 import AssessmentPage from "@/pages/dashboard/AssessmentPage";
+import CartPage from "@/pages/dashboard/CartPage";
+import CheckoutPage from "@/pages/dashboard/CheckoutPage";
+import OrdersPage from "@/pages/dashboard/OrdersPage";
 import ParentDashboard from "@/pages/dashboard/ParentDashboard";
 import PageNotFound from "@/pages/layout/PageNotFound";
 import TermsAndConditions from "@/pages/legal/TermsAndConditions";
@@ -96,6 +99,31 @@ export default function Router() {
           element={
             <AuthGuard>
               <AssessmentPage />
+            </AuthGuard>
+          }
+        />
+
+        <Route
+          path="/cart"
+          element={
+            <AuthGuard>
+              <CartPage />
+            </AuthGuard>
+          }
+        />
+        <Route
+          path="/checkout"
+          element={
+            <AuthGuard>
+              <CheckoutPage />
+            </AuthGuard>
+          }
+        />
+        <Route
+          path="/orders"
+          element={
+            <AuthGuard>
+              <OrdersPage />
             </AuthGuard>
           }
         />

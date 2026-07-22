@@ -4,6 +4,7 @@ from courses.models import Course, CourseModule, Lecture, Document, Assessment, 
 from students.models import GeneralSecondaryStudent
 from settings_app.models import Nationality, Governorate, EducationSystem, ContactTimeSlot, EnglishLevel
 from tracking.models import BehaviorSession, BehaviorEvent
+from payments.models import Order, OrderItem, Enrollment
 
 
 User = get_user_model()
@@ -69,7 +70,7 @@ class DashCourseSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Course
-        fields = ['id', 'title', 'description', 'thumbnail', 'is_active',
+        fields = ['id', 'title', 'description', 'thumbnail', 'price', 'is_active',
                   'is_for_all_systems', 'education_systems', 'english_level',
                   'order', 'module_count', 'created_at', 'updated_at']
 
@@ -166,3 +167,41 @@ class BehaviorEventSerializer(serializers.ModelSerializer):
     class Meta:
         model = BehaviorEvent
         fields = ['id', 'user', 'session_key', 'event_type', 'page', 'metadata', 'timestamp']
+
+
+# ─── Orders / Sales ─────────────────────────────────────────────────────────
+class DashOrderItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = OrderItem
+        fields = ['id', 'course', 'title', 'price']
+
+
+class DashOrderSerializer(serializers.ModelSerializer):
+    items = DashOrderItemSerializer(many=True, read_only=True)
+    user_phone = serializers.CharField(source='user.phone_number', read_only=True)
+    user_name = serializers.SerializerMethodField()
+    status_display = serializers.CharField(source='get_status_display', read_only=True)
+    payment_method_display = serializers.CharField(source='get_payment_method_display', read_only=True)
+
+    class Meta:
+        model = Order
+        fields = [
+            'id', 'reference', 'user', 'user_phone', 'user_name',
+            'status', 'status_display', 'payment_method', 'payment_method_display',
+            'total_amount', 'created_at', 'paid_at', 'items',
+        ]
+
+    def get_user_name(self, obj):
+        student = getattr(obj.user, 'student_profile', None)
+        if student is not None:
+            return getattr(student, 'full_name', None) or None
+        return None
+
+
+class DashEnrollmentSerializer(serializers.ModelSerializer):
+    user_phone = serializers.CharField(source='user.phone_number', read_only=True)
+    course_title = serializers.CharField(source='course.title', read_only=True)
+
+    class Meta:
+        model = Enrollment
+        fields = ['id', 'user', 'user_phone', 'course', 'course_title', 'source', 'created_at']

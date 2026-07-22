@@ -7,6 +7,7 @@ from .views import (
     NationalityViewSet, GovernorateViewSet, EducationSystemViewSet,
     ContactTimeSlotViewSet, EnglishLevelViewSet,
     BehaviorSessionViewSet, BehaviorEventViewSet,
+    DashboardOrderViewSet, DashboardEnrollmentViewSet,
     DashboardStatsView, IdleReportView, AvgExamTimeView, WatchTimeReportView,
 )
 
@@ -21,6 +22,9 @@ router.register(r'questions',   DashboardQuestionViewSet,   basename='dash-quest
 router.register(r'choices',     DashboardChoiceViewSet,     basename='dash-choice')
 # Students
 router.register(r'students',    DashboardStudentViewSet,    basename='dash-student')
+# Orders / Sales
+router.register(r'orders',        DashboardOrderViewSet,       basename='dash-order')
+router.register(r'enrollments',   DashboardEnrollmentViewSet,  basename='dash-enrollment')
 # Behavior tracking
 router.register(r'behavior/sessions', BehaviorSessionViewSet, basename='dash-behavior-session')
 router.register(r'behavior/events',   BehaviorEventViewSet,   basename='dash-behavior-event')

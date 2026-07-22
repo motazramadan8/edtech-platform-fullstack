@@ -1,7 +1,7 @@
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, BookOpen, GraduationCap,
-  Users, BarChart3, Settings, LogOut, FileText,
+  Users, BarChart3, Settings, LogOut, FileText, Receipt,
 } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { logout } from "@/services/authSlice";
@@ -12,6 +12,7 @@ const nav = [
   { to: "/courses",   icon: BookOpen,         label: "Courses"           },
   { to: "/exams",     icon: FileText,         label: "Exams & Quizzes"   },
   { to: "/students",  icon: GraduationCap,    label: "Students"          },
+  { to: "/orders",    icon: Receipt,          label: "Orders & Sales"    },
   { to: "/staff",     icon: Users,            label: "Staff Users"       },
   { to: "/reports",   icon: BarChart3,        label: "Reports"           },
   // { to: "/behavior",  icon: Activity,         label: "Behavior Tracking" },

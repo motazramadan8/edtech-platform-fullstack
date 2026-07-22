@@ -1,0 +1,63 @@
+from django.contrib import admin, messages
+
+from .models import Enrollment, Cart, CartItem, Order, OrderItem
+from .choices import ORDER_STATUS_PAID
+
+
+@admin.register(Enrollment)
+class EnrollmentAdmin(admin.ModelAdmin):
+    list_display = ('user', 'course', 'source', 'order', 'created_at')
+    list_filter = ('source', 'course')
+    search_fields = ('user__phone_number', 'course__title')
+    raw_id_fields = ('user', 'course', 'order')
+    date_hierarchy = 'created_at'
+
+
+class OrderItemInline(admin.TabularInline):
+    model = OrderItem
+    extra = 0
+    fields = ('title', 'price', 'course')
+    readonly_fields = ('title', 'price', 'course')
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Order)
+class OrderAdmin(admin.ModelAdmin):
+    list_display = ('reference', 'user', 'status', 'payment_method', 'total_amount', 'created_at', 'paid_at')
+    list_filter = ('status', 'payment_method', 'created_at')
+    search_fields = ('reference', 'user__phone_number')
+    readonly_fields = ('reference', 'total_amount', 'created_at', 'paid_at')
+    inlines = [OrderItemInline]
+    date_hierarchy = 'created_at'
+    actions = ['approve_orders']
+
+    @admin.action(description='تفعيل الطلبات المحددة ومنح التراخيص')
+    def approve_orders(self, request, queryset):
+        approved = 0
+        for order in queryset.exclude(status=ORDER_STATUS_PAID):
+            order.mark_paid()
+            approved += 1
+        if approved:
+            self.message_user(
+                request,
+                f'تم تفعيل {approved} طلب ومنح التراخيص للطلاب.',
+                level=messages.SUCCESS,
+            )
+        else:
+            self.message_user(request, 'لا توجد طلبات جديدة للتفعيل.', level=messages.WARNING)
+
+
+class CartItemInline(admin.TabularInline):
+    model = CartItem
+    extra = 0
+    raw_id_fields = ('course',)
+
+
+@admin.register(Cart)
+class CartAdmin(admin.ModelAdmin):
+    list_display = ('user', 'updated_at')
+    search_fields = ('user__phone_number',)
+    inlines = [CartItemInline]

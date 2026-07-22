@@ -158,16 +158,79 @@ export interface CourseList {
   title: string
   description: string
   thumbnail: string | null
+  price: string
+  is_free: boolean
+  has_access: boolean
+  is_enrolled: boolean
+  in_cart: boolean
   is_for_all_systems: boolean
   education_systems: EducationSystemRef[]
   english_level: number | null
   english_level_name: string | null
   order: number
   module_count: number
+  top_module_count: number
+  modules_preview: { id: number; title: string }[]
+  created_at: string
 }
 
 export interface Course extends CourseList {
   modules: CourseModuleSummary[]
+}
+
+// ── Payments / Cart / Orders ────────────────────────────────────────────────
+
+export interface CartCourse {
+  id: number
+  title: string
+  thumbnail: string | null
+  price: string
+  is_free: boolean
+  english_level_name: string | null
+  module_count: number
+}
+
+export interface CartItem {
+  id: number
+  course: CartCourse
+  added_at: string
+}
+
+export interface Cart {
+  id: number
+  items: CartItem[]
+  total: string
+  item_count: number
+  updated_at: string
+}
+
+export type OrderStatus = 'PENDING' | 'PAID' | 'CANCELLED'
+
+export interface OrderItem {
+  id: number
+  course_id: number | null
+  title: string
+  price: string
+  thumbnail: string | null
+}
+
+export interface Order {
+  id: number
+  reference: string
+  status: OrderStatus
+  status_display: string
+  payment_method: string
+  payment_method_display: string
+  total_amount: string
+  created_at: string
+  paid_at: string | null
+  items: OrderItem[]
+}
+
+export interface Enrollment {
+  id: number
+  course: CartCourse
+  source: string
   created_at: string
 }
 

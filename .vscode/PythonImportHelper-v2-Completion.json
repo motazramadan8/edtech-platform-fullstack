@@ -503,6 +503,22 @@
         "documentation": {}
     },
     {
+        "label": "migrations",
+        "importPath": "django.db",
+        "description": "django.db",
+        "isExtraImport": true,
+        "detail": "django.db",
+        "documentation": {}
+    },
+    {
+        "label": "models",
+        "importPath": "django.db",
+        "description": "django.db",
+        "isExtraImport": true,
+        "detail": "django.db",
+        "documentation": {}
+    },
+    {
         "label": "models",
         "importPath": "django.db",
         "description": "django.db",
@@ -520,6 +536,46 @@
     },
     {
         "label": "models",
+        "importPath": "django.db",
+        "description": "django.db",
+        "isExtraImport": true,
+        "detail": "django.db",
+        "documentation": {}
+    },
+    {
+        "label": "migrations",
+        "importPath": "django.db",
+        "description": "django.db",
+        "isExtraImport": true,
+        "detail": "django.db",
+        "documentation": {}
+    },
+    {
+        "label": "models",
+        "importPath": "django.db",
+        "description": "django.db",
+        "isExtraImport": true,
+        "detail": "django.db",
+        "documentation": {}
+    },
+    {
+        "label": "models",
+        "importPath": "django.db",
+        "description": "django.db",
+        "isExtraImport": true,
+        "detail": "django.db",
+        "documentation": {}
+    },
+    {
+        "label": "transaction",
+        "importPath": "django.db",
+        "description": "django.db",
+        "isExtraImport": true,
+        "detail": "django.db",
+        "documentation": {}
+    },
+    {
+        "label": "transaction",
         "importPath": "django.db",
         "description": "django.db",
         "isExtraImport": true,
@@ -616,6 +672,22 @@
     },
     {
         "label": "admin",
+        "importPath": "django.contrib",
+        "description": "django.contrib",
+        "isExtraImport": true,
+        "detail": "django.contrib",
+        "documentation": {}
+    },
+    {
+        "label": "admin",
+        "importPath": "django.contrib",
+        "description": "django.contrib",
+        "isExtraImport": true,
+        "detail": "django.contrib",
+        "documentation": {}
+    },
+    {
+        "label": "messages",
         "importPath": "django.contrib",
         "description": "django.contrib",
         "isExtraImport": true,
@@ -719,6 +791,14 @@
         "documentation": {}
     },
     {
+        "label": "AppConfig",
+        "importPath": "django.apps",
+        "description": "django.apps",
+        "isExtraImport": true,
+        "detail": "django.apps",
+        "documentation": {}
+    },
+    {
         "label": "BaseUserManager",
         "importPath": "django.contrib.auth.models",
         "description": "django.contrib.auth.models",
@@ -740,6 +820,14 @@
         "description": "django.contrib.auth.models",
         "isExtraImport": true,
         "detail": "django.contrib.auth.models",
+        "documentation": {}
+    },
+    {
+        "label": "path",
+        "importPath": "django.urls",
+        "description": "django.urls",
+        "isExtraImport": true,
+        "detail": "django.urls",
         "documentation": {}
     },
     {
@@ -919,6 +1007,14 @@
         "documentation": {}
     },
     {
+        "label": "timezone",
+        "importPath": "django.utils",
+        "description": "django.utils",
+        "isExtraImport": true,
+        "detail": "django.utils",
+        "documentation": {}
+    },
+    {
         "label": "IsAuthenticated",
         "importPath": "rest_framework.permissions",
         "description": "rest_framework.permissions",
@@ -975,6 +1071,22 @@
         "documentation": {}
     },
     {
+        "label": "BasePermission",
+        "importPath": "rest_framework.permissions",
+        "description": "rest_framework.permissions",
+        "isExtraImport": true,
+        "detail": "rest_framework.permissions",
+        "documentation": {}
+    },
+    {
+        "label": "IsAuthenticated",
+        "importPath": "rest_framework.permissions",
+        "description": "rest_framework.permissions",
+        "isExtraImport": true,
+        "detail": "rest_framework.permissions",
+        "documentation": {}
+    },
+    {
         "label": "AllowAny",
         "importPath": "rest_framework.permissions",
         "description": "rest_framework.permissions",
@@ -1092,6 +1204,22 @@
         "description": "rest_framework.response",
         "isExtraImport": true,
         "detail": "rest_framework.response",
+        "documentation": {}
+    },
+    {
+        "label": "Response",
+        "importPath": "rest_framework.response",
+        "description": "rest_framework.response",
+        "isExtraImport": true,
+        "detail": "rest_framework.response",
+        "documentation": {}
+    },
+    {
+        "label": "APIView",
+        "importPath": "rest_framework.views",
+        "description": "rest_framework.views",
+        "isExtraImport": true,
+        "detail": "rest_framework.views",
         "documentation": {}
     },
     {
@@ -1383,6 +1511,38 @@
         "documentation": {}
     },
     {
+        "label": "Course",
+        "importPath": "courses.models",
+        "description": "courses.models",
+        "isExtraImport": true,
+        "detail": "courses.models",
+        "documentation": {}
+    },
+    {
+        "label": "Course",
+        "importPath": "courses.models",
+        "description": "courses.models",
+        "isExtraImport": true,
+        "detail": "courses.models",
+        "documentation": {}
+    },
+    {
+        "label": "Course",
+        "importPath": "courses.models",
+        "description": "courses.models",
+        "isExtraImport": true,
+        "detail": "courses.models",
+        "documentation": {}
+    },
+    {
+        "label": "Course",
+        "importPath": "courses.models",
+        "description": "courses.models",
+        "isExtraImport": true,
+        "detail": "courses.models",
+        "documentation": {}
+    },
+    {
         "label": "GeneralSecondaryStudent",
         "importPath": "students.models",
         "description": "students.models",
@@ -1528,6 +1688,22 @@
     },
     {
         "label": "viewsets",
+        "importPath": "rest_framework",
+        "description": "rest_framework",
+        "isExtraImport": true,
+        "detail": "rest_framework",
+        "documentation": {}
+    },
+    {
+        "label": "status",
+        "importPath": "rest_framework",
+        "description": "rest_framework",
+        "isExtraImport": true,
+        "detail": "rest_framework",
+        "documentation": {}
+    },
+    {
+        "label": "serializers",
         "importPath": "rest_framework",
         "description": "rest_framework",
         "isExtraImport": true,
@@ -2073,11 +2249,19 @@
         "documentation": {}
     },
     {
-        "label": "DefaultRouter",
-        "importPath": "rest_framework.routers",
-        "description": "rest_framework.routers",
+        "label": "settings",
+        "importPath": "django.conf",
+        "description": "django.conf",
         "isExtraImport": true,
-        "detail": "rest_framework.routers",
+        "detail": "django.conf",
+        "documentation": {}
+    },
+    {
+        "label": "settings",
+        "importPath": "django.conf",
+        "description": "django.conf",
+        "isExtraImport": true,
+        "detail": "django.conf",
         "documentation": {}
     },
     {
@@ -2110,6 +2294,78 @@
         "description": "rest_framework.routers",
         "isExtraImport": true,
         "detail": "rest_framework.routers",
+        "documentation": {}
+    },
+    {
+        "label": "DefaultRouter",
+        "importPath": "rest_framework.routers",
+        "description": "rest_framework.routers",
+        "isExtraImport": true,
+        "detail": "rest_framework.routers",
+        "documentation": {}
+    },
+    {
+        "label": "PermissionDenied",
+        "importPath": "rest_framework.exceptions",
+        "description": "rest_framework.exceptions",
+        "isExtraImport": true,
+        "detail": "rest_framework.exceptions",
+        "documentation": {}
+    },
+    {
+        "label": "HasCourseAccess",
+        "importPath": "payments.access",
+        "description": "payments.access",
+        "isExtraImport": true,
+        "detail": "payments.access",
+        "documentation": {}
+    },
+    {
+        "label": "has_course_access",
+        "importPath": "payments.access",
+        "description": "payments.access",
+        "isExtraImport": true,
+        "detail": "payments.access",
+        "documentation": {}
+    },
+    {
+        "label": "Order",
+        "importPath": "payments.models",
+        "description": "payments.models",
+        "isExtraImport": true,
+        "detail": "payments.models",
+        "documentation": {}
+    },
+    {
+        "label": "OrderItem",
+        "importPath": "payments.models",
+        "description": "payments.models",
+        "isExtraImport": true,
+        "detail": "payments.models",
+        "documentation": {}
+    },
+    {
+        "label": "Enrollment",
+        "importPath": "payments.models",
+        "description": "payments.models",
+        "isExtraImport": true,
+        "detail": "payments.models",
+        "documentation": {}
+    },
+    {
+        "label": "Order",
+        "importPath": "payments.models",
+        "description": "payments.models",
+        "isExtraImport": true,
+        "detail": "payments.models",
+        "documentation": {}
+    },
+    {
+        "label": "Enrollment",
+        "importPath": "payments.models",
+        "description": "payments.models",
+        "isExtraImport": true,
+        "detail": "payments.models",
         "documentation": {}
     },
     {
@@ -2126,6 +2382,63 @@
         "description": "rest_framework.viewsets",
         "isExtraImport": true,
         "detail": "rest_framework.viewsets",
+        "documentation": {}
+    },
+    {
+        "label": "ORDER_STATUS_PAID",
+        "importPath": "payments.choices",
+        "description": "payments.choices",
+        "isExtraImport": true,
+        "detail": "payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "ORDER_STATUS_PENDING",
+        "importPath": "payments.choices",
+        "description": "payments.choices",
+        "isExtraImport": true,
+        "detail": "payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "ORDER_STATUS_CANCELLED",
+        "importPath": "payments.choices",
+        "description": "payments.choices",
+        "isExtraImport": true,
+        "detail": "payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "uuid",
+        "kind": 6,
+        "isExtraImport": true,
+        "importPath": "uuid",
+        "description": "uuid",
+        "detail": "uuid",
+        "documentation": {}
+    },
+    {
+        "label": "Decimal",
+        "importPath": "decimal",
+        "description": "decimal",
+        "isExtraImport": true,
+        "detail": "decimal",
+        "documentation": {}
+    },
+    {
+        "label": "Decimal",
+        "importPath": "decimal",
+        "description": "decimal",
+        "isExtraImport": true,
+        "detail": "decimal",
+        "documentation": {}
+    },
+    {
+        "label": "get_object_or_404",
+        "importPath": "django.shortcuts",
+        "description": "django.shortcuts",
+        "isExtraImport": true,
+        "detail": "django.shortcuts",
         "documentation": {}
     },
     {
@@ -2278,15 +2591,6 @@
         "description": "core.mixins.viewsets",
         "isExtraImport": true,
         "detail": "core.mixins.viewsets",
-        "documentation": {}
-    },
-    {
-        "label": "uuid",
-        "kind": 6,
-        "isExtraImport": true,
-        "importPath": "uuid",
-        "description": "uuid",
-        "detail": "uuid",
         "documentation": {}
     },
     {
@@ -3181,6 +3485,15 @@
         "documentation": {}
     },
     {
+        "label": "Migration",
+        "kind": 6,
+        "importPath": "backend.courses.migrations.0005_course_price",
+        "description": "backend.courses.migrations.0005_course_price",
+        "peekOfCode": "class Migration(migrations.Migration):\n    dependencies = [\n        ('courses', '0004_add_module_image'),\n    ]\n    operations = [\n        migrations.AddField(\n            model_name='course',\n            name='price',\n            field=models.DecimalField(decimal_places=2, default=0, help_text='اترك السعر 0 لجعل الكورس مجانياً ومتاحاً للجميع.', max_digits=8, verbose_name='السعر (جنيه)'),\n        ),",
+        "detail": "backend.courses.migrations.0005_course_price",
+        "documentation": {}
+    },
+    {
         "label": "QuestionChoiceInline",
         "kind": 6,
         "importPath": "backend.courses.admin",
@@ -3275,7 +3588,7 @@
         "kind": 6,
         "importPath": "backend.courses.admin",
         "description": "backend.courses.admin",
-        "peekOfCode": "class CourseAdmin(admin.ModelAdmin):\n    list_display = ('title', 'is_for_all_systems', 'english_level', 'order', 'is_active', 'created_at')\n    list_filter = ('is_active', 'is_for_all_systems', 'english_level', 'education_systems')\n    list_editable = ('order', 'is_active')\n    filter_horizontal = ('education_systems',)\n    inlines = [CourseModuleInline]\n    fieldsets = (\n        (None, {\n            'fields': ('title', 'description', 'thumbnail', 'order', 'is_active')\n        }),",
+        "peekOfCode": "class CourseAdmin(admin.ModelAdmin):\n    list_display = ('title', 'price', 'is_for_all_systems', 'english_level', 'order', 'is_active', 'created_at')\n    list_filter = ('is_active', 'is_for_all_systems', 'english_level', 'education_systems')\n    list_editable = ('price', 'order', 'is_active')\n    search_fields = ('title',)\n    filter_horizontal = ('education_systems',)\n    inlines = [CourseModuleInline]\n    fieldsets = (\n        (None, {\n            'fields': ('title', 'description', 'thumbnail', 'price', 'order', 'is_active')",
         "detail": "backend.courses.admin",
         "documentation": {}
     },
@@ -3311,7 +3624,7 @@
         "kind": 6,
         "importPath": "backend.courses.models",
         "description": "backend.courses.models",
-        "peekOfCode": "class Course(models.Model):\n    title = models.CharField(max_length=200, verbose_name='عنوان الكورس')\n    description = models.TextField(blank=True, verbose_name='وصف الكورس')\n    thumbnail = models.ImageField(upload_to='courses/thumbnails/', blank=True, null=True, verbose_name='صورة الكورس')\n    education_systems = models.ManyToManyField(\n        EducationSystem, blank=True, related_name='courses', verbose_name='الأنظمة التعليمية'\n    )\n    is_for_all_systems = models.BooleanField(\n        default=False,\n        verbose_name='لجميع الأنظمة التعليمية',",
+        "peekOfCode": "class Course(models.Model):\n    title = models.CharField(max_length=200, verbose_name='عنوان الكورس')\n    description = models.TextField(blank=True, verbose_name='وصف الكورس')\n    thumbnail = models.ImageField(upload_to='courses/thumbnails/', blank=True, null=True, verbose_name='صورة الكورس')\n    price = models.DecimalField(\n        max_digits=8, decimal_places=2, default=0,\n        verbose_name='السعر (جنيه)',\n        help_text='اترك السعر 0 لجعل الكورس مجانياً ومتاحاً للجميع.'\n    )\n    education_systems = models.ManyToManyField(",
         "detail": "backend.courses.models",
         "documentation": {}
     },
@@ -3376,6 +3689,15 @@
         "description": "backend.courses.models",
         "peekOfCode": "class AssessmentAttempt(models.Model):\n    \"\"\"Stores a student's full submission for one assessment attempt.\"\"\"\n    user = models.ForeignKey(\n        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,\n        related_name='assessment_attempts', verbose_name='المستخدم'\n    )\n    assessment = models.ForeignKey(\n        Assessment, on_delete=models.CASCADE,\n        related_name='attempts', verbose_name='التقييم'\n    )",
         "detail": "backend.courses.models",
+        "documentation": {}
+    },
+    {
+        "label": "CourseAccessMixin",
+        "kind": 6,
+        "importPath": "backend.courses.serializers",
+        "description": "backend.courses.serializers",
+        "peekOfCode": "class CourseAccessMixin(serializers.Serializer):\n    \"\"\"Adds pricing / access flags to a course serializer, scoped to the request user.\"\"\"\n    is_free = serializers.BooleanField(read_only=True)\n    has_access = serializers.SerializerMethodField()\n    is_enrolled = serializers.SerializerMethodField()\n    in_cart = serializers.SerializerMethodField()\n    def _user(self):\n        request = self.context.get('request')\n        return getattr(request, 'user', None)\n    def get_has_access(self, obj):",
+        "detail": "backend.courses.serializers",
         "documentation": {}
     },
     {
@@ -3446,7 +3768,7 @@
         "kind": 6,
         "importPath": "backend.courses.serializers",
         "description": "backend.courses.serializers",
-        "peekOfCode": "class CourseModuleSummarySerializer(serializers.ModelSerializer):\n    lecture_count = serializers.IntegerField(source='lectures.count', read_only=True)\n    document_count = serializers.IntegerField(source='documents.count', read_only=True)\n    assessment_count = serializers.IntegerField(source='assessments.count', read_only=True)\n    class Meta:\n        model = CourseModule\n        fields = ('id', 'title', 'description', 'image', 'order', 'lecture_count', 'document_count', 'assessment_count')\nclass CourseSerializer(serializers.ModelSerializer):\n    modules = CourseModuleSummarySerializer(many=True, read_only=True)\n    education_systems = serializers.SerializerMethodField()",
+        "peekOfCode": "class CourseModuleSummarySerializer(serializers.ModelSerializer):\n    lecture_count = serializers.IntegerField(source='lectures.count', read_only=True)\n    document_count = serializers.IntegerField(source='documents.count', read_only=True)\n    assessment_count = serializers.IntegerField(source='assessments.count', read_only=True)\n    class Meta:\n        model = CourseModule\n        fields = ('id', 'title', 'description', 'image', 'order', 'lecture_count', 'document_count', 'assessment_count')\nclass CourseSerializer(CourseAccessMixin, serializers.ModelSerializer):\n    modules = CourseModuleSummarySerializer(many=True, read_only=True)\n    education_systems = serializers.SerializerMethodField()",
         "detail": "backend.courses.serializers",
         "documentation": {}
     },
@@ -3455,7 +3777,7 @@
         "kind": 6,
         "importPath": "backend.courses.serializers",
         "description": "backend.courses.serializers",
-        "peekOfCode": "class CourseSerializer(serializers.ModelSerializer):\n    modules = CourseModuleSummarySerializer(many=True, read_only=True)\n    education_systems = serializers.SerializerMethodField()\n    english_level_name = serializers.CharField(source='english_level.name_ar', read_only=True, default=None)\n    module_count = serializers.IntegerField(source='modules.count', read_only=True)\n    class Meta:\n        model = Course\n        fields = (\n            'id', 'title', 'description', 'thumbnail',\n            'is_for_all_systems', 'education_systems', 'english_level', 'english_level_name',",
+        "peekOfCode": "class CourseSerializer(CourseAccessMixin, serializers.ModelSerializer):\n    modules = CourseModuleSummarySerializer(many=True, read_only=True)\n    education_systems = serializers.SerializerMethodField()\n    english_level_name = serializers.CharField(source='english_level.name_ar', read_only=True, default=None)\n    module_count = serializers.IntegerField(source='modules.count', read_only=True)\n    class Meta:\n        model = Course\n        fields = (\n            'id', 'title', 'description', 'thumbnail',\n            'price', 'is_free', 'has_access', 'is_enrolled', 'in_cart',",
         "detail": "backend.courses.serializers",
         "documentation": {}
     },
@@ -3464,7 +3786,7 @@
         "kind": 6,
         "importPath": "backend.courses.serializers",
         "description": "backend.courses.serializers",
-        "peekOfCode": "class CourseListSerializer(serializers.ModelSerializer):\n    education_systems = serializers.SerializerMethodField()\n    english_level_name = serializers.CharField(source='english_level.name_ar', read_only=True, default=None)\n    module_count = serializers.IntegerField(source='modules.count', read_only=True)\n    class Meta:\n        model = Course\n        fields = (\n            'id', 'title', 'description', 'thumbnail',\n            'is_for_all_systems', 'education_systems', 'english_level', 'english_level_name',\n            'order', 'module_count',",
+        "peekOfCode": "class CourseListSerializer(CourseAccessMixin, serializers.ModelSerializer):\n    education_systems = serializers.SerializerMethodField()\n    english_level_name = serializers.CharField(source='english_level.name_ar', read_only=True, default=None)\n    module_count = serializers.IntegerField(source='modules.count', read_only=True)\n    top_module_count = serializers.SerializerMethodField()\n    modules_preview = serializers.SerializerMethodField()\n    class Meta:\n        model = Course\n        fields = (\n            'id', 'title', 'description', 'thumbnail',",
         "detail": "backend.courses.serializers",
         "documentation": {}
     },
@@ -3500,7 +3822,7 @@
         "kind": 6,
         "importPath": "backend.courses.views",
         "description": "backend.courses.views",
-        "peekOfCode": "class CourseModuleViewSet(viewsets.ReadOnlyModelViewSet):\n    serializer_class = CourseModuleSerializer\n    permission_classes = [IsAuthenticated]\n    pagination_class = None\n    def get_queryset(self):\n        return CourseModule.objects.prefetch_related(\n            'lectures', 'documents', 'assessments',\n            'children', 'children__lectures', 'children__documents', 'children__assessments',\n            'children__children', 'children__children__lectures',\n            'children__children__documents', 'children__children__assessments',",
+        "peekOfCode": "class CourseModuleViewSet(viewsets.ReadOnlyModelViewSet):\n    serializer_class = CourseModuleSerializer\n    permission_classes = [IsAuthenticated, HasCourseAccess]\n    pagination_class = None\n    def get_queryset(self):\n        return CourseModule.objects.prefetch_related(\n            'lectures', 'documents', 'assessments',\n            'children', 'children__lectures', 'children__documents', 'children__assessments',\n            'children__children', 'children__children__lectures',\n            'children__children__documents', 'children__children__assessments',",
         "detail": "backend.courses.views",
         "documentation": {}
     },
@@ -3509,7 +3831,7 @@
         "kind": 6,
         "importPath": "backend.courses.views",
         "description": "backend.courses.views",
-        "peekOfCode": "class AssessmentDetailViewSet(viewsets.ReadOnlyModelViewSet):\n    serializer_class = AssessmentSerializer\n    permission_classes = [IsAuthenticated]\n    pagination_class = None\n    def get_queryset(self):\n        return Assessment.objects.prefetch_related(\n            'questions__choices'\n        ).filter(\n            module_id=self.kwargs['module_pk'],\n            module__course_id=self.kwargs['course_pk'],",
+        "peekOfCode": "class AssessmentDetailViewSet(viewsets.ReadOnlyModelViewSet):\n    serializer_class = AssessmentSerializer\n    permission_classes = [IsAuthenticated, HasCourseAccess]\n    pagination_class = None\n    def get_queryset(self):\n        return Assessment.objects.prefetch_related(\n            'questions__choices'\n        ).filter(\n            module_id=self.kwargs['module_pk'],\n            module__course_id=self.kwargs['course_pk'],",
         "detail": "backend.courses.views",
         "documentation": {}
     },
@@ -3518,7 +3840,7 @@
         "kind": 6,
         "importPath": "backend.courses.views",
         "description": "backend.courses.views",
-        "peekOfCode": "class LectureDetailViewSet(viewsets.ReadOnlyModelViewSet):\n    serializer_class = LectureSerializer\n    permission_classes = [IsAuthenticated]\n    pagination_class = None\n    def get_queryset(self):\n        return Lecture.objects.filter(\n            module__course_id=self.kwargs['course_pk'],\n            is_active=True,\n        )\nclass DocumentDetailViewSet(viewsets.ReadOnlyModelViewSet):",
+        "peekOfCode": "class LectureDetailViewSet(viewsets.ReadOnlyModelViewSet):\n    serializer_class = LectureSerializer\n    permission_classes = [IsAuthenticated, HasCourseAccess]\n    pagination_class = None\n    def get_queryset(self):\n        return Lecture.objects.filter(\n            module__course_id=self.kwargs['course_pk'],\n            is_active=True,\n        )\nclass DocumentDetailViewSet(viewsets.ReadOnlyModelViewSet):",
         "detail": "backend.courses.views",
         "documentation": {}
     },
@@ -3527,7 +3849,7 @@
         "kind": 6,
         "importPath": "backend.courses.views",
         "description": "backend.courses.views",
-        "peekOfCode": "class DocumentDetailViewSet(viewsets.ReadOnlyModelViewSet):\n    serializer_class = DocumentSerializer\n    permission_classes = [IsAuthenticated]\n    pagination_class = None\n    def get_queryset(self):\n        return Document.objects.filter(\n            module__course_id=self.kwargs['course_pk'],\n            is_active=True,\n        )\nclass CourseAssessmentViewSet(viewsets.ReadOnlyModelViewSet):",
+        "peekOfCode": "class DocumentDetailViewSet(viewsets.ReadOnlyModelViewSet):\n    serializer_class = DocumentSerializer\n    permission_classes = [IsAuthenticated, HasCourseAccess]\n    pagination_class = None\n    def get_queryset(self):\n        return Document.objects.filter(\n            module__course_id=self.kwargs['course_pk'],\n            is_active=True,\n        )\nclass CourseAssessmentViewSet(viewsets.ReadOnlyModelViewSet):",
         "detail": "backend.courses.views",
         "documentation": {}
     },
@@ -3536,7 +3858,7 @@
         "kind": 6,
         "importPath": "backend.courses.views",
         "description": "backend.courses.views",
-        "peekOfCode": "class CourseAssessmentViewSet(viewsets.ReadOnlyModelViewSet):\n    serializer_class = AssessmentSerializer\n    permission_classes = [IsAuthenticated]\n    pagination_class = None\n    def get_queryset(self):\n        return Assessment.objects.prefetch_related(\n            'questions__choices',\n        ).filter(\n            module__course_id=self.kwargs['course_pk'],\n            is_active=True,",
+        "peekOfCode": "class CourseAssessmentViewSet(viewsets.ReadOnlyModelViewSet):\n    serializer_class = AssessmentSerializer\n    permission_classes = [IsAuthenticated, HasCourseAccess]\n    pagination_class = None\n    def get_queryset(self):\n        return Assessment.objects.prefetch_related(\n            'questions__choices',\n        ).filter(\n            module__course_id=self.kwargs['course_pk'],\n            is_active=True,",
         "detail": "backend.courses.views",
         "documentation": {}
     },
@@ -3617,7 +3939,7 @@
         "kind": 6,
         "importPath": "backend.dashboard_api.serializers",
         "description": "backend.dashboard_api.serializers",
-        "peekOfCode": "class DashCourseSerializer(serializers.ModelSerializer):\n    module_count = serializers.IntegerField(source='modules.count', read_only=True)\n    class Meta:\n        model = Course\n        fields = ['id', 'title', 'description', 'thumbnail', 'is_active',\n                  'is_for_all_systems', 'education_systems', 'english_level',\n                  'order', 'module_count', 'created_at', 'updated_at']\nclass DashModuleSerializer(serializers.ModelSerializer):\n    children_count = serializers.IntegerField(source='children.count', read_only=True)\n    lecture_count   = serializers.IntegerField(source='lectures.count', read_only=True)",
+        "peekOfCode": "class DashCourseSerializer(serializers.ModelSerializer):\n    module_count = serializers.IntegerField(source='modules.count', read_only=True)\n    class Meta:\n        model = Course\n        fields = ['id', 'title', 'description', 'thumbnail', 'price', 'is_active',\n                  'is_for_all_systems', 'education_systems', 'english_level',\n                  'order', 'module_count', 'created_at', 'updated_at']\nclass DashModuleSerializer(serializers.ModelSerializer):\n    children_count = serializers.IntegerField(source='children.count', read_only=True)\n    lecture_count   = serializers.IntegerField(source='lectures.count', read_only=True)",
         "detail": "backend.dashboard_api.serializers",
         "documentation": {}
     },
@@ -3698,7 +4020,34 @@
         "kind": 6,
         "importPath": "backend.dashboard_api.serializers",
         "description": "backend.dashboard_api.serializers",
-        "peekOfCode": "class BehaviorEventSerializer(serializers.ModelSerializer):\n    class Meta:\n        model = BehaviorEvent\n        fields = ['id', 'user', 'session_key', 'event_type', 'page', 'metadata', 'timestamp']",
+        "peekOfCode": "class BehaviorEventSerializer(serializers.ModelSerializer):\n    class Meta:\n        model = BehaviorEvent\n        fields = ['id', 'user', 'session_key', 'event_type', 'page', 'metadata', 'timestamp']\n# ─── Orders / Sales ─────────────────────────────────────────────────────────\nclass DashOrderItemSerializer(serializers.ModelSerializer):\n    class Meta:\n        model = OrderItem\n        fields = ['id', 'course', 'title', 'price']\nclass DashOrderSerializer(serializers.ModelSerializer):",
+        "detail": "backend.dashboard_api.serializers",
+        "documentation": {}
+    },
+    {
+        "label": "DashOrderItemSerializer",
+        "kind": 6,
+        "importPath": "backend.dashboard_api.serializers",
+        "description": "backend.dashboard_api.serializers",
+        "peekOfCode": "class DashOrderItemSerializer(serializers.ModelSerializer):\n    class Meta:\n        model = OrderItem\n        fields = ['id', 'course', 'title', 'price']\nclass DashOrderSerializer(serializers.ModelSerializer):\n    items = DashOrderItemSerializer(many=True, read_only=True)\n    user_phone = serializers.CharField(source='user.phone_number', read_only=True)\n    user_name = serializers.SerializerMethodField()\n    status_display = serializers.CharField(source='get_status_display', read_only=True)\n    payment_method_display = serializers.CharField(source='get_payment_method_display', read_only=True)",
+        "detail": "backend.dashboard_api.serializers",
+        "documentation": {}
+    },
+    {
+        "label": "DashOrderSerializer",
+        "kind": 6,
+        "importPath": "backend.dashboard_api.serializers",
+        "description": "backend.dashboard_api.serializers",
+        "peekOfCode": "class DashOrderSerializer(serializers.ModelSerializer):\n    items = DashOrderItemSerializer(many=True, read_only=True)\n    user_phone = serializers.CharField(source='user.phone_number', read_only=True)\n    user_name = serializers.SerializerMethodField()\n    status_display = serializers.CharField(source='get_status_display', read_only=True)\n    payment_method_display = serializers.CharField(source='get_payment_method_display', read_only=True)\n    class Meta:\n        model = Order\n        fields = [\n            'id', 'reference', 'user', 'user_phone', 'user_name',",
+        "detail": "backend.dashboard_api.serializers",
+        "documentation": {}
+    },
+    {
+        "label": "DashEnrollmentSerializer",
+        "kind": 6,
+        "importPath": "backend.dashboard_api.serializers",
+        "description": "backend.dashboard_api.serializers",
+        "peekOfCode": "class DashEnrollmentSerializer(serializers.ModelSerializer):\n    user_phone = serializers.CharField(source='user.phone_number', read_only=True)\n    course_title = serializers.CharField(source='course.title', read_only=True)\n    class Meta:\n        model = Enrollment\n        fields = ['id', 'user', 'user_phone', 'course', 'course_title', 'source', 'created_at']",
         "detail": "backend.dashboard_api.serializers",
         "documentation": {}
     },
@@ -3892,11 +4241,29 @@
         "documentation": {}
     },
     {
+        "label": "DashboardOrderViewSet",
+        "kind": 6,
+        "importPath": "backend.dashboard_api.views",
+        "description": "backend.dashboard_api.views",
+        "peekOfCode": "class DashboardOrderViewSet(NoPagination, ModelViewSet):\n    \"\"\"Read + status management for purchase orders (grant / revoke licenses).\"\"\"\n    permission_classes = [IsStaff]\n    serializer_class = DashOrderSerializer\n    http_method_names = ['get', 'head', 'options', 'post']\n    def get_queryset(self):\n        qs = (\n            Order.objects.select_related('user')\n            .prefetch_related('items')\n            .order_by('-created_at')",
+        "detail": "backend.dashboard_api.views",
+        "documentation": {}
+    },
+    {
+        "label": "DashboardEnrollmentViewSet",
+        "kind": 6,
+        "importPath": "backend.dashboard_api.views",
+        "description": "backend.dashboard_api.views",
+        "peekOfCode": "class DashboardEnrollmentViewSet(NoPagination, ModelViewSet):\n    \"\"\"Manage granted licenses directly (list / grant / revoke).\"\"\"\n    permission_classes = [IsStaff]\n    serializer_class = DashEnrollmentSerializer\n    http_method_names = ['get', 'head', 'options', 'post', 'delete']\n    def get_queryset(self):\n        qs = Enrollment.objects.select_related('user', 'course').order_by('-created_at')\n        course = self.request.query_params.get('course')\n        if course:\n            qs = qs.filter(course_id=course)",
+        "detail": "backend.dashboard_api.views",
+        "documentation": {}
+    },
+    {
         "label": "DashboardStatsView",
         "kind": 6,
         "importPath": "backend.dashboard_api.views",
         "description": "backend.dashboard_api.views",
-        "peekOfCode": "class DashboardStatsView(APIView):\n    permission_classes = [IsStaff]\n    def get(self, request):\n        today = timezone.now().date()\n        sessions_today = BehaviorSession.objects.filter(started_at__date=today)\n        return Response({\n            'total_students':      GeneralSecondaryStudent.objects.count(),\n            'pending_students':    GeneralSecondaryStudent.objects.filter(is_approved=False).count(),\n            'total_courses':       Course.objects.count(),\n            'active_courses':      Course.objects.filter(is_active=True).count(),",
+        "peekOfCode": "class DashboardStatsView(APIView):\n    permission_classes = [IsStaff]\n    def get(self, request):\n        today = timezone.now().date()\n        sessions_today = BehaviorSession.objects.filter(started_at__date=today)\n        paid_orders = Order.objects.filter(status=ORDER_STATUS_PAID)\n        return Response({\n            'total_students':      GeneralSecondaryStudent.objects.count(),\n            'pending_students':    GeneralSecondaryStudent.objects.filter(is_approved=False).count(),\n            'total_courses':       Course.objects.count(),",
         "detail": "backend.dashboard_api.views",
         "documentation": {}
     },
@@ -3934,6 +4301,366 @@
         "description": "backend.dashboard_api.views",
         "peekOfCode": "User = get_user_model()\nclass NoPagination:\n    \"\"\"Mixin that disables DRF pagination for this viewset.\"\"\"\n    pagination_class = None\nclass IsStaff(IsAdminUser):\n    pass\n# ─── Settings CRUD ──────────────────────────────────────────────────────────\nclass NationalityViewSet(NoPagination, ModelViewSet):\n    permission_classes = [IsStaff]\n    serializer_class = NationalitySerializer",
         "detail": "backend.dashboard_api.views",
+        "documentation": {}
+    },
+    {
+        "label": "Migration",
+        "kind": 6,
+        "importPath": "backend.payments.migrations.0001_initial",
+        "description": "backend.payments.migrations.0001_initial",
+        "peekOfCode": "class Migration(migrations.Migration):\n    initial = True\n    dependencies = [\n        ('courses', '0005_course_price'),\n        migrations.swappable_dependency(settings.AUTH_USER_MODEL),\n    ]\n    operations = [\n        migrations.CreateModel(\n            name='Cart',\n            fields=[",
+        "detail": "backend.payments.migrations.0001_initial",
+        "documentation": {}
+    },
+    {
+        "label": "HasCourseAccess",
+        "kind": 6,
+        "importPath": "backend.payments.access",
+        "description": "backend.payments.access",
+        "peekOfCode": "class HasCourseAccess(BasePermission):\n    \"\"\"Guards nested course-content endpoints that carry `course_pk` in the URL.\"\"\"\n    message = 'يجب شراء هذا الكورس للوصول إلى محتواه.'\n    def has_permission(self, request, view):\n        course_id = view.kwargs.get('course_pk')\n        if course_id is None:\n            return True\n        return has_course_access(request.user, course_id)",
+        "detail": "backend.payments.access",
+        "documentation": {}
+    },
+    {
+        "label": "has_course_access",
+        "kind": 2,
+        "importPath": "backend.payments.access",
+        "description": "backend.payments.access",
+        "peekOfCode": "def has_course_access(user, course):\n    \"\"\"Return True if `user` may view the paid content of `course`.\n    `course` may be a Course instance or a course id/pk.\n    Access is granted to staff, for free courses (price <= 0), or when the\n    user holds an Enrollment (license) for the course.\n    \"\"\"\n    if not (user and user.is_authenticated):\n        return False\n    if user.is_staff:\n        return True",
+        "detail": "backend.payments.access",
+        "documentation": {}
+    },
+    {
+        "label": "EnrollmentAdmin",
+        "kind": 6,
+        "importPath": "backend.payments.admin",
+        "description": "backend.payments.admin",
+        "peekOfCode": "class EnrollmentAdmin(admin.ModelAdmin):\n    list_display = ('user', 'course', 'source', 'order', 'created_at')\n    list_filter = ('source', 'course')\n    search_fields = ('user__phone_number', 'course__title')\n    raw_id_fields = ('user', 'course', 'order')\n    date_hierarchy = 'created_at'\nclass OrderItemInline(admin.TabularInline):\n    model = OrderItem\n    extra = 0\n    fields = ('title', 'price', 'course')",
+        "detail": "backend.payments.admin",
+        "documentation": {}
+    },
+    {
+        "label": "OrderItemInline",
+        "kind": 6,
+        "importPath": "backend.payments.admin",
+        "description": "backend.payments.admin",
+        "peekOfCode": "class OrderItemInline(admin.TabularInline):\n    model = OrderItem\n    extra = 0\n    fields = ('title', 'price', 'course')\n    readonly_fields = ('title', 'price', 'course')\n    can_delete = False\n    def has_add_permission(self, request, obj=None):\n        return False\n@admin.register(Order)\nclass OrderAdmin(admin.ModelAdmin):",
+        "detail": "backend.payments.admin",
+        "documentation": {}
+    },
+    {
+        "label": "OrderAdmin",
+        "kind": 6,
+        "importPath": "backend.payments.admin",
+        "description": "backend.payments.admin",
+        "peekOfCode": "class OrderAdmin(admin.ModelAdmin):\n    list_display = ('reference', 'user', 'status', 'payment_method', 'total_amount', 'created_at', 'paid_at')\n    list_filter = ('status', 'payment_method', 'created_at')\n    search_fields = ('reference', 'user__phone_number')\n    readonly_fields = ('reference', 'total_amount', 'created_at', 'paid_at')\n    inlines = [OrderItemInline]\n    date_hierarchy = 'created_at'\n    actions = ['approve_orders']\n    @admin.action(description='تفعيل الطلبات المحددة ومنح التراخيص')\n    def approve_orders(self, request, queryset):",
+        "detail": "backend.payments.admin",
+        "documentation": {}
+    },
+    {
+        "label": "CartItemInline",
+        "kind": 6,
+        "importPath": "backend.payments.admin",
+        "description": "backend.payments.admin",
+        "peekOfCode": "class CartItemInline(admin.TabularInline):\n    model = CartItem\n    extra = 0\n    raw_id_fields = ('course',)\n@admin.register(Cart)\nclass CartAdmin(admin.ModelAdmin):\n    list_display = ('user', 'updated_at')\n    search_fields = ('user__phone_number',)\n    inlines = [CartItemInline]",
+        "detail": "backend.payments.admin",
+        "documentation": {}
+    },
+    {
+        "label": "CartAdmin",
+        "kind": 6,
+        "importPath": "backend.payments.admin",
+        "description": "backend.payments.admin",
+        "peekOfCode": "class CartAdmin(admin.ModelAdmin):\n    list_display = ('user', 'updated_at')\n    search_fields = ('user__phone_number',)\n    inlines = [CartItemInline]",
+        "detail": "backend.payments.admin",
+        "documentation": {}
+    },
+    {
+        "label": "PaymentsConfig",
+        "kind": 6,
+        "importPath": "backend.payments.apps",
+        "description": "backend.payments.apps",
+        "peekOfCode": "class PaymentsConfig(AppConfig):\n    default_auto_field = 'django.db.models.BigAutoField'\n    name = 'payments'\n    verbose_name = 'المدفوعات والتراخيص'",
+        "detail": "backend.payments.apps",
+        "documentation": {}
+    },
+    {
+        "label": "ORDER_STATUS_PENDING",
+        "kind": 5,
+        "importPath": "backend.payments.choices",
+        "description": "backend.payments.choices",
+        "peekOfCode": "ORDER_STATUS_PENDING = 'PENDING'\nORDER_STATUS_PAID = 'PAID'\nORDER_STATUS_CANCELLED = 'CANCELLED'\nORDER_STATUS_CHOICES = [\n    (ORDER_STATUS_PENDING, 'بانتظار تفعيل الترخيص'),\n    (ORDER_STATUS_PAID, 'مدفوع / مُفعّل'),\n    (ORDER_STATUS_CANCELLED, 'ملغي'),\n]\n# Dummy payment methods — no real gateway is integrated yet.\nPAYMENT_METHOD_CHOICES = [",
+        "detail": "backend.payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "ORDER_STATUS_PAID",
+        "kind": 5,
+        "importPath": "backend.payments.choices",
+        "description": "backend.payments.choices",
+        "peekOfCode": "ORDER_STATUS_PAID = 'PAID'\nORDER_STATUS_CANCELLED = 'CANCELLED'\nORDER_STATUS_CHOICES = [\n    (ORDER_STATUS_PENDING, 'بانتظار تفعيل الترخيص'),\n    (ORDER_STATUS_PAID, 'مدفوع / مُفعّل'),\n    (ORDER_STATUS_CANCELLED, 'ملغي'),\n]\n# Dummy payment methods — no real gateway is integrated yet.\nPAYMENT_METHOD_CHOICES = [\n    ('DUMMY_CARD', 'بطاقة بنكية (تجريبي)'),",
+        "detail": "backend.payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "ORDER_STATUS_CANCELLED",
+        "kind": 5,
+        "importPath": "backend.payments.choices",
+        "description": "backend.payments.choices",
+        "peekOfCode": "ORDER_STATUS_CANCELLED = 'CANCELLED'\nORDER_STATUS_CHOICES = [\n    (ORDER_STATUS_PENDING, 'بانتظار تفعيل الترخيص'),\n    (ORDER_STATUS_PAID, 'مدفوع / مُفعّل'),\n    (ORDER_STATUS_CANCELLED, 'ملغي'),\n]\n# Dummy payment methods — no real gateway is integrated yet.\nPAYMENT_METHOD_CHOICES = [\n    ('DUMMY_CARD', 'بطاقة بنكية (تجريبي)'),\n    ('DUMMY_WALLET', 'محفظة إلكترونية (تجريبي)'),",
+        "detail": "backend.payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "ORDER_STATUS_CHOICES",
+        "kind": 5,
+        "importPath": "backend.payments.choices",
+        "description": "backend.payments.choices",
+        "peekOfCode": "ORDER_STATUS_CHOICES = [\n    (ORDER_STATUS_PENDING, 'بانتظار تفعيل الترخيص'),\n    (ORDER_STATUS_PAID, 'مدفوع / مُفعّل'),\n    (ORDER_STATUS_CANCELLED, 'ملغي'),\n]\n# Dummy payment methods — no real gateway is integrated yet.\nPAYMENT_METHOD_CHOICES = [\n    ('DUMMY_CARD', 'بطاقة بنكية (تجريبي)'),\n    ('DUMMY_WALLET', 'محفظة إلكترونية (تجريبي)'),\n    ('INSTAPAY', 'انستا باي (تجريبي)'),",
+        "detail": "backend.payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "PAYMENT_METHOD_CHOICES",
+        "kind": 5,
+        "importPath": "backend.payments.choices",
+        "description": "backend.payments.choices",
+        "peekOfCode": "PAYMENT_METHOD_CHOICES = [\n    ('DUMMY_CARD', 'بطاقة بنكية (تجريبي)'),\n    ('DUMMY_WALLET', 'محفظة إلكترونية (تجريبي)'),\n    ('INSTAPAY', 'انستا باي (تجريبي)'),\n]\nENROLLMENT_SOURCE_PURCHASE = 'PURCHASE'\nENROLLMENT_SOURCE_FREE = 'FREE'\nENROLLMENT_SOURCE_ADMIN = 'ADMIN'\nENROLLMENT_SOURCE_CHOICES = [\n    (ENROLLMENT_SOURCE_PURCHASE, 'شراء'),",
+        "detail": "backend.payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "ENROLLMENT_SOURCE_PURCHASE",
+        "kind": 5,
+        "importPath": "backend.payments.choices",
+        "description": "backend.payments.choices",
+        "peekOfCode": "ENROLLMENT_SOURCE_PURCHASE = 'PURCHASE'\nENROLLMENT_SOURCE_FREE = 'FREE'\nENROLLMENT_SOURCE_ADMIN = 'ADMIN'\nENROLLMENT_SOURCE_CHOICES = [\n    (ENROLLMENT_SOURCE_PURCHASE, 'شراء'),\n    (ENROLLMENT_SOURCE_FREE, 'مجاني'),\n    (ENROLLMENT_SOURCE_ADMIN, 'منح إداري'),\n]",
+        "detail": "backend.payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "ENROLLMENT_SOURCE_FREE",
+        "kind": 5,
+        "importPath": "backend.payments.choices",
+        "description": "backend.payments.choices",
+        "peekOfCode": "ENROLLMENT_SOURCE_FREE = 'FREE'\nENROLLMENT_SOURCE_ADMIN = 'ADMIN'\nENROLLMENT_SOURCE_CHOICES = [\n    (ENROLLMENT_SOURCE_PURCHASE, 'شراء'),\n    (ENROLLMENT_SOURCE_FREE, 'مجاني'),\n    (ENROLLMENT_SOURCE_ADMIN, 'منح إداري'),\n]",
+        "detail": "backend.payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "ENROLLMENT_SOURCE_ADMIN",
+        "kind": 5,
+        "importPath": "backend.payments.choices",
+        "description": "backend.payments.choices",
+        "peekOfCode": "ENROLLMENT_SOURCE_ADMIN = 'ADMIN'\nENROLLMENT_SOURCE_CHOICES = [\n    (ENROLLMENT_SOURCE_PURCHASE, 'شراء'),\n    (ENROLLMENT_SOURCE_FREE, 'مجاني'),\n    (ENROLLMENT_SOURCE_ADMIN, 'منح إداري'),\n]",
+        "detail": "backend.payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "ENROLLMENT_SOURCE_CHOICES",
+        "kind": 5,
+        "importPath": "backend.payments.choices",
+        "description": "backend.payments.choices",
+        "peekOfCode": "ENROLLMENT_SOURCE_CHOICES = [\n    (ENROLLMENT_SOURCE_PURCHASE, 'شراء'),\n    (ENROLLMENT_SOURCE_FREE, 'مجاني'),\n    (ENROLLMENT_SOURCE_ADMIN, 'منح إداري'),\n]",
+        "detail": "backend.payments.choices",
+        "documentation": {}
+    },
+    {
+        "label": "Enrollment",
+        "kind": 6,
+        "importPath": "backend.payments.models",
+        "description": "backend.payments.models",
+        "peekOfCode": "class Enrollment(models.Model):\n    \"\"\"A granted license: this user may access this course's content.\"\"\"\n    user = models.ForeignKey(\n        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,\n        related_name='enrollments', verbose_name='المستخدم'\n    )\n    course = models.ForeignKey(\n        Course, on_delete=models.CASCADE,\n        related_name='enrollments', verbose_name='الكورس'\n    )",
+        "detail": "backend.payments.models",
+        "documentation": {}
+    },
+    {
+        "label": "Cart",
+        "kind": 6,
+        "importPath": "backend.payments.models",
+        "description": "backend.payments.models",
+        "peekOfCode": "class Cart(models.Model):\n    user = models.OneToOneField(\n        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,\n        related_name='cart', verbose_name='المستخدم'\n    )\n    updated_at = models.DateTimeField(auto_now=True, verbose_name='آخر تحديث')\n    class Meta:\n        verbose_name = 'سلة'\n        verbose_name_plural = 'السلات'\n    def __str__(self):",
+        "detail": "backend.payments.models",
+        "documentation": {}
+    },
+    {
+        "label": "CartItem",
+        "kind": 6,
+        "importPath": "backend.payments.models",
+        "description": "backend.payments.models",
+        "peekOfCode": "class CartItem(models.Model):\n    cart = models.ForeignKey(Cart, on_delete=models.CASCADE, related_name='items', verbose_name='السلة')\n    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='+', verbose_name='الكورس')\n    added_at = models.DateTimeField(auto_now_add=True, verbose_name='تاريخ الإضافة')\n    class Meta:\n        verbose_name = 'عنصر سلة'\n        verbose_name_plural = 'عناصر السلة'\n        unique_together = ('cart', 'course')\n        ordering = ['-added_at']\n    def __str__(self):",
+        "detail": "backend.payments.models",
+        "documentation": {}
+    },
+    {
+        "label": "Order",
+        "kind": 6,
+        "importPath": "backend.payments.models",
+        "description": "backend.payments.models",
+        "peekOfCode": "class Order(models.Model):\n    user = models.ForeignKey(\n        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,\n        related_name='orders', verbose_name='المستخدم'\n    )\n    reference = models.CharField(max_length=12, unique=True, editable=False, verbose_name='رقم الطلب')\n    status = models.CharField(\n        max_length=10, choices=ORDER_STATUS_CHOICES,\n        default=ORDER_STATUS_PENDING, verbose_name='الحالة'\n    )",
+        "detail": "backend.payments.models",
+        "documentation": {}
+    },
+    {
+        "label": "OrderItem",
+        "kind": 6,
+        "importPath": "backend.payments.models",
+        "description": "backend.payments.models",
+        "peekOfCode": "class OrderItem(models.Model):\n    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='items', verbose_name='الطلب')\n    course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, related_name='+', verbose_name='الكورس')\n    title = models.CharField(max_length=200, verbose_name='عنوان الكورس')\n    price = models.DecimalField(max_digits=8, decimal_places=2, verbose_name='السعر')\n    class Meta:\n        verbose_name = 'عنصر طلب'\n        verbose_name_plural = 'عناصر الطلب'\n    def __str__(self):\n        return f'{self.title} ({self.price})'",
+        "detail": "backend.payments.models",
+        "documentation": {}
+    },
+    {
+        "label": "CartCourseSerializer",
+        "kind": 6,
+        "importPath": "backend.payments.serializers",
+        "description": "backend.payments.serializers",
+        "peekOfCode": "class CartCourseSerializer(serializers.ModelSerializer):\n    \"\"\"Compact course representation for cart / order line items.\"\"\"\n    english_level_name = serializers.CharField(source='english_level.name_ar', read_only=True, default=None)\n    class Meta:\n        model = Course\n        fields = ('id', 'title', 'thumbnail', 'price', 'is_free', 'english_level_name', 'module_count')\n    module_count = serializers.IntegerField(source='modules.count', read_only=True)\nclass CartItemSerializer(serializers.ModelSerializer):\n    course = CartCourseSerializer(read_only=True)\n    class Meta:",
+        "detail": "backend.payments.serializers",
+        "documentation": {}
+    },
+    {
+        "label": "CartItemSerializer",
+        "kind": 6,
+        "importPath": "backend.payments.serializers",
+        "description": "backend.payments.serializers",
+        "peekOfCode": "class CartItemSerializer(serializers.ModelSerializer):\n    course = CartCourseSerializer(read_only=True)\n    class Meta:\n        model = CartItem\n        fields = ('id', 'course', 'added_at')\nclass CartSerializer(serializers.ModelSerializer):\n    items = CartItemSerializer(many=True, read_only=True)\n    total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)\n    item_count = serializers.IntegerField(source='items.count', read_only=True)\n    class Meta:",
+        "detail": "backend.payments.serializers",
+        "documentation": {}
+    },
+    {
+        "label": "CartSerializer",
+        "kind": 6,
+        "importPath": "backend.payments.serializers",
+        "description": "backend.payments.serializers",
+        "peekOfCode": "class CartSerializer(serializers.ModelSerializer):\n    items = CartItemSerializer(many=True, read_only=True)\n    total = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)\n    item_count = serializers.IntegerField(source='items.count', read_only=True)\n    class Meta:\n        model = Cart\n        fields = ('id', 'items', 'total', 'item_count', 'updated_at')\nclass OrderItemSerializer(serializers.ModelSerializer):\n    course_id = serializers.IntegerField(source='course.id', read_only=True, default=None)\n    thumbnail = serializers.ImageField(source='course.thumbnail', read_only=True, default=None)",
+        "detail": "backend.payments.serializers",
+        "documentation": {}
+    },
+    {
+        "label": "OrderItemSerializer",
+        "kind": 6,
+        "importPath": "backend.payments.serializers",
+        "description": "backend.payments.serializers",
+        "peekOfCode": "class OrderItemSerializer(serializers.ModelSerializer):\n    course_id = serializers.IntegerField(source='course.id', read_only=True, default=None)\n    thumbnail = serializers.ImageField(source='course.thumbnail', read_only=True, default=None)\n    class Meta:\n        model = OrderItem\n        fields = ('id', 'course_id', 'title', 'price', 'thumbnail')\nclass OrderSerializer(serializers.ModelSerializer):\n    items = OrderItemSerializer(many=True, read_only=True)\n    status_display = serializers.CharField(source='get_status_display', read_only=True)\n    payment_method_display = serializers.CharField(source='get_payment_method_display', read_only=True)",
+        "detail": "backend.payments.serializers",
+        "documentation": {}
+    },
+    {
+        "label": "OrderSerializer",
+        "kind": 6,
+        "importPath": "backend.payments.serializers",
+        "description": "backend.payments.serializers",
+        "peekOfCode": "class OrderSerializer(serializers.ModelSerializer):\n    items = OrderItemSerializer(many=True, read_only=True)\n    status_display = serializers.CharField(source='get_status_display', read_only=True)\n    payment_method_display = serializers.CharField(source='get_payment_method_display', read_only=True)\n    class Meta:\n        model = Order\n        fields = (\n            'id', 'reference', 'status', 'status_display',\n            'payment_method', 'payment_method_display',\n            'total_amount', 'created_at', 'paid_at', 'items',",
+        "detail": "backend.payments.serializers",
+        "documentation": {}
+    },
+    {
+        "label": "EnrollmentSerializer",
+        "kind": 6,
+        "importPath": "backend.payments.serializers",
+        "description": "backend.payments.serializers",
+        "peekOfCode": "class EnrollmentSerializer(serializers.ModelSerializer):\n    course = CartCourseSerializer(read_only=True)\n    class Meta:\n        model = Enrollment\n        fields = ('id', 'course', 'source', 'created_at')",
+        "detail": "backend.payments.serializers",
+        "documentation": {}
+    },
+    {
+        "label": "urlpatterns",
+        "kind": 5,
+        "importPath": "backend.payments.urls",
+        "description": "backend.payments.urls",
+        "peekOfCode": "urlpatterns = [\n    path('cart/', CartView.as_view(), name='cart'),\n    path('cart/items/', AddToCartView.as_view(), name='cart-add'),\n    path('cart/items/<int:course_id>/', RemoveCartItemView.as_view(), name='cart-remove'),\n    path('cart/clear/', ClearCartView.as_view(), name='cart-clear'),\n    path('checkout/', CheckoutView.as_view(), name='checkout'),\n    path('orders/', OrderListView.as_view(), name='order-list'),\n    path('orders/<int:pk>/', OrderDetailView.as_view(), name='order-detail'),\n    path('enrollments/', EnrollmentListView.as_view(), name='enrollment-list'),\n]",
+        "detail": "backend.payments.urls",
+        "documentation": {}
+    },
+    {
+        "label": "CartView",
+        "kind": 6,
+        "importPath": "backend.payments.views",
+        "description": "backend.payments.views",
+        "peekOfCode": "class CartView(APIView):\n    \"\"\"GET the current user's cart.\"\"\"\n    permission_classes = [IsAuthenticated]\n    def get(self, request):\n        cart = get_or_create_cart(request.user)\n        return Response(CartSerializer(cart, context={'request': request}).data)\nclass AddToCartView(APIView):\n    permission_classes = [IsAuthenticated]\n    def post(self, request):\n        course_id = request.data.get('course_id')",
+        "detail": "backend.payments.views",
+        "documentation": {}
+    },
+    {
+        "label": "AddToCartView",
+        "kind": 6,
+        "importPath": "backend.payments.views",
+        "description": "backend.payments.views",
+        "peekOfCode": "class AddToCartView(APIView):\n    permission_classes = [IsAuthenticated]\n    def post(self, request):\n        course_id = request.data.get('course_id')\n        if not course_id:\n            return Response({'detail': 'course_id مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)\n        course = get_object_or_404(Course, pk=course_id, is_active=True)\n        if course.is_free:\n            return Response(\n                {'detail': 'هذا الكورس مجاني ومتاح بالفعل دون شراء.'},",
+        "detail": "backend.payments.views",
+        "documentation": {}
+    },
+    {
+        "label": "RemoveCartItemView",
+        "kind": 6,
+        "importPath": "backend.payments.views",
+        "description": "backend.payments.views",
+        "peekOfCode": "class RemoveCartItemView(APIView):\n    permission_classes = [IsAuthenticated]\n    def delete(self, request, course_id):\n        cart = get_or_create_cart(request.user)\n        CartItem.objects.filter(cart=cart, course_id=course_id).delete()\n        cart.save()\n        return Response(CartSerializer(cart, context={'request': request}).data)\nclass ClearCartView(APIView):\n    permission_classes = [IsAuthenticated]\n    def post(self, request):",
+        "detail": "backend.payments.views",
+        "documentation": {}
+    },
+    {
+        "label": "ClearCartView",
+        "kind": 6,
+        "importPath": "backend.payments.views",
+        "description": "backend.payments.views",
+        "peekOfCode": "class ClearCartView(APIView):\n    permission_classes = [IsAuthenticated]\n    def post(self, request):\n        cart = get_or_create_cart(request.user)\n        cart.items.all().delete()\n        cart.save()\n        return Response(CartSerializer(cart, context={'request': request}).data)\nclass CheckoutView(APIView):\n    \"\"\"Turn the current cart into a PENDING order.\n    There is no real payment gateway: the payment method is a dummy. The order",
+        "detail": "backend.payments.views",
+        "documentation": {}
+    },
+    {
+        "label": "CheckoutView",
+        "kind": 6,
+        "importPath": "backend.payments.views",
+        "description": "backend.payments.views",
+        "peekOfCode": "class CheckoutView(APIView):\n    \"\"\"Turn the current cart into a PENDING order.\n    There is no real payment gateway: the payment method is a dummy. The order\n    is created as PENDING and the team grants the license (marks it paid) from\n    the Django admin, which unlocks the course content for the student.\n    \"\"\"\n    permission_classes = [IsAuthenticated]\n    @transaction.atomic\n    def post(self, request):\n        payment_method = request.data.get('payment_method')",
+        "detail": "backend.payments.views",
+        "documentation": {}
+    },
+    {
+        "label": "OrderListView",
+        "kind": 6,
+        "importPath": "backend.payments.views",
+        "description": "backend.payments.views",
+        "peekOfCode": "class OrderListView(APIView):\n    permission_classes = [IsAuthenticated]\n    def get(self, request):\n        orders = (\n            Order.objects.filter(user=request.user)\n            .prefetch_related('items')\n            .order_by('-created_at')\n        )\n        return Response(OrderSerializer(orders, many=True, context={'request': request}).data)\nclass OrderDetailView(APIView):",
+        "detail": "backend.payments.views",
+        "documentation": {}
+    },
+    {
+        "label": "OrderDetailView",
+        "kind": 6,
+        "importPath": "backend.payments.views",
+        "description": "backend.payments.views",
+        "peekOfCode": "class OrderDetailView(APIView):\n    permission_classes = [IsAuthenticated]\n    def get(self, request, pk):\n        order = get_object_or_404(\n            Order.objects.prefetch_related('items'), pk=pk, user=request.user\n        )\n        return Response(OrderSerializer(order, context={'request': request}).data)\nclass EnrollmentListView(APIView):\n    permission_classes = [IsAuthenticated]\n    def get(self, request):",
+        "detail": "backend.payments.views",
+        "documentation": {}
+    },
+    {
+        "label": "EnrollmentListView",
+        "kind": 6,
+        "importPath": "backend.payments.views",
+        "description": "backend.payments.views",
+        "peekOfCode": "class EnrollmentListView(APIView):\n    permission_classes = [IsAuthenticated]\n    def get(self, request):\n        enrollments = (\n            Enrollment.objects.filter(user=request.user)\n            .select_related('course', 'course__english_level')\n            .order_by('-created_at')\n        )\n        return Response(EnrollmentSerializer(enrollments, many=True, context={'request': request}).data)",
+        "detail": "backend.payments.views",
+        "documentation": {}
+    },
+    {
+        "label": "get_or_create_cart",
+        "kind": 2,
+        "importPath": "backend.payments.views",
+        "description": "backend.payments.views",
+        "peekOfCode": "def get_or_create_cart(user):\n    cart, _ = Cart.objects.get_or_create(user=user)\n    return cart\nclass CartView(APIView):\n    \"\"\"GET the current user's cart.\"\"\"\n    permission_classes = [IsAuthenticated]\n    def get(self, request):\n        cart = get_or_create_cart(request.user)\n        return Response(CartSerializer(cart, context={'request': request}).data)\nclass AddToCartView(APIView):",
+        "detail": "backend.payments.views",
+        "documentation": {}
+    },
+    {
+        "label": "VALID_PAYMENT_METHODS",
+        "kind": 5,
+        "importPath": "backend.payments.views",
+        "description": "backend.payments.views",
+        "peekOfCode": "VALID_PAYMENT_METHODS = {code for code, _ in PAYMENT_METHOD_CHOICES}\ndef get_or_create_cart(user):\n    cart, _ = Cart.objects.get_or_create(user=user)\n    return cart\nclass CartView(APIView):\n    \"\"\"GET the current user's cart.\"\"\"\n    permission_classes = [IsAuthenticated]\n    def get(self, request):\n        cart = get_or_create_cart(request.user)\n        return Response(CartSerializer(cart, context={'request': request}).data)",
+        "detail": "backend.payments.views",
         "documentation": {}
     },
     {
@@ -4175,7 +4902,7 @@
         "kind": 5,
         "importPath": "backend.project.urls",
         "description": "backend.project.urls",
-        "peekOfCode": "urlpatterns = [\n    path('admin/', admin.site.urls),\n    path('api/auth/', include('accounts.urls')),\n    path('api/students/', include('students.urls')),\n    path('api/settings/', include('settings_app.urls')),\n    path('api/courses/', include('courses.urls')),\n    path('api/dashboard/', include('dashboard_api.urls')),\n    path('api/tracking/', include('tracking.urls')),\n    path('api/parent/', include('accounts.parent_urls')),\n]",
+        "peekOfCode": "urlpatterns = [\n    path('admin/', admin.site.urls),\n    path('api/auth/', include('accounts.urls')),\n    path('api/students/', include('students.urls')),\n    path('api/settings/', include('settings_app.urls')),\n    path('api/courses/', include('courses.urls')),\n    path('api/payments/', include('payments.urls')),\n    path('api/dashboard/', include('dashboard_api.urls')),\n    path('api/tracking/', include('tracking.urls')),\n    path('api/parent/', include('accounts.parent_urls')),",
         "detail": "backend.project.urls",
         "documentation": {}
     },
@@ -4580,7 +5307,7 @@
         "kind": 6,
         "importPath": "backend.students.serializers",
         "description": "backend.students.serializers",
-        "peekOfCode": "class GeneralSecondaryStudentRegistrationSerializer(serializers.ModelSerializer):\n    confirm_password = serializers.CharField(write_only=True)\n    class Meta:\n        model = GeneralSecondaryStudent\n        exclude = ['user', 'is_approved', 'approved_by', 'approved_at', 'created_at', 'updated_at']\n        extra_kwargs = {\n            'birth_certificate': {'required': True},\n            'national_id_card': {'required': True},\n        }\n    def validate_personal_phone(self, value):",
+        "peekOfCode": "class GeneralSecondaryStudentRegistrationSerializer(serializers.ModelSerializer):\n    confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)\n    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=4)\n    class Meta:\n        model = GeneralSecondaryStudent\n        exclude = ['user', 'is_approved', 'approved_by', 'approved_at', 'created_at', 'updated_at']\n        extra_kwargs = {\n            'birth_certificate': {'required': True},\n            'national_id_card': {'required': True},\n        }",
         "detail": "backend.students.serializers",
         "documentation": {}
     },
@@ -4598,7 +5325,7 @@
         "kind": 6,
         "importPath": "backend.students.serializers",
         "description": "backend.students.serializers",
-        "peekOfCode": "class IGStudentRegistrationSerializer(serializers.ModelSerializer):\n    class Meta:\n        model = IGStudent\n        exclude = ['user', 'is_approved', 'approved_by', 'approved_at', 'created_at']\n        extra_kwargs = {\n            'birth_certificate': {'required': True},\n            'national_id_card': {'required': True},\n        }\n    def validate_whatsapp_number(self, value):\n        return validate_egyptian_phone(value)",
+        "peekOfCode": "class IGStudentRegistrationSerializer(serializers.ModelSerializer):\n    confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)\n    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=4)\n    class Meta:\n        model = IGStudent\n        exclude = ['user', 'is_approved', 'approved_by', 'approved_at', 'created_at']\n        extra_kwargs = {\n            'birth_certificate': {'required': True},\n            'national_id_card': {'required': True},\n        }",
         "detail": "backend.students.serializers",
         "documentation": {}
     },
@@ -4607,7 +5334,7 @@
         "kind": 6,
         "importPath": "backend.students.serializers",
         "description": "backend.students.serializers",
-        "peekOfCode": "class IGStudentSerializer(serializers.ModelSerializer):\n    nationality = NationalitySerializer(read_only=True)\n    full_name = serializers.CharField(read_only=True)\n    class Meta:\n        model = IGStudent\n        fields = '__all__'\n# ─── Adult Learner ─────────────────────────────────────────────────────────\nclass AdultLearnerRegistrationSerializer(serializers.ModelSerializer):\n    confirm_password = serializers.CharField(write_only=True)\n    class Meta:",
+        "peekOfCode": "class IGStudentSerializer(serializers.ModelSerializer):\n    nationality = NationalitySerializer(read_only=True)\n    full_name = serializers.CharField(read_only=True)\n    class Meta:\n        model = IGStudent\n        fields = '__all__'\n# ─── Adult Learner ─────────────────────────────────────────────────────────\nclass AdultLearnerRegistrationSerializer(serializers.ModelSerializer):\n    confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)\n    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=4)",
         "detail": "backend.students.serializers",
         "documentation": {}
     },
@@ -4616,7 +5343,7 @@
         "kind": 6,
         "importPath": "backend.students.serializers",
         "description": "backend.students.serializers",
-        "peekOfCode": "class AdultLearnerRegistrationSerializer(serializers.ModelSerializer):\n    confirm_password = serializers.CharField(write_only=True)\n    class Meta:\n        model = AdultLearner\n        exclude = ['user', 'is_approved', 'approved_by', 'approved_at', 'created_at', 'updated_at']\n    def validate_phone_number(self, value):\n        return validate_egyptian_phone(value)\n    def validate_age(self, value):\n        if value < 18:\n            raise serializers.ValidationError('يجب أن يكون عمر المتعلم البالغ 18 سنة أو أكثر')",
+        "peekOfCode": "class AdultLearnerRegistrationSerializer(serializers.ModelSerializer):\n    confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)\n    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=4)\n    class Meta:\n        model = AdultLearner\n        exclude = ['user', 'is_approved', 'approved_by', 'approved_at', 'created_at', 'updated_at']\n    def validate_phone_number(self, value):\n        return validate_egyptian_phone(value)\n    def validate_age(self, value):\n        if value < 18:",
         "detail": "backend.students.serializers",
         "documentation": {}
     },
@@ -4634,7 +5361,16 @@
         "kind": 2,
         "importPath": "backend.students.serializers",
         "description": "backend.students.serializers",
-        "peekOfCode": "def validate_egyptian_phone(value):\n    if not re.match(r'^01[0-9]{9}$', value):\n        raise serializers.ValidationError('رقم الهاتف يجب أن يبدأ بـ 01 ويتكون من 11 رقم')\n    return value\n# ─── General Secondary Student ─────────────────────────────────────────────\nclass GeneralSecondaryStudentRegistrationSerializer(serializers.ModelSerializer):\n    confirm_password = serializers.CharField(write_only=True)\n    class Meta:\n        model = GeneralSecondaryStudent\n        exclude = ['user', 'is_approved', 'approved_by', 'approved_at', 'created_at', 'updated_at']",
+        "peekOfCode": "def validate_egyptian_phone(value):\n    if not re.match(r'^01[0-9]{9}$', value):\n        raise serializers.ValidationError('رقم الهاتف يجب أن يبدأ بـ 01 ويتكون من 11 رقم')\n    return value\ndef resolve_registration_password(validated_data, phone):\n    \"\"\"Return the password to use for a new student account.\n    Uses the password the student typed during registration; if it was left\n    blank, falls back to the phone number (the platform default).\n    `password`/`confirm_password` are popped so they don't reach the model.\n    \"\"\"",
+        "detail": "backend.students.serializers",
+        "documentation": {}
+    },
+    {
+        "label": "resolve_registration_password",
+        "kind": 2,
+        "importPath": "backend.students.serializers",
+        "description": "backend.students.serializers",
+        "peekOfCode": "def resolve_registration_password(validated_data, phone):\n    \"\"\"Return the password to use for a new student account.\n    Uses the password the student typed during registration; if it was left\n    blank, falls back to the phone number (the platform default).\n    `password`/`confirm_password` are popped so they don't reach the model.\n    \"\"\"\n    raw = (validated_data.pop('password', None) or '').strip()\n    validated_data.pop('confirm_password', None)\n    return raw or phone\n# ─── General Secondary Student ─────────────────────────────────────────────",
         "detail": "backend.students.serializers",
         "documentation": {}
     },
@@ -4643,7 +5379,7 @@
         "kind": 5,
         "importPath": "backend.students.serializers",
         "description": "backend.students.serializers",
-        "peekOfCode": "User = get_user_model()\nEGYPTIAN_NATIONALITY_NAME = 'مصرية'\ndef validate_egyptian_phone(value):\n    if not re.match(r'^01[0-9]{9}$', value):\n        raise serializers.ValidationError('رقم الهاتف يجب أن يبدأ بـ 01 ويتكون من 11 رقم')\n    return value\n# ─── General Secondary Student ─────────────────────────────────────────────\nclass GeneralSecondaryStudentRegistrationSerializer(serializers.ModelSerializer):\n    confirm_password = serializers.CharField(write_only=True)\n    class Meta:",
+        "peekOfCode": "User = get_user_model()\nEGYPTIAN_NATIONALITY_NAME = 'مصرية'\ndef validate_egyptian_phone(value):\n    if not re.match(r'^01[0-9]{9}$', value):\n        raise serializers.ValidationError('رقم الهاتف يجب أن يبدأ بـ 01 ويتكون من 11 رقم')\n    return value\ndef resolve_registration_password(validated_data, phone):\n    \"\"\"Return the password to use for a new student account.\n    Uses the password the student typed during registration; if it was left\n    blank, falls back to the phone number (the platform default).",
         "detail": "backend.students.serializers",
         "documentation": {}
     },
@@ -4652,7 +5388,7 @@
         "kind": 5,
         "importPath": "backend.students.serializers",
         "description": "backend.students.serializers",
-        "peekOfCode": "EGYPTIAN_NATIONALITY_NAME = 'مصرية'\ndef validate_egyptian_phone(value):\n    if not re.match(r'^01[0-9]{9}$', value):\n        raise serializers.ValidationError('رقم الهاتف يجب أن يبدأ بـ 01 ويتكون من 11 رقم')\n    return value\n# ─── General Secondary Student ─────────────────────────────────────────────\nclass GeneralSecondaryStudentRegistrationSerializer(serializers.ModelSerializer):\n    confirm_password = serializers.CharField(write_only=True)\n    class Meta:\n        model = GeneralSecondaryStudent",
+        "peekOfCode": "EGYPTIAN_NATIONALITY_NAME = 'مصرية'\ndef validate_egyptian_phone(value):\n    if not re.match(r'^01[0-9]{9}$', value):\n        raise serializers.ValidationError('رقم الهاتف يجب أن يبدأ بـ 01 ويتكون من 11 رقم')\n    return value\ndef resolve_registration_password(validated_data, phone):\n    \"\"\"Return the password to use for a new student account.\n    Uses the password the student typed during registration; if it was left\n    blank, falls back to the phone number (the platform default).\n    `password`/`confirm_password` are popped so they don't reach the model.",
         "detail": "backend.students.serializers",
         "documentation": {}
     },

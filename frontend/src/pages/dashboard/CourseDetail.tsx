@@ -1,18 +1,13 @@
 import { useParams, Link } from 'react-router-dom'
 import {
   BookOpen, Video, ClipboardList,
-  Layers, ArrowRight, Play,
+  Layers, ArrowRight, Play, Lock, CheckCircle2,
 } from 'lucide-react'
 import { useGetCourseQuery, useGetCourseModulesQuery } from '@/services/coursesApi'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
-import type { CourseModule } from '@/types/api'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
-
-function mediaUrl(path: string | null | undefined): string | null {
-  if (!path) return null
-  return path.startsWith('http') ? path : `${API_URL}${path}`
-}
+import { PurchasePanel } from '@/components/dashboard/PurchasePanel'
+import { mediaUrl, formatPrice } from '@/lib/format'
+import type { CourseModule, CourseModuleSummary } from '@/types/api'
 
 const CARD_GRADIENTS = [
   'from-atlantic to-chosen-blue',
@@ -31,7 +26,7 @@ function totalAssessmentCount(mod: CourseModule): number {
   return mod.assessment_count + mod.children.reduce((acc, c) => acc + totalAssessmentCount(c), 0)
 }
 
-// ── Module Card ──────────────────────────────────────────────────────────────
+// ── Module Card (unlocked, clickable) ────────────────────────────────────────
 
 function ModuleCard({ module, index, courseId }: {
   module: CourseModule
@@ -47,7 +42,6 @@ function ModuleCard({ module, index, courseId }: {
       to={`/courses/${courseId}/modules/${module.id}`}
       className="group w-full text-right rounded-2xl overflow-hidden border border-border transition-all duration-200 shadow-sm hover:shadow-md hover:border-gold/50 block"
     >
-      {/* Cover */}
       <div className={`relative bg-gradient-to-br ${gradient} h-32 flex items-end`}>
         {module.image && (
           <img
@@ -80,7 +74,6 @@ function ModuleCard({ module, index, courseId }: {
         </div>
       </div>
 
-      {/* Info */}
       <div className="bg-card p-3 text-right">
         <h3 className="font-bold text-sm leading-snug line-clamp-2 mb-1 text-foreground group-hover:text-gold transition-colors duration-150">
           {module.title}
@@ -117,6 +110,61 @@ function ModuleCard({ module, index, courseId }: {
   )
 }
 
+// ── Locked module preview (non-clickable) ────────────────────────────────────
+
+function LockedModuleCard({ module, index }: { module: CourseModuleSummary; index: number }) {
+  const gradient = CARD_GRADIENTS[index % CARD_GRADIENTS.length]
+
+  return (
+    <div className="relative w-full text-right rounded-2xl overflow-hidden border border-border shadow-sm select-none">
+      <div className={`relative bg-gradient-to-br ${gradient} h-32 flex items-end`}>
+        {module.image ? (
+          <img
+            src={mediaUrl(module.image)!}
+            alt={module.title}
+            className="absolute inset-0 w-full h-full object-cover opacity-40"
+          />
+        ) : (
+          <span className="absolute top-2 left-3 text-6xl font-black text-white/10 leading-none">
+            {index + 1}
+          </span>
+        )}
+        {/* Lock overlay */}
+        <div className="absolute inset-0 bg-chosen-blue/50 backdrop-blur-[2px] flex items-center justify-center">
+          <div className="w-10 h-10 rounded-full bg-black/40 flex items-center justify-center">
+            <Lock className="w-5 h-5 text-gold" />
+          </div>
+        </div>
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-3 pb-2 z-10">
+          <p className="text-[11px] font-bold text-white/70 uppercase tracking-wider">
+            الوحدة {index + 1}
+          </p>
+        </div>
+      </div>
+
+      <div className="bg-card p-3 text-right">
+        <h3 className="font-bold text-sm leading-snug line-clamp-2 mb-1 text-foreground">
+          {module.title}
+        </h3>
+        <div className="flex items-center gap-3 mt-2 text-[11px] text-muted-foreground">
+          {module.lecture_count > 0 && (
+            <span className="flex items-center gap-1">
+              <Play className="w-3 h-3 text-astral" />
+              {module.lecture_count} فيديو
+            </span>
+          )}
+          {module.assessment_count > 0 && (
+            <span className="flex items-center gap-1">
+              <ClipboardList className="w-3 h-3 text-atlantic" />
+              {module.assessment_count} تمرين
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export default function CourseDetail() {
@@ -124,9 +172,15 @@ export default function CourseDetail() {
   const id = Number(courseId)
 
   const { data: course, isLoading: courseLoading, isError: courseError } = useGetCourseQuery(id)
-  const { data: modules, isLoading: modulesLoading } = useGetCourseModulesQuery(id)
+
+  const hasAccess = course?.has_access ?? false
+  // Only fetch the full (gated) module tree once we know the user has access.
+  const { data: modules, isLoading: modulesLoading } = useGetCourseModulesQuery(id, {
+    skip: !course || !hasAccess,
+  })
 
   const thumbnailSrc = mediaUrl(course?.thumbnail)
+  const locked = course ? !course.has_access && !course.is_free : false
 
   return (
     <DashboardLayout>
@@ -147,7 +201,6 @@ export default function CourseDetail() {
         )}
       </nav>
 
-      {/* Loading skeleton */}
       {courseLoading && (
         <div className="space-y-4 animate-pulse">
           <div className="h-52 bg-accent rounded-2xl" />
@@ -199,6 +252,23 @@ export default function CourseDetail() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {/* Price / ownership pill */}
+                  {course.is_enrolled ? (
+                    <span className="flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-emerald-500 text-white">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      مُفعّل
+                    </span>
+                  ) : course.is_free ? (
+                    <span className="text-xs font-bold px-3 py-1 rounded-full bg-astral text-white">
+                      مجاني
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-gold text-chosen-blue">
+                      <Lock className="w-3.5 h-3.5" />
+                      {formatPrice(course.price)}
+                    </span>
+                  )}
+
                   <span className="flex items-center gap-1.5 text-xs text-concrete-white/80 bg-white/10 px-3 py-1 rounded-full">
                     <Layers className="w-3.5 h-3.5 text-gold" />
                     {course.module_count} وحدة
@@ -226,36 +296,73 @@ export default function CourseDetail() {
             </div>
           </div>
 
-          {/* ── Modules section ──────────────────────────────────────── */}
-          <div className="flex items-center gap-2 mb-4">
-            <div className="w-1 h-5 rounded-full bg-gold" />
-            <h2 className="text-base font-bold text-foreground">الوحدات</h2>
-            {modules && modules.length > 0 && (
-              <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-full mr-1">
-                {modules.length} وحدة رئيسية
-              </span>
-            )}
-          </div>
+          {/* ── Locked: purchase panel + preview ─────────────────────── */}
+          {locked ? (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              <div className="lg:col-span-2 order-2 lg:order-1">
+                <div className="flex items-center gap-2 mb-4">
+                  <div className="w-1 h-5 rounded-full bg-gold" />
+                  <h2 className="text-base font-bold text-foreground">محتوى الكورس</h2>
+                  <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-full mr-1 flex items-center gap-1">
+                    <Lock className="w-3 h-3" />
+                    مقفل
+                  </span>
+                </div>
 
-          {modulesLoading && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 animate-pulse">
-              {[1, 2, 3, 4].map(i => <div key={i} className="h-44 rounded-2xl bg-accent" />)}
-            </div>
-          )}
+                {course.modules.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-16 text-muted-foreground border border-dashed border-border rounded-2xl">
+                    <Layers className="w-10 h-10 mb-3 opacity-40" />
+                    <p className="text-sm">لا توجد وحدات في هذا الكورس بعد</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {course.modules.map((mod, i) => (
+                      <LockedModuleCard key={mod.id} module={mod} index={i} />
+                    ))}
+                  </div>
+                )}
+              </div>
 
-          {modules && modules.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-16 text-muted-foreground border border-dashed border-border rounded-2xl">
-              <Layers className="w-10 h-10 mb-3 opacity-40" />
-              <p className="text-sm">لا توجد وحدات في هذا الكورس بعد</p>
+              <div className="order-1 lg:order-2">
+                <div className="lg:sticky lg:top-6">
+                  <PurchasePanel course={course} />
+                </div>
+              </div>
             </div>
-          )}
+          ) : (
+            <>
+              {/* ── Unlocked: full modules ─────────────────────────── */}
+              <div className="flex items-center gap-2 mb-4">
+                <div className="w-1 h-5 rounded-full bg-gold" />
+                <h2 className="text-base font-bold text-foreground">الوحدات</h2>
+                {modules && modules.length > 0 && (
+                  <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-full mr-1">
+                    {modules.length} وحدة رئيسية
+                  </span>
+                )}
+              </div>
 
-          {modules && modules.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {modules.map((mod, i) => (
-                <ModuleCard key={mod.id} module={mod} index={i} courseId={id} />
-              ))}
-            </div>
+              {modulesLoading && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 animate-pulse">
+                  {[1, 2, 3, 4].map(i => <div key={i} className="h-44 rounded-2xl bg-accent" />)}
+                </div>
+              )}
+
+              {modules && modules.length === 0 && (
+                <div className="flex flex-col items-center justify-center py-16 text-muted-foreground border border-dashed border-border rounded-2xl">
+                  <Layers className="w-10 h-10 mb-3 opacity-40" />
+                  <p className="text-sm">لا توجد وحدات في هذا الكورس بعد</p>
+                </div>
+              )}
+
+              {modules && modules.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {modules.map((mod, i) => (
+                    <ModuleCard key={mod.id} module={mod} index={i} courseId={id} />
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </>
       )}

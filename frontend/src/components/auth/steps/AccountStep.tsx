@@ -41,7 +41,7 @@ export function AccountStep({ form, upd, isNonEgyptian = false, showDocs = true 
       />
 
       <Alert variant="default" className="rounded-2xl text-sm text-maya/70 py-3">
-        كلمة المرور الافتراضية هي رقم هاتفك، يمكنك تغييرها لاحقًا.
+        اكتب كلمة المرور التي تريدها لتسجيل الدخول. إذا تركتها فارغة، سيكون رقم هاتفك هو كلمة المرور.
       </Alert>
 
       {showDocs && (

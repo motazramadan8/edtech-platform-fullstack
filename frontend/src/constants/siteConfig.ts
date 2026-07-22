@@ -5,6 +5,6 @@ export const SITE_CONFIG = {
   legalName: "كابتن إنجلش",
   brandName: "Captain English",
   phone: "+20 100 000 0000",
-  email: "support@captainenglish.com",
+  email: "awaad@gmail.com",
   address: "القاهرة، جمهورية مصر العربية",
 };

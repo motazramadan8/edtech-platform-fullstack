@@ -19,10 +19,23 @@ def validate_egyptian_phone(value):
     return value
 
 
+def resolve_registration_password(validated_data, phone):
+    """Return the password to use for a new student account.
+
+    Uses the password the student typed during registration; if it was left
+    blank, falls back to the phone number (the platform default).
+    `password`/`confirm_password` are popped so they don't reach the model.
+    """
+    raw = (validated_data.pop('password', None) or '').strip()
+    validated_data.pop('confirm_password', None)
+    return raw or phone
+
+
 # ─── General Secondary Student ─────────────────────────────────────────────
 
 class GeneralSecondaryStudentRegistrationSerializer(serializers.ModelSerializer):
-    confirm_password = serializers.CharField(write_only=True)
+    confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=4)
 
     class Meta:
         model = GeneralSecondaryStudent
@@ -66,12 +79,13 @@ class GeneralSecondaryStudentRegistrationSerializer(serializers.ModelSerializer)
         from django.contrib.auth import get_user_model
         User = get_user_model()
         phone = validated_data['personal_phone']
+        password = resolve_registration_password(validated_data, phone)
         user, created = User.objects.get_or_create(
             phone_number=phone,
             defaults={'user_type': 'STUDENT', 'student_type': 'SCHOOL', 'is_active': True}
         )
         if created:
-            user.set_password(phone)
+            user.set_password(password)
             user.save()
         student = GeneralSecondaryStudent.objects.create(user=user, **validated_data)
         return student
@@ -92,6 +106,9 @@ class GeneralSecondaryStudentSerializer(serializers.ModelSerializer):
 # ─── IG Student ────────────────────────────────────────────────────────────
 
 class IGStudentRegistrationSerializer(serializers.ModelSerializer):
+    confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=4)
+
     class Meta:
         model = IGStudent
         exclude = ['user', 'is_approved', 'approved_by', 'approved_at', 'created_at']
@@ -107,12 +124,13 @@ class IGStudentRegistrationSerializer(serializers.ModelSerializer):
         from django.contrib.auth import get_user_model
         User = get_user_model()
         phone = validated_data['whatsapp_number']
+        password = resolve_registration_password(validated_data, phone)
         user, created = User.objects.get_or_create(
             phone_number=phone,
             defaults={'user_type': 'STUDENT', 'student_type': 'IG', 'is_active': True}
         )
         if created:
-            user.set_password(phone)
+            user.set_password(password)
             user.save()
         student = IGStudent.objects.create(user=user, **validated_data)
         return student
@@ -130,7 +148,8 @@ class IGStudentSerializer(serializers.ModelSerializer):
 # ─── Adult Learner ─────────────────────────────────────────────────────────
 
 class AdultLearnerRegistrationSerializer(serializers.ModelSerializer):
-    confirm_password = serializers.CharField(write_only=True)
+    confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=4)
 
     class Meta:
         model = AdultLearner
@@ -145,19 +164,19 @@ class AdultLearnerRegistrationSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, data):
-        data.pop('confirm_password', None)
         return data
 
     def create(self, validated_data):
         from django.contrib.auth import get_user_model
         User = get_user_model()
         phone = validated_data['phone_number']
+        password = resolve_registration_password(validated_data, phone)
         user, created = User.objects.get_or_create(
             phone_number=phone,
             defaults={'user_type': 'STUDENT', 'student_type': 'ADULT', 'is_active': True}
         )
         if created:
-            user.set_password(phone)
+            user.set_password(password)
             user.save()
         learner = AdultLearner.objects.create(user=user, **validated_data)
         return learner

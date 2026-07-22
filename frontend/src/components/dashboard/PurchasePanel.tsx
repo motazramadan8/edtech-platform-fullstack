@@ -1,0 +1,89 @@
+import { useNavigate } from 'react-router-dom'
+import { ShoppingCart, Lock, Zap, Check, Loader2 } from 'lucide-react'
+import { useAddToCartMutation } from '@/services/paymentsApi'
+import { formatPrice } from '@/lib/format'
+import type { Course } from '@/types/api'
+
+interface Props {
+  course: Course
+}
+
+/** Purchase call-to-action shown on a locked (unpurchased, paid) course. */
+export function PurchasePanel({ course }: Props) {
+  const navigate = useNavigate()
+  const [addToCart, { isLoading }] = useAddToCartMutation()
+
+  async function handleAdd() {
+    if (course.in_cart) {
+      navigate('/cart')
+      return
+    }
+    try {
+      await addToCart(course.id).unwrap()
+    } catch {
+      /* already in cart or owned — ignore, UI reflects state on refetch */
+    }
+  }
+
+  async function handleBuyNow() {
+    try {
+      if (!course.in_cart) await addToCart(course.id).unwrap()
+    } catch {
+      /* ignore */
+    }
+    navigate('/checkout')
+  }
+
+  return (
+    <div className="rounded-2xl border border-gold/40 bg-gradient-to-br from-card to-gold/5 p-6 shadow-sm">
+      <div className="flex items-center gap-2 text-gold mb-1">
+        <Lock className="w-4 h-4" />
+        <span className="text-xs font-bold uppercase tracking-wider">محتوى مدفوع</span>
+      </div>
+
+      <div className="flex items-baseline gap-2 mb-1">
+        <span className="text-3xl font-black text-foreground tabular-nums">
+          {formatPrice(course.price)}
+        </span>
+      </div>
+      <p className="text-sm text-muted-foreground mb-5">
+        وصول كامل ودائم لجميع وحدات ومحاضرات وتمارين الكورس.
+      </p>
+
+      <div className="flex flex-col gap-2.5">
+        <button
+          onClick={handleAdd}
+          disabled={isLoading}
+          className="flex items-center justify-center gap-2 h-12 rounded-xl bg-chosen-blue text-concrete-white font-bold text-sm hover:bg-atlantic transition-colors disabled:opacity-60 cursor-pointer"
+        >
+          {isLoading ? (
+            <Loader2 className="w-4 h-4 animate-spin" />
+          ) : course.in_cart ? (
+            <>
+              <Check className="w-4 h-4 text-gold" />
+              في السلة — اذهب إليها
+            </>
+          ) : (
+            <>
+              <ShoppingCart className="w-4 h-4" />
+              أضف إلى السلة
+            </>
+          )}
+        </button>
+
+        <button
+          onClick={handleBuyNow}
+          disabled={isLoading}
+          className="flex items-center justify-center gap-2 h-12 rounded-xl bg-gold text-chosen-blue font-bold text-sm hover:brightness-95 transition disabled:opacity-60 cursor-pointer"
+        >
+          <Zap className="w-4 h-4" />
+          اشترِ الآن
+        </button>
+      </div>
+
+      <p className="text-[11px] text-muted-foreground text-center mt-4 leading-relaxed">
+        بعد إتمام الطلب سيتم تفعيل الترخيص وفتح الكورس لك.
+      </p>
+    </div>
+  )
+}

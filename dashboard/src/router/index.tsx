@@ -5,6 +5,7 @@ import { OverviewPage } from "@/pages/overview/OverviewPage";
 import { CoursesPage } from "@/pages/courses/CoursesPage";
 import { CourseEditorPage } from "@/pages/courses/CourseEditorPage";
 import { StudentsPage } from "@/pages/students/StudentsPage";
+import { OrdersPage } from "@/pages/orders/OrdersPage";
 import { StaffPage } from "@/pages/staff/StaffPage";
 import { ReportsPage } from "@/pages/reports/ReportsPage";
 import { BehaviorPage } from "@/pages/behavior/BehaviorPage";
@@ -30,6 +31,7 @@ export const router = createBrowserRouter([
       { path: "courses/:courseId", element: <CourseEditorPage /> },
       { path: "exams", element: <ExamsPage /> },
       { path: "students", element: <StudentsPage /> },
+      { path: "orders", element: <OrdersPage /> },
       { path: "staff", element: <StaffPage /> },
       { path: "reports", element: <ReportsPage /> },
       { path: "behavior", element: <BehaviorPage /> },

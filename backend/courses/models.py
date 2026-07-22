@@ -8,6 +8,11 @@ class Course(models.Model):
     title = models.CharField(max_length=200, verbose_name='عنوان الكورس')
     description = models.TextField(blank=True, verbose_name='وصف الكورس')
     thumbnail = models.ImageField(upload_to='courses/thumbnails/', blank=True, null=True, verbose_name='صورة الكورس')
+    price = models.DecimalField(
+        max_digits=8, decimal_places=2, default=0,
+        verbose_name='السعر (جنيه)',
+        help_text='اترك السعر 0 لجعل الكورس مجانياً ومتاحاً للجميع.'
+    )
     education_systems = models.ManyToManyField(
         EducationSystem, blank=True, related_name='courses', verbose_name='الأنظمة التعليمية'
     )
@@ -32,6 +37,10 @@ class Course(models.Model):
 
     def __str__(self):
         return self.title
+
+    @property
+    def is_free(self):
+        return self.price is None or self.price <= 0
 
 
 class CourseModule(models.Model):

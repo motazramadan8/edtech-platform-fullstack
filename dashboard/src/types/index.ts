@@ -18,12 +18,39 @@ export interface Course {
   title: string;
   description: string;
   thumbnail: string | null;
+  price: string;
   is_active: boolean;
   is_for_all_systems: boolean;
+  education_systems: number[];
   order: number;
   created_at: string;
   updated_at: string;
   module_count?: number;
+}
+
+export type OrderStatus = "PENDING" | "PAID" | "CANCELLED";
+
+export interface OrderItem {
+  id: number;
+  course: number | null;
+  title: string;
+  price: string;
+}
+
+export interface Order {
+  id: number;
+  reference: string;
+  user: number;
+  user_phone: string;
+  user_name: string | null;
+  status: OrderStatus;
+  status_display: string;
+  payment_method: string;
+  payment_method_display: string;
+  total_amount: string;
+  created_at: string;
+  paid_at: string | null;
+  items: OrderItem[];
 }
 
 export interface CourseModule {

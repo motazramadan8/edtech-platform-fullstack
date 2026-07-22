@@ -24,6 +24,7 @@ import {
   useGetAssessmentQuestionsQuery, useCreateQuestionMutation, useUpdateQuestionMutation, useUploadQuestionImageMutation, useDeleteQuestionMutation,
   useCreateChoiceMutation, useUpdateChoiceMutation, useDeleteChoiceMutation,
 } from "@/services/coursesApi";
+import { useGetEducationSystemsQuery } from "@/services/settingsApi";
 import type { CourseModule, Lecture, Document, Assessment, Question, QuestionChoice } from "@/types";
 import { cn } from "@/lib/utils";
 
@@ -1201,11 +1202,18 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
 
 function CourseInfoPanel({ courseId }: { courseId: number }) {
   const { data: course } = useGetCourseQuery(courseId);
+  const { data: eduSystems = [] } = useGetEducationSystemsQuery();
   const [updateCourse] = useUpdateCourseMutation();
   const [uploadCourseThumbnail] = useUploadCourseThumbnailMutation();
   const [description, setDescription] = useState(course?.description ?? "");
+  const [price, setPrice] = useState<string>(course ? String(course.price ?? "0") : "0");
+  const [priceSaved, setPriceSaved] = useState(false);
   const [saved, setSaved] = useState(false);
   const thumbRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (course) setPrice(String(course.price ?? "0"));
+  }, [course?.price]);
 
   if (!course) return null;
 
@@ -1213,6 +1221,20 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
     await updateCourse({ id: courseId, description });
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
+  }
+
+  async function savePrice() {
+    const normalized = Math.max(0, Number(price) || 0);
+    await updateCourse({ id: courseId, price: String(normalized) });
+    setPrice(String(normalized));
+    setPriceSaved(true);
+    setTimeout(() => setPriceSaved(false), 2000);
+  }
+
+  function toggleEduSystem(id: number) {
+    const current = course?.education_systems ?? [];
+    const next = current.includes(id) ? current.filter((x) => x !== id) : [...current, id];
+    updateCourse({ id: courseId, education_systems: next });
   }
 
   async function handleThumbnailUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -1280,6 +1302,89 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
           <Button size="sm" onClick={saveDescription} disabled={description === course.description}>
             {saved ? <><Check className="w-3.5 h-3.5" /> Saved</> : <><Save className="w-3.5 h-3.5" /> Save Changes</>}
           </Button>
+        </div>
+
+        <Separator />
+
+        {/* Pricing */}
+        <div>
+          <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-2">Pricing</p>
+          <div className="flex items-end gap-3">
+            <div className="w-48">
+              <Label className="text-xs text-[#7A90B5] mb-1 block">Price (EGP)</Label>
+              <div className="relative">
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  placeholder="0.00"
+                />
+              </div>
+            </div>
+            <Button
+              size="sm"
+              onClick={savePrice}
+              disabled={String(Math.max(0, Number(price) || 0)) === String(course.price ?? "0")}
+            >
+              {priceSaved ? <><Check className="w-3.5 h-3.5" /> Saved</> : <><Save className="w-3.5 h-3.5" /> Save Price</>}
+            </Button>
+            <Badge variant={Number(price) > 0 ? "success" : "outline"} className="mb-1.5">
+              {Number(price) > 0 ? "Paid course" : "Free — open to all"}
+            </Badge>
+          </div>
+          <p className="text-[11px] text-[#445A7A] mt-2">
+            Set to <span className="text-[#7A90B5]">0</span> to make the course free and instantly accessible. A paid course stays locked until the student's order is approved.
+          </p>
+        </div>
+
+        <Separator />
+
+        {/* Availability / target audience */}
+        <div>
+          <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-2">Availability</p>
+
+          <div className="flex items-center justify-between rounded-xl border border-[#1C2E4A] bg-[#0A1422] px-4 py-3">
+            <div>
+              <p className="text-sm text-[#E8EEF8] font-medium">Available to all education systems</p>
+              <p className="text-xs text-[#445A7A] mt-0.5">Show this course to every student regardless of their system.</p>
+            </div>
+            <Switch
+              checked={course.is_for_all_systems}
+              onCheckedChange={(v) => updateCourse({ id: courseId, is_for_all_systems: v })}
+            />
+          </div>
+
+          {!course.is_for_all_systems && (
+            <div className="mt-3">
+              <p className="text-xs text-[#7A90B5] mb-2">Or pick which education systems can see it:</p>
+              <div className="flex flex-wrap gap-2">
+                {eduSystems.map((es) => {
+                  const on = (course.education_systems ?? []).includes(es.id);
+                  return (
+                    <button
+                      key={es.id}
+                      onClick={() => toggleEduSystem(es.id)}
+                      className={cn(
+                        "px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors",
+                        on
+                          ? "bg-[#1A5FA0] border-[#1A5FA0] text-white"
+                          : "bg-transparent border-[#1C2E4A] text-[#7A90B5] hover:border-[#2A4570]"
+                      )}
+                    >
+                      {es.name_ar || es.name_en}
+                    </button>
+                  );
+                })}
+              </div>
+              {(course.education_systems ?? []).length === 0 && (
+                <p className="text-[11px] text-amber-400 mt-2">
+                  ⚠ This course is not visible to any student yet — enable "all systems" or pick at least one.
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         <Separator />

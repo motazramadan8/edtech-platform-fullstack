@@ -1,8 +1,10 @@
 from django.db import models as db_models
 from rest_framework import viewsets, status
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.views import APIView
 from rest_framework.response import Response
+from payments.access import HasCourseAccess, has_course_access
 from .models import Course, CourseModule, Lecture, Document, Assessment, AssessmentAttempt
 from .serializers import (
     CourseListSerializer, CourseSerializer,
@@ -37,7 +39,7 @@ class CourseViewSet(viewsets.ModelViewSet):
 
 class CourseModuleViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = CourseModuleSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, HasCourseAccess]
     pagination_class = None
 
     def get_queryset(self):
@@ -55,7 +57,7 @@ class CourseModuleViewSet(viewsets.ReadOnlyModelViewSet):
 
 class AssessmentDetailViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = AssessmentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, HasCourseAccess]
     pagination_class = None
 
     def get_queryset(self):
@@ -70,7 +72,7 @@ class AssessmentDetailViewSet(viewsets.ReadOnlyModelViewSet):
 
 class LectureDetailViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = LectureSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, HasCourseAccess]
     pagination_class = None
 
     def get_queryset(self):
@@ -82,7 +84,7 @@ class LectureDetailViewSet(viewsets.ReadOnlyModelViewSet):
 
 class DocumentDetailViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = DocumentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, HasCourseAccess]
     pagination_class = None
 
     def get_queryset(self):
@@ -94,7 +96,7 @@ class DocumentDetailViewSet(viewsets.ReadOnlyModelViewSet):
 
 class CourseAssessmentViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = AssessmentSerializer
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, HasCourseAccess]
     pagination_class = None
 
     def get_queryset(self):
@@ -122,6 +124,8 @@ class SubmitAssessmentView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, course_pk, pk):
+        if not has_course_access(request.user, course_pk):
+            raise PermissionDenied('يجب شراء هذا الكورس لتقديم هذا الاختبار.')
         try:
             assessment = Assessment.objects.prefetch_related(
                 'questions__choices'

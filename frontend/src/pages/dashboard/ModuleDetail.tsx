@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import {
   BookOpen, Video, FileText, ClipboardList,
-  ChevronDown, ChevronUp, Clock, Layers, ArrowRight, Play,
+  ChevronDown, ChevronUp, Clock, Layers, ArrowRight, Play, Lock,
 } from 'lucide-react'
 import { useGetCourseQuery, useGetCourseModuleQuery } from '@/services/coursesApi'
 
@@ -241,8 +241,9 @@ export default function ModuleDetail() {
   const mId = Number(moduleId)
 
   const { data: course } = useGetCourseQuery(cId)
-  const { data: module, isLoading, isError } = useGetCourseModuleQuery({ courseId: cId, moduleId: mId })
+  const { data: module, isLoading, isError, error } = useGetCourseModuleQuery({ courseId: cId, moduleId: mId })
 
+  const locked = (error as { status?: number } | undefined)?.status === 403
   const hasChildren = (module?.children.length ?? 0) > 0
   const direct = module ? directItemCount(module) : 0
 
@@ -284,7 +285,21 @@ export default function ModuleDetail() {
         </div>
       )}
 
-      {isError && (
+      {isError && locked && (
+        <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-gold/40 rounded-2xl bg-gold/5">
+          <Lock className="w-12 h-12 mb-4 text-gold/50" />
+          <p className="font-medium text-foreground">هذا المحتوى مقفل</p>
+          <p className="text-sm mt-1">يجب شراء الكورس للوصول إلى هذه الوحدة</p>
+          <Link
+            to={`/courses/${cId}`}
+            className="mt-4 h-10 px-5 rounded-xl bg-gold text-chosen-blue font-bold text-sm flex items-center gap-2 hover:brightness-95 transition"
+          >
+            الذهاب لصفحة الشراء
+          </Link>
+        </div>
+      )}
+
+      {isError && !locked && (
         <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-border rounded-2xl">
           <Layers className="w-12 h-12 mb-4 opacity-30" />
           <p className="font-medium">الوحدة غير موجودة</p>

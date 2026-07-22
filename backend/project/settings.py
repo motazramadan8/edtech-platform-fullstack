@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     'students',
     'settings_app',
     'courses',
+    'payments',
     'tracking',
     'dashboard_api',
 ]

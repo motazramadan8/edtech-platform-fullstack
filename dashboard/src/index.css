@@ -267,3 +267,7 @@ body {
 .icon-green  { background: rgba(16,185,129,0.15); color: #34D399; }
 .icon-amber  { background: rgba(245,158,11,0.15); color: #FBBF24; }
 .icon-red    { background: rgba(239,68,68,0.15);  color: #FCA5A5; }
+
+/* Spinner for async action buttons */
+.spin { animation: ce-spin 0.9s linear infinite; }
+@keyframes ce-spin { to { transform: rotate(360deg); } }
