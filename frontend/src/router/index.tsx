@@ -12,6 +12,8 @@ import DocumentPage from "@/pages/dashboard/DocumentPage";
 import AssessmentPage from "@/pages/dashboard/AssessmentPage";
 import ParentDashboard from "@/pages/dashboard/ParentDashboard";
 import PageNotFound from "@/pages/layout/PageNotFound";
+import TermsAndConditions from "@/pages/legal/TermsAndConditions";
+import ReturnPolicy from "@/pages/legal/ReturnPolicy";
 import { PendingGuard } from "@/components/auth/PendingGuard";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { ParentGuard } from "@/components/auth/ParentGuard";
@@ -38,6 +40,8 @@ export default function Router() {
           }
         />
         <Route path="/pending-approval" element={<PendingApproval />} />
+        <Route path="/terms" element={<TermsAndConditions />} />
+        <Route path="/return-policy" element={<ReturnPolicy />} />
 
         <Route
           path="/dashboard"

@@ -1,3 +1,6 @@
+import { Link } from "react-router-dom";
+import { SITE_CONFIG } from "@/constants/siteConfig";
+
 const socialLinks = [
   {
     label: "YouTube",
@@ -39,8 +42,8 @@ const socialLinks = [
 
 const links = [
   { label: "من نحن", href: "#" },
-  { label: "سياسة الخصوصية", href: "#" },
-  { label: "تواصل معنا", href: "#" },
+  { label: "الشروط والأحكام", href: "/terms" },
+  { label: "سياسة الاسترجاع", href: "/return-policy" },
 ];
 
 export default function Footer() {
@@ -60,7 +63,7 @@ export default function Footer() {
 
       <div className="max-w-6xl mx-auto relative z-10">
         {/* Main footer grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-10 mb-10">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-10 mb-10">
           {/* Brand */}
           <div className="flex flex-col gap-4">
             <div className="flex items-center gap-3">
@@ -80,16 +83,51 @@ export default function Footer() {
           {/* Links */}
           <div className="flex flex-col gap-3">
             <div className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>روابط مهمة</div>
-            {links.map((link) => (
-              <a
-                key={link.label}
-                href={link.href}
-                className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer"
-                style={{ color: 'var(--lp-text-body)' }}
-              >
-                {link.label}
-              </a>
-            ))}
+            {links.map((link) =>
+              link.href.startsWith("/") ? (
+                <Link
+                  key={link.label}
+                  to={link.href}
+                  className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer"
+                  style={{ color: 'var(--lp-text-body)' }}
+                >
+                  {link.label}
+                </Link>
+              ) : (
+                <a
+                  key={link.label}
+                  href={link.href}
+                  className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer"
+                  style={{ color: 'var(--lp-text-body)' }}
+                >
+                  {link.label}
+                </a>
+              )
+            )}
+          </div>
+
+          {/* Contact */}
+          <div className="flex flex-col gap-3">
+            <div className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>تواصل معنا</div>
+            <a
+              href={`tel:${SITE_CONFIG.phone.replace(/\s/g, "")}`}
+              dir="ltr"
+              className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer text-right"
+              style={{ color: 'var(--lp-text-body)' }}
+            >
+              {SITE_CONFIG.phone}
+            </a>
+            <a
+              href={`mailto:${SITE_CONFIG.email}`}
+              dir="ltr"
+              className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer text-right"
+              style={{ color: 'var(--lp-text-body)' }}
+            >
+              {SITE_CONFIG.email}
+            </a>
+            <span className="text-sm" style={{ color: 'var(--lp-text-body)' }}>
+              {SITE_CONFIG.address}
+            </span>
           </div>
 
           {/* Social */}
