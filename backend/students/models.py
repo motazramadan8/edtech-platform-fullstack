@@ -138,3 +138,34 @@ class AdultLearner(models.Model):
 
     def __str__(self):
         return f'{self.first_name} {self.last_name} - {self.phone_number}'
+
+
+class ParentStudentLink(models.Model):
+    """Explicit parent ↔ school-student relationship.
+
+    Replaces the previous implicit matching of User.phone_number against
+    father_phone / mother_phone at query time. Back-filled from existing data by
+    migration 0002_parentstudentlink.
+    """
+    RELATION_CHOICES = [('FATHER', 'الأب'), ('MOTHER', 'الأم')]
+
+    parent = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name='child_links', verbose_name='ولي الأمر'
+    )
+    student = models.ForeignKey(
+        GeneralSecondaryStudent, on_delete=models.CASCADE,
+        related_name='parent_links', verbose_name='الطالب'
+    )
+    relation = models.CharField(max_length=10, choices=RELATION_CHOICES, verbose_name='صلة القرابة')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'ربط ولي أمر'
+        verbose_name_plural = 'روابط أولياء الأمور'
+        constraints = [
+            models.UniqueConstraint(fields=['parent', 'student', 'relation'], name='uniq_parent_student_relation'),
+        ]
+
+    def __str__(self):
+        return f'{self.parent} → {self.student} ({self.relation})'

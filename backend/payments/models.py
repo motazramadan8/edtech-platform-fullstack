@@ -19,8 +19,9 @@ class Enrollment(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
         related_name='enrollments', verbose_name='المستخدم'
     )
+    # PROTECT: a paid license must never disappear because a course was deleted.
     course = models.ForeignKey(
-        Course, on_delete=models.CASCADE,
+        Course, on_delete=models.PROTECT,
         related_name='enrollments', verbose_name='الكورس'
     )
     source = models.CharField(

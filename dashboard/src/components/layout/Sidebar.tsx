@@ -1,15 +1,17 @@
 import { NavLink, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, BookOpen, GraduationCap,
-  Users, BarChart3, Settings, LogOut, FileText, Receipt,
-} from "lucide-react";
+  Users, BarChart3, Settings, LogOut, FileText, Receipt, Library, ListChecks } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { logout } from "@/services/authSlice";
 import { useStaffLogoutMutation } from "@/services/authApi";
+import { BRAND } from "@client/brand";
 
 const nav = [
   { to: "/",          icon: LayoutDashboard, label: "Overview"          },
   { to: "/courses",   icon: BookOpen,         label: "Courses"           },
+  { to: "/library",   icon: Library,          label: "Content Library"   },
+  { to: "/question-bank", icon: ListChecks,   label: "Question Bank"     },
   { to: "/exams",     icon: FileText,         label: "Exams & Quizzes"   },
   { to: "/students",  icon: GraduationCap,    label: "Students"          },
   { to: "/orders",    icon: Receipt,          label: "Orders & Sales"    },
@@ -72,7 +74,7 @@ export function Sidebar() {
               fontWeight: 700, fontSize: 13,
               color: "#EDF2FA", letterSpacing: 0.3, lineHeight: 1.1,
             }}>
-              Captain English
+              {BRAND.name.primary} {BRAND.name.accent}
             </div>
             <div style={{ fontSize: 10, color: "#4A6480", marginTop: 2, letterSpacing: 0.5 }}>
               Admin Dashboard

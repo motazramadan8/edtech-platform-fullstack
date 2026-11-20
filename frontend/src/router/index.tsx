@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import LandingPage from "@/pages/landing/LandingPage";
+import LandingPage from "@client/Landing"; // client-specific marketing page (white-label)
 import Login from "@/pages/auth/Login";
 import Register from "@/pages/auth/Register";
 import PendingApproval from "@/pages/auth/PendingApproval";

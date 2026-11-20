@@ -1,0 +1,54 @@
+"""Shared identity helpers and permissions used by several apps."""
+from rest_framework.permissions import BasePermission
+
+PROFILE_ATTRS = {
+    'SCHOOL': 'student_profile',
+    'IG': 'ig_student_profile',
+    'ADULT': 'adult_learner_profile',
+}
+
+
+def student_profile(user):
+    """Return the user's student profile according to student_type (or None)."""
+    if not user or not getattr(user, 'is_authenticated', False):
+        return None
+    attr = PROFILE_ATTRS.get(user.student_type or '')
+    if attr:
+        profile = getattr(user, attr, None)
+        if profile is not None:
+            return profile
+    # Fallback for legacy rows whose student_type is inconsistent with the profile.
+    for attr in PROFILE_ATTRS.values():
+        profile = getattr(user, attr, None)
+        if profile is not None:
+            return profile
+    return None
+
+
+def is_approved_student(user):
+    profile = student_profile(user)
+    return bool(user and user.is_active and user.user_type == 'STUDENT' and profile and profile.is_approved)
+
+
+class IsApprovedStudentOrStaff(BasePermission):
+    """Server-side enforcement of the registration approval workflow.
+
+    Staff always pass. Students must have an approved profile. Parents and
+    unapproved students cannot access learning content or commerce.
+    """
+    message = 'حسابك قيد المراجعة. سيتم تفعيل الوصول بعد موافقة الإدارة.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not (user and user.is_authenticated):
+            return False
+        if user.is_staff:
+            return True
+        return is_approved_student(user)
+
+
+class IsParent(BasePermission):
+    message = 'مسموح لأولياء الأمور فقط.'
+
+    def has_permission(self, request, view):
+        return bool(request.user and request.user.is_authenticated and request.user.user_type == 'PARENT')

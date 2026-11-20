@@ -1,3 +1,137 @@
-from django.test import TestCase
+from unittest import mock
 
-# Create your tests here.
+from django.contrib.auth import get_user_model
+from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+
+from accounts.throttling import LoginPhoneThrottle
+from core.phone import mask_phone, normalize_phone
+from core.testing import STRONG_PASSWORD, BaseAPITest, Factory
+
+User = get_user_model()
+LOGIN = '/api/auth/login/'
+
+
+class PhoneNormalizationTests(BaseAPITest):
+    def test_normalize_variants(self):
+        for raw in ('01012345678', '+20 101 234 5678', '0020-101-234-5678', '201012345678', '٠١٠١٢٣٤٥٦٧٨'):
+            self.assertEqual(normalize_phone(raw), '01012345678', raw)
+
+    def test_mask_never_reveals_full_number(self):
+        self.assertEqual(mask_phone('01012345678'), '********678')
+
+
+class ParentLoginTests(BaseAPITest):
+    """BUSINESS REQUIREMENT: parent accounts log in with their phone number as password."""
+
+    def setUp(self):
+        super().setUp()
+        self.student = Factory.school_student(father_phone='01099887766')
+        self.parent = User.objects.get(phone_number='01099887766')
+
+    def test_parent_auto_created_with_phone_password_and_linked(self):
+        self.assertEqual(self.parent.user_type, 'PARENT')
+        self.assertTrue(self.parent.check_password('01099887766'))
+        self.assertTrue(self.parent.child_links.filter(student__user=self.student).exists())
+
+    def test_parent_can_login_with_phone_in_any_format(self):
+        for phone, password in (('01099887766', '01099887766'), ('+201099887766', '+20 109 988 7766'),
+                                ('٠١٠٩٩٨٨٧٧٦٦', '٠١٠٩٩٨٨٧٧٦٦')):
+            resp = self.client.post(LOGIN, {'phone_number': phone, 'password': password}, format='json')
+            self.assertEqual(resp.status_code, 200, (phone, resp.content))
+
+    def test_parent_dashboard_returns_linked_child_only(self):
+        Factory.school_student()  # unrelated student
+        resp = self.auth(self.parent).get('/api/parent/dashboard/')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(len(resp.data['students']), 1)
+        self.assertEqual(resp.data['students'][0]['student']['id'], self.student.student_profile.id)
+
+    def test_non_parent_cannot_use_parent_dashboard(self):
+        self.assertEqual(self.auth(self.student).get('/api/parent/dashboard/').status_code, 403)
+
+
+class LoginSecurityTests(BaseAPITest):
+    def test_unknown_phone_and_wrong_password_give_identical_errors(self):
+        user = Factory.school_student()
+        a = self.client.post(LOGIN, {'phone_number': '01000000999', 'password': 'x'}, format='json')
+        b = self.client.post(LOGIN, {'phone_number': user.phone_number, 'password': 'wrong'}, format='json')
+        self.assertEqual(a.status_code, 401)
+        self.assertEqual(b.status_code, 401)
+        self.assertEqual(a.data, b.data)
+
+    def test_login_is_throttled_per_phone(self):
+        user = Factory.school_student()
+        with mock.patch.object(LoginPhoneThrottle, 'THROTTLE_RATES', {'login_phone': '3/hour'}):
+            codes = [self.client.post(LOGIN, {'phone_number': user.phone_number, 'password': 'bad'},
+                                      format='json').status_code for _ in range(4)]
+        self.assertEqual(codes, [401, 401, 401, 429])
+
+    def test_security_log_does_not_contain_password_or_full_phone(self):
+        user = Factory.school_student()
+        with self.assertLogs('security', level='INFO') as logs:
+            self.client.post(LOGIN, {'phone_number': user.phone_number, 'password': 'secret-pw'}, format='json')
+        joined = '\n'.join(logs.output)
+        self.assertNotIn('secret-pw', joined)
+        self.assertNotIn(user.phone_number, joined)
+        self.assertIn('login_failed', joined)
+
+    def test_logout_revokes_refresh_token(self):
+        user = Factory.school_student()
+        tokens = self.client.post(LOGIN, {'phone_number': user.phone_number, 'password': STRONG_PASSWORD},
+                                  format='json').data
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {tokens["access"]}')
+        self.assertEqual(self.client.post('/api/auth/logout/', {'refresh': tokens['refresh']}).status_code, 200)
+        self.assertEqual(BlacklistedToken.objects.count(), 1)
+        self.client.credentials()
+        resp = self.client.post('/api/auth/token/refresh/', {'refresh': tokens['refresh']}, format='json')
+        self.assertEqual(resp.status_code, 401)
+
+    def test_refresh_rotation_blacklists_old_token(self):
+        user = Factory.school_student()
+        tokens = self.client.post(LOGIN, {'phone_number': user.phone_number, 'password': STRONG_PASSWORD},
+                                  format='json').data
+        first = self.client.post('/api/auth/token/refresh/', {'refresh': tokens['refresh']}, format='json')
+        self.assertEqual(first.status_code, 200)
+        self.assertIn('refresh', first.data)
+        again = self.client.post('/api/auth/token/refresh/', {'refresh': tokens['refresh']}, format='json')
+        self.assertEqual(again.status_code, 401)
+
+    def test_jwt_does_not_embed_phone_number(self):
+        import jwt
+        user = Factory.school_student()
+        tokens = self.client.post(LOGIN, {'phone_number': user.phone_number, 'password': STRONG_PASSWORD},
+                                  format='json').data
+        claims = jwt.decode(tokens['access'], options={'verify_signature': False})
+        self.assertNotIn('phone_number', claims)
+
+
+class StaffRBACTests(BaseAPITest):
+    def test_staff_without_role_is_denied(self):
+        staff = Factory.staff()
+        self.assertEqual(self.auth(staff).get('/api/dashboard/courses/').status_code, 403)
+
+    def test_role_grants_access(self):
+        staff = Factory.staff(roles=['Content Manager'])
+        self.assertEqual(self.auth(staff).get('/api/dashboard/courses/').status_code, 200)
+        self.assertEqual(self.client.get('/api/dashboard/orders/').status_code, 403)
+
+    def test_non_superuser_cannot_create_superuser_or_escalate(self):
+        admin = Factory.staff(roles=['Administrator'])
+        c = self.auth(admin)
+        resp = c.post('/api/dashboard/staff/', {'phone_number': Factory.phone(), 'password': STRONG_PASSWORD,
+                                                 'is_superuser': True}, format='json')
+        self.assertEqual(resp.status_code, 403)
+        resp = c.patch(f'/api/dashboard/staff/{admin.pk}/', {'is_superuser': True}, format='json')
+        self.assertEqual(resp.status_code, 403)
+        admin.refresh_from_db()
+        self.assertFalse(admin.is_superuser)
+
+    def test_superuser_can_create_staff_without_password(self):
+        root = Factory.staff(superuser=True)
+        resp = self.auth(root).post('/api/dashboard/staff/', {'phone_number': Factory.phone(),
+                                                              'roles': ['Teacher']}, format='json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(resp.data['roles'], ['Teacher'])
+
+    def test_students_cannot_reach_dashboard(self):
+        self.assertEqual(self.auth(Factory.school_student()).get('/api/dashboard/stats/').status_code, 403)

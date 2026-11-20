@@ -309,7 +309,7 @@ function ScoreRing({ pct, size = 56 }: { pct: number; size?: number }) {
 // ── Question Review ───────────────────────────────────────────────────────────
 
 function QuestionReview({ qa, idx }: { qa: AttemptAnswerRecord; idx: number }) {
-  const isRewrite = qa.type === 'REWRITE'
+  const isRewrite = (qa.type === 'REWRITE' || qa.type === 'SHORT_ANSWER')
   const statusIcon = isRewrite
     ? <MinusCircle className="w-4 h-4 text-muted-foreground flex-shrink-0" />
     : qa.is_correct
@@ -334,7 +334,7 @@ function QuestionReview({ qa, idx }: { qa: AttemptAnswerRecord; idx: number }) {
       </div>
 
       {/* CHOICES / TRUE_FALSE / MULTI_CHOICES */}
-      {qa.type !== 'REWRITE' && qa.choices.length > 0 && (
+      {qa.type !== 'REWRITE' && qa.type !== 'SHORT_ANSWER' && qa.choices.length > 0 && (
         <div className="space-y-1.5 pr-6">
           {qa.choices.map((choice) => {
             const isSelected = qa.selected_ids.includes(choice.id)
@@ -364,7 +364,7 @@ function QuestionReview({ qa, idx }: { qa: AttemptAnswerRecord; idx: number }) {
       )}
 
       {/* REWRITE */}
-      {qa.type === 'REWRITE' && (
+      {(qa.type === 'REWRITE' || qa.type === 'SHORT_ANSWER') && (
         <div className="pr-6 space-y-1">
           <p className="text-[10px] text-muted-foreground">إجابة الطالب (تحتاج مراجعة يدوية):</p>
           <p className="text-xs text-foreground bg-accent/60 px-3 py-2 rounded-lg min-h-[36px]">

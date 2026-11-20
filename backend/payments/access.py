@@ -5,27 +5,27 @@ from .models import Enrollment
 
 
 def has_course_access(user, course):
-    """Return True if `user` may view the paid content of `course`.
+    """Return True if `user` holds a license for the paid content of `course`.
 
-    `course` may be a Course instance or a course id/pk.
-    Access is granted to staff, for free courses (price <= 0), or when the
-    user holds an Enrollment (license) for the course.
+    `course` may be a Course instance or a course id/pk. Access is granted to
+    staff, for free courses (price <= 0), or when the user holds an Enrollment.
+    Approval of the student account is enforced separately
+    (accounts.access.IsApprovedStudentOrStaff) and course visibility by audience.
     """
     if not (user and user.is_authenticated):
         return False
     if user.is_staff:
         return True
-
     if isinstance(course, Course):
         course_obj = course
     else:
-        course_obj = Course.objects.filter(pk=course).only('id', 'price').first()
+        course_obj = Course.objects.filter(pk=course).only('id', 'price', 'is_active').first()
         if course_obj is None:
             return False
-
+    if not course_obj.is_active:
+        return Enrollment.objects.filter(user=user, course=course_obj).exists()
     if course_obj.is_free:
         return True
-
     return Enrollment.objects.filter(user=user, course=course_obj).exists()
 
 

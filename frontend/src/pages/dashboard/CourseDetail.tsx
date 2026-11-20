@@ -3,11 +3,11 @@ import {
   BookOpen, Video, ClipboardList,
   Layers, ArrowRight, Play, Lock, CheckCircle2,
 } from 'lucide-react'
-import { useGetCourseQuery, useGetCourseModulesQuery } from '@/services/coursesApi'
+import { useGetCourseQuery, useGetCourseModulesQuery, useGetCourseTreeQuery } from '@/services/coursesApi'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { PurchasePanel } from '@/components/dashboard/PurchasePanel'
 import { mediaUrl, formatPrice } from '@/lib/format'
-import type { CourseModule, CourseModuleSummary } from '@/types/api'
+import type { CourseModule, CourseModuleSummary, TreeNode } from '@/types/api'
 
 const CARD_GRADIENTS = [
   'from-atlantic to-chosen-blue',
@@ -178,6 +178,10 @@ export default function CourseDetail() {
   const { data: modules, isLoading: modulesLoading } = useGetCourseModulesQuery(id, {
     skip: !course || !hasAccess,
   })
+
+  // Items placed directly at the course root (not inside a module) — new content-tree capability.
+  const { data: courseTree } = useGetCourseTreeQuery(id, { skip: !course || !hasAccess })
+  const rootItems = (courseTree?.items ?? []).filter((n) => n.kind !== 'module')
 
   const thumbnailSrc = mediaUrl(course?.thumbnail)
   const locked = course ? !course.has_access && !course.is_free : false
@@ -362,10 +366,40 @@ export default function CourseDetail() {
                   ))}
                 </div>
               )}
+
+              {rootItems.length > 0 && (
+                <div className="mt-6 rounded-2xl border border-border bg-card divide-y divide-border">
+                  {rootItems.map((node) => (
+                    <RootItemRow key={node.placement_id} node={node} courseId={id} />
+                  ))}
+                </div>
+              )}
             </>
           )}
         </>
       )}
     </DashboardLayout>
+  )
+}
+
+const ROOT_ITEM_META: Record<string, { path: string; label: string; Icon: typeof Video }> = {
+  lecture: { path: 'lectures', label: 'محاضرة', Icon: Video },
+  document: { path: 'documents', label: 'مستند', Icon: BookOpen },
+  assessment: { path: 'assessments', label: 'اختبار', Icon: ClipboardList },
+}
+
+function RootItemRow({ node, courseId }: { node: TreeNode; courseId: number }) {
+  const meta = ROOT_ITEM_META[node.kind]
+  if (!meta) return null
+  const { Icon } = meta
+  return (
+    <Link
+      to={`/courses/${courseId}/${meta.path}/${node.item.id}`}
+      className="flex items-center gap-3 px-5 py-3 hover:bg-accent/40 transition-colors duration-150"
+    >
+      <Icon className="w-4 h-4 text-astral shrink-0" />
+      <span className="flex-1 text-sm font-medium text-foreground truncate">{node.item.title}</span>
+      <span className="text-xs text-muted-foreground">{meta.label}</span>
+    </Link>
   )
 }

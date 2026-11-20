@@ -28,6 +28,7 @@ services:
     env_file:
       - ./backend/.env
     environment:
+      DEBUG: "True"
       # Overrides the SQLite defaults in settings.py to use the pgdb service.
       DB_ENGINE: django.db.backends.postgresql
       DB_NAME: captain_english
@@ -48,6 +49,7 @@ services:
       - "5173:5173"
     volumes:
       - ./frontend/:/app
+      - ./clients/:/clients
       - /app/node_modules
     environment:
       CHOKIDAR_USEPOLLING: "true"
@@ -63,6 +65,7 @@ services:
       - "5174:5174"
     volumes:
       - ./dashboard/:/app
+      - ./clients/:/clients
       - /app/node_modules
     environment:
       CHOKIDAR_USEPOLLING: "true"

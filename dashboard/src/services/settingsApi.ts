@@ -19,6 +19,7 @@ export interface StaffUser {
   is_active: boolean;
   date_joined: string;
   password?: string;
+  roles?: string[];
 }
 
 export const settingsApi = baseApi.injectEndpoints({

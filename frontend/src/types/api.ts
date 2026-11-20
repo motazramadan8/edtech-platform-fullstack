@@ -69,7 +69,10 @@ export interface ApiValidationError {
 // ── Courses API ────────────────────────────────────────────────────────────────
 
 export type AssessmentType = 'EXAM' | 'QUIZ'
-export type QuestionType = 'CHOICES' | 'REWRITE' | 'TRUE_FALSE' | 'MULTI_CHOICES'
+/** Mirrors backend/courses/question_types.py (single source of truth). */
+export type QuestionType = 'MCQ' | 'MULTI_SELECT' | 'TRUE_FALSE' | 'SHORT_ANSWER'
+/** Pre-2026 values that may still appear inside historical attempt snapshots. */
+export type LegacyQuestionType = 'CHOICES' | 'MULTI_CHOICES' | 'REWRITE'
 
 export interface EducationSystemRef {
   id: number
@@ -80,8 +83,9 @@ export interface EducationSystemRef {
 export interface QuestionChoice {
   id: number
   text: string
-  is_correct: boolean
   order: number
+  /** Never sent by the API before submission; filled from the server review afterwards. */
+  is_correct?: boolean
 }
 
 export interface Question {
@@ -91,7 +95,12 @@ export interface Question {
   image: string | null
   order: number
   max_selections: number | null
+  marks: string
+  expected_time_seconds: number | null
   choices: QuestionChoice[]
+  /** client-side, after submission: server verdict for this question */
+  result?: boolean | null
+  marks_awarded?: string
 }
 
 export interface AssessmentList {
@@ -102,6 +111,7 @@ export interface AssessmentList {
   time_limit: number | null
   order: number
   question_count: number
+  total_marks: string
 }
 
 export interface Assessment extends AssessmentList {
@@ -109,13 +119,27 @@ export interface Assessment extends AssessmentList {
   questions: Question[]
 }
 
+export type VideoSource = 'NONE' | 'UPLOAD' | 'EXTERNAL'
+export type VideoProvider = '' | 'YOUTUBE' | 'VIMEO' | 'OTHER'
+
+export interface LectureVideo {
+  source: VideoSource
+  provider: VideoProvider
+  external_id: string
+  /** external URL, or a short-lived signed URL for uploaded videos; null without access */
+  url: string | null
+}
+
 export interface Lecture {
   id: number
   title: string
   description: string
+  thumbnail: string | null
+  video: LectureVideo
   video_url: string
   video_file: string | null
   duration: number | null
+  duration_seconds: number | null
   order: number
 }
 
@@ -123,7 +147,9 @@ export interface Document {
   id: number
   title: string
   description: string
-  file: string
+  file: string | null
+  file_size: number | null
+  content_type: string
   order: number
 }
 
@@ -140,6 +166,24 @@ export interface CourseModule {
   documents: Document[]
   assessments: AssessmentList[]
   children: CourseModule[]
+  items: TreeNode[]
+}
+
+export type TreeNodeKind = 'module' | 'lecture' | 'document' | 'assessment'
+
+export interface TreeNode {
+  placement_id: number
+  kind: TreeNodeKind
+  order: number
+  item: { id: number; title: string; description?: string; image?: string | null } & Partial<Lecture> &
+    Partial<Document> & Partial<AssessmentList>
+  children: TreeNode[]
+}
+
+export interface CourseTree {
+  course_id: number
+  has_access: boolean
+  items: TreeNode[]
 }
 
 export interface CourseModuleSummary {
@@ -170,6 +214,8 @@ export interface CourseList {
   order: number
   module_count: number
   top_module_count: number
+  lecture_count: number
+  audiences: { education_system: number; education_system_name: string; academic_grade: string }[]
   modules_preview: { id: number; title: string }[]
   created_at: string
 }
@@ -268,7 +314,9 @@ export interface ParentCourseProgress {
 export interface AttemptAnswerRecord {
   id: number
   text: string
-  type: 'CHOICES' | 'REWRITE' | 'TRUE_FALSE' | 'MULTI_CHOICES'
+  type: QuestionType | LegacyQuestionType
+  marks?: string
+  marks_awarded?: string
   selected_ids: number[]
   text_answer: string
   correct_ids: number[]
@@ -276,12 +324,26 @@ export interface AttemptAnswerRecord {
   choices: { id: number; text: string }[]
 }
 
+export interface AttemptReviewItem {
+  question_id: number
+  is_correct: boolean | null
+  marks: string
+  marks_awarded: string
+  selected_ids: number[]
+  /** null when the assessment does not reveal answers */
+  correct_choice_ids: number[] | null
+}
+
 export interface AssessmentAttemptResult {
   id: number
   score: number
   total_scoreable: number
   score_pct: number
+  marks_awarded: string
+  gradable_marks: string
+  total_marks: string
   submitted_at: string
+  review: AttemptReviewItem[]
 }
 
 export interface ParentAssessmentScore {
@@ -292,6 +354,8 @@ export interface ParentAssessmentScore {
   score: number
   total_scoreable: number
   score_pct: number
+  marks_awarded?: string | null
+  total_marks?: string | null
   duration_seconds: number
   submitted_at: string
   answers: AttemptAnswerRecord[]

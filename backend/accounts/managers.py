@@ -1,11 +1,13 @@
 from django.contrib.auth.models import BaseUserManager
 
+from core.phone import normalize_phone
+
 
 class UserManager(BaseUserManager):
     def create_user(self, phone_number, password=None, **extra_fields):
         if not phone_number:
             raise ValueError('رقم الهاتف مطلوب')
-        user = self.model(phone_number=phone_number, **extra_fields)
+        user = self.model(phone_number=normalize_phone(phone_number), **extra_fields)
         user.set_password(password)
         user.save(using=self._db)
         return user
@@ -22,3 +24,6 @@ class UserManager(BaseUserManager):
             raise ValueError('المشرف يجب أن يكون is_superuser=True')
 
         return self.create_user(phone_number, password, **extra_fields)
+
+    def get_by_natural_key(self, username):
+        return self.get(**{self.model.USERNAME_FIELD: normalize_phone(username)})

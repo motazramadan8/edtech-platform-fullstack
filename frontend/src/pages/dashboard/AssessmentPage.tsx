@@ -6,7 +6,9 @@ import {
 } from "lucide-react";
 import { useGetAssessmentDirectQuery, useGetCourseQuery, useSubmitAssessmentMutation } from "@/services/coursesApi";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
+import type { AssessmentAttemptResult } from "@/types/api";
 import type { Question } from "@/types/api";
+import { isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -25,38 +27,6 @@ interface Answer {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
-
-function isQuestionAnswered(q: Question, answer: Answer | undefined): boolean {
-  if (!answer) return false;
-  if (q.question_type === "REWRITE") return answer.text.trim() !== "";
-  return answer.selectedIds.length > 0;
-}
-
-function scoreQuestion(q: Question, answer: Answer | undefined): boolean | null {
-  if (!answer) return null;
-  if (q.question_type === "REWRITE") return null;
-  if (q.question_type === "CHOICES" || q.question_type === "TRUE_FALSE") {
-    const correct = q.choices.find((c) => c.is_correct);
-    return correct?.id === answer.selectedIds[0];
-  }
-  if (q.question_type === "MULTI_CHOICES") {
-    const correctIds = new Set(q.choices.filter((c) => c.is_correct).map((c) => c.id));
-    const selected = new Set(answer.selectedIds);
-    return correctIds.size === selected.size && [...selected].every((id) => correctIds.has(id));
-  }
-  return null;
-}
-
-function computeScore(questions: Question[], answers: Record<number, Answer>) {
-  let correct = 0;
-  let total = 0;
-  for (const q of questions) {
-    if (q.question_type === "REWRITE") continue;
-    total++;
-    if (scoreQuestion(q, answers[q.id]) === true) correct++;
-  }
-  return { correct, total };
-}
 
 // ── Timer ─────────────────────────────────────────────────────────────────────
 
@@ -250,7 +220,7 @@ function QuestionCard({
   onChange: (a: Answer) => void;
   onMark: () => void;
 }) {
-  const isCorrect = submitted ? scoreQuestion(question, answer) : null;
+  const isCorrect = submitted ? scoreQuestion(question) : null;
   const hasAnswer = isQuestionAnswered(question, answer);
 
   return (
@@ -297,7 +267,12 @@ function QuestionCard({
           <p className="text-sm font-semibold text-foreground leading-relaxed">
             {question.text}
           </p>
-          {question.question_type === "MULTI_CHOICES" && (
+          <p className="text-xs font-semibold text-gold mt-1">
+            {submitted && question.marks_awarded !== undefined
+              ? `${Number(question.marks_awarded)} / ${Number(question.marks)} درجة`
+              : `${Number(question.marks)} درجة`}
+          </p>
+          {question.question_type === "MULTI_SELECT" && (
             <p className="text-xs text-muted-foreground mt-1">
               اختر {question.max_selections ? `حتى ${question.max_selections}` : "أكثر من إجابة"}
             </p>
@@ -331,8 +306,8 @@ function QuestionCard({
         </div>
       )}
 
-      {/* CHOICES / TRUE_FALSE */}
-      {(question.question_type === "CHOICES" || question.question_type === "TRUE_FALSE") && (
+      {/* MCQ / TRUE_FALSE */}
+      {(question.question_type === "MCQ" || question.question_type === "TRUE_FALSE") && (
         <div className="space-y-2">
           {question.choices.map((choice) => {
             const sel = answer?.selectedIds.includes(choice.id) ?? false;
@@ -342,8 +317,8 @@ function QuestionCard({
                 id={choice.id}
                 text={choice.text}
                 selected={sel}
-                correct={submitted && choice.is_correct}
-                wrong={submitted && sel && !choice.is_correct}
+                correct={submitted && choice.is_correct === true}
+                wrong={submitted && sel && (choice.is_correct === false || (choice.is_correct === undefined && isCorrect === false))}
                 disabled={submitted}
                 onSelect={() => onChange({ selectedIds: [choice.id], text: "" })}
               />
@@ -352,13 +327,13 @@ function QuestionCard({
         </div>
       )}
 
-      {/* MULTI_CHOICES */}
-      {question.question_type === "MULTI_CHOICES" && (
+      {/* MULTI_SELECT */}
+      {question.question_type === "MULTI_SELECT" && (
         <div className="space-y-2">
           {question.choices.map((choice) => {
             const sel = answer?.selectedIds.includes(choice.id) ?? false;
-            const showCorrect = submitted && choice.is_correct;
-            const showWrong = submitted && sel && !choice.is_correct;
+            const showCorrect = submitted && choice.is_correct === true;
+            const showWrong = submitted && sel && (choice.is_correct === false || (choice.is_correct === undefined && isCorrect === false));
             const maxReached =
               !submitted &&
               !sel &&
@@ -408,8 +383,8 @@ function QuestionCard({
         </div>
       )}
 
-      {/* REWRITE */}
-      {question.question_type === "REWRITE" && (
+      {/* SHORT_ANSWER */}
+      {question.question_type === "SHORT_ANSWER" && (
         <div className="space-y-2">
           <textarea
             disabled={submitted}
@@ -581,6 +556,9 @@ export default function AssessmentPage() {
   const [currentIdx, setCurrentIdx] = useState(0);
   const [submitError, setSubmitError] = useState<number[] | null>(null);
   const [startTime, setStartTime] = useState<number>(0);
+  const [result, setResult] = useState<AssessmentAttemptResult | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const timeLimitSeconds = assessment?.time_limit ? assessment.time_limit * 60 : null;
   const { left: timeLeft, fmt: timerFmt, expired } = useTimer(
@@ -588,17 +566,27 @@ export default function AssessmentPage() {
     phase === "active",
   );
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = useCallback(async () => {
+    if (submitting) return;
     setSubmitError(null);
-    setPhase("submitted");
-    // Save to backend (fire-and-forget — UI already shows client-side results)
+    setServerError(null);
+    setSubmitting(true);
     const duration = Math.round((Date.now() - startTime) / 1000);
     const payload: Record<number, { selected_choice_ids: number[]; text_answer: string }> = {};
     for (const [qid, ans] of Object.entries(answers)) {
       payload[Number(qid)] = { selected_choice_ids: ans.selectedIds, text_answer: ans.text };
     }
-    submitAssessment({ courseId: cId, assessmentId: aId, duration_seconds: duration, answers: payload });
-  }, [startTime, answers, submitAssessment, cId, aId]);
+    try {
+      // The server grades and returns the review; nothing is graded in the browser.
+      const res = await submitAssessment({ courseId: cId, assessmentId: aId, duration_seconds: duration, answers: payload }).unwrap();
+      setResult(res);
+      setPhase("submitted");
+    } catch {
+      setServerError("تعذر إرسال الإجابات. تحقق من الاتصال ثم حاول مرة أخرى.");
+    } finally {
+      setSubmitting(false);
+    }
+  }, [submitting, startTime, answers, submitAssessment, cId, aId]);
 
   // Timer expiry force-submits regardless of completion
   useEffect(() => {
@@ -615,6 +603,7 @@ export default function AssessmentPage() {
   }
 
   function handleRetry() {
+    setResult(null);
     setPhase("start");
     setAnswers({});
     setMarked({});
@@ -672,9 +661,10 @@ export default function AssessmentPage() {
     );
   }
 
-  const questions = assessment.questions ?? [];
-  const { correct, total } = computeScore(questions, answers);
-  const rewriteCount = questions.filter((q) => q.question_type === "REWRITE").length;
+  const questions = withReview(assessment.questions ?? [], result);
+  const correct = result?.score ?? 0;
+  const total = result?.total_scoreable ?? 0;
+  const rewriteCount = questions.filter((q) => q.question_type === "SHORT_ANSWER").length;
   const answeredCount = questions.filter((q) => isQuestionAnswered(q, answers[q.id])).length;
   const isExam = assessment.assessment_type === "EXAM";
   const currentQuestion = questions[currentIdx];
@@ -710,6 +700,14 @@ export default function AssessmentPage() {
       {/* RESULTS */}
       {phase === "submitted" && (
         <>
+          {result && (
+            <p className="text-center text-sm font-bold text-foreground mb-4">
+              الدرجة: {Number(result.marks_awarded)} / {Number(result.gradable_marks)}
+              {Number(result.total_marks) !== Number(result.gradable_marks) && (
+                <span className="text-muted-foreground font-normal"> (من إجمالي {Number(result.total_marks)} — الأسئلة المقالية تُصحح يدوياً)</span>
+              )}
+            </p>
+          )}
           <ResultsScreen
             correct={correct}
             total={total}
@@ -738,6 +736,11 @@ export default function AssessmentPage() {
       )}
 
       {/* ACTIVE */}
+      {phase === "active" && (serverError || submitting) && (
+        <div className={`mb-4 rounded-xl p-3 text-sm ${serverError ? "bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400" : "bg-accent text-muted-foreground"}`}>
+          {serverError ?? "جارٍ تصحيح الإجابات..."}
+        </div>
+      )}
       {phase === "active" && (
         <div className="flex gap-5 items-start">
 

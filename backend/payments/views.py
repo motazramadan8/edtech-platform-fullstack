@@ -3,7 +3,7 @@ from decimal import Decimal
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from accounts.access import IsApprovedStudentOrStaff
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -22,7 +22,7 @@ def get_or_create_cart(user):
 
 class CartView(APIView):
     """GET the current user's cart."""
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsApprovedStudentOrStaff]
 
     def get(self, request):
         cart = get_or_create_cart(request.user)
@@ -30,7 +30,7 @@ class CartView(APIView):
 
 
 class AddToCartView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsApprovedStudentOrStaff]
 
     def post(self, request):
         course_id = request.data.get('course_id')
@@ -60,7 +60,7 @@ class AddToCartView(APIView):
 
 
 class RemoveCartItemView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsApprovedStudentOrStaff]
 
     def delete(self, request, course_id):
         cart = get_or_create_cart(request.user)
@@ -70,7 +70,7 @@ class RemoveCartItemView(APIView):
 
 
 class ClearCartView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsApprovedStudentOrStaff]
 
     def post(self, request):
         cart = get_or_create_cart(request.user)
@@ -86,7 +86,7 @@ class CheckoutView(APIView):
     is created as PENDING and the team grants the license (marks it paid) from
     the Django admin, which unlocks the course content for the student.
     """
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsApprovedStudentOrStaff]
 
     @transaction.atomic
     def post(self, request):
@@ -137,7 +137,7 @@ class CheckoutView(APIView):
 
 
 class OrderListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsApprovedStudentOrStaff]
 
     def get(self, request):
         orders = (
@@ -149,7 +149,7 @@ class OrderListView(APIView):
 
 
 class OrderDetailView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsApprovedStudentOrStaff]
 
     def get(self, request, pk):
         order = get_object_or_404(
@@ -159,7 +159,7 @@ class OrderDetailView(APIView):
 
 
 class EnrollmentListView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsApprovedStudentOrStaff]
 
     def get(self, request):
         enrollments = (

@@ -1,20 +1,62 @@
+"""LMS content domain.
+
+Two distinct concepts (see docs/CONTENT_LIBRARY_ARCHITECTURE.md):
+
+* **Library entities** — reusable, shared, always-latest content:
+  `CourseModule` (a.k.a. Module/folder), `Lecture`, `Document`, `Assessment`,
+  `Question` (+ `QuestionChoice`, `QuestionTopic`).
+* **Structure** — where library entities appear:
+  `ContentPlacement` places an entity either at a course's root or inside a
+  library module. Module contents are shared: every course that places a module
+  sees the module's (live) children.
+
+Legacy columns (`CourseModule.course/parent/order`, `Lecture.module`, …,
+`Question.assessment/order`, `Course.education_systems`) are kept, nullable and
+read-only for rollback safety. New code never relies on them.
+"""
+from decimal import Decimal
+
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
+from django.db.models import Q
+from django.utils import timezone
+
+from media_access.storage import public_storage
 from settings_app.models import EducationSystem, EnglishLevel
-from .choices import ASSESSMENT_TYPE_CHOICES, QUESTION_TYPE_CHOICES
+from students.choices import ACADEMIC_GRADE_CHOICES
+from .choices import (
+    ASSESSMENT_TYPE_CHOICES, DIFFICULTY_CHOICES, METADATA_STATUS_CHOICES, QUESTION_TYPE_CHOICES,
+    REVEAL_ANSWERS_CHOICES, VIDEO_PROVIDER_CHOICES, VIDEO_SOURCE_CHOICES,
+)
+
+
+class LibraryEntityMixin(models.Model):
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='+', verbose_name='أنشئ بواسطة'
+    )
+    created_at = models.DateTimeField(default=timezone.now, verbose_name='تاريخ الإنشاء')
+    updated_at = models.DateTimeField(auto_now=True, verbose_name='آخر تحديث')
+
+    class Meta:
+        abstract = True
 
 
 class Course(models.Model):
     title = models.CharField(max_length=200, verbose_name='عنوان الكورس')
     description = models.TextField(blank=True, verbose_name='وصف الكورس')
-    thumbnail = models.ImageField(upload_to='courses/thumbnails/', blank=True, null=True, verbose_name='صورة الكورس')
+    thumbnail = models.ImageField(upload_to='courses/thumbnails/', storage=public_storage,
+                                  blank=True, null=True, verbose_name='صورة الكورس')
     price = models.DecimalField(
-        max_digits=8, decimal_places=2, default=0,
-        verbose_name='السعر (جنيه)',
+        max_digits=8, decimal_places=2, default=0, validators=[MinValueValidator(0)],
+        verbose_name='السعر',
         help_text='اترك السعر 0 لجعل الكورس مجانياً ومتاحاً للجميع.'
     )
+    # DEPRECATED (kept for rollback): audience is CourseAudience. Do not read in new code.
     education_systems = models.ManyToManyField(
-        EducationSystem, blank=True, related_name='courses', verbose_name='الأنظمة التعليمية'
+        EducationSystem, blank=True, related_name='courses', verbose_name='الأنظمة التعليمية (قديم)'
     )
     is_for_all_systems = models.BooleanField(
         default=False,
@@ -27,6 +69,10 @@ class Course(models.Model):
     )
     is_active = models.BooleanField(default=True, verbose_name='نشط')
     order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='+', verbose_name='أنشئ بواسطة'
+    )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='تاريخ الإنشاء')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='آخر تحديث')
 
@@ -34,6 +80,10 @@ class Course(models.Model):
         verbose_name = 'كورس'
         verbose_name_plural = 'الكورسات'
         ordering = ['order', 'title']
+        permissions = [
+            ('manage_all_content', 'Can edit any library content regardless of author'),
+            ('publish_course', 'Can activate/deactivate courses'),
+        ]
 
     def __str__(self):
         return self.title
@@ -43,115 +93,184 @@ class Course(models.Model):
         return self.price is None or self.price <= 0
 
 
-class CourseModule(models.Model):
-    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='modules', verbose_name='الكورس')
+class CourseAudience(models.Model):
+    """An exact valid (education system, academic grade) target of a course.
+
+    `academic_grade == ''` means "all grades of this education system".
+    Using explicit rows (instead of two independent multi-selects) avoids
+    generating invalid system×grade combinations.
+    """
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='audiences', verbose_name='الكورس')
+    education_system = models.ForeignKey(EducationSystem, on_delete=models.PROTECT, related_name='+',
+                                         verbose_name='النظام التعليمي')
+    academic_grade = models.CharField(max_length=2, blank=True, default='', choices=ACADEMIC_GRADE_CHOICES,
+                                      verbose_name='الصف الدراسي')
+
+    class Meta:
+        verbose_name = 'جمهور الكورس'
+        verbose_name_plural = 'جمهور الكورسات'
+        constraints = [
+            models.UniqueConstraint(fields=['course', 'education_system', 'academic_grade'],
+                                    name='uniq_course_audience'),
+        ]
+
+    def __str__(self):
+        return f'{self.course} → {self.education_system} / {self.academic_grade or "الكل"}'
+
+
+class CourseModule(LibraryEntityMixin):
+    """Library Module (folder). Its children are ContentPlacements with parent_module=self."""
+    # DEPRECATED legacy structure columns (pre-library). Kept for rollback; not used.
+    course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='modules', verbose_name='الكورس (قديم)')
     parent = models.ForeignKey(
-        'self', on_delete=models.CASCADE, null=True, blank=True,
-        related_name='children', verbose_name='الوحدة الأم',
-        help_text='اتركه فارغاً للوحدات الرئيسية. اختر وحدة أم لإنشاء وحدة فرعية.'
+        'self', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='children', verbose_name='الوحدة الأم (قديم)',
     )
     title = models.CharField(max_length=200, verbose_name='عنوان الوحدة')
     description = models.TextField(blank=True, verbose_name='وصف الوحدة')
-    image = models.ImageField(upload_to='courses/modules/', blank=True, null=True, verbose_name='صورة الوحدة')
-    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')
+    image = models.ImageField(upload_to='courses/modules/', storage=public_storage,
+                              blank=True, null=True, verbose_name='صورة الوحدة')
+    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب (قديم)')
     is_active = models.BooleanField(default=True, verbose_name='نشط')
 
     class Meta:
         verbose_name = 'وحدة'
         verbose_name_plural = 'الوحدات'
-        ordering = ['order', 'title']
+        ordering = ['title']
 
     def __str__(self):
-        if self.parent:
-            return f'{self.parent} ← {self.title}'
-        return f'{self.course.title} — {self.title}'
+        return self.title
 
 
-class Lecture(models.Model):
-    module = models.ForeignKey(CourseModule, on_delete=models.CASCADE, related_name='lectures', verbose_name='الوحدة')
+class Lecture(LibraryEntityMixin):
+    module = models.ForeignKey(CourseModule, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='lectures', verbose_name='الوحدة (قديم)')
     title = models.CharField(max_length=200, verbose_name='عنوان المحاضرة')
     description = models.TextField(blank=True, verbose_name='وصف المحاضرة')
+    thumbnail = models.ImageField(upload_to='courses/lecture_thumbnails/', storage=public_storage,
+                                  blank=True, null=True, verbose_name='صورة المحاضرة')
+    # Explicit video source — exactly one of external URL / uploaded file is used.
+    video_source = models.CharField(max_length=10, choices=VIDEO_SOURCE_CHOICES, default='NONE',
+                                    verbose_name='مصدر الفيديو')
+    video_provider = models.CharField(max_length=10, choices=VIDEO_PROVIDER_CHOICES, blank=True, default='',
+                                      verbose_name='مزود الفيديو')
+    external_video_id = models.CharField(max_length=64, blank=True, default='', verbose_name='معرف الفيديو الخارجي')
     video_url = models.URLField(blank=True, verbose_name='رابط الفيديو')
     video_file = models.FileField(upload_to='courses/lectures/', blank=True, null=True, verbose_name='ملف الفيديو')
     duration = models.PositiveIntegerField(null=True, blank=True, verbose_name='المدة (بالدقائق)')
-    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')
+    # Extracted asynchronously (courses.tasks.extract_video_metadata)
+    duration_seconds = models.PositiveIntegerField(null=True, blank=True, verbose_name='المدة (ثانية)')
+    video_width = models.PositiveIntegerField(null=True, blank=True)
+    video_height = models.PositiveIntegerField(null=True, blank=True)
+    video_size_bytes = models.PositiveBigIntegerField(null=True, blank=True)
+    metadata_status = models.CharField(max_length=10, choices=METADATA_STATUS_CHOICES, default='NA')
+    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب (قديم)')
     is_active = models.BooleanField(default=True, verbose_name='نشط')
 
     class Meta:
         verbose_name = 'محاضرة'
         verbose_name_plural = 'المحاضرات'
-        ordering = ['order', 'title']
+        ordering = ['title']
 
     def __str__(self):
-        return f'{self.module.title} — {self.title}'
+        return self.title
+
+    def clean(self):
+        from .video import validate_video_source
+        validate_video_source(self)
 
 
-class Document(models.Model):
-    module = models.ForeignKey(CourseModule, on_delete=models.CASCADE, related_name='documents', verbose_name='الوحدة')
+class Document(LibraryEntityMixin):
+    module = models.ForeignKey(CourseModule, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='documents', verbose_name='الوحدة (قديم)')
     title = models.CharField(max_length=200, verbose_name='عنوان المستند')
     file = models.FileField(upload_to='courses/documents/', verbose_name='ملف المستند')
+    file_size = models.PositiveBigIntegerField(null=True, blank=True, verbose_name='حجم الملف')
+    content_type = models.CharField(max_length=100, blank=True, default='', verbose_name='نوع الملف')
     description = models.TextField(blank=True, verbose_name='وصف المستند')
-    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')
+    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب (قديم)')
     is_active = models.BooleanField(default=True, verbose_name='نشط')
 
     class Meta:
         verbose_name = 'مستند'
         verbose_name_plural = 'المستندات'
-        ordering = ['order', 'title']
+        ordering = ['title']
 
     def __str__(self):
-        return f'{self.module.title} — {self.title}'
+        return self.title
 
 
-class Assessment(models.Model):
-    module = models.ForeignKey(CourseModule, on_delete=models.CASCADE, related_name='assessments', verbose_name='الوحدة')
+class Assessment(LibraryEntityMixin):
+    module = models.ForeignKey(CourseModule, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='assessments', verbose_name='الوحدة (قديم)')
     title = models.CharField(max_length=200, verbose_name='عنوان التقييم')
     description = models.TextField(blank=True, verbose_name='وصف التقييم')
-    assessment_type = models.CharField(
-        max_length=10, choices=ASSESSMENT_TYPE_CHOICES, verbose_name='نوع التقييم'
-    )
+    assessment_type = models.CharField(max_length=10, choices=ASSESSMENT_TYPE_CHOICES, verbose_name='نوع التقييم')
     time_limit = models.PositiveIntegerField(null=True, blank=True, verbose_name='الوقت المحدد (بالدقائق)')
-    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')
+    reveal_answers = models.CharField(max_length=15, choices=REVEAL_ANSWERS_CHOICES, default='AFTER_SUBMIT',
+                                      verbose_name='إظهار الإجابات الصحيحة')
+    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب (قديم)')
     is_active = models.BooleanField(default=True, verbose_name='نشط')
+    questions = models.ManyToManyField('Question', through='AssessmentQuestion', related_name='assessments',
+                                            blank=True)
 
     class Meta:
         verbose_name = 'تقييم'
         verbose_name_plural = 'التقييمات'
-        ordering = ['order', 'title']
+        ordering = ['title']
 
     def __str__(self):
-        return f'{self.module.title} — {self.title} ({self.get_assessment_type_display()})'
+        return f'{self.title} ({self.get_assessment_type_display()})'
 
 
-class Question(models.Model):
-    assessment = models.ForeignKey(
-        Assessment, on_delete=models.CASCADE, related_name='questions', verbose_name='التقييم'
-    )
+class QuestionTopic(models.Model):
+    name = models.CharField(max_length=120, unique=True, verbose_name='الموضوع')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'موضوع سؤال'
+        verbose_name_plural = 'موضوعات الأسئلة'
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class Question(LibraryEntityMixin):
+    """Question-bank entry. Independent of any assessment (see AssessmentQuestion)."""
+    # DEPRECATED legacy owner (pre-question-bank). Kept for rollback; not used.
+    assessment = models.ForeignKey(Assessment, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='legacy_questions', verbose_name='التقييم (قديم)')
     question_type = models.CharField(max_length=15, choices=QUESTION_TYPE_CHOICES, verbose_name='نوع السؤال')
     text = models.TextField(verbose_name='نص السؤال')
-    image = models.ImageField(
-        upload_to='courses/questions/', blank=True, null=True, verbose_name='صورة السؤال'
-    )
-    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')
+    image = models.ImageField(upload_to='courses/questions/', blank=True, null=True, verbose_name='صورة السؤال')
+    topic = models.ForeignKey(QuestionTopic, on_delete=models.SET_NULL, null=True, blank=True,
+                              related_name='questions', verbose_name='الموضوع')
+    difficulty = models.CharField(max_length=10, choices=DIFFICULTY_CHOICES, default='MEDIUM',
+                                  verbose_name='الصعوبة')
+    default_marks = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('1'),
+                                        validators=[MinValueValidator(Decimal('0.01'))],
+                                        verbose_name='الدرجة الافتراضية')
+    expected_time_seconds = models.PositiveIntegerField(null=True, blank=True, verbose_name='الوقت المتوقع (ثانية)')
+    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب (قديم)')
     max_selections = models.PositiveIntegerField(
-        null=True, blank=True,
-        verbose_name='الحد الأقصى للاختيارات',
+        null=True, blank=True, verbose_name='الحد الأقصى للاختيارات',
         help_text='للأسئلة من نوع "اختيار متعدد" فقط'
     )
+    is_active = models.BooleanField(default=True, verbose_name='نشط')
 
     class Meta:
         verbose_name = 'سؤال'
         verbose_name_plural = 'الأسئلة'
-        ordering = ['order']
+        ordering = ['-created_at']
 
     def __str__(self):
-        return f'سؤال {self.order}: {self.text[:60]}'
+        return self.text[:60]
 
 
 class QuestionChoice(models.Model):
-    question = models.ForeignKey(
-        Question, on_delete=models.CASCADE, related_name='choices', verbose_name='السؤال'
-    )
+    question = models.ForeignKey(Question, on_delete=models.CASCADE, related_name='choices', verbose_name='السؤال')
     text = models.CharField(max_length=500, verbose_name='نص الخيار')
     is_correct = models.BooleanField(default=False, verbose_name='إجابة صحيحة')
     order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')
@@ -159,35 +278,142 @@ class QuestionChoice(models.Model):
     class Meta:
         verbose_name = 'خيار'
         verbose_name_plural = 'الخيارات'
-        ordering = ['order']
+        ordering = ['order', 'id']
 
     def __str__(self):
         return f'{"✓" if self.is_correct else "✗"} {self.text}'
 
 
+class AssessmentQuestion(models.Model):
+    """A question's use inside one assessment, with assessment-specific marks and order."""
+    assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name='assessment_questions')
+    question = models.ForeignKey(Question, on_delete=models.PROTECT, related_name='assessment_links')
+    order = models.PositiveIntegerField(default=0)
+    marks = models.DecimalField(max_digits=6, decimal_places=2, validators=[MinValueValidator(Decimal('0.01'))])
+
+    class Meta:
+        verbose_name = 'سؤال في تقييم'
+        verbose_name_plural = 'أسئلة التقييمات'
+        ordering = ['order', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['assessment', 'question'], name='uniq_assessment_question'),
+            models.CheckConstraint(condition=Q(marks__gt=0), name='assessment_question_marks_positive'),
+        ]
+
+    def __str__(self):
+        return f'{self.assessment_id}:{self.question_id} ({self.marks})'
+
+
 class AssessmentAttempt(models.Model):
-    """Stores a student's full submission for one assessment attempt."""
-    user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
-        related_name='assessment_attempts', verbose_name='المستخدم'
-    )
-    assessment = models.ForeignKey(
-        Assessment, on_delete=models.CASCADE,
-        related_name='attempts', verbose_name='التقييم'
-    )
+    """Immutable historical record of a submission. Never rewritten when content changes."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                             related_name='assessment_attempts', verbose_name='المستخدم')
+    assessment = models.ForeignKey(Assessment, on_delete=models.PROTECT,
+                                   related_name='attempts', verbose_name='التقييم')
+    course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='+', verbose_name='الكورس')
     score = models.PositiveIntegerField(default=0, verbose_name='الإجابات الصحيحة')
     total_scoreable = models.PositiveIntegerField(default=0, verbose_name='الأسئلة القابلة للتقييم')
     score_pct = models.FloatField(default=0.0, verbose_name='النسبة المئوية')
+    # Marks-based scoring (grading_version >= 2). NULL for legacy attempts.
+    marks_awarded = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    gradable_marks = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    total_marks = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    grading_version = models.PositiveSmallIntegerField(default=1)
     duration_seconds = models.PositiveIntegerField(default=0, verbose_name='المدة (ثانية)')
     submitted_at = models.DateTimeField(auto_now_add=True, verbose_name='وقت التسليم')
-    # answers: list of dicts, one per question, with full context for display
-    # [{id, text, type, selected_ids, text_answer, correct_ids, is_correct, choices:[{id,text}]}]
+    # Snapshot of every question at submission time (text, choices, marks, result).
     answers = models.JSONField(default=list, verbose_name='الإجابات')
 
     class Meta:
         verbose_name = 'محاولة اختبار'
         verbose_name_plural = 'محاولات الاختبارات'
         ordering = ['-submitted_at']
+        indexes = [models.Index(fields=['user', '-submitted_at'], name='attempt_user_submitted_idx')]
 
     def __str__(self):
         return f'{self.user} — {self.assessment} ({self.score_pct:.0f}%)'
+
+
+class ContentPlacement(models.Model):
+    """Places one library entity in exactly one container.
+
+    Container: a course root (`course`) XOR a library module (`parent_module`).
+    Target: exactly one of module / lecture / document / assessment.
+    Placements inside a module are part of that shared module (always-latest).
+    """
+    KIND_FIELDS = ('module', 'lecture', 'document', 'assessment')
+
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, null=True, blank=True,
+                               related_name='root_placements')
+    parent_module = models.ForeignKey(CourseModule, on_delete=models.CASCADE, null=True, blank=True,
+                                      related_name='child_placements')
+    module = models.ForeignKey(CourseModule, on_delete=models.PROTECT, null=True, blank=True,
+                               related_name='placements')
+    lecture = models.ForeignKey(Lecture, on_delete=models.PROTECT, null=True, blank=True, related_name='placements')
+    document = models.ForeignKey(Document, on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name='placements')
+    assessment = models.ForeignKey(Assessment, on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name='placements')
+    order = models.PositiveIntegerField(default=0)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'موضع محتوى'
+        verbose_name_plural = 'مواضع المحتوى'
+        ordering = ['order', 'id']
+        indexes = [
+            models.Index(fields=['course', 'order'], name='placement_course_order_idx'),
+            models.Index(fields=['parent_module', 'order'], name='placement_parent_order_idx'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(course__isnull=False, parent_module__isnull=True)
+                           | Q(course__isnull=True, parent_module__isnull=False)),
+                name='placement_exactly_one_container'),
+            models.CheckConstraint(
+                condition=(
+                    Q(module__isnull=False, lecture__isnull=True, document__isnull=True, assessment__isnull=True)
+                    | Q(module__isnull=True, lecture__isnull=False, document__isnull=True, assessment__isnull=True)
+                    | Q(module__isnull=True, lecture__isnull=True, document__isnull=False, assessment__isnull=True)
+                    | Q(module__isnull=True, lecture__isnull=True, document__isnull=True, assessment__isnull=False)
+                ),
+                name='placement_exactly_one_target'),
+            models.CheckConstraint(condition=~Q(parent_module=models.F('module')), name='placement_not_self_parent'),
+            *[
+                models.UniqueConstraint(fields=[container, kind], condition=Q(**{f'{container}__isnull': False,
+                                                                                 f'{kind}__isnull': False}),
+                                        name=f'uniq_{container}_{kind}')
+                for container in ('course', 'parent_module') for kind in ('module', 'lecture', 'document',
+                                                                         'assessment')
+            ],
+        ]
+
+    @property
+    def kind(self):
+        for field in self.KIND_FIELDS:
+            if getattr(self, f'{field}_id'):
+                return field
+        return None
+
+    @property
+    def target(self):
+        kind = self.kind
+        return getattr(self, kind) if kind else None
+
+    @property
+    def target_id(self):
+        kind = self.kind
+        return getattr(self, f'{kind}_id') if kind else None
+
+    def clean(self):
+        if bool(self.course_id) == bool(self.parent_module_id):
+            raise ValidationError('A placement must have exactly one container.')
+        if sum(bool(getattr(self, f'{k}_id')) for k in self.KIND_FIELDS) != 1:
+            raise ValidationError('A placement must have exactly one target.')
+
+    def __str__(self):
+        where = f'course:{self.course_id}' if self.course_id else f'module:{self.parent_module_id}'
+        return f'{where} ⟶ {self.kind}:{self.target_id}'

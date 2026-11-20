@@ -1,0 +1,91 @@
+/** Staff-side content library types (mirror backend/dashboard_api/library_serializers.py). */
+export type Kind = "module" | "lecture" | "document" | "assessment";
+export type QuestionType = "MCQ" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER";
+
+export interface LibraryBase {
+  id: number;
+  title: string;
+  description: string;
+  is_active: boolean;
+  usage_count: number;
+  can_edit: boolean;
+  created_by_phone: string | null;
+  updated_at: string;
+}
+export interface LibraryModule extends LibraryBase { image_url: string | null; child_count: number }
+export interface LibraryLecture extends LibraryBase {
+  video_source: "NONE" | "UPLOAD" | "EXTERNAL";
+  video_provider: string;
+  video_url: string;
+  video_file_url: string | null;
+  duration: number | null;
+  duration_seconds: number | null;
+  metadata_status: string;
+}
+export interface LibraryDocument extends LibraryBase { file_url: string | null; file_size: number | null; content_type: string }
+export interface LibraryAssessment extends LibraryBase {
+  assessment_type: "EXAM" | "QUIZ";
+  time_limit: number | null;
+  reveal_answers: "AFTER_SUBMIT" | "NEVER";
+  question_count: number;
+  total_marks: string;
+  attempt_count: number;
+}
+export type LibraryItem = LibraryModule | LibraryLecture | LibraryDocument | LibraryAssessment;
+
+export interface Paginated<T> { count: number; next: string | null; previous: string | null; results: T[] }
+
+export interface StaffTreeNode {
+  placement_id: number;
+  kind: Kind;
+  order: number;
+  item: { id: number; title: string; is_active: boolean; [k: string]: unknown };
+  children: StaffTreeNode[];
+}
+
+export interface BankChoice { id?: number; text: string; is_correct: boolean; order?: number }
+export interface BankQuestion {
+  id: number;
+  question_type: QuestionType;
+  text: string;
+  image_url: string | null;
+  topic: number | null;
+  topic_name: string | null;
+  difficulty: "EASY" | "MEDIUM" | "HARD";
+  default_marks: string;
+  expected_time_seconds: number | null;
+  max_selections: number | null;
+  is_active: boolean;
+  choices: BankChoice[];
+  issues: string[];
+  usage_count: number;
+  can_edit: boolean;
+}
+export interface AssessmentQuestionLink {
+  id: number;
+  question: number;
+  question_text: string;
+  question_type: QuestionType;
+  default_marks: string;
+  marks: string;
+  order: number;
+  issues: string[];
+}
+export interface Topic { id: number; name: string }
+export interface Audience { id?: number; education_system: number; education_system_name?: string; academic_grade: string }
+
+export const KIND_PATH: Record<Kind, string> = {
+  module: "modules", lecture: "lectures", document: "documents", assessment: "assessments",
+};
+export const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
+  { value: "MCQ", label: "Multiple choice (one answer)" },
+  { value: "MULTI_SELECT", label: "Multi-select" },
+  { value: "TRUE_FALSE", label: "True / False" },
+  { value: "SHORT_ANSWER", label: "Short answer (manual review)" },
+];
+export const GRADES = [
+  { value: "", label: "All grades" },
+  { value: "1", label: "1st secondary" },
+  { value: "2", label: "2nd secondary" },
+  { value: "3", label: "3rd secondary" },
+];

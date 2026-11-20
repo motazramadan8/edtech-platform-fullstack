@@ -1,1 +1,24 @@
+# Secrets
 /.env
+.env.prod
+backend/.env
+backend/.env.prod
+
+# Runtime data — must never be committed (see docs/SECURITY_REMEDIATION_REPORT.md §History cleanup)
+backend/db.sqlite3
+backend/media/
+backend/staticfiles/
+backend/test_fixtures/
+
+# Build / caches
+**/__pycache__/
+*.py[cod]
+**/node_modules/
+frontend/dist/
+dashboard/dist/
+backups/
+
+# OS / editor
+.DS_Store
+**/.DS_Store
+.vscode/PythonImportHelper-v2-Completion.json

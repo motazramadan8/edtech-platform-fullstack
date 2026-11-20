@@ -1,121 +1,66 @@
-from django.utils.timezone import now
-from rest_framework import viewsets, status
+from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+
+from accounts.throttling import RegisterThrottle
 from core.mixins.viewsets import DynamicFormOptionsMixin
-from .models import GeneralSecondaryStudent, IGStudent, AdultLearner
+from core.permissions import StaffPermission
+from .models import AdultLearner, GeneralSecondaryStudent, IGStudent
 from .serializers import (
-    GeneralSecondaryStudentRegistrationSerializer, GeneralSecondaryStudentSerializer,
-    IGStudentRegistrationSerializer, IGStudentSerializer,
     AdultLearnerRegistrationSerializer, AdultLearnerSerializer,
+    GeneralSecondaryStudentRegistrationSerializer, GeneralSecondaryStudentSerializer,
+    IGStudentRegistrationSerializer, IGStudentSerializer, RegistrationResponseSerializer,
 )
+from .services import approve_student
 
 
-class GeneralSecondaryStudentViewSet(DynamicFormOptionsMixin, viewsets.ModelViewSet):
+class _StudentTrackViewSet(DynamicFormOptionsMixin, viewsets.ModelViewSet):
+    """Registration (public, throttled) + staff-only management for one student track."""
+    registration_serializer = None
+    read_serializer = None
+
+    def get_serializer_class(self):
+        return self.registration_serializer if self.action == 'register' else self.read_serializer
+
+    def get_permissions(self):
+        if self.action in ('register', 'field_choices'):
+            return [AllowAny()]
+        return [StaffPermission()]
+
+    def get_throttles(self):
+        if self.action == 'register':
+            return [RegisterThrottle()]
+        return super().get_throttles()
+
+    @action(detail=False, methods=['post'], permission_classes=[AllowAny])
+    def register(self, request):
+        serializer = self.registration_serializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        profile = serializer.save()
+        return Response(RegistrationResponseSerializer(profile).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['patch'])
+    def approve(self, request, pk=None):
+        approve_student(self.get_object(), request.user)
+        return Response({'status': 'approved'})
+
+
+class GeneralSecondaryStudentViewSet(_StudentTrackViewSet):
     queryset = GeneralSecondaryStudent.objects.select_related(
-        'nationality', 'governorate', 'education_system', 'preferred_contact_time', 'user'
-    ).all()
-
-    def get_serializer_class(self):
-        if self.action == 'register':
-            return GeneralSecondaryStudentRegistrationSerializer
-        return GeneralSecondaryStudentSerializer
-
-    def get_permissions(self):
-        if self.action in ['register', 'field_choices']:
-            return [AllowAny()]
-        return [IsAdminUser()]
-
-    @action(detail=False, methods=['post'], permission_classes=[AllowAny])
-    def register(self, request):
-        serializer = GeneralSecondaryStudentRegistrationSerializer(
-            data=request.data, context={'request': request}
-        )
-        serializer.is_valid(raise_exception=True)
-        student = serializer.save()
-        return Response(
-            GeneralSecondaryStudentSerializer(student).data,
-            status=status.HTTP_201_CREATED
-        )
-
-    @action(detail=True, methods=['patch'], permission_classes=[IsAdminUser])
-    def approve(self, request, pk=None):
-        student = self.get_object()
-        student.is_approved = True
-        student.approved_by = request.user
-        student.approved_at = now()
-        student.save()
-        return Response({'status': 'approved'})
+        'nationality', 'governorate', 'education_system', 'preferred_contact_time', 'user')
+    registration_serializer = GeneralSecondaryStudentRegistrationSerializer
+    read_serializer = GeneralSecondaryStudentSerializer
 
 
-class IGStudentViewSet(DynamicFormOptionsMixin, viewsets.ModelViewSet):
-    queryset = IGStudent.objects.select_related('nationality', 'user').all()
-
-    def get_serializer_class(self):
-        if self.action == 'register':
-            return IGStudentRegistrationSerializer
-        return IGStudentSerializer
-
-    def get_permissions(self):
-        if self.action in ['register', 'field_choices']:
-            return [AllowAny()]
-        return [IsAdminUser()]
-
-    @action(detail=False, methods=['post'], permission_classes=[AllowAny])
-    def register(self, request):
-        serializer = IGStudentRegistrationSerializer(
-            data=request.data, context={'request': request}
-        )
-        serializer.is_valid(raise_exception=True)
-        student = serializer.save()
-        return Response(
-            IGStudentSerializer(student).data,
-            status=status.HTTP_201_CREATED
-        )
-
-    @action(detail=True, methods=['patch'], permission_classes=[IsAdminUser])
-    def approve(self, request, pk=None):
-        student = self.get_object()
-        student.is_approved = True
-        student.approved_by = request.user
-        student.approved_at = now()
-        student.save()
-        return Response({'status': 'approved'})
+class IGStudentViewSet(_StudentTrackViewSet):
+    queryset = IGStudent.objects.select_related('nationality', 'user')
+    registration_serializer = IGStudentRegistrationSerializer
+    read_serializer = IGStudentSerializer
 
 
-class AdultLearnerViewSet(DynamicFormOptionsMixin, viewsets.ModelViewSet):
+class AdultLearnerViewSet(_StudentTrackViewSet):
     queryset = AdultLearner.objects.select_related(
-        'nationality', 'governorate', 'preferred_contact_time', 'current_english_level', 'user'
-    ).all()
-
-    def get_serializer_class(self):
-        if self.action == 'register':
-            return AdultLearnerRegistrationSerializer
-        return AdultLearnerSerializer
-
-    def get_permissions(self):
-        if self.action in ['register', 'field_choices']:
-            return [AllowAny()]
-        return [IsAdminUser()]
-
-    @action(detail=False, methods=['post'], permission_classes=[AllowAny])
-    def register(self, request):
-        serializer = AdultLearnerRegistrationSerializer(
-            data=request.data, context={'request': request}
-        )
-        serializer.is_valid(raise_exception=True)
-        learner = serializer.save()
-        return Response(
-            AdultLearnerSerializer(learner).data,
-            status=status.HTTP_201_CREATED
-        )
-
-    @action(detail=True, methods=['patch'], permission_classes=[IsAdminUser])
-    def approve(self, request, pk=None):
-        learner = self.get_object()
-        learner.is_approved = True
-        learner.approved_by = request.user
-        learner.approved_at = now()
-        learner.save()
-        return Response({'status': 'approved'})
+        'nationality', 'governorate', 'preferred_contact_time', 'current_english_level', 'user')
+    registration_serializer = AdultLearnerRegistrationSerializer
+    read_serializer = AdultLearnerSerializer

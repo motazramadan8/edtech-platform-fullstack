@@ -1,195 +1,204 @@
-from django.db import models as db_models
-from rest_framework import viewsets, status
-from rest_framework.permissions import IsAuthenticated, IsAdminUser
-from rest_framework.exceptions import PermissionDenied
-from rest_framework.views import APIView
+"""Student-facing course API (URLs unchanged from the pre-library API, plus /tree/ and /question-types/)."""
+from django.db.models import Prefetch, Q
+from django.shortcuts import get_object_or_404
+from rest_framework import status, viewsets
+from rest_framework.decorators import action, api_view
+from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from accounts.access import IsApprovedStudentOrStaff
 from payments.access import HasCourseAccess, has_course_access
-from .models import Course, CourseModule, Lecture, Document, Assessment, AssessmentAttempt
+from . import tree
+from .grading import fmt, review_payload, submit_attempt
+from .models import Assessment, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture
+from .question_types import QUESTION_TYPE_CHOICES, TYPE_RULES
 from .serializers import (
-    CourseListSerializer, CourseSerializer,
-    CourseModuleSerializer, LectureSerializer, DocumentSerializer,
-    AssessmentSerializer,
+    CourseListSerializer, CourseSerializer, DocumentSerializer, LectureSerializer, StudentAssessmentSerializer,
+    serialize_legacy_module, serialize_node,
 )
+
+STUDENT_PERMS = [IsApprovedStudentOrStaff]
+
+
+def visible_courses(user):
+    """Courses a user may see in the catalogue (audience rules)."""
+    qs = Course.objects.select_related('english_level').prefetch_related(
+        Prefetch('audiences', queryset=CourseAudience.objects.select_related('education_system')))
+    if user.is_staff:
+        return qs
+    qs = qs.filter(is_active=True)
+    profile = getattr(user, 'student_profile', None)  # school students carry system + grade
+    if profile is not None:
+        audience = Q(audiences__education_system_id=profile.education_system_id) & (
+            Q(audiences__academic_grade='') | Q(audiences__academic_grade=profile.academic_grade))
+        return qs.filter(Q(is_for_all_systems=True) | audience).distinct()
+    return qs.filter(is_for_all_systems=True)
+
+
+def access_flags(user):
+    from payments.models import CartItem, Enrollment
+    return {
+        'is_staff': user.is_staff,
+        'enrolled': set(Enrollment.objects.filter(user=user).values_list('course_id', flat=True)),
+        'cart': set(CartItem.objects.filter(cart__user=user).values_list('course_id', flat=True)),
+    }
+
+
+def root_modules_map(course_ids, active_only=True):
+    rows = (ContentPlacement.objects.filter(course_id__in=course_ids, module__isnull=False)
+            .select_related('module').order_by('order', 'id'))
+    out = {}
+    for p in rows:
+        if active_only and not p.module.is_active:
+            continue
+        out.setdefault(p.course_id, []).append(p.module)
+    return out
 
 
 class CourseViewSet(viewsets.ModelViewSet):
-    def get_serializer_class(self):
-        if self.action == 'list':
-            return CourseListSerializer
-        return CourseSerializer
+    """Students: list/retrieve visible courses. Course writes moved to /api/dashboard/courses/ (staff)."""
+    http_method_names = ['get', 'head', 'options']
 
     def get_permissions(self):
-        if self.action in ['create', 'update', 'partial_update', 'destroy']:
-            return [IsAdminUser()]
-        return [IsAuthenticated()]
+        return [p() for p in STUDENT_PERMS]
 
     def get_queryset(self):
+        return visible_courses(self.request.user)
+
+    def get_serializer_class(self):
+        return CourseListSerializer if self.action == 'list' else CourseSerializer
+
+    def _context(self, courses, **extra):
         user = self.request.user
-        if user.is_staff:
-            return Course.objects.prefetch_related('education_systems', 'english_level', 'modules').all()
-        qs = Course.objects.prefetch_related('education_systems', 'english_level', 'modules').filter(is_active=True)
-        if hasattr(user, 'student_profile'):
-            education_system = user.student_profile.education_system
-            return qs.filter(
-                db_models.Q(is_for_all_systems=True) | db_models.Q(education_systems=education_system)
-            ).distinct()
-        return qs.filter(is_for_all_systems=True)
+        ids = [c.pk for c in courses]
+        active_only = not user.is_staff
+        return dict(self.get_serializer_context(), flags=access_flags(user),
+                    reach=tree.reachable_many(ids, active_only=active_only),
+                    root_modules=root_modules_map(ids, active_only=active_only), **extra)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(queryset)
+        items = page if page is not None else list(queryset)
+        data = CourseListSerializer(items, many=True, context=self._context(items)).data
+        return self.get_paginated_response(data) if page is not None else Response(data)
+
+    def retrieve(self, request, *args, **kwargs):
+        course = self.get_object()
+        nodes = tree.load_tree(course=course, active_only=not request.user.is_staff)
+        return Response(CourseSerializer(course, context=self._context([course], tree=nodes)).data)
+
+    @action(detail=True, methods=['get'])
+    def tree(self, request, pk=None):
+        """Full ordered nested tree. Content URLs are included only for users with access."""
+        course = self.get_object()
+        nodes = tree.load_tree(course=course, active_only=not request.user.is_staff)
+        ctx = dict(self.get_serializer_context(), include_content=has_course_access(request.user, course))
+        return Response({'course_id': course.pk, 'has_access': ctx['include_content'],
+                         'items': [serialize_node(n, ctx) for n in nodes]})
 
 
-class CourseModuleViewSet(viewsets.ReadOnlyModelViewSet):
-    serializer_class = CourseModuleSerializer
-    permission_classes = [IsAuthenticated, HasCourseAccess]
+class _CourseContentMixin:
+    """Common guard: approved student/staff + course license + item reachable in that course."""
+    permission_classes = [*STUDENT_PERMS, HasCourseAccess]
     pagination_class = None
 
-    def get_queryset(self):
-        return CourseModule.objects.prefetch_related(
-            'lectures', 'documents', 'assessments',
-            'children', 'children__lectures', 'children__documents', 'children__assessments',
-            'children__children', 'children__children__lectures',
-            'children__children__documents', 'children__children__assessments',
-        ).filter(
-            course_id=self.kwargs['course_pk'],
-            parent=None,
-            is_active=True,
-        ).order_by('order', 'title')
+    def course(self):
+        course = get_object_or_404(Course, pk=self.kwargs['course_pk'])
+        if not self.request.user.is_staff and not visible_courses(self.request.user).filter(pk=course.pk).exists():
+            raise NotFound
+        return course
+
+    def require_in_course(self, kind, obj_id):
+        if not tree.course_contains(self.kwargs['course_pk'], kind, obj_id,
+                                    active_only=not self.request.user.is_staff):
+            raise NotFound
 
 
-class AssessmentDetailViewSet(viewsets.ReadOnlyModelViewSet):
-    serializer_class = AssessmentSerializer
-    permission_classes = [IsAuthenticated, HasCourseAccess]
-    pagination_class = None
+class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
+    def list(self, request, course_pk=None):
+        course = self.course()
+        nodes = tree.load_tree(course=course, active_only=not request.user.is_staff)
+        ctx = {'request': request}
+        return Response([serialize_legacy_module(n, ctx) for n in nodes if n['kind'] == 'module'])
 
-    def get_queryset(self):
-        return Assessment.objects.prefetch_related(
-            'questions__choices'
-        ).filter(
-            module_id=self.kwargs['module_pk'],
-            module__course_id=self.kwargs['course_pk'],
-            is_active=True,
-        )
-
-
-class LectureDetailViewSet(viewsets.ReadOnlyModelViewSet):
-    serializer_class = LectureSerializer
-    permission_classes = [IsAuthenticated, HasCourseAccess]
-    pagination_class = None
-
-    def get_queryset(self):
-        return Lecture.objects.filter(
-            module__course_id=self.kwargs['course_pk'],
-            is_active=True,
-        )
+    def retrieve(self, request, course_pk=None, pk=None):
+        self.course()
+        self.require_in_course('module', pk)
+        module = get_object_or_404(CourseModule, pk=pk)
+        children = tree.load_tree(module=module, active_only=not request.user.is_staff)
+        placement = ContentPlacement(order=0)
+        node = {'placement': placement, 'kind': 'module', 'obj': module, 'children': children}
+        return Response(serialize_legacy_module(node, {'request': request}))
 
 
-class DocumentDetailViewSet(viewsets.ReadOnlyModelViewSet):
-    serializer_class = DocumentSerializer
-    permission_classes = [IsAuthenticated, HasCourseAccess]
-    pagination_class = None
-
-    def get_queryset(self):
-        return Document.objects.filter(
-            module__course_id=self.kwargs['course_pk'],
-            is_active=True,
-        )
+class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
+    def retrieve(self, request, course_pk=None, pk=None):
+        self.course()
+        self.require_in_course('lecture', pk)
+        return Response(LectureSerializer(get_object_or_404(Lecture, pk=pk), context={'request': request}).data)
 
 
-class CourseAssessmentViewSet(viewsets.ReadOnlyModelViewSet):
-    serializer_class = AssessmentSerializer
-    permission_classes = [IsAuthenticated, HasCourseAccess]
-    pagination_class = None
+class DocumentDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
+    def retrieve(self, request, course_pk=None, pk=None):
+        self.course()
+        self.require_in_course('document', pk)
+        return Response(DocumentSerializer(get_object_or_404(Document, pk=pk), context={'request': request}).data)
 
-    def get_queryset(self):
-        return Assessment.objects.prefetch_related(
-            'questions__choices',
-        ).filter(
-            module__course_id=self.kwargs['course_pk'],
-            is_active=True,
-        )
+
+class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
+    def list(self, request, course_pk=None, module_pk=None):
+        self.course()
+        if module_pk is not None:
+            self.require_in_course('module', module_pk)
+            ids = ContentPlacement.objects.filter(parent_module_id=module_pk, assessment__isnull=False) \
+                .values_list('assessment_id', flat=True)
+        else:
+            ids = tree.reachable(self.kwargs['course_pk'], active_only=not request.user.is_staff).assessments
+        qs = Assessment.objects.filter(pk__in=list(ids))
+        if not request.user.is_staff:
+            qs = qs.filter(is_active=True)
+        return Response(StudentAssessmentSerializer(qs, many=True, context={'request': request}).data)
+
+    def retrieve(self, request, course_pk=None, pk=None, module_pk=None):
+        self.course()
+        self.require_in_course('assessment', pk)
+        assessment = get_object_or_404(Assessment, pk=pk)
+        return Response(StudentAssessmentSerializer(assessment, context={'request': request}).data)
+
+
+# Kept name for URL compatibility (/modules/<module_pk>/assessments/...)
+AssessmentDetailViewSet = CourseAssessmentViewSet
 
 
 class SubmitAssessmentView(APIView):
-    """
-    POST /api/courses/{course_pk}/assessments/{pk}/submit/
-
-    Body:
-        duration_seconds: int
-        answers: {
-            "<question_id>": {
-                "selected_choice_ids": [int, ...],
-                "text_answer": str
-            }
-        }
-    """
-    permission_classes = [IsAuthenticated]
+    """POST /api/courses/{course_pk}/assessments/{pk}/submit/  — server-side grading only."""
+    permission_classes = STUDENT_PERMS
 
     def post(self, request, course_pk, pk):
-        if not has_course_access(request.user, course_pk):
+        course = get_object_or_404(Course, pk=course_pk)
+        if not has_course_access(request.user, course):
             raise PermissionDenied('يجب شراء هذا الكورس لتقديم هذا الاختبار.')
-        try:
-            assessment = Assessment.objects.prefetch_related(
-                'questions__choices'
-            ).get(pk=pk, module__course_id=course_pk, is_active=True)
-        except Assessment.DoesNotExist:
+        if not tree.course_contains(course.pk, 'assessment', pk, active_only=not request.user.is_staff):
             return Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
-
-        raw_answers = request.data.get('answers', {})
-        duration_seconds = int(request.data.get('duration_seconds', 0))
-
-        score = 0
-        total_scoreable = 0
-        answers_record = []
-
-        for question in assessment.questions.all():
-            qid = str(question.id)
-            student_answer = raw_answers.get(qid, {})
-            selected_ids = [int(i) for i in student_answer.get('selected_choice_ids', [])]
-            text_answer = student_answer.get('text_answer', '')
-
-            correct_ids = [c.id for c in question.choices.all() if c.is_correct]
-            all_choices = [{'id': c.id, 'text': c.text} for c in question.choices.all()]
-
-            is_correct = None
-            if question.question_type == 'REWRITE':
-                is_correct = None
-            elif question.question_type in ('CHOICES', 'TRUE_FALSE'):
-                total_scoreable += 1
-                is_correct = (len(selected_ids) == 1 and selected_ids[0] in correct_ids)
-                if is_correct:
-                    score += 1
-            elif question.question_type == 'MULTI_CHOICES':
-                total_scoreable += 1
-                is_correct = set(selected_ids) == set(correct_ids)
-                if is_correct:
-                    score += 1
-
-            answers_record.append({
-                'id': question.id,
-                'text': question.text,
-                'type': question.question_type,
-                'selected_ids': selected_ids,
-                'text_answer': text_answer,
-                'correct_ids': correct_ids,
-                'is_correct': is_correct,
-                'choices': all_choices,
-            })
-
-        score_pct = round(score / total_scoreable * 100, 1) if total_scoreable > 0 else 0.0
-
-        attempt = AssessmentAttempt.objects.create(
-            user=request.user,
-            assessment=assessment,
-            score=score,
-            total_scoreable=total_scoreable,
-            score_pct=score_pct,
-            duration_seconds=duration_seconds,
-            answers=answers_record,
-        )
-
+        assessment = get_object_or_404(Assessment, pk=pk)
+        attempt, result = submit_attempt(user=request.user, assessment=assessment, course=course, data=request.data)
         return Response({
             'id': attempt.id,
-            'score': score,
-            'total_scoreable': total_scoreable,
-            'score_pct': score_pct,
+            'score': result['score'],
+            'total_scoreable': result['total_scoreable'],
+            'score_pct': result['score_pct'],
+            'marks_awarded': fmt(result['marks_awarded']),
+            'gradable_marks': fmt(result['gradable_marks']),
+            'total_marks': fmt(result['total_marks']),
             'submitted_at': attempt.submitted_at,
+            'review': review_payload(assessment, result['records']),
         }, status=status.HTTP_201_CREATED)
+
+
+@api_view(['GET'])
+def question_types(request):
+    """Registry of supported question types (single source of truth for both SPAs)."""
+    return Response([{'value': value, 'label': label, **TYPE_RULES[value]} for value, label in QUESTION_TYPE_CHOICES])
+

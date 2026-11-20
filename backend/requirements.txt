@@ -13,3 +13,7 @@ PyJWT==2.12.1
 python-decouple==3.8
 sqlparse==0.5.5
 urllib3==2.6.3
+django-storages[s3]==1.14.6
+boto3==1.40.40
+celery==5.5.3
+redis==6.4.0

@@ -18,9 +18,14 @@ const authSlice = createSlice({
       localStorage.setItem("dashboard_access", action.payload.access);
       localStorage.setItem("dashboard_refresh", action.payload.refresh);
     },
-    setTokens(state, action: PayloadAction<{ access: string }>) {
+    setTokens(state, action: PayloadAction<{ access: string; refresh?: string }>) {
       state.accessToken = action.payload.access;
       localStorage.setItem("dashboard_access", action.payload.access);
+      // The API rotates refresh tokens and blacklists the old one — always keep the newest.
+      if (action.payload.refresh) {
+        state.refreshToken = action.payload.refresh;
+        localStorage.setItem("dashboard_refresh", action.payload.refresh);
+      }
     },
     setUser(state, action: PayloadAction<User>) {
       state.user = action.payload;

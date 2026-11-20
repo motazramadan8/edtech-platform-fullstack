@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { LayoutGrid, BookOpen, User, LineChart, Receipt, ChevronLeft, ChevronRight } from 'lucide-react'
+import { BRAND } from '@client/brand'
 
 const STUDENT_NAV = [
   { icon: LayoutGrid, label: 'الرئيسية', to: '/dashboard' },
@@ -58,8 +59,8 @@ export function DashboardSidebar() {
         {/* Badge icon — always visible */}
         <div className="flex-shrink-0 w-9 h-9 rounded-xl overflow-hidden ring-2 ring-gold/20 shadow-md">
           <img
-            src="/logo-dark.svg"
-            alt="Captain English"
+            src={BRAND.assets.logoDark}
+            alt={`${BRAND.name.primary} ${BRAND.name.accent}`}
             className="w-full h-full object-cover"
             style={{ objectPosition: '50% 30%' }}
           />
@@ -69,10 +70,10 @@ export function DashboardSidebar() {
         {!collapsed && (
           <div className="min-w-0">
             <p className="text-sm font-bold text-concrete-white leading-tight tracking-wide">
-              Captain
+              {BRAND.name.primary}
             </p>
             <p className="text-sm font-bold text-gold leading-tight tracking-wide">
-              English
+              {BRAND.name.accent}
             </p>
           </div>
         )}
@@ -121,7 +122,7 @@ export function DashboardSidebar() {
       {!collapsed && (
         <div className="p-4 border-t border-white/5">
           <p className="text-[10px] text-concrete-white/20 text-center tracking-widest uppercase">
-            © 2026 Captain English
+            © {BRAND.copy.rightsYear} {BRAND.name.primary} {BRAND.name.accent}
           </p>
         </div>
       )}

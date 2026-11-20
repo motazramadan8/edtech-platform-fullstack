@@ -16,7 +16,7 @@ export function StaffPage() {
   const [remove] = useDeleteStaffUserMutation();
 
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({ phone_number: "", password: "", is_superuser: false });
+  const [form, setForm] = useState({ phone_number: "", password: "", is_superuser: false, role: "Teacher" });
   const [showPw, setShowPw] = useState(false);
 
   const [resetFor, setResetFor] = useState<number | null>(null);
@@ -24,21 +24,22 @@ export function StaffPage() {
   const [showNewPw, setShowNewPw] = useState(false);
 
   async function handleCreate() {
-    if (!form.phone_number.trim() || !form.password.trim()) return;
+    if (!form.phone_number.trim() || form.password.length < 8) return;
     await create({
+      roles: form.is_superuser ? [] : [form.role],
       phone_number: form.phone_number,
       password: form.password,
       is_superuser: form.is_superuser,
       is_staff: true,
       user_type: "ADMIN",
     });
-    setForm({ phone_number: "", password: "", is_superuser: false });
+    setForm({ phone_number: "", password: "", is_superuser: false, role: "Teacher" });
     setShowCreate(false);
     setShowPw(false);
   }
 
   async function handleResetPassword(id: number) {
-    if (!newPw.trim() || newPw.length < 6) return;
+    if (!newPw.trim() || newPw.length < 8) return;
     await update({ id, password: newPw });
     setResetFor(null);
     setNewPw("");
@@ -87,7 +88,7 @@ export function StaffPage() {
                     type={showPw ? "text" : "password"}
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    placeholder="Min 6 characters"
+                    placeholder="Min 8 characters, not only digits"
                     style={{ paddingRight: 42 }}
                   />
                   <button
@@ -100,6 +101,16 @@ export function StaffPage() {
                 </div>
               </div>
             </div>
+            <label style={{ display: "block", marginBottom: 14, maxWidth: 320 }}>
+              <span style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#4A6480", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>Role</span>
+              <select className="ce-input" value={form.role} disabled={form.is_superuser} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                <option value="Teacher">Teacher — own content, reuse others'</option>
+                <option value="Content Manager">Content Manager — all content</option>
+                <option value="Student Affairs">Student Affairs — approvals & student data</option>
+                <option value="Sales">Sales — orders & licenses</option>
+                <option value="Administrator">Administrator — everything except staff management</option>
+              </select>
+            </label>
             <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16, cursor: "pointer", width: "fit-content" }}>
               <input
                 type="checkbox"
@@ -172,7 +183,7 @@ export function StaffPage() {
                 <span className={`badge ${s.is_superuser ? "badge-gold" : "badge-blue"}`}
                   style={{ display: "flex", alignItems: "center", gap: 4 }}>
                   {s.is_superuser ? <ShieldCheck size={10} /> : <ShieldAlert size={10} />}
-                  {s.is_superuser ? "Superuser" : "Staff"}
+                  {s.is_superuser ? "Superuser" : (s.roles?.join(", ") || "No role")}
                 </span>
 
                 {/* Active status */}

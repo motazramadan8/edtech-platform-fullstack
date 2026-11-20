@@ -1,12 +1,33 @@
-from pathlib import Path
+"""Django settings.
+
+All environment-specific values come from environment variables (python-decouple).
+Production safety rules:
+  * DEBUG defaults to False.
+  * SECRET_KEY is mandatory when DEBUG is False (no insecure fallback in production).
+  * CORS / CSRF origins are explicit lists in production.
+See docs/TESTING_AND_DEPLOYMENT_GUIDE.md for the full variable reference.
+"""
+import sys
 from datetime import timedelta
-from decouple import config
+from pathlib import Path
+
+from decouple import Csv, config
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
 
-SECRET_KEY = config('SECRET_KEY', default='django-insecure-captain-english-dev-key-change-in-production')
-DEBUG = config('DEBUG', default=True, cast=bool)
-ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1').split(',')
+DEBUG = config('DEBUG', default=False, cast=bool)
+
+_DEV_SECRET = 'django-insecure-local-development-only-key'
+SECRET_KEY = config('SECRET_KEY', default='')
+if not SECRET_KEY:
+    if DEBUG or TESTING:
+        SECRET_KEY = _DEV_SECRET
+    else:
+        raise ImproperlyConfigured('SECRET_KEY must be set when DEBUG=False.')
+
+ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=Csv())
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -18,6 +39,7 @@ INSTALLED_APPS = [
     # Third-party
     'rest_framework',
     'rest_framework_simplejwt',
+    'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
     'django_filters',
     # Local
@@ -29,6 +51,7 @@ INSTALLED_APPS = [
     'payments',
     'tracking',
     'dashboard_api',
+    'media_access',
 ]
 
 MIDDLEWARE = [
@@ -72,18 +95,28 @@ DATABASES = {
         'PASSWORD': config('DB_PASSWORD', default=''),
         'HOST': config('DB_HOST', default=''),
         'PORT': config('DB_PORT', default=''),
+        'CONN_MAX_AGE': config('DB_CONN_MAX_AGE', default=60, cast=int),
     }
 }
 
+# ── Cache (used by login throttling / lockout) ──────────────────────────────
+# A shared cache (Redis) is required in production so throttles are enforced
+# across all gunicorn workers. LocMem is per-process and only suitable for dev.
+REDIS_URL = config('REDIS_URL', default='')
+if REDIS_URL and not TESTING:
+    CACHES = {'default': {'BACKEND': 'django.core.cache.backends.redis.RedisCache', 'LOCATION': REDIS_URL}}
+else:
+    CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
+
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 8}},
     {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
 
-LANGUAGE_CODE = 'ar'
-TIME_ZONE = 'Africa/Cairo'
+LANGUAGE_CODE = config('LANGUAGE_CODE', default='ar')
+TIME_ZONE = config('TIME_ZONE', default='Africa/Cairo')
 USE_I18N = True
 USE_TZ = True
 
@@ -92,10 +125,14 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+if TESTING:  # never write test uploads into the real media directory
+    import tempfile
+    MEDIA_ROOT = Path(tempfile.mkdtemp(prefix='ce-test-media-'))
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 AUTH_USER_MODEL = 'accounts.User'
+AUTHENTICATION_BACKENDS = ['accounts.backends.PhoneBackend']
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
@@ -111,15 +148,141 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_PAGINATION_CLASS': 'project.pagination.StandardResultsSetPagination',
     'PAGE_SIZE': 20,
+    'DEFAULT_THROTTLE_RATES': {
+        # Scoped throttles — see accounts/throttling.py
+        'login_ip': config('THROTTLE_LOGIN_IP', default='20/min'),
+        'login_phone': config('THROTTLE_LOGIN_PHONE', default='10/hour'),
+        'register': config('THROTTLE_REGISTER', default='10/hour'),
+        'token_refresh': config('THROTTLE_TOKEN_REFRESH', default='60/min'),
+        'tracking': config('THROTTLE_TRACKING', default='120/min'),
+        'media_sign': config('THROTTLE_MEDIA', default='300/min'),
+    },
 }
 
 SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': timedelta(days=1),
-    'REFRESH_TOKEN_LIFETIME': timedelta(days=30),
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=config('JWT_ACCESS_MINUTES', default=30, cast=int)),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=config('JWT_REFRESH_DAYS', default=30, cast=int)),
     'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True,
+    'UPDATE_LAST_LOGIN': True,
     'AUTH_HEADER_TYPES': ('Bearer',),
     'USER_ID_FIELD': 'id',
     'USER_ID_CLAIM': 'user_id',
 }
 
-CORS_ALLOW_ALL_ORIGINS = True
+# ── CORS / CSRF ─────────────────────────────────────────────────────────────
+CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='', cast=Csv())
+CORS_ALLOW_ALL_ORIGINS = DEBUG and not CORS_ALLOWED_ORIGINS
+CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())
+
+# ── HTTPS hardening (production behind a TLS-terminating proxy) ─────────────
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=True, cast=bool)
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = config('SECURE_HSTS_SECONDS', default=0, cast=int)  # enable after HTTPS verified
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = config('SECURE_HSTS_INCLUDE_SUBDOMAINS', default=False, cast=bool)
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = 'same-origin'
+    X_FRAME_OPTIONS = 'DENY'
+
+# Number of trusted reverse proxies in front of Django (host Nginx = 1).
+NUM_PROXIES = config('NUM_PROXIES', default=0 if DEBUG else 1, cast=int)
+REST_FRAMEWORK['NUM_PROXIES'] = NUM_PROXIES
+
+# ── Uploads ─────────────────────────────────────────────────────────────────
+DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+UPLOAD_LIMITS_MB = {
+    'image': config('UPLOAD_MAX_IMAGE_MB', default=8, cast=int),
+    'document': config('UPLOAD_MAX_DOCUMENT_MB', default=50, cast=int),
+    'video': config('UPLOAD_MAX_VIDEO_MB', default=2048, cast=int),
+}
+
+# ── Media storage (local filesystem or S3-compatible private bucket) ────────
+# See docs/MEDIA_STORAGE_ARCHITECTURE.md
+MEDIA_BACKEND = config('MEDIA_BACKEND', default='local')  # 'local' | 's3'
+MEDIA_SIGNED_URL_TTL = config('MEDIA_SIGNED_URL_TTL', default=900, cast=int)          # documents/images
+MEDIA_VIDEO_SIGNED_URL_TTL = config('MEDIA_VIDEO_SIGNED_URL_TTL', default=14400, cast=int)  # video playback
+# Local backend: in production Nginx serves files through an `internal` location.
+MEDIA_USE_X_ACCEL = config('MEDIA_USE_X_ACCEL', default=not DEBUG, cast=bool)
+MEDIA_X_ACCEL_PREFIX = config('MEDIA_X_ACCEL_PREFIX', default='/protected-media/')
+
+if MEDIA_BACKEND == 's3':
+    AWS_STORAGE_BUCKET_NAME = config('AWS_PRIVATE_BUCKET')
+    AWS_PUBLIC_BUCKET_NAME = config('AWS_PUBLIC_BUCKET', default='')
+    AWS_S3_REGION_NAME = config('AWS_S3_REGION_NAME', default='eu-central-1')
+    AWS_S3_SIGNATURE_VERSION = 's3v4'
+    AWS_DEFAULT_ACL = None
+    AWS_QUERYSTRING_AUTH = True
+    AWS_QUERYSTRING_EXPIRE = MEDIA_SIGNED_URL_TTL
+    AWS_S3_FILE_OVERWRITE = False
+    # Credentials: prefer an IAM instance/task role. Keys are read only if provided.
+    AWS_ACCESS_KEY_ID = config('AWS_ACCESS_KEY_ID', default=None)
+    AWS_SECRET_ACCESS_KEY = config('AWS_SECRET_ACCESS_KEY', default=None)
+    # Optional CloudFront signed URLs for the private distribution.
+    AWS_CLOUDFRONT_DOMAIN = config('AWS_CLOUDFRONT_DOMAIN', default='')
+    AWS_CLOUDFRONT_KEY_ID = config('AWS_CLOUDFRONT_KEY_ID', default='')
+    AWS_CLOUDFRONT_KEY = config('AWS_CLOUDFRONT_KEY', default='').replace('\\n', '\n').encode() or None
+    STORAGES = {
+        'default': {'BACKEND': 'media_access.storage.PrivateS3Storage'},
+        'public': {'BACKEND': 'media_access.storage.PublicS3Storage'},
+        'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+    }
+else:
+    STORAGES = {
+        'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+        'public': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+        'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+    }
+
+# ── Background tasks (Celery) ───────────────────────────────────────────────
+# Without a broker (local dev / tests) tasks run eagerly in-process.
+CELERY_BROKER_URL = config('CELERY_BROKER_URL', default=REDIS_URL)
+CELERY_TASK_ALWAYS_EAGER = not CELERY_BROKER_URL or TESTING
+CELERY_TASK_EAGER_PROPAGATES = False
+CELERY_TIMEZONE = TIME_ZONE
+
+# ── White-label / client configuration (non-secret) ─────────────────────────
+CLIENT = {
+    'SLUG': config('CLIENT_SLUG', default='captain-english'),
+    'BRAND_NAME': config('CLIENT_BRAND_NAME', default='Captain English'),
+    'LEGAL_NAME': config('CLIENT_LEGAL_NAME', default='كابتن إنجلش'),
+    'CURRENCY': config('CLIENT_CURRENCY', default='EGP'),
+    'PHONE_COUNTRY': config('CLIENT_PHONE_COUNTRY', default='EG'),
+    'SUPPORT_EMAIL': config('CLIENT_SUPPORT_EMAIL', default=''),
+    'DEFAULT_FROM_EMAIL': config('DEFAULT_FROM_EMAIL', default=''),
+    'FEATURES': {
+        'PARENT_DASHBOARD': config('FEATURE_PARENT_DASHBOARD', default=True, cast=bool),
+        'BEHAVIOR_TRACKING': config('FEATURE_BEHAVIOR_TRACKING', default=True, cast=bool),
+        'STUDENT_TRACKS': config('FEATURE_STUDENT_TRACKS', default='SCHOOL,IG,ADULT', cast=Csv()),
+    },
+}
+
+# ── Logging ─────────────────────────────────────────────────────────────────
+LOG_LEVEL = config('LOG_LEVEL', default='INFO')
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'plain': {'format': '%(asctime)s %(levelname)s %(name)s %(message)s'},
+    },
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'plain'},
+    },
+    'root': {'handlers': ['console'], 'level': LOG_LEVEL},
+    'loggers': {
+        'django.request': {'handlers': ['console'], 'level': 'WARNING', 'propagate': False},
+        'security': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
+    },
+}
+
+# Optional error tracking (Sentry). Enabled only when SENTRY_DSN is set and the SDK is installed.
+SENTRY_DSN = config('SENTRY_DSN', default='')
+if SENTRY_DSN and not TESTING:
+    try:
+        import sentry_sdk
+        sentry_sdk.init(dsn=SENTRY_DSN, send_default_pii=False, traces_sample_rate=0.0)
+    except ImportError:  # pragma: no cover
+        pass

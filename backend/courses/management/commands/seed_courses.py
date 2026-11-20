@@ -993,3 +993,18 @@ class Command(BaseCommand):
         self.stdout.write(f'  Assessments: {Assessment.objects.count()}')
         self.stdout.write(f'  Questions:   {Question.objects.count()}')
         self.stdout.write('─' * 50)
+
+
+# Seed data is written with the legacy structure columns; convert it into the
+# content library (placements, assessment-question links, canonical question types).
+_seed_handle = Command.handle
+
+
+def _handle_and_sync(self, *args, **kwargs):
+    result = _seed_handle(self, *args, **kwargs)
+    from courses.legacy_sync import sync_from_legacy
+    sync_from_legacy()
+    return result
+
+
+Command.handle = _handle_and_sync

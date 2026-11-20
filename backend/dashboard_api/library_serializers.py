@@ -1,0 +1,443 @@
+"""Staff serializers for the content library, question bank, placements and courses."""
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import Sum
+from rest_framework import serializers
+
+from courses.models import (
+    Assessment, AssessmentQuestion, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture,
+    Question, QuestionChoice, QuestionTopic,
+)
+from courses.question_types import TYPE_RULES, normalize_question_type, question_issues
+from courses.tasks import schedule_video_metadata
+from courses.video import apply_video_source, validate_video_source
+from media_access.signing import public_url, signed_url, video_url
+from media_access.validators import validate_document_upload, validate_image_upload, validate_video_upload
+
+
+def _req(ctx):
+    return ctx.get('request')
+
+
+class OwnerFieldsMixin(serializers.Serializer):
+    created_by_phone = serializers.CharField(source='created_by.phone_number', read_only=True, default=None)
+    can_edit = serializers.SerializerMethodField()
+
+    def get_can_edit(self, obj):
+        from core.permissions import can_manage_object
+        request = _req(self.context)
+        return bool(request and can_manage_object(request.user, obj))
+
+
+# ── Library entities ────────────────────────────────────────────────────────
+
+class LibraryModuleSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+    child_count = serializers.IntegerField(read_only=True, default=0)
+    usage_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = CourseModule
+        fields = ('id', 'title', 'description', 'image', 'image_url', 'is_active', 'child_count', 'usage_count',
+                  'created_by', 'created_by_phone', 'can_edit', 'created_at', 'updated_at')
+        read_only_fields = ('created_by', 'created_at', 'updated_at')
+        extra_kwargs = {'image': {'write_only': True, 'required': False}}
+
+    def validate_image(self, value):
+        if value:
+            validate_image_upload(value)
+        return value
+
+    def get_image_url(self, obj):
+        return public_url(obj.image, _req(self.context))
+
+
+class LibraryLectureSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
+    video_file_url = serializers.SerializerMethodField()
+    thumbnail_url = serializers.SerializerMethodField()
+    usage_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = Lecture
+        fields = ('id', 'title', 'description', 'thumbnail', 'thumbnail_url', 'video_source', 'video_provider',
+                  'external_video_id', 'video_url', 'video_file', 'video_file_url', 'duration', 'duration_seconds',
+                  'video_width', 'video_height', 'video_size_bytes', 'metadata_status', 'is_active', 'usage_count',
+                  'created_by', 'created_by_phone', 'can_edit', 'created_at', 'updated_at')
+        read_only_fields = ('video_provider', 'external_video_id', 'duration_seconds', 'video_width',
+                            'video_height', 'video_size_bytes', 'metadata_status', 'created_by', 'created_at',
+                            'updated_at')
+        extra_kwargs = {'video_file': {'write_only': True, 'required': False},
+                        'thumbnail': {'write_only': True, 'required': False}}
+
+    def validate_video_file(self, value):
+        if value:
+            validate_video_upload(value)
+        return value
+
+    def validate_thumbnail(self, value):
+        if value:
+            validate_image_upload(value)
+        return value
+
+    def validate(self, attrs):
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        instance = self.instance or Lecture()
+        probe = Lecture(**{f.name: getattr(instance, f.name) for f in Lecture._meta.concrete_fields
+                           if f.name not in ('id',)})
+        for k, v in attrs.items():
+            setattr(probe, k, v)
+        if 'video_source' not in attrs and not self.instance:
+            probe.video_source = 'UPLOAD' if attrs.get('video_file') else ('EXTERNAL' if attrs.get('video_url')
+                                                                         else 'NONE')
+            attrs['video_source'] = probe.video_source
+        # Switching source clears the other one (explicit single source).
+        if probe.video_source == 'EXTERNAL' and 'video_file' not in attrs:
+            attrs['video_file'] = None
+            probe.video_file = None
+        if probe.video_source == 'UPLOAD' and 'video_url' not in attrs:
+            attrs['video_url'] = ''
+            probe.video_url = ''
+        if probe.video_source == 'NONE':
+            attrs['video_url'], attrs['video_file'] = '', None
+            probe.video_url, probe.video_file = '', None
+        try:
+            validate_video_source(probe)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict if hasattr(exc, 'message_dict') else exc.messages)
+        return attrs
+
+    def _save(self, instance):
+        apply_video_source(instance)
+        instance.save()
+        return instance
+
+    def create(self, validated_data):
+        lecture = self._save(Lecture(**validated_data))
+        schedule_video_metadata(lecture)
+        return lecture
+
+    def update(self, instance, validated_data):
+        file_changed = 'video_file' in validated_data and validated_data['video_file'] != instance.video_file
+        for k, v in validated_data.items():
+            setattr(instance, k, v)
+        if instance.video_source != 'UPLOAD':
+            instance.metadata_status = 'NA'
+        self._save(instance)
+        if file_changed:
+            schedule_video_metadata(instance)
+        return instance
+
+    def get_video_file_url(self, obj):
+        return video_url(obj.video_file, _req(self.context)) if obj.video_source == 'UPLOAD' else None
+
+    def get_thumbnail_url(self, obj):
+        return public_url(obj.thumbnail, _req(self.context))
+
+
+class LibraryDocumentSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
+    file_url = serializers.SerializerMethodField()
+    usage_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = Document
+        fields = ('id', 'title', 'description', 'file', 'file_url', 'file_size', 'content_type', 'is_active',
+                  'usage_count', 'created_by', 'created_by_phone', 'can_edit', 'created_at', 'updated_at')
+        read_only_fields = ('file_size', 'content_type', 'created_by', 'created_at', 'updated_at')
+        extra_kwargs = {'file': {'write_only': True}}
+
+    def validate_file(self, value):
+        self._content_type = validate_document_upload(value)
+        return value
+
+    def _apply_meta(self, validated_data):
+        f = validated_data.get('file')
+        if f:
+            validated_data['file_size'] = f.size
+            validated_data['content_type'] = getattr(self, '_content_type', '')
+        return validated_data
+
+    def create(self, validated_data):
+        return super().create(self._apply_meta(validated_data))
+
+    def update(self, instance, validated_data):
+        return super().update(instance, self._apply_meta(validated_data))
+
+    def get_file_url(self, obj):
+        return signed_url(obj.file, _req(self.context))
+
+
+class AssessmentQuestionSerializer(serializers.ModelSerializer):
+    question_text = serializers.CharField(source='question.text', read_only=True)
+    question_type = serializers.CharField(source='question.question_type', read_only=True)
+    default_marks = serializers.DecimalField(source='question.default_marks', max_digits=6, decimal_places=2,
+                                             read_only=True)
+    issues = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AssessmentQuestion
+        fields = ('id', 'assessment', 'question', 'question_text', 'question_type', 'default_marks', 'marks',
+                  'order', 'issues')
+        read_only_fields = ('assessment',)
+        extra_kwargs = {'marks': {'required': False}, 'order': {'required': False}}
+
+    def get_issues(self, obj):
+        return question_issues(normalize_question_type(obj.question.question_type), obj.question.choices.all())
+
+    def validate_marks(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError('يجب أن تكون الدرجة أكبر من صفر.')
+        if value > Decimal('1000'):
+            raise serializers.ValidationError('الدرجة كبيرة جداً.')
+        return value
+
+
+class LibraryAssessmentSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
+    question_count = serializers.SerializerMethodField()
+    total_marks = serializers.SerializerMethodField()
+    usage_count = serializers.IntegerField(read_only=True, default=0)
+    attempt_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = Assessment
+        fields = ('id', 'title', 'description', 'assessment_type', 'time_limit', 'reveal_answers', 'is_active',
+                  'question_count', 'total_marks', 'usage_count', 'attempt_count', 'created_by',
+                  'created_by_phone', 'can_edit', 'created_at', 'updated_at')
+        read_only_fields = ('created_by', 'created_at', 'updated_at')
+
+    def get_question_count(self, obj):
+        return obj.assessment_questions.count()
+
+    def get_total_marks(self, obj):
+        from courses.grading import fmt
+        return fmt(obj.assessment_questions.aggregate(s=Sum('marks'))['s'])
+
+
+class LibraryAssessmentDetailSerializer(LibraryAssessmentSerializer):
+    questions = serializers.SerializerMethodField()
+
+    class Meta(LibraryAssessmentSerializer.Meta):
+        fields = LibraryAssessmentSerializer.Meta.fields + ('questions',)
+
+    def get_questions(self, obj):
+        links = obj.assessment_questions.select_related('question').prefetch_related('question__choices')
+        return AssessmentQuestionSerializer(links, many=True, context=self.context).data
+
+
+# ── Question bank ───────────────────────────────────────────────────────────
+
+class QuestionTopicSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = QuestionTopic
+        fields = ('id', 'name')
+
+
+class BankChoiceSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(required=False)
+
+    class Meta:
+        model = QuestionChoice
+        fields = ('id', 'text', 'is_correct', 'order')
+
+
+class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
+    """Question-bank entry with nested choices (staff only — includes answer keys)."""
+    choices = BankChoiceSerializer(many=True, required=False)
+    image_url = serializers.SerializerMethodField()
+    topic_name = serializers.CharField(source='topic.name', read_only=True, default=None)
+    issues = serializers.SerializerMethodField()
+    usage_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        model = Question
+        fields = ('id', 'question_type', 'text', 'image', 'image_url', 'topic', 'topic_name', 'difficulty',
+                  'default_marks', 'expected_time_seconds', 'max_selections', 'is_active', 'choices', 'issues',
+                  'usage_count', 'created_by', 'created_by_phone', 'can_edit', 'created_at', 'updated_at')
+        read_only_fields = ('created_by', 'created_at', 'updated_at')
+        extra_kwargs = {'image': {'write_only': True, 'required': False}}
+
+    def get_image_url(self, obj):
+        return signed_url(obj.image, _req(self.context))
+
+    def get_issues(self, obj):
+        return question_issues(normalize_question_type(obj.question_type), obj.choices.all())
+
+    def to_internal_value(self, data):
+        if hasattr(data, 'get') and data.get('question_type'):
+            data = data.copy()
+            data['question_type'] = normalize_question_type(data['question_type'])
+        return super().to_internal_value(data)
+
+    def validate_image(self, value):
+        if value:
+            validate_image_upload(value)
+        return value
+
+    def validate(self, attrs):
+        qtype = attrs.get('question_type') or (self.instance and self.instance.question_type)
+        choices = attrs.get('choices')
+        if choices is not None:
+            issues = question_issues(qtype, choices)
+            if issues:
+                raise serializers.ValidationError({'choices': issues})
+        if qtype == 'TRUE_FALSE' and choices is not None and len(choices) != 2:
+            raise serializers.ValidationError({'choices': 'سؤال صح/خطأ يجب أن يحتوي على خيارين فقط.'})
+        if not TYPE_RULES[qtype]['uses_choices']:
+            attrs['max_selections'] = None
+        return attrs
+
+    def _write_choices(self, question, choices):
+        if choices is None:
+            return
+        keep = []
+        for index, data in enumerate(choices):
+            cid = data.pop('id', None)
+            data.setdefault('order', index)
+            if cid and question.choices.filter(pk=cid).exists():
+                QuestionChoice.objects.filter(pk=cid).update(**data)
+                keep.append(cid)
+            else:
+                keep.append(QuestionChoice.objects.create(question=question, **data).pk)
+        question.choices.exclude(pk__in=keep).delete()
+
+    @transaction.atomic
+    def create(self, validated_data):
+        choices = validated_data.pop('choices', None)
+        question = Question.objects.create(**validated_data)
+        self._write_choices(question, choices)
+        return question
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        choices = validated_data.pop('choices', None)
+        instance = super().update(instance, validated_data)
+        self._write_choices(instance, choices)
+        return instance
+
+
+# ── Placements / tree ───────────────────────────────────────────────────────
+
+class PlacementSerializer(serializers.ModelSerializer):
+    kind = serializers.CharField(read_only=True)
+    target_id = serializers.IntegerField(read_only=True)
+    title = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ContentPlacement
+        fields = ('id', 'course', 'parent_module', 'kind', 'target_id', 'title', 'order')
+
+    def get_title(self, obj):
+        target = obj.target
+        return getattr(target, 'title', None)
+
+
+def serialize_staff_node(node, ctx):
+    obj, kind = node['obj'], node['kind']
+    item = {'id': obj.id, 'title': obj.title, 'is_active': obj.is_active}
+    if kind == 'lecture':
+        item.update(video_source=obj.video_source, video_provider=obj.video_provider, duration=obj.duration)
+    elif kind == 'assessment':
+        item.update(assessment_type=obj.assessment_type, question_count=getattr(obj, '_question_count', None),
+                    total_marks=f"{getattr(obj, '_total_marks', None) or 0:.2f}")
+    elif kind == 'document':
+        item.update(content_type=obj.content_type)
+    return {
+        'placement_id': node['placement'].pk, 'kind': kind, 'order': node['placement'].order, 'item': item,
+        'children': [serialize_staff_node(c, ctx) for c in node['children']],
+    }
+
+
+# ── Courses ─────────────────────────────────────────────────────────────────
+
+class CourseAudienceSerializer(serializers.ModelSerializer):
+    education_system_name = serializers.CharField(source='education_system.name_ar', read_only=True)
+
+    class Meta:
+        model = CourseAudience
+        fields = ('id', 'education_system', 'education_system_name', 'academic_grade')
+
+
+class DashCourseSerializer(serializers.ModelSerializer):
+    """Course CRUD with audience rows. Accepts legacy `education_systems` ids (→ audience, all grades)."""
+    module_count = serializers.SerializerMethodField()
+    lecture_count = serializers.SerializerMethodField()
+    audiences = CourseAudienceSerializer(many=True, required=False)
+    education_systems = serializers.ListField(child=serializers.IntegerField(), required=False, write_only=True)
+    thumbnail_url = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Course
+        fields = ['id', 'title', 'description', 'thumbnail', 'thumbnail_url', 'price', 'is_active',
+                  'is_for_all_systems', 'education_systems', 'audiences', 'english_level',
+                  'order', 'module_count', 'lecture_count', 'created_by', 'created_at', 'updated_at']
+        read_only_fields = ('created_by', 'created_at', 'updated_at')
+        extra_kwargs = {'thumbnail': {'required': False}}
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['education_systems'] = sorted({a.education_system_id for a in instance.audiences.all()})
+        data['thumbnail'] = data.pop('thumbnail_url')
+        data['thumbnail_url'] = data['thumbnail']
+        return data
+
+    def _reach(self, obj):
+        cache = self.context.setdefault('_reach', {})
+        if obj.pk not in cache:
+            from courses.tree import reachable
+            cache[obj.pk] = reachable(obj, active_only=False)
+        return cache[obj.pk]
+
+    def get_module_count(self, obj):
+        return len(self._reach(obj).modules)
+
+    def get_lecture_count(self, obj):
+        return len(self._reach(obj).lectures)
+
+    def get_thumbnail_url(self, obj):
+        return public_url(obj.thumbnail, _req(self.context))
+
+    def validate_thumbnail(self, value):
+        if value:
+            validate_image_upload(value)
+        return value
+
+    def validate(self, attrs):
+        request = _req(self.context)
+        user = getattr(request, 'user', None)
+        if 'is_active' in attrs and user and not (user.is_superuser or user.has_perm('courses.publish_course')):
+            current = self.instance.is_active if self.instance else False
+            if attrs['is_active'] != current:
+                raise serializers.ValidationError({'is_active': 'ليس لديك صلاحية نشر/إخفاء الكورسات.'})
+        audiences = attrs.get('audiences')
+        if audiences is not None:
+            keys = [(a['education_system'].pk, a.get('academic_grade', '')) for a in audiences]
+            if len(keys) != len(set(keys)):
+                raise serializers.ValidationError({'audiences': 'يوجد جمهور مكرر.'})
+        return attrs
+
+    def _write_audiences(self, course, audiences, legacy_systems):
+        if audiences is None and legacy_systems is not None:
+            audiences = [{'education_system_id': es, 'academic_grade': ''} for es in legacy_systems]
+        elif audiences is not None:
+            audiences = [{'education_system_id': a['education_system'].pk,
+                          'academic_grade': a.get('academic_grade', '')} for a in audiences]
+        if audiences is None:
+            return
+        course.audiences.all().delete()
+        CourseAudience.objects.bulk_create([CourseAudience(course=course, **a) for a in audiences])
+
+    @transaction.atomic
+    def create(self, validated_data):
+        audiences = validated_data.pop('audiences', None)
+        legacy = validated_data.pop('education_systems', None)
+        course = Course.objects.create(**validated_data)
+        self._write_audiences(course, audiences, legacy)
+        return course
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        audiences = validated_data.pop('audiences', None)
+        legacy = validated_data.pop('education_systems', None)
+        instance = super().update(instance, validated_data)
+        self._write_audiences(instance, audiences, legacy)
+        return instance

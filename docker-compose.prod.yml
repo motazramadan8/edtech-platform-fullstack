@@ -1,7 +1,8 @@
+# Production stack for ONE client deployment (white-label: one stack per client).
+# Values come from ./.env (compose variables) and ./backend/.env.prod (Django) — see *.example files.
 services:
   pgdb:
     image: postgres:17.2
-    container_name: captain_english_postgres
     restart: unless-stopped
     volumes:
       - postgres_data:/var/lib/postgresql/data/
@@ -9,46 +10,75 @@ services:
       POSTGRES_DB: ${DB_NAME}
       POSTGRES_USER: ${DB_USER}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
-    # No ports published to the host - only reachable from other containers
-    # on this compose network.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 5s
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   django:
     build:
       context: .
       dockerfile: ./docker/backend/Dockerfile.prod
-    container_name: captain_english_django
     restart: unless-stopped
-    # Bound to localhost only - the host Nginx reverse-proxies to it.
+    command: ["web"]
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8000:8000"   # host Nginx reverse-proxies to it
     volumes:
       - ./backend/staticfiles:/app/staticfiles
       - ./backend/media:/app/media
     env_file:
       - ./backend/.env.prod
-    environment:
+    environment: &backend_env
       DB_ENGINE: django.db.backends.postgresql
       DB_NAME: ${DB_NAME}
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
       DB_HOST: pgdb
       DB_PORT: 5432
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/client-config/', timeout=5).status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
     depends_on:
-      pgdb:
-        condition: service_healthy
+      pgdb: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  worker:
+    build:
+      context: .
+      dockerfile: ./docker/backend/Dockerfile.prod
+    restart: unless-stopped
+    command: ["worker"]
+    volumes:
+      - ./backend/media:/app/media
+    env_file:
+      - ./backend/.env.prod
+    environment: *backend_env
+    depends_on:
+      pgdb: { condition: service_healthy }
+      redis: { condition: service_healthy }
 
   frontend:
     build:
       context: .
       dockerfile: ./docker/frontend/Dockerfile.prod
       args:
-        VITE_API_URL: https://api.awaad-english.com
-    container_name: captain_english_frontend
+        VITE_API_URL: ${PUBLIC_API_URL}
+        VITE_CLIENT: ${CLIENT_SLUG:-captain-english}
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:80"
@@ -60,8 +90,8 @@ services:
       context: .
       dockerfile: ./docker/dashboard/Dockerfile.prod
       args:
-        VITE_API_URL: https://api.awaad-english.com
-    container_name: captain_english_dashboard
+        VITE_API_URL: ${PUBLIC_API_URL}
+        VITE_CLIENT: ${CLIENT_SLUG:-captain-english}
     restart: unless-stopped
     ports:
       - "127.0.0.1:8081:80"

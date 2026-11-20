@@ -8,6 +8,7 @@ import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { useGetCartQuery, useCheckoutMutation } from '@/services/paymentsApi'
 import { formatPrice } from '@/lib/format'
 import type { Order } from '@/types/api'
+import { BRAND } from '@client/brand'
 
 const PAYMENT_METHODS = [
   { code: 'DUMMY_CARD', label: 'بطاقة بنكية', hint: 'فيزا / ماستركارد', icon: CreditCard },
@@ -96,7 +97,7 @@ function OrderPlaced({ order }: { order: Order }) {
       <h1 className="text-xl font-bold text-foreground mb-2">تم استلام طلبك بنجاح!</h1>
       <p className="text-sm text-muted-foreground leading-relaxed mb-6">
         رقم الطلب <span className="font-bold text-foreground tabular-nums" dir="ltr">#{order.reference}</span>.
-        سيقوم فريق Captain English بمراجعة طلبك وتفعيل ترخيص الوصول للكورسات قريباً.
+        سيقوم فريق {BRAND.copy.teamName} بمراجعة طلبك وتفعيل ترخيص الوصول للكورسات قريباً.
       </p>
 
       <div className="rounded-2xl border border-border bg-card p-5 text-right mb-6">

@@ -7,9 +7,15 @@
 **/__pycache__
 **/*.py[cod]
 
-# Local DB & build artifacts (Postgres is used in Docker)
+# Secrets & runtime data — never bake into images
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.prod.example
 backend/db.sqlite3
+backend/media
 backend/staticfiles
+backend/test_fixtures
 frontend/dist
 dashboard/dist
 
@@ -18,10 +24,11 @@ dashboard/dist
 .gitignore
 **/.vscode
 **/.idea
+.claude
 
 # OS junk
 **/.DS_Store
 
 # Docs / non-runtime
 *.docx
-PRD.md
+*.md

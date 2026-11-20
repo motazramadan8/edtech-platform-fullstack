@@ -6,6 +6,7 @@ from .choices import USER_TYPE_CHOICES, STUDENT_TYPE_CHOICES
 
 class User(AbstractBaseUser, PermissionsMixin):
     phone_number = models.CharField(max_length=20, unique=True, verbose_name='رقم الهاتف')
+    # NOTE: values are stored normalized (core.phone.normalize_phone).
     user_type = models.CharField(max_length=10, choices=USER_TYPE_CHOICES, default='STUDENT', verbose_name='نوع المستخدم')
     student_type = models.CharField(max_length=10, choices=STUDENT_TYPE_CHOICES, null=True, blank=True, verbose_name='نوع الطالب')
     is_active = models.BooleanField(default=True, verbose_name='نشط')
@@ -20,6 +21,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     class Meta:
         verbose_name = 'مستخدم'
         verbose_name_plural = 'المستخدمون'
+        permissions = [('manage_staff', 'Can manage staff accounts and roles')]
 
     def __str__(self):
         return self.phone_number

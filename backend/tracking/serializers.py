@@ -10,10 +10,16 @@ class BehaviorEventSerializer(serializers.ModelSerializer):
 
 
 class BehaviorEventInSerializer(serializers.Serializer):
-    event_type = serializers.CharField(max_length=30)
-    page = serializers.CharField(max_length=500, default="")
+    event_type = serializers.ChoiceField(choices=[c for c, _ in BehaviorEvent.EVENT_TYPES])
+    page = serializers.CharField(max_length=500, default="", allow_blank=True)
     metadata = serializers.DictField(default=dict)
     timestamp = serializers.DateTimeField()
+
+    def validate_metadata(self, value):
+        import json
+        if len(json.dumps(value, default=str)) > 2000:
+            raise serializers.ValidationError("metadata too large")
+        return value
 
 
 class BehaviorEventBatchSerializer(serializers.Serializer):

@@ -1,94 +1,114 @@
-import re
+from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.utils.timezone import now
+from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
+
+from core.phone import is_valid_phone, normalize_phone
+from media_access.validators import validate_image_upload
 from settings_app.serializers import (
-    NationalitySerializer, GovernorateSerializer,
-    EducationSystemSerializer, ContactTimeSlotSerializer, EnglishLevelSerializer,
+    ContactTimeSlotSerializer, EducationSystemSerializer, EnglishLevelSerializer,
+    GovernorateSerializer, NationalitySerializer,
 )
-from .models import GeneralSecondaryStudent, IGStudent, AdultLearner
+from .models import AdultLearner, GeneralSecondaryStudent, IGStudent
+from .services import register_student
 
 User = get_user_model()
 
-EGYPTIAN_NATIONALITY_NAME = 'مصرية'
+LOCAL_NATIONALITY_NAME = getattr(settings, 'LOCAL_NATIONALITY_NAME', 'مصرية')
+PHONE_ERROR = 'رقم الهاتف يجب أن يبدأ بـ 01 ويتكون من 11 رقم'
+DOC_FIELDS = ('birth_certificate', 'national_id_card', 'residence_permit',
+              'original_nationality_doc', 'passport_copy')
 
 
-def validate_egyptian_phone(value):
-    if not re.match(r'^01[0-9]{9}$', value):
-        raise serializers.ValidationError('رقم الهاتف يجب أن يبدأ بـ 01 ويتكون من 11 رقم')
-    return value
+def validate_phone_value(value):
+    phone = normalize_phone(value)
+    if not is_valid_phone(phone):
+        raise serializers.ValidationError(PHONE_ERROR)
+    return phone
 
 
-def resolve_registration_password(validated_data, phone):
-    """Return the password to use for a new student account.
+def validate_unregistered_phone(value):
+    phone = validate_phone_value(value)
+    if User.objects.filter(phone_number=phone).exists():
+        # Unavoidable enumeration signal on sign-up; mitigated by the register throttle.
+        raise serializers.ValidationError('هذا الرقم مسجل بالفعل. يرجى تسجيل الدخول.')
+    return phone
 
-    Uses the password the student typed during registration; if it was left
-    blank, falls back to the phone number (the platform default).
-    `password`/`confirm_password` are popped so they don't reach the model.
+
+class RegistrationPasswordMixin(serializers.Serializer):
+    """Students must choose a password that passes Django's validators.
+
+    The previous behaviour (blank password ⇒ password = phone number) was removed
+    for students. It is intentionally kept ONLY for auto-created parent accounts.
     """
-    raw = (validated_data.pop('password', None) or '').strip()
-    validated_data.pop('confirm_password', None)
-    return raw or phone
+    password = serializers.CharField(write_only=True, required=True, trim_whitespace=False)
+    confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True,
+                                             trim_whitespace=False)
+
+    def _check_password(self, data, phone):
+        password = data.pop('password')
+        confirm = data.pop('confirm_password', None)
+        if confirm not in (None, '') and confirm != password:
+            raise serializers.ValidationError({'confirm_password': 'كلمتا المرور غير متطابقتين'})
+        if normalize_phone(password) == phone:
+            raise serializers.ValidationError({'password': 'لا يمكن استخدام رقم الهاتف ككلمة مرور'})
+        try:
+            validate_password(password, user=User(phone_number=phone))
+        except Exception as exc:  # django ValidationError
+            raise serializers.ValidationError({'password': list(getattr(exc, 'messages', [str(exc)]))})
+        self.context['password'] = password
+        return data
+
+    def _validate_documents(self, data):
+        for field in DOC_FIELDS:
+            if data.get(field):
+                validate_image_upload(data[field])
+
+
+class RegistrationResponseSerializer(serializers.Serializer):
+    """Minimal response — never echo identity-document URLs back to the client."""
+    id = serializers.IntegerField()
+    is_approved = serializers.BooleanField()
+    created_at = serializers.DateTimeField()
 
 
 # ─── General Secondary Student ─────────────────────────────────────────────
 
-class GeneralSecondaryStudentRegistrationSerializer(serializers.ModelSerializer):
-    confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
-    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=4)
-
+class GeneralSecondaryStudentRegistrationSerializer(RegistrationPasswordMixin, serializers.ModelSerializer):
     class Meta:
         model = GeneralSecondaryStudent
         exclude = ['user', 'is_approved', 'approved_by', 'approved_at', 'created_at', 'updated_at']
         extra_kwargs = {
             'birth_certificate': {'required': True},
             'national_id_card': {'required': True},
+            'personal_phone': {'validators': []},
         }
 
     def validate_personal_phone(self, value):
-        return validate_egyptian_phone(value)
+        return validate_unregistered_phone(value)
 
     def validate_father_phone(self, value):
-        return validate_egyptian_phone(value)
+        return validate_phone_value(value)
 
     def validate_mother_phone(self, value):
-        return validate_egyptian_phone(value)
+        return validate_phone_value(value)
 
     def validate(self, data):
-        # confirm_password is not a model field, just used for frontend consistency
-        data.pop('confirm_password', None)
-
+        data = self._check_password(data, data.get('personal_phone', ''))
         nationality = data.get('nationality')
-        is_egyptian = nationality and nationality.name_ar == EGYPTIAN_NATIONALITY_NAME
-
-        if not is_egyptian:
-            missing = []
-            if not data.get('residence_permit'):
-                missing.append('residence_permit')
-            if not data.get('original_nationality_doc'):
-                missing.append('original_nationality_doc')
-            if not data.get('passport_copy'):
-                missing.append('passport_copy')
+        is_local = nationality and nationality.name_ar == LOCAL_NATIONALITY_NAME
+        if not is_local:
+            missing = [f for f in ('residence_permit', 'original_nationality_doc', 'passport_copy') if not data.get(f)]
             if missing:
-                raise serializers.ValidationError({
-                    field: 'هذا الحقل مطلوب للطلاب غير المصريين' for field in missing
-                })
+                raise serializers.ValidationError({f: 'هذا الحقل مطلوب للطلاب غير المصريين' for f in missing})
+        self._validate_documents(data)
         return data
 
     def create(self, validated_data):
-        from django.contrib.auth import get_user_model
-        User = get_user_model()
-        phone = validated_data['personal_phone']
-        password = resolve_registration_password(validated_data, phone)
-        user, created = User.objects.get_or_create(
-            phone_number=phone,
-            defaults={'user_type': 'STUDENT', 'student_type': 'SCHOOL', 'is_active': True}
+        return register_student(
+            profile_model=GeneralSecondaryStudent, phone_field='personal_phone', student_type='SCHOOL',
+            validated_data=validated_data, password=self.context['password'],
         )
-        if created:
-            user.set_password(password)
-            user.save()
-        student = GeneralSecondaryStudent.objects.create(user=user, **validated_data)
-        return student
 
 
 class GeneralSecondaryStudentSerializer(serializers.ModelSerializer):
@@ -100,40 +120,34 @@ class GeneralSecondaryStudentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = GeneralSecondaryStudent
-        fields = '__all__'
+        exclude = DOC_FIELDS
 
 
 # ─── IG Student ────────────────────────────────────────────────────────────
 
-class IGStudentRegistrationSerializer(serializers.ModelSerializer):
-    confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
-    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=4)
-
+class IGStudentRegistrationSerializer(RegistrationPasswordMixin, serializers.ModelSerializer):
     class Meta:
         model = IGStudent
         exclude = ['user', 'is_approved', 'approved_by', 'approved_at', 'created_at']
         extra_kwargs = {
             'birth_certificate': {'required': True},
             'national_id_card': {'required': True},
+            'whatsapp_number': {'validators': []},
         }
 
     def validate_whatsapp_number(self, value):
-        return validate_egyptian_phone(value)
+        return validate_unregistered_phone(value)
+
+    def validate(self, data):
+        data = self._check_password(data, data.get('whatsapp_number', ''))
+        self._validate_documents(data)
+        return data
 
     def create(self, validated_data):
-        from django.contrib.auth import get_user_model
-        User = get_user_model()
-        phone = validated_data['whatsapp_number']
-        password = resolve_registration_password(validated_data, phone)
-        user, created = User.objects.get_or_create(
-            phone_number=phone,
-            defaults={'user_type': 'STUDENT', 'student_type': 'IG', 'is_active': True}
+        return register_student(
+            profile_model=IGStudent, phone_field='whatsapp_number', student_type='IG',
+            validated_data=validated_data, password=self.context['password'],
         )
-        if created:
-            user.set_password(password)
-            user.save()
-        student = IGStudent.objects.create(user=user, **validated_data)
-        return student
 
 
 class IGStudentSerializer(serializers.ModelSerializer):
@@ -142,21 +156,22 @@ class IGStudentSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = IGStudent
-        fields = '__all__'
+        exclude = ('birth_certificate', 'national_id_card')
 
 
 # ─── Adult Learner ─────────────────────────────────────────────────────────
 
-class AdultLearnerRegistrationSerializer(serializers.ModelSerializer):
-    confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True)
-    password = serializers.CharField(write_only=True, required=False, allow_blank=True, min_length=4)
-
+class AdultLearnerRegistrationSerializer(RegistrationPasswordMixin, serializers.ModelSerializer):
     class Meta:
         model = AdultLearner
         exclude = ['user', 'is_approved', 'approved_by', 'approved_at', 'created_at', 'updated_at']
+        extra_kwargs = {'phone_number': {'validators': []}}
 
     def validate_phone_number(self, value):
-        return validate_egyptian_phone(value)
+        return validate_unregistered_phone(value)
+
+    def validate_whatsapp_number(self, value):
+        return validate_phone_value(value) if value else value
 
     def validate_age(self, value):
         if value < 18:
@@ -164,22 +179,13 @@ class AdultLearnerRegistrationSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, data):
-        return data
+        return self._check_password(data, data.get('phone_number', ''))
 
     def create(self, validated_data):
-        from django.contrib.auth import get_user_model
-        User = get_user_model()
-        phone = validated_data['phone_number']
-        password = resolve_registration_password(validated_data, phone)
-        user, created = User.objects.get_or_create(
-            phone_number=phone,
-            defaults={'user_type': 'STUDENT', 'student_type': 'ADULT', 'is_active': True}
+        return register_student(
+            profile_model=AdultLearner, phone_field='phone_number', student_type='ADULT',
+            validated_data=validated_data, password=self.context['password'],
         )
-        if created:
-            user.set_password(password)
-            user.save()
-        learner = AdultLearner.objects.create(user=user, **validated_data)
-        return learner
 
 
 class AdultLearnerSerializer(serializers.ModelSerializer):

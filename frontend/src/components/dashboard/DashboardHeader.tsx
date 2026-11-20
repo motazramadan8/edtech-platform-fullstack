@@ -5,6 +5,7 @@ import { clearCredentials, selectCurrentUser } from '@/features/auth/authSlice'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { useGetCartQuery } from '@/services/paymentsApi'
 import type { AppDispatch } from '@/store'
+import { BRAND } from '@client/brand'
 
 export function DashboardHeader() {
   const dispatch = useDispatch<AppDispatch>()
@@ -28,7 +29,7 @@ export function DashboardHeader() {
       {/* Right: greeting */}
       <p className="text-sm text-muted-foreground">
         أهلاً بك في{' '}
-        <span className="font-bold text-gold">Captain English</span>
+        <span className="font-bold text-gold">{BRAND.name.primary} {BRAND.name.accent}</span>
       </p>
 
       {/* Left: actions */}

@@ -1,161 +1,282 @@
-from collections import defaultdict
-from django.db.models import Avg, Count, Sum
-from django.utils import timezone
+"""Staff dashboard API.
+
+All endpoints use core.permissions.StaffPermission (Django model permissions via role groups).
+The pre-library module-centric endpoints (modules/lectures/documents/assessments/questions/choices
+filtered by ?course / ?module / ?assessment) are kept for compatibility; their writes are
+synchronised into ContentPlacement / AssessmentQuestion so both views stay consistent.
+New UI uses the /library/*, /placements/ and /courses/{id}/tree/ endpoints.
+"""
 from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.db.models import Avg, Count, F, Q, Sum
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.decorators import action
+from rest_framework.permissions import SAFE_METHODS
+from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
-from rest_framework.decorators import action
-from rest_framework.response import Response
-from rest_framework.permissions import IsAdminUser
-from rest_framework import status
 
-from courses.models import Course, CourseModule, Lecture, Document, Assessment, Question, QuestionChoice
-from students.models import GeneralSecondaryStudent
-from tracking.models import BehaviorSession, BehaviorEvent
-from settings_app.models import Nationality, Governorate, EducationSystem, ContactTimeSlot, EnglishLevel
-from payments.models import Order, Enrollment
-from payments.choices import ORDER_STATUS_PAID, ORDER_STATUS_PENDING, ORDER_STATUS_CANCELLED
-
+from core.permissions import IsSuperuser, StaffPermission
+from courses import tree
+from courses.models import (
+    Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
+    QuestionChoice,
+)
+from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
+from payments.models import Enrollment, Order
+from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
+from students.models import AdultLearner, GeneralSecondaryStudent, IGStudent
+from students.services import approve_student, reject_student
+from tracking.models import BehaviorEvent, BehaviorSession
+from .library_serializers import DashCourseSerializer, serialize_staff_node
 from .serializers import (
-    DashCourseSerializer, DashModuleSerializer, DashLectureSerializer,
-    DashDocumentSerializer, DashAssessmentSerializer, DashQuestionSerializer,
-    DashChoiceSerializer, DashStudentSerializer, StaffUserSerializer,
-    NationalitySerializer, GovernorateSerializer, EducationSystemSerializer,
-    ContactTimeSlotSerializer, EnglishLevelSerializer,
-    BehaviorSessionSerializer, BehaviorEventSerializer,
-    DashOrderSerializer, DashEnrollmentSerializer,
+    BehaviorEventSerializer, BehaviorSessionSerializer, ContactTimeSlotSerializer, DashAssessmentSerializer,
+    DashChoiceSerializer, DashDocumentSerializer, DashEnrollmentSerializer, DashLectureSerializer,
+    DashModuleSerializer, DashOrderSerializer, DashQuestionSerializer, DashStudentSerializer,
+    EducationSystemSerializer, EnglishLevelSerializer, GovernorateSerializer, NationalitySerializer,
+    StaffUserSerializer,
 )
 
 User = get_user_model()
 
 
 class NoPagination:
-    """Mixin that disables DRF pagination for this viewset."""
     pagination_class = None
 
 
-class IsStaff(IsAdminUser):
-    pass
+class StaffModelViewSet(ModelViewSet):
+    permission_classes = [StaffPermission]
 
 
 # ─── Settings CRUD ──────────────────────────────────────────────────────────
-class NationalityViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+class NationalityViewSet(NoPagination, StaffModelViewSet):
     serializer_class = NationalitySerializer
     queryset = Nationality.objects.all()
 
-class GovernorateViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+
+class GovernorateViewSet(NoPagination, StaffModelViewSet):
     serializer_class = GovernorateSerializer
     queryset = Governorate.objects.all()
 
-class EducationSystemViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+
+class EducationSystemViewSet(NoPagination, StaffModelViewSet):
     serializer_class = EducationSystemSerializer
     queryset = EducationSystem.objects.all()
 
-class ContactTimeSlotViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+
+class ContactTimeSlotViewSet(NoPagination, StaffModelViewSet):
     serializer_class = ContactTimeSlotSerializer
     queryset = ContactTimeSlot.objects.all()
 
-class EnglishLevelViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+
+class EnglishLevelViewSet(NoPagination, StaffModelViewSet):
     serializer_class = EnglishLevelSerializer
     queryset = EnglishLevel.objects.all()
 
 
-# ─── Staff user management ──────────────────────────────────────────────────
+# ─── Staff user management (superuser / accounts.manage_staff only) ────────
+class CanManageStaff(IsSuperuser):
+    def has_permission(self, request, view):
+        user = request.user
+        if not (user and user.is_authenticated and user.is_staff):
+            return False
+        if request.method in SAFE_METHODS and view.action in ('list', 'retrieve', 'me'):
+            return True  # any staff may see the staff list / their own roles
+        return user.is_superuser or user.has_perm('accounts.manage_staff')
+
+
 class StaffUserViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+    permission_classes = [CanManageStaff]
     serializer_class = StaffUserSerializer
 
     def get_queryset(self):
-        return User.objects.filter(is_staff=True).order_by('-date_joined')
+        return User.objects.filter(is_staff=True).prefetch_related('groups').order_by('-date_joined')
 
     def perform_create(self, serializer):
         serializer.save(is_staff=True)
 
+    def perform_destroy(self, instance):
+        if instance.pk == self.request.user.pk:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError('لا يمكنك حذف حسابك.')
+        instance.delete()
 
-# ─── Courses CRUD ───────────────────────────────────────────────────────────
-class DashboardCourseViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+    @action(detail=False, methods=['get'])
+    def me(self, request):
+        user = request.user
+        return Response({
+            'id': user.pk, 'is_superuser': user.is_superuser,
+            'roles': list(user.groups.values_list('name', flat=True)),
+            'permissions': sorted(user.get_all_permissions()) if not user.is_superuser else ['*'],
+        })
+
+    @action(detail=False, methods=['get'])
+    def roles(self, request):
+        from accounts.roles import ROLES
+        return Response([{'name': name} for name in ROLES])
+
+
+# ─── Courses ────────────────────────────────────────────────────────────────
+class DashboardCourseViewSet(NoPagination, StaffModelViewSet):
     serializer_class = DashCourseSerializer
-    queryset = Course.objects.all().order_by('order', 'title')
+    queryset = Course.objects.prefetch_related('audiences__education_system').order_by('order', 'title')
+    action_permissions = {'tree': 'courses.view_course'}
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+    def destroy(self, request, *args, **kwargs):
+        course = self.get_object()
+        if Enrollment.objects.filter(course=course).exists():
+            return Response({'detail': 'لا يمكن حذف كورس له طلاب مشتركين. يمكنك إخفاؤه بدلاً من ذلك.'},
+                            status=status.HTTP_409_CONFLICT)
+        # Deletes only the course and its root placements — shared library content is untouched.
+        course.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=['get'])
+    def tree(self, request, pk=None):
+        course = self.get_object()
+        nodes = tree.load_tree(course=course, active_only=False)
+        return Response({'course_id': course.pk, 'items': [serialize_staff_node(n, {}) for n in nodes]})
 
 
-class DashboardModuleViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+# ── Legacy module-centric endpoints (compatibility layer) ──────────────────
+def _sync_placement(request, obj, kind, *, course_id=None, parent_module_id=None):
+    if course_id or parent_module_id:
+        container = {'course_id': course_id} if course_id else {'parent_module_id': parent_module_id}
+        if not ContentPlacement.objects.filter(**container, **{kind: obj}).exists():
+            tree.add_existing(kind=kind, target_id=obj.pk, course_id=course_id, parent_module_id=parent_module_id,
+                              user=request.user)
+
+
+def _children_ids(module_pk, kind):
+    return ContentPlacement.objects.filter(parent_module_id=module_pk, **{f'{kind}__isnull': False}) \
+        .values_list(f'{kind}_id', flat=True)
+
+
+class DashboardModuleViewSet(NoPagination, StaffModelViewSet):
     serializer_class = DashModuleSerializer
 
     def get_queryset(self):
         course_pk = self.kwargs.get('course_pk') or self.request.query_params.get('course')
         qs = CourseModule.objects.all()
         if course_pk:
-            qs = qs.filter(course_id=course_pk)
-        return qs.order_by('order', 'title')
+            qs = qs.filter(pk__in=tree.reachable(course_pk, active_only=False).modules)
+        return qs.order_by('title')
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx['course_pk'] = self.request.query_params.get('course')
+        return ctx
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        module = serializer.save(created_by=self.request.user)
+        _sync_placement(self.request, module, 'module',
+                        parent_module_id=module.parent_id, course_id=None if module.parent_id else module.course_id)
+
+    def destroy(self, request, *args, **kwargs):
+        module = self.get_object()
+        if module.placements.count() > 1:
+            return Response({'detail': 'الوحدة مستخدمة في أكثر من مكان. أزلها من الأماكن الأخرى أولاً.'},
+                            status=status.HTTP_409_CONFLICT)
+        with transaction.atomic():
+            module.placements.all().delete()
+            module.delete()  # its child placements are removed; child entities are kept in the library
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class DashboardLectureViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+class _LegacyLeafViewSet(NoPagination, StaffModelViewSet):
+    kind = None
+
+    def get_queryset(self):
+        model = self.serializer_class.Meta.model
+        module_pk = self.request.query_params.get('module')
+        qs = model.objects.all()
+        if module_pk:
+            qs = qs.filter(pk__in=_children_ids(module_pk, self.kind))
+        return qs.order_by('title')
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        obj = serializer.save(created_by=self.request.user)
+        _sync_placement(self.request, obj, self.kind, parent_module_id=obj.module_id)
+
+    def destroy(self, request, *args, **kwargs):
+        obj = self.get_object()
+        if obj.placements.count() > 1:
+            return Response({'detail': 'العنصر مستخدم في أكثر من مكان. أزله من الأماكن الأخرى أولاً.'},
+                            status=status.HTTP_409_CONFLICT)
+        obj.placements.all().delete()
+        from django.db.models import ProtectedError
+        try:
+            obj.delete()
+        except ProtectedError:
+            return Response({'detail': 'لا يمكن حذف العنصر لوجود سجلات مرتبطة (محاولات طلاب). يمكنك تعطيله.'},
+                            status=status.HTTP_409_CONFLICT)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class DashboardLectureViewSet(_LegacyLeafViewSet):
     serializer_class = DashLectureSerializer
-
-    def get_queryset(self):
-        module_pk = self.request.query_params.get('module')
-        qs = Lecture.objects.all()
-        if module_pk:
-            qs = qs.filter(module_id=module_pk)
-        return qs.order_by('order')
+    kind = 'lecture'
 
 
-class DashboardDocumentViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+class DashboardDocumentViewSet(_LegacyLeafViewSet):
     serializer_class = DashDocumentSerializer
-
-    def get_queryset(self):
-        module_pk = self.request.query_params.get('module')
-        qs = Document.objects.all()
-        if module_pk:
-            qs = qs.filter(module_id=module_pk)
-        return qs.order_by('order')
+    kind = 'document'
 
 
-class DashboardAssessmentViewSet(NoPagination, ModelViewSet):
-    """
-    Exams and quizzes — filterable by module, type, course.
-    Supports cross-module exam management.
-    """
-    permission_classes = [IsStaff]
+class DashboardAssessmentViewSet(_LegacyLeafViewSet):
     serializer_class = DashAssessmentSerializer
+    kind = 'assessment'
 
     def get_queryset(self):
-        qs = Assessment.objects.select_related('module', 'module__course').all()
-        module_pk = self.request.query_params.get('module')
-        course_pk = self.request.query_params.get('course')
-        a_type    = self.request.query_params.get('type')   # EXAM or QUIZ
-        if module_pk:
-            qs = qs.filter(module_id=module_pk)
-        if course_pk:
-            qs = qs.filter(module__course_id=course_pk)
-        if a_type:
-            qs = qs.filter(assessment_type=a_type)
-        return qs.order_by('module__course__title', 'order')
+        qs = super().get_queryset().prefetch_related('assessment_questions__question__choices')
+        p = self.request.query_params
+        if p.get('course'):
+            qs = qs.filter(pk__in=tree.reachable(p['course'], active_only=False).assessments)
+        if p.get('type'):
+            qs = qs.filter(assessment_type=p['type'])
+        return qs
 
 
-class DashboardQuestionViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+class DashboardQuestionViewSet(NoPagination, StaffModelViewSet):
+    """Legacy: questions of one assessment (?assessment=). Writes create/maintain the AssessmentQuestion link."""
     serializer_class = DashQuestionSerializer
 
     def get_queryset(self):
+        qs = Question.objects.prefetch_related('choices')
         assessment_pk = self.request.query_params.get('assessment')
-        qs = Question.objects.prefetch_related('choices').all()
         if assessment_pk:
-            qs = qs.filter(assessment_id=assessment_pk)
-        return qs.order_by('order')
+            qs = qs.filter(assessment_links__assessment_id=assessment_pk).annotate(
+                link_order=F('assessment_links__order')).order_by('link_order', 'id')
+        return qs
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        question = serializer.save(created_by=self.request.user)
+        if question.assessment_id:
+            AssessmentQuestion.objects.get_or_create(
+                assessment_id=question.assessment_id, question=question,
+                defaults={'order': question.order, 'marks': question.default_marks})
+
+    def destroy(self, request, *args, **kwargs):
+        question = self.get_object()
+        links = question.assessment_links.all()
+        if links.count() > 1:
+            return Response({'detail': 'السؤال مستخدم في أكثر من تقييم. استخدم بنك الأسئلة لإزالته.'},
+                            status=status.HTTP_409_CONFLICT)
+        with transaction.atomic():
+            links.delete()
+            question.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-class DashboardChoiceViewSet(NoPagination, ModelViewSet):
-    permission_classes = [IsStaff]
+class DashboardChoiceViewSet(NoPagination, StaffModelViewSet):
     serializer_class = DashChoiceSerializer
 
     def get_queryset(self):
@@ -167,103 +288,113 @@ class DashboardChoiceViewSet(NoPagination, ModelViewSet):
 
 
 # ─── Student management ─────────────────────────────────────────────────────
-class DashboardStudentViewSet(ModelViewSet):
-    permission_classes = [IsStaff]
+class DashboardStudentViewSet(StaffModelViewSet):
     serializer_class = DashStudentSerializer
+    action_permissions = {
+        'approve': 'students.change_generalsecondarystudent',
+        'reject': 'students.change_generalsecondarystudent',
+    }
 
     def get_queryset(self):
         qs = GeneralSecondaryStudent.objects.select_related(
-            'user', 'nationality', 'governorate',
-            'education_system', 'preferred_contact_time',
-        ).all()
-        search      = self.request.query_params.get('search')
+            'user', 'nationality', 'governorate', 'education_system', 'preferred_contact_time')
+        search = self.request.query_params.get('search')
         is_approved = self.request.query_params.get('is_approved')
         if search:
-            from django.db.models import Q
-            qs = qs.filter(
-                Q(personal_phone__icontains=search) |
-                Q(first_name__icontains=search) |
-                Q(last_name__icontains=search)
-            )
+            qs = qs.filter(Q(personal_phone__icontains=search) | Q(first_name__icontains=search)
+                           | Q(last_name__icontains=search))
         if is_approved is not None:
             qs = qs.filter(is_approved=is_approved.lower() in ('true', '1'))
         return qs
 
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
-        student = self.get_object()
-        student.is_approved = True
-        student.approved_by = request.user
-        student.approved_at = timezone.now()
-        student.user.is_active = True
-        student.user.save()
-        student.save()
+        approve_student(self.get_object(), request.user)
         return Response({'status': 'approved'})
 
     @action(detail=True, methods=['post'])
     def reject(self, request, pk=None):
-        student = self.get_object()
-        student.is_approved = False
-        student.user.is_active = False
-        student.user.save()
-        student.save()
+        reject_student(self.get_object())
         return Response({'status': 'rejected'})
 
 
+class PendingStudentsView(APIView):
+    """All tracks (school / IG / adult) awaiting approval — previously only school students were visible."""
+    permission_classes = [StaffPermission]
+    perm_model = GeneralSecondaryStudent
+
+    def get(self, request):
+        out = []
+        for model, track in ((GeneralSecondaryStudent, 'SCHOOL'), (IGStudent, 'IG'), (AdultLearner, 'ADULT')):
+            for s in model.objects.filter(is_approved=False).select_related('user')[:200]:
+                out.append({'track': track, 'id': s.pk, 'name': f'{s.first_name} {s.last_name}',
+                            'phone': s.user.phone_number, 'created_at': s.created_at})
+        return Response(sorted(out, key=lambda r: r['created_at'], reverse=True))
+
+    def post(self, request):
+        models = {'SCHOOL': GeneralSecondaryStudent, 'IG': IGStudent, 'ADULT': AdultLearner}
+        model = models.get(request.data.get('track'))
+        if model is None:
+            return Response({'detail': 'track غير صالح'}, status=status.HTTP_400_BAD_REQUEST)
+        if not (request.user.is_superuser or request.user.has_perm(
+                f'students.change_{model._meta.model_name}')):
+            return Response(status=status.HTTP_403_FORBIDDEN)
+        profile = get_object_or_404(model, pk=request.data.get('id'))
+        if request.data.get('decision') == 'reject':
+            reject_student(profile)
+        else:
+            approve_student(profile, request.user)
+        return Response({'status': 'ok'})
+
+
 # ─── Behavior Tracking ──────────────────────────────────────────────────────
-class BehaviorSessionViewSet(ModelViewSet):
-    permission_classes = [IsStaff]
+class BehaviorSessionViewSet(StaffModelViewSet):
     serializer_class = BehaviorSessionSerializer
     http_method_names = ['get', 'head', 'options']
 
     def get_queryset(self):
-        qs = BehaviorSession.objects.select_related('user').all()
+        qs = BehaviorSession.objects.select_related('user')
         user_pk = self.request.query_params.get('user')
         if user_pk:
             qs = qs.filter(user_id=user_pk)
         return qs.order_by('-started_at')
 
 
-class BehaviorEventViewSet(ModelViewSet):
-    permission_classes = [IsStaff]
+class BehaviorEventViewSet(StaffModelViewSet):
     serializer_class = BehaviorEventSerializer
     http_method_names = ['get', 'head', 'options']
 
     def get_queryset(self):
-        qs = BehaviorEvent.objects.select_related('user').all()
-        user_pk    = self.request.query_params.get('user')
-        event_type = self.request.query_params.get('event_type')
-        session_key = self.request.query_params.get('session_key')
-        if user_pk:
-            qs = qs.filter(user_id=user_pk)
-        if event_type:
-            qs = qs.filter(event_type=event_type)
-        if session_key:
-            qs = qs.filter(session_key=session_key)
+        qs = BehaviorEvent.objects.select_related('user')
+        p = self.request.query_params
+        if p.get('user'):
+            qs = qs.filter(user_id=p['user'])
+        if p.get('event_type'):
+            qs = qs.filter(event_type=p['event_type'])
+        if p.get('session_key'):
+            qs = qs.filter(session_key=p['session_key'])
         return qs.order_by('-timestamp')
 
 
-# ─── Dashboard stats ────────────────────────────────────────────────────────
-class DashboardOrderViewSet(NoPagination, ModelViewSet):
-    """Read + status management for purchase orders (grant / revoke licenses)."""
-    permission_classes = [IsStaff]
+# ─── Orders / licenses ──────────────────────────────────────────────────────
+class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     serializer_class = DashOrderSerializer
     http_method_names = ['get', 'head', 'options', 'post']
+    action_permissions = {'approve': 'payments.change_order', 'cancel': 'payments.change_order'}
 
     def get_queryset(self):
-        qs = (
-            Order.objects.select_related('user')
-            .prefetch_related('items')
+        qs = Order.objects.select_related('user', 'user__student_profile').prefetch_related('items') \
             .order_by('-created_at')
-        )
         status_param = self.request.query_params.get('status')
         if status_param:
             qs = qs.filter(status=status_param)
         return qs
 
+    def create(self, request, *args, **kwargs):
+        return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
+
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
-        """Mark the order paid and grant course licenses to the student."""
         order = self.get_object()
         order.mark_paid()
         return Response(self.get_serializer(order).data)
@@ -272,18 +403,13 @@ class DashboardOrderViewSet(NoPagination, ModelViewSet):
     def cancel(self, request, pk=None):
         order = self.get_object()
         if order.status == ORDER_STATUS_PAID:
-            return Response(
-                {'detail': 'لا يمكن إلغاء طلب تم تفعيله بالفعل.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({'detail': 'لا يمكن إلغاء طلب تم تفعيله بالفعل.'}, status=status.HTTP_400_BAD_REQUEST)
         order.status = ORDER_STATUS_CANCELLED
         order.save(update_fields=['status'])
         return Response(self.get_serializer(order).data)
 
 
-class DashboardEnrollmentViewSet(NoPagination, ModelViewSet):
-    """Manage granted licenses directly (list / grant / revoke)."""
-    permission_classes = [IsStaff]
+class DashboardEnrollmentViewSet(NoPagination, StaffModelViewSet):
     serializer_class = DashEnrollmentSerializer
     http_method_names = ['get', 'head', 'options', 'post', 'delete']
 
@@ -295,78 +421,70 @@ class DashboardEnrollmentViewSet(NoPagination, ModelViewSet):
         return qs
 
 
+# ─── Stats & reports ────────────────────────────────────────────────────────
 class DashboardStatsView(APIView):
-    permission_classes = [IsStaff]
+    permission_classes = [StaffPermission]
+    perm_model = Course
 
     def get(self, request):
-        today = timezone.now().date()
+        today = timezone.localdate()
         sessions_today = BehaviorSession.objects.filter(started_at__date=today)
+        durations = sessions_today.filter(ended_at__isnull=False).annotate(d=F('ended_at') - F('started_at')) \
+            .aggregate(a=Avg('d'))['a']
         paid_orders = Order.objects.filter(status=ORDER_STATUS_PAID)
+        pending = (GeneralSecondaryStudent.objects.filter(is_approved=False).count()
+                   + IGStudent.objects.filter(is_approved=False).count()
+                   + AdultLearner.objects.filter(is_approved=False).count())
         return Response({
-            'total_students':      GeneralSecondaryStudent.objects.count(),
-            'pending_students':    GeneralSecondaryStudent.objects.filter(is_approved=False).count(),
-            'total_courses':       Course.objects.count(),
-            'active_courses':      Course.objects.filter(is_active=True).count(),
+            'total_students': (GeneralSecondaryStudent.objects.count() + IGStudent.objects.count()
+                               + AdultLearner.objects.count()),
+            'pending_students': pending,
+            'total_courses': Course.objects.count(),
+            'active_courses': Course.objects.filter(is_active=True).count(),
             'total_sessions_today': sessions_today.count(),
-            'avg_session_duration': int(sessions_today.aggregate(a=Avg('total_idle_seconds'))['a'] or 0),
-            'pending_orders':      Order.objects.filter(status=ORDER_STATUS_PENDING).count(),
-            'total_revenue':       float(paid_orders.aggregate(s=Sum('total_amount'))['s'] or 0),
-            'paid_orders':         paid_orders.count(),
+            # seconds; previously (incorrectly) averaged idle time
+            'avg_session_duration': int(durations.total_seconds()) if durations else 0,
+            'pending_orders': Order.objects.filter(status=ORDER_STATUS_PENDING).count(),
+            'total_revenue': float(paid_orders.aggregate(s=Sum('total_amount'))['s'] or 0),
+            'paid_orders': paid_orders.count(),
         })
 
 
-# ─── Reports ────────────────────────────────────────────────────────────────
 class IdleReportView(APIView):
-    permission_classes = [IsStaff]
+    permission_classes = [StaffPermission]
+    perm_model = BehaviorSession
+
     def get(self, request):
-        data = (BehaviorSession.objects
-            .values('user__id', 'user__phone_number')
-            .annotate(total_idle=Sum('total_idle_seconds'), sessions=Count('id'))
-            .order_by('-total_idle')[:50])
+        data = (BehaviorSession.objects.values('user__id', 'user__phone_number')
+                .annotate(total_idle=Sum('total_idle_seconds'), sessions=Count('id')).order_by('-total_idle')[:50])
         return Response({'results': [
-            {'user': r['user__id'], 'phone': r['user__phone_number'],
-             'total_idle': r['total_idle'] or 0, 'sessions': r['sessions']}
-            for r in data
-        ]})
+            {'user': r['user__id'], 'phone': r['user__phone_number'], 'total_idle': r['total_idle'] or 0,
+             'sessions': r['sessions']} for r in data]})
 
 
 class AvgExamTimeView(APIView):
-    permission_classes = [IsStaff]
+    """Average submission time per assessment from AssessmentAttempt (DB aggregation)."""
+    permission_classes = [StaffPermission]
+    perm_model = Assessment
+
     def get(self, request):
-        events = BehaviorEvent.objects.filter(event_type='exam_submit').values(
-            'user__id', 'metadata'
-        )
-        buckets = defaultdict(list)
-        for e in events:
-            aid = e['metadata'].get('assessment_id', 0)
-            t   = e['metadata'].get('time_taken') or e['metadata'].get('duration')
-            if t is not None:
-                buckets[aid].append(int(t))
-        results = [
-            {
-                'assessment_id': aid,
-                'avg_time': int(sum(times) / len(times)),
-                'count': len(times),
-            }
-            for aid, times in buckets.items()
-        ]
-        results.sort(key=lambda r: -r['count'])
-        return Response({'results': results})
+        rows = (Assessment.objects.annotate(count=Count('attempts'), avg_time=Avg('attempts__duration_seconds'))
+                .filter(count__gt=0).order_by('-count').values('id', 'title', 'count', 'avg_time')[:100])
+        return Response({'results': [{'assessment_id': r['id'], 'title': r['title'],
+                                      'avg_time': int(r['avg_time'] or 0), 'count': r['count']} for r in rows]})
 
 
 class WatchTimeReportView(APIView):
-    permission_classes = [IsStaff]
+    permission_classes = [StaffPermission]
+    perm_model = BehaviorEvent
+
     def get(self, request):
-        events = BehaviorEvent.objects.filter(event_type='video_complete').select_related('user').values(
-            'user__id', 'user__phone_number', 'metadata'
-        )
-        user_totals: dict[int, dict] = {}
-        for e in events:
-            uid   = e['user__id']
-            phone = e['user__phone_number']
-            dur   = e['metadata'].get('duration') or 0
-            if uid not in user_totals:
-                user_totals[uid] = {'user': uid, 'phone': phone, 'total_watch': 0}
-            user_totals[uid]['total_watch'] += int(dur)
-        results = sorted(user_totals.values(), key=lambda r: -r['total_watch'])[:50]
-        return Response({'results': results})
+        from django.db.models import IntegerField
+        from django.db.models.fields.json import KeyTextTransform
+        from django.db.models.functions import Cast
+        rows = (BehaviorEvent.objects.filter(event_type__in=('video_pause', 'video_complete'))
+                .annotate(dur=Cast(KeyTextTransform('duration', 'metadata'), IntegerField()))
+                .values('user__id', 'user__phone_number').annotate(total_watch=Sum('dur'))
+                .order_by('-total_watch')[:50])
+        return Response({'results': [{'user': r['user__id'], 'phone': r['user__phone_number'],
+                                      'total_watch': r['total_watch'] or 0} for r in rows]})

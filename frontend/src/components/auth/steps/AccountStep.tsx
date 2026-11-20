@@ -41,7 +41,7 @@ export function AccountStep({ form, upd, isNonEgyptian = false, showDocs = true 
       />
 
       <Alert variant="default" className="rounded-2xl text-sm text-maya/70 py-3">
-        اكتب كلمة المرور التي تريدها لتسجيل الدخول. إذا تركتها فارغة، سيكون رقم هاتفك هو كلمة المرور.
+        اختر كلمة مرور من 8 أحرف على الأقل، لا تتكون من أرقام فقط، ولا تساوي رقم هاتفك.
       </Alert>
 
       {showDocs && (

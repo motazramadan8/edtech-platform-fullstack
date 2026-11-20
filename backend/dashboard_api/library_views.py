@@ -1,0 +1,315 @@
+"""Staff API: content library, question bank, assessment questions, placements, course tree."""
+from django.db import transaction
+from django.db.models import Count, ProtectedError, Q
+from django.shortcuts import get_object_or_404
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.response import Response
+
+from core.permissions import ContentOwnershipPermission, StaffPermission, can_manage_object
+from courses import tree
+from courses.models import (
+    Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
+    QuestionTopic,
+)
+from project.pagination import StandardResultsSetPagination
+from .library_serializers import (
+    AssessmentQuestionSerializer, BankQuestionSerializer, LibraryAssessmentDetailSerializer,
+    LibraryAssessmentSerializer, LibraryDocumentSerializer, LibraryLectureSerializer, LibraryModuleSerializer,
+    PlacementSerializer, QuestionTopicSerializer, serialize_staff_node,
+)
+
+KIND_BY_MODEL = {CourseModule: 'module', Lecture: 'lecture', Document: 'document', Assessment: 'assessment'}
+
+
+def _bool(value):
+    return str(value).lower() in ('1', 'true', 'yes')
+
+
+def conflict(detail, **extra):
+    return Response({'detail': detail, **extra}, status=status.HTTP_409_CONFLICT)
+
+
+def _check_container_permission(request, *, course_id=None, parent_module_id=None):
+    """Structural edits: a course needs change_course; a shared module needs ownership of that module."""
+    user = request.user
+    if course_id:
+        if not (user.is_superuser or user.has_perm('courses.change_course')):
+            raise PermissionDenied('ليس لديك صلاحية تعديل هيكل هذا الكورس.')
+    if parent_module_id:
+        module = get_object_or_404(CourseModule, pk=parent_module_id)
+        if not can_manage_object(user, module):
+            raise PermissionDenied('هذه الوحدة مشتركة ولا تملك صلاحية تعديل محتواها.')
+
+
+def _place_new(request, obj, kind):
+    """Optional `place_in_course` / `place_in_module` on create → add the new entity to a container."""
+    course_id = request.data.get('place_in_course')
+    module_id = request.data.get('place_in_module')
+    if not course_id and not module_id:
+        return None
+    _check_container_permission(request, course_id=course_id, parent_module_id=module_id)
+    return tree.add_existing(kind=kind, target_id=obj.pk, course_id=course_id or None,
+                             parent_module_id=module_id or None, user=request.user)
+
+
+class LibraryViewSetMixin:
+    permission_classes = [ContentOwnershipPermission]
+    pagination_class = StandardResultsSetPagination
+    library_kind = None
+
+    def base_queryset(self):
+        model = self.serializer_class.Meta.model
+        return model.objects.select_related('created_by').annotate(usage_count=Count('placements', distinct=True))
+
+    def get_queryset(self):
+        qs = self.base_queryset()
+        p = self.request.query_params
+        if p.get('search'):
+            qs = qs.filter(Q(title__icontains=p['search']) | Q(description__icontains=p['search']))
+        if p.get('is_active') is not None:
+            qs = qs.filter(is_active=_bool(p['is_active']))
+        if _bool(p.get('mine', '')):
+            qs = qs.filter(created_by=self.request.user)
+        return qs.order_by('-updated_at', '-id')
+
+    def perform_create(self, serializer):
+        with transaction.atomic():
+            obj = serializer.save(created_by=self.request.user)
+            _place_new(self.request, obj, self.library_kind)
+
+    def destroy(self, request, *args, **kwargs):
+        obj = self.get_object()
+        placements, courses = tree.references(self.library_kind, obj.pk)
+        if placements:
+            return conflict('لا يمكن حذف عنصر مستخدم في كورسات أو وحدات. أزله من أماكنه أولاً أو عطّله.',
+                            placements=PlacementSerializer(placements, many=True).data, courses=courses)
+        try:
+            obj.delete()
+        except ProtectedError:
+            return conflict('لا يمكن حذف هذا العنصر لوجود سجلات مرتبطة به (مثل محاولات الطلاب). يمكنك تعطيله.')
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=True, methods=['get'])
+    def references(self, request, pk=None):
+        obj = self.get_object()
+        placements, courses = tree.references(self.library_kind, obj.pk)
+        titles = dict(Course.objects.filter(pk__in=courses).values_list('id', 'title'))
+        return Response({'placements': PlacementSerializer(placements, many=True).data,
+                         'courses': [{'id': c, 'title': titles.get(c)} for c in courses]})
+
+    @action(detail=True, methods=['post'])
+    def duplicate(self, request, pk=None):
+        """Independent deep copy (see courses.tree.duplicate_entity). Optional place_in_course/module."""
+        obj = get_object_or_404(self.base_queryset(), pk=pk)  # reuse others' content: no ownership needed
+        model = self.serializer_class.Meta.model
+        if not (request.user.is_superuser or request.user.has_perm(
+                f'courses.add_{model._meta.model_name}')):
+            raise PermissionDenied
+        with transaction.atomic():
+            copy = tree.duplicate_entity(self.library_kind, obj.pk, user=request.user)
+            _place_new(request, copy, self.library_kind)
+        return Response(self.get_serializer(self.base_queryset().get(pk=copy.pk)).data,
+                        status=status.HTTP_201_CREATED)
+
+
+class LibraryModuleViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
+    serializer_class = LibraryModuleSerializer
+    library_kind = 'module'
+
+    def base_queryset(self):
+        return super().base_queryset().annotate(child_count=Count('child_placements', distinct=True))
+
+    @action(detail=True, methods=['get'])
+    def tree(self, request, pk=None):
+        module = self.get_object()
+        nodes = tree.load_tree(module=module, active_only=False)
+        return Response({'module_id': module.pk, 'items': [serialize_staff_node(n, {}) for n in nodes]})
+
+
+class LibraryLectureViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
+    serializer_class = LibraryLectureSerializer
+    library_kind = 'lecture'
+
+
+class LibraryDocumentViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
+    serializer_class = LibraryDocumentSerializer
+    library_kind = 'document'
+
+
+class LibraryAssessmentViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
+    serializer_class = LibraryAssessmentSerializer
+    library_kind = 'assessment'
+    action_permissions = {
+        'questions': 'courses.view_assessmentquestion',
+        'add_question': 'courses.add_assessmentquestion',
+        'reorder_questions': 'courses.change_assessmentquestion',
+    }
+
+    def base_queryset(self):
+        return super().base_queryset().annotate(attempt_count=Count('attempts', distinct=True))
+
+    def get_serializer_class(self):
+        return LibraryAssessmentDetailSerializer if self.action == 'retrieve' else LibraryAssessmentSerializer
+
+    def _require_edit(self, assessment):
+        if not can_manage_object(self.request.user, assessment):
+            raise PermissionDenied('لا تملك صلاحية تعديل هذا التقييم.')
+
+    @action(detail=True, methods=['get'])
+    def questions(self, request, pk=None):
+        assessment = self.get_object()
+        links = assessment.assessment_questions.select_related('question').prefetch_related('question__choices')
+        return Response(AssessmentQuestionSerializer(links, many=True).data)
+
+    @questions.mapping.post
+    def add_question(self, request, pk=None):
+        assessment = self.get_object()
+        self._require_edit(assessment)
+        question = get_object_or_404(Question, pk=request.data.get('question'))
+        if AssessmentQuestion.objects.filter(assessment=assessment, question=question).exists():
+            raise ValidationError({'question': 'هذا السؤال موجود بالفعل في التقييم.'})
+        serializer = AssessmentQuestionSerializer(data={
+            'question': question.pk,
+            'marks': request.data.get('marks') or question.default_marks,
+            'order': request.data.get('order', (assessment.assessment_questions.count()) * 10),
+        })
+        serializer.is_valid(raise_exception=True)
+        serializer.save(assessment=assessment)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'], url_path='reorder-questions')
+    def reorder_questions(self, request, pk=None):
+        assessment = self.get_object()
+        self._require_edit(assessment)
+        ids = [int(i) for i in request.data.get('ordered_ids', [])]
+        existing = sorted(assessment.assessment_questions.values_list('id', flat=True))
+        if sorted(ids) != existing:
+            raise ValidationError({'ordered_ids': 'يجب إرسال كل أسئلة التقييم مرة واحدة.'})
+        with transaction.atomic():
+            for index, link_id in enumerate(ids):
+                AssessmentQuestion.objects.filter(pk=link_id).update(order=index * 10)
+        return Response({'status': 'ok'})
+
+
+class AssessmentQuestionViewSet(viewsets.ModelViewSet):
+    """PATCH marks/order or DELETE a question's link to an assessment (question stays in the bank)."""
+    permission_classes = [StaffPermission]
+    serializer_class = AssessmentQuestionSerializer
+    queryset = AssessmentQuestion.objects.select_related('assessment', 'question')
+    http_method_names = ['get', 'patch', 'delete', 'head', 'options']
+
+    def check_object_permissions(self, request, obj):
+        super().check_object_permissions(request, obj)
+        if request.method not in ('GET', 'HEAD', 'OPTIONS') and not can_manage_object(request.user, obj.assessment):
+            raise PermissionDenied('لا تملك صلاحية تعديل هذا التقييم.')
+
+    def get_serializer(self, *args, **kwargs):
+        if self.action == 'partial_update':
+            data = kwargs.get('data') or {}
+            kwargs['data'] = {k: v for k, v in data.items() if k in ('marks', 'order')}
+        return super().get_serializer(*args, **kwargs)
+
+
+class QuestionTopicViewSet(viewsets.ModelViewSet):
+    permission_classes = [StaffPermission]
+    serializer_class = QuestionTopicSerializer
+    queryset = QuestionTopic.objects.all()
+    pagination_class = None
+
+
+class QuestionBankViewSet(viewsets.ModelViewSet):
+    permission_classes = [ContentOwnershipPermission]
+    serializer_class = BankQuestionSerializer
+    pagination_class = StandardResultsSetPagination
+
+    def get_queryset(self):
+        qs = (Question.objects.select_related('topic', 'created_by').prefetch_related('choices')
+              .annotate(usage_count=Count('assessment_links', distinct=True)))
+        p = self.request.query_params
+        if p.get('search'):
+            qs = qs.filter(text__icontains=p['search'])
+        for field in ('question_type', 'difficulty', 'topic'):
+            if p.get(field):
+                qs = qs.filter(**{field: p[field]})
+        if p.get('is_active') is not None:
+            qs = qs.filter(is_active=_bool(p['is_active']))
+        if p.get('exclude_assessment'):
+            qs = qs.exclude(assessment_links__assessment_id=p['exclude_assessment'])
+        return qs.order_by('-updated_at', '-id')
+
+    def perform_create(self, serializer):
+        serializer.save(created_by=self.request.user)
+
+    def destroy(self, request, *args, **kwargs):
+        question = self.get_object()
+        used = list(question.assessment_links.values_list('assessment_id', flat=True))
+        if used:
+            return conflict('السؤال مستخدم في تقييمات. أزله منها أولاً أو عطّله.', assessments=used)
+        question.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PlacementViewSet(viewsets.ModelViewSet):
+    """Course/module structure operations.
+
+    POST   /placements/            add existing entity (reference reuse)
+    PATCH  /placements/{id}/       move (course / parent_module / order)
+    DELETE /placements/{id}/       remove from container (entity kept)
+    POST   /placements/reorder/    reorder siblings
+    """
+    permission_classes = [StaffPermission]
+    serializer_class = PlacementSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        qs = ContentPlacement.objects.select_related('module', 'lecture', 'document', 'assessment')
+        p = self.request.query_params
+        if p.get('course'):
+            qs = qs.filter(course_id=p['course'])
+        if p.get('parent_module'):
+            qs = qs.filter(parent_module_id=p['parent_module'])
+        return qs.order_by('order', 'id')
+
+    def _container(self, data):
+        return data.get('course') or None, data.get('parent_module') or None
+
+    def create(self, request, *args, **kwargs):
+        course_id, module_id = self._container(request.data)
+        _check_container_permission(request, course_id=course_id, parent_module_id=module_id)
+        placement = tree.add_existing(kind=request.data.get('kind'), target_id=request.data.get('target_id'),
+                                      course_id=course_id, parent_module_id=module_id,
+                                      order=request.data.get('order'), user=request.user)
+        return Response(PlacementSerializer(placement).data, status=status.HTTP_201_CREATED)
+
+    def partial_update(self, request, *args, **kwargs):
+        placement = self.get_object()
+        _check_container_permission(request, course_id=placement.course_id,
+                                    parent_module_id=placement.parent_module_id)
+        course_id, module_id = self._container(request.data)
+        if not course_id and not module_id:
+            course_id, module_id = placement.course_id, placement.parent_module_id
+        else:
+            _check_container_permission(request, course_id=course_id, parent_module_id=module_id)
+        placement = tree.move(placement, course_id=course_id, parent_module_id=module_id,
+                              order=request.data.get('order'))
+        return Response(PlacementSerializer(placement).data)
+
+    def update(self, request, *args, **kwargs):
+        return self.partial_update(request, *args, **kwargs)
+
+    def destroy(self, request, *args, **kwargs):
+        placement = self.get_object()
+        _check_container_permission(request, course_id=placement.course_id,
+                                    parent_module_id=placement.parent_module_id)
+        tree.remove(placement)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=False, methods=['post'])
+    def reorder(self, request):
+        course_id, module_id = self._container(request.data)
+        _check_container_permission(request, course_id=course_id, parent_module_id=module_id)
+        tree.reorder(ordered_ids=request.data.get('ordered_ids', []), course_id=course_id,
+                     parent_module_id=module_id)
+        return Response({'status': 'ok'})

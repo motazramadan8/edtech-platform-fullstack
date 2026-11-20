@@ -1,3 +1,8 @@
+/** Mirrors the backend rules (Django validators: min 8 chars, not purely numeric, not the phone). */
+export function isStrongPassword(pw: string): boolean {
+  return pw.length >= 8 && !/^[0-9\u0660-\u0669]+$/.test(pw)
+}
+
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { type RegisterFormData, type FormUpdater, INITIAL_FORM } from '@/types/register'
@@ -74,7 +79,7 @@ export function useRegisterForm() {
       if (step === 5) {
         if (!form.birthCertificate || !form.nationalIdCard) return false
         if (isNonEgyptian && (!form.residencePermit || !form.originalNationalityDoc || !form.passportCopy)) return false
-        return !!(form.confirmPassword)
+        return isStrongPassword(form.confirmPassword)
       }
     }
 
@@ -82,7 +87,7 @@ export function useRegisterForm() {
       if (step === 2)
         return !!(form.firstName && form.secondName && form.thirdName && form.lastName && form.nationalityId && form.age && form.whatsapp)
       if (step === 3)
-        return !!(form.birthCertificate && form.nationalIdCard && form.confirmPassword)
+        return !!(form.birthCertificate && form.nationalIdCard && isStrongPassword(form.confirmPassword))
     }
 
     if (isAdult) {
@@ -91,7 +96,7 @@ export function useRegisterForm() {
       if (step === 3)
         return !!(form.personalPhone && form.contactDay && form.contactTimeId && form.currentEnglishLevelId && form.learningGoal)
       if (step === 4)
-        return !!form.confirmPassword
+        return isStrongPassword(form.confirmPassword)
     }
 
     return true

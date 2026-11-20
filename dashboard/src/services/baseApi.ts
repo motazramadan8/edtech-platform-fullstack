@@ -13,6 +13,9 @@ const rawBase = fetchBaseQuery({
   },
 });
 
+// Single-flight refresh: concurrent 401s share one refresh request (rotation-safe).
+let refreshPromise: Promise<boolean> | null = null;
+
 const baseQueryWithRefresh: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
   args,
   api,
@@ -20,20 +23,30 @@ const baseQueryWithRefresh: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQu
 ) => {
   let result = await rawBase(args, api, extra);
   if (result.error?.status === 401) {
-    const refresh = (api.getState() as RootState).auth.refreshToken;
-    if (refresh) {
-      const refreshResult = await rawBase(
-        { url: "auth/token/refresh/", method: "POST", body: { refresh } },
-        api,
-        extra
-      );
-      if (refreshResult.data) {
-        const { dispatch } = api;
-        const { setTokens } = await import("@/services/authSlice");
-        dispatch(setTokens(refreshResult.data as { access: string }));
-        result = await rawBase(args, api, extra);
-      }
+    if (!refreshPromise) {
+      refreshPromise = (async () => {
+        const refresh = (api.getState() as RootState).auth.refreshToken;
+        const { setTokens, logout } = await import("@/services/authSlice");
+        if (!refresh) {
+          api.dispatch(logout());
+          return false;
+        }
+        const refreshResult = await rawBase(
+          { url: "auth/token/refresh/", method: "POST", body: { refresh } },
+          api,
+          extra
+        );
+        if (refreshResult.data) {
+          api.dispatch(setTokens(refreshResult.data as { access: string; refresh?: string }));
+          return true;
+        }
+        api.dispatch(logout());
+        return false;
+      })().finally(() => {
+        setTimeout(() => { refreshPromise = null; }, 0);
+      });
     }
+    if (await refreshPromise) result = await rawBase(args, api, extra);
   }
   return result;
 };
@@ -41,6 +54,6 @@ const baseQueryWithRefresh: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQu
 export const baseApi = createApi({
   reducerPath: "api",
   baseQuery: baseQueryWithRefresh,
-  tagTypes: ["Course", "Module", "Student", "Staff", "Report", "Behavior", "Order"],
+  tagTypes: ["Course", "Module", "Student", "Staff", "Report", "Behavior", "Order", "Library", "Tree", "Question", "Assessment"],
   endpoints: () => ({}),
 });

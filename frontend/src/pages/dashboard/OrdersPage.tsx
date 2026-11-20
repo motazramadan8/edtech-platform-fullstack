@@ -4,6 +4,7 @@ import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { useGetOrdersQuery } from '@/services/paymentsApi'
 import { formatPrice } from '@/lib/format'
 import type { Order, OrderStatus } from '@/types/api'
+import { BRAND } from '@client/brand'
 
 const STATUS_STYLE: Record<OrderStatus, { icon: typeof Clock; cls: string }> = {
   PENDING: { icon: Clock, cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-500' },
@@ -62,7 +63,7 @@ function OrderCard({ order }: { order: Order }) {
 
       {order.status === 'PENDING' && (
         <p className="text-[11px] text-muted-foreground px-4 pb-3 leading-relaxed">
-          طلبك قيد المراجعة. سيتم تفعيل الكورسات فور اعتماد الطلب من فريق Captain English.
+          طلبك قيد المراجعة. سيتم تفعيل الكورسات فور اعتماد الطلب من فريق {BRAND.copy.teamName}.
         </p>
       )}
     </div>

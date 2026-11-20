@@ -3,6 +3,7 @@ import type {
   Course,
   CourseList,
   CourseModule,
+  CourseTree,
   Lecture,
   Document,
   Assessment,
@@ -19,6 +20,10 @@ export const coursesApi = baseApi.injectEndpoints({
     getCourse: builder.query<Course, number>({
       query: (id) => `/api/courses/${id}/`,
       providesTags: (_r, _e, id) => [{ type: "Course", id }],
+    }),
+    getCourseTree: builder.query<CourseTree, number>({
+      query: (courseId) => `/api/courses/${courseId}/tree/`,
+      providesTags: (_r, _e, courseId) => [{ type: "CourseModule", id: courseId }],
     }),
     getCourseModules: builder.query<CourseModule[], number>({
       query: (courseId) => `/api/courses/${courseId}/modules/`,
@@ -78,6 +83,7 @@ export const coursesApi = baseApi.injectEndpoints({
 export const {
   useGetCoursesQuery,
   useGetCourseQuery,
+  useGetCourseTreeQuery,
   useGetCourseModulesQuery,
   useGetCourseModuleQuery,
   useGetDocumentQuery,

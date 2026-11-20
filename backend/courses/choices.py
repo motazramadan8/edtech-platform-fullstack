@@ -1,11 +1,37 @@
+from .question_types import QUESTION_TYPE_CHOICES  # noqa: F401  (single source of truth)
+
 ASSESSMENT_TYPE_CHOICES = [
     ('EXAM', 'امتحان'),
     ('QUIZ', 'اختبار قصير'),
 ]
 
-QUESTION_TYPE_CHOICES = [
-    ('MCQ', 'اختيار واحد'),
-    ('MULTI_SELECT', 'اختيار متعدد'),
-    ('TRUE_FALSE', 'صح أم خطأ'),
-    ('SHORT_ANSWER', 'إجابة قصيرة'),
+DIFFICULTY_CHOICES = [
+    ('EASY', 'سهل'),
+    ('MEDIUM', 'متوسط'),
+    ('HARD', 'صعب'),
+]
+
+REVEAL_ANSWERS_CHOICES = [
+    ('AFTER_SUBMIT', 'بعد التسليم'),
+    ('NEVER', 'لا تظهر'),
+]
+
+VIDEO_SOURCE_CHOICES = [
+    ('NONE', 'بدون فيديو'),
+    ('UPLOAD', 'فيديو مرفوع'),
+    ('EXTERNAL', 'رابط خارجي'),
+]
+
+VIDEO_PROVIDER_CHOICES = [
+    ('', '—'),
+    ('YOUTUBE', 'YouTube'),
+    ('VIMEO', 'Vimeo'),
+    ('OTHER', 'Other URL'),
+]
+
+METADATA_STATUS_CHOICES = [
+    ('NA', 'Not applicable'),
+    ('PENDING', 'Pending'),
+    ('READY', 'Ready'),
+    ('FAILED', 'Failed'),
 ]

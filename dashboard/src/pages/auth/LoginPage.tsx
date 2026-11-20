@@ -4,6 +4,7 @@ import { Eye, EyeOff, Shield } from "lucide-react";
 import { useStaffLoginMutation } from "@/services/authApi";
 import { setCredentials, setUser } from "@/services/authSlice";
 import { useAppDispatch } from "@/store/hooks";
+import { BRAND } from "@client/brand";
 
 export function LoginPage() {
   const [phone, setPhone] = useState("");
@@ -82,8 +83,8 @@ export function LoginPage() {
             className="text-4xl font-black tracking-tight mb-2"
             style={{ color: "#E8EEF8", fontFamily: "'Alexandria', sans-serif", letterSpacing: "-0.02em" }}
           >
-            CAPTAIN<br />
-            <span style={{ color: "#C9A227" }}>ENGLISH</span>
+            {BRAND.name.primary.toUpperCase()}<br />
+            <span style={{ color: "#C9A227" }}>{BRAND.name.accent.toUpperCase()}</span>
           </h1>
           <div className="w-16 h-0.5 mx-auto my-4" style={{ background: "linear-gradient(90deg, #C9A227, transparent)" }} />
           <p className="text-sm" style={{ color: "#7A90B5" }}>
@@ -119,7 +120,7 @@ export function LoginPage() {
           >
             <Shield className="w-7 h-7 text-white" />
           </div>
-          <p className="text-xs font-semibold tracking-widest uppercase" style={{ color: "#C9A227" }}>Captain English</p>
+          <p className="text-xs font-semibold tracking-widest uppercase" style={{ color: "#C9A227" }}>{BRAND.name.primary} {BRAND.name.accent}</p>
         </div>
 
         <div className="w-full max-w-sm">
@@ -255,7 +256,7 @@ export function LoginPage() {
 
         {/* Version tag */}
         <div className="absolute bottom-6 text-xs" style={{ color: "#1C2E4A" }}>
-          Captain English Admin v1.0
+          {BRAND.name.primary} {BRAND.name.accent} Admin
         </div>
       </div>
     </div>

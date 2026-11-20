@@ -604,3 +604,18 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS('\n✓ Reading Comprehension course seeded.'))
         self.stdout.write(f'  Total questions: {Question.objects.filter(assessment__module__course=course).count()}')
+
+
+# Seed data is written with the legacy structure columns; convert it into the
+# content library (placements, assessment-question links, canonical question types).
+_seed_handle = Command.handle
+
+
+def _handle_and_sync(self, *args, **kwargs):
+    result = _seed_handle(self, *args, **kwargs)
+    from courses.legacy_sync import sync_from_legacy
+    sync_from_legacy()
+    return result
+
+
+Command.handle = _handle_and_sync
