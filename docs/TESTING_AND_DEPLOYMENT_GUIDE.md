@@ -54,47 +54,165 @@ course-builder component interaction tests. The E2E journey is covered at API le
 | `JWT` no longer contains `phone_number` | none in repo | — |
 | Production refuses to start without `SECRET_KEY`; `DEBUG` defaults to False | ops | set env (see `.env.prod.example`) |
 
-## 3. Manual configuration required
+## 3. Production configuration (one-time, then keep in sync)
 
-1. `backend/.env.prod`: `SECRET_KEY` (new, strong), `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`,
-   `CSRF_TRUSTED_ORIGINS`, `MEDIA_BACKEND=local` (current decision), `CLIENT_*` (defaults = Captain English).
-2. `.env`: `DB_*`, `PUBLIC_API_URL` (e.g. `https://api.awaad-english.com`), `CLIENT_SLUG=captain-english`.
-3. Nginx: install `deploy/nginx/rate-limit.conf` into `/etc/nginx/conf.d/`; update `api.conf` /
-   `frontend.conf` / `dashboard.conf` server names and paths (templates use `example.com` and `/opt/lms`;
-   the current server uses `/opt/captain-english` — adjust the `root`/`alias` paths). Keep Certbot's TLS blocks.
-4. Media directory ownership: the backend container runs as uid 1000 →
-   `chown -R 1000:1000 backend/media backend/staticfiles`.
-5. Backups: cron `deploy/backup.sh`, set `OFFSITE_CMD` (copy off the server).
-6. Roles: verify in *Staff Users* that every staff member has the intended role.
-7. AWS: **none now** (local storage). For later S3/CloudFront see `MEDIA_STORAGE_ARCHITECTURE.md` §5.
+Production = one VPS per client. Captain English: `/opt/captain-english`, domains `awaad-english.com`,
+`www.`, `dashboard.`, `api.`. Host Nginx terminates TLS (Certbot) and proxies to containers bound to
+`127.0.0.1` only (`django` 8000, `frontend` 8080, `dashboard` 8081).
 
-## 4. Deployment steps (existing server)
+### 3.1 Required env keys
 
+Never commit these files and never paste their values into chat or tickets. Check **key names** only:
+`cut -d= -f1 backend/.env.prod`.
+
+`backend/.env.prod` (Django; the `django` and `worker` containers):
+
+| Key | Production value | If missing |
+|---|---|---|
+| `SECRET_KEY` | long random value. **Escape every `$` as `$$`**, because Compose interpolates env files (an unescaped `$abc` is silently dropped). | container refuses to start |
+| `DEBUG` | `False` | — (defaults to False) |
+| `ALLOWED_HOSTS` | `api.awaad-english.com` (public API host only; do **not** add `127.0.0.1`, the healthcheck sends this host) | 400 on every request |
+| `CORS_ALLOWED_ORIGINS` | `https://awaad-english.com,https://www.awaad-english.com,https://dashboard.awaad-english.com` | **both SPAs fail at login** (no CORS headers when `DEBUG=False`) |
+| `CSRF_TRUSTED_ORIGINS` | `https://api.awaad-english.com,https://dashboard.awaad-english.com` | `/admin` login → 403 CSRF |
+| `NUM_PROXIES` | `1` (host Nginx). Change it if a CDN/LB is added. | IP throttles key on the wrong address |
+| `SECURE_HSTS_SECONDS` | `0` until HTTPS is verified on all subdomains, then raise gradually | `check --deploy` warning W004 only |
+| `FEATURE_BEHAVIOR_TRACKING` | `False` until the privacy review is done | behaviour data is collected |
+| `CLIENT_SLUG` / `CLIENT_*` | `captain-english` (see `.env.prod.example`) | defaults apply |
+
+`.env` (Compose variables, next to `docker-compose.prod.yml`):
+
+| Key | Value | If missing |
+|---|---|---|
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | existing values; **never change them on an existing volume** | DB login fails |
+| `PUBLIC_API_URL` | `https://api.awaad-english.com` (baked into both SPAs at **build** time) | SPAs call an empty base URL |
+| `CLIENT_SLUG` | `captain-english` | default `captain-english` |
+
+Add a key without touching existing values (prints nothing secret):
 ```bash
-cd /opt/captain-english
-deploy/backup.sh                                   # 1. backup DB + media
-git fetch && git checkout <release>                # 2. code (see SECURITY report §4 before untracking media)
-cp .env.prod.example .env.new  # merge new keys into .env / backend/.env.prod by hand
-sudo cp deploy/nginx/rate-limit.conf /etc/nginx/conf.d/lms-rate-limit.conf
-# edit /etc/nginx/sites-available/api.* to add the media rules from deploy/nginx/api.conf
-sudo nginx -t && sudo systemctl reload nginx       # 3. nginx
-sudo chown -R 1000:1000 backend/media backend/staticfiles
-docker compose -f docker-compose.prod.yml up -d --build   # 4. migrate runs in the web entrypoint
-docker compose -f docker-compose.prod.yml exec django python manage.py backfill_media_metadata
+add() { grep -q "^$2=" "$1" || printf '%s=%s\n' "$2" "$3" >> "$1"; }
+add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www.awaad-english.com,https://dashboard.awaad-english.com
 ```
 
-Post-deploy checks: staff login + dashboard course builder; student login, course, lecture video, document
-download; a quiz submission shows marks; parent login; `curl -I https://api…/media/student_docs/…` → 404.
+### 3.2 Nginx
+
+* `deploy/nginx/rate-limit.conf` → `/etc/nginx/conf.d/lms-rate-limit.conf` (defines zone `lms_api`).
+* The live `/etc/nginx/sites-available/api.awaad-english.com` is **managed by Certbot**: edit it in
+  place, don't overwrite it with the template (that drops the TLS block). It must contain, with paths under
+  `/opt/captain-english` (the templates say `/opt/lms`):
+  * `client_max_body_size 2100M; proxy_read_timeout 300s; limit_req zone=lms_api burst=40 nodelay;`
+  * `location /static/ { alias /opt/captain-english/backend/staticfiles/; }`
+  * public media only: `location ~ ^/media/(courses/thumbnails|courses/modules|courses/lecture_thumbnails|branding)/ { root /opt/captain-english/backend; }`
+  * `location /media/ { return 404; }`: student documents and paid files must **never** be served directly
+  * `location /protected-media/ { internal; alias /opt/captain-english/backend/media/; }` (X-Accel target)
+  * `location / { proxy_pass http://127.0.0.1:8000; … proxy_set_header X-Forwarded-Proto $scheme; }`
+* Always run `nginx -t` before `systemctl reload nginx`.
+
+### 3.3 Server prerequisites
+
+* The backend image runs as uid 1000: `chown -R 1000:1000 backend/media backend/staticfiles`.
+* Code transport: the server has **no GitHub credential**. Recommended: add a read-only **deploy key**
+  (GitHub → repo → Settings → Deploy keys), then `git remote set-url origin git@github.com:<owner>/<repo>.git`.
+  Never embed a personal access token in the remote URL. Until then, ship a bundle (§4 step 2b).
+* SSH: key-based login only (`PermitRootLogin prohibit-password`); passwords must not be shared.
+* Nightly backups: cron `deploy/backup.sh` and set `OFFSITE_CMD` so copies leave the server.
+
+## 4. Deploy procedure (existing server)
+
+Pre-flight on your machine: CI is green for the commit to deploy, and it is on `main`
+(`git merge --ff-only` only; no history rewrites).
+
+```bash
+ssh root@<server>
+cd /opt/captain-english
+set -a; . ./.env; set +a
+
+# 1. Backup (DB + media + config). Note the directory: it is the rollback point.
+B=/root/backups/predeploy-$(date +%Y%m%d-%H%M%S); mkdir -p "$B"; chmod 700 /root/backups "$B"
+docker compose -f docker-compose.prod.yml exec -T pgdb pg_dump -U "$DB_USER" -d "$DB_NAME" --format=custom --no-owner > "$B/db.dump"
+docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < "$B/db.dump" > /dev/null && echo "dump OK"
+tar czf "$B/media.tgz" backend/media
+cp .env backend/.env.prod "$B/"; cp -a /etc/nginx/sites-available "$B/nginx-sites-available"; cp -a /etc/nginx/conf.d "$B/nginx-conf.d"
+git rev-parse HEAD > "$B/previous_commit"; echo "$B" > /root/backups/LATEST
+
+# 2a. Code (with a deploy key)
+git fetch origin main && git merge --ff-only origin/main
+# 2b. Code (no credential on the server): on your machine
+#       git bundle create main.bundle <server-commit>..origin/main && scp main.bundle root@<server>:/root/
+#     then on the server:
+#       git fetch /root/main.bundle refs/remotes/origin/main && git merge --ff-only FETCH_HEAD && rm /root/main.bundle
+git status --short | grep -v '^??' || echo "no tracked changes"
+
+# 3. Config: compare key NAMES with §3.1 and .env.prod.example; add new ones (see the add() helper).
+docker compose -f docker-compose.prod.yml config --quiet   # warnings about unset variables = unescaped '$'
+
+# 4. Build while the old containers keep serving, then switch (about 1 minute of downtime).
+docker compose -f docker-compose.prod.yml build
+chown -R 1000:1000 backend/media backend/staticfiles
+docker compose -f docker-compose.prod.yml up -d            # web entrypoint runs migrate + collectstatic
+docker compose -f docker-compose.prod.yml logs django | grep -E "Applying|static files|Listening"
+
+# 5. Nginx (only if deploy/nginx/* changed): edit per §3.2, then
+nginx -t && systemctl reload nginx
+```
+
+**Post-deploy checks.** Run them from your machine. All of them must pass.
+
+```bash
+c() { printf '%-40s %s\n' "$1" "$(curl -s -o /dev/null -w '%{http_code}' "${@:2}")"; }
+c "frontend 200"        https://awaad-english.com/
+c "dashboard 200"       https://dashboard.awaad-english.com/
+c "api config 200"      https://api.awaad-english.com/api/client-config/
+c "bad login 401"       -X POST -H 'Content-Type: application/json' -d '{"phone_number":"01000000999","password":"x"}' https://api.awaad-english.com/api/auth/login/
+c "admin 200"           https://api.awaad-english.com/admin/login/
+c "admin css 200"       https://api.awaad-english.com/static/admin/css/base.css
+c "private media 404"   https://api.awaad-english.com/media/student_docs/national_ids/x.jpg
+curl -s -D - -o /dev/null -X OPTIONS -H 'Origin: https://awaad-english.com' -H 'Access-Control-Request-Method: POST' \
+  https://api.awaad-english.com/api/auth/login/ | grep -i access-control-allow-origin   # must echo the origin
+```
+
+On the server: `docker compose -f docker-compose.prod.yml ps` shows `django` **(healthy)**, `pgdb`/`redis`
+healthy and `worker` up. `docker compose … logs django | grep -c DisallowedHost` stays at 0.
+Then manually: staff login and dashboard, student login, open a lecture and a document, submit a quiz, parent login.
+
+**One-off steps per release**: read the release notes. Example: the remediation release (approval
+now enforced) needs `python manage.py backfill_approval` (dry run) and then `--apply --approved-by <staff phone>`
+if real students were relying on unenforced access.
 
 ## 5. Rollback
 
-1. `docker compose … exec django python manage.py migrate accounts 0002 && … migrate courses 0005 && … migrate payments 0001 && … migrate students 0001` (see `DATABASE_MIGRATION_PLAN.md` §5).
-2. Check out the previous release, `up -d --build`, restore the previous Nginx files.
-3. If data is inconsistent: `deploy/restore.sh <pre-deploy dump> [media archive]`.
+Decide quickly: if a post-deploy check fails and the fix isn't obvious, roll back.
+
+```bash
+cd /opt/captain-english; B=$(cat /root/backups/LATEST)
+docker compose -f docker-compose.prod.yml stop django worker
+git checkout "$(cat $B/previous_commit)"                     # detached HEAD on the previous release
+cp "$B/.env" .env; cp "$B/.env.prod" backend/.env.prod
+set -a; . ./.env; set +a
+# Database: restore the pre-deploy dump (migrations may have changed the schema).
+docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore -U "$DB_USER" -d "$DB_NAME" --clean --if-exists --no-owner < "$B/db.dump"
+#   (a plain SQL dump, e.g. db.sql.gz, is restored with: dropdb/createdb, then `gunzip -c db.sql.gz | psql`)
+cp -a "$B/nginx-sites-available/." /etc/nginx/sites-available/
+rm -f /etc/nginx/conf.d/lms-rate-limit.conf; cp -a "$B/nginx-conf.d/." /etc/nginx/conf.d/
+nginx -t && systemctl reload nginx
+docker compose -f docker-compose.prod.yml up -d --build    # the previous release's compose file
+```
+
+* If the previous release's compose file used fixed `container_name`s or different services, run
+  `docker compose -f docker-compose.prod.yml down` (no `-v`, which keeps the DB volume) before `up`, so two
+  Postgres containers never share one volume.
+* Media is never deleted by a deploy. Restore `media.tgz` only if files were damaged (`deploy/restore.sh`).
+* Afterwards: `git checkout main` again before the next deploy.
+
+### Deploy log
+
+| Date | Commit | Backup | Notes |
+|---|---|---|---|
+| 2026-11-20 | `51329e9` (from `c3102cc`) | `/root/backups/predeploy-20261120-140757` (plain SQL `db.sql.gz`) | First remediation deploy. Added CORS/CSRF/NUM_PROXIES/tracking/PUBLIC_API_URL keys, hardened api Nginx (private media 404), new stack with Redis + worker. Old token removed from the git remote; code shipped as a bundle. Known issue: healthcheck DisallowedHost (fixed in `10d00b7`, needs redeploy). |
 
 ## 6. Operations
 
 * Logs: `docker compose logs -f django worker` — `security` logger lines (`event=login_failed …`).
 * Error tracking: set `SENTRY_DSN` and add `sentry-sdk` to `requirements-prod.txt`.
-* Health: Django container healthcheck hits `/api/client-config/`; add external uptime monitoring of the three domains.
+* Health: the `django` container runs `backend/healthcheck.py` (GET `/api/client-config/` with `Host` = first
+  `ALLOWED_HOSTS` entry and `X-Forwarded-Proto: https`). Add external uptime monitoring of the three domains.
 * Redis is required in production for shared throttles and the Celery broker.

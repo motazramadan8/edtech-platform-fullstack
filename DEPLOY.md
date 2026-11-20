@@ -1,5 +1,11 @@
 # Deploying Captain English to the Contabo VPS
 
+> **Read first.** This file covers **first-time** server setup only (DNS, VPS packages, Certbot).
+> For every deploy, rollback and the required production env keys, follow
+> [`docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3–§5](docs/TESTING_AND_DEPLOYMENT_GUIDE.md#3-production-configuration-one-time-then-keep-in-sync).
+> Several steps below are outdated: step 5's `.env.prod` lacks the CORS/CSRF keys, the "Redeploying"
+> section skips backup and config checks, the server has no GitHub token any more, and CORS is no longer open.
+
 Domain: **awaad-english.com** (Hostinger)
 VPS IP: **161.97.114.96**
 Deploy path on server: **/opt/captain-english**
