@@ -1,7 +1,7 @@
 import json
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from core.testing import BaseAPITest, Factory
 from courses import tree
@@ -382,6 +382,7 @@ class PrivateMediaTests(BaseAPITest):
         Factory.place(self.doc, course=self.course)
         self.student = Factory.school_student()
 
+    @override_settings(MEDIA_USE_X_ACCEL=False)  # Django streams the file itself (dev mode)
     def test_signed_url_serves_file_and_expires(self):
         from unittest import mock
         url = self.auth(self.student).get(f'/api/courses/{self.course.pk}/documents/{self.doc.pk}/').data['file']
