@@ -81,3 +81,140 @@ class ApprovalEnforcementTests(BaseAPITest):
         data = self.auth(affairs).get('/api/dashboard/students/').data['results'][0]
         self.assertTrue(data['national_id_card'].startswith('http'))
         self.assertIn('/api/media/f/', data['national_id_card'])
+
+
+class ApprovalGateCoverageTests(BaseAPITest):
+    """Every learning/commerce endpoint must refuse unapproved students and parents (H-2)."""
+
+    def setUp(self):
+        super().setUp()
+        from payments.models import Order
+        self.course = c = Factory.course()
+        m = Factory.module()
+        Factory.place(m, course=c)
+        lec, doc = Factory.lecture(), Factory.document()
+        a = Factory.assessment([(Factory.question(), 1)])
+        for i, e in enumerate((lec, doc, a)):
+            Factory.place(e, module=m, order=i)
+        self.student = Factory.school_student(approved=False)
+        order = Order.objects.create(user=self.student, payment_method='INSTAPAY')
+        self.endpoints = [
+            ('get', '/api/courses/'), ('get', f'/api/courses/{c.pk}/'),
+            ('get', f'/api/courses/{c.pk}/modules/'), ('get', f'/api/courses/{c.pk}/modules/{m.pk}/'),
+            ('get', f'/api/courses/{c.pk}/modules/{m.pk}/assessments/'),
+            ('get', f'/api/courses/{c.pk}/modules/{m.pk}/assessments/{a.pk}/'),
+            ('get', f'/api/courses/{c.pk}/lectures/{lec.pk}/'),
+            ('get', f'/api/courses/{c.pk}/documents/{doc.pk}/'),
+            ('get', f'/api/courses/{c.pk}/assessments/{a.pk}/'),
+            ('post', f'/api/courses/{c.pk}/assessments/{a.pk}/submit/'),
+            ('get', '/api/payments/cart/'), ('post', '/api/payments/cart/items/'),
+            ('delete', f'/api/payments/cart/items/{c.pk}/'), ('post', '/api/payments/cart/clear/'),
+            ('post', '/api/payments/checkout/'), ('get', '/api/payments/orders/'),
+            ('get', f'/api/payments/orders/{order.pk}/'), ('get', '/api/payments/enrollments/'),
+        ]
+
+    def assert_all_blocked(self, user):
+        from accounts.access import IsApprovedStudentOrStaff
+        client = self.auth(user)
+        for method, url in self.endpoints:
+            resp = getattr(client, method)(url, {'course_id': self.course.pk} if method == 'post' else None,
+                                           format='json')
+            self.assertEqual(resp.status_code, 403, (method, url, resp.status_code))
+            self.assertEqual(str(resp.data['detail']), IsApprovedStudentOrStaff.message, (method, url))
+
+    def test_unapproved_student_is_blocked_everywhere(self):
+        self.assert_all_blocked(self.student)
+
+    def test_parent_is_blocked_everywhere(self):
+        parent = User.objects.get(phone_number=self.student.student_profile.father_phone)
+        self.assert_all_blocked(parent)
+
+    def test_approved_student_passes_the_gate(self):
+        from students.services import approve_student
+        approve_student(self.student.student_profile, None)
+        client = self.auth(User.objects.get(pk=self.student.pk))
+        for method, url in self.endpoints:
+            if method == 'get':
+                self.assertNotEqual(client.get(url).status_code, 403, url)
+
+
+class DjangoAdminApprovalTests(BaseAPITest):
+    """Django-admin approval must use approve_student(): approve AND activate (A5)."""
+
+    def test_all_student_admins_use_the_service_action(self):
+        from django.contrib import admin as django_admin
+        from students.admin import ApproveViaServiceMixin
+        from students.models import AdultLearner, IGStudent
+        for model in (GeneralSecondaryStudent, IGStudent, AdultLearner):
+            model_admin = django_admin.site._registry[model]
+            self.assertIsInstance(model_admin, ApproveViaServiceMixin, model)
+            self.assertEqual(list(model_admin.get_actions(self._admin_request()))[-1], 'approve_selected')
+            self.assertIn('is_approved', model_admin.readonly_fields)  # no bypass via the change form
+
+    def _admin_request(self):
+        from django.test import RequestFactory
+        req = RequestFactory().get('/admin/')
+        req.user = Factory.staff(superuser=True)
+        return req
+
+    def test_admin_action_approves_and_activates(self):
+        from django.test import Client
+        student = Factory.school_student(approved=False)
+        User.objects.filter(pk=student.pk).update(is_active=False)
+        admin_user = Factory.staff(superuser=True)
+        browser = Client()
+        browser.force_login(admin_user)
+        resp = browser.post('/admin/students/generalsecondarystudent/', {
+            'action': 'approve_selected', '_selected_action': [student.student_profile.pk]})
+        self.assertEqual(resp.status_code, 302)
+        profile = GeneralSecondaryStudent.objects.select_related('user').get(pk=student.student_profile.pk)
+        self.assertTrue(profile.is_approved)
+        self.assertEqual(profile.approved_by, admin_user)
+        self.assertIsNotNone(profile.approved_at)
+        self.assertTrue(profile.user.is_active)
+        self.assertEqual(self.auth(profile.user).get('/api/courses/').status_code, 200)
+
+
+class BackfillApprovalCommandTests(BaseAPITest):
+    def run_cmd(self, *args):
+        from io import StringIO
+        from django.core.management import call_command
+        out = StringIO()
+        call_command('backfill_approval', *args, stdout=out)
+        return out.getvalue()
+
+    def setUp(self):
+        super().setUp()
+        from payments.models import Enrollment, Order
+        self.buyer = Factory.school_student(approved=False)
+        Order.objects.create(user=self.buyer, payment_method='INSTAPAY')
+        self.enrolled = Factory.school_student(approved=False)
+        Enrollment.objects.create(user=self.enrolled, course=Factory.course())
+        self.pending = Factory.school_student(approved=False)  # genuine pending sign-up, no activity
+        self.staff = Factory.staff()
+
+    def approved(self, user):
+        return GeneralSecondaryStudent.objects.get(user=user).is_approved
+
+    def test_dry_run_is_default_and_writes_nothing(self):
+        out = self.run_cmd()
+        self.assertIn('DRY RUN', out)
+        self.assertIn('would approve 2 student(s)', out)
+        self.assertNotIn(self.buyer.phone_number, out)  # phones are masked
+        self.assertFalse(any(self.approved(u) for u in (self.buyer, self.enrolled, self.pending)))
+
+    def test_apply_approves_only_students_with_activity(self):
+        out = self.run_cmd('--apply', '--approved-by', self.staff.phone_number)
+        self.assertIn('approved 2 student(s)', out)
+        self.assertTrue(self.approved(self.buyer))
+        self.assertTrue(self.approved(self.enrolled))
+        self.assertFalse(self.approved(self.pending))
+        self.assertEqual(GeneralSecondaryStudent.objects.get(user=self.buyer).approved_by, self.staff)
+
+    def test_apply_requires_a_staff_approver(self):
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError):
+            self.run_cmd('--apply')
+        with self.assertRaises(CommandError):
+            self.run_cmd('--apply', '--approved-by', self.pending.phone_number)  # not staff
+        self.assertFalse(self.approved(self.buyer))
