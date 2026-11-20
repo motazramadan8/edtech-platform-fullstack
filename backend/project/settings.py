@@ -151,7 +151,10 @@ REST_FRAMEWORK = {
     'DEFAULT_THROTTLE_RATES': {
         # Scoped throttles — see accounts/throttling.py
         'login_ip': config('THROTTLE_LOGIN_IP', default='20/min'),
-        'login_phone': config('THROTTLE_LOGIN_PHONE', default='10/hour'),
+        # Failed logins only (accounts.throttling.LoginFailureGuard). Successes never count.
+        'login_fail_phone_ip': config('THROTTLE_LOGIN_FAIL_PHONE_IP',
+                                      default=config('THROTTLE_LOGIN_PHONE', default='10/hour')),
+        'login_fail_phone': config('THROTTLE_LOGIN_FAIL_PHONE', default='50/hour'),
         'register': config('THROTTLE_REGISTER', default='10/hour'),
         'token_refresh': config('THROTTLE_TOKEN_REFRESH', default='60/min'),
         'tracking': config('THROTTLE_TRACKING', default='120/min'),

@@ -1,9 +1,8 @@
-from unittest import mock
-
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 
-from accounts.throttling import LoginPhoneThrottle
 from core.phone import mask_phone, normalize_phone
 from core.testing import STRONG_PASSWORD, BaseAPITest, Factory
 
@@ -59,13 +58,6 @@ class LoginSecurityTests(BaseAPITest):
         self.assertEqual(b.status_code, 401)
         self.assertEqual(a.data, b.data)
 
-    def test_login_is_throttled_per_phone(self):
-        user = Factory.school_student()
-        with mock.patch.object(LoginPhoneThrottle, 'THROTTLE_RATES', {'login_phone': '3/hour'}):
-            codes = [self.client.post(LOGIN, {'phone_number': user.phone_number, 'password': 'bad'},
-                                      format='json').status_code for _ in range(4)]
-        self.assertEqual(codes, [401, 401, 401, 429])
-
     def test_security_log_does_not_contain_password_or_full_phone(self):
         user = Factory.school_student()
         with self.assertLogs('security', level='INFO') as logs:
@@ -103,6 +95,79 @@ class LoginSecurityTests(BaseAPITest):
                                   format='json').data
         claims = jwt.decode(tokens['access'], options={'verify_signature': False})
         self.assertNotIn('phone_number', claims)
+
+
+def _guard_rates(pair='3/hour', phone='5/hour'):
+    rf = dict(settings.REST_FRAMEWORK)
+    rf['DEFAULT_THROTTLE_RATES'] = {**rf['DEFAULT_THROTTLE_RATES'],
+                                    'login_fail_phone_ip': pair, 'login_fail_phone': phone}
+    return override_settings(REST_FRAMEWORK=rf)
+
+
+@_guard_rates()
+class LoginFailureGuardTests(BaseAPITest):
+    """Only FAILED logins consume budget: per (phone, IP) = 3, per phone = 5 in these tests."""
+
+    def setUp(self):
+        super().setUp()
+        self.user = Factory.school_student()
+
+    def login(self, password, ip='10.0.0.1', phone=None):
+        return self.client.post(LOGIN, {'phone_number': phone or self.user.phone_number, 'password': password},
+                                format='json', REMOTE_ADDR=ip).status_code
+
+    def test_successes_never_lock(self):
+        codes = [self.login(STRONG_PASSWORD) for _ in range(12)]  # > pair and > phone budgets
+        self.assertEqual(codes, [200] * 12)
+
+    def test_failures_lock_the_pair_and_success_resets_it(self):
+        self.assertEqual([self.login('bad'), self.login('bad')], [401, 401])
+        self.assertEqual(self.login(STRONG_PASSWORD), 200)  # reset
+        self.assertEqual([self.login('bad'), self.login('bad'), self.login('bad')], [401, 401, 401])
+        # Budget exhausted: blocked BEFORE the password is checked (no oracle), even if correct.
+        self.assertEqual(self.login(STRONG_PASSWORD), 429)
+        self.assertEqual(self.login('bad'), 429)
+
+    def test_throttled_response_has_retry_after(self):
+        for _ in range(3):
+            self.login('bad')
+        resp = self.client.post(LOGIN, {'phone_number': self.user.phone_number, 'password': 'bad'},
+                                format='json', REMOTE_ADDR='10.0.0.1')
+        self.assertEqual(resp.status_code, 429)
+        self.assertEqual(resp['Retry-After'], '3600')
+
+    def test_attacker_on_one_ip_cannot_lock_victim_on_another(self):
+        for _ in range(6):
+            self.login('bad', ip='203.0.113.9')
+        self.assertEqual(self.login('bad', ip='203.0.113.9'), 429)  # attacker is blocked
+        self.assertEqual(self.login(STRONG_PASSWORD, ip='198.51.100.7'), 200)  # victim, fresh IP
+
+    def test_distributed_attacker_cannot_lock_victim_on_known_ip(self):
+        home = '198.51.100.7'
+        self.assertEqual(self.login(STRONG_PASSWORD, ip=home), 200)  # victim's usual device
+        for i in range(10):  # 10 failures from 10 IPs: per-phone ceiling (5) exceeded
+            self.login('bad', ip=f'203.0.113.{i}')
+        self.assertEqual(self.login('bad', ip='203.0.113.250'), 429)  # ceiling stops new IPs
+        self.assertEqual(self.login(STRONG_PASSWORD, ip=home), 200)  # owner is not locked out
+
+    def test_phone_formats_share_the_budget(self):
+        local = self.user.phone_number  # 01xxxxxxxxx
+        formats = ['+2' + local, '0020' + local[1:], local.translate(str.maketrans('0123456789', '٠١٢٣٤٥٦٧٨٩'))]
+        self.assertEqual([self.login('bad', phone=p) for p in formats], [401, 401, 401])
+        self.assertEqual(self.login('bad', phone=local), 429)
+        self.assertEqual(self.login('bad', phone='2' + local), 429)
+
+    def test_unknown_phone_failures_are_limited_like_real_ones(self):
+        codes = [self.login('bad', phone='01000000999') for _ in range(4)]
+        self.assertEqual(codes, [401, 401, 401, 429])
+
+    def test_non_dict_bodies_are_rejected_with_400(self):
+        for body in ([{'phone_number': self.user.phone_number, 'password': 'x'}], ['a', 'b'], 'just-a-string', 7):
+            resp = self.client.post(LOGIN, body, format='json')
+            self.assertEqual(resp.status_code, 400, body)
+        for phone in (['01000000000'], {'a': 1}, 123):
+            resp = self.client.post(LOGIN, {'phone_number': phone, 'password': 'x'}, format='json')
+            self.assertEqual(resp.status_code, 400, phone)
 
 
 class StaffRBACTests(BaseAPITest):
