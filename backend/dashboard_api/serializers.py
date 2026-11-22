@@ -1,9 +1,6 @@
 """Legacy dashboard serializers (module-centric editor) + students, staff, orders, behavior."""
-import secrets
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
-from django.contrib.auth.password_validation import validate_password
 from rest_framework import serializers
 
 from core.phone import is_valid_phone, normalize_phone
@@ -51,59 +48,6 @@ class EnglishLevelSerializer(serializers.ModelSerializer):
 
 
 # ─── Staff users ────────────────────────────────────────────────────────────
-class StaffUserSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True, required=False, trim_whitespace=False)
-    roles = serializers.SlugRelatedField(source='groups', many=True, slug_field='name',
-                                         queryset=Group.objects.all(), required=False)
-
-    class Meta:
-        model = User
-        fields = ['id', 'phone_number', 'user_type', 'is_staff', 'is_superuser', 'is_active', 'date_joined',
-                  'password', 'roles']
-        read_only_fields = ['id', 'date_joined', 'is_staff']
-
-    def validate_phone_number(self, value):
-        phone = normalize_phone(value)
-        if not is_valid_phone(phone):
-            raise serializers.ValidationError('رقم هاتف غير صالح.')
-        return phone
-
-    def validate_is_superuser(self, value):
-        request = self.context.get('request')
-        current = self.instance.is_superuser if self.instance else False
-        if value != current and not (request and request.user.is_superuser):
-            raise serializers.ValidationError('منح صلاحية مدير النظام متاح لمدير النظام فقط.')
-        return value
-
-    def validate_password(self, value):
-        if value:
-            validate_password(value)
-        return value
-
-    def create(self, validated_data):
-        password = validated_data.pop('password', None) or secrets.token_urlsafe(24)
-        groups = validated_data.pop('groups', None)
-        validated_data.setdefault('user_type', 'ADMIN')
-        user = User(**validated_data)
-        user.set_password(password)
-        user.save()
-        if groups is not None:
-            user.groups.set(groups)
-        return user
-
-    def update(self, instance, validated_data):
-        password = validated_data.pop('password', None)
-        groups = validated_data.pop('groups', None)
-        for attr, val in validated_data.items():
-            setattr(instance, attr, val)
-        if password:
-            instance.set_password(password)
-        instance.save()
-        if groups is not None:
-            instance.groups.set(groups)
-        return instance
-
-
 # ─── Legacy content serializers ─────────────────────────────────────────────
 class DashModuleSerializer(serializers.ModelSerializer):
     children_count = serializers.SerializerMethodField()
@@ -229,6 +173,11 @@ class DashStudentSerializer(serializers.ModelSerializer):
     governorate_name = serializers.CharField(source='governorate.name_ar', read_only=True)
     education_system_name = serializers.CharField(source='education_system.name_ar', read_only=True)
     contact_time_label = serializers.CharField(source='preferred_contact_time.label_ar', read_only=True)
+    is_active = serializers.BooleanField(source='user.is_active', read_only=True)
+    is_suspended = serializers.BooleanField(source='user.is_suspended', read_only=True)
+    suspended_at = serializers.DateTimeField(source='user.suspended_at', read_only=True)
+    suspension_reason = serializers.CharField(source='user.suspension_reason', read_only=True)
+    status = serializers.SerializerMethodField()
 
     class Meta:
         model = GeneralSecondaryStudent
@@ -242,6 +191,7 @@ class DashStudentSerializer(serializers.ModelSerializer):
             'birth_certificate', 'national_id_card',
             'residence_permit', 'original_nationality_doc', 'passport_copy',
             'is_approved', 'approved_at', 'created_at', 'user',
+            'is_active', 'is_suspended', 'suspended_at', 'suspension_reason', 'status',
         ]
         read_only_fields = ['is_approved', 'approved_at', 'created_at', 'user'] + list(STUDENT_DOCS)
 
@@ -253,6 +203,84 @@ class DashStudentSerializer(serializers.ModelSerializer):
         for field in STUDENT_DOCS:
             data[field] = signed_url(getattr(instance, field), request) if allowed else None
         return data
+
+    # ── Staff edits ──────────────────────────────────────────────────────────
+    def _phone(self, value, label, required=True):
+        from core.phone import is_valid_phone, normalize_phone
+        phone = normalize_phone(value)
+        if not phone:
+            if required:
+                raise serializers.ValidationError(f'يرجى إدخال {label}.')
+            return phone
+        if not is_valid_phone(phone):
+            raise serializers.ValidationError(f'{label} غير صحيح — يجب أن يبدأ بـ 01 ويتكون من 11 رقمًا.')
+        return phone
+
+    def validate_personal_phone(self, value):
+        from django.contrib.auth import get_user_model
+        phone = self._phone(value, 'رقم هاتف الطالب')
+        others = get_user_model().objects.filter(phone_number=phone)
+        if self.instance is not None:
+            others = others.exclude(pk=self.instance.user_id)
+        if others.exists():
+            raise serializers.ValidationError('هذا الرقم مستخدم بالفعل لحساب آخر على المنصة.')
+        dup = GeneralSecondaryStudent.objects.filter(personal_phone=phone)
+        if self.instance is not None:
+            dup = dup.exclude(pk=self.instance.pk)
+        if dup.exists():
+            raise serializers.ValidationError('هذا الرقم مسجل لطالب آخر.')
+        return phone
+
+    def validate_father_phone(self, value):
+        return self._phone(value, 'رقم هاتف الأب')
+
+    def validate_mother_phone(self, value):
+        return self._phone(value, 'رقم هاتف الأم')
+
+    def validate_age(self, value):
+        if value is not None and not 10 <= value <= 30:
+            raise serializers.ValidationError('السن يجب أن يكون بين 10 و 30 سنة.')
+        return value
+
+    def validate(self, attrs):
+        inst = self.instance
+        get = lambda f: attrs.get(f, getattr(inst, f, None) if inst else None)  # noqa: E731
+        student, father, mother = get('personal_phone'), get('father_phone'), get('mother_phone')
+        errors = {}
+        if father and father == student:
+            errors['father_phone'] = 'رقم هاتف الأب لا يمكن أن يكون نفس رقم هاتف الطالب.'
+        if mother and mother == student:
+            errors['mother_phone'] = 'رقم هاتف الأم لا يمكن أن يكون نفس رقم هاتف الطالب.'
+        elif mother and mother == father:
+            errors['mother_phone'] = 'رقم هاتف الأم لا يمكن أن يكون نفس رقم هاتف الأب.'
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
+
+    def update(self, instance, validated_data):
+        from django.db import transaction
+        from accounts.security_log import log_event
+        from students.services import sync_parent_links
+
+        old = {f: getattr(instance, f) for f in ('personal_phone', 'father_phone', 'mother_phone')}
+        with transaction.atomic():
+            instance = super().update(instance, validated_data)
+            # The student's phone is also their login: keep the account in sync.
+            if instance.personal_phone != old['personal_phone']:
+                instance.user.phone_number = instance.personal_phone
+                instance.user.save(update_fields=['phone_number'])
+            if (instance.father_phone, instance.mother_phone) != (old['father_phone'], old['mother_phone']):
+                sync_parent_links(instance)
+        request = self.context.get('request')
+        changed = sorted(k for k in validated_data)
+        log_event('student_edited_by_staff', request, user=instance.user,
+                  by=getattr(getattr(request, 'user', None), 'pk', None), fields=','.join(changed))
+        return instance
+
+    def get_status(self, obj):
+        if obj.user.is_suspended:
+            return 'suspended'
+        return 'approved' if obj.is_approved else 'pending'
 
 
 # ─── Behavior Tracking ──────────────────────────────────────────────────────
@@ -299,9 +327,39 @@ class DashOrderSerializer(serializers.ModelSerializer):
 
 
 class DashEnrollmentSerializer(serializers.ModelSerializer):
+    """Staff grant / revoke of course access. Grants are always recorded as source=ADMIN;
+    the student is identified by phone number (any format)."""
     user_phone = serializers.CharField(source='user.phone_number', read_only=True)
+    student_name = serializers.SerializerMethodField()
     course_title = serializers.CharField(source='course.title', read_only=True)
+    source_display = serializers.CharField(source='get_source_display', read_only=True)
+    phone = serializers.CharField(write_only=True)
 
     class Meta:
         model = Enrollment
-        fields = ['id', 'user', 'user_phone', 'course', 'course_title', 'source', 'created_at']
+        fields = ['id', 'user', 'user_phone', 'student_name', 'phone', 'course', 'course_title', 'source',
+                  'source_display', 'order', 'created_at']
+        read_only_fields = ['user', 'source', 'order', 'created_at']
+
+    def get_student_name(self, obj):
+        from accounts.access import student_profile
+        profile = student_profile(obj.user)
+        return f'{profile.first_name} {profile.last_name}' if profile else ''
+
+    def validate(self, attrs):
+        from django.contrib.auth import get_user_model
+        from core.phone import normalize_phone
+        phone = normalize_phone(attrs.pop('phone', ''))
+        user = get_user_model().objects.filter(phone_number=phone).first()
+        if user is None:
+            raise serializers.ValidationError({'phone': 'لا يوجد حساب بهذا الرقم.'})
+        if user.user_type != 'STUDENT':
+            raise serializers.ValidationError({'phone': 'هذا الرقم ليس لحساب طالب.'})
+        if Enrollment.objects.filter(user=user, course=attrs['course']).exists():
+            raise serializers.ValidationError({'phone': 'هذا الطالب مشترك بالفعل في هذا الكورس.'})
+        attrs['user'] = user
+        return attrs
+
+    def create(self, validated_data):
+        from payments.choices import ENROLLMENT_SOURCE_ADMIN
+        return Enrollment.objects.create(source=ENROLLMENT_SOURCE_ADMIN, **validated_data)

@@ -12,6 +12,7 @@ import {
   useCreateChoiceMutation, useUpdateChoiceMutation, useDeleteChoiceMutation,
 } from "@/services/coursesApi";
 import type { Assessment, Question, QuestionChoice } from "@/types";
+import { useConfirm } from "@/lib/confirm";
 
 const Q_TYPES: { value: Question["question_type"]; label: string }[] = [
   { value: "MCQ", label: "Multiple Choice (MCQ)" },
@@ -112,6 +113,7 @@ function QuestionBlock({
   const [createChoice] = useCreateChoiceMutation();
   const [updateChoice] = useUpdateChoiceMutation();
   const [deleteChoice] = useDeleteChoiceMutation();
+  const confirm = useConfirm();
 
   const hasChoices = question.question_type !== "SHORT_ANSWER";
 
@@ -197,7 +199,7 @@ function QuestionBlock({
             <Pencil size={11} />
           </button>
           <button
-            onClick={() => { if (confirm("Delete this question?")) onDelete(question.id); }}
+            onClick={async () => { if (await confirm({ title: "Delete this question?", tone: "danger", confirmLabel: "Delete" })) onDelete(question.id); }}
             style={{ padding: "3px 6px", borderRadius: 5, border: "none", background: "rgba(239,68,68,0.1)", color: "#FCA5A5", cursor: "pointer" }}
           >
             <Trash2 size={11} />
@@ -522,6 +524,7 @@ export function ExamsPage() {
 
   const [updateAssessment] = useUpdateAssessmentMutation();
   const [deleteAssessment] = useDeleteAssessmentMutation();
+  const confirm = useConfirm();
 
   useEffect(() => {
     if (highlightId && assessments.length > 0 && !selectedAssessment) {
@@ -654,7 +657,7 @@ export function ExamsPage() {
                   </button>
                   <button
                     style={{ padding: "6px", borderRadius: 6, border: "none", background: "transparent", color: "#4A6480", cursor: "pointer" }}
-                    onClick={() => { if (confirm("Delete this assessment?")) deleteAssessment(a.id); }}
+                    onClick={async () => { if (await confirm({ title: `Delete “${a.title}”?`, tone: "danger", confirmLabel: "Delete" })) deleteAssessment(a.id); }}
                   >
                     <Trash2 size={14} />
                   </button>

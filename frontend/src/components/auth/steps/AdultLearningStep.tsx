@@ -27,7 +27,7 @@ export function AdultLearningStep({ form, upd, choices }: Props) {
     <div className="space-y-4">
       <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">بيانات التواصل والتعلم</p>
 
-      <FormField label="رقم الهاتف" required>
+      <FormField label="رقم الهاتف" name="personalPhone" required>
         <Input
           type="tel"
           value={form.personalPhone}
@@ -39,7 +39,7 @@ export function AdultLearningStep({ form, upd, choices }: Props) {
       </FormField>
 
       <div className="grid grid-cols-2 gap-3">
-        <FormField label="واتساب (اختياري)">
+        <FormField label="واتساب (اختياري)" name="whatsapp">
           <Input
             type="tel"
             value={form.whatsapp}
@@ -49,7 +49,7 @@ export function AdultLearningStep({ form, upd, choices }: Props) {
             className="text-right"
           />
         </FormField>
-        <FormField label="البريد الإلكتروني (اختياري)">
+        <FormField label="البريد الإلكتروني (اختياري)" name="email">
           <Input
             type="email"
             value={form.email}
@@ -62,7 +62,7 @@ export function AdultLearningStep({ form, upd, choices }: Props) {
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <FormField label="يوم التواصل المفضل" required>
+        <FormField label="يوم التواصل المفضل" name="contactDay" required>
           <Select value={form.contactDay || undefined} onValueChange={(v) => upd('contactDay', v)}>
             <SelectTrigger><SelectValue placeholder="اختر يوم..." /></SelectTrigger>
             <SelectContent>
@@ -73,7 +73,7 @@ export function AdultLearningStep({ form, upd, choices }: Props) {
           </Select>
         </FormField>
 
-        <FormField label="وقت التواصل المفضل" required>
+        <FormField label="وقت التواصل المفضل" name="contactTimeId" required>
           <Select value={form.contactTimeId || undefined} onValueChange={(v) => upd('contactTimeId', v)}>
             <SelectTrigger><SelectValue placeholder="اختر وقت..." /></SelectTrigger>
             <SelectContent>
@@ -85,7 +85,7 @@ export function AdultLearningStep({ form, upd, choices }: Props) {
         </FormField>
       </div>
 
-      <FormField label="مستوى اللغة الإنجليزية الحالي" required>
+      <FormField label="مستوى اللغة الإنجليزية الحالي" name="currentEnglishLevelId" required>
         <Select value={form.currentEnglishLevelId || undefined} onValueChange={(v) => upd('currentEnglishLevelId', v)}>
           <SelectTrigger><SelectValue placeholder="اختر مستواك..." /></SelectTrigger>
           <SelectContent>
@@ -96,7 +96,7 @@ export function AdultLearningStep({ form, upd, choices }: Props) {
         </Select>
       </FormField>
 
-      <FormField label="هدفك من تعلم الإنجليزية" required>
+      <FormField label="هدفك من تعلم الإنجليزية" name="learningGoal" required>
         <textarea
           value={form.learningGoal}
           onChange={(e) => upd('learningGoal', e.target.value)}
@@ -106,7 +106,7 @@ export function AdultLearningStep({ form, upd, choices }: Props) {
         />
       </FormField>
 
-      <FormField label="المهنة (اختياري)">
+      <FormField label="المهنة (اختياري)" name="occupation">
         <Input
           value={form.occupation}
           onChange={(e) => upd('occupation', e.target.value)}

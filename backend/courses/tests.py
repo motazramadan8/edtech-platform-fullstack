@@ -246,7 +246,7 @@ class ReuseVsDuplicateTests(BaseAPITest):
     def test_cannot_delete_referenced_library_entity(self):
         resp = self.auth(self.teacher).delete(f'/api/dashboard/library/lectures/{self.lec.pk}/')
         self.assertEqual(resp.status_code, 409)
-        self.assertEqual(resp.data['courses'], [self.a.pk])
+        self.assertEqual([c['id'] for c in resp.data['courses']], [self.a.pk])
 
     def test_teacher_cannot_edit_others_content_or_shared_module(self):
         teacher = Factory.staff(roles=['Teacher'])

@@ -27,6 +27,7 @@ import {
 import { useGetEducationSystemsQuery } from "@/services/settingsApi";
 import type { CourseModule, Lecture, Document, Assessment, Question, QuestionChoice } from "@/types";
 import { cn } from "@/lib/utils";
+import { useConfirm } from "@/lib/confirm";
 
 /* ─── Helpers ──────────────────────────────────────────────────────────── */
 
@@ -674,6 +675,7 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
   const [deleteQuestion] = useDeleteQuestionMutation();
 
   const [showAdd, setShowAdd] = useState(false);
+  const confirm = useConfirm();
   const [qForm, setQForm] = useState({
     text: "",
     question_type: "MCQ" as Question["question_type"],
@@ -784,7 +786,7 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
               index={i}
               total={questions.length}
               onUpdate={(data) => updateQuestion({ id: q.id, ...data })}
-              onDelete={() => { if (confirm("Delete this question and all its choices?")) deleteQuestion(q.id); }}
+              onDelete={async () => { if (await confirm({ title: "Delete this question and all its choices?", tone: "danger", confirmLabel: "Delete" })) deleteQuestion(q.id); }}
               onMoveUp={() => moveQuestion(i, i - 1)}
               onMoveDown={() => moveQuestion(i, i + 1)}
             />
@@ -833,6 +835,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
   const [assessmentForm, setAssessmentForm] = useState({ title: "", description: "", assessment_type: "QUIZ" as "QUIZ" | "EXAM", time_limit: "" });
   const [updateAssessment] = useUpdateAssessmentMutation();
   const [questionAssessment, setQuestionAssessment] = useState<Assessment | null>(null);
+  const confirm = useConfirm();
 
   if (!module) return null;
 
@@ -922,7 +925,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
           <Button
             variant="ghost" size="icon"
             className="hover:text-red-400 hover:bg-red-500/10"
-            onClick={() => { if (confirm("Delete this module and all its content?")) deleteModule(moduleId); }}
+            onClick={async () => { if (await confirm({ title: "Delete this module and all its content?", tone: "danger", confirmLabel: "Delete" })) deleteModule(moduleId); }}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </Button>
@@ -1182,7 +1185,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                       <Button
                         variant="ghost" size="icon"
                         className="hover:text-red-400 hover:bg-red-500/10"
-                        onClick={() => { if (confirm("Delete this assessment?")) deleteAssessment(a.id); }}
+                        onClick={async () => { if (await confirm({ title: `Delete “${a.title}”?`, tone: "danger", confirmLabel: "Delete" })) deleteAssessment(a.id); }}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </Button>
@@ -1436,6 +1439,7 @@ export function CourseEditorPage() {
   const [selectedModuleId, setSelectedModuleId] = useState<number | null>(null);
   const [addingModule, setAddingModule] = useState<{ parentId: number | null } | null>(null);
   const [titleSaving, setTitleSaving] = useState(false);
+  const confirm = useConfirm();
 
   const tree = buildTree(modules);
 
@@ -1547,8 +1551,8 @@ export function CourseEditorPage() {
                 selectedId={selectedModuleId}
                 onSelect={setSelectedModuleId}
                 onAdd={(parentId) => setAddingModule({ parentId })}
-                onDelete={(id) => {
-                  if (confirm("Delete this module and all its content?")) {
+                onDelete={async (id) => {
+                  if (await confirm({ title: "Delete this module and all its content?", tone: "danger", confirmLabel: "Delete" })) {
                     deleteModule(id);
                     if (selectedModuleId === id) setSelectedModuleId(null);
                   }

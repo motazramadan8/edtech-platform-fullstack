@@ -15,7 +15,9 @@ const ThemeContext = createContext<ThemeContextValue>({
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<Theme>(() => {
     try {
-      return (localStorage.getItem('theme') as Theme) ?? 'dark'
+      // 'lp-theme' = legacy key of the landing page's former separate theme state.
+      const saved = localStorage.getItem('theme') ?? localStorage.getItem('lp-theme')
+      return saved === 'light' || saved === 'dark' ? saved : 'dark'
     } catch {
       return 'dark'
     }
@@ -28,7 +30,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } else {
       root.classList.remove('dark')
     }
-    localStorage.setItem('theme', theme)
+    root.style.colorScheme = theme
+    try {
+      localStorage.setItem('theme', theme)
+      localStorage.removeItem('lp-theme')
+    } catch {
+      /* storage unavailable (private mode) — theme still applies for this visit */
+    }
   }, [theme])
 
   function toggleTheme() {

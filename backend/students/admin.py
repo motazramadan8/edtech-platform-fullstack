@@ -2,14 +2,15 @@ from django.contrib import admin, messages
 from django.db import transaction
 
 from .models import AdultLearner, GeneralSecondaryStudent, IGStudent
-from .services import approve_student
+from .services import approve_student, suspend_student, unsuspend_student
 
 
 class ApproveViaServiceMixin:
     """Admin approval MUST go through students.services.approve_student (same path as the dashboard):
-    it sets is_approved/approved_by/approved_at AND activates the user. Never use queryset.update()."""
+    it sets is_approved/approved_by/approved_at AND activates the user. Never use queryset.update().
+    Suspension likewise goes through suspend_student / unsuspend_student (revokes tokens)."""
 
-    actions = ['approve_selected']
+    actions = ['approve_selected', 'suspend_selected', 'unsuspend_selected']
 
     @admin.action(description='الموافقة على المحددين (وتفعيل الحساب)')
     def approve_selected(self, request, queryset):
@@ -21,6 +22,28 @@ class ApproveViaServiceMixin:
                 approve_student(profile, request.user)
                 count += 1
         self.message_user(request, f'تمت الموافقة على {count}', messages.SUCCESS)
+
+    @admin.action(description='إيقاف الحسابات المحددة')
+    def suspend_selected(self, request, queryset):
+        count = 0
+        with transaction.atomic():
+            for profile in queryset.select_related('user'):
+                if profile.user.is_suspended or profile.user.is_staff:
+                    continue
+                suspend_student(profile, request.user)
+                count += 1
+        self.message_user(request, f'تم إيقاف {count}', messages.SUCCESS)
+
+    @admin.action(description='إلغاء إيقاف الحسابات المحددة')
+    def unsuspend_selected(self, request, queryset):
+        count = 0
+        with transaction.atomic():
+            for profile in queryset.select_related('user'):
+                if not profile.user.is_suspended:
+                    continue
+                unsuspend_student(profile, request.user)
+                count += 1
+        self.message_user(request, f'تم إلغاء إيقاف {count}', messages.SUCCESS)
 
 
 @admin.register(GeneralSecondaryStudent)

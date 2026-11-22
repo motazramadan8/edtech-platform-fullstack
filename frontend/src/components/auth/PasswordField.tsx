@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/auth/FormField'
+import type { FormKey } from '@/lib/registerValidation'
 
 interface PasswordFieldProps {
   label: string
@@ -9,13 +10,14 @@ interface PasswordFieldProps {
   onChange: (value: string) => void
   placeholder?: string
   disabled?: boolean
+  name?: FormKey
 }
 
-export function PasswordField({ label, value, onChange, placeholder = '••••••••', disabled }: PasswordFieldProps) {
+export function PasswordField({ label, value, onChange, placeholder = '••••••••', disabled, name }: PasswordFieldProps) {
   const [show, setShow] = useState(false)
 
   return (
-    <FormField label={label} required>
+    <FormField label={label} required name={name}>
       <div className="relative">
         <Input
           type={show ? 'text' : 'password'}

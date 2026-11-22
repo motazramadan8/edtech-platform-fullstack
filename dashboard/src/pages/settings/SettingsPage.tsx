@@ -9,6 +9,7 @@ import {
   useGetEnglishLevelsQuery, useCreateEnglishLevelMutation, useUpdateEnglishLevelMutation, useDeleteEnglishLevelMutation,
 } from "@/services/settingsApi";
 import type { SettingItem } from "@/services/settingsApi";
+import { useConfirm } from "@/lib/confirm";
 
 type TabKey = "nationalities" | "governorates" | "education_systems" | "contact_slots" | "english_levels";
 
@@ -35,6 +36,7 @@ function LookupPanel({ items = [], isLoading, isLabel, color, onCreate, onUpdate
   const [addForm, setAddForm] = useState({ ar: "", en: "" });
   const [editing, setEditing] = useState<number | null>(null);
   const [editForm, setEditForm] = useState({ ar: "", en: "" });
+  const confirm = useConfirm();
 
   const arField = isLabel ? "label_ar" : "name_ar";
   const enField = isLabel ? "label_en" : "name_en";
@@ -175,7 +177,7 @@ function LookupPanel({ items = [], isLoading, isLabel, color, onCreate, onUpdate
                     <Pencil size={11} />
                   </button>
                   <button
-                    onClick={() => { if (confirm("Delete this item?")) onDelete(item.id); }}
+                    onClick={async () => { if (await confirm({ title: `Delete “${item.name_ar ?? item.label_ar ?? "this item"}”?`, message: "It will no longer be available in registration forms.", tone: "danger", confirmLabel: "Delete" })) onDelete(item.id); }}
                     style={{ padding: "4px 8px", borderRadius: 6, border: "none", background: "rgba(239,68,68,0.1)", color: "#FCA5A5", cursor: "pointer" }}
                   >
                     <Trash2 size={11} />

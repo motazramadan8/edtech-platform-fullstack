@@ -22,7 +22,13 @@ export interface BrandConfig {
   colors: { primary: string; secondary: string; accent: string; cta: string };
   fonts: { googleFontsHref?: string; body: string; display: string };
   currency: { code: string; symbolAr: string };
-  features: { parentDashboard: boolean; cart: boolean; landingNewYearPromo: boolean };
+  features: {
+    parentDashboard: boolean;
+    cart: boolean;
+    landingNewYearPromo: boolean;
+    /** Deter logged-in students/parents from opening browser DevTools (production builds only). */
+    blockDevtools?: boolean;
+  };
   copy: {
     /** "The <team> will review your order…" */
     teamName: string;

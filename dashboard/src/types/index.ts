@@ -22,6 +22,7 @@ export interface Course {
   is_active: boolean;
   is_for_all_systems: boolean;
   education_systems: number[];
+  english_level?: number | null;
   order: number;
   created_at: string;
   updated_at: string;
@@ -158,7 +159,14 @@ export interface Student {
   approved_at: string | null;
   created_at: string;
   user: number;
+  is_active: boolean;
+  is_suspended: boolean;
+  suspended_at: string | null;
+  suspension_reason: string;
+  status: StudentStatus;
 }
+
+export type StudentStatus = "pending" | "approved" | "suspended";
 
 export interface BehaviorEvent {
   id: number;
@@ -195,4 +203,25 @@ export interface DashboardStats {
   active_courses: number;
   total_sessions_today: number;
   avg_session_duration: number;
+}
+
+export interface Enrollment {
+  id: number;
+  user: number;
+  user_phone: string;
+  student_name: string;
+  course: number;
+  course_title: string;
+  source: "PURCHASE" | "FREE" | "ADMIN";
+  source_display: string;
+  order: number | null;
+  created_at: string;
+}
+
+export interface PendingStudent {
+  track: "SCHOOL" | "IG" | "ADULT";
+  id: number;
+  name: string;
+  phone: string;
+  created_at: string;
 }

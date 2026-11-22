@@ -1,30 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useTheme as useAppTheme } from '@/context/ThemeContext'
 
-type Theme = 'dark' | 'light';
-
+/**
+ * Landing / legal pages theme. Delegates to the single app-wide ThemeContext so the
+ * choice is shared everywhere (it used to keep its own "lp-theme" key and strip the
+ * `dark` class on unmount, which flipped the dashboard to light mode on navigation).
+ */
 export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => {
-    try {
-      return (localStorage.getItem('lp-theme') as Theme) ?? 'dark';
-    } catch {
-      return 'dark';
-    }
-  });
-
-  useEffect(() => {
-    localStorage.setItem('lp-theme', theme);
-    // Toggle on <html> so CSS custom properties in .dark {} cascade to all descendants
-    // (CSS vars defined on a class selector only apply when that selector is in the cascade chain)
-    const html = document.documentElement;
-    if (theme === 'dark') {
-      html.classList.add('dark');
-    } else {
-      html.classList.remove('dark');
-    }
-    return () => html.classList.remove('dark');
-  }, [theme]);
-
-  const toggle = () => setTheme(t => (t === 'dark' ? 'light' : 'dark'));
-
-  return { isDark: theme === 'dark', theme, toggle };
+  const { theme, toggleTheme } = useAppTheme()
+  return { isDark: theme === 'dark', theme, toggle: toggleTheme }
 }

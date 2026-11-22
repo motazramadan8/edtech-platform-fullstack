@@ -20,7 +20,7 @@ export function NameFieldsGrid({ form, upd }: NameFieldsGridProps) {
   return (
     <div className="grid grid-cols-2 gap-3">
       {NAME_FIELDS.map(({ field, label }) => (
-        <FormField key={field} label={label} required>
+        <FormField key={field} label={label} name={field} required>
           <Input
             type="text"
             value={form[field]}

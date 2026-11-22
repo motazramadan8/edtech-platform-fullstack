@@ -2,24 +2,35 @@ import { useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { cn } from '@/lib/utils'
+import { IMAGE_TYPES, MAX_IMAGE_MB, type FormKey } from '@/lib/registerValidation'
+import { FieldErrorText } from '@/components/auth/RegisterErrors'
+import { useFieldError } from '@/lib/registerErrorsContext'
 
 interface FileFieldProps {
   label: string
   file: File | null
   onFileChange: (file: File | null) => void
+  name?: FormKey
 }
 
-export function FileField({ label, file, onFileChange }: FileFieldProps) {
+export function FileField({ label, file, onFileChange, name }: FileFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const error = useFieldError(name)
 
   return (
     <div>
       <Label>
         {label} <span className="text-gold-light">*</span>
       </Label>
-      <div className="flex items-center gap-3 rounded-xl border border-atlantic/60 bg-input px-4 py-2">
+      <div
+        className={cn(
+          'flex items-center gap-3 rounded-xl border bg-input px-4 py-2',
+          error ? 'border-destructive' : 'border-atlantic/60',
+        )}
+      >
         <span className="flex-1 truncate text-sm text-foreground/40">
-          {file ? file.name : 'انقر لرفع الملف...'}
+          {file ? file.name : 'انقر لرفع صورة المستند...'}
         </span>
         <Button
           type="button"
@@ -28,16 +39,24 @@ export function FileField({ label, file, onFileChange }: FileFieldProps) {
           onClick={() => inputRef.current?.click()}
           className="shrink-0 h-7 text-xs px-3 rounded-lg border border-atlantic/50 hover:border-astral/50"
         >
-          رفع
+          {file ? 'تغيير' : 'رفع'}
         </Button>
         <Input
           ref={inputRef}
           type="file"
-          accept="image/*,.pdf"
-          onChange={(e) => onFileChange(e.target.files?.[0] ?? null)}
+          accept={IMAGE_TYPES.join(',')}
+          onChange={(e) => {
+            onFileChange(e.target.files?.[0] ?? null)
+            e.target.value = ''
+          }}
           className="hidden"
         />
       </div>
+      {error ? (
+        <FieldErrorText message={error} />
+      ) : (
+        <p className="mt-1 text-[11px] text-maya/40">صورة JPG أو PNG أو WEBP — حتى {MAX_IMAGE_MB} ميجابايت</p>
+      )}
     </div>
   )
 }

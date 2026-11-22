@@ -19,7 +19,7 @@ export function GeneralPersonalStep({ form, upd }: Props) {
       <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">الاسم الرباعي</p>
       <NameFieldsGrid form={form} upd={upd} />
       <div className="grid grid-cols-2 gap-3">
-        <FormField label="السن" required>
+        <FormField label="السن" name="age" required>
           <Input
             type="number"
             min="10"
@@ -29,7 +29,7 @@ export function GeneralPersonalStep({ form, upd }: Props) {
             placeholder="١٦"
           />
         </FormField>
-        <FormField label="النوع" required>
+        <FormField label="النوع" name="gender" required>
           <Select value={form.gender || undefined} onValueChange={(v) => upd('gender', v)}>
             <SelectTrigger><SelectValue placeholder="اختر..." /></SelectTrigger>
             <SelectContent>

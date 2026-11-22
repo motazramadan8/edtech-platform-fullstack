@@ -15,6 +15,7 @@ export interface RegisterFormData {
   // Personal
   age: string
   gender: string          // 'M' | 'F'
+  nationalityKind: '' | 'local' | 'foreign'  // explicit Egyptian / non-Egyptian choice
   nationalityId: string   // FK id
   governorateId: string   // FK id
 
@@ -66,6 +67,7 @@ export const INITIAL_FORM: RegisterFormData = {
   lastName: '',
   age: '',
   gender: '',
+  nationalityKind: '',
   nationalityId: '',
   governorateId: '',
   academicGrade: '',

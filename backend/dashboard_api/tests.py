@@ -117,3 +117,91 @@ class LegacyDashboardCompatibilityTests(BaseAPITest):
         c = self.auth(Factory.staff(superuser=True))
         for url in ('stats/', 'reports/idle/', 'reports/exam-time/', 'reports/watch-time/', 'pending-students/'):
             self.assertEqual(c.get(f'/api/dashboard/{url}').status_code, 200, url)
+
+
+class CourseThumbnailTests(BaseAPITest):
+    def test_upload_and_display_course_thumbnail(self):
+        from core.testing import image_upload
+        root = Factory.staff(superuser=True)
+        c = self.auth(root)
+        cid = c.post('/api/dashboard/courses/', {'title': 'T', 'price': '0'}, format='json').data['id']
+        resp = c.patch(f'/api/dashboard/courses/{cid}/', {'thumbnail': image_upload('cover.png')}, format='multipart')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertTrue(resp.data['thumbnail'].startswith('http'))
+        self.assertIn('/media/courses/thumbnails/', resp.data['thumbnail'])
+        # Listing shows it too, and the public file is actually served.
+        listed = next(x for x in c.get('/api/dashboard/courses/').data if x['id'] == cid)
+        self.assertEqual(listed['thumbnail'], resp.data['thumbnail'])
+        # Removing the image: an empty value clears it.
+        resp = c.patch(f'/api/dashboard/courses/{cid}/', {'thumbnail': ''}, format='multipart')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertIsNone(resp.data['thumbnail'])
+
+    def test_non_image_thumbnail_rejected(self):
+        from core.testing import pdf_upload
+        root = Factory.staff(superuser=True)
+        c = self.auth(root)
+        cid = c.post('/api/dashboard/courses/', {'title': 'T', 'price': '0'}, format='json').data['id']
+        resp = c.patch(f'/api/dashboard/courses/{cid}/', {'thumbnail': pdf_upload()}, format='multipart')
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('thumbnail', resp.data)
+
+
+class LibraryDeleteConflictTests(BaseAPITest):
+    def test_conflict_names_the_course(self):
+        root = Factory.staff(superuser=True)
+        course = Factory.course(title='Grammar Basics')
+        lecture = Factory.lecture(title='Intro')
+        Factory.place(lecture, course=course)
+        resp = self.auth(root).delete(f'/api/dashboard/library/lectures/{lecture.pk}/')
+        self.assertEqual(resp.status_code, 409)
+        self.assertIn('Grammar Basics', resp.data['detail'])
+        self.assertEqual(resp.data['courses'], [{'id': course.pk, 'title': 'Grammar Basics'}])
+
+
+class CoursePriceTests(BaseAPITest):
+    def test_staff_sets_price_on_create_and_edit(self):
+        staff = Factory.staff(roles=['Administrator'])
+        c = self.auth(staff)
+        resp = c.post('/api/dashboard/courses/', {'title': 'Paid', 'price': '250.50', 'is_active': False}, format='json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(resp.data['price'], '250.50')
+        resp = c.patch(f'/api/dashboard/courses/{resp.data["id"]}/', {'price': '300'}, format='json')
+        self.assertEqual(resp.data['price'], '300.00')
+        bad = c.patch(f'/api/dashboard/courses/{resp.data["id"]}/', {'price': '-5'}, format='json')
+        self.assertEqual(bad.status_code, 400)
+
+
+class ManualEnrollmentTests(BaseAPITest):
+    URL = '/api/dashboard/enrollments/'
+
+    def setUp(self):
+        super().setUp()
+        self.staff = Factory.staff(roles=['Administrator'])
+        self.student = Factory.school_student()
+        self.course = Factory.course(price='100')
+
+    def test_grant_by_phone_is_admin_sourced(self):
+        c = self.auth(self.staff)
+        phone = '+2' + self.student.phone_number  # any format
+        resp = c.post(self.URL, {'phone': phone, 'course': self.course.pk, 'source': 'PURCHASE'}, format='json')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertEqual(resp.data['source'], 'ADMIN')  # cannot be faked
+        self.assertEqual(resp.data['student_name'], 'Ali Hassan')
+        dup = c.post(self.URL, {'phone': self.student.phone_number, 'course': self.course.pk}, format='json')
+        self.assertIn('phone', dup.data)
+        listed = c.get(self.URL, {'course': self.course.pk}).data
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(c.delete(f'{self.URL}{listed[0]["id"]}/').status_code, 204)
+
+    def test_rejects_non_students_and_unknown_numbers(self):
+        c = self.auth(self.staff)
+        self.assertIn('phone', c.post(self.URL, {'phone': self.staff.phone_number, 'course': self.course.pk},
+                                      format='json').data)
+        self.assertIn('phone', c.post(self.URL, {'phone': '01099999999', 'course': self.course.pk}, format='json').data)
+
+    def test_teacher_cannot_grant(self):
+        teacher = Factory.staff(roles=['Teacher'])
+        resp = self.auth(teacher).post(self.URL, {'phone': self.student.phone_number, 'course': self.course.pk},
+                                       format='json')
+        self.assertEqual(resp.status_code, 403)

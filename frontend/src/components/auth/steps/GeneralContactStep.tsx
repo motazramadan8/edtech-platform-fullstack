@@ -20,7 +20,7 @@ export function GeneralContactStep({ form, upd, choices }: Props) {
     <div className="space-y-4">
       <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">بيانات التواصل</p>
 
-      <FormField label="رقم الهاتف الشخصي" required>
+      <FormField label="رقم هاتف الطالب" name="personalPhone" required hint="سيُستخدم هذا الرقم لتسجيل الدخول إلى حسابك">
         <Input
           type="tel"
           value={form.personalPhone}
@@ -32,7 +32,7 @@ export function GeneralContactStep({ form, upd, choices }: Props) {
       </FormField>
 
       <div className="grid grid-cols-2 gap-3">
-        <FormField label="رقم هاتف الأب" required>
+        <FormField label="رقم هاتف الأب" name="fatherPhone" required>
           <Input
             type="tel"
             value={form.fatherPhone}
@@ -42,7 +42,7 @@ export function GeneralContactStep({ form, upd, choices }: Props) {
             className="text-right"
           />
         </FormField>
-        <FormField label="رقم هاتف الأم" required>
+        <FormField label="رقم هاتف الأم" name="motherPhone" required>
           <Input
             type="tel"
             value={form.motherPhone}
@@ -54,7 +54,7 @@ export function GeneralContactStep({ form, upd, choices }: Props) {
         </FormField>
       </div>
 
-      <FormField label="البريد الإلكتروني (اختياري)">
+      <FormField label="البريد الإلكتروني (اختياري)" name="email">
         <Input
           type="email"
           value={form.email}
@@ -66,7 +66,7 @@ export function GeneralContactStep({ form, upd, choices }: Props) {
       </FormField>
 
       <div className="grid grid-cols-2 gap-3">
-        <FormField label="يوم التواصل المفضل" required>
+        <FormField label="يوم التواصل المفضل" name="contactDay" required>
           <Select value={form.contactDay || undefined} onValueChange={(v) => upd('contactDay', v)}>
             <SelectTrigger><SelectValue placeholder="اختر يوم..." /></SelectTrigger>
             <SelectContent>
@@ -77,7 +77,7 @@ export function GeneralContactStep({ form, upd, choices }: Props) {
           </Select>
         </FormField>
 
-        <FormField label="وقت التواصل المفضل" required>
+        <FormField label="وقت التواصل المفضل" name="contactTimeId" required>
           <Select value={form.contactTimeId || undefined} onValueChange={(v) => upd('contactTimeId', v)}>
             <SelectTrigger><SelectValue placeholder="اختر وقت..." /></SelectTrigger>
             <SelectContent>

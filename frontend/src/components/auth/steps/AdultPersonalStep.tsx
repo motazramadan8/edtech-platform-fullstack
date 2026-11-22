@@ -1,12 +1,13 @@
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FormField } from '@/components/auth/FormField'
+import { NationalityField } from '@/components/auth/NationalityField'
 import type { RegisterFormData, FormUpdater } from '@/types/register'
 import type { RegistrationChoices } from '@/types/api'
 
 type StepFields = Pick<
   RegisterFormData,
-  'firstName' | 'lastName' | 'age' | 'gender' | 'nationalityId' | 'governorateId'
+  'firstName' | 'lastName' | 'age' | 'gender' | 'nationalityId' | 'nationalityKind' | 'governorateId'
 >
 
 interface Props {
@@ -21,14 +22,14 @@ export function AdultPersonalStep({ form, upd, choices }: Props) {
       <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">البيانات الشخصية</p>
 
       <div className="grid grid-cols-2 gap-3">
-        <FormField label="الاسم الأول" required>
+        <FormField label="الاسم الأول" name="firstName" required>
           <Input
             value={form.firstName}
             onChange={(e) => upd('firstName', e.target.value)}
             placeholder="الاسم الأول"
           />
         </FormField>
-        <FormField label="اسم العائلة" required>
+        <FormField label="اسم العائلة" name="lastName" required>
           <Input
             value={form.lastName}
             onChange={(e) => upd('lastName', e.target.value)}
@@ -38,7 +39,7 @@ export function AdultPersonalStep({ form, upd, choices }: Props) {
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <FormField label="السن" required>
+        <FormField label="السن" name="age" required>
           <Input
             type="number"
             min="18"
@@ -48,7 +49,7 @@ export function AdultPersonalStep({ form, upd, choices }: Props) {
             placeholder="٢٥"
           />
         </FormField>
-        <FormField label="النوع" required>
+        <FormField label="النوع" name="gender" required>
           <Select value={form.gender || undefined} onValueChange={(v) => upd('gender', v)}>
             <SelectTrigger><SelectValue placeholder="اختر..." /></SelectTrigger>
             <SelectContent>
@@ -59,19 +60,10 @@ export function AdultPersonalStep({ form, upd, choices }: Props) {
         </FormField>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <FormField label="الجنسية" required>
-          <Select value={form.nationalityId || undefined} onValueChange={(v) => upd('nationalityId', v)}>
-            <SelectTrigger><SelectValue placeholder="اختر..." /></SelectTrigger>
-            <SelectContent>
-              {(choices?.nationalities ?? []).map((n) => (
-                <SelectItem key={n.id} value={n.id.toString()}>{n.name_ar}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </FormField>
+      <NationalityField form={form} upd={upd} choices={choices} />
 
-        <FormField label="المحافظة" required>
+      <div className="grid grid-cols-1 gap-3">
+        <FormField label="المحافظة" name="governorateId" required>
           <Select value={form.governorateId || undefined} onValueChange={(v) => upd('governorateId', v)}>
             <SelectTrigger><SelectValue placeholder="اختر..." /></SelectTrigger>
             <SelectContent>

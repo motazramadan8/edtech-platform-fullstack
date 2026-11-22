@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from core.phone import normalize_phone
@@ -10,7 +11,16 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
     def validate(self, attrs):
         attrs['phone_number'] = normalize_phone(attrs.get('phone_number'))
-        return super().validate(attrs)
+        try:
+            return super().validate(attrs)
+        except AuthenticationFailed:
+            # Only reveal the suspension AFTER the password was verified (no account enumeration).
+            user = User.objects.filter(phone_number=attrs['phone_number'], is_suspended=True).first()
+            if user is not None and user.check_password(attrs.get('password') or ''):
+                raise AuthenticationFailed(
+                    'تم إيقاف حسابك من قبل الإدارة. يرجى التواصل مع الدعم لمزيد من المعلومات.',
+                    code='account_suspended')
+            raise
 
     @classmethod
     def get_token(cls, user):
@@ -26,7 +36,7 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['id', 'phone_number', 'user_type', 'student_type', 'is_active', 'is_staff',
-                  'is_superuser', 'date_joined', 'is_approved']
+                  'is_superuser', 'date_joined', 'is_approved', 'is_suspended']
         read_only_fields = fields
 
     def get_is_approved(self, obj):

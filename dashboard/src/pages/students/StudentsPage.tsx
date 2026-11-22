@@ -1,9 +1,235 @@
 import { useState } from "react";
-import { Search, CheckCircle2, XCircle, GraduationCap, ChevronLeft, ChevronRight, FileImage, User, Phone, MapPin, BookOpen, X } from "lucide-react";
+import { Search, CheckCircle2, XCircle, GraduationCap, ChevronLeft, ChevronRight, FileImage, User, Phone, MapPin, BookOpen, X, Ban, RotateCcw, Pencil } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
-import { useGetStudentsQuery, useApproveStudentMutation, useRejectStudentMutation } from "@/services/studentsApi";
+import { ErrorBox, Field, Modal } from "@/components/lib/ui";
+import {
+  useGetStudentsQuery, useApproveStudentMutation, useRejectStudentMutation,
+  useSuspendStudentMutation, useUnsuspendStudentMutation, useUpdateStudentMutation,
+  useGetPendingAllTracksQuery, useDecidePendingMutation,
+} from "@/services/studentsApi";
+import {
+  useGetContactSlotsQuery, useGetEducationSystemsQuery, useGetGovernoratesQuery, useGetNationalitiesQuery,
+} from "@/services/settingsApi";
+import { useCan } from "@/lib/permissions";
+import { apiErrorMessage } from "@/services/libraryApi";
 import { formatDate } from "@/lib/utils";
-import type { Student } from "@/types";
+import type { PendingStudent, Student, StudentStatus } from "@/types";
+import { useConfirm } from "@/lib/confirm";
+
+const STATUS_BADGE: Record<StudentStatus, { cls: string; label: string }> = {
+  pending: { cls: "badge-amber", label: "Pending Review" },
+  approved: { cls: "badge-green", label: "Approved" },
+  suspended: { cls: "badge-red", label: "Suspended" },
+};
+
+function studentStatus(s: Student): StudentStatus {
+  return s.status ?? (s.is_suspended ? "suspended" : s.is_approved ? "approved" : "pending");
+}
+
+function StatusBadge({ student, style }: { student: Student; style?: React.CSSProperties }) {
+  const { cls, label } = STATUS_BADGE[studentStatus(student)];
+  return <span className={`badge ${cls}`} style={style}>{label}</span>;
+}
+
+interface StudentActions {
+  onApprove: () => void;
+  onReject: () => void;
+  onSuspend: () => void;
+  onUnsuspend: () => void;
+}
+
+/** Buttons available for a student in its current status. */
+function ActionButtons({ student, actions, size }: { student: Student; actions: StudentActions; size: "sm" | "md" }) {
+  const st = studentStatus(student);
+  const pad = size === "sm" ? { padding: "5px 10px", fontSize: 11 } : { padding: "7px 16px", fontSize: 12 };
+  const icon = size === "sm" ? 12 : 13;
+  return (
+    <>
+      {st === "pending" && (
+        <>
+          <button className="btn-primary" style={pad} onClick={actions.onApprove}>
+            <CheckCircle2 size={icon} /> Approve
+          </button>
+          <button className="btn-danger" style={pad} onClick={actions.onReject}>
+            <XCircle size={icon} /> Reject
+          </button>
+        </>
+      )}
+      {st === "approved" && (
+        <button className="btn-danger" style={pad} onClick={actions.onSuspend} title="Block this student from logging in">
+          <Ban size={icon} /> Suspend
+        </button>
+      )}
+      {st === "suspended" && (
+        <button className="btn-secondary" style={pad} onClick={actions.onUnsuspend} title="Restore this student's access">
+          <RotateCcw size={icon} /> Reactivate
+        </button>
+      )}
+    </>
+  );
+}
+
+const GRADES: Record<string, string> = { "1": "1st secondary", "2": "2nd secondary", "3": "3rd secondary" };
+const GENDERS: Record<string, string> = { M: "Male", F: "Female" };
+const DAYS: Record<string, string> = { sat: "Saturday", sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday", fri: "Friday" };
+
+/* ── Edit student dialog ──────────────────────────────────── */
+type EditForm = Pick<Student,
+  "first_name" | "second_name" | "third_name" | "last_name" | "gender" | "personal_phone" | "father_phone" |
+  "mother_phone" | "guardian_occupation" | "academic_grade" | "school_name" | "preferred_contact_day"> & {
+  age: string; email: string; nationality: string; governorate: string; education_system: string; preferred_contact_time: string;
+};
+type FieldKey = keyof EditForm;
+
+function EditStudentDialog({ student, onClose, onSaved }: { student: Student; onClose: () => void; onSaved: (s: Student) => void }) {
+  const [form, setForm] = useState<EditForm>({
+    first_name: student.first_name ?? "", second_name: student.second_name ?? "", third_name: student.third_name ?? "",
+    last_name: student.last_name ?? "", age: student.age != null ? String(student.age) : "", gender: student.gender ?? "",
+    personal_phone: student.personal_phone ?? "", father_phone: student.father_phone ?? "", mother_phone: student.mother_phone ?? "",
+    email: student.email ?? "", guardian_occupation: student.guardian_occupation ?? "",
+    academic_grade: student.academic_grade ?? "", school_name: student.school_name ?? "",
+    nationality: String(student.nationality ?? ""), governorate: String(student.governorate ?? ""),
+    education_system: String(student.education_system ?? ""), preferred_contact_day: student.preferred_contact_day ?? "",
+    preferred_contact_time: String(student.preferred_contact_time ?? ""),
+  });
+  const [errors, setErrors] = useState<Partial<Record<FieldKey | "detail", string>>>({});
+  const [update, { isLoading }] = useUpdateStudentMutation();
+  const { data: nationalities = [] } = useGetNationalitiesQuery();
+  const { data: governorates = [] } = useGetGovernoratesQuery();
+  const { data: systems = [] } = useGetEducationSystemsQuery();
+  const { data: slots = [] } = useGetContactSlotsQuery();
+
+  const set = (k: FieldKey) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+    setErrors((er) => ({ ...er, [k]: undefined, detail: undefined }));
+  };
+  const loginChanged = form.personal_phone.replace(/\s/g, "") !== (student.personal_phone ?? "");
+
+  async function save() {
+    const required: FieldKey[] = ["first_name", "second_name", "third_name", "last_name", "age", "personal_phone",
+      "father_phone", "mother_phone", "school_name", "guardian_occupation"];
+    const missing = Object.fromEntries(required.filter((k) => !String(form[k]).trim()).map((k) => [k, "Required"]));
+    if (Object.keys(missing).length) { setErrors(missing); return; }
+    // Send only what changed.
+    const initial: Record<string, unknown> = { ...student, age: student.age != null ? String(student.age) : "" };
+    const body: Record<string, unknown> = {};
+    (Object.keys(form) as FieldKey[]).forEach((k) => {
+      const v = form[k];
+      if (String(v) !== String(initial[k] ?? "")) body[k] = ["nationality", "governorate", "education_system", "preferred_contact_time", "age"].includes(k) ? (v === "" ? null : Number(v)) : v;
+    });
+    if (!Object.keys(body).length) { onClose(); return; }
+    try {
+      const updated = await update({ id: student.id, ...body } as never).unwrap();
+      onSaved(updated);
+    } catch (e) {
+      const data = (e as { data?: Record<string, unknown> }).data ?? {};
+      const mapped: Record<string, string> = {};
+      Object.entries(data).forEach(([k, v]) => { mapped[k] = Array.isArray(v) ? String(v[0]) : String(v); });
+      setErrors(Object.keys(mapped).length ? mapped : { detail: apiErrorMessage(e) });
+    }
+  }
+
+  const input = (k: FieldKey, label: string, props: React.InputHTMLAttributes<HTMLInputElement> = {}) => (
+    <Field label={label}>
+      <input className="ce-input" value={String(form[k])} onChange={set(k)} aria-invalid={!!errors[k]}
+        style={errors[k] ? { borderColor: "rgba(239,68,68,0.7)" } : undefined} {...props} />
+      {errors[k] && <span style={{ display: "block", fontSize: 11, color: "#FCA5A5", marginTop: 4 }}>{errors[k]}</span>}
+    </Field>
+  );
+  const select = (k: FieldKey, label: string, options: [string, string | undefined][]) => (
+    <Field label={label}>
+      <select className="ce-input" value={String(form[k])} onChange={set(k)} aria-invalid={!!errors[k]}>
+        {options.map(([v, l]) => <option key={v} value={v}>{l ?? v}</option>)}
+      </select>
+      {errors[k] && <span style={{ display: "block", fontSize: 11, color: "#FCA5A5", marginTop: 4 }}>{errors[k]}</span>}
+    </Field>
+  );
+  const grid2 = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 } as const;
+  const section = (t: string) => <div style={{ fontSize: 11, fontWeight: 700, color: "var(--blue-400)", textTransform: "uppercase", letterSpacing: 0.8, margin: "6px 0 -2px" }}>{t}</div>;
+
+  return (
+    <Modal title={`Edit ${student.full_name}`} onClose={onClose}>
+      <ErrorBox message={errors.detail ?? null} />
+      <div style={{ display: "grid", gap: 12 }}>
+        {section("Name & personal")}
+        <div style={grid2}>
+          {input("first_name", "First name")}{input("second_name", "Second name")}
+          {input("third_name", "Third name")}{input("last_name", "Last name")}
+        </div>
+        <div style={grid2}>
+          {input("age", "Age", { type: "number", min: 10, max: 30 })}
+          {select("gender", "Gender", Object.entries(GENDERS))}
+          {select("nationality", "Nationality", nationalities.map((n) => [String(n.id), n.name_ar]))}
+          {select("governorate", "Governorate", governorates.map((g) => [String(g.id), g.name_ar]))}
+        </div>
+
+        {section("Contact")}
+        {input("personal_phone", "Student phone (login)", { dir: "ltr", inputMode: "tel" })}
+        {loginChanged && (
+          <p style={{ fontSize: 12, color: "#FCD34D", marginTop: -6 }}>
+            This is the student's login number — they will need to sign in with the new number.
+          </p>
+        )}
+        <div style={grid2}>
+          {input("father_phone", "Father's phone", { dir: "ltr", inputMode: "tel" })}
+          {input("mother_phone", "Mother's phone", { dir: "ltr", inputMode: "tel" })}
+        </div>
+        <div style={grid2}>
+          {input("email", "Email (optional)", { type: "email", dir: "ltr" })}
+          {input("guardian_occupation", "Guardian occupation")}
+          {select("preferred_contact_day", "Preferred contact day", Object.entries(DAYS))}
+          {select("preferred_contact_time", "Preferred contact time", slots.map((t) => [String(t.id), t.label_ar]))}
+        </div>
+
+        {section("Academic")}
+        <div style={grid2}>
+          {select("academic_grade", "Grade", Object.entries(GRADES))}
+          {select("education_system", "Education system", systems.map((e) => [String(e.id), e.name_ar]))}
+        </div>
+        {input("school_name", "School name")}
+
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
+          <button className="btn-secondary" onClick={onClose} disabled={isLoading}>Cancel</button>
+          <button className="btn-primary" onClick={save} disabled={isLoading}>{isLoading ? "Saving…" : "Save changes"}</button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/* ── Suspend dialog ───────────────────────────────────────── */
+function SuspendDialog({
+  student, onClose, onConfirm, loading,
+}: {
+  student: Student; onClose: () => void; onConfirm: (reason: string) => void; loading: boolean;
+}) {
+  const [reason, setReason] = useState("");
+  return (
+    <Modal title={`Suspend ${student.full_name}?`} onClose={onClose}>
+      <p style={{ fontSize: 12, color: "var(--text-300)", marginBottom: 14, lineHeight: 1.6 }}>
+        The student will be signed out immediately and won't be able to log in until you reactivate the account.
+        Their approval, enrollments and progress are kept.
+      </p>
+      <Field label="Reason (optional, internal)">
+        <textarea
+          className="ce-input"
+          rows={3}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="e.g. unpaid installment, policy violation…"
+          style={{ resize: "vertical" }}
+          autoFocus
+        />
+      </Field>
+      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
+        <button className="btn-secondary" onClick={onClose} disabled={loading}>Cancel</button>
+        <button className="btn-danger" onClick={() => onConfirm(reason)} disabled={loading}>
+          <Ban size={13} /> {loading ? "Suspending…" : "Suspend student"}
+        </button>
+      </div>
+    </Modal>
+  );
+}
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
@@ -63,13 +289,14 @@ function DetailRow({ label, value }: { label: string; value?: string | number | 
 function StudentDetailPanel({
   student,
   onClose,
-  onApprove,
-  onReject,
+  actions,
+  onEdit,
 }: {
   student: Student;
   onClose: () => void;
-  onApprove: () => void;
-  onReject: () => void;
+  actions: StudentActions;
+  /** undefined when the staff user may not edit students */
+  onEdit?: () => void;
 }) {
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 50, display: "flex" }}>
@@ -117,21 +344,25 @@ function StudentDetailPanel({
           </div>
 
           {/* Status + actions */}
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14 }}>
-            <span className={`badge ${student.is_approved ? "badge-green" : "badge-amber"}`} style={{ fontSize: 11 }}>
-              {student.is_approved ? "Approved" : "Pending Review"}
-            </span>
-            {!student.is_approved && (
-              <>
-                <button className="btn-primary" style={{ padding: "7px 16px", fontSize: 12 }} onClick={onApprove}>
-                  <CheckCircle2 size={13} /> Approve
-                </button>
-                <button className="btn-danger" style={{ padding: "7px 16px", fontSize: 12 }} onClick={onReject}>
-                  <XCircle size={13} /> Reject
-                </button>
-              </>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+            <StatusBadge student={student} style={{ fontSize: 11 }} />
+            <ActionButtons student={student} actions={actions} size="md" />
+            {onEdit && (
+              <button className="btn-secondary" style={{ padding: "7px 16px", fontSize: 12 }} onClick={onEdit}>
+                <Pencil size={13} /> Edit details
+              </button>
             )}
           </div>
+
+          {student.is_suspended && (
+            <div style={{
+              marginTop: 12, padding: "10px 12px", borderRadius: 10, fontSize: 12, lineHeight: 1.6,
+              background: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.25)", color: "#FCA5A5",
+            }}>
+              Suspended{student.suspended_at ? ` on ${formatDate(student.suspended_at)}` : ""}.
+              {student.suspension_reason ? <> Reason: <span style={{ color: "#EDF2FA" }}>{student.suspension_reason}</span></> : " No reason recorded."}
+            </div>
+          )}
         </div>
 
         <div style={{ padding: "20px" }}>
@@ -146,7 +377,7 @@ function StudentDetailPanel({
             </div>
             <DetailRow label="Full Name" value={student.full_name} />
             <DetailRow label="Age" value={student.age} />
-            <DetailRow label="Gender" value={student.gender} />
+            <DetailRow label="Gender" value={GENDERS[student.gender] ?? student.gender} />
             <DetailRow label="Nationality" value={student.nationality_name} />
             <DetailRow label="Governorate" value={student.governorate_name} />
             <DetailRow label="Guardian Occupation" value={student.guardian_occupation} />
@@ -167,7 +398,7 @@ function StudentDetailPanel({
             <DetailRow label="Father's Phone" value={student.father_phone} />
             <DetailRow label="Mother's Phone" value={student.mother_phone} />
             <DetailRow label="Email" value={student.email} />
-            <DetailRow label="Preferred Contact Day" value={student.preferred_contact_day} />
+            <DetailRow label="Preferred Contact Day" value={DAYS[student.preferred_contact_day ?? ""] ?? student.preferred_contact_day} />
             <DetailRow label="Preferred Contact Time" value={student.contact_time_label} />
           </div>
 
@@ -179,7 +410,7 @@ function StudentDetailPanel({
                 Academic Information
               </span>
             </div>
-            <DetailRow label="Academic Grade" value={student.academic_grade} />
+            <DetailRow label="Academic Grade" value={GRADES[student.academic_grade] ?? student.academic_grade} />
             <DetailRow label="School Name" value={student.school_name} />
             <DetailRow label="Education System" value={student.education_system_name} />
           </div>
@@ -210,13 +441,11 @@ function StudentDetailPanel({
 function StudentRow({
   student,
   onClick,
-  onApprove,
-  onReject,
+  actions,
 }: {
   student: Student;
   onClick: () => void;
-  onApprove: () => void;
-  onReject: () => void;
+  actions: StudentActions;
 }) {
   return (
     <div
@@ -246,32 +475,67 @@ function StudentRow({
       <div style={{ fontSize: 11, color: "#8FA8CC", whiteSpace: "nowrap" }}>{student.academic_grade}</div>
 
       {/* Status */}
-      <span className={`badge ${student.is_approved ? "badge-green" : "badge-amber"}`}>
-        {student.is_approved ? "Approved" : "Pending"}
-      </span>
+      <StatusBadge student={student} />
 
       {/* Date */}
       <div style={{ fontSize: 11, color: "#2E5080", whiteSpace: "nowrap" }}>{formatDate(student.created_at)}</div>
 
       {/* Quick actions */}
-      {!student.is_approved ? (
-        <div style={{ display: "flex", gap: 6 }} onClick={(e) => e.stopPropagation()}>
-          <button className="btn-primary" style={{ padding: "5px 10px", fontSize: 11 }} onClick={onApprove}>
-            <CheckCircle2 size={12} /> Approve
-          </button>
-          <button className="btn-danger" style={{ padding: "5px 10px", fontSize: 11 }} onClick={onReject}>
-            <XCircle size={12} /> Reject
-          </button>
-        </div>
-      ) : (
-        <div style={{ width: 120 }} />
-      )}
+      <div style={{ display: "flex", gap: 6, minWidth: 120, justifyContent: "flex-end" }} onClick={(e) => e.stopPropagation()}>
+        <ActionButtons student={student} actions={actions} size="sm" />
+      </div>
     </div>
   );
 }
 
 /* ── Main page ────────────────────────────────────────────── */
-type Tab = "all" | "pending" | "approved";
+type Tab = "all" | StudentStatus | "other";
+
+const TRACK_LABEL: Record<PendingStudent["track"], string> = { SCHOOL: "Secondary school", IG: "IG / International", ADULT: "Adult learner" };
+
+/* ── IG & adult registrations awaiting approval ──────────────── */
+function OtherTracksPending() {
+  const { data = [], isLoading } = useGetPendingAllTracksQuery();
+  const [decide, { isLoading: deciding }] = useDecidePendingMutation();
+  const confirm = useConfirm();
+  const [error, setError] = useState<string | null>(null);
+  const rows = data.filter((r) => r.track !== "SCHOOL");
+
+  async function act(r: PendingStudent, decision: "approve" | "reject") {
+    if (decision === "reject" && !(await confirm({
+      title: `Reject ${r.name}?`, message: "The registration is declined and the account stays inactive.", tone: "danger", confirmLabel: "Reject",
+    }))) return;
+    setError(null);
+    try { await decide({ track: r.track, id: r.id, decision }).unwrap(); } catch (e) { setError(apiErrorMessage(e)); }
+  }
+
+  return (
+    <div className="ce-card" style={{ overflow: "hidden" }}>
+      <div style={{ padding: "12px 20px", borderBottom: "1px solid #1A2E48", fontSize: 12, color: "#8FA8CC" }}>
+        IG and adult-learner registrations awaiting approval. (Secondary-school students are in the other tabs.)
+      </div>
+      <div style={{ padding: "0 20px" }}><ErrorBox message={error} /></div>
+      {isLoading && <div style={{ padding: 32, textAlign: "center", color: "#4A6480" }}>Loading…</div>}
+      {!isLoading && rows.length === 0 && <div style={{ padding: 32, textAlign: "center", color: "#4A6480" }}>No pending IG or adult registrations.</div>}
+      {rows.map((r) => (
+        <div key={`${r.track}-${r.id}`} className="ce-row" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 20px" }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: 13, color: "#EDF2FA" }}>{r.name}</div>
+            <div style={{ fontSize: 11, color: "#4A6480", fontFamily: "monospace" }}>{r.phone}</div>
+          </div>
+          <span className="badge badge-blue">{TRACK_LABEL[r.track]}</span>
+          <span style={{ fontSize: 11, color: "#2E5080" }}>{formatDate(r.created_at)}</span>
+          <button className="btn-primary" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "approve")}>
+            <CheckCircle2 size={12} /> Approve
+          </button>
+          <button className="btn-danger" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "reject")}>
+            <XCircle size={12} /> Reject
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function StudentsPage() {
   const [tab, setTab] = useState<Tab>("all");
@@ -279,31 +543,74 @@ export function StudentsPage() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Student | null>(null);
 
-  const approved = tab === "all" ? undefined : tab === "approved";
-  const { data, isLoading } = useGetStudentsQuery({ page, search: search || undefined, approved });
+  const confirm = useConfirm();
+  const [suspending, setSuspending] = useState<Student | null>(null);
+  const [editing, setEditing] = useState<Student | null>(null);
+  const canEdit = useCan("students.change_generalsecondarystudent");
+  const [error, setError] = useState<string | null>(null);
+
+  const { data, isLoading } = useGetStudentsQuery({
+    page, search: search || undefined, status: tab === "all" || tab === "other" ? undefined : tab,
+  }, { skip: tab === "other" });
+  const { data: allPending = [] } = useGetPendingAllTracksQuery();
+  const otherPending = allPending.filter((r) => r.track !== "SCHOOL").length;
   const [approve] = useApproveStudentMutation();
   const [reject] = useRejectStudentMutation();
+  const [suspend, { isLoading: suspendLoading }] = useSuspendStudentMutation();
+  const [unsuspend] = useUnsuspendStudentMutation();
 
   const tabs: { key: Tab; label: string }[] = [
     { key: "all", label: "All Students" },
     { key: "pending", label: "Pending" },
     { key: "approved", label: "Approved" },
+    { key: "suspended", label: "Suspended" },
+    { key: "other", label: `IG & Adult pending${otherPending ? ` (${otherPending})` : ""}` },
   ];
 
-  function handleApprove(s: Student) {
-    approve(s.id);
-    if (selected?.id === s.id) setSelected({ ...s, is_approved: true });
+  async function run(p: { unwrap: () => Promise<unknown> }) {
+    setError(null);
+    try {
+      return await p.unwrap();
+    } catch (e) {
+      setError(apiErrorMessage(e));
+      return undefined;
+    }
   }
 
-  function handleReject(s: Student) {
-    if (!confirm(`Reject ${s.full_name}?`)) return;
-    reject(s.id);
+  async function handleApprove(s: Student) {
+    if ((await run(approve(s.id))) !== undefined && selected?.id === s.id) {
+      setSelected({ ...s, is_approved: true, status: "approved" });
+    }
+  }
+
+  async function handleReject(s: Student) {
+    if (!(await confirm({ title: `Reject ${s.full_name}?`, message: "The registration is declined and the account stays inactive.", tone: "danger", confirmLabel: "Reject" }))) return;
+    await run(reject(s.id));
     if (selected?.id === s.id) setSelected(null);
   }
 
+  async function handleSuspend(s: Student, reason: string) {
+    const updated = (await run(suspend({ id: s.id, reason }))) as Student | undefined;
+    setSuspending(null);
+    if (updated && selected?.id === s.id) setSelected(updated);
+  }
+
+  async function handleUnsuspend(s: Student) {
+    if (!(await confirm({ title: `Reactivate ${s.full_name}?`, message: "They will be able to log in again with their existing password.", confirmLabel: "Reactivate" }))) return;
+    const updated = (await run(unsuspend(s.id))) as Student | undefined;
+    if (updated && selected?.id === s.id) setSelected(updated);
+  }
+
+  const actionsFor = (s: Student): StudentActions => ({
+    onApprove: () => handleApprove(s),
+    onReject: () => handleReject(s),
+    onSuspend: () => setSuspending(s),
+    onUnsuspend: () => handleUnsuspend(s),
+  });
+
   return (
     <div>
-      <TopBar title="Students" subtitle="Review registrations and government documents" />
+      <TopBar title="Students" subtitle="Review registrations, documents and account access" />
       <div style={{ padding: "28px" }}>
 
         {/* Filters */}
@@ -342,6 +649,9 @@ export function StudentsPage() {
           )}
         </div>
 
+        <ErrorBox message={error} />
+
+        {tab === "other" ? <OtherTracksPending /> : <>
         {/* Table */}
         <div className="ce-card" style={{ overflow: "hidden" }}>
           <div style={{
@@ -371,8 +681,7 @@ export function StudentsPage() {
               key={s.id}
               student={s}
               onClick={() => setSelected(s)}
-              onApprove={() => handleApprove(s)}
-              onReject={() => handleReject(s)}
+              actions={actionsFor(s)}
             />
           ))}
 
@@ -394,14 +703,32 @@ export function StudentsPage() {
             </div>
           )}
         </div>
+        </>}
       </div>
 
       {selected && (
         <StudentDetailPanel
           student={selected}
           onClose={() => setSelected(null)}
-          onApprove={() => handleApprove(selected)}
-          onReject={() => handleReject(selected)}
+          actions={actionsFor(selected)}
+          onEdit={canEdit ? () => setEditing(selected) : undefined}
+        />
+      )}
+
+      {editing && (
+        <EditStudentDialog
+          student={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(s) => { setEditing(null); setSelected(s); }}
+        />
+      )}
+
+      {suspending && (
+        <SuspendDialog
+          student={suspending}
+          loading={suspendLoading}
+          onClose={() => setSuspending(null)}
+          onConfirm={(reason) => handleSuspend(suspending, reason)}
         />
       )}
     </div>

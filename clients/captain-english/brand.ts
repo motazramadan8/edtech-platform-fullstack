@@ -23,6 +23,6 @@ export const BRAND: BrandConfig = {
     display: '"Noto Naskh Arabic", "Noto Sans Arabic", serif',
   },
   currency: { code: "EGP", symbolAr: "جنيه" },
-  features: { parentDashboard: true, cart: true, landingNewYearPromo: true },
+  features: { parentDashboard: true, cart: true, landingNewYearPromo: true, blockDevtools: true },
   copy: { teamName: "Captain English", rightsYear: 2026 },
 };

@@ -33,7 +33,7 @@ export const libraryApi = baseApi.injectEndpoints({
       query: ({ kind, id, ...body }) => ({ url: `dashboard/library/${KIND_PATH[kind]}/${id}/duplicate/`, method: "POST", body }),
       invalidatesTags: ["Library", "Tree"],
     }),
-    getReferences: build.query<{ courses: { id: number; title: string }[] }, { kind: Kind; id: number }>({
+    getReferences: build.query<{ courses: { id: number; title: string }[]; modules?: string[]; placements?: unknown[] }, { kind: Kind; id: number }>({
       query: ({ kind, id }) => `dashboard/library/${KIND_PATH[kind]}/${id}/references/`,
       providesTags: ["Tree"],
     }),
@@ -109,7 +109,7 @@ export const libraryApi = baseApi.injectEndpoints({
 
 export const {
   useListLibraryQuery, useGetLibraryItemQuery, useCreateLibraryItemMutation, useUpdateLibraryItemMutation,
-  useDeleteLibraryItemMutation, useDuplicateLibraryItemMutation, useGetReferencesQuery,
+  useDeleteLibraryItemMutation, useDuplicateLibraryItemMutation, useGetReferencesQuery, useLazyGetReferencesQuery,
   useGetCourseTreeQuery, useAddPlacementMutation, useMovePlacementMutation, useRemovePlacementMutation,
   useReorderPlacementsMutation, useListQuestionsQuery, useSaveQuestionMutation, useDeleteQuestionMutation,
   useListTopicsQuery, useCreateTopicMutation, useGetAssessmentQuery, useAddAssessmentQuestionMutation,

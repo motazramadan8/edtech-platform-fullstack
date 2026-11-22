@@ -15,18 +15,22 @@ import { AdultPersonalStep } from '@/components/auth/steps/AdultPersonalStep'
 import { AdultLearningStep } from '@/components/auth/steps/AdultLearningStep'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { useRegisterForm } from '@/hooks/useRegisterForm'
+import { RegisterErrorsContext } from '@/lib/registerErrorsContext'
 
 export default function SignUpPage() {
   const {
     step,
     form,
     error,
+    fieldErrors,
     direction,
     isGeneral,
     isIntl,
     isAdult,
     isLastStep,
-    isNonEgyptian,
+    isLocal,
+    requiredDocs,
+    docsNote,
     totalSteps,
     labels,
     cardTitle,
@@ -54,20 +58,21 @@ export default function SignUpPage() {
 
     if (isGeneral) {
       if (step === 2) return <GeneralPersonalStep form={form} upd={upd} choices={choices} />
-      if (step === 3) return <GeneralAcademicStep form={form} upd={upd} choices={choices} />
+      if (step === 3)
+        return <GeneralAcademicStep form={form} upd={upd} choices={choices} docs={requiredDocs} isLocal={isLocal} />
       if (step === 4) return <GeneralContactStep form={form} upd={upd} choices={choices} />
-      if (step === 5) return <AccountStep form={form} upd={upd} isNonEgyptian={isNonEgyptian} showDocs />
+      if (step === 5) return <AccountStep form={form} upd={upd} docs={requiredDocs} docsNote={docsNote} />
     }
 
     if (isIntl) {
       if (step === 2) return <IntlPersonalStep form={form} upd={upd} choices={choices} />
-      if (step === 3) return <AccountStep form={form} upd={upd} showDocs />
+      if (step === 3) return <AccountStep form={form} upd={upd} docs={requiredDocs} />
     }
 
     if (isAdult) {
       if (step === 2) return <AdultPersonalStep form={form} upd={upd} choices={choices} />
       if (step === 3) return <AdultLearningStep form={form} upd={upd} choices={choices} />
-      if (step === 4) return <AccountStep form={form} upd={upd} showDocs={false} />
+      if (step === 4) return <AccountStep form={form} upd={upd} docs={[]} />
     }
 
     return null
@@ -75,7 +80,7 @@ export default function SignUpPage() {
 
   return (
     <div
-      className="min-h-screen bg-background grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
+      className="gold-adaptive min-h-screen bg-background grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
       dir="rtl"
     >
       <div className="absolute top-1/3 right-1/4 w-[500px] h-[500px] rounded-full bg-astral/5 blur-[140px] pointer-events-none" />
@@ -96,7 +101,8 @@ export default function SignUpPage() {
           <h2 className="text-xl font-bold text-center text-foreground mb-1">{cardTitle}</h2>
           <p className="text-maya/55 text-sm text-center mb-6">{cardSubtitle}</p>
 
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} noValidate>
+            <RegisterErrorsContext.Provider value={fieldErrors}>
             <AnimatePresence mode="wait" custom={direction}>
               <motion.div
                 key={step}
@@ -109,9 +115,10 @@ export default function SignUpPage() {
                 {renderStep()}
               </motion.div>
             </AnimatePresence>
+            </RegisterErrorsContext.Provider>
 
             {error && (
-              <Alert variant="destructive" className="mt-4 text-center">
+              <Alert variant="destructive" className="mt-4 text-center" role="alert">
                 {error}
               </Alert>
             )}

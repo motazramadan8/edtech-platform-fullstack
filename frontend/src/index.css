@@ -485,3 +485,28 @@ body {
 .dark .circular-text-ring {
   color: rgba(152, 184, 212, 0.40);
 }
+
+/* ── Light-mode contrast for silver "gold" accents and faint text ────────────
+ * gold / gold-light are pale silver (#98b8d4 / #cce4f8): fine on navy, but ~1.5:1
+ * on white. Pages with light surfaces opt in with `.gold-adaptive`; in light mode
+ * text/border uses switch to darker steel blues (≥ 4.5:1 on white, WCAG AA).
+ * Solid bg-gold / gradients keep their colours (they carry navy text).
+ * Anything inside an always-navy surface (.bg-chosen-blue) is left untouched. */
+:root:not(.dark) .gold-adaptive .text-gold:not(.bg-chosen-blue *),
+:root:not(.dark) .gold-adaptive .text-gold-light:not(.bg-chosen-blue *) {
+  color: #1f5f8b; /* 6.6:1 on white */
+}
+:root:not(.dark) .gold-adaptive .text-gold-light\/65:not(.bg-chosen-blue *) { color: #2b6690; }
+:root:not(.dark) .gold-adaptive .border-gold { border-color: #2b6690; }
+:root:not(.dark) .gold-adaptive :is(.border-gold\/25, .border-gold\/30, .border-gold\/40, .border-gold\/50) {
+  border-color: rgb(43 102 144 / 0.35);
+}
+:root:not(.dark) .gold-adaptive :is(.bg-gold\/5, .bg-gold\/10) { background-color: rgb(55 126 163 / 0.09); }
+:root:not(.dark) .gold-adaptive :is(.bg-gold\/15, .bg-gold\/20) { background-color: rgb(55 126 163 / 0.14); }
+/* maya (#194e6b) at ≤ 60% opacity drops below 4.5:1 on white — lift it to 78%. */
+:root:not(.dark) .gold-adaptive :is(.text-maya\/30, .text-maya\/35, .text-maya\/40, .text-maya\/45,
+  .text-maya\/50, .text-maya\/55, .text-maya\/60):not(.bg-chosen-blue *) {
+  color: rgb(25 78 107 / 0.82);
+}
+:root:not(.dark) .gold-adaptive .ring-gold { --tw-ring-color: #2b6690; }
+:root:not(.dark) .gold-adaptive .bg-gold.text-chosen-blue.rounded-full { background-color: #2b6690; color: #fff; }

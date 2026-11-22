@@ -1,17 +1,21 @@
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { motion } from 'motion/react'
-import { Clock, CheckCircle2 } from 'lucide-react'
+import { Clock, CheckCircle2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AuthLogo } from '@/components/auth/AuthLogo'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { useLogoutMutation } from '@/services/authApi'
+import { useLazyMeQuery, useLogoutMutation } from '@/services/authApi'
+import { Alert } from '@/components/ui/alert'
 import { useAppDispatch } from '@/store/hooks'
-import { clearCredentials } from '@/features/auth/authSlice'
+import { clearCredentials, setUser } from '@/features/auth/authSlice'
 
 export default function PendingApprovalPage() {
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
   const [logout] = useLogoutMutation()
+  const [fetchMe, { isFetching: checking }] = useLazyMeQuery()
+  const [status, setStatus] = useState<string | null>(null)
 
   async function handleLogout() {
     const refresh = localStorage.getItem('refreshToken') ?? ''
@@ -21,17 +25,40 @@ export default function PendingApprovalPage() {
       localStorage.removeItem('refreshToken')
       localStorage.removeItem('pendingApproval')
       dispatch(clearCredentials())
+      navigate('/login', { replace: true })
     }
   }
 
-  function handleCheckStatus() {
-    localStorage.removeItem('pendingApproval')
-    navigate('/login')
+  async function handleCheckStatus() {
+    setStatus(null)
+    // Not logged in (e.g. right after registering): log in to check.
+    if (!localStorage.getItem('refreshToken')) {
+      localStorage.removeItem('pendingApproval')
+      navigate('/login')
+      return
+    }
+    try {
+      // Always ask the server — never trust a cached answer for this.
+      const user = await fetchMe(undefined, false).unwrap()
+      dispatch(setUser(user))
+      if (user.user_type !== 'STUDENT' || user.is_approved === true) {
+        localStorage.removeItem('pendingApproval')
+        navigate(user.user_type === 'PARENT' ? '/parent-dashboard' : '/dashboard', { replace: true })
+      } else {
+        setStatus('لم تتم الموافقة على حسابك بعد. سنقوم بإبلاغك فور تفعيله.')
+      }
+    } catch {
+      // Session expired / account deactivated → log in again to see the real status.
+      localStorage.removeItem('refreshToken')
+      localStorage.removeItem('pendingApproval')
+      dispatch(clearCredentials())
+      navigate('/login')
+    }
   }
 
   return (
     <div
-      className="min-h-screen bg-background grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
+      className="gold-adaptive min-h-screen bg-background grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
       dir="rtl"
     >
       <div className="absolute top-1/3 right-1/3 w-[500px] h-[500px] rounded-full bg-astral/5 blur-[140px] pointer-events-none" />
@@ -85,6 +112,12 @@ export default function PendingApprovalPage() {
             </div>
           </div>
 
+          {status && (
+            <Alert variant="default" role="status" className="mb-4 text-sm text-center rounded-xl">
+              {status}
+            </Alert>
+          )}
+
           <div className="flex gap-3">
             <Button
               variant="outline"
@@ -96,8 +129,9 @@ export default function PendingApprovalPage() {
             <Button
               className="flex-1 h-auto py-3 rounded-xl text-sm"
               onClick={handleCheckStatus}
+              disabled={checking}
             >
-              التحقق من الموافقة
+              {checking ? <><Loader2 className="w-4 h-4 animate-spin" /> جارٍ التحقق...</> : 'التحقق من الموافقة'}
             </Button>
           </div>
         </div>

@@ -1,0 +1,49 @@
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { ShieldAlert } from 'lucide-react'
+import { BRAND } from '@client/brand'
+import { installDevtoolsGuard } from '@/lib/devtoolsGuard'
+
+/** Active for logged-in platform users in production builds (see lib/devtoolsGuard.ts for limits). */
+export function DevtoolsGuard() {
+  const { pathname } = useLocation()
+  const [open, setOpen] = useState(false)
+  let hasSession = false
+  try {
+    hasSession = !!localStorage.getItem('refreshToken')
+  } catch {
+    /* storage blocked */
+  }
+  const enabled = import.meta.env.PROD && BRAND.features.blockDevtools !== false && hasSession
+
+  useEffect(() => {
+    if (!enabled) return
+    const uninstall = installDevtoolsGuard(setOpen)
+    return () => {
+      uninstall()
+      setOpen(false)
+    }
+    // re-evaluated on navigation (login / logout change `enabled`)
+  }, [enabled, pathname])
+
+  if (!enabled || !open) return null
+  return (
+    <div
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="devtools-guard-title"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-background/95 backdrop-blur-xl px-6 text-center"
+      dir="rtl"
+    >
+      <div className="max-w-sm">
+        <ShieldAlert className="w-12 h-12 text-gold mx-auto mb-4" />
+        <h2 id="devtools-guard-title" className="text-lg font-bold text-foreground mb-2">
+          يرجى إغلاق أدوات المطور
+        </h2>
+        <p className="text-sm text-muted-foreground leading-relaxed">
+          استخدام أدوات المطور غير مسموح به على المنصة. أغلقها لمتابعة المحتوى.
+        </p>
+      </div>
+    </div>
+  )
+}

@@ -3,9 +3,11 @@ from .models import Nationality, Governorate, EducationSystem, ContactTimeSlot, 
 
 
 class NationalitySerializer(serializers.ModelSerializer):
+    is_local = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = Nationality
-        fields = ['id', 'name_ar', 'name_en', 'is_active', 'order']
+        fields = ['id', 'name_ar', 'name_en', 'is_active', 'order', 'is_local']
 
 
 class GovernorateSerializer(serializers.ModelSerializer):

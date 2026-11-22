@@ -1,12 +1,12 @@
 import { baseApi } from "./baseApi";
-import type { PaginatedResponse, Student } from "@/types";
+import type { PaginatedResponse, PendingStudent, Student, StudentStatus } from "@/types";
 
 export const studentsApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
-    getStudents: build.query<PaginatedResponse<Student>, { page?: number; search?: string; approved?: boolean }>({
-      query: ({ page = 1, search, approved }) => ({
+    getStudents: build.query<PaginatedResponse<Student>, { page?: number; search?: string; status?: StudentStatus }>({
+      query: ({ page = 1, search, status }) => ({
         url: "dashboard/students/",
-        params: { page, search, is_approved: approved },
+        params: { page, search, status },
       }),
       providesTags: ["Student"],
     }),
@@ -22,6 +22,26 @@ export const studentsApi = baseApi.injectEndpoints({
       query: (id) => ({ url: `dashboard/students/${id}/reject/`, method: "POST" }),
       invalidatesTags: ["Student"],
     }),
+    updateStudent: build.mutation<Student, { id: number } & Partial<Student>>({
+      query: ({ id, ...body }) => ({ url: `dashboard/students/${id}/`, method: "PATCH", body }),
+      invalidatesTags: ["Student"],
+    }),
+    suspendStudent: build.mutation<Student, { id: number; reason?: string }>({
+      query: ({ id, reason = "" }) => ({ url: `dashboard/students/${id}/suspend/`, method: "POST", body: { reason } }),
+      invalidatesTags: ["Student"],
+    }),
+    unsuspendStudent: build.mutation<Student, number>({
+      query: (id) => ({ url: `dashboard/students/${id}/unsuspend/`, method: "POST" }),
+      invalidatesTags: ["Student"],
+    }),
+    getPendingAllTracks: build.query<PendingStudent[], void>({
+      query: () => "dashboard/pending-students/",
+      providesTags: ["Student"],
+    }),
+    decidePending: build.mutation<void, { track: PendingStudent["track"]; id: number; decision: "approve" | "reject" }>({
+      query: (body) => ({ url: "dashboard/pending-students/", method: "POST", body }),
+      invalidatesTags: ["Student"],
+    }),
     getPendingStudents: build.query<PaginatedResponse<Student>, void>({
       query: () => "dashboard/students/?is_approved=false",
       providesTags: ["Student"],
@@ -34,5 +54,10 @@ export const {
   useGetStudentQuery,
   useApproveStudentMutation,
   useRejectStudentMutation,
+  useUpdateStudentMutation,
+  useSuspendStudentMutation,
+  useUnsuspendStudentMutation,
   useGetPendingStudentsQuery,
+  useGetPendingAllTracksQuery,
+  useDecidePendingMutation,
 } = studentsApi;

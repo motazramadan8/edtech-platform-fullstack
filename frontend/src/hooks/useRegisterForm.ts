@@ -1,9 +1,4 @@
-/** Mirrors the backend rules (Django validators: min 8 chars, not purely numeric, not the phone). */
-export function isStrongPassword(pw: string): boolean {
-  return pw.length >= 8 && !/^[0-9\u0660-\u0669]+$/.test(pw)
-}
-
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { type RegisterFormData, type FormUpdater, INITIAL_FORM } from '@/types/register'
 import { useGetRegistrationChoicesQuery } from '@/services/settingsApi'
@@ -12,18 +7,44 @@ import {
   useRegisterIGStudentMutation,
   useRegisterAdultLearnerMutation,
 } from '@/services/studentsApi'
-import type { ApiValidationError } from '@/types/api'
+import {
+  type FieldErrors,
+  type FormKey,
+  deriveIsLocal,
+  mapServerErrors,
+  passwordError,
+  requiredDocuments,
+  summarizeErrors,
+  validateStep,
+} from '@/lib/registerValidation'
+
+/** Kept for existing callers: mirrors the backend rules (min 8 chars, not purely numeric). */
+export function isStrongPassword(pw: string): boolean {
+  return !passwordError(pw, '')
+}
 
 const GENERAL_LABELS = ['النظام', 'الاسم', 'الدراسة', 'التواصل', 'الحساب']
 const INTL_LABELS    = ['النظام', 'البيانات', 'الحساب']
 const ADULT_LABELS   = ['النظام', 'الشخصية', 'التعلم', 'الحساب']
 
+const ALL_DOCS = ['birthCertificate', 'nationalIdCard', 'passportCopy', 'residencePermit', 'originalNationalityDoc'] as const
+
+// Fields whose validity depends on another field (re-checked when the other changes).
+const DEPENDENT_FIELDS: Partial<Record<FormKey, FormKey[]>> = {
+  personalPhone: ['fatherPhone', 'motherPhone', 'confirmPassword'],
+  fatherPhone: ['motherPhone'],
+  whatsapp: ['confirmPassword'],
+}
+
 export function useRegisterForm() {
   const navigate = useNavigate()
   const [step, setStep] = useState(1)
   const [form, setForm] = useState<RegisterFormData>(INITIAL_FORM)
-  const [error, setError] = useState('')
   const [direction, setDirection] = useState(1)
+  // Steps the user already tried to leave: their errors update live while typing.
+  const [attempted, setAttempted] = useState<Set<number>>(() => new Set())
+  const [serverErrors, setServerErrors] = useState<FieldErrors>({})
+  const [serverMessage, setServerMessage] = useState('')
 
   // Fetch all registration choices once — drives all dynamic dropdowns
   const { data: choices, isLoading: choicesLoading } = useGetRegistrationChoicesQuery()
@@ -37,15 +58,30 @@ export function useRegisterForm() {
   const isGeneral = form.educationType === 'general'
   const isIntl    = form.educationType === 'international'
   const isAdult   = form.educationType === 'adult'
+  const track = form.educationType || 'general'
 
   const totalSteps = isGeneral ? 5 : isIntl ? 3 : isAdult ? 4 : 1
   const isLastStep = step === totalSteps && step > 1
 
-  // Determine whether the selected nationality is non-Egyptian
-  const selectedNationality = choices?.nationalities.find(
-    (n) => n.id.toString() === form.nationalityId,
+  // null until Egyptian / non-Egyptian is chosen
+  const isLocal = deriveIsLocal(form, choices?.nationalities)
+  const isNonEgyptian = isLocal === false
+  const requiredDocs = requiredDocuments(track, isLocal)
+  const docsNote =
+    isGeneral && isLocal !== null
+      ? isLocal
+        ? 'المستندات المطلوبة للطلاب المصريين.'
+        : 'المستندات المطلوبة للطلاب غير المصريين (بدلًا من بطاقة الرقم القومي).'
+      : undefined
+
+  const ctx = useMemo(() => ({ track, isLocal }), [track, isLocal])
+
+  const clientErrors = useMemo(
+    () => (attempted.has(step) && step > 1 ? validateStep(step, form, ctx) : {}),
+    [attempted, step, form, ctx],
   )
-  const isNonEgyptian = !!selectedNationality && selectedNationality.name_en !== 'Egyptian'
+  const fieldErrors: FieldErrors = { ...serverErrors, ...clientErrors }
+  const error = serverMessage || summarizeErrors(clientErrors)
 
   const labels = isGeneral ? GENERAL_LABELS : isIntl ? INTL_LABELS : isAdult ? ADULT_LABELS : ['النظام']
 
@@ -62,67 +98,64 @@ export function useRegisterForm() {
     step === 1 ? 'اختر نوع التسجيل المناسب لك' : `خطوة ${step} من ${totalSteps}`
 
   const upd: FormUpdater = (field, value) => {
-    setForm((prev) => ({ ...prev, [field]: value }))
-    setError('')
+    setForm((prev) => {
+      const next = { ...prev, [field]: value }
+      if ((field === 'nationalityId' || field === 'nationalityKind') && prev.educationType) {
+        // Drop identity documents that the new nationality does not need (never upload them).
+        const local = deriveIsLocal(next, choices?.nationalities)
+        if (local !== null) {
+          const keep = new Set(requiredDocuments(prev.educationType, local).map((d) => d.field))
+          for (const doc of ALL_DOCS) if (!keep.has(doc)) next[doc] = null
+        }
+      }
+      return next
+    })
+    setServerMessage('')
+    setServerErrors((prev) => {
+      const related = [field, ...(DEPENDENT_FIELDS[field] ?? [])]
+      if (!related.some((k) => k in prev)) return prev
+      const next = { ...prev }
+      related.forEach((k) => delete next[k])
+      return next
+    })
   }
 
-  function validate(): boolean {
+  /** Validates the current step; marks it attempted so errors show and update live. */
+  function checkStep(): boolean {
     if (step === 1) return form.educationType !== ''
-
-    if (isGeneral) {
-      if (step === 2)
-        return !!(form.firstName && form.secondName && form.thirdName && form.lastName && form.age && form.gender)
-      if (step === 3)
-        return !!(form.nationalityId && form.governorateId && form.academicGrade && form.educationSystemId && form.schoolName && form.guardianOccupation)
-      if (step === 4)
-        return !!(form.personalPhone && form.fatherPhone && form.motherPhone && form.contactDay && form.contactTimeId)
-      if (step === 5) {
-        if (!form.birthCertificate || !form.nationalIdCard) return false
-        if (isNonEgyptian && (!form.residencePermit || !form.originalNationalityDoc || !form.passportCopy)) return false
-        return isStrongPassword(form.confirmPassword)
-      }
-    }
-
-    if (isIntl) {
-      if (step === 2)
-        return !!(form.firstName && form.secondName && form.thirdName && form.lastName && form.nationalityId && form.age && form.whatsapp)
-      if (step === 3)
-        return !!(form.birthCertificate && form.nationalIdCard && isStrongPassword(form.confirmPassword))
-    }
-
-    if (isAdult) {
-      if (step === 2)
-        return !!(form.firstName && form.lastName && form.age && form.gender && form.nationalityId && form.governorateId)
-      if (step === 3)
-        return !!(form.personalPhone && form.contactDay && form.contactTimeId && form.currentEnglishLevelId && form.learningGoal)
-      if (step === 4)
-        return isStrongPassword(form.confirmPassword)
-    }
-
-    return true
+    setAttempted((prev) => new Set(prev).add(step))
+    return Object.keys(validateStep(step, form, ctx)).length === 0
   }
 
   function goNext() {
-    if (!validate()) {
-      setError('يرجى ملء جميع الحقول المطلوبة')
-      return
-    }
-    setError('')
+    setServerMessage('')
+    if (!checkStep()) return
     setDirection(1)
     setStep((s) => s + 1)
   }
 
   function goPrev() {
-    setError('')
+    setServerMessage('')
     setDirection(-1)
     setStep((s) => s - 1)
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!validate()) {
-      setError('يرجى ملء جميع الحقول المطلوبة')
+    if (!isLastStep) {
+      goNext() // Enter key on an intermediate step
       return
+    }
+    if (!checkStep()) return
+
+    // Re-check every earlier step too (e.g. nationality changed after documents were picked).
+    for (let s = 2; s < totalSteps; s++) {
+      if (Object.keys(validateStep(s, form, ctx)).length) {
+        setAttempted((prev) => new Set(prev).add(s))
+        setDirection(-1)
+        setStep(s)
+        return
+      }
     }
 
     try {
@@ -133,18 +166,35 @@ export function useRegisterForm() {
       localStorage.setItem('pendingApproval', 'true')
       navigate('/pending-approval')
     } catch (err: unknown) {
-      const data = (err as { data?: ApiValidationError })?.data
-      if (data) {
-        const firstField = Object.values(data)[0]
-        setError(Array.isArray(firstField) ? firstField[0] : 'حدث خطأ، يرجى المحاولة مرة أخرى')
-      } else {
-        setError('حدث خطأ في الاتصال، يرجى المحاولة مرة أخرى')
+      const { status, data } = (err as { status?: number | string; data?: unknown }) ?? {}
+      if (status === 429) {
+        setServerMessage(
+          (data as { detail?: string })?.detail ?? 'محاولات كثيرة، يرجى الانتظار قليلًا ثم المحاولة مرة أخرى',
+        )
+        return
+      }
+      if (!data || typeof status !== 'number') {
+        setServerMessage('تعذّر الاتصال بالخادم، تحقق من اتصالك بالإنترنت وحاول مرة أخرى')
+        return
+      }
+      if (status >= 500) {
+        setServerMessage('حدث خطأ في الخادم، يرجى المحاولة مرة أخرى بعد قليل')
+        return
+      }
+      const mapped = mapServerErrors(data, track)
+      setServerErrors(mapped.fieldErrors)
+      setServerMessage(mapped.summary)
+      if (mapped.step && mapped.step !== step) {
+        setDirection(-1)
+        setStep(mapped.step)
       }
     }
   }
 
   function selectEducationType(type: 'general' | 'international' | 'adult') {
     upd('educationType', type)
+    setAttempted(new Set())
+    setServerErrors({})
     setDirection(1)
     setStep(2)
   }
@@ -153,12 +203,16 @@ export function useRegisterForm() {
     step,
     form,
     error,
+    fieldErrors,
     direction,
     isGeneral,
     isIntl,
     isAdult,
     isLastStep,
     isNonEgyptian,
+    isLocal,
+    requiredDocs,
+    docsNote,
     totalSteps,
     labels,
     cardTitle,

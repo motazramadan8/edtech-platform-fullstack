@@ -1,13 +1,13 @@
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FormField } from '@/components/auth/FormField'
+import { NationalityField } from '@/components/auth/NationalityField'
 import { NameFieldsGrid } from '@/components/auth/steps/NameFieldsGrid'
 import type { RegisterFormData, FormUpdater } from '@/types/register'
 import type { RegistrationChoices } from '@/types/api'
 
 type StepFields = Pick<
   RegisterFormData,
-  'firstName' | 'secondName' | 'thirdName' | 'lastName' | 'nationalityId' | 'age' | 'whatsapp'
+  'firstName' | 'secondName' | 'thirdName' | 'lastName' | 'nationalityId' | 'nationalityKind' | 'age' | 'whatsapp'
 >
 
 interface Props {
@@ -22,19 +22,10 @@ export function IntlPersonalStep({ form, upd, choices }: Props) {
       <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">البيانات الشخصية</p>
       <NameFieldsGrid form={form} upd={upd} />
 
-      <div className="grid grid-cols-2 gap-3">
-        <FormField label="الجنسية" required>
-          <Select value={form.nationalityId || undefined} onValueChange={(v) => upd('nationalityId', v)}>
-            <SelectTrigger><SelectValue placeholder="اختر..." /></SelectTrigger>
-            <SelectContent>
-              {(choices?.nationalities ?? []).map((n) => (
-                <SelectItem key={n.id} value={n.id.toString()}>{n.name_ar}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </FormField>
+      <NationalityField form={form} upd={upd} choices={choices} />
 
-        <FormField label="السن" required>
+      <div className="grid grid-cols-1 gap-3">
+        <FormField label="السن" name="age" required>
           <Input
             type="number"
             min="10"
@@ -46,7 +37,7 @@ export function IntlPersonalStep({ form, upd, choices }: Props) {
         </FormField>
       </div>
 
-      <FormField label="رقم واتساب" required>
+      <FormField label="رقم واتساب" name="whatsapp" required>
         <Input
           type="tel"
           value={form.whatsapp}

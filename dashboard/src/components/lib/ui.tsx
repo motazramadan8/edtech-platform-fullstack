@@ -1,11 +1,17 @@
 import type { ReactNode } from "react";
 
-export function Field({ label, children }: { label: string; children: ReactNode }) {
+/** `group` renders a <div role="group"> instead of a <label> — use it around composite
+ *  controls (e.g. Dropzone) where a wrapping label would re-trigger their inner input. */
+export function Field({ label, children, group }: { label: string; children: ReactNode; group?: boolean }) {
+  const caption = (
+    <span style={{ display: "block", fontSize: 11, fontWeight: 600, color: "var(--text-500)", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>
+      {label}
+    </span>
+  );
+  if (group) return <div role="group" aria-label={label}>{caption}{children}</div>;
   return (
     <label style={{ display: "block" }}>
-      <span style={{ display: "block", fontSize: 11, fontWeight: 600, color: "var(--text-500)", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>
-        {label}
-      </span>
+      {caption}
       {children}
     </label>
   );
@@ -25,7 +31,7 @@ export function Panel({ title, children, actions }: { title?: string; children: 
   );
 }
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children, width = 640 }: { title: string; onClose: () => void; children: ReactNode; width?: number }) {
   return (
     <div
       role="dialog"
@@ -33,7 +39,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       onClick={onClose}
       style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "6vh 16px", zIndex: 50, overflowY: "auto" }}
     >
-      <div className="ce-card-raised" onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 640, padding: 24 }}>
+      <div className="ce-card-raised" onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: width, padding: 24 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <h3 style={{ fontSize: 15, fontWeight: 600, color: "var(--text-100)" }}>{title}</h3>
           <button className="btn-secondary" onClick={onClose} aria-label="Close">✕</button>

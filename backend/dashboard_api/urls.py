@@ -5,12 +5,13 @@ from .library_views import (
     AssessmentQuestionViewSet, LibraryAssessmentViewSet, LibraryDocumentViewSet, LibraryLectureViewSet,
     LibraryModuleViewSet, PlacementViewSet, QuestionBankViewSet, QuestionTopicViewSet,
 )
+from .staff import PermissionCatalogView, RoleViewSet, StaffUserViewSet
 from .views import (
     AvgExamTimeView, BehaviorEventViewSet, BehaviorSessionViewSet, ContactTimeSlotViewSet, DashboardAssessmentViewSet,
     DashboardChoiceViewSet, DashboardCourseViewSet, DashboardDocumentViewSet, DashboardEnrollmentViewSet,
     DashboardLectureViewSet, DashboardModuleViewSet, DashboardOrderViewSet, DashboardQuestionViewSet,
     DashboardStatsView, DashboardStudentViewSet, EducationSystemViewSet, EnglishLevelViewSet, GovernorateViewSet,
-    IdleReportView, NationalityViewSet, PendingStudentsView, StaffUserViewSet, WatchTimeReportView,
+    IdleReportView, NationalityViewSet, PendingStudentsView, WatchTimeReportView,
 )
 
 router = DefaultRouter()
@@ -39,6 +40,7 @@ router.register(r'enrollments', DashboardEnrollmentViewSet, basename='dash-enrol
 router.register(r'behavior/sessions', BehaviorSessionViewSet, basename='dash-behavior-session')
 router.register(r'behavior/events', BehaviorEventViewSet, basename='dash-behavior-event')
 router.register(r'staff', StaffUserViewSet, basename='dash-staff')
+router.register(r'roles', RoleViewSet, basename='dash-role')
 router.register(r'settings/nationalities', NationalityViewSet, basename='dash-nationality')
 router.register(r'settings/governorates', GovernorateViewSet, basename='dash-governorate')
 router.register(r'settings/education-systems', EducationSystemViewSet, basename='dash-edu-system')
@@ -47,6 +49,7 @@ router.register(r'settings/english-levels', EnglishLevelViewSet, basename='dash-
 
 urlpatterns = router.urls + [
     path('stats/', DashboardStatsView.as_view(), name='dashboard-stats'),
+    path('permissions/', PermissionCatalogView.as_view(), name='dashboard-permissions'),
     path('pending-students/', PendingStudentsView.as_view(), name='dashboard-pending-students'),
     path('reports/idle/', IdleReportView.as_view(), name='report-idle'),
     path('reports/exam-time/', AvgExamTimeView.as_view(), name='report-exam-time'),

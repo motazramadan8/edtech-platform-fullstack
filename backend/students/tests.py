@@ -148,7 +148,8 @@ class DjangoAdminApprovalTests(BaseAPITest):
         for model in (GeneralSecondaryStudent, IGStudent, AdultLearner):
             model_admin = django_admin.site._registry[model]
             self.assertIsInstance(model_admin, ApproveViaServiceMixin, model)
-            self.assertEqual(list(model_admin.get_actions(self._admin_request()))[-1], 'approve_selected')
+            actions = set(model_admin.get_actions(self._admin_request()))
+            self.assertTrue({'approve_selected', 'suspend_selected', 'unsuspend_selected'} <= actions)
             self.assertIn('is_approved', model_admin.readonly_fields)  # no bypass via the change form
 
     def _admin_request(self):
@@ -218,3 +219,171 @@ class BackfillApprovalCommandTests(BaseAPITest):
         with self.assertRaises(CommandError):
             self.run_cmd('--apply', '--approved-by', self.pending.phone_number)  # not staff
         self.assertFalse(self.approved(self.buyer))
+
+
+class RegistrationRulesTests(BaseAPITest):
+    """Distinct student/father/mother phones and nationality-driven document requirements."""
+
+    def payload(self, **over):
+        return SchoolRegistrationTests.payload(self, **over)
+
+    def foreign_nationality(self):
+        from settings_app.models import Nationality
+        return Nationality.objects.get_or_create(name_ar='سودانية', defaults={'name_en': 'Sudanese'})[0]
+
+    def test_father_phone_equal_to_student_phone_rejected(self):
+        resp = self.client.post(URL, self.payload(father_phone='0100 555 0001'), format='multipart')
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('father_phone', resp.data)
+        self.assertIn('الأب', str(resp.data['father_phone'][0]))
+        self.assertEqual(User.objects.count(), 0)
+
+    def test_mother_phone_equal_to_student_or_father_rejected(self):
+        for mother in ('01005550001', '+201005550002'):
+            resp = self.client.post(URL, self.payload(mother_phone=mother), format='multipart')
+            self.assertEqual(resp.status_code, 400, mother)
+            self.assertIn('mother_phone', resp.data)
+
+    def test_egyptian_requires_national_id_not_foreign_docs(self):
+        resp = self.client.post(URL, self.payload(national_id_card=''), format='multipart')
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(set(resp.data), {'national_id_card'})
+        self.assertEqual(self.client.post(URL, self.payload(), format='multipart').status_code, 201)
+
+    def test_foreign_student_requires_foreign_docs_not_national_id(self):
+        nat = self.foreign_nationality()
+        resp = self.client.post(URL, self.payload(nationality=nat.pk, national_id_card=''), format='multipart')
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(set(resp.data), {'passport_copy', 'residence_permit', 'original_nationality_doc'})
+        resp = self.client.post(URL, self.payload(
+            nationality=nat.pk, national_id_card='', passport_copy=image_upload(),
+            residence_permit=image_upload(), original_nationality_doc=image_upload()), format='multipart')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertFalse(GeneralSecondaryStudent.objects.get().national_id_card)
+
+    def test_nationality_choices_expose_is_local(self):
+        self.foreign_nationality()
+        Factory.lookups()
+        data = self.client.get('/api/settings/registration-choices/').data
+        flags = {n['name_ar']: n['is_local'] for n in data['nationalities']}
+        self.assertTrue(flags['مصرية'])
+        self.assertFalse(flags['سودانية'])
+
+
+class SuspensionTests(BaseAPITest):
+    LOGIN = '/api/auth/login/'
+
+    def setUp(self):
+        super().setUp()
+        self.student = Factory.school_student(approved=True)
+        self.profile = self.student.student_profile
+        self.staff = Factory.staff(roles=['Student Affairs'])
+
+    def login(self, password=STRONG_PASSWORD):
+        return self.client.post(self.LOGIN, {'phone_number': self.student.phone_number, 'password': password},
+                                format='json')
+
+    def test_suspend_approved_student_blocks_login_and_revokes_tokens(self):
+        tokens = self.login().data
+        resp = self.auth(self.staff).post(f'/api/dashboard/students/{self.profile.pk}/suspend/',
+                                          {'reason': 'late payment'}, format='json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.data['status'], 'suspended')
+        self.assertEqual(resp.data['suspension_reason'], 'late payment')
+        self.assertTrue(resp.data['is_approved'])  # approval history kept
+
+        self.client.force_authenticate(user=None)
+        # Existing access token rejected, refresh token revoked.
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {tokens["access"]}')
+        self.assertEqual(self.client.get('/api/courses/').status_code, 401)
+        self.client.credentials()
+        self.assertEqual(self.client.post('/api/auth/token/refresh/', {'refresh': tokens['refresh']},
+                                          format='json').status_code, 401)
+        # Correct password → explicit suspension message; wrong password → generic error.
+        resp = self.login()
+        self.assertEqual(resp.status_code, 401)
+        self.assertIn('إيقاف', str(resp.data['detail']))
+        self.assertNotIn('إيقاف', str(self.login('wrong-password').data['detail']))
+
+    def test_approve_does_not_lift_suspension_but_unsuspend_does(self):
+        from students.services import approve_student, suspend_student
+        suspend_student(self.profile, self.staff)
+        approve_student(self.profile, self.staff)
+        self.student.refresh_from_db()
+        self.assertFalse(self.student.is_active)
+
+        resp = self.auth(self.staff).post(f'/api/dashboard/students/{self.profile.pk}/unsuspend/')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data['status'], 'approved')
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.login().status_code, 200)
+
+    def test_status_filter(self):
+        Factory.school_student(approved=False)
+        from students.services import suspend_student
+        suspend_student(self.profile, self.staff)
+        c = self.auth(self.staff)
+        ids = lambda st: {r['id'] for r in c.get(f'/api/dashboard/students/?status={st}').data['results']}
+        self.assertEqual(ids('suspended'), {self.profile.pk})
+        self.assertNotIn(self.profile.pk, ids('approved'))
+        self.assertNotIn(self.profile.pk, ids('pending'))
+
+    def test_suspend_requires_change_permission(self):
+        sales = Factory.staff(roles=['Sales'])
+        resp = self.auth(sales).post(f'/api/dashboard/students/{self.profile.pk}/suspend/')
+        self.assertEqual(resp.status_code, 403)
+        self.student.refresh_from_db()
+        self.assertFalse(self.student.is_suspended)
+
+
+class StaffEditStudentTests(BaseAPITest):
+    def setUp(self):
+        super().setUp()
+        self.user = Factory.school_student(approved=False, father_phone='01011110001')
+        self.profile = self.user.student_profile
+        self.url = f'/api/dashboard/students/{self.profile.pk}/'
+
+    def test_student_affairs_can_edit_details(self):
+        staff = Factory.staff(roles=['Student Affairs'])
+        resp = self.auth(staff).patch(self.url, {'school_name': 'New School', 'first_name': 'Omar'}, format='json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.profile.refresh_from_db()
+        self.assertEqual((self.profile.school_name, self.profile.first_name), ('New School', 'Omar'))
+
+    def test_without_change_permission_edit_is_forbidden(self):
+        sales = Factory.staff(roles=['Sales'])
+        self.assertEqual(self.auth(sales).patch(self.url, {'school_name': 'x'}, format='json').status_code, 403)
+
+    def test_phone_rules_and_login_sync(self):
+        staff = Factory.staff(roles=['Student Affairs'])
+        c = self.auth(staff)
+        bad = c.patch(self.url, {'father_phone': self.user.phone_number}, format='json')
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn('father_phone', bad.data)
+        taken = c.patch(self.url, {'personal_phone': '01011110001'}, format='json')  # the father's account
+        self.assertIn('personal_phone', taken.data)
+        ok = c.patch(self.url, {'personal_phone': '+20 155 000 0001'}, format='json')
+        self.assertEqual(ok.status_code, 200, ok.content)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.phone_number, '01550000001')  # login number follows
+
+    def test_parent_links_follow_phone_change(self):
+        staff = Factory.staff(roles=['Student Affairs'])
+        resp = self.auth(staff).patch(self.url, {'father_phone': '01022220002'}, format='json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        fathers = ParentStudentLink.objects.filter(student=self.profile, relation='FATHER')
+        self.assertEqual([l.parent.phone_number for l in fathers], ['01022220002'])
+        self.assertTrue(User.objects.filter(phone_number='01011110001').exists())  # old parent account kept
+
+    def test_create_and_delete_not_allowed(self):
+        root = Factory.staff(superuser=True)
+        c = self.auth(root)
+        self.assertEqual(c.post('/api/dashboard/students/', {}, format='json').status_code, 405)
+        self.assertEqual(c.delete(self.url).status_code, 405)
+
+
+class PendingStudentMeTests(BaseAPITest):
+    def test_me_reports_unapproved(self):
+        user = Factory.school_student(approved=False)
+        self.assertFalse(self.auth(user).get('/api/auth/me/').data['is_approved'])
+        self.assertEqual(self.auth(user).get('/api/courses/').status_code, 403)

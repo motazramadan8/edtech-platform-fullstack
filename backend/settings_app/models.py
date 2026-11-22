@@ -15,6 +15,12 @@ class Nationality(models.Model):
     def __str__(self):
         return self.name_ar
 
+    @property
+    def is_local(self):
+        """True for the local (Egyptian) nationality — drives which registration documents are required."""
+        from django.conf import settings
+        return self.name_ar == getattr(settings, 'LOCAL_NATIONALITY_NAME', 'مصرية')
+
 
 class Governorate(models.Model):
     name_ar = models.CharField(max_length=100, verbose_name='الاسم بالعربية')

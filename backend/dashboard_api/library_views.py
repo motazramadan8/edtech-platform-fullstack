@@ -27,6 +27,11 @@ def _bool(value):
     return str(value).lower() in ('1', 'true', 'yes')
 
 
+def _named_courses(course_ids):
+    titles = dict(Course.objects.filter(pk__in=course_ids).values_list('id', 'title'))
+    return [{'id': c, 'title': titles.get(c, f'#{c}')} for c in course_ids]
+
+
 def conflict(detail, **extra):
     return Response({'detail': detail, **extra}, status=status.HTTP_409_CONFLICT)
 
@@ -81,10 +86,19 @@ class LibraryViewSetMixin:
 
     def destroy(self, request, *args, **kwargs):
         obj = self.get_object()
-        placements, courses = tree.references(self.library_kind, obj.pk)
+        placements, course_ids = tree.references(self.library_kind, obj.pk)
         if placements:
-            return conflict('لا يمكن حذف عنصر مستخدم في كورسات أو وحدات. أزله من أماكنه أولاً أو عطّله.',
-                            placements=PlacementSerializer(placements, many=True).data, courses=courses)
+            courses = _named_courses(course_ids)
+            modules = sorted({p.parent_module.title for p in placements if p.parent_module_id})
+            where = []
+            if courses:
+                where.append('الكورسات: ' + '، '.join(f'«{c["title"]}»' for c in courses))
+            if modules:
+                where.append('الوحدات: ' + '، '.join(f'«{m}»' for m in modules))
+            detail = 'لا يمكن حذف هذا العنصر لأنه مستخدم في ' + ' — '.join(where or ['أماكن أخرى']) + \
+                '. أزله من هذه الأماكن أولاً أو عطّله.'
+            return conflict(detail, placements=PlacementSerializer(placements, many=True).data,
+                            courses=courses, modules=modules)
         try:
             obj.delete()
         except ProtectedError:
@@ -95,9 +109,9 @@ class LibraryViewSetMixin:
     def references(self, request, pk=None):
         obj = self.get_object()
         placements, courses = tree.references(self.library_kind, obj.pk)
-        titles = dict(Course.objects.filter(pk__in=courses).values_list('id', 'title'))
         return Response({'placements': PlacementSerializer(placements, many=True).data,
-                         'courses': [{'id': c, 'title': titles.get(c)} for c in courses]})
+                         'courses': _named_courses(courses),
+                         'modules': sorted({p.parent_module.title for p in placements if p.parent_module_id})})
 
     @action(detail=True, methods=['post'])
     def duplicate(self, request, pk=None):
@@ -244,9 +258,12 @@ class QuestionBankViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         question = self.get_object()
-        used = list(question.assessment_links.values_list('assessment_id', flat=True))
+        used = list(question.assessment_links.select_related('assessment')
+                    .values_list('assessment_id', 'assessment__title'))
         if used:
-            return conflict('السؤال مستخدم في تقييمات. أزله منها أولاً أو عطّله.', assessments=used)
+            names = '، '.join(f'«{title}»' for _, title in used)
+            return conflict(f'لا يمكن حذف السؤال لأنه مستخدم في التقييمات: {names}. أزله منها أولاً أو عطّله.',
+                            assessments=[{'id': i, 'title': t} for i, t in used])
         question.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 

@@ -100,3 +100,13 @@ class TrackingThrottle(SimpleRateThrottle):
     def get_cache_key(self, request, view):
         ident = request.user.pk if request.user and request.user.is_authenticated else self.get_ident(request)
         return self.cache_format % {'scope': self.scope, 'ident': ident}
+
+
+class PasswordChangeThrottle(SimpleRateThrottle):
+    """Per-user: limits guessing the current password from a stolen session."""
+    scope = 'password_change'
+
+    def get_cache_key(self, request, view):
+        if not request.user.is_authenticated:
+            return None
+        return self.cache_format % {'scope': self.scope, 'ident': request.user.pk}

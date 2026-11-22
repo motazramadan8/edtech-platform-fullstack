@@ -62,7 +62,7 @@ const quickActions = [
 export function OverviewPage() {
   const navigate = useNavigate();
   const { data: stats, isLoading } = useGetDashboardStatsQuery();
-  const { data: pending } = useGetStudentsQuery({ approved: false });
+  const { data: pending } = useGetStudentsQuery({ status: "pending" });
 
   const val = (n?: number) => isLoading ? "—" : (n ?? 0);
 

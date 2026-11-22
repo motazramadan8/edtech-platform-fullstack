@@ -1,5 +1,5 @@
 import { baseApi } from "./baseApi";
-import type { Course, CourseModule, Lecture, Document, Assessment, Question, QuestionChoice } from "@/types";
+import type { Course, CourseModule, Lecture, Document, Assessment, Question, QuestionChoice, Enrollment } from "@/types";
 
 export const coursesApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
@@ -23,6 +23,20 @@ export const coursesApi = baseApi.injectEndpoints({
     deleteCourse: build.mutation<void, number>({
       query: (id) => ({ url: `dashboard/courses/${id}/`, method: "DELETE" }),
       invalidatesTags: ["Course"],
+    }),
+
+    // ── Enrollments (manual grant / revoke) ───────────────────────────────
+    getEnrollments: build.query<Enrollment[], { course?: number; search?: string }>({
+      query: (params) => ({ url: "dashboard/enrollments/", params }),
+      providesTags: ["Order"],
+    }),
+    grantEnrollment: build.mutation<Enrollment, { course: number; phone: string }>({
+      query: (body) => ({ url: "dashboard/enrollments/", method: "POST", body }),
+      invalidatesTags: ["Order"],
+    }),
+    revokeEnrollment: build.mutation<void, number>({
+      query: (id) => ({ url: `dashboard/enrollments/${id}/`, method: "DELETE" }),
+      invalidatesTags: ["Order"],
     }),
 
     // ── Modules ───────────────────────────────────────────────────────────
@@ -153,6 +167,7 @@ export const coursesApi = baseApi.injectEndpoints({
 export const {
   useGetCoursesQuery, useGetCourseQuery, useCreateCourseMutation, useUpdateCourseMutation, useDeleteCourseMutation,
   useUploadCourseThumbnailMutation,
+  useGetEnrollmentsQuery, useGrantEnrollmentMutation, useRevokeEnrollmentMutation,
   useGetCourseModulesQuery, useCreateModuleMutation, useUpdateModuleMutation, useDeleteModuleMutation, useUploadModuleImageMutation,
   useGetModuleLecturesQuery, useCreateLectureMutation, useUploadLectureMutation, useUpdateLectureMutation, useDeleteLectureMutation,
   useGetModuleDocumentsQuery, useCreateDocumentMutation, useDeleteDocumentMutation,

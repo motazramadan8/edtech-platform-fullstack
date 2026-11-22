@@ -1,6 +1,7 @@
 import { Alert, AlertTitle } from '@/components/ui/alert'
 import { PasswordField } from '@/components/auth/PasswordField'
 import { FileField } from '@/components/auth/FileField'
+import type { DocRequirement } from '@/lib/registerValidation'
 import type { RegisterFormData, FormUpdater } from '@/types/register'
 
 type StepFields = Pick<
@@ -16,26 +17,20 @@ type StepFields = Pick<
 interface Props {
   form: StepFields
   upd: FormUpdater
-  isNonEgyptian?: boolean
-  showDocs?: boolean   // false for adult learners
+  /** documents required for this track / nationality (empty for adult learners) */
+  docs: DocRequirement[]
+  /** e.g. "للطلاب المصريين" — explains why these documents are requested */
+  docsNote?: string
 }
 
-const EXTRA_DOC_FIELDS: {
-  field: keyof Pick<RegisterFormData, 'residencePermit' | 'originalNationalityDoc' | 'passportCopy'>
-  label: string
-}[] = [
-  { field: 'residencePermit',      label: 'صورة الإقامة' },
-  { field: 'originalNationalityDoc', label: 'الجنسية الأصلية' },
-  { field: 'passportCopy',         label: 'صورة جواز السفر' },
-]
-
-export function AccountStep({ form, upd, isNonEgyptian = false, showDocs = true }: Props) {
+export function AccountStep({ form, upd, docs, docsNote }: Props) {
   return (
     <div className="space-y-4">
       <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">إعداد الحساب</p>
 
       <PasswordField
         label="كلمة المرور"
+        name="confirmPassword"
         value={form.confirmPassword}
         onChange={(v) => upd('confirmPassword', v)}
       />
@@ -44,36 +39,22 @@ export function AccountStep({ form, upd, isNonEgyptian = false, showDocs = true 
         اختر كلمة مرور من 8 أحرف على الأقل، لا تتكون من أرقام فقط، ولا تساوي رقم هاتفك.
       </Alert>
 
-      {showDocs && (
+      {docs.length > 0 && (
         <Alert variant="default" className="mt-2 rounded-2xl">
-          <AlertTitle className="flex items-center gap-2 text-gold-light mb-3">
+          <AlertTitle className="flex items-center gap-2 text-gold-light mb-1">
             <span>📎</span> المستندات المطلوبة
           </AlertTitle>
+          {docsNote && <p className="text-xs text-maya/55 mb-3">{docsNote}</p>}
           <div className="space-y-3">
-            <FileField
-              label="شهادة الميلاد"
-              file={form.birthCertificate}
-              onFileChange={(f) => upd('birthCertificate', f)}
-            />
-            <FileField
-              label="بطاقة الرقم القومي / وثيقة هوية"
-              file={form.nationalIdCard}
-              onFileChange={(f) => upd('nationalIdCard', f)}
-            />
-
-            {isNonEgyptian && (
-              <>
-                <p className="text-xs text-gold-light font-bold pt-1">مستندات إضافية (غير المصريين)</p>
-                {EXTRA_DOC_FIELDS.map(({ field, label }) => (
-                  <FileField
-                    key={field}
-                    label={label}
-                    file={form[field] as File | null}
-                    onFileChange={(f) => upd(field, f as RegisterFormData[typeof field])}
-                  />
-                ))}
-              </>
-            )}
+            {docs.map(({ field, label }) => (
+              <FileField
+                key={field}
+                name={field}
+                label={label}
+                file={form[field]}
+                onFileChange={(f) => upd(field, f)}
+              />
+            ))}
           </div>
         </Alert>
       )}

@@ -4,12 +4,15 @@ import { Provider } from "react-redux";
 import { RouterProvider } from "react-router-dom";
 import { store } from "@/store";
 import { router } from "@/router";
+import { ConfirmProvider } from "@/components/lib/ConfirmDialog";
 import "./index.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <Provider store={store}>
-      <RouterProvider router={router} />
+      <ConfirmProvider>
+        <RouterProvider router={router} />
+      </ConfirmProvider>
     </Provider>
   </StrictMode>
 );

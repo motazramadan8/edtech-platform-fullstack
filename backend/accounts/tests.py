@@ -200,3 +200,43 @@ class StaffRBACTests(BaseAPITest):
 
     def test_students_cannot_reach_dashboard(self):
         self.assertEqual(self.auth(Factory.school_student()).get('/api/dashboard/stats/').status_code, 403)
+
+
+class MyAccountTests(BaseAPITest):
+    def setUp(self):
+        super().setUp()
+        self.student = Factory.school_student(father_phone='01099887711')
+
+    def test_profile_shows_details_without_documents(self):
+        data = self.auth(self.student).get('/api/auth/profile/').data
+        self.assertEqual(data['phone_number'], self.student.phone_number)
+        self.assertTrue(data['full_name'].startswith('Ali'))
+        keys = {d['key'] for d in data['details']}
+        self.assertIn('school_name', keys)
+        self.assertFalse(keys & {'birth_certificate', 'national_id_card', 'passport_copy'})
+        grade = next(d for d in data['details'] if d['key'] == 'academic_grade')
+        self.assertEqual(grade['value'], 'الثالث الثانوي')  # display value, not '3'
+
+    def test_parent_profile_lists_children(self):
+        parent = User.objects.get(phone_number='01099887711')
+        data = self.auth(parent).get('/api/auth/profile/').data
+        self.assertEqual(len(data['children']), 1)
+        self.assertEqual(data['children'][0]['relation'], 'الأب')
+
+    def test_change_password(self):
+        c = self.auth(self.student)
+        url = '/api/auth/change-password/'
+        bad = c.post(url, {'current_password': 'nope', 'new_password': 'N3w-Passw0rd!', 'confirm_password': 'N3w-Passw0rd!'})
+        self.assertIn('current_password', bad.data)
+        mismatch = c.post(url, {'current_password': STRONG_PASSWORD, 'new_password': 'N3w-Passw0rd!',
+                                'confirm_password': 'other'})
+        self.assertIn('confirm_password', mismatch.data)
+        weak = c.post(url, {'current_password': STRONG_PASSWORD, 'new_password': '12345678', 'confirm_password': '12345678'})
+        self.assertIn('new_password', weak.data)
+        ok = c.post(url, {'current_password': STRONG_PASSWORD, 'new_password': 'N3w-Passw0rd!',
+                          'confirm_password': 'N3w-Passw0rd!'})
+        self.assertEqual(ok.status_code, 200, ok.content)
+        self.assertTrue(ok.data['access'] and ok.data['refresh'])
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.post(LOGIN, {'phone_number': self.student.phone_number,
+                                                  'password': 'N3w-Passw0rd!'}, format='json').status_code, 200)

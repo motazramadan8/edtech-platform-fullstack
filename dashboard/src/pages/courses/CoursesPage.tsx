@@ -41,14 +41,18 @@ function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => vo
   const { data: courses = [] } = useGetCoursesQuery();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [price, setPrice] = useState("0");
+  const priceNum = Number(price);
+  const priceInvalid = price.trim() === "" || Number.isNaN(priceNum) || priceNum < 0;
 
   async function handleCreate() {
-    if (!title.trim()) return;
-    const result = await createCourse({ title, description, is_active: true, order: courses.length });
+    if (!title.trim() || priceInvalid) return;
+    const result = await createCourse({ title, description, price: priceNum.toFixed(2), is_active: true, order: courses.length });
     if ("data" in result && result.data) {
       onClose();
       setTitle("");
       setDescription("");
+      setPrice("0");
       navigate(`/courses/${result.data.id}`);
     }
   }
@@ -72,9 +76,23 @@ function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => vo
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
           />
+          <div>
+            <Input
+              label="Price (EGP)"
+              type="number"
+              min={0}
+              step="0.01"
+              inputMode="decimal"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+            />
+            <p className={cn("text-xs mt-1.5", priceInvalid ? "text-red-400" : "text-[#445A7A]")}>
+              {priceInvalid ? "Enter 0 or a positive amount." : priceNum > 0 ? `Students will pay ${priceNum.toFixed(2)} EGP.` : "0 = free course."}
+            </p>
+          </div>
           <div className="flex gap-3 justify-end pt-2">
             <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-            <Button size="sm" onClick={handleCreate} loading={isLoading} disabled={!title.trim()}>
+            <Button size="sm" onClick={handleCreate} loading={isLoading} disabled={!title.trim() || priceInvalid}>
               <Plus className="w-3.5 h-3.5" /> Create & Open
             </Button>
           </div>
@@ -99,8 +117,14 @@ function CourseCard({ course }: { course: Course }) {
         )}
         onClick={() => navigate(`/courses/${course.id}`)}
       >
-        {/* Accent strip */}
-        <div className="h-[3px] bg-gradient-to-r from-[#1A5FA0] via-[#2273C4] to-[#1A5FA0]" />
+        {/* Cover image (or accent strip when the course has none) */}
+        {course.thumbnail ? (
+          <div className="aspect-[16/9] w-full overflow-hidden bg-[#111F38] border-b border-[#1C2E4A]">
+            <img src={course.thumbnail} alt="" className="h-full w-full object-cover" loading="lazy" />
+          </div>
+        ) : (
+          <div className="h-[3px] bg-gradient-to-r from-[#1A5FA0] via-[#2273C4] to-[#1A5FA0]" />
+        )}
 
         <CardContent className="p-5">
           <div className="flex items-start gap-4">
@@ -121,6 +145,9 @@ function CourseCard({ course }: { course: Course }) {
                 <Badge variant={course.is_active ? "success" : "outline"}>
                   {course.is_active ? "Active" : "Hidden"}
                 </Badge>
+                <span className={cn("text-xs font-semibold", Number(course.price) > 0 ? "text-[#E8BB38]" : "text-[#7A90B5]")}>
+                  {Number(course.price) > 0 ? `${Number(course.price).toFixed(2)} EGP` : "Free"}
+                </span>
                 <span className="text-xs text-[#445A7A]">
                   {(course.module_count ?? 0) > 0 ? `${course.module_count} modules` : "No modules"}
                 </span>

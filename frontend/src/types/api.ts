@@ -6,6 +6,8 @@ export interface ChoiceItem {
   name_en: string
   is_active: boolean
   order: number
+  /** nationalities only: true for the local (Egyptian) nationality */
+  is_local?: boolean
 }
 
 export interface ContactTimeSlot {
@@ -51,6 +53,17 @@ export interface CurrentUser {
   is_active: boolean
   date_joined: string
   is_approved: boolean | null
+}
+
+export interface AccountProfile {
+  phone_number: string
+  user_type: CurrentUser['user_type']
+  student_type: CurrentUser['student_type']
+  date_joined: string
+  full_name: string
+  is_approved: boolean | null
+  details: { key: string; label: string; value: string }[]
+  children: { name: string; relation: string; grade: string; school: string }[]
 }
 
 // ── Student Registration API ───────────────────────────────────────────────────

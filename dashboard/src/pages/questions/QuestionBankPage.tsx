@@ -9,6 +9,7 @@ import {
 } from "@/services/libraryApi";
 import type { BankChoice, BankQuestion, QuestionType } from "@/types/library";
 import { QUESTION_TYPES } from "@/types/library";
+import { useConfirm } from "@/lib/confirm";
 
 export function QuestionBankPage() {
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -18,6 +19,7 @@ export function QuestionBankPage() {
   const { data, isLoading } = useListQuestionsQuery({ ...filters, page });
   const { data: topics = [] } = useListTopicsQuery();
   const [del] = useDeleteQuestionMutation();
+  const confirm = useConfirm();
   const set = (k: string, v: string) => { setFilters({ ...filters, [k]: v || undefined } as Record<string, string>); setPage(1); };
 
   return (
@@ -44,7 +46,7 @@ export function QuestionBankPage() {
               <span className="badge badge-gold">{q.default_marks} default</span>
               <span className="badge badge-dim">in {q.usage_count} assessments</span>
               <button className="btn-secondary" disabled={!q.can_edit} onClick={() => setEditing(q)} aria-label="Edit"><Pencil size={12} /></button>
-              <button className="btn-danger" disabled={!q.can_edit} aria-label="Delete" onClick={() => confirm("Delete this question?") && del(q.id).unwrap().catch((e) => setError(apiErrorMessage(e)))}><Trash2 size={12} /></button>
+              <button className="btn-danger" disabled={!q.can_edit} aria-label="Delete" onClick={async () => (await confirm({ title: "Delete this question?", message: "It will be removed from the question bank permanently.", tone: "danger", confirmLabel: "Delete" })) && del(q.id).unwrap().catch((e) => setError(apiErrorMessage(e)))}><Trash2 size={12} /></button>
             </div>
           ))}
           {data && data.count > 20 && (

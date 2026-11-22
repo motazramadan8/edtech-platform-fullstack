@@ -13,6 +13,7 @@ import AssessmentPage from "@/pages/dashboard/AssessmentPage";
 import CartPage from "@/pages/dashboard/CartPage";
 import CheckoutPage from "@/pages/dashboard/CheckoutPage";
 import OrdersPage from "@/pages/dashboard/OrdersPage";
+import AccountPage from "@/pages/dashboard/AccountPage";
 import ParentDashboard from "@/pages/dashboard/ParentDashboard";
 import PageNotFound from "@/pages/layout/PageNotFound";
 import TermsAndConditions from "@/pages/legal/TermsAndConditions";
@@ -20,10 +21,12 @@ import ReturnPolicy from "@/pages/legal/ReturnPolicy";
 import { PendingGuard } from "@/components/auth/PendingGuard";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { ParentGuard } from "@/components/auth/ParentGuard";
+import { DevtoolsGuard } from "@/components/DevtoolsGuard";
 
 export default function Router() {
   return (
     <BrowserRouter>
+      <DevtoolsGuard />
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route
@@ -124,6 +127,15 @@ export default function Router() {
           element={
             <AuthGuard>
               <OrdersPage />
+            </AuthGuard>
+          }
+        />
+
+        <Route
+          path="/account"
+          element={
+            <AuthGuard>
+              <AccountPage />
             </AuthGuard>
           }
         />

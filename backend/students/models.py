@@ -30,9 +30,11 @@ class GeneralSecondaryStudent(models.Model):
     preferred_contact_day = models.CharField(max_length=3, choices=WEEKDAY_CHOICES, verbose_name='يوم التواصل المفضل')
     preferred_contact_time = models.ForeignKey(ContactTimeSlot, on_delete=models.PROTECT, verbose_name='وقت التواصل المفضل')
 
-    # Required Documents
+    # Required Documents — birth certificate for everyone; national ID for Egyptians only
+    # (enforced in GeneralSecondaryStudentRegistrationSerializer.validate).
     birth_certificate = models.ImageField(upload_to='student_docs/birth_certificates/', verbose_name='شهادة الميلاد')
-    national_id_card = models.ImageField(upload_to='student_docs/national_ids/', verbose_name='بطاقة الرقم القومي')
+    national_id_card = models.ImageField(upload_to='student_docs/national_ids/', blank=True,
+                                         verbose_name='بطاقة الرقم القومي')
 
     # Additional Documents (non-Egyptians only)
     residence_permit = models.ImageField(upload_to='student_docs/residence/', blank=True, null=True, verbose_name='تصريح الإقامة')

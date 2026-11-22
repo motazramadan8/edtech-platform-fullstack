@@ -15,7 +15,7 @@ const nav = [
   { to: "/exams",     icon: FileText,         label: "Exams & Quizzes"   },
   { to: "/students",  icon: GraduationCap,    label: "Students"          },
   { to: "/orders",    icon: Receipt,          label: "Orders & Sales"    },
-  { to: "/staff",     icon: Users,            label: "Staff Users"       },
+  { to: "/staff",     icon: Users,            label: "Staff & Permissions"       },
   { to: "/reports",   icon: BarChart3,        label: "Reports"           },
   // { to: "/behavior",  icon: Activity,         label: "Behavior Tracking" },
   { to: "/settings",  icon: Settings,         label: "Settings"          },

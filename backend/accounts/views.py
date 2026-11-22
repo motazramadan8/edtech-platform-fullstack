@@ -9,7 +9,7 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
 from .security_log import log_event
 from .serializers import CustomTokenObtainPairSerializer, UserSerializer
-from .throttling import LoginFailureGuard, LoginIPThrottle, TokenRefreshThrottle
+from .throttling import LoginFailureGuard, LoginIPThrottle, PasswordChangeThrottle, TokenRefreshThrottle
 
 
 def _body_phone(request):
@@ -79,3 +79,104 @@ class LogoutView(APIView):
                 pass
         log_event('logout', request, user=request.user)
         return Response({'detail': 'تم تسجيل الخروج بنجاح'}, status=status.HTTP_200_OK)
+
+
+# ─── My account ─────────────────────────────────────────────────────────────
+
+# Profile fields shown on "My account", per profile model (documents & system fields never exposed).
+PROFILE_FIELDS = {
+    'GeneralSecondaryStudent': ['first_name', 'second_name', 'third_name', 'last_name', 'age', 'gender',
+                                'nationality', 'governorate', 'academic_grade', 'education_system', 'school_name',
+                                'email', 'father_phone', 'mother_phone', 'guardian_occupation',
+                                'preferred_contact_day', 'preferred_contact_time'],
+    'IGStudent': ['first_name', 'second_name', 'third_name', 'last_name', 'age', 'nationality', 'whatsapp_number'],
+    'AdultLearner': ['first_name', 'last_name', 'age', 'gender', 'nationality', 'governorate', 'whatsapp_number',
+                     'email', 'occupation', 'current_english_level', 'learning_goal',
+                     'preferred_contact_day', 'preferred_contact_time'],
+}
+
+
+def _display(obj, field_name):
+    field = obj._meta.get_field(field_name)
+    if field.choices:
+        return getattr(obj, f'get_{field_name}_display')()
+    value = getattr(obj, field_name)
+    return '' if value is None else str(value)
+
+
+class ProfileView(APIView):
+    """Read-only profile for the logged-in student or parent (no identity documents)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from accounts.access import student_profile
+        user = request.user
+        data = {
+            'phone_number': user.phone_number,
+            'user_type': user.user_type,
+            'student_type': user.student_type,
+            'date_joined': user.date_joined,
+            'full_name': '',
+            'is_approved': None,
+            'details': [],
+            'children': [],
+        }
+        profile = student_profile(user) if user.user_type == 'STUDENT' else None
+        if profile is not None:
+            names = [profile.first_name, getattr(profile, 'second_name', ''), getattr(profile, 'third_name', ''),
+                     profile.last_name]
+            data['full_name'] = ' '.join(n for n in names if n)
+            data['is_approved'] = profile.is_approved
+            for name in PROFILE_FIELDS.get(type(profile).__name__, []):
+                value = _display(profile, name)
+                if value:
+                    data['details'].append({'key': name, 'label': str(profile._meta.get_field(name).verbose_name),
+                                            'value': value})
+        if user.user_type == 'PARENT':
+            for link in user.child_links.select_related('student'):
+                st = link.student
+                data['children'].append({'name': f'{st.first_name} {st.last_name}', 'relation': link.get_relation_display(),
+                                         'grade': st.get_academic_grade_display(), 'school': st.school_name})
+        return Response(data)
+
+
+class ChangePasswordView(APIView):
+    """Change own password. Revokes every other session and returns a fresh token pair."""
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [PasswordChangeThrottle]
+
+    def post(self, request):
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        from core.phone import normalize_phone
+        from students.services import revoke_user_tokens
+
+        user = request.user
+        data = request.data if isinstance(request.data, dict) else {}
+        current = data.get('current_password') or ''
+        new = data.get('new_password') or ''
+        confirm = data.get('confirm_password') or ''
+        if not isinstance(current, str) or not user.check_password(current):
+            log_event('password_change_failed', request, user=user)
+            raise ValidationError({'current_password': ['كلمة المرور الحالية غير صحيحة.']})
+        if not isinstance(new, str) or not new:
+            raise ValidationError({'new_password': ['يرجى إدخال كلمة المرور الجديدة.']})
+        if new != confirm:
+            raise ValidationError({'confirm_password': ['كلمتا المرور غير متطابقتين.']})
+        if new == current:
+            raise ValidationError({'new_password': ['كلمة المرور الجديدة يجب أن تختلف عن الحالية.']})
+        if normalize_phone(new) == user.phone_number:
+            raise ValidationError({'new_password': ['لا يمكن استخدام رقم الهاتف ككلمة مرور.']})
+        try:
+            validate_password(new, user=user)
+        except DjangoValidationError as exc:
+            raise ValidationError({'new_password': list(exc.messages)})
+
+        user.set_password(new)
+        user.save(update_fields=['password'])
+        revoke_user_tokens(user)
+        refresh = CustomTokenObtainPairSerializer.get_token(user)  # same claims as a login
+        log_event('password_changed', request, user=user)
+        return Response({'detail': 'تم تغيير كلمة المرور بنجاح.', 'access': str(refresh.access_token),
+                         'refresh': str(refresh)})

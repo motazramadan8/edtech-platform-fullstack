@@ -157,6 +157,7 @@ REST_FRAMEWORK = {
         'login_fail_phone': config('THROTTLE_LOGIN_FAIL_PHONE', default='50/hour'),
         'register': config('THROTTLE_REGISTER', default='10/hour'),
         'token_refresh': config('THROTTLE_TOKEN_REFRESH', default='60/min'),
+        'password_change': config('THROTTLE_PASSWORD_CHANGE', default='10/hour'),
         'tracking': config('THROTTLE_TRACKING', default='120/min'),
         'media_sign': config('THROTTLE_MEDIA', default='300/min'),
     },

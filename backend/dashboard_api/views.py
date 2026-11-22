@@ -13,12 +13,11 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
-from rest_framework.permissions import SAFE_METHODS
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
-from core.permissions import IsSuperuser, StaffPermission
+from core.permissions import StaffPermission
 from courses import tree
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
@@ -28,7 +27,7 @@ from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_ST
 from payments.models import Enrollment, Order
 from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
 from students.models import AdultLearner, GeneralSecondaryStudent, IGStudent
-from students.services import approve_student, reject_student
+from students.services import approve_student, reject_student, suspend_student, unsuspend_student
 from tracking.models import BehaviorEvent, BehaviorSession
 from .library_serializers import DashCourseSerializer, serialize_staff_node
 from .serializers import (
@@ -36,7 +35,6 @@ from .serializers import (
     DashChoiceSerializer, DashDocumentSerializer, DashEnrollmentSerializer, DashLectureSerializer,
     DashModuleSerializer, DashOrderSerializer, DashQuestionSerializer, DashStudentSerializer,
     EducationSystemSerializer, EnglishLevelSerializer, GovernorateSerializer, NationalitySerializer,
-    StaffUserSerializer,
 )
 
 User = get_user_model()
@@ -74,48 +72,6 @@ class ContactTimeSlotViewSet(NoPagination, StaffModelViewSet):
 class EnglishLevelViewSet(NoPagination, StaffModelViewSet):
     serializer_class = EnglishLevelSerializer
     queryset = EnglishLevel.objects.all()
-
-
-# ─── Staff user management (superuser / accounts.manage_staff only) ────────
-class CanManageStaff(IsSuperuser):
-    def has_permission(self, request, view):
-        user = request.user
-        if not (user and user.is_authenticated and user.is_staff):
-            return False
-        if request.method in SAFE_METHODS and view.action in ('list', 'retrieve', 'me'):
-            return True  # any staff may see the staff list / their own roles
-        return user.is_superuser or user.has_perm('accounts.manage_staff')
-
-
-class StaffUserViewSet(NoPagination, ModelViewSet):
-    permission_classes = [CanManageStaff]
-    serializer_class = StaffUserSerializer
-
-    def get_queryset(self):
-        return User.objects.filter(is_staff=True).prefetch_related('groups').order_by('-date_joined')
-
-    def perform_create(self, serializer):
-        serializer.save(is_staff=True)
-
-    def perform_destroy(self, instance):
-        if instance.pk == self.request.user.pk:
-            from rest_framework.exceptions import ValidationError
-            raise ValidationError('لا يمكنك حذف حسابك.')
-        instance.delete()
-
-    @action(detail=False, methods=['get'])
-    def me(self, request):
-        user = request.user
-        return Response({
-            'id': user.pk, 'is_superuser': user.is_superuser,
-            'roles': list(user.groups.values_list('name', flat=True)),
-            'permissions': sorted(user.get_all_permissions()) if not user.is_superuser else ['*'],
-        })
-
-    @action(detail=False, methods=['get'])
-    def roles(self, request):
-        from accounts.roles import ROLES
-        return Response([{'name': name} for name in ROLES])
 
 
 # ─── Courses ────────────────────────────────────────────────────────────────
@@ -289,22 +245,39 @@ class DashboardChoiceViewSet(NoPagination, StaffModelViewSet):
 
 # ─── Student management ─────────────────────────────────────────────────────
 class DashboardStudentViewSet(StaffModelViewSet):
+    """List / view / edit (PATCH) students + approve / reject / suspend actions.
+    Students are created only by registration; accounts are never deleted from here."""
     serializer_class = DashStudentSerializer
+    http_method_names = ['get', 'head', 'options', 'patch', 'post']
+
+    def create(self, request, *args, **kwargs):
+        from rest_framework.exceptions import MethodNotAllowed
+        raise MethodNotAllowed('POST')
     action_permissions = {
         'approve': 'students.change_generalsecondarystudent',
         'reject': 'students.change_generalsecondarystudent',
+        'suspend': 'students.change_generalsecondarystudent',
+        'unsuspend': 'students.change_generalsecondarystudent',
     }
 
     def get_queryset(self):
         qs = GeneralSecondaryStudent.objects.select_related(
             'user', 'nationality', 'governorate', 'education_system', 'preferred_contact_time')
-        search = self.request.query_params.get('search')
-        is_approved = self.request.query_params.get('is_approved')
+        params = self.request.query_params
+        search = params.get('search')
+        is_approved = params.get('is_approved')
+        student_status = params.get('status')
         if search:
             qs = qs.filter(Q(personal_phone__icontains=search) | Q(first_name__icontains=search)
                            | Q(last_name__icontains=search))
         if is_approved is not None:
             qs = qs.filter(is_approved=is_approved.lower() in ('true', '1'))
+        if student_status == 'pending':
+            qs = qs.filter(is_approved=False, user__is_suspended=False)
+        elif student_status == 'approved':
+            qs = qs.filter(is_approved=True, user__is_suspended=False)
+        elif student_status == 'suspended':
+            qs = qs.filter(user__is_suspended=True)
         return qs
 
     @action(detail=True, methods=['post'])
@@ -316,6 +289,21 @@ class DashboardStudentViewSet(StaffModelViewSet):
     def reject(self, request, pk=None):
         reject_student(self.get_object())
         return Response({'status': 'rejected'})
+
+    @action(detail=True, methods=['post'])
+    def suspend(self, request, pk=None):
+        profile = self.get_object()
+        if profile.user.is_staff:
+            return Response({'detail': 'لا يمكن إيقاف حساب موظف من هنا.'}, status=status.HTTP_400_BAD_REQUEST)
+        reason = request.data.get('reason', '') if isinstance(request.data, dict) else ''
+        suspend_student(profile, request.user, reason if isinstance(reason, str) else '')
+        return Response(self.get_serializer(self.get_object()).data)
+
+    @action(detail=True, methods=['post'])
+    def unsuspend(self, request, pk=None):
+        profile = self.get_object()
+        unsuspend_student(profile, request.user)
+        return Response(self.get_serializer(self.get_object()).data)
 
 
 class PendingStudentsView(APIView):
@@ -414,11 +402,31 @@ class DashboardEnrollmentViewSet(NoPagination, StaffModelViewSet):
     http_method_names = ['get', 'head', 'options', 'post', 'delete']
 
     def get_queryset(self):
-        qs = Enrollment.objects.select_related('user', 'course').order_by('-created_at')
-        course = self.request.query_params.get('course')
-        if course:
-            qs = qs.filter(course_id=course)
+        qs = Enrollment.objects.select_related(
+            'user', 'course', 'user__student_profile', 'user__ig_student_profile', 'user__adult_learner_profile',
+        ).order_by('-created_at')
+        p = self.request.query_params
+        if p.get('course'):
+            qs = qs.filter(course_id=p['course'])
+        if p.get('search'):
+            from core.phone import normalize_phone
+            term = p['search'].strip()
+            qs = qs.filter(Q(user__phone_number__icontains=normalize_phone(term) or term)
+                           | Q(user__student_profile__first_name__icontains=term)
+                           | Q(user__student_profile__last_name__icontains=term))
         return qs
+
+    def perform_create(self, serializer):
+        from accounts.security_log import log_event
+        enrollment = serializer.save()
+        log_event('enrollment_granted', self.request, user=enrollment.user, by=self.request.user.pk,
+                  course=enrollment.course_id)
+
+    def perform_destroy(self, instance):
+        from accounts.security_log import log_event
+        log_event('enrollment_revoked', self.request, user=instance.user, by=self.request.user.pk,
+                  course=instance.course_id, source=instance.source)
+        instance.delete()
 
 
 # ─── Stats & reports ────────────────────────────────────────────────────────
