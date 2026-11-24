@@ -11,12 +11,13 @@ import type { Order, OrderStatus } from "@/types";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
+import { t } from "@/i18n";
 
 const FILTERS: { value: OrderStatus | "ALL"; label: string }[] = [
-  { value: "ALL", label: "All" },
-  { value: "PENDING", label: "Pending" },
-  { value: "PAID", label: "Approved" },
-  { value: "CANCELLED", label: "Cancelled" },
+  { value: "ALL", label: t("orders.all") },
+  { value: "PENDING", label: t("orders.pending") },
+  { value: "PAID", label: t("orders.approved") },
+  { value: "CANCELLED", label: t("orders.cancelled") },
 ];
 
 const STATUS_META: Record<OrderStatus, { icon: typeof Clock; color: string; bg: string }> = {
@@ -107,7 +108,7 @@ function OrderRow({ order }: { order: Order }) {
         </div>
 
         {/* Right: total + meta */}
-        <div style={{ textAlign: "right", minWidth: 120 }}>
+        <div style={{ textAlign: "end", minWidth: 120 }}>
           <div style={{ fontSize: 16, fontWeight: 800, color: "#C99020" }}>{egp(order.total_amount)}</div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 5, fontSize: 11, color: "#4A6480", marginTop: 3 }}>
             <PaymentIcon method={order.payment_method} />
@@ -126,7 +127,7 @@ function OrderRow({ order }: { order: Order }) {
             onClick={() => approve(order.id)}
           >
             {approving ? <Loader2 size={14} className="spin" /> : <BadgeCheck size={14} />}
-            Approve & grant license
+            {t("orders.approveGrantLicense")}
           </button>
           <button
             disabled={approving || cancelling}
@@ -138,7 +139,7 @@ function OrderRow({ order }: { order: Order }) {
               cursor: "pointer",
             }}
           >
-            <Ban size={14} /> Cancel
+            <Ban size={14} /> {t("orders.cancel")}
           </button>
         </div>
       )}
@@ -159,14 +160,14 @@ export function OrdersPage() {
 
   return (
     <div>
-      <TopBar title="Orders & Sales" subtitle="Review checkout requests and grant course licenses" />
+      <TopBar title={t("orders.ordersSales")} subtitle={t("orders.reviewCheckoutRequestsAndGrant")} />
       <div style={{ padding: "28px" }}>
 
         {/* Stats */}
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 22 }}>
-          <StatCard label="Pending requests" value={String(pendingCount)} icon={Clock} accent="#E0A82E" />
-          <StatCard label="Approved orders" value={String(paidCount)} icon={CheckCircle2} accent="#3FB77E" />
-          <StatCard label="Total revenue" value={egp(revenue)} icon={Wallet} accent="#C99020" />
+          <StatCard label={t("orders.pendingRequests")} value={String(pendingCount)} icon={Clock} accent="#E0A82E" />
+          <StatCard label={t("orders.approvedOrders")} value={String(paidCount)} icon={CheckCircle2} accent="#3FB77E" />
+          <StatCard label={t("orders.totalRevenue")} value={egp(revenue)} icon={Wallet} accent="#C99020" />
         </div>
 
         {/* Filters */}
@@ -193,21 +194,21 @@ export function OrdersPage() {
 
         {/* List */}
         {isLoading ? (
-          <div style={{ color: "#4A6480", fontSize: 13, padding: "40px 0", textAlign: "center" }}>Loading orders…</div>
+          <div style={{ color: "#4A6480", fontSize: 13, padding: "40px 0", textAlign: "center" }}>{t("orders.loadingOrders")}</div>
         ) : shown.length === 0 ? (
           <div style={{
             display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center",
             padding: "60px 0", color: "#4A6480", border: "1px dashed #1A2E48", borderRadius: 12,
           }}>
             <Receipt size={36} style={{ opacity: 0.4, marginBottom: 12 }} />
-            <p style={{ fontSize: 13 }}>No orders in this view</p>
+            <p style={{ fontSize: 13 }}>{t("orders.noOrdersInThisView")}</p>
           </div>
         ) : (
           <>
             {shown.map((order) => <OrderRow key={order.id} order={order} />)}
             {data && (
               <div className="ce-card" style={{ overflow: "hidden" }}>
-                <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="orders" />
+                <Pager page={data.page ?? page} total={data.count} onChange={setPage} label={t("orders.orders")} />
               </div>
             )}
           </>

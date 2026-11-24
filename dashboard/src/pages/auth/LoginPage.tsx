@@ -6,7 +6,9 @@ import { setCredentials, setUser } from "@/services/authSlice";
 import { useAppDispatch } from "@/store/hooks";
 import { BRAND } from "@client/brand";
 import { baseApi } from "@/services/baseApi";
+import { LanguageToggle } from "@/components/LanguageToggle";
 import { isNoRoleError, LOGIN_NOTICE_KEY, NO_ROLE_NOTICE } from "@/lib/access";
+import { t } from "@/i18n";
 
 /** Revoke a refresh token we decided not to keep (best effort). */
 async function revoke(api: string, refresh: string) {
@@ -46,7 +48,7 @@ export function LoginPage() {
       const me = meRes.ok ? await meRes.json() : null;
       if (!me?.is_staff && !me?.is_superuser) {
         await revoke(api, result.refresh);
-        setError("Access denied — staff accounts only.");
+        setError(t("login.accessDeniedStaffAccountsOnly"));
         return;
       }
       // Staff need a role to use the dashboard (the server refuses role-less staff at login too).
@@ -63,8 +65,8 @@ export function LoginPage() {
       const e = err as { status?: number | string; data?: { detail?: string; code?: string } };
       if (isNoRoleError(e)) setError(NO_ROLE_NOTICE);
       else if (e?.status === 403 && e.data?.detail) setError(e.data.detail);
-      else if (e?.status === 429) setError("Too many attempts. Please wait a moment and try again.");
-      else setError("Invalid credentials. Please try again.");
+      else if (e?.status === 429) setError(t("login.tooManyAttemptsPleaseWait"));
+      else setError(t("login.invalidCredentialsPleaseTryAgain"));
     }
   }
 
@@ -103,7 +105,7 @@ export function LoginPage() {
           >
             <Shield className="w-12 h-12 text-white" />
             {/* Gold accent corner */}
-            <div className="absolute -top-1 -right-1 w-4 h-4 rounded-full" style={{ background: "#C9A227" }} />
+            <div className="absolute -top-1 -end-1 w-4 h-4 rounded-full" style={{ background: "#C9A227" }} />
           </div>
 
           <h1
@@ -115,11 +117,11 @@ export function LoginPage() {
           </h1>
           <div className="w-16 h-0.5 mx-auto my-4" style={{ background: "linear-gradient(90deg, #C9A227, transparent)" }} />
           <p className="text-sm" style={{ color: "#7A90B5" }}>
-            Internal Management Platform
+            {t("login.internalManagementPlatform")}
           </p>
 
           {/* Feature list */}
-          <div className="mt-12 space-y-3 text-left">
+          <div className="mt-12 space-y-3 text-start">
             {[
               "Full course & content management",
               "Student approval workflow",
@@ -135,7 +137,7 @@ export function LoginPage() {
         </div>
 
         {/* Bottom gold line */}
-        <div className="absolute bottom-0 left-0 right-0 h-px" style={{ background: "linear-gradient(90deg, transparent, #C9A227, transparent)" }} />
+        <div className="absolute bottom-0 start-0 end-0 h-px" style={{ background: "linear-gradient(90deg, transparent, #C9A227, transparent)" }} />
       </div>
 
       {/* Right panel — login form */}
@@ -151,12 +153,13 @@ export function LoginPage() {
         </div>
 
         <div className="w-full max-w-sm">
+          <div className="flex justify-end mb-4"><LanguageToggle /></div>
           <div className="mb-8">
             <h2 className="text-2xl font-bold mb-1" style={{ color: "#E8EEF8", fontFamily: "'Alexandria', sans-serif" }}>
-              Staff Sign In
+              {t("login.staffSignIn")}
             </h2>
             <p className="text-sm" style={{ color: "#7A90B5" }}>
-              Authorized personnel only
+              {t("login.authorizedPersonnelOnly")}
             </p>
           </div>
 
@@ -172,11 +175,11 @@ export function LoginPage() {
               {/* Phone input */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold uppercase tracking-widest" style={{ color: "#7A90B5" }}>
-                  Phone Number
+                  {t("login.phoneNumber")}
                 </label>
                 <input
                   type="tel"
-                  placeholder="01xxxxxxxxx"
+                  placeholder={t("login.n01xxxxxxxxx")}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   required
@@ -202,7 +205,7 @@ export function LoginPage() {
               {/* Password input */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold uppercase tracking-widest" style={{ color: "#7A90B5" }}>
-                  Password
+                  {t("login.password")}
                 </label>
                 <div className="relative">
                   <input
@@ -211,7 +214,7 @@ export function LoginPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
-                    className="w-full rounded-lg px-4 py-3 pr-11 text-sm transition-all duration-200 focus:outline-none"
+                    className="w-full rounded-lg px-4 py-3 pe-11 text-sm transition-all duration-200 focus:outline-none"
                     style={{
                       background: "#111F38",
                       border: "1px solid #2A4570",
@@ -230,7 +233,7 @@ export function LoginPage() {
                   <button
                     type="button"
                     onClick={() => setShowPass(!showPass)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 transition-colors"
+                    className="absolute end-3 top-1/2 -translate-y-1/2 transition-colors"
                     style={{ color: "#445A7A" }}
                     onMouseEnter={(e) => (e.currentTarget.style.color = "#7A90B5")}
                     onMouseLeave={(e) => (e.currentTarget.style.color = "#445A7A")}
@@ -271,19 +274,19 @@ export function LoginPage() {
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8z" />
                   </svg>
                 ) : null}
-                {isLoading ? "Signing in..." : "Sign In"}
+                {isLoading ? t("login.signingIn") : t("login.signIn")}
               </button>
             </div>
           </form>
 
           <p className="text-center text-xs mt-6" style={{ color: "#2A4570" }}>
-            Unauthorized access is prohibited and monitored.
+            {t("login.unauthorizedAccessIsProhibitedAnd")}
           </p>
         </div>
 
         {/* Version tag */}
         <div className="absolute bottom-6 text-xs" style={{ color: "#1C2E4A" }}>
-          {BRAND.name.primary} {BRAND.name.accent} Admin
+          {BRAND.name.primary} {BRAND.name.accent} {t("login.admin")}
         </div>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import { PAGE_SIZE, pageWindow } from "@/lib/pagination";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+import { t } from "@/i18n";
 
 /** Footer pager for server-paginated lists/tables (pass the API `count`). Renders nothing for a single page. */
 export function Pager({
@@ -19,18 +20,18 @@ export function Pager({
 
   return (
     <nav
-      aria-label="Pagination"
+      aria-label={t("pagination.pagination")}
       style={{
         display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap",
         padding: "12px 20px", borderTop: "1px solid #1A2E48",
       }}
     >
       <span style={{ fontSize: 11, color: "#4A6480" }}>
-        Showing {from}–{to} of {total} {label} · Page {page} of {totalPages}
+        {t("pagination.showing")}{" "}{from}–{to} {t("pagination.of")}{" "}{total} {label} {t("pagination.page")}{" "}{page} {t("pagination.of")}{" "}{totalPages}
       </span>
       <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-        <button className="btn-secondary" style={btn} disabled={page <= 1} onClick={() => onChange(1)} aria-label="First page"><ChevronsLeft size={12} /></button>
-        <button className="btn-secondary" style={btn} disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label="Previous page"><ChevronLeft size={12} /></button>
+        <button className="btn-secondary" style={btn} disabled={page <= 1} onClick={() => onChange(1)} aria-label={t("pagination.firstPage")}><ChevronsLeft size={12} /></button>
+        <button className="btn-secondary" style={btn} disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label={t("pagination.previousPage")}><ChevronLeft size={12} /></button>
         {pageWindow(page, totalPages).map((p, i) =>
           p === null ? (
             <span key={`gap-${i}`} style={{ fontSize: 11, color: "#4A6480", padding: "0 2px" }}>…</span>
@@ -46,8 +47,8 @@ export function Pager({
             </button>
           ),
         )}
-        <button className="btn-secondary" style={btn} disabled={page >= totalPages} onClick={() => onChange(page + 1)} aria-label="Next page"><ChevronRight size={12} /></button>
-        <button className="btn-secondary" style={btn} disabled={page >= totalPages} onClick={() => onChange(totalPages)} aria-label="Last page"><ChevronsRight size={12} /></button>
+        <button className="btn-secondary" style={btn} disabled={page >= totalPages} onClick={() => onChange(page + 1)} aria-label={t("pagination.nextPage")}><ChevronRight size={12} /></button>
+        <button className="btn-secondary" style={btn} disabled={page >= totalPages} onClick={() => onChange(totalPages)} aria-label={t("pagination.lastPage")}><ChevronsRight size={12} /></button>
       </div>
     </nav>
   );

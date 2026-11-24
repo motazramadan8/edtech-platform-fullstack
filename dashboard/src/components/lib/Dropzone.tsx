@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { FileUp, X, File as FileIcon } from "lucide-react";
+import { t } from "@/i18n";
 
 export interface DropzoneProps {
   file: File | null;
@@ -89,7 +90,7 @@ export function Dropzone({ file, onFile, accept, hint, maxSizeMb, disabled, labe
               )}
             </div>
             {!uploading && (
-              <button type="button" className="btn-secondary" aria-label="Remove file" style={{ padding: "4px 8px" }}
+              <button type="button" className="btn-secondary" aria-label={t("dropzone.removeFile")} style={{ padding: "4px 8px" }}
                 onClick={(e) => { e.stopPropagation(); onFile(null); }}>
                 <X size={12} />
               </button>
@@ -99,9 +100,9 @@ export function Dropzone({ file, onFile, accept, hint, maxSizeMb, disabled, labe
           <>
             <FileUp size={26} style={{ color: over ? "var(--blue-400)" : "var(--text-500)", margin: "0 auto 8px", display: "block" }} />
             <div style={{ fontSize: 13, color: "var(--text-100)", fontWeight: 500 }}>
-              {over ? "Drop to add the file" : <>{label} or <span style={{ color: "var(--blue-400)", textDecoration: "underline" }}>browse</span></>}
+              {over ? "Drop to add the file" : <>{label} {t("dropzone.or")}{" "}<span style={{ color: "var(--blue-400)", textDecoration: "underline" }}>{t("dropzone.browse")}</span></>}
             </div>
-            {currentName && <div style={{ fontSize: 11, color: "var(--text-300)", marginTop: 6 }}>Current: {currentName}</div>}
+            {currentName && <div style={{ fontSize: 11, color: "var(--text-300)", marginTop: 6 }}>{t("dropzone.current")}{" "}{currentName}</div>}
           </>
         )}
       </div>

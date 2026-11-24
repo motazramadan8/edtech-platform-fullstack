@@ -16,12 +16,13 @@ import { useConfirm } from "@/lib/confirm";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
+import { t } from "@/i18n";
 
 const Q_TYPES: { value: Question["question_type"]; label: string }[] = [
-  { value: "MCQ", label: "Multiple Choice (MCQ)" },
-  { value: "MULTI_SELECT", label: "Multi-Select" },
-  { value: "TRUE_FALSE", label: "True / False" },
-  { value: "SHORT_ANSWER", label: "Short Answer" },
+  { value: "MCQ", label: t("exams.multipleChoiceMcq") },
+  { value: "MULTI_SELECT", label: t("exams.multiSelect") },
+  { value: "TRUE_FALSE", label: t("exams.trueFalse") },
+  { value: "SHORT_ANSWER", label: t("exams.shortAnswer") },
 ];
 
 /* ── Choice row ─────────────────────────────────────────── */
@@ -132,15 +133,15 @@ function QuestionBlock({
   }
 
   async function addTrueFalse() {
-    await createChoice({ question: question.id, text: "True", is_correct: true, order: 0 });
-    await createChoice({ question: question.id, text: "False", is_correct: false, order: 1 });
+    await createChoice({ question: question.id, text: t("exams.true"), is_correct: true, order: 0 });
+    await createChoice({ question: question.id, text: t("exams.false"), is_correct: false, order: 1 });
   }
 
   const qTypeBadge = ({
     MCQ: { label: "MCQ", color: "#3A8FE0" },
-    MULTI_SELECT: { label: "Multi-Select", color: "#A78BFA" },
+    MULTI_SELECT: { label: t("exams.multiSelect"), color: "#A78BFA" },
     TRUE_FALSE: { label: "T/F", color: "#10B981" },
-    SHORT_ANSWER: { label: "Short Answer", color: "#C99020" },
+    SHORT_ANSWER: { label: t("exams.shortAnswer"), color: "#C99020" },
   } as Record<string, { label: string; color: string }>)[question.question_type]
     ?? { label: question.question_type || "Unknown", color: "#8FA8CC" };
 
@@ -191,7 +192,7 @@ function QuestionBlock({
           {qTypeBadge.label}
         </span>
         <span style={{ fontSize: 11, color: "#4A6480", flexShrink: 0 }}>
-          {question.choices?.length ?? 0} choices
+          {question.choices?.length ?? 0} {t("exams.choices")}
         </span>
 
         <div style={{ display: "flex", gap: 4 }} onClick={(e) => e.stopPropagation()}>
@@ -202,7 +203,7 @@ function QuestionBlock({
             <Pencil size={11} />
           </button>
           <button
-            onClick={async () => { if (await confirm({ title: "Delete this question?", tone: "danger", confirmLabel: "Delete" })) onDelete(question.id); }}
+            onClick={async () => { if (await confirm({ title: t("exams.deleteThisQuestion"), tone: "danger", confirmLabel: t("exams.delete") })) onDelete(question.id); }}
             style={{ padding: "3px 6px", borderRadius: 5, border: "none", background: "rgba(239,68,68,0.1)", color: "#FCA5A5", cursor: "pointer" }}
           >
             <Trash2 size={11} />
@@ -232,7 +233,7 @@ function QuestionBlock({
               style={{ fontSize: 11, marginTop: 6 }}
               onClick={addTrueFalse}
             >
-              <Plus size={11} /> Auto-add True/False choices
+              <Plus size={11} /> {t("exams.autoAddTrueFalseChoices")}
             </button>
           ) : (
             <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
@@ -241,11 +242,11 @@ function QuestionBlock({
                 value={addChoiceText}
                 onChange={(e) => setAddChoiceText(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && addChoice()}
-                placeholder="New choice text..."
+                placeholder={t("exams.newChoiceText")}
                 style={{ flex: 1, padding: "5px 10px", fontSize: 12 }}
               />
               <button className="btn-secondary" style={{ padding: "0 12px", fontSize: 11 }} onClick={addChoice}>
-                <Plus size={11} /> Add
+                <Plus size={11} /> {t("exams.add")}
               </button>
             </div>
           )}
@@ -254,7 +255,7 @@ function QuestionBlock({
 
       {expanded && !hasChoices && (
         <div style={{ padding: "10px 14px 14px", borderTop: "1px solid #1A2E48" }}>
-          <span style={{ fontSize: 12, color: "#4A6480" }}>Short answer — students type a text response.</span>
+          <span style={{ fontSize: 12, color: "#4A6480" }}>{t("exams.shortAnswerStudentsTypeA")}</span>
         </div>
       )}
     </div>
@@ -289,7 +290,7 @@ function AssessmentQuestionsPanel({
       <div style={{ flex: 1, background: "rgba(0,0,0,0.65)", backdropFilter: "blur(4px)" }} onClick={onClose} />
       <div style={{
         width: 580, height: "100%", overflowY: "auto",
-        background: "#0C1728", borderLeft: "1px solid #1A2E48",
+        background: "#0C1728", borderInlineStart: "1px solid #1A2E48",
         display: "flex", flexDirection: "column",
       }}>
         {/* Header */}
@@ -305,7 +306,7 @@ function AssessmentQuestionsPanel({
                 </span>
                 {assessment.time_limit && (
                   <span style={{ fontSize: 11, color: "#4A6480", display: "flex", alignItems: "center", gap: 4 }}>
-                    <Clock size={11} /> {assessment.time_limit} min
+                    <Clock size={11} /> {assessment.time_limit} {t("exams.min")}
                   </span>
                 )}
               </div>
@@ -318,7 +319,7 @@ function AssessmentQuestionsPanel({
             </div>
             <div style={{ display: "flex", gap: 8 }}>
               <button className="btn-primary" style={{ padding: "7px 14px", fontSize: 11 }} onClick={() => setShowAddQ(true)}>
-                <Plus size={12} /> Add Question
+                <Plus size={12} /> {t("exams.addQuestion")}
               </button>
               <button className="btn-secondary" style={{ padding: "7px 10px" }} onClick={onClose}>
                 <X size={13} />
@@ -331,13 +332,13 @@ function AssessmentQuestionsPanel({
           {/* Add question form */}
           {showAddQ && (
             <div style={{ marginBottom: 14, padding: 14, borderRadius: 10, background: "rgba(26,95,160,0.07)", border: "1px solid rgba(26,95,160,0.2)" }}>
-              <p style={{ fontSize: 11, color: "#3A8FE0", marginBottom: 10, fontWeight: 600 }}>New Question</p>
+              <p style={{ fontSize: 11, color: "#3A8FE0", marginBottom: 10, fontWeight: 600 }}>{t("exams.newQuestion")}</p>
               <textarea
                 autoFocus
                 className="ce-input"
                 value={qForm.text}
                 onChange={(e) => setQForm({ ...qForm, text: e.target.value })}
-                placeholder="Question text..."
+                placeholder={t("exams.questionText")}
                 style={{ width: "100%", resize: "vertical", minHeight: 60, marginBottom: 8, fontSize: 13 }}
               />
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -347,10 +348,10 @@ function AssessmentQuestionsPanel({
                   onChange={(e) => setQForm({ ...qForm, question_type: e.target.value as Question["question_type"] })}
                   style={{ flex: 1 }}
                 >
-                  {Q_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                  {Q_TYPES.map((qt) => <option key={qt.value} value={qt.value}>{qt.label}</option>)}
                 </select>
                 <button className="btn-primary" style={{ padding: "0 16px", height: 38 }} onClick={handleAddQuestion}>
-                  Add
+                  {t("exams.add")}
                 </button>
                 <button className="btn-secondary" style={{ padding: "0 10px", height: 38 }} onClick={() => setShowAddQ(false)}>
                   <X size={13} />
@@ -361,11 +362,11 @@ function AssessmentQuestionsPanel({
 
           {/* Questions list */}
           {isLoading ? (
-            <div style={{ textAlign: "center", padding: "40px", color: "#4A6480" }}>Loading questions...</div>
+            <div style={{ textAlign: "center", padding: "40px", color: "#4A6480" }}>{t("exams.loadingQuestions")}</div>
           ) : questions.length === 0 ? (
             <div style={{ textAlign: "center", padding: "48px 20px", color: "#4A6480" }}>
               <HelpCircle size={28} style={{ margin: "0 auto 10px", opacity: 0.3, display: "block" }} />
-              <p style={{ fontSize: 13 }}>No questions yet. Add the first one above.</p>
+              <p style={{ fontSize: 13 }}>{t("exams.noQuestionsYetAddThe")}</p>
             </div>
           ) : questions.map((q, i) => (
             <QuestionBlock
@@ -413,25 +414,25 @@ function CreateAssessmentForm({ onClose }: { onClose: () => void }) {
 
   return (
     <div style={{ marginBottom: 20, padding: 20, borderRadius: 12, background: "#0F1E34", border: "1px solid #1A2E48" }}>
-      <h3 style={{ fontSize: 14, fontWeight: 600, color: "#EDF2FA", marginBottom: 16 }}>New Assessment</h3>
+      <h3 style={{ fontSize: 14, fontWeight: 600, color: "#EDF2FA", marginBottom: 16 }}>{t("exams.newAssessment")}</h3>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
         <div>
           <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#4A6480", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>
-            Course
+            {t("exams.course")}
           </label>
           <select
             className="ce-input"
             value={selectedCourse}
             onChange={(e) => { setSelectedCourse(Number(e.target.value) || ""); setForm({ ...form, module: "" }); }}
           >
-            <option value="">Select course...</option>
+            <option value="">{t("exams.selectCourse")}</option>
             {courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
           </select>
         </div>
         <div>
           <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#4A6480", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>
-            Module {modulesFetching && <span style={{ color: "#3A8FE0", fontWeight: 400, textTransform: "none" }}>Loading...</span>}
+            {t("exams.module")}{" "}{modulesFetching && <span style={{ color: "#3A8FE0", fontWeight: 400, textTransform: "none" }}>{t("exams.loading")}</span>}
           </label>
           <select
             className="ce-input"
@@ -448,13 +449,13 @@ function CreateAssessmentForm({ onClose }: { onClose: () => void }) {
 
       <div style={{ marginBottom: 12 }}>
         <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#4A6480", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>
-          Title
+          {t("exams.title")}
         </label>
         <input
           className="ce-input"
           value={form.title}
           onChange={(e) => setForm({ ...form, title: e.target.value })}
-          placeholder="Assessment title..."
+          placeholder={t("exams.assessmentTitle")}
           autoFocus
         />
       </div>
@@ -462,20 +463,20 @@ function CreateAssessmentForm({ onClose }: { onClose: () => void }) {
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, marginBottom: 16 }}>
         <div>
           <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#4A6480", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>
-            Type
+            {t("exams.type")}
           </label>
           <select
             className="ce-input"
             value={form.assessment_type}
             onChange={(e) => setForm({ ...form, assessment_type: e.target.value as "QUIZ" | "EXAM" })}
           >
-            <option value="QUIZ">Quiz</option>
-            <option value="EXAM">Exam</option>
+            <option value="QUIZ">{t("exams.quiz")}</option>
+            <option value="EXAM">{t("exams.exam")}</option>
           </select>
         </div>
         <div>
           <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#4A6480", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>
-            Time Limit (min)
+            {t("exams.timeLimitMin")}
           </label>
           <input
             className="ce-input"
@@ -483,27 +484,27 @@ function CreateAssessmentForm({ onClose }: { onClose: () => void }) {
             min="1"
             value={form.time_limit}
             onChange={(e) => setForm({ ...form, time_limit: e.target.value })}
-            placeholder="No limit"
+            placeholder={t("exams.noLimit")}
           />
         </div>
         <div>
           <label style={{ display: "block", fontSize: 11, fontWeight: 600, color: "#4A6480", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 6 }}>
-            Description
+            {t("exams.description")}
           </label>
           <input
             className="ce-input"
             value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })}
-            placeholder="Optional..."
+            placeholder={t("exams.optional")}
           />
         </div>
       </div>
 
       <div style={{ display: "flex", gap: 8 }}>
         <button className="btn-primary" onClick={handleCreate} disabled={!form.module || !form.title.trim()}>
-          <Plus size={13} /> Create Assessment
+          <Plus size={13} /> {t("exams.createAssessment")}
         </button>
-        <button className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button className="btn-secondary" onClick={onClose}>{t("exams.cancel")}</button>
       </div>
     </div>
   );
@@ -542,7 +543,7 @@ export function ExamsPage() {
 
   return (
     <div>
-      <TopBar title="Exams & Quizzes" subtitle="Create and manage assessments across all courses" />
+      <TopBar title={t("exams.examsQuizzes")} subtitle={t("exams.createAndManageAssessmentsAcross")} />
       <div style={{ padding: "28px" }}>
 
         {/* Header */}
@@ -550,19 +551,19 @@ export function ExamsPage() {
           <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
             {/* Type filter */}
             <div style={{ display: "flex", borderRadius: 10, border: "1px solid #1A2E48", overflow: "hidden" }}>
-              {(["", "EXAM", "QUIZ"] as const).map((t) => (
+              {(["", "EXAM", "QUIZ"] as const).map((ty) => (
                 <button
-                  key={t}
-                  onClick={() => setTypeFilter(t)}
+                  key={ty}
+                  onClick={() => setTypeFilter(ty)}
                   style={{
                     padding: "7px 14px", fontSize: 12, fontWeight: 600, border: "none",
                     cursor: "pointer", fontFamily: "'Alexandria', sans-serif",
-                    background: typeFilter === t ? "linear-gradient(135deg, #1A5FA0, #0E3D75)" : "transparent",
-                    color: typeFilter === t ? "white" : "#4A6480",
+                    background: typeFilter === ty ? "linear-gradient(135deg, #1A5FA0, #0E3D75)" : "transparent",
+                    color: typeFilter === ty ? "white" : "#4A6480",
                     transition: "all 0.2s",
                   }}
                 >
-                  {t || "All"}
+                  {ty ? t(`exams.kind.${ty}`) : t("exams.all")}
                 </button>
               ))}
             </div>
@@ -574,16 +575,16 @@ export function ExamsPage() {
               onChange={(e) => setCourseFilter(Number(e.target.value) || "")}
               style={{ minWidth: 180 }}
             >
-              <option value="">All courses</option>
+              <option value="">{t("exams.allCourses")}</option>
               {courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
             </select>
 
-            <span style={{ fontSize: 12, color: "#4A6480" }}>{data?.count ?? 0} assessments</span>
+            <span style={{ fontSize: 12, color: "#4A6480" }}>{data?.count ?? 0} {t("exams.assessments")}</span>
           </div>
 
           {can("courses.add_assessment") && (
             <button className="btn-primary" onClick={() => setShowCreate(true)}>
-              <Plus size={14} /> New Assessment
+              <Plus size={14} /> {t("exams.newAssessment")}
             </button>
           )}
         </div>
@@ -593,11 +594,11 @@ export function ExamsPage() {
 
         {/* Assessment list */}
         {isLoading ? (
-          <div style={{ textAlign: "center", padding: "60px", color: "#4A6480" }}>Loading assessments...</div>
+          <div style={{ textAlign: "center", padding: "60px", color: "#4A6480" }}>{t("exams.loadingAssessments")}</div>
         ) : assessments.length === 0 ? (
           <div className="ce-card" style={{ textAlign: "center", padding: "60px 20px", color: "#4A6480" }}>
             <FileText size={36} style={{ margin: "0 auto 12px", opacity: 0.25, display: "block" }} />
-            <p style={{ fontSize: 14 }}>No assessments found. Create your first one.</p>
+            <p style={{ fontSize: 14 }}>{t("exams.noAssessmentsFoundCreateYour")}</p>
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -639,7 +640,7 @@ export function ExamsPage() {
                   </span>
                 )}
                 <span style={{ fontSize: 11, color: "#4A6480", whiteSpace: "nowrap" }}>
-                  {a.question_count ?? 0} questions
+                  {a.question_count ?? 0} {t("exams.questions")}
                 </span>
                 <span className={`badge ${a.assessment_type === "EXAM" ? "badge-red" : "badge-blue"}`}>
                   {a.assessment_type}
@@ -655,7 +656,7 @@ export function ExamsPage() {
                     style={{ padding: "6px 12px", fontSize: 11 }}
                     onClick={() => setSelectedAssessment(a)}
                   >
-                    <HelpCircle size={12} /> Questions
+                    <HelpCircle size={12} /> {t("exams.questions2")}
                   </button>
                   {can("courses.change_assessment") && <button
                     style={{ padding: "6px", borderRadius: 6, border: "none", background: "transparent", color: "#4A6480", cursor: "pointer" }}
@@ -666,7 +667,7 @@ export function ExamsPage() {
                   </button>}
                   {can("courses.delete_assessment") && <button
                     style={{ padding: "6px", borderRadius: 6, border: "none", background: "transparent", color: "#4A6480", cursor: "pointer" }}
-                    onClick={async () => { if (await confirm({ title: `Delete “${a.title}”?`, tone: "danger", confirmLabel: "Delete" })) deleteAssessment(a.id); }}
+                    onClick={async () => { if (await confirm({ title: `Delete “${a.title}”?`, tone: "danger", confirmLabel: t("exams.delete") })) deleteAssessment(a.id); }}
                   >
                     <Trash2 size={14} />
                   </button>}
@@ -675,7 +676,7 @@ export function ExamsPage() {
             ))}
             {data && (
               <div className="ce-card" style={{ overflow: "hidden" }}>
-                <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="assessments" />
+                <Pager page={data.page ?? page} total={data.count} onChange={setPage} label={t("exams.assessments")} />
               </div>
             )}
           </div>

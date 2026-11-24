@@ -28,6 +28,7 @@ import { useGetEducationSystemsQuery } from "@/services/settingsApi";
 import type { CourseModule, Lecture, Document, Assessment, Question, QuestionChoice } from "@/types";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/lib/confirm";
+import { t } from "@/i18n";
 
 /* ─── Helpers ──────────────────────────────────────────────────────────── */
 
@@ -94,7 +95,7 @@ function InlineEdit({
   return (
     <button
       onClick={() => { setDraft(value); setEditing(true); }}
-      className={cn("text-left hover:text-[#3A8DE8] transition-colors cursor-text group/edit flex items-center gap-1.5", className)}
+      className={cn("text-start hover:text-[#3A8DE8] transition-colors cursor-text group/edit flex items-center gap-1.5", className)}
     >
       {value || (placeholder && <span className="text-[#2E5080] italic">{placeholder}</span>)}
       <Pencil className="w-3 h-3 opacity-0 group-hover/edit:opacity-50 shrink-0" />
@@ -129,7 +130,7 @@ function ModuleNode({
   }, [isAddingHere]);
 
   return (
-    <div style={{ marginLeft: depth * 16 }}>
+    <div style={{ marginInlineStart: depth * 16 }}>
       <div
         className={cn(
           "group flex items-center gap-1.5 rounded-lg px-2 py-1.5 cursor-pointer transition-all",
@@ -161,14 +162,14 @@ function ModuleNode({
         {/* Hover actions */}
         <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" onClick={(e) => e.stopPropagation()}>
           <button
-            title="Add sub-module"
+            title={t("courseEditor.addSubModule")}
             onClick={() => onAdd(node.id)}
             className="w-5 h-5 rounded flex items-center justify-center hover:bg-[#1A5FA0]/30 text-[#3A8DE8]"
           >
             <Plus className="w-3 h-3" />
           </button>
           <button
-            title="Delete module"
+            title={t("courseEditor.deleteModule")}
             onClick={() => onDelete(node.id)}
             className="w-5 h-5 rounded flex items-center justify-center hover:bg-red-500/20 text-red-400"
           >
@@ -195,7 +196,7 @@ function ModuleNode({
             />
           ))}
           {isAddingHere && (
-            <div style={{ marginLeft: 12 }}>
+            <div style={{ marginInlineStart: 12 }}>
               <AddModuleForm courseId={courseId} parentId={node.id} onDone={onDoneAdding} />
             </div>
           )}
@@ -289,7 +290,7 @@ function AddLectureForm({ moduleId, order, onDone }: { moduleId: number; order: 
   return (
     <div className="rounded-xl border border-[#1A5FA0]/30 bg-[#0A1422] p-4 space-y-3">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-[#3A8DE8]">New Lecture</span>
+        <span className="text-xs font-semibold text-[#3A8DE8]">{t("courseEditor.newLecture")}</span>
         {/* Mode toggle */}
         <div className="flex rounded-lg border border-[#1C2E4A] overflow-hidden text-xs">
           <button
@@ -302,22 +303,22 @@ function AddLectureForm({ moduleId, order, onDone }: { moduleId: number; order: 
             onClick={() => setMode("file")}
             className={cn("px-3 py-1 flex items-center gap-1.5 font-medium transition-colors", mode === "file" ? "bg-[#162540] text-[#E8EEF8]" : "text-[#445A7A] hover:text-[#7A90B5]")}
           >
-            <Upload className="w-3 h-3" /> Upload
+            <Upload className="w-3 h-3" /> {t("courseEditor.upload")}
           </button>
         </div>
       </div>
 
       <Input
-        label="Title"
-        placeholder="Lecture title..."
+        label={t("courseEditor.title")}
+        placeholder={t("courseEditor.lectureTitle")}
         value={form.title}
         onChange={(e) => setForm({ ...form, title: e.target.value })}
         autoFocus
       />
 
       <Textarea
-        label="Description (optional)"
-        placeholder="What does this lecture cover?"
+        label={t("courseEditor.descriptionOptional")}
+        placeholder={t("courseEditor.whatDoesThisLectureCover")}
         value={form.description}
         onChange={(e) => setForm({ ...form, description: e.target.value })}
         rows={2}
@@ -325,14 +326,14 @@ function AddLectureForm({ moduleId, order, onDone }: { moduleId: number; order: 
 
       {mode === "url" ? (
         <Input
-          label="Video URL"
+          label={t("courseEditor.videoUrl")}
           placeholder="https://youtube.com/watch?v=... or direct link"
           value={form.video_url}
           onChange={(e) => setForm({ ...form, video_url: e.target.value })}
         />
       ) : (
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide">Video File</label>
+          <label className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide">{t("courseEditor.videoFile")}</label>
           <div
             onClick={() => fileRef.current?.click()}
             className={cn(
@@ -351,8 +352,8 @@ function AddLectureForm({ moduleId, order, onDone }: { moduleId: number; order: 
             ) : (
               <div className="text-xs text-[#445A7A] space-y-1">
                 <Upload className="w-6 h-6 mx-auto text-[#2E5080] mb-1" />
-                <p>Click to browse or drag & drop</p>
-                <p className="text-[#2E5080]">MP4, WebM, MOV supported</p>
+                <p>{t("courseEditor.clickToBrowseOrDrag")}</p>
+                <p className="text-[#2E5080]">{t("courseEditor.mp4WebmMovSupported")}</p>
               </div>
             )}
           </div>
@@ -368,18 +369,18 @@ function AddLectureForm({ moduleId, order, onDone }: { moduleId: number; order: 
 
       <div className="grid grid-cols-2 gap-3">
         <Input
-          label="Duration (seconds)"
+          label={t("courseEditor.durationSeconds")}
           type="number"
           min="1"
-          placeholder="Optional"
+          placeholder={t("courseEditor.optional")}
           value={form.duration}
           onChange={(e) => setForm({ ...form, duration: e.target.value })}
         />
         <div className="flex items-end gap-2">
           <Button className="flex-1" size="sm" onClick={submit} loading={submitting} disabled={!form.title.trim()}>
-            Add Lecture
+            {t("courseEditor.addLecture")}
           </Button>
-          <Button variant="ghost" size="sm" onClick={onDone}>Cancel</Button>
+          <Button variant="ghost" size="sm" onClick={onDone}>{t("courseEditor.cancel")}</Button>
         </div>
       </div>
     </div>
@@ -410,7 +411,7 @@ function LectureRow({ lecture, onUpdate, onDelete }: {
         <InlineEdit
           value={lecture.description || ""}
           onSave={(v) => onUpdate({ description: v })}
-          placeholder="Add description..."
+          placeholder={t("courseEditor.addDescription")}
           className="text-xs text-[#445A7A] mt-0.5"
           inputClassName="text-xs"
         />
@@ -500,9 +501,9 @@ function ChoiceItem({ choice, onUpdate, onDelete }: {
 
 const Q_TYPE_META: Record<string, { label: string; color: string }> = {
   MCQ: { label: "MCQ", color: "#3A8DE8" },
-  MULTI_SELECT: { label: "Multi", color: "#A78BFA" },
+  MULTI_SELECT: { label: t("courseEditor.multi"), color: "#A78BFA" },
   TRUE_FALSE: { label: "T/F", color: "#10B981" },
-  SHORT_ANSWER: { label: "Short", color: "#C99020" },
+  SHORT_ANSWER: { label: t("courseEditor.short"), color: "#C99020" },
 };
 
 function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, onMoveDown }: {
@@ -599,7 +600,7 @@ function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, on
                 onClick={() => onUpdate({ image: null })}
                 className="text-[10px] text-red-400/60 hover:text-red-400 transition-colors"
               >
-                Remove
+                {t("courseEditor.remove")}
               </button>
             )}
             <input ref={imgRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
@@ -608,13 +609,13 @@ function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, on
           {/* max_selections for MULTI_SELECT */}
           {question.question_type === "MULTI_SELECT" && (
             <div className="flex items-center gap-2">
-              <span className="text-[10px] text-[#445A7A] shrink-0">Max selections:</span>
+              <span className="text-[10px] text-[#445A7A] shrink-0">{t("courseEditor.maxSelections")}</span>
               <input
                 type="number"
                 min="2"
                 value={question.max_selections ?? ""}
                 onChange={(e) => onUpdate({ max_selections: e.target.value ? parseInt(e.target.value) : null })}
-                placeholder="No limit"
+                placeholder={t("courseEditor.noLimit")}
                 className="w-20 rounded bg-[#111F38] border border-[#1C2E4A] px-2 py-0.5 text-xs text-[#E8EEF8] focus:outline-none focus:border-[#2270CC]"
               />
             </div>
@@ -633,10 +634,10 @@ function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, on
               ))}
               {question.question_type === "TRUE_FALSE" && (question.choices?.length ?? 0) === 0 ? (
                 <Button size="sm" variant="ghost" className="text-xs h-7 mt-1" onClick={async () => {
-                  await createChoice({ question: question.id, text: "True", is_correct: true, order: 0 });
-                  await createChoice({ question: question.id, text: "False", is_correct: false, order: 1 });
+                  await createChoice({ question: question.id, text: t("courseEditor.true"), is_correct: true, order: 0 });
+                  await createChoice({ question: question.id, text: t("courseEditor.false"), is_correct: false, order: 1 });
                 }}>
-                  <Plus className="w-3 h-3" /> Auto-add True / False
+                  <Plus className="w-3 h-3" /> {t("courseEditor.autoAddTrueFalse")}
                 </Button>
               ) : (
                 <div className="flex gap-1.5 mt-1.5">
@@ -644,7 +645,7 @@ function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, on
                     value={addText}
                     onChange={(e) => setAddText(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && addChoice()}
-                    placeholder="Add choice..."
+                    placeholder={t("courseEditor.addChoice")}
                     className="flex-1 rounded bg-[#111F38] border border-[#1C2E4A] px-2 py-1 text-xs text-[#E8EEF8] placeholder:text-[#2E5080] focus:outline-none focus:border-[#2270CC]"
                   />
                   <button onClick={addChoice} className="px-2 rounded bg-[#1D5CA8]/25 hover:bg-[#1D5CA8]/45 text-[#3A8DE8] transition-colors">
@@ -655,7 +656,7 @@ function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, on
             </div>
           )}
           {!hasChoices && (
-            <p className="text-xs text-[#445A7A]">Students type a free-text response.</p>
+            <p className="text-xs text-[#445A7A]">{t("courseEditor.studentsTypeAFreeText")}</p>
           )}
         </div>
       )}
@@ -706,7 +707,7 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
     <div className="flex flex-col h-full">
       <div className="flex items-center gap-3 px-6 py-4 border-b border-[#1C2E4A] shrink-0">
         <Button variant="ghost" size="sm" onClick={onBack}>
-          <ChevronRight className="w-3.5 h-3.5 rotate-180" /> Back
+          <ChevronRight className="w-3.5 h-3.5 rotate-180" /> {t("courseEditor.back")}
         </Button>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-0.5">
@@ -718,12 +719,12 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
                 <Clock className="w-3 h-3" /> {assessment.time_limit}m
               </span>
             )}
-            <span className="text-xs text-[#445A7A]">{questions.length} questions</span>
+            <span className="text-xs text-[#445A7A]">{questions.length} {t("courseEditor.questions")}</span>
           </div>
           <p className="text-sm font-semibold text-[#E8EEF8] truncate">{assessment.title}</p>
         </div>
         <Button size="sm" onClick={() => setShowAdd(true)}>
-          <Plus className="w-3.5 h-3.5" /> Add Question
+          <Plus className="w-3.5 h-3.5" /> {t("courseEditor.addQuestion")}
         </Button>
       </div>
 
@@ -731,10 +732,10 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
         <div className="space-y-2">
           {showAdd && (
             <div className="rounded-xl border border-[#1A5FA0]/30 bg-[#1A5FA0]/5 p-4 space-y-3 mb-3">
-              <span className="text-xs font-semibold text-[#3A8DE8]">New Question</span>
+              <span className="text-xs font-semibold text-[#3A8DE8]">{t("courseEditor.newQuestion")}</span>
               <Textarea
-                label="Question text"
-                placeholder="Enter the question..."
+                label={t("courseEditor.questionText")}
+                placeholder={t("courseEditor.enterTheQuestion")}
                 value={qForm.text}
                 onChange={(e) => setQForm({ ...qForm, text: e.target.value })}
                 rows={2}
@@ -742,42 +743,42 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
               />
               <div className="flex gap-2 items-end flex-wrap">
                 <Select
-                  label="Type"
+                  label={t("courseEditor.type")}
                   value={qForm.question_type}
                   onChange={(e) => setQForm({ ...qForm, question_type: e.target.value as Question["question_type"] })}
                 >
-                  <option value="MCQ">Multiple Choice (MCQ)</option>
-                  <option value="MULTI_SELECT">Multi-Select</option>
-                  <option value="TRUE_FALSE">True / False</option>
-                  <option value="SHORT_ANSWER">Short Answer</option>
+                  <option value="MCQ">{t("courseEditor.multipleChoiceMcq")}</option>
+                  <option value="MULTI_SELECT">{t("courseEditor.multiSelect")}</option>
+                  <option value="TRUE_FALSE">{t("courseEditor.trueFalse")}</option>
+                  <option value="SHORT_ANSWER">{t("courseEditor.shortAnswer")}</option>
                 </Select>
                 {qForm.question_type === "MULTI_SELECT" && (
                   <Input
-                    label="Max selections"
+                    label={t("courseEditor.maxSelections2")}
                     type="number"
                     min="2"
-                    placeholder="No limit"
+                    placeholder={t("courseEditor.noLimit")}
                     value={qForm.max_selections}
                     onChange={(e) => setQForm({ ...qForm, max_selections: e.target.value })}
                     className="w-28"
                   />
                 )}
-                <Button size="sm" onClick={handleAdd} disabled={!qForm.text.trim()}>Add</Button>
-                <Button size="sm" variant="ghost" onClick={() => setShowAdd(false)}>Cancel</Button>
+                <Button size="sm" onClick={handleAdd} disabled={!qForm.text.trim()}>{t("courseEditor.add")}</Button>
+                <Button size="sm" variant="ghost" onClick={() => setShowAdd(false)}>{t("courseEditor.cancel")}</Button>
               </div>
             </div>
           )}
 
           {isLoading ? (
-            <div className="text-center py-8 text-xs text-[#445A7A]">Loading questions...</div>
+            <div className="text-center py-8 text-xs text-[#445A7A]">{t("courseEditor.loadingQuestions")}</div>
           ) : questions.length === 0 && !showAdd ? (
             <div
               className="flex flex-col items-center justify-center py-14 rounded-xl border-2 border-dashed border-[#1C2E4A] cursor-pointer hover:border-[#2A4570] transition-colors"
               onClick={() => setShowAdd(true)}
             >
               <HelpCircle className="w-8 h-8 text-[#2E5080] mb-3" />
-              <p className="text-sm font-medium text-[#445A7A]">No questions yet</p>
-              <p className="text-xs text-[#2E5080] mt-1">Click to add the first question</p>
+              <p className="text-sm font-medium text-[#445A7A]">{t("courseEditor.noQuestionsYet")}</p>
+              <p className="text-xs text-[#2E5080] mt-1">{t("courseEditor.clickToAddTheFirst")}</p>
             </div>
           ) : questions.map((q, i) => (
             <QuestionItem
@@ -786,7 +787,7 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
               index={i}
               total={questions.length}
               onUpdate={(data) => updateQuestion({ id: q.id, ...data })}
-              onDelete={async () => { if (await confirm({ title: "Delete this question and all its choices?", tone: "danger", confirmLabel: "Delete" })) deleteQuestion(q.id); }}
+              onDelete={async () => { if (await confirm({ title: t("courseEditor.deleteThisQuestionAndAll"), tone: "danger", confirmLabel: t("courseEditor.delete") })) deleteQuestion(q.id); }}
               onMoveUp={() => moveQuestion(i, i - 1)}
               onMoveDown={() => moveQuestion(i, i + 1)}
             />
@@ -880,7 +881,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
         <div
           className="w-16 h-16 rounded-lg border border-[#1C2E4A] overflow-hidden flex-shrink-0 cursor-pointer group/img relative"
           onClick={() => moduleImgRef.current?.click()}
-          title="Click to upload module image"
+          title={t("courseEditor.clickToUploadModuleImage")}
         >
           {module.image ? (
             <img src={module.image} alt="" className="w-full h-full object-cover" />
@@ -904,12 +905,12 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
           <InlineEdit
             value={module.description || ""}
             onSave={(v) => updateModule({ id: moduleId, description: v })}
-            placeholder="Add module description..."
+            placeholder={t("courseEditor.addModuleDescription")}
             className="text-xs text-[#445A7A] mt-0.5"
             inputClassName="text-xs"
           />
           <p className="text-[10px] text-[#2E5080] mt-1">
-            {lectures.length} lectures · {documents.length} docs · {assessments.length} assessments
+            {lectures.length} {t("courseEditor.lectures")}{" "}{documents.length} {t("courseEditor.docs")}{" "}{assessments.length} {t("courseEditor.assessments")}
           </p>
         </div>
         <div className="flex items-center gap-3 shrink-0">
@@ -925,7 +926,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
           <Button
             variant="ghost" size="icon"
             className="hover:text-red-400 hover:bg-red-500/10"
-            onClick={async () => { if (await confirm({ title: "Delete this module and all its content?", tone: "danger", confirmLabel: "Delete" })) deleteModule(moduleId); }}
+            onClick={async () => { if (await confirm({ title: t("courseEditor.deleteThisModuleAndAll"), tone: "danger", confirmLabel: t("courseEditor.delete") })) deleteModule(moduleId); }}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </Button>
@@ -939,27 +940,27 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
             <TabsList>
               <TabsTrigger value="lectures">
                 <Video className="w-3 h-3" />
-                Lectures
+                {t("courseEditor.lectures2")}
                 {lectures.length > 0 && (
-                  <span className="ml-1 bg-[#1A5FA0]/30 text-[#3A8DE8] rounded-full px-1.5 py-px text-[10px] font-bold">
+                  <span className="ms-1 bg-[#1A5FA0]/30 text-[#3A8DE8] rounded-full px-1.5 py-px text-[10px] font-bold">
                     {lectures.length}
                   </span>
                 )}
               </TabsTrigger>
               <TabsTrigger value="documents">
                 <FileText className="w-3 h-3" />
-                Documents
+                {t("courseEditor.documents")}
                 {documents.length > 0 && (
-                  <span className="ml-1 bg-[#C99020]/20 text-[#E8BB38] rounded-full px-1.5 py-px text-[10px] font-bold">
+                  <span className="ms-1 bg-[#C99020]/20 text-[#E8BB38] rounded-full px-1.5 py-px text-[10px] font-bold">
                     {documents.length}
                   </span>
                 )}
               </TabsTrigger>
               <TabsTrigger value="assessments">
                 <HelpCircle className="w-3 h-3" />
-                Assessments
+                {t("courseEditor.assessments2")}
                 {assessments.length > 0 && (
-                  <span className="ml-1 bg-emerald-500/15 text-emerald-400 rounded-full px-1.5 py-px text-[10px] font-bold">
+                  <span className="ms-1 bg-emerald-500/15 text-emerald-400 rounded-full px-1.5 py-px text-[10px] font-bold">
                     {assessments.length}
                   </span>
                 )}
@@ -975,13 +976,13 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
               </span>
               {!showAddLecture && (
                 <Button size="sm" onClick={() => setShowAddLecture(true)}>
-                  <Plus className="w-3.5 h-3.5" /> Add Lecture
+                  <Plus className="w-3.5 h-3.5" /> {t("courseEditor.addLecture")}
                 </Button>
               )}
             </div>
 
             <ScrollArea className="flex-1">
-              <div className="space-y-1.5 pr-2">
+              <div className="space-y-1.5 pe-2">
                 {showAddLecture && (
                   <AddLectureForm
                     moduleId={moduleId}
@@ -995,8 +996,8 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                     className="flex flex-col items-center justify-center py-14 rounded-xl border-2 border-dashed border-[#1C2E4A] hover:border-[#2A4570] cursor-pointer transition-colors group"
                   >
                     <Video className="w-8 h-8 text-[#2E5080] mb-3 group-hover:text-[#3A8DE8] transition-colors" />
-                    <p className="text-sm font-medium text-[#445A7A]">No lectures yet</p>
-                    <p className="text-xs text-[#2E5080] mt-1">Click to add the first lecture</p>
+                    <p className="text-sm font-medium text-[#445A7A]">{t("courseEditor.noLecturesYet")}</p>
+                    <p className="text-xs text-[#2E5080] mt-1">{t("courseEditor.clickToAddTheFirst2")}</p>
                   </div>
                 ) : lectures.map((l) => (
                   <LectureRow
@@ -1018,7 +1019,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                   {documents.length > 0 ? `${documents.length} document${documents.length !== 1 ? "s" : ""}` : "No documents yet"}
                 </span>
                 <Button size="sm" onClick={() => docFileRef.current?.click()}>
-                  <Upload className="w-3.5 h-3.5" /> Upload PDF
+                  <Upload className="w-3.5 h-3.5" /> {t("courseEditor.uploadPdf")}
                 </Button>
                 <input
                   ref={docFileRef}
@@ -1031,21 +1032,21 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
               <input
                 value={docDescription}
                 onChange={(e) => setDocDescription(e.target.value)}
-                placeholder="Description for next upload (optional)..."
+                placeholder={t("courseEditor.descriptionForNextUploadOptional")}
                 className="w-full rounded-lg bg-[#111F38] border border-[#1C2E4A] px-2.5 py-1.5 text-xs text-[#E8EEF8] placeholder:text-[#445A7A] focus:outline-none focus:ring-1 focus:ring-[#2270CC]"
               />
             </div>
 
             <ScrollArea className="flex-1">
-              <div className="space-y-1.5 pr-2">
+              <div className="space-y-1.5 pe-2">
                 {documents.length === 0 ? (
                   <div
                     onClick={() => docFileRef.current?.click()}
                     className="flex flex-col items-center justify-center py-14 rounded-xl border-2 border-dashed border-[#1C2E4A] hover:border-[#2A4570] cursor-pointer transition-colors group"
                   >
                     <FileText className="w-8 h-8 text-[#2E5080] mb-3 group-hover:text-[#C99020] transition-colors" />
-                    <p className="text-sm font-medium text-[#445A7A]">No documents yet</p>
-                    <p className="text-xs text-[#2E5080] mt-1">Click to upload PDF, Word, or PowerPoint</p>
+                    <p className="text-sm font-medium text-[#445A7A]">{t("courseEditor.noDocumentsYet")}</p>
+                    <p className="text-xs text-[#2E5080] mt-1">{t("courseEditor.clickToUploadPdfWord")}</p>
                   </div>
                 ) : documents.map((doc: Document) => (
                   <div key={doc.id} className="group flex items-center gap-3 py-2.5 px-3 rounded-lg hover:bg-[#0F1E34] transition-colors">
@@ -1059,7 +1060,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                       )}
                       {doc.file && (
                         <a href={doc.file} target="_blank" rel="noopener noreferrer" className="text-xs text-[#3A8DE8] hover:underline mt-0.5 block">
-                          Open file ↗
+                          {t("courseEditor.openFile")}
                         </a>
                       )}
                     </div>
@@ -1083,52 +1084,52 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                 {assessments.length > 0 ? `${assessments.length} assessment${assessments.length !== 1 ? "s" : ""}` : "No assessments yet"}
               </span>
               <Button size="sm" onClick={() => setShowAddAssessment(true)}>
-                <Plus className="w-3.5 h-3.5" /> Add Assessment
+                <Plus className="w-3.5 h-3.5" /> {t("courseEditor.addAssessment")}
               </Button>
             </div>
 
             <ScrollArea className="flex-1">
-              <div className="space-y-1.5 pr-2">
+              <div className="space-y-1.5 pe-2">
                 {showAddAssessment && (
                   <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 space-y-3 mb-2">
-                    <span className="text-xs font-semibold text-emerald-400">New Assessment</span>
+                    <span className="text-xs font-semibold text-emerald-400">{t("courseEditor.newAssessment")}</span>
                     <Input
-                      label="Title"
-                      placeholder="Assessment title..."
+                      label={t("courseEditor.title")}
+                      placeholder={t("courseEditor.assessmentTitle")}
                       value={assessmentForm.title}
                       onChange={(e) => setAssessmentForm({ ...assessmentForm, title: e.target.value })}
                       autoFocus
                     />
                     <Textarea
-                      label="Description (optional)"
-                      placeholder="Instructions or overview for students..."
+                      label={t("courseEditor.descriptionOptional")}
+                      placeholder={t("courseEditor.instructionsOrOverviewForStudents")}
                       value={assessmentForm.description}
                       onChange={(e) => setAssessmentForm({ ...assessmentForm, description: e.target.value })}
                       rows={2}
                     />
                     <div className="grid grid-cols-2 gap-3">
                       <Select
-                        label="Type"
+                        label={t("courseEditor.type")}
                         value={assessmentForm.assessment_type}
                         onChange={(e) => setAssessmentForm({ ...assessmentForm, assessment_type: e.target.value as "QUIZ" | "EXAM" })}
                       >
-                        <option value="QUIZ">Quiz</option>
-                        <option value="EXAM">Exam</option>
+                        <option value="QUIZ">{t("courseEditor.quiz")}</option>
+                        <option value="EXAM">{t("courseEditor.exam")}</option>
                       </Select>
                       <Input
-                        label="Time Limit (min)"
+                        label={t("courseEditor.timeLimitMin")}
                         type="number"
                         min="1"
-                        placeholder="No limit"
+                        placeholder={t("courseEditor.noLimit")}
                         value={assessmentForm.time_limit}
                         onChange={(e) => setAssessmentForm({ ...assessmentForm, time_limit: e.target.value })}
                       />
                     </div>
                     <div className="flex gap-2">
                       <Button size="sm" onClick={handleAddAssessment} disabled={!assessmentForm.title.trim()}>
-                        Create
+                        {t("courseEditor.create")}
                       </Button>
-                      <Button variant="ghost" size="sm" onClick={() => setShowAddAssessment(false)}>Cancel</Button>
+                      <Button variant="ghost" size="sm" onClick={() => setShowAddAssessment(false)}>{t("courseEditor.cancel")}</Button>
                     </div>
                   </div>
                 )}
@@ -1136,8 +1137,8 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                 {assessments.length === 0 && !showAddAssessment ? (
                   <div className="flex flex-col items-center justify-center py-14 rounded-xl border-2 border-dashed border-[#1C2E4A] hover:border-[#2A4570] transition-colors">
                     <HelpCircle className="w-8 h-8 text-[#2E5080] mb-3" />
-                    <p className="text-sm font-medium text-[#445A7A]">No assessments yet</p>
-                    <p className="text-xs text-[#2E5080] mt-1">Add quizzes and exams to this module</p>
+                    <p className="text-sm font-medium text-[#445A7A]">{t("courseEditor.noAssessmentsYet")}</p>
+                    <p className="text-xs text-[#2E5080] mt-1">{t("courseEditor.addQuizzesAndExamsTo")}</p>
                   </div>
                 ) : assessments.map((a: Assessment) => (
                   <div key={a.id} className="group flex items-start gap-3 py-2.5 px-3 rounded-lg hover:bg-[#0F1E34] transition-colors">
@@ -1158,7 +1159,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                       <InlineEdit
                         value={a.description || ""}
                         onSave={(v) => updateAssessment({ id: a.id, description: v })}
-                        placeholder="Add description..."
+                        placeholder={t("courseEditor.addDescription")}
                         className="text-xs text-[#445A7A] mt-0.5"
                         inputClassName="text-xs"
                       />
@@ -1171,7 +1172,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                             <Clock className="w-2.5 h-2.5" /> {a.time_limit}m
                           </span>
                         )}
-                        <span className="text-[10px] text-[#445A7A]">{a.question_count ?? 0} questions</span>
+                        <span className="text-[10px] text-[#445A7A]">{a.question_count ?? 0} {t("courseEditor.questions")}</span>
                       </div>
                     </div>
                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
@@ -1180,12 +1181,12 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                         className="text-xs"
                         onClick={() => setQuestionAssessment(a)}
                       >
-                        Edit Questions
+                        {t("courseEditor.editQuestions")}
                       </Button>
                       <Button
                         variant="ghost" size="icon"
                         className="hover:text-red-400 hover:bg-red-500/10"
-                        onClick={async () => { if (await confirm({ title: `Delete “${a.title}”?`, tone: "danger", confirmLabel: "Delete" })) deleteAssessment(a.id); }}
+                        onClick={async () => { if (await confirm({ title: `Delete “${a.title}”?`, tone: "danger", confirmLabel: t("courseEditor.delete") })) deleteAssessment(a.id); }}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </Button>
@@ -1256,13 +1257,13 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
 
   return (
     <div className="p-8 max-w-2xl">
-      <h2 className="text-base font-semibold text-[#E8EEF8] mb-1">Course Overview</h2>
-      <p className="text-xs text-[#445A7A] mb-6">Edit the course details. Select a module from the sidebar to manage its content.</p>
+      <h2 className="text-base font-semibold text-[#E8EEF8] mb-1">{t("courseEditor.courseOverview")}</h2>
+      <p className="text-xs text-[#445A7A] mb-6">{t("courseEditor.editTheCourseDetailsSelect")}</p>
 
       <div className="space-y-5">
         {/* Thumbnail */}
         <div>
-          <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-2">Course Thumbnail</p>
+          <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-2">{t("courseEditor.courseThumbnail")}</p>
           <div className="flex items-start gap-4">
             <div
               className="w-32 h-20 rounded-xl border border-[#1C2E4A] overflow-hidden cursor-pointer group/thumb relative flex-shrink-0"
@@ -1273,7 +1274,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
               ) : (
                 <div className="w-full h-full bg-[#1A5FA0]/10 flex flex-col items-center justify-center gap-1">
                   <Image className="w-6 h-6 text-[#2E5080]" />
-                  <span className="text-[10px] text-[#2E5080]">No image</span>
+                  <span className="text-[10px] text-[#2E5080]">{t("courseEditor.noImage")}</span>
                 </div>
               )}
               <div className="absolute inset-0 bg-black/50 opacity-0 group-hover/thumb:opacity-100 transition-opacity flex items-center justify-center">
@@ -1281,8 +1282,8 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
               </div>
             </div>
             <div className="text-xs text-[#445A7A] space-y-1 pt-1">
-              <p>Click the thumbnail to upload an image.</p>
-              <p className="text-[#2E5080]">Recommended: 16:9, at least 800×450px. JPG or PNG.</p>
+              <p>{t("courseEditor.clickTheThumbnailToUpload")}</p>
+              <p className="text-[#2E5080]">{t("courseEditor.recommended169AtLeast")}</p>
               <Button size="sm" variant="outline" onClick={() => thumbRef.current?.click()}>
                 <Upload className="w-3 h-3" /> {thumbSrc ? "Replace" : "Upload"}
               </Button>
@@ -1294,8 +1295,8 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
         <Separator />
 
         <Textarea
-          label="Description"
-          placeholder="What will students learn in this course? Describe the topics, level, and outcomes..."
+          label={t("courseEditor.description")}
+          placeholder={t("courseEditor.whatWillStudentsLearnIn")}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           rows={5}
@@ -1303,7 +1304,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
 
         <div className="flex items-center gap-3">
           <Button size="sm" onClick={saveDescription} disabled={description === course.description}>
-            {saved ? <><Check className="w-3.5 h-3.5" /> Saved</> : <><Save className="w-3.5 h-3.5" /> Save Changes</>}
+            {saved ? <><Check className="w-3.5 h-3.5" /> {t("courseEditor.saved")}</> : <><Save className="w-3.5 h-3.5" /> {t("courseEditor.saveChanges")}</>}
           </Button>
         </div>
 
@@ -1311,10 +1312,10 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
 
         {/* Pricing */}
         <div>
-          <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-2">Pricing</p>
+          <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-2">{t("courseEditor.pricing")}</p>
           <div className="flex items-end gap-3">
             <div className="w-48">
-              <Label className="text-xs text-[#7A90B5] mb-1 block">Price (EGP)</Label>
+              <Label className="text-xs text-[#7A90B5] mb-1 block">{t("courseEditor.priceEgp")}</Label>
               <div className="relative">
                 <Input
                   type="number"
@@ -1331,14 +1332,14 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
               onClick={savePrice}
               disabled={String(Math.max(0, Number(price) || 0)) === String(course.price ?? "0")}
             >
-              {priceSaved ? <><Check className="w-3.5 h-3.5" /> Saved</> : <><Save className="w-3.5 h-3.5" /> Save Price</>}
+              {priceSaved ? <><Check className="w-3.5 h-3.5" /> {t("courseEditor.saved")}</> : <><Save className="w-3.5 h-3.5" /> {t("courseEditor.savePrice")}</>}
             </Button>
             <Badge variant={Number(price) > 0 ? "success" : "outline"} className="mb-1.5">
               {Number(price) > 0 ? "Paid course" : "Free — open to all"}
             </Badge>
           </div>
           <p className="text-[11px] text-[#445A7A] mt-2">
-            Set to <span className="text-[#7A90B5]">0</span> to make the course free and instantly accessible. A paid course stays locked until the student's order is approved.
+            {t("courseEditor.setTo")}{" "}<span className="text-[#7A90B5]">0</span> {t("courseEditor.toMakeTheCourseFree")}
           </p>
         </div>
 
@@ -1346,12 +1347,12 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
 
         {/* Availability / target audience */}
         <div>
-          <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-2">Availability</p>
+          <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-2">{t("courseEditor.availability")}</p>
 
           <div className="flex items-center justify-between rounded-xl border border-[#1C2E4A] bg-[#0A1422] px-4 py-3">
             <div>
-              <p className="text-sm text-[#E8EEF8] font-medium">Available to all education systems</p>
-              <p className="text-xs text-[#445A7A] mt-0.5">Show this course to every student regardless of their system.</p>
+              <p className="text-sm text-[#E8EEF8] font-medium">{t("courseEditor.availableToAllEducationSystems")}</p>
+              <p className="text-xs text-[#445A7A] mt-0.5">{t("courseEditor.showThisCourseToEvery")}</p>
             </div>
             <Switch
               checked={course.is_for_all_systems}
@@ -1361,7 +1362,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
 
           {!course.is_for_all_systems && (
             <div className="mt-3">
-              <p className="text-xs text-[#7A90B5] mb-2">Or pick which education systems can see it:</p>
+              <p className="text-xs text-[#7A90B5] mb-2">{t("courseEditor.orPickWhichEducationSystems")}</p>
               <div className="flex flex-wrap gap-2">
                 {eduSystems.map((es) => {
                   const on = (course.education_systems ?? []).includes(es.id);
@@ -1383,7 +1384,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
               </div>
               {(course.education_systems ?? []).length === 0 && (
                 <p className="text-[11px] text-amber-400 mt-2">
-                  ⚠ This course is not visible to any student yet — enable "all systems" or pick at least one.
+                  {t("courseEditor.thisCourseIsNotVisible")}
                 </p>
               )}
             </div>
@@ -1393,12 +1394,12 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
         <Separator />
 
         <div className="rounded-xl border border-[#1C2E4A] bg-[#0A1422] p-4">
-          <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-3">Course Stats</p>
+          <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-3">{t("courseEditor.courseStats")}</p>
           <div className="grid grid-cols-3 gap-4">
             {[
-              { label: "Modules", value: course.module_count ?? 0 },
-              { label: "Status", value: course.is_active ? "Active" : "Hidden" },
-              { label: "Created", value: new Date(course.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) },
+              { label: t("courseEditor.modules"), value: course.module_count ?? 0 },
+              { label: t("courseEditor.status"), value: course.is_active ? "Active" : "Hidden" },
+              { label: t("courseEditor.created"), value: new Date(course.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) },
             ].map(({ label, value }) => (
               <div key={label}>
                 <p className="text-[10px] text-[#445A7A] uppercase tracking-wide mb-1">{label}</p>
@@ -1411,9 +1412,9 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
         <div className="rounded-xl border border-amber-500/15 bg-amber-500/5 p-4 flex gap-3">
           <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
           <div>
-            <p className="text-xs font-semibold text-amber-400 mb-1">Getting Started</p>
+            <p className="text-xs font-semibold text-amber-400 mb-1">{t("courseEditor.gettingStarted")}</p>
             <p className="text-xs text-[#7A90B5] leading-relaxed">
-              Add modules from the left sidebar to structure your course. Each module can contain lectures, PDF documents, and assessments (quizzes/exams).
+              {t("courseEditor.addModulesFromTheLeft")}
             </p>
           </div>
         </div>
@@ -1453,7 +1454,7 @@ export function CourseEditorPage() {
   if (courseLoading) {
     return (
       <div className="flex items-center justify-center h-full min-h-64">
-        <div className="text-sm text-[#445A7A]">Loading course...</div>
+        <div className="text-sm text-[#445A7A]">{t("courseEditor.loadingCourse")}</div>
       </div>
     );
   }
@@ -1461,9 +1462,9 @@ export function CourseEditorPage() {
   if (!course) {
     return (
       <div className="flex flex-col items-center justify-center h-full min-h-64 gap-4">
-        <p className="text-sm text-[#7A90B5]">Course not found.</p>
+        <p className="text-sm text-[#7A90B5]">{t("courseEditor.courseNotFound")}</p>
         <Button variant="ghost" size="sm" onClick={() => navigate("/courses")}>
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to Courses
+          <ArrowLeft className="w-3.5 h-3.5" /> {t("courseEditor.backToCourses")}
         </Button>
       </div>
     );
@@ -1475,7 +1476,7 @@ export function CourseEditorPage() {
       <div className="flex items-center gap-3 px-6 py-3 border-b border-[#1C2E4A] bg-[#0B1524] shrink-0 z-10">
         <Button variant="ghost" size="sm" onClick={() => navigate("/courses")} className="shrink-0">
           <ArrowLeft className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Courses</span>
+          <span className="hidden sm:inline">{t("courseEditor.courses")}</span>
         </Button>
 
         <Separator orientation="vertical" className="h-5" />
@@ -1489,7 +1490,7 @@ export function CourseEditorPage() {
           />
         </div>
 
-        {titleSaving && <span className="text-xs text-[#445A7A] shrink-0">Saving...</span>}
+        {titleSaving && <span className="text-xs text-[#445A7A] shrink-0">{t("courseEditor.saving")}</span>}
 
         {/* Active toggle */}
         <div className="flex items-center gap-2 shrink-0">
@@ -1513,10 +1514,10 @@ export function CourseEditorPage() {
         {/* ── Left sidebar: module tree ── */}
         <div className="w-64 shrink-0 border-r border-[#1C2E4A] bg-[#0A1422] flex flex-col overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-[#1C2E4A]">
-            <span className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide">Modules</span>
+            <span className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide">{t("courseEditor.modules")}</span>
             <Button
               variant="ghost" size="icon"
-              title="Add root module"
+              title={t("courseEditor.addRootModule")}
               onClick={() => setAddingModule({ parentId: null })}
             >
               <Plus className="w-3.5 h-3.5" />
@@ -1538,9 +1539,9 @@ export function CourseEditorPage() {
                 onClick={() => setAddingModule({ parentId: null })}
               >
                 <FolderOpen className="w-7 h-7 text-[#2E5080] mb-2 group-hover:text-[#3A8DE8] transition-colors" />
-                <p className="text-xs text-[#445A7A]">No modules</p>
+                <p className="text-xs text-[#445A7A]">{t("courseEditor.noModules")}</p>
                 <p className="text-[11px] text-[#2E5080] mt-0.5 group-hover:text-[#3A8DE8] transition-colors">
-                  Click + to add one
+                  {t("courseEditor.clickToAddOne")}
                 </p>
               </div>
             ) : tree.map((node) => (
@@ -1552,7 +1553,7 @@ export function CourseEditorPage() {
                 onSelect={setSelectedModuleId}
                 onAdd={(parentId) => setAddingModule({ parentId })}
                 onDelete={async (id) => {
-                  if (await confirm({ title: "Delete this module and all its content?", tone: "danger", confirmLabel: "Delete" })) {
+                  if (await confirm({ title: t("courseEditor.deleteThisModuleAndAll"), tone: "danger", confirmLabel: t("courseEditor.delete") })) {
                     deleteModule(id);
                     if (selectedModuleId === id) setSelectedModuleId(null);
                   }
@@ -1573,7 +1574,7 @@ export function CourseEditorPage() {
               className="w-full"
               onClick={() => setAddingModule({ parentId: null })}
             >
-              <Plus className="w-3.5 h-3.5" /> Add Module
+              <Plus className="w-3.5 h-3.5" /> {t("courseEditor.addModule")}
             </Button>
           </div>
         </div>

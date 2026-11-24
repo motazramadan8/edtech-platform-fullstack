@@ -9,6 +9,7 @@ import {
   useRemoveAssessmentQuestionMutation, useReorderAssessmentQuestionsMutation, useUpdateAssessmentQuestionMutation,
 } from "@/services/libraryApi";
 import { QuestionEditor } from "@/pages/questions/QuestionBankPage";
+import { t } from "@/i18n";
 
 export function AssessmentEditorPage() {
   const id = Number(useParams().assessmentId);
@@ -32,38 +33,38 @@ export function AssessmentEditorPage() {
 
   return (
     <div>
-      <TopBar title={data ? `Assessment — ${data.title}` : "Assessment"} subtitle="Questions, marks and order" />
+      <TopBar title={data ? `Assessment — ${data.title}` : "Assessment"} subtitle={t("assessmentEditor.questionsMarksAndOrder")} />
       <div style={{ padding: 28 }}>
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-          <Link to="/library" className="btn-secondary">← Library</Link>
+          <Link to="/library" className="btn-secondary">{t("assessmentEditor.library")}</Link>
         </div>
         <ErrorBox message={error} />
-        {isLoading && <Empty>Loading…</Empty>}
-        {isError && <ErrorBox message="Assessment not found or access denied." />}
+        {isLoading && <Empty>{t("assessmentEditor.loading")}</Empty>}
+        {isError && <ErrorBox message={t("assessmentEditor.assessmentNotFoundOrAccess")} />}
         {data && (
           <Panel
             title={`${links.length} questions · total ${data.total_marks} marks · ${data.time_limit ? `${data.time_limit} min` : "no time limit"}`}
             actions={<>
-              <button className="btn-secondary" onClick={() => setCreating(true)}><Plus size={13} /> New question</button>
-              <button className="btn-primary" onClick={() => setPicking(true)}><Plus size={13} /> Add from bank</button>
+              <button className="btn-secondary" onClick={() => setCreating(true)}><Plus size={13} /> {t("assessmentEditor.newQuestion")}</button>
+              <button className="btn-primary" onClick={() => setPicking(true)}><Plus size={13} /> {t("assessmentEditor.addFromBank")}</button>
             </>}
           >
-            {data.attempt_count > 0 && <p style={{ fontSize: 12, color: "#FCD34D", marginBottom: 10 }}>{data.attempt_count} attempts exist. Changes apply to new attempts only; recorded results are never re-graded.</p>}
-            {links.length === 0 && <Empty>No questions yet.</Empty>}
+            {data.attempt_count > 0 && <p style={{ fontSize: 12, color: "#FCD34D", marginBottom: 10 }}>{data.attempt_count} {t("assessmentEditor.attemptsExistChangesApplyTo")}</p>}
+            {links.length === 0 && <Empty>{t("assessmentEditor.noQuestionsYet")}</Empty>}
             {links.map((l, i) => (
               <div key={l.id} className="ce-row" style={{ display: "flex", gap: 8, alignItems: "center", padding: "10px 6px" }}>
                 <span style={{ width: 24, color: "var(--text-500)", fontSize: 12 }}>{i + 1}.</span>
                 <span style={{ flex: 1, fontSize: 13 }}>{l.question_text}</span>
-                {l.issues.length > 0 && <span className="badge badge-red" title={l.issues.join(" ")}>needs fixing</span>}
+                {l.issues.length > 0 && <span className="badge badge-red" title={l.issues.join(" ")}>{t("assessmentEditor.needsFixing")}</span>}
                 <span className="badge badge-blue">{l.question_type}</span>
                 <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12 }}>
-                  marks
+                  {t("assessmentEditor.marks")}
                   <input className="ce-input" type="number" min="0.01" step="0.5" defaultValue={l.marks} style={{ width: 80, padding: "4px 8px" }}
                     onBlur={(e) => e.target.value !== l.marks && wrap(updateLink({ id: l.id, marks: e.target.value }))} />
                 </label>
-                <button className="btn-secondary" disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label="Up"><ArrowUp size={12} /></button>
-                <button className="btn-secondary" disabled={i === links.length - 1} onClick={() => swap(i, i + 1)} aria-label="Down"><ArrowDown size={12} /></button>
-                <button className="btn-danger" onClick={() => wrap(removeLink(l.id))} aria-label="Remove from assessment" title="Remove from this assessment (stays in the bank)"><Trash2 size={12} /></button>
+                <button className="btn-secondary" disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label={t("assessmentEditor.up")}><ArrowUp size={12} /></button>
+                <button className="btn-secondary" disabled={i === links.length - 1} onClick={() => swap(i, i + 1)} aria-label={t("assessmentEditor.down")}><ArrowDown size={12} /></button>
+                <button className="btn-danger" onClick={() => wrap(removeLink(l.id))} aria-label={t("assessmentEditor.removeFromAssessment")} title={t("assessmentEditor.removeFromThisAssessmentStays")}><Trash2 size={12} /></button>
               </div>
             ))}
           </Panel>
@@ -83,18 +84,18 @@ function BankPicker({ assessmentId, onClose }: { assessmentId: number; onClose: 
   const { data, isFetching } = useListQuestionsQuery({ search, exclude_assessment: assessmentId, is_active: "true" });
   const [add] = useAddAssessmentQuestionMutation();
   return (
-    <Modal title="Add questions from the bank" onClose={onClose}>
+    <Modal title={t("assessmentEditor.addQuestionsFromTheBank")} onClose={onClose}>
       <ErrorBox message={error} />
-      <input className="ce-input" placeholder="Search…" value={search} onChange={(e) => setSearch(e.target.value)} style={{ marginBottom: 10 }} />
-      {isFetching && <Empty>Searching…</Empty>}
-      {data?.results.length === 0 && <Empty>No more questions to add.</Empty>}
+      <input className="ce-input" placeholder={t("assessmentEditor.search")} value={search} onChange={(e) => setSearch(e.target.value)} style={{ marginBottom: 10 }} />
+      {isFetching && <Empty>{t("assessmentEditor.searching")}</Empty>}
+      {data?.results.length === 0 && <Empty>{t("assessmentEditor.noMoreQuestionsToAdd")}</Empty>}
       {data?.results.map((q) => (
         <div key={q.id} className="ce-row" style={{ display: "flex", gap: 8, alignItems: "center", padding: "8px 4px" }}>
           <span style={{ flex: 1, fontSize: 13 }}>{q.text}</span>
           <span className="badge badge-blue">{q.question_type}</span>
-          <input className="ce-input" type="number" min="0.01" step="0.5" placeholder={q.default_marks} value={marks[q.id] ?? ""} style={{ width: 80, padding: "4px 8px" }} onChange={(e) => setMarks({ ...marks, [q.id]: e.target.value })} aria-label="Marks" />
+          <input className="ce-input" type="number" min="0.01" step="0.5" placeholder={q.default_marks} value={marks[q.id] ?? ""} style={{ width: 80, padding: "4px 8px" }} onChange={(e) => setMarks({ ...marks, [q.id]: e.target.value })} aria-label={t("assessmentEditor.marks2")} />
           <button className="btn-primary" disabled={q.issues.length > 0} title={q.issues.join(" ")}
-            onClick={() => add({ assessment: assessmentId, question: q.id, marks: marks[q.id] || undefined }).unwrap().catch((e) => setError(apiErrorMessage(e)))}>Add</button>
+            onClick={() => add({ assessment: assessmentId, question: q.id, marks: marks[q.id] || undefined }).unwrap().catch((e) => setError(apiErrorMessage(e)))}>{t("assessmentEditor.add")}</button>
         </div>
       ))}
     </Modal>

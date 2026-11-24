@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Lock, Search } from "lucide-react";
 import type { CatalogApp, CatalogPermission } from "@/services/staffApi";
+import { t } from "@/i18n";
 
 const ACTIONS = ["view", "add", "change", "delete"] as const;
 const ACTION_LABEL: Record<(typeof ACTIONS)[number], string> = { view: "View", add: "Add", change: "Edit", delete: "Delete" };
@@ -27,7 +28,7 @@ export function PermissionMatrix({ catalog, value, onChange, inherited = new Set
       .map((a) => ({
         ...a,
         models: a.models.filter((m) =>
-          [a.label, m.label, m.label_en, ...m.permissions.map((p) => p.name)].some((t) => t.toLowerCase().includes(q))),
+          [a.label, m.label, m.label_en, ...m.permissions.map((p) => p.name)].some((s) => s.toLowerCase().includes(q))),
       }))
       .filter((a) => a.models.length);
   }, [catalog, query]);
@@ -61,11 +62,11 @@ export function PermissionMatrix({ catalog, value, onChange, inherited = new Set
   return (
     <div>
       <div style={{ position: "relative", marginBottom: 10 }}>
-        <Search size={13} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--text-500)" }} />
-        <input className="ce-input" style={{ paddingLeft: 34 }} placeholder="Filter permissions (e.g. courses, orders, publish)…"
-          value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Filter permissions" />
+        <Search size={13} style={{ position: "absolute", insetInlineStart: 12, top: "50%", transform: "translateY(-50%)", color: "var(--text-500)" }} />
+        <input className="ce-input" style={{ paddingInlineStart: 34 }} placeholder={t("permissionMatrix.filterPermissionsEGCourses")}
+          value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("permissionMatrix.filterPermissions")} />
       </div>
-      {filtered.length === 0 && <p style={{ fontSize: 12, color: "var(--text-500)", padding: 12 }}>No permission matches “{query}”.</p>}
+      {filtered.length === 0 && <p style={{ fontSize: 12, color: "var(--text-500)", padding: 12 }}>{t("permissionMatrix.noPermissionMatches")}{query}”.</p>}
       <div style={{ display: "grid", gap: 10 }}>
         {filtered.map((app) => {
           const appCodes = app.models.flatMap((m) => m.permissions.map((p) => p.code));
@@ -80,7 +81,7 @@ export function PermissionMatrix({ catalog, value, onChange, inherited = new Set
                 </button>
                 <span style={{ fontSize: 11, color: "var(--text-500)" }}>{count}/{appCodes.length}</span>
                 {!readOnly && (
-                  <button type="button" className="btn-secondary" style={{ marginLeft: "auto", padding: "3px 10px", fontSize: 11 }}
+                  <button type="button" className="btn-secondary" style={{ marginInlineStart: "auto", padding: "3px 10px", fontSize: 11 }}
                     onClick={() => set(appCodes, !allOn(appCodes))}>
                     {allOn(appCodes) ? "Clear section" : "Select all"}
                   </button>
@@ -91,9 +92,9 @@ export function PermissionMatrix({ catalog, value, onChange, inherited = new Set
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
                     <thead>
                       <tr>
-                        <th style={{ ...th, textAlign: "start" }}>Resource</th>
+                        <th style={{ ...th, textAlign: "start" }}>{t("permissionMatrix.resource")}</th>
                         {ACTIONS.map((a) => <th key={a} style={th}>{ACTION_LABEL[a]}</th>)}
-                        <th style={{ ...th, textAlign: "start" }}>Special</th>
+                        <th style={{ ...th, textAlign: "start" }}>{t("permissionMatrix.special")}</th>
                         {!readOnly && <th style={th} />}
                       </tr>
                     </thead>

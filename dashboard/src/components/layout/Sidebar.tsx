@@ -5,22 +5,24 @@ import {
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { logout } from "@/services/authSlice";
 import { endSession } from "@/lib/session";
+import { LanguageToggle } from "@/components/LanguageToggle";
 import { BRAND } from "@client/brand";
 import { usePermissions } from "@/lib/permissions";
 import type { Area } from "@/lib/access";
+import { t } from "@/i18n";
 
 const nav: { to: string; icon: typeof LayoutDashboard; label: string; area: Area }[] = [
-  { to: "/",          icon: LayoutDashboard, label: "Overview",            area: "overview"     },
-  { to: "/courses",   icon: BookOpen,         label: "Courses",             area: "courses"      },
-  { to: "/library",   icon: Library,          label: "Content Library",     area: "library"      },
-  { to: "/question-bank", icon: ListChecks,   label: "Question Bank",       area: "questionBank" },
-  { to: "/exams",     icon: FileText,         label: "Exams & Quizzes",     area: "exams"        },
-  { to: "/students",  icon: GraduationCap,    label: "Students",            area: "students"     },
-  { to: "/orders",    icon: Receipt,          label: "Orders & Sales",      area: "orders"       },
-  { to: "/staff",     icon: Users,            label: "Staff & Permissions", area: "staff"        },
-  { to: "/reports",   icon: BarChart3,        label: "Reports",             area: "reports"      },
+  { to: "/",          icon: LayoutDashboard, label: t("sidebar.overview"),            area: "overview"     },
+  { to: "/courses",   icon: BookOpen,         label: t("sidebar.courses"),             area: "courses"      },
+  { to: "/library",   icon: Library,          label: t("sidebar.contentLibrary"),     area: "library"      },
+  { to: "/question-bank", icon: ListChecks,   label: t("sidebar.questionBank"),       area: "questionBank" },
+  { to: "/exams",     icon: FileText,         label: t("sidebar.examsQuizzes"),     area: "exams"        },
+  { to: "/students",  icon: GraduationCap,    label: t("sidebar.students"),            area: "students"     },
+  { to: "/orders",    icon: Receipt,          label: t("sidebar.ordersSales"),      area: "orders"       },
+  { to: "/staff",     icon: Users,            label: t("sidebar.staffPermissions"), area: "staff"        },
+  { to: "/reports",   icon: BarChart3,        label: t("sidebar.reports"),             area: "reports"      },
   // { to: "/behavior",  icon: Activity,         label: "Behavior Tracking", area: "behavior" },
-  { to: "/settings",  icon: Settings,         label: "Settings",            area: "settings"     },
+  { to: "/settings",  icon: Settings,         label: t("sidebar.settings"),            area: "settings"     },
 ];
 
 export function Sidebar() {
@@ -36,9 +38,9 @@ export function Sidebar() {
 
   return (
     <aside style={{
-      position: "fixed", left: 0, top: 0, width: 220, height: "100vh",
+      position: "fixed", insetInlineStart: 0, top: 0, width: 220, height: "100vh",
       background: "linear-gradient(180deg, #0A1422 0%, #0C1728 100%)",
-      borderRight: "1px solid #1A2E48",
+      borderInlineEnd: "1px solid #1A2E48",
       display: "flex", flexDirection: "column", zIndex: 30,
     }}>
       {/* Logo */}
@@ -62,7 +64,7 @@ export function Sidebar() {
             </svg>
             {/* Gold dot */}
             <div style={{
-              position: "absolute", top: -3, right: -3,
+              position: "absolute", top: -3, insetInlineEnd: -3,
               width: 8, height: 8, borderRadius: "50%",
               background: "#C99020", border: "2px solid #0A1422"
             }} />
@@ -76,7 +78,7 @@ export function Sidebar() {
               {BRAND.name.primary} {BRAND.name.accent}
             </div>
             <div style={{ fontSize: 10, color: "#4A6480", marginTop: 2, letterSpacing: 0.5 }}>
-              Admin Dashboard
+              {t("sidebar.adminDashboard")}
             </div>
           </div>
         </div>
@@ -91,7 +93,7 @@ export function Sidebar() {
       {/* Navigation */}
       <nav style={{ flex: 1, overflowY: "auto", padding: "12px 10px" }}>
         <div style={{ fontSize: 10, fontWeight: 600, color: "#2E5080", letterSpacing: 1, padding: "6px 10px 8px", textTransform: "uppercase" }}>
-          Navigation
+          {t("sidebar.navigation")}
         </div>
         {nav.filter((item) => canArea(item.area)).map(({ to, icon: Icon, label }) => (
           <NavLink
@@ -125,23 +127,24 @@ export function Sidebar() {
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: "#EDF2FA", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {user?.phone_number ?? "Staff"}
+              {user?.phone_number ?? t("sidebar.staff")}
             </div>
             <div style={{ fontSize: 10, color: "#4A6480" }}>
-              {me?.is_superuser ? "Superuser" : me?.roles.join(", ") || "Staff"}
+              {me?.is_superuser ? t("sidebar.superuser") : me?.roles.join(t("common.listSeparator")) || t("sidebar.staff")}
             </div>
           </div>
         </div>
 
+        <div style={{ marginBottom: 6 }}><LanguageToggle compact /></div>
         <button
           onClick={handleLogout}
           className="nav-item"
-          style={{ width: "100%", border: "none", background: "none", textAlign: "left" }}
+          style={{ width: "100%", border: "none", background: "none", textAlign: "start" }}
           onMouseEnter={(e) => { e.currentTarget.style.color = "#FCA5A5"; e.currentTarget.style.background = "rgba(239,68,68,0.08)"; }}
           onMouseLeave={(e) => { e.currentTarget.style.color = ""; e.currentTarget.style.background = ""; }}
         >
           <LogOut size={14} />
-          <span>Sign out</span>
+          <span>{t("sidebar.signOut")}</span>
         </button>
       </div>
     </aside>

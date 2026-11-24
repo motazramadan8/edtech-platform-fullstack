@@ -21,6 +21,7 @@ import { apiErrorMessage } from "@/services/libraryApi";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
+import { t } from "@/i18n";
 
 /** Explains why a course with enrolled students can't be deleted (server returns 409 with the count). */
 function blockedMessage(count: number) {
@@ -69,7 +70,7 @@ function DeleteCourseDialog({ course, open, onClose }: { course: Course; open: b
           </div>
         ) : (
           <p className="text-sm text-[#7A90B5] mt-1 mb-6">
-            This will permanently delete the course and all its modules, lectures, and assessments. This action cannot be undone.
+            {t("courses.thisWillPermanentlyDeleteThe")}
           </p>
         )}
         <div className="flex gap-3 justify-end">
@@ -77,11 +78,11 @@ function DeleteCourseDialog({ course, open, onClose }: { course: Course; open: b
           {blocked ? (
             course.is_active && (
               <Button variant="secondary" size="sm" onClick={onHide} loading={hiding}>
-                <EyeOff className="w-3.5 h-3.5" /> Hide course instead
+                <EyeOff className="w-3.5 h-3.5" /> {t("courses.hideCourseInstead")}
               </Button>
             )
           ) : (
-            <Button variant="danger" size="sm" onClick={onDelete} loading={deleting}>Delete</Button>
+            <Button variant="danger" size="sm" onClick={onDelete} loading={deleting}>{t("courses.delete")}</Button>
           )}
         </div>
       </DialogContent>
@@ -113,26 +114,26 @@ function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => vo
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent title="New Course">
+      <DialogContent title={t("courses.newCourse")}>
         <div className="flex flex-col gap-4 mt-2">
           <Input
-            label="Course Title"
-            placeholder="e.g. Grammar Essentials"
+            label={t("courses.courseTitle")}
+            placeholder={t("courses.eGGrammarEssentials")}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleCreate()}
             autoFocus
           />
           <Textarea
-            label="Description"
-            placeholder="Brief description of what students will learn..."
+            label={t("courses.description")}
+            placeholder={t("courses.briefDescriptionOfWhatStudents")}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
           />
           <div>
             <Input
-              label="Price (EGP)"
+              label={t("courses.priceEgp")}
               type="number"
               min={0}
               step="0.01"
@@ -145,9 +146,9 @@ function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => vo
             </p>
           </div>
           <div className="flex gap-3 justify-end pt-2">
-            <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
+            <Button variant="ghost" size="sm" onClick={onClose}>{t("courses.cancel")}</Button>
             <Button size="sm" onClick={handleCreate} loading={isLoading} disabled={!title.trim() || priceInvalid}>
-              <Plus className="w-3.5 h-3.5" /> Create & Open
+              <Plus className="w-3.5 h-3.5" /> {t("courses.createOpen")}
             </Button>
           </div>
         </div>
@@ -193,7 +194,7 @@ function CourseCard({ course }: { course: Course }) {
               {course.description ? (
                 <p className="text-xs text-[#7A90B5] mt-1 line-clamp-2 leading-relaxed">{course.description}</p>
               ) : (
-                <p className="text-xs text-[#445A7A] mt-1 italic">No description</p>
+                <p className="text-xs text-[#445A7A] mt-1 italic">{t("courses.noDescription")}</p>
               )}
               <div className="flex items-center gap-3 mt-3">
                 <Badge variant={course.is_active ? "success" : "outline"}>
@@ -206,7 +207,7 @@ function CourseCard({ course }: { course: Course }) {
                   {(course.module_count ?? 0) > 0 ? `${course.module_count} modules` : "No modules"}
                 </span>
                 {(course.enrollment_count ?? 0) > 0 && (
-                  <span className="text-xs text-[#7A90B5]">{course.enrollment_count} enrolled</span>
+                  <span className="text-xs text-[#7A90B5]">{course.enrollment_count} {t("courses.enrolled")}</span>
                 )}
               </div>
             </div>
@@ -224,7 +225,7 @@ function CourseCard({ course }: { course: Course }) {
               <Button
                 variant="ghost"
                 size="icon"
-                title="Edit course"
+                title={t("courses.editCourse")}
                 onClick={() => navigate(`/courses/${course.id}`)}
               >
                 <Pencil className="w-3.5 h-3.5" />
@@ -261,30 +262,30 @@ export function CoursesPage() {
 
   return (
     <div>
-      <TopBar title="Courses" subtitle="Manage course content and structure" />
+      <TopBar title={t("courses.courses")} subtitle={t("courses.manageCourseContentAndStructure")} />
       <div className="p-7">
 
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
           <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#445A7A]" />
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#445A7A]" />
             <input
-              className="w-full rounded-lg bg-[#111F38] border border-[#2A4570] pl-9 pr-3 py-2.5 text-sm text-[#E8EEF8] placeholder:text-[#445A7A] focus:outline-none focus:ring-2 focus:ring-[#1D5CA8]/60 focus:border-[#2270CC] transition-all"
-              placeholder="Search courses..."
+              className="w-full rounded-lg bg-[#111F38] border border-[#2A4570] ps-9 pe-3 py-2.5 text-sm text-[#E8EEF8] placeholder:text-[#445A7A] focus:outline-none focus:ring-2 focus:ring-[#1D5CA8]/60 focus:border-[#2270CC] transition-all"
+              placeholder={t("courses.searchCourses")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-[#445A7A] ml-1">
-            <span>{data?.count ?? 0} courses</span>
+          <div className="flex items-center gap-2 text-xs text-[#445A7A] ms-1">
+            <span>{data?.count ?? 0} {t("courses.courses2")}</span>
             <span className="text-[#1C2E4A]">·</span>
-            <span>{activeCount} active</span>
+            <span>{activeCount} {t("courses.active")}</span>
           </div>
 
           {canAdd && (
-            <Button className="ml-auto" onClick={() => setShowCreate(true)}>
-              <Plus className="w-4 h-4" /> New Course
+            <Button className="ms-auto" onClick={() => setShowCreate(true)}>
+              <Plus className="w-4 h-4" /> {t("courses.newCourse")}
             </Button>
           )}
         </div>
@@ -322,7 +323,7 @@ export function CoursesPage() {
             </div>
             {!search && canAdd && (
               <Button size="sm" onClick={() => setShowCreate(true)}>
-                <Plus className="w-3.5 h-3.5" /> Create First Course
+                <Plus className="w-3.5 h-3.5" /> {t("courses.createFirstCourse")}
               </Button>
             )}
           </div>
@@ -335,7 +336,7 @@ export function CoursesPage() {
         )}
         {data && !isLoading && filtered.length > 0 && (
           <div className="mt-4 rounded-xl border border-[#1C2E4A] bg-[#0C1628] overflow-hidden">
-            <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="courses" />
+            <Pager page={data.page ?? page} total={data.count} onChange={setPage} label={t("courses.courses2")} />
           </div>
         )}
       </div>

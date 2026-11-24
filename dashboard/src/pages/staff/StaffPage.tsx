@@ -20,6 +20,7 @@ import {
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 import { normalizePhone, validateStaffField, type StaffField } from "@/lib/staffValidation";
+import { t } from "@/i18n";
 
 const ROLE_INFO: Record<string, string> = {
   Administrator: "Everything except managing staff accounts.",
@@ -59,19 +60,19 @@ export function StaffPage() {
   const { data: me } = useStaffMeQuery();
   return (
     <div>
-      <TopBar title="Staff & permissions" subtitle="Staff accounts, roles and fine-grained permissions — no Django admin needed" />
+      <TopBar title={t("staff.staffPermissions")} subtitle={t("staff.staffAccountsRolesAndFine")} />
       <div style={{ padding: 28 }}>
         <div role="tablist" style={{ display: "flex", gap: 6, marginBottom: 18 }}>
           <button role="tab" aria-selected={tab === "users"} className={tab === "users" ? "btn-primary" : "btn-secondary"} onClick={() => setTab("users")}>
-            <Users size={13} /> Staff users
+            <Users size={13} /> {t("staff.staffUsers")}
           </button>
           <button role="tab" aria-selected={tab === "roles"} className={tab === "roles" ? "btn-primary" : "btn-secondary"} onClick={() => setTab("roles")}>
-            <ShieldCheck size={13} /> Roles & permissions
+            <ShieldCheck size={13} /> {t("staff.rolesPermissions")}
           </button>
         </div>
         {me && !me.can_manage_staff && (
           <div style={{ display: "flex", gap: 10, padding: "10px 14px", borderRadius: 10, marginBottom: 16, background: "rgba(26,95,160,0.08)", border: "1px solid rgba(26,95,160,0.2)", fontSize: 12, color: "var(--text-300)" }}>
-            <ShieldAlert size={14} style={{ color: "#3A8FE0", flexShrink: 0 }} /> You can view staff and roles. Only superusers (or staff with “Can manage staff accounts”) can change them.
+            <ShieldAlert size={14} style={{ color: "#3A8FE0", flexShrink: 0 }} /> {t("staff.youCanViewStaffAnd")}
           </div>
         )}
         {tab === "users" ? <UsersTab /> : <RolesTab />}
@@ -115,15 +116,15 @@ function UsersTab() {
   }
 
   async function onLogout(s: StaffMember) {
-    if (!(await confirm({ title: `Sign ${s.full_name || s.phone_number} out of every device?`, message: "They will need to log in again.", confirmLabel: "Sign out everywhere" }))) return;
+    if (!(await confirm({ title: `Sign ${s.full_name || s.phone_number} out of every device?`, message: t("staff.theyWillNeedToLog"), confirmLabel: t("staff.signOutEverywhere") }))) return;
     run(logoutAll(s.id).unwrap(), "Signed out of all devices.");
   }
 
   async function onDelete(s: StaffMember) {
     if (!(await confirm({
       title: `Delete ${s.full_name || s.phone_number}?`,
-      message: "The account is removed permanently. Content they created stays (author shown as empty). Prefer “Disable” to keep history.",
-      tone: "danger", confirmLabel: "Delete account",
+      message: t("staff.theAccountIsRemovedPermanently"),
+      tone: "danger", confirmLabel: t("staff.deleteAccount"),
     }))) return;
     run(remove(s.id).unwrap());
   }
@@ -132,18 +133,18 @@ function UsersTab() {
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, flexWrap: "wrap" }}>
         <div style={{ position: "relative", flex: "1 1 260px", maxWidth: 340 }}>
-          <Search size={13} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--text-500)" }} />
-          <input className="ce-input" style={{ paddingLeft: 34 }} placeholder="Search name, phone or role…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Search size={13} style={{ position: "absolute", insetInlineStart: 12, top: "50%", transform: "translateY(-50%)", color: "var(--text-500)" }} />
+          <input className="ce-input" style={{ paddingInlineStart: 34 }} placeholder={t("staff.searchNamePhoneOrRole")} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <span style={{ fontSize: 12, color: "var(--text-500)" }}>{data?.count ?? 0} staff · {data?.superusers ?? 0} superusers</span>
-        {canManage && <button className="btn-primary" style={{ marginLeft: "auto" }} onClick={() => setEditing("new")}><Plus size={14} /> Add staff user</button>}
+        <span style={{ fontSize: 12, color: "var(--text-500)" }}>{data?.count ?? 0} {t("staff.staff")}{" "}{data?.superusers ?? 0} {t("staff.superusers")}</span>
+        {canManage && <button className="btn-primary" style={{ marginInlineStart: "auto" }} onClick={() => setEditing("new")}><Plus size={14} /> {t("staff.addStaffUser")}</button>}
       </div>
       <ErrorBox message={error} />
       {notice && <p role="status" style={{ fontSize: 12, color: "#34D399", marginBottom: 10 }}>{notice}</p>}
 
       <div className="ce-card" style={{ overflow: "hidden" }}>
-        {isLoading && <Empty>Loading staff…</Empty>}
-        {!isLoading && rows.length === 0 && <Empty>No staff users match.</Empty>}
+        {isLoading && <Empty>{t("staff.loadingStaff")}</Empty>}
+        {!isLoading && rows.length === 0 && <Empty>{t("staff.noStaffUsersMatch")}</Empty>}
         {rows.map((s) => (
           <div key={s.id} className="ce-row" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
             <div style={{ width: 38, height: 38, borderRadius: 10, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 14, fontWeight: 700, color: "white", background: s.is_superuser ? "linear-gradient(135deg, #C99020, #A07010)" : "linear-gradient(135deg, #1A5FA0, #0E3D75)" }}>
@@ -151,41 +152,41 @@ function UsersTab() {
             </div>
             <div style={{ flex: "1 1 200px", minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 600, color: "var(--text-100)" }}>
-                {s.full_name || <span style={{ color: "var(--text-500)", fontWeight: 400 }}>No name</span>}
-                {s.id === me?.id && <span className="badge badge-gold" style={{ marginInlineStart: 8 }}>You</span>}
+                {s.full_name || <span style={{ color: "var(--text-500)", fontWeight: 400 }}>{t("staff.noName")}</span>}
+                {s.id === me?.id && <span className="badge badge-gold" style={{ marginInlineStart: 8 }}>{t("staff.you")}</span>}
               </div>
-              <div style={{ fontSize: 11, color: "var(--text-500)", fontFamily: "monospace" }}>{s.phone_number} · last login {fmt(s.last_login)}</div>
+              <div style={{ fontSize: 11, color: "var(--text-500)", fontFamily: "monospace" }}>{s.phone_number} {t("staff.lastLogin")}{" "}{fmt(s.last_login)}</div>
             </div>
             <div style={{ display: "flex", gap: 4, flexWrap: "wrap", flex: "1 1 220px" }}>
               {s.is_superuser
-                ? <span className="badge badge-gold" style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><ShieldCheck size={10} /> Superuser — all permissions</span>
+                ? <span className="badge badge-gold" style={{ display: "inline-flex", gap: 4, alignItems: "center" }}><ShieldCheck size={10} /> {t("staff.superuserAllPermissions")}</span>
                 : s.roles.length
                   ? s.roles.map((r) => <span key={r} className="badge badge-blue">{r}</span>)
-                  : <span className="badge badge-dim">No role</span>}
-              {!s.is_superuser && s.direct_permissions.length > 0 && <span className="badge badge-dim" title={s.direct_permissions.join("\n")}>+{s.direct_permissions.length} extra</span>}
+                  : <span className="badge badge-dim">{t("staff.noRole")}</span>}
+              {!s.is_superuser && s.direct_permissions.length > 0 && <span className="badge badge-dim" title={s.direct_permissions.join("\n")}>+{s.direct_permissions.length} {t("staff.extra")}</span>}
             </div>
             <span className={`badge ${s.is_active ? "badge-green" : "badge-red"}`}>{s.is_active ? "Active" : "Disabled"}</span>
             <div style={{ display: "flex", gap: 6 }}>
               {manageable(s) && (
                 <>
-                  <button className="btn-secondary" title="Edit" aria-label="Edit" onClick={() => setEditing(s)}><Pencil size={12} /></button>
-                  <button className="btn-secondary" title="Set a new password" aria-label="Reset password" onClick={() => setResetFor(s)}><KeyRound size={12} /></button>
-                  <button className="btn-secondary" title="Sign out of every device" aria-label="Sign out everywhere" onClick={() => onLogout(s)}><LogOut size={12} /></button>
+                  <button className="btn-secondary" title={t("staff.edit")} aria-label={t("staff.edit")} onClick={() => setEditing(s)}><Pencil size={12} /></button>
+                  <button className="btn-secondary" title={t("staff.setANewPassword")} aria-label={t("staff.resetPassword")} onClick={() => setResetFor(s)}><KeyRound size={12} /></button>
+                  <button className="btn-secondary" title={t("staff.signOutOfEveryDevice")} aria-label={t("staff.signOutEverywhere")} onClick={() => onLogout(s)}><LogOut size={12} /></button>
                   <button className="btn-secondary" onClick={() => toggleActive(s)}>{s.is_active ? "Disable" : "Enable"}</button>
-                  <button className="btn-danger" title="Delete" aria-label="Delete" onClick={() => onDelete(s)}><Trash2 size={12} /></button>
+                  <button className="btn-danger" title={t("staff.delete")} aria-label={t("staff.delete")} onClick={() => onDelete(s)}><Trash2 size={12} /></button>
                 </>
               )}
               {s.id === me?.id && me?.is_superuser && (
-                <button className="btn-secondary" title="Edit your name / phone" onClick={() => setEditing(s)}><Pencil size={12} /> Edit me</button>
+                <button className="btn-secondary" title={t("staff.editYourNamePhone")} onClick={() => setEditing(s)}><Pencil size={12} /> {t("staff.editMe")}</button>
               )}
             </div>
           </div>
         ))}
-        {data && <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="staff users" />}
+        {data && <Pager page={data.page ?? page} total={data.count} onChange={setPage} label={t("staff.staffUsers2")} />}
       </div>
 
       {editing && <StaffEditor member={editing === "new" ? null : editing} isSelf={editing !== "new" && editing.id === me?.id} onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); setNotice(msg); }} />}
-      {resetFor && <ResetPasswordDialog member={resetFor} onClose={() => setResetFor(null)} onDone={() => { setResetFor(null); setNotice("Password changed — the user was signed out everywhere."); }} />}
+      {resetFor && <ResetPasswordDialog member={resetFor} onClose={() => setResetFor(null)} onDone={() => { setResetFor(null); setNotice(t("staff.passwordChangedTheUserWas")); }} />}
     </>
   );
 }
@@ -293,24 +294,24 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
       <div style={{ display: "grid", gap: 12 }}>
         {sectionTitle("Account")}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
-          <Field label="Full name"><input className="ce-input" value={fullName} onChange={(e) => changeName(e.target.value)} placeholder="e.g. Mona Ali" autoFocus aria-invalid={!!errors.full_name} />{err("full_name")}</Field>
-          <Field label="Phone number (login)"><input className="ce-input" dir="ltr" inputMode="tel" value={phone} onChange={(e) => changePhone(e.target.value)} onBlur={() => phone && revalidateOnBlur("phone_number", phone)} placeholder="01XXXXXXXXX" aria-invalid={!!errors.phone_number} />{err("phone_number")}</Field>
+          <Field label={t("staff.fullName")}><input className="ce-input" value={fullName} onChange={(e) => changeName(e.target.value)} placeholder={t("staff.eGMonaAli")} autoFocus aria-invalid={!!errors.full_name} />{err("full_name")}</Field>
+          <Field label={t("staff.phoneNumberLogin")}><input className="ce-input" dir="ltr" inputMode="tel" value={phone} onChange={(e) => changePhone(e.target.value)} onBlur={() => phone && revalidateOnBlur("phone_number", phone)} placeholder="01XXXXXXXXX" aria-invalid={!!errors.phone_number} />{err("phone_number")}</Field>
           {!member && (
-            <Field label="Password" group>
+            <Field label={t("staff.password")} group>
               {/* Same width as the other inputs: the show / generate / copy controls sit inside the field. */}
               <div style={{ position: "relative" }}>
                 <input className="ce-input" type={showPw ? "text" : "password"} value={password} onChange={(e) => changePassword(e.target.value)}
                   onBlur={() => password && revalidateOnBlur("password", password)}
-                  placeholder="Min 8 chars, not only digits" style={{ width: "100%", paddingRight: password ? 92 : 64 }} aria-label="Password" aria-invalid={!!errors.password} autoComplete="new-password" />
-                <div style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", display: "flex", gap: 2 }}>
+                  placeholder={t("staff.min8CharsNotOnly")} style={{ width: "100%", paddingInlineEnd: password ? 92 : 64 }} aria-label={t("staff.password")} aria-invalid={!!errors.password} autoComplete="new-password" />
+                <div style={{ position: "absolute", insetInlineEnd: 6, top: "50%", transform: "translateY(-50%)", display: "flex", gap: 2 }}>
                   <button type="button" className="ce-icon-btn" onClick={() => setShowPw(!showPw)} aria-label={showPw ? "Hide password" : "Show password"} title={showPw ? "Hide" : "Show"}>
                     {showPw ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>
-                  <button type="button" className="ce-icon-btn" title="Generate a strong password" aria-label="Generate a strong password" onClick={() => { changePassword(generatePassword()); setShowPw(true); }}>
+                  <button type="button" className="ce-icon-btn" title={t("staff.generateAStrongPassword")} aria-label={t("staff.generateAStrongPassword")} onClick={() => { changePassword(generatePassword()); setShowPw(true); }}>
                     <Wand2 size={14} />
                   </button>
                   {password && (
-                    <button type="button" className="ce-icon-btn" title="Copy" aria-label="Copy password" onClick={() => navigator.clipboard?.writeText(password)}>
+                    <button type="button" className="ce-icon-btn" title={t("staff.copy")} aria-label={t("staff.copyPassword")} onClick={() => navigator.clipboard?.writeText(password)}>
                       <Copy size={14} />
                     </button>
                   )}
@@ -322,17 +323,17 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
         </div>
 
         {isSelf ? (
-          <p style={{ fontSize: 12, color: "var(--text-500)" }}>You can change your own name and phone here. Your roles, permissions and status can only be changed by another superuser.</p>
+          <p style={{ fontSize: 12, color: "var(--text-500)" }}>{t("staff.youCanChangeYourOwn")}</p>
         ) : (
           <>
             <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
               <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-100)", cursor: "pointer" }}>
-                <input type="checkbox" checked={active} onChange={(e) => { setActive(e.target.checked); clearError("is_active"); }} style={{ accentColor: "#3A8FE0", width: 15, height: 15 }} /> Active (can log in)
+                <input type="checkbox" checked={active} onChange={(e) => { setActive(e.target.checked); clearError("is_active"); }} style={{ accentColor: "#3A8FE0", width: 15, height: 15 }} /> {t("staff.activeCanLogIn")}
               </label>
               {me?.is_superuser && (
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-100)", cursor: "pointer" }}>
                   <input type="checkbox" checked={superuser} onChange={(e) => { setSuperuser(e.target.checked); clearError("is_superuser", "roles", "permissions"); }} style={{ accentColor: "#C99020", width: 15, height: 15 }} />
-                  <span><b style={{ color: "#E8BB38" }}>Superuser</b> — every permission, including managing staff and roles</span>
+                  <span><b style={{ color: "#E8BB38" }}>{t("staff.superuser")}</b> {t("staff.everyPermissionIncludingManagingStaff")}</span>
                 </label>
               )}
             </div>
@@ -351,7 +352,7 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
                         <input type="checkbox" checked={on} disabled={!allowed} style={{ accentColor: "#3A8FE0", marginTop: 2 }}
                           onChange={() => { clearError("roles", "permissions"); setSelectedRoles((prev) => { const n = new Set(prev); if (n.has(r.name)) n.delete(r.name); else n.add(r.name); return n; }); }} />
                         <span style={{ minWidth: 0 }}>
-                          <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--text-100)" }}>{r.name}{!r.is_builtin && <span className="badge badge-dim" style={{ marginInlineStart: 6 }}>custom</span>}</span>
+                          <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--text-100)" }}>{r.name}{!r.is_builtin && <span className="badge badge-dim" style={{ marginInlineStart: 6 }}>{t("staff.custom")}</span>}</span>
                           <span style={{ display: "block", fontSize: 11, color: "var(--text-500)", marginTop: 2 }}>{ROLE_INFO[r.name] ?? `${r.permissions.length} permissions`}</span>
                         </span>
                       </label>
@@ -362,17 +363,17 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
 
                 <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
                   {sectionTitle("Extra permissions")}
-                  <span style={{ fontSize: 11, color: "var(--text-500)" }}>{effective.size} effective permissions ({viaRoles.size} from roles, {[...extra].filter((p) => !viaRoles.has(p)).length} extra)</span>
-                  <button type="button" className="btn-secondary" style={{ marginLeft: "auto", fontSize: 11 }} onClick={() => setShowExtra(!showExtra)}>
+                  <span style={{ fontSize: 11, color: "var(--text-500)" }}>{effective.size} {t("staff.effectivePermissions")}{viaRoles.size} {t("staff.fromRoles")}{" "}{[...extra].filter((p) => !viaRoles.has(p)).length} {t("staff.extra2")}</span>
+                  <button type="button" className="btn-secondary" style={{ marginInlineStart: "auto", fontSize: 11 }} onClick={() => setShowExtra(!showExtra)}>
                     {showExtra ? "Hide" : "Customize permissions"}
                   </button>
                 </div>
                 {showExtra && (
                   <>
-                    <p style={{ fontSize: 11, color: "var(--text-500)", marginTop: -4 }}>Locked boxes come from the selected roles. Tick extra boxes to grant individual permissions to this user only.</p>
+                    <p style={{ fontSize: 11, color: "var(--text-500)", marginTop: -4 }}>{t("staff.lockedBoxesComeFromThe")}</p>
                     <PermissionMatrix catalog={catalog} value={extra} onChange={(next) => {
                       const added = [...next].filter((p) => !extra.has(p));
-                      if (!grantable(added)) { setMessage("You can't grant permissions you don't have yourself."); return; }
+                      if (!grantable(added)) { setMessage(t("staff.youCanTGrantPermissions")); return; }
                       setExtra(next);
                       clearError("permissions");
                     }} inherited={viaRoles} />
@@ -385,8 +386,8 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
         )}
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>
-          <button className="btn-secondary" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="btn-primary" onClick={save} disabled={busy}>{busy ? "Saving…" : member ? "Save changes" : <><UserCog size={13} /> Create staff user</>}</button>
+          <button className="btn-secondary" onClick={onClose} disabled={busy}>{t("staff.cancel")}</button>
+          <button className="btn-primary" onClick={save} disabled={busy}>{busy ? "Saving…" : member ? "Save changes" : <><UserCog size={13} /> {t("staff.createStaffUser")}</>}</button>
         </div>
       </div>
     </Modal>
@@ -400,7 +401,7 @@ function ResetPasswordDialog({ member, onClose, onDone }: { member: StaffMember;
   const [error, setError] = useState<string | null>(null);
   async function save() {
     setError(null);
-    if (pw.length < 8) { setError("At least 8 characters."); return; }
+    if (pw.length < 8) { setError(t("staff.atLeast8Characters")); return; }
     try { await update({ id: member.id, password: pw }).unwrap(); onDone(); }
     catch (e) { const { fields, message } = fieldErrors(e); setError(fields.password ?? message); }
   }
@@ -409,15 +410,15 @@ function ResetPasswordDialog({ member, onClose, onDone }: { member: StaffMember;
       <ErrorBox message={error} />
       <div style={{ display: "flex", gap: 6 }}>
         <div style={{ position: "relative", flex: 1 }}>
-          <input className="ce-input" autoFocus type={show ? "text" : "password"} value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} placeholder="New password" aria-label="New password" style={{ paddingRight: 36 }} />
-          <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--text-500)", cursor: "pointer", display: "flex" }}>{show ? <EyeOff size={14} /> : <Eye size={14} />}</button>
+          <input className="ce-input" autoFocus type={show ? "text" : "password"} value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} placeholder={t("staff.newPassword")} aria-label={t("staff.newPassword")} style={{ paddingInlineEnd: 36 }} />
+          <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} style={{ position: "absolute", insetInlineEnd: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--text-500)", cursor: "pointer", display: "flex" }}>{show ? <EyeOff size={14} /> : <Eye size={14} />}</button>
         </div>
-        <button type="button" className="btn-secondary" onClick={() => { setPw(generatePassword()); setShow(true); }}><Wand2 size={13} /> Generate</button>
-        {pw && <button type="button" className="btn-secondary" aria-label="Copy password" onClick={() => navigator.clipboard?.writeText(pw)}><Copy size={13} /></button>}
+        <button type="button" className="btn-secondary" onClick={() => { setPw(generatePassword()); setShow(true); }}><Wand2 size={13} /> {t("staff.generate")}</button>
+        {pw && <button type="button" className="btn-secondary" aria-label={t("staff.copyPassword")} onClick={() => navigator.clipboard?.writeText(pw)}><Copy size={13} /></button>}
       </div>
-      <p style={{ fontSize: 11, color: "var(--text-500)", marginTop: 8 }}>They will be signed out of every device and must use the new password.</p>
+      <p style={{ fontSize: 11, color: "var(--text-500)", marginTop: 8 }}>{t("staff.theyWillBeSignedOut")}</p>
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
-        <button className="btn-secondary" onClick={onClose}>Cancel</button>
+        <button className="btn-secondary" onClick={onClose}>{t("staff.cancel")}</button>
         <button className="btn-primary" disabled={isLoading} onClick={save}><KeyRound size={13} /> {isLoading ? "Saving…" : "Set password"}</button>
       </div>
     </Modal>
@@ -439,26 +440,26 @@ function RolesTab() {
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(240px, 300px) 1fr", gap: 16, alignItems: "start" }}>
-      <Panel title="Roles" actions={isSuper ? <button className="btn-primary" onClick={() => setSelectedId("new")}><Plus size={13} /> New role</button> : undefined}>
-        {isLoading && <Empty>Loading…</Empty>}
+      <Panel title={t("staff.roles")} actions={isSuper ? <button className="btn-primary" onClick={() => setSelectedId("new")}><Plus size={13} /> {t("staff.newRole")}</button> : undefined}>
+        {isLoading && <Empty>{t("staff.loading")}</Empty>}
         <div style={{ display: "grid", gap: 6 }}>
           {roles.map((r) => (
             <button key={r.id} onClick={() => setSelectedId(r.id)} aria-current={selectedId === r.id}
               style={{ textAlign: "start", padding: "10px 12px", borderRadius: 10, cursor: "pointer", border: `1px solid ${selectedId === r.id ? "var(--blue-400)" : "var(--border-dim)"}`, background: selectedId === r.id ? "rgba(58,143,224,0.08)" : "transparent", color: "var(--text-100)" }}>
               <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600 }}>
                 {r.name}
-                <span className={`badge ${r.is_builtin ? "badge-dim" : "badge-blue"}`} style={{ marginLeft: "auto" }}>{r.is_builtin ? "built-in" : "custom"}</span>
+                <span className={`badge ${r.is_builtin ? "badge-dim" : "badge-blue"}`} style={{ marginInlineStart: "auto" }}>{r.is_builtin ? "built-in" : "custom"}</span>
               </span>
               <span style={{ display: "block", fontSize: 11, color: "var(--text-500)", marginTop: 3 }}>
-                {r.permissions.length} permissions · {r.user_count} {r.user_count === 1 ? "user" : "users"}
+                {r.permissions.length} {t("staff.permissions")}{" "}{r.user_count} {r.user_count === 1 ? "user" : "users"}
               </span>
             </button>
           ))}
         </div>
-        {rolesPage && <Pager page={rolesPage.page ?? page} total={rolesPage.count} onChange={setPage} label="roles" />}
+        {rolesPage && <Pager page={rolesPage.page ?? page} total={rolesPage.count} onChange={setPage} label={t("staff.roles2")} />}
       </Panel>
       {selectedId === null
-        ? <Panel><Empty>Select a role to see its permissions{isSuper ? ", or create a new one" : ""}.</Empty></Panel>
+        ? <Panel><Empty>{t("staff.selectARoleToSee")}{isSuper ? ", or create a new one" : ""}.</Empty></Panel>
         : <RoleEditor key={String(selectedId)} role={selected} catalog={catalog} canEdit={isSuper} onSelect={setSelectedId} />}
     </div>
   );
@@ -479,7 +480,7 @@ function RoleEditor({ role, catalog, canEdit, onSelect }: { role: Role | null; c
 
   async function save() {
     setError(null); setSaved(false);
-    if (!name.trim()) { setError("Give the role a name."); return; }
+    if (!name.trim()) { setError(t("staff.giveTheRoleAName")); return; }
     try {
       if (role) await update({ id: role.id, name: name.trim(), permissions: [...perms] }).unwrap();
       else { const r = await create({ name: name.trim(), permissions: [...perms] }).unwrap(); onSelect(r.id); }
@@ -496,8 +497,8 @@ function RoleEditor({ role, catalog, canEdit, onSelect }: { role: Role | null; c
     if (!role) return;
     const ok = await confirm({
       title: `Delete the role “${role.name}”?`,
-      message: role.user_count ? <>These staff users lose the role's permissions immediately:<ul style={{ margin: "6px 0 0", paddingInlineStart: 18 }}>{role.users.map((u) => <li key={u.id}>{u.full_name || u.phone_number}</li>)}</ul></> : "No staff user has this role.",
-      tone: "danger", confirmLabel: "Delete role",
+      message: role.user_count ? <>{t("staff.theseStaffUsersLoseThe")}<ul style={{ margin: "6px 0 0", paddingInlineStart: 18 }}>{role.users.map((u) => <li key={u.id}>{u.full_name || u.phone_number}</li>)}</ul></> : "No staff user has this role.",
+      tone: "danger", confirmLabel: t("staff.deleteRole"),
     });
     if (!ok) return;
     try { await remove(role.id).unwrap(); onSelect(null); } catch (e) { setError(apiErrorMessage(e)); }
@@ -507,27 +508,27 @@ function RoleEditor({ role, catalog, canEdit, onSelect }: { role: Role | null; c
     <Panel
       title={role ? role.name : "New role"}
       actions={<>
-        {role && canEdit && <button className="btn-secondary" onClick={onDuplicate} title="Copy into a new, editable role"><Copy size={13} /> Duplicate</button>}
-        {role && canEdit && !role.is_builtin && <button className="btn-danger" onClick={onDelete}><Trash2 size={13} /> Delete</button>}
+        {role && canEdit && <button className="btn-secondary" onClick={onDuplicate} title={t("staff.copyIntoANewEditable")}><Copy size={13} /> {t("staff.duplicate")}</button>}
+        {role && canEdit && !role.is_builtin && <button className="btn-danger" onClick={onDelete}><Trash2 size={13} /> {t("staff.delete")}</button>}
         {!readOnly && <button className="btn-primary" disabled={c.isLoading || u.isLoading || !dirty} onClick={save}>{c.isLoading || u.isLoading ? "Saving…" : role ? "Save role" : "Create role"}</button>}
       </>}
     >
       <ErrorBox message={error} />
-      {saved && <p role="status" style={{ fontSize: 12, color: "#34D399", marginBottom: 8 }}>Role saved. Changes apply to its users immediately.</p>}
+      {saved && <p role="status" style={{ fontSize: 12, color: "#34D399", marginBottom: 8 }}>{t("staff.roleSavedChangesApplyTo")}</p>}
       {role?.is_builtin && (
         <p style={{ fontSize: 12, color: "#FCD34D", marginBottom: 12, lineHeight: 1.6 }}>
-          Built-in role — defined in code and reset on every deployment, so it can't be edited here.
+          {t("staff.builtInRoleDefinedIn")}
           {canEdit && " Use “Duplicate” to create an editable copy, then assign that to staff."}
         </p>
       )}
-      {!readOnly && <Field label="Role name"><input className="ce-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Moderator" style={{ marginBottom: 12 }} autoFocus={!role} /></Field>}
+      {!readOnly && <Field label={t("staff.roleName")}><input className="ce-input" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("staff.eGModerator")} style={{ marginBottom: 12 }} autoFocus={!role} /></Field>}
       {role && ROLE_INFO[role.name] && <p style={{ fontSize: 12, color: "var(--text-300)", marginBottom: 10 }}>{ROLE_INFO[role.name]}</p>}
       {role && role.users.length > 0 && (
         <p style={{ fontSize: 12, color: "var(--text-500)", marginBottom: 10 }}>
-          Assigned to: {role.users.map((u) => u.full_name || u.phone_number).join(", ")}
+          {t("staff.assignedTo")}{" "}{role.users.map((u) => u.full_name || u.phone_number).join(", ")}
         </p>
       )}
-      <div style={{ fontSize: 11, color: "var(--text-500)", marginBottom: 8 }}>{perms.size} permissions selected</div>
+      <div style={{ fontSize: 11, color: "var(--text-500)", marginBottom: 8 }}>{perms.size} {t("staff.permissionsSelected")}</div>
       <PermissionMatrix catalog={catalog} value={perms} onChange={readOnly ? undefined : setPerms} readOnly={readOnly} />
     </Panel>
   );

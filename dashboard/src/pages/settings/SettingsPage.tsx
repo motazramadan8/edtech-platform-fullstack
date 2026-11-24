@@ -14,6 +14,7 @@ import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 import { useConfirm } from "@/lib/confirm";
 import { usePermissions } from "@/lib/permissions";
+import { t } from "@/i18n";
 
 type TabKey = "nationalities" | "governorates" | "education_systems" | "contact_slots" | "english_levels";
 
@@ -29,11 +30,11 @@ const RESOURCE: Record<TabKey, LookupResource> = {
 };
 
 const TABS: { key: TabKey; label: string; icon: React.ElementType; color: string; isLabel: boolean }[] = [
-  { key: "nationalities",     label: "Nationalities",     icon: Globe,    color: "#3A8FE0", isLabel: false },
-  { key: "governorates",      label: "Governorates",      icon: MapPin,   color: "#10B981", isLabel: false },
-  { key: "education_systems", label: "Education Systems", icon: BookOpen, color: "#C99020", isLabel: false },
-  { key: "contact_slots",     label: "Contact Slots",     icon: Clock,    color: "#A78BFA", isLabel: true  },
-  { key: "english_levels",    label: "English Levels",    icon: Brain,    color: "#F59E0B", isLabel: false },
+  { key: "nationalities",     label: t("settings.nationalities"),     icon: Globe,    color: "#3A8FE0", isLabel: false },
+  { key: "governorates",      label: t("settings.governorates"),      icon: MapPin,   color: "#10B981", isLabel: false },
+  { key: "education_systems", label: t("settings.educationSystems"), icon: BookOpen, color: "#C99020", isLabel: false },
+  { key: "contact_slots",     label: t("settings.contactSlots"),     icon: Clock,    color: "#A78BFA", isLabel: true  },
+  { key: "english_levels",    label: t("settings.englishLevels"),    icon: Brain,    color: "#F59E0B", isLabel: false },
 ];
 
 interface LookupPanelProps {
@@ -82,7 +83,7 @@ function LookupPanel({ items = [], total, footer, allowed, isLoading, isLabel, c
   }
 
   if (isLoading) {
-    return <div style={{ textAlign: "center", padding: "48px", color: "#4A6480" }}>Loading...</div>;
+    return <div style={{ textAlign: "center", padding: "48px", color: "#4A6480" }}>{t("settings.loading")}</div>;
   }
 
   return (
@@ -90,7 +91,7 @@ function LookupPanel({ items = [], total, footer, allowed, isLoading, isLabel, c
       {/* Add form */}
       {showAdd && (
         <div style={{ marginBottom: 12, padding: 16, borderRadius: 10, background: `${color}08`, border: `1px solid ${color}25` }}>
-          <p style={{ fontSize: 11, color, marginBottom: 10, fontWeight: 600 }}>New entry</p>
+          <p style={{ fontSize: 11, color, marginBottom: 10, fontWeight: 600 }}>{t("settings.newEntry")}</p>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <input
               autoFocus
@@ -122,7 +123,7 @@ function LookupPanel({ items = [], total, footer, allowed, isLoading, isLabel, c
       {/* List */}
       {items.length === 0 && !showAdd ? (
         <div style={{ textAlign: "center", padding: "48px 20px", color: "#4A6480", fontSize: 13 }}>
-          No items yet. Add your first one below.
+          {t("settings.noItemsYetAddYour")}
         </div>
       ) : items.length > 0 && (
         <div className="ce-card" style={{ overflow: "hidden", marginBottom: 10 }}>
@@ -131,9 +132,9 @@ function LookupPanel({ items = [], total, footer, allowed, isLoading, isLabel, c
             gap: 12, padding: "8px 16px", borderBottom: "1px solid #1A2E48",
             fontSize: 10, fontWeight: 700, color: "#2E5080", textTransform: "uppercase", letterSpacing: 0.8,
           }}>
-            <div>Arabic</div>
-            <div>English</div>
-            <div>Active</div>
+            <div>{t("settings.arabic")}</div>
+            <div>{t("settings.english")}</div>
+            <div>{t("settings.active")}</div>
             <div></div>
           </div>
           {items.map((item) =>
@@ -198,7 +199,7 @@ function LookupPanel({ items = [], total, footer, allowed, isLoading, isLabel, c
                     <Pencil size={11} />
                   </button>}
                   {allowed.delete && <button
-                    onClick={async () => { if (await confirm({ title: `Delete “${item.name_ar ?? item.label_ar ?? "this item"}”?`, message: "It will no longer be available in registration forms.", tone: "danger", confirmLabel: "Delete" })) onDelete(item.id); }}
+                    onClick={async () => { if (await confirm({ title: `Delete “${item.name_ar ?? item.label_ar ?? "this item"}”?`, message: t("settings.itWillNoLongerBe"), tone: "danger", confirmLabel: t("settings.delete") })) onDelete(item.id); }}
                     style={{ padding: "4px 8px", borderRadius: 6, border: "none", background: "rgba(239,68,68,0.1)", color: "#FCA5A5", cursor: "pointer" }}
                   >
                     <Trash2 size={11} />
@@ -217,7 +218,7 @@ function LookupPanel({ items = [], total, footer, allowed, isLoading, isLabel, c
           style={{ fontSize: 12 }}
           onClick={() => { setShowAdd(true); setAddForm({ ar: "", en: "" }); }}
         >
-          <Plus size={13} /> Add Item
+          <Plus size={13} /> {t("settings.addItem")}
         </button>
       )}
     </div>
@@ -226,7 +227,7 @@ function LookupPanel({ items = [], total, footer, allowed, isLoading, isLabel, c
 
 export function SettingsPage() {
   const { can } = usePermissions();
-  const tabs = TABS.filter((t) => can(`settings_app.view_${MODEL[t.key]}`));
+  const tabs = TABS.filter((tab) => can(`settings_app.view_${MODEL[tab.key]}`));
   const [activeTab, setActiveTab] = useState<TabKey>(() => tabs[0]?.key ?? "nationalities");
   const allowed = (action: "add" | "change" | "delete") => can(`settings_app.${action}_${MODEL[activeTab]}`);
 
@@ -261,12 +262,12 @@ export function SettingsPage() {
     english_levels:    { create: createL, update: updateL, remove: deleteL },
   };
 
-  const currentTab = TABS.find((t) => t.key === activeTab)!;
+  const currentTab = TABS.find((tab) => tab.key === activeTab)!;
   const { create, update, remove } = tabData[activeTab];
 
   return (
     <div>
-      <TopBar title="Settings" subtitle="Manage platform lookup tables" />
+      <TopBar title={t("settings.settings")} subtitle={t("settings.managePlatformLookupTables")} />
       <div style={{ padding: "28px" }}>
 
         {/* Tab bar */}
@@ -310,7 +311,7 @@ export function SettingsPage() {
           items={pageData?.results}
           total={pageData?.count ?? 0}
           allowed={{ add: allowed("add"), change: allowed("change"), delete: allowed("delete") }}
-          footer={pageData && <Pager page={pageData.page ?? page} total={pageData.count} onChange={setPage} label="items" />}
+          footer={pageData && <Pager page={pageData.page ?? page} total={pageData.count} onChange={setPage} label={t("settings.items")} />}
           isLoading={isLoading}
           isLabel={currentTab.isLabel}
           color={currentTab.color}

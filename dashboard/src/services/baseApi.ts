@@ -2,6 +2,7 @@ import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from "@reduxjs/toolkit/query";
 import type { RootState } from "@/store";
 import { hardRedirectToLogin } from "@/lib/session";
+import { currentLanguage } from "@/i18n";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
@@ -10,6 +11,7 @@ const rawBase = fetchBaseQuery({
   prepareHeaders(headers, { getState }) {
     const token = (getState() as RootState).auth.accessToken;
     if (token) headers.set("Authorization", `Bearer ${token}`);
+    headers.set("Accept-Language", currentLanguage()); // API messages follow the dashboard language
     return headers;
   },
 });

@@ -17,11 +17,12 @@ import { apiErrorMessage } from "@/services/libraryApi";
 import { formatDate } from "@/lib/utils";
 import type { PendingStudent, Student, StudentStatus } from "@/types";
 import { useConfirm } from "@/lib/confirm";
+import { currentLanguage, t } from "@/i18n";
 
 const STATUS_BADGE: Record<StudentStatus, { cls: string; label: string }> = {
-  pending: { cls: "badge-amber", label: "Pending Review" },
-  approved: { cls: "badge-green", label: "Approved" },
-  suspended: { cls: "badge-red", label: "Suspended" },
+  pending: { cls: "badge-amber", label: t("students.pendingReview") },
+  approved: { cls: "badge-green", label: t("students.approved") },
+  suspended: { cls: "badge-red", label: t("students.suspended") },
 };
 
 function studentStatus(s: Student): StudentStatus {
@@ -52,21 +53,21 @@ function ActionButtons({ student, actions, size }: { student: Student; actions: 
       {st === "pending" && (
         <>
           <button className="btn-primary" style={pad} onClick={actions.onApprove}>
-            <CheckCircle2 size={icon} /> Approve
+            <CheckCircle2 size={icon} /> {t("students.approve")}
           </button>
           <button className="btn-danger" style={pad} onClick={actions.onReject}>
-            <XCircle size={icon} /> Reject
+            <XCircle size={icon} /> {t("students.reject")}
           </button>
         </>
       )}
       {st === "approved" && (
-        <button className="btn-danger" style={pad} onClick={actions.onSuspend} title="Block this student from logging in">
-          <Ban size={icon} /> Suspend
+        <button className="btn-danger" style={pad} onClick={actions.onSuspend} title={t("students.blockThisStudentFromLogging")}>
+          <Ban size={icon} /> {t("students.suspend")}
         </button>
       )}
       {st === "suspended" && (
-        <button className="btn-secondary" style={pad} onClick={actions.onUnsuspend} title="Restore this student's access">
-          <RotateCcw size={icon} /> Reactivate
+        <button className="btn-secondary" style={pad} onClick={actions.onUnsuspend} title={t("students.restoreThisStudentSAccess")}>
+          <RotateCcw size={icon} /> {t("students.reactivate")}
         </button>
       )}
     </>
@@ -171,7 +172,7 @@ function EditStudentDialog({ student, onClose, onSaved }: { student: Student; on
         {input("personal_phone", "Student phone (login)", { dir: "ltr", inputMode: "tel" })}
         {loginChanged && (
           <p style={{ fontSize: 12, color: "#FCD34D", marginTop: -6 }}>
-            This is the student's login number — they will need to sign in with the new number.
+            {t("students.thisIsTheStudentS")}
           </p>
         )}
         <div style={grid2}>
@@ -182,7 +183,7 @@ function EditStudentDialog({ student, onClose, onSaved }: { student: Student; on
           {input("email", "Email (optional)", { type: "email", dir: "ltr" })}
           {input("guardian_occupation", "Guardian occupation")}
           {select("preferred_contact_day", "Preferred contact day", Object.entries(DAYS))}
-          {select("preferred_contact_time", "Preferred contact time", slots.map((t) => [String(t.id), t.label_ar]))}
+          {select("preferred_contact_time", "Preferred contact time", slots.map((slot) => [String(slot.id), currentLanguage() === "ar" ? slot.label_ar : (slot.label_en || slot.label_ar)]))}
         </div>
 
         {section("Academic")}
@@ -193,7 +194,7 @@ function EditStudentDialog({ student, onClose, onSaved }: { student: Student; on
         {input("school_name", "School name")}
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
-          <button className="btn-secondary" onClick={onClose} disabled={isLoading}>Cancel</button>
+          <button className="btn-secondary" onClick={onClose} disabled={isLoading}>{t("students.cancel")}</button>
           <button className="btn-primary" onClick={save} disabled={isLoading}>{isLoading ? "Saving…" : "Save changes"}</button>
         </div>
       </div>
@@ -211,22 +212,21 @@ function SuspendDialog({
   return (
     <Modal title={`Suspend ${student.full_name}?`} onClose={onClose}>
       <p style={{ fontSize: 12, color: "var(--text-300)", marginBottom: 14, lineHeight: 1.6 }}>
-        The student will be signed out immediately and won't be able to log in until you reactivate the account.
-        Their approval, enrollments and progress are kept.
+        {t("students.theStudentWillBeSigned")}
       </p>
-      <Field label="Reason (optional, internal)">
+      <Field label={t("students.reasonOptionalInternal")}>
         <textarea
           className="ce-input"
           rows={3}
           value={reason}
           onChange={(e) => setReason(e.target.value)}
-          placeholder="e.g. unpaid installment, policy violation…"
+          placeholder={t("students.eGUnpaidInstallmentPolicy")}
           style={{ resize: "vertical" }}
           autoFocus
         />
       </Field>
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
-        <button className="btn-secondary" onClick={onClose} disabled={loading}>Cancel</button>
+        <button className="btn-secondary" onClick={onClose} disabled={loading}>{t("students.cancel")}</button>
         <button className="btn-danger" onClick={() => onConfirm(reason)} disabled={loading}>
           <Ban size={13} /> {loading ? "Suspending…" : "Suspend student"}
         </button>
@@ -261,7 +261,7 @@ function DocImage({ label, src }: { label: string; src: string | null }) {
             onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
           />
           <div style={{ padding: "6px 10px", fontSize: 10, color: "#3A8FE0", background: "#0F1E34" }}>
-            Open full size ↗
+            {t("students.openFullSize")}
           </div>
         </a>
       ) : (
@@ -271,7 +271,7 @@ function DocImage({ label, src }: { label: string; src: string | null }) {
           gap: 6, color: "#2E5080",
         }}>
           <FileImage size={20} style={{ opacity: 0.4 }} />
-          <span style={{ fontSize: 11 }}>Not uploaded</span>
+          <span style={{ fontSize: 11 }}>{t("students.notUploaded")}</span>
         </div>
       )}
     </div>
@@ -310,7 +310,7 @@ function StudentDetailPanel({
       {/* Panel */}
       <div style={{
         width: 520, height: "100%", overflowY: "auto",
-        background: "#0C1728", borderLeft: "1px solid #1A2E48",
+        background: "#0C1728", borderInlineStart: "1px solid #1A2E48",
         display: "flex", flexDirection: "column",
       }}>
         {/* Header */}
@@ -353,7 +353,7 @@ function StudentDetailPanel({
             <ActionButtons student={student} actions={actions} size="md" />
             {onEdit && (
               <button className="btn-secondary" style={{ padding: "7px 16px", fontSize: 12 }} onClick={onEdit}>
-                <Pencil size={13} /> Edit details
+                <Pencil size={13} /> {t("students.editDetails")}
               </button>
             )}
           </div>
@@ -363,8 +363,8 @@ function StudentDetailPanel({
               marginTop: 12, padding: "10px 12px", borderRadius: 10, fontSize: 12, lineHeight: 1.6,
               background: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.25)", color: "#FCA5A5",
             }}>
-              Suspended{student.suspended_at ? ` on ${formatDate(student.suspended_at)}` : ""}.
-              {student.suspension_reason ? <> Reason: <span style={{ color: "#EDF2FA" }}>{student.suspension_reason}</span></> : " No reason recorded."}
+              {t("students.suspended")}{student.suspended_at ? ` on ${formatDate(student.suspended_at)}` : ""}.
+              {student.suspension_reason ? <> {t("students.reason")}{" "}<span style={{ color: "#EDF2FA" }}>{student.suspension_reason}</span></> : " No reason recorded."}
             </div>
           )}
         </div>
@@ -376,17 +376,17 @@ function StudentDetailPanel({
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
               <User size={13} style={{ color: "#3A8FE0" }} />
               <span style={{ fontSize: 12, fontWeight: 700, color: "#3A8FE0", textTransform: "uppercase", letterSpacing: 0.8 }}>
-                Personal Information
+                {t("students.personalInformation")}
               </span>
             </div>
-            <DetailRow label="Full Name" value={student.full_name} />
-            <DetailRow label="Age" value={student.age} />
-            <DetailRow label="Gender" value={GENDERS[student.gender] ?? student.gender} />
-            <DetailRow label="Nationality" value={student.nationality_name} />
-            <DetailRow label="Governorate" value={student.governorate_name} />
-            <DetailRow label="Guardian Occupation" value={student.guardian_occupation} />
-            <DetailRow label="Registered" value={formatDate(student.created_at)} />
-            {student.approved_at && <DetailRow label="Approved At" value={formatDate(student.approved_at)} />}
+            <DetailRow label={t("students.fullName")} value={student.full_name} />
+            <DetailRow label={t("students.age")} value={student.age} />
+            <DetailRow label={t("students.gender")} value={GENDERS[student.gender] ?? student.gender} />
+            <DetailRow label={t("students.nationality")} value={student.nationality_name} />
+            <DetailRow label={t("students.governorate")} value={student.governorate_name} />
+            <DetailRow label={t("students.guardianOccupation")} value={student.guardian_occupation} />
+            <DetailRow label={t("students.registered")} value={formatDate(student.created_at)} />
+            {student.approved_at && <DetailRow label={t("students.approvedAt")} value={formatDate(student.approved_at)} />}
           </div>
 
           {/* Contact info */}
@@ -394,16 +394,16 @@ function StudentDetailPanel({
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
               <Phone size={13} style={{ color: "#10B981" }} />
               <span style={{ fontSize: 12, fontWeight: 700, color: "#10B981", textTransform: "uppercase", letterSpacing: 0.8 }}>
-                Contact Numbers
+                {t("students.contactNumbers")}
               </span>
             </div>
-            <DetailRow label="Account Phone" value={student.phone_number} />
-            <DetailRow label="Personal Phone" value={student.personal_phone} />
-            <DetailRow label="Father's Phone" value={student.father_phone} />
-            <DetailRow label="Mother's Phone" value={student.mother_phone} />
-            <DetailRow label="Email" value={student.email} />
-            <DetailRow label="Preferred Contact Day" value={DAYS[student.preferred_contact_day ?? ""] ?? student.preferred_contact_day} />
-            <DetailRow label="Preferred Contact Time" value={student.contact_time_label} />
+            <DetailRow label={t("students.accountPhone")} value={student.phone_number} />
+            <DetailRow label={t("students.personalPhone")} value={student.personal_phone} />
+            <DetailRow label={t("students.fatherSPhone")} value={student.father_phone} />
+            <DetailRow label={t("students.motherSPhone")} value={student.mother_phone} />
+            <DetailRow label={t("students.email")} value={student.email} />
+            <DetailRow label={t("students.preferredContactDay")} value={DAYS[student.preferred_contact_day ?? ""] ?? student.preferred_contact_day} />
+            <DetailRow label={t("students.preferredContactTime")} value={student.contact_time_label} />
           </div>
 
           {/* Academic info */}
@@ -411,12 +411,12 @@ function StudentDetailPanel({
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
               <BookOpen size={13} style={{ color: "#C99020" }} />
               <span style={{ fontSize: 12, fontWeight: 700, color: "#C99020", textTransform: "uppercase", letterSpacing: 0.8 }}>
-                Academic Information
+                {t("students.academicInformation")}
               </span>
             </div>
-            <DetailRow label="Academic Grade" value={GRADES[student.academic_grade] ?? student.academic_grade} />
-            <DetailRow label="School Name" value={student.school_name} />
-            <DetailRow label="Education System" value={student.education_system_name} />
+            <DetailRow label={t("students.academicGrade")} value={GRADES[student.academic_grade] ?? student.academic_grade} />
+            <DetailRow label={t("students.schoolName")} value={student.school_name} />
+            <DetailRow label={t("students.educationSystem")} value={student.education_system_name} />
           </div>
 
           {/* Government documents */}
@@ -424,15 +424,15 @@ function StudentDetailPanel({
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 14 }}>
               <MapPin size={13} style={{ color: "#A78BFA" }} />
               <span style={{ fontSize: 12, fontWeight: 700, color: "#A78BFA", textTransform: "uppercase", letterSpacing: 0.8 }}>
-                Government Documents
+                {t("students.governmentDocuments")}
               </span>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <DocImage label="Birth Certificate" src={student.birth_certificate} />
-              <DocImage label="National ID Card" src={student.national_id_card} />
-              <DocImage label="Residence Permit" src={student.residence_permit} />
-              <DocImage label="Original Nationality Doc" src={student.original_nationality_doc} />
-              <DocImage label="Passport Copy" src={student.passport_copy} />
+              <DocImage label={t("students.birthCertificate")} src={student.birth_certificate} />
+              <DocImage label={t("students.nationalIdCard")} src={student.national_id_card} />
+              <DocImage label={t("students.residencePermit")} src={student.residence_permit} />
+              <DocImage label={t("students.originalNationalityDoc")} src={student.original_nationality_doc} />
+              <DocImage label={t("students.passportCopy")} src={student.passport_copy} />
             </div>
           </div>
         </div>
@@ -509,7 +509,7 @@ function OtherTracksPending() {
 
   async function act(r: PendingStudent, decision: "approve" | "reject") {
     if (decision === "reject" && !(await confirm({
-      title: `Reject ${r.name}?`, message: "The registration is declined and the account stays inactive.", tone: "danger", confirmLabel: "Reject",
+      title: `Reject ${r.name}?`, message: t("students.theRegistrationIsDeclinedAnd"), tone: "danger", confirmLabel: t("students.reject"),
     }))) return;
     setError(null);
     try { await decide({ track: r.track, id: r.id, decision }).unwrap(); } catch (e) { setError(apiErrorMessage(e)); }
@@ -518,11 +518,11 @@ function OtherTracksPending() {
   return (
     <div className="ce-card" style={{ overflow: "hidden" }}>
       <div style={{ padding: "12px 20px", borderBottom: "1px solid #1A2E48", fontSize: 12, color: "#8FA8CC" }}>
-        IG and adult-learner registrations awaiting approval. (Secondary-school students are in the other tabs.)
+        {t("students.igAndAdultLearnerRegistrations")}
       </div>
       <div style={{ padding: "0 20px" }}><ErrorBox message={error} /></div>
-      {isLoading && <div style={{ padding: 32, textAlign: "center", color: "#4A6480" }}>Loading…</div>}
-      {!isLoading && rows.length === 0 && <div style={{ padding: 32, textAlign: "center", color: "#4A6480" }}>No pending IG or adult registrations.</div>}
+      {isLoading && <div style={{ padding: 32, textAlign: "center", color: "#4A6480" }}>{t("students.loading")}</div>}
+      {!isLoading && rows.length === 0 && <div style={{ padding: 32, textAlign: "center", color: "#4A6480" }}>{t("students.noPendingIgOrAdult")}</div>}
       {rows.map((r) => (
         <div key={`${r.track}-${r.id}`} className="ce-row" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 20px" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -533,15 +533,15 @@ function OtherTracksPending() {
           <span style={{ fontSize: 11, color: "#2E5080" }}>{formatDate(r.created_at)}</span>
           {can(r.track === "IG" ? "students.change_igstudent" : "students.change_adultlearner") && <>
             <button className="btn-primary" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "approve")}>
-              <CheckCircle2 size={12} /> Approve
+              <CheckCircle2 size={12} /> {t("students.approve")}
             </button>
             <button className="btn-danger" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "reject")}>
-              <XCircle size={12} /> Reject
+              <XCircle size={12} /> {t("students.reject")}
             </button>
           </>}
         </div>
       ))}
-      {data && <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="registrations" />}
+      {data && <Pager page={data.page ?? page} total={data.count} onChange={setPage} label={t("students.registrations")} />}
     </div>
   );
 }
@@ -570,10 +570,10 @@ export function StudentsPage() {
   const [unsuspend] = useUnsuspendStudentMutation();
 
   const tabs: { key: Tab; label: string }[] = [
-    { key: "all", label: "All Students" },
-    { key: "pending", label: "Pending" },
-    { key: "approved", label: "Approved" },
-    { key: "suspended", label: "Suspended" },
+    { key: "all", label: t("students.allStudents") },
+    { key: "pending", label: t("students.pending") },
+    { key: "approved", label: t("students.approved") },
+    { key: "suspended", label: t("students.suspended") },
     { key: "other", label: `IG & Adult pending${otherPending ? ` (${otherPending})` : ""}` },
   ];
 
@@ -594,7 +594,7 @@ export function StudentsPage() {
   }
 
   async function handleReject(s: Student) {
-    if (!(await confirm({ title: `Reject ${s.full_name}?`, message: "The registration is declined and the account stays inactive.", tone: "danger", confirmLabel: "Reject" }))) return;
+    if (!(await confirm({ title: `Reject ${s.full_name}?`, message: t("students.theRegistrationIsDeclinedAnd"), tone: "danger", confirmLabel: t("students.reject") }))) return;
     await run(reject(s.id));
     if (selected?.id === s.id) setSelected(null);
   }
@@ -606,7 +606,7 @@ export function StudentsPage() {
   }
 
   async function handleUnsuspend(s: Student) {
-    if (!(await confirm({ title: `Reactivate ${s.full_name}?`, message: "They will be able to log in again with their existing password.", confirmLabel: "Reactivate" }))) return;
+    if (!(await confirm({ title: `Reactivate ${s.full_name}?`, message: t("students.theyWillBeAbleTo"), confirmLabel: t("students.reactivate") }))) return;
     const updated = (await run(unsuspend(s.id))) as Student | undefined;
     if (updated && selected?.id === s.id) setSelected(updated);
   }
@@ -620,7 +620,7 @@ export function StudentsPage() {
 
   return (
     <div>
-      <TopBar title="Students" subtitle="Review registrations, documents and account access" />
+      <TopBar title={t("students.students")} subtitle={t("students.reviewRegistrationsDocumentsAndAccount")} />
       <div style={{ padding: "28px" }}>
 
         {/* Filters */}
@@ -644,18 +644,18 @@ export function StudentsPage() {
           </div>
 
           <div style={{ position: "relative", flex: 1, maxWidth: 320 }}>
-            <Search size={13} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "#4A6480" }} />
+            <Search size={13} style={{ position: "absolute", insetInlineStart: 12, top: "50%", transform: "translateY(-50%)", color: "#4A6480" }} />
             <input
               className="ce-input"
-              style={{ paddingLeft: 34 }}
+              style={{ paddingInlineStart: 34 }}
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              placeholder="Search by name or phone..."
+              placeholder={t("students.searchByNameOrPhone")}
             />
           </div>
 
           {data && (
-            <span style={{ fontSize: 12, color: "#4A6480", marginLeft: "auto" }}>{data.count} students</span>
+            <span style={{ fontSize: 12, color: "#4A6480", marginInlineStart: "auto" }}>{data.count} {t("students.students2")}</span>
           )}
         </div>
 
@@ -670,21 +670,21 @@ export function StudentsPage() {
             fontSize: 10, fontWeight: 700, color: "#2E5080", textTransform: "uppercase", letterSpacing: 0.8,
           }}>
             <div />
-            <div>Student</div>
-            <div>Grade</div>
-            <div>Status</div>
-            <div>Joined</div>
-            <div>Actions</div>
+            <div>{t("students.student")}</div>
+            <div>{t("students.grade")}</div>
+            <div>{t("students.status")}</div>
+            <div>{t("students.joined")}</div>
+            <div>{t("students.actions")}</div>
           </div>
 
           {isLoading ? (
             <div style={{ textAlign: "center", padding: "48px 20px", color: "#4A6480" }}>
-              Loading students...
+              {t("students.loadingStudents")}
             </div>
           ) : !data?.results?.length ? (
             <div style={{ textAlign: "center", padding: "48px 20px", color: "#4A6480" }}>
               <GraduationCap size={32} style={{ margin: "0 auto 12px", opacity: 0.3, display: "block" }} />
-              No students found
+              {t("students.noStudentsFound")}
             </div>
           ) : data.results.map((s) => (
             <StudentRow
@@ -695,7 +695,7 @@ export function StudentsPage() {
             />
           ))}
 
-          {data && <Pager page={page} total={data.count} onChange={setPage} label="students" />}
+          {data && <Pager page={page} total={data.count} onChange={setPage} label={t("students.students2")} />}
         </div>
         </>}
       </div>

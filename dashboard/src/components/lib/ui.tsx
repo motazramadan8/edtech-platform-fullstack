@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { t } from "@/i18n";
 
 /** `group` renders a <div role="group"> instead of a <label> — use it around composite
  *  controls (e.g. Dropzone) where a wrapping label would re-trigger their inner input. */
@@ -42,7 +43,7 @@ export function Modal({ title, onClose, children, width = 640 }: { title: string
       <div className="ce-card-raised" onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: width, padding: 24 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <h3 style={{ fontSize: 15, fontWeight: 600, color: "var(--text-100)" }}>{title}</h3>
-          <button className="btn-secondary" onClick={onClose} aria-label="Close">✕</button>
+          <button className="btn-secondary" onClick={onClose} aria-label={t("ui.close")}>✕</button>
         </div>
         {children}
       </div>
