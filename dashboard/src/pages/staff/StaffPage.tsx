@@ -19,6 +19,7 @@ import {
 } from "@/services/staffApi";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
+import { normalizePhone, validateStaffField, type StaffField } from "@/lib/staffValidation";
 
 const ROLE_INFO: Record<string, string> = {
   Administrator: "Everything except managing staff accounts.",
@@ -38,7 +39,7 @@ function fieldErrors(e: unknown): { fields: FieldErrors; message: string | null 
       const msg = Array.isArray(v) ? String(v[0]) : String(v);
       if (k === "detail" || k === "non_field_errors") detail = msg; else fields[k] = msg;
     });
-    return { fields, message: detail ?? (Object.keys(fields).length ? "Please fix the highlighted fields." : null) };
+    return { fields, message: detail ?? (Object.keys(fields).length ? FIX_FIELDS_MSG : null) };
   }
   return { fields: {}, message: apiErrorMessage(e) };
 }
@@ -48,6 +49,8 @@ function generatePassword() {
   const bytes = crypto.getRandomValues(new Uint32Array(14));
   return Array.from(bytes, (b) => chars[b % chars.length]).join("");
 }
+
+const FIX_FIELDS_MSG = "Please fix the highlighted fields.";
 
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "Never");
 
@@ -206,6 +209,43 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
   const [showExtra, setShowExtra] = useState((member?.direct_permissions.length ?? 0) > 0);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [message, setMessage] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+  const creating = !member;
+
+  /** Re-validate one field as it changes so messages never go stale: a fixed field clears its
+   *  error (including a server error for that field) immediately, a newly broken one shows once
+   *  the user has tried to save or the field was already flagged. */
+  function revalidate(field: string, value: string) {
+    setErrors((prev) => {
+      const flagged = field in prev;
+      if (!flagged && !submitted) return prev;
+      const next = { ...prev };
+      const problem = field === "full_name" || field === "phone_number" || field === "password"
+        ? validateStaffField(field, value, { creating })
+        : null;
+      if (problem) next[field] = problem; else delete next[field];
+      return next;
+    });
+  }
+  /** Leaving a non-empty field that is invalid flags it right away (no need to press Save first). */
+  function revalidateOnBlur(field: StaffField, value: string) {
+    const problem = validateStaffField(field, value, { creating });
+    setErrors((prev) => {
+      const next = { ...prev };
+      if (problem) next[field] = problem; else delete next[field];
+      return next;
+    });
+  }
+  const changeName = (v: string) => { setFullName(v); revalidate("full_name", v); };
+  const changePhone = (v: string) => { setPhone(v); revalidate("phone_number", v); };
+  const changePassword = (v: string) => { setPassword(v); revalidate("password", v); };
+  /** Permission/role/status edits clear the matching server error (it no longer applies). */
+  const clearError = (...fields: string[]) => setErrors((prev) => {
+    if (!fields.some((f) => f in prev)) return prev;
+    const next = { ...prev };
+    fields.forEach((f) => delete next[f]);
+    return next;
+  });
 
   const viaRoles = useMemo(() => new Set(roles.filter((r) => selectedRoles.has(r.name)).flatMap((r) => r.permissions)), [roles, selectedRoles]);
   const effective = new Set([...viaRoles, ...extra]);
@@ -213,13 +253,18 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
   const grantable = (codes: string[]) => me?.is_superuser || codes.every((c) => me?.permissions.includes(c));
 
   async function save() {
-    setErrors({}); setMessage(null);
+    setSubmitted(true);
+    setMessage(null);
     const local: FieldErrors = {};
-    if (!phone.trim()) local.phone_number = "Phone number is required.";
-    if (!member && password.length < 8) local.password = "At least 8 characters (use Generate for a strong one).";
-    if (Object.keys(local).length) { setErrors(local); return; }
+    const values: Record<StaffField, string> = { full_name: fullName, phone_number: phone, password };
+    (Object.keys(values) as StaffField[]).forEach((f) => {
+      const problem = validateStaffField(f, values[f], { creating });
+      if (problem) local[f] = problem;
+    });
+    setErrors(local);
+    if (Object.keys(local).length) { setMessage(FIX_FIELDS_MSG); return; }
 
-    const body: StaffWrite = { full_name: fullName.trim(), phone_number: phone.trim() };
+    const body: StaffWrite = { full_name: fullName.trim(), phone_number: normalizePhone(phone) };
     if (!isSelf) {
       body.roles = superuser ? [] : [...selectedRoles];
       body.permissions = superuser ? [] : [...extra].filter((p) => !viaRoles.has(p));
@@ -243,23 +288,33 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
 
   return (
     <Modal title={member ? `Edit ${member.full_name || member.phone_number}` : "Add staff user"} onClose={onClose} width={880}>
-      <ErrorBox message={message} />
+      {/* The generic "fix the fields" banner disappears as soon as every field error is resolved. */}
+      <ErrorBox message={message === FIX_FIELDS_MSG && Object.keys(errors).length === 0 ? null : message} />
       <div style={{ display: "grid", gap: 12 }}>
         {sectionTitle("Account")}
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
-          <Field label="Full name"><input className="ce-input" value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="e.g. Mona Ali" autoFocus />{err("full_name")}</Field>
-          <Field label="Phone number (login)"><input className="ce-input" dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="01XXXXXXXXX" aria-invalid={!!errors.phone_number} />{err("phone_number")}</Field>
+          <Field label="Full name"><input className="ce-input" value={fullName} onChange={(e) => changeName(e.target.value)} placeholder="e.g. Mona Ali" autoFocus aria-invalid={!!errors.full_name} />{err("full_name")}</Field>
+          <Field label="Phone number (login)"><input className="ce-input" dir="ltr" inputMode="tel" value={phone} onChange={(e) => changePhone(e.target.value)} onBlur={() => phone && revalidateOnBlur("phone_number", phone)} placeholder="01XXXXXXXXX" aria-invalid={!!errors.phone_number} />{err("phone_number")}</Field>
           {!member && (
             <Field label="Password" group>
-              <div style={{ display: "flex", gap: 6 }}>
-                <div style={{ position: "relative", flex: 1 }}>
-                  <input className="ce-input" type={showPw ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min 8 chars, not only digits" style={{ paddingRight: 36 }} aria-label="Password" aria-invalid={!!errors.password} />
-                  <button type="button" onClick={() => setShowPw(!showPw)} aria-label={showPw ? "Hide password" : "Show password"} style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--text-500)", cursor: "pointer", display: "flex" }}>
+              {/* Same width as the other inputs: the show / generate / copy controls sit inside the field. */}
+              <div style={{ position: "relative" }}>
+                <input className="ce-input" type={showPw ? "text" : "password"} value={password} onChange={(e) => changePassword(e.target.value)}
+                  onBlur={() => password && revalidateOnBlur("password", password)}
+                  placeholder="Min 8 chars, not only digits" style={{ width: "100%", paddingRight: password ? 92 : 64 }} aria-label="Password" aria-invalid={!!errors.password} autoComplete="new-password" />
+                <div style={{ position: "absolute", right: 6, top: "50%", transform: "translateY(-50%)", display: "flex", gap: 2 }}>
+                  <button type="button" className="ce-icon-btn" onClick={() => setShowPw(!showPw)} aria-label={showPw ? "Hide password" : "Show password"} title={showPw ? "Hide" : "Show"}>
                     {showPw ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>
+                  <button type="button" className="ce-icon-btn" title="Generate a strong password" aria-label="Generate a strong password" onClick={() => { changePassword(generatePassword()); setShowPw(true); }}>
+                    <Wand2 size={14} />
+                  </button>
+                  {password && (
+                    <button type="button" className="ce-icon-btn" title="Copy" aria-label="Copy password" onClick={() => navigator.clipboard?.writeText(password)}>
+                      <Copy size={14} />
+                    </button>
+                  )}
                 </div>
-                <button type="button" className="btn-secondary" title="Generate a strong password" onClick={() => { setPassword(generatePassword()); setShowPw(true); }}><Wand2 size={13} /> Generate</button>
-                {password && <button type="button" className="btn-secondary" title="Copy" aria-label="Copy password" onClick={() => navigator.clipboard?.writeText(password)}><Copy size={13} /></button>}
               </div>
               {err("password")}
             </Field>
@@ -272,11 +327,11 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
           <>
             <div style={{ display: "flex", gap: 18, flexWrap: "wrap" }}>
               <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-100)", cursor: "pointer" }}>
-                <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} style={{ accentColor: "#3A8FE0", width: 15, height: 15 }} /> Active (can log in)
+                <input type="checkbox" checked={active} onChange={(e) => { setActive(e.target.checked); clearError("is_active"); }} style={{ accentColor: "#3A8FE0", width: 15, height: 15 }} /> Active (can log in)
               </label>
               {me?.is_superuser && (
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--text-100)", cursor: "pointer" }}>
-                  <input type="checkbox" checked={superuser} onChange={(e) => setSuperuser(e.target.checked)} style={{ accentColor: "#C99020", width: 15, height: 15 }} />
+                  <input type="checkbox" checked={superuser} onChange={(e) => { setSuperuser(e.target.checked); clearError("is_superuser", "roles", "permissions"); }} style={{ accentColor: "#C99020", width: 15, height: 15 }} />
                   <span><b style={{ color: "#E8BB38" }}>Superuser</b> — every permission, including managing staff and roles</span>
                 </label>
               )}
@@ -294,7 +349,7 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
                       <label key={r.id} title={allowed ? undefined : "You can't grant a role with permissions you don't have."}
                         style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, cursor: allowed ? "pointer" : "not-allowed", opacity: allowed ? 1 : 0.5, border: `1px solid ${on ? "var(--blue-400)" : "var(--border-dim)"}`, background: on ? "rgba(58,143,224,0.08)" : "transparent" }}>
                         <input type="checkbox" checked={on} disabled={!allowed} style={{ accentColor: "#3A8FE0", marginTop: 2 }}
-                          onChange={() => setSelectedRoles((prev) => { const n = new Set(prev); if (n.has(r.name)) n.delete(r.name); else n.add(r.name); return n; })} />
+                          onChange={() => { clearError("roles", "permissions"); setSelectedRoles((prev) => { const n = new Set(prev); if (n.has(r.name)) n.delete(r.name); else n.add(r.name); return n; }); }} />
                         <span style={{ minWidth: 0 }}>
                           <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--text-100)" }}>{r.name}{!r.is_builtin && <span className="badge badge-dim" style={{ marginInlineStart: 6 }}>custom</span>}</span>
                           <span style={{ display: "block", fontSize: 11, color: "var(--text-500)", marginTop: 2 }}>{ROLE_INFO[r.name] ?? `${r.permissions.length} permissions`}</span>
@@ -319,6 +374,7 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
                       const added = [...next].filter((p) => !extra.has(p));
                       if (!grantable(added)) { setMessage("You can't grant permissions you don't have yourself."); return; }
                       setExtra(next);
+                      clearError("permissions");
                     }} inherited={viaRoles} />
                   </>
                 )}

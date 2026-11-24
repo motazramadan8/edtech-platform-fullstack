@@ -165,6 +165,15 @@ body {
   outline: none;
 }
 .ce-input::placeholder { color: var(--text-500); }
+.ce-input[aria-invalid="true"] { border-color: rgba(239, 68, 68, 0.65); }
+.ce-input[aria-invalid="true"]:focus { border-color: rgba(239, 68, 68, 0.8); box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18); }
+.ce-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 6px; border: none; background: transparent;
+  color: var(--text-500); cursor: pointer; transition: color 0.15s, background 0.15s;
+}
+.ce-icon-btn:hover { color: var(--text-100); background: rgba(58, 143, 224, 0.12); }
+.ce-icon-btn:focus-visible { outline: 2px solid var(--blue-400); outline-offset: 1px; }
 .ce-input:focus {
   border-color: var(--blue-500);
   box-shadow: 0 0 0 3px rgba(26,95,160,0.2);
