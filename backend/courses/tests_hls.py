@@ -1,0 +1,171 @@
+"""Encrypted HLS streaming: renditions, per-user playback tokens, playlist rewriting, key access."""
+import os
+import shutil
+import subprocess
+import tempfile
+import time
+from unittest import mock, skipUnless
+
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+
+from core.testing import BaseAPITest, Factory
+from courses import hls
+from courses.models import Lecture
+
+MASTER = ('#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=480x360\n360/index.m3u8\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=1500000,RESOLUTION=640x480\n480/index.m3u8\n')
+VARIANT = ('#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-TARGETDURATION:6\n#EXT-X-PLAYLIST-TYPE:VOD\n'
+           '#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:6.0,\nseg_00000.ts\n#EXTINF:2.0,\nseg_00001.ts\n#EXT-X-ENDLIST\n')
+
+
+class RenditionTests(BaseAPITest):
+    def test_never_upscales(self):
+        self.assertEqual([r[0] for r in hls.renditions_for(1080)], [360, 480, 720, 1080])
+        self.assertEqual([r[0] for r in hls.renditions_for(720)], [360, 480, 720])
+        self.assertEqual([r[0] for r in hls.renditions_for(2160)], [360, 480, 720, 1080])
+        self.assertEqual([r[0] for r in hls.renditions_for(241)], [240])  # tiny source keeps its size
+
+    def test_command_maps_audio_only_when_present(self):
+        rungs = hls.renditions_for(480)
+        with_audio = ' '.join(hls.ffmpeg_command('in.mp4', '/o', '/k', rungs, True))
+        without = ' '.join(hls.ffmpeg_command('in.mp4', '/o', '/k', rungs, False))
+        self.assertIn('v:0,a:0,name:360 v:1,a:1,name:480', with_audio)
+        self.assertIn('v:0,name:360 v:1,name:480', without)
+        self.assertNotIn('0:a:0', without)
+        self.assertIn('-hls_key_info_file /k', with_audio)
+
+
+class PlaybackTests(BaseAPITest):
+    def setUp(self):
+        super().setUp()
+        self.course = Factory.course(price='0')
+        self.lecture = Factory.lecture(title='Streamed', video_source='UPLOAD', video_url='', video_provider='',
+                                       external_video_id='')
+        self.lecture.video_file.save('orig.mp4', ContentFile(b'fake-mp4'), save=False)
+        hls_dir = hls.new_hls_dir(self.lecture.pk)
+        default_storage.save(f'{hls_dir}/master.m3u8', ContentFile(MASTER.encode()))
+        for h in (360, 480):
+            default_storage.save(f'{hls_dir}/{h}/index.m3u8', ContentFile(VARIANT.encode()))
+        Lecture.objects.filter(pk=self.lecture.pk).update(
+            video_file=self.lecture.video_file.name, hls_status='READY', hls_dir=hls_dir,
+            hls_key='00112233445566778899aabbccddeeff', hls_renditions=[360, 480])
+        Factory.place(self.lecture, course=self.course)
+        self.student = Factory.school_student()
+
+    def _video(self, user=None):
+        c = self.auth(user or self.student)
+        resp = c.get(f'/api/courses/{self.course.pk}/lectures/{self.lecture.pk}/')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        return resp.data
+
+    def _path(self, url):
+        return url.split('testserver', 1)[1]
+
+    def test_ready_stream_hides_the_original_file(self):
+        data = self._video()
+        self.assertIsNone(data['video_file'])
+        self.assertIsNone(data['video']['url'])
+        self.assertTrue(data['video']['hls'].endswith('/master.m3u8'))
+        self.assertEqual(data['video']['qualities'], [360, 480])
+
+    def test_processing_falls_back_to_the_original(self):
+        Lecture.objects.filter(pk=self.lecture.pk).update(hls_status='PROCESSING')
+        data = self._video()
+        self.assertIsNone(data['video']['hls'])
+        self.assertIn('/api/media/f/', data['video']['url'])
+        self.assertEqual(data['video']['stream_status'], 'PROCESSING')
+
+    def test_playlists_and_key(self):
+        master_url = self._path(self._video()['video']['hls'])
+        self.client.force_authenticate(user=None)  # the player sends no JWT
+        master = self.client.get(master_url)
+        self.assertEqual(master.status_code, 200)
+        self.assertEqual(master['Cache-Control'], 'no-store, private')
+        body = master.content.decode()
+        self.assertIn('\n360.m3u8\n', body)
+        self.assertNotIn('index.m3u8', body)
+
+        base = master_url.rsplit('/', 1)[0]
+        variant = self.client.get(f'{base}/480.m3u8').content.decode()
+        self.assertIn('URI="key"', variant)
+        segs = [l for l in variant.splitlines() if l and not l.startswith('#')]
+        self.assertEqual(len(segs), 2)
+        self.assertTrue(all('/api/media/f/' in s for s in segs))
+        self.assertEqual(self.client.get(f'{base}/720.m3u8').status_code, 404)  # not a rendition
+
+        key = self.client.get(f'{base}/key')
+        self.assertEqual(key.status_code, 200)
+        self.assertEqual(key.content, bytes.fromhex('00112233445566778899aabbccddeeff'))
+
+    def test_segment_is_served_as_mpeg_ts(self):
+        Lecture.objects.filter(pk=self.lecture.pk)
+        hls_dir = Lecture.objects.get(pk=self.lecture.pk).hls_dir
+        default_storage.save(f'{hls_dir}/480/seg_00000.ts', ContentFile(b'\x00' * 188))
+        base = self._path(self._video()['video']['hls']).rsplit('/', 1)[0]
+        self.client.force_authenticate(user=None)
+        seg_url = next(l for l in self.client.get(f'{base}/480.m3u8').content.decode().splitlines()
+                       if l.startswith('http'))
+        resp = self.client.get(self._path(seg_url))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp['Content-Type'], 'video/mp2t')
+
+    def test_key_refused_after_suspension_or_lost_access(self):
+        base = self._path(self._video()['video']['hls']).rsplit('/', 1)[0]
+        self.client.force_authenticate(user=None)
+        self.student.is_suspended = True
+        self.student.save(update_fields=['is_suspended'])
+        self.assertEqual(self.client.get(f'{base}/key').status_code, 404)
+        self.assertEqual(self.client.get(f'{base}/master.m3u8').status_code, 404)
+
+    def test_paid_course_needs_enrollment(self):
+        self.course.price = 100
+        self.course.save(update_fields=['price'])
+        token = hls.make_token(Lecture.objects.get(pk=self.lecture.pk), self.student, self.course.pk)
+        self.assertEqual(self.client.get(f'/api/courses/hls/{token}/key').status_code, 404)
+
+    def test_replaced_stream_and_tampered_or_expired_tokens(self):
+        base = self._path(self._video()['video']['hls']).rsplit('/', 1)[0]
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get(base.replace('/hls/', '/hls/x') + '/key').status_code, 404)
+        with mock.patch('courses.hls.time.time', return_value=time.time() + 10 ** 6):
+            self.assertEqual(self.client.get(f'{base}/key').status_code, 404)
+        Lecture.objects.filter(pk=self.lecture.pk).update(hls_dir='courses/hls/x/new')
+        self.assertEqual(self.client.get(f'{base}/key').status_code, 404)
+
+    def test_switching_away_from_upload_clears_the_stream(self):
+        from courses.tasks import clear_hls
+        lecture = Lecture.objects.get(pk=self.lecture.pk)
+        old_dir = lecture.hls_dir
+        clear_hls(lecture)
+        lecture.refresh_from_db()
+        self.assertEqual((lecture.hls_status, lecture.hls_dir, lecture.hls_key), ('NONE', '', ''))
+        self.assertFalse(default_storage.exists(f'{old_dir}/master.m3u8'))
+
+
+@skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'), 'ffmpeg not installed')
+class RealTranscodeTests(BaseAPITest):
+    def test_transcodes_to_encrypted_renditions(self):
+        from courses.tasks import _probe
+        work = tempfile.mkdtemp()
+        try:
+            src = os.path.join(work, 'src.mp4')
+            subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=854x480:rate=24',
+                            '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '8', '-pix_fmt', 'yuv420p',
+                            '-shortest', src], check=True)
+            out_work, out_dir, key_hex, heights = hls.transcode(src, _probe(src))
+            try:
+                self.assertEqual(heights, [360, 480])
+                self.assertEqual(len(bytes.fromhex(key_hex)), 16)
+                master = open(os.path.join(out_dir, 'master.m3u8')).read()
+                self.assertIn('360/index.m3u8', master)
+                self.assertIn('RESOLUTION=854x480', master)
+                variant = open(os.path.join(out_dir, '480', 'index.m3u8')).read()
+                self.assertIn('METHOD=AES-128,URI="key"', variant)
+                seg = open(os.path.join(out_dir, '480', 'seg_00000.ts'), 'rb').read(1)
+                self.assertNotEqual(seg, b'\x47')  # MPEG-TS sync byte would mean plaintext
+                self.assertFalse(any(f.endswith('.key') for _, _, fs in os.walk(out_dir) for f in fs))
+            finally:
+                hls.cleanup(out_work)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)

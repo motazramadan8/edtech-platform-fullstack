@@ -28,13 +28,18 @@ def signed_url(field_file, request=None, *, ttl=None, download=False):
     """Return a short-lived URL for a FieldFile, or None when empty."""
     if not field_file:
         return None
+    return signed_name_url(field_file.name, field_file.storage, request, ttl=ttl, download=download)
+
+
+def signed_name_url(name, storage, request=None, *, ttl=None, download=False):
+    """Short-lived URL for a private file addressed by its storage name (e.g. an HLS segment)."""
     ttl = ttl or settings.MEDIA_SIGNED_URL_TTL
-    name = _clean_name(field_file.name)
+    name = _clean_name(name)
     if settings.MEDIA_BACKEND == 's3':
         params = {}
         if download:
             params['ResponseContentDisposition'] = f'attachment; filename="{posixpath.basename(name)}"'
-        return field_file.storage.url(name, parameters=params or None, expire=ttl)
+        return storage.url(name, parameters=params or None, expire=ttl)
     token = signing.dumps({'n': name, 'e': int(time.time()) + ttl, 'd': int(download)}, salt=SALT, compress=True)
     path = f'/api/media/f/{token}/'
     return request.build_absolute_uri(path) if request is not None else path
@@ -61,5 +66,10 @@ def load_token(token):
     return _clean_name(data['n']), bool(data.get('d'))
 
 
+# Platform mime tables disagree on these (".ts" is sometimes TypeScript / Qt Linguist).
+_FIXED_TYPES = {'.ts': 'video/mp2t', '.m3u8': 'application/vnd.apple.mpegurl', '.mp4': 'video/mp4'}
+
+
 def guess_type(name):
-    return mimetypes.guess_type(name)[0] or 'application/octet-stream'
+    fixed = _FIXED_TYPES.get(posixpath.splitext(name)[1].lower())
+    return fixed or mimetypes.guess_type(name)[0] or 'application/octet-stream'

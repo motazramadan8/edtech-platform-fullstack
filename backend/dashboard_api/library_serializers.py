@@ -10,7 +10,7 @@ from courses.models import (
     Question, QuestionChoice, QuestionTopic,
 )
 from courses.question_types import TYPE_RULES, normalize_question_type, question_issues
-from courses.tasks import schedule_video_metadata
+from courses.tasks import clear_hls, schedule_video_metadata
 from courses.video import apply_video_source, validate_video_source
 from media_access.signing import public_url, signed_url, video_url
 from media_access.validators import validate_document_upload, validate_image_upload, validate_video_upload
@@ -62,10 +62,12 @@ class LibraryLectureSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
         model = Lecture
         fields = ('id', 'title', 'description', 'thumbnail', 'thumbnail_url', 'video_source', 'video_provider',
                   'external_video_id', 'video_url', 'video_file', 'video_file_url', 'duration', 'duration_seconds',
-                  'video_width', 'video_height', 'video_size_bytes', 'metadata_status', 'is_active', 'usage_count',
+                  'video_width', 'video_height', 'video_size_bytes', 'metadata_status', 'hls_status', 'hls_renditions',
+                  'is_active', 'usage_count',
                   'created_by', 'created_by_phone', 'can_edit', 'created_at', 'updated_at')
         read_only_fields = ('video_provider', 'external_video_id', 'duration_seconds', 'video_width',
-                            'video_height', 'video_size_bytes', 'metadata_status', 'created_by', 'created_at',
+                            'video_height', 'video_size_bytes', 'metadata_status', 'hls_status', 'hls_renditions', 'created_by',
+                            'created_at',
                             'updated_at')
         extra_kwargs = {'video_file': {'write_only': True, 'required': False},
                         'thumbnail': {'write_only': True, 'required': False}}
@@ -124,7 +126,9 @@ class LibraryLectureSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
         if instance.video_source != 'UPLOAD':
             instance.metadata_status = 'NA'
         self._save(instance)
-        if file_changed:
+        if instance.video_source != 'UPLOAD':
+            clear_hls(instance)
+        elif file_changed:
             schedule_video_metadata(instance)
         return instance
 

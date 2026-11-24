@@ -138,7 +138,8 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
     def retrieve(self, request, course_pk=None, pk=None):
         self.course()
         self.require_in_course('lecture', pk)
-        return Response(LectureSerializer(get_object_or_404(Lecture, pk=pk), context={'request': request}).data)
+        return Response(LectureSerializer(get_object_or_404(Lecture, pk=pk),
+                                          context={'request': request, 'course_id': course_pk}).data)
 
 
 class DocumentDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
