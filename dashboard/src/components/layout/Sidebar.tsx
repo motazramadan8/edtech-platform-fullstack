@@ -1,10 +1,10 @@
-import { NavLink, useNavigate } from "react-router-dom";
+import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard, BookOpen, GraduationCap,
   Users, BarChart3, Settings, LogOut, FileText, Receipt, Library, ListChecks } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { logout } from "@/services/authSlice";
-import { useStaffLogoutMutation } from "@/services/authApi";
+import { endSession } from "@/lib/session";
 import { BRAND } from "@client/brand";
 
 const nav = [
@@ -23,16 +23,12 @@ const nav = [
 
 export function Sidebar() {
   const dispatch = useAppDispatch();
-  const navigate = useNavigate();
   const { user, refreshToken } = useAppSelector((s) => s.auth);
-  const [staffLogout] = useStaffLogoutMutation();
 
   async function handleLogout() {
-    if (refreshToken) {
-      try { await staffLogout({ refresh: refreshToken }); } catch { /* empty */ }
-    }
     dispatch(logout());
-    navigate("/login");
+    // Revokes the token and reloads into /login so no cached data/permissions of this user survive.
+    await endSession(refreshToken);
   }
 
   return (

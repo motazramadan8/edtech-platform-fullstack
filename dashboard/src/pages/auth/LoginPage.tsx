@@ -5,6 +5,7 @@ import { useStaffLoginMutation } from "@/services/authApi";
 import { setCredentials, setUser } from "@/services/authSlice";
 import { useAppDispatch } from "@/store/hooks";
 import { BRAND } from "@client/brand";
+import { baseApi } from "@/services/baseApi";
 
 export function LoginPage() {
   const [phone, setPhone] = useState("");
@@ -20,6 +21,7 @@ export function LoginPage() {
     setError("");
     try {
       const result = await login({ phone_number: phone, password }).unwrap();
+      dispatch(baseApi.util.resetApiState()); // nothing cached from a previous session survives
       dispatch(setCredentials({ access: result.access, refresh: result.refresh }));
 
       const meRes = await fetch(

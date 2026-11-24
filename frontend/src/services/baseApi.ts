@@ -7,6 +7,7 @@ import {
 } from '@reduxjs/toolkit/query/react'
 import type { RootState } from '@/store'
 import { setCredentials, clearCredentials } from '@/features/auth/authSlice'
+import { clearLocalSession, hardRedirectToLogin } from '@/lib/session'
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000',
@@ -45,8 +46,11 @@ const baseQueryWithReauth: BaseQueryFn<
           api.dispatch(setCredentials({ token: data.access }))
           if (data.refresh) localStorage.setItem('refreshToken', data.refresh)
         } else {
+          // The session is over (refresh token expired or revoked, e.g. logged out elsewhere):
+          // clear everything and reload into /login rather than keep showing the old user's data.
           api.dispatch(clearCredentials())
-          localStorage.removeItem('refreshToken')
+          clearLocalSession()
+          if (window.location.pathname !== '/login') hardRedirectToLogin()
         }
       })()
     }

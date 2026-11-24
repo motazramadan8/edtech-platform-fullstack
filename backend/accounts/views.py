@@ -1,9 +1,11 @@
+from django.contrib.auth import get_user_model
 from rest_framework import status
 from rest_framework.exceptions import AuthenticationFailed, Throttled, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
@@ -64,20 +66,45 @@ class MeView(APIView):
         return Response(UserSerializer(request.user).data)
 
 
+User = get_user_model()
+
+
+class _OptionalJWTAuthentication(JWTAuthentication):
+    """Like JWTAuthentication, but an expired/invalid access token means "anonymous" instead of 401."""
+
+    def authenticate(self, request):
+        try:
+            return super().authenticate(request)
+        except (InvalidToken, AuthenticationFailed):
+            return None
+
+
 class LogoutView(APIView):
-    """Revokes the supplied refresh token (blacklist). Idempotent."""
-    permission_classes = [IsAuthenticated]
+    """Revokes the supplied refresh token (blacklist). Idempotent.
+
+    Works without an access token: possessing a valid refresh token is proof enough to revoke
+    it, and the client often has no access token in memory (e.g. after a page reload). When an
+    access token *is* sent, the refresh token must belong to the same user.
+    """
+    permission_classes = [AllowAny]
+    authentication_classes = [_OptionalJWTAuthentication]  # no session auth / CSRF; bad access token ≠ 401
 
     def post(self, request):
         refresh_token = request.data.get('refresh')
+        owner_id = None
         if refresh_token:
             try:
                 token = RefreshToken(refresh_token)
-                if str(token.get('user_id')) == str(request.user.pk):
+                owner_id = token.get('user_id')
+                authed = request.user and request.user.is_authenticated
+                if not authed or str(owner_id) == str(request.user.pk):
                     token.blacklist()
             except TokenError:
                 pass
-        log_event('logout', request, user=request.user)
+        user = request.user if request.user and request.user.is_authenticated else (
+            User.objects.filter(pk=owner_id).first() if owner_id else None)
+        if user is not None:
+            log_event('logout', request, user=user)
         return Response({'detail': 'تم تسجيل الخروج بنجاح'}, status=status.HTTP_200_OK)
 
 

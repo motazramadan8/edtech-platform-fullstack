@@ -240,3 +240,31 @@ class MyAccountTests(BaseAPITest):
         self.client.force_authenticate(user=None)
         self.assertEqual(self.client.post(LOGIN, {'phone_number': self.student.phone_number,
                                                   'password': 'N3w-Passw0rd!'}, format='json').status_code, 200)
+
+
+class LogoutWithoutAccessTokenTests(BaseAPITest):
+    """The client often has no (or an expired) access token at logout — the refresh token must still be revoked."""
+
+    def _tokens(self):
+        user = Factory.school_student()
+        return user, self.client.post(LOGIN, {'phone_number': user.phone_number, 'password': STRONG_PASSWORD},
+                                      format='json').data
+
+    def test_revokes_with_refresh_only(self):
+        _, tokens = self._tokens()
+        self.client.credentials()
+        self.assertEqual(self.client.post('/api/auth/logout/', {'refresh': tokens['refresh']}, format='json').status_code, 200)
+        self.assertEqual(BlacklistedToken.objects.count(), 1)
+
+    def test_invalid_access_token_does_not_block_logout(self):
+        _, tokens = self._tokens()
+        self.client.credentials(HTTP_AUTHORIZATION='Bearer not-a-real-token')
+        self.assertEqual(self.client.post('/api/auth/logout/', {'refresh': tokens['refresh']}, format='json').status_code, 200)
+        self.assertEqual(BlacklistedToken.objects.count(), 1)
+
+    def test_cannot_revoke_someone_elses_token_while_signed_in_as_another_user(self):
+        _, victim = self._tokens()
+        _, mine = self._tokens()
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {mine["access"]}')
+        self.client.post('/api/auth/logout/', {'refresh': victim['refresh']}, format='json')
+        self.assertEqual(BlacklistedToken.objects.count(), 0)
