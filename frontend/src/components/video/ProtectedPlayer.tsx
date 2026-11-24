@@ -1,0 +1,318 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  Check, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, ShieldAlert, Volume2, VolumeX,
+} from 'lucide-react'
+import { MovingWatermark } from './Watermark'
+import {
+  INITIAL_STATE, html5Engine, vimeoEngine, youtubeEngine, type Engine, type EngineState,
+} from './engines'
+import type { LectureVideo } from '@/types/api'
+
+const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
+
+function fmt(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 0) seconds = 0
+  const s = Math.floor(seconds % 60)
+  const m = Math.floor((seconds / 60) % 60)
+  const h = Math.floor(seconds / 3600)
+  const mm = h ? String(m).padStart(2, '0') : String(m)
+  return `${h ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`
+}
+
+type Kind = 'html5' | 'youtube' | 'vimeo'
+
+function engineKind(video: LectureVideo): Kind | null {
+  if (video.source === 'UPLOAD') return video.hls || video.url ? 'html5' : null
+  if (video.source === 'EXTERNAL') {
+    if (video.provider === 'YOUTUBE' && video.external_id) return 'youtube'
+    if (video.provider === 'VIMEO' && video.external_id) return 'vimeo'
+    return video.url ? 'html5' : null
+  }
+  return null
+}
+
+/**
+ * Lecture video player with download deterrents:
+ * - encrypted HLS for uploads (no file URL ever reaches the page once the stream is ready);
+ * - no native controls / download menu / picture-in-picture / right-click;
+ * - YouTube & Vimeo run behind our own controls with their links and fullscreen disabled;
+ * - the student's phone number moves across the picture, including in fullscreen
+ *   (we fullscreen the wrapper, never the bare <video>/<iframe>);
+ * - removing the watermark pauses playback.
+ * Quality: Auto + every available rendition (360p–1080p) for uploads, Vimeo when allowed.
+ */
+export function ProtectedPlayer({ video, watermark }: { video: LectureVideo; watermark: string }) {
+  const { t } = useTranslation()
+  const containerRef = useRef<HTMLDivElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const hostRef = useRef<HTMLDivElement>(null)
+  const engineRef = useRef<Engine | null>(null)
+  const [state, setState] = useState<EngineState>(INITIAL_STATE)
+  const [menu, setMenu] = useState<null | 'main' | 'quality' | 'speed'>(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [pseudoFull, setPseudoFull] = useState(false)
+  const [controlsVisible, setControlsVisible] = useState(true)
+  const [tampered, setTampered] = useState(false)
+  const hideTimer = useRef<number | undefined>(undefined)
+  const kind = engineKind(video)
+
+  const emit = useCallback((patch: Partial<EngineState>) => setState((s) => ({ ...s, ...patch })), [])
+
+  // (state starts fresh per video: the page keys this component by lecture id)
+  useEffect(() => {
+    let engine: Engine | null = null
+    if (kind === 'html5' && videoRef.current) {
+      engine = html5Engine(videoRef.current, { hls: video.hls, url: video.url }, emit)
+    } else if (kind === 'youtube' && hostRef.current) {
+      engine = youtubeEngine(hostRef.current, video.external_id, emit)
+    } else if (kind === 'vimeo' && hostRef.current) {
+      engine = vimeoEngine(hostRef.current, video.external_id, emit)
+    }
+    engineRef.current = engine
+    return () => { engine?.destroy(); engineRef.current = null }
+  }, [kind, video.hls, video.url, video.external_id, emit])
+
+  // fullscreen bookkeeping (the wrapper is fullscreened so the watermark stays on top)
+  useEffect(() => {
+    const onChange = () => setFullscreen(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+
+  const engine = () => engineRef.current
+  const togglePlay = () => (state.playing ? engine()?.pause() : engine()?.play())
+  const seekBy = (d: number) => engine()?.seek(state.current + d)
+
+  async function toggleFullscreen() {
+    const el = containerRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null
+    if (!el) return
+    if (document.fullscreenElement) { await document.exitFullscreen(); return }
+    if (pseudoFull) { setPseudoFull(false); return }
+    if (el.requestFullscreen) await el.requestFullscreen().catch(() => setPseudoFull(true))
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen()
+    else setPseudoFull(true) // iPhone: element fullscreen unsupported → fill the viewport instead
+  }
+
+  function poke() {
+    setControlsVisible(true)
+    window.clearTimeout(hideTimer.current)
+    hideTimer.current = window.setTimeout(() => setControlsVisible(false), 2800)
+  }
+
+  function onKey(e: React.KeyboardEvent) {
+    const k = e.key.toLowerCase()
+    if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay() }
+    else if (k === 'arrowright') { e.preventDefault(); seekBy(5) }
+    else if (k === 'arrowleft') { e.preventDefault(); seekBy(-5) }
+    else if (k === 'f') toggleFullscreen()
+    else if (k === 'm') engine()?.setMuted(!state.muted)
+    else return
+    poke()
+  }
+
+  function onTamper() {
+    if (tampered) return
+    setTampered(true)
+    engine()?.pause()
+  }
+
+  if (!kind) {
+    return (
+      <div className="w-full aspect-video rounded-2xl bg-gradient-to-br from-atlantic/20 to-chosen-blue/20 border border-border flex items-center justify-center text-sm text-muted-foreground">
+        {t('player.noVideo')}
+      </div>
+    )
+  }
+
+  const levelLabel = (h: number) => `${h}p`
+  const qualityLabel = state.level === -1
+    ? (state.autoHeight ? t('player.autoWith', { quality: levelLabel(state.autoHeight) }) : t('player.auto'))
+    : levelLabel(state.levels.find((l) => l.index === state.level)?.height ?? 0)
+  const showControls = controlsVisible || !state.playing || menu !== null
+  const pct = state.duration ? (state.current / state.duration) * 100 : 0
+  const bufPct = state.duration ? Math.min(100, (state.buffered / state.duration) * 100) : 0
+
+  return (
+    <div
+      ref={containerRef}
+      dir="ltr"
+      tabIndex={0}
+      onKeyDown={onKey}
+      onMouseMove={poke}
+      onTouchStart={poke}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
+      className={`group w-full overflow-hidden bg-black shadow-lg outline-none select-none focus-visible:ring-2 focus-visible:ring-gold ${
+        // exactly one position utility: `relative` would otherwise beat `fixed` in the generated CSS
+        pseudoFull ? 'fixed left-0 top-0 z-[100] h-[100dvh] w-screen rounded-none' : fullscreen ? 'relative' : 'relative aspect-video rounded-2xl'
+      } ${fullscreen || pseudoFull ? 'flex items-center' : ''}`}
+    >
+      {kind === 'html5' ? (
+        <video
+          ref={videoRef}
+          className="h-full w-full bg-black"
+          playsInline
+          preload="metadata"
+          disablePictureInPicture
+          disableRemotePlayback
+          controls={false}
+          controlsList="nodownload noremoteplayback noplaybackrate"
+          onClick={togglePlay}
+          onContextMenu={(e) => e.preventDefault()}
+        />
+      ) : (
+        <div ref={hostRef} className="absolute inset-0 [&>iframe]:h-full [&>iframe]:w-full [&_iframe]:h-full [&_iframe]:w-full" />
+      )}
+
+      {/* click shield over embeds (no access to YouTube/Vimeo UI) and play/pause on click */}
+      {kind !== 'html5' && <button type="button" aria-label={state.playing ? t('player.pause') : t('player.play')} className="absolute inset-0 z-10 cursor-pointer" onClick={togglePlay} />}
+
+      <MovingWatermark text={watermark} onTamper={onTamper} />
+
+      {!state.ready && !state.error && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
+          <Loader2 className="h-10 w-10 animate-spin text-white/70" />
+        </div>
+      )}
+
+      {(state.error || tampered) && (
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-sm text-white">
+          <ShieldAlert className="h-8 w-8 text-gold" />
+          <p>{tampered ? t('player.tampered') : t('player.error')}</p>
+          <button type="button" className="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/20 cursor-pointer" onClick={() => window.location.reload()}>
+            {t('player.reload')}
+          </button>
+        </div>
+      )}
+
+      {!state.playing && state.ready && !tampered && !state.error && (
+        <button
+          type="button"
+          onClick={togglePlay}
+          aria-label={t('player.play')}
+          className="absolute left-1/2 top-1/2 z-20 flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-gold/90 text-chosen-blue shadow-xl hover:bg-gold cursor-pointer"
+        >
+          <Play className="h-7 w-7 translate-x-0.5" fill="currentColor" />
+        </button>
+      )}
+
+      {/* control bar */}
+      <div
+        className={`absolute inset-x-0 bottom-0 z-40 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-3 pb-2 pt-8 text-white transition-opacity duration-300 ${
+          showControls ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+      >
+        <div className="relative mb-2 h-1.5 w-full rounded-full bg-white/20">
+          <div className="absolute inset-y-0 left-0 rounded-full bg-white/35" style={{ width: `${bufPct}%` }} />
+          <div className="absolute inset-y-0 left-0 rounded-full bg-gold" style={{ width: `${pct}%` }} />
+          <input
+            type="range"
+            min={0}
+            max={state.duration || 0}
+            step={0.1}
+            value={Math.min(state.current, state.duration || 0)}
+            onChange={(e) => engine()?.seek(Number(e.target.value))}
+            aria-label={t('player.seek')}
+            className="absolute -inset-y-1.5 inset-x-0 h-4 w-full cursor-pointer opacity-0"
+          />
+        </div>
+
+        <div className="flex items-center gap-1.5 text-sm">
+          <button type="button" onClick={togglePlay} aria-label={state.playing ? t('player.pause') : t('player.play')} className="rounded p-1.5 hover:bg-white/15 cursor-pointer">
+            {state.playing ? <Pause className="h-5 w-5" fill="currentColor" /> : <Play className="h-5 w-5" fill="currentColor" />}
+          </button>
+          <button type="button" onClick={() => seekBy(-10)} aria-label={t('player.back10')} className="rounded p-1.5 hover:bg-white/15 cursor-pointer">
+            <RotateCcw className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={() => seekBy(10)} aria-label={t('player.forward10')} className="rounded p-1.5 hover:bg-white/15 cursor-pointer">
+            <RotateCw className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={() => engine()?.setMuted(!state.muted)} aria-label={state.muted ? t('player.unmute') : t('player.mute')} className="rounded p-1.5 hover:bg-white/15 cursor-pointer">
+            {state.muted || state.volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={state.muted ? 0 : state.volume}
+            onChange={(e) => engine()?.setVolume(Number(e.target.value))}
+            aria-label={t('player.volume')}
+            className="hidden w-20 accent-gold sm:block cursor-pointer"
+          />
+          <span className="ms-1 tabular-nums text-xs text-white/85">{fmt(state.current)} / {fmt(state.duration)}</span>
+
+          <div className="relative ms-auto">
+            <button
+              type="button"
+              onClick={() => setMenu(menu ? null : 'main')}
+              aria-label={t('player.settings')}
+              aria-expanded={menu !== null}
+              className="flex items-center gap-1 rounded p-1.5 hover:bg-white/15 cursor-pointer"
+            >
+              <Settings className="h-4 w-4" />
+              <span className="hidden text-xs sm:inline">{qualityLabel}</span>
+            </button>
+            {menu && (
+              <div className="absolute bottom-full right-0 mb-2 min-w-48 overflow-hidden rounded-xl border border-white/10 bg-black/90 py-1 text-sm shadow-2xl backdrop-blur">
+                {menu === 'main' && (
+                  <>
+                    <MenuRow label={t('player.quality')} value={qualityLabel} onClick={() => setMenu('quality')} />
+                    <MenuRow label={t('player.speed')} value={state.rate === 1 ? t('player.normal') : `${state.rate}×`} onClick={() => setMenu('speed')} />
+                  </>
+                )}
+                {menu === 'quality' && (
+                  <>
+                    <MenuOption active={state.level === -1} onClick={() => { engine()?.setLevel(-1); setMenu(null) }}>
+                      {t('player.auto')}
+                    </MenuOption>
+                    {state.levels.map((l) => (
+                      <MenuOption key={l.index} active={state.level === l.index} onClick={() => { engine()?.setLevel(l.index); setMenu(null) }}>
+                        {levelLabel(l.height)}{l.height >= 720 ? <span className="ms-1 text-[10px] text-gold">HD</span> : null}
+                      </MenuOption>
+                    ))}
+                    {state.levels.length === 0 && (
+                      <p className="px-3 py-2 text-xs text-white/60">
+                        {video.stream_status === 'PROCESSING' || video.stream_status === 'PENDING'
+                          ? t('player.qualityPreparing')
+                          : t('player.qualityAutomatic')}
+                      </p>
+                    )}
+                  </>
+                )}
+                {menu === 'speed' && SPEEDS.map((r) => (
+                  <MenuOption key={r} active={state.rate === r} onClick={() => { engine()?.setRate(r); setMenu(null) }}>
+                    {r === 1 ? t('player.normal') : `${r}×`}
+                  </MenuOption>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button type="button" onClick={toggleFullscreen} aria-label={fullscreen || pseudoFull ? t('player.exitFullscreen') : t('player.fullscreen')} className="rounded p-1.5 hover:bg-white/15 cursor-pointer">
+            {fullscreen || pseudoFull ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function MenuRow({ label, value, onClick }: { label: string; value: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex w-full items-center justify-between gap-6 px-3 py-2 text-left hover:bg-white/10 cursor-pointer">
+      <span>{label}</span>
+      <span className="text-xs text-white/60">{value} ›</span>
+    </button>
+  )
+}
+
+function MenuOption({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/10 cursor-pointer">
+      <Check className={`h-3.5 w-3.5 ${active ? 'text-gold' : 'invisible'}`} />
+      <span>{children}</span>
+    </button>
+  )
+}

@@ -6,9 +6,12 @@ import {
 } from "lucide-react";
 import { useGetAssessmentDirectQuery, useGetCourseQuery, useSubmitAssessmentMutation } from "@/services/coursesApi";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
+import { MovingWatermark } from "@/components/video/Watermark";
+import { useMeQuery } from "@/services/authApi";
 import type { AssessmentAttemptResult } from "@/types/api";
 import type { Question } from "@/types/api";
 import { isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
+import { useTranslation } from "react-i18next";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -77,6 +80,7 @@ function QuestionGrid({
 }) {
   const answeredCount = questions.filter((q) => isQuestionAnswered(q, answers[q.id])).length;
   const remaining = questions.length - answeredCount;
+  const { t } = useTranslation();
 
   return (
     <div className="rounded-2xl overflow-hidden border border-border bg-card shadow-sm">
@@ -84,7 +88,7 @@ function QuestionGrid({
       <div className="px-4 py-3 border-b border-border bg-atlantic/10 dark:bg-atlantic/25 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <ClipboardList className="w-3.5 h-3.5 text-gold" />
-          <span className="text-xs font-bold text-foreground">الأسئلة</span>
+          <span className="text-xs font-bold text-foreground">{t('quiz.questions')}</span>
         </div>
         <div className="flex items-center gap-1 text-xs font-mono font-bold">
           <span className="text-astral">{answeredCount}</span>
@@ -119,7 +123,7 @@ function QuestionGrid({
             <button
               key={q.id}
               onClick={() => onNavigate(i)}
-              aria-label={`الانتقال إلى السؤال ${i + 1}`}
+              aria-label={t('quiz.goTo', { n: i + 1 })}
               className={[
                 "aspect-square rounded-lg text-xs font-bold",
                 "transition-all duration-150 cursor-pointer",
@@ -143,16 +147,16 @@ function QuestionGrid({
           />
         </div>
         <p className={`text-[10px] mt-1 text-center font-medium ${remaining > 0 ? "text-muted-foreground" : "text-green-500"}`}>
-          {remaining > 0 ? `${remaining} سؤال متبقي` : "أجبت على كل الأسئلة ✓"}
+          {remaining > 0 ? t('quiz.remaining', { count: remaining }) : t('quiz.allAnswered')}
         </p>
       </div>
 
       {/* Legend – 2×2 grid */}
       <div className="px-3 pb-3 pt-2 border-t border-border/60 grid grid-cols-2 gap-x-2 gap-y-1.5">
-        <GridLegendItem color="bg-accent/80 border border-border/50" label="لم تتم الإجابة" />
-        <GridLegendItem color="bg-astral" label="تمت الإجابة" />
-        <GridLegendItem color="bg-gold/15 border border-gold/60" label="للمراجعة" />
-        <GridLegendItem color="ring-2 ring-atlantic" label="السؤال الحالي" />
+        <GridLegendItem color="bg-accent/80 border border-border/50" label={t('quiz.legend.unanswered')} />
+        <GridLegendItem color="bg-astral" label={t('quiz.legend.answered')} />
+        <GridLegendItem color="bg-gold/15 border border-gold/60" label={t('quiz.legend.review')} />
+        <GridLegendItem color="ring-2 ring-atlantic" label={t('quiz.legend.current')} />
       </div>
     </div>
   );
@@ -187,7 +191,7 @@ function ChoiceOption({
       type="button"
       disabled={disabled}
       onClick={onSelect}
-      className={`w-full text-right px-4 py-3 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer flex items-center gap-3 ${cls} ${disabled ? "cursor-default" : ""}`}
+      className={`w-full text-start px-4 py-3 rounded-xl text-sm font-medium transition-all duration-150 cursor-pointer flex items-center gap-3 ${cls} ${disabled ? "cursor-default" : ""}`}
     >
       {correct && <CheckCircle className="w-4 h-4 flex-shrink-0" />}
       {wrong && <XCircle className="w-4 h-4 flex-shrink-0" />}
@@ -221,6 +225,7 @@ function QuestionCard({
   onMark: () => void;
 }) {
   const isCorrect = submitted ? scoreQuestion(question) : null;
+  const { t } = useTranslation();
   const hasAnswer = isQuestionAnswered(question, answer);
 
   return (
@@ -269,12 +274,12 @@ function QuestionCard({
           </p>
           <p className="text-xs font-semibold text-gold mt-1">
             {submitted && question.marks_awarded !== undefined
-              ? `${Number(question.marks_awarded)} / ${Number(question.marks)} درجة`
-              : `${Number(question.marks)} درجة`}
+              ? t('quiz.marksOf', { awarded: Number(question.marks_awarded), total: Number(question.marks) })
+              : t('quiz.marks', { n: Number(question.marks) })}
           </p>
           {question.question_type === "MULTI_SELECT" && (
             <p className="text-xs text-muted-foreground mt-1">
-              اختر {question.max_selections ? `حتى ${question.max_selections}` : "أكثر من إجابة"}
+              {question.max_selections ? t('quiz.chooseUpTo', { n: question.max_selections }) : t('quiz.chooseMany')}
             </p>
           )}
         </div>
@@ -283,7 +288,7 @@ function QuestionCard({
         {!submitted && (
           <button
             onClick={onMark}
-            title={marked ? "إلغاء التأشير" : "تأشير للمراجعة"}
+            title={marked ? t('quiz.unmark') : t('quiz.mark')}
             className={`flex-shrink-0 p-1.5 rounded-lg transition-colors duration-150 cursor-pointer ${
               marked
                 ? "bg-gold/20 text-gold hover:bg-gold/30"
@@ -300,7 +305,7 @@ function QuestionCard({
         <div className="mb-4 rounded-xl overflow-hidden border border-border bg-accent/30">
           <img
             src={mediaUrl(question.image)!}
-            alt="صورة السؤال"
+            alt={t('quiz.questionImage')}
             className="w-full object-contain max-h-96"
           />
         </div>
@@ -353,7 +358,7 @@ function QuestionCard({
                     : [...current, choice.id];
                   onChange({ selectedIds: next, text: "" });
                 }}
-                className={`w-full text-right px-4 py-3 rounded-xl text-sm font-medium transition-all duration-150 flex items-center gap-3 cursor-pointer ${
+                className={`w-full text-start px-4 py-3 rounded-xl text-sm font-medium transition-all duration-150 flex items-center gap-3 cursor-pointer ${
                   showCorrect
                     ? "border border-green-500 bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-400"
                     : showWrong
@@ -390,14 +395,14 @@ function QuestionCard({
             disabled={submitted}
             value={answer?.text ?? ""}
             onChange={(e) => onChange({ selectedIds: [], text: e.target.value })}
-            placeholder="اكتب إجابتك هنا..."
+            placeholder={t('quiz.answerPlaceholder')}
             rows={3}
             className="w-full rounded-xl border border-border bg-background px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-2 focus:ring-astral/50 focus:border-astral transition-colors duration-150 disabled:opacity-60 disabled:cursor-default"
           />
           {submitted && (
             <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-accent text-xs text-muted-foreground">
               <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-              <span>يتطلب هذا السؤال مراجعة يدوية من المعلم</span>
+              <span>{t('quiz.manualReview')}</span>
             </div>
           )}
         </div>
@@ -424,6 +429,7 @@ function StartScreen({
   onStart: () => void;
 }) {
   const isExam = type === "EXAM";
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col items-center justify-center py-12 px-4 max-w-md mx-auto text-center space-y-6">
       <div className={`w-20 h-20 rounded-2xl flex items-center justify-center ${isExam ? "bg-red-100 dark:bg-red-950/50" : "bg-astral/10"}`}>
@@ -432,7 +438,7 @@ function StartScreen({
 
       <div>
         <span className={`text-xs font-bold px-3 py-1 rounded-full ${isExam ? "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400" : "bg-astral/10 text-astral"}`}>
-          {isExam ? "امتحان" : "اختبار قصير"}
+          {isExam ? t('quiz.typeExam') : t('quiz.typeQuizShort')}
         </span>
         <h1 className="text-xl font-bold text-foreground mt-3 leading-snug">{title}</h1>
         {description && (
@@ -443,30 +449,30 @@ function StartScreen({
       <div className="flex items-center gap-6 text-sm">
         <div className="flex flex-col items-center gap-1">
           <span className="text-2xl font-bold text-foreground">{questionCount}</span>
-          <span className="text-muted-foreground text-xs">سؤال</span>
+          <span className="text-muted-foreground text-xs">{t('quiz.questionUnit')}</span>
         </div>
         {timeLimit && (
           <>
             <div className="w-px h-10 bg-border" />
             <div className="flex flex-col items-center gap-1">
               <span className="text-2xl font-bold text-foreground">{timeLimit}</span>
-              <span className="text-muted-foreground text-xs">دقيقة</span>
+              <span className="text-muted-foreground text-xs">{t('quiz.minuteUnit')}</span>
             </div>
           </>
         )}
       </div>
 
-      <div className="w-full space-y-2 text-xs text-muted-foreground bg-accent px-4 py-3 rounded-xl text-right">
-        {timeLimit && <p>• سيبدأ المؤقت فور الضغط على زر البدء</p>}
-        <p>• يجب الإجابة على جميع الأسئلة قبل التسليم</p>
-        <p>• يمكنك تأشير الأسئلة للمراجعة لاحقاً</p>
+      <div className="w-full space-y-2 text-xs text-muted-foreground bg-accent px-4 py-3 rounded-xl text-start">
+        {timeLimit && <p>{t('quiz.rule.timer')}</p>}
+        <p>{t('quiz.rule.answerAll')}</p>
+        <p>{t('quiz.rule.mark')}</p>
       </div>
 
       <button
         onClick={onStart}
         className="w-full py-3.5 rounded-xl bg-atlantic text-concrete-white font-bold text-base hover:bg-astral transition-colors duration-200 cursor-pointer shadow-md shadow-atlantic/20"
       >
-        ابدأ الاختبار
+        {t('quiz.start')}
       </button>
     </div>
   );
@@ -488,6 +494,7 @@ function ResultsScreen({
   onRetry: () => void;
 }) {
   const pct = total > 0 ? Math.round((correct / total) * 100) : 0;
+  const { t } = useTranslation();
   const circumference = 2 * Math.PI * 42;
   const color = pct >= 70 ? "text-green-500" : pct >= 50 ? "text-gold" : "text-red-500";
   const strokeColor = pct >= 70 ? "#22c55e" : pct >= 50 ? "#c9922a" : "#ef4444";
@@ -512,11 +519,11 @@ function ResultsScreen({
 
       <div>
         <p className={`text-lg font-bold ${color}`}>
-          {pct >= 70 ? "أحسنت! نتيجة ممتازة" : pct >= 50 ? "جيد! يمكنك التحسن" : "تحتاج لمزيد من المراجعة"}
+          {pct >= 70 ? t('quiz.result.excellent') : pct >= 50 ? t('quiz.result.good') : t('quiz.result.review')}
         </p>
         {rewriteCount > 0 && (
           <p className="text-xs text-muted-foreground mt-2">
-            * {rewriteCount} {rewriteCount === 1 ? "سؤال إعادة كتابة" : "أسئلة إعادة كتابة"} تحتاج مراجعة يدوية
+            {t('quiz.rewrite', { count: rewriteCount })}
           </p>
         )}
       </div>
@@ -526,13 +533,13 @@ function ResultsScreen({
           onClick={onRetry}
           className="flex-1 py-2.5 rounded-xl border border-border text-sm font-medium text-foreground hover:bg-accent transition-colors duration-150 cursor-pointer"
         >
-          إعادة المحاولة
+          {t('quiz.retry')}
         </button>
         <Link
           to={`/courses/${courseId}`}
           className="flex-1 py-2.5 rounded-xl bg-atlantic text-concrete-white text-sm font-bold hover:bg-astral transition-colors duration-200 cursor-pointer text-center"
         >
-          العودة للكورس
+          {t('lecture.backToCourse')}
         </Link>
       </div>
     </div>
@@ -547,6 +554,8 @@ export default function AssessmentPage() {
   const aId = Number(assessmentId);
 
   const { data: course } = useGetCourseQuery(cId);
+  const { data: me } = useMeQuery();
+  const { t } = useTranslation();
   const { data: assessment, isLoading, isError } = useGetAssessmentDirectQuery({ courseId: cId, assessmentId: aId });
   const [submitAssessment] = useSubmitAssessmentMutation();
 
@@ -582,7 +591,7 @@ export default function AssessmentPage() {
       setResult(res);
       setPhase("submitted");
     } catch {
-      setServerError("تعذر إرسال الإجابات. تحقق من الاتصال ثم حاول مرة أخرى.");
+      setServerError(t('quiz.sendFailed'));
     } finally {
       setSubmitting(false);
     }
@@ -652,9 +661,9 @@ export default function AssessmentPage() {
       <DashboardLayout>
         <div className="flex flex-col items-center justify-center py-24 border border-dashed border-border rounded-2xl text-muted-foreground">
           <BookOpen className="w-12 h-12 mb-4 opacity-30" />
-          <p className="font-medium">الاختبار غير موجود</p>
+          <p className="font-medium">{t('quiz.notFound')}</p>
           <Link to={`/courses/${cId}`} className="mt-3 text-sm text-gold hover:underline cursor-pointer">
-            العودة للكورس
+            {t('lecture.backToCourse')}
           </Link>
         </div>
       </DashboardLayout>
@@ -671,11 +680,14 @@ export default function AssessmentPage() {
 
   return (
     <DashboardLayout>
+      {/* Identity watermark over the whole exam (questions and results): any screenshot or
+          recording shared during / after the exam shows whose account it came from. */}
+      <MovingWatermark fixed text={me?.phone_number ?? ""} intervalMs={4500} />
       {/* Breadcrumb */}
       <nav className="flex items-center gap-2 text-sm text-muted-foreground mb-5 flex-wrap">
         <Link to="/courses" className="hover:text-gold transition-colors duration-150 flex items-center gap-1 cursor-pointer">
-          <ArrowRight className="w-4 h-4" />
-          الكورسات
+          <ArrowRight className="w-4 h-4 ltr:rotate-180" />
+          {t('nav.courses')}
         </Link>
         <span className="opacity-40">/</span>
         <Link to={`/courses/${cId}`} className="hover:text-gold transition-colors duration-150 cursor-pointer truncate max-w-40">
@@ -702,9 +714,9 @@ export default function AssessmentPage() {
         <>
           {result && (
             <p className="text-center text-sm font-bold text-foreground mb-4">
-              الدرجة: {Number(result.marks_awarded)} / {Number(result.gradable_marks)}
+              {t('quiz.score', { awarded: Number(result.marks_awarded), total: Number(result.gradable_marks) })}
               {Number(result.total_marks) !== Number(result.gradable_marks) && (
-                <span className="text-muted-foreground font-normal"> (من إجمالي {Number(result.total_marks)} — الأسئلة المقالية تُصحح يدوياً)</span>
+                <span className="text-muted-foreground font-normal">{t('quiz.scoreNote', { total: Number(result.total_marks) })}</span>
               )}
             </p>
           )}
@@ -717,7 +729,7 @@ export default function AssessmentPage() {
           />
           <div className="mt-8 space-y-4 max-w-2xl mx-auto">
             <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <ClipboardList className="w-4 h-4 text-gold" /> مراجعة الإجابات
+              <ClipboardList className="w-4 h-4 text-gold" /> {t('quiz.reviewAnswers')}
             </h2>
             {questions.map((q, i) => (
               <QuestionCard
@@ -738,11 +750,16 @@ export default function AssessmentPage() {
       {/* ACTIVE */}
       {phase === "active" && (serverError || submitting) && (
         <div className={`mb-4 rounded-xl p-3 text-sm ${serverError ? "bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400" : "bg-accent text-muted-foreground"}`}>
-          {serverError ?? "جارٍ تصحيح الإجابات..."}
+          {serverError ?? t('quiz.grading')}
         </div>
       )}
       {phase === "active" && (
-        <div className="flex gap-5 items-start">
+        <div
+          className="flex gap-5 items-start select-none"
+          onCopy={(e) => e.preventDefault()}
+          onCut={(e) => e.preventDefault()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
 
           {/* ── Sidebar (RIGHT in RTL) ─────────────────────────────────── */}
           <div className="hidden lg:block w-60 flex-shrink-0">
@@ -760,7 +777,7 @@ export default function AssessmentPage() {
                 <div className="flex items-center justify-between px-3 py-2 bg-gold/10 border border-gold/30 rounded-xl text-xs">
                   <div className="flex items-center gap-1.5 text-gold">
                     <Bookmark className="w-3.5 h-3.5" />
-                    <span>مؤشرة للمراجعة</span>
+                    <span>{t('quiz.markedForReview')}</span>
                   </div>
                   <span className="font-bold text-gold">{Object.values(marked).filter(Boolean).length}</span>
                 </div>
@@ -771,10 +788,10 @@ export default function AssessmentPage() {
                 <div className="bg-red-50 dark:bg-red-950/30 border border-red-300 dark:border-red-800 rounded-xl p-3 text-xs">
                   <div className="flex items-center gap-1.5 text-red-700 dark:text-red-400 font-bold mb-1.5">
                     <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
-                    أسئلة لم تتم الإجابة عنها
+                    {t('quiz.unansweredTitle')}
                   </div>
                   <p className="text-red-600 dark:text-red-400 leading-relaxed">
-                    {submitError.join("، ")}
+                    {submitError.join(t('common.listSeparator'))}
                   </p>
                 </div>
               )}
@@ -789,7 +806,7 @@ export default function AssessmentPage() {
                 }`}
               >
                 <CheckCircle className="w-4 h-4" />
-                تسليم الاختبار
+                {t('quiz.submit')}
               </button>
             </div>
           </div>
@@ -802,7 +819,7 @@ export default function AssessmentPage() {
                 <div>
                   <p className="font-bold text-foreground text-sm line-clamp-1">{assessment.title}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    {answeredCount} / {questions.length} سؤال تمت الإجابة
+                    {t('quiz.answeredOf', { count: answeredCount, total: questions.length })}
                   </p>
                 </div>
                 <div className="flex items-center gap-3 flex-shrink-0">
@@ -821,7 +838,7 @@ export default function AssessmentPage() {
                       ? "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400"
                       : "bg-astral/10 text-astral"
                   }`}>
-                    {isExam ? "امتحان" : "اختبار"}
+                    {isExam ? t('quiz.typeExam') : t('quiz.typeQuiz')}
                   </span>
                 </div>
               </div>
@@ -840,8 +857,8 @@ export default function AssessmentPage() {
               <div className="lg:hidden flex items-start gap-2.5 px-4 py-3 bg-red-50 dark:bg-red-950/30 border border-red-300 dark:border-red-800 rounded-xl text-sm text-red-700 dark:text-red-400">
                 <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-bold mb-0.5">يجب الإجابة على جميع الأسئلة قبل التسليم</p>
-                  <p className="text-xs">الأسئلة غير المجاب عليها: {submitError.join("، ")}</p>
+                  <p className="font-bold mb-0.5">{t('quiz.mustAnswerAll')}</p>
+                  <p className="text-xs">{t('quiz.unansweredList', { list: submitError.join(t('common.listSeparator')) })}</p>
                 </div>
               </div>
             )}
@@ -867,7 +884,7 @@ export default function AssessmentPage() {
                 disabled={currentIdx === 0}
                 className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-border text-sm font-medium text-foreground hover:bg-accent transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
-                <ChevronRight className="w-4 h-4" /> السابق
+                <ChevronRight className="w-4 h-4 ltr:rotate-180" /> {t('quiz.prev')}
               </button>
 
               {/* Mobile dots */}
@@ -898,14 +915,14 @@ export default function AssessmentPage() {
                   onClick={() => setCurrentIdx((i) => Math.min(questions.length - 1, i + 1))}
                   className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-border text-sm font-medium text-foreground hover:bg-accent transition-colors cursor-pointer"
                 >
-                  التالي <ChevronLeft className="w-4 h-4" />
+                  {t('quiz.next')} <ChevronLeft className="w-4 h-4 ltr:rotate-180" />
                 </button>
               ) : (
                 <button
                   onClick={handleTrySubmit}
                   className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-atlantic text-concrete-white text-sm font-bold hover:bg-astral transition-colors duration-200 cursor-pointer shadow-md shadow-atlantic/20"
                 >
-                  تسليم <CheckCircle className="w-4 h-4" />
+                  {t('quiz.submitShort')} <CheckCircle className="w-4 h-4" />
                 </button>
               )}
             </div>
@@ -922,7 +939,7 @@ export default function AssessmentPage() {
                   }`}
                 >
                   <CheckCircle className="w-4 h-4" />
-                  تسليم الاختبار
+                  {t('quiz.submit')}
                 </button>
               </div>
             )}
