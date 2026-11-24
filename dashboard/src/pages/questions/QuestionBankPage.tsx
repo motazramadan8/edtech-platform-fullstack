@@ -10,10 +10,13 @@ import {
 import type { BankChoice, BankQuestion, QuestionType } from "@/types/library";
 import { QUESTION_TYPES } from "@/types/library";
 import { useConfirm } from "@/lib/confirm";
+import { Pager } from "@/components/lib/Pagination";
+import { usePermissions } from "@/lib/permissions";
 
 export function QuestionBankPage() {
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
+  const { can } = usePermissions();
   const [editing, setEditing] = useState<BankQuestion | "new" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { data, isLoading } = useListQuestionsQuery({ ...filters, page });
@@ -27,7 +30,7 @@ export function QuestionBankPage() {
       <TopBar title="Question bank" subtitle="Reusable questions — marks are set per assessment" />
       <div style={{ padding: 28 }}>
         <ErrorBox message={error} />
-        <Panel actions={<button className="btn-primary" onClick={() => setEditing("new")}><Plus size={13} /> New question</button>}>
+        <Panel actions={can("courses.add_question") ? <button className="btn-primary" onClick={() => setEditing("new")}><Plus size={13} /> New question</button> : undefined}>
           <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 1fr", gap: 8, marginBottom: 12 }}>
             <input className="ce-input" placeholder="Search text…" onChange={(e) => set("search", e.target.value)} />
             <select className="ce-input" onChange={(e) => set("question_type", e.target.value)}><option value="">All types</option>{QUESTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select>
@@ -45,16 +48,11 @@ export function QuestionBankPage() {
               {q.topic_name && <span className="badge badge-dim">{q.topic_name}</span>}
               <span className="badge badge-gold">{q.default_marks} default</span>
               <span className="badge badge-dim">in {q.usage_count} assessments</span>
-              <button className="btn-secondary" disabled={!q.can_edit} onClick={() => setEditing(q)} aria-label="Edit"><Pencil size={12} /></button>
-              <button className="btn-danger" disabled={!q.can_edit} aria-label="Delete" onClick={async () => (await confirm({ title: "Delete this question?", message: "It will be removed from the question bank permanently.", tone: "danger", confirmLabel: "Delete" })) && del(q.id).unwrap().catch((e) => setError(apiErrorMessage(e)))}><Trash2 size={12} /></button>
+              {can("courses.change_question") && <button className="btn-secondary" disabled={!q.can_edit} onClick={() => setEditing(q)} aria-label="Edit"><Pencil size={12} /></button>}
+              {can("courses.delete_question") && <button className="btn-danger" disabled={!q.can_edit} aria-label="Delete" onClick={async () => (await confirm({ title: "Delete this question?", message: "It will be removed from the question bank permanently.", tone: "danger", confirmLabel: "Delete" })) && del(q.id).unwrap().catch((e) => setError(apiErrorMessage(e)))}><Trash2 size={12} /></button>}
             </div>
           ))}
-          {data && data.count > 20 && (
-            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button className="btn-secondary" disabled={!data.previous} onClick={() => setPage(page - 1)}>Previous</button>
-              <button className="btn-secondary" disabled={!data.next} onClick={() => setPage(page + 1)}>Next</button>
-            </div>
-          )}
+          {data && <Pager page={page} total={data.count} onChange={setPage} label="questions" />}
         </Panel>
       </div>
       {editing && <QuestionEditor question={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}

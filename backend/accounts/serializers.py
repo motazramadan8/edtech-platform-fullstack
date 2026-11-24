@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
 from core.phone import normalize_phone
@@ -12,7 +12,7 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
     def validate(self, attrs):
         attrs['phone_number'] = normalize_phone(attrs.get('phone_number'))
         try:
-            return super().validate(attrs)
+            data = super().validate(attrs)
         except AuthenticationFailed:
             # Only reveal the suspension AFTER the password was verified (no account enumeration).
             user = User.objects.filter(phone_number=attrs['phone_number'], is_suspended=True).first()
@@ -21,6 +21,12 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
                     'تم إيقاف حسابك من قبل الإدارة. يرجى التواصل مع الدعم لمزيد من المعلومات.',
                     code='account_suspended')
             raise
+        # Staff accounts exist only to use the dashboard; without a role there is nothing they may do.
+        # Checked after the password, so it reveals nothing to someone who doesn't know it.
+        from core.permissions import NO_ROLE_DENIAL, has_dashboard_access
+        if self.user.is_staff and not has_dashboard_access(self.user):
+            raise PermissionDenied(NO_ROLE_DENIAL)
+        return data
 
     @classmethod
     def get_token(cls, user):

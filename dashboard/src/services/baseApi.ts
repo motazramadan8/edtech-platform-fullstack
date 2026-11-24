@@ -1,6 +1,7 @@
 import { createApi, fetchBaseQuery } from "@reduxjs/toolkit/query/react";
 import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from "@reduxjs/toolkit/query";
 import type { RootState } from "@/store";
+import { hardRedirectToLogin } from "@/lib/session";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
@@ -40,7 +41,9 @@ const baseQueryWithRefresh: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQu
           api.dispatch(setTokens(refreshResult.data as { access: string; refresh?: string }));
           return true;
         }
+        // Session over (expired / revoked elsewhere): reload into /login instead of keeping stale pages.
         api.dispatch(logout());
+        hardRedirectToLogin();
         return false;
       })().finally(() => {
         setTimeout(() => { refreshPromise = null; }, 0);

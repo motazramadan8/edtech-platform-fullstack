@@ -364,12 +364,13 @@ class DashCourseSerializer(serializers.ModelSerializer):
     audiences = CourseAudienceSerializer(many=True, required=False)
     education_systems = serializers.ListField(child=serializers.IntegerField(), required=False, write_only=True)
     thumbnail_url = serializers.SerializerMethodField()
+    enrollment_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Course
         fields = ['id', 'title', 'description', 'thumbnail', 'thumbnail_url', 'price', 'is_active',
                   'is_for_all_systems', 'education_systems', 'audiences', 'english_level',
-                  'order', 'module_count', 'lecture_count', 'created_by', 'created_at', 'updated_at']
+                  'order', 'module_count', 'lecture_count', 'enrollment_count', 'created_by', 'created_at', 'updated_at']
         read_only_fields = ('created_by', 'created_at', 'updated_at')
         extra_kwargs = {'thumbnail': {'required': False}}
 
@@ -379,6 +380,10 @@ class DashCourseSerializer(serializers.ModelSerializer):
         data['thumbnail'] = data.pop('thumbnail_url')
         data['thumbnail_url'] = data['thumbnail']
         return data
+
+    def get_enrollment_count(self, obj):
+        annotated = getattr(obj, 'enrollment_count', None)  # set by the list queryset
+        return annotated if annotated is not None else obj.enrollments.count()
 
     def _reach(self, obj):
         cache = self.context.setdefault('_reach', {})

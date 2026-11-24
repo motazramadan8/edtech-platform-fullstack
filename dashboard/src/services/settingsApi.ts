@@ -1,4 +1,7 @@
 import { baseApi } from "./baseApi";
+import type { PaginatedResponse } from "@/types";
+
+export type LookupResource = "nationalities" | "governorates" | "education-systems" | "contact-slots" | "english-levels";
 
 export interface SettingItem {
   id: number;
@@ -25,6 +28,11 @@ export interface StaffUser {
 export const settingsApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
     // ── Lookups ───────────────────────────────────────────────────────────
+    /** Server-paginated page of one lookup table (Settings page). The array queries below stay for pickers. */
+    getLookupPage: build.query<PaginatedResponse<SettingItem>, { resource: LookupResource; page: number }>({
+      query: ({ resource, page }) => ({ url: `dashboard/settings/${resource}/`, params: { page } }),
+      providesTags: ["Report"],
+    }),
     getNationalities:    build.query<SettingItem[], void>({ query: () => "dashboard/settings/nationalities/",     providesTags: ["Report"] }),
     createNationality:   build.mutation<SettingItem, Partial<SettingItem>>({ query: (b) => ({ url: "dashboard/settings/nationalities/",     method: "POST",   body: b }), invalidatesTags: ["Report"] }),
     updateNationality:   build.mutation<SettingItem, { id: number } & Partial<SettingItem>>({ query: ({ id, ...b }) => ({ url: `dashboard/settings/nationalities/${id}/`,    method: "PATCH",  body: b }), invalidatesTags: ["Report"] }),
@@ -59,6 +67,7 @@ export const settingsApi = baseApi.injectEndpoints({
 });
 
 export const {
+  useGetLookupPageQuery,
   useGetNationalitiesQuery, useCreateNationalityMutation, useUpdateNationalityMutation, useDeleteNationalityMutation,
   useGetGovernoratesQuery, useCreateGovernorateMutation, useUpdateGovernorateMutation, useDeleteGovernorateMutation,
   useGetEducationSystemsQuery, useCreateEducationSystemMutation, useUpdateEducationSystemMutation, useDeleteEducationSystemMutation,

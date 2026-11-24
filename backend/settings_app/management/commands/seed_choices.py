@@ -1,24 +1,7 @@
 from django.core.management.base import BaseCommand
+from settings_app.constants_nationalities import ALL_NATIONALITIES
 from settings_app.models import Nationality, Governorate, EducationSystem, ContactTimeSlot, EnglishLevel
 
-
-NATIONALITIES = [
-    ('مصرية', 'Egyptian'),
-    ('سعودية', 'Saudi'),
-    ('كويتية', 'Kuwaiti'),
-    ('إماراتية', 'Emirati'),
-    ('أردنية', 'Jordanian'),
-    ('ليبية', 'Libyan'),
-    ('سودانية', 'Sudanese'),
-    ('سورية', 'Syrian'),
-    ('فلسطينية', 'Palestinian'),
-    ('عراقية', 'Iraqi'),
-    ('يمنية', 'Yemeni'),
-    ('لبنانية', 'Lebanese'),
-    ('بريطانية', 'British'),
-    ('أمريكية', 'American'),
-    ('أخرى', 'Other'),
-]
 
 GOVERNORATES = [
     ('القاهرة', 'Cairo'),
@@ -82,10 +65,10 @@ class Command(BaseCommand):
 
     def _seed_nationalities(self):
         count = 0
-        for i, (name_ar, name_en) in enumerate(NATIONALITIES):
+        for name_ar, name_en, order in ALL_NATIONALITIES:
             _, created = Nationality.objects.get_or_create(
                 name_ar=name_ar,
-                defaults={'name_en': name_en, 'order': i}
+                defaults={'name_en': name_en, 'order': order}
             )
             if created:
                 count += 1

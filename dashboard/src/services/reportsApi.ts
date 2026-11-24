@@ -21,16 +21,16 @@ export const reportsApi = baseApi.injectEndpoints({
       }),
       providesTags: ["Behavior"],
     }),
-    getIdleReport: build.query<{ results: Array<{ user: number; phone: string; total_idle: number; sessions: number }> }, void>({
-      query: () => "dashboard/reports/idle/",
+    getIdleReport: build.query<PaginatedResponse<{ user: number; phone: string; total_idle: number; sessions: number }>, { page: number }>({
+      query: ({ page }) => ({ url: "dashboard/reports/idle/", params: { page } }),
       providesTags: ["Report"],
     }),
-    getAvgExamTime: build.query<{ results: Array<{ assessment_id: number; title: string; avg_time: number; count: number }> }, void>({
-      query: () => "dashboard/reports/exam-time/",
+    getAvgExamTime: build.query<PaginatedResponse<{ assessment_id: number; title: string; avg_time: number; count: number }>, { page: number }>({
+      query: ({ page }) => ({ url: "dashboard/reports/exam-time/", params: { page } }),
       providesTags: ["Report"],
     }),
-    getWatchTimeReport: build.query<{ results: Array<{ user: number; phone: string; total_watch: number }> }, void>({
-      query: () => "dashboard/reports/watch-time/",
+    getWatchTimeReport: build.query<PaginatedResponse<{ user: number; phone: string; total_watch: number }>, { page: number }>({
+      query: ({ page }) => ({ url: "dashboard/reports/watch-time/", params: { page } }),
       providesTags: ["Report"],
     }),
   }),

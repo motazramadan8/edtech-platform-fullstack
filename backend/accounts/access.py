@@ -1,6 +1,8 @@
 """Shared identity helpers and permissions used by several apps."""
 from rest_framework.permissions import BasePermission
 
+from core.permissions import is_content_staff
+
 PROFILE_ATTRS = {
     'SCHOOL': 'student_profile',
     'IG': 'ig_student_profile',
@@ -33,8 +35,9 @@ def is_approved_student(user):
 class IsApprovedStudentOrStaff(BasePermission):
     """Server-side enforcement of the registration approval workflow.
 
-    Staff always pass. Students must have an approved profile. Parents and
-    unapproved students cannot access learning content or commerce.
+    Staff pass only with dashboard access and course-view permission (core.permissions.is_content_staff);
+    role-less staff are treated like any other non-student. Students must have an approved profile.
+    Parents and unapproved students cannot access learning content or commerce.
     """
     message = 'حسابك قيد المراجعة. سيتم تفعيل الوصول بعد موافقة الإدارة.'
 
@@ -43,7 +46,7 @@ class IsApprovedStudentOrStaff(BasePermission):
         if not (user and user.is_authenticated):
             return False
         if user.is_staff:
-            return True
+            return is_content_staff(user)
         return is_approved_student(user)
 
 

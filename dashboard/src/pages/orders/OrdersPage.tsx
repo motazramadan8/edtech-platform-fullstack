@@ -5,9 +5,12 @@ import {
 } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import {
-  useGetOrdersQuery, useApproveOrderMutation, useCancelOrderMutation,
+  useGetOrdersQuery, useGetOrdersSummaryQuery, useApproveOrderMutation, useCancelOrderMutation,
 } from "@/services/ordersApi";
 import type { Order, OrderStatus } from "@/types";
+import { Pager } from "@/components/lib/Pagination";
+import { usePage } from "@/lib/pagination";
+import { usePermissions } from "@/lib/permissions";
 
 const FILTERS: { value: OrderStatus | "ALL"; label: string }[] = [
   { value: "ALL", label: "All" },
@@ -65,6 +68,7 @@ function OrderRow({ order }: { order: Order }) {
   const [cancel, { isLoading: cancelling }] = useCancelOrderMutation();
   const meta = STATUS_META[order.status] ?? STATUS_META.PENDING;
   const StatusIcon = meta.icon;
+  const canDecide = usePermissions().can("payments.change_order");
 
   return (
     <div style={{
@@ -114,7 +118,7 @@ function OrderRow({ order }: { order: Order }) {
       </div>
 
       {/* Actions */}
-      {order.status === "PENDING" && (
+      {order.status === "PENDING" && canDecide && (
         <div style={{ display: "flex", gap: 8, marginTop: 14, paddingTop: 12, borderTop: "1px solid #1A2E48" }}>
           <button
             className="btn-primary"
@@ -144,12 +148,14 @@ function OrderRow({ order }: { order: Order }) {
 
 export function OrdersPage() {
   const [filter, setFilter] = useState<OrderStatus | "ALL">("ALL");
-  const { data: orders = [], isLoading } = useGetOrdersQuery();
+  const [page, setPage] = usePage(filter);
+  const { data, isLoading } = useGetOrdersQuery({ status: filter === "ALL" ? undefined : filter, page });
+  const { data: summary } = useGetOrdersSummaryQuery();
 
-  const shown = filter === "ALL" ? orders : orders.filter((o) => o.status === filter);
-  const pendingCount = orders.filter((o) => o.status === "PENDING").length;
-  const paidOrders = orders.filter((o) => o.status === "PAID");
-  const revenue = paidOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+  const shown = data?.results ?? [];
+  const pendingCount = summary?.by_status.PENDING ?? 0;
+  const paidCount = summary?.by_status.PAID ?? 0;
+  const revenue = summary?.revenue ?? 0;
 
   return (
     <div>
@@ -159,7 +165,7 @@ export function OrdersPage() {
         {/* Stats */}
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 22 }}>
           <StatCard label="Pending requests" value={String(pendingCount)} icon={Clock} accent="#E0A82E" />
-          <StatCard label="Approved orders" value={String(paidOrders.length)} icon={CheckCircle2} accent="#3FB77E" />
+          <StatCard label="Approved orders" value={String(paidCount)} icon={CheckCircle2} accent="#3FB77E" />
           <StatCard label="Total revenue" value={egp(revenue)} icon={Wallet} accent="#C99020" />
         </div>
 
@@ -167,7 +173,7 @@ export function OrdersPage() {
         <div style={{ display: "flex", gap: 6, marginBottom: 18 }}>
           {FILTERS.map((f) => {
             const active = filter === f.value;
-            const count = f.value === "ALL" ? orders.length : orders.filter((o) => o.status === f.value).length;
+            const count = f.value === "ALL" ? (summary?.total ?? 0) : (summary?.by_status[f.value] ?? 0);
             return (
               <button
                 key={f.value}
@@ -197,7 +203,14 @@ export function OrdersPage() {
             <p style={{ fontSize: 13 }}>No orders in this view</p>
           </div>
         ) : (
-          shown.map((order) => <OrderRow key={order.id} order={order} />)
+          <>
+            {shown.map((order) => <OrderRow key={order.id} order={order} />)}
+            {data && (
+              <div className="ce-card" style={{ overflow: "hidden" }}>
+                <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="orders" />
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

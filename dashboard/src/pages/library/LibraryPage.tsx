@@ -16,6 +16,8 @@ import { Dropzone } from "@/components/lib/Dropzone";
 import { uploadWithProgress } from "@/lib/upload";
 import { baseApi } from "@/services/baseApi";
 import { useDispatch } from "react-redux";
+import { Pager } from "@/components/lib/Pagination";
+import { usePermissions } from "@/lib/permissions";
 
 const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
 const DOC_ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp3,.m4a";
@@ -27,8 +29,14 @@ const TABS: { kind: Kind; label: string }[] = [
   { kind: "document", label: "Documents" }, { kind: "assessment", label: "Assessments" },
 ];
 
+/** Django model behind each library kind (for permission codenames). */
+const KIND_MODEL: Record<Kind, string> = { module: "coursemodule", lecture: "lecture", document: "document", assessment: "assessment" };
+
 export function LibraryPage() {
-  const [kind, setKind] = useState<Kind>("lecture");
+  const { can } = usePermissions();
+  const tabs = TABS.filter((t) => can(`courses.view_${KIND_MODEL[t.kind]}`));
+  const [kind, setKind] = useState<Kind>(() => (tabs.find((t) => t.kind === "lecture") ?? tabs[0])?.kind ?? "lecture");
+  const perm = (action: "add" | "change" | "delete") => can(`courses.${action}_${KIND_MODEL[kind]}`);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<LibraryItem | "new" | null>(null);
@@ -75,7 +83,7 @@ export function LibraryPage() {
       <TopBar title="Content library" subtitle="Create once, reuse in many courses. Edits apply everywhere." />
       <div style={{ padding: 28 }}>
         <div style={{ display: "flex", gap: 6, marginBottom: 16, flexWrap: "wrap" }}>
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button key={t.kind} className={t.kind === kind ? "btn-primary" : "btn-secondary"} onClick={() => { setKind(t.kind); setPage(1); }}>{t.label}</button>
           ))}
           <Link to="/question-bank" className="btn-secondary">Question bank</Link>
@@ -84,7 +92,7 @@ export function LibraryPage() {
         <Panel
           actions={<>
             <input className="ce-input" style={{ width: 240 }} placeholder="Search…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-            <button className="btn-primary" onClick={() => setEditing("new")}><Plus size={13} /> New</button>
+            {perm("add") && <button className="btn-primary" onClick={() => setEditing("new")}><Plus size={13} /> New</button>}
           </>}
         >
           {isLoading && <Empty>Loading…</Empty>}
@@ -99,20 +107,15 @@ export function LibraryPage() {
               {kind === "lecture" && <span className="badge badge-blue">{(item as LibraryLecture).video_source}{(item as LibraryLecture).video_provider ? ` · ${(item as LibraryLecture).video_provider}` : ""}</span>}
               {kind === "assessment" && <span className="badge badge-gold">{(item as { total_marks: string }).total_marks} marks</span>}
               <span className="badge badge-dim">used in {item.usage_count}</span>
-              <button className="btn-secondary" disabled={!item.can_edit} title={item.can_edit ? "Edit" : "Only the author or a content manager can edit"} onClick={() => setEditing(item)}><Pencil size={12} /></button>
-              <button className="btn-secondary" title="Duplicate (independent copy)" aria-label="Duplicate" onClick={async () => {
+              {perm("change") && <button className="btn-secondary" disabled={!item.can_edit} title={item.can_edit ? "Edit" : "Only the author or a content manager can edit"} onClick={() => setEditing(item)}><Pencil size={12} /></button>}
+              {perm("add") && <button className="btn-secondary" title="Duplicate (independent copy)" aria-label="Duplicate" onClick={async () => {
                 if (await confirm({ title: `Duplicate “${item.title}”?`, message: "An independent copy is added to the library. The original is not changed.", confirmLabel: "Duplicate" }))
                   dup({ kind, id: item.id }).unwrap().catch((e) => setError(apiErrorMessage(e)));
-              }}><Copy size={12} /></button>
-              <button className="btn-danger" disabled={!item.can_edit} onClick={() => onDelete(item)} aria-label="Delete"><Trash2 size={12} /></button>
+              }}><Copy size={12} /></button>}
+              {perm("delete") && <button className="btn-danger" disabled={!item.can_edit} onClick={() => onDelete(item)} aria-label="Delete"><Trash2 size={12} /></button>}
             </div>
           ))}
-          {data && data.count > 20 && (
-            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button className="btn-secondary" disabled={!data.previous} onClick={() => setPage(page - 1)}>Previous</button>
-              <button className="btn-secondary" disabled={!data.next} onClick={() => setPage(page + 1)}>Next</button>
-            </div>
-          )}
+          {data && <Pager page={page} total={data.count} onChange={setPage} label="items" />}
         </Panel>
       </div>
       {editing && <EditDialog kind={kind} item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}

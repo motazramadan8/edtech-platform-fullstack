@@ -85,9 +85,13 @@ class StaffManagementTests(BaseAPITest):
         self.assertEqual(m.patch(f'{STAFF}{self.root.pk}/', {'is_active': False}, format='json').status_code, 403)
         self.assertEqual(m.post(ROLES, {'name': 'X', 'permissions': []}, format='json').status_code, 403)
 
-    def test_plain_staff_is_read_only(self):
+    def test_plain_staff_cannot_read_or_manage_staff(self):
         teacher = self.auth(Factory.staff(roles=['Teacher']))
-        self.assertEqual(teacher.get(STAFF).status_code, 200)
+        # Staff list / roles / permission catalogue are for staff managers only; own profile is fine.
+        self.assertEqual(teacher.get(STAFF).status_code, 403)
+        self.assertEqual(teacher.get('/api/dashboard/roles/').status_code, 403)
+        self.assertEqual(teacher.get('/api/dashboard/permissions/').status_code, 403)
+        self.assertEqual(teacher.get(f'{STAFF}me/').status_code, 200)
         self.assertEqual(teacher.post(STAFF, {'phone_number': Factory.phone(), 'password': STRONG_PASSWORD},
                                       format='json').status_code, 403)
 

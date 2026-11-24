@@ -5,6 +5,7 @@ import { setCredentials, setUser } from '@/features/auth/authSlice'
 import { useLoginMutation, useLazyMeQuery } from '@/services/authApi'
 import type { UserRole } from '@/types/index'
 import type { ApiValidationError } from '@/types/api'
+import { baseApi } from '@/services/baseApi'
 
 export function useLoginForm() {
   const dispatch = useAppDispatch()
@@ -23,6 +24,9 @@ export function useLoginForm() {
     try {
       const tokens = await login({ phone_number: phone, password }).unwrap()
 
+      // Drop anything cached for a previous session before loading the new user's data.
+      dispatch(baseApi.util.resetApiState())
+
       // Persist refresh token, keep access in memory only
       localStorage.setItem('refreshToken', tokens.refresh)
       dispatch(setCredentials({ token: tokens.access }))
@@ -31,6 +35,7 @@ export function useLoginForm() {
       const user = await fetchMe().unwrap()
       dispatch(setUser(user))
       localStorage.setItem('userType', user.user_type)
+      localStorage.setItem('sessionUserId', String(user.id))
 
       if (user.user_type === 'PARENT') {
         localStorage.removeItem('pendingApproval')

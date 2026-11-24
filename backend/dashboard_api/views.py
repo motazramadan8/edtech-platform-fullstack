@@ -17,7 +17,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
-from core.permissions import StaffPermission
+from core.permissions import DashboardAccess, StaffPermission
+from project.pagination import OptionalPagination, paginate_rows
 from courses import tree
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
@@ -41,7 +42,9 @@ User = get_user_model()
 
 
 class NoPagination:
-    pagination_class = None
+    """Opt-in server pagination: `?page=N` pages the list; without it the full array is returned
+    (kept for pickers and the course editor, which need every row)."""
+    pagination_class = OptionalPagination
 
 
 class StaffModelViewSet(ModelViewSet):
@@ -77,20 +80,47 @@ class EnglishLevelViewSet(NoPagination, StaffModelViewSet):
 # ─── Courses ────────────────────────────────────────────────────────────────
 class DashboardCourseViewSet(NoPagination, StaffModelViewSet):
     serializer_class = DashCourseSerializer
-    queryset = Course.objects.prefetch_related('audiences__education_system').order_by('order', 'title')
     action_permissions = {'tree': 'courses.view_course'}
+
+    def get_queryset(self):
+        qs = (Course.objects.prefetch_related('audiences__education_system')
+              .annotate(enrollment_count=Count('enrollments', distinct=True)).order_by('order', 'title', 'id'))
+        term = self.request.query_params.get('search', '').strip()
+        if term:
+            qs = qs.filter(Q(title__icontains=term) | Q(description__icontains=term))
+        return qs
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        if isinstance(response.data, dict):  # paginated: header stat across all courses
+            response.data['active'] = Course.objects.filter(is_active=True).count()
+        return response
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
 
     def destroy(self, request, *args, **kwargs):
         course = self.get_object()
-        if Enrollment.objects.filter(course=course).exists():
-            return Response({'detail': 'لا يمكن حذف كورس له طلاب مشتركين. يمكنك إخفاؤه بدلاً من ذلك.'},
-                            status=status.HTTP_409_CONFLICT)
+        enrolled = Enrollment.objects.filter(course=course).count()
+        if enrolled:
+            return self._blocked(enrolled)
         # Deletes only the course and its root placements — shared library content is untouched.
-        course.delete()
+        from django.db.models import ProtectedError
+        try:
+            course.delete()
+        except ProtectedError:  # an enrollment was granted between the check and the delete
+            return self._blocked(Enrollment.objects.filter(course=course).count())
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @staticmethod
+    def _blocked(enrolled):
+        return Response({
+            'code': 'course_has_enrollments',
+            'enrollment_count': enrolled,
+            'detail': (f'لا يمكن حذف هذا الكورس لأن به {enrolled} طالب مشترك. '
+                       'حذفه سيُلغي وصولهم للمحتوى الذي اشتركوا فيه. '
+                       'يمكنك إخفاء الكورس بدلاً من ذلك، أو إلغاء اشتراكات الطلاب أولاً.'),
+        }, status=status.HTTP_409_CONFLICT)
 
     @action(detail=True, methods=['get'])
     def tree(self, request, pk=None):
@@ -312,12 +342,20 @@ class PendingStudentsView(APIView):
     perm_model = GeneralSecondaryStudent
 
     def get(self, request):
+        # ?tracks=IG,ADULT limits the tracks (so the server can page exactly what the UI shows).
+        wanted = {t.strip().upper() for t in request.query_params.get('tracks', '').split(',') if t.strip()}
+        paged = 'page' in request.query_params
         out = []
         for model, track in ((GeneralSecondaryStudent, 'SCHOOL'), (IGStudent, 'IG'), (AdultLearner, 'ADULT')):
-            for s in model.objects.filter(is_approved=False).select_related('user')[:200]:
-                out.append({'track': track, 'id': s.pk, 'name': f'{s.first_name} {s.last_name}',
-                            'phone': s.user.phone_number, 'created_at': s.created_at})
-        return Response(sorted(out, key=lambda r: r['created_at'], reverse=True))
+            if wanted and track not in wanted:
+                continue
+            qs = model.objects.filter(is_approved=False).values(
+                'pk', 'first_name', 'last_name', 'user__phone_number', 'created_at').order_by('-created_at')
+            for s in (qs if paged else qs[:200]):
+                out.append({'track': track, 'id': s['pk'], 'name': f"{s['first_name']} {s['last_name']}",
+                            'phone': s['user__phone_number'], 'created_at': s['created_at']})
+        out.sort(key=lambda r: r['created_at'], reverse=True)
+        return paginate_rows(request, out, self) or Response(out)
 
     def post(self, request):
         models = {'SCHOOL': GeneralSecondaryStudent, 'IG': IGStudent, 'ADULT': AdultLearner}
@@ -368,7 +406,8 @@ class BehaviorEventViewSet(StaffModelViewSet):
 class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     serializer_class = DashOrderSerializer
     http_method_names = ['get', 'head', 'options', 'post']
-    action_permissions = {'approve': 'payments.change_order', 'cancel': 'payments.change_order'}
+    action_permissions = {'approve': 'payments.change_order', 'cancel': 'payments.change_order',
+                          'summary': 'payments.view_order'}
 
     def get_queryset(self):
         qs = Order.objects.select_related('user', 'user__student_profile').prefetch_related('items') \
@@ -380,6 +419,13 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
 
     def create(self, request, *args, **kwargs):
         return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    @action(detail=False, methods=['get'])
+    def summary(self, request):
+        """Per-status counts + revenue for the stat cards / filter chips (the list itself is paginated)."""
+        by_status = dict(Order.objects.values_list('status').annotate(n=Count('id')))
+        revenue = Order.objects.filter(status=ORDER_STATUS_PAID).aggregate(s=Sum('total_amount'))['s'] or 0
+        return Response({'total': sum(by_status.values()), 'by_status': by_status, 'revenue': float(revenue)})
 
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
@@ -431,31 +477,46 @@ class DashboardEnrollmentViewSet(NoPagination, StaffModelViewSet):
 
 # ─── Stats & reports ────────────────────────────────────────────────────────
 class DashboardStatsView(APIView):
-    permission_classes = [StaffPermission]
-    perm_model = Course
+    """Overview numbers. Any dashboard user may call it; each figure is included only when the user
+    may see the underlying data (e.g. revenue needs payments.view_order) — absent keys mean "hidden"."""
+    permission_classes = [DashboardAccess]
 
     def get(self, request):
-        today = timezone.localdate()
-        sessions_today = BehaviorSession.objects.filter(started_at__date=today)
-        durations = sessions_today.filter(ended_at__isnull=False).annotate(d=F('ended_at') - F('started_at')) \
-            .aggregate(a=Avg('d'))['a']
-        paid_orders = Order.objects.filter(status=ORDER_STATUS_PAID)
-        pending = (GeneralSecondaryStudent.objects.filter(is_approved=False).count()
-                   + IGStudent.objects.filter(is_approved=False).count()
-                   + AdultLearner.objects.filter(is_approved=False).count())
-        return Response({
-            'total_students': (GeneralSecondaryStudent.objects.count() + IGStudent.objects.count()
-                               + AdultLearner.objects.count()),
-            'pending_students': pending,
-            'total_courses': Course.objects.count(),
-            'active_courses': Course.objects.filter(is_active=True).count(),
-            'total_sessions_today': sessions_today.count(),
+        user = request.user
+        can = user.has_perm  # superusers have every permission
+        out = {}
+        if can('students.view_generalsecondarystudent'):
+            out['total_students'] = (GeneralSecondaryStudent.objects.count() + IGStudent.objects.count()
+                                     + AdultLearner.objects.count())
+            out['pending_students'] = (GeneralSecondaryStudent.objects.filter(is_approved=False).count()
+                                       + IGStudent.objects.filter(is_approved=False).count()
+                                       + AdultLearner.objects.filter(is_approved=False).count())
+        if can('courses.view_course'):
+            out['total_courses'] = Course.objects.count()
+            out['active_courses'] = Course.objects.filter(is_active=True).count()
+        if can('tracking.view_behaviorsession'):
+            today = timezone.localdate()
+            sessions_today = BehaviorSession.objects.filter(started_at__date=today)
+            durations = sessions_today.filter(ended_at__isnull=False) \
+                .annotate(d=F('ended_at') - F('started_at')).aggregate(a=Avg('d'))['a']
+            out['total_sessions_today'] = sessions_today.count()
             # seconds; previously (incorrectly) averaged idle time
-            'avg_session_duration': int(durations.total_seconds()) if durations else 0,
-            'pending_orders': Order.objects.filter(status=ORDER_STATUS_PENDING).count(),
-            'total_revenue': float(paid_orders.aggregate(s=Sum('total_amount'))['s'] or 0),
-            'paid_orders': paid_orders.count(),
-        })
+            out['avg_session_duration'] = int(durations.total_seconds()) if durations else 0
+        if can('payments.view_order'):
+            paid_orders = Order.objects.filter(status=ORDER_STATUS_PAID)
+            out['pending_orders'] = Order.objects.filter(status=ORDER_STATUS_PENDING).count()
+            out['total_revenue'] = float(paid_orders.aggregate(s=Sum('total_amount'))['s'] or 0)
+            out['paid_orders'] = paid_orders.count()
+        return Response(out)
+
+
+def _report_response(request, view, qs, shape, *, legacy_cap):
+    """`?page=N` → paginated envelope over the whole report; otherwise the legacy top-N `{results}`."""
+    paginator = OptionalPagination()
+    page = paginator.paginate_queryset(qs, request, view)
+    if page is None:
+        return Response({'results': shape(qs[:legacy_cap])})
+    return paginator.get_paginated_response(shape(page))
 
 
 class IdleReportView(APIView):
@@ -464,10 +525,11 @@ class IdleReportView(APIView):
 
     def get(self, request):
         data = (BehaviorSession.objects.values('user__id', 'user__phone_number')
-                .annotate(total_idle=Sum('total_idle_seconds'), sessions=Count('id')).order_by('-total_idle')[:50])
-        return Response({'results': [
+                .annotate(total_idle=Sum('total_idle_seconds'), sessions=Count('id')).order_by('-total_idle', 'user__id'))
+        rows = lambda page: [  # noqa: E731
             {'user': r['user__id'], 'phone': r['user__phone_number'], 'total_idle': r['total_idle'] or 0,
-             'sessions': r['sessions']} for r in data]})
+             'sessions': r['sessions']} for r in page]
+        return _report_response(request, self, data, rows, legacy_cap=50)
 
 
 class AvgExamTimeView(APIView):
@@ -477,9 +539,10 @@ class AvgExamTimeView(APIView):
 
     def get(self, request):
         rows = (Assessment.objects.annotate(count=Count('attempts'), avg_time=Avg('attempts__duration_seconds'))
-                .filter(count__gt=0).order_by('-count').values('id', 'title', 'count', 'avg_time')[:100])
-        return Response({'results': [{'assessment_id': r['id'], 'title': r['title'],
-                                      'avg_time': int(r['avg_time'] or 0), 'count': r['count']} for r in rows]})
+                .filter(count__gt=0).order_by('-count', 'id').values('id', 'title', 'count', 'avg_time'))
+        shape = lambda page: [{'assessment_id': r['id'], 'title': r['title'],  # noqa: E731
+                               'avg_time': int(r['avg_time'] or 0), 'count': r['count']} for r in page]
+        return _report_response(request, self, rows, shape, legacy_cap=100)
 
 
 class WatchTimeReportView(APIView):
@@ -493,6 +556,7 @@ class WatchTimeReportView(APIView):
         rows = (BehaviorEvent.objects.filter(event_type__in=('video_pause', 'video_complete'))
                 .annotate(dur=Cast(KeyTextTransform('duration', 'metadata'), IntegerField()))
                 .values('user__id', 'user__phone_number').annotate(total_watch=Sum('dur'))
-                .order_by('-total_watch')[:50])
-        return Response({'results': [{'user': r['user__id'], 'phone': r['user__phone_number'],
-                                      'total_watch': r['total_watch'] or 0} for r in rows]})
+                .order_by('-total_watch', 'user__id'))
+        shape = lambda page: [{'user': r['user__id'], 'phone': r['user__phone_number'],  # noqa: E731
+                               'total_watch': r['total_watch'] or 0} for r in page]
+        return _report_response(request, self, rows, shape, legacy_cap=50)

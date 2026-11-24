@@ -5,28 +5,22 @@ import { Clock, CheckCircle2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AuthLogo } from '@/components/auth/AuthLogo'
 import { ThemeToggle } from '@/components/ThemeToggle'
-import { useLazyMeQuery, useLogoutMutation } from '@/services/authApi'
+import { useLazyMeQuery } from '@/services/authApi'
 import { Alert } from '@/components/ui/alert'
-import { useAppDispatch } from '@/store/hooks'
-import { clearCredentials, setUser } from '@/features/auth/authSlice'
+import { useAppDispatch, useAppSelector } from '@/store/hooks'
+import { clearCredentials, selectCurrentToken, setUser } from '@/features/auth/authSlice'
+import { logout as endSession } from '@/lib/session'
 
 export default function PendingApprovalPage() {
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
-  const [logout] = useLogoutMutation()
+  const token = useAppSelector(selectCurrentToken)
   const [fetchMe, { isFetching: checking }] = useLazyMeQuery()
   const [status, setStatus] = useState<string | null>(null)
 
   async function handleLogout() {
-    const refresh = localStorage.getItem('refreshToken') ?? ''
-    try {
-      await logout({ refresh }).unwrap()
-    } finally {
-      localStorage.removeItem('refreshToken')
-      localStorage.removeItem('pendingApproval')
-      dispatch(clearCredentials())
-      navigate('/login', { replace: true })
-    }
+    dispatch(clearCredentials())
+    await endSession(token) // revokes the token, clears the session and reloads into /login
   }
 
   async function handleCheckStatus() {

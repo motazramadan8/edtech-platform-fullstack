@@ -1,7 +1,9 @@
 import { useDispatch, useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
 import { LogOut, ShoppingCart } from 'lucide-react'
-import { clearCredentials, selectCurrentUser } from '@/features/auth/authSlice'
+import { useState } from 'react'
+import { clearCredentials, selectCurrentToken, selectCurrentUser } from '@/features/auth/authSlice'
+import { logout } from '@/lib/session'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { useGetCartQuery } from '@/services/paymentsApi'
 import type { AppDispatch } from '@/store'
@@ -14,11 +16,14 @@ export function DashboardHeader() {
   const { data: cart } = useGetCartQuery(undefined, { skip: isParent })
   const cartCount = cart?.item_count ?? 0
 
-  function handleLogout() {
+  const token = useSelector(selectCurrentToken)
+  const [loggingOut, setLoggingOut] = useState(false)
+
+  async function handleLogout() {
+    if (loggingOut) return
+    setLoggingOut(true)
     dispatch(clearCredentials())
-    localStorage.removeItem('refreshToken')
-    localStorage.removeItem('pendingApproval')
-    localStorage.removeItem('userType')
+    await logout(token) // revokes the token, clears the session and reloads into /login
   }
 
   const phone = user?.phone_number ?? ''

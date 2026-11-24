@@ -6,6 +6,9 @@ import { store } from "@/store";
 import { router } from "@/router";
 import { ConfirmProvider } from "@/components/lib/ConfirmDialog";
 import "./index.css";
+import { watchSessionAcrossTabs } from "@/lib/session";
+
+watchSessionAcrossTabs();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

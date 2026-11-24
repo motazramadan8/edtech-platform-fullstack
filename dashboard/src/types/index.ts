@@ -27,6 +27,8 @@ export interface Course {
   created_at: string;
   updated_at: string;
   module_count?: number;
+  /** students holding a license — a course with enrollments cannot be deleted */
+  enrollment_count?: number;
 }
 
 export type OrderStatus = "PENDING" | "PAID" | "CANCELLED";
@@ -194,15 +196,22 @@ export interface PaginatedResponse<T> {
   next: string | null;
   previous: string | null;
   results: T[];
+  /** current page (the server clamps out-of-range requests), only on opt-in paginated endpoints */
+  page?: number;
+  total_pages?: number;
 }
 
+/** Each group of figures is present only when the user's roles allow it (server-side). */
 export interface DashboardStats {
-  total_students: number;
-  pending_students: number;
-  total_courses: number;
-  active_courses: number;
-  total_sessions_today: number;
-  avg_session_duration: number;
+  total_students?: number;
+  pending_students?: number;
+  total_courses?: number;
+  active_courses?: number;
+  total_sessions_today?: number;
+  avg_session_duration?: number;
+  pending_orders?: number;
+  total_revenue?: number;
+  paid_orders?: number;
 }
 
 export interface Enrollment {

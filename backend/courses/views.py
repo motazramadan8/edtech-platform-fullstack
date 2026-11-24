@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.access import IsApprovedStudentOrStaff
+from core.permissions import is_content_staff
 from payments.access import HasCourseAccess, has_course_access
 from . import tree
 from .grading import fmt, review_payload, submit_attempt
@@ -25,7 +26,7 @@ def visible_courses(user):
     """Courses a user may see in the catalogue (audience rules)."""
     qs = Course.objects.select_related('english_level').prefetch_related(
         Prefetch('audiences', queryset=CourseAudience.objects.select_related('education_system')))
-    if user.is_staff:
+    if is_content_staff(user):
         return qs
     qs = qs.filter(is_active=True)
     profile = getattr(user, 'student_profile', None)  # school students carry system + grade
@@ -39,7 +40,7 @@ def visible_courses(user):
 def access_flags(user):
     from payments.models import CartItem, Enrollment
     return {
-        'is_staff': user.is_staff,
+        'is_staff': is_content_staff(user),
         'enrolled': set(Enrollment.objects.filter(user=user).values_list('course_id', flat=True)),
         'cart': set(CartItem.objects.filter(cart__user=user).values_list('course_id', flat=True)),
     }
@@ -72,7 +73,7 @@ class CourseViewSet(viewsets.ModelViewSet):
     def _context(self, courses, **extra):
         user = self.request.user
         ids = [c.pk for c in courses]
-        active_only = not user.is_staff
+        active_only = not is_content_staff(user)
         return dict(self.get_serializer_context(), flags=access_flags(user),
                     reach=tree.reachable_many(ids, active_only=active_only),
                     root_modules=root_modules_map(ids, active_only=active_only), **extra)
@@ -86,14 +87,14 @@ class CourseViewSet(viewsets.ModelViewSet):
 
     def retrieve(self, request, *args, **kwargs):
         course = self.get_object()
-        nodes = tree.load_tree(course=course, active_only=not request.user.is_staff)
+        nodes = tree.load_tree(course=course, active_only=not is_content_staff(request.user))
         return Response(CourseSerializer(course, context=self._context([course], tree=nodes)).data)
 
     @action(detail=True, methods=['get'])
     def tree(self, request, pk=None):
         """Full ordered nested tree. Content URLs are included only for users with access."""
         course = self.get_object()
-        nodes = tree.load_tree(course=course, active_only=not request.user.is_staff)
+        nodes = tree.load_tree(course=course, active_only=not is_content_staff(request.user))
         ctx = dict(self.get_serializer_context(), include_content=has_course_access(request.user, course))
         return Response({'course_id': course.pk, 'has_access': ctx['include_content'],
                          'items': [serialize_node(n, ctx) for n in nodes]})
@@ -106,20 +107,20 @@ class _CourseContentMixin:
 
     def course(self):
         course = get_object_or_404(Course, pk=self.kwargs['course_pk'])
-        if not self.request.user.is_staff and not visible_courses(self.request.user).filter(pk=course.pk).exists():
+        if not is_content_staff(self.request.user) and not visible_courses(self.request.user).filter(pk=course.pk).exists():
             raise NotFound
         return course
 
     def require_in_course(self, kind, obj_id):
         if not tree.course_contains(self.kwargs['course_pk'], kind, obj_id,
-                                    active_only=not self.request.user.is_staff):
+                                    active_only=not is_content_staff(self.request.user)):
             raise NotFound
 
 
 class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
     def list(self, request, course_pk=None):
         course = self.course()
-        nodes = tree.load_tree(course=course, active_only=not request.user.is_staff)
+        nodes = tree.load_tree(course=course, active_only=not is_content_staff(request.user))
         ctx = {'request': request}
         return Response([serialize_legacy_module(n, ctx) for n in nodes if n['kind'] == 'module'])
 
@@ -127,7 +128,7 @@ class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
         self.course()
         self.require_in_course('module', pk)
         module = get_object_or_404(CourseModule, pk=pk)
-        children = tree.load_tree(module=module, active_only=not request.user.is_staff)
+        children = tree.load_tree(module=module, active_only=not is_content_staff(request.user))
         placement = ContentPlacement(order=0)
         node = {'placement': placement, 'kind': 'module', 'obj': module, 'children': children}
         return Response(serialize_legacy_module(node, {'request': request}))
@@ -155,9 +156,9 @@ class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
             ids = ContentPlacement.objects.filter(parent_module_id=module_pk, assessment__isnull=False) \
                 .values_list('assessment_id', flat=True)
         else:
-            ids = tree.reachable(self.kwargs['course_pk'], active_only=not request.user.is_staff).assessments
+            ids = tree.reachable(self.kwargs['course_pk'], active_only=not is_content_staff(request.user)).assessments
         qs = Assessment.objects.filter(pk__in=list(ids))
-        if not request.user.is_staff:
+        if not is_content_staff(request.user):
             qs = qs.filter(is_active=True)
         return Response(StudentAssessmentSerializer(qs, many=True, context={'request': request}).data)
 
@@ -180,7 +181,7 @@ class SubmitAssessmentView(APIView):
         course = get_object_or_404(Course, pk=course_pk)
         if not has_course_access(request.user, course):
             raise PermissionDenied('يجب شراء هذا الكورس لتقديم هذا الاختبار.')
-        if not tree.course_contains(course.pk, 'assessment', pk, active_only=not request.user.is_staff):
+        if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
             return Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
         assessment = get_object_or_404(Assessment, pk=pk)
         attempt, result = submit_attempt(user=request.user, assessment=assessment, course=course, data=request.data)

@@ -1,5 +1,6 @@
 from rest_framework.permissions import BasePermission
 
+from core.permissions import is_content_staff
 from courses.models import Course
 from .models import Enrollment
 
@@ -15,7 +16,7 @@ def has_course_access(user, course):
     if not (user and user.is_authenticated):
         return False
     if user.is_staff:
-        return True
+        return is_content_staff(user)
     if isinstance(course, Course):
         course_obj = course
     else:

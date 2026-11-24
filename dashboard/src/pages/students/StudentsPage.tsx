@@ -1,16 +1,18 @@
 import { useState } from "react";
-import { Search, CheckCircle2, XCircle, GraduationCap, ChevronLeft, ChevronRight, FileImage, User, Phone, MapPin, BookOpen, X, Ban, RotateCcw, Pencil } from "lucide-react";
+import { Search, CheckCircle2, XCircle, GraduationCap, FileImage, User, Phone, MapPin, BookOpen, X, Ban, RotateCcw, Pencil } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { ErrorBox, Field, Modal } from "@/components/lib/ui";
+import { Pager } from "@/components/lib/Pagination";
+import { usePage } from "@/lib/pagination";
 import {
   useGetStudentsQuery, useApproveStudentMutation, useRejectStudentMutation,
   useSuspendStudentMutation, useUnsuspendStudentMutation, useUpdateStudentMutation,
-  useGetPendingAllTracksQuery, useDecidePendingMutation,
+  useGetPendingTracksPageQuery, useDecidePendingMutation,
 } from "@/services/studentsApi";
 import {
   useGetContactSlotsQuery, useGetEducationSystemsQuery, useGetGovernoratesQuery, useGetNationalitiesQuery,
 } from "@/services/settingsApi";
-import { useCan } from "@/lib/permissions";
+import { useCan, usePermissions } from "@/lib/permissions";
 import { apiErrorMessage } from "@/services/libraryApi";
 import { formatDate } from "@/lib/utils";
 import type { PendingStudent, Student, StudentStatus } from "@/types";
@@ -40,7 +42,9 @@ interface StudentActions {
 
 /** Buttons available for a student in its current status. */
 function ActionButtons({ student, actions, size }: { student: Student; actions: StudentActions; size: "sm" | "md" }) {
+  const { can } = usePermissions();
   const st = studentStatus(student);
+  if (!can("students.change_generalsecondarystudent")) return null; // approve / reject / suspend need "change"
   const pad = size === "sm" ? { padding: "5px 10px", fontSize: 11 } : { padding: "7px 16px", fontSize: 12 };
   const icon = size === "sm" ? 12 : 13;
   return (
@@ -495,11 +499,13 @@ const TRACK_LABEL: Record<PendingStudent["track"], string> = { SCHOOL: "Secondar
 
 /* ── IG & adult registrations awaiting approval ──────────────── */
 function OtherTracksPending() {
-  const { data = [], isLoading } = useGetPendingAllTracksQuery();
+  const [page, setPage] = usePage();
+  const { data, isLoading } = useGetPendingTracksPageQuery({ page, tracks: "IG,ADULT" });
   const [decide, { isLoading: deciding }] = useDecidePendingMutation();
+  const { can } = usePermissions();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
-  const rows = data.filter((r) => r.track !== "SCHOOL");
+  const rows = data?.results ?? [];
 
   async function act(r: PendingStudent, decision: "approve" | "reject") {
     if (decision === "reject" && !(await confirm({
@@ -525,14 +531,17 @@ function OtherTracksPending() {
           </div>
           <span className="badge badge-blue">{TRACK_LABEL[r.track]}</span>
           <span style={{ fontSize: 11, color: "#2E5080" }}>{formatDate(r.created_at)}</span>
-          <button className="btn-primary" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "approve")}>
-            <CheckCircle2 size={12} /> Approve
-          </button>
-          <button className="btn-danger" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "reject")}>
-            <XCircle size={12} /> Reject
-          </button>
+          {can(r.track === "IG" ? "students.change_igstudent" : "students.change_adultlearner") && <>
+            <button className="btn-primary" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "approve")}>
+              <CheckCircle2 size={12} /> Approve
+            </button>
+            <button className="btn-danger" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "reject")}>
+              <XCircle size={12} /> Reject
+            </button>
+          </>}
         </div>
       ))}
+      {data && <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="registrations" />}
     </div>
   );
 }
@@ -552,8 +561,9 @@ export function StudentsPage() {
   const { data, isLoading } = useGetStudentsQuery({
     page, search: search || undefined, status: tab === "all" || tab === "other" ? undefined : tab,
   }, { skip: tab === "other" });
-  const { data: allPending = [] } = useGetPendingAllTracksQuery();
-  const otherPending = allPending.filter((r) => r.track !== "SCHOOL").length;
+  // page 1 is enough: the paginated response carries the total count
+  const { data: otherPendingPage } = useGetPendingTracksPageQuery({ page: 1, tracks: "IG,ADULT" });
+  const otherPending = otherPendingPage?.count ?? 0;
   const [approve] = useApproveStudentMutation();
   const [reject] = useRejectStudentMutation();
   const [suspend, { isLoading: suspendLoading }] = useSuspendStudentMutation();
@@ -685,23 +695,7 @@ export function StudentsPage() {
             />
           ))}
 
-          {/* Pagination */}
-          {data && data.count > 20 && (
-            <div style={{
-              display: "flex", alignItems: "center", justifyContent: "space-between",
-              padding: "12px 20px", borderTop: "1px solid #1A2E48",
-            }}>
-              <span style={{ fontSize: 11, color: "#4A6480" }}>Page {page} · {data.count} total</span>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button className="btn-secondary" disabled={!data.previous} onClick={() => setPage(page - 1)} style={{ padding: "6px 12px", fontSize: 11 }}>
-                  <ChevronLeft size={12} /> Prev
-                </button>
-                <button className="btn-secondary" disabled={!data.next} onClick={() => setPage(page + 1)} style={{ padding: "6px 12px", fontSize: 11 }}>
-                  Next <ChevronRight size={12} />
-                </button>
-              </div>
-            </div>
-          )}
+          {data && <Pager page={page} total={data.count} onChange={setPage} label="students" />}
         </div>
         </>}
       </div>

@@ -1,6 +1,8 @@
 from rest_framework import viewsets, mixins
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny, IsAdminUser
+from rest_framework.permissions import AllowAny
+
+from core.permissions import StaffPermission
 from rest_framework.response import Response
 from core.choices import WEEKDAY_CHOICES
 from .models import Nationality, Governorate, EducationSystem, ContactTimeSlot, EnglishLevel
@@ -19,7 +21,7 @@ class NationalityViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
     def get_permissions(self):
         if self.action == 'list':
             return [AllowAny()]
-        return [IsAdminUser()]
+        return [StaffPermission()]  # role + settings_app.<action>_<model>, not just is_staff
 
 
 class GovernorateViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
@@ -31,7 +33,7 @@ class GovernorateViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
     def get_permissions(self):
         if self.action == 'list':
             return [AllowAny()]
-        return [IsAdminUser()]
+        return [StaffPermission()]  # role + settings_app.<action>_<model>, not just is_staff
 
 
 class EducationSystemViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
@@ -43,7 +45,7 @@ class EducationSystemViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
     def get_permissions(self):
         if self.action == 'list':
             return [AllowAny()]
-        return [IsAdminUser()]
+        return [StaffPermission()]  # role + settings_app.<action>_<model>, not just is_staff
 
 
 class ContactTimeSlotViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
@@ -55,7 +57,7 @@ class ContactTimeSlotViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
     def get_permissions(self):
         if self.action == 'list':
             return [AllowAny()]
-        return [IsAdminUser()]
+        return [StaffPermission()]  # role + settings_app.<action>_<model>, not just is_staff
 
 
 class EnglishLevelViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
@@ -67,7 +69,7 @@ class EnglishLevelViewSet(mixins.ListModelMixin, mixins.CreateModelMixin,
     def get_permissions(self):
         if self.action == 'list':
             return [AllowAny()]
-        return [IsAdminUser()]
+        return [StaffPermission()]  # role + settings_app.<action>_<model>, not just is_staff
 
 
 @api_view(['GET'])

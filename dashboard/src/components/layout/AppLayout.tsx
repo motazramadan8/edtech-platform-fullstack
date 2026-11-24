@@ -1,7 +1,39 @@
+import { useEffect } from "react";
 import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
+import { useGetStaffMeQuery } from "@/services/authApi";
+import { useAppSelector } from "@/store/hooks";
+import { endSession } from "@/lib/session";
+import { isNoRoleError, LOGIN_NOTICE_KEY, NO_ROLE_NOTICE } from "@/lib/access";
 
 export function AppLayout() {
+  const refreshToken = useAppSelector((s) => s.auth.refreshToken);
+  // Re-checked on every load and when the tab regains focus, so removing someone's last role
+  // takes effect without waiting for them to log out.
+  const { data: me, error, refetch } = useGetStaffMeQuery(undefined, { refetchOnFocus: true });
+  const noRole = isNoRoleError(error);
+
+  useEffect(() => {
+    if (!noRole) return;
+    try { sessionStorage.setItem(LOGIN_NOTICE_KEY, NO_ROLE_NOTICE); } catch { /* storage unavailable */ }
+    // endSession clears the stored tokens and does a full reload into /login (which shows the notice).
+    // Don't dispatch logout() first: AuthGuard would client-navigate to /login and consume the notice early.
+    void endSession(refreshToken);
+  }, [noRole, refreshToken]);
+
+  if (!me) {
+    return (
+      <div className="flex h-screen items-center justify-center" style={{ background: "#060C18", color: "#4A6480", fontSize: 13 }}>
+        {error && !noRole ? (
+          <div style={{ textAlign: "center" }}>
+            <p>Couldn't load your account.</p>
+            <button className="btn-secondary" style={{ marginTop: 12 }} onClick={() => refetch()}>Retry</button>
+          </div>
+        ) : "Loading…"}
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-screen overflow-hidden" style={{ background: "#060C18" }}>
       <Sidebar />

@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { Empty, ErrorBox, Field, Modal, Panel } from "@/components/lib/ui";
+import { Pager } from "@/components/lib/Pagination";
+import { usePage } from "@/lib/pagination";
 import {
   useGetCourseQuery, useGetEnrollmentsQuery, useGrantEnrollmentMutation, useRevokeEnrollmentMutation,
   useUpdateCourseMutation, useUploadCourseThumbnailMutation,
@@ -38,6 +40,7 @@ import { uploadWithProgress } from "@/lib/upload";
 import { baseApi } from "@/services/baseApi";
 import { useDispatch } from "react-redux";
 import { KIND_PATH } from "@/types/library";
+import { usePermissions } from "@/lib/permissions";
 
 export const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
 export const VIDEO_MAX_MB = 2048;
@@ -47,7 +50,12 @@ type Container = { course?: number; parent_module?: number; label: string };
 const KIND_ICON: Record<Kind, typeof Folder> = { module: Folder, lecture: Video, document: FileText, assessment: ClipboardList };
 const KIND_LABEL: Record<Kind, string> = { module: "Module", lecture: "Lecture", document: "Document", assessment: "Assessment" };
 
+const READONLY_FIELDSET = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const;
+
 export function CourseBuilderPage() {
+  const { can, canArea } = usePermissions();
+  const canEditCourse = can("courses.change_course");
+  const canEditContent = can("courses.change_contentplacement");
   const courseId = Number(useParams().courseId);
   const { data: course } = useGetCourseQuery(courseId);
   const { data: tree, isLoading, isError } = useGetCourseTreeQuery(courseId);
@@ -72,9 +80,9 @@ export function CourseBuilderPage() {
       <div style={{ padding: 28 }}>
         <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
           <Link to="/courses" className="btn-secondary">← Courses</Link>
-          <Link to="/library" className="btn-secondary">Content library</Link>
-          <Link to="/question-bank" className="btn-secondary">Question bank</Link>
-          {course && (
+          {canArea("library") && <Link to="/library" className="btn-secondary">Content library</Link>}
+          {canArea("questionBank") && <Link to="/question-bank" className="btn-secondary">Question bank</Link>}
+          {course && canEditCourse && (
             <button
               className={course.is_active ? "btn-secondary" : "btn-gold"}
               onClick={() => run(updateCourse({ id: courseId, is_active: !course.is_active } as never))}
@@ -85,14 +93,24 @@ export function CourseBuilderPage() {
         </div>
         <ErrorBox message={error} />
 
-        {course && <CourseDetailsEditor key={course.updated_at} course={course} />}
-        {course && <CourseImageEditor courseId={courseId} thumbnail={course.thumbnail} />}
+        {!canEditCourse && !canEditContent && (
+          <p role="note" style={{ fontSize: 12, color: "var(--text-500)", marginBottom: 12 }}>
+            Read-only: your role can view this course but not change it.
+          </p>
+        )}
+        {/* Native disabled fieldsets turn every control read-only for roles without the matching
+            permission (the server rejects those writes anyway). */}
+        <fieldset disabled={!canEditCourse} style={READONLY_FIELDSET}>
+          {course && <CourseDetailsEditor key={course.updated_at} course={course} />}
+          {course && <CourseImageEditor courseId={courseId} thumbnail={course.thumbnail} />}
 
-        {course && <AudienceEditor courseId={courseId} initial={(course as unknown as { audiences?: Audience[] }).audiences ?? []} allSystems={!!(course as unknown as { is_for_all_systems?: boolean }).is_for_all_systems} />}
+          {course && <AudienceEditor courseId={courseId} initial={(course as unknown as { audiences?: Audience[] }).audiences ?? []} allSystems={!!(course as unknown as { is_for_all_systems?: boolean }).is_for_all_systems} />}
+        </fieldset>
 
+        <fieldset disabled={!canEditContent} style={READONLY_FIELDSET}>
         <Panel
           title="Content"
-          actions={<button className="btn-primary" onClick={() => setAddTo({ course: courseId, label: "course root" })}><Plus size={13} /> Add to course</button>}
+          actions={canEditContent ? <button className="btn-primary" onClick={() => setAddTo({ course: courseId, label: "course root" })}><Plus size={13} /> Add to course</button> : undefined}
         >
           {isLoading && <Empty>Loading…</Empty>}
           {isError && <ErrorBox message="Could not load the course tree." />}
@@ -109,8 +127,11 @@ export function CourseBuilderPage() {
             />
           )}
         </Panel>
+        </fieldset>
       </div>
-      <div style={{ padding: "0 28px 28px" }}>{course && <EnrollmentsPanel course={course} />}</div>
+      {course && can("payments.view_enrollment") && (
+        <div style={{ padding: "0 28px 28px" }}><EnrollmentsPanel course={course} /></div>
+      )}
       {addTo && <AddDialog container={addTo} onClose={() => setAddTo(null)} />}
     </div>
   );
@@ -633,8 +654,11 @@ function CourseDetailsEditor({ course }: { course: Course }) {
 /* ── Enrolled students (manual grant / revoke) ───────────────────────────── */
 function EnrollmentsPanel({ course }: { course: Course }) {
   const [search, setSearch] = useState("");
-  const { data: rows = [], isLoading } = useGetEnrollmentsQuery({ course: course.id, search: search || undefined });
+  const [page, setPage] = usePage(search);
+  const { data, isLoading } = useGetEnrollmentsQuery({ course: course.id, search: search || undefined, page });
+  const rows = data?.results ?? [];
   const [grant, { isLoading: granting }] = useGrantEnrollmentMutation();
+  const { can } = usePermissions();
   const [revoke] = useRevokeEnrollmentMutation();
   const confirm = useConfirm();
   const [phone, setPhone] = useState("");
@@ -665,13 +689,15 @@ function EnrollmentsPanel({ course }: { course: Course }) {
   }
 
   return (
-    <Panel title={`Enrolled students (${rows.length})`}>
+    <Panel title={`Enrolled students (${data?.count ?? 0})`}>
       <ErrorBox message={error} />
       {msg && <p role="status" style={{ fontSize: 12, color: "#34D399", marginBottom: 8 }}>{msg}</p>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-        <input className="ce-input" style={{ flex: "1 1 220px" }} dir="ltr" inputMode="tel" placeholder="Student phone, e.g. 01012345678"
-          value={phone} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onGrant()} aria-label="Student phone" />
-        <button className="btn-primary" disabled={granting} onClick={onGrant}><Plus size={13} /> {granting ? "Granting…" : "Grant access"}</button>
+        {can("payments.add_enrollment") && <>
+          <input className="ce-input" style={{ flex: "1 1 220px" }} dir="ltr" inputMode="tel" placeholder="Student phone, e.g. 01012345678"
+            value={phone} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onGrant()} aria-label="Student phone" />
+          <button className="btn-primary" disabled={granting} onClick={onGrant}><Plus size={13} /> {granting ? "Granting…" : "Grant access"}</button>
+        </>}
         <input className="ce-input" style={{ flex: "1 1 200px" }} placeholder="Search enrolled…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search enrolled students" />
       </div>
       <p style={{ fontSize: 11, color: "var(--text-500)", marginBottom: 10 }}>
@@ -686,9 +712,10 @@ function EnrollmentsPanel({ course }: { course: Course }) {
           </span>
           <span className={`badge ${e.source === "PURCHASE" ? "badge-green" : e.source === "ADMIN" ? "badge-gold" : "badge-dim"}`}>{e.source_display}</span>
           <span style={{ fontSize: 11, color: "var(--text-500)" }}>{new Date(e.created_at).toLocaleDateString()}</span>
-          <button className="btn-danger" aria-label="Revoke access" title="Revoke access" onClick={() => onRevoke(e)}><Trash2 size={12} /></button>
+          {can("payments.delete_enrollment") && <button className="btn-danger" aria-label="Revoke access" title="Revoke access" onClick={() => onRevoke(e)}><Trash2 size={12} /></button>}
         </div>
       ))}
+      {data && <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="students" />}
     </Panel>
   );
 }
