@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Activity, Clock, AlertTriangle, ChevronLeft, ChevronRight } from "lucide-react";
+import { Activity, Clock, AlertTriangle } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { useGetBehaviorSessionsQuery, useGetBehaviorEventsQuery } from "@/services/reportsApi";
 import { formatDate, formatDuration } from "@/lib/utils";
+import { Pager } from "@/components/lib/Pagination";
 
 const EVENT_TYPES = [
   { value: "", label: "All Events" },
@@ -113,15 +114,7 @@ export function BehaviorPage() {
                 </span>
               </div>
             ))}
-            {sessions && sessions.count > 20 && (
-              <div style={{ display: "flex", justifyContent: "space-between", padding: "12px 20px", borderTop: "1px solid #1A2E48" }}>
-                <span style={{ fontSize: 11, color: "#4A6480" }}>Page {sessPage}</span>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button className="btn-secondary" disabled={!sessions.previous} onClick={() => setSessPage(p => p - 1)} style={{ padding: "6px 12px", fontSize: 11 }}><ChevronLeft size={12} /></button>
-                  <button className="btn-secondary" disabled={!sessions.next} onClick={() => setSessPage(p => p + 1)} style={{ padding: "6px 12px", fontSize: 11 }}><ChevronRight size={12} /></button>
-                </div>
-              </div>
-            )}
+            {sessions && <Pager page={sessions.page ?? sessPage} total={sessions.count} onChange={setSessPage} label="sessions" />}
           </div>
         )}
 
@@ -151,15 +144,7 @@ export function BehaviorPage() {
                 </div>
               </div>
             ))}
-            {events && events.count > 20 && (
-              <div style={{ display: "flex", justifyContent: "space-between", padding: "12px 20px", borderTop: "1px solid #1A2E48" }}>
-                <span style={{ fontSize: 11, color: "#4A6480" }}>Page {evPage}</span>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button className="btn-secondary" disabled={!events.previous} onClick={() => setEvPage(p => p - 1)} style={{ padding: "6px 12px", fontSize: 11 }}><ChevronLeft size={12} /></button>
-                  <button className="btn-secondary" disabled={!events.next} onClick={() => setEvPage(p => p + 1)} style={{ padding: "6px 12px", fontSize: 11 }}><ChevronRight size={12} /></button>
-                </div>
-              </div>
-            )}
+            {events && <Pager page={events.page ?? evPage} total={events.count} onChange={setEvPage} label="events" />}
           </div>
         )}
       </div>

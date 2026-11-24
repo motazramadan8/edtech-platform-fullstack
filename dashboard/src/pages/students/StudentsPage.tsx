@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Search, CheckCircle2, XCircle, GraduationCap, ChevronLeft, ChevronRight, FileImage, User, Phone, MapPin, BookOpen, X, Ban, RotateCcw, Pencil } from "lucide-react";
+import { Search, CheckCircle2, XCircle, GraduationCap, FileImage, User, Phone, MapPin, BookOpen, X, Ban, RotateCcw, Pencil } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { ErrorBox, Field, Modal } from "@/components/lib/ui";
+import { Pager } from "@/components/lib/Pagination";
+import { usePage } from "@/lib/pagination";
 import {
   useGetStudentsQuery, useApproveStudentMutation, useRejectStudentMutation,
   useSuspendStudentMutation, useUnsuspendStudentMutation, useUpdateStudentMutation,
-  useGetPendingAllTracksQuery, useDecidePendingMutation,
+  useGetPendingTracksPageQuery, useDecidePendingMutation,
 } from "@/services/studentsApi";
 import {
   useGetContactSlotsQuery, useGetEducationSystemsQuery, useGetGovernoratesQuery, useGetNationalitiesQuery,
@@ -495,11 +497,12 @@ const TRACK_LABEL: Record<PendingStudent["track"], string> = { SCHOOL: "Secondar
 
 /* ── IG & adult registrations awaiting approval ──────────────── */
 function OtherTracksPending() {
-  const { data = [], isLoading } = useGetPendingAllTracksQuery();
+  const [page, setPage] = usePage();
+  const { data, isLoading } = useGetPendingTracksPageQuery({ page, tracks: "IG,ADULT" });
   const [decide, { isLoading: deciding }] = useDecidePendingMutation();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
-  const rows = data.filter((r) => r.track !== "SCHOOL");
+  const rows = data?.results ?? [];
 
   async function act(r: PendingStudent, decision: "approve" | "reject") {
     if (decision === "reject" && !(await confirm({
@@ -533,6 +536,7 @@ function OtherTracksPending() {
           </button>
         </div>
       ))}
+      {data && <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="registrations" />}
     </div>
   );
 }
@@ -552,8 +556,9 @@ export function StudentsPage() {
   const { data, isLoading } = useGetStudentsQuery({
     page, search: search || undefined, status: tab === "all" || tab === "other" ? undefined : tab,
   }, { skip: tab === "other" });
-  const { data: allPending = [] } = useGetPendingAllTracksQuery();
-  const otherPending = allPending.filter((r) => r.track !== "SCHOOL").length;
+  // page 1 is enough: the paginated response carries the total count
+  const { data: otherPendingPage } = useGetPendingTracksPageQuery({ page: 1, tracks: "IG,ADULT" });
+  const otherPending = otherPendingPage?.count ?? 0;
   const [approve] = useApproveStudentMutation();
   const [reject] = useRejectStudentMutation();
   const [suspend, { isLoading: suspendLoading }] = useSuspendStudentMutation();
@@ -685,23 +690,7 @@ export function StudentsPage() {
             />
           ))}
 
-          {/* Pagination */}
-          {data && data.count > 20 && (
-            <div style={{
-              display: "flex", alignItems: "center", justifyContent: "space-between",
-              padding: "12px 20px", borderTop: "1px solid #1A2E48",
-            }}>
-              <span style={{ fontSize: 11, color: "#4A6480" }}>Page {page} · {data.count} total</span>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button className="btn-secondary" disabled={!data.previous} onClick={() => setPage(page - 1)} style={{ padding: "6px 12px", fontSize: 11 }}>
-                  <ChevronLeft size={12} /> Prev
-                </button>
-                <button className="btn-secondary" disabled={!data.next} onClick={() => setPage(page + 1)} style={{ padding: "6px 12px", fontSize: 11 }}>
-                  Next <ChevronRight size={12} />
-                </button>
-              </div>
-            </div>
-          )}
+          {data && <Pager page={page} total={data.count} onChange={setPage} label="students" />}
         </div>
         </>}
       </div>

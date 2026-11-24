@@ -14,9 +14,11 @@ import { apiErrorMessage } from "@/services/libraryApi";
 import {
   type CatalogApp, type Role, type StaffMember, type StaffWrite,
   useCreateRoleMutation, useCreateStaffMutation, useDeleteRoleMutation, useDeleteStaffMutation, useDuplicateRoleMutation,
-  useListRolesQuery, useListStaffQuery, useLogoutStaffMutation, usePermissionCatalogQuery, useStaffMeQuery,
+  useListRolesQuery, useListRolesPageQuery, useListStaffQuery, useLogoutStaffMutation, usePermissionCatalogQuery, useStaffMeQuery,
   useUpdateRoleMutation, useUpdateStaffMutation,
 } from "@/services/staffApi";
+import { Pager } from "@/components/lib/Pagination";
+import { usePage } from "@/lib/pagination";
 
 const ROLE_INFO: Record<string, string> = {
   Administrator: "Everything except managing staff accounts.",
@@ -78,24 +80,21 @@ export function StaffPage() {
 /* ═══ Users ═══════════════════════════════════════════════════════════════ */
 function UsersTab() {
   const { data: me } = useStaffMeQuery();
-  const { data: staff = [], isLoading } = useListStaffQuery();
+  const [search, setSearch] = useState("");
+  const [page, setPage] = usePage(search.trim());
+  const { data, isLoading } = useListStaffQuery({ page, search: search.trim() || undefined });
+  const rows = data?.results ?? [];
   const [update] = useUpdateStaffMutation();
   const [remove] = useDeleteStaffMutation();
   const [logoutAll] = useLogoutStaffMutation();
   const confirm = useConfirm();
   const [editing, setEditing] = useState<StaffMember | "new" | null>(null);
   const [resetFor, setResetFor] = useState<StaffMember | null>(null);
-  const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const canManage = !!me?.can_manage_staff;
   const manageable = (s: StaffMember) => canManage && s.id !== me?.id && (me?.is_superuser || !s.is_superuser);
-
-  const rows = staff.filter((s) => {
-    const q = search.trim().toLowerCase();
-    return !q || s.phone_number.includes(q) || s.full_name.toLowerCase().includes(q) || s.roles.some((r) => r.toLowerCase().includes(q));
-  });
 
   async function run(p: Promise<unknown>, ok?: string) {
     setError(null); setNotice(null);
@@ -133,7 +132,7 @@ function UsersTab() {
           <Search size={13} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "var(--text-500)" }} />
           <input className="ce-input" style={{ paddingLeft: 34 }} placeholder="Search name, phone or role…" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <span style={{ fontSize: 12, color: "var(--text-500)" }}>{staff.length} staff · {staff.filter((s) => s.is_superuser).length} superusers</span>
+        <span style={{ fontSize: 12, color: "var(--text-500)" }}>{data?.count ?? 0} staff · {data?.superusers ?? 0} superusers</span>
         {canManage && <button className="btn-primary" style={{ marginLeft: "auto" }} onClick={() => setEditing("new")}><Plus size={14} /> Add staff user</button>}
       </div>
       <ErrorBox message={error} />
@@ -179,6 +178,7 @@ function UsersTab() {
             </div>
           </div>
         ))}
+        {data && <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="staff users" />}
       </div>
 
       {editing && <StaffEditor member={editing === "new" ? null : editing} isSelf={editing !== "new" && editing.id === me?.id} onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); setNotice(msg); }} />}
@@ -371,11 +371,15 @@ function ResetPasswordDialog({ member, onClose, onDone }: { member: StaffMember;
 /* ═══ Roles ═══════════════════════════════════════════════════════════════ */
 function RolesTab() {
   const { data: me } = useStaffMeQuery();
-  const { data: roles = [], isLoading } = useListRolesQuery();
+  const [page, setPage] = usePage();
+  const { data: rolesPage, isLoading } = useListRolesPageQuery({ page });
+  const roles = rolesPage?.results ?? [];
   const { data: catalog = [] } = usePermissionCatalogQuery();
   const [selectedId, setSelectedId] = useState<number | "new" | null>(null);
   const isSuper = !!me?.is_superuser;
-  const selected = selectedId === "new" ? null : roles.find((r) => r.id === selectedId) ?? null;
+  // The selected role may live on another page (e.g. just created/duplicated) — look it up in the full list.
+  const { data: allRoles = [] } = useListRolesQuery();
+  const selected = selectedId === "new" ? null : (roles.find((r) => r.id === selectedId) ?? allRoles.find((r) => r.id === selectedId) ?? null);
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(240px, 300px) 1fr", gap: 16, alignItems: "start" }}>
@@ -395,6 +399,7 @@ function RolesTab() {
             </button>
           ))}
         </div>
+        {rolesPage && <Pager page={rolesPage.page ?? page} total={rolesPage.count} onChange={setPage} label="roles" />}
       </Panel>
       {selectedId === null
         ? <Panel><Empty>Select a role to see its permissions{isSuper ? ", or create a new one" : ""}.</Empty></Panel>

@@ -1,3 +1,4 @@
+import type { PaginatedResponse } from "@/types";
 import { baseApi } from "./baseApi";
 
 export interface StaffMember {
@@ -49,7 +50,9 @@ export interface StaffMe {
 
 export const staffApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
-    listStaff: build.query<StaffMember[], void>({ query: () => "dashboard/staff/", providesTags: ["Staff"] }),
+    listStaff: build.query<PaginatedResponse<StaffMember> & { superusers?: number }, { page: number; search?: string }>({
+      query: (params) => ({ url: "dashboard/staff/", params }), providesTags: ["Staff"],
+    }),
     staffMe: build.query<StaffMe, void>({ query: () => "dashboard/staff/me/", providesTags: ["Staff"] }),
     createStaff: build.mutation<StaffMember, StaffWrite>({
       query: (body) => ({ url: "dashboard/staff/", method: "POST", body }), invalidatesTags: ["Staff"],
@@ -64,6 +67,10 @@ export const staffApi = baseApi.injectEndpoints({
       query: (id) => ({ url: `dashboard/staff/${id}/logout/`, method: "POST" }),
     }),
     listRoles: build.query<Role[], void>({ query: () => "dashboard/roles/", providesTags: ["Staff"] }),
+    /** Server-paginated roles (roles table). `listRoles` stays for the role picker. */
+    listRolesPage: build.query<PaginatedResponse<Role>, { page: number }>({
+      query: ({ page }) => ({ url: "dashboard/roles/", params: { page } }), providesTags: ["Staff"],
+    }),
     createRole: build.mutation<Role, { name: string; permissions: string[] }>({
       query: (body) => ({ url: "dashboard/roles/", method: "POST", body }), invalidatesTags: ["Staff"],
     }),
@@ -82,6 +89,6 @@ export const staffApi = baseApi.injectEndpoints({
 
 export const {
   useListStaffQuery, useStaffMeQuery, useCreateStaffMutation, useUpdateStaffMutation, useDeleteStaffMutation,
-  useLogoutStaffMutation, useListRolesQuery, useCreateRoleMutation, useUpdateRoleMutation, useDeleteRoleMutation,
+  useLogoutStaffMutation, useListRolesQuery, useListRolesPageQuery, useCreateRoleMutation, useUpdateRoleMutation, useDeleteRoleMutation,
   useDuplicateRoleMutation, usePermissionCatalogQuery,
 } = staffApi;

@@ -194,6 +194,9 @@ export interface PaginatedResponse<T> {
   next: string | null;
   previous: string | null;
   results: T[];
+  /** current page (the server clamps out-of-range requests), only on opt-in paginated endpoints */
+  page?: number;
+  total_pages?: number;
 }
 
 export interface DashboardStats {

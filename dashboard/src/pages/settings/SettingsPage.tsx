@@ -2,16 +2,24 @@ import { useState } from "react";
 import { Plus, Trash2, Globe, MapPin, BookOpen, Clock, Brain, Pencil, Check, X, ToggleLeft, ToggleRight } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import {
-  useGetNationalitiesQuery, useCreateNationalityMutation, useUpdateNationalityMutation, useDeleteNationalityMutation,
-  useGetGovernoratesQuery, useCreateGovernorateMutation, useUpdateGovernorateMutation, useDeleteGovernorateMutation,
-  useGetEducationSystemsQuery, useCreateEducationSystemMutation, useUpdateEducationSystemMutation, useDeleteEducationSystemMutation,
-  useGetContactSlotsQuery, useCreateContactSlotMutation, useUpdateContactSlotMutation, useDeleteContactSlotMutation,
-  useGetEnglishLevelsQuery, useCreateEnglishLevelMutation, useUpdateEnglishLevelMutation, useDeleteEnglishLevelMutation,
+  useGetLookupPageQuery,
+  useCreateNationalityMutation, useUpdateNationalityMutation, useDeleteNationalityMutation,
+  useCreateGovernorateMutation, useUpdateGovernorateMutation, useDeleteGovernorateMutation,
+  useCreateEducationSystemMutation, useUpdateEducationSystemMutation, useDeleteEducationSystemMutation,
+  useCreateContactSlotMutation, useUpdateContactSlotMutation, useDeleteContactSlotMutation,
+  useCreateEnglishLevelMutation, useUpdateEnglishLevelMutation, useDeleteEnglishLevelMutation,
 } from "@/services/settingsApi";
-import type { SettingItem } from "@/services/settingsApi";
+import type { LookupResource, SettingItem } from "@/services/settingsApi";
+import { Pager } from "@/components/lib/Pagination";
+import { usePage } from "@/lib/pagination";
 import { useConfirm } from "@/lib/confirm";
 
 type TabKey = "nationalities" | "governorates" | "education_systems" | "contact_slots" | "english_levels";
+
+const RESOURCE: Record<TabKey, LookupResource> = {
+  nationalities: "nationalities", governorates: "governorates", education_systems: "education-systems",
+  contact_slots: "contact-slots", english_levels: "english-levels",
+};
 
 const TABS: { key: TabKey; label: string; icon: React.ElementType; color: string; isLabel: boolean }[] = [
   { key: "nationalities",     label: "Nationalities",     icon: Globe,    color: "#3A8FE0", isLabel: false },
@@ -23,6 +31,9 @@ const TABS: { key: TabKey; label: string; icon: React.ElementType; color: string
 
 interface LookupPanelProps {
   items?: SettingItem[];
+  /** total rows across all pages (new items are appended after the last one) */
+  total: number;
+  footer?: React.ReactNode;
   isLoading: boolean;
   isLabel: boolean;
   color: string;
@@ -31,7 +42,7 @@ interface LookupPanelProps {
   onDelete: (id: number) => unknown;
 }
 
-function LookupPanel({ items = [], isLoading, isLabel, color, onCreate, onUpdate, onDelete }: LookupPanelProps) {
+function LookupPanel({ items = [], total, footer, isLoading, isLabel, color, onCreate, onUpdate, onDelete }: LookupPanelProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [addForm, setAddForm] = useState({ ar: "", en: "" });
   const [editing, setEditing] = useState<number | null>(null);
@@ -43,7 +54,7 @@ function LookupPanel({ items = [], isLoading, isLabel, color, onCreate, onUpdate
 
   async function handleAdd() {
     if (!addForm.ar.trim()) return;
-    await onCreate({ [arField]: addForm.ar, [enField]: addForm.en || undefined, is_active: true, order: items.length });
+    await onCreate({ [arField]: addForm.ar, [enField]: addForm.en || undefined, is_active: true, order: total });
     setAddForm({ ar: "", en: "" });
     setShowAdd(false);
   }
@@ -186,6 +197,7 @@ function LookupPanel({ items = [], isLoading, isLabel, color, onCreate, onUpdate
               </div>
             )
           )}
+          {footer}
         </div>
       )}
 
@@ -205,11 +217,8 @@ function LookupPanel({ items = [], isLoading, isLabel, color, onCreate, onUpdate
 export function SettingsPage() {
   const [activeTab, setActiveTab] = useState<TabKey>("nationalities");
 
-  const { data: nations,  isLoading: loadN } = useGetNationalitiesQuery();
-  const { data: govs,     isLoading: loadG } = useGetGovernoratesQuery();
-  const { data: edus,     isLoading: loadE } = useGetEducationSystemsQuery();
-  const { data: slots,    isLoading: loadC } = useGetContactSlotsQuery();
-  const { data: levels,   isLoading: loadL } = useGetEnglishLevelsQuery();
+  const [page, setPage] = usePage(activeTab);
+  const { data: pageData, isLoading } = useGetLookupPageQuery({ resource: RESOURCE[activeTab], page });
 
   const [createN] = useCreateNationalityMutation();
   const [updateN] = useUpdateNationalityMutation();
@@ -228,21 +237,19 @@ export function SettingsPage() {
   const [deleteL] = useDeleteEnglishLevelMutation();
 
   const tabData: Record<TabKey, {
-    data?: SettingItem[];
-    isLoading: boolean;
     create: (data: Partial<SettingItem>) => unknown;
     update: (data: { id: number } & Partial<SettingItem>) => unknown;
     remove: (id: number) => unknown;
   }> = {
-    nationalities:     { data: nations, isLoading: loadN, create: createN, update: updateN, remove: deleteN },
-    governorates:      { data: govs,    isLoading: loadG, create: createG, update: updateG, remove: deleteG },
-    education_systems: { data: edus,    isLoading: loadE, create: createE, update: updateE, remove: deleteE },
-    contact_slots:     { data: slots,   isLoading: loadC, create: createC, update: updateC, remove: deleteC },
-    english_levels:    { data: levels,  isLoading: loadL, create: createL, update: updateL, remove: deleteL },
+    nationalities:     { create: createN, update: updateN, remove: deleteN },
+    governorates:      { create: createG, update: updateG, remove: deleteG },
+    education_systems: { create: createE, update: updateE, remove: deleteE },
+    contact_slots:     { create: createC, update: updateC, remove: deleteC },
+    english_levels:    { create: createL, update: updateL, remove: deleteL },
   };
 
   const currentTab = TABS.find((t) => t.key === activeTab)!;
-  const { data, isLoading, create, update, remove } = tabData[activeTab];
+  const { create, update, remove } = tabData[activeTab];
 
   return (
     <div>
@@ -272,7 +279,7 @@ export function SettingsPage() {
                   background: color, color: "white", borderRadius: 20,
                   padding: "1px 7px", fontSize: 10, fontWeight: 700,
                 }}>
-                  {data?.length ?? 0}
+                  {pageData?.count ?? 0}
                 </span>
               )}
             </button>
@@ -287,7 +294,9 @@ export function SettingsPage() {
 
         <LookupPanel
           key={activeTab}
-          items={data}
+          items={pageData?.results}
+          total={pageData?.count ?? 0}
+          footer={pageData && <Pager page={pageData.page ?? page} total={pageData.count} onChange={setPage} label="items" />}
           isLoading={isLoading}
           isLabel={currentTab.isLabel}
           color={currentTab.color}

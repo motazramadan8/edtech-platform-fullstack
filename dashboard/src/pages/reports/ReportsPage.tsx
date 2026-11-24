@@ -2,6 +2,8 @@ import { Clock, Eye, TrendingDown } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { useGetAvgExamTimeQuery, useGetIdleReportQuery, useGetWatchTimeReportQuery } from "@/services/reportsApi";
 import { formatDuration } from "@/lib/utils";
+import { Pager } from "@/components/lib/Pagination";
+import { usePage } from "@/lib/pagination";
 
 function ReportSection({ icon: Icon, title, sub, iconColor, children }: {
   icon: React.ElementType; title: string; sub?: string;
@@ -45,9 +47,12 @@ function TableHeader({ cols }: { cols: string[] }) {
 }
 
 export function ReportsPage() {
-  const { data: examTime } = useGetAvgExamTimeQuery();
-  const { data: idle } = useGetIdleReportQuery();
-  const { data: watchTime } = useGetWatchTimeReportQuery();
+  const [examPage, setExamPage] = usePage();
+  const [idlePage, setIdlePage] = usePage();
+  const [watchPage, setWatchPage] = usePage();
+  const { data: examTime } = useGetAvgExamTimeQuery({ page: examPage });
+  const { data: idle } = useGetIdleReportQuery({ page: idlePage });
+  const { data: watchTime } = useGetWatchTimeReportQuery({ page: watchPage });
 
   const emptyState = (label: string) => (
     <div style={{ textAlign: "center", padding: "32px 20px", color: "#4A6480", fontSize: 13 }}>
@@ -72,6 +77,7 @@ export function ReportsPage() {
                   <div style={{ fontSize: 13, color: "#4A6480" }}>{r.count}</div>
                 </div>
               ))}
+              <Pager page={examTime.page ?? examPage} total={examTime.count} onChange={setExamPage} label="assessments" />
             </>
           )}
         </ReportSection>
@@ -96,6 +102,7 @@ export function ReportsPage() {
                   </div>
                 );
               })}
+              <Pager page={idle.page ?? idlePage} total={idle.count} onChange={setIdlePage} label="students" />
             </>
           )}
         </ReportSection>
@@ -111,6 +118,7 @@ export function ReportsPage() {
                   <div style={{ fontSize: 13, fontFamily: "monospace", color: "#34D399" }}>{formatDuration(r.total_watch)}</div>
                 </div>
               ))}
+              <Pager page={watchTime.page ?? watchPage} total={watchTime.count} onChange={setWatchPage} label="students" />
             </>
           )}
         </ReportSection>

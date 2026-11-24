@@ -10,12 +10,15 @@ import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import {
   useGetCoursesQuery,
+  useGetCoursesPageQuery,
   useCreateCourseMutation,
   useUpdateCourseMutation,
   useDeleteCourseMutation,
 } from "@/services/coursesApi";
 import type { Course } from "@/types";
 import { cn } from "@/lib/utils";
+import { Pager } from "@/components/lib/Pagination";
+import { usePage } from "@/lib/pagination";
 
 function ConfirmDialog({
   open, onClose, onConfirm, title, message,
@@ -202,14 +205,10 @@ function CourseCard({ course }: { course: Course }) {
 export function CoursesPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [search, setSearch] = useState("");
-  const { data: courses = [], isLoading } = useGetCoursesQuery();
-
-  const filtered = courses.filter((c) =>
-    c.title.toLowerCase().includes(search.toLowerCase()) ||
-    c.description?.toLowerCase().includes(search.toLowerCase())
-  );
-
-  const activeCount = courses.filter((c) => c.is_active).length;
+  const [page, setPage] = usePage(search.trim());
+  const { data, isLoading } = useGetCoursesPageQuery({ page, search: search.trim() || undefined });
+  const filtered = data?.results ?? [];
+  const activeCount = data?.active ?? 0;
 
   return (
     <div>
@@ -229,7 +228,7 @@ export function CoursesPage() {
           </div>
 
           <div className="flex items-center gap-2 text-xs text-[#445A7A] ml-1">
-            <span>{courses.length} courses</span>
+            <span>{data?.count ?? 0} courses</span>
             <span className="text-[#1C2E4A]">·</span>
             <span>{activeCount} active</span>
           </div>
@@ -281,6 +280,11 @@ export function CoursesPage() {
             {filtered.map((course) => (
               <CourseCard key={course.id} course={course} />
             ))}
+          </div>
+        )}
+        {data && !isLoading && filtered.length > 0 && (
+          <div className="mt-4 rounded-xl border border-[#1C2E4A] bg-[#0C1628] overflow-hidden">
+            <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="courses" />
           </div>
         )}
       </div>

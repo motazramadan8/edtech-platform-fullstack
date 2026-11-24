@@ -1,13 +1,16 @@
 import { baseApi } from "./baseApi";
-import type { Order, OrderStatus } from "@/types";
+import type { Order, OrderStatus, PaginatedResponse } from "@/types";
+
+export interface OrdersSummary { total: number; by_status: Partial<Record<OrderStatus, number>>; revenue: number }
 
 export const ordersApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
-    getOrders: build.query<Order[], { status?: OrderStatus } | void>({
-      query: (arg) => ({
-        url: "dashboard/orders/",
-        params: arg && arg.status ? { status: arg.status } : undefined,
-      }),
+    getOrders: build.query<PaginatedResponse<Order>, { status?: OrderStatus; page: number }>({
+      query: ({ status, page }) => ({ url: "dashboard/orders/", params: { status, page } }),
+      providesTags: ["Order"],
+    }),
+    getOrdersSummary: build.query<OrdersSummary, void>({
+      query: () => "dashboard/orders/summary/",
       providesTags: ["Order"],
     }),
     approveOrder: build.mutation<Order, number>({
@@ -23,6 +26,7 @@ export const ordersApi = baseApi.injectEndpoints({
 
 export const {
   useGetOrdersQuery,
+  useGetOrdersSummaryQuery,
   useApproveOrderMutation,
   useCancelOrderMutation,
 } = ordersApi;

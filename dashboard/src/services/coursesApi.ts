@@ -1,11 +1,16 @@
 import { baseApi } from "./baseApi";
-import type { Course, CourseModule, Lecture, Document, Assessment, Question, QuestionChoice, Enrollment } from "@/types";
+import type { Course, CourseModule, Lecture, Document, Assessment, Question, QuestionChoice, Enrollment, PaginatedResponse } from "@/types";
 
 export const coursesApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
     // ── Courses (no pagination — returns array directly) ──────────────────
     getCourses: build.query<Course[], void>({
       query: () => "dashboard/courses/",
+      providesTags: ["Course"],
+    }),
+    /** Server-paginated course list (Courses page). `getCourses` stays for pickers. */
+    getCoursesPage: build.query<PaginatedResponse<Course> & { active?: number }, { page: number; search?: string }>({
+      query: (params) => ({ url: "dashboard/courses/", params }),
       providesTags: ["Course"],
     }),
     getCourse: build.query<Course, number>({
@@ -26,7 +31,7 @@ export const coursesApi = baseApi.injectEndpoints({
     }),
 
     // ── Enrollments (manual grant / revoke) ───────────────────────────────
-    getEnrollments: build.query<Enrollment[], { course?: number; search?: string }>({
+    getEnrollments: build.query<PaginatedResponse<Enrollment>, { course?: number; search?: string; page: number }>({
       query: (params) => ({ url: "dashboard/enrollments/", params }),
       providesTags: ["Order"],
     }),
@@ -102,10 +107,10 @@ export const coursesApi = baseApi.injectEndpoints({
     }),
 
     // ── Assessments ───────────────────────────────────────────────────────
-    getAllAssessments: build.query<Assessment[], { course?: number; type?: string }>({
-      query: ({ course, type } = {}) => ({
+    getAllAssessments: build.query<PaginatedResponse<Assessment>, { course?: number; type?: string; page: number }>({
+      query: ({ course, type, page }) => ({
         url: "dashboard/assessments/",
-        params: { course, type },
+        params: { course, type, page },
       }),
       providesTags: ["Module"],
     }),
@@ -165,7 +170,7 @@ export const coursesApi = baseApi.injectEndpoints({
 });
 
 export const {
-  useGetCoursesQuery, useGetCourseQuery, useCreateCourseMutation, useUpdateCourseMutation, useDeleteCourseMutation,
+  useGetCoursesQuery, useGetCoursesPageQuery, useGetCourseQuery, useCreateCourseMutation, useUpdateCourseMutation, useDeleteCourseMutation,
   useUploadCourseThumbnailMutation,
   useGetEnrollmentsQuery, useGrantEnrollmentMutation, useRevokeEnrollmentMutation,
   useGetCourseModulesQuery, useCreateModuleMutation, useUpdateModuleMutation, useDeleteModuleMutation, useUploadModuleImageMutation,

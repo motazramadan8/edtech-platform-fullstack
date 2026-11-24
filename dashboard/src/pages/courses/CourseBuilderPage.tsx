@@ -16,6 +16,8 @@ import {
 } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { Empty, ErrorBox, Field, Modal, Panel } from "@/components/lib/ui";
+import { Pager } from "@/components/lib/Pagination";
+import { usePage } from "@/lib/pagination";
 import {
   useGetCourseQuery, useGetEnrollmentsQuery, useGrantEnrollmentMutation, useRevokeEnrollmentMutation,
   useUpdateCourseMutation, useUploadCourseThumbnailMutation,
@@ -633,7 +635,9 @@ function CourseDetailsEditor({ course }: { course: Course }) {
 /* ── Enrolled students (manual grant / revoke) ───────────────────────────── */
 function EnrollmentsPanel({ course }: { course: Course }) {
   const [search, setSearch] = useState("");
-  const { data: rows = [], isLoading } = useGetEnrollmentsQuery({ course: course.id, search: search || undefined });
+  const [page, setPage] = usePage(search);
+  const { data, isLoading } = useGetEnrollmentsQuery({ course: course.id, search: search || undefined, page });
+  const rows = data?.results ?? [];
   const [grant, { isLoading: granting }] = useGrantEnrollmentMutation();
   const [revoke] = useRevokeEnrollmentMutation();
   const confirm = useConfirm();
@@ -665,7 +669,7 @@ function EnrollmentsPanel({ course }: { course: Course }) {
   }
 
   return (
-    <Panel title={`Enrolled students (${rows.length})`}>
+    <Panel title={`Enrolled students (${data?.count ?? 0})`}>
       <ErrorBox message={error} />
       {msg && <p role="status" style={{ fontSize: 12, color: "#34D399", marginBottom: 8 }}>{msg}</p>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
@@ -689,6 +693,7 @@ function EnrollmentsPanel({ course }: { course: Course }) {
           <button className="btn-danger" aria-label="Revoke access" title="Revoke access" onClick={() => onRevoke(e)}><Trash2 size={12} /></button>
         </div>
       ))}
+      {data && <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="students" />}
     </Panel>
   );
 }

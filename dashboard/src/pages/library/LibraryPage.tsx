@@ -16,6 +16,7 @@ import { Dropzone } from "@/components/lib/Dropzone";
 import { uploadWithProgress } from "@/lib/upload";
 import { baseApi } from "@/services/baseApi";
 import { useDispatch } from "react-redux";
+import { Pager } from "@/components/lib/Pagination";
 
 const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
 const DOC_ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp3,.m4a";
@@ -107,12 +108,7 @@ export function LibraryPage() {
               <button className="btn-danger" disabled={!item.can_edit} onClick={() => onDelete(item)} aria-label="Delete"><Trash2 size={12} /></button>
             </div>
           ))}
-          {data && data.count > 20 && (
-            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button className="btn-secondary" disabled={!data.previous} onClick={() => setPage(page - 1)}>Previous</button>
-              <button className="btn-secondary" disabled={!data.next} onClick={() => setPage(page + 1)}>Next</button>
-            </div>
-          )}
+          {data && <Pager page={page} total={data.count} onChange={setPage} label="items" />}
         </Panel>
       </div>
       {editing && <EditDialog kind={kind} item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}

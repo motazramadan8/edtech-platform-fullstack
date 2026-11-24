@@ -17,7 +17,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Q
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -28,6 +28,7 @@ from rest_framework.views import APIView
 from accounts.roles import ROLES
 from accounts.security_log import log_event
 from core.phone import is_valid_phone, normalize_phone
+from project.pagination import OptionalPagination
 
 User = get_user_model()
 
@@ -269,11 +270,22 @@ class RoleSerializer(serializers.ModelSerializer):
 class StaffUserViewSet(viewsets.ModelViewSet):
     permission_classes = [StaffAccess]
     serializer_class = StaffUserSerializer
-    pagination_class = None
+    pagination_class = OptionalPagination  # ?page=N pages; without it the full list
 
     def get_queryset(self):
-        return (User.objects.filter(is_staff=True)
-                .prefetch_related('groups', 'user_permissions__content_type').order_by('-date_joined'))
+        qs = (User.objects.filter(is_staff=True)
+              .prefetch_related('groups', 'user_permissions__content_type').order_by('-date_joined', '-id'))
+        term = self.request.query_params.get('search', '').strip()
+        if term and self.action == 'list':
+            qs = qs.filter(Q(phone_number__icontains=normalize_phone(term) or term) | Q(full_name__icontains=term)
+                           | Q(groups__name__icontains=term)).distinct()
+        return qs
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        if isinstance(response.data, dict):  # paginated: add the header stat the table can no longer derive
+            response.data['superusers'] = User.objects.filter(is_staff=True, is_superuser=True).count()
+        return response
 
     def perform_create(self, serializer):
         user = serializer.save()
@@ -326,7 +338,7 @@ class RoleViewSet(viewsets.ModelViewSet):
     permission_classes = [StaffAccess]
     superuser_only_writes = True
     serializer_class = RoleSerializer
-    pagination_class = None
+    pagination_class = OptionalPagination  # ?page=N pages; without it the full list
 
     def get_queryset(self):
         return Group.objects.annotate(user_count=Count('user', distinct=True)).order_by('name')

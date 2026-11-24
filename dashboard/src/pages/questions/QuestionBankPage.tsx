@@ -10,6 +10,7 @@ import {
 import type { BankChoice, BankQuestion, QuestionType } from "@/types/library";
 import { QUESTION_TYPES } from "@/types/library";
 import { useConfirm } from "@/lib/confirm";
+import { Pager } from "@/components/lib/Pagination";
 
 export function QuestionBankPage() {
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -49,12 +50,7 @@ export function QuestionBankPage() {
               <button className="btn-danger" disabled={!q.can_edit} aria-label="Delete" onClick={async () => (await confirm({ title: "Delete this question?", message: "It will be removed from the question bank permanently.", tone: "danger", confirmLabel: "Delete" })) && del(q.id).unwrap().catch((e) => setError(apiErrorMessage(e)))}><Trash2 size={12} /></button>
             </div>
           ))}
-          {data && data.count > 20 && (
-            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button className="btn-secondary" disabled={!data.previous} onClick={() => setPage(page - 1)}>Previous</button>
-              <button className="btn-secondary" disabled={!data.next} onClick={() => setPage(page + 1)}>Next</button>
-            </div>
-          )}
+          {data && <Pager page={page} total={data.count} onChange={setPage} label="questions" />}
         </Panel>
       </div>
       {editing && <QuestionEditor question={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}

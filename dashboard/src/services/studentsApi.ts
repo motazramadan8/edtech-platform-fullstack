@@ -38,6 +38,11 @@ export const studentsApi = baseApi.injectEndpoints({
       query: () => "dashboard/pending-students/",
       providesTags: ["Student"],
     }),
+    /** Server-paginated pending registrations, optionally limited to some tracks. */
+    getPendingTracksPage: build.query<PaginatedResponse<PendingStudent>, { page: number; tracks?: string }>({
+      query: (params) => ({ url: "dashboard/pending-students/", params }),
+      providesTags: ["Student"],
+    }),
     decidePending: build.mutation<void, { track: PendingStudent["track"]; id: number; decision: "approve" | "reject" }>({
       query: (body) => ({ url: "dashboard/pending-students/", method: "POST", body }),
       invalidatesTags: ["Student"],
@@ -59,5 +64,6 @@ export const {
   useUnsuspendStudentMutation,
   useGetPendingStudentsQuery,
   useGetPendingAllTracksQuery,
+  useGetPendingTracksPageQuery,
   useDecidePendingMutation,
 } = studentsApi;
