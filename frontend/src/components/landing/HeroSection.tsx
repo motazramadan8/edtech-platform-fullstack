@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import CurvedLoop from "../reactbits/CurvedLoop/CurvedLoop";
 import { AnchorIcon } from "./icons/AnchorIcon";
+import { useTranslation } from "react-i18next"
 
 const VIDEO_SRC = '/videos/BIG-BEN-TO-DOVER.mp4';
 
@@ -17,6 +18,7 @@ const VIDEO_STYLE: React.CSSProperties = {
 };
 
 export default function HeroSection() {
+  const { t, i18n } = useTranslation()
   const wrapRef  = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -76,7 +78,7 @@ export default function HeroSection() {
 
         {/* ── Top fade ─────────────────────────────────────────── */}
         <div
-          className="absolute top-0 left-0 right-0 pointer-events-none"
+          className="absolute top-0 end-0 start-0 pointer-events-none"
           style={{
             height: '200px', zIndex: 4,
             background: 'linear-gradient(to bottom, rgba(1,8,20,0.72) 0%, transparent 100%)',
@@ -85,7 +87,7 @@ export default function HeroSection() {
 
         {/* ── Bottom fade → next section ───────────────────────── */}
         <div
-          className="absolute bottom-0 left-0 right-0 pointer-events-none"
+          className="absolute bottom-0 end-0 start-0 pointer-events-none"
           style={{
             height: '52%', zIndex: 4,
             background: 'linear-gradient(to top, var(--lp-bg-s2) 0%, rgba(2,23,50,0.5) 38%, transparent 100%)',
@@ -96,15 +98,14 @@ export default function HeroSection() {
         <div
           className="absolute inset-0 flex flex-col justify-end pb-28 px-6 sm:px-12 lg:px-20"
           style={{ zIndex: 5 }}
-          dir="rtl"
         >
           <div className="max-w-md animate-fade-up" style={{ animationDelay: '0.16s' }}>
             <p
               className="text-[#9CCBE6]/80 leading-relaxed mb-7"
               style={{ fontSize: 'clamp(0.95rem, 1.4vw, 1.1rem)' }}
             >
-              منصة متكاملة لطلاب الثانوية العامة في مصر —{' '}
-              <span className="text-[#9CCBE6]/95">فيديوهات، تمارين تفاعلية، واختبارات</span>
+              {t('landing.hero.lead')}{' '}
+              <span className="text-[#9CCBE6]/95">{t('landing.hero.leadAccent')}</span>
             </p>
             <div className="flex flex-row gap-3">
               <a
@@ -112,13 +113,13 @@ export default function HeroSection() {
                 className="btn-gold px-8 py-3.5 text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
               >
                 <AnchorIcon />
-                ابدأ رحلتك الآن
+                {t('landing.hero.start')}
               </a>
               <a
                 href="#grades"
                 className="btn-outline px-7 py-3.5 text-sm font-semibold inline-block cursor-pointer"
               >
-                اعرف أكثر
+                {t('landing.hero.more')}
               </a>
             </div>
           </div>
@@ -126,15 +127,14 @@ export default function HeroSection() {
 
         {/* ── Stats bar ────────────────────────────────────────── */}
         <div
-          className="absolute left-0 right-0 animate-fade-up"
+          className="absolute end-0 start-0 animate-fade-up"
           style={{ bottom: '28px', zIndex: 6, animationDelay: '0.38s' }}
-          dir="rtl"
         >
           <div className="flex items-center justify-center">
             {[
-              { num: '+10,000', label: 'طالب مسجّل'   },
-              { num: '+500',    label: 'درس متاح'     },
-              { num: '60/60',   label: 'هدفنا الوحيد' },
+              { num: '+10,000', label: t('landing.hero.stats.students') },
+              { num: '+500',    label: t('landing.hero.stats.lessons') },
+              { num: '60/60',   label: t('landing.hero.stats.goal') },
             ].map((stat, i) => (
               <div key={stat.label} className="flex items-center">
                 {i > 0 && (
@@ -165,11 +165,12 @@ export default function HeroSection() {
 
         {/* ── Marquee ──────────────────────────────────────────── */}
         <div
-          className="absolute bottom-5 left-0 right-0 pointer-events-none overflow-hidden"
+          className="absolute bottom-5 end-0 start-0 pointer-events-none overflow-hidden"
           style={{ zIndex: 6 }}
         >
           <CurvedLoop
-            marqueeText="استوعب المنهج • وفّر في الوقت • احصل على الدرجة النهائية • "
+            key={i18n.language}
+            marqueeText={t('landing.hero.marquee')}
             speed={2}
             curveAmount={60}
             direction="left"

@@ -2,24 +2,26 @@ import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { LayoutGrid, BookOpen, User, LineChart, Receipt, ChevronLeft, ChevronRight } from 'lucide-react'
 import { BRAND } from '@client/brand'
+import { useTranslation } from 'react-i18next'
 
 const STUDENT_NAV = [
-  { icon: LayoutGrid, label: 'الرئيسية', to: '/dashboard' },
-  { icon: BookOpen, label: 'الكورسات', to: '/courses' },
-  { icon: Receipt, label: 'طلباتي', to: '/orders' },
-  { icon: User, label: 'حسابي', to: '/account' },
+  { icon: LayoutGrid, key: 'nav.home', to: '/dashboard' },
+  { icon: BookOpen, key: 'nav.courses', to: '/courses' },
+  { icon: Receipt, key: 'nav.orders', to: '/orders' },
+  { icon: User, key: 'nav.account', to: '/account' },
 ]
 
 const PARENT_NAV = [
-  { icon: LineChart, label: 'متابعة الطالب', to: '/parent-dashboard' },
-  { icon: User, label: 'حسابي', to: '/account' },
+  { icon: LineChart, key: 'nav.parent', to: '/parent-dashboard' },
+  { icon: User, key: 'nav.account', to: '/account' },
 ]
 
 export function DashboardSidebar() {
+  const { t } = useTranslation()
   const location = useLocation()
   const [collapsed, setCollapsed] = useState(false)
   const isParent = localStorage.getItem('userType') === 'PARENT'
-  const NAV = isParent ? PARENT_NAV : STUDENT_NAV
+  const NAV = (isParent ? PARENT_NAV : STUDENT_NAV).map((n) => ({ ...n, label: t(n.key) }))
 
   function isActive(to: string) {
     if (to === '/dashboard') return location.pathname === '/dashboard'
@@ -30,7 +32,7 @@ export function DashboardSidebar() {
     <aside
       className={`
         relative flex-shrink-0 flex flex-col
-        bg-chosen-blue border-l border-white/5
+        bg-chosen-blue border-e border-white/5
         transition-[width] duration-300 ease-in-out overflow-hidden
         ${collapsed ? 'w-[72px]' : 'w-60'}
       `}
@@ -41,12 +43,12 @@ export function DashboardSidebar() {
       {/* Collapse toggle */}
       <button
         onClick={() => setCollapsed((v) => !v)}
-        aria-label={collapsed ? 'توسيع القائمة' : 'طي القائمة'}
-        className="absolute -left-3 top-6 z-20 w-6 h-6 rounded-full border border-white/10 bg-atlantic flex items-center justify-center shadow-lg hover:bg-astral/50 transition-colors duration-200 cursor-pointer"
+        aria-label={collapsed ? t('nav.expand') : t('nav.collapse')}
+        className="absolute -end-3 top-6 z-20 w-6 h-6 rounded-full border border-white/10 bg-atlantic flex items-center justify-center shadow-lg hover:bg-astral/50 transition-colors duration-200 cursor-pointer"
       >
         {collapsed
-          ? <ChevronLeft className="w-3 h-3 text-concrete-white/60" />
-          : <ChevronRight className="w-3 h-3 text-concrete-white/60" />
+          ? <ChevronLeft className="w-3 h-3 text-concrete-white/60 ltr:rotate-180" />
+          : <ChevronRight className="w-3 h-3 text-concrete-white/60 ltr:rotate-180" />
         }
       </button>
 

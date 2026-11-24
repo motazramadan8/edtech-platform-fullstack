@@ -10,6 +10,9 @@ import type {
   StudentAnalytics, ParentCourseProgress,
   ParentAssessmentScore, AttemptAnswerRecord, WeeklyActivity, HourActivity,
 } from '@/types/api'
+import { useTranslation } from 'react-i18next'
+import i18n from '@/i18n'
+import { uiLocale } from '@/lib/format'
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -18,25 +21,26 @@ function formatRelativeTime(isoString: string): string {
   const m = Math.floor(diff / 60000)
   const h = Math.floor(m / 60)
   const d = Math.floor(h / 24)
-  if (m < 1) return 'الآن'
-  if (m < 60) return `منذ ${m} دقيقة`
-  if (h < 24) return `منذ ${h} ساعة`
-  if (d < 7) return `منذ ${d} يوم`
-  return new Date(isoString).toLocaleDateString('ar-EG', { month: 'short', day: 'numeric' })
+  const rtf = new Intl.RelativeTimeFormat(uiLocale(), { numeric: 'auto' })
+  if (m < 1) return i18n.t('parent.now')
+  if (m < 60) return rtf.format(-m, 'minute')
+  if (h < 24) return rtf.format(-h, 'hour')
+  if (d < 7) return rtf.format(-d, 'day')
+  return new Date(isoString).toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })
 }
 
 function formatWatchTime(minutes: number): string {
-  if (minutes < 1) return '٠ د'
-  if (minutes < 60) return `${Math.round(minutes)} دقيقة`
+  if (minutes < 1) return i18n.t('common.minAbbr', { n: 0 })
+  if (minutes < 60) return i18n.t('parent.minutes', { n: Math.round(minutes) })
   const h = Math.floor(minutes / 60)
   const m = Math.round(minutes % 60)
-  return m > 0 ? `${h} س ${m} د` : `${h} ساعة`
+  return m > 0 ? i18n.t('parent.hoursMinutes', { h, m }) : i18n.t('parent.hours', { n: h })
 }
 
 function formatHour(h: number): string {
-  const period = h < 12 ? 'ص' : 'م'
-  const display = h === 0 ? 12 : h > 12 ? h - 12 : h
-  return `${display} ${period}`
+  const d = new Date()
+  d.setHours(h, 0, 0, 0)
+  return d.toLocaleTimeString(uiLocale(), { hour: 'numeric', hour12: true })
 }
 
 // ── Stat Card ──────────────────────────────────────────────────────────────────
@@ -68,7 +72,7 @@ function StatCard({
         {sub && <p className="text-xs text-concrete-white/40 mt-0.5">{sub}</p>}
       </div>
 
-      <div className="absolute -bottom-4 -left-4 w-20 h-20 rounded-full bg-white/[0.04]" />
+      <div className="absolute -bottom-4 -end-4 w-20 h-20 rounded-full bg-white/[0.04]" />
     </div>
   )
 }
@@ -76,6 +80,7 @@ function StatCard({
 // ── Student Info Card ──────────────────────────────────────────────────────────
 
 function StudentInfoCard({ info }: { info: StudentAnalytics['student'] }) {
+  const { t } = useTranslation()
   return (
     <div className="rounded-2xl border border-border bg-card p-5 mb-6 flex items-center gap-5 flex-wrap shadow-sm">
       {/* Avatar */}
@@ -89,11 +94,11 @@ function StudentInfoCard({ info }: { info: StudentAnalytics['student'] }) {
           <h2 className="text-lg font-bold text-foreground">{info.name}</h2>
           {info.is_approved ? (
             <span className="flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400">
-              <BadgeCheck className="w-3.5 h-3.5" /> موافق عليه
+              <BadgeCheck className="w-3.5 h-3.5" /> {t('parent.approved')}
             </span>
           ) : (
             <span className="flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400">
-              <AlertCircle className="w-3.5 h-3.5" /> في الانتظار
+              <AlertCircle className="w-3.5 h-3.5" /> {t('parent.waiting')}
             </span>
           )}
         </div>
@@ -122,12 +127,13 @@ function LectureProgressBar({ watched, total, notWatched }: {
   watched: number; total: number; notWatched: number
 }) {
   const pct = total > 0 ? Math.round((watched / total) * 100) : 0
+  const { t } = useTranslation()
 
   return (
     <div className="rounded-2xl border border-border bg-card p-5 mb-6 shadow-sm">
       <div className="flex items-center justify-between mb-4">
         <p className="text-sm font-bold text-foreground flex items-center gap-2">
-          <Play className="w-4 h-4 text-gold" /> تقدم المحاضرات
+          <Play className="w-4 h-4 text-gold" /> {t('parent.lectureProgress')}
         </p>
         <span className="text-2xl font-bold text-gold tabular-nums">{pct}%</span>
       </div>
@@ -135,7 +141,7 @@ function LectureProgressBar({ watched, total, notWatched }: {
       {/* Bar */}
       <div className="relative h-3 rounded-full bg-accent overflow-hidden mb-4">
         <div
-          className="absolute inset-y-0 right-0 rounded-full bg-gradient-to-l from-gold-light to-gold transition-all duration-700"
+          className="absolute inset-y-0 start-0 rounded-full bg-gradient-to-l from-gold-light to-gold transition-all duration-700"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -144,14 +150,14 @@ function LectureProgressBar({ watched, total, notWatched }: {
       <div className="flex items-center gap-6 text-xs text-muted-foreground flex-wrap">
         <span className="flex items-center gap-1.5">
           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-          تمت مشاهدتها: <strong className="text-foreground mr-1">{watched}</strong>
+          {t('parent.watched')} <strong className="text-foreground ms-1">{watched}</strong>
         </span>
         <span className="flex items-center gap-1.5">
           <XCircle className="w-3.5 h-3.5 text-red-400" />
-          لم تُشاهَد بعد: <strong className="text-foreground mr-1">{notWatched}</strong>
+          {t('parent.notWatched')} <strong className="text-foreground ms-1">{notWatched}</strong>
         </span>
-        <span className="flex items-center gap-1.5 mr-auto">
-          الإجمالي: <strong className="text-foreground mr-1">{total}</strong>
+        <span className="flex items-center gap-1.5 ms-auto">
+          {t('parent.totalLabel')} <strong className="text-foreground ms-1">{total}</strong>
         </span>
       </div>
     </div>
@@ -161,6 +167,7 @@ function LectureProgressBar({ watched, total, notWatched }: {
 // ── Course Progress Card ────────────────────────────────────────────────────────
 
 function CourseProgressCard({ course }: { course: ParentCourseProgress }) {
+  const { t } = useTranslation()
   const pct = course.completion_pct
   const radius = 30
   const circ = 2 * Math.PI * radius
@@ -174,7 +181,7 @@ function CourseProgressCard({ course }: { course: ParentCourseProgress }) {
           <p className="text-sm font-bold text-foreground leading-snug line-clamp-2">{course.title}</p>
           {course.last_accessed && (
             <p className="text-xs text-muted-foreground mt-0.5">
-              آخر دخول: {formatRelativeTime(course.last_accessed)}
+              {t('parent.lastVisit', { when: formatRelativeTime(course.last_accessed) })}
             </p>
           )}
         </div>
@@ -199,22 +206,22 @@ function CourseProgressCard({ course }: { course: ParentCourseProgress }) {
       <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border">
         <div className="text-center">
           <p className="text-base font-bold text-gold-light">{course.lectures_watched}</p>
-          <p className="text-[10px] text-muted-foreground leading-tight">شاهد</p>
+          <p className="text-[10px] text-muted-foreground leading-tight">{t('parent.watchedShort')}</p>
         </div>
         <div className="text-center border-x border-border">
           <p className="text-base font-bold text-concrete-white/70">{course.total_lectures}</p>
-          <p className="text-[10px] text-muted-foreground leading-tight">إجمالي</p>
+          <p className="text-[10px] text-muted-foreground leading-tight">{t('parent.totalShort')}</p>
         </div>
         <div className="text-center">
           <p className="text-base font-bold text-astral">{course.visit_count}</p>
-          <p className="text-[10px] text-muted-foreground leading-tight">زيارة</p>
+          <p className="text-[10px] text-muted-foreground leading-tight">{t('parent.visits')}</p>
         </div>
       </div>
 
       {course.watch_time_minutes > 0 && (
         <p className="text-xs text-muted-foreground flex items-center gap-1">
           <Timer className="w-3 h-3 text-astral" />
-          وقت المشاهدة: {formatWatchTime(course.watch_time_minutes)}
+          {t('parent.watchTime', { time: formatWatchTime(course.watch_time_minutes) })}
         </p>
       )}
     </div>
@@ -224,6 +231,7 @@ function CourseProgressCard({ course }: { course: ParentCourseProgress }) {
 // ── Weekly Activity Chart ──────────────────────────────────────────────────────
 
 function WeeklyActivityChart({ data }: { data: WeeklyActivity[] }) {
+  const { t } = useTranslation()
   const maxSessions = Math.max(...data.map(d => d.sessions), 1)
   const maxViews = Math.max(...data.map(d => d.page_views), 1)
   const hasAnyData = data.some(d => d.sessions > 0 || d.page_views > 0)
@@ -232,14 +240,14 @@ function WeeklyActivityChart({ data }: { data: WeeklyActivity[] }) {
     <div className="rounded-2xl border border-border bg-card p-5 h-full shadow-sm flex flex-col gap-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <p className="text-sm font-bold text-foreground flex items-center gap-2">
-          <BarChart2 className="w-4 h-4 text-gold" /> النشاط الأسبوعي
+          <BarChart2 className="w-4 h-4 text-gold" /> {t('parent.weekly')}
         </p>
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-gold inline-block" /> جلسات
+            <span className="w-2 h-2 rounded-full bg-gold inline-block" /> {t('parent.sessions')}
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-astral inline-block" /> صفحات
+            <span className="w-2 h-2 rounded-full bg-astral inline-block" /> {t('parent.pages')}
           </span>
         </div>
       </div>
@@ -254,12 +262,12 @@ function WeeklyActivityChart({ data }: { data: WeeklyActivity[] }) {
                 <div
                   className="flex-1 rounded-t-sm bg-gold/40 group-hover:bg-gold/70 transition-colors"
                   style={{ height: `${sH}%`, minHeight: 3 }}
-                  title={`جلسات: ${day.sessions}`}
+                  title={t('parent.sessionsN', { n: day.sessions })}
                 />
                 <div
                   className="flex-1 rounded-t-sm bg-astral/30 group-hover:bg-astral/60 transition-colors"
                   style={{ height: `${vH}%`, minHeight: 3 }}
-                  title={`صفحات: ${day.page_views}`}
+                  title={t('parent.pagesN', { n: day.page_views })}
                 />
               </div>
               <span className="text-[9px] text-muted-foreground whitespace-nowrap leading-none">{day.day_ar}</span>
@@ -270,7 +278,7 @@ function WeeklyActivityChart({ data }: { data: WeeklyActivity[] }) {
 
       {!hasAnyData && (
         <p className="text-xs text-muted-foreground text-center py-2">
-          لا يوجد نشاط مسجّل خلال الأسبوع الماضي
+          {t('parent.noWeekly')}
         </p>
       )}
     </div>
@@ -309,6 +317,7 @@ function ScoreRing({ pct, size = 56 }: { pct: number; size?: number }) {
 // ── Question Review ───────────────────────────────────────────────────────────
 
 function QuestionReview({ qa, idx }: { qa: AttemptAnswerRecord; idx: number }) {
+  const { t } = useTranslation()
   const isRewrite = (qa.type === 'REWRITE' || qa.type === 'SHORT_ANSWER')
   const statusIcon = isRewrite
     ? <MinusCircle className="w-4 h-4 text-muted-foreground flex-shrink-0" />
@@ -328,14 +337,14 @@ function QuestionReview({ qa, idx }: { qa: AttemptAnswerRecord; idx: number }) {
       <div className="flex items-start gap-2">
         {statusIcon}
         <div className="flex-1 min-w-0">
-          <span className="text-xs font-bold text-muted-foreground ml-1">س{idx + 1}.</span>
+          <span className="text-xs font-bold text-muted-foreground me-1">{t('parent.qN', { n: idx + 1 })}</span>
           <span className="text-sm text-foreground leading-relaxed">{qa.text}</span>
         </div>
       </div>
 
       {/* CHOICES / TRUE_FALSE / MULTI_CHOICES */}
       {qa.type !== 'REWRITE' && qa.type !== 'SHORT_ANSWER' && qa.choices.length > 0 && (
-        <div className="space-y-1.5 pr-6">
+        <div className="space-y-1.5 ps-6">
           {qa.choices.map((choice) => {
             const isSelected = qa.selected_ids.includes(choice.id)
             const isCorrect = qa.correct_ids.includes(choice.id)
@@ -352,10 +361,10 @@ function QuestionReview({ qa, idx }: { qa: AttemptAnswerRecord; idx: number }) {
                 }
                 {choice.text}
                 {isSelected && !isCorrect && (
-                  <span className="mr-auto text-[10px] opacity-70">إجابة الطالب</span>
+                  <span className="ms-auto text-[10px] opacity-70">{t('parent.studentAnswer')}</span>
                 )}
                 {isCorrect && (
-                  <span className="mr-auto text-[10px] opacity-70">الإجابة الصحيحة</span>
+                  <span className="ms-auto text-[10px] opacity-70">{t('parent.correctAnswer')}</span>
                 )}
               </div>
             )
@@ -365,10 +374,10 @@ function QuestionReview({ qa, idx }: { qa: AttemptAnswerRecord; idx: number }) {
 
       {/* REWRITE */}
       {(qa.type === 'REWRITE' || qa.type === 'SHORT_ANSWER') && (
-        <div className="pr-6 space-y-1">
-          <p className="text-[10px] text-muted-foreground">إجابة الطالب (تحتاج مراجعة يدوية):</p>
+        <div className="ps-6 space-y-1">
+          <p className="text-[10px] text-muted-foreground">{t('parent.studentAnswerManual')}</p>
           <p className="text-xs text-foreground bg-accent/60 px-3 py-2 rounded-lg min-h-[36px]">
-            {qa.text_answer || <span className="opacity-40">لم يكتب إجابة</span>}
+            {qa.text_answer || <span className="opacity-40">{t('parent.noAnswer')}</span>}
           </p>
         </div>
       )}
@@ -379,6 +388,7 @@ function QuestionReview({ qa, idx }: { qa: AttemptAnswerRecord; idx: number }) {
 // ── Assessment Attempt Card ────────────────────────────────────────────────────
 
 function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
+  const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const isExam = attempt.type === 'EXAM'
   const scoreable = attempt.total_scoreable
@@ -391,7 +401,7 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
       {/* Header row — always visible */}
       <button
         onClick={() => setExpanded((v) => !v)}
-        className="w-full flex items-center gap-4 p-4 hover:bg-accent/40 transition-colors cursor-pointer text-right"
+        className="w-full flex items-center gap-4 p-4 hover:bg-accent/40 transition-colors cursor-pointer text-start"
       >
         {/* Score ring */}
         {hasScores ? (
@@ -403,37 +413,37 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
         )}
 
         {/* Info */}
-        <div className="flex-1 min-w-0 text-right">
+        <div className="flex-1 min-w-0 text-start">
           <div className="flex items-center gap-2 flex-wrap mb-0.5">
             <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
               isExam ? 'bg-gold/15 text-gold' : 'bg-astral/15 text-astral'
             }`}>
-              {isExam ? 'امتحان' : 'كويز'}
+              {isExam ? t('quiz.typeExam') : t('parent.quiz')}
             </span>
             <p className="text-sm font-bold text-foreground truncate">{attempt.title}</p>
           </div>
           <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
             <span>
-              {new Date(attempt.submitted_at).toLocaleDateString('ar-EG', {
+              {new Date(attempt.submitted_at).toLocaleDateString(uiLocale(), {
                 year: 'numeric', month: 'long', day: 'numeric',
               })}
             </span>
             <span>
-              {new Date(attempt.submitted_at).toLocaleTimeString('ar-EG', {
+              {new Date(attempt.submitted_at).toLocaleTimeString(uiLocale(), {
                 hour: '2-digit', minute: '2-digit',
               })}
             </span>
             {attempt.duration_seconds > 0 && (
               <span className="flex items-center gap-1">
                 <Timer className="w-3 h-3" />
-                {Math.round(attempt.duration_seconds / 60)} دقيقة
+                {t('parent.minutes', { n: Math.round(attempt.duration_seconds / 60) })}
               </span>
             )}
           </div>
         </div>
 
         {/* Score numbers */}
-        <div className="flex-shrink-0 text-left space-y-0.5">
+        <div className="flex-shrink-0 text-end space-y-0.5">
           {hasScores && (
             <>
               <p className="text-lg font-bold text-foreground tabular-nums">
@@ -446,7 +456,7 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
                     ? 'text-gold'
                     : 'text-red-400'
               }`}>
-                {attempt.score_pct >= 70 ? 'ممتاز' : attempt.score_pct >= 50 ? 'جيد' : 'ضعيف'}
+                {attempt.score_pct >= 70 ? t('parent.grade.excellent') : attempt.score_pct >= 50 ? t('parent.grade.good') : t('parent.grade.weak')}
               </p>
             </>
           )}
@@ -456,7 +466,7 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
               expanded ? 'text-gold' : 'text-muted-foreground'
             }`}>
               {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              {expanded ? 'إخفاء' : 'تفاصيل'}
+              {expanded ? t('common.hide') : t('parent.details')}
             </div>
           )}
         </div>
@@ -466,7 +476,7 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
       {expanded && attempt.answers.length > 0 && (
         <div className="border-t border-border p-4 space-y-3 bg-background/40">
           <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-            مراجعة إجابات الطالب ({attempt.answers.length} سؤال)
+            {t('parent.reviewAnswers', { count: attempt.answers.length })}
           </p>
           {attempt.answers.map((qa, i) => (
             <QuestionReview key={qa.id} qa={qa} idx={i} />
@@ -480,6 +490,7 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
 // ── Assessment Panel ──────────────────────────────────────────────────────────
 
 function AssessmentPanel({ scores }: { scores: ParentAssessmentScore[] }) {
+  const { t } = useTranslation()
   const [filter, setFilter] = useState<'ALL' | 'EXAM' | 'QUIZ'>('ALL')
 
   const filtered = scores.filter(s => filter === 'ALL' || s.type === filter)
@@ -500,18 +511,18 @@ function AssessmentPanel({ scores }: { scores: ParentAssessmentScore[] }) {
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2 bg-card border border-border rounded-xl px-4 py-2.5 text-sm shadow-sm">
             <FileText className="w-4 h-4 text-gold" />
-            <span className="text-muted-foreground">إجمالي:</span>
+            <span className="text-muted-foreground">{t('parent.totalLabel')}</span>
             <span className="font-bold text-foreground">{scores.length}</span>
           </div>
           {examCount > 0 && (
             <div className="flex items-center gap-2 bg-card border border-gold/30 rounded-xl px-4 py-2.5 text-sm shadow-sm">
-              <span className="text-muted-foreground">امتحانات:</span>
+              <span className="text-muted-foreground">{t('parent.examsLabel')}</span>
               <span className="font-bold text-gold">{examCount}</span>
             </div>
           )}
           {quizCount > 0 && (
             <div className="flex items-center gap-2 bg-card border border-astral/30 rounded-xl px-4 py-2.5 text-sm shadow-sm">
-              <span className="text-muted-foreground">كويزات:</span>
+              <span className="text-muted-foreground">{t('parent.quizzesLabel')}</span>
               <span className="font-bold text-astral">{quizCount}</span>
             </div>
           )}
@@ -519,7 +530,7 @@ function AssessmentPanel({ scores }: { scores: ParentAssessmentScore[] }) {
             <div className={`flex items-center gap-2 bg-card border rounded-xl px-4 py-2.5 text-sm shadow-sm ${
               avgPct >= 70 ? 'border-emerald-500/30' : avgPct >= 50 ? 'border-gold/30' : 'border-red-400/30'
             }`}>
-              <span className="text-muted-foreground">متوسط الدرجات:</span>
+              <span className="text-muted-foreground">{t('parent.avgScore')}</span>
               <span className={`font-bold ${
                 avgPct >= 70 ? 'text-emerald-400' : avgPct >= 50 ? 'text-gold' : 'text-red-400'
               }`}>{avgPct}%</span>
@@ -527,7 +538,7 @@ function AssessmentPanel({ scores }: { scores: ParentAssessmentScore[] }) {
           )}
 
           {/* Filter tabs */}
-          <div className="mr-auto flex gap-1">
+          <div className="ms-auto flex gap-1">
             {(['ALL', 'EXAM', 'QUIZ'] as const).map(f => (
               <button
                 key={f}
@@ -538,7 +549,7 @@ function AssessmentPanel({ scores }: { scores: ParentAssessmentScore[] }) {
                     : 'bg-accent text-muted-foreground hover:bg-accent/80'
                 }`}
               >
-                {f === 'ALL' ? 'الكل' : f === 'EXAM' ? 'امتحانات' : 'كويزات'}
+                {f === 'ALL' ? t('parent.filter.all') : f === 'EXAM' ? t('parent.filter.exams') : t('parent.filter.quizzes')}
               </button>
             ))}
           </div>
@@ -549,8 +560,8 @@ function AssessmentPanel({ scores }: { scores: ParentAssessmentScore[] }) {
       {filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-border p-10 text-center text-muted-foreground">
           <FileText className="w-10 h-10 mx-auto mb-3 opacity-30" />
-          <p className="font-medium">لم يؤدِّ الطالب أي اختبار بعد</p>
-          <p className="text-xs mt-1">ستظهر النتائج هنا فور تسليم أول اختبار</p>
+          <p className="font-medium">{t('parent.noAttempts')}</p>
+          <p className="text-xs mt-1">{t('parent.noAttemptsHint')}</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -566,6 +577,7 @@ function AssessmentPanel({ scores }: { scores: ParentAssessmentScore[] }) {
 // ── Hourly Activity Heatmap ────────────────────────────────────────────────────
 
 function HourlyActivity({ data }: { data: HourActivity[] }) {
+  const { t } = useTranslation()
   const max = Math.max(...data.map(d => d.event_count), 1)
   const hasData = data.some(d => d.event_count > 0)
 
@@ -575,11 +587,11 @@ function HourlyActivity({ data }: { data: HourActivity[] }) {
   return (
     <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
       <p className="text-sm font-bold text-foreground flex items-center gap-2 mb-4">
-        <Clock className="w-4 h-4 text-gold" /> أكثر أوقات النشاط (آخر 30 يوم)
+        <Clock className="w-4 h-4 text-gold" /> {t('parent.hourly')}
       </p>
 
       {!hasData ? (
-        <p className="text-xs text-muted-foreground text-center py-6">لا توجد بيانات كافية بعد</p>
+        <p className="text-xs text-muted-foreground text-center py-6">{t('parent.notEnough')}</p>
       ) : (
         <div className="flex items-end gap-1 h-16">
           {daytime.map(({ hour, event_count }) => {
@@ -590,7 +602,7 @@ function HourlyActivity({ data }: { data: HourActivity[] }) {
                 <div
                   className="w-full rounded-t-sm bg-astral transition-all duration-500 group-hover:bg-gold cursor-default"
                   style={{ height: `${heightPct}%`, minHeight: 2, opacity }}
-                  title={`${formatHour(hour)}: ${event_count} حدث`}
+                  title={t('parent.hourEvents', { hour: formatHour(hour), n: event_count })}
                 />
               </div>
             )
@@ -600,10 +612,10 @@ function HourlyActivity({ data }: { data: HourActivity[] }) {
 
       {hasData && (
         <div className="flex items-center justify-between mt-2 text-[10px] text-muted-foreground">
-          <span>٦ ص</span>
-          <span>١٢ م</span>
-          <span>٦ م</span>
-          <span>١٢ ص</span>
+          <span>{formatHour(6)}</span>
+          <span>{formatHour(12)}</span>
+          <span>{formatHour(18)}</span>
+          <span>{formatHour(0)}</span>
         </div>
       )}
     </div>
@@ -644,11 +656,12 @@ function StudentSelector({
 // ── Empty State ────────────────────────────────────────────────────────────────
 
 function EmptyState() {
+  const { t } = useTranslation()
   return (
     <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-border rounded-2xl">
       <User className="w-12 h-12 mb-4 opacity-30" />
-      <p className="font-medium text-foreground">لا يوجد طلاب مرتبطون بحسابك</p>
-      <p className="text-sm mt-1">يظهر الطالب هنا عند التسجيل برقم هاتفك</p>
+      <p className="font-medium text-foreground">{t('parent.noStudents')}</p>
+      <p className="text-sm mt-1">{t('parent.noStudentsHint')}</p>
     </div>
   )
 }
@@ -677,6 +690,7 @@ function Skeleton() {
 // ── Parent Dashboard ───────────────────────────────────────────────────────────
 
 export default function ParentDashboard() {
+  const { t } = useTranslation()
   const { data, isLoading, isError } = useGetParentDashboardQuery()
   const [selectedIdx, setSelectedIdx] = useState(0)
 
@@ -689,10 +703,10 @@ export default function ParentDashboard() {
         <div>
           <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
             <TrendingUp className="w-5 h-5 text-gold" />
-            لوحة متابعة ولي الأمر
+            {t('parent.title')}
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            تابع مسيرة أبنائك الدراسية بشكل تفصيلي
+            {t('parent.subtitle')}
           </p>
         </div>
       </div>
@@ -702,8 +716,8 @@ export default function ParentDashboard() {
       {isError && (
         <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-border rounded-2xl">
           <AlertCircle className="w-10 h-10 mb-3 opacity-40" />
-          <p className="font-medium">حدث خطأ في تحميل البيانات</p>
-          <p className="text-sm mt-1">حاول تحديث الصفحة</p>
+          <p className="font-medium">{t('parent.loadError')}</p>
+          <p className="text-sm mt-1">{t('common.tryRefresh')}</p>
         </div>
       )}
 
@@ -726,59 +740,59 @@ export default function ParentDashboard() {
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-3 mb-6">
                 <StatCard
                   icon={Clock}
-                  label="آخر دخول"
-                  value={student.last_login ? formatRelativeTime(student.last_login) : 'لا يوجد'}
+                  label={t('parent.lastLogin')}
+                  value={student.last_login ? formatRelativeTime(student.last_login) : t('parent.never')}
                   sub={student.last_login
-                    ? new Date(student.last_login).toLocaleDateString('ar-EG')
+                    ? new Date(student.last_login).toLocaleDateString(uiLocale())
                     : undefined}
                 />
                 <StatCard
                   icon={BarChart2}
-                  label="إجمالي الجلسات"
+                  label={t('parent.stat.sessions')}
                   value={student.total_sessions}
-                  sub="جلسة دراسية"
+                  sub={t('parent.stat.sessionsSub')}
                 />
                 <StatCard
                   icon={BookOpen}
-                  label="الكورسات المزارة"
+                  label={t('parent.stat.courses')}
                   value={student.courses_count}
-                  sub="كورس"
+                  sub={t('parent.stat.coursesSub')}
                 />
                 <StatCard
                   icon={Timer}
-                  label="وقت المشاهدة"
+                  label={t('parent.stat.watch')}
                   value={formatWatchTime(student.total_watch_time_minutes)}
-                  sub="إجمالي"
+                  sub={t('parent.totalShort')}
                 />
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
                 <StatCard
                   icon={CheckCircle2}
-                  label="محاضرات مشاهدة"
+                  label={t('parent.stat.watched')}
                   value={student.lectures_watched}
-                  sub="محاضرة"
+                  sub={t('parent.stat.lectureSub')}
                 />
                 <StatCard
                   icon={XCircle}
-                  label="محاضرات لم تُشاهَد"
+                  label={t('parent.stat.unwatched')}
                   value={student.lectures_not_watched}
-                  sub="محاضرة متبقية"
+                  sub={t('parent.stat.remainingSub')}
                   accent
                 />
                 <StatCard
                   icon={Play}
-                  label="إجمالي المحاضرات"
+                  label={t('parent.stat.totalLectures')}
                   value={student.lectures_total}
-                  sub="في الكورسات المزارة"
+                  sub={t('parent.stat.inVisited')}
                 />
                 <StatCard
                   icon={Timer}
-                  label="متوسط الجلسة"
+                  label={t('parent.stat.avgSession')}
                   value={student.avg_session_duration_minutes > 0
-                    ? `${student.avg_session_duration_minutes} د`
+                    ? t('common.minAbbr', { n: student.avg_session_duration_minutes })
                     : '—'}
-                  sub="في كل جلسة"
+                  sub={t('parent.stat.perSession')}
                 />
               </div>
 
@@ -795,7 +809,7 @@ export default function ParentDashboard() {
               {student.course_progress.length > 0 && (
                 <section className="mb-6">
                   <h2 className="text-sm font-bold text-foreground flex items-center gap-2 mb-4">
-                    <BookOpen className="w-4 h-4 text-gold" /> تقدم الكورسات
+                    <BookOpen className="w-4 h-4 text-gold" /> {t('parent.courseProgress')}
                   </h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                     {student.course_progress.map((c) => (
@@ -820,7 +834,7 @@ export default function ParentDashboard() {
               {/* Assessment results — full-width, prominent */}
               <section>
                 <h2 className="text-sm font-bold text-foreground flex items-center gap-2 mb-4">
-                  <FileText className="w-4 h-4 text-gold" /> نتائج الاختبارات والامتحانات
+                  <FileText className="w-4 h-4 text-gold" /> {t('parent.results')}
                 </h2>
                 <AssessmentPanel scores={student.assessment_scores} />
               </section>
@@ -829,8 +843,8 @@ export default function ParentDashboard() {
               {student.total_sessions === 0 && student.courses_count === 0 && student.assessment_scores.length === 0 && (
                 <div className="rounded-2xl border border-dashed border-border p-10 text-center text-muted-foreground">
                   <BarChart2 className="w-10 h-10 mx-auto mb-3 opacity-30" />
-                  <p className="font-medium">لم يسجّل الطالب أي نشاط حتى الآن</p>
-                  <p className="text-xs mt-1">ستظهر الإحصاءات بعد أول تسجيل دخول للطالب</p>
+                  <p className="font-medium">{t('parent.noActivity')}</p>
+                  <p className="text-xs mt-1">{t('parent.noActivityHint')}</p>
                 </div>
               )}
             </>

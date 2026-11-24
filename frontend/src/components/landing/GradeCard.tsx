@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+
 interface GradeCardProps {
   grade: {
     year: string
@@ -12,6 +14,7 @@ interface GradeCardProps {
 }
 
 export function GradeCard({ grade, isDark }: GradeCardProps) {
+  const { t } = useTranslation()
   const isFeatured = grade.grade === '3'
   const isAdult    = grade.grade === 'adult'
 
@@ -63,7 +66,7 @@ export function GradeCard({ grade, isDark }: GradeCardProps) {
     >
       {/* Background watermark */}
       <div
-        className="absolute top-2 left-3 font-display font-black leading-none select-none pointer-events-none"
+        className="absolute top-2 end-3 font-display font-black leading-none select-none pointer-events-none"
         style={{
           fontSize: isAdult ? '5.5rem' : '8rem',
           color: wmColor,
@@ -88,13 +91,13 @@ export function GradeCard({ grade, isDark }: GradeCardProps) {
               <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
               <circle cx="12" cy="7" r="4"/>
             </svg>
-            <span>للكبار</span>
+            <span>{t('landing.grades.card.adults')}</span>
           </div>
           <div
             className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold"
             style={{ background: 'rgba(201,146,42,0.08)', color: 'rgba(201,146,42,0.70)' }}
           >
-            <span>جديد</span>
+            <span>{t('landing.grades.card.new')}</span>
           </div>
         </div>
       ) : isFeatured ? (
@@ -102,7 +105,7 @@ export function GradeCard({ grade, isDark }: GradeCardProps) {
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
           </svg>
-          <span>الأهم</span>
+          <span>{t('landing.grades.card.key')}</span>
         </div>
       ) : null}
 
@@ -123,12 +126,12 @@ export function GradeCard({ grade, isDark }: GradeCardProps) {
         <div className="rounded-xl p-3 text-center"
           style={{ background: isAdult ? 'rgba(201,146,42,0.08)' : statBoxBg, border: `1px solid ${statBoxBd}` }}>
           <div className="font-display font-black text-xl" style={{ color: statNumColor }}>{grade.units}</div>
-          <div className="text-xs" style={{ color: statLabelColor }}>{isAdult ? 'مستوى' : 'وحدة'}</div>
+          <div className="text-xs" style={{ color: statLabelColor }}>{isAdult ? t('landing.grades.card.levels') : t('landing.grades.card.units')}</div>
         </div>
         <div className="rounded-xl p-3 text-center"
           style={{ background: isAdult ? 'rgba(201,146,42,0.08)' : statBoxBg, border: `1px solid ${statBoxBd}` }}>
           <div className="font-display font-black text-xl" style={{ color: statNumColor }}>{grade.hours}</div>
-          <div className="text-xs" style={{ color: statLabelColor }}>{isAdult ? 'بلا حدود' : 'ساعة محتوى'}</div>
+          <div className="text-xs" style={{ color: statLabelColor }}>{isAdult ? t('landing.grades.card.unlimited') : t('landing.grades.card.hours')}</div>
         </div>
       </div>
 
@@ -149,7 +152,7 @@ export function GradeCard({ grade, isDark }: GradeCardProps) {
               }
         }
       >
-        {isAdult ? 'ابدأ تعلّمك الآن' : 'اشترك الآن'}
+        {isAdult ? t('landing.grades.card.startLearning') : t('landing.grades.card.subscribe')}
       </a>
     </div>
   )

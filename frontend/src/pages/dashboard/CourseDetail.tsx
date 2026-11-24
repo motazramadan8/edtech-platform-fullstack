@@ -5,9 +5,11 @@ import {
 } from 'lucide-react'
 import { useGetCourseQuery, useGetCourseModulesQuery, useGetCourseTreeQuery } from '@/services/coursesApi'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
+import { localName } from '@/lib/format'
 import { PurchasePanel } from '@/components/dashboard/PurchasePanel'
 import { mediaUrl, formatPrice } from '@/lib/format'
 import type { CourseModule, CourseModuleSummary, TreeNode } from '@/types/api'
+import { useTranslation } from 'react-i18next'
 
 const CARD_GRADIENTS = [
   'from-atlantic to-chosen-blue',
@@ -36,11 +38,12 @@ function ModuleCard({ module, index, courseId }: {
   const gradient = CARD_GRADIENTS[index % CARD_GRADIENTS.length]
   const lectures = totalLectureCount(module)
   const assessments = totalAssessmentCount(module)
+  const { t } = useTranslation()
 
   return (
     <Link
       to={`/courses/${courseId}/modules/${module.id}`}
-      className="group w-full text-right rounded-2xl overflow-hidden border border-border transition-all duration-200 shadow-sm hover:shadow-md hover:border-gold/50 block"
+      className="group w-full text-start rounded-2xl overflow-hidden border border-border transition-all duration-200 shadow-sm hover:shadow-md hover:border-gold/50 block"
     >
       <div className={`relative bg-gradient-to-br ${gradient} h-32 flex items-end`}>
         {module.image && (
@@ -51,11 +54,11 @@ function ModuleCard({ module, index, courseId }: {
           />
         )}
         {!module.image && (
-          <span className="absolute top-2 left-3 text-6xl font-black text-white/10 leading-none select-none">
+          <span className="absolute top-2 end-3 text-6xl font-black text-white/10 leading-none select-none">
             {index + 1}
           </span>
         )}
-        <div className="absolute top-3 right-3 flex gap-1.5">
+        <div className="absolute top-3 start-3 flex gap-1.5">
           {lectures > 0 && (
             <span className="flex items-center gap-0.5 text-[11px] text-white/80 bg-black/30 backdrop-blur-sm px-2 py-0.5 rounded-full">
               <Video className="w-3 h-3" /> {lectures}
@@ -69,12 +72,12 @@ function ModuleCard({ module, index, courseId }: {
         </div>
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-3 pb-2">
           <p className="text-[11px] font-bold text-white/70 uppercase tracking-wider">
-            الوحدة {index + 1}
+            {t('course.unitN', { n: index + 1 })}
           </p>
         </div>
       </div>
 
-      <div className="bg-card p-3 text-right">
+      <div className="bg-card p-3 text-start">
         <h3 className="font-bold text-sm leading-snug line-clamp-2 mb-1 text-foreground group-hover:text-gold transition-colors duration-150">
           {module.title}
         </h3>
@@ -88,19 +91,19 @@ function ModuleCard({ module, index, courseId }: {
             {lectures > 0 && (
               <span className="flex items-center gap-1">
                 <Play className="w-3 h-3 text-astral" />
-                {lectures} فيديو
+                {t('course.videos', { count: lectures })}
               </span>
             )}
             {assessments > 0 && (
               <span className="flex items-center gap-1">
                 <ClipboardList className="w-3 h-3 text-atlantic" />
-                {assessments} تمرين
+                {t('course.exercises', { count: assessments })}
               </span>
             )}
             {module.children.length > 0 && (
               <span className="flex items-center gap-1">
                 <Layers className="w-3 h-3 text-gold" />
-                {module.children.length} درس
+                {t('course.lessons', { count: module.children.length })}
               </span>
             )}
           </div>
@@ -113,10 +116,11 @@ function ModuleCard({ module, index, courseId }: {
 // ── Locked module preview (non-clickable) ────────────────────────────────────
 
 function LockedModuleCard({ module, index }: { module: CourseModuleSummary; index: number }) {
+  const { t } = useTranslation()
   const gradient = CARD_GRADIENTS[index % CARD_GRADIENTS.length]
 
   return (
-    <div className="relative w-full text-right rounded-2xl overflow-hidden border border-border shadow-sm select-none">
+    <div className="relative w-full text-start rounded-2xl overflow-hidden border border-border shadow-sm select-none">
       <div className={`relative bg-gradient-to-br ${gradient} h-32 flex items-end`}>
         {module.image ? (
           <img
@@ -125,7 +129,7 @@ function LockedModuleCard({ module, index }: { module: CourseModuleSummary; inde
             className="absolute inset-0 w-full h-full object-cover opacity-40"
           />
         ) : (
-          <span className="absolute top-2 left-3 text-6xl font-black text-white/10 leading-none">
+          <span className="absolute top-2 end-3 text-6xl font-black text-white/10 leading-none">
             {index + 1}
           </span>
         )}
@@ -137,12 +141,12 @@ function LockedModuleCard({ module, index }: { module: CourseModuleSummary; inde
         </div>
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-3 pb-2 z-10">
           <p className="text-[11px] font-bold text-white/70 uppercase tracking-wider">
-            الوحدة {index + 1}
+            {t('course.unitN', { n: index + 1 })}
           </p>
         </div>
       </div>
 
-      <div className="bg-card p-3 text-right">
+      <div className="bg-card p-3 text-start">
         <h3 className="font-bold text-sm leading-snug line-clamp-2 mb-1 text-foreground">
           {module.title}
         </h3>
@@ -150,13 +154,13 @@ function LockedModuleCard({ module, index }: { module: CourseModuleSummary; inde
           {module.lecture_count > 0 && (
             <span className="flex items-center gap-1">
               <Play className="w-3 h-3 text-astral" />
-              {module.lecture_count} فيديو
+              {t('course.videos', { count: module.lecture_count })}
             </span>
           )}
           {module.assessment_count > 0 && (
             <span className="flex items-center gap-1">
               <ClipboardList className="w-3 h-3 text-atlantic" />
-              {module.assessment_count} تمرين
+              {t('course.exercises', { count: module.assessment_count })}
             </span>
           )}
         </div>
@@ -168,6 +172,7 @@ function LockedModuleCard({ module, index }: { module: CourseModuleSummary; inde
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export default function CourseDetail() {
+  const { t } = useTranslation()
   const { courseId } = useParams<{ courseId: string }>()
   const id = Number(courseId)
 
@@ -194,8 +199,8 @@ export default function CourseDetail() {
           to="/courses"
           className="hover:text-gold transition-colors duration-150 cursor-pointer flex items-center gap-1"
         >
-          <ArrowRight className="w-4 h-4" />
-          الكورسات
+          <ArrowRight className="w-4 h-4 ltr:rotate-180" />
+          {t('nav.courses')}
         </Link>
         {course && (
           <>
@@ -217,9 +222,9 @@ export default function CourseDetail() {
       {courseError && (
         <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-border rounded-2xl">
           <BookOpen className="w-12 h-12 mb-4 opacity-30" />
-          <p className="font-medium">الكورس غير موجود</p>
+          <p className="font-medium">{t('course.notFound')}</p>
           <Link to="/courses" className="mt-3 text-sm text-gold hover:underline cursor-pointer">
-            العودة للكورسات
+            {t('course.backToCourses')}
           </Link>
         </div>
       )}
@@ -260,11 +265,11 @@ export default function CourseDetail() {
                   {course.is_enrolled ? (
                     <span className="flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-emerald-500 text-white">
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      مُفعّل
+                      {t('course.active')}
                     </span>
                   ) : course.is_free ? (
                     <span className="text-xs font-bold px-3 py-1 rounded-full bg-astral text-white">
-                      مجاني
+                      {t('course.free')}
                     </span>
                   ) : (
                     <span className="flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full bg-gold text-chosen-blue">
@@ -275,7 +280,7 @@ export default function CourseDetail() {
 
                   <span className="flex items-center gap-1.5 text-xs text-concrete-white/80 bg-white/10 px-3 py-1 rounded-full">
                     <Layers className="w-3.5 h-3.5 text-gold" />
-                    {course.module_count} وحدة
+                    {t('course.units', { count: course.module_count })}
                   </span>
 
                   {course.english_level_name && (
@@ -286,12 +291,12 @@ export default function CourseDetail() {
 
                   {course.is_for_all_systems ? (
                     <span className="text-xs font-semibold px-3 py-1 rounded-full bg-astral/30 text-concrete-white border border-astral/40">
-                      لجميع الطلاب
+                      {t('course.forAll')}
                     </span>
                   ) : (
                     course.education_systems.map((es) => (
                       <span key={es.id} className="text-xs px-3 py-1 rounded-full bg-white/10 text-concrete-white/80">
-                        {es.name_ar}
+                        {localName(es)}
                       </span>
                     ))
                   )}
@@ -306,17 +311,17 @@ export default function CourseDetail() {
               <div className="lg:col-span-2 order-2 lg:order-1">
                 <div className="flex items-center gap-2 mb-4">
                   <div className="w-1 h-5 rounded-full bg-gold" />
-                  <h2 className="text-base font-bold text-foreground">محتوى الكورس</h2>
-                  <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-full mr-1 flex items-center gap-1">
+                  <h2 className="text-base font-bold text-foreground">{t('course.content')}</h2>
+                  <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-full ms-1 flex items-center gap-1">
                     <Lock className="w-3 h-3" />
-                    مقفل
+                    {t('course.locked')}
                   </span>
                 </div>
 
                 {course.modules.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-16 text-muted-foreground border border-dashed border-border rounded-2xl">
                     <Layers className="w-10 h-10 mb-3 opacity-40" />
-                    <p className="text-sm">لا توجد وحدات في هذا الكورس بعد</p>
+                    <p className="text-sm">{t('course.noUnits')}</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -338,10 +343,10 @@ export default function CourseDetail() {
               {/* ── Unlocked: full modules ─────────────────────────── */}
               <div className="flex items-center gap-2 mb-4">
                 <div className="w-1 h-5 rounded-full bg-gold" />
-                <h2 className="text-base font-bold text-foreground">الوحدات</h2>
+                <h2 className="text-base font-bold text-foreground">{t('course.unitsTitle')}</h2>
                 {modules && modules.length > 0 && (
-                  <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-full mr-1">
-                    {modules.length} وحدة رئيسية
+                  <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-full ms-1">
+                    {t('course.mainUnits', { count: modules.length })}
                   </span>
                 )}
               </div>
@@ -355,7 +360,7 @@ export default function CourseDetail() {
               {modules && modules.length === 0 && (
                 <div className="flex flex-col items-center justify-center py-16 text-muted-foreground border border-dashed border-border rounded-2xl">
                   <Layers className="w-10 h-10 mb-3 opacity-40" />
-                  <p className="text-sm">لا توجد وحدات في هذا الكورس بعد</p>
+                  <p className="text-sm">{t('course.noUnits')}</p>
                 </div>
               )}
 
@@ -382,14 +387,15 @@ export default function CourseDetail() {
   )
 }
 
-const ROOT_ITEM_META: Record<string, { path: string; label: string; Icon: typeof Video }> = {
-  lecture: { path: 'lectures', label: 'محاضرة', Icon: Video },
-  document: { path: 'documents', label: 'مستند', Icon: BookOpen },
-  assessment: { path: 'assessments', label: 'اختبار', Icon: ClipboardList },
+const ROOT_ITEM_META: Record<string, { path: string; Icon: typeof Video }> = {
+  lecture: { path: 'lectures', Icon: Video },
+  document: { path: 'documents', Icon: BookOpen },
+  assessment: { path: 'assessments', Icon: ClipboardList },
 }
 
 function RootItemRow({ node, courseId }: { node: TreeNode; courseId: number }) {
   const meta = ROOT_ITEM_META[node.kind]
+  const { t } = useTranslation()
   if (!meta) return null
   const { Icon } = meta
   return (
@@ -399,7 +405,7 @@ function RootItemRow({ node, courseId }: { node: TreeNode; courseId: number }) {
     >
       <Icon className="w-4 h-4 text-astral shrink-0" />
       <span className="flex-1 text-sm font-medium text-foreground truncate">{node.item.title}</span>
-      <span className="text-xs text-muted-foreground">{meta.label}</span>
+      <span className="text-xs text-muted-foreground">{t(`course.kind.${node.kind}`)}</span>
     </Link>
   )
 }

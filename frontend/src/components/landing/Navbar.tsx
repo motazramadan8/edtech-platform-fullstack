@@ -1,21 +1,25 @@
 import { useState, useEffect } from "react";
 import GooeyNav from "../reactbits/GooeyNav/GooeyNav";
+import { useTranslation } from "react-i18next";
 
 interface NavbarProps {
   isDark?: boolean;
   onToggleTheme?: () => void;
 }
 
-const navItems = [
-  { label: "الرئيسية", href: "#hero" },
-  { label: "المهارات", href: "#skills" },
-  { label: "لماذا نحن", href: "#why-us" },
-  { label: "الصفوف", href: "#grades" },
-  { label: "سجل الآن", href: "#cta" },
+const NAV_ITEMS = [
+  { key: "landing.nav.home", href: "#hero" },
+  { key: "landing.nav.skills", href: "#skills" },
+  { key: "landing.nav.why", href: "#why-us" },
+  { key: "landing.nav.grades", href: "#grades" },
+  { key: "landing.nav.register", href: "#cta" },
 ];
 
 export default function Navbar({ isDark = true, onToggleTheme }: NavbarProps) {
+  const { t, i18n } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const navItems = NAV_ITEMS.map((n) => ({ label: t(n.key), href: n.href }));
+  const nextLang = i18n.language === "ar" ? "en" : "ar";
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -32,7 +36,7 @@ export default function Navbar({ isDark = true, onToggleTheme }: NavbarProps) {
   return (
     <>
       <header
-        className="fixed top-0 left-0 right-0 z-50 px-4 pt-3 transition-all duration-500"
+        className="fixed top-0 end-0 start-0 z-50 px-4 pt-3 transition-all duration-500"
       >
         <div
           className="flex items-center justify-between px-4 sm:px-5 py-3 rounded-2xl transition-all duration-500"
@@ -64,6 +68,7 @@ export default function Navbar({ isDark = true, onToggleTheme }: NavbarProps) {
           {/* Desktop nav */}
           <div className="hidden lg:flex flex-1 justify-center min-w-0 overflow-hidden">
             <GooeyNav
+              key={i18n.language}
               items={navItems}
               initialActiveIndex={0}
               animationTime={600}
@@ -80,19 +85,35 @@ export default function Navbar({ isDark = true, onToggleTheme }: NavbarProps) {
               className="transition-colors duration-200 text-sm font-medium hidden md:block"
               style={{ color: isDark ? "rgba(156,203,230,0.60)" : "rgba(25,78,107,0.70)" }}
             >
-              تسجيل الدخول
+              {t('auth.login.submit')}
             </a>
             <a
               href="/register"
               className="btn-gold px-4 py-2 text-xs sm:text-sm font-bold inline-block whitespace-nowrap"
             >
-              انضم الآن
+              {t('landing.joinNow')}
             </a>
+
+            {/* Language toggle */}
+            <button
+              type="button"
+              aria-label={t('common.switchLanguage')}
+              title={t('common.switchLanguage')}
+              onClick={() => i18n.changeLanguage(nextLang)}
+              className="h-9 px-2.5 flex items-center justify-center rounded-lg text-xs font-bold transition-colors duration-200 cursor-pointer"
+              style={{
+                border: `1px solid ${isDark ? "rgba(156,203,230,0.18)" : "rgba(55,126,163,0.25)"}`,
+                background: isDark ? "rgba(156,203,230,0.06)" : "rgba(55,126,163,0.08)",
+                color: isDark ? "#9CCBE6" : "#194e6b",
+              }}
+            >
+              <span lang={nextLang}>{nextLang === "en" ? "EN" : "ع"}</span>
+            </button>
 
             {/* Theme toggle */}
             <button
               type="button"
-              aria-label={isDark ? "تفعيل الوضع الفاتح" : "تفعيل الوضع الداكن"}
+              aria-label={isDark ? t('common.lightMode') : t('common.darkMode')}
               onClick={onToggleTheme}
               className="w-9 h-9 flex items-center justify-center rounded-lg transition-colors duration-200 cursor-pointer"
               style={{
@@ -118,7 +139,7 @@ export default function Navbar({ isDark = true, onToggleTheme }: NavbarProps) {
             {/* Hamburger */}
             <button
               type="button"
-              aria-label="Open menu"
+              aria-label={t('landing.openMenu')}
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((v) => !v)}
               className="lg:hidden w-9 h-9 flex flex-col items-center justify-center gap-[5px] cursor-pointer rounded-lg border border-[#194E6B]/50 hover:border-gold/40 transition-colors duration-200"
@@ -183,7 +204,7 @@ export default function Navbar({ isDark = true, onToggleTheme }: NavbarProps) {
             className="transition-colors text-base font-medium"
             style={{ color: isDark ? 'rgba(156,203,230,0.60)' : 'rgba(25,78,107,0.70)' }}
           >
-            تسجيل الدخول
+            {t('auth.login.submit')}
           </a>
         </nav>
       </div>

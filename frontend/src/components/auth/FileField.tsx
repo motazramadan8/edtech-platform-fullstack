@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { IMAGE_TYPES, MAX_IMAGE_MB, type FormKey } from '@/lib/registerValidation'
 import { FieldErrorText } from '@/components/auth/RegisterErrors'
 import { useFieldError } from '@/lib/registerErrorsContext'
+import { useTranslation } from 'react-i18next'
 
 interface FileFieldProps {
   label: string
@@ -17,6 +18,7 @@ interface FileFieldProps {
 export function FileField({ label, file, onFileChange, name }: FileFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const error = useFieldError(name)
+  const { t } = useTranslation()
 
   return (
     <div>
@@ -30,7 +32,7 @@ export function FileField({ label, file, onFileChange, name }: FileFieldProps) {
         )}
       >
         <span className="flex-1 truncate text-sm text-foreground/40">
-          {file ? file.name : 'انقر لرفع صورة المستند...'}
+          {file ? file.name : t('register.file.pick')}
         </span>
         <Button
           type="button"
@@ -39,7 +41,7 @@ export function FileField({ label, file, onFileChange, name }: FileFieldProps) {
           onClick={() => inputRef.current?.click()}
           className="shrink-0 h-7 text-xs px-3 rounded-lg border border-atlantic/50 hover:border-astral/50"
         >
-          {file ? 'تغيير' : 'رفع'}
+          {file ? t('register.file.change') : t('register.file.upload')}
         </Button>
         <Input
           ref={inputRef}
@@ -55,7 +57,7 @@ export function FileField({ label, file, onFileChange, name }: FileFieldProps) {
       {error ? (
         <FieldErrorText message={error} />
       ) : (
-        <p className="mt-1 text-[11px] text-maya/40">صورة JPG أو PNG أو WEBP — حتى {MAX_IMAGE_MB} ميجابايت</p>
+        <p className="mt-1 text-[11px] text-maya/40">{t('register.file.hint', { mb: MAX_IMAGE_MB })}</p>
       )}
     </div>
   )

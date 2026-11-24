@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { FormField } from '@/components/auth/FormField'
 import type { FormKey } from '@/lib/registerValidation'
+import { useTranslation } from 'react-i18next'
 
 interface PasswordFieldProps {
   label: string
@@ -15,6 +16,7 @@ interface PasswordFieldProps {
 
 export function PasswordField({ label, value, onChange, placeholder = '••••••••', disabled, name }: PasswordFieldProps) {
   const [show, setShow] = useState(false)
+  const { t } = useTranslation()
 
   return (
     <FormField label={label} required name={name}>
@@ -32,9 +34,9 @@ export function PasswordField({ label, value, onChange, placeholder = '•••
           variant="ghost"
           size="sm"
           onClick={() => setShow((v) => !v)}
-          className="absolute left-2 top-1/2 -translate-y-1/2 h-7 text-xs text-maya/45 hover:text-maya px-2"
+          className="absolute end-2 top-1/2 -translate-y-1/2 h-7 text-xs text-maya/45 hover:text-maya px-2"
         >
-          {show ? 'إخفاء' : 'إظهار'}
+          {show ? t('common.hide') : t('common.show')}
         </Button>
       </div>
     </FormField>

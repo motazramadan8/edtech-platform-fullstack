@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { SITE_CONFIG } from "@/constants/siteConfig";
+import { useTranslation } from "react-i18next";
 
 const socialLinks = [
   {
@@ -41,17 +42,18 @@ const socialLinks = [
 ];
 
 const links = [
-  { label: "من نحن", href: "#" },
-  { label: "الشروط والأحكام", href: "/terms" },
-  { label: "سياسة الاسترجاع", href: "/return-policy" },
+  { label: "landing.footer.about", href: "#" },
+  { label: "landing.footer.terms", href: "/terms" },
+  { label: "landing.footer.returns", href: "/return-policy" },
 ];
 
 export default function Footer() {
+  const { t } = useTranslation();
   return (
     <footer className="relative py-14 px-4 overflow-hidden" style={{ background: "var(--lp-bg-footer)", transition: 'background 0.4s ease' }}>
       {/* Gold top rule */}
       <div
-        className="absolute top-0 left-0 right-0 h-px"
+        className="absolute top-0 end-0 start-0 h-px"
         style={{ background: 'linear-gradient(90deg, transparent 5%, rgba(201,146,42,0.25) 50%, transparent 95%)' }}
       />
 
@@ -72,35 +74,35 @@ export default function Footer() {
                 <div className="font-display font-bold text-base" style={{ color: 'var(--lp-text-h)' }}>
                   Captain <span className="text-gold">English</span>
                 </div>
-                <div className="text-xs mt-0.5" style={{ color: 'var(--lp-text-muted)' }}>منصة الثانوية العامة الأولى في مصر</div>
+                <div className="text-xs mt-0.5" style={{ color: 'var(--lp-text-muted)' }}>{t('landing.footer.tagline')}</div>
               </div>
             </div>
             <p className="text-xs leading-relaxed max-w-xs" style={{ color: 'var(--lp-text-muted)' }}>
-              تعلّم الإنجليزي بطريقة مختلفة مع منصة متكاملة لطلاب الثانوية العامة في مصر.
+              {t('landing.footer.about_text')}
             </p>
           </div>
 
           {/* Links */}
           <div className="flex flex-col gap-3">
-            <div className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>روابط مهمة</div>
+            <div className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>{t('landing.footer.links')}</div>
             {links.map((link) =>
               link.href.startsWith("/") ? (
                 <Link
-                  key={link.label}
+                  key={link.href + link.label}
                   to={link.href}
                   className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer"
                   style={{ color: 'var(--lp-text-body)' }}
                 >
-                  {link.label}
+                  {t(link.label)}
                 </Link>
               ) : (
                 <a
-                  key={link.label}
+                  key={link.href + link.label}
                   href={link.href}
                   className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer"
                   style={{ color: 'var(--lp-text-body)' }}
                 >
-                  {link.label}
+                  {t(link.label)}
                 </a>
               )
             )}
@@ -108,11 +110,11 @@ export default function Footer() {
 
           {/* Contact */}
           <div className="flex flex-col gap-3">
-            <div className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>تواصل معنا</div>
+            <div className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>{t('landing.footer.contact')}</div>
             <a
               href={`tel:${SITE_CONFIG.phone.replace(/\s/g, "")}`}
               dir="ltr"
-              className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer text-right"
+              className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer text-start"
               style={{ color: 'var(--lp-text-body)' }}
             >
               {SITE_CONFIG.phone}
@@ -120,7 +122,7 @@ export default function Footer() {
             <a
               href={`mailto:${SITE_CONFIG.email}`}
               dir="ltr"
-              className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer text-right"
+              className="text-sm hover:text-gold transition-colors duration-200 w-fit cursor-pointer text-start"
               style={{ color: 'var(--lp-text-body)' }}
             >
               {SITE_CONFIG.email}
@@ -132,7 +134,7 @@ export default function Footer() {
 
           {/* Social */}
           <div className="flex flex-col gap-3">
-            <div className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>تابعنا</div>
+            <div className="text-xs font-bold tracking-widest uppercase mb-1" style={{ color: 'var(--lp-text-muted)' }}>{t('landing.footer.follow')}</div>
             <div className="flex items-center gap-3">
               {socialLinks.map((social) => (
                 <a
@@ -169,14 +171,14 @@ export default function Footer() {
         {/* Bottom row */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="text-xs" style={{ color: 'var(--lp-text-muted)' }}>
-            © 2025 Captain English. جميع الحقوق محفوظة.
+            © 2025 Captain English. {t('landing.footer.rights')}
           </div>
           <div className="flex items-center gap-2">
             <span
               className="w-1.5 h-1.5 rounded-full"
               style={{ background: "rgba(201,146,42,0.5)" }}
             />
-            <span className="text-xs" style={{ color: 'var(--lp-text-muted)' }}>صُنع بشغف لطلاب مصر</span>
+            <span className="text-xs" style={{ color: 'var(--lp-text-muted)' }}>{t('landing.footer.madeWith')}</span>
           </div>
         </div>
       </div>

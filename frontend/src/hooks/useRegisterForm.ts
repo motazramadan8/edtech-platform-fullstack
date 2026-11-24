@@ -17,15 +17,16 @@ import {
   summarizeErrors,
   validateStep,
 } from '@/lib/registerValidation'
+import { useTranslation } from 'react-i18next'
 
 /** Kept for existing callers: mirrors the backend rules (min 8 chars, not purely numeric). */
 export function isStrongPassword(pw: string): boolean {
   return !passwordError(pw, '')
 }
 
-const GENERAL_LABELS = ['النظام', 'الاسم', 'الدراسة', 'التواصل', 'الحساب']
-const INTL_LABELS    = ['النظام', 'البيانات', 'الحساب']
-const ADULT_LABELS   = ['النظام', 'الشخصية', 'التعلم', 'الحساب']
+const GENERAL_LABELS = ['system', 'name', 'study', 'contact', 'account']
+const INTL_LABELS    = ['system', 'details', 'account']
+const ADULT_LABELS   = ['system', 'personal', 'learning', 'account']
 
 const ALL_DOCS = ['birthCertificate', 'nationalIdCard', 'passportCopy', 'residencePermit', 'originalNationalityDoc'] as const
 
@@ -37,6 +38,7 @@ const DEPENDENT_FIELDS: Partial<Record<FormKey, FormKey[]>> = {
 }
 
 export function useRegisterForm() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [step, setStep] = useState(1)
   const [form, setForm] = useState<RegisterFormData>(INITIAL_FORM)
@@ -70,8 +72,8 @@ export function useRegisterForm() {
   const docsNote =
     isGeneral && isLocal !== null
       ? isLocal
-        ? 'المستندات المطلوبة للطلاب المصريين.'
-        : 'المستندات المطلوبة للطلاب غير المصريين (بدلًا من بطاقة الرقم القومي).'
+        ? t('register.docsNote.local')
+        : t('register.docsNote.foreign')
       : undefined
 
   const ctx = useMemo(() => ({ track, isLocal }), [track, isLocal])
@@ -83,19 +85,20 @@ export function useRegisterForm() {
   const fieldErrors: FieldErrors = { ...serverErrors, ...clientErrors }
   const error = serverMessage || summarizeErrors(clientErrors)
 
-  const labels = isGeneral ? GENERAL_LABELS : isIntl ? INTL_LABELS : isAdult ? ADULT_LABELS : ['النظام']
+  const labels = (isGeneral ? GENERAL_LABELS : isIntl ? INTL_LABELS : isAdult ? ADULT_LABELS : ['system'])
+    .map((k) => t(`register.steps.${k}`))
 
   const cardTitle =
     step === 1
-      ? 'إنشاء حساب جديد'
+      ? t('register.title.new')
       : isGeneral
-        ? 'التسجيل – الثانوية العامة'
+        ? t('register.title.general')
         : isIntl
-          ? 'التسجيل – كورسات إنترناشيونال'
-          : 'التسجيل – متعلم بالغ'
+          ? t('register.title.intl')
+          : t('register.title.adult')
 
   const cardSubtitle =
-    step === 1 ? 'اختر نوع التسجيل المناسب لك' : `خطوة ${step} من ${totalSteps}`
+    step === 1 ? t('register.subtitle.choose') : t('register.subtitle.step', { step, total: totalSteps })
 
   const upd: FormUpdater = (field, value) => {
     setForm((prev) => {
@@ -169,16 +172,16 @@ export function useRegisterForm() {
       const { status, data } = (err as { status?: number | string; data?: unknown }) ?? {}
       if (status === 429) {
         setServerMessage(
-          (data as { detail?: string })?.detail ?? 'محاولات كثيرة، يرجى الانتظار قليلًا ثم المحاولة مرة أخرى',
+          (data as { detail?: string })?.detail ?? t('errors.throttled'),
         )
         return
       }
       if (!data || typeof status !== 'number') {
-        setServerMessage('تعذّر الاتصال بالخادم، تحقق من اتصالك بالإنترنت وحاول مرة أخرى')
+        setServerMessage(t('errors.network'))
         return
       }
       if (status >= 500) {
-        setServerMessage('حدث خطأ في الخادم، يرجى المحاولة مرة أخرى بعد قليل')
+        setServerMessage(t('errors.server'))
         return
       }
       const mapped = mapServerErrors(data, track)

@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react'
 import { Check, Search } from 'lucide-react'
 import { FormField } from '@/components/auth/FormField'
 import { cn } from '@/lib/utils'
+import { localName } from '@/lib/format'
 import { isLocalNationality } from '@/lib/registerValidation'
 import type { RegisterFormData, FormUpdater } from '@/types/register'
 import type { RegistrationChoices } from '@/types/api'
+import { useTranslation } from 'react-i18next'
 
 interface Props {
   form: Pick<RegisterFormData, 'nationalityId' | 'nationalityKind'>
@@ -17,6 +19,7 @@ interface Props {
  * then — for non-Egyptians — the specific nationality.
  */
 export function NationalityField({ form, upd, choices }: Props) {
+  const { t } = useTranslation()
   const all = choices?.nationalities ?? []
   const local = all.find(isLocalNationality)
   const foreign = all.filter((n) => !isLocalNationality(n))
@@ -38,7 +41,7 @@ export function NationalityField({ form, upd, choices }: Props) {
         aria-checked={active}
         onClick={() => choose(value)}
         className={cn(
-          'flex-1 flex items-start gap-3 rounded-xl border px-4 py-3 text-right transition-colors cursor-pointer',
+          'flex-1 flex items-start gap-3 rounded-xl border px-4 py-3 text-start transition-colors cursor-pointer',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           active
             ? 'border-gold bg-gold/10 ring-1 ring-gold text-foreground'
@@ -63,10 +66,10 @@ export function NationalityField({ form, upd, choices }: Props) {
   }
 
   return (
-    <FormField label="الجنسية" name="nationalityId" required>
-      <div role="radiogroup" aria-label="الجنسية" className="flex gap-3">
-        {option('local', 'مصري', 'بطاقة الرقم القومي')}
-        {option('foreign', 'غير مصري', 'جواز السفر والإقامة')}
+    <FormField label={t('register.fields.nationalityId')} name="nationalityId" required>
+      <div role="radiogroup" aria-label={t('register.fields.nationalityId')} className="flex gap-3">
+        {option('local', t('register.nationality.local'), t('register.nationality.localDoc'))}
+        {option('foreign', t('register.nationality.foreign'), t('register.nationality.foreignDoc'))}
       </div>
       {kind === 'foreign' && foreign.length > 0 && (
         <ForeignNationalityPicker
@@ -88,6 +91,7 @@ function ForeignNationalityPicker({ options, value, onChange }: {
   onChange: (id: string) => void
 }) {
   const [query, setQuery] = useState('')
+  const { t, i18n } = useTranslation()
   const q = query.trim().toLowerCase()
   const filtered = useMemo(
     () => (q ? options.filter((n) => n.name_ar.includes(q) || n.name_en.toLowerCase().includes(q)) : options),
@@ -103,14 +107,14 @@ function ForeignNationalityPicker({ options, value, onChange }: {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={current ? `الجنسية المختارة: ${current.name_ar} — ابحث للتغيير` : 'ابحث عن جنسيتك (عربي أو English)...'}
-          aria-label="ابحث عن الجنسية"
+          placeholder={current ? t('register.nationality.selected', { name: localName(current) }) : t('register.nationality.search')}
+          aria-label={t('register.nationality.searchLabel')}
           className="h-10 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
       </div>
-      <ul role="listbox" aria-label="الجنسيات" className="max-h-56 overflow-y-auto p-1">
+      <ul role="listbox" aria-label={t('register.nationality.list')} className="max-h-56 overflow-y-auto p-1">
         {filtered.length === 0 && (
-          <li className="px-3 py-2 text-sm text-muted-foreground">لا توجد نتائج — اختر «أخرى» إن لم تجد جنسيتك.</li>
+          <li className="px-3 py-2 text-sm text-muted-foreground">{t('register.nationality.noResults')}</li>
         )}
         {filtered.map((n) => {
           const active = n.id.toString() === value
@@ -120,14 +124,14 @@ function ForeignNationalityPicker({ options, value, onChange }: {
                 type="button"
                 onClick={() => onChange(n.id.toString())}
                 className={cn(
-                  'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-right text-sm transition-colors cursor-pointer',
+                  'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-start text-sm transition-colors cursor-pointer',
                   active ? 'bg-gold/15 font-bold text-foreground' : 'hover:bg-muted',
                 )}
               >
-                <span>{n.name_ar}</span>
-                <span className="flex items-center gap-2 text-[11px] text-muted-foreground" dir="ltr">
+                <span>{localName(n)}</span>
+                <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
                   {active && <Check className="h-3.5 w-3.5 text-gold" strokeWidth={3} />}
-                  {n.name_en}
+                  {i18n.language === 'en' ? n.name_ar : n.name_en}
                 </span>
               </button>
             </li>

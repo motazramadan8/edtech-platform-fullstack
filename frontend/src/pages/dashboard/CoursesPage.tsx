@@ -3,8 +3,10 @@ import { useState } from 'react'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { CourseCard } from '@/components/dashboard/CourseCard'
 import { useGetCoursesQuery } from '@/services/coursesApi'
+import { useTranslation } from 'react-i18next'
 
 export default function CoursesPage() {
+  const { t } = useTranslation()
   const { data, isLoading, isError } = useGetCoursesQuery()
   const [query, setQuery] = useState('')
 
@@ -18,21 +20,21 @@ export default function CoursesPage() {
       {/* Page header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
         <div>
-          <h1 className="text-xl font-bold text-foreground">الكورسات</h1>
+          <h1 className="text-xl font-bold text-foreground">{t('nav.courses')}</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            {data ? `${data.results.length} كورس متاح` : 'جارٍ التحميل...'}
+            {data ? t('courses.available', { count: data.results.length }) : t('common.loading')}
           </p>
         </div>
 
         {/* Search */}
         <div className="relative w-full sm:w-72">
-          <Search className="absolute top-1/2 -translate-y-1/2 right-3 w-4 h-4 text-muted-foreground pointer-events-none" />
+          <Search className="absolute top-1/2 -translate-y-1/2 start-3 w-4 h-4 text-muted-foreground pointer-events-none" />
           <input
             type="text"
-            placeholder="ابحث عن كورس..."
+            placeholder={t('courses.search')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full h-10 rounded-xl border border-border bg-card pr-9 pl-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-gold/40 transition-shadow"
+            className="w-full h-10 rounded-xl border border-border bg-card ps-9 pe-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:ring-2 focus:ring-gold/40 transition-shadow"
           />
         </div>
       </div>
@@ -50,8 +52,8 @@ export default function CoursesPage() {
       {isError && (
         <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-border rounded-2xl">
           <BookOpen className="w-12 h-12 mb-4 opacity-30" />
-          <p className="font-medium">حدث خطأ في تحميل الكورسات</p>
-          <p className="text-sm mt-1">حاول تحديث الصفحة</p>
+          <p className="font-medium">{t('courses.loadError')}</p>
+          <p className="text-sm mt-1">{t('common.tryRefresh')}</p>
         </div>
       )}
 
@@ -60,14 +62,14 @@ export default function CoursesPage() {
         <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-border rounded-2xl">
           <BookOpen className="w-12 h-12 mb-4 opacity-30" />
           <p className="font-medium">
-            {query ? 'لا توجد نتائج للبحث' : 'لا توجد كورسات متاحة حالياً'}
+            {query ? t('courses.noResults') : t('courses.none')}
           </p>
           {query && (
             <button
               onClick={() => setQuery('')}
               className="mt-3 text-sm text-gold hover:underline cursor-pointer"
             >
-              مسح البحث
+              {t('courses.clearSearch')}
             </button>
           )}
         </div>

@@ -33,7 +33,6 @@ export default function LandingPage() {
   return (
     <div
       className={`${isDark ? "dark" : ""} min-h-screen`}
-      dir="rtl"
       style={{ background: "var(--lp-bg)", transition: "background 0.4s ease" }}
     >
       <NewYearModal />

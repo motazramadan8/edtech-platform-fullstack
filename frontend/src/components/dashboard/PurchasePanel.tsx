@@ -3,6 +3,7 @@ import { ShoppingCart, Lock, Zap, Check, Loader2 } from 'lucide-react'
 import { useAddToCartMutation } from '@/services/paymentsApi'
 import { formatPrice } from '@/lib/format'
 import type { Course } from '@/types/api'
+import { useTranslation } from 'react-i18next'
 
 interface Props {
   course: Course
@@ -10,6 +11,7 @@ interface Props {
 
 /** Purchase call-to-action shown on a locked (unpurchased, paid) course. */
 export function PurchasePanel({ course }: Props) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [addToCart, { isLoading }] = useAddToCartMutation()
 
@@ -38,7 +40,7 @@ export function PurchasePanel({ course }: Props) {
     <div className="rounded-2xl border border-gold/40 bg-gradient-to-br from-card to-gold/5 p-6 shadow-sm">
       <div className="flex items-center gap-2 text-gold mb-1">
         <Lock className="w-4 h-4" />
-        <span className="text-xs font-bold uppercase tracking-wider">محتوى مدفوع</span>
+        <span className="text-xs font-bold uppercase tracking-wider">{t('purchase.paid')}</span>
       </div>
 
       <div className="flex items-baseline gap-2 mb-1">
@@ -47,7 +49,7 @@ export function PurchasePanel({ course }: Props) {
         </span>
       </div>
       <p className="text-sm text-muted-foreground mb-5">
-        وصول كامل ودائم لجميع وحدات ومحاضرات وتمارين الكورس.
+        {t('purchase.fullAccess')}
       </p>
 
       <div className="flex flex-col gap-2.5">
@@ -61,12 +63,12 @@ export function PurchasePanel({ course }: Props) {
           ) : course.in_cart ? (
             <>
               <Check className="w-4 h-4 text-gold" />
-              في السلة — اذهب إليها
+              {t('purchase.inCart')}
             </>
           ) : (
             <>
               <ShoppingCart className="w-4 h-4" />
-              أضف إلى السلة
+              {t('purchase.addToCart')}
             </>
           )}
         </button>
@@ -77,12 +79,12 @@ export function PurchasePanel({ course }: Props) {
           className="flex items-center justify-center gap-2 h-12 rounded-xl bg-gold text-chosen-blue font-bold text-sm hover:brightness-95 transition disabled:opacity-60 cursor-pointer"
         >
           <Zap className="w-4 h-4" />
-          اشترِ الآن
+          {t('purchase.buyNow')}
         </button>
       </div>
 
       <p className="text-[11px] text-muted-foreground text-center mt-4 leading-relaxed">
-        بعد إتمام الطلب سيتم تفعيل الترخيص وفتح الكورس لك.
+        {t('purchase.afterOrder')}
       </p>
     </div>
   )

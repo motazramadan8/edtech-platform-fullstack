@@ -1,6 +1,8 @@
 import Ballpit from "../reactbits/Ballpit/Ballpit";
+import { useTranslation } from "react-i18next";
 
 export default function NewYearSection() {
+  const { t } = useTranslation();
   return (
     <section
       className="relative h-screen flex flex-col items-center justify-center overflow-hidden"
@@ -32,7 +34,7 @@ export default function NewYearSection() {
 
       {/* Bottom fade into next section */}
       <div
-        className="absolute bottom-0 left-0 right-0 h-40 z-[6] pointer-events-none"
+        className="absolute bottom-0 end-0 start-0 h-40 z-[6] pointer-events-none"
         style={{
           background: "linear-gradient(to bottom, transparent, var(--lp-bg))",
         }}
@@ -58,7 +60,7 @@ export default function NewYearSection() {
 
         <div className="section-badge mb-6">
           <span>🎊</span>
-          <span>مبروك العام الدراسي الجديد 2025</span>
+          <span>{t('landing.newYear.badge')}</span>
           <span>🎊</span>
         </div>
 
@@ -69,18 +71,18 @@ export default function NewYearSection() {
             fontSize: "clamp(2.6rem, 7vw, 5rem)",
           }}
         >
-          ابدأ قوي
+          {t('landing.newYear.heading')}
           <br />
-          <span className="text-gold font-display">من أول يوم</span>
+          <span className="text-gold font-display">{t('landing.newYear.headingAccent')}</span>
         </h2>
 
         <p
           className="text-lg sm:text-xl max-w-lg mb-10 leading-relaxed"
           style={{ color: "var(--lp-text-body)" }}
         >
-          العام الدراسي الجديد فرصتك الذهبية تبدأ صح مع{" "}
+          {t('landing.newYear.body1')}{" "}
           <span style={{ color: "var(--lp-text-h)" }}>Captain English</span> —
-          المنصة اللي هتوصّلك لـ{" "}
+          {t('landing.newYear.body2')}{" "}
           <span className="text-gold font-bold">60/60</span>
         </p>
 
@@ -94,9 +96,9 @@ export default function NewYearSection() {
           }}
         >
           {[
-            { num: "+10,000", label: "طالب مسجّل" },
-            { num: "+500", label: "درس" },
-            { num: "60/60", label: "الهدف" },
+            { num: "+10,000", label: t('landing.stats.students') },
+            { num: "+500", label: t('landing.stats.lessons') },
+            { num: "60/60", label: t('landing.stats.goal') },
           ].map((stat, i) => (
             <div key={stat.label} className="flex items-center gap-8">
               <div className="text-center">
@@ -121,13 +123,13 @@ export default function NewYearSection() {
             href="/register"
             className="btn-gold px-12 py-5 text-lg font-bold inline-block"
           >
-            سجّل مجاناً الآن ←
+            {t('landing.newYear.registerFree')}
           </a>
           <a
             href="#grades"
             className="btn-outline px-12 py-5 text-lg font-semibold inline-block"
           >
-            اعرف أكثر
+            {t('landing.hero.more')}
           </a>
         </div>
       </div>

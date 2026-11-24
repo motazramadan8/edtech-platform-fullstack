@@ -1,5 +1,6 @@
 import TiltedCard from "../reactbits/TiltedCard/TiltedCard";
 import { GradeCard } from "./GradeCard";
+import { useTranslation } from "react-i18next";
 
 interface GradesSectionProps {
   isDark: boolean;
@@ -7,28 +8,28 @@ interface GradesSectionProps {
 
 const grades = [
   {
-    year: "الصف الأول الثانوي",
+    year: "landing.grades.g1.year",
     english: "First Secondary",
     grade: "1",
-    desc: "الأساس — ابني قاعدتك اللغوية الصح من البداية",
+    desc: "landing.grades.g1.desc",
     color: "#4e7a9c",
     units: 8,
     hours: "120+",
   },
   {
-    year: "الصف الثاني الثانوي",
+    year: "landing.grades.g2.year",
     english: "Second Secondary",
     grade: "2",
-    desc: "الوسط — تعمّق في المهارات وجهّز نفسك للثانوية",
+    desc: "landing.grades.g2.desc",
     color: "#7aa8c8",
     units: 10,
     hours: "150+",
   },
   {
-    year: "الصف الثالث الثانوي",
+    year: "landing.grades.g3.year",
     english: "Third Secondary",
     grade: "3",
-    desc: "القمة — ركّز على الامتحانات وحقق الـ 60/60",
+    desc: "landing.grades.g3.desc",
     color: "#cce4f8",
     units: 12,
     hours: "200+",
@@ -37,7 +38,7 @@ const grades = [
     year: "Fluency",
     english: "Adult Learners",
     grade: "adult",
-    desc: "في أي عمر ومن أي مستوى — الإنجليزي مش بس للمدارس",
+    desc: "landing.grades.adult.desc",
     color: "#C9922A",
     units: 6,
     hours: "∞",
@@ -64,6 +65,7 @@ function DoverCliffsDivider() {
 }
 
 export default function GradesSection({ isDark }: GradesSectionProps) {
+  const { t } = useTranslation();
   return (
     <section
       id="grades"
@@ -99,7 +101,7 @@ export default function GradesSection({ isDark }: GradesSectionProps) {
       </div>
 
       {/* Dover Cliffs top divider */}
-      <div className="absolute top-0 left-0 right-0 pointer-events-none" style={{ height: "80px" }}>
+      <div className="absolute top-0 end-0 start-0 pointer-events-none" style={{ height: "80px" }}>
         <DoverCliffsDivider />
       </div>
 
@@ -114,7 +116,7 @@ export default function GradesSection({ isDark }: GradesSectionProps) {
                 <path d="M22 10v6M2 10l10-5 10 5-10 5z"/>
                 <path d="M6 12v5c3 3 9 3 12 0v-5"/>
               </svg>
-              <span>الصفوف الدراسية</span>
+              <span>{t('landing.grades.badge')}</span>
             </div>
             <div className="h-px w-12 bg-gradient-to-l from-transparent to-[rgba(152,184,212,0.35)]" />
           </div>
@@ -123,17 +125,17 @@ export default function GradesSection({ isDark }: GradesSectionProps) {
             className="font-black mb-5 leading-[1.05] tracking-tight"
             style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)", color: 'var(--lp-text-h)' }}
           >
-            اختار
-            <span className="text-gold font-display"> مستواك</span>
+            {t('landing.grades.heading')}
+            <span className="text-gold font-display"> {t('landing.grades.headingAccent')}</span>
           </h2>
           <p className="text-base max-w-lg mx-auto leading-relaxed" style={{ color: 'var(--lp-text-body)' }}>
-            محتوى مخصص لكل صف من الثانوية العامة — وكمان للمتعلم البالغ في أي مرحلة
+            {t('landing.grades.sub')}
           </p>
         </div>
 
         {/* Grade cards */}
         <div className="flex flex-wrap justify-center gap-8">
-          {grades.map((grade) => (
+          {grades.map((g) => ({ ...g, year: t(g.year), desc: t(g.desc) })).map((grade) => (
             <div key={grade.grade} className="relative">
               {/* Per-card ambient glow */}
               <div

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTheme } from "@/hooks/useTheme";
+import { useTranslation } from "react-i18next";
 
 interface LegalLayoutProps {
   title: string;
@@ -10,11 +11,11 @@ interface LegalLayoutProps {
 
 export default function LegalLayout({ title, updatedAt, children }: LegalLayoutProps) {
   const { isDark } = useTheme();
+  const { t } = useTranslation();
 
   return (
     <div
       className={`${isDark ? "dark" : ""} min-h-screen`}
-      dir="rtl"
       style={{ background: "var(--lp-bg)", transition: "background 0.4s ease" }}
     >
       <div className="max-w-3xl mx-auto px-4 py-16 sm:py-20">
@@ -23,8 +24,8 @@ export default function LegalLayout({ title, updatedAt, children }: LegalLayoutP
           className="inline-flex items-center gap-2 text-sm mb-10 hover:text-gold transition-colors duration-200"
           style={{ color: "var(--lp-text-muted)" }}
         >
-          <span aria-hidden="true">→</span>
-          العودة للرئيسية
+          <span aria-hidden="true" className="ltr:rotate-180 inline-block">→</span>
+          {t('common.backHome')}
         </Link>
 
         <h1
@@ -34,7 +35,7 @@ export default function LegalLayout({ title, updatedAt, children }: LegalLayoutP
           {title}
         </h1>
         <p className="text-xs mb-10" style={{ color: "var(--lp-text-muted)" }}>
-          آخر تحديث: {updatedAt}
+          {t('legal.lastUpdated', { date: updatedAt })}
         </p>
 
         <div

@@ -1,0 +1,837 @@
+{
+  "account": {
+    "active": "Active account",
+    "children": "Linked children",
+    "editHint": "To change your details, please contact support.",
+    "joined": "Joined on",
+    "linkHint": "Students are linked automatically from the parent's number they registered with.",
+    "loadError": "Couldn't load your account details.",
+    "noChildren": "No students are linked to this account.",
+    "pending": "Under review",
+    "phoneUsername": "Phone number (username)",
+    "pw": {
+      "changed": "Your password was changed.",
+      "confirm": "Confirm new password",
+      "confirmRequired": "Please confirm the new password",
+      "current": "Current password",
+      "currentRequired": "Please enter your current password",
+      "failed": "The password couldn't be changed. Please try again.",
+      "fixFields": "Please fix the highlighted fields.",
+      "mismatch": "The passwords don't match",
+      "mustDiffer": "The new password must be different from the current one",
+      "new": "New password",
+      "rules": "At least 8 characters, not only numbers, and not your phone number. You'll be signed out on other devices.",
+      "title": "Change password"
+    }
+  },
+  "assessment": {
+    "type": {
+      "EXAM": "Exam",
+      "QUIZ": "Quiz"
+    }
+  },
+  "auth": {
+    "backToHome": "← Back to home",
+    "invalidCredentials": "Incorrect phone number or password",
+    "login": {
+      "noAccount": "Don't have an account?",
+      "parentHint": "Use the phone number the student entered for you during registration.",
+      "parentNote": "A parent account is created automatically when the student registers.",
+      "registerNow": "Register now",
+      "submit": "Log in",
+      "submitting": "Logging in...",
+      "subtitle": "Welcome! Log in to continue",
+      "title": "Log in"
+    },
+    "parent": "Parent",
+    "password": "Password",
+    "phone": "Phone number",
+    "student": "Student"
+  },
+  "cart": {
+    "checkout": "Checkout",
+    "clear": "Empty cart",
+    "continue": "Continue browsing",
+    "count": "Number of courses",
+    "courses_few": "{{count}} courses",
+    "courses_many": "{{count}} courses",
+    "courses_one": "1 course",
+    "courses_other": "{{count}} courses",
+    "courses_two": "2 courses",
+    "courses_zero": "No courses",
+    "empty": "Your cart is empty",
+    "remove": "Remove from cart",
+    "summary": "Order summary",
+    "total": "Total"
+  },
+  "checkout": {
+    "card": {
+      "expiry": "Expiry date",
+      "name": "Name on card",
+      "number": "Card number"
+    },
+    "cart": "Cart",
+    "confirm": "Confirm and pay {{amount}}",
+    "failed": "Your order couldn't be completed. Please try again.",
+    "method": "Payment method",
+    "methods": {
+      "DUMMY_CARD": {
+        "hint": "Visa / Mastercard",
+        "label": "Bank card"
+      },
+      "DUMMY_WALLET": {
+        "hint": "Vodafone Cash and others",
+        "label": "Mobile wallet"
+      },
+      "INSTAPAY": {
+        "hint": "Instant bank transfer",
+        "label": "InstaPay"
+      }
+    },
+    "noCourses": "There are no courses in your cart",
+    "placed": {
+      "body": "The {{team}} team will review your order and activate your course access shortly.",
+      "orderNo": "Order number",
+      "title": "Your order has been received!"
+    },
+    "sandbox": "Test environment — don't enter real card details; nothing will be charged.",
+    "terms": "By clicking “Confirm and pay” you agree to the terms of use. Courses are activated after the order is reviewed."
+  },
+  "common": {
+    "backHome": "Back to home",
+    "choose": "Choose...",
+    "darkMode": "Switch to dark mode",
+    "egp": "EGP {{amount}}",
+    "hide": "Hide",
+    "lightMode": "Switch to light mode",
+    "listSeparator": ", ",
+    "loading": "Loading...",
+    "logout": "Log out",
+    "minAbbr": "{{n}} min",
+    "retry": "Try again",
+    "saving": "Saving...",
+    "show": "Show",
+    "switchLanguage": "العربية",
+    "tryRefresh": "Try refreshing the page",
+    "viewAll": "View all"
+  },
+  "course": {
+    "active": "Active",
+    "backToCourses": "Back to courses",
+    "content": "Course content",
+    "enrolled": "You're enrolled in this course",
+    "enter": "Open course",
+    "exercises_few": "{{count}} exercises",
+    "exercises_many": "{{count}} exercises",
+    "exercises_one": "1 exercise",
+    "exercises_other": "{{count}} exercises",
+    "exercises_two": "{{count}} exercises",
+    "exercises_zero": "{{count}} exercises",
+    "forAll": "For all students",
+    "free": "Free",
+    "freePrice": "Free",
+    "inCartCheckout": "In your cart — check out",
+    "kind": {
+      "assessment": "Quiz",
+      "document": "Document",
+      "lecture": "Lecture"
+    },
+    "lessons_few": "{{count}} lessons",
+    "lessons_many": "{{count}} lessons",
+    "lessons_one": "1 lesson",
+    "lessons_other": "{{count}} lessons",
+    "lessons_two": "{{count}} lessons",
+    "lessons_zero": "{{count}} lessons",
+    "locked": "Locked",
+    "mainUnits_few": "{{count}} main units",
+    "mainUnits_many": "{{count}} main units",
+    "mainUnits_one": "1 main unit",
+    "mainUnits_other": "{{count}} main units",
+    "mainUnits_two": "{{count}} main units",
+    "mainUnits_zero": "{{count}} main units",
+    "moreUnits_few": "+ {{count}} more units",
+    "moreUnits_many": "+ {{count}} more units",
+    "moreUnits_one": "+ 1 more unit",
+    "moreUnits_other": "+ {{count}} more units",
+    "moreUnits_two": "+ 2 more units",
+    "moreUnits_zero": "+ {{count}} more units",
+    "noUnits": "This course doesn't have any units yet",
+    "notFound": "Course not found",
+    "questions_few": "{{count}} questions",
+    "questions_many": "{{count}} questions",
+    "questions_one": "1 question",
+    "questions_other": "{{count}} questions",
+    "questions_two": "{{count}} questions",
+    "questions_zero": "{{count}} questions",
+    "subscribe": "Enroll in this course!",
+    "unitN": "Unit {{n}}",
+    "unitsTitle": "Units",
+    "units_few": "{{count}} units",
+    "units_many": "{{count}} units",
+    "units_one": "1 unit",
+    "units_other": "{{count}} units",
+    "units_two": "2 units",
+    "units_zero": "No units",
+    "videos_few": "{{count}} videos",
+    "videos_many": "{{count}} videos",
+    "videos_one": "1 video",
+    "videos_other": "{{count}} videos",
+    "videos_two": "{{count}} videos",
+    "videos_zero": "{{count}} videos"
+  },
+  "courses": {
+    "available_few": "{{count}} courses available",
+    "available_many": "{{count}} courses available",
+    "available_one": "1 course available",
+    "available_other": "{{count}} courses available",
+    "available_two": "2 courses available",
+    "available_zero": "No courses available",
+    "clearSearch": "Clear search",
+    "loadError": "Couldn't load the courses",
+    "noResults": "No matching courses",
+    "none": "No courses are available right now",
+    "search": "Search courses..."
+  },
+  "days": {
+    "fri": "Fri",
+    "mon": "Mon",
+    "sat": "Sat",
+    "sun": "Sun",
+    "thu": "Thu",
+    "tue": "Tue",
+    "wed": "Wed"
+  },
+  "devtools": {
+    "body": "Developer tools are not allowed on the platform. Close them to continue.",
+    "title": "Please close the developer tools"
+  },
+  "document": {
+    "download": "Download",
+    "noFile": "No file is attached to this document",
+    "notFound": "File not found"
+  },
+  "errors": {
+    "network": "Couldn't reach the server. Check your internet connection and try again.",
+    "server": "Something went wrong on the server. Please try again shortly.",
+    "throttled": "Too many attempts. Please wait a moment and try again."
+  },
+  "header": {
+    "cart": "Shopping cart",
+    "logoutShort": "Log out",
+    "welcome": "Welcome to"
+  },
+  "home": {
+    "activity": "Your learning activity",
+    "activityEmpty": "Start your first course so we can show you accurate activity data",
+    "completed": "Completed courses",
+    "current": "Your current courses",
+    "followUs": "Follow us to hear about new courses",
+    "lastWeek": "Last week",
+    "loadError": "Couldn't load the courses. Please try again.",
+    "progress": "Your progress",
+    "progressHint": "How many lessons you have completed in your current courses",
+    "saved": "Saved videos",
+    "suggested": "Suggested courses",
+    "thisWeek": "This week"
+  },
+  "landing": {
+    "cta": {
+      "badge": "Start your journey",
+      "body": "Join thousands of students who study with Captain English and achieved outstanding English results",
+      "haveAccount": "I have an account",
+      "heading": "What are you waiting for?",
+      "headingAccent": "Start now",
+      "register": "Register free now"
+    },
+    "footer": {
+      "about": "About us",
+      "about_text": "Learn English differently with a complete platform for secondary-school students in Egypt.",
+      "contact": "Contact us",
+      "follow": "Follow us",
+      "links": "Useful links",
+      "madeWith": "Made with passion for the students of Egypt",
+      "returns": "Return policy",
+      "rights": "All rights reserved.",
+      "tagline": "Egypt's leading secondary-school platform",
+      "terms": "Terms & conditions"
+    },
+    "globe": {
+      "badge": "Authentic British English",
+      "body": "The Egyptian curriculum is based on official British English. We cover everything you need, from Oxford pronunciation to GCSE standards — from Cairo to London in one line.",
+      "heading": "The language at its source",
+      "place": "London • United Kingdom"
+    },
+    "grades": {
+      "adult": {
+        "desc": "Any age, any level — English isn't just for school"
+      },
+      "badge": "Grades",
+      "card": {
+        "adults": "For adults",
+        "hours": "hours of content",
+        "key": "Most important",
+        "levels": "levels",
+        "new": "New",
+        "startLearning": "Start learning now",
+        "subscribe": "Subscribe now",
+        "units": "units",
+        "unlimited": "unlimited"
+      },
+      "g1": {
+        "desc": "The foundation — build a solid language base from the start",
+        "year": "First secondary"
+      },
+      "g2": {
+        "desc": "The middle — deepen your skills and get ready for the final year",
+        "year": "Second secondary"
+      },
+      "g3": {
+        "desc": "The summit — focus on the exams and score 60/60",
+        "year": "Third secondary"
+      },
+      "heading": "Choose",
+      "headingAccent": "your level",
+      "sub": "Content tailored to every secondary-school grade — and to adult learners at any stage"
+    },
+    "hero": {
+      "lead": "A complete platform for secondary-school students in Egypt —",
+      "leadAccent": "videos, interactive exercises and tests",
+      "marquee": "Master the curriculum • Save time • Get full marks • ",
+      "more": "Learn more",
+      "start": "Start your journey",
+      "stats": {
+        "goal": "our only goal",
+        "lessons": "lessons available",
+        "students": "registered students"
+      }
+    },
+    "joinNow": "Join now",
+    "lecture": {
+      "badge": "Lecture content",
+      "close": "▲ Close",
+      "heading": "Every lesson has",
+      "headingAccent": "everything",
+      "inEach": "What every lesson includes",
+      "item": {
+        "pdf": "PDF file",
+        "quiz": "Quiz",
+        "video": "Lesson video"
+      },
+      "lessons_few": "{{count}} lessons",
+      "lessons_many": "{{count}} lessons",
+      "lessons_one": "1 lesson",
+      "lessons_other": "{{count}} lessons",
+      "lessons_two": "2 lessons",
+      "lessons_zero": "No lessons",
+      "open": "▼ Open",
+      "sub": "Every lecture comes with a video + PDF + quiz + worked answers",
+      "subjects": "Subjects",
+      "type": {
+        "answers": "Worked answers",
+        "answersDesc": "A complete model answer",
+        "pdf": "PDF file",
+        "pdfDesc": "A well-organised lesson summary",
+        "quiz": "Quiz",
+        "quizDesc": "Questions on the lesson",
+        "video": "Lesson video",
+        "videoDesc": "Professionally filmed explanation"
+      },
+      "unit": {
+        "grammar": "",
+        "reading": "",
+        "vocabulary": "",
+        "writing": ""
+      }
+    },
+    "nav": {
+      "grades": "Grades",
+      "home": "Home",
+      "register": "Register",
+      "skills": "Skills",
+      "why": "Why us"
+    },
+    "newYear": {
+      "badge": "Happy new school year 2025",
+      "body1": "The new school year is your golden chance to start right with",
+      "body2": "the platform that gets you to",
+      "explore": "Explore the platform first",
+      "heading": "Start strong",
+      "headingAccent": "from day one",
+      "registerFree": "Register free now →"
+    },
+    "openMenu": "Open menu",
+    "skills": {
+      "badge": "Language skills",
+      "exams": "Exams",
+      "grammar": "Grammar",
+      "heading": "Every English skill",
+      "headingAccent": "in one place",
+      "listening": "Listening",
+      "reading": "Reading comprehension",
+      "speaking": "Speaking",
+      "sub": "We cover every English skill the secondary-school curriculum requires",
+      "translation": "Translation",
+      "vocabulary": "Vocabulary",
+      "writing": "Writing"
+    },
+    "speed": {
+      "badge": "Top speed",
+      "body": "The complete secondary-school curriculum — neatly organised — so you can finish it in record time",
+      "heading": "At light speed",
+      "hint": "Press and hold to speed up"
+    },
+    "stats": {
+      "goal": "the goal",
+      "lessons": "lessons",
+      "students": "registered students"
+    },
+    "target": {
+      "aimed": "Right on target!",
+      "badge": "The ultimate goal",
+      "body": "Captain English is designed to get you the top mark in the secondary-school exams",
+      "bodyAiming": "Move your mouse over the mark to see how Captain English gets you there",
+      "heading": "in English — nothing less",
+      "headingAiming": "A clear goal — guaranteed success",
+      "hint": "Hover over the numbers →"
+    },
+    "vocab": {
+      "badge": "Vocabulary",
+      "body": "See the magic — learning vocabulary with Captain English is different",
+      "heading": "Vocabulary",
+      "headingAccent": "will be the easiest part",
+      "hint": "Starts automatically when you reach this section"
+    },
+    "why": {
+      "heading": "Why choose",
+      "headingBrand": "Captain English?",
+      "r1": {
+        "desc": "Clear, simple explanations every student can follow — no complications, no filler",
+        "title": "Simple, clear explanations"
+      },
+      "r2": {
+        "desc": "Professional lessons with illustrations that help you understand quickly and remember",
+        "title": "Illustrated videos"
+      },
+      "r3": {
+        "desc": "Interactive questions after every lesson and regular tests to track your progress and make sure you master the whole curriculum",
+        "title": "Interactive exercises + regular tests"
+      },
+      "r4": {
+        "desc": "Study anytime, anywhere, on your own schedule — the platform is always with you",
+        "title": "Study on your schedule"
+      },
+      "r5": {
+        "desc": "The full secondary-school curriculum, professionally organised and kept up to date with every ministry change",
+        "title": "Complete, up-to-date content"
+      },
+      "r6": {
+        "desc": "Join 10,000+ students who study together and support each other through secondary school",
+        "title": "A huge student community"
+      },
+      "sub": "Six reasons to choose the right platform"
+    }
+  },
+  "lecture": {
+    "backToCourse": "Back to the course",
+    "backToCourseContent": "Back to course content",
+    "label": "Lecture",
+    "minutes_few": "{{count}} minutes",
+    "minutes_many": "{{count}} minutes",
+    "minutes_one": "1 minute",
+    "minutes_other": "{{count}} minutes",
+    "minutes_two": "2 minutes",
+    "minutes_zero": "{{count}} minutes",
+    "notFound": "Lecture not found"
+  },
+  "legal": {
+    "lastUpdated": "Last updated: {{date}}"
+  },
+  "module": {
+    "direct": "Direct content",
+    "empty": "This unit doesn't have any content yet",
+    "goToPurchase": "Go to the purchase page",
+    "lessons": "Lessons",
+    "lockedBody": "Buy the course to access this unit",
+    "lockedTitle": "This content is locked",
+    "notFound": "Unit not found",
+    "unavailable": "Unavailable",
+    "view": "View"
+  },
+  "nav": {
+    "account": "My account",
+    "collapse": "Collapse menu",
+    "courses": "Courses",
+    "expand": "Expand menu",
+    "home": "Home",
+    "orders": "My orders",
+    "parent": "Student progress"
+  },
+  "notFound": {
+    "body": "The page you're looking for isn't available or has moved.",
+    "code": "404",
+    "title": "Page not found"
+  },
+  "orders": {
+    "browse": "Browse courses",
+    "empty": "No orders yet",
+    "pendingNote": "Your order is under review. Your courses will be unlocked as soon as the {{team}} team approves it.",
+    "title": "My orders"
+  },
+  "parent": {
+    "approved": "Approved",
+    "avgScore": "Average score:",
+    "correctAnswer": "Correct answer",
+    "courseProgress": "Course progress",
+    "details": "Details",
+    "examsLabel": "Exams:",
+    "filter": {
+      "all": "All",
+      "exams": "Exams",
+      "quizzes": "Quizzes"
+    },
+    "grade": {
+      "excellent": "Excellent",
+      "good": "Good",
+      "weak": "Weak"
+    },
+    "hourEvents": "{{hour}}: {{n}} events",
+    "hourly": "Most active times (last 30 days)",
+    "hours": "{{n}} h",
+    "hoursMinutes": "{{h}} h {{m}} min",
+    "lastLogin": "Last login",
+    "lastVisit": "Last visit: {{when}}",
+    "lectureProgress": "Lecture progress",
+    "loadError": "Couldn't load the data",
+    "minutes": "{{n}} min",
+    "never": "Never",
+    "noActivity": "The student hasn't recorded any activity yet",
+    "noActivityHint": "Statistics appear after the student's first login",
+    "noAnswer": "No answer written",
+    "noAttempts": "The student hasn't taken any quizzes yet",
+    "noAttemptsHint": "Results appear here as soon as the first quiz is submitted",
+    "noStudents": "No students are linked to your account",
+    "noStudentsHint": "A student appears here when they register with your phone number",
+    "noWeekly": "No activity recorded in the past week",
+    "notEnough": "Not enough data yet",
+    "notWatched": "Not watched yet:",
+    "now": "just now",
+    "pages": "Pages",
+    "pagesN": "Pages: {{n}}",
+    "qN": "Q{{n}}.",
+    "quiz": "Quiz",
+    "quizzesLabel": "Quizzes:",
+    "results": "Quiz and exam results",
+    "reviewAnswers_few": "Review the student's answers ({{count}} questions)",
+    "reviewAnswers_many": "Review the student's answers ({{count}} questions)",
+    "reviewAnswers_one": "Review the student's answers (1 question)",
+    "reviewAnswers_other": "Review the student's answers ({{count}} questions)",
+    "reviewAnswers_two": "Review the student's answers (2 questions)",
+    "reviewAnswers_zero": "Review the student's answers ({{count}} questions)",
+    "sessions": "Sessions",
+    "sessionsN": "Sessions: {{n}}",
+    "stat": {
+      "avgSession": "Average session",
+      "courses": "Courses visited",
+      "coursesSub": "courses",
+      "inVisited": "in visited courses",
+      "lectureSub": "lectures",
+      "perSession": "per session",
+      "remainingSub": "lectures left",
+      "sessions": "Total sessions",
+      "sessionsSub": "study sessions",
+      "totalLectures": "Total lectures",
+      "unwatched": "Lectures not watched",
+      "watch": "Watch time",
+      "watched": "Lectures watched"
+    },
+    "studentAnswer": "Student's answer",
+    "studentAnswerManual": "Student's answer (needs manual review):",
+    "subtitle": "Follow your children's learning in detail",
+    "title": "Parent dashboard",
+    "totalLabel": "Total:",
+    "totalShort": "Total",
+    "visits": "Visits",
+    "waiting": "Pending",
+    "watchTime": "Watch time: {{time}}",
+    "watched": "Watched:",
+    "watchedShort": "Watched",
+    "weekly": "Weekly activity"
+  },
+  "pending": {
+    "body": "We received your registration. Our team will review it and contact you as soon as possible.",
+    "check": "Check approval status",
+    "checking": "Checking...",
+    "notYet": "Your account hasn't been approved yet. We'll let you know as soon as it is activated.",
+    "tip1": "You'll be notified when your account is activated",
+    "tip2": "You can log in again to check the status of your registration",
+    "tip3": "Make sure your details and uploaded documents are correct",
+    "title": "Your registration is under review"
+  },
+  "player": {
+    "auto": "Auto",
+    "autoWith": "Auto ({{quality}})",
+    "back10": "Back 10 seconds",
+    "error": "The video couldn't be played. Check your connection and try again.",
+    "exitFullscreen": "Exit full screen",
+    "forward10": "Forward 10 seconds",
+    "fullscreen": "Full screen",
+    "mute": "Mute",
+    "noVideo": "No video has been added to this lecture yet",
+    "normal": "Normal",
+    "pause": "Pause",
+    "play": "Play",
+    "quality": "Quality",
+    "qualityAutomatic": "Quality adjusts automatically to your connection.",
+    "qualityPreparing": "Multiple qualities are being prepared for this video and will be available soon.",
+    "reload": "Reload page",
+    "seek": "Seek",
+    "settings": "Settings",
+    "speed": "Playback speed",
+    "tampered": "Playback stopped because the watermark was removed or hidden. Reload the page to continue.",
+    "unmute": "Unmute",
+    "volume": "Volume"
+  },
+  "purchase": {
+    "addToCart": "Add to cart",
+    "afterOrder": "Once your order is completed, your license is activated and the course unlocks.",
+    "buyNow": "Buy now",
+    "fullAccess": "Full, lifetime access to every unit, lecture and exercise in this course.",
+    "inCart": "In your cart — go to cart",
+    "paid": "Paid content"
+  },
+  "quiz": {
+    "allAnswered": "You've answered every question ✓",
+    "answerPlaceholder": "Type your answer here...",
+    "answeredOf_few": "{{count}} / {{total}} answered",
+    "answeredOf_many": "{{count}} / {{total}} answered",
+    "answeredOf_one": "{{count}} / {{total}} answered",
+    "answeredOf_other": "{{count}} / {{total}} answered",
+    "answeredOf_two": "{{count}} / {{total}} answered",
+    "answeredOf_zero": "{{count}} / {{total}} answered",
+    "chooseMany": "Choose more than one answer",
+    "chooseUpTo": "Choose up to {{n}}",
+    "goTo": "Go to question {{n}}",
+    "grading": "Marking your answers...",
+    "legend": {
+      "answered": "Answered",
+      "current": "Current question",
+      "review": "For review",
+      "unanswered": "Not answered"
+    },
+    "manualReview": "This question needs to be reviewed by the teacher",
+    "mark": "Mark for review",
+    "markedForReview": "Marked for review",
+    "marks": "{{n}} marks",
+    "marksOf": "{{awarded}} / {{total}} marks",
+    "minuteUnit": "minutes",
+    "mustAnswerAll": "Answer every question before submitting",
+    "next": "Next",
+    "notFound": "Quiz not found",
+    "prev": "Previous",
+    "questionImage": "Question image",
+    "questionUnit": "questions",
+    "questions": "Questions",
+    "remaining_few": "{{count}} questions left",
+    "remaining_many": "{{count}} questions left",
+    "remaining_one": "1 question left",
+    "remaining_other": "{{count}} questions left",
+    "remaining_two": "{{count}} questions left",
+    "remaining_zero": "{{count}} questions left",
+    "result": {
+      "excellent": "Well done! Excellent result",
+      "good": "Good! You can still improve",
+      "review": "You need more revision"
+    },
+    "retry": "Try again",
+    "reviewAnswers": "Review answers",
+    "rewrite_few": "* {{count}} rewrite questions need manual review",
+    "rewrite_many": "* {{count}} rewrite questions need manual review",
+    "rewrite_one": "* 1 rewrite question needs manual review",
+    "rewrite_other": "* {{count}} rewrite questions need manual review",
+    "rewrite_two": "* {{count}} rewrite questions need manual review",
+    "rewrite_zero": "* {{count}} rewrite questions need manual review",
+    "rule": {
+      "answerAll": "• Answer every question before submitting",
+      "mark": "• You can mark questions to review later",
+      "timer": "• The timer starts as soon as you press Start"
+    },
+    "score": "Score: {{awarded}} / {{total}}",
+    "scoreNote": " (out of {{total}} — written questions are marked manually)",
+    "sendFailed": "Your answers couldn't be sent. Check your connection and try again.",
+    "start": "Start",
+    "submit": "Submit",
+    "submitShort": "Submit",
+    "typeExam": "Exam",
+    "typeQuiz": "Quiz",
+    "typeQuizShort": "Short quiz",
+    "unansweredList": "Unanswered questions: {{list}}",
+    "unansweredTitle": "Unanswered questions",
+    "unmark": "Remove review mark"
+  },
+  "register": {
+    "docs": {
+      "birthCertificate": "Birth certificate",
+      "nationalIdCard": "National ID card",
+      "nationalIdOrId": "National ID card / identity document",
+      "originalNationalityDoc": "Original nationality document",
+      "passportCopy": "Passport copy",
+      "residencePermit": "Residence permit"
+    },
+    "docsFor": {
+      "foreign": "Documents required for non-Egyptian students:",
+      "local": "Documents required for Egyptian students:"
+    },
+    "docsLater": "You'll upload them in the last step — have a clear photo of each document ready.",
+    "docsNote": {
+      "foreign": "Documents required for non-Egyptian students (instead of the national ID card).",
+      "local": "Documents required for Egyptian students."
+    },
+    "fields": {
+      "academicGrade": "Grade",
+      "age": "Age",
+      "confirmPassword": "Password",
+      "contactDay": "Preferred contact day",
+      "contactTimeId": "Preferred contact time",
+      "currentEnglishLevelId": "English level",
+      "currentLevel": "Current English level",
+      "educationSystemId": "Education system",
+      "email": "Email",
+      "emailOptional": "Email (optional)",
+      "familyName": "Family name",
+      "fatherPhone": "Father's phone number",
+      "firstName": "First name",
+      "gender": "Gender",
+      "goal": "Why do you want to learn English?",
+      "governorateId": "Governorate",
+      "guardianOccupation": "Guardian's occupation",
+      "lastName": "Last name",
+      "learningGoal": "Learning goal",
+      "motherPhone": "Mother's phone number",
+      "nationalityId": "Nationality",
+      "occupation": "Occupation",
+      "occupationOptional": "Occupation (optional)",
+      "personalPhone": "Student's phone number",
+      "schoolName": "School name",
+      "secondName": "Second name",
+      "thirdName": "Third name",
+      "whatsapp": "WhatsApp number",
+      "whatsappOptional": "WhatsApp (optional)"
+    },
+    "file": {
+      "change": "Change",
+      "hint": "JPG, PNG or WEBP image — up to {{mb}} MB",
+      "pick": "Click to upload a photo of the document...",
+      "upload": "Upload"
+    },
+    "gender": {
+      "F": "Female",
+      "M": "Male"
+    },
+    "grades": {
+      "1": "First secondary",
+      "2": "Second secondary",
+      "3": "Third secondary"
+    },
+    "haveAccount": "Already have an account?",
+    "loginPhoneHint": "You will use this number to log in to your account",
+    "nationality": {
+      "foreign": "Non-Egyptian",
+      "foreignDoc": "Passport & residence permit",
+      "list": "Nationalities",
+      "local": "Egyptian",
+      "localDoc": "National ID card",
+      "noResults": "No results — choose “Other” if your nationality isn't listed.",
+      "search": "Search your nationality (English or Arabic)...",
+      "searchLabel": "Search nationality",
+      "selected": "Selected: {{name}} — search to change"
+    },
+    "next": "Next →",
+    "passwordRules": "Choose a password of at least 8 characters that isn't only numbers and isn't your phone number.",
+    "placeholders": {
+      "age16": "16",
+      "age25": "25",
+      "day": "Choose a day...",
+      "goal": "e.g. I want to improve my level to work at an international company...",
+      "guardianJob": "e.g. engineer, doctor, teacher...",
+      "level": "Choose your level...",
+      "occupation": "e.g. engineer, doctor, university student...",
+      "school": "The school you are enrolled in",
+      "time": "Choose a time..."
+    },
+    "prev": "← Back",
+    "requiredDocs": "Required documents",
+    "sections": {
+      "academic": "Academic details",
+      "account": "Account setup",
+      "contact": "Contact details",
+      "contactLearning": "Contact and learning details",
+      "fullName": "Full name (four parts)",
+      "personal": "Personal details"
+    },
+    "steps": {
+      "account": "Account",
+      "contact": "Contact",
+      "details": "Details",
+      "learning": "Learning",
+      "name": "Name",
+      "personal": "Personal",
+      "study": "Study",
+      "system": "System"
+    },
+    "submit": "Create account ✓",
+    "submitting": "Creating your account...",
+    "subtitle": {
+      "choose": "Choose the registration type that fits you",
+      "step": "Step {{step}} of {{total}}"
+    },
+    "title": {
+      "adult": "Registration – Adult learner",
+      "general": "Registration – Secondary school",
+      "intl": "Registration – International courses (IG)",
+      "new": "Create a new account"
+    },
+    "type": {
+      "adult": {
+        "desc": "For adults who want to improve their level (18+)",
+        "title": "Improve your English – adults"
+      },
+      "general": {
+        "desc": "For secondary-school students in every system",
+        "title": "General secondary / Baccalaureate / Azhari"
+      },
+      "heading": "Choose your education system",
+      "international": {
+        "desc": "For students in the international system",
+        "title": "International courses (IG)"
+      }
+    }
+  },
+  "validation": {
+    "adultAge": "Adult learners must be 18 or older",
+    "ageNumber": "Age must be a whole number",
+    "ageRange": "Age must be between {{min}} and {{max}}",
+    "ageRequired": "Please enter your age",
+    "choose": "Please choose {{label}}",
+    "email": "Invalid email address (example: name@example.com)",
+    "enter": "Please enter {{label}}",
+    "fatherSameAsStudent": "The father's phone can't be the same as the student's",
+    "fixFields": "Please fix the following fields: {{fields}}",
+    "imageSize": "{{label}}: the image must not exceed {{mb}} MB",
+    "imageType": "{{label}}: the file must be an image (JPG, PNG or WEBP)",
+    "maxLength": "{{label}} must be at most {{max}} characters",
+    "motherSameAsFather": "The mother's phone can't be the same as the father's",
+    "motherSameAsStudent": "The mother's phone can't be the same as the student's",
+    "nationalityKind": "Please choose your nationality: Egyptian or non-Egyptian",
+    "nationalityPick": "Please pick your nationality from the list",
+    "passwordDigits": "The password can't be only numbers",
+    "passwordIsPhone": "Your phone number can't be used as the password",
+    "passwordLength": "The password must be at least 8 characters (you entered {{count}})",
+    "passwordRequired": "Please enter a password",
+    "phoneDigits": "{{label}} must contain digits only",
+    "phoneLength": "{{label}} must be 11 digits (you entered {{count}})",
+    "phonePrefix": "{{label}} is invalid — it must start with 010, 011, 012 or 015",
+    "phoneStart": "{{label}} must start with 01",
+    "registerFailed": "Your account couldn't be created. Please review your details and try again.",
+    "uploadImage": "Please upload a photo of the {{label}}"
+  }
+}

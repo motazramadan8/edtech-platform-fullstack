@@ -9,7 +9,9 @@ import { UserTypeTabs } from '@/components/auth/UserTypeTabs'
 import { PasswordField } from '@/components/auth/PasswordField'
 import { FormField } from '@/components/auth/FormField'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { LanguageToggle } from '@/components/LanguageToggle'
 import { useLoginForm } from '@/hooks/useLoginForm'
+import { useTranslation } from 'react-i18next'
 
 export default function LoginPage() {
   const {
@@ -19,16 +21,17 @@ export default function LoginPage() {
     isLoading, fieldError,
     handleSubmit,
   } = useLoginForm()
+  const { t } = useTranslation()
 
   return (
     <div
       className="gold-adaptive min-h-screen bg-background grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
-      dir="rtl"
     >
-      <div className="absolute top-1/3 right-1/3 w-[500px] h-[500px] rounded-full bg-astral/5 blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-1/4 left-1/4 w-80 h-80 rounded-full bg-gold/5 blur-[100px] pointer-events-none" />
+      <div className="absolute top-1/3 start-1/3 w-[500px] h-[500px] rounded-full bg-astral/5 blur-[140px] pointer-events-none" />
+      <div className="absolute bottom-1/4 end-1/4 w-80 h-80 rounded-full bg-gold/5 blur-[100px] pointer-events-none" />
 
-      <div className="absolute top-4 left-4 z-20">
+      <div className="absolute top-4 end-4 z-20 flex gap-2">
+        <LanguageToggle />
         <ThemeToggle />
       </div>
 
@@ -41,25 +44,25 @@ export default function LoginPage() {
         <AuthLogo />
 
         <div className="glass-card p-8">
-          <h2 className="text-xl font-bold text-center text-foreground mb-1">تسجيل الدخول</h2>
-          <p className="text-maya/55 text-sm text-center mb-7">أهلاً بك! سجّل دخولك للمتابعة</p>
+          <h2 className="text-xl font-bold text-center text-foreground mb-1">{t('auth.login.title')}</h2>
+          <p className="text-maya/55 text-sm text-center mb-7">{t('auth.login.subtitle')}</p>
 
           <UserTypeTabs value={userType} onChange={setUserType} />
 
           {userType === 'parent' && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}>
               <Alert variant="info" className="mb-5 text-center leading-relaxed">
-                يُنشأ حساب ولي الأمر تلقائيًا عند تسجيل الطالب.
+                {t('auth.login.parentNote')}
                 <br />
                 <span className="text-xs opacity-70">
-                  استخدم رقم هاتفك الذي أدخله الطالب أثناء التسجيل.
+                  {t('auth.login.parentHint')}
                 </span>
               </Alert>
             </motion.div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            <FormField label="رقم الهاتف">
+            <FormField label={t('auth.phone')}>
               <Input
                 type="tel"
                 value={phone}
@@ -67,13 +70,13 @@ export default function LoginPage() {
                 placeholder="01XXXXXXXXX"
                 required
                 dir="ltr"
-                className="text-right"
+                className="text-page-start"
                 disabled={isLoading}
               />
             </FormField>
 
             <PasswordField
-              label="كلمة المرور"
+              label={t('auth.password')}
               value={password}
               onChange={setPassword}
               disabled={isLoading}
@@ -93,26 +96,26 @@ export default function LoginPage() {
               {isLoading ? (
                 <span className="flex items-center justify-center gap-2">
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  جارٍ تسجيل الدخول...
+                  {t('auth.login.submitting')}
                 </span>
               ) : (
-                'تسجيل الدخول'
+                t('auth.login.submit')
               )}
             </Button>
           </form>
 
           {userType === 'student' && (
             <p className="text-center text-sm text-maya/55 mt-6">
-              ليس لديك حساب؟{' '}
+              {t('auth.login.noAccount')}{' '}
               <Link to="/register" className="text-gold-light hover:text-gold font-bold transition-colors">
-                سجّل الآن
+                {t('auth.login.registerNow')}
               </Link>
             </p>
           )}
         </div>
 
         <p className="text-center text-xs text-maya/30 mt-6">
-          <Link to="/" className="hover:text-maya/60 transition-colors">← العودة للصفحة الرئيسية</Link>
+          <Link to="/" className="hover:text-maya/60 transition-colors">{t('auth.backToHome')}</Link>
         </p>
       </motion.div>
     </div>

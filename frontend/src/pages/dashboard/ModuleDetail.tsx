@@ -14,11 +14,7 @@ function mediaUrl(path: string | null | undefined): string | null {
 }
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import type { CourseModule } from '@/types/api'
-
-const ASSESSMENT_LABEL: Record<string, string> = {
-  EXAM: 'امتحان',
-  QUIZ: 'اختبار',
-}
+import { useTranslation } from 'react-i18next'
 
 const ASSESSMENT_COLOR: Record<string, string> = {
   EXAM: 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400',
@@ -82,6 +78,7 @@ function SubModuleNode({ module, depth = 0, courseId }: {
   courseId: number
 }) {
   const [open, setOpen] = useState(false)
+  const { t } = useTranslation()
   const hasChildren = module.children.length > 0
   const total = totalItemCount(module)
   const direct = directItemCount(module)
@@ -93,7 +90,7 @@ function SubModuleNode({ module, depth = 0, courseId }: {
     }`}>
       <button
         onClick={() => setOpen((v) => !v)}
-        className={`w-full flex items-center gap-3 px-4 py-3.5 text-right transition-colors duration-200 cursor-pointer ${
+        className={`w-full flex items-center gap-3 px-4 py-3.5 text-start transition-colors duration-200 cursor-pointer ${
           open
             ? depth === 0
               ? 'bg-atlantic text-concrete-white'
@@ -110,7 +107,7 @@ function SubModuleNode({ module, depth = 0, courseId }: {
           {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </div>
 
-        <div className="flex-1 min-w-0 text-right">
+        <div className="flex-1 min-w-0 text-start">
           <p className={`font-semibold truncate leading-snug ${depth === 0 ? 'text-base' : 'text-sm'}`}>
             {module.title}
           </p>
@@ -169,7 +166,7 @@ function SubModuleNode({ module, depth = 0, courseId }: {
                   meta={
                     lec.duration
                       ? <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-md flex items-center gap-1">
-                          <Clock className="w-3 h-3" />{lec.duration} د
+                          <Clock className="w-3 h-3" />{t('common.minAbbr', { n: lec.duration })}
                         </span>
                       : undefined
                   }
@@ -186,8 +183,8 @@ function SubModuleNode({ module, depth = 0, courseId }: {
                   to={`/courses/${courseId}/documents/${doc.id}`}
                   meta={
                     doc.file
-                      ? <span className="text-xs font-semibold text-gold bg-gold/10 px-2.5 py-0.5 rounded-md">عرض</span>
-                      : <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-md">غير متاح</span>
+                      ? <span className="text-xs font-semibold text-gold bg-gold/10 px-2.5 py-0.5 rounded-md">{t('module.view')}</span>
+                      : <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-md">{t('module.unavailable')}</span>
                   }
                 />
               ))}
@@ -205,15 +202,15 @@ function SubModuleNode({ module, depth = 0, courseId }: {
                       <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${
                         ASSESSMENT_COLOR[asmnt.assessment_type] ?? 'bg-accent text-muted-foreground'
                       }`}>
-                        {ASSESSMENT_LABEL[asmnt.assessment_type] ?? asmnt.assessment_type}
+                        {t(`assessment.type.${asmnt.assessment_type}`, { defaultValue: asmnt.assessment_type })}
                       </span>
                       {asmnt.time_limit && (
                         <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-md flex items-center gap-1">
-                          <Clock className="w-3 h-3" />{asmnt.time_limit} د
+                          <Clock className="w-3 h-3" />{t('common.minAbbr', { n: asmnt.time_limit })}
                         </span>
                       )}
                       <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-md">
-                        {asmnt.question_count} سؤال
+                        {t('course.questions', { count: asmnt.question_count })}
                       </span>
                     </>
                   }
@@ -222,7 +219,7 @@ function SubModuleNode({ module, depth = 0, courseId }: {
 
               {direct === 0 && isLeaf && (
                 <p className="px-5 py-4 text-sm text-muted-foreground text-center">
-                  لا يوجد محتوى في هذه الوحدة بعد
+                  {t('module.empty')}
                 </p>
               )}
             </div>
@@ -236,6 +233,7 @@ function SubModuleNode({ module, depth = 0, courseId }: {
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export default function ModuleDetail() {
+  const { t } = useTranslation()
   const { courseId, moduleId } = useParams<{ courseId: string; moduleId: string }>()
   const cId = Number(courseId)
   const mId = Number(moduleId)
@@ -255,8 +253,8 @@ export default function ModuleDetail() {
           to="/courses"
           className="hover:text-gold transition-colors duration-150 flex items-center gap-1"
         >
-          <ArrowRight className="w-4 h-4" />
-          الكورسات
+          <ArrowRight className="w-4 h-4 ltr:rotate-180" />
+          {t('nav.courses')}
         </Link>
         {course && (
           <>
@@ -288,13 +286,13 @@ export default function ModuleDetail() {
       {isError && locked && (
         <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-gold/40 rounded-2xl bg-gold/5">
           <Lock className="w-12 h-12 mb-4 text-gold/50" />
-          <p className="font-medium text-foreground">هذا المحتوى مقفل</p>
-          <p className="text-sm mt-1">يجب شراء الكورس للوصول إلى هذه الوحدة</p>
+          <p className="font-medium text-foreground">{t('module.lockedTitle')}</p>
+          <p className="text-sm mt-1">{t('module.lockedBody')}</p>
           <Link
             to={`/courses/${cId}`}
             className="mt-4 h-10 px-5 rounded-xl bg-gold text-chosen-blue font-bold text-sm flex items-center gap-2 hover:brightness-95 transition"
           >
-            الذهاب لصفحة الشراء
+            {t('module.goToPurchase')}
           </Link>
         </div>
       )}
@@ -302,9 +300,9 @@ export default function ModuleDetail() {
       {isError && !locked && (
         <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-border rounded-2xl">
           <Layers className="w-12 h-12 mb-4 opacity-30" />
-          <p className="font-medium">الوحدة غير موجودة</p>
+          <p className="font-medium">{t('module.notFound')}</p>
           <Link to={`/courses/${cId}`} className="mt-3 text-sm text-gold hover:underline">
-            العودة للكورس
+            {t('lecture.backToCourse')}
           </Link>
         </div>
       )}
@@ -337,19 +335,19 @@ export default function ModuleDetail() {
               {hasChildren && (
                 <span className="flex items-center gap-1.5 text-xs text-concrete-white/80 bg-white/10 px-3 py-1 rounded-full">
                   <Layers className="w-3.5 h-3.5 text-gold" />
-                  {module.children.length} درس
+                  {t('course.lessons', { count: module.children.length })}
                 </span>
               )}
               {module.lecture_count > 0 && (
                 <span className="flex items-center gap-1.5 text-xs text-concrete-white/80 bg-white/10 px-3 py-1 rounded-full">
                   <Video className="w-3.5 h-3.5 text-astral" />
-                  {module.lecture_count} فيديو
+                  {t('course.videos', { count: module.lecture_count })}
                 </span>
               )}
               {module.assessment_count > 0 && (
                 <span className="flex items-center gap-1.5 text-xs text-concrete-white/80 bg-white/10 px-3 py-1 rounded-full">
                   <ClipboardList className="w-3.5 h-3.5" />
-                  {module.assessment_count} تمرين
+                  {t('course.exercises', { count: module.assessment_count })}
                 </span>
               )}
             </div>
@@ -361,7 +359,7 @@ export default function ModuleDetail() {
             <>
               <div className="flex items-center gap-2 mb-3">
                 <div className="w-1 h-5 rounded-full bg-gold" />
-                <h2 className="text-base font-bold text-foreground">الدروس</h2>
+                <h2 className="text-base font-bold text-foreground">{t('module.lessons')}</h2>
               </div>
               <div className="space-y-3 mb-4">
                 {module.children.map((child) => (
@@ -377,7 +375,7 @@ export default function ModuleDetail() {
               {hasChildren && (
                 <div className="flex items-center gap-2 mb-3 mt-4">
                   <div className="w-1 h-5 rounded-full bg-astral" />
-                  <h2 className="text-base font-bold text-foreground">المحتوى المباشر</h2>
+                  <h2 className="text-base font-bold text-foreground">{t('module.direct')}</h2>
                 </div>
               )}
               <div className="rounded-2xl overflow-hidden border border-border shadow-sm divide-y divide-border/50">
@@ -392,7 +390,7 @@ export default function ModuleDetail() {
                     meta={
                       lec.duration
                         ? <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-md flex items-center gap-1">
-                            <Clock className="w-3 h-3" />{lec.duration} د
+                            <Clock className="w-3 h-3" />{t('common.minAbbr', { n: lec.duration })}
                           </span>
                         : undefined
                     }
@@ -408,8 +406,8 @@ export default function ModuleDetail() {
                     to={`/courses/${cId}/documents/${doc.id}`}
                     meta={
                       doc.file
-                        ? <span className="text-xs font-semibold text-gold bg-gold/10 px-2.5 py-0.5 rounded-md">عرض</span>
-                        : <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-md">غير متاح</span>
+                        ? <span className="text-xs font-semibold text-gold bg-gold/10 px-2.5 py-0.5 rounded-md">{t('module.view')}</span>
+                        : <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-md">{t('module.unavailable')}</span>
                     }
                   />
                 ))}
@@ -426,15 +424,15 @@ export default function ModuleDetail() {
                         <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${
                           ASSESSMENT_COLOR[asmnt.assessment_type] ?? 'bg-accent text-muted-foreground'
                         }`}>
-                          {ASSESSMENT_LABEL[asmnt.assessment_type] ?? asmnt.assessment_type}
+                          {t(`assessment.type.${asmnt.assessment_type}`, { defaultValue: asmnt.assessment_type })}
                         </span>
                         {asmnt.time_limit && (
                           <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-md flex items-center gap-1">
-                            <Clock className="w-3 h-3" />{asmnt.time_limit} د
+                            <Clock className="w-3 h-3" />{t('common.minAbbr', { n: asmnt.time_limit })}
                           </span>
                         )}
                         <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-md">
-                          {asmnt.question_count} سؤال
+                          {t('course.questions', { count: asmnt.question_count })}
                         </span>
                       </>
                     }
@@ -447,7 +445,7 @@ export default function ModuleDetail() {
           {!hasChildren && direct === 0 && (
             <div className="flex flex-col items-center justify-center py-16 text-muted-foreground border border-dashed border-border rounded-2xl">
               <BookOpen className="w-10 h-10 mb-3 opacity-40" />
-              <p className="text-sm">لا يوجد محتوى في هذه الوحدة بعد</p>
+              <p className="text-sm">{t('module.empty')}</p>
             </div>
           )}
         </>

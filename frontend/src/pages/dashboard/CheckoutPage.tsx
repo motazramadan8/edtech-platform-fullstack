@@ -9,11 +9,12 @@ import { useGetCartQuery, useCheckoutMutation } from '@/services/paymentsApi'
 import { formatPrice } from '@/lib/format'
 import type { Order } from '@/types/api'
 import { BRAND } from '@client/brand'
+import { useTranslation } from 'react-i18next'
 
 const PAYMENT_METHODS = [
-  { code: 'DUMMY_CARD', label: 'بطاقة بنكية', hint: 'فيزا / ماستركارد', icon: CreditCard },
-  { code: 'DUMMY_WALLET', label: 'محفظة إلكترونية', hint: 'فودافون كاش وغيرها', icon: Wallet },
-  { code: 'INSTAPAY', label: 'انستا باي', hint: 'InstaPay', icon: Smartphone },
+  { code: 'DUMMY_CARD', icon: CreditCard },
+  { code: 'DUMMY_WALLET', icon: Wallet },
+  { code: 'INSTAPAY', icon: Smartphone },
 ] as const
 
 // ── Dummy card form (cosmetic — never sent to the server) ────────────────────
@@ -22,6 +23,7 @@ function DummyCardForm() {
   const [number, setNumber] = useState('')
   const [name, setName] = useState('')
   const [expiry, setExpiry] = useState('')
+  const { t } = useTranslation()
   const [cvv, setCvv] = useState('')
 
   const inputCls =
@@ -30,7 +32,7 @@ function DummyCardForm() {
   return (
     <div className="mt-4 space-y-3 border-t border-border pt-4">
       <div>
-        <label className="text-xs font-medium text-muted-foreground mb-1 block">رقم البطاقة</label>
+        <label className="text-xs font-medium text-muted-foreground mb-1 block">{t('checkout.card.number')}</label>
         <input
           value={number}
           onChange={(e) =>
@@ -45,7 +47,7 @@ function DummyCardForm() {
         />
       </div>
       <div>
-        <label className="text-xs font-medium text-muted-foreground mb-1 block">الاسم على البطاقة</label>
+        <label className="text-xs font-medium text-muted-foreground mb-1 block">{t('checkout.card.name')}</label>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -55,7 +57,7 @@ function DummyCardForm() {
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="text-xs font-medium text-muted-foreground mb-1 block">تاريخ الانتهاء</label>
+          <label className="text-xs font-medium text-muted-foreground mb-1 block">{t('checkout.card.expiry')}</label>
           <input
             value={expiry}
             onChange={(e) => {
@@ -80,7 +82,7 @@ function DummyCardForm() {
       </div>
       <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
         <ShieldCheck className="w-3.5 h-3.5 text-astral" />
-        بيئة تجريبية — لا تُدخل بيانات بطاقة حقيقية ولن يتم خصم أي مبالغ.
+        {t('checkout.sandbox')}
       </p>
     </div>
   )
@@ -89,18 +91,19 @@ function DummyCardForm() {
 // ── Confirmation view (after placing the order) ──────────────────────────────
 
 function OrderPlaced({ order }: { order: Order }) {
+  const { t } = useTranslation()
   return (
     <div className="max-w-lg mx-auto text-center py-10">
       <div className="w-16 h-16 rounded-full bg-emerald-500/10 flex items-center justify-center mx-auto mb-5">
         <CheckCircle2 className="w-9 h-9 text-emerald-500" />
       </div>
-      <h1 className="text-xl font-bold text-foreground mb-2">تم استلام طلبك بنجاح!</h1>
+      <h1 className="text-xl font-bold text-foreground mb-2">{t('checkout.placed.title')}</h1>
       <p className="text-sm text-muted-foreground leading-relaxed mb-6">
-        رقم الطلب <span className="font-bold text-foreground tabular-nums" dir="ltr">#{order.reference}</span>.
-        سيقوم فريق {BRAND.copy.teamName} بمراجعة طلبك وتفعيل ترخيص الوصول للكورسات قريباً.
+        {t('checkout.placed.orderNo')} <span className="font-bold text-foreground tabular-nums" dir="ltr">#{order.reference}</span>.
+        {t('checkout.placed.body', { team: BRAND.copy.teamName })}
       </p>
 
-      <div className="rounded-2xl border border-border bg-card p-5 text-right mb-6">
+      <div className="rounded-2xl border border-border bg-card p-5 text-start mb-6">
         <div className="flex items-center gap-2 text-amber-600 dark:text-amber-500 mb-3">
           <Clock className="w-4 h-4" />
           <span className="text-sm font-bold">{order.status_display}</span>
@@ -114,7 +117,7 @@ function OrderPlaced({ order }: { order: Order }) {
           ))}
         </div>
         <div className="flex items-center justify-between border-t border-border pt-3 mt-3">
-          <span className="font-bold text-foreground">الإجمالي</span>
+          <span className="font-bold text-foreground">{t('cart.total')}</span>
           <span className="font-black text-gold tabular-nums">{formatPrice(order.total_amount)}</span>
         </div>
       </div>
@@ -124,13 +127,13 @@ function OrderPlaced({ order }: { order: Order }) {
           to="/orders"
           className="h-11 px-6 rounded-xl bg-chosen-blue text-concrete-white font-bold text-sm hover:bg-atlantic transition flex items-center justify-center gap-2"
         >
-          طلباتي
+          {t('orders.title')}
         </Link>
         <Link
           to="/courses"
           className="h-11 px-6 rounded-xl border border-border text-foreground font-medium text-sm hover:bg-accent transition flex items-center justify-center gap-2"
         >
-          متابعة التصفح
+          {t('cart.continue')}
         </Link>
       </div>
     </div>
@@ -140,6 +143,7 @@ function OrderPlaced({ order }: { order: Order }) {
 // ── Page ─────────────────────────────────────────────────────────────────────
 
 export default function CheckoutPage() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const { data: cart, isLoading } = useGetCartQuery()
   const [checkout, { isLoading: placing }] = useCheckoutMutation()
@@ -157,7 +161,7 @@ export default function CheckoutPage() {
       setPlacedOrder(order)
     } catch (e) {
       const detail = (e as { data?: { detail?: string } })?.data?.detail
-      setError(detail || 'تعذّر إتمام الطلب. حاول مرة أخرى.')
+      setError(detail || t('checkout.failed'))
     }
   }
 
@@ -173,11 +177,11 @@ export default function CheckoutPage() {
     <DashboardLayout>
       <nav className="flex items-center gap-2 text-sm text-muted-foreground mb-5">
         <Link to="/cart" className="hover:text-gold transition-colors flex items-center gap-1">
-          <ArrowRight className="w-4 h-4" />
-          السلة
+          <ArrowRight className="w-4 h-4 ltr:rotate-180" />
+          {t('checkout.cart')}
         </Link>
         <span className="opacity-40">/</span>
-        <span className="text-foreground font-medium">إتمام الشراء</span>
+        <span className="text-foreground font-medium">{t('cart.checkout')}</span>
       </nav>
 
       {isLoading && (
@@ -190,9 +194,9 @@ export default function CheckoutPage() {
       {!isLoading && items.length === 0 && (
         <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-border rounded-2xl">
           <ShoppingCart className="w-12 h-12 mb-4 opacity-30" />
-          <p className="font-medium">لا توجد كورسات في سلتك</p>
+          <p className="font-medium">{t('checkout.noCourses')}</p>
           <Link to="/courses" className="mt-3 text-sm text-gold hover:underline cursor-pointer">
-            تصفّح الكورسات
+            {t('orders.browse')}
           </Link>
         </div>
       )}
@@ -201,9 +205,11 @@ export default function CheckoutPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Payment methods */}
           <div className="lg:col-span-2">
-            <h2 className="font-bold text-foreground mb-4">طريقة الدفع</h2>
+            <h2 className="font-bold text-foreground mb-4">{t('checkout.method')}</h2>
             <div className="space-y-3">
-              {PAYMENT_METHODS.map(({ code, label, hint, icon: Icon }) => {
+              {PAYMENT_METHODS.map(({ code, icon: Icon }) => {
+                const label = t(`checkout.methods.${code}.label`)
+                const hint = t(`checkout.methods.${code}.hint`)
                 const active = method === code
                 return (
                   <label
@@ -250,7 +256,7 @@ export default function CheckoutPage() {
 
           {/* Summary + pay */}
           <div className="lg:sticky lg:top-6 h-fit rounded-2xl border border-border bg-card p-6">
-            <h2 className="font-bold text-foreground mb-4">ملخص الطلب</h2>
+            <h2 className="font-bold text-foreground mb-4">{t('cart.summary')}</h2>
             <div className="space-y-2 mb-3">
               {items.map((it) => (
                 <div key={it.id} className="flex items-center justify-between text-sm">
@@ -262,7 +268,7 @@ export default function CheckoutPage() {
               ))}
             </div>
             <div className="flex items-center justify-between border-t border-border pt-3">
-              <span className="font-bold text-foreground">الإجمالي</span>
+              <span className="font-bold text-foreground">{t('cart.total')}</span>
               <span className="text-xl font-black text-gold tabular-nums">{formatPrice(cart?.total)}</span>
             </div>
 
@@ -280,12 +286,12 @@ export default function CheckoutPage() {
               ) : (
                 <>
                   <ShieldCheck className="w-4 h-4" />
-                  تأكيد ودفع {formatPrice(cart?.total)}
+                  {t('checkout.confirm', { amount: formatPrice(cart?.total) })}
                 </>
               )}
             </button>
             <p className="text-[11px] text-muted-foreground text-center mt-3 leading-relaxed">
-              بالضغط على "تأكيد ودفع" فإنك توافق على شروط الاستخدام. سيتم تفعيل الكورسات بعد مراجعة الطلب.
+              {t('checkout.terms')}
             </p>
           </div>
         </div>
