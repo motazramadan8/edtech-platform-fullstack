@@ -1,9 +1,11 @@
 import Crosshair from '../reactbits/Crosshair/Crosshair';
 import { useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 export default function TargetSection() {
   const sectionRef = useRef<HTMLElement>(null);
   const [isAiming, setIsAiming] = useState(false);
+  const { t } = useTranslation();
 
   return (
     <section
@@ -15,7 +17,7 @@ export default function TargetSection() {
 
       {/* Full-width horizontal line */}
       <div
-        className="absolute left-0 right-0 h-px pointer-events-none transition-all duration-500"
+        className="absolute end-0 start-0 h-px pointer-events-none transition-all duration-500"
         style={{
           top: '50%',
           background: isAiming
@@ -56,7 +58,7 @@ export default function TargetSection() {
         {/* Badge — centered above the number */}
         <div className="section-badge mb-8 pointer-events-none">
           <span>🎯</span>
-          <span>{isAiming ? 'صوّبت صح!' : 'الهدف الأسمى'}</span>
+          <span>{isAiming ? t('landing.target.aimed') : t('landing.target.badge')}</span>
         </div>
 
         {/* Interactive 60/60 target — standalone, centered */}
@@ -127,16 +129,16 @@ export default function TargetSection() {
 
         <h2 className="text-xl sm:text-3xl font-bold mb-3 pointer-events-none transition-all duration-300"
           style={{ color: 'var(--lp-text-h)' }}>
-          {isAiming ? 'هدف محدد — نجاح مضمون' : 'في الإنجليزي — لا أقل من ذلك'}
+          {isAiming ? t('landing.target.headingAiming') : t('landing.target.heading')}
         </h2>
         <p className="text-base max-w-lg mx-auto pointer-events-none" style={{ color: 'var(--lp-text-body)' }}>
           {isAiming
-            ? 'حرّك الماوس فوق العلامة لترى كيف يوصّلك Captain English للهدف'
-            : 'Captain English مصمم خصيصاً ليوصلك لأعلى درجة في الثانوية العامة'}
+            ? t('landing.target.bodyAiming')
+            : t('landing.target.body')}
         </p>
 
         <p className="text-xs mt-6 pointer-events-none animate-pulse" style={{ color: 'var(--lp-text-muted)' }}>
-          ← مرّر الماوس فوق الأرقام
+          {t('landing.target.hint')}
         </p>
       </div>
     </section>

@@ -7,6 +7,9 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
+# ffmpeg/ffprobe: video metadata + encrypted HLS transcoding (same as the prod image).
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+
 # Copy only requirements first to leverage Docker layer caching.
 # psycopg2-binary and pillow ship manylinux wheels, so no apt build deps are needed.
 COPY backend/requirements.txt .

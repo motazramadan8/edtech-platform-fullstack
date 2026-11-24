@@ -1,4 +1,5 @@
 import GlobeCanvas from './GlobeCanvas';
+import { useTranslation } from 'react-i18next';
 
 // const ukPillars = [
 //   {
@@ -91,6 +92,7 @@ function BigBenSVG({ className }: { className?: string }) {
 }
 
 export default function GlobeSection({ isDark }: { isDark: boolean }) {
+  const { t } = useTranslation();
   return (
     <section
       id="globe"
@@ -100,7 +102,7 @@ export default function GlobeSection({ isDark }: { isDark: boolean }) {
       {/* Subtle Union Jack watermark */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-[0.018]">
         {/* Horizontal bar */}
-        <div className="absolute top-1/2 left-0 right-0 h-[30%] -translate-y-1/2" style={{ background: "rgba(152,184,212,1)" }} />
+        <div className="absolute top-1/2 end-0 start-0 h-[30%] -translate-y-1/2" style={{ background: "rgba(152,184,212,1)" }} />
         {/* Vertical bar */}
         <div className="absolute top-0 bottom-0 left-1/2 w-[12%] -translate-x-1/2" style={{ background: "rgba(152,184,212,1)" }} />
         {/* Diagonal lines */}
@@ -111,7 +113,7 @@ export default function GlobeSection({ isDark }: { isDark: boolean }) {
 
       {/* Top silver accent */}
       <div
-        className="absolute top-0 left-0 right-0 h-px"
+        className="absolute top-0 end-0 start-0 h-px"
         style={{ background: 'linear-gradient(90deg, transparent 10%, rgba(152,184,212,0.35) 50%, transparent 90%)' }}
       />
 
@@ -148,7 +150,7 @@ export default function GlobeSection({ isDark }: { isDark: boolean }) {
 
               {/* London marker label */}
               <div
-                className="absolute top-[18%] left-[28%] flex items-center gap-1.5 pointer-events-none"
+                className="absolute top-[18%] end-[28%] flex items-center gap-1.5 pointer-events-none"
               >
                 <div className="w-1.5 h-1.5 rounded-full bg-[#cce4f8] shadow-lg" style={{ boxShadow: "0 0 6px rgba(204,228,248,0.8)" }} />
                 <span className="text-[10px] font-bold text-[#cce4f8]/70 tracking-wide">LONDON</span>
@@ -166,7 +168,7 @@ export default function GlobeSection({ isDark }: { isDark: boolean }) {
                   <line x1="2" y1="12" x2="22" y2="12"/>
                   <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
                 </svg>
-                <span>الإنجليزية البريطانية الأصيلة</span>
+                <span>{t('landing.globe.badge')}</span>
               </div>
             </div>
 
@@ -174,13 +176,13 @@ export default function GlobeSection({ isDark }: { isDark: boolean }) {
               className="font-black mb-6 leading-[1.05] tracking-tight"
               style={{ fontSize: "clamp(2rem, 5vw, 3.5rem)", color: 'var(--lp-text-h)' }}
             >
-              اللغة من مصدرها
+              {t('landing.globe.heading')}
               <br />
-              <span className="text-gold font-display">لندن • المملكة المتحدة</span>
+              <span className="text-gold font-display">{t('landing.globe.place')}</span>
             </h2>
 
             <p className="leading-relaxed mb-10 max-w-md" style={{ fontSize: "1rem", color: 'var(--lp-text-body)' }}>
-              المنهج المصري مبني على اللغة الإنجليزية البريطانية الرسمية. نغطي كل ما تحتاجه من نطق أوكسفورد لمعايير GCSE — من القاهرة إلى لندن، بخط واحد.
+              {t('landing.globe.body')}
             </p>
 
             {/* UK pillars grid */}
@@ -234,7 +236,7 @@ export default function GlobeSection({ isDark }: { isDark: boolean }) {
 
       {/* Big Ben silhouette — right edge decoration */}
       <div
-        className="absolute bottom-0 left-6 pointer-events-none hidden lg:block"
+        className="absolute bottom-0 end-6 pointer-events-none hidden lg:block"
         style={{ color: "var(--lp-divider)", height: "260px", width: "80px", opacity: 0.3 }}
       >
         <BigBenSVG className="w-full h-full" />
@@ -242,7 +244,7 @@ export default function GlobeSection({ isDark }: { isDark: boolean }) {
 
       {/* Bottom silver accent */}
       <div
-        className="absolute bottom-0 left-0 right-0 h-px"
+        className="absolute bottom-0 end-0 start-0 h-px"
         style={{ background: 'linear-gradient(90deg, transparent 10%, rgba(152,184,212,0.25) 50%, transparent 90%)' }}
       />
     </section>

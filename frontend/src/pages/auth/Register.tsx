@@ -14,10 +14,13 @@ import { IntlPersonalStep } from '@/components/auth/steps/IntlPersonalStep'
 import { AdultPersonalStep } from '@/components/auth/steps/AdultPersonalStep'
 import { AdultLearningStep } from '@/components/auth/steps/AdultLearningStep'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { LanguageToggle } from '@/components/LanguageToggle'
 import { useRegisterForm } from '@/hooks/useRegisterForm'
 import { RegisterErrorsContext } from '@/lib/registerErrorsContext'
+import { useTranslation } from 'react-i18next'
 
 export default function SignUpPage() {
+  const { t } = useTranslation()
   const {
     step,
     form,
@@ -81,12 +84,12 @@ export default function SignUpPage() {
   return (
     <div
       className="gold-adaptive min-h-screen bg-background grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
-      dir="rtl"
     >
-      <div className="absolute top-1/3 right-1/4 w-[500px] h-[500px] rounded-full bg-astral/5 blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-1/4 left-1/3 w-80 h-80 rounded-full bg-gold/5 blur-[100px] pointer-events-none" />
+      <div className="absolute top-1/3 start-1/4 w-[500px] h-[500px] rounded-full bg-astral/5 blur-[140px] pointer-events-none" />
+      <div className="absolute bottom-1/4 end-1/3 w-80 h-80 rounded-full bg-gold/5 blur-[100px] pointer-events-none" />
 
-      <div className="absolute top-4 left-4 z-20">
+      <div className="absolute top-4 end-4 z-20 flex gap-2">
+        <LanguageToggle />
         <ThemeToggle />
       </div>
 
@@ -132,7 +135,7 @@ export default function SignUpPage() {
                   disabled={isSubmitting}
                   className="flex-1 h-auto py-3 rounded-xl text-sm"
                 >
-                  → السابق
+                  {t('register.prev')}
                 </Button>
                 {isLastStep ? (
                   <Button
@@ -143,10 +146,10 @@ export default function SignUpPage() {
                     {isSubmitting ? (
                       <span className="flex items-center justify-center gap-2">
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        جارٍ إنشاء الحساب...
+                        {t('register.submitting')}
                       </span>
                     ) : (
-                      'إنشاء الحساب ✓'
+                      t('register.submit')
                     )}
                   </Button>
                 ) : (
@@ -156,7 +159,7 @@ export default function SignUpPage() {
                     disabled={choicesLoading}
                     className="flex-1 h-auto py-3 rounded-xl text-sm"
                   >
-                    التالي ←
+                    {t('register.next')}
                   </Button>
                 )}
               </div>
@@ -165,14 +168,14 @@ export default function SignUpPage() {
         </div>
 
         <p className="text-center text-sm text-maya/55 mt-6">
-          لديك حساب بالفعل؟{' '}
+          {t('register.haveAccount')}{' '}
           <Link to="/login" className="text-gold-light hover:text-gold font-bold transition-colors">
-            تسجيل الدخول
+            {t('auth.login.submit')}
           </Link>
         </p>
         <p className="text-center text-xs text-maya/30 mt-3">
           <Link to="/" className="hover:text-maya/60 transition-colors">
-            ← العودة للصفحة الرئيسية
+            {t('auth.backToHome')}
           </Link>
         </p>
       </div>

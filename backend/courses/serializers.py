@@ -96,8 +96,12 @@ class LectureSerializer(serializers.ModelSerializer):
     def _content_allowed(self):
         return self.context.get('include_content', True)
 
+    def _streaming(self, obj):
+        return obj.video_source == 'UPLOAD' and obj.hls_status == 'READY' and bool(obj.hls_dir)
+
     def get_video_file(self, obj):
-        if not self._content_allowed() or obj.video_source != 'UPLOAD':
+        # Once the encrypted stream exists the original file is never handed out (no download link).
+        if not self._content_allowed() or obj.video_source != 'UPLOAD' or self._streaming(obj):
             return None
         return video_url(obj.video_file, _request(self.context))
 
@@ -110,8 +114,15 @@ class LectureSerializer(serializers.ModelSerializer):
         if not self._content_allowed():
             return {'source': obj.video_source, 'provider': obj.video_provider, 'external_id': '', 'url': None}
         url = self.get_video_file(obj) if obj.video_source == 'UPLOAD' else (obj.video_url or None)
+        hls_url = None
+        if self._streaming(obj) and self.context.get('course_id'):
+            from .hls import playback_url
+            hls_url = playback_url(obj, _request(self.context), self.context['course_id'])
         return {'source': obj.video_source, 'provider': obj.video_provider,
-                'external_id': obj.external_video_id if obj.video_source == 'EXTERNAL' else '', 'url': url}
+                'external_id': obj.external_video_id if obj.video_source == 'EXTERNAL' else '', 'url': url,
+                'hls': hls_url, 'qualities': sorted(obj.hls_renditions or []) if hls_url else [],
+                # PROCESSING while the stream is being prepared (the original plays meanwhile)
+                'stream_status': obj.hls_status if obj.video_source == 'UPLOAD' else 'NONE'}
 
     def get_thumbnail(self, obj):
         return public_url(obj.thumbnail, _request(self.context))

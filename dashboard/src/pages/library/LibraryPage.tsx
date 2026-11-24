@@ -18,6 +18,7 @@ import { baseApi } from "@/services/baseApi";
 import { useDispatch } from "react-redux";
 import { Pager } from "@/components/lib/Pagination";
 import { usePermissions } from "@/lib/permissions";
+import { t } from "@/i18n";
 
 const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
 const DOC_ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp3,.m4a";
@@ -25,8 +26,8 @@ const IMAGE_ACCEPT = "image/jpeg,image/png,image/webp,image/gif";
 const KIND_NOUN: Record<Kind, string> = { module: "module", lecture: "lecture", document: "document", assessment: "assessment" };
 
 const TABS: { kind: Kind; label: string }[] = [
-  { kind: "module", label: "Modules" }, { kind: "lecture", label: "Lectures" },
-  { kind: "document", label: "Documents" }, { kind: "assessment", label: "Assessments" },
+  { kind: "module", label: t("library.modules") }, { kind: "lecture", label: t("library.lectures") },
+  { kind: "document", label: t("library.documents") }, { kind: "assessment", label: t("library.assessments") },
 ];
 
 /** Django model behind each library kind (for permission codenames). */
@@ -34,8 +35,8 @@ const KIND_MODEL: Record<Kind, string> = { module: "coursemodule", lecture: "lec
 
 export function LibraryPage() {
   const { can } = usePermissions();
-  const tabs = TABS.filter((t) => can(`courses.view_${KIND_MODEL[t.kind]}`));
-  const [kind, setKind] = useState<Kind>(() => (tabs.find((t) => t.kind === "lecture") ?? tabs[0])?.kind ?? "lecture");
+  const tabs = TABS.filter((tab) => can(`courses.view_${KIND_MODEL[tab.kind]}`));
+  const [kind, setKind] = useState<Kind>(() => (tabs.find((tab) => tab.kind === "lecture") ?? tabs[0])?.kind ?? "lecture");
   const perm = (action: "add" | "change" | "delete") => can(`courses.${action}_${KIND_MODEL[kind]}`);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -56,8 +57,8 @@ export function LibraryPage() {
     const used = courses.length + modules.length > 0;
     const usage = (
       <div style={{ display: "grid", gap: 8 }}>
-        <UsageList label="Used in courses" items={courses} />
-        <UsageList label="Used inside modules" items={modules} />
+        <UsageList label={t("library.usedInCourses")} items={courses} />
+        <UsageList label={t("library.usedInsideModules")} items={modules} />
       </div>
     );
     const ok = await confirm(used ? {
@@ -66,8 +67,8 @@ export function LibraryPage() {
       blockedReason: `Remove this ${KIND_NOUN[kind]} from the places above first, or deactivate it to hide it everywhere.`,
     } : {
       title: `Delete “${item.title}” permanently?`,
-      message: `It isn't used in any course or module. This can't be undone.`,
-      confirmLabel: "Delete",
+      message: t("library.itIsnTUsedIn"),
+      confirmLabel: t("library.delete"),
       tone: "danger",
     });
     if (!ok) return;
@@ -80,42 +81,42 @@ export function LibraryPage() {
 
   return (
     <div>
-      <TopBar title="Content library" subtitle="Create once, reuse in many courses. Edits apply everywhere." />
+      <TopBar title={t("library.contentLibrary")} subtitle={t("library.createOnceReuseInMany")} />
       <div style={{ padding: 28 }}>
         <div style={{ display: "flex", gap: 6, marginBottom: 16, flexWrap: "wrap" }}>
-          {tabs.map((t) => (
-            <button key={t.kind} className={t.kind === kind ? "btn-primary" : "btn-secondary"} onClick={() => { setKind(t.kind); setPage(1); }}>{t.label}</button>
+          {tabs.map((tab) => (
+            <button key={tab.kind} className={tab.kind === kind ? "btn-primary" : "btn-secondary"} onClick={() => { setKind(tab.kind); setPage(1); }}>{tab.label}</button>
           ))}
-          <Link to="/question-bank" className="btn-secondary">Question bank</Link>
+          <Link to="/question-bank" className="btn-secondary">{t("library.questionBank")}</Link>
         </div>
         <ErrorBox message={error} />
         <Panel
           actions={<>
-            <input className="ce-input" style={{ width: 240 }} placeholder="Search…" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-            {perm("add") && <button className="btn-primary" onClick={() => setEditing("new")}><Plus size={13} /> New</button>}
+            <input className="ce-input" style={{ width: 240 }} placeholder={t("library.search")} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+            {perm("add") && <button className="btn-primary" onClick={() => setEditing("new")}><Plus size={13} /> {t("library.new")}</button>}
           </>}
         >
-          {isLoading && <Empty>Loading…</Empty>}
-          {isError && <ErrorBox message="Could not load the library (check your permissions)." />}
-          {data?.results.length === 0 && <Empty>Nothing here yet.</Empty>}
+          {isLoading && <Empty>{t("library.loading")}</Empty>}
+          {isError && <ErrorBox message={t("library.couldNotLoadTheLibrary")} />}
+          {data?.results.length === 0 && <Empty>{t("library.nothingHereYet")}</Empty>}
           {data?.results.map((item) => (
             <div key={item.id} className="ce-row" style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 6px" }}>
               <span style={{ flex: 1, fontSize: 13, color: item.is_active ? "var(--text-100)" : "var(--text-500)" }}>
                 {kind === "assessment" ? <Link to={`/assessments/${item.id}`} style={{ color: "inherit" }}>{item.title}</Link> : item.title}
-                {!item.is_active && <span className="badge badge-dim" style={{ marginInlineStart: 8 }}>inactive</span>}
+                {!item.is_active && <span className="badge badge-dim" style={{ marginInlineStart: 8 }}>{t("library.inactive")}</span>}
               </span>
               {kind === "lecture" && <span className="badge badge-blue">{(item as LibraryLecture).video_source}{(item as LibraryLecture).video_provider ? ` · ${(item as LibraryLecture).video_provider}` : ""}</span>}
-              {kind === "assessment" && <span className="badge badge-gold">{(item as { total_marks: string }).total_marks} marks</span>}
-              <span className="badge badge-dim">used in {item.usage_count}</span>
+              {kind === "assessment" && <span className="badge badge-gold">{(item as { total_marks: string }).total_marks} {t("library.marks")}</span>}
+              <span className="badge badge-dim">{t("library.usedIn")}{" "}{item.usage_count}</span>
               {perm("change") && <button className="btn-secondary" disabled={!item.can_edit} title={item.can_edit ? "Edit" : "Only the author or a content manager can edit"} onClick={() => setEditing(item)}><Pencil size={12} /></button>}
-              {perm("add") && <button className="btn-secondary" title="Duplicate (independent copy)" aria-label="Duplicate" onClick={async () => {
-                if (await confirm({ title: `Duplicate “${item.title}”?`, message: "An independent copy is added to the library. The original is not changed.", confirmLabel: "Duplicate" }))
+              {perm("add") && <button className="btn-secondary" title={t("library.duplicateIndependentCopy")} aria-label={t("library.duplicate")} onClick={async () => {
+                if (await confirm({ title: `Duplicate “${item.title}”?`, message: t("library.anIndependentCopyIsAdded"), confirmLabel: t("library.duplicate") }))
                   dup({ kind, id: item.id }).unwrap().catch((e) => setError(apiErrorMessage(e)));
               }}><Copy size={12} /></button>}
-              {perm("delete") && <button className="btn-danger" disabled={!item.can_edit} onClick={() => onDelete(item)} aria-label="Delete"><Trash2 size={12} /></button>}
+              {perm("delete") && <button className="btn-danger" disabled={!item.can_edit} onClick={() => onDelete(item)} aria-label={t("library.delete")}><Trash2 size={12} /></button>}
             </div>
           ))}
-          {data && <Pager page={page} total={data.count} onChange={setPage} label="items" />}
+          {data && <Pager page={page} total={data.count} onChange={setPage} label={t("library.items")} />}
         </Panel>
       </div>
       {editing && <EditDialog kind={kind} item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
@@ -159,7 +160,7 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
       if (timeLimit) fd.append("time_limit", timeLimit);
     }
     if (kind === "lecture" && source === "UPLOAD" && !file && !lecture?.video_file_url) {
-      setError("Drop a video file to upload."); return;
+      setError(t("library.dropAVideoFileTo")); return;
     }
     try {
       if (file || thumb) {
@@ -179,57 +180,57 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
     <Modal title={item ? `Edit ${kind}` : `New ${kind}`} onClose={onClose}>
       {item && item.usage_count > 1 && (
         <p style={{ fontSize: 12, color: "#FCD34D", marginBottom: 12 }}>
-          Shared content: changes apply immediately in all {item.usage_count} places where it is used.
+          {t("library.sharedContentChangesApplyImmediately")}{" "}{item.usage_count} {t("library.placesWhereItIsUsed")}
         </p>
       )}
       <ErrorBox message={error} />
       <div style={{ display: "grid", gap: 12 }}>
-        <Field label="Title"><input className="ce-input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
-        <Field label="Description"><textarea className="ce-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+        <Field label={t("library.title")}><input className="ce-input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        <Field label={t("library.description")}><textarea className="ce-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
         {kind === "lecture" && (
           <>
-            <Field label="Video source">
+            <Field label={t("library.videoSource")}>
               <select className="ce-input" value={source} onChange={(e) => setSource(e.target.value as typeof source)}>
-                <option value="NONE">No video</option><option value="EXTERNAL">External URL</option><option value="UPLOAD">Uploaded file</option>
+                <option value="NONE">{t("library.noVideo")}</option><option value="EXTERNAL">{t("library.externalUrl")}</option><option value="UPLOAD">{t("library.uploadedFile")}</option>
               </select>
             </Field>
-            {source === "EXTERNAL" && <Field label="Video URL"><input className="ce-input" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} /></Field>}
+            {source === "EXTERNAL" && <Field label={t("library.videoUrl")}><input className="ce-input" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} /></Field>}
             {source === "UPLOAD" && (
               <Field label={lecture?.video_file_url ? "Replace video file (optional)" : "Video file"} group>
                 <Dropzone file={file} onFile={setFile} accept={VIDEO_ACCEPT} maxSizeMb={2048} progress={progress} disabled={busy}
-                  label="Drag & drop the lecture video here" hint="MP4, MOV or WEBM · up to 2 GB"
+                  label={t("library.dragDropTheLectureVideo")} hint={t("library.mp4MovOrWebmUp")}
                   currentName={lecture?.video_file_url ? "an uploaded video is attached" : null} />
               </Field>
             )}
-            <Field label="Thumbnail (optional)" group>
+            <Field label={t("library.thumbnailOptional")} group>
               <Dropzone file={thumb} onFile={setThumb} accept={IMAGE_ACCEPT} maxSizeMb={8} disabled={busy}
-                label="Drag & drop a cover image here" hint="JPG, PNG, WEBP or GIF · up to 8 MB · shown on the lecture card"
+                label={t("library.dragDropACoverImage")} hint={t("library.jpgPngWebpOrGif")}
                 currentName={(lecture as { thumbnail_url?: string | null } | null)?.thumbnail_url ? "a thumbnail is set" : null} />
             </Field>
-            {lecture?.metadata_status === "PENDING" && <p style={{ fontSize: 12, color: "var(--text-500)" }}>Video metadata is being extracted in the background.</p>}
+            {lecture?.metadata_status === "PENDING" && <p style={{ fontSize: 12, color: "var(--text-500)" }}>{t("library.videoMetadataIsBeingExtracted")}</p>}
           </>
         )}
         {kind === "document" && (
           <Field label={item ? "Replace file (optional)" : "File"} group>
             <Dropzone file={file} onFile={setFile} accept={DOC_ACCEPT} maxSizeMb={50} progress={progress} disabled={busy}
-              label="Drag & drop the document here" hint="PDF, Word, Excel, PowerPoint, image or audio · up to 50 MB" />
+              label={t("library.dragDropTheDocumentHere")} hint={t("library.pdfWordExcelPowerpointImage")} />
           </Field>
         )}
         {kind === "module" && (
-          <Field label="Thumbnail (optional)" group>
+          <Field label={t("library.thumbnailOptional")} group>
             <Dropzone file={file} onFile={setFile} accept={IMAGE_ACCEPT} maxSizeMb={8} progress={progress} disabled={busy}
-              label="Drag & drop an image here" hint="JPG, PNG, WEBP or GIF · up to 8 MB" />
+              label={t("library.dragDropAnImageHere")} hint={t("library.jpgPngWebpOrGif2")} />
           </Field>
         )}
         {kind === "assessment" && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-            <Field label="Type"><select className="ce-input" value={assessmentType} onChange={(e) => setAssessmentType(e.target.value)}><option value="QUIZ">Quiz</option><option value="EXAM">Exam</option></select></Field>
-            <Field label="Time limit (min)"><input className="ce-input" type="number" min={1} value={timeLimit} onChange={(e) => setTimeLimit(e.target.value)} /></Field>
-            <Field label="Show answers"><select className="ce-input" value={reveal} onChange={(e) => setReveal(e.target.value)}><option value="AFTER_SUBMIT">After submit</option><option value="NEVER">Never</option></select></Field>
+            <Field label={t("library.type")}><select className="ce-input" value={assessmentType} onChange={(e) => setAssessmentType(e.target.value)}><option value="QUIZ">{t("library.quiz")}</option><option value="EXAM">{t("library.exam")}</option></select></Field>
+            <Field label={t("library.timeLimitMin")}><input className="ce-input" type="number" min={1} value={timeLimit} onChange={(e) => setTimeLimit(e.target.value)} /></Field>
+            <Field label={t("library.showAnswers")}><select className="ce-input" value={reveal} onChange={(e) => setReveal(e.target.value)}><option value="AFTER_SUBMIT">{t("library.afterSubmit")}</option><option value="NEVER">{t("library.never")}</option></select></Field>
           </div>
         )}
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
-          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active (visible to students where placed)
+          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> {t("library.activeVisibleToStudentsWhere")}
         </label>
         <div><button className="btn-primary" disabled={busy} onClick={save}>{progress !== null ? `Uploading… ${progress}%` : busy ? "Saving…" : "Save"}</button></div>
       </div>

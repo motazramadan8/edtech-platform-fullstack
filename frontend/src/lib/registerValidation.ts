@@ -7,6 +7,7 @@
  */
 import type { RegisterFormData, EducationType } from '@/types/register'
 import type { ChoiceItem } from '@/types/api'
+import i18n from '@/i18n'
 
 export type FormKey = keyof RegisterFormData
 export type FieldErrors = Partial<Record<FormKey, string>>
@@ -37,11 +38,11 @@ const EGYPT_MOBILE_RE = /^01[0125][0-9]{8}$/
 
 export function phoneError(value: string, label: string, required = true): string | undefined {
   const phone = normalizePhone(value)
-  if (!phone) return required ? `يرجى إدخال ${label}` : undefined
-  if (!/^[0-9]+$/.test(phone)) return `${label} يجب أن يحتوي على أرقام فقط`
-  if (!phone.startsWith('01')) return `${label} يجب أن يبدأ بـ 01`
-  if (phone.length !== 11) return `${label} يجب أن يتكون من 11 رقمًا (أدخلت ${phone.length})`
-  if (!EGYPT_MOBILE_RE.test(phone)) return `${label} غير صحيح — يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015`
+  if (!phone) return required ? i18n.t('validation.enter', { label }) : undefined
+  if (!/^[0-9]+$/.test(phone)) return i18n.t('validation.phoneDigits', { label })
+  if (!phone.startsWith('01')) return i18n.t('validation.phoneStart', { label })
+  if (phone.length !== 11) return i18n.t('validation.phoneLength', { label, count: phone.length })
+  if (!EGYPT_MOBILE_RE.test(phone)) return i18n.t('validation.phonePrefix', { label })
   return undefined
 }
 
@@ -71,12 +72,10 @@ export interface DocRequirement {
   label: string
 }
 
-export const DOC_LABELS: Record<DocKey, string> = {
-  birthCertificate: 'شهادة الميلاد',
-  nationalIdCard: 'بطاقة الرقم القومي',
-  passportCopy: 'صورة جواز السفر',
-  residencePermit: 'تصريح الإقامة',
-  originalNationalityDoc: 'وثيقة الجنسية الأصلية',
+const DOC_KEYS: DocKey[] = ['birthCertificate', 'nationalIdCard', 'passportCopy', 'residencePermit', 'originalNationalityDoc']
+
+export function docLabel(field: DocKey): string {
+  return i18n.t(`register.docs.${field}`)
 }
 
 /**
@@ -84,10 +83,10 @@ export const DOC_LABELS: Record<DocKey, string> = {
  * `isLocal === null` means no nationality chosen yet.
  */
 export function requiredDocuments(track: Track, isLocal: boolean | null): DocRequirement[] {
-  const doc = (field: DocKey, label = DOC_LABELS[field]) => ({ field, label })
+  const doc = (field: DocKey, label = docLabel(field)) => ({ field, label })
   if (track === 'adult') return []
   if (track === 'international') {
-    return [doc('birthCertificate'), doc('nationalIdCard', 'بطاقة الرقم القومي / وثيقة هوية')]
+    return [doc('birthCertificate'), doc('nationalIdCard', i18n.t('register.docs.nationalIdOrId'))]
   }
   if (isLocal === false) {
     return [doc('birthCertificate'), doc('passportCopy'), doc('residencePermit'), doc('originalNationalityDoc')]
@@ -99,41 +98,19 @@ export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'
 export const MAX_IMAGE_MB = 8 // backend UPLOAD_MAX_IMAGE_MB default
 
 export function fileError(file: File | null, label: string): string | undefined {
-  if (!file) return `يرجى رفع صورة ${label}`
+  if (!file) return i18n.t('validation.uploadImage', { label })
   if (file.type && !IMAGE_TYPES.includes(file.type)) {
-    return `${label}: يجب أن يكون الملف صورة (JPG أو PNG أو WEBP)`
+    return i18n.t('validation.imageType', { label })
   }
-  if (file.size > MAX_IMAGE_MB * 1024 * 1024) return `${label}: حجم الصورة يجب ألا يزيد عن ${MAX_IMAGE_MB} ميجابايت`
+  if (file.size > MAX_IMAGE_MB * 1024 * 1024) return i18n.t('validation.imageSize', { label, mb: MAX_IMAGE_MB })
   return undefined
 }
 
 // ── Field labels & step layout ──────────────────────────────────────────────
 
-export const FIELD_LABELS: Partial<Record<FormKey, string>> = {
-  firstName: 'الاسم الأول',
-  secondName: 'الاسم الثاني',
-  thirdName: 'الاسم الثالث',
-  lastName: 'الاسم الأخير',
-  age: 'السن',
-  gender: 'النوع',
-  nationalityId: 'الجنسية',
-  governorateId: 'المحافظة',
-  academicGrade: 'الصف الدراسي',
-  educationSystemId: 'نظام التدريس',
-  schoolName: 'اسم المدرسة',
-  guardianOccupation: 'مهنة ولي الأمر',
-  personalPhone: 'رقم هاتف الطالب',
-  fatherPhone: 'رقم هاتف الأب',
-  motherPhone: 'رقم هاتف الأم',
-  email: 'البريد الإلكتروني',
-  contactDay: 'يوم التواصل المفضل',
-  contactTimeId: 'وقت التواصل المفضل',
-  whatsapp: 'رقم واتساب',
-  currentEnglishLevelId: 'مستوى اللغة الإنجليزية',
-  learningGoal: 'هدف التعلم',
-  occupation: 'المهنة',
-  confirmPassword: 'كلمة المرور',
-  ...DOC_LABELS,
+/** Translated label of a form field (documents included). */
+export function fieldLabel(field: FormKey): string {
+  return (DOC_KEYS as string[]).includes(field) ? docLabel(field as DocKey) : i18n.t(`register.fields.${field}`)
 }
 
 const NAMES4: FormKey[] = ['firstName', 'secondName', 'thirdName', 'lastName']
@@ -171,21 +148,21 @@ const MAX_LENGTH: Partial<Record<FormKey, number>> = {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function passwordError(password: string, phone: string): string | undefined {
-  if (!password) return 'يرجى إدخال كلمة المرور'
-  if (password.length < 8) return `كلمة المرور يجب أن تتكون من 8 أحرف على الأقل (أدخلت ${password.length})`
-  if (/^[0-9٠-٩]+$/.test(password)) return 'كلمة المرور لا يمكن أن تتكون من أرقام فقط'
-  if (phone && normalizePhone(password) === normalizePhone(phone)) return 'لا يمكن استخدام رقم الهاتف ككلمة مرور'
+  if (!password) return i18n.t('validation.passwordRequired')
+  if (password.length < 8) return i18n.t('validation.passwordLength', { count: password.length })
+  if (/^[0-9٠-٩]+$/.test(password)) return i18n.t('validation.passwordDigits')
+  if (phone && normalizePhone(password) === normalizePhone(phone)) return i18n.t('validation.passwordIsPhone')
   return undefined
 }
 
 function ageError(raw: string, track: Track): string | undefined {
   const value = toLatinDigits(raw ?? '').trim()
-  if (!value) return 'يرجى إدخال السن'
-  if (!/^[0-9]+$/.test(value)) return 'السن يجب أن يكون رقمًا صحيحًا'
+  if (!value) return i18n.t('validation.ageRequired')
+  if (!/^[0-9]+$/.test(value)) return i18n.t('validation.ageNumber')
   const age = Number(value)
   const [min, max] = track === 'adult' ? [18, 80] : [10, 30]
-  if (track === 'adult' && age < 18) return 'يجب أن يكون عمر المتعلم البالغ 18 سنة أو أكثر'
-  if (age < min || age > max) return `السن يجب أن يكون بين ${min} و ${max} سنة`
+  if (track === 'adult' && age < 18) return i18n.t('validation.adultAge')
+  if (age < min || age > max) return i18n.t('validation.ageRange', { min, max })
   return undefined
 }
 
@@ -196,7 +173,7 @@ export interface ValidationContext {
 }
 
 export function validateField(field: FormKey, form: RegisterFormData, ctx: ValidationContext): string | undefined {
-  const label = FIELD_LABELS[field] ?? field
+  const label = fieldLabel(field)
   const value = form[field]
   const loginPhone = ctx.track === 'international' ? form.whatsapp : form.personalPhone
 
@@ -204,30 +181,30 @@ export function validateField(field: FormKey, form: RegisterFormData, ctx: Valid
     case 'age':
       return ageError(form.age, ctx.track)
     case 'personalPhone':
-      return phoneError(form.personalPhone, ctx.track === 'adult' ? 'رقم الهاتف' : label)
+      return phoneError(form.personalPhone, ctx.track === 'adult' ? i18n.t('auth.phone') : label)
     case 'whatsapp':
       return phoneError(form.whatsapp, label, ctx.track === 'international')
     case 'fatherPhone':
       return (
         phoneError(form.fatherPhone, label) ??
         (normalizePhone(form.fatherPhone) === normalizePhone(form.personalPhone)
-          ? 'رقم هاتف الأب لا يمكن أن يكون نفس رقم هاتف الطالب'
+          ? i18n.t('validation.fatherSameAsStudent')
           : undefined)
       )
     case 'motherPhone': {
       const err = phoneError(form.motherPhone, label)
       if (err) return err
       const mother = normalizePhone(form.motherPhone)
-      if (mother === normalizePhone(form.personalPhone)) return 'رقم هاتف الأم لا يمكن أن يكون نفس رقم هاتف الطالب'
-      if (mother === normalizePhone(form.fatherPhone)) return 'رقم هاتف الأم لا يمكن أن يكون نفس رقم هاتف الأب'
+      if (mother === normalizePhone(form.personalPhone)) return i18n.t('validation.motherSameAsStudent')
+      if (mother === normalizePhone(form.fatherPhone)) return i18n.t('validation.motherSameAsFather')
       return undefined
     }
     case 'nationalityId':
-      if (!form.nationalityKind && !form.nationalityId) return 'يرجى تحديد الجنسية: مصري أو غير مصري'
-      if (!form.nationalityId) return 'يرجى اختيار جنسيتك من القائمة'
+      if (!form.nationalityKind && !form.nationalityId) return i18n.t('validation.nationalityKind')
+      if (!form.nationalityId) return i18n.t('validation.nationalityPick')
       return undefined
     case 'email':
-      return form.email && !EMAIL_RE.test(form.email.trim()) ? 'البريد الإلكتروني غير صحيح (مثال: name@example.com)' : undefined
+      return form.email && !EMAIL_RE.test(form.email.trim()) ? i18n.t('validation.email') : undefined
     case 'confirmPassword':
       return passwordError(form.confirmPassword, loginPhone)
     case 'birthCertificate':
@@ -240,11 +217,11 @@ export function validateField(field: FormKey, form: RegisterFormData, ctx: Valid
     }
   }
 
-  if (SELECT_FIELDS.has(field)) return value ? undefined : `يرجى اختيار ${label}`
+  if (SELECT_FIELDS.has(field)) return value ? undefined : i18n.t('validation.choose', { label })
   const text = typeof value === 'string' ? value.trim() : ''
-  if (!text) return OPTIONAL_FIELDS.has(field) ? undefined : `يرجى إدخال ${label}`
+  if (!text) return OPTIONAL_FIELDS.has(field) ? undefined : i18n.t('validation.enter', { label })
   const max = MAX_LENGTH[field]
-  if (max && text.length > max) return `${label} يجب ألا يزيد عن ${max} حرفًا`
+  if (max && text.length > max) return i18n.t('validation.maxLength', { label, max })
   return undefined
 }
 
@@ -262,7 +239,7 @@ export function summarizeErrors(errors: FieldErrors): string {
   const keys = Object.keys(errors) as FormKey[]
   if (keys.length === 0) return ''
   if (keys.length === 1) return errors[keys[0]]!
-  return `يرجى تصحيح الحقول التالية: ${keys.map((k) => FIELD_LABELS[k] ?? k).join('، ')}`
+  return i18n.t('validation.fixFields', { fields: keys.map((k) => fieldLabel(k)).join(i18n.t('common.listSeparator')) })
 }
 
 // ── Server errors → form fields ─────────────────────────────────────────────
@@ -303,7 +280,7 @@ export function mapServerErrors(data: unknown, track: Track): MappedServerErrors
       if (!msg) continue
       const field = SERVER_FIELD[key]
       if (field) {
-        const label = FIELD_LABELS[field] ?? key
+        const label = fieldLabel(field)
         // Generic DRF messages ("هذا الحقل مطلوب.") get the field name so the user knows which one.
         fieldErrors[field] ??= msg.includes(label) ? msg : `${label}: ${msg}`
       } else {
@@ -322,5 +299,5 @@ export function mapServerErrors(data: unknown, track: Track): MappedServerErrors
     }
   }
   const summary = general[0] ?? summarizeErrors(fieldErrors) ?? ''
-  return { fieldErrors, step, summary: summary || 'تعذّر إنشاء الحساب، يرجى مراجعة البيانات والمحاولة مرة أخرى' }
+  return { fieldErrors, step, summary: summary || i18n.t('validation.registerFailed') }
 }

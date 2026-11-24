@@ -1,0 +1,87 @@
+"""Token-authorised HLS endpoints (see courses.hls).
+
+The <video> element / hls.js / Safari's native player cannot send our JWT, so the URL
+carries a short-lived token bound to (user, course, lecture, stream version). Access is
+re-checked on the master playlist and on the AES key, so a suspended student, a revoked
+enrollment or a replaced video stops playback at the next load.
+"""
+import binascii
+
+from django.contrib.auth import get_user_model
+from django.core import signing
+from django.http import Http404, HttpResponse
+from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
+from rest_framework.permissions import AllowAny
+
+from accounts.access import is_approved_student
+from core.permissions import is_content_staff
+from media_access.views import MediaThrottle
+from payments.access import has_course_access
+from . import hls, tree
+from .models import Lecture
+
+PLAYLIST_TYPE = 'application/vnd.apple.mpegurl'
+
+
+def _resolve(token, *, check_access):
+    try:
+        data = hls.read_token(token)
+    except (signing.BadSignature, ValueError, KeyError):
+        raise Http404
+    lecture = Lecture.objects.filter(pk=data['l'], hls_status='READY', hls_dir=data['d']).first()
+    if lecture is None:
+        raise Http404  # stream replaced / removed since the token was issued
+    if check_access:
+        user = get_user_model().objects.filter(pk=data['u']).first()
+        if user is None or not user.is_active or user.is_suspended:
+            raise Http404
+        staff = is_content_staff(user)
+        if not (staff or is_approved_student(user)) or not has_course_access(user, data['c']):
+            raise Http404
+        if not tree.course_contains(data['c'], 'lecture', lecture.pk, active_only=not staff):
+            raise Http404
+    return lecture
+
+
+def _private(response):
+    response['Cache-Control'] = 'no-store, private'
+    response['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+@api_view(['GET'])
+@authentication_classes([])
+@permission_classes([AllowAny])  # the signed, user-bound token is the authorisation
+@throttle_classes([MediaThrottle])
+def master_playlist(request, token):
+    lecture = _resolve(token, check_access=True)
+    text = hls.rewrite_master(hls.read_text(f'{lecture.hls_dir}/master.m3u8'))
+    return _private(HttpResponse(text, content_type=PLAYLIST_TYPE))
+
+
+@api_view(['GET'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([MediaThrottle])
+def variant_playlist(request, token, height):
+    lecture = _resolve(token, check_access=False)
+    if height not in (lecture.hls_renditions or []):
+        raise Http404
+    text = hls.rewrite_variant(hls.read_text(f'{lecture.hls_dir}/{height}/index.m3u8'),
+                               lecture.hls_dir, height, request)
+    return _private(HttpResponse(text, content_type=PLAYLIST_TYPE))
+
+
+@api_view(['GET'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+@throttle_classes([MediaThrottle])
+def decryption_key(request, token):
+    lecture = _resolve(token, check_access=True)
+    try:
+        key = binascii.unhexlify(lecture.hls_key)
+    except (binascii.Error, ValueError):
+        raise Http404
+    if len(key) != 16:
+        raise Http404
+    return _private(HttpResponse(key, content_type='application/octet-stream'))

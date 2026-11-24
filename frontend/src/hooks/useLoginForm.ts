@@ -6,6 +6,7 @@ import { useLoginMutation, useLazyMeQuery } from '@/services/authApi'
 import type { UserRole } from '@/types/index'
 import type { ApiValidationError } from '@/types/api'
 import { baseApi } from '@/services/baseApi'
+import i18n from '@/i18n'
 
 export function useLoginForm() {
   const dispatch = useAppDispatch()
@@ -49,7 +50,7 @@ export function useLoginForm() {
       }
     } catch (err: unknown) {
       const data = (err as { data?: ApiValidationError & { detail?: string } })?.data
-      setFieldError(data?.detail ?? 'رقم الهاتف أو كلمة المرور غير صحيحة')
+      setFieldError(data?.detail ?? i18n.t('auth.invalidCredentials'))
     }
   }
 

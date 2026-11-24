@@ -3,6 +3,7 @@ import { Provider } from 'react-redux'
 import { store } from '@/store'
 import { ThemeProvider } from '@/context/ThemeContext'
 import './index.css'
+import '@/i18n'
 import App from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(

@@ -9,7 +9,9 @@ export interface BrandConfig {
   name: { primary: string; accent: string };
   /** Legal / Arabic company name used in legal pages and footers. */
   legalName: string;
-  contact: { phone: string; email: string; address: string; whatsapp?: string };
+  /** English legal name (English UI); falls back to `legalName`. */
+  legalNameEn?: string;
+  contact: { phone: string; email: string; address: string; addressEn?: string; whatsapp?: string };
   social: { facebook?: string; instagram?: string; youtube?: string; tiktok?: string };
   supportUrl?: string;
   meta: { title: string; description: string; adminTitle: string; lang: string; dir: "rtl" | "ltr" };

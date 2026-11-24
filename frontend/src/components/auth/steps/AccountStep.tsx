@@ -3,6 +3,7 @@ import { PasswordField } from '@/components/auth/PasswordField'
 import { FileField } from '@/components/auth/FileField'
 import type { DocRequirement } from '@/lib/registerValidation'
 import type { RegisterFormData, FormUpdater } from '@/types/register'
+import { useTranslation } from 'react-i18next'
 
 type StepFields = Pick<
   RegisterFormData,
@@ -24,25 +25,26 @@ interface Props {
 }
 
 export function AccountStep({ form, upd, docs, docsNote }: Props) {
+  const { t } = useTranslation()
   return (
     <div className="space-y-4">
-      <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">إعداد الحساب</p>
+      <p className="text-xs font-bold text-gold-light uppercase tracking-widest mb-1">{t('register.sections.account')}</p>
 
       <PasswordField
-        label="كلمة المرور"
+        label={t('auth.password')}
         name="confirmPassword"
         value={form.confirmPassword}
         onChange={(v) => upd('confirmPassword', v)}
       />
 
       <Alert variant="default" className="rounded-2xl text-sm text-maya/70 py-3">
-        اختر كلمة مرور من 8 أحرف على الأقل، لا تتكون من أرقام فقط، ولا تساوي رقم هاتفك.
+        {t('register.passwordRules')}
       </Alert>
 
       {docs.length > 0 && (
         <Alert variant="default" className="mt-2 rounded-2xl">
           <AlertTitle className="flex items-center gap-2 text-gold-light mb-1">
-            <span>📎</span> المستندات المطلوبة
+            <span>📎</span> {t('register.requiredDocs')}
           </AlertTitle>
           {docsNote && <p className="text-xs text-maya/55 mb-3">{docsNote}</p>}
           <div className="space-y-3">

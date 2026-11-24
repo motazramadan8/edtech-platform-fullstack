@@ -1,8 +1,10 @@
 import { useState, useEffect } from "react";
 import Ballpit from "../reactbits/Ballpit/Ballpit";
 import { Button } from "@/components/ui/button";
+import { useTranslation } from "react-i18next";
 
 export default function NewYearModal() {
+  const { t } = useTranslation();
   const [visible, setVisible] = useState(false);
   const [closing, setClosing] = useState(false);
 
@@ -45,7 +47,7 @@ export default function NewYearModal() {
       >
         {/* Gold top accent */}
         <div
-          className="absolute top-0 left-0 right-0 h-0.5"
+          className="absolute top-0 end-0 start-0 h-0.5"
           style={{
             background:
               "linear-gradient(90deg, transparent, #C9922A, transparent)",
@@ -78,7 +80,7 @@ export default function NewYearModal() {
             variant="ghost"
             size="sm"
             onClick={handleClose}
-            className="absolute top-4 left-4 w-9 h-9 rounded-full p-0 transition-all duration-200 hover:scale-110 text-gold-light hover:text-gold border border-gold/30 bg-gold/15 hover:bg-gold/25"
+            className="absolute top-4 end-4 w-9 h-9 rounded-full p-0 transition-all duration-200 hover:scale-110 text-gold-light hover:text-gold border border-gold/30 bg-gold/15 hover:bg-gold/25"
           >
             ✕
           </Button>
@@ -102,19 +104,18 @@ export default function NewYearModal() {
           {/* Badge */}
           <div className="section-badge mb-5">
             <span>🎊</span>
-            <span>مبروك العام الدراسي الجديد 2025</span>
+            <span>{t('landing.newYear.badge')}</span>
             <span>🎊</span>
           </div>
 
           <h2 className="text-3xl sm:text-5xl font-black text-[#F2F2F2] mb-3 leading-tight">
-            ابدأ قوي
+            {t('landing.newYear.heading')}
             <br />
-            <span className="text-gold font-display">من أول يوم</span>
+            <span className="text-gold font-display">{t('landing.newYear.headingAccent')}</span>
           </h2>
 
           <p className="text-[#9CCBE6]/70 text-base sm:text-lg max-w-lg mb-8 leading-relaxed">
-            العام الدراسي الجديد فرصتك الذهبية تبدأ صح مع Captain English —
-            المنصة اللي هتوصّلك لـ 60/60
+            {t('landing.newYear.body1')} Captain English — {t('landing.newYear.body2')} 60/60
           </p>
 
           {/* Stats */}
@@ -126,9 +127,9 @@ export default function NewYearModal() {
             }}
           >
             {[
-              { num: "+10,000", label: "طالب مسجّل" },
-              { num: "+500", label: "درس" },
-              { num: "60/60", label: "الهدف" },
+              { num: "+10,000", label: t('landing.stats.students') },
+              { num: "+500", label: t('landing.stats.lessons') },
+              { num: "60/60", label: t('landing.stats.goal') },
             ].map((stat, i) => (
               <div key={stat.label} className="flex items-center gap-8">
                 <div className="text-center">
@@ -149,7 +150,7 @@ export default function NewYearModal() {
               className="btn-gold px-10 py-4 text-base font-bold inline-block"
               onClick={handleClose}
             >
-              سجّل مجاناً الآن ←
+              {t('landing.newYear.registerFree')}
             </a>
             <Button
               type="button"
@@ -157,14 +158,14 @@ export default function NewYearModal() {
               onClick={handleClose}
               className="btn-outline px-10 py-4 text-base font-semibold h-auto"
             >
-              استكشف المنصة أولاً
+              {t('landing.newYear.explore')}
             </Button>
           </div>
         </div>
 
         {/* Gold bottom accent */}
         <div
-          className="absolute bottom-0 left-0 right-0 h-0.5"
+          className="absolute bottom-0 end-0 start-0 h-0.5"
           style={{
             background:
               "linear-gradient(90deg, transparent, #C9922A, transparent)",

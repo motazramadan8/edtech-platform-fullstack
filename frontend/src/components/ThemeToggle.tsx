@@ -1,8 +1,10 @@
 import { Sun, Moon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useTheme } from '@/context/ThemeContext'
+import { useTranslation } from 'react-i18next'
 
 export function ThemeToggle() {
+  const { t } = useTranslation()
   const { theme, toggleTheme } = useTheme()
 
   return (
@@ -10,7 +12,7 @@ export function ThemeToggle() {
       variant="ghost"
       size="icon"
       onClick={toggleTheme}
-      aria-label={theme === 'dark' ? 'تفعيل الوضع الفاتح' : 'تفعيل الوضع الداكن'}
+      aria-label={theme === 'dark' ? t('common.lightMode') : t('common.darkMode')}
       className="w-9 h-9 rounded-lg border border-border hover:border-gold/50 cursor-pointer transition-colors"
     >
       {theme === 'dark' ? (

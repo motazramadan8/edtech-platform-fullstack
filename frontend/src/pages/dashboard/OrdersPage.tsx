@@ -5,6 +5,7 @@ import { useGetOrdersQuery } from '@/services/paymentsApi'
 import { formatPrice } from '@/lib/format'
 import type { Order, OrderStatus } from '@/types/api'
 import { BRAND } from '@client/brand'
+import { useTranslation } from 'react-i18next'
 
 const STATUS_STYLE: Record<OrderStatus, { icon: typeof Clock; cls: string }> = {
   PENDING: { icon: Clock, cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-500' },
@@ -21,6 +22,7 @@ function formatDate(iso: string) {
 }
 
 function OrderCard({ order }: { order: Order }) {
+  const { t } = useTranslation()
   const style = STATUS_STYLE[order.status] ?? STATUS_STYLE.PENDING
   const StatusIcon = style.icon
 
@@ -63,7 +65,7 @@ function OrderCard({ order }: { order: Order }) {
 
       {order.status === 'PENDING' && (
         <p className="text-[11px] text-muted-foreground px-4 pb-3 leading-relaxed">
-          طلبك قيد المراجعة. سيتم تفعيل الكورسات فور اعتماد الطلب من فريق {BRAND.copy.teamName}.
+          {t('orders.pendingNote', { team: BRAND.copy.teamName })}
         </p>
       )}
     </div>
@@ -71,6 +73,7 @@ function OrderCard({ order }: { order: Order }) {
 }
 
 export default function OrdersPage() {
+  const { t } = useTranslation()
   const { data: orders, isLoading } = useGetOrdersQuery()
   const list = orders ?? []
 
@@ -78,7 +81,7 @@ export default function OrdersPage() {
     <DashboardLayout>
       <div className="flex items-center gap-2 mb-6">
         <Receipt className="w-5 h-5 text-gold" />
-        <h1 className="text-xl font-bold text-foreground">طلباتي</h1>
+        <h1 className="text-xl font-bold text-foreground">{t('orders.title')}</h1>
       </div>
 
       {isLoading && (
@@ -90,9 +93,9 @@ export default function OrdersPage() {
       {!isLoading && list.length === 0 && (
         <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-border rounded-2xl">
           <Receipt className="w-12 h-12 mb-4 opacity-30" />
-          <p className="font-medium">لا توجد طلبات بعد</p>
+          <p className="font-medium">{t('orders.empty')}</p>
           <Link to="/courses" className="mt-3 text-sm text-gold hover:underline cursor-pointer">
-            تصفّح الكورسات
+            {t('orders.browse')}
           </Link>
         </div>
       )}

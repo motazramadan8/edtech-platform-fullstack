@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { CourseCard } from '@/components/dashboard/CourseCard'
 import { useGetCoursesQuery } from '@/services/coursesApi'
+import { useTranslation } from 'react-i18next'
 
 // ── Stat card ──────────────────────────────────────────────────────────────────
 function StatCard({
@@ -33,17 +34,18 @@ function StatCard({
       <p className="text-sm text-concrete-white/75 mt-3 font-medium">{label}</p>
 
       {/* Decorative arc */}
-      <div className="absolute -bottom-4 -left-4 w-20 h-20 rounded-full bg-white/[0.04]" />
+      <div className="absolute -bottom-4 -end-4 w-20 h-20 rounded-full bg-white/[0.04]" />
     </div>
   )
 }
 
 // ── Progress widget ────────────────────────────────────────────────────────────
 function ProgressWidget() {
+  const { t } = useTranslation()
   const pct = 0
   return (
     <div className="h-full rounded-2xl border border-border bg-card p-6 flex flex-col items-center justify-center gap-4 shadow-sm">
-      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">تقدمك</p>
+      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t('home.progress')}</p>
 
       {/* Circular progress */}
       <div className="relative w-28 h-28">
@@ -64,7 +66,7 @@ function ProgressWidget() {
       </div>
 
       <p className="text-xs text-muted-foreground text-center leading-relaxed max-w-[160px]">
-        مقياس لكمية الدروس السابقة والمنتهية في كورساتك الحالية
+        {t('home.progressHint')}
       </p>
     </div>
   )
@@ -72,7 +74,8 @@ function ProgressWidget() {
 
 // ── Activity chart ─────────────────────────────────────────────────────────────
 function ActivityChart() {
-  const days = ['الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد']
+  const { t } = useTranslation()
+  const days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => t(`days.${d}`))
   const thisWeek = [0, 0, 0, 0, 0, 0, 0]
   const lastWeek = [0, 0, 0, 0, 0, 0, 0]
   const maxVal = Math.max(...thisWeek, ...lastWeek, 1)
@@ -80,15 +83,15 @@ function ActivityChart() {
   return (
     <div className="h-full rounded-2xl border border-border bg-card p-5 flex flex-col gap-4 shadow-sm">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <p className="text-sm font-bold text-foreground">نشاطك التعليمي</p>
+        <p className="text-sm font-bold text-foreground">{t('home.activity')}</p>
         <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-astral inline-block" />
-            هذا الأسبوع
+            {t('home.thisWeek')}
           </span>
           <span className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-gold inline-block" />
-            الأسبوع الماضي
+            {t('home.lastWeek')}
           </span>
         </div>
       </div>
@@ -117,7 +120,7 @@ function ActivityChart() {
       </div>
 
       <p className="text-xs text-muted-foreground text-center pb-1">
-        ابدأ أول كورس علشان نقدر نعرضلك بيانات نشاطك التعليمي بشكل دقيق
+        {t('home.activityEmpty')}
       </p>
     </div>
   )
@@ -125,6 +128,7 @@ function ActivityChart() {
 
 // ── Dashboard page ─────────────────────────────────────────────────────────────
 export default function Dashboard() {
+  const { t } = useTranslation()
   const { data, isLoading, isError } = useGetCoursesQuery()
   const courseCount = data?.results.length ?? 0
   const preview = data?.results.slice(0, 3) ?? []
@@ -133,9 +137,9 @@ export default function Dashboard() {
     <DashboardLayout>
       {/* Stats row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <StatCard value={0} label="كورسات مكتملة" icon={CheckCircle} />
-        <StatCard value={courseCount} label="كورساتك الحالية" icon={Zap} />
-        <StatCard value={0} label="الفيديوهات المحفوظة" icon={Bookmark} />
+        <StatCard value={0} label={t('home.completed')} icon={CheckCircle} />
+        <StatCard value={courseCount} label={t('home.current')} icon={Zap} />
+        <StatCard value={0} label={t('home.saved')} icon={Bookmark} />
       </div>
 
       {/* Progress + Activity */}
@@ -150,13 +154,13 @@ export default function Dashboard() {
       <div className="flex items-center justify-between mb-5">
         <h2 className="text-base font-bold text-foreground flex items-center gap-2">
           <TrendingUp className="w-4 h-4 text-gold" />
-          الكورسات المقترحة
+          {t('home.suggested')}
         </h2>
         <Link
           to="/courses"
           className="text-xs text-gold hover:text-gold-light transition-colors font-medium flex items-center gap-1 cursor-pointer"
         >
-          عرض الكل
+          {t('common.viewAll')}
         </Link>
       </div>
 
@@ -171,15 +175,15 @@ export default function Dashboard() {
       {isError && (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground border border-dashed border-border rounded-2xl">
           <BookOpen className="w-10 h-10 mb-3 opacity-30" />
-          <p className="text-sm">حدث خطأ في تحميل الكورسات. حاول مجدداً.</p>
+          <p className="text-sm">{t('home.loadError')}</p>
         </div>
       )}
 
       {data && data.results.length === 0 && (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground border border-dashed border-border rounded-2xl">
           <BookOpen className="w-10 h-10 mb-3 opacity-40" />
-          <p className="font-medium">لا توجد كورسات متاحة حالياً</p>
-          <p className="text-xs mt-1">تابعنا لمعرفة الكورسات الجديدة</p>
+          <p className="font-medium">{t('courses.none')}</p>
+          <p className="text-xs mt-1">{t('home.followUs')}</p>
         </div>
       )}
 

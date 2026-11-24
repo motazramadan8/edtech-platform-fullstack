@@ -7,7 +7,7 @@ interface Props {
 
 export function DashboardLayout({ children }: Props) {
   return (
-    <div className="flex min-h-screen bg-background" dir="rtl">
+    <div className="flex min-h-screen bg-background">
       <DashboardSidebar />
       <div className="flex-1 flex flex-col min-w-0">
         <DashboardHeader />

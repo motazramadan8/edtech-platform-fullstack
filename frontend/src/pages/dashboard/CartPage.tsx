@@ -8,9 +8,11 @@ import {
 } from '@/services/paymentsApi'
 import { mediaUrl, formatPrice } from '@/lib/format'
 import type { CartItem } from '@/types/api'
+import { useTranslation } from 'react-i18next'
 
 function CartRow({ item }: { item: CartItem }) {
   const [removeFromCart, { isLoading }] = useRemoveFromCartMutation()
+  const { t } = useTranslation()
   const thumb = mediaUrl(item.course.thumbnail)
 
   return (
@@ -36,7 +38,7 @@ function CartRow({ item }: { item: CartItem }) {
           {item.course.title}
         </Link>
         <p className="text-xs text-muted-foreground mt-0.5">
-          {item.course.module_count} وحدة
+          {t('course.units', { count: item.course.module_count })}
           {item.course.english_level_name ? ` • ${item.course.english_level_name}` : ''}
         </p>
       </div>
@@ -48,7 +50,7 @@ function CartRow({ item }: { item: CartItem }) {
       <button
         onClick={() => removeFromCart(item.course.id)}
         disabled={isLoading}
-        aria-label="إزالة من السلة"
+        aria-label={t('cart.remove')}
         className="w-9 h-9 rounded-xl flex items-center justify-center text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition-colors cursor-pointer disabled:opacity-50"
       >
         {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
@@ -58,6 +60,7 @@ function CartRow({ item }: { item: CartItem }) {
 }
 
 export default function CartPage() {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const { data: cart, isLoading } = useGetCartQuery()
   const [clearCart, { isLoading: clearing }] = useClearCartMutation()
@@ -70,10 +73,10 @@ export default function CartPage() {
       <div className="flex items-center justify-between gap-4 mb-6">
         <div className="flex items-center gap-2">
           <ShoppingCart className="w-5 h-5 text-gold" />
-          <h1 className="text-xl font-bold text-foreground">سلة الشراء</h1>
+          <h1 className="text-xl font-bold text-foreground">{t('header.cart')}</h1>
           {cart && cart.item_count > 0 && (
             <span className="text-xs text-muted-foreground bg-accent px-2 py-0.5 rounded-full">
-              {cart.item_count} كورس
+              {t('cart.courses', { count: cart.item_count })}
             </span>
           )}
         </div>
@@ -83,7 +86,7 @@ export default function CartPage() {
             disabled={clearing}
             className="text-xs text-muted-foreground hover:text-destructive transition-colors cursor-pointer disabled:opacity-50"
           >
-            إفراغ السلة
+            {t('cart.clear')}
           </button>
         )}
       </div>
@@ -97,9 +100,9 @@ export default function CartPage() {
       {isEmpty && (
         <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-border rounded-2xl">
           <ShoppingCart className="w-12 h-12 mb-4 opacity-30" />
-          <p className="font-medium">سلتك فارغة</p>
+          <p className="font-medium">{t('cart.empty')}</p>
           <Link to="/courses" className="mt-3 text-sm text-gold hover:underline cursor-pointer">
-            تصفّح الكورسات
+            {t('orders.browse')}
           </Link>
         </div>
       )}
@@ -113,13 +116,13 @@ export default function CartPage() {
 
           {/* Summary */}
           <div className="lg:sticky lg:top-6 h-fit rounded-2xl border border-border bg-card p-6">
-            <h2 className="font-bold text-foreground mb-4">ملخص الطلب</h2>
+            <h2 className="font-bold text-foreground mb-4">{t('cart.summary')}</h2>
             <div className="flex items-center justify-between text-sm text-muted-foreground mb-2">
-              <span>عدد الكورسات</span>
+              <span>{t('cart.count')}</span>
               <span className="tabular-nums">{cart?.item_count ?? 0}</span>
             </div>
             <div className="flex items-center justify-between border-t border-border pt-3 mt-3">
-              <span className="font-bold text-foreground">الإجمالي</span>
+              <span className="font-bold text-foreground">{t('cart.total')}</span>
               <span className="text-xl font-black text-gold tabular-nums">
                 {formatPrice(cart?.total)}
               </span>
@@ -129,14 +132,14 @@ export default function CartPage() {
               onClick={() => navigate('/checkout')}
               className="mt-5 w-full h-12 rounded-xl bg-gold text-chosen-blue font-bold text-sm hover:brightness-95 transition flex items-center justify-center gap-2 cursor-pointer"
             >
-              إتمام الشراء
-              <ArrowLeft className="w-4 h-4" />
+              {t('cart.checkout')}
+              <ArrowLeft className="w-4 h-4 ltr:rotate-180" />
             </button>
             <Link
               to="/courses"
               className="mt-2 block text-center text-xs text-muted-foreground hover:text-foreground transition-colors"
             >
-              متابعة التصفح
+              {t('cart.continue')}
             </Link>
           </div>
         </div>

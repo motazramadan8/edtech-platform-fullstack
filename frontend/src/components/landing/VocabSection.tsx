@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import FallingText from '../reactbits/FallingText/FallingText';
+import { useTranslation } from 'react-i18next';
 
 // London Underground tube-line decorations
 const TUBE_LINES = [
@@ -11,6 +12,7 @@ const TUBE_LINES = [
 ];
 
 export default function VocabSection() {
+  const { t } = useTranslation();
   const sectionRef = useRef<HTMLDivElement>(null);
   const [inView, setInView]   = useState(false);
   const [runKey, setRunKey]   = useState(0);
@@ -58,7 +60,7 @@ export default function VocabSection() {
 
       {/* Circle-line roundel watermark — bottom right */}
       <div
-        className="absolute bottom-12 right-10 pointer-events-none hidden lg:block"
+        className="absolute bottom-12 start-10 pointer-events-none hidden lg:block"
         style={{ opacity: 0.035 }}
         aria-hidden="true"
       >
@@ -69,7 +71,7 @@ export default function VocabSection() {
       </div>
 
       {/* Top wave */}
-      <div className="absolute top-0 left-0 right-0 overflow-hidden pointer-events-none" style={{ height: "55px" }}>
+      <div className="absolute top-0 end-0 start-0 overflow-hidden pointer-events-none" style={{ height: "55px" }}>
         <svg viewBox="0 0 1440 55" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full">
           <path d="M0,28 C360,0 1080,55 1440,28 L1440,0 L0,0 Z" style={{ fill: 'var(--lp-bg-s2)' }} />
         </svg>
@@ -85,7 +87,7 @@ export default function VocabSection() {
                 <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>
                 <path d="m9 9.5 3 3 3-3"/>
               </svg>
-              <span>المفردات</span>
+              <span>{t('landing.vocab.badge')}</span>
             </div>
             <div className="h-px w-12 bg-gradient-to-l from-transparent to-[rgba(152,184,212,0.35)]" />
           </div>
@@ -94,11 +96,11 @@ export default function VocabSection() {
             className="font-black mb-5 leading-[1.05] tracking-tight"
             style={{ fontSize: "clamp(2.2rem, 6vw, 4rem)", color: 'var(--lp-text-h)' }}
           >
-            المفردات
-            <span className="text-gold font-display"> هتبقى أسهل حاجة</span>
+            {t('landing.vocab.heading')}
+            <span className="text-gold font-display"> {t('landing.vocab.headingAccent')}</span>
           </h2>
           <p className="text-base max-w-lg mx-auto leading-relaxed" style={{ color: 'var(--lp-text-body)' }}>
-            شوف السحر — حفظ المفردات مع Captain English بطريقة مختلفة
+            {t('landing.vocab.body')}
           </p>
         </div>
 
@@ -136,7 +138,7 @@ export default function VocabSection() {
         </div>
 
         <p className="text-center text-xs mt-4 tracking-wide" style={{ color: 'var(--lp-text-muted)' }}>
-          يتفعّل تلقائياً عند الوصول للقسم
+          {t('landing.vocab.hint')}
         </p>
       </div>
 

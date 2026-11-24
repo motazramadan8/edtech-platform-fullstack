@@ -51,9 +51,59 @@ def extract_video_metadata(self, lecture_id):
         raise self.retry(exc=exc)
 
 
+@shared_task(bind=True, max_retries=2, default_retry_delay=300, acks_late=True)
+def transcode_lecture_hls(self, lecture_id):
+    """Upload → encrypted multi-quality HLS (see courses.hls). Idempotent per uploaded file."""
+    from courses import hls
+    from courses.models import Lecture
+    lecture = Lecture.objects.filter(pk=lecture_id).first()
+    if lecture is None or lecture.video_source != 'UPLOAD' or not lecture.video_file:
+        return
+    if not shutil.which('ffmpeg'):
+        logger.warning('ffmpeg not installed; lecture %s stays on progressive playback', lecture_id)
+        Lecture.objects.filter(pk=lecture_id).update(hls_status='FAILED')
+        return
+    source_name = lecture.video_file.name
+    Lecture.objects.filter(pk=lecture_id).update(hls_status='PROCESSING')
+    work = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix='.video') as tmp:
+            with lecture.video_file.open('rb') as src:
+                shutil.copyfileobj(src, tmp, length=4 * 1024 * 1024)
+            tmp.flush()
+            work, out_dir, key_hex, heights = hls.transcode(tmp.name, _probe(tmp.name))
+        new_dir = hls.new_hls_dir(lecture_id)
+        hls.upload_dir(out_dir, new_dir)
+        current = Lecture.objects.filter(pk=lecture_id).values('video_file', 'hls_dir').first()
+        if current is None or current['video_file'] != source_name:
+            hls.delete_dir(new_dir)  # the video was replaced meanwhile; that upload has its own task
+            return
+        Lecture.objects.filter(pk=lecture_id).update(
+            hls_status='READY', hls_dir=new_dir, hls_key=key_hex, hls_renditions=heights)
+        hls.delete_dir(current['hls_dir'])
+    except Exception as exc:  # pragma: no cover - depends on ffmpeg/storage
+        logger.warning('HLS transcoding failed for lecture %s: %s', lecture_id, exc)
+        Lecture.objects.filter(pk=lecture_id).update(hls_status='FAILED')
+        raise self.retry(exc=exc)
+    finally:
+        if work:
+            hls.cleanup(work)
+
+
 def schedule_video_metadata(lecture):
-    """Queue metadata extraction after the surrounding transaction commits."""
+    """Queue metadata extraction + HLS transcoding after the surrounding transaction commits."""
     from django.db import transaction
     if lecture.video_source == 'UPLOAD' and lecture.video_file:
-        type(lecture).objects.filter(pk=lecture.pk).update(metadata_status='PENDING')
+        type(lecture).objects.filter(pk=lecture.pk).update(metadata_status='PENDING', hls_status='PENDING')
         transaction.on_commit(lambda: extract_video_metadata.delay(lecture.pk))
+        transaction.on_commit(lambda: transcode_lecture_hls.delay(lecture.pk))
+
+
+def clear_hls(lecture):
+    """The lecture no longer streams an upload: forget the key and remove the old renditions."""
+    from courses import hls
+    if lecture.hls_dir or lecture.hls_status != 'NONE':
+        old = lecture.hls_dir
+        type(lecture).objects.filter(pk=lecture.pk).update(hls_status='NONE', hls_dir='', hls_key='',
+                                                             hls_renditions=[])
+        hls.delete_dir(old)

@@ -1,44 +1,45 @@
 import ScrollStack, { ScrollStackItem } from '../reactbits/ScrollStack/ScrollStack';
+import { useTranslation } from 'react-i18next';
 
 const reasons = [
   {
-    title: 'شرح بسيط ومفهوم',
-    desc: 'شرح واضح ومبسط يصل لكل طالب بطريقة سهلة ومفهومة — بدون تعقيد وبدون حشو',
+    title: 'landing.why.r1.title',
+    desc: 'landing.why.r1.desc',
     icon: '💡',
     num: '01',
     accent: '#C9922A',
   },
   {
-    title: 'فيديوهات برسومات توضيحية',
-    desc: 'فيديوهات تعليمية احترافية مع رسومات توضيحية تساعدك على الفهم السريع وتثبيت المعلومة',
+    title: 'landing.why.r2.title',
+    desc: 'landing.why.r2.desc',
     icon: '🎬',
     num: '02',
     accent: '#9CCBE6',
   },
   {
-    title: 'تمارين تفاعلية + اختبارات مستمرة',
-    desc: 'أسئلة تفاعلية بعد كل درس واختبارات دورية لمتابعة تقدمك وضمان استيعابك للمنهج كاملاً',
+    title: 'landing.why.r3.title',
+    desc: 'landing.why.r3.desc',
     icon: '✏️',
     num: '03',
     accent: '#E8B84B',
   },
   {
-    title: 'مرونة كاملة في المذاكرة',
-    desc: 'ذاكر في أي وقت ومن أي مكان على حسب جدولك الخاص — المنصة دايماً معاك',
+    title: 'landing.why.r4.title',
+    desc: 'landing.why.r4.desc',
     icon: '⏰',
     num: '04',
     accent: '#377EA3',
   },
   {
-    title: 'محتوى متكامل ومحدّث',
-    desc: 'منهج الثانوية العامة كاملاً منظماً بشكل احترافي ومحدّث باستمرار ليواكب أي تغييرات وزارية',
+    title: 'landing.why.r5.title',
+    desc: 'landing.why.r5.desc',
     icon: '📚',
     num: '05',
     accent: '#C9922A',
   },
   {
-    title: 'مجتمع طلابي ضخم',
-    desc: 'انضم لمجتمع من +10,000 طالب يذاكرون معاً ويدعمون بعضهم في رحلة الثانوية',
+    title: 'landing.why.r6.title',
+    desc: 'landing.why.r6.desc',
     icon: '👥',
     num: '06',
     accent: '#9CCBE6',
@@ -46,20 +47,21 @@ const reasons = [
 ];
 
 export default function WhyUsSection() {
+  const { t } = useTranslation();
   return (
     <section id="why-us" className="relative bg-[#021732]">
       {/* Section header — outside ScrollStack so it's always visible */}
       <div className="text-center pt-24 pb-10 px-4">
         <div className="section-badge mb-5 mx-auto w-fit">
           <span>⚓</span>
-          <span>لماذا نحن</span>
+          <span>{t('landing.nav.why')}</span>
         </div>
         <h2 className="text-3xl sm:text-5xl font-black text-[#F2F2F2] mb-4 leading-tight">
-          ليه تختار{' '}
-          <span className="text-gold font-display">Captain English؟</span>
+          {t('landing.why.heading')}{' '}
+          <span className="text-gold font-display">{t('landing.why.headingBrand')}</span>
         </h2>
         <p className="text-[#9CCBE6]/55 text-base max-w-xl mx-auto">
-          ستة أسباب تخليك تختار المنصة الصح
+          {t('landing.why.sub')}
         </p>
       </div>
 
@@ -74,7 +76,7 @@ export default function WhyUsSection() {
         rotationAmount={0}
         blurAmount={2}
       >
-        {reasons.map((reason) => (
+        {reasons.map((r) => ({ ...r, title: t(r.title), desc: t(r.desc) })).map((reason) => (
           <ScrollStackItem
             key={reason.num}
             itemClassName="max-w-3xl mx-auto"
@@ -89,13 +91,13 @@ export default function WhyUsSection() {
             >
               {/* Gold top accent line */}
               <div
-                className="absolute top-0 left-0 right-0 h-0.5"
+                className="absolute top-0 end-0 start-0 h-0.5"
                 style={{ background: `linear-gradient(90deg, transparent, ${reason.accent}, transparent)` }}
               />
 
               {/* Ghost number */}
               <div
-                className="absolute bottom-4 right-8 font-display font-black leading-none select-none pointer-events-none"
+                className="absolute bottom-4 start-8 font-display font-black leading-none select-none pointer-events-none"
                 style={{ fontSize: '9rem', color: `${reason.accent}0d` }}
               >
                 {reason.num}
@@ -130,7 +132,7 @@ export default function WhyUsSection() {
 
               {/* Bottom accent */}
               <div
-                className="absolute bottom-0 left-0 right-0 h-px"
+                className="absolute bottom-0 end-0 start-0 h-px"
                 style={{ background: `linear-gradient(90deg, transparent, ${reason.accent}40, transparent)` }}
               />
             </div>

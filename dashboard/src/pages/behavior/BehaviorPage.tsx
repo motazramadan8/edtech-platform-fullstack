@@ -4,16 +4,17 @@ import { TopBar } from "@/components/layout/TopBar";
 import { useGetBehaviorSessionsQuery, useGetBehaviorEventsQuery } from "@/services/reportsApi";
 import { formatDate, formatDuration } from "@/lib/utils";
 import { Pager } from "@/components/lib/Pagination";
+import { t } from "@/i18n";
 
 const EVENT_TYPES = [
-  { value: "", label: "All Events" },
-  { value: "page_view",   label: "Page View"   }, { value: "idle_start",  label: "Idle Start"  },
-  { value: "idle_end",    label: "Idle End"    }, { value: "video_play",  label: "Video Play"  },
-  { value: "video_pause", label: "Video Pause" }, { value: "video_complete","label": "Video Complete" },
-  { value: "quiz_start",  label: "Quiz Start"  }, { value: "quiz_submit", label: "Quiz Submit" },
-  { value: "exam_start",  label: "Exam Start"  }, { value: "exam_submit", label: "Exam Submit" },
-  { value: "tab_blur",    label: "Tab Blur"    }, { value: "tab_focus",   label: "Tab Focus"   },
-  { value: "devtools_open","label": "DevTools Open" }, { value: "right_click","label": "Right Click" },
+  { value: "", label: t("behavior.allEvents") },
+  { value: "page_view",   label: t("behavior.pageView")   }, { value: "idle_start",  label: t("behavior.idleStart")  },
+  { value: "idle_end",    label: t("behavior.idleEnd")    }, { value: "video_play",  label: t("behavior.videoPlay")  },
+  { value: "video_pause", label: t("behavior.videoPause") }, { value: "video_complete","label": t("behavior.videoComplete") },
+  { value: "quiz_start",  label: t("behavior.quizStart")  }, { value: "quiz_submit", label: t("behavior.quizSubmit") },
+  { value: "exam_start",  label: t("behavior.examStart")  }, { value: "exam_submit", label: t("behavior.examSubmit") },
+  { value: "tab_blur",    label: t("behavior.tabBlur")    }, { value: "tab_focus",   label: t("behavior.tabFocus")   },
+  { value: "devtools_open","label": t("behavior.devtoolsOpen") }, { value: "right_click","label": t("behavior.rightClick") },
 ];
 
 function eventColor(type: string): string {
@@ -35,7 +36,7 @@ export function BehaviorPage() {
 
   return (
     <div>
-      <TopBar title="Behavior Tracking" subtitle="Real-time student activity monitoring" />
+      <TopBar title={t("behavior.behaviorTracking")} subtitle={t("behavior.realTimeStudentActivityMonitoring")} />
       <div style={{ padding: "28px" }}>
 
         {/* Warning banner */}
@@ -45,10 +46,9 @@ export function BehaviorPage() {
         }}>
           <AlertTriangle size={16} style={{ color: "#C99020", flexShrink: 0, marginTop: 1 }} />
           <div>
-            <div style={{ fontSize: 13, fontWeight: 600, color: "#E4A832" }}>Heavy Monitoring Active</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: "#E4A832" }}>{t("behavior.heavyMonitoringActive")}</div>
             <div style={{ fontSize: 12, color: "#8A6210", marginTop: 2, lineHeight: 1.5 }}>
-              All student interactions are recorded — page views, scrolls, clicks, video watch time, idle periods,
-              tab switches, exam/quiz activity, devtools detection, and more.
+              {t("behavior.allStudentInteractionsAreRecorded")}
             </div>
           </div>
         </div>
@@ -79,7 +79,7 @@ export function BehaviorPage() {
             </select>
           )}
 
-          <span style={{ fontSize: 12, color: "#4A6480", marginLeft: "auto" }}>
+          <span style={{ fontSize: 12, color: "#4A6480", marginInlineStart: "auto" }}>
             {view === "sessions" ? `${sessions?.count ?? 0} sessions` : `${events?.count ?? 0} events`}
           </span>
         </div>
@@ -92,10 +92,10 @@ export function BehaviorPage() {
               gap: 16, padding: "10px 20px", borderBottom: "1px solid #1A2E48",
               fontSize: 10, fontWeight: 700, color: "#2E5080", textTransform: "uppercase", letterSpacing: 0.8,
             }}>
-              <div /> <div>Student</div> <div>Page Views</div> <div>Idle Time</div> <div>Status</div>
+              <div /> <div>{t("behavior.student")}</div> <div>{t("behavior.pageViews")}</div> <div>{t("behavior.idleTime")}</div> <div>{t("behavior.status")}</div>
             </div>
             {!sessions?.results?.length ? (
-              <div style={{ textAlign: "center", padding: "40px", color: "#4A6480", fontSize: 13 }}>No sessions recorded yet</div>
+              <div style={{ textAlign: "center", padding: "40px", color: "#4A6480", fontSize: 13 }}>{t("behavior.noSessionsRecordedYet")}</div>
             ) : sessions.results.map((s) => (
               <div key={s.id} className="ce-row" style={{ display: "grid", gridTemplateColumns: "auto 1fr auto auto auto", gap: 16, alignItems: "center" }}>
                 <div style={{ width: 34, height: 34, borderRadius: 10, background: "rgba(26,95,160,0.15)", display: "flex", alignItems: "center", justifyContent: "center", color: "#3A8FE0" }}>
@@ -105,7 +105,7 @@ export function BehaviorPage() {
                   <div style={{ fontSize: 13, fontFamily: "monospace", color: "#EDF2FA" }}>{s.user_phone ?? `User #${s.user}`}</div>
                   <div style={{ fontSize: 11, color: "#4A6480" }}>{formatDate(s.started_at)}</div>
                 </div>
-                <div style={{ fontSize: 13, color: "#8FA8CC" }}>{s.page_views} views</div>
+                <div style={{ fontSize: 13, color: "#8FA8CC" }}>{s.page_views} {t("behavior.views")}</div>
                 <span className={`badge ${s.total_idle_seconds > 300 ? "badge-red" : s.total_idle_seconds > 60 ? "badge-amber" : "badge-dim"}`}>
                   <Clock size={10} /> {formatDuration(s.total_idle_seconds)}
                 </span>
@@ -114,7 +114,7 @@ export function BehaviorPage() {
                 </span>
               </div>
             ))}
-            {sessions && <Pager page={sessions.page ?? sessPage} total={sessions.count} onChange={setSessPage} label="sessions" />}
+            {sessions && <Pager page={sessions.page ?? sessPage} total={sessions.count} onChange={setSessPage} label={t("behavior.sessions")} />}
           </div>
         )}
 
@@ -122,7 +122,7 @@ export function BehaviorPage() {
         {view === "events" && (
           <div className="ce-card" style={{ overflow: "hidden" }}>
             {!events?.results?.length ? (
-              <div style={{ textAlign: "center", padding: "40px", color: "#4A6480", fontSize: 13 }}>No events recorded yet</div>
+              <div style={{ textAlign: "center", padding: "40px", color: "#4A6480", fontSize: 13 }}>{t("behavior.noEventsRecordedYet")}</div>
             ) : events.results.map((ev) => (
               <div key={ev.id} className="ce-row" style={{ gap: 12, alignItems: "flex-start" }}>
                 <div style={{ width: 7, height: 7, borderRadius: "50%", background: eventColor(ev.event_type), flexShrink: 0, marginTop: 5 }} />
@@ -134,7 +134,7 @@ export function BehaviorPage() {
                     <span style={{ fontSize: 11, color: "#4A6480", fontFamily: "monospace" }}>{ev.page}</span>
                   </div>
                   <div style={{ fontSize: 11, color: "#2E5080", fontFamily: "monospace" }}>
-                    User #{ev.user} · {new Date(ev.timestamp).toLocaleTimeString()}
+                    {t("behavior.user")}{ev.user} · {new Date(ev.timestamp).toLocaleTimeString()}
                   </div>
                   {Object.keys(ev.metadata).length > 0 && (
                     <pre style={{ fontSize: 10, color: "#2E5080", fontFamily: "monospace", marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>
@@ -144,7 +144,7 @@ export function BehaviorPage() {
                 </div>
               </div>
             ))}
-            {events && <Pager page={events.page ?? evPage} total={events.count} onChange={setEvPage} label="events" />}
+            {events && <Pager page={events.page ?? evPage} total={events.count} onChange={setEvPage} label={t("behavior.events")} />}
           </div>
         )}
       </div>

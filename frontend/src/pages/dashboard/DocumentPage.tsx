@@ -2,6 +2,7 @@ import { useParams, Link } from "react-router-dom";
 import { ArrowRight, BookOpen, Download, FileText, AlertCircle } from "lucide-react";
 import { useGetDocumentQuery, useGetCourseQuery } from "@/services/coursesApi";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
+import { useTranslation } from "react-i18next";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -11,6 +12,7 @@ function mediaUrl(path: string | null | undefined): string | null {
 }
 
 export default function DocumentPage() {
+  const { t } = useTranslation();
   const { courseId, documentId } = useParams<{ courseId: string; documentId: string }>();
   const cId = Number(courseId);
   const dId = Number(documentId);
@@ -37,9 +39,9 @@ export default function DocumentPage() {
       <DashboardLayout>
         <div className="flex flex-col items-center justify-center py-24 border border-dashed border-border rounded-2xl text-muted-foreground">
           <BookOpen className="w-12 h-12 mb-4 opacity-30" />
-          <p className="font-medium">الملف غير موجود</p>
+          <p className="font-medium">{t('document.notFound')}</p>
           <Link to={`/courses/${cId}`} className="mt-3 text-sm text-gold hover:underline cursor-pointer">
-            العودة للكورس
+            {t('lecture.backToCourse')}
           </Link>
         </div>
       </DashboardLayout>
@@ -51,8 +53,8 @@ export default function DocumentPage() {
       {/* Breadcrumb */}
       <nav className="flex items-center gap-2 text-sm text-muted-foreground mb-5 flex-wrap">
         <Link to="/courses" className="hover:text-gold transition-colors duration-150 flex items-center gap-1 cursor-pointer">
-          <ArrowRight className="w-4 h-4" />
-          الكورسات
+          <ArrowRight className="w-4 h-4 ltr:rotate-180" />
+          {t('nav.courses')}
         </Link>
         <span className="opacity-40">/</span>
         <Link to={`/courses/${cId}`} className="hover:text-gold transition-colors duration-150 cursor-pointer truncate max-w-40">
@@ -85,7 +87,7 @@ export default function DocumentPage() {
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gold text-chosen-blue text-sm font-bold hover:bg-gold/80 transition-colors duration-150 cursor-pointer flex-shrink-0 shadow-sm"
           >
             <Download className="w-4 h-4" />
-            تحميل
+            {t('document.download')}
           </a>
         )}
       </div>
@@ -102,9 +104,9 @@ export default function DocumentPage() {
       ) : (
         <div className="flex flex-col items-center justify-center py-20 border border-dashed border-border rounded-2xl text-muted-foreground">
           <AlertCircle className="w-10 h-10 mb-3 opacity-30" />
-          <p className="font-medium">لا يوجد ملف مرفق لهذا المستند</p>
+          <p className="font-medium">{t('document.noFile')}</p>
           <Link to={`/courses/${cId}`} className="mt-3 text-sm text-gold hover:underline cursor-pointer">
-            العودة للكورس
+            {t('lecture.backToCourse')}
           </Link>
         </div>
       )}

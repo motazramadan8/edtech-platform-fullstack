@@ -1,6 +1,7 @@
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { UserRole } from '@/types/index'
+import { useTranslation } from 'react-i18next'
 
 interface UserTypeTabsProps {
   value: UserRole
@@ -8,6 +9,7 @@ interface UserTypeTabsProps {
 }
 
 export function UserTypeTabs({ value, onChange }: UserTypeTabsProps) {
+  const { t } = useTranslation()
   return (
     <div className="flex rounded-xl overflow-hidden border border-border dark:border-atlantic/50 mb-6 p-1 bg-foreground/5 dark:bg-chosen-blue/60 gap-1">
       {(['student', 'parent'] as const).map((type) => (
@@ -24,7 +26,7 @@ export function UserTypeTabs({ value, onChange }: UserTypeTabsProps) {
           )}
         >
           <span>{type === 'student' ? '🎓' : '👨‍👩‍👧'}</span>
-          <span>{type === 'student' ? 'طالب' : 'ولي الأمر'}</span>
+          <span>{type === 'student' ? t('auth.student') : t('auth.parent')}</span>
         </Button>
       ))}
     </div>

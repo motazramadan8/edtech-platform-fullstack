@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, HelpCircle, Loader2 } from "lucide-react";
 import { ConfirmContext, type ConfirmOptions } from "@/lib/confirm";
+import { t } from "@/i18n";
 
 interface Pending extends ConfirmOptions {
   resolve: (ok: boolean) => void;
@@ -76,7 +77,7 @@ function ConfirmModal({ options, onClose }: { options: ConfirmOptions; onClose: 
             {blockedReason && <div style={{ fontSize: 13, color: "#FCA5A5", lineHeight: 1.6, marginTop: 8 }}>{blockedReason}</div>}
             {loading && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text-500)", marginTop: 10 }}>
-                <Loader2 size={13} className="animate-spin" /> Checking where this is used…
+                <Loader2 size={13} className="animate-spin" /> {t("confirmDialog.checkingWhereThisIsUsed")}
               </div>
             )}
             {extra && <div style={{ marginTop: 10 }}>{extra}</div>}
@@ -104,7 +105,7 @@ export function UsageList({ label, items, empty }: { label: string; items: strin
     <div style={{ borderRadius: 10, border: "1px solid var(--border-dim)", background: "rgba(255,255,255,0.02)", padding: "10px 12px" }}>
       <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-500)", textTransform: "uppercase", letterSpacing: 0.6, marginBottom: 6 }}>{label}</div>
       <ul style={{ margin: 0, paddingInlineStart: 18, fontSize: 13, color: "var(--text-100)", lineHeight: 1.7, maxHeight: 160, overflowY: "auto" }}>
-        {items.map((t, i) => <li key={i}>{t}</li>)}
+        {items.map((item, i) => <li key={i}>{item}</li>)}
       </ul>
     </div>
   );

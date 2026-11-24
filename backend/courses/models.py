@@ -143,6 +143,12 @@ class CourseModule(LibraryEntityMixin):
         return self.title
 
 
+HLS_STATUS_CHOICES = [
+    ('NONE', 'Not applicable'), ('PENDING', 'Queued'), ('PROCESSING', 'Processing'),
+    ('READY', 'Ready'), ('FAILED', 'Failed'),
+]
+
+
 class Lecture(LibraryEntityMixin):
     module = models.ForeignKey(CourseModule, on_delete=models.SET_NULL, null=True, blank=True,
                                related_name='lectures', verbose_name='الوحدة (قديم)')
@@ -165,6 +171,13 @@ class Lecture(LibraryEntityMixin):
     video_height = models.PositiveIntegerField(null=True, blank=True)
     video_size_bytes = models.PositiveBigIntegerField(null=True, blank=True)
     metadata_status = models.CharField(max_length=10, choices=METADATA_STATUS_CHOICES, default='NA')
+    # Encrypted HLS streaming for uploaded videos (courses.hls). The original upload is never
+    # handed to students once the stream is READY; `hls_key` is the AES-128 key (hex) and is
+    # only ever served to an authorised viewer through the key endpoint.
+    hls_status = models.CharField(max_length=10, choices=HLS_STATUS_CHOICES, default='NONE')
+    hls_dir = models.CharField(max_length=255, blank=True, default='')
+    hls_renditions = models.JSONField(default=list, blank=True)  # e.g. [360, 480, 720]
+    hls_key = models.CharField(max_length=32, blank=True, default='')
     order = models.PositiveIntegerField(default=0, verbose_name='الترتيب (قديم)')
     is_active = models.BooleanField(default=True, verbose_name='نشط')
 

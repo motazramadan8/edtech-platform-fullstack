@@ -1,6 +1,7 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from . import hls_views
 from .views import (
     CourseAssessmentViewSet, CourseModuleViewSet, CourseViewSet, DocumentDetailViewSet, LectureDetailViewSet,
     SubmitAssessmentView, question_types,
@@ -11,6 +12,10 @@ router.register(r'', CourseViewSet, basename='course')
 
 urlpatterns = [
     path('question-types/', question_types, name='question-types'),
+    # Encrypted HLS playback (token-authorised; see courses.hls_views)
+    path('hls/<str:token>/master.m3u8', hls_views.master_playlist, name='hls-master'),
+    path('hls/<str:token>/<int:height>.m3u8', hls_views.variant_playlist, name='hls-variant'),
+    path('hls/<str:token>/key', hls_views.decryption_key, name='hls-key'),
 ] + router.urls + [
     path('<int:course_pk>/modules/', CourseModuleViewSet.as_view({'get': 'list'}), name='course-module-list'),
     path('<int:course_pk>/modules/<int:pk>/', CourseModuleViewSet.as_view({'get': 'retrieve'}),

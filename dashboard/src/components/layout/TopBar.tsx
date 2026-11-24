@@ -1,5 +1,6 @@
 import { Bell, Search } from "lucide-react";
 import { useAppSelector } from "@/store/hooks";
+import { t } from "@/i18n";
 
 interface TopBarProps {
   title: string;
@@ -38,14 +39,14 @@ export function TopBar({ title, subtitle }: TopBarProps) {
         {/* Search */}
         <div style={{ position: "relative" }}>
           <Search size={13} style={{
-            position: "absolute", left: 10, top: "50%",
+            position: "absolute", insetInlineStart: 10, top: "50%",
             transform: "translateY(-50%)", color: "#4A6480",
           }} />
           <input
-            placeholder="Quick search..."
+            placeholder={t("topBar.quickSearch")}
             style={{
               width: 180, background: "#0F1E34", border: "1px solid #1A2E48",
-              borderRadius: 8, paddingLeft: 30, paddingRight: 12,
+              borderRadius: 8, paddingInlineStart: 30, paddingInlineEnd: 12,
               paddingTop: 7, paddingBottom: 7,
               fontSize: 12, color: "#8FA8CC", outline: "none",
               fontFamily: "'Alexandria', sans-serif",
@@ -67,7 +68,7 @@ export function TopBar({ title, subtitle }: TopBarProps) {
         >
           <Bell size={14} />
           <div style={{
-            position: "absolute", top: 6, right: 6,
+            position: "absolute", top: 6, insetInlineEnd: 6,
             width: 6, height: 6, borderRadius: "50%",
             background: "#C99020", border: "1.5px solid #0B1524",
           }} />

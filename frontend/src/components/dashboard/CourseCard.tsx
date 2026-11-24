@@ -4,8 +4,9 @@ import {
   LogIn, ShoppingCart, Loader2, Check,
 } from 'lucide-react'
 import type { CourseList } from '@/types/api'
-import { mediaUrl, formatPrice } from '@/lib/format'
+import { mediaUrl, formatPrice, uiLocale } from '@/lib/format'
 import { useAddToCartMutation } from '@/services/paymentsApi'
+import { useTranslation } from 'react-i18next'
 
 interface Props {
   course: CourseList
@@ -16,10 +17,11 @@ const MAX_MODULES = 4
 
 function formatDate(iso: string | undefined): string {
   if (!iso) return ''
-  return new Date(iso).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' })
+  return new Date(iso).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' })
 }
 
 export function CourseCard({ course }: Props) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const [addToCart, { isLoading }] = useAddToCartMutation()
 
@@ -65,21 +67,21 @@ export function CourseCard({ course }: Props) {
 
           {/* Level badge */}
           {course.english_level_name && (
-            <span className="absolute top-2.5 right-2.5 text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/90 text-chosen-blue shadow-sm">
+            <span className="absolute top-2.5 start-2.5 text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/90 text-chosen-blue shadow-sm">
               {course.english_level_name}
             </span>
           )}
 
           {/* Status / price badge */}
-          <div className="absolute top-2.5 left-2.5">
+          <div className="absolute top-2.5 end-2.5">
             {owned ? (
               <span className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-500 text-white shadow-sm">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                مُفعّل
+                {t('course.active')}
               </span>
             ) : course.is_free ? (
               <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-astral text-white shadow-sm">
-                مجاني
+                {t('course.free')}
               </span>
             ) : (
               <span className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-chosen-blue text-gold-light shadow-sm">
@@ -98,7 +100,7 @@ export function CourseCard({ course }: Props) {
         {/* Price line */}
         {!owned && (
           course.is_free ? (
-            <p className="text-sm font-bold text-astral mb-2">مجاناً</p>
+            <p className="text-sm font-bold text-astral mb-2">{t('course.freePrice')}</p>
           ) : (
             <p className="text-sm font-bold text-astral mb-2">
               {formatPrice(course.price)}
@@ -120,7 +122,7 @@ export function CourseCard({ course }: Props) {
             ))}
             {course.top_module_count > MAX_MODULES && (
               <li className="text-[12px] font-semibold text-astral">
-                + {course.top_module_count - MAX_MODULES} وحدة أخرى
+                {t('course.moreUnits', { count: course.top_module_count - MAX_MODULES })}
               </li>
             )}
           </ul>
@@ -130,7 +132,7 @@ export function CourseCard({ course }: Props) {
         <div className="flex items-center gap-3 mt-3 text-[11px] text-muted-foreground/80">
           <span className="flex items-center gap-1">
             <Layers className="w-3.5 h-3.5 text-astral" />
-            {course.module_count} وحدة
+            {t('course.units', { count: course.module_count })}
           </span>
           {course.created_at && (
             <span className="flex items-center gap-1">
@@ -148,13 +150,13 @@ export function CourseCard({ course }: Props) {
           className="flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-bold bg-maya/10 text-maya hover:bg-maya/20 transition-colors"
         >
           <LogIn className="w-4 h-4" />
-          الدخول للكورس
+          {t('course.enter')}
         </Link>
 
         {owned ? (
           <div className="flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
             <Check className="w-4 h-4" />
-            أنت مشترك في الكورس
+            {t('course.enrolled')}
           </div>
         ) : locked ? (
           <button
@@ -167,12 +169,12 @@ export function CourseCard({ course }: Props) {
             ) : course.in_cart ? (
               <>
                 <ShoppingCart className="w-4 h-4" />
-                في السلة — إتمام الدفع
+                {t('course.inCartCheckout')}
               </>
             ) : (
               <>
                 <ShoppingCart className="w-4 h-4" />
-                الاشتراك في الكورس !
+                {t('course.subscribe')}
               </>
             )}
           </button>

@@ -5,6 +5,7 @@ import { useGetStaffMeQuery } from "@/services/authApi";
 import { useAppSelector } from "@/store/hooks";
 import { endSession } from "@/lib/session";
 import { isNoRoleError, LOGIN_NOTICE_KEY, NO_ROLE_NOTICE } from "@/lib/access";
+import { t } from "@/i18n";
 
 export function AppLayout() {
   const refreshToken = useAppSelector((s) => s.auth.refreshToken);
@@ -26,8 +27,8 @@ export function AppLayout() {
       <div className="flex h-screen items-center justify-center" style={{ background: "#060C18", color: "#4A6480", fontSize: 13 }}>
         {error && !noRole ? (
           <div style={{ textAlign: "center" }}>
-            <p>Couldn't load your account.</p>
-            <button className="btn-secondary" style={{ marginTop: 12 }} onClick={() => refetch()}>Retry</button>
+            <p>{t("appLayout.couldnTLoadYourAccount")}</p>
+            <button className="btn-secondary" style={{ marginTop: 12 }} onClick={() => refetch()}>{t("appLayout.retry")}</button>
           </div>
         ) : "Loading…"}
       </div>
@@ -38,7 +39,7 @@ export function AppLayout() {
     <div className="flex h-screen overflow-hidden" style={{ background: "#060C18" }}>
       <Sidebar />
       {/* flex-1 + overflow-auto: normal pages scroll freely; editor uses h-full internally */}
-      <main className="flex-1 flex flex-col overflow-auto" style={{ marginLeft: 220 }}>
+      <main className="flex-1 flex flex-col overflow-auto" style={{ marginInlineStart: 220 }}>
         <Outlet />
       </main>
     </div>

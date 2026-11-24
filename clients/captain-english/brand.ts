@@ -5,7 +5,13 @@ export const BRAND: BrandConfig = {
   slug: "captain-english",
   name: { primary: "Captain", accent: "English" },
   legalName: "كابتن إنجلش",
-  contact: { phone: "+20 100 000 0000", email: "awaad@gmail.com", address: "القاهرة، جمهورية مصر العربية" },
+  legalNameEn: "Captain English",
+  contact: {
+    phone: "+20 100 000 0000",
+    email: "awaad@gmail.com",
+    address: "القاهرة، جمهورية مصر العربية",
+    addressEn: "Cairo, Arab Republic of Egypt",
+  },
   social: {},
   meta: {
     title: "Captain English - منصة تعليم اللغة الإنجليزية للثانوية العامة",

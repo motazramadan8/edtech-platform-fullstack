@@ -8,12 +8,14 @@ import {
 import type { RootState } from '@/store'
 import { setCredentials, clearCredentials } from '@/features/auth/authSlice'
 import { clearLocalSession, hardRedirectToLogin } from '@/lib/session'
+import { currentLanguage } from '@/i18n'
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000',
   prepareHeaders: (headers, { getState }) => {
     const token = (getState() as RootState).auth.token
     if (token) headers.set('Authorization', `Bearer ${token}`)
+    headers.set('Accept-Language', currentLanguage()) // server messages follow the UI language
     return headers
   },
 })

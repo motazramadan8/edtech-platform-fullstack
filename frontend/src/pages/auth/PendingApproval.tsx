@@ -5,13 +5,16 @@ import { Clock, CheckCircle2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AuthLogo } from '@/components/auth/AuthLogo'
 import { ThemeToggle } from '@/components/ThemeToggle'
+import { LanguageToggle } from '@/components/LanguageToggle'
 import { useLazyMeQuery } from '@/services/authApi'
 import { Alert } from '@/components/ui/alert'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { clearCredentials, selectCurrentToken, setUser } from '@/features/auth/authSlice'
 import { logout as endSession } from '@/lib/session'
+import { useTranslation } from 'react-i18next'
 
 export default function PendingApprovalPage() {
+  const { t } = useTranslation()
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
   const token = useAppSelector(selectCurrentToken)
@@ -39,7 +42,7 @@ export default function PendingApprovalPage() {
         localStorage.removeItem('pendingApproval')
         navigate(user.user_type === 'PARENT' ? '/parent-dashboard' : '/dashboard', { replace: true })
       } else {
-        setStatus('لم تتم الموافقة على حسابك بعد. سنقوم بإبلاغك فور تفعيله.')
+        setStatus(t('pending.notYet'))
       }
     } catch {
       // Session expired / account deactivated → log in again to see the real status.
@@ -53,12 +56,12 @@ export default function PendingApprovalPage() {
   return (
     <div
       className="gold-adaptive min-h-screen bg-background grid-pattern flex flex-col items-center justify-center px-4 py-12 relative overflow-hidden"
-      dir="rtl"
     >
-      <div className="absolute top-1/3 right-1/3 w-[500px] h-[500px] rounded-full bg-astral/5 blur-[140px] pointer-events-none" />
-      <div className="absolute bottom-1/4 left-1/4 w-80 h-80 rounded-full bg-gold/5 blur-[100px] pointer-events-none" />
+      <div className="absolute top-1/3 start-1/3 w-[500px] h-[500px] rounded-full bg-astral/5 blur-[140px] pointer-events-none" />
+      <div className="absolute bottom-1/4 end-1/4 w-80 h-80 rounded-full bg-gold/5 blur-[100px] pointer-events-none" />
 
-      <div className="absolute top-4 left-4 z-20">
+      <div className="absolute top-4 end-4 z-20 flex gap-2">
+        <LanguageToggle />
         <ThemeToggle />
       </div>
 
@@ -77,7 +80,7 @@ export default function PendingApprovalPage() {
                 <Clock className="w-10 h-10 text-astral" />
               </div>
               <motion.div
-                className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-gold/20 flex items-center justify-center"
+                className="absolute -top-1 -start-1 w-6 h-6 rounded-full bg-gold/20 flex items-center justify-center"
                 animate={{ scale: [1, 1.2, 1] }}
                 transition={{ repeat: Infinity, duration: 2 }}
               >
@@ -86,23 +89,23 @@ export default function PendingApprovalPage() {
             </div>
           </div>
 
-          <h2 className="text-xl font-bold text-foreground mb-2">طلبك قيد المراجعة</h2>
+          <h2 className="text-xl font-bold text-foreground mb-2">{t('pending.title')}</h2>
           <p className="text-maya/60 text-sm leading-relaxed mb-6">
-            تم استلام طلب التسجيل بنجاح. سيقوم فريقنا بمراجعته والتواصل معك في أقرب وقت ممكن.
+            {t('pending.body')}
           </p>
 
-          <div className="bg-muted dark:bg-atlantic/30 rounded-xl p-4 mb-6 text-right space-y-2">
+          <div className="bg-muted dark:bg-atlantic/30 rounded-xl p-4 mb-6 text-start space-y-2">
             <div className="flex items-start gap-2 text-sm text-maya/70">
               <span className="text-gold mt-0.5">•</span>
-              <span>سيتم إرسال إشعار إليك عند تفعيل الحساب</span>
+              <span>{t('pending.tip1')}</span>
             </div>
             <div className="flex items-start gap-2 text-sm text-maya/70">
               <span className="text-gold mt-0.5">•</span>
-              <span>يمكنك تسجيل الدخول مرة أخرى للتحقق من حالة طلبك</span>
+              <span>{t('pending.tip2')}</span>
             </div>
             <div className="flex items-start gap-2 text-sm text-maya/70">
               <span className="text-gold mt-0.5">•</span>
-              <span>تأكد من صحة بياناتك ووثائقك المرفقة</span>
+              <span>{t('pending.tip3')}</span>
             </div>
           </div>
 
@@ -118,20 +121,20 @@ export default function PendingApprovalPage() {
               className="flex-1 h-auto py-3 rounded-xl text-sm"
               onClick={handleLogout}
             >
-              تسجيل الخروج
+              {t('common.logout')}
             </Button>
             <Button
               className="flex-1 h-auto py-3 rounded-xl text-sm"
               onClick={handleCheckStatus}
               disabled={checking}
             >
-              {checking ? <><Loader2 className="w-4 h-4 animate-spin" /> جارٍ التحقق...</> : 'التحقق من الموافقة'}
+              {checking ? <><Loader2 className="w-4 h-4 animate-spin" /> {t('pending.checking')}</> : t('pending.check')}
             </Button>
           </div>
         </div>
 
         <p className="text-center text-xs text-maya/30 mt-6">
-          <Link to="/" className="hover:text-maya/60 transition-colors">← العودة للصفحة الرئيسية</Link>
+          <Link to="/" className="hover:text-maya/60 transition-colors">{t('auth.backToHome')}</Link>
         </p>
       </motion.div>
     </div>

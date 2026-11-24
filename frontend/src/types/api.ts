@@ -139,8 +139,13 @@ export interface LectureVideo {
   source: VideoSource
   provider: VideoProvider
   external_id: string
-  /** external URL, or a short-lived signed URL for uploaded videos; null without access */
+  /** external URL, or a short-lived signed URL for an upload whose stream isn't ready yet; null without access */
   url: string | null
+  /** per-viewer encrypted HLS master playlist (uploads, once transcoded) */
+  hls?: string | null
+  /** available stream heights, e.g. [360, 480, 720] */
+  qualities?: number[]
+  stream_status?: 'NONE' | 'PENDING' | 'PROCESSING' | 'READY' | 'FAILED'
 }
 
 export interface Lecture {

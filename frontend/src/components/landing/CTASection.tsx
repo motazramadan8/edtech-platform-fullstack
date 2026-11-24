@@ -1,4 +1,5 @@
 import CircularText from '../reactbits/CircularText/CircularText';
+import { useTranslation } from 'react-i18next';
 
 // Big Ben silhouette for CTA background
 function BigBenBg() {
@@ -34,6 +35,7 @@ function BigBenBg() {
 }
 
 export default function CTASection() {
+  const { t } = useTranslation();
   return (
     <section
       className="relative py-32 overflow-hidden grid-pattern"
@@ -52,14 +54,14 @@ export default function CTASection() {
 
       {/* Big Ben silhouette — right side */}
       <div
-        className="absolute bottom-0 right-16 pointer-events-none hidden xl:block"
+        className="absolute bottom-0 start-16 pointer-events-none hidden xl:block"
         style={{ color: "var(--lp-divider)", height: "320px", width: "100px", opacity: 0.35 }}
       >
         <BigBenBg />
       </div>
       {/* Big Ben silhouette — left side (mirrored) */}
       <div
-        className="absolute bottom-0 left-16 pointer-events-none hidden xl:block"
+        className="absolute bottom-0 end-16 pointer-events-none hidden xl:block"
         style={{ color: "var(--lp-divider)", height: "260px", width: "80px", transform: "scaleX(-1)", opacity: 0.25 }}
       >
         <BigBenBg />
@@ -67,7 +69,7 @@ export default function CTASection() {
 
       {/* Silver top accent */}
       <div
-        className="absolute top-0 left-0 right-0 h-px"
+        className="absolute top-0 end-0 start-0 h-px"
         style={{ background: 'linear-gradient(90deg, transparent 10%, rgba(152,184,212,0.35) 50%, transparent 90%)' }}
       />
 
@@ -107,19 +109,19 @@ export default function CTASection() {
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
           </svg>
-          <span>ابدأ رحلتك</span>
+          <span>{t('landing.cta.badge')}</span>
         </div>
 
         <h2
           className="font-black mb-6 leading-[1.0] tracking-tight"
           style={{ fontSize: "clamp(2.8rem, 8vw, 5.5rem)", color: 'var(--lp-text-h)' }}
         >
-          مستنّي إيه؟
+          {t('landing.cta.heading')}
           <br />
-          <span className="text-gold font-display">ابدأ دلوقتي</span>
+          <span className="text-gold font-display">{t('landing.cta.headingAccent')}</span>
         </h2>
         <p className="text-lg max-w-2xl mx-auto mb-14 leading-relaxed" style={{ color: 'var(--lp-text-body)' }}>
-          انضم لآلاف الطلاب اللي بيذاكروا مع Captain English وحققوا نتيجة مميزة في الإنجليزي
+          {t('landing.cta.body')}
         </p>
 
         {/* CTA buttons */}
@@ -128,7 +130,7 @@ export default function CTASection() {
             href="/register"
             className="btn-gold px-12 py-5 text-lg font-bold inline-flex items-center justify-center gap-3 cursor-pointer"
           >
-            سجّل مجاناً الآن
+            {t('landing.cta.register')}
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <line x1="5" y1="12" x2="19" y2="12"/>
               <polyline points="12 5 19 12 12 19"/>
@@ -138,26 +140,26 @@ export default function CTASection() {
             href="/login"
             className="btn-outline px-12 py-5 text-lg font-semibold inline-block cursor-pointer"
           >
-            لديّ حساب
+            {t('landing.cta.haveAccount')}
           </a>
         </div>
 
         {/* Stats bar */}
         <div className="relative">
           <div
-            className="absolute top-0 left-0 right-0 h-px"
+            className="absolute top-0 end-0 start-0 h-px"
             style={{ background: 'linear-gradient(90deg, transparent, rgba(152,184,212,0.22), transparent)' }}
           />
           <div className="grid grid-cols-3 gap-6 pt-10">
             {[
-              { num: '+10,000', label: 'طالب مسجّل' },
-              { num: '+500',    label: 'درس متاح'   },
-              { num: '60/60',   label: 'هدفنا الوحيد' },
+              { num: '+10,000', label: t('landing.hero.stats.students') },
+              { num: '+500',    label: t('landing.hero.stats.lessons') },
+              { num: '60/60',   label: t('landing.hero.stats.goal') },
             ].map((stat, i) => (
               <div key={stat.label} className="text-center relative">
                 {i > 0 && (
                   <div
-                    className="absolute right-0 top-1/2 -translate-y-1/2 w-px h-10 hidden sm:block"
+                    className="absolute start-0 top-1/2 -translate-y-1/2 w-px h-10 hidden sm:block"
                     style={{ background: "linear-gradient(to bottom, transparent, rgba(152,184,212,0.12), transparent)" }}
                   />
                 )}
@@ -173,7 +175,7 @@ export default function CTASection() {
 
       {/* Bottom accent */}
       <div
-        className="absolute bottom-0 left-0 right-0 h-px"
+        className="absolute bottom-0 end-0 start-0 h-px"
         style={{ background: 'linear-gradient(90deg, transparent 10%, rgba(152,184,212,0.28) 50%, transparent 90%)' }}
       />
     </section>
