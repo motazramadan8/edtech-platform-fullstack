@@ -1,5 +1,5 @@
-"""Server-side pagination of dashboard tables and the orders summary."""
-from payments.models import Order
+"""Server-side pagination of dashboard tables, course-delete guard, order summary."""
+from payments.models import Enrollment, Order
 from settings_app.models import Nationality
 from core.testing import BaseAPITest, Factory
 
@@ -77,3 +77,25 @@ class OptionalPaginationTests(BaseAPITest):
         self.assertEqual(data['revenue'], 120.0)
         self.assertEqual(self.c.get('/api/dashboard/orders/', {'page': 1, 'status': 'PAID'}).data['count'], 1)
 
+
+class CourseDeleteGuardTests(BaseAPITest):
+    def test_course_with_enrollments_cannot_be_deleted_and_says_why(self):
+        c = self.auth(Factory.staff(superuser=True))
+        course = Factory.course()
+        Enrollment.objects.create(user=Factory.school_student(), course=course, source='ADMIN')
+        Enrollment.objects.create(user=Factory.school_student(), course=course, source='ADMIN')
+
+        listed = c.get('/api/dashboard/courses/', {'page': 1}).data['results'][0]
+        self.assertEqual(listed['enrollment_count'], 2)
+
+        resp = c.delete(f'/api/dashboard/courses/{course.pk}/')
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.data['code'], 'course_has_enrollments')
+        self.assertEqual(resp.data['enrollment_count'], 2)
+        self.assertIn('2', resp.data['detail'])
+        self.assertTrue(type(course).objects.filter(pk=course.pk).exists())
+
+    def test_course_without_enrollments_is_deleted(self):
+        c = self.auth(Factory.staff(superuser=True))
+        course = Factory.course()
+        self.assertEqual(c.delete(f'/api/dashboard/courses/{course.pk}/').status_code, 204)

@@ -27,6 +27,8 @@ export interface Course {
   created_at: string;
   updated_at: string;
   module_count?: number;
+  /** students holding a license — a course with enrollments cannot be deleted */
+  enrollment_count?: number;
 }
 
 export type OrderStatus = "PENDING" | "PAID" | "CANCELLED";

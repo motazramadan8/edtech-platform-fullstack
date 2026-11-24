@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Plus, BookOpen, EyeOff, Eye, Trash2, ChevronRight, Search, Pencil } from "lucide-react";
+import { Plus, BookOpen, EyeOff, Eye, Trash2, ChevronRight, Search, Pencil, AlertTriangle } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { TopBar } from "@/components/layout/TopBar";
 import { Button } from "@/components/ui/button";
@@ -17,21 +17,71 @@ import {
 } from "@/services/coursesApi";
 import type { Course } from "@/types";
 import { cn } from "@/lib/utils";
+import { apiErrorMessage } from "@/services/libraryApi";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 
-function ConfirmDialog({
-  open, onClose, onConfirm, title, message,
-}: {
-  open: boolean; onClose: () => void; onConfirm: () => void; title: string; message: string;
-}) {
+/** Explains why a course with enrolled students can't be deleted (server returns 409 with the count). */
+function blockedMessage(count: number) {
+  return `${count} ${count === 1 ? "student is" : "students are"} enrolled in this course. Deleting it would remove ` +
+    "content they have access to (and paid for), so it is blocked. Hide the course instead to stop new sign-ups, " +
+    "or revoke the enrollments from the course's Enrolled students panel first.";
+}
+
+function deleteErrorMessage(err: unknown): string {
+  const data = (err as { status?: number; data?: { code?: string; enrollment_count?: number } })?.data;
+  if (data?.code === "course_has_enrollments") return blockedMessage(data.enrollment_count ?? 0);
+  return apiErrorMessage(err);
+}
+
+function DeleteCourseDialog({ course, open, onClose }: { course: Course; open: boolean; onClose: () => void }) {
+  const [deleteCourse, { isLoading: deleting }] = useDeleteCourseMutation();
+  const [updateCourse, { isLoading: hiding }] = useUpdateCourseMutation();
+  const [error, setError] = useState<string | null>(null);
+  const enrolled = course.enrollment_count ?? 0;
+  const blocked = enrolled > 0 || error !== null;
+
+  function close() { setError(null); onClose(); }
+
+  async function onDelete() {
+    setError(null);
+    try {
+      await deleteCourse(course.id).unwrap();
+      close();
+    } catch (e) {
+      setError(deleteErrorMessage(e));
+    }
+  }
+
+  async function onHide() {
+    try { await updateCourse({ id: course.id, is_active: false }).unwrap(); close(); }
+    catch (e) { setError(apiErrorMessage(e)); }
+  }
+
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent title={title}>
-        <p className="text-sm text-[#7A90B5] mt-1 mb-6">{message}</p>
+    <Dialog open={open} onOpenChange={(o) => !o && close()}>
+      <DialogContent title={blocked ? `“${course.title}” can't be deleted` : `Delete "${course.title}"?`}>
+        {blocked ? (
+          <div role="alert" className="mt-1 mb-6 flex gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <p className="text-sm text-[#E8EEF8] leading-relaxed">{error ?? blockedMessage(enrolled)}</p>
+          </div>
+        ) : (
+          <p className="text-sm text-[#7A90B5] mt-1 mb-6">
+            This will permanently delete the course and all its modules, lectures, and assessments. This action cannot be undone.
+          </p>
+        )}
         <div className="flex gap-3 justify-end">
-          <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button variant="danger" size="sm" onClick={() => { onConfirm(); onClose(); }}>Delete</Button>
+          <Button variant="ghost" size="sm" onClick={close}>{blocked ? "Close" : "Cancel"}</Button>
+          {blocked ? (
+            course.is_active && (
+              <Button variant="secondary" size="sm" onClick={onHide} loading={hiding}>
+                <EyeOff className="w-3.5 h-3.5" /> Hide course instead
+              </Button>
+            )
+          ) : (
+            <Button variant="danger" size="sm" onClick={onDelete} loading={deleting}>Delete</Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>
@@ -108,7 +158,6 @@ function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => vo
 function CourseCard({ course }: { course: Course }) {
   const navigate = useNavigate();
   const [updateCourse] = useUpdateCourseMutation();
-  const [deleteCourse] = useDeleteCourseMutation();
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   return (
@@ -154,6 +203,9 @@ function CourseCard({ course }: { course: Course }) {
                 <span className="text-xs text-[#445A7A]">
                   {(course.module_count ?? 0) > 0 ? `${course.module_count} modules` : "No modules"}
                 </span>
+                {(course.enrollment_count ?? 0) > 0 && (
+                  <span className="text-xs text-[#7A90B5]">{course.enrollment_count} enrolled</span>
+                )}
               </div>
             </div>
 
@@ -178,7 +230,7 @@ function CourseCard({ course }: { course: Course }) {
               <Button
                 variant="ghost"
                 size="icon"
-                title="Delete course"
+                title={(course.enrollment_count ?? 0) > 0 ? `Can't delete — ${course.enrollment_count} enrolled students` : "Delete course"}
                 className="hover:text-red-400 hover:bg-red-500/10"
                 onClick={() => setConfirmDelete(true)}
               >
@@ -191,13 +243,7 @@ function CourseCard({ course }: { course: Course }) {
         </CardContent>
       </Card>
 
-      <ConfirmDialog
-        open={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
-        onConfirm={() => deleteCourse(course.id)}
-        title={`Delete "${course.title}"?`}
-        message="This will permanently delete the course and all its modules, lectures, and assessments. This action cannot be undone."
-      />
+      <DeleteCourseDialog course={course} open={confirmDelete} onClose={() => setConfirmDelete(false)} />
     </>
   );
 }

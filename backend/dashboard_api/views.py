@@ -83,7 +83,8 @@ class DashboardCourseViewSet(NoPagination, StaffModelViewSet):
     action_permissions = {'tree': 'courses.view_course'}
 
     def get_queryset(self):
-        qs = Course.objects.prefetch_related('audiences__education_system').order_by('order', 'title', 'id')
+        qs = (Course.objects.prefetch_related('audiences__education_system')
+              .annotate(enrollment_count=Count('enrollments', distinct=True)).order_by('order', 'title', 'id'))
         term = self.request.query_params.get('search', '').strip()
         if term:
             qs = qs.filter(Q(title__icontains=term) | Q(description__icontains=term))
@@ -100,12 +101,26 @@ class DashboardCourseViewSet(NoPagination, StaffModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         course = self.get_object()
-        if Enrollment.objects.filter(course=course).exists():
-            return Response({'detail': 'لا يمكن حذف كورس له طلاب مشتركين. يمكنك إخفاؤه بدلاً من ذلك.'},
-                            status=status.HTTP_409_CONFLICT)
+        enrolled = Enrollment.objects.filter(course=course).count()
+        if enrolled:
+            return self._blocked(enrolled)
         # Deletes only the course and its root placements — shared library content is untouched.
-        course.delete()
+        from django.db.models import ProtectedError
+        try:
+            course.delete()
+        except ProtectedError:  # an enrollment was granted between the check and the delete
+            return self._blocked(Enrollment.objects.filter(course=course).count())
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @staticmethod
+    def _blocked(enrolled):
+        return Response({
+            'code': 'course_has_enrollments',
+            'enrollment_count': enrolled,
+            'detail': (f'لا يمكن حذف هذا الكورس لأن به {enrolled} طالب مشترك. '
+                       'حذفه سيُلغي وصولهم للمحتوى الذي اشتركوا فيه. '
+                       'يمكنك إخفاء الكورس بدلاً من ذلك، أو إلغاء اشتراكات الطلاب أولاً.'),
+        }, status=status.HTTP_409_CONFLICT)
 
     @action(detail=True, methods=['get'])
     def tree(self, request, pk=None):
