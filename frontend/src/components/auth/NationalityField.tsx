@@ -1,5 +1,5 @@
-import { Check } from 'lucide-react'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useMemo, useState } from 'react'
+import { Check, Search } from 'lucide-react'
 import { FormField } from '@/components/auth/FormField'
 import { cn } from '@/lib/utils'
 import { isLocalNationality } from '@/lib/registerValidation'
@@ -68,19 +68,72 @@ export function NationalityField({ form, upd, choices }: Props) {
         {option('local', 'مصري', 'بطاقة الرقم القومي')}
         {option('foreign', 'غير مصري', 'جواز السفر والإقامة')}
       </div>
-      {kind === 'foreign' && foreign.length > 1 && (
-        <div className="mt-3">
-          <Select value={selected && !isLocalNationality(selected) ? form.nationalityId : undefined}
-            onValueChange={(v) => upd('nationalityId', v)}>
-            <SelectTrigger><SelectValue placeholder="اختر جنسيتك..." /></SelectTrigger>
-            <SelectContent>
-              {foreign.map((n) => (
-                <SelectItem key={n.id} value={n.id.toString()}>{n.name_ar}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+      {kind === 'foreign' && foreign.length > 0 && (
+        <ForeignNationalityPicker
+          options={foreign}
+          value={selected && !isLocalNationality(selected) ? form.nationalityId : ''}
+          onChange={(v) => upd('nationalityId', v)}
+        />
       )}
     </FormField>
+  )
+}
+
+type Nat = RegistrationChoices['nationalities'][number]
+
+/** Searchable list of every non-Egyptian nationality (matches Arabic or English name). */
+function ForeignNationalityPicker({ options, value, onChange }: {
+  options: Nat[]
+  value: string
+  onChange: (id: string) => void
+}) {
+  const [query, setQuery] = useState('')
+  const q = query.trim().toLowerCase()
+  const filtered = useMemo(
+    () => (q ? options.filter((n) => n.name_ar.includes(q) || n.name_en.toLowerCase().includes(q)) : options),
+    [options, q],
+  )
+  const current = options.find((n) => n.id.toString() === value)
+
+  return (
+    <div className="mt-3 rounded-xl border border-border bg-card dark:border-atlantic/60 dark:bg-input">
+      <div className="flex items-center gap-2 border-b border-border px-3 dark:border-atlantic/60">
+        <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={current ? `الجنسية المختارة: ${current.name_ar} — ابحث للتغيير` : 'ابحث عن جنسيتك (عربي أو English)...'}
+          aria-label="ابحث عن الجنسية"
+          className="h-10 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+        />
+      </div>
+      <ul role="listbox" aria-label="الجنسيات" className="max-h-56 overflow-y-auto p-1">
+        {filtered.length === 0 && (
+          <li className="px-3 py-2 text-sm text-muted-foreground">لا توجد نتائج — اختر «أخرى» إن لم تجد جنسيتك.</li>
+        )}
+        {filtered.map((n) => {
+          const active = n.id.toString() === value
+          return (
+            <li key={n.id} role="option" aria-selected={active}>
+              <button
+                type="button"
+                onClick={() => onChange(n.id.toString())}
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-right text-sm transition-colors cursor-pointer',
+                  active ? 'bg-gold/15 font-bold text-foreground' : 'hover:bg-muted',
+                )}
+              >
+                <span>{n.name_ar}</span>
+                <span className="flex items-center gap-2 text-[11px] text-muted-foreground" dir="ltr">
+                  {active && <Check className="h-3.5 w-3.5 text-gold" strokeWidth={3} />}
+                  {n.name_en}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
