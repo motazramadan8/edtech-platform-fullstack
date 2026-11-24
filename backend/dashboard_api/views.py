@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
-from core.permissions import StaffPermission
+from core.permissions import DashboardAccess, StaffPermission
 from project.pagination import OptionalPagination, paginate_rows
 from courses import tree
 from courses.models import (
@@ -477,31 +477,37 @@ class DashboardEnrollmentViewSet(NoPagination, StaffModelViewSet):
 
 # ─── Stats & reports ────────────────────────────────────────────────────────
 class DashboardStatsView(APIView):
-    permission_classes = [StaffPermission]
-    perm_model = Course
+    """Overview numbers. Any dashboard user may call it; each figure is included only when the user
+    may see the underlying data (e.g. revenue needs payments.view_order) — absent keys mean "hidden"."""
+    permission_classes = [DashboardAccess]
 
     def get(self, request):
-        today = timezone.localdate()
-        sessions_today = BehaviorSession.objects.filter(started_at__date=today)
-        durations = sessions_today.filter(ended_at__isnull=False).annotate(d=F('ended_at') - F('started_at')) \
-            .aggregate(a=Avg('d'))['a']
-        paid_orders = Order.objects.filter(status=ORDER_STATUS_PAID)
-        pending = (GeneralSecondaryStudent.objects.filter(is_approved=False).count()
-                   + IGStudent.objects.filter(is_approved=False).count()
-                   + AdultLearner.objects.filter(is_approved=False).count())
-        return Response({
-            'total_students': (GeneralSecondaryStudent.objects.count() + IGStudent.objects.count()
-                               + AdultLearner.objects.count()),
-            'pending_students': pending,
-            'total_courses': Course.objects.count(),
-            'active_courses': Course.objects.filter(is_active=True).count(),
-            'total_sessions_today': sessions_today.count(),
+        user = request.user
+        can = user.has_perm  # superusers have every permission
+        out = {}
+        if can('students.view_generalsecondarystudent'):
+            out['total_students'] = (GeneralSecondaryStudent.objects.count() + IGStudent.objects.count()
+                                     + AdultLearner.objects.count())
+            out['pending_students'] = (GeneralSecondaryStudent.objects.filter(is_approved=False).count()
+                                       + IGStudent.objects.filter(is_approved=False).count()
+                                       + AdultLearner.objects.filter(is_approved=False).count())
+        if can('courses.view_course'):
+            out['total_courses'] = Course.objects.count()
+            out['active_courses'] = Course.objects.filter(is_active=True).count()
+        if can('tracking.view_behaviorsession'):
+            today = timezone.localdate()
+            sessions_today = BehaviorSession.objects.filter(started_at__date=today)
+            durations = sessions_today.filter(ended_at__isnull=False) \
+                .annotate(d=F('ended_at') - F('started_at')).aggregate(a=Avg('d'))['a']
+            out['total_sessions_today'] = sessions_today.count()
             # seconds; previously (incorrectly) averaged idle time
-            'avg_session_duration': int(durations.total_seconds()) if durations else 0,
-            'pending_orders': Order.objects.filter(status=ORDER_STATUS_PENDING).count(),
-            'total_revenue': float(paid_orders.aggregate(s=Sum('total_amount'))['s'] or 0),
-            'paid_orders': paid_orders.count(),
-        })
+            out['avg_session_duration'] = int(durations.total_seconds()) if durations else 0
+        if can('payments.view_order'):
+            paid_orders = Order.objects.filter(status=ORDER_STATUS_PAID)
+            out['pending_orders'] = Order.objects.filter(status=ORDER_STATUS_PENDING).count()
+            out['total_revenue'] = float(paid_orders.aggregate(s=Sum('total_amount'))['s'] or 0)
+            out['paid_orders'] = paid_orders.count()
+        return Response(out)
 
 
 def _report_response(request, view, qs, shape, *, legacy_cap):

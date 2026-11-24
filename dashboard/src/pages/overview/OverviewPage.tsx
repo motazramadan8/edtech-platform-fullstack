@@ -1,8 +1,10 @@
 import { useNavigate } from "react-router-dom";
 import {
   GraduationCap, BookOpen, Activity, AlertTriangle,
-  CheckCircle2, ArrowRight, BarChart3, Users,
+  CheckCircle2, ArrowRight, BarChart3, Users, Receipt,
 } from "lucide-react";
+import { usePermissions } from "@/lib/permissions";
+import type { Area } from "@/lib/access";
 import { TopBar } from "@/components/layout/TopBar";
 import { useGetDashboardStatsQuery } from "@/services/reportsApi";
 import { useGetStudentsQuery } from "@/services/studentsApi";
@@ -51,20 +53,46 @@ function StatCard({ icon: Icon, label, value, sub, accent, glow }: StatCardProps
   );
 }
 
-const quickActions = [
-  { icon: GraduationCap, label: "Review pending students",   to: "/students",  color: "#F59E0B" },
-  { icon: BookOpen,      label: "Manage courses & content",  to: "/courses",   color: "#3A8FE0" },
-  { icon: Users,         label: "Staff user management",     to: "/staff",     color: "#10B981" },
-  { icon: Activity,      label: "Behavior tracking",         to: "/behavior",  color: "#C99020" },
-  { icon: BarChart3,     label: "Analytics & reports",       to: "/reports",   color: "#A78BFA" },
+const quickActions: { icon: React.ElementType; label: string; to: string; color: string; area: Area }[] = [
+  { icon: GraduationCap, label: "Review pending students",   to: "/students",  color: "#F59E0B", area: "students" },
+  { icon: BookOpen,      label: "Manage courses & content",  to: "/courses",   color: "#3A8FE0", area: "courses"  },
+  { icon: Receipt,       label: "Orders & sales",            to: "/orders",    color: "#A78BFA", area: "orders"   },
+  { icon: Users,         label: "Staff user management",     to: "/staff",     color: "#10B981", area: "staff"    },
+  { icon: Activity,      label: "Behavior tracking",         to: "/behavior",  color: "#C99020", area: "behavior" },
+  { icon: BarChart3,     label: "Analytics & reports",       to: "/reports",   color: "#A78BFA", area: "reports"  },
 ];
 
 export function OverviewPage() {
   const navigate = useNavigate();
+  const { canArea, can } = usePermissions();
+  const canStudents = can("students.view_generalsecondarystudent");
   const { data: stats, isLoading } = useGetDashboardStatsQuery();
-  const { data: pending } = useGetStudentsQuery({ status: "pending" });
+  const { data: pending } = useGetStudentsQuery({ status: "pending" }, { skip: !canStudents });
 
   const val = (n?: number) => isLoading ? "—" : (n ?? 0);
+  const tiles = [
+    stats?.total_students !== undefined && (
+      <StatCard key="students" icon={GraduationCap} label="Total Students" value={val(stats.total_students)}
+        accent="#3A8FE0" glow="rgba(26,95,160,0.3)" />
+    ),
+    stats?.pending_students !== undefined && (
+      <StatCard key="pending" icon={AlertTriangle} label="Pending Approval" value={val(stats.pending_students)}
+        accent="#F59E0B" glow="rgba(245,158,11,0.2)" />
+    ),
+    stats?.active_courses !== undefined && (
+      <StatCard key="courses" icon={BookOpen} label="Active Courses" value={val(stats.active_courses)}
+        sub={`of ${stats.total_courses ?? 0} total`} accent="#10B981" glow="rgba(16,185,129,0.2)" />
+    ),
+    stats?.total_sessions_today !== undefined && (
+      <StatCard key="sessions" icon={Activity} label="Sessions Today" value={val(stats.total_sessions_today)}
+        sub={formatDuration(stats.avg_session_duration ?? 0) + " avg session"} accent="#C99020" glow="rgba(201,144,32,0.2)" />
+    ),
+    stats?.pending_orders !== undefined && (
+      <StatCard key="orders" icon={Receipt} label="Pending Orders" value={val(stats.pending_orders)}
+        sub={`${stats.paid_orders ?? 0} approved`} accent="#A78BFA" glow="rgba(167,139,250,0.2)" />
+    ),
+  ].filter(Boolean);
+  const actions = quickActions.filter((a) => canArea(a.area));
 
   return (
     <div>
@@ -72,37 +100,18 @@ export function OverviewPage() {
 
       <div style={{ padding: "28px 28px" }}>
 
-        {/* ── Stat cards ─────────────────────────────── */}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 16, marginBottom: 24 }}>
-          <StatCard
-            icon={GraduationCap} label="Total Students"
-            value={val(stats?.total_students)}
-            accent="#3A8FE0" glow="rgba(26,95,160,0.3)"
-          />
-          <StatCard
-            icon={AlertTriangle} label="Pending Approval"
-            value={val(stats?.pending_students)}
-            accent="#F59E0B" glow="rgba(245,158,11,0.2)"
-          />
-          <StatCard
-            icon={BookOpen} label="Active Courses"
-            value={val(stats?.active_courses)}
-            sub={`of ${stats?.total_courses ?? 0} total`}
-            accent="#10B981" glow="rgba(16,185,129,0.2)"
-          />
-          <StatCard
-            icon={Activity} label="Sessions Today"
-            value={val(stats?.total_sessions_today)}
-            sub={stats ? formatDuration(stats.avg_session_duration) + " avg idle" : undefined}
-            accent="#C99020" glow="rgba(201,144,32,0.2)"
-          />
-        </div>
+        {/* ── Stat cards (only the figures this user's roles may see) ── */}
+        {tiles.length > 0 && (
+          <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.min(tiles.length, 4)}, 1fr)`, gap: 16, marginBottom: 24 }}>
+            {tiles}
+          </div>
+        )}
 
         {/* ── Bottom row ─────────────────────────────── */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 320px", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: canStudents ? "1fr 320px" : "320px", gap: 16 }}>
 
           {/* Pending students */}
-          <div className="ce-card" style={{ overflow: "hidden" }}>
+          {canStudents && <div className="ce-card" style={{ overflow: "hidden" }}>
             <div style={{
               display: "flex", alignItems: "center", justifyContent: "space-between",
               padding: "16px 20px", borderBottom: "1px solid #1A2E48",
@@ -163,7 +172,7 @@ export function OverviewPage() {
                 </button>
               </>
             )}
-          </div>
+          </div>}
 
           {/* Quick actions */}
           <div className="ce-card" style={{ overflow: "hidden" }}>
@@ -172,7 +181,10 @@ export function OverviewPage() {
               <p style={{ fontSize: 11, color: "#4A6480", marginTop: 2 }}>Jump to any section</p>
             </div>
             <div style={{ padding: "8px" }}>
-              {quickActions.map(({ icon: Icon, label, to, color }) => (
+              {actions.length === 0 && (
+                <p style={{ fontSize: 12, color: "#4A6480", padding: "10px 12px" }}>No sections are available for your role yet.</p>
+              )}
+              {actions.map(({ icon: Icon, label, to, color }) => (
                 <button
                   key={to}
                   onClick={() => navigate(to)}

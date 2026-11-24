@@ -4,6 +4,7 @@ import { useGetAvgExamTimeQuery, useGetIdleReportQuery, useGetWatchTimeReportQue
 import { formatDuration } from "@/lib/utils";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
+import { usePermissions } from "@/lib/permissions";
 
 function ReportSection({ icon: Icon, title, sub, iconColor, children }: {
   icon: React.ElementType; title: string; sub?: string;
@@ -50,9 +51,15 @@ export function ReportsPage() {
   const [examPage, setExamPage] = usePage();
   const [idlePage, setIdlePage] = usePage();
   const [watchPage, setWatchPage] = usePage();
-  const { data: examTime } = useGetAvgExamTimeQuery({ page: examPage });
-  const { data: idle } = useGetIdleReportQuery({ page: idlePage });
-  const { data: watchTime } = useGetWatchTimeReportQuery({ page: watchPage });
+  const { can } = usePermissions();
+  const show = {
+    exam: can("courses.view_assessment"),
+    idle: can("tracking.view_behaviorsession"),
+    watch: can("tracking.view_behaviorevent"),
+  };
+  const { data: examTime } = useGetAvgExamTimeQuery({ page: examPage }, { skip: !show.exam });
+  const { data: idle } = useGetIdleReportQuery({ page: idlePage }, { skip: !show.idle });
+  const { data: watchTime } = useGetWatchTimeReportQuery({ page: watchPage }, { skip: !show.watch });
 
   const emptyState = (label: string) => (
     <div style={{ textAlign: "center", padding: "32px 20px", color: "#4A6480", fontSize: 13 }}>
@@ -66,7 +73,7 @@ export function ReportsPage() {
       <div style={{ padding: "28px" }}>
 
         {/* Exam time */}
-        <ReportSection icon={Clock} title="Average Exam Time" sub="Time spent per assessment" iconColor="#3A8FE0">
+        {show.exam && <ReportSection icon={Clock} title="Average Exam Time" sub="Time spent per assessment" iconColor="#3A8FE0">
           {!examTime?.results?.length ? emptyState("exam") : (
             <>
               <TableHeader cols={["Assessment", "Avg Time", "Submissions"]} />
@@ -80,10 +87,10 @@ export function ReportsPage() {
               <Pager page={examTime.page ?? examPage} total={examTime.count} onChange={setExamPage} label="assessments" />
             </>
           )}
-        </ReportSection>
+        </ReportSection>}
 
         {/* Idle report */}
-        <ReportSection icon={TrendingDown} title="Student Idle Time" sub="Sorted by highest idle — flags possible disengagement" iconColor="#F59E0B">
+        {show.idle && <ReportSection icon={TrendingDown} title="Student Idle Time" sub="Sorted by highest idle — flags possible disengagement" iconColor="#F59E0B">
           {!idle?.results?.length ? emptyState("idle") : (
             <>
               <TableHeader cols={["Student Phone", "Total Idle", "Sessions", "Risk"]} />
@@ -105,10 +112,10 @@ export function ReportsPage() {
               <Pager page={idle.page ?? idlePage} total={idle.count} onChange={setIdlePage} label="students" />
             </>
           )}
-        </ReportSection>
+        </ReportSection>}
 
         {/* Watch time */}
-        <ReportSection icon={Eye} title="Video Watch Time" sub="Total content consumed per student" iconColor="#10B981">
+        {show.watch && <ReportSection icon={Eye} title="Video Watch Time" sub="Total content consumed per student" iconColor="#10B981">
           {!watchTime?.results?.length ? emptyState("watch") : (
             <>
               <TableHeader cols={["Student Phone", "Total Watch Time"]} />
@@ -121,7 +128,7 @@ export function ReportsPage() {
               <Pager page={watchTime.page ?? watchPage} total={watchTime.count} onChange={setWatchPage} label="students" />
             </>
           )}
-        </ReportSection>
+        </ReportSection>}
       </div>
     </div>
   );

@@ -6,23 +6,26 @@ import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { logout } from "@/services/authSlice";
 import { endSession } from "@/lib/session";
 import { BRAND } from "@client/brand";
+import { usePermissions } from "@/lib/permissions";
+import type { Area } from "@/lib/access";
 
-const nav = [
-  { to: "/",          icon: LayoutDashboard, label: "Overview"          },
-  { to: "/courses",   icon: BookOpen,         label: "Courses"           },
-  { to: "/library",   icon: Library,          label: "Content Library"   },
-  { to: "/question-bank", icon: ListChecks,   label: "Question Bank"     },
-  { to: "/exams",     icon: FileText,         label: "Exams & Quizzes"   },
-  { to: "/students",  icon: GraduationCap,    label: "Students"          },
-  { to: "/orders",    icon: Receipt,          label: "Orders & Sales"    },
-  { to: "/staff",     icon: Users,            label: "Staff & Permissions"       },
-  { to: "/reports",   icon: BarChart3,        label: "Reports"           },
-  // { to: "/behavior",  icon: Activity,         label: "Behavior Tracking" },
-  { to: "/settings",  icon: Settings,         label: "Settings"          },
+const nav: { to: string; icon: typeof LayoutDashboard; label: string; area: Area }[] = [
+  { to: "/",          icon: LayoutDashboard, label: "Overview",            area: "overview"     },
+  { to: "/courses",   icon: BookOpen,         label: "Courses",             area: "courses"      },
+  { to: "/library",   icon: Library,          label: "Content Library",     area: "library"      },
+  { to: "/question-bank", icon: ListChecks,   label: "Question Bank",       area: "questionBank" },
+  { to: "/exams",     icon: FileText,         label: "Exams & Quizzes",     area: "exams"        },
+  { to: "/students",  icon: GraduationCap,    label: "Students",            area: "students"     },
+  { to: "/orders",    icon: Receipt,          label: "Orders & Sales",      area: "orders"       },
+  { to: "/staff",     icon: Users,            label: "Staff & Permissions", area: "staff"        },
+  { to: "/reports",   icon: BarChart3,        label: "Reports",             area: "reports"      },
+  // { to: "/behavior",  icon: Activity,         label: "Behavior Tracking", area: "behavior" },
+  { to: "/settings",  icon: Settings,         label: "Settings",            area: "settings"     },
 ];
 
 export function Sidebar() {
   const dispatch = useAppDispatch();
+  const { canArea, me } = usePermissions();
   const { user, refreshToken } = useAppSelector((s) => s.auth);
 
   async function handleLogout() {
@@ -90,7 +93,7 @@ export function Sidebar() {
         <div style={{ fontSize: 10, fontWeight: 600, color: "#2E5080", letterSpacing: 1, padding: "6px 10px 8px", textTransform: "uppercase" }}>
           Navigation
         </div>
-        {nav.map(({ to, icon: Icon, label }) => (
+        {nav.filter((item) => canArea(item.area)).map(({ to, icon: Icon, label }) => (
           <NavLink
             key={to}
             to={to}
@@ -125,7 +128,7 @@ export function Sidebar() {
               {user?.phone_number ?? "Staff"}
             </div>
             <div style={{ fontSize: 10, color: "#4A6480" }}>
-              {user?.is_superuser ? "Superuser" : "Staff"}
+              {me?.is_superuser ? "Superuser" : me?.roles.join(", ") || "Staff"}
             </div>
           </div>
         </div>

@@ -13,8 +13,15 @@ import type { LookupResource, SettingItem } from "@/services/settingsApi";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 import { useConfirm } from "@/lib/confirm";
+import { usePermissions } from "@/lib/permissions";
 
 type TabKey = "nationalities" | "governorates" | "education_systems" | "contact_slots" | "english_levels";
+
+/** Django model codename behind each tab (permission checks). */
+const MODEL: Record<TabKey, string> = {
+  nationalities: "nationality", governorates: "governorate", education_systems: "educationsystem",
+  contact_slots: "contacttimeslot", english_levels: "englishlevel",
+};
 
 const RESOURCE: Record<TabKey, LookupResource> = {
   nationalities: "nationalities", governorates: "governorates", education_systems: "education-systems",
@@ -34,6 +41,8 @@ interface LookupPanelProps {
   /** total rows across all pages (new items are appended after the last one) */
   total: number;
   footer?: React.ReactNode;
+  /** what the user's roles allow on this table (the server enforces it too) */
+  allowed: { add: boolean; change: boolean; delete: boolean };
   isLoading: boolean;
   isLabel: boolean;
   color: string;
@@ -42,7 +51,7 @@ interface LookupPanelProps {
   onDelete: (id: number) => unknown;
 }
 
-function LookupPanel({ items = [], total, footer, isLoading, isLabel, color, onCreate, onUpdate, onDelete }: LookupPanelProps) {
+function LookupPanel({ items = [], total, footer, allowed, isLoading, isLabel, color, onCreate, onUpdate, onDelete }: LookupPanelProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [addForm, setAddForm] = useState({ ar: "", en: "" });
   const [editing, setEditing] = useState<number | null>(null);
@@ -175,24 +184,25 @@ function LookupPanel({ items = [], total, footer, isLoading, isLabel, color, onC
                 </div>
                 <button
                   onClick={() => onUpdate({ id: item.id, is_active: !item.is_active })}
-                  title={item.is_active ? "Deactivate" : "Activate"}
-                  style={{ background: "none", border: "none", cursor: "pointer", padding: "4px", color: item.is_active ? "#10B981" : "#4A6480", display: "flex" }}
+                  disabled={!allowed.change}
+                  title={!allowed.change ? (item.is_active ? "Active" : "Inactive") : item.is_active ? "Deactivate" : "Activate"}
+                  style={{ background: "none", border: "none", cursor: allowed.change ? "pointer" : "default", padding: "4px", color: item.is_active ? "#10B981" : "#4A6480", display: "flex" }}
                 >
                   {item.is_active ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
                 </button>
                 <div style={{ display: "flex", gap: 4 }}>
-                  <button
+                  {allowed.change && <button
                     onClick={() => startEdit(item)}
                     style={{ padding: "4px 8px", borderRadius: 6, border: "none", background: "rgba(26,95,160,0.15)", color: "#3A8FE0", cursor: "pointer" }}
                   >
                     <Pencil size={11} />
-                  </button>
-                  <button
+                  </button>}
+                  {allowed.delete && <button
                     onClick={async () => { if (await confirm({ title: `Delete “${item.name_ar ?? item.label_ar ?? "this item"}”?`, message: "It will no longer be available in registration forms.", tone: "danger", confirmLabel: "Delete" })) onDelete(item.id); }}
                     style={{ padding: "4px 8px", borderRadius: 6, border: "none", background: "rgba(239,68,68,0.1)", color: "#FCA5A5", cursor: "pointer" }}
                   >
                     <Trash2 size={11} />
-                  </button>
+                  </button>}
                 </div>
               </div>
             )
@@ -201,7 +211,7 @@ function LookupPanel({ items = [], total, footer, isLoading, isLabel, color, onC
         </div>
       )}
 
-      {!showAdd && (
+      {!showAdd && allowed.add && (
         <button
           className="btn-secondary"
           style={{ fontSize: 12 }}
@@ -215,7 +225,10 @@ function LookupPanel({ items = [], total, footer, isLoading, isLabel, color, onC
 }
 
 export function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<TabKey>("nationalities");
+  const { can } = usePermissions();
+  const tabs = TABS.filter((t) => can(`settings_app.view_${MODEL[t.key]}`));
+  const [activeTab, setActiveTab] = useState<TabKey>(() => tabs[0]?.key ?? "nationalities");
+  const allowed = (action: "add" | "change" | "delete") => can(`settings_app.${action}_${MODEL[activeTab]}`);
 
   const [page, setPage] = usePage(activeTab);
   const { data: pageData, isLoading } = useGetLookupPageQuery({ resource: RESOURCE[activeTab], page });
@@ -258,7 +271,7 @@ export function SettingsPage() {
 
         {/* Tab bar */}
         <div style={{ display: "flex", gap: 6, marginBottom: 24, flexWrap: "wrap" }}>
-          {TABS.map(({ key, label, icon: Icon, color }) => (
+          {tabs.map(({ key, label, icon: Icon, color }) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
@@ -296,6 +309,7 @@ export function SettingsPage() {
           key={activeTab}
           items={pageData?.results}
           total={pageData?.count ?? 0}
+          allowed={{ add: allowed("add"), change: allowed("change"), delete: allowed("delete") }}
           footer={pageData && <Pager page={pageData.page ?? page} total={pageData.count} onChange={setPage} label="items" />}
           isLoading={isLoading}
           isLabel={currentTab.isLabel}

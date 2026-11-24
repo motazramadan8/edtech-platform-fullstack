@@ -12,7 +12,7 @@ import {
 import {
   useGetContactSlotsQuery, useGetEducationSystemsQuery, useGetGovernoratesQuery, useGetNationalitiesQuery,
 } from "@/services/settingsApi";
-import { useCan } from "@/lib/permissions";
+import { useCan, usePermissions } from "@/lib/permissions";
 import { apiErrorMessage } from "@/services/libraryApi";
 import { formatDate } from "@/lib/utils";
 import type { PendingStudent, Student, StudentStatus } from "@/types";
@@ -42,7 +42,9 @@ interface StudentActions {
 
 /** Buttons available for a student in its current status. */
 function ActionButtons({ student, actions, size }: { student: Student; actions: StudentActions; size: "sm" | "md" }) {
+  const { can } = usePermissions();
   const st = studentStatus(student);
+  if (!can("students.change_generalsecondarystudent")) return null; // approve / reject / suspend need "change"
   const pad = size === "sm" ? { padding: "5px 10px", fontSize: 11 } : { padding: "7px 16px", fontSize: 12 };
   const icon = size === "sm" ? 12 : 13;
   return (
@@ -500,6 +502,7 @@ function OtherTracksPending() {
   const [page, setPage] = usePage();
   const { data, isLoading } = useGetPendingTracksPageQuery({ page, tracks: "IG,ADULT" });
   const [decide, { isLoading: deciding }] = useDecidePendingMutation();
+  const { can } = usePermissions();
   const confirm = useConfirm();
   const [error, setError] = useState<string | null>(null);
   const rows = data?.results ?? [];
@@ -528,12 +531,14 @@ function OtherTracksPending() {
           </div>
           <span className="badge badge-blue">{TRACK_LABEL[r.track]}</span>
           <span style={{ fontSize: 11, color: "#2E5080" }}>{formatDate(r.created_at)}</span>
-          <button className="btn-primary" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "approve")}>
-            <CheckCircle2 size={12} /> Approve
-          </button>
-          <button className="btn-danger" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "reject")}>
-            <XCircle size={12} /> Reject
-          </button>
+          {can(r.track === "IG" ? "students.change_igstudent" : "students.change_adultlearner") && <>
+            <button className="btn-primary" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "approve")}>
+              <CheckCircle2 size={12} /> Approve
+            </button>
+            <button className="btn-danger" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "reject")}>
+              <XCircle size={12} /> Reject
+            </button>
+          </>}
         </div>
       ))}
       {data && <Pager page={data.page ?? page} total={data.count} onChange={setPage} label="registrations" />}

@@ -15,6 +15,7 @@ import type { Assessment, Question, QuestionChoice } from "@/types";
 import { useConfirm } from "@/lib/confirm";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
+import { usePermissions } from "@/lib/permissions";
 
 const Q_TYPES: { value: Question["question_type"]; label: string }[] = [
   { value: "MCQ", label: "Multiple Choice (MCQ)" },
@@ -530,6 +531,7 @@ export function ExamsPage() {
   const [updateAssessment] = useUpdateAssessmentMutation();
   const [deleteAssessment] = useDeleteAssessmentMutation();
   const confirm = useConfirm();
+  const { can } = usePermissions();
 
   useEffect(() => {
     if (highlightId && assessments.length > 0 && !selectedAssessment) {
@@ -579,9 +581,11 @@ export function ExamsPage() {
             <span style={{ fontSize: 12, color: "#4A6480" }}>{data?.count ?? 0} assessments</span>
           </div>
 
-          <button className="btn-primary" onClick={() => setShowCreate(true)}>
-            <Plus size={14} /> New Assessment
-          </button>
+          {can("courses.add_assessment") && (
+            <button className="btn-primary" onClick={() => setShowCreate(true)}>
+              <Plus size={14} /> New Assessment
+            </button>
+          )}
         </div>
 
         {/* Create form */}
@@ -653,19 +657,19 @@ export function ExamsPage() {
                   >
                     <HelpCircle size={12} /> Questions
                   </button>
-                  <button
+                  {can("courses.change_assessment") && <button
                     style={{ padding: "6px", borderRadius: 6, border: "none", background: "transparent", color: "#4A6480", cursor: "pointer" }}
                     onClick={() => updateAssessment({ id: a.id, is_active: !a.is_active })}
                     title={a.is_active ? "Hide" : "Show"}
                   >
                     {a.is_active ? <EyeOff size={14} /> : <Eye size={14} />}
-                  </button>
-                  <button
+                  </button>}
+                  {can("courses.delete_assessment") && <button
                     style={{ padding: "6px", borderRadius: 6, border: "none", background: "transparent", color: "#4A6480", cursor: "pointer" }}
                     onClick={async () => { if (await confirm({ title: `Delete “${a.title}”?`, tone: "danger", confirmLabel: "Delete" })) deleteAssessment(a.id); }}
                   >
                     <Trash2 size={14} />
-                  </button>
+                  </button>}
                 </div>
               </div>
             ))}

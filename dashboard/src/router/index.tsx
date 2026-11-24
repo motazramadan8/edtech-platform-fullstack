@@ -16,6 +16,7 @@ import { LibraryPage } from "@/pages/library/LibraryPage";
 import { QuestionBankPage } from "@/pages/questions/QuestionBankPage";
 import { AssessmentEditorPage } from "@/pages/assessments/AssessmentEditorPage";
 import { AuthGuard } from "@/components/AuthGuard";
+import { RequireArea } from "@/components/RequireArea";
 
 export const router = createBrowserRouter([
   {
@@ -31,20 +32,20 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <OverviewPage /> },
-      { path: "courses", element: <CoursesPage /> },
-      { path: "courses/:courseId", element: <CourseBuilderPage /> },
+      { path: "courses", element: <RequireArea area="courses"><CoursesPage /></RequireArea> },
+      { path: "courses/:courseId", element: <RequireArea area="courses"><CourseBuilderPage /></RequireArea> },
       // Pre-library editor kept temporarily for staff familiarity (writes are synced server-side).
-      { path: "courses/:courseId/legacy", element: <CourseEditorPage /> },
-      { path: "library", element: <LibraryPage /> },
-      { path: "question-bank", element: <QuestionBankPage /> },
-      { path: "assessments/:assessmentId", element: <AssessmentEditorPage /> },
-      { path: "exams", element: <ExamsPage /> },
-      { path: "students", element: <StudentsPage /> },
-      { path: "orders", element: <OrdersPage /> },
-      { path: "staff", element: <StaffPage /> },
-      { path: "reports", element: <ReportsPage /> },
-      { path: "behavior", element: <BehaviorPage /> },
-      { path: "settings", element: <SettingsPage /> },
+      { path: "courses/:courseId/legacy", element: <RequireArea area="courses"><CourseEditorPage /></RequireArea> },
+      { path: "library", element: <RequireArea area="library"><LibraryPage /></RequireArea> },
+      { path: "question-bank", element: <RequireArea area="questionBank"><QuestionBankPage /></RequireArea> },
+      { path: "assessments/:assessmentId", element: <RequireArea area="library"><AssessmentEditorPage /></RequireArea> },
+      { path: "exams", element: <RequireArea area="exams"><ExamsPage /></RequireArea> },
+      { path: "students", element: <RequireArea area="students"><StudentsPage /></RequireArea> },
+      { path: "orders", element: <RequireArea area="orders"><OrdersPage /></RequireArea> },
+      { path: "staff", element: <RequireArea area="staff"><StaffPage /></RequireArea> },
+      { path: "reports", element: <RequireArea area="reports"><ReportsPage /></RequireArea> },
+      { path: "behavior", element: <RequireArea area="behavior"><BehaviorPage /></RequireArea> },
+      { path: "settings", element: <RequireArea area="settings"><SettingsPage /></RequireArea> },
     ],
   },
   {

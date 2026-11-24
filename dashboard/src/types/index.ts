@@ -201,13 +201,17 @@ export interface PaginatedResponse<T> {
   total_pages?: number;
 }
 
+/** Each group of figures is present only when the user's roles allow it (server-side). */
 export interface DashboardStats {
-  total_students: number;
-  pending_students: number;
-  total_courses: number;
-  active_courses: number;
-  total_sessions_today: number;
-  avg_session_duration: number;
+  total_students?: number;
+  pending_students?: number;
+  total_courses?: number;
+  active_courses?: number;
+  total_sessions_today?: number;
+  avg_session_duration?: number;
+  pending_orders?: number;
+  total_revenue?: number;
+  paid_orders?: number;
 }
 
 export interface Enrollment {

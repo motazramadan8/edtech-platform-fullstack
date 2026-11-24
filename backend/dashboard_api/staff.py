@@ -27,6 +27,7 @@ from rest_framework.views import APIView
 
 from accounts.roles import ROLES
 from accounts.security_log import log_event
+from core.permissions import NO_ROLE_DENIAL, has_dashboard_access
 from core.phone import is_valid_phone, normalize_phone
 from project.pagination import OptionalPagination
 
@@ -63,8 +64,7 @@ def resolve_perms(codes):
 
 
 def can_manage_staff(user):
-    return bool(user and user.is_authenticated and user.is_active and user.is_staff
-                and (user.is_superuser or user.has_perm('accounts.manage_staff')))
+    return has_dashboard_access(user) and (user.is_superuser or user.has_perm('accounts.manage_staff'))
 
 
 def revoke_sessions(user):
@@ -77,10 +77,15 @@ class StaffAccess(BasePermission):
 
     def has_permission(self, request, view):
         user = request.user
-        if not (user and user.is_authenticated and user.is_active and user.is_staff):
+        if not has_dashboard_access(user):
+            self.message = NO_ROLE_DENIAL
             return False
+        if getattr(view, 'action', None) == 'me':
+            return True  # everyone with dashboard access may read their own profile/permissions
         if request.method in SAFE_METHODS:
-            return True
+            # Staff list (phones, roles), role definitions and the permission catalogue are for
+            # staff managers only — previously any staff user could read them.
+            return can_manage_staff(user)
         if getattr(view, 'superuser_only_writes', False):
             return user.is_superuser
         return can_manage_staff(user)

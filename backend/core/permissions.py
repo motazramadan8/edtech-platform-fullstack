@@ -12,6 +12,41 @@ METHOD_ACTIONS = {
 
 MANAGE_ALL_CONTENT = 'courses.manage_all_content'
 
+NO_ROLE_MESSAGE = 'لا يوجد دور (Role) مُسند لحسابك، لذا لا يمكنك الدخول إلى لوحة التحكم. تواصل مع مدير النظام.'
+# Body sent with 403 so clients can tell "no role" apart from "missing one permission".
+NO_ROLE_DENIAL = {'detail': NO_ROLE_MESSAGE, 'code': 'no_role'}
+
+
+def has_dashboard_access(user):
+    """Who may use the staff dashboard at all: active staff that is a superuser or holds at least one role.
+
+    A staff account without a role has no business in the dashboard (it used to get in and see
+    every page). Cached on the user object for the duration of the request.
+    """
+    if not (user and user.is_authenticated and user.is_active and user.is_staff):
+        return False
+    if user.is_superuser:
+        return True
+    cached = getattr(user, '_has_dashboard_access', None)
+    if cached is None:
+        cached = user.groups.exists()
+        user._has_dashboard_access = cached
+    return cached
+
+
+def is_content_staff(user):
+    """Staff allowed to bypass student rules (approval, purchase, audience) on the learning API:
+    a dashboard user who may view courses. Other staff are treated like any non-student."""
+    return has_dashboard_access(user) and (user.is_superuser or user.has_perm('courses.view_course'))
+
+
+class DashboardAccess(BasePermission):
+    """Any staff user with dashboard access (a role, or superuser). Used for self-service endpoints."""
+    message = NO_ROLE_DENIAL
+
+    def has_permission(self, request, view):
+        return has_dashboard_access(request.user)
+
 
 def _model_perm(model, action):
     return f'{model._meta.app_label}.{action}_{model._meta.model_name}'
@@ -29,6 +64,9 @@ class StaffPermission(BasePermission):
     def has_permission(self, request, view):
         user = request.user
         if not (user and user.is_authenticated and user.is_active and user.is_staff):
+            return False
+        if not has_dashboard_access(user):
+            self.message = NO_ROLE_DENIAL
             return False
         if user.is_superuser:
             return True

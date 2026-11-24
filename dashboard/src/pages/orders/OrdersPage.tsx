@@ -10,6 +10,7 @@ import {
 import type { Order, OrderStatus } from "@/types";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
+import { usePermissions } from "@/lib/permissions";
 
 const FILTERS: { value: OrderStatus | "ALL"; label: string }[] = [
   { value: "ALL", label: "All" },
@@ -67,6 +68,7 @@ function OrderRow({ order }: { order: Order }) {
   const [cancel, { isLoading: cancelling }] = useCancelOrderMutation();
   const meta = STATUS_META[order.status] ?? STATUS_META.PENDING;
   const StatusIcon = meta.icon;
+  const canDecide = usePermissions().can("payments.change_order");
 
   return (
     <div style={{
@@ -116,7 +118,7 @@ function OrderRow({ order }: { order: Order }) {
       </div>
 
       {/* Actions */}
-      {order.status === "PENDING" && (
+      {order.status === "PENDING" && canDecide && (
         <div style={{ display: "flex", gap: 8, marginTop: 14, paddingTop: 12, borderTop: "1px solid #1A2E48" }}>
           <button
             className="btn-primary"

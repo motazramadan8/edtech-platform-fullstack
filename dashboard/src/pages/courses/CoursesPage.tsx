@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { apiErrorMessage } from "@/services/libraryApi";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
+import { usePermissions } from "@/lib/permissions";
 
 /** Explains why a course with enrolled students can't be deleted (server returns 409 with the count). */
 function blockedMessage(count: number) {
@@ -157,6 +158,7 @@ function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => vo
 
 function CourseCard({ course }: { course: Course }) {
   const navigate = useNavigate();
+  const { can } = usePermissions();
   const [updateCourse] = useUpdateCourseMutation();
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -211,14 +213,14 @@ function CourseCard({ course }: { course: Course }) {
 
             {/* Actions — subtle at rest, full on hover */}
             <div className="flex items-center gap-0.5 opacity-30 group-hover:opacity-100 transition-opacity" onClick={(e) => e.stopPropagation()}>
-              <Button
+              {can("courses.change_course") && <Button
                 variant="ghost"
                 size="icon"
                 title={course.is_active ? "Hide course" : "Show course"}
                 onClick={() => updateCourse({ id: course.id, is_active: !course.is_active })}
               >
                 {course.is_active ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              </Button>
+              </Button>}
               <Button
                 variant="ghost"
                 size="icon"
@@ -227,7 +229,7 @@ function CourseCard({ course }: { course: Course }) {
               >
                 <Pencil className="w-3.5 h-3.5" />
               </Button>
-              <Button
+              {can("courses.delete_course") && <Button
                 variant="ghost"
                 size="icon"
                 title={(course.enrollment_count ?? 0) > 0 ? `Can't delete — ${course.enrollment_count} enrolled students` : "Delete course"}
@@ -235,7 +237,7 @@ function CourseCard({ course }: { course: Course }) {
                 onClick={() => setConfirmDelete(true)}
               >
                 <Trash2 className="w-3.5 h-3.5" />
-              </Button>
+              </Button>}
             </div>
 
             <ChevronRight className="w-4 h-4 text-[#3A8DE8] shrink-0 self-center opacity-0 group-hover:opacity-60 transition-opacity" />
@@ -251,6 +253,7 @@ function CourseCard({ course }: { course: Course }) {
 export function CoursesPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [search, setSearch] = useState("");
+  const canAdd = usePermissions().can("courses.add_course");
   const [page, setPage] = usePage(search.trim());
   const { data, isLoading } = useGetCoursesPageQuery({ page, search: search.trim() || undefined });
   const filtered = data?.results ?? [];
@@ -279,9 +282,11 @@ export function CoursesPage() {
             <span>{activeCount} active</span>
           </div>
 
-          <Button className="ml-auto" onClick={() => setShowCreate(true)}>
-            <Plus className="w-4 h-4" /> New Course
-          </Button>
+          {canAdd && (
+            <Button className="ml-auto" onClick={() => setShowCreate(true)}>
+              <Plus className="w-4 h-4" /> New Course
+            </Button>
+          )}
         </div>
 
         {/* Grid */}
@@ -315,7 +320,7 @@ export function CoursesPage() {
                 {search ? "Try different keywords" : "Create your first course to get started"}
               </p>
             </div>
-            {!search && (
+            {!search && canAdd && (
               <Button size="sm" onClick={() => setShowCreate(true)}>
                 <Plus className="w-3.5 h-3.5" /> Create First Course
               </Button>
