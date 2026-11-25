@@ -6,6 +6,9 @@ describe("normalizePhone", () => {
     expect(normalizePhone("٠١٠١٢٣٤٥٦٧٨")).toBe("01012345678");
     expect(normalizePhone("+20 101 234 5678")).toBe("01012345678");
     expect(normalizePhone("0020-1012345678")).toBe("01012345678");
+    expect(normalizePhone("\u202a+20 10 1234 5678\u202c")).toBe("01012345678");
+    expect(normalizePhone("1012345678")).toBe("01012345678");
+    expect(normalizePhone("+20 (0) 10 1234 5678")).toBe("01012345678");
   });
 });
 

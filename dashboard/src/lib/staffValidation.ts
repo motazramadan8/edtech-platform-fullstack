@@ -1,16 +1,24 @@
 /** Client-side validation for the staff user form (Staff page). */
 
-/** Mirror of backend `core.phone.normalize_phone` (Egypt): Arabic digits, separators, +20 / 0020 prefixes. */
+/** Mirror of backend `core.phone.normalize_phone` (Egypt): keeps digits only (Arabic / Persian /
+ *  full-width digits converted; spaces, dashes and invisible bidi marks dropped), then maps
+ *  +20 / 0020 / 20 / missing-leading-zero variants to 01XXXXXXXXX. */
 export function normalizePhone(value: string): string {
-  let p = value
+  const digits = (value ?? "")
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
     .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 0x06f0))
-    .replace(/[\s\-().\u200e\u200f]/g, "")
-    .trim();
-  if (p.startsWith("+20")) p = "0" + p.slice(3);
-  else if (p.startsWith("0020")) p = "0" + p.slice(4);
-  else if (p.startsWith("20") && p.length === 12) p = "0" + p.slice(2);
-  return p;
+    .replace(/[０-９]/g, (d) => String(d.charCodeAt(0) - 0xff10))
+    .replace(/＋/g, "+")
+    .replace(/[^0-9+]/g, "");
+  const plus = digits.startsWith("+");
+  const raw = digits.replace(/\+/g, "");
+  let local = raw;
+  if (local.startsWith("0020")) local = local.slice(4);
+  else if (local.startsWith("20") && (plus || local.length === 12 || local.length === 13)) local = local.slice(2);
+  else if (plus) return "+" + raw;
+  const national = local.replace(/^0+/, "");
+  if (national.length === 10 && national.startsWith("1")) return "0" + national;
+  return local;
 }
 
 export type StaffField = "full_name" | "phone_number" | "password";

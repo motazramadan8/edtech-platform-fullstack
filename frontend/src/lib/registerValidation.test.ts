@@ -27,6 +27,18 @@ describe('phones', () => {
   })
 })
 
+describe('phone variants (login + registration)', () => {
+  it.each([
+    '+201012345678', '00201012345678', '201012345678', '1012345678', '+20 (0) 10 1234 5678',
+    '\u2068+201012345678\u2069', '\u202a+20 10 1234 5678\u202c', '010\u00a01234\u00a05678', '＋２０１０１２３４５６７８',
+  ])('%j → 01012345678', (raw) => {
+    expect(normalizePhone(raw)).toBe('01012345678')
+  })
+  it('leaves non-Egyptian values alone', () => {
+    expect(normalizePhone('+44 7700 900123')).toBe('+447700900123')
+  })
+})
+
 describe('distinct student / father / mother phones', () => {
   it('passes when all differ', () => {
     expect(validateStep(4, form(), general)).toEqual({})
