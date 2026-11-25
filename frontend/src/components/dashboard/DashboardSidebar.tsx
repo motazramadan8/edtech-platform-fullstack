@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { LayoutGrid, BookOpen, User, LineChart, Receipt, ChevronLeft, ChevronRight } from 'lucide-react'
+import { LayoutGrid, BookOpen, User, LineChart, Receipt, ChevronLeft, ChevronRight, ClipboardCheck } from 'lucide-react'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
 
 const STUDENT_NAV = [
   { icon: LayoutGrid, key: 'nav.home', to: '/dashboard' },
   { icon: BookOpen, key: 'nav.courses', to: '/courses' },
+  { icon: ClipboardCheck, key: 'nav.results', to: '/results' },
   { icon: Receipt, key: 'nav.orders', to: '/orders' },
   { icon: User, key: 'nav.account', to: '/account' },
 ]

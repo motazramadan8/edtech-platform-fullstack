@@ -1,18 +1,17 @@
 import { useState } from 'react'
 import {
-  Clock, BookOpen, Play, CheckCircle2, XCircle, BarChart2,
-  Timer, User, School, MapPin, Phone, BadgeCheck, AlertCircle,
-  TrendingUp, FileText, ChevronDown, ChevronUp, CheckCircle, MinusCircle,
+  Clock, BookOpen, Play, CheckCircle2, XCircle, BarChart2, Timer, User, School, MapPin, Phone, BadgeCheck, AlertCircle, TrendingUp, FileText, ChevronDown, ChevronUp,
 } from 'lucide-react'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { useGetParentDashboardQuery } from '@/services/parentApi'
 import type {
   StudentAnalytics, ParentCourseProgress,
-  ParentAssessmentScore, AttemptAnswerRecord, WeeklyActivity, HourActivity,
+  ParentAssessmentScore, WeeklyActivity, HourActivity,
 } from '@/types/api'
 import { useTranslation } from 'react-i18next'
 import i18n from '@/i18n'
 import { uiLocale } from '@/lib/format'
+import { AnswerReviewList, ReviewStatusBadge, StrengthsWeaknesses, TeacherFeedback, TeacherNotesList } from '@/components/results/ResultsShared'
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -316,83 +315,14 @@ function ScoreRing({ pct, size = 56 }: { pct: number; size?: number }) {
 
 // ── Question Review ───────────────────────────────────────────────────────────
 
-function QuestionReview({ qa, idx }: { qa: AttemptAnswerRecord; idx: number }) {
-  const { t } = useTranslation()
-  const isRewrite = (qa.type === 'REWRITE' || qa.type === 'SHORT_ANSWER')
-  const statusIcon = isRewrite
-    ? <MinusCircle className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-    : qa.is_correct
-      ? <CheckCircle className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-      : <XCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
-
-  const borderCls = isRewrite
-    ? 'border-border'
-    : qa.is_correct
-      ? 'border-emerald-500/30 bg-emerald-500/5'
-      : 'border-red-400/30 bg-red-400/5'
-
-  return (
-    <div className={`rounded-xl border p-4 space-y-3 ${borderCls}`}>
-      {/* Question header */}
-      <div className="flex items-start gap-2">
-        {statusIcon}
-        <div className="flex-1 min-w-0">
-          <span className="text-xs font-bold text-muted-foreground me-1">{t('parent.qN', { n: idx + 1 })}</span>
-          <span className="text-sm text-foreground leading-relaxed">{qa.text}</span>
-        </div>
-      </div>
-
-      {/* CHOICES / TRUE_FALSE / MULTI_CHOICES */}
-      {qa.type !== 'REWRITE' && qa.type !== 'SHORT_ANSWER' && qa.choices.length > 0 && (
-        <div className="space-y-1.5 ps-6">
-          {qa.choices.map((choice) => {
-            const isSelected = qa.selected_ids.includes(choice.id)
-            const isCorrect = qa.correct_ids.includes(choice.id)
-            let cls = 'bg-accent/40 text-muted-foreground'
-            if (isCorrect) cls = 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-            if (isSelected && !isCorrect) cls = 'bg-red-400/15 text-red-400 border border-red-400/30'
-            return (
-              <div key={choice.id} className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium ${cls}`}>
-                {isCorrect
-                  ? <CheckCircle className="w-3.5 h-3.5 flex-shrink-0" />
-                  : isSelected
-                    ? <XCircle className="w-3.5 h-3.5 flex-shrink-0" />
-                    : <span className="w-3.5 h-3.5 flex-shrink-0 rounded-full border border-current opacity-40" />
-                }
-                {choice.text}
-                {isSelected && !isCorrect && (
-                  <span className="ms-auto text-[10px] opacity-70">{t('parent.studentAnswer')}</span>
-                )}
-                {isCorrect && (
-                  <span className="ms-auto text-[10px] opacity-70">{t('parent.correctAnswer')}</span>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      {/* REWRITE */}
-      {(qa.type === 'REWRITE' || qa.type === 'SHORT_ANSWER') && (
-        <div className="ps-6 space-y-1">
-          <p className="text-[10px] text-muted-foreground">{t('parent.studentAnswerManual')}</p>
-          <p className="text-xs text-foreground bg-accent/60 px-3 py-2 rounded-lg min-h-[36px]">
-            {qa.text_answer || <span className="opacity-40">{t('parent.noAnswer')}</span>}
-          </p>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ── Assessment Attempt Card ────────────────────────────────────────────────────
-
 function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
   const { t } = useTranslation()
   const [expanded, setExpanded] = useState(false)
   const isExam = attempt.type === 'EXAM'
   const scoreable = attempt.total_scoreable
-  const hasScores = scoreable > 0
+  const hasScores = scoreable > 0 || attempt.review_status === 'REVIEWED'
+  // Teacher's final grade once graded, otherwise the automatic score
+  const pct = attempt.grade_pct ?? attempt.score_pct
 
   return (
     <div className={`rounded-2xl border bg-card shadow-sm overflow-hidden transition-colors ${
@@ -405,7 +335,7 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
       >
         {/* Score ring */}
         {hasScores ? (
-          <ScoreRing pct={attempt.score_pct} size={56} />
+          <ScoreRing pct={pct} size={56} />
         ) : (
           <div className="w-14 h-14 rounded-full bg-accent/60 flex items-center justify-center flex-shrink-0">
             <FileText className="w-6 h-6 text-muted-foreground" />
@@ -421,6 +351,7 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
               {isExam ? t('quiz.typeExam') : t('parent.quiz')}
             </span>
             <p className="text-sm font-bold text-foreground truncate">{attempt.title}</p>
+            <ReviewStatusBadge status={attempt.review_status} pending={attempt.pending_count} />
           </div>
           <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
             <span>
@@ -446,17 +377,19 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
         <div className="flex-shrink-0 text-end space-y-0.5">
           {hasScores && (
             <>
-              <p className="text-lg font-bold text-foreground tabular-nums">
-                {attempt.score}<span className="text-muted-foreground text-sm">/{scoreable}</span>
+              <p className="text-lg font-bold text-foreground tabular-nums" dir="ltr">
+                {attempt.total_marks
+                  ? <>{Number(attempt.marks_awarded ?? 0)}<span className="text-muted-foreground text-sm">/{Number(attempt.total_marks)}</span></>
+                  : <>{attempt.score}<span className="text-muted-foreground text-sm">/{scoreable}</span></>}
               </p>
               <p className={`text-xs font-bold ${
-                attempt.score_pct >= 70
+                pct >= 70
                   ? 'text-emerald-400'
-                  : attempt.score_pct >= 50
+                  : pct >= 50
                     ? 'text-gold'
                     : 'text-red-400'
               }`}>
-                {attempt.score_pct >= 70 ? t('parent.grade.excellent') : attempt.score_pct >= 50 ? t('parent.grade.good') : t('parent.grade.weak')}
+                {pct >= 70 ? t('parent.grade.excellent') : pct >= 50 ? t('parent.grade.good') : t('parent.grade.weak')}
               </p>
             </>
           )}
@@ -478,9 +411,8 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
           <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
             {t('parent.reviewAnswers', { count: attempt.answers.length })}
           </p>
-          {attempt.answers.map((qa, i) => (
-            <QuestionReview key={qa.id} qa={qa} idx={i} />
-          ))}
+          <TeacherFeedback text={attempt.teacher_feedback} by={attempt.reviewed_by} />
+          <AnswerReviewList records={attempt.answers} />
         </div>
       )}
     </div>
@@ -497,11 +429,10 @@ function AssessmentPanel({ scores }: { scores: ParentAssessmentScore[] }) {
 
   const examCount = scores.filter(s => s.type === 'EXAM').length
   const quizCount = scores.filter(s => s.type === 'QUIZ').length
-  const avgPct = scores.filter(s => s.total_scoreable > 0).length > 0
-    ? Math.round(
-        scores.filter(s => s.total_scoreable > 0).reduce((a, s) => a + s.score_pct, 0) /
-        scores.filter(s => s.total_scoreable > 0).length
-      )
+  // Teacher's final grade when graded, otherwise the automatic score (same rule as "My results").
+  const graded = scores.filter(s => s.total_scoreable > 0 || s.review_status === 'REVIEWED')
+  const avgPct = graded.length > 0
+    ? Math.round(graded.reduce((a, s) => a + (s.grade_pct ?? s.score_pct), 0) / graded.length)
     : null
 
   return (
@@ -830,6 +761,24 @@ export default function ParentDashboard() {
                   <HourlyActivity data={student.activity_by_hour} />
                 </div>
               )}
+
+              {/* Strengths / weaknesses from graded answers */}
+              {student.results_overview && (student.results_overview.strengths.length > 0 || student.results_overview.weaknesses.length > 0) && (
+                <section className="mb-6">
+                  <h2 className="text-sm font-bold text-foreground flex items-center gap-2 mb-4">
+                    <BarChart2 className="w-4 h-4 text-gold" /> {t('parent.topics')}
+                  </h2>
+                  <StrengthsWeaknesses strengths={student.results_overview.strengths} weaknesses={student.results_overview.weaknesses} />
+                </section>
+              )}
+
+              {/* Notes the teachers shared with the family */}
+              <section className="mb-6">
+                <h2 className="text-sm font-bold text-foreground flex items-center gap-2 mb-4">
+                  <FileText className="w-4 h-4 text-gold" /> {t('parent.teacherNotes')}
+                </h2>
+                <TeacherNotesList notes={student.teacher_notes ?? []} emptyText={t('parent.noTeacherNotes')} />
+              </section>
 
               {/* Assessment results — full-width, prominent */}
               <section>

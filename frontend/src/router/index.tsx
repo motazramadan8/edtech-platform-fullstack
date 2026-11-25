@@ -14,6 +14,7 @@ import CartPage from "@/pages/dashboard/CartPage";
 import CheckoutPage from "@/pages/dashboard/CheckoutPage";
 import OrdersPage from "@/pages/dashboard/OrdersPage";
 import AccountPage from "@/pages/dashboard/AccountPage";
+import ResultsPage from "@/pages/dashboard/ResultsPage";
 import ParentDashboard from "@/pages/dashboard/ParentDashboard";
 import PageNotFound from "@/pages/layout/PageNotFound";
 import TermsAndConditions from "@/pages/legal/TermsAndConditions";
@@ -58,6 +59,14 @@ export default function Router() {
           element={
             <AuthGuard>
               <Dashboard />
+            </AuthGuard>
+          }
+        />
+        <Route
+          path="/results"
+          element={
+            <AuthGuard>
+              <ResultsPage />
             </AuthGuard>
           }
         />

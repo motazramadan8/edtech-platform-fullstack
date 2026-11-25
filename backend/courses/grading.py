@@ -274,3 +274,49 @@ def attempt_grade(attempt):
     if attempt.review_status == AssessmentAttempt.REVIEW_REVIEWED and attempt.final_pct is not None:
         return attempt.final_pct
     return attempt.score_pct
+
+
+# ─── What students and parents see ────────────────────────────────────────────
+def family_records(attempt):
+    """Effective answers (teacher marks + comments included) for the student / parent.
+
+    Correct answers are withheld when the assessment is set to never reveal them
+    (assessment.reveal_answers == 'NEVER'); the student's own answer and the teacher's comment
+    are always shown.
+    """
+    hide = attempt.assessment.reveal_answers == 'NEVER'
+    records = effective_records(attempt)
+    if hide:
+        for r in records:
+            r['correct_ids'] = []
+            r['answers_hidden'] = True
+    return records
+
+
+def family_attempt_summary(attempt):
+    """One row of the "My results" list / parent exam list."""
+    reviewed = attempt.review_status == AssessmentAttempt.REVIEW_REVIEWED
+    pending = 0
+    if attempt.review_status == AssessmentAttempt.REVIEW_PENDING:
+        pending = summarize(effective_records(attempt))['pending_count']
+    return {
+        'id': attempt.id,
+        'assessment_id': attempt.assessment_id,
+        'title': attempt.assessment.title,
+        'type': attempt.assessment.assessment_type,
+        'course_id': attempt.course_id,
+        'course_title': attempt.course.title if attempt.course_id else None,
+        'submitted_at': attempt.submitted_at,
+        'duration_seconds': attempt.duration_seconds,
+        'grade_pct': attempt_grade(attempt),
+        'auto_pct': attempt.score_pct,
+        'marks_awarded': fmt(attempt.final_marks if reviewed and attempt.final_marks is not None
+                             else attempt.marks_awarded or 0),
+        'total_marks': fmt(attempt.total_marks) if attempt.total_marks is not None else None,
+        'review_status': attempt.review_status,
+        'pending_count': pending,
+        'teacher_feedback': attempt.teacher_feedback,
+        'reviewed_at': attempt.reviewed_at,
+        'reviewed_by': ((getattr(attempt.reviewed_by, 'full_name', '') or None) if attempt.reviewed_by_id else None),
+        'answers_hidden': attempt.assessment.reveal_answers == 'NEVER',
+    }

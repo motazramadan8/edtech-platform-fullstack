@@ -1,0 +1,42 @@
+import { baseApi } from './baseApi'
+import type { FamilyAttempt, FamilyAttemptDetail, FamilyNote, PaginatedResponse, ParentCourseProgress, ResultsOverview } from '@/types/api'
+
+export interface StudentHomeOverview {
+  courses_current: number
+  courses_completed: number
+  lectures_watched: number
+  lectures_total: number
+  completion_pct: number
+  this_week: number[]
+  last_week: number[]
+  courses: ParentCourseProgress[]
+  pending_reviews: number
+  latest_results: FamilyAttempt[]
+  shared_notes: number
+}
+
+/** The signed-in student's own exam results, teacher grading and shared notes. */
+export const resultsApi = baseApi
+  .enhanceEndpoints({ addTagTypes: ['MyResults'] })
+  .injectEndpoints({
+    endpoints: (build) => ({
+      getMyResults: build.query<PaginatedResponse<FamilyAttempt> & { overview?: ResultsOverview; total_pages?: number }, { page: number }>({
+        query: (params) => ({ url: '/api/students/me/results/', params }),
+        providesTags: ['MyResults'],
+      }),
+      getMyResult: build.query<FamilyAttemptDetail, number>({
+        query: (id) => `/api/students/me/results/${id}/`,
+        providesTags: ['MyResults'],
+      }),
+      getMyOverview: build.query<StudentHomeOverview, void>({
+        query: () => '/api/students/me/overview/',
+        providesTags: ['MyResults'],
+      }),
+      getMyNotes: build.query<PaginatedResponse<FamilyNote>, { page: number }>({
+        query: (params) => ({ url: '/api/students/me/notes/', params }),
+        providesTags: ['MyResults'],
+      }),
+    }),
+  })
+
+export const { useGetMyResultsQuery, useGetMyResultQuery, useGetMyNotesQuery, useGetMyOverviewQuery } = resultsApi

@@ -1,9 +1,13 @@
-import { CheckCircle, Bookmark, Zap, BookOpen, TrendingUp } from 'lucide-react'
+import { CheckCircle, PlayCircle, Zap, BookOpen, TrendingUp, ClipboardCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { CourseCard } from '@/components/dashboard/CourseCard'
 import { useGetCoursesQuery } from '@/services/coursesApi'
 import { useTranslation } from 'react-i18next'
+import { useGetMyOverviewQuery } from '@/services/resultsApi'
+import { ReviewStatusBadge } from '@/components/results/ResultsShared'
+import { gradeTone } from '@/lib/grades'
+import type { FamilyAttempt } from '@/types/api'
 
 // ── Stat card ──────────────────────────────────────────────────────────────────
 function StatCard({
@@ -40,9 +44,8 @@ function StatCard({
 }
 
 // ── Progress widget ────────────────────────────────────────────────────────────
-function ProgressWidget() {
+function ProgressWidget({ pct, watched, total }: { pct: number; watched: number; total: number }) {
   const { t } = useTranslation()
-  const pct = 0
   return (
     <div className="h-full rounded-2xl border border-border bg-card p-6 flex flex-col items-center justify-center gap-4 shadow-sm">
       <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{t('home.progress')}</p>
@@ -61,23 +64,22 @@ function ProgressWidget() {
           />
         </svg>
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className="text-2xl font-bold text-gold">{pct}%</span>
+          <span className="text-2xl font-bold text-gold">{Math.round(pct)}%</span>
         </div>
       </div>
 
-      <p className="text-xs text-muted-foreground text-center leading-relaxed max-w-[160px]">
-        {t('home.progressHint')}
+      <p className="text-xs text-muted-foreground text-center leading-relaxed max-w-[180px]">
+        {total ? t('home.lecturesOf', { watched, total }) : t('home.progressHint')}
       </p>
     </div>
   )
 }
 
 // ── Activity chart ─────────────────────────────────────────────────────────────
-function ActivityChart() {
+function ActivityChart({ thisWeek, lastWeek }: { thisWeek: number[]; lastWeek: number[] }) {
   const { t } = useTranslation()
   const days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map((d) => t(`days.${d}`))
-  const thisWeek = [0, 0, 0, 0, 0, 0, 0]
-  const lastWeek = [0, 0, 0, 0, 0, 0, 0]
+  const hasData = [...thisWeek, ...lastWeek].some((n) => n > 0)
   const maxVal = Math.max(...thisWeek, ...lastWeek, 1)
 
   return (
@@ -102,7 +104,8 @@ function ActivityChart() {
           const thisH = thisWeek[i] === 0 ? 3 : (thisWeek[i] / maxVal) * 100
           const lastH = lastWeek[i] === 0 ? 3 : (lastWeek[i] / maxVal) * 100
           return (
-            <div key={day} className="flex flex-col items-center gap-1 flex-1 group">
+            <div key={day} className="flex flex-col items-center gap-1 flex-1 group"
+              title={t('home.dayTooltip', { day, thisWeek: thisWeek[i], lastWeek: lastWeek[i] })}>
               <div className="w-full flex gap-0.5 items-end h-20">
                 <div
                   className="flex-1 rounded-t-sm bg-astral/30 group-hover:bg-astral/60 transition-colors"
@@ -120,8 +123,39 @@ function ActivityChart() {
       </div>
 
       <p className="text-xs text-muted-foreground text-center pb-1">
-        {t('home.activityEmpty')}
+        {hasData ? t('home.activityHint') : t('home.activityEmpty')}
       </p>
+    </div>
+  )
+}
+
+// ── Latest results & teacher feedback ─────────────────────────────────────────
+function LatestResults({ results, pending }: { results: FamilyAttempt[]; pending: number }) {
+  const { t } = useTranslation()
+  if (!results.length) return null
+  return (
+    <div className="rounded-2xl border border-border bg-card p-5 shadow-sm mb-8">
+      <div className="flex items-center justify-between mb-4 gap-2 flex-wrap">
+        <h2 className="text-base font-bold text-foreground flex items-center gap-2">
+          <ClipboardCheck className="w-4 h-4 text-gold" /> {t('home.latestResults')}
+        </h2>
+        <Link to="/results" className="text-xs text-gold hover:text-gold-light font-medium">{t('home.allResults')}</Link>
+      </div>
+      {pending > 0 && <p className="text-xs text-gold mb-3">{t('home.pendingGrading', { count: pending })}</p>}
+      <div className="divide-y divide-border">
+        {results.map((r) => (
+          <Link key={r.id} to="/results" className="flex items-center gap-3 py-3 hover:bg-accent/30 rounded-lg px-2 -mx-2">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-sm font-semibold text-foreground truncate" dir="auto">{r.title}</span>
+                <ReviewStatusBadge status={r.review_status} pending={r.pending_count} />
+              </div>
+              {r.teacher_feedback && <p className="text-xs text-gold mt-1 line-clamp-1" dir="auto">💬 {r.teacher_feedback}</p>}
+            </div>
+            <span className={`text-lg font-bold tabular-nums ${gradeTone(r.grade_pct)}`}>{Math.round(r.grade_pct)}%</span>
+          </Link>
+        ))}
+      </div>
     </div>
   )
 }
@@ -132,23 +166,26 @@ export default function Dashboard() {
   const { data, isLoading, isError } = useGetCoursesQuery()
   const courseCount = data?.results.length ?? 0
   const preview = data?.results.slice(0, 3) ?? []
+  const { data: me } = useGetMyOverviewQuery()
 
   return (
     <DashboardLayout>
       {/* Stats row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <StatCard value={0} label={t('home.completed')} icon={CheckCircle} />
-        <StatCard value={courseCount} label={t('home.current')} icon={Zap} />
-        <StatCard value={0} label={t('home.saved')} icon={Bookmark} />
+        <StatCard value={me?.courses_completed ?? 0} label={t('home.completed')} icon={CheckCircle} />
+        <StatCard value={me?.courses_current ?? courseCount} label={t('home.current')} icon={Zap} />
+        <StatCard value={me?.lectures_watched ?? 0} label={t('home.lecturesWatched')} icon={PlayCircle} />
       </div>
 
       {/* Progress + Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8" style={{ minHeight: 220 }}>
-        <ProgressWidget />
+        <ProgressWidget pct={me?.completion_pct ?? 0} watched={me?.lectures_watched ?? 0} total={me?.lectures_total ?? 0} />
         <div className="lg:col-span-2">
-          <ActivityChart />
+          <ActivityChart thisWeek={me?.this_week ?? [0, 0, 0, 0, 0, 0, 0]} lastWeek={me?.last_week ?? [0, 0, 0, 0, 0, 0, 0]} />
         </div>
       </div>
+
+      <LatestResults results={me?.latest_results ?? []} pending={me?.pending_reviews ?? 0} />
 
       {/* Courses section header */}
       <div className="flex items-center justify-between mb-5">

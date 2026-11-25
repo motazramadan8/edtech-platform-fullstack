@@ -342,6 +342,71 @@ export interface AttemptAnswerRecord {
   correct_ids: number[]
   is_correct: boolean | null
   choices: { id: number; text: string }[]
+  /** teacher review (present on results for students / parents) */
+  teacher_marks?: string | null
+  auto_marks_awarded?: string | null
+  feedback?: string
+  needs_review?: boolean
+  outcome?: 'correct' | 'partial' | 'wrong' | 'pending'
+  /** correct answers withheld: the exam is set to never reveal them */
+  answers_hidden?: boolean
+}
+
+export type ReviewStatus = 'AUTO' | 'PENDING' | 'REVIEWED'
+
+/** One exam result as students and parents see it (backend courses.grading.family_attempt_summary). */
+export interface FamilyAttempt {
+  id: number
+  assessment_id: number
+  title: string
+  type: 'QUIZ' | 'EXAM'
+  course_id: number | null
+  course_title: string | null
+  submitted_at: string
+  duration_seconds: number
+  /** teacher's final grade once graded, else the automatic percentage */
+  grade_pct: number
+  auto_pct: number
+  marks_awarded: string
+  total_marks: string | null
+  review_status: ReviewStatus
+  pending_count: number
+  teacher_feedback: string
+  reviewed_at: string | null
+  reviewed_by: string | null
+  answers_hidden: boolean
+}
+
+export interface FamilyAttemptDetail extends FamilyAttempt {
+  records: AttemptAnswerRecord[]
+  summary: { marks_awarded: string; total_marks: string; pending_count: number; pct: number }
+}
+
+export interface TopicAccuracy { topic: string; questions: number; correct: number; pct: number }
+
+export interface ResultsOverview {
+  total_attempts: number
+  avg_pct: number | null
+  best_pct: number | null
+  pending_reviews: number
+  graded_by_teacher: number
+  trend: { title: string; submitted_at: string; pct: number }[]
+  strengths: TopicAccuracy[]
+  weaknesses: TopicAccuracy[]
+  mistakes: {
+    attempt_id: number; assessment_title: string; question: string; topic: string | null
+    student_answer: string; correct_answer: string | null; marks: string; marks_awarded: string
+    outcome: string; feedback: string
+  }[]
+}
+
+export interface FamilyNote {
+  id: number
+  body: string
+  created_at: string
+  category_name_ar: string | null
+  category_name_en: string | null
+  author_name: string | null
 }
 
 export interface AttemptReviewItem {
@@ -366,7 +431,7 @@ export interface AssessmentAttemptResult {
   review: AttemptReviewItem[]
 }
 
-export interface ParentAssessmentScore {
+export interface ParentAssessmentScore extends Partial<Omit<FamilyAttempt, 'marks_awarded' | 'total_marks'>> {
   id: number
   type: 'QUIZ' | 'EXAM'
   title: string
@@ -408,6 +473,8 @@ export interface StudentAnalytics {
   weekly_activity: WeeklyActivity[]
   activity_by_hour: HourActivity[]
   most_active_hour: number | null
+  results_overview?: ResultsOverview
+  teacher_notes?: FamilyNote[]
 }
 
 export interface ParentDashboardResponse {
