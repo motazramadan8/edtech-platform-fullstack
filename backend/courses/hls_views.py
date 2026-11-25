@@ -43,6 +43,20 @@ def _resolve(token, *, check_access):
     return lecture
 
 
+def _guard_download_tools(request, token):
+    """Refuse requests that don't come from the in-page player (see tracking.protection)."""
+    from rest_framework.exceptions import PermissionDenied
+    from tracking import protection
+    if not protection.enabled() or protection.looks_like_player(request):
+        return
+    try:
+        data = hls.read_token(token)
+    except (signing.BadSignature, ValueError, KeyError):
+        raise Http404
+    protection.flag_download_tool(data.get('u'), request, data.get('l'))
+    raise PermissionDenied('download_tool_detected')
+
+
 def _private(response):
     response['Cache-Control'] = 'no-store, private'
     response['X-Content-Type-Options'] = 'nosniff'
@@ -55,6 +69,7 @@ def _private(response):
 @throttle_classes([MediaThrottle])
 def master_playlist(request, token):
     lecture = _resolve(token, check_access=True)
+    _guard_download_tools(request, token)
     text = hls.rewrite_master(hls.read_text(f'{lecture.hls_dir}/master.m3u8'))
     return _private(HttpResponse(text, content_type=PLAYLIST_TYPE))
 
@@ -65,6 +80,7 @@ def master_playlist(request, token):
 @throttle_classes([MediaThrottle])
 def variant_playlist(request, token, height):
     lecture = _resolve(token, check_access=False)
+    _guard_download_tools(request, token)
     if height not in (lecture.hls_renditions or []):
         raise Http404
     text = hls.rewrite_variant(hls.read_text(f'{lecture.hls_dir}/{height}/index.m3u8'),
@@ -78,6 +94,7 @@ def variant_playlist(request, token, height):
 @throttle_classes([MediaThrottle])
 def decryption_key(request, token):
     lecture = _resolve(token, check_access=True)
+    _guard_download_tools(request, token)
     try:
         key = binascii.unhexlify(lecture.hls_key)
     except (binascii.Error, ValueError):

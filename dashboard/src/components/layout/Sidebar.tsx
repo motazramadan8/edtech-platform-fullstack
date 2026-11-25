@@ -1,7 +1,7 @@
 import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard, BookOpen, GraduationCap,
-  Users, BarChart3, Settings, LogOut, FileText, Receipt, Library, ListChecks } from "lucide-react";
+  Users, BarChart3, Settings, LogOut, FileText, Receipt, Library, ListChecks, Activity } from "lucide-react";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { logout } from "@/services/authSlice";
 import { endSession } from "@/lib/session";
@@ -21,7 +21,7 @@ const nav: { to: string; icon: typeof LayoutDashboard; label: string; area: Area
   { to: "/orders",    icon: Receipt,          label: t("sidebar.ordersSales"),      area: "orders"       },
   { to: "/staff",     icon: Users,            label: t("sidebar.staffPermissions"), area: "staff"        },
   { to: "/reports",   icon: BarChart3,        label: t("sidebar.reports"),             area: "reports"      },
-  // { to: "/behavior",  icon: Activity,         label: "Behavior Tracking", area: "behavior" },
+  { to: "/behavior",  icon: Activity,         label: t("sidebar.behaviorTracking"), area: "behavior" },
   { to: "/settings",  icon: Settings,         label: t("sidebar.settings"),            area: "settings"     },
 ];
 

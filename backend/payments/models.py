@@ -95,6 +95,23 @@ class Order(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='تاريخ الطلب')
     paid_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ التفعيل')
 
+    # Proof of payment uploaded by the student (transfer screenshot / receipt), reviewed by staff.
+    PROOF_NONE, PROOF_SUBMITTED, PROOF_REJECTED, PROOF_ACCEPTED = 'NONE', 'SUBMITTED', 'REJECTED', 'ACCEPTED'
+    PROOF_STATUS_CHOICES = [
+        (PROOF_NONE, 'لم يُرفع إثبات'), (PROOF_SUBMITTED, 'بانتظار المراجعة'),
+        (PROOF_REJECTED, 'مرفوض — يُرجى إعادة الرفع'), (PROOF_ACCEPTED, 'مقبول'),
+    ]
+    payment_proof = models.FileField(upload_to='payments/proofs/', blank=True, verbose_name='إثبات الدفع')  # private
+    payment_reference = models.CharField(max_length=100, blank=True, default='', verbose_name='رقم العملية / رقم المحوِّل')
+    proof_note = models.TextField(blank=True, default='', verbose_name='ملاحظة الطالب')
+    proof_status = models.CharField(max_length=10, choices=PROOF_STATUS_CHOICES, default=PROOF_NONE, db_index=True,
+                                    verbose_name='حالة إثبات الدفع')
+    proof_uploaded_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ رفع الإثبات')
+    proof_rejection_reason = models.TextField(blank=True, default='', verbose_name='سبب رفض الإثبات')
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='+', verbose_name='راجعه')
+    reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ المراجعة')
+
     class Meta:
         verbose_name = 'طلب شراء'
         verbose_name_plural = 'طلبات الشراء'

@@ -47,6 +47,30 @@ class EnglishLevelSerializer(serializers.ModelSerializer):
         fields = ['id', 'name_ar', 'name_en', 'is_active', 'order']
 
 
+class NoteCategorySerializer(serializers.ModelSerializer):
+    usage_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        from settings_app.models import NoteCategory
+        model = NoteCategory
+        fields = ['id', 'name_ar', 'name_en', 'is_active', 'order', 'usage_count']
+
+
+class QuestionTopicSettingsSerializer(serializers.ModelSerializer):
+    usage_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        from courses.models import QuestionTopic
+        model = QuestionTopic
+        fields = ['id', 'name', 'name_ar', 'is_active', 'order', 'usage_count']
+
+    def validate_name(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('الاسم مطلوب.')
+        return value
+
+
 # ─── Staff users ────────────────────────────────────────────────────────────
 # ─── Legacy content serializers ─────────────────────────────────────────────
 class DashModuleSerializer(serializers.ModelSerializer):
@@ -286,17 +310,22 @@ class DashStudentSerializer(serializers.ModelSerializer):
 # ─── Behavior Tracking ──────────────────────────────────────────────────────
 class BehaviorSessionSerializer(serializers.ModelSerializer):
     user_phone = serializers.CharField(source='user.phone_number', read_only=True)
+    user_name = serializers.CharField(read_only=True, default=None)  # annotated (tracking.naming)
 
     class Meta:
         model = BehaviorSession
-        fields = ['id', 'user', 'user_phone', 'session_id', 'started_at', 'ended_at',
+        fields = ['id', 'user', 'user_name', 'user_phone', 'session_id', 'started_at', 'ended_at',
                   'total_idle_seconds', 'page_views', 'ip_address']
 
 
 class BehaviorEventSerializer(serializers.ModelSerializer):
+    user_phone = serializers.CharField(source='user.phone_number', read_only=True)
+    user_name = serializers.CharField(read_only=True, default=None)  # annotated (tracking.naming)
+
     class Meta:
         model = BehaviorEvent
-        fields = ['id', 'user', 'session_key', 'event_type', 'page', 'metadata', 'timestamp']
+        fields = ['id', 'user', 'user_name', 'user_phone', 'session_key', 'event_type', 'page', 'metadata',
+                  'timestamp']
 
 
 # ─── Orders / Sales ─────────────────────────────────────────────────────────
@@ -316,7 +345,23 @@ class DashOrderSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
         fields = ['id', 'reference', 'user', 'user_phone', 'user_name', 'status', 'status_display',
-                  'payment_method', 'payment_method_display', 'total_amount', 'created_at', 'paid_at', 'items']
+                  'payment_method', 'payment_method_display', 'total_amount', 'created_at', 'paid_at', 'items',
+                  'proof_status', 'proof_url', 'proof_is_pdf', 'proof_uploaded_at', 'payment_reference', 'proof_note',
+                  'proof_rejection_reason', 'reviewed_by_name', 'reviewed_at']
+
+    proof_url = serializers.SerializerMethodField()
+    proof_is_pdf = serializers.SerializerMethodField()
+    reviewed_by_name = serializers.SerializerMethodField()
+
+    def get_proof_url(self, obj):
+        return signed_url(obj.payment_proof, self.context.get('request'))
+
+    def get_proof_is_pdf(self, obj):
+        return bool(obj.payment_proof) and obj.payment_proof.name.lower().endswith('.pdf')
+
+    def get_reviewed_by_name(self, obj):
+        u = obj.reviewed_by
+        return (getattr(u, 'full_name', '') or u.phone_number) if u else None
 
     def get_user_name(self, obj):
         from accounts.access import student_profile

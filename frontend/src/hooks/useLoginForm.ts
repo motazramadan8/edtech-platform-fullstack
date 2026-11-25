@@ -7,6 +7,8 @@ import type { UserRole } from '@/types/index'
 import type { ApiValidationError } from '@/types/api'
 import { baseApi } from '@/services/baseApi'
 import i18n from '@/i18n'
+import { normalizePhone } from '@/lib/registerValidation'
+import { retryAfterOf, useLoginLock } from '@/lib/loginLock'
 
 export function useLoginForm() {
   const dispatch = useAppDispatch()
@@ -17,13 +19,16 @@ export function useLoginForm() {
   const [fieldError, setFieldError] = useState('')
 
   const [login, { isLoading }] = useLoginMutation()
+  const normalizedPhone = normalizePhone(phone) || phone
+  const { seconds: lockedFor, lock } = useLoginLock(normalizedPhone)
   const [fetchMe] = useLazyMeQuery()
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (lockedFor > 0) return
     setFieldError('')
     try {
-      const tokens = await login({ phone_number: phone, password }).unwrap()
+      const tokens = await login({ phone_number: normalizedPhone, password }).unwrap()
 
       // Drop anything cached for a previous session before loading the new user's data.
       dispatch(baseApi.util.resetApiState())
@@ -49,6 +54,11 @@ export function useLoginForm() {
         navigate('/dashboard')
       }
     } catch (err: unknown) {
+      const retryAfter = retryAfterOf(err)
+      if (retryAfter !== null) {
+        lock(retryAfter, normalizedPhone) // the form shows a live countdown instead of a fixed message
+        return
+      }
       const data = (err as { data?: ApiValidationError & { detail?: string } })?.data
       setFieldError(data?.detail ?? i18n.t('auth.invalidCredentials'))
     }
@@ -63,6 +73,7 @@ export function useLoginForm() {
     setPassword,
     isLoading,
     fieldError,
+    lockedFor,
     handleSubmit,
   }
 }

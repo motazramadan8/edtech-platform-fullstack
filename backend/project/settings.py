@@ -257,10 +257,18 @@ CLIENT = {
     'CURRENCY': config('CLIENT_CURRENCY', default='EGP'),
     'PHONE_COUNTRY': config('CLIENT_PHONE_COUNTRY', default='EG'),
     'SUPPORT_EMAIL': config('CLIENT_SUPPORT_EMAIL', default=''),
+    # Where students send manual payments (shown on unpaid orders next to the proof upload).
+    'PAYMENT': {
+        'INSTAPAY': config('PAYMENT_INSTAPAY', default=''),          # e.g. captain@instapay
+        'WALLET': config('PAYMENT_WALLET', default=''),              # e.g. Vodafone Cash 010…
+        'INSTRUCTIONS': config('PAYMENT_INSTRUCTIONS', default=''),  # free text (Arabic/English)
+    },
     'DEFAULT_FROM_EMAIL': config('DEFAULT_FROM_EMAIL', default=''),
     'FEATURES': {
         'PARENT_DASHBOARD': config('FEATURE_PARENT_DASHBOARD', default=True, cast=bool),
         'BEHAVIOR_TRACKING': config('FEATURE_BEHAVIOR_TRACKING', default=True, cast=bool),
+        # Refuse HLS key/playlist requests that don't come from the in-page player (download managers).
+        'CONTENT_PROTECTION': config('FEATURE_CONTENT_PROTECTION', default=True, cast=bool),
         'STUDENT_TRACKS': config('FEATURE_STUDENT_TRACKS', default='SCHOOL,IG,ADULT', cast=Csv()),
     },
 }

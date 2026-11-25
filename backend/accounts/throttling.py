@@ -1,3 +1,6 @@
+import math
+import time
+
 from django.conf import settings
 from django.core.cache import cache
 from rest_framework.throttling import BaseThrottle, SimpleRateThrottle
@@ -52,6 +55,14 @@ class LoginFailureGuard:
     def _known_ip_key(self):
         return f'loginok:{self.phone}:{self.ip}'
 
+    @staticmethod
+    def _remaining(key, window):
+        """Seconds left in the fixed window that `key` counts (exact, so the UI can count down)."""
+        expires = cache.get(f'{key}:exp')
+        if expires is None:  # window opened before expiry tracking existed
+            return window
+        return max(1, math.ceil(expires - time.time()))
+
     def blocked_for(self):
         """Seconds the caller must wait, or 0 if this attempt may proceed."""
         if not self.enabled:
@@ -59,10 +70,10 @@ class LoginFailureGuard:
         keys = self._keys()
         limit, window = self._rate(self.PAIR_SCOPE)
         if (cache.get(keys[self.PAIR_SCOPE]) or 0) >= limit:
-            return window
+            return self._remaining(keys[self.PAIR_SCOPE], window)
         limit, window = self._rate(self.PHONE_SCOPE)
         if (cache.get(keys[self.PHONE_SCOPE]) or 0) >= limit and not cache.get(self._known_ip_key()):
-            return window
+            return self._remaining(keys[self.PHONE_SCOPE], window)
         return 0
 
     def record_failure(self):
@@ -70,16 +81,18 @@ class LoginFailureGuard:
             return
         for scope, key in self._keys().items():
             _, window = self._rate(scope)
-            cache.add(key, 0, timeout=window)  # fixed window starts at the first failure
+            if cache.add(key, 0, timeout=window):  # fixed window starts at the first failure
+                cache.set(f'{key}:exp', time.time() + window, timeout=window)
             try:
                 cache.incr(key)
             except ValueError:  # expired between add() and incr()
                 cache.set(key, 1, timeout=window)
+                cache.set(f'{key}:exp', time.time() + window, timeout=window)
 
     def record_success(self):
         if not self.enabled:
             return
-        cache.delete(self._keys()[self.PAIR_SCOPE])
+        cache.delete_many([self._keys()[self.PAIR_SCOPE], f'{self._keys()[self.PAIR_SCOPE]}:exp'])
         cache.set(self._known_ip_key(), 1, timeout=self.KNOWN_IP_TTL)
 
 

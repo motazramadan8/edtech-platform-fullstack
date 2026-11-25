@@ -12,7 +12,9 @@ from core.permissions import is_content_staff
 from payments.access import HasCourseAccess, has_course_access
 from . import tree
 from .grading import fmt, review_payload, submit_attempt
-from .models import Assessment, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture
+from .models import (
+    Assessment, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture, LectureProgress,
+)
 from .question_types import QUESTION_TYPE_CHOICES, TYPE_RULES
 from .serializers import (
     CourseListSerializer, CourseSerializer, DocumentSerializer, LectureSerializer, StudentAssessmentSerializer,
@@ -138,8 +140,10 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
     def retrieve(self, request, course_pk=None, pk=None):
         self.course()
         self.require_in_course('lecture', pk)
-        return Response(LectureSerializer(get_object_or_404(Lecture, pk=pk),
-                                          context={'request': request, 'course_id': course_pk}).data)
+        lecture = get_object_or_404(Lecture, pk=pk)
+        if request.user.user_type == 'STUDENT' and not request.user.is_staff:
+            LectureProgress.record_open(request.user, int(course_pk), lecture.pk)
+        return Response(LectureSerializer(lecture, context={'request': request, 'course_id': course_pk}).data)
 
 
 class DocumentDetailViewSet(_CourseContentMixin, viewsets.ViewSet):

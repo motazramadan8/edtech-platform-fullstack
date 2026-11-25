@@ -71,7 +71,7 @@ export interface AssessmentQuestionLink {
   order: number;
   issues: string[];
 }
-export interface Topic { id: number; name: string }
+export interface Topic { id: number; name: string; name_ar?: string; is_active?: boolean }
 export interface Audience { id?: number; education_system: number; education_system_name?: string; academic_grade: string }
 
 export const KIND_PATH: Record<Kind, string> = {

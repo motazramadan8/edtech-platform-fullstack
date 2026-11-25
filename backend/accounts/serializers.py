@@ -38,12 +38,21 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
 class UserSerializer(serializers.ModelSerializer):
     is_approved = serializers.SerializerMethodField()
+    display_name = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ['id', 'phone_number', 'user_type', 'student_type', 'is_active', 'is_staff',
+        fields = ['id', 'phone_number', 'display_name', 'user_type', 'student_type', 'is_active', 'is_staff',
                   'is_superuser', 'date_joined', 'is_approved', 'is_suspended']
         read_only_fields = fields
+
+    def get_display_name(self, obj):
+        """Student's name (used in the lecture watermark), else the account name."""
+        from accounts.access import student_profile
+        profile = student_profile(obj) if obj.user_type == 'STUDENT' else None
+        if profile is not None:
+            return f'{profile.first_name} {profile.last_name}'.strip()
+        return (obj.full_name or '').strip()
 
     def get_is_approved(self, obj):
         from accounts.access import student_profile

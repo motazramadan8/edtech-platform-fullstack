@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useVideoTracking } from './useVideoTracking'
 import { useTranslation } from 'react-i18next'
 import {
   Check, Loader2, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Settings, ShieldAlert, Volume2, VolumeX,
@@ -58,6 +59,7 @@ export function ProtectedPlayer({ video, watermark }: { video: LectureVideo; wat
   const kind = engineKind(video)
 
   const emit = useCallback((patch: Partial<EngineState>) => setState((s) => ({ ...s, ...patch })), [])
+  useVideoTracking(state) // play / pause / seek / complete → behaviour tracker, for every engine
 
   // (state starts fresh per video: the page keys this component by lecture id)
   useEffect(() => {

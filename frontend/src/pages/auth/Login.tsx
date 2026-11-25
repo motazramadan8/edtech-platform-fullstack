@@ -12,13 +12,14 @@ import { ThemeToggle } from '@/components/ThemeToggle'
 import { LanguageToggle } from '@/components/LanguageToggle'
 import { useLoginForm } from '@/hooks/useLoginForm'
 import { useTranslation } from 'react-i18next'
+import { formatCountdown } from '@/lib/loginLock'
 
 export default function LoginPage() {
   const {
     userType, setUserType,
     phone, setPhone,
     password, setPassword,
-    isLoading, fieldError,
+    isLoading, fieldError, lockedFor,
     handleSubmit,
   } = useLoginForm()
   const { t } = useTranslation()
@@ -82,7 +83,15 @@ export default function LoginPage() {
               disabled={isLoading}
             />
 
-            {fieldError && (
+            {lockedFor > 0 ? (
+              <Alert variant="warning" className="text-center text-sm py-3" role="timer" aria-live="polite">
+                <div className="font-bold mb-1">{t('auth.login.lockedTitle')}</div>
+                <div>
+                  {t('auth.login.lockedTryAgainIn')}{' '}
+                  <span className="font-bold tabular-nums text-base" dir="ltr">{formatCountdown(lockedFor)}</span>
+                </div>
+              </Alert>
+            ) : fieldError && (
               <Alert variant="destructive" className="text-center text-sm py-2">
                 {fieldError}
               </Alert>
@@ -91,7 +100,7 @@ export default function LoginPage() {
             <Button
               type="submit"
               className="w-full h-auto py-3 rounded-xl text-base mt-2"
-              disabled={isLoading}
+              disabled={isLoading || lockedFor > 0}
             >
               {isLoading ? (
                 <span className="flex items-center justify-center gap-2">

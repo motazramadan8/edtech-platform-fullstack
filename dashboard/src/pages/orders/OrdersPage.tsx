@@ -7,13 +7,16 @@ import { TopBar } from "@/components/layout/TopBar";
 import {
   useGetOrdersQuery, useGetOrdersSummaryQuery, useApproveOrderMutation, useCancelOrderMutation,
 } from "@/services/ordersApi";
+import { ProofPanel } from "./ProofPanel";
 import type { Order, OrderStatus } from "@/types";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { t } from "@/i18n";
 
-const FILTERS: { value: OrderStatus | "ALL"; label: string }[] = [
+type Filter = OrderStatus | "ALL" | "PROOF";
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "PROOF", label: t("orders.proofToReview") },
   { value: "ALL", label: t("orders.all") },
   { value: "PENDING", label: t("orders.pending") },
   { value: "PAID", label: t("orders.approved") },
@@ -118,6 +121,8 @@ function OrderRow({ order }: { order: Order }) {
         </div>
       </div>
 
+      <ProofPanel order={order} canDecide={canDecide} />
+
       {/* Actions */}
       {order.status === "PENDING" && canDecide && (
         <div style={{ display: "flex", gap: 8, marginTop: 14, paddingTop: 12, borderTop: "1px solid #1A2E48" }}>
@@ -148,10 +153,14 @@ function OrderRow({ order }: { order: Order }) {
 }
 
 export function OrdersPage() {
-  const [filter, setFilter] = useState<OrderStatus | "ALL">("ALL");
-  const [page, setPage] = usePage(filter);
-  const { data, isLoading } = useGetOrdersQuery({ status: filter === "ALL" ? undefined : filter, page });
   const { data: summary } = useGetOrdersSummaryQuery();
+  // Open on the review queue when proofs are waiting (the most common job on this page).
+  const [picked, setFilter] = useState<Filter | null>(null);
+  const filter: Filter = picked ?? ((summary?.proofs_to_review ?? 0) > 0 ? "PROOF" : "ALL");
+  const [page, setPage] = usePage(filter);
+  const { data, isLoading } = useGetOrdersQuery(filter === "PROOF"
+    ? { status: "PENDING", proof: "SUBMITTED", page }
+    : { status: filter === "ALL" ? undefined : filter, page });
 
   const shown = data?.results ?? [];
   const pendingCount = summary?.by_status.PENDING ?? 0;
@@ -171,10 +180,11 @@ export function OrdersPage() {
         </div>
 
         {/* Filters */}
-        <div style={{ display: "flex", gap: 6, marginBottom: 18 }}>
+        <div style={{ display: "flex", gap: 6, marginBottom: 18, flexWrap: "wrap" }}>
           {FILTERS.map((f) => {
             const active = filter === f.value;
-            const count = f.value === "ALL" ? (summary?.total ?? 0) : (summary?.by_status[f.value] ?? 0);
+            const count = f.value === "ALL" ? (summary?.total ?? 0)
+              : f.value === "PROOF" ? (summary?.proofs_to_review ?? 0) : (summary?.by_status[f.value] ?? 0);
             return (
               <button
                 key={f.value}

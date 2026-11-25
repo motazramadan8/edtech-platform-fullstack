@@ -12,7 +12,12 @@ import { QUESTION_TYPES } from "@/types/library";
 import { useConfirm } from "@/lib/confirm";
 import { Pager } from "@/components/lib/Pagination";
 import { usePermissions } from "@/lib/permissions";
-import { t } from "@/i18n";
+import { currentLanguage, t } from "@/i18n";
+
+/** Topic name in the UI language (Arabic name when set), managed in Settings → Question topics. */
+function topicLabel(topic: { name: string; name_ar?: string }): string {
+  return currentLanguage() === "ar" && topic.name_ar ? topic.name_ar : topic.name;
+}
 
 export function QuestionBankPage() {
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -36,7 +41,7 @@ export function QuestionBankPage() {
             <input className="ce-input" placeholder={t("questionBank.searchText")} onChange={(e) => set("search", e.target.value)} />
             <select className="ce-input" onChange={(e) => set("question_type", e.target.value)}><option value="">{t("questionBank.allTypes")}</option>{QUESTION_TYPES.map((qt) => <option key={qt.value} value={qt.value}>{qt.label}</option>)}</select>
             <select className="ce-input" onChange={(e) => set("difficulty", e.target.value)}><option value="">{t("questionBank.anyDifficulty")}</option><option value="EASY">{t("questionBank.easy")}</option><option value="MEDIUM">{t("questionBank.medium")}</option><option value="HARD">{t("questionBank.hard")}</option></select>
-            <select className="ce-input" onChange={(e) => set("topic", e.target.value)}><option value="">{t("questionBank.allTopics")}</option>{topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}</select>
+            <select className="ce-input" onChange={(e) => set("topic", e.target.value)}><option value="">{t("questionBank.allTopics")}</option>{topics.map((topic) => <option key={topic.id} value={topic.id}>{topicLabel(topic)}</option>)}</select>
           </div>
           {isLoading && <Empty>{t("questionBank.loading")}</Empty>}
           {data?.results.length === 0 && <Empty>{t("questionBank.noQuestionsMatch")}</Empty>}
@@ -116,7 +121,7 @@ export function QuestionEditor({ question, onClose, onSaved }: { question: BankQ
           <Field label={t("questionBank.expectedTimeSec")}><input className="ce-input" type="number" min={0} value={expected} onChange={(e) => setExpected(e.target.value)} /></Field>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-          <Field label={t("questionBank.topic")}><select className="ce-input" value={topic} onChange={(e) => setTopic(e.target.value)}><option value="">—</option>{topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.name}</option>)}</select></Field>
+          <Field label={t("questionBank.topic")}><select className="ce-input" value={topic} onChange={(e) => setTopic(e.target.value)}><option value="">—</option>{topics.filter((x) => x.is_active !== false || String(x.id) === topic).map((x) => <option key={x.id} value={x.id}>{topicLabel(x)}</option>)}</select></Field>
           <Field label={t("questionBank.orNewTopic")}><input className="ce-input" value={newTopic} onChange={(e) => setNewTopic(e.target.value)} /></Field>
         </div>
         {type === "MULTI_SELECT" && <Field label={t("questionBank.maxSelectionsOptional")}><input className="ce-input" type="number" min={1} value={maxSel} onChange={(e) => setMaxSel(e.target.value)} /></Field>}

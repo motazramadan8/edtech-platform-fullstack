@@ -30,6 +30,8 @@ export interface BrandConfig {
     landingNewYearPromo: boolean;
     /** Deter logged-in students/parents from opening browser DevTools (production builds only). */
     blockDevtools?: boolean;
+    /** Block students using ad blockers / download managers and blur content when unfocused (default on). */
+    contentProtection?: boolean;
   };
   copy: {
     /** "The <team> will review your order…" */

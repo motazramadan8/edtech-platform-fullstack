@@ -171,3 +171,29 @@ class ParentStudentLink(models.Model):
 
     def __str__(self):
         return f'{self.parent} → {self.student} ({self.relation})'
+
+
+class StudentNote(models.Model):
+    """Staff note about a student. Shared with the student and parents unless visible_to_family is off."""
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                                related_name='staff_notes', verbose_name='الطالب')
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='+', verbose_name='الكاتب')
+    category = models.ForeignKey('settings_app.NoteCategory', on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name='notes', verbose_name='التصنيف')
+    body = models.TextField(verbose_name='الملاحظة')
+    # Shown on the student's "My results" page and the parent dashboard. Staff switch it off for
+    # internal-only remarks.
+    visible_to_family = models.BooleanField(default=True, verbose_name='ظاهرة للطالب وولي الأمر')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'ملاحظة على طالب'
+        verbose_name_plural = 'ملاحظات على الطلاب'
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['student', '-created_at'], name='studentnote_student_idx')]
+        permissions = [('manage_all_studentnotes', "Can edit or delete other staff members' notes")]
+
+    def __str__(self):
+        return f'{self.student_id}: {self.body[:40]}'

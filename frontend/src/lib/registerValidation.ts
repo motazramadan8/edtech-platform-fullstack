@@ -19,24 +19,37 @@ const ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩'
 const PERSIAN_DIGITS = '۰۱۲۳۴۵۶۷۸۹'
 
 export function toLatinDigits(value: string): string {
-  return value.replace(/[٠-٩۰-۹]/g, (d) => {
-    const i = ARABIC_DIGITS.indexOf(d)
-    return String(i >= 0 ? i : PERSIAN_DIGITS.indexOf(d))
-  })
+  return value
+    .replace(/[٠-٩۰-۹]/g, (d) => {
+      const i = ARABIC_DIGITS.indexOf(d)
+      return String(i >= 0 ? i : PERSIAN_DIGITS.indexOf(d))
+    })
+    .replace(/[０-９]/g, (d) => String(d.charCodeAt(0) - 0xff10))
+    .replace(/＋/g, '+')
 }
 
-/** Same canonical form as backend core.phone.normalize_phone (EG). */
+/**
+ * Same canonical form as backend core.phone.normalize_phone (EG): keeps digits only (drops spaces,
+ * dashes and the invisible bidi marks phones add when copying a contact), then maps
+ * +20 / 0020 / 20 / missing-leading-zero variants to 01XXXXXXXXX.
+ */
 export function normalizePhone(value: string): string {
-  let phone = toLatinDigits(value ?? '').replace(/[\s\-().‎‏]/g, '').trim()
-  if (phone.startsWith('+20')) phone = '0' + phone.slice(3)
-  else if (phone.startsWith('0020')) phone = '0' + phone.slice(4)
-  else if (phone.startsWith('20') && phone.length === 12) phone = '0' + phone.slice(2)
-  return phone
+  const digits = toLatinDigits(value ?? '').replace(/[^0-9+]/g, '')
+  const plus = digits.startsWith('+')
+  const raw = digits.replace(/\+/g, '')
+  let local = raw
+  if (local.startsWith('0020')) local = local.slice(4)
+  else if (local.startsWith('20') && (plus || local.length === 12 || local.length === 13)) local = local.slice(2)
+  else if (plus) return '+' + raw
+  const national = local.replace(/^0+/, '')
+  if (national.length === 10 && national.startsWith('1')) return '0' + national
+  return local
 }
 
 const EGYPT_MOBILE_RE = /^01[0125][0-9]{8}$/
 
 export function phoneError(value: string, label: string, required = true): string | undefined {
+  if (/[A-Za-z\u0621-\u064A]/.test(value ?? '')) return i18n.t('validation.phoneDigits', { label })
   const phone = normalizePhone(value)
   if (!phone) return required ? i18n.t('validation.enter', { label }) : undefined
   if (!/^[0-9]+$/.test(phone)) return i18n.t('validation.phoneDigits', { label })

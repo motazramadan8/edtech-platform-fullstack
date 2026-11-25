@@ -4,7 +4,8 @@ Rules:
   * MCQ / TRUE_FALSE: correct iff exactly the single correct choice is selected.
   * MULTI_SELECT:     correct iff the selected set equals the correct set (no partial credit —
                       partial scoring is not part of the current business rules).
-  * SHORT_ANSWER:     not auto-graded; recorded for teacher review, excluded from gradable marks.
+  * SHORT_ANSWER:     not auto-graded; recorded for teacher review, excluded from gradable marks
+                      until a teacher marks it (AnswerReview) — see `effective_records`.
 Marks come from AssessmentQuestion.marks (assessment-specific), never from Question.default_marks.
 Submitted attempts store a full snapshot and are never re-graded when content changes.
 """
@@ -18,7 +19,7 @@ TWO = Decimal('0.01')
 def fmt(value):
     return str(Decimal(value or 0).quantize(TWO))
 
-from .models import AssessmentAttempt
+from .models import AnswerReview, AssessmentAttempt
 from .question_types import TYPE_RULES, normalize_question_type
 
 MAX_TEXT_ANSWER = 5000
@@ -116,6 +117,9 @@ def submit_attempt(*, user, assessment, course, data):
         marks_awarded=result['marks_awarded'], gradable_marks=result['gradable_marks'],
         total_marks=result['total_marks'], grading_version=2,
         duration_seconds=duration, answers=result['records'],
+        review_status=(AssessmentAttempt.REVIEW_PENDING
+                       if any(r['is_correct'] is None for r in result['records'])
+                       else AssessmentAttempt.REVIEW_AUTO),
     )
     return attempt, result
 
@@ -131,3 +135,188 @@ def review_payload(assessment, records):
         'selected_ids': r['selected_ids'],
         'correct_choice_ids': r['correct_ids'] if reveal else None,
     } for r in records]
+
+
+# ─── Teacher review ───────────────────────────────────────────────────────────
+MAX_FEEDBACK = 5000
+
+
+def _dec(value, default='0'):
+    try:
+        return Decimal(str(value if value not in (None, '') else default))
+    except Exception:  # malformed legacy snapshot
+        return Decimal(default)
+
+
+def effective_records(attempt, reviews=None):
+    """The attempt snapshot with teacher reviews applied (read-only; the snapshot is not modified).
+
+    Each record gains: `auto_marks_awarded`, `teacher_marks` (None if not reviewed), `feedback`,
+    `needs_review` (manual question without a teacher mark) and `outcome`
+    (correct / partial / wrong / pending). `marks_awarded` becomes the effective mark.
+    """
+    if reviews is None:
+        reviews = attempt.answer_reviews.all()
+    by_q = {r.question_id: r for r in reviews}
+    out = []
+    for rec in attempt.answers or []:
+        if not isinstance(rec, dict):
+            continue
+        r = dict(rec)
+        qid = r.get('id')
+        marks = _dec(r.get('marks'), '1')
+        auto = _dec(r.get('marks_awarded'))
+        review = by_q.get(qid)
+        manual = r.get('is_correct') is None
+        if review is not None:
+            awarded = min(review.marks_awarded, marks)
+        else:
+            awarded = Decimal('0') if manual else auto
+        if review is None and manual:
+            outcome = 'pending'
+        elif awarded >= marks and marks > 0:
+            outcome = 'correct'
+        elif awarded > 0:
+            outcome = 'partial'
+        else:
+            outcome = 'wrong'
+        r.update({
+            'marks': fmt(marks),
+            'auto_marks_awarded': None if manual else fmt(auto),
+            'teacher_marks': fmt(review.marks_awarded) if review is not None else None,
+            'marks_awarded': fmt(awarded),
+            'feedback': review.feedback if review is not None else '',
+            'needs_review': manual and review is None,
+            'outcome': outcome,
+        })
+        out.append(r)
+    return out
+
+
+def summarize(records):
+    """Totals over effective records: marks earned / total, percentage and pending count."""
+    total = sum((_dec(r['marks']) for r in records), Decimal('0'))
+    earned = sum((_dec(r['marks_awarded']) for r in records), Decimal('0'))
+    pending = sum(1 for r in records if r['needs_review'])
+    return {
+        'marks_awarded': fmt(earned), 'total_marks': fmt(total), 'pending_count': pending,
+        'pct': round(float(earned / total * 100), 1) if total > 0 else 0.0,
+    }
+
+
+def apply_review(attempt, reviewer, data):
+    """Save a teacher's per-question marks/comments (+ overall feedback) for one attempt.
+
+    `data` = {"answers": [{"question_id", "marks_awarded", "feedback"}], "feedback": str, "finalize": bool}.
+    Marks may be given for any question (teachers may override an auto-graded mark) and must lie in
+    [0, question marks]. `finalize` requires every manual question to be marked and records the final
+    grade; saving without it is a draft. Re-grading a finalised attempt keeps it finalised.
+    """
+    from django.db import transaction
+    from django.utils import timezone
+
+    if not isinstance(data, dict):
+        raise ValidationError({'detail': 'بيانات غير صالحة.'})
+    items = data.get('answers', []) or []
+    if not isinstance(items, list):
+        raise ValidationError({'answers': 'يجب أن تكون قائمة.'})
+    feedback = data.get('feedback', attempt.teacher_feedback)
+    if not isinstance(feedback, str) or len(feedback) > MAX_FEEDBACK:
+        raise ValidationError({'feedback': 'ملاحظات غير صالحة.'})
+    finalize = bool(data.get('finalize', False))
+
+    snapshot = {r.get('id'): r for r in (attempt.answers or []) if isinstance(r, dict)}
+    cleaned = {}
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValidationError({'answers': 'عنصر غير صالح.'})
+        qid = item.get('question_id')
+        if qid not in snapshot:
+            raise ValidationError({'answers': f'السؤال {qid} ليس ضمن هذه المحاولة.'})
+        try:
+            marks = Decimal(str(item.get('marks_awarded'))).quantize(TWO)
+        except Exception:
+            raise ValidationError({'answers': f'درجة غير صالحة للسؤال {qid}.'})
+        max_marks = _dec(snapshot[qid].get('marks'), '1')
+        if marks < 0 or marks > max_marks:
+            raise ValidationError({'answers': f'درجة السؤال {qid} يجب أن تكون بين 0 و {fmt(max_marks)}.'})
+        note = item.get('feedback', '') or ''
+        if not isinstance(note, str) or len(note) > MAX_FEEDBACK:
+            raise ValidationError({'answers': f'تعليق غير صالح للسؤال {qid}.'})
+        cleaned[qid] = (marks, note)
+
+    with transaction.atomic():
+        attempt = AssessmentAttempt.objects.select_for_update().get(pk=attempt.pk)
+        for qid, (marks, note) in cleaned.items():
+            AnswerReview.objects.update_or_create(
+                attempt=attempt, question_id=qid,
+                defaults={'marks_awarded': marks, 'feedback': note, 'reviewed_by': reviewer})
+        records = effective_records(attempt, list(attempt.answer_reviews.all()))
+        summary = summarize(records)
+        if finalize and summary['pending_count']:
+            raise ValidationError({'detail': f'لا يمكن اعتماد الدرجة: {summary["pending_count"]} '
+                                             'سؤال/أسئلة بدون درجة.'})
+        attempt.teacher_feedback = feedback
+        if finalize or attempt.review_status == AssessmentAttempt.REVIEW_REVIEWED:
+            attempt.review_status = AssessmentAttempt.REVIEW_REVIEWED
+            attempt.final_marks = Decimal(summary['marks_awarded'])
+            attempt.final_pct = summary['pct']
+            attempt.reviewed_by = reviewer
+            attempt.reviewed_at = timezone.now()
+        attempt.save(update_fields=['teacher_feedback', 'review_status', 'final_marks', 'final_pct',
+                                    'reviewed_by', 'reviewed_at'])
+    return attempt, records, summary
+
+
+def attempt_grade(attempt):
+    """The grade to show anywhere (profile, parent dashboard): the teacher's final grade once
+    reviewed, otherwise the auto-graded percentage."""
+    if attempt.review_status == AssessmentAttempt.REVIEW_REVIEWED and attempt.final_pct is not None:
+        return attempt.final_pct
+    return attempt.score_pct
+
+
+# ─── What students and parents see ────────────────────────────────────────────
+def family_records(attempt):
+    """Effective answers (teacher marks + comments included) for the student / parent.
+
+    Correct answers are withheld when the assessment is set to never reveal them
+    (assessment.reveal_answers == 'NEVER'); the student's own answer and the teacher's comment
+    are always shown.
+    """
+    hide = attempt.assessment.reveal_answers == 'NEVER'
+    records = effective_records(attempt)
+    if hide:
+        for r in records:
+            r['correct_ids'] = []
+            r['answers_hidden'] = True
+    return records
+
+
+def family_attempt_summary(attempt):
+    """One row of the "My results" list / parent exam list."""
+    reviewed = attempt.review_status == AssessmentAttempt.REVIEW_REVIEWED
+    pending = 0
+    if attempt.review_status == AssessmentAttempt.REVIEW_PENDING:
+        pending = summarize(effective_records(attempt))['pending_count']
+    return {
+        'id': attempt.id,
+        'assessment_id': attempt.assessment_id,
+        'title': attempt.assessment.title,
+        'type': attempt.assessment.assessment_type,
+        'course_id': attempt.course_id,
+        'course_title': attempt.course.title if attempt.course_id else None,
+        'submitted_at': attempt.submitted_at,
+        'duration_seconds': attempt.duration_seconds,
+        'grade_pct': attempt_grade(attempt),
+        'auto_pct': attempt.score_pct,
+        'marks_awarded': fmt(attempt.final_marks if reviewed and attempt.final_marks is not None
+                             else attempt.marks_awarded or 0),
+        'total_marks': fmt(attempt.total_marks) if attempt.total_marks is not None else None,
+        'review_status': attempt.review_status,
+        'pending_count': pending,
+        'teacher_feedback': attempt.teacher_feedback,
+        'reviewed_at': attempt.reviewed_at,
+        'reviewed_by': ((getattr(attempt.reviewed_by, 'full_name', '') or None) if attempt.reviewed_by_id else None),
+        'answers_hidden': attempt.assessment.reveal_answers == 'NEVER',
+    }

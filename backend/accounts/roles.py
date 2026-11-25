@@ -21,10 +21,13 @@ ROLES = {
     # except staff/superuser management which is superuser-only.
     ROLE_ADMINISTRATOR: (
         _perms('courses', CONTENT_MODELS + ['assessmentattempt'])
-        + ['courses.manage_all_content']
-        + _perms('students', ['generalsecondarystudent', 'igstudent', 'adultlearner', 'parentstudentlink'])
+        + ['courses.manage_all_content', 'courses.grade_assessmentattempt']
+        + _perms('students', ['generalsecondarystudent', 'igstudent', 'adultlearner', 'parentstudentlink',
+                              'studentnote'])
+        + ['students.manage_all_studentnotes']
         + _perms('payments', ['order', 'orderitem', 'enrollment', 'cart', 'cartitem'])
-        + _perms('settings_app', ['nationality', 'governorate', 'educationsystem', 'contacttimeslot', 'englishlevel'])
+        + _perms('settings_app', ['nationality', 'governorate', 'educationsystem', 'contacttimeslot', 'englishlevel',
+                                  'notecategory'])
         + _perms('tracking', ['behaviorsession', 'behaviorevent'], ('view',))
         + ['media_access.view_student_documents']
     ),
@@ -33,15 +36,23 @@ ROLES = {
     ),
     # Teachers create and maintain their own library content and can reuse anyone's
     # content (view). Editing others' content requires manage_all_content.
+    # They review / grade exam answers and keep notes on students (their own notes only — editing
+    # someone else's note needs manage_all_studentnotes). They do NOT see students' contact data,
+    # documents or behaviour logs (those need the students.* / tracking.* view permissions).
     ROLE_TEACHER: (
         _perms('courses', ['coursemodule', 'lecture', 'document', 'assessment', 'question', 'questionchoice',
                            'questiontopic', 'assessmentquestion', 'contentplacement'])
-        + ['courses.view_course', 'courses.view_courseaudience', 'courses.view_assessmentattempt']
+        + ['courses.view_course', 'courses.view_courseaudience', 'courses.view_assessmentattempt',
+           'courses.grade_assessmentattempt']
+        + _perms('students', ['studentnote'])
     ),
     ROLE_STUDENT_AFFAIRS: (
         _perms('students', ['generalsecondarystudent', 'igstudent', 'adultlearner', 'parentstudentlink'],
                ('view', 'change'))
         + ['media_access.view_student_documents', 'tracking.view_behaviorsession', 'tracking.view_behaviorevent']
+        # Read-only access to grades for follow-up with families; notes for their own observations.
+        + ['courses.view_assessmentattempt']
+        + _perms('students', ['studentnote'])
     ),
     ROLE_SALES: (
         _perms('payments', ['order', 'orderitem', 'enrollment'], ('view', 'add', 'change', 'delete'))

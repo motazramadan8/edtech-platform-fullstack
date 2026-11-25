@@ -6,6 +6,7 @@ import { formatPrice } from '@/lib/format'
 import type { Order, OrderStatus } from '@/types/api'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
+import { PaymentProof, ProofAccepted } from '@/components/orders/PaymentProof'
 
 const STATUS_STYLE: Record<OrderStatus, { icon: typeof Clock; cls: string }> = {
   PENDING: { icon: Clock, cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-500' },
@@ -64,10 +65,14 @@ function OrderCard({ order }: { order: Order }) {
       </div>
 
       {order.status === 'PENDING' && (
-        <p className="text-[11px] text-muted-foreground px-4 pb-3 leading-relaxed">
-          {t('orders.pendingNote', { team: BRAND.copy.teamName })}
-        </p>
+        <>
+          <p className="text-[11px] text-muted-foreground px-4 pb-3 leading-relaxed">
+            {t('orders.pendingNote', { team: BRAND.copy.teamName })}
+          </p>
+          <PaymentProof order={order} />
+        </>
       )}
+      {order.status === 'PAID' && order.proof_status === 'ACCEPTED' && <ProofAccepted />}
     </div>
   )
 }

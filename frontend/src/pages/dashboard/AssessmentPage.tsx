@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { watermarkText } from "@/lib/watermark";
 import { useParams, Link } from "react-router-dom";
 import {
   ArrowRight, Clock, ClipboardList, CheckCircle, XCircle,
@@ -682,7 +683,7 @@ export default function AssessmentPage() {
     <DashboardLayout>
       {/* Identity watermark over the whole exam (questions and results): any screenshot or
           recording shared during / after the exam shows whose account it came from. */}
-      <MovingWatermark fixed text={me?.phone_number ?? ""} intervalMs={4500} />
+      <MovingWatermark fixed text={watermarkText(me)} intervalMs={4500} />
       {/* Breadcrumb */}
       <nav className="flex items-center gap-2 text-sm text-muted-foreground mb-5 flex-wrap">
         <Link to="/courses" className="hover:text-gold transition-colors duration-150 flex items-center gap-1 cursor-pointer">

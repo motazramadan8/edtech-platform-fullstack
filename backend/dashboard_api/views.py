@@ -22,7 +22,7 @@ from project.pagination import OptionalPagination, paginate_rows
 from courses import tree
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
-    QuestionChoice,
+    QuestionChoice, QuestionTopic,
 )
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
 from payments.models import Enrollment, Order
@@ -36,6 +36,7 @@ from .serializers import (
     DashChoiceSerializer, DashDocumentSerializer, DashEnrollmentSerializer, DashLectureSerializer,
     DashModuleSerializer, DashOrderSerializer, DashQuestionSerializer, DashStudentSerializer,
     EducationSystemSerializer, EnglishLevelSerializer, GovernorateSerializer, NationalitySerializer,
+    NoteCategorySerializer, QuestionTopicSettingsSerializer,
 )
 
 User = get_user_model()
@@ -52,29 +53,96 @@ class StaffModelViewSet(ModelViewSet):
 
 
 # ─── Settings CRUD ──────────────────────────────────────────────────────────
-class NationalityViewSet(NoPagination, StaffModelViewSet):
+class LookupViewSet(NoPagination, StaffModelViewSet):
+    """Shared behaviour for every Settings table:
+      * ?search= over the name fields · ?page= server pagination (no page → full list for pickers)
+      * `usage_count` = rows that reference the item (when `usage_relation` is set)
+      * deleting an item still in use answers 409 with a clear message (it used to crash with 500);
+        the UI then offers to deactivate it instead.
+    """
+    search_fields = ('name_ar', 'name_en')
+    usage_relation = None
+    in_use_message = 'لا يمكن حذف هذا العنصر لأنه مستخدم في {count} سجل. يمكنك إلغاء تفعيله بدلاً من ذلك.'
+
+    def get_queryset(self):
+        qs = self.queryset.all()
+        term = (self.request.query_params.get('search') or '').strip()
+        if term:
+            q = Q()
+            for f in self.search_fields:
+                q |= Q(**{f'{f}__icontains': term})
+            qs = qs.filter(q)
+        if self.usage_relation:
+            qs = qs.annotate(usage_count=Count(self.usage_relation, distinct=True))
+        return qs
+
+    def destroy(self, request, *args, **kwargs):
+        from django.db.models import ProtectedError
+        obj = self.get_object()
+        try:
+            obj.delete()
+        except ProtectedError as exc:
+            return Response({'detail': self.in_use_message.format(count=len(exc.protected_objects)),
+                             'code': 'in_use', 'count': len(exc.protected_objects)},
+                            status=status.HTTP_409_CONFLICT)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class NationalityViewSet(LookupViewSet):
     serializer_class = NationalitySerializer
     queryset = Nationality.objects.all()
 
 
-class GovernorateViewSet(NoPagination, StaffModelViewSet):
+class GovernorateViewSet(LookupViewSet):
     serializer_class = GovernorateSerializer
     queryset = Governorate.objects.all()
 
 
-class EducationSystemViewSet(NoPagination, StaffModelViewSet):
+class EducationSystemViewSet(LookupViewSet):
     serializer_class = EducationSystemSerializer
     queryset = EducationSystem.objects.all()
 
 
-class ContactTimeSlotViewSet(NoPagination, StaffModelViewSet):
+class ContactTimeSlotViewSet(LookupViewSet):
     serializer_class = ContactTimeSlotSerializer
     queryset = ContactTimeSlot.objects.all()
+    search_fields = ('label_ar', 'label_en')
 
 
-class EnglishLevelViewSet(NoPagination, StaffModelViewSet):
+class EnglishLevelViewSet(LookupViewSet):
     serializer_class = EnglishLevelSerializer
     queryset = EnglishLevel.objects.all()
+
+
+class NoteCategoryViewSet(LookupViewSet):
+    """Categories for staff notes on students (Student profile → Notes)."""
+    serializer_class = NoteCategorySerializer
+    usage_relation = 'notes'
+
+    @property
+    def queryset(self):
+        from settings_app.models import NoteCategory
+        return NoteCategory.objects.all()
+
+
+class QuestionTopicSettingsViewSet(LookupViewSet):
+    """Question-bank topics. Deleting a topic used by questions is refused (deactivate it instead)
+    so per-topic analytics keep their history."""
+    serializer_class = QuestionTopicSettingsSerializer
+    search_fields = ('name', 'name_ar')
+    usage_relation = 'questions'
+
+    @property
+    def queryset(self):
+        return QuestionTopic.objects.all()
+
+    def destroy(self, request, *args, **kwargs):
+        topic = self.get_object()
+        used = topic.questions.count()
+        if used:
+            return Response({'detail': self.in_use_message.format(count=used), 'code': 'in_use', 'count': used},
+                            status=status.HTTP_409_CONFLICT)
+        return super().destroy(request, *args, **kwargs)
 
 
 # ─── Courses ────────────────────────────────────────────────────────────────
@@ -375,31 +443,46 @@ class PendingStudentsView(APIView):
 
 # ─── Behavior Tracking ──────────────────────────────────────────────────────
 class BehaviorSessionViewSet(StaffModelViewSet):
+    """?user= · ?search= (student name / phone). Rows carry user_name + user_phone."""
     serializer_class = BehaviorSessionSerializer
     http_method_names = ['get', 'head', 'options']
 
     def get_queryset(self):
-        qs = BehaviorSession.objects.select_related('user')
-        user_pk = self.request.query_params.get('user')
-        if user_pk:
-            qs = qs.filter(user_id=user_pk)
+        from tracking.naming import annotate_user_name, search_users
+        qs = annotate_user_name(BehaviorSession.objects.select_related('user'))
+        p = self.request.query_params
+        if p.get('user', '').isdigit():
+            qs = qs.filter(user_id=int(p['user']))
+        qs = search_users(qs, p.get('search'))
         return qs.order_by('-started_at')
 
 
 class BehaviorEventViewSet(StaffModelViewSet):
+    """?user= · ?event_type= · ?group=video|violations|learning|focus · ?search= (name / phone)
+    · ?hide_noise=1 (drop scroll / click) · ?session_key= · ?days=N."""
     serializer_class = BehaviorEventSerializer
     http_method_names = ['get', 'head', 'options']
 
     def get_queryset(self):
-        qs = BehaviorEvent.objects.select_related('user')
+        from datetime import timedelta
+
+        from tracking.naming import GROUPS, NOISE, annotate_user_name, search_users
+        qs = annotate_user_name(BehaviorEvent.objects.select_related('user'))
         p = self.request.query_params
-        if p.get('user'):
-            qs = qs.filter(user_id=p['user'])
+        if p.get('user', '').isdigit():
+            qs = qs.filter(user_id=int(p['user']))
         if p.get('event_type'):
             qs = qs.filter(event_type=p['event_type'])
+        if p.get('group') in GROUPS:
+            qs = qs.filter(event_type__in=GROUPS[p['group']])
+        if p.get('hide_noise') in ('1', 'true'):
+            qs = qs.exclude(event_type__in=NOISE)
         if p.get('session_key'):
             qs = qs.filter(session_key=p['session_key'])
-        return qs.order_by('-timestamp')
+        if p.get('days', '').isdigit():
+            qs = qs.filter(timestamp__gte=timezone.now() - timedelta(days=int(p['days'])))
+        qs = search_users(qs, p.get('search'))
+        return qs.order_by('-timestamp', '-id')
 
 
 # ─── Orders / licenses ──────────────────────────────────────────────────────
@@ -407,6 +490,7 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     serializer_class = DashOrderSerializer
     http_method_names = ['get', 'head', 'options', 'post']
     action_permissions = {'approve': 'payments.change_order', 'cancel': 'payments.change_order',
+                          'reject_proof': 'payments.change_order',
                           'summary': 'payments.view_order'}
 
     def get_queryset(self):
@@ -415,6 +499,9 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
         status_param = self.request.query_params.get('status')
         if status_param:
             qs = qs.filter(status=status_param)
+        proof = self.request.query_params.get('proof')
+        if proof in dict(Order.PROOF_STATUS_CHOICES):
+            qs = qs.filter(proof_status=proof)
         return qs
 
     def create(self, request, *args, **kwargs):
@@ -425,12 +512,35 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
         """Per-status counts + revenue for the stat cards / filter chips (the list itself is paginated)."""
         by_status = dict(Order.objects.values_list('status').annotate(n=Count('id')))
         revenue = Order.objects.filter(status=ORDER_STATUS_PAID).aggregate(s=Sum('total_amount'))['s'] or 0
-        return Response({'total': sum(by_status.values()), 'by_status': by_status, 'revenue': float(revenue)})
+        to_review = Order.objects.filter(status=ORDER_STATUS_PENDING, proof_status=Order.PROOF_SUBMITTED).count()
+        return Response({'total': sum(by_status.values()), 'by_status': by_status, 'revenue': float(revenue),
+                         'proofs_to_review': to_review})
 
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
         order = self.get_object()
         order.mark_paid()
+        if order.proof_status == Order.PROOF_SUBMITTED:
+            order.proof_status = Order.PROOF_ACCEPTED
+        order.reviewed_by, order.reviewed_at = request.user, timezone.now()
+        order.save(update_fields=['proof_status', 'reviewed_by', 'reviewed_at'])
+        return Response(self.get_serializer(order).data)
+
+    @action(detail=True, methods=['post'])
+    def reject_proof(self, request, pk=None):
+        """The uploaded proof is not valid (wrong amount, unreadable…): the order stays pending and the
+        student sees the reason and can upload a new proof."""
+        order = self.get_object()
+        if order.status != ORDER_STATUS_PENDING or order.proof_status != Order.PROOF_SUBMITTED:
+            return Response({'detail': 'لا يوجد إثبات دفع بانتظار المراجعة لهذا الطلب.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        reason = request.data.get('reason', '') if isinstance(request.data, dict) else ''
+        reason = reason.strip()[:1000] if isinstance(reason, str) else ''
+        if not reason:
+            return Response({'reason': 'اكتب سبب الرفض ليعرفه الطالب.'}, status=status.HTTP_400_BAD_REQUEST)
+        order.proof_status, order.proof_rejection_reason = Order.PROOF_REJECTED, reason
+        order.reviewed_by, order.reviewed_at = request.user, timezone.now()
+        order.save(update_fields=['proof_status', 'proof_rejection_reason', 'reviewed_by', 'reviewed_at'])
         return Response(self.get_serializer(order).data)
 
     @action(detail=True, methods=['post'])

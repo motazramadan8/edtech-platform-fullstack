@@ -13,6 +13,23 @@ from .serializers import BehaviorEventBatchSerializer, BehaviorEventSerializer, 
 MAX_EVENTS_PER_BATCH = 200
 
 
+class ProtectionStatusView(APIView):
+    """GET → whether the signed-in user is currently blocked by a server-side detection."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from . import protection
+        if not protection.enabled():
+            return Response({'enabled': False, 'download_tool': False})
+        detected_at = protection.active_download_block(request.user)
+        return Response({
+            'enabled': True,
+            'download_tool': detected_at is not None,
+            'detected_at': detected_at,
+            'retry_after': protection.BLOCK_SECONDS,
+        })
+
+
 class TrackEventView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_classes = [TrackingThrottle]

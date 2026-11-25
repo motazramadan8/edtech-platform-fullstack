@@ -168,3 +168,42 @@ class EnrollmentListView(APIView):
             .order_by('-created_at')
         )
         return Response(EnrollmentSerializer(enrollments, many=True, context={'request': request}).data)
+
+
+class OrderProofView(APIView):
+    """POST /api/payments/orders/<id>/proof/ (multipart): the student uploads a payment screenshot
+    or PDF receipt for an unpaid order, with an optional transaction number and note. Staff then
+    review it on the dashboard Orders page. Re-uploading replaces the previous proof."""
+    permission_classes = [IsApprovedStudentOrStaff]
+
+    def post(self, request, pk):
+        from django.utils import timezone
+        from rest_framework.exceptions import ValidationError
+
+        from accounts.security_log import log_event
+        from media_access.validators import validate_document_upload, validate_image_upload
+        from .choices import ORDER_STATUS_PENDING
+        order = get_object_or_404(Order, pk=pk, user=request.user)
+        if order.status != ORDER_STATUS_PENDING:
+            raise ValidationError({'detail': 'لا يمكن رفع إثبات دفع لهذا الطلب.'})
+        f = request.FILES.get('proof')
+        if f is None:
+            raise ValidationError({'proof': 'اختر صورة إيصال الدفع.'})
+        if f.name.lower().endswith('.pdf'):
+            validate_document_upload(f)
+        else:
+            validate_image_upload(f)
+        reference = (request.data.get('payment_reference') or '').strip()[:100]
+        note = (request.data.get('note') or '').strip()[:1000]
+        old = order.payment_proof.name if order.payment_proof else None
+        order.payment_proof.save(f'{order.reference}_{f.name[-40:]}', f, save=False)
+        order.payment_reference, order.proof_note = reference, note
+        order.proof_status = Order.PROOF_SUBMITTED
+        order.proof_uploaded_at = timezone.now()
+        order.proof_rejection_reason = ''
+        order.save(update_fields=['payment_proof', 'payment_reference', 'proof_note', 'proof_status',
+                                  'proof_uploaded_at', 'proof_rejection_reason'])
+        if old and old != order.payment_proof.name:
+            order.payment_proof.storage.delete(old)
+        log_event('payment_proof_uploaded', request, user=request.user, order=order.reference)
+        return Response(OrderSerializer(order, context={'request': request}).data)

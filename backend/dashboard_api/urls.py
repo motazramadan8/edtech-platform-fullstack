@@ -1,6 +1,14 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from .academic_views import (
+    ExamReviewAttemptViewSet, ExamReviewStudentsView, StudentActionView, StudentNoteViewSet, StudentProfileView,
+)
+from .overview_views import OverviewView
+from .reports_views import (
+    AtRiskReportView, CourseLecturesReportView, CoursesReportView, ExamsReportView, IntegrityReportView,
+    OverviewReportView,
+)
 from .library_views import (
     AssessmentQuestionViewSet, LibraryAssessmentViewSet, LibraryDocumentViewSet, LibraryLectureViewSet,
     LibraryModuleViewSet, PlacementViewSet, QuestionBankViewSet, QuestionTopicViewSet,
@@ -11,7 +19,8 @@ from .views import (
     DashboardChoiceViewSet, DashboardCourseViewSet, DashboardDocumentViewSet, DashboardEnrollmentViewSet,
     DashboardLectureViewSet, DashboardModuleViewSet, DashboardOrderViewSet, DashboardQuestionViewSet,
     DashboardStatsView, DashboardStudentViewSet, EducationSystemViewSet, EnglishLevelViewSet, GovernorateViewSet,
-    IdleReportView, NationalityViewSet, PendingStudentsView, WatchTimeReportView,
+    IdleReportView, NationalityViewSet, NoteCategoryViewSet, PendingStudentsView, QuestionTopicSettingsViewSet,
+    WatchTimeReportView,
 )
 
 router = DefaultRouter()
@@ -39,6 +48,8 @@ router.register(r'orders', DashboardOrderViewSet, basename='dash-order')
 router.register(r'enrollments', DashboardEnrollmentViewSet, basename='dash-enrollment')
 router.register(r'behavior/sessions', BehaviorSessionViewSet, basename='dash-behavior-session')
 router.register(r'behavior/events', BehaviorEventViewSet, basename='dash-behavior-event')
+router.register(r'exam-review/attempts', ExamReviewAttemptViewSet, basename='dash-exam-review-attempt')
+router.register(r'student-notes', StudentNoteViewSet, basename='dash-student-note')
 router.register(r'staff', StaffUserViewSet, basename='dash-staff')
 router.register(r'roles', RoleViewSet, basename='dash-role')
 router.register(r'settings/nationalities', NationalityViewSet, basename='dash-nationality')
@@ -46,11 +57,23 @@ router.register(r'settings/governorates', GovernorateViewSet, basename='dash-gov
 router.register(r'settings/education-systems', EducationSystemViewSet, basename='dash-edu-system')
 router.register(r'settings/contact-slots', ContactTimeSlotViewSet, basename='dash-contact-slot')
 router.register(r'settings/english-levels', EnglishLevelViewSet, basename='dash-eng-level')
+router.register(r'settings/note-categories', NoteCategoryViewSet, basename='dash-note-category')
+router.register(r'settings/question-topics', QuestionTopicSettingsViewSet, basename='dash-question-topic')
 
 urlpatterns = router.urls + [
     path('stats/', DashboardStatsView.as_view(), name='dashboard-stats'),
+    path('overview/', OverviewView.as_view(), name='dashboard-overview'),
+    path('exam-review/students/', ExamReviewStudentsView.as_view(), name='dashboard-exam-review-students'),
+    path('student-profiles/<int:user_id>/', StudentProfileView.as_view(), name='dashboard-student-profile'),
+    path('student-profiles/<int:user_id>/actions/', StudentActionView.as_view(), name='dashboard-student-actions'),
     path('permissions/', PermissionCatalogView.as_view(), name='dashboard-permissions'),
     path('pending-students/', PendingStudentsView.as_view(), name='dashboard-pending-students'),
+    path('reports/overview/', OverviewReportView.as_view(), name='report-overview'),
+    path('reports/at-risk/', AtRiskReportView.as_view(), name='report-at-risk'),
+    path('reports/courses/', CoursesReportView.as_view(), name='report-courses'),
+    path('reports/courses/<int:course_id>/lectures/', CourseLecturesReportView.as_view(), name='report-course-lectures'),
+    path('reports/exams/', ExamsReportView.as_view(), name='report-exams'),
+    path('reports/integrity/', IntegrityReportView.as_view(), name='report-integrity'),
     path('reports/idle/', IdleReportView.as_view(), name='report-idle'),
     path('reports/exam-time/', AvgExamTimeView.as_view(), name='report-exam-time'),
     path('reports/watch-time/', WatchTimeReportView.as_view(), name='report-watch-time'),

@@ -9,6 +9,8 @@ import { baseApi } from "@/services/baseApi";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { isNoRoleError, LOGIN_NOTICE_KEY, NO_ROLE_NOTICE } from "@/lib/access";
 import { t } from "@/i18n";
+import { normalizePhone } from "@/lib/staffValidation";
+import { formatCountdown, retryAfterOf, useLoginLock } from "@/lib/loginLock";
 
 /** Revoke a refresh token we decided not to keep (best effort). */
 async function revoke(api: string, refresh: string) {
@@ -34,12 +36,15 @@ export function LoginPage() {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const [login, { isLoading }] = useStaffLoginMutation();
+  const normalizedPhone = normalizePhone(phone) || phone;
+  const { seconds: lockedFor, lock } = useLoginLock(normalizedPhone);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (lockedFor > 0) return;
     setError("");
     try {
-      const result = await login({ phone_number: phone, password }).unwrap();
+      const result = await login({ phone_number: normalizedPhone, password }).unwrap();
       dispatch(baseApi.util.resetApiState()); // nothing cached from a previous session survives
 
       const api = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
@@ -65,7 +70,7 @@ export function LoginPage() {
       const e = err as { status?: number | string; data?: { detail?: string; code?: string } };
       if (isNoRoleError(e)) setError(NO_ROLE_NOTICE);
       else if (e?.status === 403 && e.data?.detail) setError(e.data.detail);
-      else if (e?.status === 429) setError(t("login.tooManyAttemptsPleaseWait"));
+      else if (e?.status === 429) lock(retryAfterOf(e) ?? 60, normalizedPhone); // live countdown below
       else setError(t("login.invalidCredentialsPleaseTryAgain"));
     }
   }
@@ -243,8 +248,22 @@ export function LoginPage() {
                 </div>
               </div>
 
+              {/* Lockout: live countdown until the server accepts attempts again */}
+              {lockedFor > 0 && (
+                <div role="timer" aria-live="polite"
+                  className="rounded-lg px-4 py-3 text-sm"
+                  style={{ background: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.3)", color: "#FCD34D" }}
+                >
+                  <div className="font-bold mb-1">{t("login.lockedTitle")}</div>
+                  <div>
+                    {t("login.lockedTryAgainIn")}{" "}
+                    <span className="font-bold tabular-nums" dir="ltr" style={{ fontSize: 16 }}>{formatCountdown(lockedFor)}</span>
+                  </div>
+                </div>
+              )}
+
               {/* Error */}
-              {error && (
+              {error && lockedFor === 0 && (
                 <div
                   className="rounded-lg px-4 py-3 text-sm flex items-center gap-2"
                   style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.25)", color: "#FCA5A5" }}
@@ -257,7 +276,7 @@ export function LoginPage() {
               {/* Submit */}
               <button
                 type="submit"
-                disabled={isLoading}
+                disabled={isLoading || lockedFor > 0}
                 className="w-full py-3 rounded-lg font-bold text-sm transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 style={{
                   background: "linear-gradient(135deg, #1D5CA8 0%, #2270CC 100%)",

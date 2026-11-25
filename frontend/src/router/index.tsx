@@ -14,6 +14,7 @@ import CartPage from "@/pages/dashboard/CartPage";
 import CheckoutPage from "@/pages/dashboard/CheckoutPage";
 import OrdersPage from "@/pages/dashboard/OrdersPage";
 import AccountPage from "@/pages/dashboard/AccountPage";
+import ResultsPage from "@/pages/dashboard/ResultsPage";
 import ParentDashboard from "@/pages/dashboard/ParentDashboard";
 import PageNotFound from "@/pages/layout/PageNotFound";
 import TermsAndConditions from "@/pages/legal/TermsAndConditions";
@@ -22,11 +23,15 @@ import { PendingGuard } from "@/components/auth/PendingGuard";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { ParentGuard } from "@/components/auth/ParentGuard";
 import { DevtoolsGuard } from "@/components/DevtoolsGuard";
+import { ContentProtectionGuard } from "@/components/ContentProtectionGuard";
+import { TrackerBridge } from "@/components/TrackerBridge";
 
 export default function Router() {
   return (
     <BrowserRouter>
       <DevtoolsGuard />
+      <ContentProtectionGuard />
+      <TrackerBridge />
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route
@@ -54,6 +59,14 @@ export default function Router() {
           element={
             <AuthGuard>
               <Dashboard />
+            </AuthGuard>
+          }
+        />
+        <Route
+          path="/results"
+          element={
+            <AuthGuard>
+              <ResultsPage />
             </AuthGuard>
           }
         />

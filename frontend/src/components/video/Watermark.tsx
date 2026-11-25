@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 /**
- * Moving, semi-transparent identity watermark (the student's phone number).
+ * Moving, semi-transparent identity watermark (student name · phone · date — lib/watermark.ts).
  *
  * It wanders across the area so it can't be cropped out of a screen recording, and a faint
  * tiled copy covers the whole surface so even a partial screenshot shows who took it.
@@ -44,7 +44,7 @@ export function MovingWatermark({
   }, [])
 
   if (!text) return null
-  const tiles = Array.from({ length: fixed ? 24 : 12 })
+  const tiles = Array.from({ length: fixed ? 36 : 24 })
 
   return (
     <div
@@ -54,9 +54,10 @@ export function MovingWatermark({
       onCopy={(e) => e.preventDefault()}
     >
       {/* faint tiled copy: survives crops of any part of the frame */}
-      <div className="absolute -inset-1/4 grid grid-cols-4 content-around -rotate-[18deg] opacity-[0.07]">
+      <div className="absolute -inset-1/4 grid grid-cols-3 content-around -rotate-[18deg] opacity-[0.16]">
         {tiles.map((_, i) => (
-          <span key={i} className="text-center text-sm font-bold text-white mix-blend-difference whitespace-nowrap py-6">
+          <span key={i} className="text-center text-xs md:text-sm font-bold text-white whitespace-nowrap py-5"
+            style={{ textShadow: '0 0 2px rgba(0,0,0,0.9)' }}>
             {text}
           </span>
         ))}
@@ -68,7 +69,7 @@ export function MovingWatermark({
         style={{
           left: `${pos.x}%`,
           top: `${pos.y}%`,
-          opacity: 0.6,
+          opacity: 0.75,
           transition: `left ${intervalMs * 0.6}ms ease-in-out, top ${intervalMs * 0.6}ms ease-in-out`,
           textShadow: '0 0 3px rgba(0,0,0,0.85), 0 0 1px rgba(0,0,0,0.9)',
           background: 'rgba(0,0,0,0.12)',
