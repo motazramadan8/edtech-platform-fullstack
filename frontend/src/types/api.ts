@@ -48,6 +48,8 @@ export interface AuthTokens {
 export interface CurrentUser {
   id: number
   phone_number: string
+  /** student's name (lecture / exam watermark) */
+  display_name?: string
   user_type: 'STUDENT' | 'PARENT' | 'ADMIN'
   student_type: 'SCHOOL' | 'IG' | 'ADULT' | null
   is_active: boolean

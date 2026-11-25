@@ -22,11 +22,15 @@ import { PendingGuard } from "@/components/auth/PendingGuard";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { ParentGuard } from "@/components/auth/ParentGuard";
 import { DevtoolsGuard } from "@/components/DevtoolsGuard";
+import { ContentProtectionGuard } from "@/components/ContentProtectionGuard";
+import { TrackerBridge } from "@/components/TrackerBridge";
 
 export default function Router() {
   return (
     <BrowserRouter>
       <DevtoolsGuard />
+      <ContentProtectionGuard />
+      <TrackerBridge />
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route

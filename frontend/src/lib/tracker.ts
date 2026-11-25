@@ -1,7 +1,7 @@
 /**
  * Student behavior tracking SDK.
  * Records all student interactions and flushes them to the backend in batches.
- * Call initTracker() once in main.tsx after the user is authenticated.
+ * Started for signed-in students by <TrackerBridge /> (components/TrackerBridge.tsx).
  */
 
 interface TrackEvent {
@@ -25,6 +25,9 @@ class BehaviorTracker {
   private idleStart: number | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private config: Required<TrackerConfig>;
+  private intervals: ReturnType<typeof setInterval>[] = [];
+  private onUnload: (() => void) | null = null;
+  private abort = new AbortController();
 
   constructor(config: TrackerConfig) {
     this.sessionId = this.generateSessionId();
@@ -88,16 +91,17 @@ class BehaviorTracker {
   }
 
   start() {
+    const signal = this.abort.signal;
     this.push("session_start", { referrer: document.referrer });
 
     const activity = () => this.resetIdleTimer();
-    document.addEventListener("mousemove", activity, { passive: true });
-    document.addEventListener("keydown", activity, { passive: true });
-    document.addEventListener("touchstart", activity, { passive: true });
+    document.addEventListener("mousemove", activity, { passive: true, signal });
+    document.addEventListener("keydown", activity, { passive: true, signal });
+    document.addEventListener("touchstart", activity, { passive: true, signal });
     document.addEventListener("scroll", () => {
       activity();
       this.push("scroll", { y: Math.round(window.scrollY), height: document.body.scrollHeight });
-    }, { passive: true });
+    }, { passive: true, signal });
 
     document.addEventListener("click", (e) => {
       const target = e.target as HTMLElement;
@@ -106,27 +110,28 @@ class BehaviorTracker {
         id: target.id || undefined,
         text: target.textContent?.slice(0, 50) || undefined,
       });
-    });
+    }, { signal });
 
     document.addEventListener("contextmenu", () => {
       this.push("right_click", {});
-    });
+    }, { signal });
 
     document.addEventListener("copy", () => {
       this.push("copy_text", { selected: window.getSelection()?.toString().slice(0, 100) });
-    });
+    }, { signal });
 
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) {
         this.push("tab_blur", {});
+        void this.flush(); // the page is still alive here; on close/reload it may not be
       } else {
         this.push("tab_focus", {});
       }
-    });
+    }, { signal });
 
     // DevTools detection via window size
     let devtoolsOpen = false;
-    setInterval(() => {
+    this.intervals.push(setInterval(() => {
       const threshold = 160;
       const isOpen =
         window.outerWidth - window.innerWidth > threshold ||
@@ -136,28 +141,35 @@ class BehaviorTracker {
         this.push("devtools_open", {});
       }
       if (!isOpen && devtoolsOpen) devtoolsOpen = false;
-    }, 2000);
+    }, 2000));
 
     // Page view on route changes (for SPAs)
     let lastPage = window.location.pathname;
-    setInterval(() => {
+    this.intervals.push(setInterval(() => {
       if (window.location.pathname !== lastPage) {
         lastPage = window.location.pathname;
         this.push("page_view", { path: lastPage });
       }
-    }, 500);
+    }, 500));
 
     // Initial page view
     this.push("page_view", { path: window.location.pathname });
 
-    // Session end on unload
-    window.addEventListener("beforeunload", () => {
+    // Session end on unload. sendBeacon can't carry the JWT (the API answered 401), so use a
+    // keepalive fetch, which survives page unload and allows the Authorization header.
+    this.onUnload = () => {
       this.push("session_end", {});
-      navigator.sendBeacon(
-        `${this.config.apiUrl}/api/tracking/track/`,
-        JSON.stringify({ session_id: this.sessionId, events: this.queue })
-      );
-    });
+      const token = this.config.getToken();
+      if (!token || this.queue.length === 0) return;
+      const batch = this.queue.splice(0, this.queue.length);
+      fetch(`${this.config.apiUrl}/api/tracking/track/`, {
+        method: "POST",
+        keepalive: true,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ session_id: this.sessionId, events: batch.slice(-200) }),
+      }).catch(() => { /* page is going away */ });
+    };
+    window.addEventListener("pagehide", this.onUnload, { signal });
 
     this.resetIdleTimer();
     this.flushTimer = setInterval(() => this.flush(), this.config.flushInterval);
@@ -166,6 +178,9 @@ class BehaviorTracker {
   stop() {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     if (this.flushTimer) clearInterval(this.flushTimer);
+    this.intervals.forEach(clearInterval);
+    this.intervals = [];
+    this.abort.abort(); // detaches every listener added in start()
     this.flush();
   }
 
@@ -198,6 +213,11 @@ export function initTracker(config: TrackerConfig) {
   tracker = new BehaviorTracker(config);
   tracker.start();
   return tracker;
+}
+
+export function stopTracker() {
+  tracker?.stop();
+  tracker = null;
 }
 
 export function getTracker() {

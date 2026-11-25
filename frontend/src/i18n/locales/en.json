@@ -591,6 +591,26 @@
     "unmute": "Unmute",
     "volume": "Volume"
   },
+  "protection": {
+    "adblockBody": "Ad and content blockers interfere with the lecture player and our content-protection checks, so the platform is paused while one is active.",
+    "adblockStep1": "Open your ad blocker (uBlock, AdBlock, AdGuard…) from the browser toolbar.",
+    "adblockStep2": "Turn it off for this site (in Brave: lower the Shields for this site).",
+    "adblockStep3": "Come back here and press “Check again”.",
+    "adblockTitle": "Please turn off your ad blocker",
+    "blurBody": "Lecture content is hidden while this window isn't active. Click here to continue.",
+    "blurTitle": "Content hidden",
+    "checkAgain": "Check again",
+    "continue": "Continue watching",
+    "downloadBody": "A download program (such as IDM) tried to download a lecture video. Downloading lectures is not allowed, so the platform is paused.",
+    "downloadStep1": "Close Internet Download Manager (IDM) or any other download program.",
+    "downloadStep2": "Disable its browser extension (e.g. “IDM Integration Module”) from your browser's extensions page.",
+    "downloadStep3": "Reload the page, then press “Check again”.",
+    "downloadTitle": "Download program detected",
+    "downloadWait": "The block lifts automatically about {{minutes}} minutes after the last download attempt.",
+    "policy": "Attempts are recorded and visible to the academy staff.",
+    "screenshotBody": "Screenshots and screen recording aren't allowed. Close any capture tool, then press Continue. This attempt was recorded.",
+    "screenshotTitle": "Screenshots aren't allowed"
+  },
   "purchase": {
     "addToCart": "Add to cart",
     "afterOrder": "Once your order is completed, your license is activated and the course unlocks.",

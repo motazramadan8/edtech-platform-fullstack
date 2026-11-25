@@ -472,3 +472,42 @@ class ContentPlacement(models.Model):
     def __str__(self):
         where = f'course:{self.course_id}' if self.course_id else f'module:{self.parent_module_id}'
         return f'{where} ⟶ {self.kind}:{self.target_id}'
+
+
+class LectureProgress(models.Model):
+    """Server-side record that a student opened a lecture inside a course.
+
+    Written by the lecture-detail API (courses.views.LectureDetailViewSet), so it does not depend
+    on the browser tracker — ad blockers and closed tabs can't lose it. Course completion counts
+    the lectures that have a row here.
+    """
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='lecture_progress')
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='+')
+    lecture = models.ForeignKey(Lecture, on_delete=models.CASCADE, related_name='progress')
+    first_opened_at = models.DateTimeField(auto_now_add=True)
+    last_opened_at = models.DateTimeField(default=timezone.now)
+    open_count = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        verbose_name = 'تقدم محاضرة'
+        verbose_name_plural = 'تقدم المحاضرات'
+        constraints = [models.UniqueConstraint(fields=['user', 'course', 'lecture'], name='uniq_lecture_progress')]
+        indexes = [models.Index(fields=['user', 'course'], name='lectureprogress_user_course')]
+
+    def __str__(self):
+        return f'{self.user_id} → {self.course_id}/{self.lecture_id}'
+
+    @classmethod
+    def record_open(cls, user, course_id, lecture_id):
+        from django.db.models import F
+        now = timezone.now()
+        updated = cls.objects.filter(user=user, course_id=course_id, lecture_id=lecture_id).update(
+            last_opened_at=now, open_count=F('open_count') + 1)
+        if not updated:
+            from django.db import IntegrityError, transaction
+            try:
+                with transaction.atomic():
+                    cls.objects.create(user=user, course_id=course_id, lecture_id=lecture_id, last_opened_at=now)
+            except IntegrityError:  # concurrent first open
+                cls.objects.filter(user=user, course_id=course_id, lecture_id=lecture_id).update(
+                    last_opened_at=now, open_count=F('open_count') + 1)

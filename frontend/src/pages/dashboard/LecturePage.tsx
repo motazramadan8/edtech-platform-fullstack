@@ -5,6 +5,7 @@ import { useGetLectureQuery, useGetCourseQuery } from '@/services/coursesApi'
 import { useMeQuery } from '@/services/authApi'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { ProtectedPlayer } from '@/components/video/ProtectedPlayer'
+import { watermarkText } from '@/lib/watermark'
 
 export default function LecturePage() {
   const { t } = useTranslation()
@@ -52,7 +53,7 @@ export default function LecturePage() {
 
       {lecture && (
         <div className="space-y-6">
-          <ProtectedPlayer key={lecture.id} video={lecture.video} watermark={me?.phone_number ?? ''} />
+          <ProtectedPlayer key={lecture.id} video={lecture.video} watermark={watermarkText(me)} />
 
           {/* Info card */}
           <div className="rounded-2xl border border-border bg-card p-5 space-y-4">

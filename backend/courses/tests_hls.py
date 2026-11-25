@@ -36,9 +36,12 @@ class RenditionTests(BaseAPITest):
         self.assertIn('-hls_key_info_file /k', with_audio)
 
 
-class PlaybackTests(BaseAPITest):
+class StreamFixture(BaseAPITest):
+    """A READY encrypted stream placed in a free course + an approved student."""
     def setUp(self):
         super().setUp()
+        # hls.js loads playlists/keys with XHR: browsers always send this header (tracking.protection).
+        self.client.defaults['HTTP_SEC_FETCH_MODE'] = 'cors'
         self.course = Factory.course(price='0')
         self.lecture = Factory.lecture(title='Streamed', video_source='UPLOAD', video_url='', video_provider='',
                                        external_video_id='')
@@ -62,6 +65,8 @@ class PlaybackTests(BaseAPITest):
     def _path(self, url):
         return url.split('testserver', 1)[1]
 
+
+class PlaybackTests(StreamFixture):
     def test_ready_stream_hides_the_original_file(self):
         data = self._video()
         self.assertIsNone(data['video_file'])
@@ -169,3 +174,65 @@ class RealTranscodeTests(BaseAPITest):
                 hls.cleanup(out_work)
         finally:
             shutil.rmtree(work, ignore_errors=True)
+
+
+class ContentProtectionTests(StreamFixture):
+    """Download managers (IDM, ffmpeg, yt-dlp…) fetch the stream outside the page: refused + flagged."""
+
+    def _key_url(self):
+        master_url = self._path(self._video()['video']['hls'])
+        self.client.force_authenticate(user=None)
+        return master_url.rsplit('/', 1)[0] + '/key', master_url
+
+    def test_non_browser_requests_are_refused_and_flag_the_student(self):
+        from tracking.models import BehaviorEvent
+        key_url, master_url = self._key_url()
+        del self.client.defaults['HTTP_SEC_FETCH_MODE']
+        self.assertEqual(self.client.get(key_url).status_code, 403)                       # IDM / ffmpeg / curl
+        self.assertEqual(self.client.get(master_url, HTTP_SEC_FETCH_MODE='navigate').status_code, 403)  # yt-dlp
+        flags = BehaviorEvent.objects.filter(user=self.student, event_type='download_tool_detected')
+        self.assertEqual(flags.count(), 1)  # throttled to one row per minute
+        status = self.auth(self.student).get('/api/tracking/protection/').data
+        self.assertTrue(status['download_tool'])
+
+    def test_browsers_and_native_ios_player_are_allowed(self):
+        key_url, _ = self._key_url()
+        del self.client.defaults['HTTP_SEC_FETCH_MODE']
+        self.assertEqual(self.client.get(key_url, HTTP_USER_AGENT='AppleCoreMedia/1.0.0.21E236 (iPhone)').status_code, 200)
+        self.assertEqual(self.client.get(key_url, HTTP_ORIGIN='https://example.com').status_code, 200)  # pre-Sec-Fetch
+        self.assertEqual(self.client.get(key_url, HTTP_SEC_FETCH_MODE='same-origin').status_code, 200)
+        self.assertFalse(self.auth(self.student).get('/api/tracking/protection/').data['download_tool'])
+
+    def test_bad_tokens_still_404_without_flagging(self):
+        from tracking.models import BehaviorEvent
+        del self.client.defaults['HTTP_SEC_FETCH_MODE']
+        self.assertEqual(self.client.get('/api/courses/hls/not-a-token/key').status_code, 404)
+        self.assertFalse(BehaviorEvent.objects.filter(event_type='download_tool_detected').exists())
+
+    def test_can_be_disabled(self):
+        from django.conf import settings
+        key_url, _ = self._key_url()
+        del self.client.defaults['HTTP_SEC_FETCH_MODE']
+        features = {**settings.CLIENT['FEATURES'], 'CONTENT_PROTECTION': False}
+        with self.settings(CLIENT={**settings.CLIENT, 'FEATURES': features}):
+            self.assertEqual(self.client.get(key_url).status_code, 200)
+
+
+class LectureProgressTests(StreamFixture):
+
+    def test_opening_a_lecture_counts_toward_completion(self):
+        from accounts.parent_views import learning_analytics
+        from courses.models import LectureProgress
+        self._video()
+        self._video()
+        row = LectureProgress.objects.get(user=self.student, lecture=self.lecture)
+        self.assertEqual((row.course_id, row.open_count), (self.course.pk, 2))
+        progress = {c['course_id']: c for c in learning_analytics(self.student)['course_progress']}
+        self.assertEqual(progress[self.course.pk]['lectures_watched'], 1)
+        self.assertEqual(progress[self.course.pk]['completion_pct'], 100.0)
+
+    def test_staff_previews_are_not_recorded(self):
+        from accounts.roles import ROLE_ADMINISTRATOR
+        from courses.models import LectureProgress
+        self._video(Factory.staff(roles=[ROLE_ADMINISTRATOR]))
+        self.assertFalse(LectureProgress.objects.exists())

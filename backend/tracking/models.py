@@ -47,6 +47,10 @@ class BehaviorEvent(models.Model):
         ("screenshot_attempt", "محاولة لقطة شاشة"),
         ("devtools_open", "فتح أدوات المطور"),
         ("right_click", "النقر بزر الماوس الأيمن"),
+        # Content protection (see tracking/protection.py)
+        ("window_blur", "إخفاء المحتوى عند مغادرة النافذة"),
+        ("adblock_detected", "اكتشاف مانع إعلانات"),
+        ("download_tool_detected", "اكتشاف برنامج تحميل"),
     ]
 
     session = models.ForeignKey(

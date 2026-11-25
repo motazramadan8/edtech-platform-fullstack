@@ -261,6 +261,8 @@ CLIENT = {
     'FEATURES': {
         'PARENT_DASHBOARD': config('FEATURE_PARENT_DASHBOARD', default=True, cast=bool),
         'BEHAVIOR_TRACKING': config('FEATURE_BEHAVIOR_TRACKING', default=True, cast=bool),
+        # Refuse HLS key/playlist requests that don't come from the in-page player (download managers).
+        'CONTENT_PROTECTION': config('FEATURE_CONTENT_PROTECTION', default=True, cast=bool),
         'STUDENT_TRACKS': config('FEATURE_STUDENT_TRACKS', default='SCHOOL,IG,ADULT', cast=Csv()),
     },
 }
