@@ -642,6 +642,8 @@
     "authorizedPersonnelOnly": "للمصرّح لهم فقط",
     "internalManagementPlatform": "منصة الإدارة الداخلية",
     "invalidCredentialsPleaseTryAgain": "بيانات الدخول غير صحيحة. حاول مرة أخرى.",
+    "lockedTitle": "محاولات خاطئة كثيرة",
+    "lockedTryAgainIn": "يمكنك المحاولة مرة أخرى بعد",
     "n01xxxxxxxxx": "01xxxxxxxxx",
     "password": "كلمة المرور",
     "phoneNumber": "رقم الهاتف",

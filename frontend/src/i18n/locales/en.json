@@ -41,7 +41,9 @@
       "submit": "Log in",
       "submitting": "Logging in...",
       "subtitle": "Welcome! Log in to continue",
-      "title": "Log in"
+      "title": "Log in",
+      "lockedTitle": "Too many wrong attempts",
+      "lockedTryAgainIn": "You can try again in"
     },
     "parent": "Parent",
     "password": "Password",

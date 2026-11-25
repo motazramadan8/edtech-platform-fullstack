@@ -52,6 +52,17 @@ class LoginView(TokenObtainPairView):
         response = super().handle_exception(exc)
         event = 'login_throttled' if response.status_code == 429 else 'login_failed'
         log_event(event, self.request, phone=_body_phone(self.request), status=response.status_code)
+        if isinstance(exc, Throttled):
+            # Exact seconds left so the login pages can show a live countdown (also in Retry-After).
+            import math
+            wait = max(1, math.ceil(exc.wait or 1))
+            minutes = math.ceil(wait / 60)
+            response.data = {
+                'detail': f'تم إيقاف تسجيل الدخول مؤقتاً بسبب محاولات خاطئة متكررة. حاول مرة أخرى بعد {minutes} دقيقة.',
+                'code': 'login_locked',
+                'retry_after': wait,
+            }
+            response['Retry-After'] = str(wait)
         return response
 
 

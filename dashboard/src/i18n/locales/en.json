@@ -656,6 +656,8 @@
     "authorizedPersonnelOnly": "Authorized personnel only",
     "internalManagementPlatform": "Internal Management Platform",
     "invalidCredentialsPleaseTryAgain": "Invalid credentials. Please try again.",
+    "lockedTitle": "Too many wrong attempts",
+    "lockedTryAgainIn": "Try again in",
     "n01xxxxxxxxx": "01xxxxxxxxx",
     "password": "Password",
     "phoneNumber": "Phone Number",
