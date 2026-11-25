@@ -286,17 +286,22 @@ class DashStudentSerializer(serializers.ModelSerializer):
 # ─── Behavior Tracking ──────────────────────────────────────────────────────
 class BehaviorSessionSerializer(serializers.ModelSerializer):
     user_phone = serializers.CharField(source='user.phone_number', read_only=True)
+    user_name = serializers.CharField(read_only=True, default=None)  # annotated (tracking.naming)
 
     class Meta:
         model = BehaviorSession
-        fields = ['id', 'user', 'user_phone', 'session_id', 'started_at', 'ended_at',
+        fields = ['id', 'user', 'user_name', 'user_phone', 'session_id', 'started_at', 'ended_at',
                   'total_idle_seconds', 'page_views', 'ip_address']
 
 
 class BehaviorEventSerializer(serializers.ModelSerializer):
+    user_phone = serializers.CharField(source='user.phone_number', read_only=True)
+    user_name = serializers.CharField(read_only=True, default=None)  # annotated (tracking.naming)
+
     class Meta:
         model = BehaviorEvent
-        fields = ['id', 'user', 'session_key', 'event_type', 'page', 'metadata', 'timestamp']
+        fields = ['id', 'user', 'user_name', 'user_phone', 'session_key', 'event_type', 'page', 'metadata',
+                  'timestamp']
 
 
 # ─── Orders / Sales ─────────────────────────────────────────────────────────

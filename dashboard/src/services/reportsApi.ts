@@ -1,20 +1,40 @@
 import { baseApi } from "./baseApi";
 import type { DashboardStats, BehaviorEvent, BehaviorSession, PaginatedResponse } from "@/types";
 
+/** GET /api/dashboard/overview/ — role-gated blocks (missing key = the role can't see it). */
+export interface OverviewData {
+  attention: {
+    pending_students?: { count: number; items: { user_id: number; name: string; track: string; since: string }[] };
+    pending_grading?: { count: number; oldest_days: number | null; items: { attempt_id: number; user_id: number; title: string; name: string | null; since: string }[] };
+    pending_orders?: { count: number; amount: number; oldest: string | null; with_proof?: number };
+    at_risk?: { count: number; items: { user_id: number; name: string | null; reasons: string[] }[] };
+    violations?: { count: number; download_attempts: number; students: number };
+  };
+  today: Partial<Record<"active_students" | "online_now" | "lectures_started" | "exam_submissions" | "new_students"
+    | "revenue_month" | "paid_orders_month", number>>;
+  trend?: { date: string; active_students: number }[];
+  feed: { type: string; at: string; user_id: number; name: string | null; title?: string; pct?: number;
+    attempt_id?: number; pending?: boolean; amount?: number; reference?: string }[];
+}
+
 export const reportsApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
+    getOverview: build.query<OverviewData, void>({
+      query: () => "dashboard/overview/",
+      providesTags: ["Report", "Student"],
+    }),
     getDashboardStats: build.query<DashboardStats, void>({
       query: () => "dashboard/stats/",
       providesTags: ["Report"],
     }),
-    getBehaviorSessions: build.query<PaginatedResponse<BehaviorSession>, { page?: number; user?: number }>({
-      query: ({ page = 1, user }) => ({
+    getBehaviorSessions: build.query<PaginatedResponse<BehaviorSession>, { page?: number; user?: number; search?: string }>({
+      query: ({ page = 1, user, search }) => ({
         url: "dashboard/behavior/sessions/",
-        params: { page, user },
+        params: { page, user, search },
       }),
       providesTags: ["Behavior"],
     }),
-    getBehaviorEvents: build.query<PaginatedResponse<BehaviorEvent>, { page?: number; user?: number; session?: string; event_type?: string }>({
+    getBehaviorEvents: build.query<PaginatedResponse<BehaviorEvent>, { page?: number; user?: number; session?: string; event_type?: string; group?: string; search?: string; hide_noise?: number }>({
       query: (params) => ({
         url: "dashboard/behavior/events/",
         params,
@@ -38,6 +58,7 @@ export const reportsApi = baseApi.injectEndpoints({
 
 export const {
   useGetDashboardStatsQuery,
+  useGetOverviewQuery,
   useGetBehaviorSessionsQuery,
   useGetBehaviorEventsQuery,
   useGetIdleReportQuery,

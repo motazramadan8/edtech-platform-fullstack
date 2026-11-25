@@ -173,7 +173,9 @@ export type StudentStatus = "pending" | "approved" | "suspended";
 export interface BehaviorEvent {
   id: number;
   user: number;
-  session_id: string;
+  user_name: string | null;
+  user_phone: string | null;
+  session_key: string;
   event_type: string;
   page: string;
   metadata: Record<string, unknown>;
@@ -189,6 +191,7 @@ export interface BehaviorSession {
   total_idle_seconds: number;
   page_views: number;
   user_phone?: string;
+  user_name?: string | null;
 }
 
 export interface PaginatedResponse<T> {

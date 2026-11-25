@@ -375,31 +375,46 @@ class PendingStudentsView(APIView):
 
 # ─── Behavior Tracking ──────────────────────────────────────────────────────
 class BehaviorSessionViewSet(StaffModelViewSet):
+    """?user= · ?search= (student name / phone). Rows carry user_name + user_phone."""
     serializer_class = BehaviorSessionSerializer
     http_method_names = ['get', 'head', 'options']
 
     def get_queryset(self):
-        qs = BehaviorSession.objects.select_related('user')
-        user_pk = self.request.query_params.get('user')
-        if user_pk:
-            qs = qs.filter(user_id=user_pk)
+        from tracking.naming import annotate_user_name, search_users
+        qs = annotate_user_name(BehaviorSession.objects.select_related('user'))
+        p = self.request.query_params
+        if p.get('user', '').isdigit():
+            qs = qs.filter(user_id=int(p['user']))
+        qs = search_users(qs, p.get('search'))
         return qs.order_by('-started_at')
 
 
 class BehaviorEventViewSet(StaffModelViewSet):
+    """?user= · ?event_type= · ?group=video|violations|learning|focus · ?search= (name / phone)
+    · ?hide_noise=1 (drop scroll / click) · ?session_key= · ?days=N."""
     serializer_class = BehaviorEventSerializer
     http_method_names = ['get', 'head', 'options']
 
     def get_queryset(self):
-        qs = BehaviorEvent.objects.select_related('user')
+        from datetime import timedelta
+
+        from tracking.naming import GROUPS, NOISE, annotate_user_name, search_users
+        qs = annotate_user_name(BehaviorEvent.objects.select_related('user'))
         p = self.request.query_params
-        if p.get('user'):
-            qs = qs.filter(user_id=p['user'])
+        if p.get('user', '').isdigit():
+            qs = qs.filter(user_id=int(p['user']))
         if p.get('event_type'):
             qs = qs.filter(event_type=p['event_type'])
+        if p.get('group') in GROUPS:
+            qs = qs.filter(event_type__in=GROUPS[p['group']])
+        if p.get('hide_noise') in ('1', 'true'):
+            qs = qs.exclude(event_type__in=NOISE)
         if p.get('session_key'):
             qs = qs.filter(session_key=p['session_key'])
-        return qs.order_by('-timestamp')
+        if p.get('days', '').isdigit():
+            qs = qs.filter(timestamp__gte=timezone.now() - timedelta(days=int(p['days'])))
+        qs = search_users(qs, p.get('search'))
+        return qs.order_by('-timestamp', '-id')
 
 
 # ─── Orders / licenses ──────────────────────────────────────────────────────
