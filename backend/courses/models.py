@@ -238,13 +238,18 @@ class Assessment(LibraryEntityMixin):
 
 
 class QuestionTopic(models.Model):
-    name = models.CharField(max_length=120, unique=True, verbose_name='الموضوع')
+    """Tag for bank questions (drives per-topic analytics: weaknesses, hardest questions).
+    Managed from Settings → Question topics."""
+    name = models.CharField(max_length=120, unique=True, verbose_name='الموضوع')  # English / primary name
+    name_ar = models.CharField(max_length=120, blank=True, default='', verbose_name='الاسم بالعربية')
+    is_active = models.BooleanField(default=True, verbose_name='نشط')  # inactive: hidden from new questions
+    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         verbose_name = 'موضوع سؤال'
         verbose_name_plural = 'موضوعات الأسئلة'
-        ordering = ['name']
+        ordering = ['order', 'name']
 
     def __str__(self):
         return self.name

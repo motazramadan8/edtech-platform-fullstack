@@ -22,7 +22,7 @@ from project.pagination import OptionalPagination, paginate_rows
 from courses import tree
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
-    QuestionChoice,
+    QuestionChoice, QuestionTopic,
 )
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
 from payments.models import Enrollment, Order
@@ -36,6 +36,7 @@ from .serializers import (
     DashChoiceSerializer, DashDocumentSerializer, DashEnrollmentSerializer, DashLectureSerializer,
     DashModuleSerializer, DashOrderSerializer, DashQuestionSerializer, DashStudentSerializer,
     EducationSystemSerializer, EnglishLevelSerializer, GovernorateSerializer, NationalitySerializer,
+    NoteCategorySerializer, QuestionTopicSettingsSerializer,
 )
 
 User = get_user_model()
@@ -52,29 +53,96 @@ class StaffModelViewSet(ModelViewSet):
 
 
 # ─── Settings CRUD ──────────────────────────────────────────────────────────
-class NationalityViewSet(NoPagination, StaffModelViewSet):
+class LookupViewSet(NoPagination, StaffModelViewSet):
+    """Shared behaviour for every Settings table:
+      * ?search= over the name fields · ?page= server pagination (no page → full list for pickers)
+      * `usage_count` = rows that reference the item (when `usage_relation` is set)
+      * deleting an item still in use answers 409 with a clear message (it used to crash with 500);
+        the UI then offers to deactivate it instead.
+    """
+    search_fields = ('name_ar', 'name_en')
+    usage_relation = None
+    in_use_message = 'لا يمكن حذف هذا العنصر لأنه مستخدم في {count} سجل. يمكنك إلغاء تفعيله بدلاً من ذلك.'
+
+    def get_queryset(self):
+        qs = self.queryset.all()
+        term = (self.request.query_params.get('search') or '').strip()
+        if term:
+            q = Q()
+            for f in self.search_fields:
+                q |= Q(**{f'{f}__icontains': term})
+            qs = qs.filter(q)
+        if self.usage_relation:
+            qs = qs.annotate(usage_count=Count(self.usage_relation, distinct=True))
+        return qs
+
+    def destroy(self, request, *args, **kwargs):
+        from django.db.models import ProtectedError
+        obj = self.get_object()
+        try:
+            obj.delete()
+        except ProtectedError as exc:
+            return Response({'detail': self.in_use_message.format(count=len(exc.protected_objects)),
+                             'code': 'in_use', 'count': len(exc.protected_objects)},
+                            status=status.HTTP_409_CONFLICT)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class NationalityViewSet(LookupViewSet):
     serializer_class = NationalitySerializer
     queryset = Nationality.objects.all()
 
 
-class GovernorateViewSet(NoPagination, StaffModelViewSet):
+class GovernorateViewSet(LookupViewSet):
     serializer_class = GovernorateSerializer
     queryset = Governorate.objects.all()
 
 
-class EducationSystemViewSet(NoPagination, StaffModelViewSet):
+class EducationSystemViewSet(LookupViewSet):
     serializer_class = EducationSystemSerializer
     queryset = EducationSystem.objects.all()
 
 
-class ContactTimeSlotViewSet(NoPagination, StaffModelViewSet):
+class ContactTimeSlotViewSet(LookupViewSet):
     serializer_class = ContactTimeSlotSerializer
     queryset = ContactTimeSlot.objects.all()
+    search_fields = ('label_ar', 'label_en')
 
 
-class EnglishLevelViewSet(NoPagination, StaffModelViewSet):
+class EnglishLevelViewSet(LookupViewSet):
     serializer_class = EnglishLevelSerializer
     queryset = EnglishLevel.objects.all()
+
+
+class NoteCategoryViewSet(LookupViewSet):
+    """Categories for staff notes on students (Student profile → Notes)."""
+    serializer_class = NoteCategorySerializer
+    usage_relation = 'notes'
+
+    @property
+    def queryset(self):
+        from settings_app.models import NoteCategory
+        return NoteCategory.objects.all()
+
+
+class QuestionTopicSettingsViewSet(LookupViewSet):
+    """Question-bank topics. Deleting a topic used by questions is refused (deactivate it instead)
+    so per-topic analytics keep their history."""
+    serializer_class = QuestionTopicSettingsSerializer
+    search_fields = ('name', 'name_ar')
+    usage_relation = 'questions'
+
+    @property
+    def queryset(self):
+        return QuestionTopic.objects.all()
+
+    def destroy(self, request, *args, **kwargs):
+        topic = self.get_object()
+        used = topic.questions.count()
+        if used:
+            return Response({'detail': self.in_use_message.format(count=used), 'code': 'in_use', 'count': used},
+                            status=status.HTTP_409_CONFLICT)
+        return super().destroy(request, *args, **kwargs)
 
 
 # ─── Courses ────────────────────────────────────────────────────────────────

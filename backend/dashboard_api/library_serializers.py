@@ -233,7 +233,7 @@ class LibraryAssessmentDetailSerializer(LibraryAssessmentSerializer):
 class QuestionTopicSerializer(serializers.ModelSerializer):
     class Meta:
         model = QuestionTopic
-        fields = ('id', 'name')
+        fields = ('id', 'name', 'name_ar', 'is_active')
 
 
 class BankChoiceSerializer(serializers.ModelSerializer):

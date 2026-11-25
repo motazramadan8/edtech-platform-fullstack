@@ -47,6 +47,30 @@ class EnglishLevelSerializer(serializers.ModelSerializer):
         fields = ['id', 'name_ar', 'name_en', 'is_active', 'order']
 
 
+class NoteCategorySerializer(serializers.ModelSerializer):
+    usage_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        from settings_app.models import NoteCategory
+        model = NoteCategory
+        fields = ['id', 'name_ar', 'name_en', 'is_active', 'order', 'usage_count']
+
+
+class QuestionTopicSettingsSerializer(serializers.ModelSerializer):
+    usage_count = serializers.IntegerField(read_only=True, default=0)
+
+    class Meta:
+        from courses.models import QuestionTopic
+        model = QuestionTopic
+        fields = ['id', 'name', 'name_ar', 'is_active', 'order', 'usage_count']
+
+    def validate_name(self, value):
+        value = value.strip()
+        if not value:
+            raise serializers.ValidationError('الاسم مطلوب.')
+        return value
+
+
 # ─── Staff users ────────────────────────────────────────────────────────────
 # ─── Legacy content serializers ─────────────────────────────────────────────
 class DashModuleSerializer(serializers.ModelSerializer):

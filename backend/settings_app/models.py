@@ -80,3 +80,19 @@ class EnglishLevel(models.Model):
 
     def __str__(self):
         return self.name_ar
+
+
+class NoteCategory(models.Model):
+    """Category of internal staff notes on a student (students.StudentNote)."""
+    name_ar = models.CharField(max_length=100, verbose_name='الاسم بالعربية')
+    name_en = models.CharField(max_length=100, verbose_name='الاسم بالإنجليزية')
+    is_active = models.BooleanField(default=True, verbose_name='نشط')
+    order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')
+
+    class Meta:
+        verbose_name = 'تصنيف ملاحظة'
+        verbose_name_plural = 'تصنيفات الملاحظات'
+        ordering = ['order', 'name_ar']
+
+    def __str__(self):
+        return self.name_ar

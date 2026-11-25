@@ -41,7 +41,8 @@ export const AREAS = {
   behavior: { anyOf: ["tracking.view_behaviorsession", "tracking.view_behaviorevent"] },
   settings: {
     anyOf: ["settings_app.view_nationality", "settings_app.view_governorate", "settings_app.view_educationsystem",
-      "settings_app.view_contacttimeslot", "settings_app.view_englishlevel"],
+      "settings_app.view_contacttimeslot", "settings_app.view_englishlevel", "settings_app.view_notecategory",
+      "courses.view_questiontopic"],
   },
 } satisfies Record<string, AreaRule>;
 
