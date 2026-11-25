@@ -5,11 +5,12 @@ import {
   CheckCircle2, Clock, ArrowRight, ShoppingCart,
 } from 'lucide-react'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
-import { useGetCartQuery, useCheckoutMutation } from '@/services/paymentsApi'
+import { useGetCartQuery, useCheckoutMutation, useGetOrderQuery } from '@/services/paymentsApi'
 import { formatPrice } from '@/lib/format'
 import type { Order } from '@/types/api'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
+import { PaymentProof } from '@/components/orders/PaymentProof'
 
 const PAYMENT_METHODS = [
   { code: 'DUMMY_CARD', icon: CreditCard },
@@ -90,8 +91,10 @@ function DummyCardForm() {
 
 // ── Confirmation view (after placing the order) ──────────────────────────────
 
-function OrderPlaced({ order }: { order: Order }) {
+function OrderPlaced({ order: placed }: { order: Order }) {
   const { t } = useTranslation()
+  const { data: live } = useGetOrderQuery(placed.id) // refreshes after the proof upload
+  const order = live ?? placed
   return (
     <div className="max-w-lg mx-auto text-center py-10">
       <div className="w-16 h-16 rounded-full bg-emerald-500/10 flex items-center justify-center mx-auto mb-5">
@@ -120,6 +123,7 @@ function OrderPlaced({ order }: { order: Order }) {
           <span className="font-bold text-foreground">{t('cart.total')}</span>
           <span className="font-black text-gold tabular-nums">{formatPrice(order.total_amount)}</span>
         </div>
+        {order.status === 'PENDING' && <div className="-mx-5 -mb-5 mt-4"><PaymentProof order={order} /></div>}
       </div>
 
       <div className="flex flex-col sm:flex-row gap-3 justify-center">

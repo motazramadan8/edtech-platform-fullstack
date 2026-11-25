@@ -490,6 +490,7 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     serializer_class = DashOrderSerializer
     http_method_names = ['get', 'head', 'options', 'post']
     action_permissions = {'approve': 'payments.change_order', 'cancel': 'payments.change_order',
+                          'reject_proof': 'payments.change_order',
                           'summary': 'payments.view_order'}
 
     def get_queryset(self):
@@ -498,6 +499,9 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
         status_param = self.request.query_params.get('status')
         if status_param:
             qs = qs.filter(status=status_param)
+        proof = self.request.query_params.get('proof')
+        if proof in dict(Order.PROOF_STATUS_CHOICES):
+            qs = qs.filter(proof_status=proof)
         return qs
 
     def create(self, request, *args, **kwargs):
@@ -508,12 +512,35 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
         """Per-status counts + revenue for the stat cards / filter chips (the list itself is paginated)."""
         by_status = dict(Order.objects.values_list('status').annotate(n=Count('id')))
         revenue = Order.objects.filter(status=ORDER_STATUS_PAID).aggregate(s=Sum('total_amount'))['s'] or 0
-        return Response({'total': sum(by_status.values()), 'by_status': by_status, 'revenue': float(revenue)})
+        to_review = Order.objects.filter(status=ORDER_STATUS_PENDING, proof_status=Order.PROOF_SUBMITTED).count()
+        return Response({'total': sum(by_status.values()), 'by_status': by_status, 'revenue': float(revenue),
+                         'proofs_to_review': to_review})
 
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
         order = self.get_object()
         order.mark_paid()
+        if order.proof_status == Order.PROOF_SUBMITTED:
+            order.proof_status = Order.PROOF_ACCEPTED
+        order.reviewed_by, order.reviewed_at = request.user, timezone.now()
+        order.save(update_fields=['proof_status', 'reviewed_by', 'reviewed_at'])
+        return Response(self.get_serializer(order).data)
+
+    @action(detail=True, methods=['post'])
+    def reject_proof(self, request, pk=None):
+        """The uploaded proof is not valid (wrong amount, unreadable…): the order stays pending and the
+        student sees the reason and can upload a new proof."""
+        order = self.get_object()
+        if order.status != ORDER_STATUS_PENDING or order.proof_status != Order.PROOF_SUBMITTED:
+            return Response({'detail': 'لا يوجد إثبات دفع بانتظار المراجعة لهذا الطلب.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        reason = request.data.get('reason', '') if isinstance(request.data, dict) else ''
+        reason = reason.strip()[:1000] if isinstance(reason, str) else ''
+        if not reason:
+            return Response({'reason': 'اكتب سبب الرفض ليعرفه الطالب.'}, status=status.HTTP_400_BAD_REQUEST)
+        order.proof_status, order.proof_rejection_reason = Order.PROOF_REJECTED, reason
+        order.reviewed_by, order.reviewed_at = request.user, timezone.now()
+        order.save(update_fields=['proof_status', 'proof_rejection_reason', 'reviewed_by', 'reviewed_at'])
         return Response(self.get_serializer(order).data)
 
     @action(detail=True, methods=['post'])

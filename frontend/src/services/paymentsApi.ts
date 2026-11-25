@@ -42,6 +42,17 @@ export const paymentsApi = baseApi.injectEndpoints({
       query: (id) => `/api/payments/orders/${id}/`,
       providesTags: (_r, _e, id) => [{ type: "Order", id }],
     }),
+    /** Upload a proof of payment (screenshot / PDF receipt) for an unpaid order. */
+    uploadOrderProof: builder.mutation<Order, { id: number; proof: File; payment_reference?: string; note?: string }>({
+      query: ({ id, proof, payment_reference, note }) => {
+        const body = new FormData()
+        body.append("proof", proof)
+        if (payment_reference) body.append("payment_reference", payment_reference)
+        if (note) body.append("note", note)
+        return { url: `/api/payments/orders/${id}/proof/`, method: "POST", body }
+      },
+      invalidatesTags: ["Order"],
+    }),
     getEnrollments: builder.query<Enrollment[], void>({
       query: () => "/api/payments/enrollments/",
       providesTags: ["Enrollment"],
@@ -57,5 +68,6 @@ export const {
   useCheckoutMutation,
   useGetOrdersQuery,
   useGetOrderQuery,
+  useUploadOrderProofMutation,
   useGetEnrollmentsQuery,
 } = paymentsApi;

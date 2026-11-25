@@ -291,6 +291,13 @@ export interface Order {
   created_at: string
   paid_at: string | null
   items: OrderItem[]
+  proof_status: 'NONE' | 'SUBMITTED' | 'REJECTED' | 'ACCEPTED'
+  proof_url: string | null
+  proof_uploaded_at: string | null
+  proof_rejection_reason: string
+  payment_reference: string
+  /** where to send the money (only while unpaid) */
+  payment_details: { instapay: string; wallet: string; instructions: string } | null
 }
 
 export interface Enrollment {
