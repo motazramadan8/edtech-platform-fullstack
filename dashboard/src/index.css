@@ -280,3 +280,18 @@ body {
 /* Spinner for async action buttons */
 .spin { animation: ce-spin 0.9s linear infinite; }
 @keyframes ce-spin { to { transform: rotate(360deg); } }
+
+/* ── Exam review / student profile ───────────────────────────── */
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+[dir="rtl"] .flip-rtl { transform: scaleX(-1); }
+@media (max-width: 960px) {
+  .review-grid, .profile-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}
+.stat-tile { padding: 16px 18px; }
+.stat-tile .stat-value { font-family: 'Marion', Georgia, serif; font-size: 24px; font-weight: 700; color: var(--gold-500); line-height: 1.1; }
+.stat-tile .stat-label { font-size: 11px; color: var(--text-500); margin-top: 4px; text-transform: uppercase; letter-spacing: 0.6px; }
+.meter { height: 6px; border-radius: 6px; background: var(--navy-600); overflow: hidden; }
+.meter > span { display: block; height: 100%; border-radius: 6px; }

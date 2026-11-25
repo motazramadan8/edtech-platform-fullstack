@@ -22,11 +22,22 @@ export const AREAS = {
   courses: { anyOf: ["courses.view_course"] },
   library: { anyOf: ["courses.view_coursemodule", "courses.view_lecture", "courses.view_document", "courses.view_assessment"] },
   questionBank: { anyOf: ["courses.view_question"] },
-  exams: { anyOf: ["courses.view_assessment"] },
+  /** Sidebar entry: grading (attempts) and/or managing exams. */
+  exams: { anyOf: ["courses.view_assessmentattempt", "courses.view_assessment"] },
+  examReview: { anyOf: ["courses.view_assessmentattempt"] },
+  examManage: { anyOf: ["courses.view_assessment"] },
   students: { anyOf: ["students.view_generalsecondarystudent", "students.view_igstudent", "students.view_adultlearner"] },
+  /** Per-student profile; each section is further gated by the server (see StudentProfile.permissions). */
+  studentProfile: {
+    anyOf: ["students.view_generalsecondarystudent", "students.view_igstudent", "students.view_adultlearner",
+      "courses.view_assessmentattempt", "students.view_studentnote"],
+  },
   orders: { anyOf: ["payments.view_order"] },
   staff: { manageStaff: true },
-  reports: { anyOf: ["tracking.view_behaviorsession", "tracking.view_behaviorevent", "courses.view_assessment"] },
+  reports: {
+    anyOf: ["tracking.view_behaviorsession", "tracking.view_behaviorevent", "courses.view_assessmentattempt",
+      "courses.view_course", "students.view_generalsecondarystudent", "students.view_igstudent", "students.view_adultlearner"],
+  },
   behavior: { anyOf: ["tracking.view_behaviorsession", "tracking.view_behaviorevent"] },
   settings: {
     anyOf: ["settings_app.view_nationality", "settings_app.view_governorate", "settings_app.view_educationsystem",

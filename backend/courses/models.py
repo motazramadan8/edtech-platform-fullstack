@@ -338,14 +338,56 @@ class AssessmentAttempt(models.Model):
     # Snapshot of every question at submission time (text, choices, marks, result).
     answers = models.JSONField(default=list, verbose_name='الإجابات')
 
+    # Teacher review. The snapshot above is never rewritten: per-question teacher marks live in
+    # AnswerReview and the effective grade is cached here (see courses.grading.apply_review).
+    REVIEW_AUTO = 'AUTO'          # every question auto-graded, no teacher action needed
+    REVIEW_PENDING = 'PENDING'    # has answers that need a teacher (short answers)
+    REVIEW_REVIEWED = 'REVIEWED'  # a teacher finalised the grade
+    REVIEW_STATUS_CHOICES = [
+        (REVIEW_AUTO, 'مصحح تلقائياً'), (REVIEW_PENDING, 'بانتظار التصحيح'), (REVIEW_REVIEWED, 'تم التصحيح'),
+    ]
+    review_status = models.CharField(max_length=10, choices=REVIEW_STATUS_CHOICES, default=REVIEW_AUTO,
+                                     db_index=True, verbose_name='حالة التصحيح')
+    teacher_feedback = models.TextField(blank=True, default='', verbose_name='ملاحظات المعلم')
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='+', verbose_name='صحح بواسطة')
+    reviewed_at = models.DateTimeField(null=True, blank=True, verbose_name='وقت التصحيح')
+    final_marks = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True,
+                                      verbose_name='الدرجة النهائية')
+    final_pct = models.FloatField(null=True, blank=True, verbose_name='النسبة النهائية')
+
     class Meta:
         verbose_name = 'محاولة اختبار'
         verbose_name_plural = 'محاولات الاختبارات'
         ordering = ['-submitted_at']
         indexes = [models.Index(fields=['user', '-submitted_at'], name='attempt_user_submitted_idx')]
+        permissions = [('grade_assessmentattempt', 'Can review and grade exam attempts')]
 
     def __str__(self):
         return f'{self.user} — {self.assessment} ({self.score_pct:.0f}%)'
+
+
+class AnswerReview(models.Model):
+    """A teacher's mark + comment for one question of a submitted attempt.
+
+    `question_id` refers to the id inside the attempt's answer snapshot (not a FK: the question may
+    have been edited or deleted since — the snapshot is the source of truth for what was asked).
+    """
+    attempt = models.ForeignKey(AssessmentAttempt, on_delete=models.CASCADE, related_name='answer_reviews')
+    question_id = models.PositiveIntegerField()
+    marks_awarded = models.DecimalField(max_digits=6, decimal_places=2, validators=[MinValueValidator(0)])
+    feedback = models.TextField(blank=True, default='')
+    reviewed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'تصحيح إجابة'
+        verbose_name_plural = 'تصحيحات الإجابات'
+        constraints = [models.UniqueConstraint(fields=['attempt', 'question_id'], name='uniq_answer_review')]
+
+    def __str__(self):
+        return f'{self.attempt_id}:{self.question_id} = {self.marks_awarded}'
 
 
 class ContentPlacement(models.Model):

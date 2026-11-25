@@ -18,6 +18,19 @@ import { formatDate } from "@/lib/utils";
 import type { PendingStudent, Student, StudentStatus } from "@/types";
 import { useConfirm } from "@/lib/confirm";
 import { currentLanguage, t } from "@/i18n";
+import { Link } from "react-router-dom";
+
+/** Opens the full student profile (exams, progress, activity, notes) when the role allows it. */
+function ProfileLink({ userId }: { userId: number | null | undefined }) {
+  const { canArea } = usePermissions();
+  if (!userId || !canArea("studentProfile")) return null;
+  return (
+    <Link to={`/students/${userId}/profile`} className="btn-secondary"
+      style={{ padding: "7px 16px", fontSize: 12, display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none" }}>
+      <User size={13} /> {t("studentProfile.openFullProfile")}
+    </Link>
+  );
+}
 
 const STATUS_BADGE: Record<StudentStatus, { cls: string; label: string }> = {
   pending: { cls: "badge-amber", label: t("students.pendingReview") },
@@ -356,6 +369,7 @@ function StudentDetailPanel({
                 <Pencil size={13} /> {t("students.editDetails")}
               </button>
             )}
+            <ProfileLink userId={student.user} />
           </div>
 
           {student.is_suspended && (

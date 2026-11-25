@@ -11,6 +11,9 @@ import { ReportsPage } from "@/pages/reports/ReportsPage";
 import { BehaviorPage } from "@/pages/behavior/BehaviorPage";
 import { SettingsPage } from "@/pages/settings/SettingsPage";
 import { ExamsPage } from "@/pages/exams/ExamsPage";
+import { ExamsHome, ExamReviewStudentsPage } from "@/pages/exams/ExamReviewStudentsPage";
+import { StudentExamReviewPage } from "@/pages/exams/StudentExamReviewPage";
+import { StudentProfilePage } from "@/pages/students/StudentProfilePage";
 import { CourseBuilderPage } from "@/pages/courses/CourseBuilderPage";
 import { LibraryPage } from "@/pages/library/LibraryPage";
 import { QuestionBankPage } from "@/pages/questions/QuestionBankPage";
@@ -39,8 +42,12 @@ export const router = createBrowserRouter([
       { path: "library", element: <RequireArea area="library"><LibraryPage /></RequireArea> },
       { path: "question-bank", element: <RequireArea area="questionBank"><QuestionBankPage /></RequireArea> },
       { path: "assessments/:assessmentId", element: <RequireArea area="library"><AssessmentEditorPage /></RequireArea> },
-      { path: "exams", element: <RequireArea area="exams"><ExamsPage /></RequireArea> },
+      { path: "exams", element: <RequireArea area="exams"><ExamsHome /></RequireArea> },
+      { path: "exams/review", element: <RequireArea area="examReview"><ExamReviewStudentsPage /></RequireArea> },
+      { path: "exams/review/:userId", element: <RequireArea area="examReview"><StudentExamReviewPage /></RequireArea> },
+      { path: "exams/manage", element: <RequireArea area="examManage"><ExamsPage /></RequireArea> },
       { path: "students", element: <RequireArea area="students"><StudentsPage /></RequireArea> },
+      { path: "students/:userId/profile", element: <RequireArea area="studentProfile"><StudentProfilePage /></RequireArea> },
       { path: "orders", element: <RequireArea area="orders"><OrdersPage /></RequireArea> },
       { path: "staff", element: <RequireArea area="staff"><StaffPage /></RequireArea> },
       { path: "reports", element: <RequireArea area="reports"><ReportsPage /></RequireArea> },

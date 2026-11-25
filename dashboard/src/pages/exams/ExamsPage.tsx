@@ -17,6 +17,7 @@ import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { t } from "@/i18n";
+import { ExamsTabs } from "./ExamReviewStudentsPage";
 
 const Q_TYPES: { value: Question["question_type"]; label: string }[] = [
   { value: "MCQ", label: t("exams.multipleChoiceMcq") },
@@ -545,6 +546,7 @@ export function ExamsPage() {
     <div>
       <TopBar title={t("exams.examsQuizzes")} subtitle={t("exams.createAndManageAssessmentsAcross")} />
       <div style={{ padding: "28px" }}>
+        <ExamsTabs />
 
         {/* Header */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
