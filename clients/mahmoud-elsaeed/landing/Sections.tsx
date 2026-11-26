@@ -94,8 +94,11 @@ export function NextChapter() {
 
 /* ─────────────────────────── Testimonials ─────────────────────────── */
 export function Testimonials() {
+  // relative: contains the absolutely positioned sr-only heading, which otherwise escaped 1px past the
+  // page edge (RTL document, LTR landing). overflow-x-clip guards the section without creating a scroll
+  // container, so sticky/scroll effects keep working.
   return (
-    <section id="testimonials" aria-labelledby="me-testimonials-title" className="bg-[var(--me-cream-2)] pb-28">
+    <section id="testimonials" aria-labelledby="me-testimonials-title" className="relative overflow-x-clip bg-[var(--me-cream-2)] pb-28">
       <h2 id="me-testimonials-title" className="sr-only">What students say</h2>
       <div className={wrap}>
         <div className="grid gap-5 lg:grid-cols-[minmax(0,0.75fr)_minmax(0,2fr)]">
