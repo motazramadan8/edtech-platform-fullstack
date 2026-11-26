@@ -9,8 +9,22 @@ const CLIENT = process.env.VITE_CLIENT || "captain-english";
 const clientDir = path.resolve(__dirname, "../clients", CLIENT);
 const { BRAND } = await import(path.join(clientDir, "brand.ts"));
 
+/**
+ * Tailwind v4 only scans the app root (frontend/) for class names, and client folders live in ../clients,
+ * so a client's own Tailwind classes would never be generated. Add the SELECTED client folder (and only
+ * that one) as a source, so other clients' classes never land in this build. Folder path only, no client names.
+ */
+const clientSourceDir = path.resolve(clientDir).replace(/\\/g, "/"); // absolute, forward slashes on every OS
+const clientTailwindSource = {
+  name: "client-tailwind-source",
+  enforce: "pre" as const,
+  transform(code: string, id: string) {
+    if (id.split("?")[0].endsWith("/src/index.css")) return `${code}\n@source "${clientSourceDir}";\n`;
+  },
+};
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), brandHtml(BRAND, "student")],
+  plugins: [clientTailwindSource, react(), tailwindcss(), brandHtml(BRAND, "student")],
   server: {
     host: true, // listen on 0.0.0.0 so the dev server is reachable from outside the container
     watch: {
