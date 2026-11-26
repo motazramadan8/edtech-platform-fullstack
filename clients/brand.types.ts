@@ -60,6 +60,7 @@ export type ModeToken =
   | "sidebar" | "grid-line"
   | "glass-bg" | "glass-border" | "glass-shadow" | "glass-hover-border" | "glass-hover-shadow"
   | "accent-text-edge" | "accent-text-mid" | "accent-text-peak"
+  | "sidebar-accent-text-edge" | "sidebar-accent-text-mid" | "sidebar-accent-text-peak"
   | "btn-outline-border" | "btn-outline-fg" | "btn-outline-hover-border" | "btn-outline-hover-fg" | "btn-outline-hover-bg"
   /* light mode only (.gold-adaptive) */
   | "adaptive-text" | "adaptive-text-soft" | "adaptive-border" | "adaptive-border-soft" | "adaptive-bg-soft"

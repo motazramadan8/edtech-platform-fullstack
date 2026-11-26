@@ -86,6 +86,10 @@
   --accent-text-edge: #b07a1a;
   --accent-text-mid: #c9922a;
   --accent-text-peak: #e8b84b;
+  /* Accent text on the sidebar (an always-dark surface). Default: the page accent of the current mode. */
+  --sidebar-accent-text-edge: var(--accent-text-edge);
+  --sidebar-accent-text-mid: var(--accent-text-mid);
+  --sidebar-accent-text-peak: var(--accent-text-peak);
   --btn-outline-border: rgba(55, 126, 163, 0.4);
   --btn-outline-fg: #194e6b;
   --btn-outline-hover-border: rgba(201, 146, 42, 0.5);
@@ -150,6 +154,9 @@
   --accent-text-edge: #6a9ab8;
   --accent-text-mid: #cce4f8;
   --accent-text-peak: #f0f8ff;
+  --sidebar-accent-text-edge: var(--accent-text-edge);
+  --sidebar-accent-text-mid: var(--accent-text-mid);
+  --sidebar-accent-text-peak: var(--accent-text-peak);
   --btn-outline-border: rgba(156, 203, 230, 0.35);
   --btn-outline-fg: #9ccbe6;
   --btn-outline-hover-fg: #e8b84b;
@@ -279,6 +286,12 @@ body {
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
+}
+
+.bg-sidebar {
+  --accent-text-edge: var(--sidebar-accent-text-edge);
+  --accent-text-mid: var(--sidebar-accent-text-mid);
+  --accent-text-peak: var(--sidebar-accent-text-peak);
 }
 
 /* ── Glass card ── */
