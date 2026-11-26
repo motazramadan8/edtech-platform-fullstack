@@ -33,7 +33,7 @@ export function DashboardSidebar() {
     <aside
       className={`
         relative flex-shrink-0 flex flex-col
-        bg-chosen-blue border-e border-white/5
+        bg-sidebar border-e border-white/5
         transition-[width] duration-300 ease-in-out overflow-hidden
         ${collapsed ? 'w-[72px]' : 'w-60'}
       `}
