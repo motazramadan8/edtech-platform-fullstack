@@ -121,6 +121,18 @@ Rules:
   `dedupe`. Otherwise the build fails with `failed to resolve import`.
 - Both mechanisms reference folders and libraries only, **never client names**.
 
+### Theming the student app
+
+- Every colour the student app uses is a CSS variable in `frontend/src/index.css`; the values there are defaults.
+  A client overrides them in `clients/<slug>/brand.ts` → `colors.theme` (`palette`, `shared`, `light`, `dark`;
+  token names are typed in `clients/brand.types.ts`). `clients/vite-brand-plugin.ts` writes the overrides into
+  the student app's `index.html` (not the staff dashboard's).
+- Fonts: `brand.fonts.body` / `display` become `--font-body` / `--font-display`. Keep an Arabic family in each
+  stack, so Arabic text keeps rendering in Noto Arabic.
+- New code must use variables or semantic classes (`bg-background`, `bg-card`, `bg-sidebar`,
+  `border-input-border`, …), not colour literals: `node scripts/check-hardcoded-colors.mjs` (a blocking CI job)
+  fails on new hex/rgb literals, the Captain-named palette classes and non-status Tailwind hues.
+
 ## Handing over Captain English to the new repo
 
 The Captain English server (VPS Awad) **still deploys from the old repo** (`captain-english-fullstack`) until its
@@ -156,6 +168,15 @@ The merge is a plain fast-forward: this repo's `main` contains production's `df6
 - `clients/_template` still carries Captain English branding (the CI "Template build contains no Captain English
   branding" step fails; it is `continue-on-error`).
 - `clients/mahmoud-elsaeed/brand.ts` has placeholder contact details (`TODO(client)`).
+- **Staff dashboard theming** (separate job, later): `dashboard/` is its own Captain English design system
+  (`--navy-*`, `--blue-*`, `--gold-*` and ~780 colour literals in 47 files, mostly inline styles). Only the name
+  and title follow the brand; the student-app theme is deliberately not applied there.
+- **Captain-named tokens** (later, cosmetic): the palette classes keep their Captain English names
+  (`chosen-blue`, `atlantic`, `astral`, `gold`, `maya`, `concrete-white`). Since `fix/brand-theming` they are
+  brand-overridable, so this is naming only; existing uses are frozen in `scripts/hardcoded-colors.allowlist.mjs`.
+- El-Saeed's app fonts (Inter, Source Serif 4) are loaded by the `@import` in his landing's `landing.css`, which
+  ships in the global CSS bundle because the landing is imported statically. If the landing is ever code-split,
+  load `brand.fonts.googleFontsHref` from `index.html` instead.
 
 ## CI soft failures (pre-existing)
 
