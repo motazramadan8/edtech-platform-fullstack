@@ -7,6 +7,7 @@ from accounts.access import IsApprovedStudentOrStaff
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.feature_flags import is_enabled
 from courses.models import Course
 from .models import Cart, CartItem, Order, OrderItem, Enrollment
 from .serializers import CartSerializer, OrderSerializer, EnrollmentSerializer
@@ -51,6 +52,9 @@ class AddToCartView(APIView):
             )
 
         cart = get_or_create_cart(request.user)
+        if not is_enabled('cart'):
+            # No multi-course cart on this server: "Buy now" keeps exactly one course in the cart.
+            cart.items.exclude(course=course).delete()
         CartItem.objects.get_or_create(cart=cart, course=course)
         cart.save()  # bump updated_at
         return Response(
