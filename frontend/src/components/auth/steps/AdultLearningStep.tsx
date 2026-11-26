@@ -105,7 +105,7 @@ export function AdultLearningStep({ form, upd, choices }: Props) {
           onChange={(e) => upd('learningGoal', e.target.value)}
           placeholder={t('register.placeholders.goal')}
           rows={3}
-          className="w-full rounded-xl border border-atlantic/60 bg-input px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-astral"
+          className="w-full rounded-xl border border-input-border bg-input px-4 py-2.5 text-sm text-foreground placeholder:text-muted-foreground resize-none focus:outline-none focus:ring-1 focus:ring-astral"
         />
       </FormField>
 

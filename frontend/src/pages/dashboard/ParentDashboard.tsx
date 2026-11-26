@@ -289,7 +289,7 @@ function WeeklyActivityChart({ data }: { data: WeeklyActivity[] }) {
 function ScoreRing({ pct, size = 56 }: { pct: number; size?: number }) {
   const r = (size - 10) / 2
   const circ = 2 * Math.PI * r
-  const color = pct >= 70 ? '#22c55e' : pct >= 50 ? '#c9922a' : '#ef4444'
+  const color = pct >= 70 ? 'var(--status-good)' : pct >= 50 ? 'var(--status-warn)' : 'var(--status-bad)'
   const textColor = pct >= 70 ? 'text-emerald-400' : pct >= 50 ? 'text-gold' : 'text-red-400'
 
   return (
@@ -298,10 +298,10 @@ function ScoreRing({ pct, size = 56 }: { pct: number; size?: number }) {
         <circle cx={size / 2} cy={size / 2} r={r} fill="none"
           stroke="currentColor" strokeWidth="5" className="text-accent" />
         <circle cx={size / 2} cy={size / 2} r={r} fill="none"
-          stroke={color} strokeWidth="5" strokeLinecap="round"
+          strokeWidth="5" strokeLinecap="round"
           strokeDasharray={circ}
           strokeDashoffset={circ * (1 - pct / 100)}
-          style={{ transition: 'stroke-dashoffset 0.8s ease' }}
+          style={{ stroke: color, transition: 'stroke-dashoffset 0.8s ease' }}
         />
       </svg>
       <div className="absolute inset-0 flex items-center justify-center">

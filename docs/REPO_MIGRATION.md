@@ -121,6 +121,18 @@ Rules:
   `dedupe`. Otherwise the build fails with `failed to resolve import`.
 - Both mechanisms reference folders and libraries only, **never client names**.
 
+### Theming the student app
+
+- Every colour the student app uses is a CSS variable in `frontend/src/index.css`; the values there are defaults.
+  A client overrides them in `clients/<slug>/brand.ts` → `colors.theme` (`palette`, `shared`, `light`, `dark`;
+  token names are typed in `clients/brand.types.ts`). `clients/vite-brand-plugin.ts` writes the overrides into
+  the student app's `index.html` (not the staff dashboard's).
+- Fonts: `brand.fonts.body` / `display` become `--font-body` / `--font-display`. Keep an Arabic family in each
+  stack, so Arabic text keeps rendering in Noto Arabic.
+- New code must use variables or semantic classes (`bg-background`, `bg-card`, `bg-sidebar`,
+  `border-input-border`, …), not colour literals: `node scripts/check-hardcoded-colors.mjs` (a blocking CI job)
+  fails on new hex/rgb literals, the Captain-named palette classes and non-status Tailwind hues.
+
 ## Handing over Captain English to the new repo
 
 The Captain English server (VPS Awad) **still deploys from the old repo** (`captain-english-fullstack`) until its
@@ -138,24 +150,48 @@ The merge is a plain fast-forward: this repo's `main` contains production's `df6
 
 ## Checklist for the owner
 
-- [ ] Review and merge `client/mahmoud-elsaeed` into `main`.
-- [ ] Delete the `client/mahmoud-elsaeed` branch (local and on GitHub).
-- [ ] Decide on `discovery/multi-client` (docs only, not merged): merge or delete.
-- [ ] Archive both old GitHub repos (`captain-english-fullstack`, `mahmoud-elsaeed-fullstack`) as read-only.
+- [x] Review and merge `client/mahmoud-elsaeed` into `main` (PR #1), branch deleted.
+- [x] `discovery/multi-client` (docs only) merged into `main` (PR #2), branch deleted.
+- [x] Archive both old GitHub repos (`captain-english-fullstack`, `mahmoud-elsaeed-fullstack`): archived 2026-11-26.
+- [x] Student-app theming for every client, header avatar fallback, El-Saeed landing scroll (PR #3).
 - [ ] Keep the local folders `EDTECH/captain-english-fullstack` and `EDTECH/mahmoud-elsaeed-fullstack` as backups
       (`captain-english-fullstack` also holds the unpushed `loadtest/capacity` branch and an untracked `loadtests/` folder).
 - [ ] On the next Captain English deploy: back up, point the server's `origin` to this repo (above), deploy.
+      (Archived repos stay readable, so the old remote keeps working until then.)
 
 ## Known gaps before El-Saeed's first deploy
 
-- The dashboard has no `/clients/mahmoud-elsaeed/favicon.svg` (`dashboard/public/` only has the Captain English
-  favicon), so the El-Saeed dashboard build points to a missing favicon.
-- The dashboard has no client Tailwind source; add the same plugin if a client ever ships dashboard components.
+Still open (as of 2026-11-26, after PR #3):
+
+Content and deployment
+- `clients/mahmoud-elsaeed/brand.ts` has placeholder contact details (`TODO(client)`: phone, email, address).
+- No server yet: El-Saeed needs his own server with its own `.env` (`CLIENT_SLUG=mahmoud-elsaeed`, secrets, hosts).
+
+Assets
+- The staff dashboard has no `/clients/mahmoud-elsaeed/favicon.svg` (`dashboard/public/` only has the Captain
+  English favicon), so the El-Saeed dashboard build points to a missing favicon.
 - `frontend/public/` ships in every client's build, so assets leak between clients (El-Saeed's files are in the
   Captain English build and vice versa).
-- `clients/_template` still carries Captain English branding (the CI "Template build contains no Captain English
-  branding" step fails; it is `continue-on-error`).
-- `clients/mahmoud-elsaeed/brand.ts` has placeholder contact details (`TODO(client)`).
+- El-Saeed's app fonts (Inter, Source Serif 4) are loaded by the `@import` in his landing's `landing.css`, which
+  ships in the global CSS bundle because the landing is imported statically. If the landing is ever code-split,
+  load `brand.fonts.googleFontsHref` from `index.html` instead.
+
+Staff dashboard
+- **Staff dashboard theming** (separate job, later): `dashboard/` is its own Captain English design system
+  (`--navy-*`, `--blue-*`, `--gold-*` and ~780 colour literals in 47 files, mostly inline styles). Only the name
+  and title follow the brand; the student-app theme is deliberately not applied there.
+- The staff dashboard has no client Tailwind source; add the same plugin if a client ever ships dashboard components.
+
+Template and naming
+- `clients/_template` still carries Captain English branding (name, email, titles, team name), so the CI
+  "Template build contains no Captain English branding" step still fails (`continue-on-error`; re-checked on PR #3).
+- **Captain-named tokens** (later, cosmetic): the palette classes keep their Captain English names
+  (`chosen-blue`, `atlantic`, `astral`, `gold`, `maya`, `concrete-white`). Since PR #3 they are brand-overridable,
+  so this is naming only; existing uses are frozen in `scripts/hardcoded-colors.allowlist.mjs`.
+
+Resolved by PR #3 (kept here for the record): the student app (login, register, dashboard, courses, account, …)
+follows the selected client's colours and fonts in light and dark; the header avatar no longer falls back to
+Captain English initials; El-Saeed's landing no longer scrolls horizontally.
 
 ## CI soft failures (pre-existing)
 

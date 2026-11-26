@@ -45,7 +45,7 @@ export function NationalityField({ form, upd, choices }: Props) {
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           active
             ? 'border-gold bg-gold/10 ring-1 ring-gold text-foreground'
-            : 'border-border bg-card text-foreground hover:border-astral/60 dark:border-atlantic/60 dark:bg-input',
+            : 'border-border bg-card text-foreground hover:border-astral/60 dark:border-input-border dark:bg-input',
         )}
       >
         <span
@@ -100,7 +100,7 @@ function ForeignNationalityPicker({ options, value, onChange }: {
   const current = options.find((n) => n.id.toString() === value)
 
   return (
-    <div className="mt-3 rounded-xl border border-border bg-card dark:border-atlantic/60 dark:bg-input">
+    <div className="mt-3 rounded-xl border border-border bg-card dark:border-input-border dark:bg-input">
       <div className="flex items-center gap-2 border-b border-border px-3 dark:border-atlantic/60">
         <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
         <input

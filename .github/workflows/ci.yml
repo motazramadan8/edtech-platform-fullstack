@@ -54,6 +54,17 @@ jobs:
         continue-on-error: true
         run: pip install pip-audit && pip-audit -r requirements.txt
 
+  color-check:
+    # Blocking: every student-app colour must come from a brand-overridable variable.
+    name: hard-coded colours (frontend)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-hardcoded-colors.mjs
+
   web:
     name: ${{ matrix.app }}
     runs-on: ubuntu-latest

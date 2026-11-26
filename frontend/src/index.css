@@ -11,7 +11,14 @@
   --color-concrete-white: #f2f2f2;
   --color-gold: #98b8d4;        /* silver-steel — replaces old gold */
   --color-gold-light: #cce4f8;  /* bright silver highlight */
+  /* Course module cover gradient stops (CourseDetail). */
+  --color-cover-1: #1a3a5c;
+  --color-cover-2: #1a4a6c;
+  --color-cover-3: #0d2137;
 }
+/* White-label: every colour variable in this file is a DEFAULT. A client can override any of them
+ * from clients/<slug>/brand.ts (colors.theme); clients/vite-brand-plugin.ts writes the overrides into
+ * index.html. Use variables in rules, never colour literals (scripts/check-hardcoded-colors.mjs). */
 
 /* ── Dynamic tokens + shadcn/ui CSS variable mappings (Tailwind v4) ── */
 @theme inline {
@@ -35,6 +42,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-input-border: var(--input-border);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -64,6 +73,50 @@
   --border: #c0dced;
   --input: #e8f3fa;
   --ring: #377ea3;
+
+  /* App surfaces and effects (light) */
+  --input-border: color-mix(in oklab, var(--color-atlantic) 60%, transparent);
+  --sidebar: var(--color-chosen-blue);
+  --grid-line: rgba(55, 126, 163, 0.07);
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-border: rgba(55, 126, 163, 0.2);
+  --glass-shadow: 0 4px 32px rgba(2, 23, 50, 0.08);
+  --glass-hover-border: rgba(201, 146, 42, 0.35);
+  --glass-hover-shadow: 0 8px 40px rgba(2, 23, 50, 0.12);
+  --accent-text-edge: #b07a1a;
+  --accent-text-mid: #c9922a;
+  --accent-text-peak: #e8b84b;
+  /* Accent text on the sidebar (an always-dark surface). Default: the page accent of the current mode. */
+  --sidebar-accent-text-edge: var(--accent-text-edge);
+  --sidebar-accent-text-mid: var(--accent-text-mid);
+  --sidebar-accent-text-peak: var(--accent-text-peak);
+  --btn-outline-border: rgba(55, 126, 163, 0.4);
+  --btn-outline-fg: #194e6b;
+  --btn-outline-hover-border: rgba(201, 146, 42, 0.5);
+  --btn-outline-hover-fg: #c9922a;
+  --btn-outline-hover-bg: rgba(201, 146, 42, 0.06);
+  /* .gold-adaptive (light mode only): readable stand-ins for pale accent colours on white */
+  --adaptive-text: #1f5f8b;
+  --adaptive-text-soft: #2b6690;
+  --adaptive-border: #2b6690;
+  --adaptive-border-soft: rgb(43 102 144 / 0.35);
+  --adaptive-bg-soft: rgb(55 126 163 / 0.09);
+  --adaptive-bg: rgb(55 126 163 / 0.14);
+  --adaptive-muted-text: rgb(25 78 107 / 0.82);
+  --adaptive-solid-bg: #2b6690;
+  --adaptive-solid-fg: #fff;
+
+  /* Mode-independent */
+  --btn-from: #4e7a9c;
+  --btn-via: #98b8d4;
+  --btn-fg: #021732;
+  --btn-shadow: 0 4px 20px rgba(100, 160, 210, 0.28);
+  --btn-hover-from: #5a8aae;
+  --btn-hover-via: #b0d0ec;
+  --btn-hover-shadow: 0 8px 32px rgba(152, 184, 212, 0.40);
+  --status-good: #22c55e;
+  --status-warn: #c9922a;
+  --status-bad: #ef4444;
 }
 
 /* ── Dark mode ── */
@@ -88,6 +141,25 @@
   --border: #194e6b;
   --input: #0a1f3c;
   --ring: #377ea3;
+
+  /* App surfaces and effects (dark) */
+  --input-border: color-mix(in oklab, var(--color-atlantic) 60%, transparent);
+  --sidebar: var(--color-chosen-blue);
+  --grid-line: rgba(156, 203, 230, 0.03);
+  --glass-bg: rgba(15, 35, 60, 0.6);
+  --glass-border: rgba(156, 203, 230, 0.1);
+  --glass-shadow: none;
+  --glass-hover-border: rgba(201, 146, 42, 0.3);
+  --glass-hover-shadow: none;
+  --accent-text-edge: #6a9ab8;
+  --accent-text-mid: #cce4f8;
+  --accent-text-peak: #f0f8ff;
+  --sidebar-accent-text-edge: var(--accent-text-edge);
+  --sidebar-accent-text-mid: var(--accent-text-mid);
+  --sidebar-accent-text-peak: var(--accent-text-peak);
+  --btn-outline-border: rgba(156, 203, 230, 0.35);
+  --btn-outline-fg: #9ccbe6;
+  --btn-outline-hover-fg: #e8b84b;
 }
 
 :root {
@@ -153,11 +225,14 @@ body {
   margin: 0;
   background-color: var(--background);
   color: var(--foreground);
-  font-family:
+  /* --font-body comes from brand.fonts.body (vite-brand-plugin); keep an Arabic family in it. */
+  font-family: var(
+    --font-body,
     "Noto Sans Arabic",
     system-ui,
     -apple-system,
-    sans-serif;
+    sans-serif
+  );
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -185,7 +260,7 @@ body {
 
 /* ── Typography ── */
 .font-display {
-  font-family: "Noto Naskh Arabic", "Noto Sans Arabic", serif;
+  font-family: var(--font-display, "Noto Naskh Arabic", "Noto Sans Arabic", serif);
 }
 
 /* ── Section badge ── */
@@ -205,31 +280,28 @@ body {
   transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease;
 }
 
-/* ── Accent gradient text — gold in light mode, silver in dark mode ── */
+/* ── Accent gradient text (--accent-text-* differ per mode) ── */
 .text-gold {
-  /* Light mode: warm gold/amber so it's visible on light backgrounds */
-  background: linear-gradient(135deg, #b07a1a 0%, #c9922a 45%, #e8b84b 50%, #c9922a 55%, #b07a1a 100%);
+  background: linear-gradient(135deg, var(--accent-text-edge) 0%, var(--accent-text-mid) 45%, var(--accent-text-peak) 50%, var(--accent-text-mid) 55%, var(--accent-text-edge) 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
 
-.dark .text-gold {
-  /* Dark mode: silver-steel so it pops on dark backgrounds */
-  background: linear-gradient(135deg, #6a9ab8 0%, #cce4f8 45%, #f0f8ff 50%, #cce4f8 55%, #6a9ab8 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+.bg-sidebar {
+  --accent-text-edge: var(--sidebar-accent-text-edge);
+  --accent-text-mid: var(--sidebar-accent-text-mid);
+  --accent-text-peak: var(--sidebar-accent-text-peak);
 }
 
 /* ── Glass card ── */
 .glass-card {
-  background: rgba(255, 255, 255, 0.88);
+  background: var(--glass-bg);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(55, 126, 163, 0.2);
+  border: 1px solid var(--glass-border);
   border-radius: 1.5rem;
-  box-shadow: 0 4px 32px rgba(2, 23, 50, 0.08);
+  box-shadow: var(--glass-shadow);
   transition:
     border-color 0.3s ease,
     box-shadow 0.3s ease,
@@ -237,21 +309,11 @@ body {
 }
 
 .glass-card:hover {
-  border-color: rgba(201, 146, 42, 0.35);
-  box-shadow: 0 8px 40px rgba(2, 23, 50, 0.12);
+  border-color: var(--glass-hover-border);
+  box-shadow: var(--glass-hover-shadow);
 }
 
-.dark .glass-card {
-  background: rgba(15, 35, 60, 0.6);
-  border: 1px solid rgba(156, 203, 230, 0.1);
-  box-shadow: none;
-}
-
-.dark .glass-card:hover {
-  border-color: rgba(201, 146, 42, 0.3);
-  box-shadow: none;
-}
-
+/* color-check: allow-start — Captain English landing-only / unused effects below (not used by app pages) */
 /* ── Silver divider ── */
 .gold-divider {
   display: flex;
@@ -282,56 +344,41 @@ body {
     0 0 40px rgba(55, 126, 163, 0.25),
     0 0 80px rgba(55, 126, 163, 0.1);
 }
+/* color-check: allow-end */
 
-/* ── Silver buttons (kept as .btn-gold for class compat) ── */
+/* ── Primary buttons (kept as .btn-gold for class compat) ── */
 .btn-gold {
-  background: linear-gradient(135deg, #4e7a9c, #98b8d4, #4e7a9c);
-  color: #021732;
+  background: linear-gradient(135deg, var(--btn-from), var(--btn-via), var(--btn-from));
+  color: var(--btn-fg);
   font-weight: 700;
   border-radius: 100px;
   transition: all 0.3s ease;
-  box-shadow: 0 4px 20px rgba(100, 160, 210, 0.28);
+  box-shadow: var(--btn-shadow);
 }
 .btn-gold:hover {
   transform: translateY(-2px);
-  box-shadow: 0 8px 32px rgba(152, 184, 212, 0.40);
-  background: linear-gradient(135deg, #5a8aae, #b0d0ec, #5a8aae);
+  box-shadow: var(--btn-hover-shadow);
+  background: linear-gradient(135deg, var(--btn-hover-from), var(--btn-hover-via), var(--btn-hover-from));
 }
 
 .btn-outline {
-  border: 1.5px solid rgba(55, 126, 163, 0.4);
-  color: #194e6b;
+  border: 1.5px solid var(--btn-outline-border);
+  color: var(--btn-outline-fg);
   border-radius: 100px;
   transition: all 0.3s ease;
 }
 .btn-outline:hover {
-  border-color: rgba(201, 146, 42, 0.5);
-  color: #c9922a;
-  background: rgba(201, 146, 42, 0.06);
-}
-
-.dark .btn-outline {
-  border-color: rgba(156, 203, 230, 0.35);
-  color: #9ccbe6;
-}
-.dark .btn-outline:hover {
-  border-color: rgba(201, 146, 42, 0.5);
-  color: #e8b84b;
-  background: rgba(201, 146, 42, 0.06);
+  border-color: var(--btn-outline-hover-border);
+  color: var(--btn-outline-hover-fg);
+  background: var(--btn-outline-hover-bg);
 }
 
 /* ── Grid pattern ── */
 .grid-pattern {
   background-image:
-    linear-gradient(rgba(55, 126, 163, 0.07) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(55, 126, 163, 0.07) 1px, transparent 1px);
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
   background-size: 60px 60px;
-}
-
-.dark .grid-pattern {
-  background-image:
-    linear-gradient(rgba(156, 203, 230, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(156, 203, 230, 0.03) 1px, transparent 1px);
 }
 
 /* ── Animations ── */
@@ -389,6 +436,7 @@ body {
   width: 100%;
 }
 
+/* color-check: allow-start — Captain English landing-only / unused effects below (not used by app pages) */
 /* ── Gradient border card ── */
 .gradient-border {
   position: relative;
@@ -485,28 +533,29 @@ body {
 .dark .circular-text-ring {
   color: rgba(152, 184, 212, 0.40);
 }
+/* color-check: allow-end */
 
-/* ── Light-mode contrast for silver "gold" accents and faint text ────────────
- * gold / gold-light are pale silver (#98b8d4 / #cce4f8): fine on navy, but ~1.5:1
- * on white. Pages with light surfaces opt in with `.gold-adaptive`; in light mode
- * text/border uses switch to darker steel blues (≥ 4.5:1 on white, WCAG AA).
- * Solid bg-gold / gradients keep their colours (they carry navy text).
- * Anything inside an always-navy surface (.bg-chosen-blue) is left untouched. */
-:root:not(.dark) .gold-adaptive .text-gold:not(.bg-chosen-blue *),
-:root:not(.dark) .gold-adaptive .text-gold-light:not(.bg-chosen-blue *) {
-  color: #1f5f8b; /* 6.6:1 on white */
+/* ── Light-mode contrast for pale accent colours and faint text ──────────────
+ * The default gold / gold-light are pale silver: fine on navy, but ~1.5:1 on white.
+ * Pages with light surfaces opt in with `.gold-adaptive`; in light mode text/border
+ * uses switch to the --adaptive-* tokens (≥ 4.5:1 on white by default, WCAG AA).
+ * Solid bg-gold / gradients keep their colours. Anything inside an always-dark
+ * surface (.bg-chosen-blue, .bg-sidebar) is left untouched. */
+:root:not(.dark) .gold-adaptive .text-gold:not(:is(.bg-chosen-blue, .bg-sidebar) *),
+:root:not(.dark) .gold-adaptive .text-gold-light:not(:is(.bg-chosen-blue, .bg-sidebar) *) {
+  color: var(--adaptive-text);
 }
-:root:not(.dark) .gold-adaptive .text-gold-light\/65:not(.bg-chosen-blue *) { color: #2b6690; }
-:root:not(.dark) .gold-adaptive .border-gold { border-color: #2b6690; }
+:root:not(.dark) .gold-adaptive .text-gold-light\/65:not(:is(.bg-chosen-blue, .bg-sidebar) *) { color: var(--adaptive-text-soft); }
+:root:not(.dark) .gold-adaptive .border-gold { border-color: var(--adaptive-border); }
 :root:not(.dark) .gold-adaptive :is(.border-gold\/25, .border-gold\/30, .border-gold\/40, .border-gold\/50) {
-  border-color: rgb(43 102 144 / 0.35);
+  border-color: var(--adaptive-border-soft);
 }
-:root:not(.dark) .gold-adaptive :is(.bg-gold\/5, .bg-gold\/10) { background-color: rgb(55 126 163 / 0.09); }
-:root:not(.dark) .gold-adaptive :is(.bg-gold\/15, .bg-gold\/20) { background-color: rgb(55 126 163 / 0.14); }
-/* maya (#194e6b) at ≤ 60% opacity drops below 4.5:1 on white — lift it to 78%. */
+:root:not(.dark) .gold-adaptive :is(.bg-gold\/5, .bg-gold\/10) { background-color: var(--adaptive-bg-soft); }
+:root:not(.dark) .gold-adaptive :is(.bg-gold\/15, .bg-gold\/20) { background-color: var(--adaptive-bg); }
+/* maya at ≤ 60% opacity drops below 4.5:1 on white — lift it. */
 :root:not(.dark) .gold-adaptive :is(.text-maya\/30, .text-maya\/35, .text-maya\/40, .text-maya\/45,
-  .text-maya\/50, .text-maya\/55, .text-maya\/60):not(.bg-chosen-blue *) {
-  color: rgb(25 78 107 / 0.82);
+  .text-maya\/50, .text-maya\/55, .text-maya\/60):not(:is(.bg-chosen-blue, .bg-sidebar) *) {
+  color: var(--adaptive-muted-text);
 }
-:root:not(.dark) .gold-adaptive .ring-gold { --tw-ring-color: #2b6690; }
-:root:not(.dark) .gold-adaptive .bg-gold.text-chosen-blue.rounded-full { background-color: #2b6690; color: #fff; }
+:root:not(.dark) .gold-adaptive .ring-gold { --tw-ring-color: var(--adaptive-border); }
+:root:not(.dark) .gold-adaptive .bg-gold.text-chosen-blue.rounded-full { background-color: var(--adaptive-solid-bg); color: var(--adaptive-solid-fg); }
