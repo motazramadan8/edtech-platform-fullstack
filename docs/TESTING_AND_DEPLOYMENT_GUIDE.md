@@ -113,8 +113,15 @@ add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www
 * Code transport: the server has **no GitHub credential**. Recommended: add a read-only **deploy key**
   (GitHub → repo → Settings → Deploy keys), then `git remote set-url origin git@github.com:<owner>/<repo>.git`.
   Never embed a personal access token in the remote URL. Until then, ship a bundle (§4 step 2b).
-* SSH: key-based login only (`PermitRootLogin prohibit-password`); passwords must not be shared.
-* Nightly backups: cron `deploy/backup.sh` and set `OFFSITE_CMD` so copies leave the server.
+* SSH: keys only, no root login (`/etc/ssh/sshd_config.d/00-hardening.conf`: `PermitRootLogin no`,
+  `PasswordAuthentication no`; the `00-` prefix matters because the first value wins over `50-cloud-init.conf`).
+  Log in as `deploy` (key only, passwordless sudo) and use `sudo -i`. fail2ban `sshd` jail (1 h ban after 5 failures
+  in 10 min). Passwords must not be shared. Before changing sshd, keep one session open and test a fresh login.
+* Nightly backups: `/etc/cron.d/lms-backup` runs `deploy/backup.sh` at 03:00 server time (Europe/Berlin) →
+  `/root/backups/nightly-<stamp>/{db.dump,media.tgz}`, dump verified with `pg_restore --list`, then keeps the newest
+  7 `nightly-*` and 3 `predeploy-*` (other folders untouched). Log: `/var/log/lms-backup.log`.
+* Off-site copy: `deploy/offsite-restic.sh` (restic, S3-compatible), enabled by adding `OFFSITE_CMD=…` to the cron
+  file once `/etc/restic/restic.env` exists (see the script header and `deploy/restic.env.example`).
 
 ## 4. Deploy procedure (existing server)
 
@@ -122,7 +129,8 @@ Pre-flight on your machine: CI is green for the commit to deploy, and it is on `
 (`git merge --ff-only` only; no history rewrites).
 
 ```bash
-ssh root@<server>
+ssh deploy@<server>      # root login is disabled
+sudo -i
 cd /opt/captain-english
 set -a; . ./.env; set +a
 
@@ -137,9 +145,9 @@ git rev-parse HEAD > "$B/previous_commit"; echo "$B" > /root/backups/LATEST
 # 2a. Code (with a deploy key)
 git fetch origin main && git merge --ff-only origin/main
 # 2b. Code (no credential on the server): on your machine
-#       git bundle create main.bundle <server-commit>..origin/main && scp main.bundle root@<server>:/root/
-#     then on the server:
-#       git fetch /root/main.bundle refs/remotes/origin/main && git merge --ff-only FETCH_HEAD && rm /root/main.bundle
+#       git bundle create main.bundle <server-commit>..origin/main && scp main.bundle deploy@<server>:/tmp/
+#     then on the server (as root):
+#       git fetch /tmp/main.bundle refs/remotes/origin/main && git merge --ff-only FETCH_HEAD && rm /tmp/main.bundle
 git status --short | grep -v '^??' || echo "no tracked changes"
 
 # 3. Config: compare key NAMES with §3.1 and .env.prod.example; add new ones (see the add() helper).
@@ -211,6 +219,7 @@ docker compose -f docker-compose.prod.yml up -d --build    # the previous releas
 | 2026-11-25 | `57055a5` | `/root/backups/predeploy-20261125-175250` | Recorded afterwards from the server (git HEAD, backup dir, container ages). The 10 academics/protection/payments commits and their 10 migrations (all applied). Deployed from the old repo. |
 | 2026-11-26 | `7f52ca2` (from `57055a5`) | `/root/backups/predeploy-20261126-153216` (custom-format `db.dump`, verified with `pg_restore --list`) | First deploy from `edtech-platform-fullstack`: `origin` repointed (no token), code shipped as a bundle. No backend/migration/compose/nginx changes, so only `frontend` and `dashboard` were recreated (`up -d --no-deps frontend dashboard`, 3 s); `django`/`worker`/`pgdb`/`redis` untouched. All post-deploy checks passed; live CSS bundle byte-identical to the pixel-verified Captain English build. Open items found: (1) `SECRET_KEY` in `backend/.env.prod` has unescaped `$` (Compose drops two fragments; effective key 39 chars). Left as is: escaping it changes the effective key and logs everyone out; rotate in a planned window. (2) ~600 `DisallowedHost`/day from internet scanners hitting the bare IP (not the healthcheck); add an nginx catch-all `default_server` that returns 444. (3) sshd briefly reset new connections after many quick logins; batch commands per connection. |
 | 2026-11-26 | `7f52ca2` (no code change) | `/root/backups/nginx-20261126-155446`, `/root/backups/secretkey-20261126-155522` | Ops follow-ups to the deploy above. (1) Nginx catch-all `/etc/nginx/sites-available/00-default-deny` (enabled): `default_server` on 80 returns 444, on 443 `ssl_reject_handshake on`, so bare-IP/unknown-Host requests no longer reach Django (DisallowedHost: 0 after the change). (2) `SECRET_KEY` rotated to a 64-char `token_urlsafe` value (no `$`); `django` and `worker` recreated (API back in ~15 s). Effect: all users logged out once; short-lived media/HLS links re-issued on reload. No stored data depends on the key (HLS keys are random per video). Rollback: restore the two backups, `nginx -t && systemctl reload nginx`, recreate `django worker`. |
+| 2026-11-26 | `f420211` (from `7f52ca2`; app code unchanged, PRs #6 #7) | `/root/backups/hardening-20261126-193509` (`/etc/ssh`, `sudoers.d`, root crontab, `.env`, `.env.prod`, compose file), `/root/backups/nightly-20261126-194341` | Server hardening. (1) User `deploy` (your key only, passwordless sudo, uid 1000); after a fresh `deploy` login + sudo worked, `00-hardening.conf` set `PermitRootLogin no` + `PasswordAuthentication no` (`sshd -t`, reload); verified: root with key → denied, password not offered. (2) fail2ban 1.0.2, `sshd` jail (nftables). (3) `backend/.env.prod`: `PAYMENT_INSTAPAY`/`PAYMENT_WALLET`/`PAYMENT_INSTRUCTIONS` added **empty** with a `TODO(owner)` comment (empty = hidden from students); (4) `FEATURE_BEHAVIOR_TRACKING=True` (owner decision); `/api/client-config/` shows `behavior_tracking: true`. (5) Container log caps (json-file 10 MB × 5) applied by recreating all six services (API down ~30 s, 18:49:08–18:49:37 UTC; no migrations; celery queue was empty). (6) `/etc/cron.d/lms-backup` at 03:00 + logrotate; first run verified (`pg_restore --list` 448 entries; trial restore into a scratch DB: users 90/90, migrations 64/64; media 113/113 files); then deleted `predeploy-20261120-140757` and `predeploy-20261122-114656`. restic 0.16.4 installed, not configured. All post-deploy checks passed. Not verified: a live session producing tracking events (no demo account on production) and the checkout payment box (values empty, no pending orders). |
 
 ## 6. Operations
 

@@ -138,13 +138,14 @@ Rules:
 ## Handing over Captain English to the new repo (done 2026-11-26)
 
 The Captain English server (VPS Awad, `/opt/captain-english`) now deploys from this repo: its `origin` is
-`https://github.com/motazramadan8/edtech-platform-fullstack.git` (no token in the URL) and it runs `7f52ca2`.
-The server still has **no GitHub credential**, so code is shipped as a git bundle (runbook §4 step 2b):
+`https://github.com/motazramadan8/edtech-platform-fullstack.git` (no token in the URL) and it runs `f420211`
+(2026-11-26). The server still has **no GitHub credential**, so code is shipped as a git bundle (runbook §4 step 2b).
+Root login is disabled: log in as `deploy` and use `sudo`.
 
 ```bash
-git bundle create main.bundle <server-commit>..main && scp main.bundle root@<server>:/root/
-# on the server:
-git fetch /root/main.bundle refs/heads/main && git merge --ff-only FETCH_HEAD && rm /root/main.bundle
+git bundle create main.bundle <server-commit>..main && scp main.bundle deploy@<server>:/tmp/
+# on the server (sudo -i):
+git fetch /tmp/main.bundle refs/heads/main && git merge --ff-only FETCH_HEAD && rm /tmp/main.bundle
 ```
 
 To pull directly instead, add a read-only deploy key to `edtech-platform-fullstack` and switch `origin` to the SSH URL.

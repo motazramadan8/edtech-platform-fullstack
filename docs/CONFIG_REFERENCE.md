@@ -95,7 +95,7 @@ Constants that are **not** configurable but differ in practice per client: `DATA
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | none | **Yes** | `docker-compose.prod.yml:10-12,44-46`; `deploy/backup.sh:7`, `deploy/restore.sh:6` (sourced) | V |
 | `PUBLIC_API_URL` | none | **Yes** | build arg `VITE_API_URL` (`docker-compose.prod.yml:81,94`) | V |
 | `CLIENT_SLUG` | `captain-english` | should be set | build arg `VITE_CLIENT` (`docker-compose.prod.yml:82,95`) | V |
-| `BACKUP_DIR`, `KEEP_DAYS`, `OFFSITE_CMD` | `/var/backups/lms`, `14`, empty | optional | `deploy/backup.sh:9-10,21` (shell env, not `.env`) | V |
+| `BACKUP_DIR`, `KEEP_NIGHTLY`, `KEEP_PREDEPLOY`, `OFFSITE_CMD` | `/root/backups`, `7`, `3`, empty | optional | `deploy/backup.sh:16-18,46` (shell env, not `.env`; set in `/etc/cron.d/lms-backup`) | V |
 
 Known gotcha (from the deploy guide `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1): Compose interpolates `$` inside
 `env_file` values, so a `SECRET_KEY` containing `$` is silently truncated unless escaped as `$$`. V (documented) / U (current prod state).
