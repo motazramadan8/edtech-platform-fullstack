@@ -7,6 +7,7 @@ import { logout } from '@/lib/session'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { LanguageToggle } from '@/components/LanguageToggle'
 import { useGetCartQuery } from '@/services/paymentsApi'
+import { useFlag } from '@/lib/flags'
 import type { AppDispatch } from '@/store'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +17,8 @@ export function DashboardHeader() {
   const dispatch = useDispatch<AppDispatch>()
   const user = useSelector(selectCurrentUser)
   const isParent = localStorage.getItem('userType') === 'PARENT'
-  const { data: cart } = useGetCartQuery(undefined, { skip: isParent })
+  const cartOn = useFlag('cart')
+  const { data: cart } = useGetCartQuery(undefined, { skip: isParent || !cartOn })
   const cartCount = cart?.item_count ?? 0
 
   const token = useSelector(selectCurrentToken)
@@ -45,7 +47,7 @@ export function DashboardHeader() {
 
       {/* Left: actions */}
       <div className="flex items-center gap-1.5">
-        {!isParent && (
+        {!isParent && cartOn && (
           <Link
             to="/cart"
             aria-label={t('header.cart')}

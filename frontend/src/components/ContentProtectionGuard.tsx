@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { Download, EyeOff, Loader2, ShieldAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { BRAND } from '@client/brand'
+import { useFlag } from '@/lib/flags'
 import { Button } from '@/components/ui/button'
 import { useMeQuery } from '@/services/authApi'
 import { useGetProtectionStatusQuery } from '@/services/protectionApi'
@@ -19,7 +19,7 @@ const isContentRoute = (path: string) => path.startsWith('/courses/')
  *  - an ad / content blocker is active            → blocking overlay until it is disabled
  *  - a download manager (IDM…) grabbed a video    → blocking overlay (server-side detection)
  * and blurs course content while the window is hidden / unfocused or a screenshot key is pressed.
- * Disabled per client with BRAND.features.contentProtection = false.
+ * Off when the server's content_protection flag is off (backend/core/flags.py).
  */
 export function ContentProtectionGuard() {
   const { t } = useTranslation()
@@ -31,7 +31,8 @@ export function ContentProtectionGuard() {
     /* storage blocked */
   }
   const { data: me } = useMeQuery(undefined, { skip: !hasSession })
-  const enabled = BRAND.features.contentProtection !== false && hasSession
+  const contentProtection = useFlag('content_protection')
+  const enabled = contentProtection && hasSession
     && me?.user_type === 'STUDENT' && !PUBLIC.has(pathname)
   const onContent = enabled && isContentRoute(pathname)
 

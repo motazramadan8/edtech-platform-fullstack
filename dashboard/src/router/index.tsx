@@ -20,6 +20,7 @@ import { QuestionBankPage } from "@/pages/questions/QuestionBankPage";
 import { AssessmentEditorPage } from "@/pages/assessments/AssessmentEditorPage";
 import { AuthGuard } from "@/components/AuthGuard";
 import { RequireArea } from "@/components/RequireArea";
+import { FlagRoute } from "@/components/FlagRoute";
 
 export const router = createBrowserRouter([
   {
@@ -51,7 +52,7 @@ export const router = createBrowserRouter([
       { path: "orders", element: <RequireArea area="orders"><OrdersPage /></RequireArea> },
       { path: "staff", element: <RequireArea area="staff"><StaffPage /></RequireArea> },
       { path: "reports", element: <RequireArea area="reports"><ReportsPage /></RequireArea> },
-      { path: "behavior", element: <RequireArea area="behavior"><BehaviorPage /></RequireArea> },
+      { path: "behavior", element: <FlagRoute flag="behavior_tracking"><RequireArea area="behavior"><BehaviorPage /></RequireArea></FlagRoute> },
       { path: "settings", element: <RequireArea area="settings"><SettingsPage /></RequireArea> },
     ],
   },

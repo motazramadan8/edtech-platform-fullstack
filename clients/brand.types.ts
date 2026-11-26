@@ -26,15 +26,8 @@ export interface BrandConfig {
   /** `body` / `display` become --font-body / --font-display in the student app; keep an Arabic family in each. */
   fonts: { googleFontsHref?: string; body: string; display: string };
   currency: { code: string; symbolAr: string };
-  features: {
-    parentDashboard: boolean;
-    cart: boolean;
-    landingNewYearPromo: boolean;
-    /** Deter logged-in students/parents from opening browser DevTools (production builds only). */
-    blockDevtools?: boolean;
-    /** Block students using ad blockers / download managers and blur content when unfocused (default on). */
-    contentProtection?: boolean;
-  };
+  /* Feature switches are NOT build-time brand data: they are runtime flags of each server
+     (backend/core/flags.py, read with useFlag(); docs/FEATURE_FLAGS.md). */
   copy: {
     /** "The <team> will review your order…" */
     teamName: string;

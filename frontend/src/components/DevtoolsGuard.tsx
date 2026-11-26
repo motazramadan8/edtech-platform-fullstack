@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { ShieldAlert } from 'lucide-react'
-import { BRAND } from '@client/brand'
+import { useFlag } from '@/lib/flags'
 import { installDevtoolsGuard } from '@/lib/devtoolsGuard'
 import { useTranslation } from 'react-i18next'
 
@@ -10,13 +10,14 @@ export function DevtoolsGuard() {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false)
+  const blockDevtools = useFlag('block_devtools')
   let hasSession = false
   try {
     hasSession = !!localStorage.getItem('refreshToken')
   } catch {
     /* storage blocked */
   }
-  const enabled = import.meta.env.PROD && BRAND.features.blockDevtools !== false && hasSession
+  const enabled = import.meta.env.PROD && blockDevtools && hasSession
 
   useEffect(() => {
     if (!enabled) return

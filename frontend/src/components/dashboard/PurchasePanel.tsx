@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { ShoppingCart, Lock, Zap, Check, Loader2 } from 'lucide-react'
 import { useAddToCartMutation } from '@/services/paymentsApi'
+import { useFlag } from '@/lib/flags'
 import { formatPrice } from '@/lib/format'
 import type { Course } from '@/types/api'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +15,7 @@ export function PurchasePanel({ course }: Props) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [addToCart, { isLoading }] = useAddToCartMutation()
+  const cartOn = useFlag('cart')
 
   async function handleAdd() {
     if (course.in_cart) {
@@ -53,25 +55,27 @@ export function PurchasePanel({ course }: Props) {
       </p>
 
       <div className="flex flex-col gap-2.5">
-        <button
-          onClick={handleAdd}
-          disabled={isLoading}
-          className="flex items-center justify-center gap-2 h-12 rounded-xl bg-chosen-blue text-concrete-white font-bold text-sm hover:bg-atlantic transition-colors disabled:opacity-60 cursor-pointer"
-        >
-          {isLoading ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : course.in_cart ? (
-            <>
-              <Check className="w-4 h-4 text-gold" />
-              {t('purchase.inCart')}
-            </>
-          ) : (
-            <>
-              <ShoppingCart className="w-4 h-4" />
-              {t('purchase.addToCart')}
-            </>
-          )}
-        </button>
+        {cartOn && (
+          <button
+            onClick={handleAdd}
+            disabled={isLoading}
+            className="flex items-center justify-center gap-2 h-12 rounded-xl bg-chosen-blue text-concrete-white font-bold text-sm hover:bg-atlantic transition-colors disabled:opacity-60 cursor-pointer"
+          >
+            {isLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : course.in_cart ? (
+              <>
+                <Check className="w-4 h-4 text-gold" />
+                {t('purchase.inCart')}
+              </>
+            ) : (
+              <>
+                <ShoppingCart className="w-4 h-4" />
+                {t('purchase.addToCart')}
+              </>
+            )}
+          </button>
+        )}
 
         <button
           onClick={handleBuyNow}
