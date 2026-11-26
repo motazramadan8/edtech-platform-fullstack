@@ -20,7 +20,7 @@ export default defineConfig({
   },
   resolve: {
     // Client folders live outside the app root; resolve their bare imports from this app.
-    dedupe: ["react", "react-dom", "react-router-dom", "react/jsx-runtime"],
+    dedupe: ["react", "react-dom", "react-router-dom", "react/jsx-runtime", "motion", "gsap", "lenis", "lucide-react"],
     alias: {
       "@": path.resolve(__dirname, "./src"),
       "@client": clientDir,
