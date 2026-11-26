@@ -1,0 +1,122 @@
+/* Mahmoud El-Saeed landing — scoped to .me-landing so it never leaks into the LMS app. */
+/* Landing-only fonts. The shared brand plugin does not inject brand.fonts.googleFontsHref, and
+   index.html only loads Noto, so this client loads its own extra families here. */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600;8..60,700&family=Silkscreen:wght@400;700&display=swap");
+
+.me-landing {
+  --me-burgundy: #7a0c1c;
+  --me-burgundy-deep: #4f0711;
+  --me-burgundy-bright: #a3162b;
+  --me-red: #c8323f;
+  --me-gold: #f5b52e;
+  --me-gold-deep: #e09a12;
+  --me-cream: #f8f1ea;
+  --me-cream-2: #f3e7dc;
+  --me-ink: #15182a;
+  --me-body: #4a4d5c;
+  --me-line: rgba(122, 12, 28, 0.14);
+
+  --me-serif: "Source Serif 4", "Times New Roman", serif;
+  --me-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --me-pixel: "Silkscreen", "Courier New", monospace;
+
+  font-family: var(--me-sans);
+  color: var(--me-ink);
+  background: var(--me-cream);
+  overflow-x: clip; /* off-screen animation start states must not widen the page */
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.me-landing .me-serif { font-family: var(--me-serif); font-optical-sizing: auto; }
+.me-landing .me-pixel { font-family: var(--me-pixel); }
+
+/* Gold pill CTA with the hard drop-shadow from the design */
+.me-landing .me-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 999px;
+  background: var(--me-gold);
+  color: var(--me-ink);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: 0 4px 0 0 var(--me-burgundy-deep), 0 12px 28px -10px rgba(79, 7, 17, 0.55);
+  transition: box-shadow 0.2s ease, background 0.2s ease;
+}
+.me-landing .me-cta:hover {
+  background: #ffc23d;
+  box-shadow: 0 6px 0 0 var(--me-burgundy-deep), 0 18px 34px -12px rgba(79, 7, 17, 0.6);
+}
+.me-landing .me-cta:active { box-shadow: 0 2px 0 0 var(--me-burgundy-deep); }
+.me-landing .me-cta svg { transition: transform 0.2s ease; }
+.me-landing .me-cta:hover svg { transform: translateX(3px); }
+
+.me-landing :focus-visible {
+  outline: 2px solid var(--me-gold-deep);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+
+/* Pixel headline: soft pink-white letters that let the shirt glow through */
+.me-landing .me-pixel-headline {
+  font-family: var(--me-pixel);
+  font-weight: 700;
+  color: rgba(255, 236, 240, 0.94);
+  line-height: 0.92;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 0 rgba(79, 7, 17, 0.25);
+}
+
+/* Faint "B" watermark etc. */
+.me-landing .me-grain {
+  background-image: radial-gradient(rgba(122, 12, 28, 0.05) 1px, transparent 1px);
+  background-size: 4px 4px;
+}
+
+/* ── FX ── */
+.me-landing .me-nav-bar { transition: background 0.4s, box-shadow 0.4s, padding 0.4s, margin 0.4s, border-radius 0.4s, max-width 0.5s; }
+.me-landing [data-nav][data-scrolled="true"] .me-nav-bar {
+  max-width: min(1120px, calc(100% - 24px));
+  margin-top: 12px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-radius: 999px;
+  background: rgba(248, 241, 234, 0.78);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow: 0 10px 40px -20px rgba(79, 7, 17, 0.45), inset 0 0 0 1px rgba(122, 12, 28, 0.08);
+}
+.me-landing .me-cursor-ring { mix-blend-mode: multiply; transition: scale 0.35s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s; }
+.me-landing .me-cursor-ring.is-hot { scale: 1.9; background: rgba(245, 181, 46, 0.18); }
+.me-landing .me-tilt { transform-style: preserve-3d; }
+.me-landing .me-tilt::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(245, 181, 46, 0.2), transparent 65%);
+  transition: opacity 0.35s;
+}
+.me-landing .me-tilt:hover::before { opacity: 1; }
+.me-landing .me-spotlight::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(520px circle at var(--sx, 50%) var(--sy, 40%), rgba(245, 181, 46, 0.14), transparent 70%);
+}
+.me-landing .me-shimmer { color: var(--me-gold); animation: me-glow 3.2s ease-in-out infinite; }
+@keyframes me-glow {
+  0%, 100% { text-shadow: 0 0 0 rgba(245, 181, 46, 0); }
+  50% { text-shadow: 0 0 28px rgba(245, 181, 46, 0.55); }
+}
+.me-landing .me-orb { animation: me-float 9s ease-in-out infinite; }
+@keyframes me-float { 50% { translate: -30px 40px; scale: 1.15; } }
+.me-landing .me-badge-pulse { animation: me-pulse 2.4s ease-out infinite; }
+@keyframes me-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(245, 181, 46, 0.55); }
+  100% { box-shadow: 0 0 0 16px rgba(245, 181, 46, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .me-landing *, .me-landing *::before, .me-landing *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
