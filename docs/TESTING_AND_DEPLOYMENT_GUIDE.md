@@ -76,7 +76,7 @@ Never commit these files and never paste their values into chat or tickets. Chec
 | `CSRF_TRUSTED_ORIGINS` | `https://api.awaad-english.com,https://dashboard.awaad-english.com` | `/admin` login → 403 CSRF |
 | `NUM_PROXIES` | `1` (host Nginx). Change it if a CDN/LB is added. | IP throttles key on the wrong address |
 | `SECURE_HSTS_SECONDS` | `0` until HTTPS is verified on all subdomains, then raise gradually | `check --deploy` warning W004 only |
-| `FEATURE_BEHAVIOR_TRACKING` | `False` until the privacy review is done | behaviour data is collected |
+| ~~`FEATURE_*`~~ | **remove**: feature switches live in the runtime config file (`client-config.json`, `docs/FEATURE_FLAGS.md`). Django refuses to start while one is set. | startup error |
 | `CLIENT_SLUG` / `CLIENT_*` | `captain-english` (see `.env.prod.example`) | defaults apply |
 
 `.env` (Compose variables, next to `docker-compose.prod.yml`):

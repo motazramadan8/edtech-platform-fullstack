@@ -194,6 +194,8 @@ flowchart TD
 
 ### 2.3 كل field في `brand.ts` وبيستخدم فين
 
+> **تحديث (Epic B):** `brand.features` اتشال من `brand.ts`. الـ features بقت runtime flags (`docs/FEATURE_FLAGS.md`).
+
 العقد (contract) موجود في `clients/brand.types.ts:6-43`.
 
 | Field | تعريفه | بيستخدم فين | الحالة |
@@ -385,6 +387,8 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 ---
 
 ## 6. الـ features لكل client النهارده
+
+> **تحديث (Epic B):** الـ switches دي اتنقلت لـ runtime flags في ملف config لكل سيرفر، والـ backend بيطبقها. الجدول تحت هو الحالة **قبل** Epic B؛ الحالة الجديدة في `docs/FEATURE_FLAGS.md`.
 
 فيه **مكانين** للـ flags، ومش مربوطين ببعض:
 1. `brand.features` في الواجهة (`clients/brand.types.ts:29-37`)؛

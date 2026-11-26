@@ -72,10 +72,7 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `CLIENT_SUPPORT_EMAIL` | `''` | optional | `settings.py:259` | **not read anywhere** else | V |
 | `PAYMENT_INSTAPAY` / `PAYMENT_WALLET` / `PAYMENT_INSTRUCTIONS` | `''` | optional (per client) | `settings.py:262-264` → `payments/serializers.py:71` | shown to students on unpaid orders | V |
 | `DEFAULT_FROM_EMAIL` | `''` | — | `settings.py:266` | stored inside `CLIENT`, **not** Django's top-level setting; no email is sent anywhere | V |
-| `FEATURE_PARENT_DASHBOARD` | `True` | optional | `settings.py:268` → `accounts/parent_views.py:35` | backend-enforced; frontend ignores it | V |
-| `FEATURE_BEHAVIOR_TRACKING` | **`True`** | set explicitly | `settings.py:269` → `tracking/views.py:39` | Frontend tracker now starts for every student (`frontend/src/components/TrackerBridge.tsx:21-29`); only the backend flag stops ingestion. | V |
-| `FEATURE_CONTENT_PROTECTION` | `True` | optional | `settings.py:271` → `tracking/protection.py:26` | not in `.env.prod.example`, not in `/api/client-config/` | V |
-| `FEATURE_STUDENT_TRACKS` | `SCHOOL,IG,ADULT` | optional | `settings.py:272` → `core/views.py:18` | **exposed only; not enforced** by registration endpoints and not read by the frontend | V |
+| `CLIENT_CONFIG_PATH` | `''` (no file = registry defaults) | set by `docker-compose.prod.yml` | `settings.py` → `core/client_config.py` | runtime config file: feature flags + non-secret settings, validated at startup. Replaces the old `FEATURE_*` keys, which are now a startup error. See `docs/FEATURE_FLAGS.md`. | V |
 | `LOG_LEVEL` | `INFO` | optional | `settings.py:277` | | V |
 | `SENTRY_DSN` | `''` | optional | `settings.py:295-301` | `sentry-sdk` is **not** in `requirements-prod.txt`, so setting it does nothing (ImportError swallowed). | V |
 | `LOCAL_NATIONALITY_NAME` | `'مصرية'` via `getattr` | not an env var | `settings_app/models.py:22`, migrations 0002/0003 | Not defined in settings.py; would need a code change to set. | V |
@@ -128,9 +125,7 @@ Public, bundled into JS. Field → actually consumed?
 | `colors.*` | plugin injects CSS vars (`vite-brand-plugin.ts:23-25`) | V |
 | `fonts.*` | **not read**; fonts are hard-coded in `frontend/index.html:10` and `dashboard/index.html:10` | V |
 | `currency.*` | **not read**; currency comes from i18n key `common.egp` and hard-coded `EGP` in dashboard | V |
-| `features.parentDashboard`, `features.cart`, `features.landingNewYearPromo` | **not read** | V |
-| `features.blockDevtools` | `frontend/src/components/DevtoolsGuard.tsx:19` | V |
-| `features.contentProtection` | `frontend/src/components/ContentProtectionGuard.tsx:34` | V |
+| ~~`features.*`~~ | removed: feature switches are runtime flags now (`docs/FEATURE_FLAGS.md`) | V |
 | `copy.teamName`, `copy.rightsYear` | orders/checkout pages, template landing | V |
 
 ## 6. Runtime client config endpoint
