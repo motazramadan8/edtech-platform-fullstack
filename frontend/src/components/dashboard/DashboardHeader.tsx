@@ -1,6 +1,6 @@
 import { useDispatch, useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
-import { LogOut, ShoppingCart } from 'lucide-react'
+import { LogOut, ShoppingCart, UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { clearCredentials, selectCurrentToken, selectCurrentUser } from '@/features/auth/authSlice'
 import { logout } from '@/lib/session'
@@ -30,7 +30,10 @@ export function DashboardHeader() {
   }
 
   const phone = user?.phone_number ?? ''
-  const initials = phone ? phone.slice(-2) : 'CE'
+  // Avatar: last two phone digits, else the first letter of the user's name, else a neutral icon.
+  // Never a brand name or brand initials (the header is shared by every client).
+  const nameInitial = Array.from(user?.display_name?.trim() ?? '')[0] ?? ''
+  const initials = phone ? phone.slice(-2) : nameInitial
 
   return (
     <header className="h-16 flex items-center justify-between px-6 border-b border-border bg-card/80 backdrop-blur-sm flex-shrink-0 z-10">
@@ -75,7 +78,7 @@ export function DashboardHeader() {
         {/* User */}
         <div className="flex items-center gap-2.5 pe-1">
           <div className="w-8 h-8 rounded-full bg-atlantic flex items-center justify-center text-concrete-white text-xs font-bold select-none ring-2 ring-gold/30">
-            {initials}
+            {initials || <UserRound aria-hidden="true" style={{ width: 16, height: 16 }} />}
           </div>
           {phone && (
             <span className="hidden md:block text-sm text-foreground font-medium tabular-nums" dir="ltr">
