@@ -498,7 +498,7 @@ function ResultsScreen({
   const { t } = useTranslation();
   const circumference = 2 * Math.PI * 42;
   const color = pct >= 70 ? "text-green-500" : pct >= 50 ? "text-gold" : "text-red-500";
-  const strokeColor = pct >= 70 ? "#22c55e" : pct >= 50 ? "#c9922a" : "#ef4444";
+  const strokeColor = pct >= 70 ? "var(--status-good)" : pct >= 50 ? "var(--status-warn)" : "var(--status-bad)";
 
   return (
     <div className="flex flex-col items-center py-10 px-4 max-w-sm mx-auto text-center space-y-6">
@@ -506,10 +506,10 @@ function ResultsScreen({
         <svg className="w-full h-full -rotate-90" viewBox="0 0 100 100">
           <circle cx="50" cy="50" r="42" fill="none" stroke="currentColor" strokeWidth="8" className="text-accent" />
           <circle
-            cx="50" cy="50" r="42" fill="none" stroke={strokeColor} strokeWidth="8"
+            cx="50" cy="50" r="42" fill="none" strokeWidth="8"
             strokeLinecap="round" strokeDasharray={circumference}
             strokeDashoffset={circumference * (1 - pct / 100)}
-            style={{ transition: "stroke-dashoffset 1s ease" }}
+            style={{ stroke: strokeColor, transition: "stroke-dashoffset 1s ease" }}
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">

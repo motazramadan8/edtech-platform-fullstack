@@ -15,9 +15,9 @@ const CARD_GRADIENTS = [
   'from-atlantic to-chosen-blue',
   'from-chosen-blue to-astral',
   'from-astral to-atlantic',
-  'from-[#1a3a5c] to-chosen-blue',
-  'from-atlantic to-[#1a4a6c]',
-  'from-[#0d2137] to-astral',
+  'from-cover-1 to-chosen-blue',
+  'from-atlantic to-cover-2',
+  'from-cover-3 to-astral',
 ]
 
 function totalLectureCount(mod: CourseModule): number {
