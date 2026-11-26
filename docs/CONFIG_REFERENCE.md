@@ -1,0 +1,153 @@
+# Configuration Reference
+
+Discovery snapshot of `main@57055a5` (2026-11-26). **Names, defaults and scope only. No values.**
+Part of the multi-client discovery: see [`PLATFORM_DISCOVERY.md`](PLATFORM_DISCOVERY.md) §4.
+
+Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
+"Build" = baked into a JS bundle when the image is built. "Runtime" = read when the process starts.
+
+## 1. Where configuration is read
+
+| Layer | File(s) | Read by | When | Label |
+|---|---|---|---|---|
+| Django settings | `backend/project/settings.py` (python-decouple `config()`) | `django`, `worker` containers | runtime (process start) | V |
+| Django env file (prod) | `backend/.env.prod` (gitignored; template `backend/.env.prod.example`) | `env_file:` in `docker-compose.prod.yml:40-41,69-70` | runtime | V |
+| Django env file (dev) | `backend/.env` (**tracked in Git**, see PLATFORM_DISCOVERY §9) | `docker-compose.yml:28-29`, local `manage.py` | runtime | V |
+| Compose variables | `./.env` next to `docker-compose.prod.yml` (template `.env.prod.example`) | Compose interpolation `${…}` | `docker compose` time | V |
+| Compose-injected backend env | `docker-compose.prod.yml:42-50` (`DB_*`, `REDIS_URL`, `CELERY_BROKER_URL`) | django, worker | runtime | V |
+| Entrypoint env | `docker/backend/entrypoint.sh:8,12` | gunicorn / celery | runtime | V |
+| Frontend build args | `docker-compose.prod.yml:80-82,93-95` → `docker/*/Dockerfile.prod:15-17` | Vite | **build** | V |
+| Brand config | `clients/<slug>/brand.ts` selected by `VITE_CLIENT` (`frontend/vite.config.ts:8-10`, `dashboard/vite.config.ts:8-10`) | Vite + app code via `@client/brand` | **build** | V |
+| Lookup data | DB tables in `settings_app` (editable in the dashboard *Settings* page) | API | runtime (DB) | V |
+| Role definitions | `backend/accounts/roles.py:19+` applied by `setup_roles` / `accounts/apps.py` post-migrate | DB groups | migrate time | V |
+| Host Nginx | `/etc/nginx/sites-available/*` (templates `deploy/nginx/*.conf`) | nginx | reload | V (templates) / U (live files) |
+
+## 2. Backend environment variables (`backend/.env.prod`)
+
+| Name | Default in code | Required in prod? | Read at | Notes | Label |
+|---|---|---|---|---|---|
+| `SECRET_KEY` | `''` → dev key if `DEBUG` or tests | **Yes** (startup fails without it) | `settings.py:22-28` | Also signs media URLs, HLS tokens and JWTs (SimpleJWT default `SIGNING_KEY=SECRET_KEY`). Rotation logs everyone out. Must be unique per client. | V |
+| `DEBUG` | `False` | set `False` | `settings.py:20` | | V |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | **Yes** | `settings.py:30`; `backend/healthcheck.py:30` | Healthcheck uses the **first** entry as `Host`. | V |
+| `DB_ENGINE` | sqlite3 | injected by compose | `settings.py:92` | | V |
+| `DB_NAME` / `DB_USER` / `DB_PASSWORD` / `DB_HOST` / `DB_PORT` | sqlite file / empty | injected by compose from `./.env` | `settings.py:93-97` | | V |
+| `DB_CONN_MAX_AGE` | `60` | optional | `settings.py:98` | No `CONN_HEALTH_CHECKS` (perf finding #7). | V |
+| `REDIS_URL` | `''` (LocMem cache) | **Yes** in prod (shared throttles) | `settings.py:105-109` | Injected by compose. | V |
+| `CELERY_BROKER_URL` | `= REDIS_URL` | injected | `settings.py:247-248` | Empty → tasks run eagerly in-process. | V |
+| `LANGUAGE_CODE` | `ar` | optional | `settings.py:118` | Backend messages are Arabic-only (I: no `gettext` usage found in API messages). | V / I |
+| `TIME_ZONE` | `Africa/Cairo` | optional | `settings.py:119` | Also `CELERY_TIMEZONE`. | V |
+| `THROTTLE_LOGIN_IP` | `20/min` | optional | `settings.py:153` | | V |
+| `THROTTLE_LOGIN_FAIL_PHONE_IP` | falls back to `THROTTLE_LOGIN_PHONE`, then `10/hour` | optional | `settings.py:155-156` | failures only (`accounts/throttling.py:19+`) | V |
+| `THROTTLE_LOGIN_PHONE` | `10/hour` | legacy alias | `settings.py:156` | | V |
+| `THROTTLE_LOGIN_FAIL_PHONE` | `50/hour` | optional | `settings.py:157` | | V |
+| `THROTTLE_REGISTER` | `10/hour` | optional | `settings.py:158` | | V |
+| `THROTTLE_TOKEN_REFRESH` | `60/min` | optional | `settings.py:159` | | V |
+| `THROTTLE_PASSWORD_CHANGE` | `10/hour` | optional | `settings.py:160` | | V |
+| `THROTTLE_TRACKING` | `120/min` | optional | `settings.py:161` | | V |
+| `THROTTLE_MEDIA` | `300/min` | optional | `settings.py:162` | | V |
+| `JWT_ACCESS_MINUTES` | `30` | optional | `settings.py:167` | | V |
+| `JWT_REFRESH_DAYS` | `30` | optional | `settings.py:168` | rotation + blacklist on | V |
+| `CORS_ALLOWED_ORIGINS` | `''` | **Yes** (SPAs fail without it when `DEBUG=False`) | `settings.py:178-179` | | V |
+| `CSRF_TRUSTED_ORIGINS` | `''` | **Yes** for `/admin` | `settings.py:180` | | V |
+| `SECURE_SSL_REDIRECT` | `True` (False under tests) | optional | `settings.py:186` | only when `DEBUG=False` | V |
+| `SECURE_HSTS_SECONDS` | `0` | recommended | `settings.py:189` | | V |
+| `SECURE_HSTS_INCLUDE_SUBDOMAINS` | `False` | optional | `settings.py:190` | | V |
+| `NUM_PROXIES` | `1` (`0` if DEBUG) | set per topology | `settings.py:196-197` | Must change if a CDN/ALB is added (AWS). | V |
+| `UPLOAD_MAX_IMAGE_MB` / `UPLOAD_MAX_DOCUMENT_MB` / `UPLOAD_MAX_VIDEO_MB` | `8` / `50` / `2048` | optional | `settings.py:202-206` | Keep Nginx `client_max_body_size` in sync (`deploy/nginx/api.conf:8`). | V |
+| `MEDIA_BACKEND` | `local` | optional | `settings.py:210` | `local` or `s3`. | V |
+| `MEDIA_SIGNED_URL_TTL` | `900` s | optional | `settings.py:211` | | V |
+| `MEDIA_VIDEO_SIGNED_URL_TTL` | `14400` s | optional | `settings.py:212` | also HLS token TTL (`courses/hls.py:127`) | V |
+| `MEDIA_USE_X_ACCEL` | `not DEBUG` | optional | `settings.py:214` | | V |
+| `MEDIA_X_ACCEL_PREFIX` | `/protected-media/` | optional | `settings.py:215` | must match Nginx `internal` location | V |
+| `AWS_PRIVATE_BUCKET` | — | **Yes if `MEDIA_BACKEND=s3`** | `settings.py:218` | | V |
+| `AWS_PUBLIC_BUCKET` | `''` | optional | `settings.py:219` | | V |
+| `AWS_S3_REGION_NAME` | `eu-central-1` | optional | `settings.py:220` | | V |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `None` | only without an IAM role | `settings.py:227-228` | secret | V |
+| `AWS_CLOUDFRONT_DOMAIN` / `AWS_CLOUDFRONT_KEY_ID` / `AWS_CLOUDFRONT_KEY` | `''` | optional | `settings.py:230-232` | key is secret (PEM, `\n`-escaped) | V |
+| `CLIENT_SLUG` | `captain-english` | should be set | `settings.py:254` | exposed by `/api/client-config/` | V |
+| `CLIENT_BRAND_NAME` | `Captain English` | should be set | `settings.py:255` | exposed; no other backend use found | V |
+| `CLIENT_LEGAL_NAME` | Arabic Captain English name | should be set | `settings.py:256` | exposed; no other backend use found | V |
+| `CLIENT_CURRENCY` | `EGP` | optional | `settings.py:257` | exposed only; **frontends hard-code EGP** (see coupling inventory) | V |
+| `CLIENT_PHONE_COUNTRY` | `EG` | optional | `settings.py:258` | drives `core/phone.py:38,55`; non-EG path is generic E.164-ish | V |
+| `CLIENT_SUPPORT_EMAIL` | `''` | optional | `settings.py:259` | **not read anywhere** else | V |
+| `PAYMENT_INSTAPAY` / `PAYMENT_WALLET` / `PAYMENT_INSTRUCTIONS` | `''` | optional (per client) | `settings.py:262-264` → `payments/serializers.py:71` | shown to students on unpaid orders | V |
+| `DEFAULT_FROM_EMAIL` | `''` | — | `settings.py:266` | stored inside `CLIENT`, **not** Django's top-level setting; no email is sent anywhere | V |
+| `FEATURE_PARENT_DASHBOARD` | `True` | optional | `settings.py:268` → `accounts/parent_views.py:35` | backend-enforced; frontend ignores it | V |
+| `FEATURE_BEHAVIOR_TRACKING` | **`True`** | set explicitly | `settings.py:269` → `tracking/views.py:39` | Frontend tracker now starts for every student (`frontend/src/components/TrackerBridge.tsx:21-29`); only the backend flag stops ingestion. | V |
+| `FEATURE_CONTENT_PROTECTION` | `True` | optional | `settings.py:271` → `tracking/protection.py:26` | not in `.env.prod.example`, not in `/api/client-config/` | V |
+| `FEATURE_STUDENT_TRACKS` | `SCHOOL,IG,ADULT` | optional | `settings.py:272` → `core/views.py:18` | **exposed only; not enforced** by registration endpoints and not read by the frontend | V |
+| `LOG_LEVEL` | `INFO` | optional | `settings.py:277` | | V |
+| `SENTRY_DSN` | `''` | optional | `settings.py:295-301` | `sentry-sdk` is **not** in `requirements-prod.txt`, so setting it does nothing (ImportError swallowed). | V |
+| `LOCAL_NATIONALITY_NAME` | `'مصرية'` via `getattr` | not an env var | `settings_app/models.py:22`, migrations 0002/0003 | Not defined in settings.py; would need a code change to set. | V |
+| `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD` | — | for `seed_admin` only | `accounts/management/commands/seed_admin.py:13-14` | secret | V |
+| `GUNICORN_WORKERS` | `3` | recommended (`9` measured best on 4 vCPU) | `docker/backend/entrypoint.sh:8` | | V |
+| `CELERY_CONCURRENCY` | `2` | optional | `docker/backend/entrypoint.sh:12` | | V |
+| `DJANGO_SETTINGS_MODULE` | `project.settings` | — | `manage.py:9`, `wsgi.py`, `asgi.py`, `celery.py` | | V |
+
+Constants that are **not** configurable but differ in practice per client: `DATA_UPLOAD_MAX_MEMORY_SIZE` /
+`FILE_UPLOAD_MAX_MEMORY_SIZE` (`settings.py:200-201`), `PAGE_SIZE=20` (`settings.py:150`), password validators
+(`settings.py:111-116`), `PUBLIC_PREFIXES` (`media_access/storage.py:52-57`), the HLS ladder (`courses/hls.py:31-36`). V
+
+## 3. Compose variables (`./.env`)
+
+| Name | Default | Required | Used at | Label |
+|---|---|---|---|---|
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | none | **Yes** | `docker-compose.prod.yml:10-12,44-46`; `deploy/backup.sh:7`, `deploy/restore.sh:6` (sourced) | V |
+| `PUBLIC_API_URL` | none | **Yes** | build arg `VITE_API_URL` (`docker-compose.prod.yml:81,94`) | V |
+| `CLIENT_SLUG` | `captain-english` | should be set | build arg `VITE_CLIENT` (`docker-compose.prod.yml:82,95`) | V |
+| `BACKUP_DIR`, `KEEP_DAYS`, `OFFSITE_CMD` | `/var/backups/lms`, `14`, empty | optional | `deploy/backup.sh:9-10,21` (shell env, not `.env`) | V |
+
+Known gotcha (from the deploy guide `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1): Compose interpolates `$` inside
+`env_file` values, so a `SECRET_KEY` containing `$` is silently truncated unless escaped as `$$`. V (documented) / U (current prod state).
+
+## 4. Frontend build-time variables
+
+| Name | Default | App | Read at | Label |
+|---|---|---|---|---|
+| `VITE_API_URL` | `http://127.0.0.1:8000` fallback in several files | frontend + dashboard | e.g. `frontend/src/lib/format.ts:3`, `frontend/src/components/TrackerBridge.tsx:24`, `frontend/src/services/baseApi.ts` | V |
+| `VITE_CLIENT` | `captain-english` | frontend + dashboard (vite config, not app code) | `frontend/vite.config.ts:8`, `dashboard/vite.config.ts:8` | V |
+| `CHOKIDAR_USEPOLLING` | unset | dev only | vite configs | V |
+| `import.meta.env.PROD` | Vite built-in | frontend | `frontend/src/components/DevtoolsGuard.tsx:19` | V |
+
+Committed dev env files: `frontend/.env.local` and `dashboard/.env.local` exist locally but are **not** tracked (V).
+
+## 5. Brand config (`clients/<slug>/brand.ts`, typed by `clients/brand.types.ts`)
+
+Public, bundled into JS. Field → actually consumed?
+
+| Field | Consumed by | Label |
+|---|---|---|
+| `slug` | not read by app code | V |
+| `name.primary/accent` | `frontend/src/constants/siteConfig.ts:13`, auth logo, sidebars, template landing | V |
+| `legalName`, `legalNameEn` | `siteConfig.ts:10-12` → legal pages, footer of template | V |
+| `contact.phone/email/address/addressEn` | `siteConfig.ts:14-18` | V |
+| `contact.whatsapp`, `social.*`, `supportUrl` | **not read** (landing `Footer.tsx:5+` has its own hard-coded `href: "#"` links) | V |
+| `meta.title/description/adminTitle/lang` | `clients/vite-brand-plugin.ts:15-25` (index.html) | V |
+| `meta.dir` | template landing only; app uses i18n direction | V / I |
+| `assets.*` | favicon via plugin; `logo`/`iconmark` in auth/sidebars | V |
+| `colors.*` | plugin injects CSS vars (`vite-brand-plugin.ts:23-25`) | V |
+| `fonts.*` | **not read**; fonts are hard-coded in `frontend/index.html:10` and `dashboard/index.html:10` | V |
+| `currency.*` | **not read**; currency comes from i18n key `common.egp` and hard-coded `EGP` in dashboard | V |
+| `features.parentDashboard`, `features.cart`, `features.landingNewYearPromo` | **not read** | V |
+| `features.blockDevtools` | `frontend/src/components/DevtoolsGuard.tsx:19` | V |
+| `features.contentProtection` | `frontend/src/components/ContentProtectionGuard.tsx:34` | V |
+| `copy.teamName`, `copy.rightsYear` | orders/checkout pages, template landing | V |
+
+## 6. Runtime client config endpoint
+
+`GET /api/client-config/` (`backend/core/views.py:7-20`, public, also the container healthcheck target):
+returns `slug, brand_name, legal_name, currency, phone_country, features.{parent_dashboard, behavior_tracking, student_tracks}`.
+**Neither SPA calls it** (no reference to `client-config` in `frontend/src` or `dashboard/src`). V
+
+## 7. Secrets inventory (names only)
+
+| Secret | Where it lives | Per-client? | Label |
+|---|---|---|---|
+| `SECRET_KEY` | `backend/.env.prod` | must be | V |
+| `DB_PASSWORD` | `./.env` (and inside the Postgres volume) | must be | V |
+| `AWS_SECRET_ACCESS_KEY`, `AWS_CLOUDFRONT_KEY` | `backend/.env.prod` (only if S3) | must be | V |
+| `SEED_ADMIN_PASSWORD` | shell env at seed time | must be | V |
+| HLS AES-128 keys | **database** column `courses_lecture.hls_key` (`backend/courses/models.py:180`), plaintext hex | per lecture | V |
+| JWT signing | derived from `SECRET_KEY` (no separate `SIGNING_KEY` in `SIMPLE_JWT`, `settings.py:166-175`) | — | V |
+| `SENTRY_DSN` | `backend/.env.prod` | optional | V |
+| GitHub deploy credential | none on the server today (per deploy guide §3.3) | per server | V (doc) / U (live) |
