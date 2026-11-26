@@ -45,11 +45,14 @@ GitHub note: the old repo `motazramadan8/edtech-platform-fullstack` was renamed 
 before this repo was created under that name. The local `mahmoud-elsaeed-fullstack` folder's `origin` was repointed to
 `https://github.com/motazramadan8/mahmoud-elsaeed-fullstack.git` first, so it cannot push here by mistake.
 
-### Production vs `main`: 10 commits NOT deployed yet
+### Production status (updated 2026-11-26)
 
-Captain English production currently runs **`df667fd`** (Merge branch 'feat/i18n-video-protection' into main).
-`main` here starts at **`57055a5`**, which is **10 commits ahead** of production. These were finished but never pushed
-to the old GitHub repo:
+At import time this file assumed production ran **`df667fd`** and that the 10 commits below were not deployed.
+That was out of date: they were deployed from the old repo on **2026-11-25** (server at `57055a5`, backup
+`predeploy-20261125-175250`), and their migrations are applied. On **2026-11-26** the server moved to this repo and
+now runs **`7f52ca2`** (see the deploy log in `docs/TESTING_AND_DEPLOYMENT_GUIDE.md`).
+
+The 10 commits that were only local at import time (never pushed to the old GitHub repo):
 
 ```
 57055a5 Merge branch 'feat/academics-protection-payments' into main
@@ -64,7 +67,7 @@ f412760 feat(protection): server-side lecture progress and content protection
 988a655 fix(auth): accept every common phone number format at login
 ```
 
-Migrations the next Captain English deploy will run (`git diff --name-status df667fd 57055a5 -- 'backend/*/migrations/*.py'`):
+Migrations those commits added (`git diff --name-status df667fd 57055a5 -- 'backend/*/migrations/*.py'`), applied on 2026-11-25:
 
 | App | Migration |
 |---|---|
@@ -79,7 +82,6 @@ Migrations the next Captain English deploy will run (`git diff --name-status df6
 | students | `0007_studentnote_visible_to_family` |
 | tracking | `0002_content_protection` |
 
-Take the usual pre-deploy database backup (see `docs/TESTING_AND_DEPLOYMENT_GUIDE.md`) before that deploy.
 
 ## What was copied from `mahmoud-elsaeed-fullstack`, and what was not
 
@@ -133,20 +135,19 @@ Rules:
   `border-input-border`, …), not colour literals: `node scripts/check-hardcoded-colors.mjs` (a blocking CI job)
   fails on new hex/rgb literals, the Captain-named palette classes and non-status Tailwind hues.
 
-## Handing over Captain English to the new repo
+## Handing over Captain English to the new repo (done 2026-11-26)
 
-The Captain English server (VPS Awad) **still deploys from the old repo** (`captain-english-fullstack`) until its
-next deploy. The one change needed then, on the server, in the project folder, before the usual
-`git fetch origin main && git merge --ff-only origin/main`:
+The Captain English server (VPS Awad, `/opt/captain-english`) now deploys from this repo: its `origin` is
+`https://github.com/motazramadan8/edtech-platform-fullstack.git` (no token in the URL) and it runs `7f52ca2`.
+The server still has **no GitHub credential**, so code is shipped as a git bundle (runbook §4 step 2b):
 
 ```bash
-git remote set-url origin <this repo's URL>   # https with token, or git@github.com:motazramadan8/edtech-platform-fullstack.git
-git remote -v                                 # verify
+git bundle create main.bundle <server-commit>..main && scp main.bundle root@<server>:/root/
+# on the server:
+git fetch /root/main.bundle refs/heads/main && git merge --ff-only FETCH_HEAD && rm /root/main.bundle
 ```
 
-If the server uses an SSH deploy key, add a deploy key to `edtech-platform-fullstack` too (deploy keys are per repo).
-The merge is a plain fast-forward: this repo's `main` contains production's `df667fd` in its history.
-`CLIENT_SLUG=captain-english` (or unset) keeps the same build. Expect the 10 commits and migrations listed above.
+To pull directly instead, add a read-only deploy key to `edtech-platform-fullstack` and switch `origin` to the SSH URL.
 
 ## Checklist for the owner
 
@@ -156,8 +157,7 @@ The merge is a plain fast-forward: this repo's `main` contains production's `df6
 - [x] Student-app theming for every client, header avatar fallback, El-Saeed landing scroll (PR #3).
 - [ ] Keep the local folders `EDTECH/captain-english-fullstack` and `EDTECH/mahmoud-elsaeed-fullstack` as backups
       (`captain-english-fullstack` also holds the unpushed `loadtest/capacity` branch and an untracked `loadtests/` folder).
-- [ ] On the next Captain English deploy: back up, point the server's `origin` to this repo (above), deploy.
-      (Archived repos stay readable, so the old remote keeps working until then.)
+- [x] Captain English server moved to this repo and deployed `7f52ca2` (2026-11-26).
 
 ## Known gaps before El-Saeed's first deploy
 
