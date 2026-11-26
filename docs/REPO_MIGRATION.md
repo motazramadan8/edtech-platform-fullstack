@@ -1,0 +1,185 @@
+# Repository migration: `edtech-platform-fullstack`
+
+Date: 2026-11-26. This repo is the single source of truth for the multi-teacher LMS.
+The two old repos (`captain-english-fullstack`, `mahmoud-elsaeed-fullstack`) are read-only archives from now on.
+
+## Repository model
+
+- **Clients are folders, never branches.** Each teacher is a folder under `clients/<slug>/`.
+- **`main`** = the platform core (backend, frontend, dashboard, deploy, docker) **plus every client folder**.
+- **Every teacher deploys from the same `main`.** Only two things differ per server:
+  - the build-time client selection: `VITE_CLIENT` (set on the server as `CLIENT_SLUG` in `.env`, which
+    `docker-compose.prod.yml` passes to the frontend and dashboard images; the default is `captain-english`);
+  - that server's own `.env`.
+- **Branches are short-lived and for review only** (`client/<slug>`, `feat/...`, `fix/...`): merge into `main`, then delete.
+  A fix on `main` reaches every teacher on their next deploy.
+- Never create long-lived per-client branches, never fork the core per client.
+
+```
+clients/
+  _template/          neutral starter for future teachers
+  captain-english/    teacher #1 (Mohamed Awad)
+  mahmoud-elsaeed/    teacher #2 (Mahmoud El-Saeed)
+  brand.types.ts      shared BrandConfig type
+  vite-brand-plugin.ts
+```
+
+| Teacher | Client folder | Build value (`CLIENT_SLUG` / `VITE_CLIENT`) | Server |
+|---|---|---|---|
+| Mohamed Awad (Captain English) | `clients/captain-english/` | `captain-english` | VPS Awad |
+| Mahmoud El-Saeed | `clients/mahmoud-elsaeed/` | `mahmoud-elsaeed` | not deployed yet |
+
+## Source repos and the exact commits imported
+
+| Source | What | Commit |
+|---|---|---|
+| `captain-english-fullstack` | `main`, with full history (61 commits, 645 files) | `57055a5` Merge branch 'feat/academics-protection-payments' into main |
+| `captain-english-fullstack` | tag `remediation-v1` | `b64b667` |
+| `captain-english-fullstack` | branch `discovery/multi-client` (docs only, not merged) | `385df9c` |
+| `mahmoud-elsaeed-fullstack` | client folder + public assets only (copied, not merged) | `b2381cb` Merge branch 'feat/frontend-mahmoud-elsaeed' |
+
+Not imported: `captain-english-fullstack` branch `loadtest/capacity` (stays in the old repo only) and the other
+local-only branches there.
+
+GitHub note: the old repo `motazramadan8/edtech-platform-fullstack` was renamed to `mahmoud-elsaeed-fullstack`
+before this repo was created under that name. The local `mahmoud-elsaeed-fullstack` folder's `origin` was repointed to
+`https://github.com/motazramadan8/mahmoud-elsaeed-fullstack.git` first, so it cannot push here by mistake.
+
+### Production vs `main`: 10 commits NOT deployed yet
+
+Captain English production currently runs **`df667fd`** (Merge branch 'feat/i18n-video-protection' into main).
+`main` here starts at **`57055a5`**, which is **10 commits ahead** of production. These were finished but never pushed
+to the old GitHub repo:
+
+```
+57055a5 Merge branch 'feat/academics-protection-payments' into main
+eb8bd95 feat(dev): seed_demo command for a complete demo academy
+035b724 feat(payments): upload payment proof for staff review
+4bff9ff feat(auth): live countdown while login is locked out
+cfaea36 feat(family): show results, teacher feedback and notes to students and parents
+99572dc feat(settings): manage question topics and note categories
+d95b1aa feat(reports): analytics reports, activity monitoring and staff overview
+f412760 feat(protection): server-side lecture progress and content protection
+7e01abc feat(academics): teacher exam grading and a full student profile
+988a655 fix(auth): accept every common phone number format at login
+```
+
+Migrations the next Captain English deploy will run (`git diff --name-status df667fd 57055a5 -- 'backend/*/migrations/*.py'`):
+
+| App | Migration |
+|---|---|
+| core | `0001_demorecord` |
+| courses | `0009_attempt_teacher_review` |
+| courses | `0010_lectureprogress` |
+| courses | `0011_questiontopic_settings` |
+| payments | `0003_order_payment_proof` |
+| settings_app | `0004_notecategory` |
+| students | `0005_studentnote` |
+| students | `0006_notecategory_fk` |
+| students | `0007_studentnote_visible_to_family` |
+| tracking | `0002_content_protection` |
+
+Take the usual pre-deploy database backup (see `docs/TESTING_AND_DEPLOYMENT_GUIDE.md`) before that deploy.
+
+## What was copied from `mahmoud-elsaeed-fullstack`, and what was not
+
+Copied (from `main` at `b2381cb`; working tree, `main` and `feat/frontend-mahmoud-elsaeed` were verified identical for these paths):
+
+| From | To |
+|---|---|
+| `frontend/clients/mahmoud-elsaeed/` (`Landing.tsx`, `brand.ts`, `landing/`) | `clients/mahmoud-elsaeed/` |
+| `frontend/public/clients/mahmoud-elsaeed/` (`badge.svg`, `favicon.svg`, `iconmark.svg`, `mahmoud.webp`) | `frontend/public/clients/mahmoud-elsaeed/` |
+
+`brand.ts` compiles unchanged against this repo's `brand.types.ts`. The only edit to the copied files is a Google Fonts
+`@import` at the top of `clients/mahmoud-elsaeed/landing/landing.css` (Inter, Source Serif 4, Silkscreen), because this
+repo's brand plugin does not inject `brand.fonts.googleFontsHref` (that swap only existed in the old mahmoud copy and was
+deliberately not ported into the shared plugin).
+
+Deliberately **not** copied:
+- the whole backend (an outdated learning version), including its uncommitted `courses/` app, `settings.py`/`urls.py`
+  edits, `requirements.txt` and `db.sqlite3`;
+- the old copy's core frontend (`frontend/src`), shared client files (`brand.types.ts`, `vite-brand-plugin.ts`,
+  `_template/`, `captain-english/`): this repo's versions are newer;
+- the old plugin's `googleFontsHref` swap (see above);
+- `.env` files, `node_modules`, `dist`, `.vite`, `__pycache__`, `.DS_Store`.
+
+Mahmoud El-Saeed gets the default feature values: content protection and DevTools blocking are **on**
+(`features.contentProtection` / `features.blockDevtools` unset means on). `brand.ts` still has placeholder contact
+details (`TODO(client)`), which must be replaced before launch.
+
+## Client folder rules
+
+Client code lives outside `frontend/`, so it relies on two core mechanisms in `frontend/vite.config.ts`:
+
+1. **`resolve.dedupe`** resolves shared libraries imported by client code from the app's `node_modules`
+   (`react`, `react-dom`, `react-router-dom`, `motion`, `gsap`, `lenis`, `lucide-react`).
+2. **The client Tailwind source plugin** (`clientTailwindSource`) adds `@source "<selected client folder>"` to
+   `src/index.css`, so Tailwind generates the selected client's classes, and only that client's.
+
+Rules:
+- Any library a client landing imports must be declared in `frontend/package.json` `dependencies` **and** listed in
+  `dedupe`. Otherwise the build fails with `failed to resolve import`.
+- Both mechanisms reference folders and libraries only, **never client names**.
+
+## Handing over Captain English to the new repo
+
+The Captain English server (VPS Awad) **still deploys from the old repo** (`captain-english-fullstack`) until its
+next deploy. The one change needed then, on the server, in the project folder, before the usual
+`git fetch origin main && git merge --ff-only origin/main`:
+
+```bash
+git remote set-url origin <this repo's URL>   # https with token, or git@github.com:motazramadan8/edtech-platform-fullstack.git
+git remote -v                                 # verify
+```
+
+If the server uses an SSH deploy key, add a deploy key to `edtech-platform-fullstack` too (deploy keys are per repo).
+The merge is a plain fast-forward: this repo's `main` contains production's `df667fd` in its history.
+`CLIENT_SLUG=captain-english` (or unset) keeps the same build. Expect the 10 commits and migrations listed above.
+
+## Checklist for the owner
+
+- [ ] Review and merge `client/mahmoud-elsaeed` into `main`.
+- [ ] Delete the `client/mahmoud-elsaeed` branch (local and on GitHub).
+- [ ] Decide on `discovery/multi-client` (docs only, not merged): merge or delete.
+- [ ] Archive both old GitHub repos (`captain-english-fullstack`, `mahmoud-elsaeed-fullstack`) as read-only.
+- [ ] Keep the local folders `EDTECH/captain-english-fullstack` and `EDTECH/mahmoud-elsaeed-fullstack` as backups
+      (`captain-english-fullstack` also holds the unpushed `loadtest/capacity` branch and an untracked `loadtests/` folder).
+- [ ] On the next Captain English deploy: back up, point the server's `origin` to this repo (above), deploy.
+
+## Known gaps before El-Saeed's first deploy
+
+- The dashboard has no `/clients/mahmoud-elsaeed/favicon.svg` (`dashboard/public/` only has the Captain English
+  favicon), so the El-Saeed dashboard build points to a missing favicon.
+- The dashboard has no client Tailwind source; add the same plugin if a client ever ships dashboard components.
+- `frontend/public/` ships in every client's build, so assets leak between clients (El-Saeed's files are in the
+  Captain English build and vice versa).
+- `clients/_template` still carries Captain English branding (the CI "Template build contains no Captain English
+  branding" step fails; it is `continue-on-error`).
+- `clients/mahmoud-elsaeed/brand.ts` has placeholder contact details (`TODO(client)`).
+
+## CI soft failures (pre-existing)
+
+Seen on the first CI run of this repo (run `45785557342`, all three jobs green). Listed only, not fixed:
+- Lint (non-blocking): frontend 43 problems (40 errors, 3 warnings); dashboard 11 problems (9 errors, 2 warnings).
+- Dependency audit (non-blocking): backend `pip-audit` reports 136 known vulnerabilities in 8 packages; frontend and
+  dashboard `npm audit --audit-level=high` fail.
+- Template branding check (non-blocking): fails in frontend and dashboard (see Known gaps).
+
+## Handling teacher-specific requests
+
+Always choose the **lowest** level that satisfies the request:
+
+| Level | Request type | Where it goes |
+|---|---|---|
+| 1 | Branding / identity (landing, colors, logo, texts) | `clients/<slug>/` |
+| 2 | A value the teacher changes himself | DB setting, editable from the dashboard |
+| 3 | Turn an existing feature on/off | feature flag in the client's config |
+| 4 | A new feature | built in core, behind a flag that is **OFF by default** |
+| 5 | Truly unique to one teacher | extension: frontend in `clients/<slug>/`, backend as a Django app in `extensions/<slug>/` enabled only on that teacher's server. It plugs into core through generic hooks (signals / events / a router extension point), never by editing core for that teacher |
+
+**Golden rule: core code never knows client names. No `if client == ...` anywhere in shared code.**
+
+The default choice for a "special" request is **level 4**, because most of them get requested again by another teacher.
+
+Note: the feature-flag system (beyond the current `brand.features`) and the extension point do not exist yet. They are
+the next planned task, not part of this migration.
