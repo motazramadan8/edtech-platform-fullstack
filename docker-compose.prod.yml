@@ -49,6 +49,9 @@ services:
     volumes:
       - ./backend/staticfiles:/app/staticfiles
       - ./backend/media:/app/media
+      # Runtime client config (flags + non-secret settings, docs/FEATURE_FLAGS.md). Must exist before `up`:
+      # a missing source becomes an empty directory and Django refuses to start (CLIENT_CONFIG_PATH is not a file).
+      - ${CLIENT_CONFIG_FILE:-./client-config.json}:/run/edtech/client-config.json:ro
     env_file:
       - ./backend/.env.prod
     environment: &backend_env
@@ -60,6 +63,7 @@ services:
       DB_PORT: 5432
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
+      CLIENT_CONFIG_PATH: /run/edtech/client-config.json
     healthcheck:
       # Sends Host=<first ALLOWED_HOSTS entry> + X-Forwarded-Proto=https; see backend/healthcheck.py.
       test: ["CMD", "python", "/app/healthcheck.py"]
@@ -79,6 +83,7 @@ services:
     command: ["worker"]
     volumes:
       - ./backend/media:/app/media
+      - ${CLIENT_CONFIG_FILE:-./client-config.json}:/run/edtech/client-config.json:ro
     env_file:
       - ./backend/.env.prod
     environment: *backend_env

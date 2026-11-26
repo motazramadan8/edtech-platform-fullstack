@@ -249,28 +249,45 @@ CELERY_TASK_ALWAYS_EAGER = not CELERY_BROKER_URL or TESTING
 CELERY_TASK_EAGER_PROPAGATES = False
 CELERY_TIMEZONE = TIME_ZONE
 
+# ── Runtime client config: feature flags + non-secret settings (docs/FEATURE_FLAGS.md) ──
+# One JSON file per server (CLIENT_CONFIG_PATH), validated against backend/core/flags.py at startup:
+# an unknown flag or setting is a startup error. Unset path = registry defaults (local dev, tests).
+from core.client_config import ClientConfigError, LEGACY_FLAG_ENV, legacy_env_keys, load as _load_client_config  # noqa: E402
+
+CLIENT_CONFIG_PATH = config('CLIENT_CONFIG_PATH', default='')
+_legacy = legacy_env_keys(lambda k: config(k, default=None))
+if _legacy:
+    raise ImproperlyConfigured(
+        'Feature switches moved to the runtime config file (CLIENT_CONFIG_PATH, docs/FEATURE_FLAGS.md). '
+        'Remove these env keys and set the flags in that file instead: '
+        + ', '.join(f'{k} → flags.{LEGACY_FLAG_ENV[k]}' for k in _legacy))
+try:
+    FLAGS, _file_settings = _load_client_config(CLIENT_CONFIG_PATH)
+except ClientConfigError as exc:
+    raise ImproperlyConfigured(f'Invalid runtime client config: {exc}') from exc
+_payment = _file_settings.get('payment', {})
+
+
+def _setting(file_key, env_key, default=''):
+    """The config file wins; the old CLIENT_* / PAYMENT_* env keys stay as a fallback (removed in a later release)."""
+    return _file_settings[file_key] if file_key in _file_settings else config(env_key, default=default)
+
+
 # ── White-label / client configuration (non-secret) ─────────────────────────
 CLIENT = {
     'SLUG': config('CLIENT_SLUG', default='captain-english'),
-    'BRAND_NAME': config('CLIENT_BRAND_NAME', default='Captain English'),
-    'LEGAL_NAME': config('CLIENT_LEGAL_NAME', default='كابتن إنجلش'),
-    'CURRENCY': config('CLIENT_CURRENCY', default='EGP'),
-    'PHONE_COUNTRY': config('CLIENT_PHONE_COUNTRY', default='EG'),
-    'SUPPORT_EMAIL': config('CLIENT_SUPPORT_EMAIL', default=''),
+    'BRAND_NAME': _setting('brand_name', 'CLIENT_BRAND_NAME', 'Captain English'),
+    'LEGAL_NAME': _setting('legal_name', 'CLIENT_LEGAL_NAME', 'كابتن إنجلش'),
+    'CURRENCY': _setting('currency', 'CLIENT_CURRENCY', 'EGP'),
+    'PHONE_COUNTRY': _setting('phone_country', 'CLIENT_PHONE_COUNTRY', 'EG'),
+    'SUPPORT_EMAIL': _setting('support_email', 'CLIENT_SUPPORT_EMAIL'),
     # Where students send manual payments (shown on unpaid orders next to the proof upload).
     'PAYMENT': {
-        'INSTAPAY': config('PAYMENT_INSTAPAY', default=''),          # e.g. captain@instapay
-        'WALLET': config('PAYMENT_WALLET', default=''),              # e.g. Vodafone Cash 010…
-        'INSTRUCTIONS': config('PAYMENT_INSTRUCTIONS', default=''),  # free text (Arabic/English)
+        'INSTAPAY': _payment.get('instapay', config('PAYMENT_INSTAPAY', default='')),
+        'WALLET': _payment.get('wallet', config('PAYMENT_WALLET', default='')),
+        'INSTRUCTIONS': _payment.get('instructions', config('PAYMENT_INSTRUCTIONS', default='')),
     },
-    'DEFAULT_FROM_EMAIL': config('DEFAULT_FROM_EMAIL', default=''),
-    'FEATURES': {
-        'PARENT_DASHBOARD': config('FEATURE_PARENT_DASHBOARD', default=True, cast=bool),
-        'BEHAVIOR_TRACKING': config('FEATURE_BEHAVIOR_TRACKING', default=True, cast=bool),
-        # Refuse HLS key/playlist requests that don't come from the in-page player (download managers).
-        'CONTENT_PROTECTION': config('FEATURE_CONTENT_PROTECTION', default=True, cast=bool),
-        'STUDENT_TRACKS': config('FEATURE_STUDENT_TRACKS', default='SCHOOL,IG,ADULT', cast=Csv()),
-    },
+    'DEFAULT_FROM_EMAIL': _setting('default_from_email', 'DEFAULT_FROM_EMAIL'),
 }
 
 # ── Logging ─────────────────────────────────────────────────────────────────

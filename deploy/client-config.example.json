@@ -1,0 +1,16 @@
+{
+  "flags": {
+    "content_protection": true,
+    "block_devtools": true,
+    "behavior_tracking": true,
+    "parent_dashboard": true,
+    "cart": true,
+    "landing_new_year_promo": false,
+    "registration_track_school": true,
+    "registration_track_ig": true,
+    "registration_track_adult": true
+  },
+  "settings": {
+    "payment": {"instapay": "", "wallet": "", "instructions": ""}
+  }
+}
