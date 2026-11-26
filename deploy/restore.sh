@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Restore a backup produced by backup.sh. DESTRUCTIVE for the target database — rehearse on staging first.
-# Usage: deploy/restore.sh /var/backups/lms/db-YYYYmmdd-HHMMSS.dump [/var/backups/lms/media-....tar.gz]
+# Usage: deploy/restore.sh /root/backups/nightly-YYYYmmdd-HHMMSS/db.dump [/root/backups/nightly-YYYYmmdd-HHMMSS/media.tgz]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source ./.env
