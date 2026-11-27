@@ -24,6 +24,7 @@ branding and behaviour are unchanged.
 cp -r clients/_template clients/acme-academy
 $EDITOR clients/acme-academy/brand.ts         # slug, names, contact, colours, assets, meta, copy
 # optional: bespoke landing → edit clients/acme-academy/Landing.tsx (template is generic & config-driven)
+# text: client-only strings in clients/acme-academy/i18n/{ar,en}.json (keep both files, `{}` if unused)
 # assets: replace the placeholders in clients/acme-academy/public/student/ (logo.svg, logo-dark.svg,
 #         iconmark.svg, favicon.svg) and public/dashboard/favicon.svg, then keep brand.ts `assets` in sync
 ```
@@ -33,9 +34,19 @@ $EDITOR clients/acme-academy/brand.ts         # slug, names, contact, colours, a
 folder (`clientPublicDir()` in `clients/vite-brand-plugin.ts`), in dev and build, so a build only ever holds that
 client's files, each served from the site root (`public/student/logo.svg` → `/logo.svg`). There is no shared
 `frontend/public/` or `dashboard/public/`. The build fails if a path in `brand.assets` has no file (the dashboard
-needs only `favicon`). CI (blocking, step "Client isolation") builds every client in both apps and runs
-`scripts/check-client-assets.mjs`: a build fails if it contains any file whose content (SHA-256) belongs to
-another client.
+needs only `favicon`).
+
+**Client text.** Strings only one client uses live in `clients/<slug>/i18n/{ar,en}.json` (Captain English: its
+landing's `landing.*`); every client has both files (`{}` if empty). `frontend/src/i18n/resources.ts` merges them
+over the shared `frontend/src/i18n/locales/` at build time (`@client` = the selected client). A client may add
+keys but not replace a shared string (error at startup). Shared strings never name a brand: they take it from
+`brand.ts` (interpolation), and `frontend/src/i18n/locales.test.ts` fails if a shared string contains one.
+
+**CI (blocking, step "Client isolation"):** builds every client in both apps and runs
+`scripts/check-client-isolation.mjs`. A build fails if it contains a file whose content (SHA-256) belongs to
+another client, or another client's name from its `brand.ts` (display name, `legalName`, `legalNameEn`,
+`copy.teamName`; case-insensitive, also as JS `\uXXXX` escapes). The step "Template build contains no Captain
+English branding" (any `captain`/`awaad` in the template build) is blocking too.
 
 Server `.env`: `CLIENT_SLUG=acme-academy`, `PUBLIC_API_URL=https://api.acme.example`.
 `backend/.env.prod`: `CLIENT_*`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`.

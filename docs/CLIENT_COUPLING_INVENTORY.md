@@ -27,10 +27,10 @@ Proposed homes:
 | B3 | Contact email is a **personal Gmail address** | `clients/captain-english/brand.ts:11`, also `clients/_template/brand.ts:8` | brand file, copied into the template | brand; replace with a role address; **remove from template** | V |
 | B4 | Contact phone is a placeholder (`+20 100 000 0000`) | `clients/captain-english/brand.ts:10`, `clients/_template/brand.ts:8` | placeholder in production brand | brand (real value) | V |
 | B5 | Page titles / meta description / admin title | `clients/captain-english/brand.ts:17-19` | brand ✓ (injected by `clients/vite-brand-plugin.ts:15-25`) | brand | V |
-| B6 | `_template` client is a full copy of Captain English (name, legal name, email, titles, colours, teamName) | `clients/_template/brand.ts:6-27` | not neutral | brand (neutral placeholders) | V |
+| B6 | `_template` client is a full copy of Captain English (name, legal name, email, titles, colours, teamName) | `clients/_template/brand.ts:6-27` | not neutral | brand (neutral placeholders). **Done (Epic C2):** "Your Brand", example.com, no real numbers; blocking CI | V |
 | B7 | Backend brand defaults | `backend/project/settings.py:254-256` | default = Captain English | env (no client default; require it) | V |
 | B8 | Hard-coded "Captain English" in landing components (alt text, wordmark, copyright "© 2025") | `frontend/src/components/landing/Footer.tsx:72,75,174`, `Navbar.tsx:63`, `CTASection.tsx:99`, `TargetSection.tsx:117`, `NewYearSection.tsx:56,84`, `NewYearModal.tsx:99,118` | shared `src/` | client-landing | V |
-| B9 | Brand name inside translation strings | `frontend/src/i18n/locales/ar.json:249,400,401,408,415`, `en.json` same lines | shared locales | client-i18n overlay, or `{{brand}}` interpolation | V |
+| B9 | Brand name inside translation strings | `frontend/src/i18n/locales/ar.json:249,400,401,408,415`, `en.json` same lines | shared locales | client-i18n overlay, or `{{brand}}` interpolation **Done (Epic C2):** `landing.*` moved to `clients/captain-english/i18n/`; shared strings name no brand (test + CI name check) | V |
 | B10 | Dashboard design-system comments/tokens "Captain Blue", "Courage Gold" | `dashboard/src/index.css:4-23` | shared | core (rename to role tokens) | V |
 | B11 | Dashboard "Captain icon" SVG and logo placeholder | `dashboard/src/components/layout/Sidebar.tsx:51-60`, `dashboard/src/pages/auth/LoginPage.tsx:104` | inline brand art | brand `assets.iconmark` | V |
 | B12 | `teamName`, `rightsYear` | `clients/captain-english/brand.ts:33` | brand ✓ | brand (`rightsYear` → computed) | V |

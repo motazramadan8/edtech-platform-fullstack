@@ -279,7 +279,8 @@ cp -r clients/_template clients/<slug>
    - `assets` و `colors` و `colors.theme` و `fonts`؛
    - `features` و `copy`.
 
-   ⚠️ الـ template لسه فيه بيانات Captain (`clients/_template/brand.ts:6-27`)، فلازم تغير كل قيمة.
+   كل قيم الـ template placeholders محايدة ("Your Brand"، `example.com`، أرقام أصفار)، فلازم تغير كل قيمة.
+   النصوص الخاصة بالـ client (زي نصوص الـ landing) تتحط في `clients/<slug>/i18n/{ar,en}.json`، مش في `frontend/src/i18n/locales/`.
 2. الـ landing: إما تسيب `Landing.tsx` بتاع الـ template (generic)، أو تعمل landing خاص جوا `clients/<slug>/`.
 3. الأصول (logo و favicon و صور):
    - بدّل الـ placeholders اللي في `clients/<slug>/public/student/` (الـ app) و `clients/<slug>/public/dashboard/favicon.svg` (الـ dashboard)؛
@@ -463,7 +464,6 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | بيانات تواصل محمود placeholder (`clients/mahmoud-elsaeed/brand.ts:8-9`) | رقم وإيميل وهميين في الموقع | محمود | S |
 | مفيش سيرفر لمحمود | مش live | محمود | M |
 | الـ staff dashboard مش بيتبع الـ theme (§2.4) | dashboard محمود بألوان Captain | محمود (شكل) | L |
-| `_template` فيه بيانات Captain (`clients/_template/brand.ts:6-27`) | أي client جديد بيبدأ ببيانات Captain؛ الـ CI check بتاعه بيفشل وهو `continue-on-error` (`.github/workflows/ci.yml:88-90`) | أي client جديد | S |
 | مفيش branch protection (plan مجاني) | ممكن merge والـ CI أحمر | الكل | S (upgrade للـ plan) |
 | flags متعرفة ومش مستخدمة (`cart`، `parentDashboard`، `landingNewYearPromo`، `STUDENT_TRACKS`، العملة) | المعلم يطلب يقفل feature ومنقدرش من غير كود | أي client عايز يقفل feature | M |
 | مفيش نظام flags موحد ولا extension point (`docs/REPO_MIGRATION.md:220`) | مستوى 4 و 5 من السلّم مش متاحين | أي طلب خاص | L |

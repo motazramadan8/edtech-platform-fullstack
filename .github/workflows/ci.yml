@@ -95,7 +95,7 @@ jobs:
       - run: npm test
       - run: npx tsc -p tsconfig.app.json --noEmit
       - run: npm run build
-      - name: Client isolation (every client's build holds no other client's files)
+      - name: Client isolation (every client's build holds no other client's files or names)
         run: |
           set -eu
           variant=$([ "${{ matrix.app }}" = frontend ] && echo student || echo dashboard)
@@ -106,12 +106,10 @@ jobs:
               || { cat "$RUNNER_TEMP/client-$c.log"; exit 1; }
             args="$args $c=$RUNNER_TEMP/client-$c"
           done
-          node ../scripts/check-client-assets.mjs "$variant" $args
+          node --experimental-strip-types ../scripts/check-client-isolation.mjs "$variant" $args
       - name: Build the neutral template client
         run: VITE_CLIENT=_template npx vite build --outDir "$RUNNER_TEMP/template-build" --emptyOutDir
       - name: Template build contains no Captain English branding
-        # TODO(item 6): remove continue-on-error once clients/_template is neutral.
-        continue-on-error: true
         working-directory: ${{ runner.temp }}/template-build
         run: |
           set -u

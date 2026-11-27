@@ -1,10 +1,10 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import ar from './locales/ar.json'
-import en from './locales/en.json'
+import { mergeLocale, resources, type Tree } from './resources'
+import sharedAr from './locales/ar.json'
+import sharedEn from './locales/en.json'
 
-type Tree = { [k: string]: string | Tree }
 const PLURAL = /_(zero|one|two|few|many|other)$/
 
 function flatten(tree: Tree, prefix = ''): Record<string, string> {
@@ -22,8 +22,9 @@ function sourceFiles(dir: string): string[] {
   })
 }
 
-const AR = flatten(ar as Tree)
-const EN = flatten(en as Tree)
+// What the app actually loads: shared strings + this build's client (vitest uses the default client).
+const AR = flatten(resources.ar.translation)
+const EN = flatten(resources.en.translation)
 
 describe('locales', () => {
   it('Arabic and English define exactly the same keys', () => {
@@ -40,6 +41,17 @@ describe('locales', () => {
       for (const m of src.matchAll(re)) if (!base.has(m[1])) missing.push(`${file.replace(root, 'src')}: ${m[1]}`)
     }
     expect(missing).toEqual([])
+  })
+
+  it('shared strings name no brand (they read it from brand.ts)', () => {
+    const brand = /captain|كابتن|awaad|mahmoud|محمود|السعيد/i
+    const hits = Object.entries({ ...flatten(sharedAr as Tree), ...flatten(sharedEn as Tree) }).filter(([, v]) => brand.test(v))
+    expect(hits).toEqual([])
+  })
+
+  it('a client can add keys but not replace a shared string', () => {
+    expect(mergeLocale({ a: { b: 'x' } }, { a: { c: 'y' }, d: 'z' })).toEqual({ a: { b: 'x', c: 'y' }, d: 'z' })
+    expect(() => mergeLocale({ a: { b: 'x' } }, { a: { b: 'y' } })).toThrow('"a.b" is already a shared string')
   })
 
   it('interpolation placeholders match between languages', () => {
