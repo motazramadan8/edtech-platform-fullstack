@@ -3,14 +3,16 @@ import type { BrandConfig } from "../brand.types";
 /** TEMPLATE — copy this folder to clients/<your-slug>/ and edit every value. */
 export const BRAND: BrandConfig = {
   slug: "template",
-  name: { primary: "Captain", accent: "English" },
-  legalName: "كابتن إنجلش",
-  contact: { phone: "+20 100 000 0000", email: "awaad@gmail.com", address: "القاهرة، جمهورية مصر العربية" },
+  // Every value below is a placeholder: no real names, numbers or addresses.
+  name: { primary: "Your", accent: "Brand" },
+  legalName: "اسم الجهة",
+  legalNameEn: "Your Brand Ltd.",
+  contact: { phone: "+00 000 000 0000", email: "hello@example.com", address: "العنوان، المدينة", addressEn: "Street, City" },
   social: {},
   meta: {
-    title: "Captain English - منصة تعليم اللغة الإنجليزية للثانوية العامة",
-    description: "منصة Captain English لتعليم اللغة الإنجليزية لطلاب الثانوية العامة في مصر",
-    adminTitle: "Captain English — Admin",
+    title: "Your Brand — منصة تعليمية",
+    description: "Your Brand: منصة تعليمية أونلاين",
+    adminTitle: "Your Brand — Admin",
     lang: "ar",
     dir: "rtl",
   },
@@ -24,5 +26,5 @@ export const BRAND: BrandConfig = {
     display: '"Noto Naskh Arabic", "Noto Sans Arabic", serif',
   },
   currency: { code: "EGP", symbolAr: "جنيه" },
-  copy: { teamName: "Captain English", rightsYear: 2026 },
+  copy: { teamName: "Your Brand", rightsYear: 2026 },
 };
