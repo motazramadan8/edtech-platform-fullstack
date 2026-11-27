@@ -53,7 +53,7 @@ This is a fullstack monorepo with a separate React frontend and Django backend �
 - **Pagination:** 20 items/page (custom paginator in `project/pagination.py`).
 - **Localization:** `LANGUAGE_CODE = 'ar'`, `TIME_ZONE = 'Africa/Cairo'`.
 - **Database:** SQLite (`db.sqlite3`) in development. Media uploads go to `/media/`.
-- **Environment:** Uses `python-decouple`. Expects a `.env` file with `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`.
+- **Environment:** Uses `python-decouple`. Expects `backend/.env` (gitignored): create it with `cp backend/.env.example backend/.env`. `docker compose up` (dev) also needs it.
 
 ### Auth Flow
 1. User registers → POST `/api/auth/` → account created with `is_active=False` (pending approval)

@@ -12,7 +12,7 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 |---|---|---|---|---|
 | Django settings | `backend/project/settings.py` (python-decouple `config()`) | `django`, `worker` containers | runtime (process start) | V |
 | Django env file (prod) | `backend/.env.prod` (gitignored; template `backend/.env.prod.example`) | `env_file:` in `docker-compose.prod.yml:40-41,69-70` | runtime | V |
-| Django env file (dev) | `backend/.env` (**tracked in Git**, see PLATFORM_DISCOVERY §9) | `docker-compose.yml:28-29`, local `manage.py` | runtime | V |
+| Django env file (dev) | `backend/.env` (gitignored; create it with `cp backend/.env.example backend/.env`) | `docker-compose.yml:28-29`, local `manage.py` | runtime | V |
 | Compose variables | `./.env` next to `docker-compose.prod.yml` (template `.env.prod.example`) | Compose interpolation `${…}` | `docker compose` time | V |
 | Compose-injected backend env | `docker-compose.prod.yml:42-50` (`DB_*`, `REDIS_URL`, `CELERY_BROKER_URL`) | django, worker | runtime | V |
 | Entrypoint env | `docker/backend/entrypoint.sh:8,12` | gunicorn / celery | runtime | V |
