@@ -1,7 +1,7 @@
 """Feature-flag registry: the single list of every flag the platform knows.
 
-Pure Python (no Django imports), so settings.py, the CI check (scripts/check-flags.py) and the frontend type
-generator (scripts/gen-flags.py) can all import it.
+Pure Python (no Django imports), so settings.py and scripts/flags.py can import it: `scripts/flags.py gen`
+writes the frontend types, `scripts/flags.py check` is the CI check.
 
 Rules (docs/FEATURE_FLAGS.md):
 - A flag is named here before any code reads it. Unknown names are an error everywhere: in the runtime config

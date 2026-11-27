@@ -128,3 +128,5 @@ comment `flag-check: ignore`.
    values in the table. For Captain English that is every flag `true`.
 2. Remove the `FEATURE_*` lines from `backend/.env.prod`; Django refuses to start while one is present.
 3. Deploy as usual, then confirm `GET /api/client-config/` → `flags` shows the expected values.
+
+First rollout on a server whose payment values are not final: put only `flags` in the file, no `settings`, so .env stays the source.
