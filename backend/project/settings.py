@@ -98,6 +98,9 @@ DATABASES = {
         'CONN_MAX_AGE': config('DB_CONN_MAX_AGE', default=60, cast=int),
     }
 }
+if 'postgresql' in DATABASES['default']['ENGINE']:
+    # Give up on an unreachable database after a few seconds instead of hanging (health check, requests).
+    DATABASES['default']['OPTIONS'] = {'connect_timeout': config('DB_CONNECT_TIMEOUT', default=5, cast=int)}
 
 # ── Cache (used by login throttling / lockout) ──────────────────────────────
 # A shared cache (Redis) is required in production so throttles are enforced
@@ -173,6 +176,14 @@ SIMPLE_JWT = {
     'USER_ID_FIELD': 'id',
     'USER_ID_CLAIM': 'user_id',
 }
+
+# ── Health endpoint (core/health.py) ────────────────────────────────────────
+# Version shown in /api/health/ details; set by the deploy (build arg / env). "unknown" until then.
+APP_VERSION = config('APP_VERSION', default='unknown')
+# Optional: callers sending header X-Health-Token with this value get the detailed health response.
+HEALTH_TOKEN = config('HEALTH_TOKEN', default='')
+if HEALTH_TOKEN and len(HEALTH_TOKEN) < 32:
+    raise ImproperlyConfigured('HEALTH_TOKEN must be at least 32 characters (or empty to disable).')
 
 # ── CORS / CSRF ─────────────────────────────────────────────────────────────
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='', cast=Csv())

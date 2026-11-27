@@ -78,6 +78,9 @@ Never commit these files and never paste their values into chat or tickets. Chec
 | `SECURE_HSTS_SECONDS` | `0` until HTTPS is verified on all subdomains, then raise gradually | `check --deploy` warning W004 only |
 | ~~`FEATURE_*`~~ | **remove**: feature switches live in the runtime config file (`client-config.json`, `docs/FEATURE_FLAGS.md`). Django refuses to start while one is set. | startup error |
 | `CLIENT_SLUG` / `CLIENT_*` | `captain-english` (see `.env.prod.example`) | defaults apply |
+| `APP_VERSION` | optional: the deployed version (shown only in the detailed `/api/health/`; set by the deploy from Epic E on) | `unknown` |
+| `HEALTH_TOKEN` | optional: ≥ 32 random chars; callers sending it as header `X-Health-Token` get the detailed `/api/health/` | details only from inside the container |
+| `DB_CONNECT_TIMEOUT` | optional, seconds (default `5`): give up on an unreachable database | `5` |
 
 `.env` (Compose variables, next to `docker-compose.prod.yml`):
 
@@ -95,7 +98,8 @@ add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www
 
 ### 3.2 Nginx
 
-* `deploy/nginx/rate-limit.conf` → `/etc/nginx/conf.d/lms-rate-limit.conf` (defines zone `lms_api`).
+* `deploy/nginx/rate-limit.conf` → `/etc/nginx/conf.d/lms-rate-limit.conf` (defines zone `lms_api`; its `map` exempts
+  `/api/health/` from the rate limit, so monitoring is never refused because the same IP is busy).
 * The live `/etc/nginx/sites-available/api.awaad-english.com` is **managed by Certbot**: edit it in
   place, don't overwrite it with the template (that drops the TLS block). It must contain, with paths under
   `/opt/captain-english` (the templates say `/opt/lms`):
@@ -180,12 +184,16 @@ c "bad login 401"       -X POST -H 'Content-Type: application/json' -d '{"phone_
 c "admin 200"           https://api.awaad-english.com/admin/login/
 c "admin css 200"       https://api.awaad-english.com/static/admin/css/base.css
 c "private media 404"   https://api.awaad-english.com/media/student_docs/national_ids/x.jpg
+c "health 200"          https://api.awaad-english.com/api/health/                       # body must be exactly {"status":"ok"}
+curl -s https://api.awaad-english.com/api/health/; echo
 curl -s -D - -o /dev/null -X OPTIONS -H 'Origin: https://awaad-english.com' -H 'Access-Control-Request-Method: POST' \
   https://api.awaad-english.com/api/auth/login/ | grep -i access-control-allow-origin   # must echo the origin
 ```
 
 On the server: `docker compose -f docker-compose.prod.yml ps` shows `django` **(healthy)**, `pgdb`/`redis`
-healthy and `worker` up. `docker compose … logs django | grep -c DisallowedHost` stays at 0.
+healthy and `worker` up. Detailed health (database, Redis, pending migrations, version), from inside the container:
+`docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show` (on 503 it prints the
+failing details to stderr; the same text is in `docker inspect --format '{{json .State.Health}}' <container>`). `docker compose … logs django | grep -c DisallowedHost` stays at 0.
 Then manually: staff login and dashboard, student login, open a lecture and a document, submit a quiz, parent login.
 
 **One-off steps per release**: read the release notes. Example: the remediation release (approval
@@ -217,6 +225,25 @@ docker compose -f docker-compose.prod.yml up -d --build    # the previous releas
 * Media is never deleted by a deploy. Restore `media.tgz` only if files were damaged (`deploy/restore.sh`).
 * Afterwards: `git checkout main` again before the next deploy.
 
+### Health endpoint: `GET /api/health/`
+
+`core/health.py`. Checks the database (`SELECT 1`), Redis (`PING`) and that no migration is pending. Read-only, no
+auth, no DRF throttles, no tracking; each check is bounded (DB connect `DB_CONNECT_TIMEOUT`, statements 2 s, Redis
+1 s), so even a dead dependency answers within ~6 s. About 8 ms when everything is up.
+
+* Public: `{"status": "ok"}` (200) or `{"status": "error"}` (503). Nothing else, not even which check failed.
+* Detailed (`status`, `version`, `checks` with each result and timing, pending migration names) only for:
+  * a request from **inside the container** (`REMOTE_ADDR` loopback and no `X-Forwarded-For`/`X-Real-IP`): the Docker
+    healthcheck and `docker compose exec django …`;
+  * a request with header `X-Health-Token: <HEALTH_TOKEN>` (constant-time compare; a wrong token gets the public
+    answer and logs `health_token_rejected`). Send it over HTTPS only.
+  * **Not** "the Docker network": the host Nginx reaches gunicorn through the published port, so every public request
+    arrives from the Docker gateway (`172.x`). Trusting Docker addresses would show details to everyone.
+* The container healthcheck (`backend/healthcheck.py`) calls it, so `django` turns **unhealthy** when the database or
+  Redis is down or a migration is pending (it used to check only that Django answered). Nothing waits on `django`
+  being healthy, so this only changes what `docker compose ps` reports.
+* Monitoring: poll the public URL; alert on anything but 200.
+
 ### Deploy log
 
 | Date | Commit | Backup | Notes |
@@ -233,6 +260,7 @@ docker compose -f docker-compose.prod.yml up -d --build    # the previous releas
 
 * Logs: `docker compose logs -f django worker` — `security` logger lines (`event=login_failed …`).
 * Error tracking: set `SENTRY_DSN` and add `sentry-sdk` to `requirements-prod.txt`.
-* Health: the `django` container runs `backend/healthcheck.py` (GET `/api/client-config/` with `Host` = first
-  `ALLOWED_HOSTS` entry and `X-Forwarded-Proto: https`). Add external uptime monitoring of the three domains.
+* Health: the `django` container runs `backend/healthcheck.py` (GET `/api/health/` with `Host` = first
+  `ALLOWED_HOSTS` entry and `X-Forwarded-Proto: https`; see "Health endpoint" in §5). Add external uptime monitoring of
+  the three domains, with `https://api.<domain>/api/health/` (expects 200) for the API.
 * Redis is required in production for shared throttles and the Celery broker.

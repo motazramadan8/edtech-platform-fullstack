@@ -75,6 +75,9 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `CLIENT_CONFIG_PATH` | `''` (no file = registry defaults) | set by `docker-compose.prod.yml` | `settings.py` → `core/client_config.py` | runtime config file: feature flags + non-secret settings, validated at startup. Replaces the old `FEATURE_*` keys, which are now a startup error. See `docs/FEATURE_FLAGS.md`. | V |
 | `LOG_LEVEL` | `INFO` | optional | `settings.py:277` | | V |
 | `SENTRY_DSN` | `''` | optional | `settings.py:295-301` | `sentry-sdk` is **not** in `requirements-prod.txt`, so setting it does nothing (ImportError swallowed). | V |
+| `APP_VERSION` | `unknown` | optional | `settings.py` (Health endpoint) | Shown only in the detailed `/api/health/`; set by the deploy (Epic E). | V |
+| `HEALTH_TOKEN` | `''` | optional, secret | `settings.py` (Health endpoint) | ≥ 32 chars or startup error. Header `X-Health-Token` → detailed `/api/health/`. | V |
+| `DB_CONNECT_TIMEOUT` | `5` | optional | `settings.py` (`DATABASES` OPTIONS, PostgreSQL only) | Seconds before an unreachable DB fails (health check and requests). | V |
 | `LOCAL_NATIONALITY_NAME` | `'مصرية'` via `getattr` | not an env var | `settings_app/models.py:22`, migrations 0002/0003 | Not defined in settings.py; would need a code change to set. | V |
 | `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD` | — | for `seed_admin` only | `accounts/management/commands/seed_admin.py:13-14` | secret | V |
 | `GUNICORN_WORKERS` | `3` | recommended (`9` measured best on 4 vCPU) | `docker/backend/entrypoint.sh:8` | | V |
@@ -145,4 +148,5 @@ returns `slug, brand_name, legal_name, currency, phone_country, features.{parent
 | HLS AES-128 keys | **database** column `courses_lecture.hls_key` (`backend/courses/models.py:180`), plaintext hex | per lecture | V |
 | JWT signing | derived from `SECRET_KEY` (no separate `SIGNING_KEY` in `SIMPLE_JWT`, `settings.py:166-175`) | — | V |
 | `SENTRY_DSN` | `backend/.env.prod` | optional | V |
+| `HEALTH_TOKEN` | `backend/.env.prod` | optional (only for detailed `/api/health/` from outside) | V |
 | GitHub deploy credential | none on the server today (per deploy guide §3.3) | per server | V (doc) / U (live) |

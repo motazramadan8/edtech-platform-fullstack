@@ -2,6 +2,8 @@ from django.conf import settings
 from django.contrib import admin
 from django.urls import path, include, re_path
 
+from core import views as core_views
+
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/auth/', include('accounts.urls')),
@@ -14,6 +16,7 @@ urlpatterns = [
     path('api/parent/', include('accounts.parent_urls')),
     path('api/media/', include('media_access.urls')),
     path('api/client-config/', include('core.urls')),
+    path('api/health/', core_views.health, name='health'),
 ]
 
 if settings.DEBUG and settings.MEDIA_BACKEND == 'local':
