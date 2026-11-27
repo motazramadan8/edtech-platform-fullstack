@@ -78,6 +78,9 @@ Never commit these files and never paste their values into chat or tickets. Chec
 | `SECURE_HSTS_SECONDS` | `0` until HTTPS is verified on all subdomains, then raise gradually | `check --deploy` warning W004 only |
 | ~~`FEATURE_*`~~ | **remove**: feature switches live in the runtime config file (`client-config.json`, `docs/FEATURE_FLAGS.md`). Django refuses to start while one is set. | startup error |
 | `CLIENT_SLUG` / `CLIENT_*` | `captain-english` (see `.env.prod.example`) | defaults apply |
+| `APP_VERSION` | optional: the deployed version (shown only in the detailed `/api/health/`; set by the deploy from Epic E on) | `unknown` |
+| `HEALTH_TOKEN` | optional: ≥ 32 random chars; callers sending it as header `X-Health-Token` get the detailed `/api/health/` | details only from inside the container |
+| `DB_CONNECT_TIMEOUT` | optional, seconds (default `5`): give up on an unreachable database | `5` |
 
 `.env` (Compose variables, next to `docker-compose.prod.yml`):
 
@@ -95,11 +98,12 @@ add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www
 
 ### 3.2 Nginx
 
-* `deploy/nginx/rate-limit.conf` → `/etc/nginx/conf.d/lms-rate-limit.conf` (defines zone `lms_api`).
+* `deploy/nginx/rate-limit.conf` → `/etc/nginx/conf.d/lms-rate-limit.conf` (defines zone `lms_api_v2`; its `map` exempts
+  `/api/health/` from the rate limit, so monitoring is never refused because the same IP is busy).
 * The live `/etc/nginx/sites-available/api.awaad-english.com` is **managed by Certbot**: edit it in
   place, don't overwrite it with the template (that drops the TLS block). It must contain, with paths under
   `/opt/captain-english` (the templates say `/opt/lms`):
-  * `client_max_body_size 2100M; proxy_read_timeout 300s; limit_req zone=lms_api burst=40 nodelay;`
+  * `client_max_body_size 2100M; proxy_read_timeout 300s; limit_req zone=lms_api_v2 burst=40 nodelay;`
   * `location /static/ { alias /opt/captain-english/backend/staticfiles/; }`
   * public media only: `location ~ ^/media/(courses/thumbnails|courses/modules|courses/lecture_thumbnails|branding)/ { root /opt/captain-english/backend; }`
   * `location /media/ { return 404; }`: student documents and paid files must **never** be served directly
@@ -107,7 +111,11 @@ add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www
     $upstream_http_access_control_allow_origin always; add_header Vary Origin always; }` (X-Accel target; without the CORS
     header hls.js in the student app cannot load video segments, see the 2026-11-26 deploy log)
   * `location / { proxy_pass http://127.0.0.1:8000; … proxy_set_header X-Forwarded-Proto $scheme; }`
-* Always run `nginx -t` before `systemctl reload nginx`.
+* Stage both files before reloading. Copy the new rate-limit file as supplied. For the API site, copy the
+  installed Certbot site to a staging file outside nginx's include paths, apply the API template changes there,
+  review the diff against the installed site, then copy the staged file back to the original site path.
+  For C1/C2/Epic D the executable API-site change is the zone name in the existing `limit_req` directive.
+  Preserve the live TLS blocks, hostnames, media aliases and proxy headers. Use the reload check in §4.
 
 ### 3.3 Server prerequisites
 
@@ -135,8 +143,9 @@ Pre-flight on your machine: CI is green for the commit to deploy, and it is on `
 (`git merge --ff-only` only; no history rewrites).
 
 ```bash
-ssh deploy@<server>      # root login is disabled
-sudo -i
+# Owner opens the approved root shell in tmux. Run each step there and stop on any failure.
+# Use Bash for the examples. Never print env values.
+umask 077
 cd /opt/captain-english
 set -a; . ./.env; set +a
 
@@ -145,7 +154,9 @@ B=/root/backups/predeploy-$(date +%Y%m%d-%H%M%S); mkdir -p "$B"; chmod 700 /root
 docker compose -f docker-compose.prod.yml exec -T pgdb pg_dump -U "$DB_USER" -d "$DB_NAME" --format=custom --no-owner > "$B/db.dump"
 docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < "$B/db.dump" > /dev/null && echo "dump OK"
 tar czf "$B/media.tgz" backend/media
-cp .env backend/.env.prod "$B/"; cp -a /etc/nginx/sites-available "$B/nginx-sites-available"; cp -a /etc/nginx/conf.d "$B/nginx-conf.d"
+cp -a .env backend/.env.prod docker-compose.prod.yml "$B/"
+if [ -e client-config.json ]; then cp -a client-config.json "$B/"; else touch "$B/client-config.absent"; fi
+cp -a /etc/nginx "$B/nginx"
 git rev-parse HEAD > "$B/previous_commit"; echo "$B" > /root/backups/LATEST
 
 # 2a. Code (with a deploy key)
@@ -161,12 +172,71 @@ docker compose -f docker-compose.prod.yml config --quiet   # warnings about unse
 
 # 4. Build while the old containers keep serving, then switch (about 1 minute of downtime).
 docker compose -f docker-compose.prod.yml build
-chown -R 1000:1000 backend/media backend/staticfiles
-docker compose -f docker-compose.prod.yml up -d            # web entrypoint runs migrate + collectstatic
-docker compose -f docker-compose.prod.yml logs django | grep -E "Applying|static files|Listening"
+# Pre-switch gate. Run against the new image and existing DB while old services are still serving.
+# A direct python command bypasses the "web" entrypoint's automatic migrate.
+(
+  set -eu
+  docker compose -f docker-compose.prod.yml run --rm --no-deps -T django python manage.py check --deploy --fail-level ERROR
+  docker compose -f docker-compose.prod.yml run --rm --no-deps -T django python manage.py showmigrations > "$B/showmigrations.txt"
+  if grep -F '[ ]' "$B/showmigrations.txt"; then
+    echo 'STOP: pending migrations. Report the list to the owner before switching.' >&2
+    exit 1
+  else
+    rc=$?
+    [ "$rc" -eq 1 ] || exit "$rc"
+  fi
+)
+```
 
-# 5. Nginx (only if deploy/nginx/* changed): edit per §3.2, then
-nginx -t && systemctl reload nginx
+**Stop if the gate exits nonzero.** Continue only after the deployment checks succeed and the migration list
+has no unchecked entries.
+
+```bash
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml logs django | grep -E "Applying|static files|Listening"
+```
+
+**Host nginx reload check.** After staging and installing both files per §3.2, run the following in Bash.
+The master can reject a configuration asynchronously after the syntax check and reload command both succeed.
+A fresh worker PID proves the master accepted the reload. Inspect the log entries appended since the reload
+alongside the last 20 lines. If the log rotates during the check, inspect both files before proceeding.
+
+```bash
+(
+  set -euo pipefail
+  log=/var/log/nginx/error.log
+  master=$(systemctl show nginx -p MainPID --value)
+  workers() { ps -o pid=,args= --ppid "$master" | awk '/nginx: worker process/ {print $1}' | sort; }
+  workers > "$B/nginx-workers.before"
+  nginx -t
+  inode=$(stat -c %i "$log")
+  offset=$(stat -c %s "$log")
+  systemctl reload nginx
+  for _ in {1..10}; do
+    workers > "$B/nginx-workers.after"
+    [ -n "$(comm -13 "$B/nginx-workers.before" "$B/nginx-workers.after")" ] && break
+    sleep 1
+  done
+  tail -n 20 /var/log/nginx/error.log
+  [ "$(stat -c %i "$log")" = "$inode" ] && [ "$(stat -c %s "$log")" -ge "$offset" ] || exit 1
+  tail -c "+$((offset + 1))" "$log" > "$B/nginx-reload.log"
+  if grep -E '\[(emerg|alert|crit|error)\]' "$B/nginx-reload.log"; then exit 1; fi
+  [ -n "$(comm -13 "$B/nginx-workers.before" "$B/nginx-workers.after")" ]
+)
+```
+
+Stop on any failure. Verify the new behaviour through host nginx once Django reports healthy. Run one bounded
+burst from the same host, using the site's real TLS name. All 64 responses must be HTTP 200. A 429, 503,
+timeout or missing response fails the check. Nginx's default rate-limit rejection is 503.
+
+```bash
+(
+  set -eu
+  seq 64 | xargs -P 16 -I@ curl -sS --max-time 10 --resolve api.awaad-english.com:443:127.0.0.1 \
+    -o /dev/null -w '%{http_code}\n' https://api.awaad-english.com/api/health/ > "$B/health-burst.txt"
+  sort "$B/health-burst.txt" | uniq -c
+  [ "$(grep -cx 200 "$B/health-burst.txt")" -eq 64 ]
+)
 ```
 
 **Post-deploy checks.** Run them from your machine. All of them must pass.
@@ -180,12 +250,16 @@ c "bad login 401"       -X POST -H 'Content-Type: application/json' -d '{"phone_
 c "admin 200"           https://api.awaad-english.com/admin/login/
 c "admin css 200"       https://api.awaad-english.com/static/admin/css/base.css
 c "private media 404"   https://api.awaad-english.com/media/student_docs/national_ids/x.jpg
+c "health 200"          https://api.awaad-english.com/api/health/                       # body must be exactly {"status":"ok"}
+curl -s https://api.awaad-english.com/api/health/; echo
 curl -s -D - -o /dev/null -X OPTIONS -H 'Origin: https://awaad-english.com' -H 'Access-Control-Request-Method: POST' \
   https://api.awaad-english.com/api/auth/login/ | grep -i access-control-allow-origin   # must echo the origin
 ```
 
 On the server: `docker compose -f docker-compose.prod.yml ps` shows `django` **(healthy)**, `pgdb`/`redis`
-healthy and `worker` up. `docker compose … logs django | grep -c DisallowedHost` stays at 0.
+healthy and `worker` up. Detailed health (database, Redis, pending migrations, version), from inside the container:
+`docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show` (on 503 it prints the
+failing details to stderr; the same text is in `docker inspect --format '{{json .State.Health}}' <container>`). `docker compose … logs django | grep -c DisallowedHost` stays at 0.
 Then manually: staff login and dashboard, student login, open a lecture and a document, submit a quiz, parent login.
 
 **One-off steps per release**: read the release notes. Example: the remediation release (approval
@@ -198,24 +272,102 @@ Decide quickly: if a post-deploy check fails and the fix isn't obvious, roll bac
 
 ```bash
 cd /opt/captain-english; B=$(cat /root/backups/LATEST)
-docker compose -f docker-compose.prod.yml stop django worker
-git checkout "$(cat $B/previous_commit)"                     # detached HEAD on the previous release
-cp "$B/.env" .env; cp "$B/.env.prod" backend/.env.prod
-set -a; . ./.env; set +a
-# Database: restore the pre-deploy dump (migrations may have changed the schema).
-docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore -U "$DB_USER" -d "$DB_NAME" --clean --if-exists --no-owner < "$B/db.dump"
-#   (a plain SQL dump, e.g. db.sql.gz, is restored with: dropdb/createdb, then `gunzip -c db.sql.gz | psql`)
-cp -a "$B/nginx-sites-available/." /etc/nginx/sites-available/
-rm -f /etc/nginx/conf.d/lms-rate-limit.conf; cp -a "$B/nginx-conf.d/." /etc/nginx/conf.d/
-nginx -t && systemctl reload nginx
-docker compose -f docker-compose.prod.yml up -d --build    # the previous release's compose file
+# Confirm this is the backup for the failed release before proceeding.
+(
+  set -eu
+  git checkout --detach "$(cat "$B/previous_commit")"
+  cp -a "$B/.env" .env
+  cp -a "$B/.env.prod" backend/.env.prod
+  if [ -f "$B/client-config.json" ]; then
+    cp -a "$B/client-config.json" client-config.json
+  elif [ -f "$B/client-config.absent" ]; then
+    rm -f client-config.json
+  else
+    echo 'STOP: previous client config state is unknown.' >&2
+    exit 1
+  fi
+  docker compose -f docker-compose.prod.yml config --quiet
+  docker compose -f docker-compose.prod.yml up -d --build
+)
 ```
+
+**Host nginx rollback.** If either nginx file was installed, restore the pair from the same predeploy backup
+before the next reload. On Captain both files pre-exist. Verify both backups before copying.
+
+```bash
+(
+  set -eu
+  site=sites-available/api.awaad-english.com
+  limit=conf.d/lms-rate-limit.conf
+  test -f "$B/nginx/$site" && test -f "$B/nginx/$limit" || exit 1
+  cp -a "$B/nginx/$site" "/etc/nginx/$site"
+  cp -a "$B/nginx/$limit" "/etc/nginx/$limit"
+)
+```
+
+Repeat the §4 nginx reload check, including the worker and error-log checks. Verify the previous release's
+behaviour through the public API: for Captain at `77b30ee`, verify `/api/client-config/` returns HTTP 200
+with the previous flags, check the student and dashboard sites and protected media, and confirm container health.
+The Epic D health endpoint is available only on releases that contain it.
+
+**Database recovery is a separate last resort.** Code rollback preserves the current database. Restoring the
+predeploy dump erases all database changes since the backup, including registrations, payments and student
+progress. Stop, report the impact and obtain explicit owner approval for that specific restore before using
+the database recovery procedure.
 
 * If the previous release's compose file used fixed `container_name`s or different services, run
   `docker compose -f docker-compose.prod.yml down` (no `-v`, which keeps the DB volume) before `up`, so two
   Postgres containers never share one volume.
 * Media is never deleted by a deploy. Restore `media.tgz` only if files were damaged (`deploy/restore.sh`).
 * Afterwards: `git checkout main` again before the next deploy.
+
+### Health endpoint: `GET /api/health/`
+
+`core/health.py`. Checks the database (`SELECT 1`), Redis (`PING`) and that no migration is pending. Read-only, no
+auth, no DRF throttles, no tracking; each check is bounded (DB connect `DB_CONNECT_TIMEOUT`, statements 2 s, Redis
+1 s), so even a dead dependency answers within ~6 s. About 8 ms when everything is up.
+
+* Public: `{"status": "ok"}` (200) or `{"status": "error"}` (503). Nothing else, not even which check failed.
+* Detailed (`status`, `version`, `checks` with each result and timing, pending migration names) only for:
+  * a request from **inside the container** (`REMOTE_ADDR` loopback and no `X-Forwarded-For`/`X-Real-IP`): the Docker
+    healthcheck and `docker compose exec django …`;
+  * a request with header `X-Health-Token: <HEALTH_TOKEN>` (constant-time compare; a wrong token gets the public
+    answer and logs `health_token_rejected`). Send it over HTTPS only.
+  * **Not** "the Docker network": the host Nginx reaches gunicorn through the published port, so every public request
+    arrives from the Docker gateway (`172.x`). Trusting Docker addresses would show details to everyone.
+* The container healthcheck (`backend/healthcheck.py`) calls it, so `django` turns **unhealthy** when the database or
+  Redis is down or a migration is pending (it used to check only that Django answered). Nothing waits on `django`
+  being healthy, so this only changes what `docker compose ps` reports.
+* Monitoring: poll the public URL; alert on anything but 200.
+
+### Pending deploy plan — Captain English, C1 + C2 + Epic D
+
+1. **Approval and revision.** After the owner approves the merge, pin the green merge commit on
+   `main`. Obtain separate approval for the production window. Use the owner's tmux root shell.
+   Record the actual server HEAD (last documented: `77b30ee`), working tree, service health,
+   client flags, media count and managed-model row counts. Stop on unexplained differences.
+2. **Backup and transport.** Complete §4 step 1, including the verified DB dump, media archive,
+   both env files, client config, compose file and all of `/etc/nginx`. Check archive readability.
+   Review the base-to-target diff for migration and tracked media changes. Preserve any affected
+   bind-mounted files with checksums. Transfer the base-to-target Git bundle, compare SHA-256 at both
+   ends, then fast-forward to the pinned target and verify HEAD.
+3. **Build and switch.** Keep Captain's existing flags and settings. Run Compose config validation,
+   build with the existing Captain client selection and run both §4 one-off Django pre-switch checks.
+   Stop and report any pending migration or failed check. Record downtime during `up -d`; wait for
+   healthy Django, Postgres and Redis and a ready worker.
+4. **Host nginx.** Copy `deploy/nginx/rate-limit.conf` to `/etc/nginx/conf.d/lms-rate-limit.conf`.
+   Apply `deploy/nginx/api.conf` to a staged copy of the live Certbot site as in §3.2 and install the
+   reviewed copy at `/etc/nginx/sites-available/api.awaad-english.com`. Run the full §4 reload check
+   and health burst. Require fresh workers, a clean reload log, 64 HTTP 200 responses and public JSON
+   containing only `{"status":"ok"}`. Check detailed health from inside Django.
+5. **Acceptance.** Run the §4 external checks. Verify both apps load Captain assets, the nine flags
+   retain their values, all three registration tracks answer, anonymous cart returns 401, and authorized
+   HLS segments return 200 with the correct CORS origin. Check logs and compare media and row counts,
+   accounting for concurrent student activity. Any temporary test write requires owner approval and cleanup.
+6. **Recovery and close.** On failure stop and report. Use §5 to restore the previous code and config,
+   rebuild, restore the two backed-up nginx files, validate the reload and probe the previous release.
+   Preserve the DB. Record revisions, backup path, downtime and outcomes in the deploy log, exit the
+   privileged shell and have the owner close the tmux session.
 
 ### Deploy log
 
@@ -233,6 +385,7 @@ docker compose -f docker-compose.prod.yml up -d --build    # the previous releas
 
 * Logs: `docker compose logs -f django worker` — `security` logger lines (`event=login_failed …`).
 * Error tracking: set `SENTRY_DSN` and add `sentry-sdk` to `requirements-prod.txt`.
-* Health: the `django` container runs `backend/healthcheck.py` (GET `/api/client-config/` with `Host` = first
-  `ALLOWED_HOSTS` entry and `X-Forwarded-Proto: https`). Add external uptime monitoring of the three domains.
+* Health: the `django` container runs `backend/healthcheck.py` (GET `/api/health/` with `Host` = first
+  `ALLOWED_HOSTS` entry and `X-Forwarded-Proto: https`; see "Health endpoint" in §5). Add external uptime monitoring of
+  the three domains, with `https://api.<domain>/api/health/` (expects 200) for the API.
 * Redis is required in production for shared throttles and the Celery broker.

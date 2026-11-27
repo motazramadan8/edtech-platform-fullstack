@@ -70,6 +70,11 @@ This is a fullstack monorepo with a separate React frontend and Django backend �
 ## Key Conventions
 
 - **Feature-based structure:** New API endpoints → add a slice in `services/`, inject into `baseApi`. New pages → add under `pages/<feature>/`, register in `router/index.tsx`.
+- **Client landings with WebGL / canvas effects (standing rule):** wrap every such effect (Three.js, React Three
+  Fiber, Spline, Matter.js, any `<canvas>` work) in an error boundary and skip it when WebGL is unavailable
+  (no context, disabled GPU, old device), so a failed effect never blanks the page. The Captain English landing
+  blanked completely in headless Chrome when its Ballpit effect could not create a WebGL context
+  (see docs/WHITE_LABEL_CONFIGURATION.md).
 - **shadcn/ui components** live in `components/ui/` and are generated via the shadcn CLI — don't edit them manually unless necessary.
 - **Django app structure:** Each app follows the standard pattern: `models.py`, `serializers.py`, `views.py`, `urls.py`, `admin.py`, `choices.py`, `constants/`, `migrations/`.
 - **Postman collection** for backend API testing: `backend/captain_english_postman_collection.json`.
