@@ -113,6 +113,5 @@ export const BRAND: BrandConfig = {
     display: '"Source Serif 4", "Noto Naskh Arabic", "Noto Sans Arabic", serif',
   },
   currency: { code: "EGP", symbolAr: "جنيه" },
-  features: { parentDashboard: true, cart: true, landingNewYearPromo: false },
   copy: { teamName: "Mahmoud El-Saeed", rightsYear: 2026 },
 };

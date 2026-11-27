@@ -210,11 +210,10 @@ class ContentProtectionTests(StreamFixture):
         self.assertFalse(BehaviorEvent.objects.filter(event_type='download_tool_detected').exists())
 
     def test_can_be_disabled(self):
-        from django.conf import settings
+        from core.feature_flags import flags
         key_url, _ = self._key_url()
         del self.client.defaults['HTTP_SEC_FETCH_MODE']
-        features = {**settings.CLIENT['FEATURES'], 'CONTENT_PROTECTION': False}
-        with self.settings(CLIENT={**settings.CLIENT, 'FEATURES': features}):
+        with flags(content_protection=False):
             self.assertEqual(self.client.get(key_url).status_code, 200)
 
 

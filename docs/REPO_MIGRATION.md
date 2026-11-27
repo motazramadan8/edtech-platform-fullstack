@@ -105,8 +105,8 @@ Deliberately **not** copied:
 - the old plugin's `googleFontsHref` swap (see above);
 - `.env` files, `node_modules`, `dist`, `.vite`, `__pycache__`, `.DS_Store`.
 
-Mahmoud El-Saeed gets the default feature values: content protection and DevTools blocking are **on**
-(`features.contentProtection` / `features.blockDevtools` unset means on). `brand.ts` still has placeholder contact
+Mahmoud El-Saeed gets the default feature values: content protection and DevTools blocking are **on**.
+Since the runtime flags (`docs/FEATURE_FLAGS.md`) these are per-server flags, not `brand.ts` fields. `brand.ts` still has placeholder contact
 details (`TODO(client)`), which must be replaced before launch.
 
 ## Client folder rules
@@ -218,5 +218,5 @@ Always choose the **lowest** level that satisfies the request:
 
 The default choice for a "special" request is **level 4**, because most of them get requested again by another teacher.
 
-Note: the feature-flag system (beyond the current `brand.features`) and the extension point do not exist yet. They are
-the next planned task, not part of this migration.
+Note: the feature-flag system now exists (runtime flags, `docs/FEATURE_FLAGS.md`), which makes levels 3 and 4 possible.
+The extension point (level 5) does not exist yet.

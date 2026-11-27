@@ -13,6 +13,7 @@ import { LanguageToggle } from '@/components/LanguageToggle'
 import { useLoginForm } from '@/hooks/useLoginForm'
 import { useTranslation } from 'react-i18next'
 import { formatCountdown } from '@/lib/loginLock'
+import { useFlag } from '@/lib/flags'
 
 export default function LoginPage() {
   const {
@@ -22,6 +23,7 @@ export default function LoginPage() {
     isLoading, fieldError, lockedFor,
     handleSubmit,
   } = useLoginForm()
+  const parentPortal = useFlag('parent_dashboard')
   const { t } = useTranslation()
 
   return (
@@ -48,9 +50,9 @@ export default function LoginPage() {
           <h2 className="text-xl font-bold text-center text-foreground mb-1">{t('auth.login.title')}</h2>
           <p className="text-maya/55 text-sm text-center mb-7">{t('auth.login.subtitle')}</p>
 
-          <UserTypeTabs value={userType} onChange={setUserType} />
+          {parentPortal && <UserTypeTabs value={userType} onChange={setUserType} />}
 
-          {userType === 'parent' && (
+          {parentPortal && userType === 'parent' && (
             <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }}>
               <Alert variant="info" className="mb-5 text-center leading-relaxed">
                 {t('auth.login.parentNote')}

@@ -6,6 +6,7 @@ from rest_framework.views import APIView
 from rest_framework.viewsets import ReadOnlyModelViewSet
 
 from accounts.throttling import TrackingThrottle
+from core.feature_flags import requires_flag
 from core.permissions import StaffPermission
 from .models import BehaviorEvent, BehaviorSession
 from .serializers import BehaviorEventBatchSerializer, BehaviorEventSerializer, BehaviorSessionSerializer
@@ -14,13 +15,12 @@ MAX_EVENTS_PER_BATCH = 200
 
 
 class ProtectionStatusView(APIView):
-    """GET → whether the signed-in user is currently blocked by a server-side detection."""
-    permission_classes = [IsAuthenticated]
+    """GET → whether the signed-in user is currently blocked by a server-side detection. 404 when the
+    content_protection flag is off."""
+    permission_classes = [requires_flag('content_protection'), IsAuthenticated]
 
     def get(self, request):
         from . import protection
-        if not protection.enabled():
-            return Response({'enabled': False, 'download_tool': False})
         detected_at = protection.active_download_block(request.user)
         return Response({
             'enabled': True,
@@ -31,13 +31,10 @@ class ProtectionStatusView(APIView):
 
 
 class TrackEventView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [requires_flag('behavior_tracking'), IsAuthenticated]
     throttle_classes = [TrackingThrottle]
 
     def post(self, request):
-        from django.conf import settings
-        if not settings.CLIENT['FEATURES']['BEHAVIOR_TRACKING']:
-            return Response({'received': 0}, status=status.HTTP_202_ACCEPTED)
         session_id = str(request.data.get('session_id', ''))[:64]
         events_raw = request.data.get('events', [])
         if not session_id or not isinstance(events_raw, list) or len(events_raw) > MAX_EVENTS_PER_BATCH:
@@ -74,7 +71,7 @@ class TrackEventView(APIView):
 
 
 class BehaviorSessionViewSet(ReadOnlyModelViewSet):
-    permission_classes = [StaffPermission]
+    permission_classes = [requires_flag('behavior_tracking'), StaffPermission]
     serializer_class = BehaviorSessionSerializer
 
     def get_queryset(self):
@@ -84,7 +81,7 @@ class BehaviorSessionViewSet(ReadOnlyModelViewSet):
 
 
 class BehaviorEventViewSet(ReadOnlyModelViewSet):
-    permission_classes = [StaffPermission]
+    permission_classes = [requires_flag('behavior_tracking'), StaffPermission]
     serializer_class = BehaviorEventSerializer
 
     def get_queryset(self):

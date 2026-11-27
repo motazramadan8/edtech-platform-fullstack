@@ -5,6 +5,7 @@ from rest_framework.response import Response
 
 from accounts.throttling import RegisterThrottle
 from core.mixins.viewsets import DynamicFormOptionsMixin
+from core.feature_flags import requires_flag
 from core.permissions import StaffPermission
 from .models import AdultLearner, GeneralSecondaryStudent, IGStudent
 from .serializers import (
@@ -19,13 +20,15 @@ class _StudentTrackViewSet(DynamicFormOptionsMixin, viewsets.ModelViewSet):
     """Registration (public, throttled) + staff-only management for one student track."""
     registration_serializer = None
     read_serializer = None
+    registration_flag = ''   # core/flags.py: public registration for this track is off → 404
+
 
     def get_serializer_class(self):
         return self.registration_serializer if self.action == 'register' else self.read_serializer
 
     def get_permissions(self):
         if self.action in ('register', 'field_choices'):
-            return [AllowAny()]
+            return [requires_flag(self.registration_flag)(), AllowAny()]
         return [StaffPermission()]
 
     def get_throttles(self):
@@ -51,12 +54,14 @@ class GeneralSecondaryStudentViewSet(_StudentTrackViewSet):
         'nationality', 'governorate', 'education_system', 'preferred_contact_time', 'user')
     registration_serializer = GeneralSecondaryStudentRegistrationSerializer
     read_serializer = GeneralSecondaryStudentSerializer
+    registration_flag = 'registration_track_school'
 
 
 class IGStudentViewSet(_StudentTrackViewSet):
     queryset = IGStudent.objects.select_related('nationality', 'user')
     registration_serializer = IGStudentRegistrationSerializer
     read_serializer = IGStudentSerializer
+    registration_flag = 'registration_track_ig'
 
 
 class AdultLearnerViewSet(_StudentTrackViewSet):
@@ -64,3 +69,4 @@ class AdultLearnerViewSet(_StudentTrackViewSet):
         'nationality', 'governorate', 'preferred_contact_time', 'current_english_level', 'user')
     registration_serializer = AdultLearnerRegistrationSerializer
     read_serializer = AdultLearnerSerializer
+    registration_flag = 'registration_track_adult'

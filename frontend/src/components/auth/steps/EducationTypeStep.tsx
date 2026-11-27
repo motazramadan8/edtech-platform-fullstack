@@ -2,6 +2,7 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import type { EducationType } from '@/types/register'
 import { useTranslation } from 'react-i18next'
+import { useFlag } from '@/lib/flags'
 
 interface EducationTypeStepProps {
   value: EducationType
@@ -16,12 +17,22 @@ const OPTIONS = [
 
 export function EducationTypeStep({ value, onSelect }: EducationTypeStepProps) {
   const { t } = useTranslation()
+  // Tracks closed on this server (registration_track_* flags) are not offered; the backend answers 404 for them.
+  const open = {
+    general: useFlag('registration_track_school'),
+    international: useFlag('registration_track_ig'),
+    adult: useFlag('registration_track_adult'),
+  }
+  const options = OPTIONS.filter(({ type }) => open[type])
   return (
     <div className="space-y-4">
       <h3 className="text-lg font-bold text-foreground text-center mb-6">
         {t('register.type.heading')}
       </h3>
-      {OPTIONS.map(({ type, icon }) => ({ type, icon, title: t(`register.type.${type}.title`), desc: t(`register.type.${type}.desc`) })).map(({ type, icon, title, desc }) => (
+      {options.length === 0 && (
+        <p className="text-sm text-center text-muted-foreground" role="status">{t('register.type.closed')}</p>
+      )}
+      {options.map(({ type, icon }) => ({ type, icon, title: t(`register.type.${type}.title`), desc: t(`register.type.${type}.desc`) })).map(({ type, icon, title, desc }) => (
         <Button
           key={type}
           type="button"

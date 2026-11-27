@@ -11,6 +11,7 @@ import type { Order } from '@/types/api'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
 import { PaymentProof } from '@/components/orders/PaymentProof'
+import { useFlag } from '@/lib/flags'
 
 const PAYMENT_METHODS = [
   { code: 'DUMMY_CARD', icon: CreditCard },
@@ -150,6 +151,7 @@ export default function CheckoutPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { data: cart, isLoading } = useGetCartQuery()
+  const cartOn = useFlag('cart')
   const [checkout, { isLoading: placing }] = useCheckoutMutation()
 
   const [method, setMethod] = useState<string>('DUMMY_CARD')
@@ -180,9 +182,9 @@ export default function CheckoutPage() {
   return (
     <DashboardLayout>
       <nav className="flex items-center gap-2 text-sm text-muted-foreground mb-5">
-        <Link to="/cart" className="hover:text-gold transition-colors flex items-center gap-1">
+        <Link to={cartOn ? '/cart' : '/courses'} className="hover:text-gold transition-colors flex items-center gap-1">
           <ArrowRight className="w-4 h-4 ltr:rotate-180" />
-          {t('checkout.cart')}
+          {cartOn ? t('checkout.cart') : t('nav.courses')}
         </Link>
         <span className="opacity-40">/</span>
         <span className="text-foreground font-medium">{t('cart.checkout')}</span>

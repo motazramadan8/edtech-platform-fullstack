@@ -10,13 +10,13 @@ import re
 from collections import defaultdict
 from datetime import timedelta
 
-from django.conf import settings
 
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.access import IsParent
+from core.feature_flags import requires_flag
 from courses import tree
 from courses.grading import attempt_grade, family_attempt_summary, family_records
 from courses.models import AssessmentAttempt, Course
@@ -29,11 +29,9 @@ WINDOW_DAYS = 90
 
 
 class ParentDashboardView(APIView):
-    permission_classes = [IsParent]
+    permission_classes = [requires_flag('parent_dashboard'), IsParent]
 
     def get(self, request):
-        if not settings.CLIENT['FEATURES']['PARENT_DASHBOARD']:
-            return Response({'students': []})
         from students.models import GeneralSecondaryStudent
         students = (GeneralSecondaryStudent.objects.filter(parent_links__parent=request.user)
                     .select_related('user', 'governorate').distinct())

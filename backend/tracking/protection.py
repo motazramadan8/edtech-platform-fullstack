@@ -23,7 +23,8 @@ BROWSER_FETCH_MODES = {'cors', 'same-origin'}
 
 
 def enabled():
-    return settings.CLIENT['FEATURES'].get('CONTENT_PROTECTION', True)
+    from core.feature_flags import is_enabled
+    return is_enabled('content_protection')
 
 
 def looks_like_player(request):

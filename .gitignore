@@ -23,3 +23,6 @@ backups/
 .DS_Store
 **/.DS_Store
 .vscode/PythonImportHelper-v2-Completion.json
+
+# Runtime client config is per server (docs/FEATURE_FLAGS.md); deploy/client-config.example.json is the template
+/client-config.json

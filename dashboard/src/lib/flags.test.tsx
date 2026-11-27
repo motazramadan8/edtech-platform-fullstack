@@ -1,0 +1,50 @@
+/** Every dashboard feature flag on and off (backend/core/flags.py, apps "dashboard"). */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Provider } from "react-redux";
+import { configureStore } from "@reduxjs/toolkit";
+import { FLAG_DEFAULTS } from "./flags.gen";
+import { isFlagOn } from "./flags";
+import { FlagRoute } from "@/components/FlagRoute";
+
+const h = vi.hoisted(() => ({ flags: {} as Record<string, boolean> }));
+vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }));
+vi.mock("@/lib/permissions", () => ({ usePermissions: () => ({ canArea: () => true, me: { full_name: "Staff", roles: [], is_superuser: false } }) }));
+
+const store = () => configureStore({ reducer: { auth: () => ({ user: null, refreshToken: null, token: null }) } });
+
+afterEach(cleanup);
+
+describe("isFlagOn", () => {
+  it("uses the server value, else the registry default", () => {
+    expect(isFlagOn(undefined, "behavior_tracking")).toBe(FLAG_DEFAULTS.behavior_tracking);
+    expect(isFlagOn({ behavior_tracking: false }, "behavior_tracking")).toBe(false);
+  });
+});
+
+describe.each([true, false])("behavior_tracking = %s", (on) => {
+  it("Behaviour route and sidebar link", async () => {
+    h.flags = { behavior_tracking: on };
+    render(
+      <MemoryRouter initialEntries={["/behavior"]}>
+        <Routes>
+          <Route path="/" element={<p>overview</p>} />
+          <Route path="/behavior" element={<FlagRoute flag="behavior_tracking"><p>behaviour page</p></FlagRoute>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText("behaviour page") !== null).toBe(on);
+    expect(screen.queryByText("overview") !== null).toBe(!on);
+    cleanup();
+
+    const { Sidebar } = await import("@/components/layout/Sidebar");
+    const { container } = render(<Provider store={store()}><MemoryRouter><Sidebar /></MemoryRouter></Provider>);
+    expect(container.querySelector('a[href="/behavior"]') !== null).toBe(on);
+    expect(container.querySelector('a[href="/courses"]')).not.toBeNull();
+  });
+});
+
+it("every dashboard flag in the registry is covered by this file", () => {
+  expect(Object.keys(FLAG_DEFAULTS)).toEqual(["behavior_tracking"]);
+});

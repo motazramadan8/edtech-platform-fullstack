@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { useTheme } from "@/hooks/useTheme";
+import { useFlag } from "@/lib/flags";
 import { Navigate } from "react-router-dom";
 import Navbar from "@/components/landing/Navbar";
 import HeroSection from "@/components/landing/HeroSection";
@@ -27,6 +28,7 @@ export default function LandingPage() {
   const hasSession = !!localStorage.getItem("refreshToken");
   const isPending = localStorage.getItem("pendingApproval") === "true";
   const { isDark, toggle } = useTheme();
+  const newYearPromo = useFlag("landing_new_year_promo");
 
   if (hasSession && !isPending) return <Navigate to="/dashboard" replace />;
 
@@ -35,7 +37,7 @@ export default function LandingPage() {
       className={`${isDark ? "dark" : ""} min-h-screen`}
       style={{ background: "var(--lp-bg)", transition: "background 0.4s ease" }}
     >
-      <NewYearModal />
+      {newYearPromo && <NewYearModal />}
       <Navbar isDark={isDark} onToggleTheme={toggle} />
       <HeroSection />
 
@@ -65,11 +67,13 @@ export default function LandingPage() {
         </ErrorBoundary>
       </Suspense> */}
 
-      <Suspense fallback={<SectionLoader />}>
-        <ErrorBoundary>
-          <NewYearSection />
-        </ErrorBoundary>
-      </Suspense>
+      {newYearPromo && (
+        <Suspense fallback={<SectionLoader />}>
+          <ErrorBoundary>
+            <NewYearSection />
+          </ErrorBoundary>
+        </Suspense>
+      )}
 
       {/* <CTASection /> */}
       <Footer />

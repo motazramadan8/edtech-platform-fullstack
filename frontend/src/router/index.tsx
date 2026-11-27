@@ -25,6 +25,7 @@ import { ParentGuard } from "@/components/auth/ParentGuard";
 import { DevtoolsGuard } from "@/components/DevtoolsGuard";
 import { ContentProtectionGuard } from "@/components/ContentProtectionGuard";
 import { TrackerBridge } from "@/components/TrackerBridge";
+import { FlagRoute } from "@/components/FlagRoute";
 
 export default function Router() {
   return (
@@ -122,9 +123,11 @@ export default function Router() {
         <Route
           path="/cart"
           element={
-            <AuthGuard>
-              <CartPage />
-            </AuthGuard>
+            <FlagRoute flag="cart">
+              <AuthGuard>
+                <CartPage />
+              </AuthGuard>
+            </FlagRoute>
           }
         />
         <Route
@@ -156,9 +159,11 @@ export default function Router() {
         <Route
           path="/parent-dashboard"
           element={
-            <ParentGuard>
-              <ParentDashboard />
-            </ParentGuard>
+            <FlagRoute flag="parent_dashboard">
+              <ParentGuard>
+                <ParentDashboard />
+              </ParentGuard>
+            </FlagRoute>
           }
         />
 

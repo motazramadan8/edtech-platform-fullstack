@@ -28,7 +28,8 @@ $EDITOR clients/acme-academy/brand.ts         # slug, names, contact, colours, a
 ```
 
 Server `.env`: `CLIENT_SLUG=acme-academy`, `PUBLIC_API_URL=https://api.acme.example`.
-`backend/.env.prod`: `CLIENT_*`, `FEATURE_*`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`.
+`backend/.env.prod`: `CLIENT_*`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`.
+Runtime config file (`client-config.json`, feature flags + non-secret settings): see `docs/FEATURE_FLAGS.md`.
 Nginx: copy `deploy/nginx/*.conf`, replace `example.com` and `/opt/lms`.
 Data: `python manage.py seed_choices` (then adjust lookups in the dashboard), create the superuser.
 
@@ -48,7 +49,7 @@ English palette); they are now *roles* (primary/secondary/accent), not brand-spe
 | Brand name/wordmark, legal name, contact, logos, favicon, title/description, colours, `lang` | ~130 hard-coded hex colours inside components (mostly landing + dashboard inline styles) — consolidate into tokens gradually |
 | Landing page selection (`Landing.tsx` per client; generic template provided) | Captain English landing components remain under `frontend/src/components/landing/` (client-specific by nature) |
 | Backend: currency, phone country (EG normalization/validation), features, upload limits | Egypt-specific registration fields (3 student tracks, national ID/birth certificate, nationality string `'مصرية'` via `LOCAL_NATIONALITY_NAME`) |
-| Student tracks flag (`FEATURE_STUDENT_TRACKS`) — exposed via client-config | registration UI still shows all three tracks (frontend does not read the flag yet) |
+| Registration tracks: flags `registration_track_school/_ig/_adult` (backend 404 + register UI), see `docs/FEATURE_FLAGS.md` | |
 | Lookups & grades labels in DB | Academic grade *values* `1/2/3` are model choices (adding e.g. "graduate" is a code + migration change) |
 | | Arabic UI strings in the student app (no i18n framework) |
 | | Email/notification templates — no email/SMS system exists yet |

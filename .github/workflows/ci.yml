@@ -65,6 +65,18 @@ jobs:
           node-version: 22
       - run: node scripts/check-hardcoded-colors.mjs
 
+  flags-check:
+    # Blocking: every feature flag used in code exists in backend/core/flags.py and the generated
+    # frontend flag files (frontend|dashboard/src/lib/flags.gen.ts) are current.
+    name: feature flags registry
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python3 scripts/flags.py check
+
   web:
     name: ${{ matrix.app }}
     runs-on: ubuntu-latest
