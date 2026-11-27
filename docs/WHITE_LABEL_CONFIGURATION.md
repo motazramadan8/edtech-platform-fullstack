@@ -36,6 +36,13 @@ client's files, each served from the site root (`public/student/logo.svg` → `/
 `frontend/public/` or `dashboard/public/`. The build fails if a path in `brand.assets` has no file (the dashboard
 needs only `favicon`).
 
+**WebGL / canvas effects in a client landing (standing rule).** Every effect that needs WebGL or a `<canvas>`
+(Three.js, React Three Fiber, Spline, Matter.js, …) must be wrapped in an error boundary and skipped when WebGL is
+unavailable (no context, GPU disabled, old or locked-down device), so a failed effect renders nothing instead of
+taking the whole page down. Found 2026-11-27: in a browser without WebGL the Captain English landing threw
+"Error creating WebGL context" in its Ballpit effect and the page went blank, since nothing catches render errors.
+Not fixed there (that landing is expected to be replaced); every new or changed landing must follow the rule.
+
 **Client text.** Strings only one client uses live in `clients/<slug>/i18n/{ar,en}.json` (Captain English: its
 landing's `landing.*`); every client has both files (`{}` if empty). `frontend/src/i18n/resources.ts` merges them
 over the shared `frontend/src/i18n/locales/` at build time (`@client` = the selected client). A client may add
