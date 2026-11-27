@@ -95,6 +95,18 @@ jobs:
       - run: npm test
       - run: npx tsc -p tsconfig.app.json --noEmit
       - run: npm run build
+      - name: Client isolation (every client's build holds no other client's files)
+        run: |
+          set -eu
+          variant=$([ "${{ matrix.app }}" = frontend ] && echo student || echo dashboard)
+          args=""
+          for b in ../clients/*/brand.ts; do
+            c=$(basename "$(dirname "$b")")
+            VITE_CLIENT="$c" npx vite build --outDir "$RUNNER_TEMP/client-$c" --emptyOutDir > "$RUNNER_TEMP/client-$c.log" 2>&1 \
+              || { cat "$RUNNER_TEMP/client-$c.log"; exit 1; }
+            args="$args $c=$RUNNER_TEMP/client-$c"
+          done
+          node ../scripts/check-client-assets.mjs "$variant" $args
       - name: Build the neutral template client
         run: VITE_CLIENT=_template npx vite build --outDir "$RUNNER_TEMP/template-build" --emptyOutDir
       - name: Template build contains no Captain English branding

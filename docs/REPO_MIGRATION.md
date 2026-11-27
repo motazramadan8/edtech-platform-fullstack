@@ -168,7 +168,7 @@ Content and deployment
 - `clients/mahmoud-elsaeed/brand.ts` has placeholder contact details (`TODO(client)`: phone, email, address).
 - No server yet: El-Saeed needs his own server with its own `.env` (`CLIENT_SLUG=mahmoud-elsaeed`, secrets, hosts).
 
-Assets
+Assets (both fixed in Epic C: per-client `clients/<slug>/public/{student,dashboard}/`, see WHITE_LABEL_CONFIGURATION.md)
 - The staff dashboard has no `/clients/mahmoud-elsaeed/favicon.svg` (`dashboard/public/` only has the Captain
   English favicon), so the El-Saeed dashboard build points to a missing favicon.
 - `frontend/public/` ships in every client's build, so assets leak between clients (El-Saeed's files are in the
