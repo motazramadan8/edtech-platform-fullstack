@@ -98,12 +98,12 @@ add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www
 
 ### 3.2 Nginx
 
-* `deploy/nginx/rate-limit.conf` → `/etc/nginx/conf.d/lms-rate-limit.conf` (defines zone `lms_api`; its `map` exempts
+* `deploy/nginx/rate-limit.conf` → `/etc/nginx/conf.d/lms-rate-limit.conf` (defines zone `lms_api_v2`; its `map` exempts
   `/api/health/` from the rate limit, so monitoring is never refused because the same IP is busy).
 * The live `/etc/nginx/sites-available/api.awaad-english.com` is **managed by Certbot**: edit it in
   place, don't overwrite it with the template (that drops the TLS block). It must contain, with paths under
   `/opt/captain-english` (the templates say `/opt/lms`):
-  * `client_max_body_size 2100M; proxy_read_timeout 300s; limit_req zone=lms_api burst=40 nodelay;`
+  * `client_max_body_size 2100M; proxy_read_timeout 300s; limit_req zone=lms_api_v2 burst=40 nodelay;`
   * `location /static/ { alias /opt/captain-english/backend/staticfiles/; }`
   * public media only: `location ~ ^/media/(courses/thumbnails|courses/modules|courses/lecture_thumbnails|branding)/ { root /opt/captain-english/backend; }`
   * `location /media/ { return 404; }`: student documents and paid files must **never** be served directly
