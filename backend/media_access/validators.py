@@ -44,7 +44,9 @@ def validate_image_upload(f):
         from PIL import Image
         pos = f.tell()
         f.seek(0)
-        img = Image.open(f)
+        # Only the formats we accept reach a decoder: crafted TIFF/FPX/PSD/... files are refused before any
+        # format-specific parsing (most Pillow CVEs live in decoders we never need).
+        img = Image.open(f, formats=list(IMAGE_FORMATS))
         fmt = img.format
         img.verify()
         f.seek(pos)
