@@ -17,10 +17,10 @@ export const BRAND: BrandConfig = {
     dir: "rtl",
   },
   assets: {
-    logo: "/clients/mahmoud-elsaeed/iconmark.svg",
-    logoDark: "/clients/mahmoud-elsaeed/badge.svg",
-    iconmark: "/clients/mahmoud-elsaeed/iconmark.svg",
-    favicon: "/clients/mahmoud-elsaeed/favicon.svg",
+    logo: "/iconmark.svg",
+    logoDark: "/badge.svg",
+    iconmark: "/iconmark.svg",
+    favicon: "/favicon.svg",
   },
   /*
    * Every value comes from the landing (landing/landing.css --me-* tokens, Hero.tsx, Navbar.tsx,

@@ -24,7 +24,7 @@
 
 ### 1.2 فولدر محمود السعيد (client folder) ✅ (⚠️ بيانات التواصل لسه placeholder)
 
-- **إيه:** `clients/mahmoud-elsaeed/` فيه `brand.ts` و `Landing.tsx` و `landing/`، وأصوله في `frontend/public/clients/mahmoud-elsaeed/`.
+- **إيه:** `clients/mahmoud-elsaeed/` فيه `brand.ts` و `Landing.tsx` و `landing/`، وأصوله في `clients/mahmoud-elsaeed/public/student/` (الـ app) و `public/dashboard/` (الـ favicon بتاع الـ dashboard).
 - **ليه:** موديل الريبو: كل معلم فولدر على `main`، مش branch.
 - **إزاي:** commit `95fc6c8`، ودخل في PR #1 (`09928a9`). اتنقلت ملفات الـ client والأصول بس، مش الـ backend القديم
   (`docs/REPO_MIGRATION.md:100-106`).
@@ -282,8 +282,8 @@ cp -r clients/_template clients/<slug>
    ⚠️ الـ template لسه فيه بيانات Captain (`clients/_template/brand.ts:6-27`)، فلازم تغير كل قيمة.
 2. الـ landing: إما تسيب `Landing.tsx` بتاع الـ template (generic)، أو تعمل landing خاص جوا `clients/<slug>/`.
 3. الأصول (logo و favicon و صور):
-   - حطها في `frontend/public/clients/<slug>/`؛
-   - **وكمان** في `dashboard/public/clients/<slug>/`، وإلا الـ favicon في الـ dashboard هيبقى مكسور (§8).
+   - بدّل الـ placeholders اللي في `clients/<slug>/public/student/` (الـ app) و `clients/<slug>/public/dashboard/favicon.svg` (الـ dashboard)؛
+   - الملفات بتتخدم من أول الموقع (`public/student/logo.svg` ← `/logo.svg`)، والـ build بيفشل لو مسار في `brand.assets` ملوش ملف.
 4. أي مكتبة الـ landing بيعملها import لازم تكون في `frontend/package.json` وفي `dedupe` (`frontend/vite.config.ts:37`).
 5. اتأكد محلياً:
 
@@ -462,11 +462,8 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 |---|---|---|---|
 | بيانات تواصل محمود placeholder (`clients/mahmoud-elsaeed/brand.ts:8-9`) | رقم وإيميل وهميين في الموقع | محمود | S |
 | مفيش سيرفر لمحمود | مش live | محمود | M |
-| مفيش favicon أو أصول لمحمود في `dashboard/public/` | favicon مكسور في الـ dashboard بتاعه | محمود | S |
 | الـ staff dashboard مش بيتبع الـ theme (§2.4) | dashboard محمود بألوان Captain | محمود (شكل) | L |
-| `frontend/public/` كله بيدخل كل build | أصول الـ clients بتتسرب لبعض (أصول محمود جوا build Captain والعكس) | الاتنين (خصوصية وحجم) | M |
 | `_template` فيه بيانات Captain (`clients/_template/brand.ts:6-27`) | أي client جديد بيبدأ ببيانات Captain؛ الـ CI check بتاعه بيفشل وهو `continue-on-error` (`.github/workflows/ci.yml:88-90`) | أي client جديد | S |
-| الـ CI مش بيبني كل client | client مكسور ممكن يتعمله merge | الكل | S |
 | مفيش branch protection (plan مجاني) | ممكن merge والـ CI أحمر | الكل | S (upgrade للـ plan) |
 | flags متعرفة ومش مستخدمة (`cart`، `parentDashboard`، `landingNewYearPromo`، `STUDENT_TRACKS`، العملة) | المعلم يطلب يقفل feature ومنقدرش من غير كود | أي client عايز يقفل feature | M |
 | مفيش نظام flags موحد ولا extension point (`docs/REPO_MIGRATION.md:220`) | مستوى 4 و 5 من السلّم مش متاحين | أي طلب خاص | L |

@@ -2,7 +2,28 @@
  * Vite plugin: injects brand metadata, favicon, fonts and colour tokens into index.html at build time,
  * so index.html never hardcodes a client. Used by frontend/ and dashboard/ vite configs.
  */
+import { existsSync } from "node:fs";
+import path from "node:path";
 import type { BrandConfig, BrandTheme } from "./brand.types";
+
+/**
+ * The selected client's static files: clients/<slug>/public/student/ (student app) or .../dashboard/ (staff
+ * dashboard), used as Vite's publicDir in dev and build, so only that client's files are served or copied.
+ * Each file is served from the site root (clients/<slug>/public/student/logo.svg → /logo.svg).
+ * Fails fast when a path in brand.assets has no file (the dashboard only needs the favicon).
+ */
+export function clientPublicDir(clientDir: string, brand: BrandConfig, variant: "student" | "dashboard"): string {
+  const dir = path.join(clientDir, "public", variant);
+  const used = variant === "student" ? Object.entries(brand.assets) : [["favicon", brand.assets.favicon]];
+  const missing = used.filter(([, url]) => !existsSync(path.join(dir, url.replace(/^\//, ""))));
+  if (missing.length) {
+    throw new Error(
+      `clients/${path.basename(clientDir)}: brand.assets ${missing.map(([k, u]) => `${k} (${u})`).join(", ")} ` +
+        `not found in public/${variant}/`,
+    );
+  }
+  return dir;
+}
 
 /** Minimal structural Vite plugin type (avoids resolving `vite` from this shared folder). */
 interface HtmlPlugin { name: string; transformIndexHtml: (html: string) => string }

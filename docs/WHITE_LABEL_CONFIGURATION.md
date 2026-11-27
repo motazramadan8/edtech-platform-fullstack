@@ -10,7 +10,7 @@ branding and behaviour are unchanged.
 |---|---|---|---|
 | Frontend brand (names, contact, logos, colours, fonts, meta, copy, feature toggles) | `clients/<slug>/brand.ts` (typed by `clients/brand.types.ts`) | **No** — bundled into public JS | build time, `VITE_CLIENT=<slug>` |
 | Client landing page | `clients/<slug>/Landing.tsx` | No | build time (`@client/Landing`) |
-| Static assets (logos, favicon, photos) | `frontend/public/` + `dashboard/public/` (paths referenced from `brand.ts`) | No | build time |
+| Static assets (logos, favicon, photos, videos) | `clients/<slug>/public/student/` (student app) and `clients/<slug>/public/dashboard/` (staff dashboard), served from the site root; paths referenced from `brand.ts` | No | build time (only the selected client's folder is copied) |
 | HTML title / description / `lang` / colour tokens | injected by `clients/vite-brand-plugin.ts` | No | build time |
 | Backend business settings (brand name for messages, legal name, currency, phone country, feature flags, upload limits) | `backend/.env.prod` → `settings.CLIENT` | No | runtime |
 | Domains, DB, secrets, storage credentials | `.env`, `backend/.env.prod` | **Yes** | runtime / build args |
@@ -24,8 +24,18 @@ branding and behaviour are unchanged.
 cp -r clients/_template clients/acme-academy
 $EDITOR clients/acme-academy/brand.ts         # slug, names, contact, colours, assets, meta, copy
 # optional: bespoke landing → edit clients/acme-academy/Landing.tsx (template is generic & config-driven)
-# assets: add logos to frontend/public/clients/acme/… and dashboard/public/… and reference them in brand.ts
+# assets: replace the placeholders in clients/acme-academy/public/student/ (logo.svg, logo-dark.svg,
+#         iconmark.svg, favicon.svg) and public/dashboard/favicon.svg, then keep brand.ts `assets` in sync
 ```
+
+**Static assets.** Each client's files live in `clients/<slug>/public/student/` (student app) and
+`clients/<slug>/public/dashboard/` (staff dashboard). Both Vite configs set `publicDir` to the selected client's
+folder (`clientPublicDir()` in `clients/vite-brand-plugin.ts`), in dev and build, so a build only ever holds that
+client's files, each served from the site root (`public/student/logo.svg` → `/logo.svg`). There is no shared
+`frontend/public/` or `dashboard/public/`. The build fails if a path in `brand.assets` has no file (the dashboard
+needs only `favicon`). CI (blocking, step "Client isolation") builds every client in both apps and runs
+`scripts/check-client-assets.mjs`: a build fails if it contains any file whose content (SHA-256) belongs to
+another client.
 
 Server `.env`: `CLIENT_SLUG=acme-academy`, `PUBLIC_API_URL=https://api.acme.example`.
 `backend/.env.prod`: `CLIENT_*`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`.

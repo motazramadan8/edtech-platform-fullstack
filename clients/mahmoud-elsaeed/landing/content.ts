@@ -1,6 +1,6 @@
 /** Landing copy. Kept in one place so the client can review/replace text without touching layout. */
 
-export const PORTRAIT = "/clients/mahmoud-elsaeed/mahmoud.webp";
+export const PORTRAIT = "/mahmoud.webp";
 
 /** Primary conversion target for every "Book a free…" button. */
 export const BOOK_HREF = "/register";

@@ -14,7 +14,8 @@ export const BRAND: BrandConfig = {
     lang: "ar",
     dir: "rtl",
   },
-  assets: { logo: "/logo.svg", logoDark: "/logo-dark.svg", iconmark: "/logos/iconmark.png", favicon: "/favicon.svg" },
+  // Placeholders in public/student/ (and public/dashboard/favicon.svg): replace the files, keep or change the paths.
+  assets: { logo: "/logo.svg", logoDark: "/logo-dark.svg", iconmark: "/iconmark.svg", favicon: "/favicon.svg" },
   colors: { primary: "#194e6b", secondary: "#377ea3", accent: "#98b8d4", cta: "#c9922a" },
   fonts: {
     googleFontsHref:
