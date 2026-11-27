@@ -1,13 +1,13 @@
 asgiref==3.11.1
-certifi==2026.4.22
+certifi==2026.11.20
 charset-normalizer==3.4.7
-Django==6.0.4
+Django==6.0.10
 django-cors-headers==4.9.0
 django-filter==25.2
-djangorestframework==3.17.1
+djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1
 idna==3.13
-pillow==12.2.0
+pillow==13.0.0
 psycopg2-binary==2.9.10
 PyJWT==2.12.1
 python-decouple==3.8
