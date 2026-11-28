@@ -1,0 +1,27 @@
+name: Remove Epic E rehearsal images
+on:
+  push:
+    branches: [rehearsal/cleanup-images-3]
+permissions: {contents: read, packages: write}
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, subprocess
+          revisions={'v0.0.0-test.2':'060c6cfb9ceb3c45676018fe002da5e8079071b3','v0.0.0-test.3':'85b2df417b043e680b1fb7adbc740af0dc09cf3d'}
+          for suffix in ('backend','frontend-captain-english','dashboard-captain-english','frontend-mahmoud-elsaeed','dashboard-mahmoud-elsaeed'):
+              package='edtech-platform-fullstack-'+suffix
+              url=f'/users/motazramadan8/packages/container/{package}/versions'
+              versions=json.loads(subprocess.check_output(['gh','api',url]))
+              for v in versions:
+                  tags=set(v['metadata']['container']['tags'])
+                  for tag,sha in revisions.items():
+                      if tag not in tags: continue
+                      if tags!={tag,sha}: raise SystemExit(f'Unexpected extra tags on {package} {v["id"]}')
+                      print('Removing',package,v['id'],v['name'],sorted(tags),flush=True)
+                      subprocess.run(['gh','api','--method','DELETE',f'{url}/{v["id"]}'],check=True)
+          PY
