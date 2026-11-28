@@ -14,6 +14,15 @@ permissions:
   contents: read
 
 jobs:
+  migration-policy:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - run: python3 scripts/check-migrations.py "$BASE"
+        env: {BASE: '${{ github.event.pull_request.base.sha }}'}
+
   backend:
     name: backend (Python 3.13, PostgreSQL 17, DEBUG=False)
     runs-on: ubuntu-latest
