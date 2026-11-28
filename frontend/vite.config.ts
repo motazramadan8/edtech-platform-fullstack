@@ -24,6 +24,7 @@ const clientTailwindSource = {
 };
 
 export default defineConfig({
+  define: process.env.RUNTIME_API === "1" ? { "import.meta.env.VITE_API_URL": "window.__EDTECH_API_URL__" } : {},
   // Only the selected client's public files (clients/<slug>/public/student/), in dev and build.
   publicDir: clientPublicDir(clientDir, BRAND, "student"),
   plugins: [clientTailwindSource, react(), tailwindcss(), brandHtml(BRAND, "student")],

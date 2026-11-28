@@ -179,7 +179,8 @@ SIMPLE_JWT = {
 
 # ── Health endpoint (core/health.py) ────────────────────────────────────────
 # Version shown in /api/health/ details; set by the deploy (build arg / env). "unknown" until then.
-APP_VERSION = config('APP_VERSION', default='unknown')
+release_file = BASE_DIR / 'RELEASE_VERSION'
+APP_VERSION = release_file.read_text().strip() if release_file.is_file() else config('APP_VERSION', default='unknown')
 # Optional: callers sending header X-Health-Token with this value get the detailed health response.
 HEALTH_TOKEN = config('HEALTH_TOKEN', default='')
 if HEALTH_TOKEN and len(HEALTH_TOKEN) < 32:

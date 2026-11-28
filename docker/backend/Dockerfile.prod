@@ -1,5 +1,11 @@
 # Django 6 requires Python 3.12+
 FROM python:3.13-slim
+ARG PLATFORM_VERSION=dev
+ARG GIT_SHA=local
+LABEL org.opencontainers.image.version=$PLATFORM_VERSION \
+      org.opencontainers.image.revision=$GIT_SHA \
+      org.opencontainers.image.source="https://github.com/motazramadan8/edtech-platform-fullstack"
+
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
@@ -11,6 +17,7 @@ COPY backend/requirements.txt backend/requirements-prod.txt ./
 RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -r requirements-prod.txt
 
 COPY ./backend ./
+RUN printf '%s\n' "$PLATFORM_VERSION" > /app/RELEASE_VERSION
 COPY ./docker/backend/entrypoint.sh /entrypoint.sh
 
 # Run as an unprivileged user. Media/static volumes must be writable by uid 1000.

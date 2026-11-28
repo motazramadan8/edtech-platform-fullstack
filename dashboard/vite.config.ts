@@ -10,6 +10,7 @@ const clientDir = path.resolve(__dirname, "../clients", CLIENT);
 const { BRAND } = await import(path.join(clientDir, "brand.ts"));
 
 export default defineConfig({
+  define: process.env.RUNTIME_API === "1" ? { "import.meta.env.VITE_API_URL": "window.__EDTECH_API_URL__" } : {},
   // Only the selected client's public files (clients/<slug>/public/dashboard/), in dev and build.
   publicDir: clientPublicDir(clientDir, BRAND, "dashboard"),
   plugins: [react(), tailwindcss(), brandHtml(BRAND, "admin")],
