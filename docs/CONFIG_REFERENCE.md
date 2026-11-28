@@ -16,7 +16,7 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | Compose variables | `./.env` next to `docker-compose.prod.yml` (template `.env.prod.example`) | Compose interpolation `${…}` | `docker compose` time | V |
 | Compose-injected backend env | `docker-compose.prod.yml:42-50` (`DB_*`, `REDIS_URL`, `CELERY_BROKER_URL`) | django, worker | runtime | V |
 | Entrypoint env | `docker/backend/entrypoint.sh:8,12` | gunicorn / celery | runtime | V |
-| Frontend build args | `docker-compose.prod.yml:80-82,93-95` → `docker/*/Dockerfile.prod:15-17` | Vite | **build** | V |
+| Web image selection and public origin | `docker-compose.prod.yml` | Compose / nginx startup | **runtime** | V |
 | Brand config | `clients/<slug>/brand.ts` selected by `VITE_CLIENT` (`frontend/vite.config.ts:8-10`, `dashboard/vite.config.ts:8-10`) | Vite + app code via `@client/brand` | **build** | V |
 | Lookup data | DB tables in `settings_app` (editable in the dashboard *Settings* page) | API | runtime (DB) | V |
 | Role definitions | `backend/accounts/roles.py:19+` applied by `setup_roles` / `accounts/apps.py` post-migrate | DB groups | migrate time | V |
@@ -75,7 +75,7 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `CLIENT_CONFIG_PATH` | `''` (no file = registry defaults) | set by `docker-compose.prod.yml` | `settings.py` → `core/client_config.py` | runtime config file: feature flags + non-secret settings, validated at startup. Replaces the old `FEATURE_*` keys, which are now a startup error. See `docs/FEATURE_FLAGS.md`. | V |
 | `LOG_LEVEL` | `INFO` | optional | `settings.py:277` | | V |
 | `SENTRY_DSN` | `''` | optional | `settings.py:295-301` | `sentry-sdk` is **not** in `requirements-prod.txt`, so setting it does nothing (ImportError swallowed). | V |
-| `APP_VERSION` | `unknown` | optional | `settings.py` (Health endpoint) | Shown only in the detailed `/api/health/`; set by the deploy (Epic E). | V |
+| `APP_VERSION` | `unknown` | optional | `settings.py` (Health endpoint) | Shown only in the detailed `/api/health/`; read from the image’s RELEASE_VERSION file (local source fallback only). | V |
 | `HEALTH_TOKEN` | `''` | optional, secret | `settings.py` (Health endpoint) | ≥ 32 chars or startup error. Header `X-Health-Token` → detailed `/api/health/`. | V |
 | `DB_CONNECT_TIMEOUT` | `5` | optional | `settings.py` (`DATABASES` OPTIONS, PostgreSQL only) | Seconds before an unreachable DB fails (health check and requests). | V |
 | `LOCAL_NATIONALITY_NAME` | `'مصرية'` via `getattr` | not an env var | `settings_app/models.py:22`, migrations 0002/0003 | Not defined in settings.py; would need a code change to set. | V |
@@ -93,8 +93,8 @@ Constants that are **not** configurable but differ in practice per client: `DATA
 | Name | Default | Required | Used at | Label |
 |---|---|---|---|---|
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | none | **Yes** | `docker-compose.prod.yml:10-12,44-46`; `deploy/backup.sh:7`, `deploy/restore.sh:6` (sourced) | V |
-| `PUBLIC_API_URL` | none | **Yes** | build arg `VITE_API_URL` (`docker-compose.prod.yml:81,94`) | V |
-| `CLIENT_SLUG` | `captain-english` | should be set | build arg `VITE_CLIENT` (`docker-compose.prod.yml:82,95`) | V |
+| `PUBLIC_API_URL` | none | **Yes** | runtime web origin in image-based compose | V |
+| `CLIENT_SLUG` | `captain-english` | should be set | selects the prebuilt web images | V |
 | `BACKUP_DIR`, `KEEP_NIGHTLY`, `KEEP_PREDEPLOY`, `OFFSITE_CMD` | `/root/backups`, `7`, `3`, empty | optional | `deploy/backup.sh:16-18,46` (shell env, not `.env`; set in `/etc/cron.d/lms-backup`) | V |
 
 Known gotcha (from the deploy guide `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1): Compose interpolates `$` inside

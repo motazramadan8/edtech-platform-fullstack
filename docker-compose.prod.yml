@@ -39,9 +39,8 @@ services:
 
   django:
     logging: *default-logging
-    build:
-      context: .
-      dockerfile: ./docker/backend/Dockerfile.prod
+    image: ghcr.io/motazramadan8/edtech-platform-fullstack-backend:${PLATFORM_VERSION:?set PLATFORM_VERSION to a release tag}
+    pull_policy: never
     restart: unless-stopped
     command: ["web"]
     ports:
@@ -76,9 +75,8 @@ services:
 
   worker:
     logging: *default-logging
-    build:
-      context: .
-      dockerfile: ./docker/backend/Dockerfile.prod
+    image: ghcr.io/motazramadan8/edtech-platform-fullstack-backend:${PLATFORM_VERSION:?set PLATFORM_VERSION to a release tag}
+    pull_policy: never
     restart: unless-stopped
     command: ["worker"]
     volumes:
@@ -93,12 +91,10 @@ services:
 
   frontend:
     logging: *default-logging
-    build:
-      context: .
-      dockerfile: ./docker/frontend/Dockerfile.prod
-      args:
-        VITE_API_URL: ${PUBLIC_API_URL}
-        VITE_CLIENT: ${CLIENT_SLUG:-captain-english}
+    image: ghcr.io/motazramadan8/edtech-platform-fullstack-frontend-${CLIENT_SLUG:-captain-english}:${PLATFORM_VERSION:?set PLATFORM_VERSION to a release tag}
+    pull_policy: never
+    environment:
+      PUBLIC_API_URL: ${PUBLIC_API_URL:?set the public HTTPS API origin}
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:80"
@@ -107,12 +103,10 @@ services:
 
   dashboard:
     logging: *default-logging
-    build:
-      context: .
-      dockerfile: ./docker/dashboard/Dockerfile.prod
-      args:
-        VITE_API_URL: ${PUBLIC_API_URL}
-        VITE_CLIENT: ${CLIENT_SLUG:-captain-english}
+    image: ghcr.io/motazramadan8/edtech-platform-fullstack-dashboard-${CLIENT_SLUG:-captain-english}:${PLATFORM_VERSION:?set PLATFORM_VERSION to a release tag}
+    pull_policy: never
+    environment:
+      PUBLIC_API_URL: ${PUBLIC_API_URL:?set the public HTTPS API origin}
     restart: unless-stopped
     ports:
       - "127.0.0.1:8081:80"

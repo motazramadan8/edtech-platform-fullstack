@@ -78,7 +78,7 @@ Never commit these files and never paste their values into chat or tickets. Chec
 | `SECURE_HSTS_SECONDS` | `0` until HTTPS is verified on all subdomains, then raise gradually | `check --deploy` warning W004 only |
 | ~~`FEATURE_*`~~ | **remove**: feature switches live in the runtime config file (`client-config.json`, `docs/FEATURE_FLAGS.md`). Django refuses to start while one is set. | startup error |
 | `CLIENT_SLUG` / `CLIENT_*` | `captain-english` (see `.env.prod.example`) | defaults apply |
-| `APP_VERSION` | optional: the deployed version (shown only in the detailed `/api/health/`; set by the deploy from Epic E on) | `unknown` |
+| `APP_VERSION` | optional: local override for source runs; release images use their baked version | `unknown` |
 | `HEALTH_TOKEN` | optional: ≥ 32 random chars; callers sending it as header `X-Health-Token` get the detailed `/api/health/` | details only from inside the container |
 | `DB_CONNECT_TIMEOUT` | optional, seconds (default `5`): give up on an unreachable database | `5` |
 
@@ -87,7 +87,7 @@ Never commit these files and never paste their values into chat or tickets. Chec
 | Key | Value | If missing |
 |---|---|---|
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | existing values; **never change them on an existing volume** | DB login fails |
-| `PUBLIC_API_URL` | `https://api.awaad-english.com` (baked into both SPAs at **build** time) | SPAs call an empty base URL |
+| `PUBLIC_API_URL` | `https://api.awaad-english.com` (read by both web containers at startup) | SPAs call an empty base URL |
 | `CLIENT_SLUG` | `captain-english` | default `captain-english` |
 
 Add a key without touching existing values (prints nothing secret):
@@ -139,6 +139,8 @@ add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www
 
 ## 4. Deploy procedure (existing server)
 
+For versioned images follow [the image release and first-switch procedure](IMAGE_RELEASES.md). The backup, migration gate, health and rollback checks below still apply.
+
 Pre-flight on your machine: CI is green for the commit to deploy, and it is on `main`
 (`git merge --ff-only` only; no history rewrites).
 
@@ -172,8 +174,7 @@ git status --short | grep -v '^??' || echo "no tracked changes"
 # 3. Config: compare key NAMES with §3.1 and .env.prod.example; add new ones (see the add() helper).
 docker compose -f docker-compose.prod.yml config --quiet   # warnings about unset variables = unescaped '$'
 
-# 4. Build while the old containers keep serving, then switch (about 1 minute of downtime).
-docker compose -f docker-compose.prod.yml build
+# 4. Load and verify the release images per IMAGE_RELEASES.md while the old stack serves.
 # Pre-switch gate. Run against the new image and existing DB while old services are still serving.
 # A direct python command bypasses the "web" entrypoint's automatic migrate.
 (
