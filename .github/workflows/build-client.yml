@@ -1,0 +1,107 @@
+name: build-client
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      client: {description: Client folder, required: true, type: string}
+      version: {description: Existing release tag, required: true, type: string}
+permissions:
+  contents: read
+concurrency:
+  group: release-images-${{ inputs.version || github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      sha: ${{ steps.plan.outputs.sha }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.version || github.ref_name }}
+          persist-credentials: false
+      - id: plan
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
+          CLIENT: ${{ inputs.client }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          version = os.environ['VERSION']
+          number = r'(?:0|[1-9][0-9]*)'
+          ident = rf'(?:{number}|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)'
+          if not re.fullmatch(rf'v{number}\.{number}\.{number}(?:-{ident}(?:\.{ident})*)?', version) or len(version)>128:
+              raise SystemExit('Expected a Docker-compatible semantic version tag')
+          clients = sorted(p.parent.name for p in Path('clients').glob('*/brand.ts') if p.parent.name != '_template')
+          if not clients or any(not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*', c) for c in clients):
+              raise SystemExit('Invalid client folder list')
+          selected = os.environ['CLIENT']
+          jobs = []
+          if selected:
+              if selected not in clients: raise SystemExit('Unknown client')
+              clients = [selected]
+          else:
+              jobs.append(dict(app='backend', client='', suffix='backend'))
+          for c in clients:
+              for app in ['frontend','dashboard']:
+                  jobs.append(dict(app=app, client=c, suffix=f'{app}-{c}'))
+          sha = subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              print('sha='+sha,'version='+version,'matrix='+json.dumps({'include':jobs}),sep='\n',file=f)
+          PY
+  image:
+    needs: plan
+    runs-on: ubuntu-latest
+    permissions: {contents: read, packages: write}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}-${{ matrix.suffix }}
+      SHA: ${{ needs.plan.outputs.sha }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      APP: ${{ matrix.app }}
+      CLIENT: ${{ matrix.client }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ needs.plan.outputs.sha }}', persist-credentials: false}
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - name: Build linux/amd64 image
+        run: |
+          args=(--build-arg "PLATFORM_VERSION=$VERSION" --build-arg "GIT_SHA=$SHA")
+          if [[ -n $CLIENT ]]; then args+=(--build-arg "VITE_CLIENT=$CLIENT" --build-arg RUNTIME_API=1); fi
+          docker build "${args[@]}" -f "docker/$APP/Dockerfile.prod" -t "$IMAGE:$VERSION" .
+      - name: Check version, layers and environment
+        run: |
+          test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$IMAGE:$VERSION")" = "$VERSION"
+          docker save "$IMAGE:$VERSION" -o "$RUNNER_TEMP/image.tar"
+          python3 scripts/check-image.py "$RUNNER_TEMP/image.tar"
+      - if: matrix.app != 'backend'
+        name: Check isolation in the shipped web root
+        run: |
+          id=$(docker create "$IMAGE:$VERSION")
+          docker cp "$id:/usr/share/nginx/html" "$RUNNER_TEMP/web"
+          docker rm "$id"
+          variant=$APP; if [[ $APP == frontend ]]; then variant=student; fi
+          node --experimental-strip-types scripts/check-client-isolation.mjs "$variant" "$CLIENT=$RUNNER_TEMP/web"
+          docker run --rm -e PUBLIC_API_URL=https://api.example.org "$IMAGE:$VERSION" sh -c '/docker-entrypoint.d/40-runtime-api.sh && grep -Fq https://api.example.org /usr/share/nginx/html/runtime-api.js'
+      - if: matrix.app == 'backend'
+        name: Smoke test baked Django version
+        run: |
+          docker run --rm -e DEBUG=True "$IMAGE:$VERSION" python manage.py shell -c "from django.conf import settings; assert settings.APP_VERSION == '$VERSION'"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish version and commit tags
+        run: |
+          docker tag "$IMAGE:$VERSION" "$IMAGE:$SHA"
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:$SHA"
+          docker inspect -f '{{.Size}} bytes {{index .RepoDigests 0}}' "$IMAGE:$VERSION" >> "$GITHUB_STEP_SUMMARY"

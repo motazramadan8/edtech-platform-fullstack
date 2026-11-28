@@ -1,0 +1,40 @@
+"""Inspect a docker-save archive, including files removed by later layers."""
+import json
+import re
+import sys
+import tarfile
+from pathlib import PurePosixPath
+
+secret = re.compile(rb"-----BEGIN (?:[A-Z0-9 ]* )?PRIVATE KEY-----|(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{20,}")
+sensitive = re.compile(r"(?:PASSWORD|SECRET|PRIVATE_KEY|API_KEY|ACCESS_KEY|TOKEN)$", re.I)
+errors = set()
+with tarfile.open(sys.argv[1]) as archive:
+    manifest, = json.load(archive.extractfile("manifest.json"))
+    config = json.load(archive.extractfile(manifest["Config"]))
+    for entry in config["config"].get("Env", []):
+        name, _, value = entry.partition("=")
+        print("env", name)
+        if (value and sensitive.search(name)) or secret.search(value.encode()):
+            errors.add("sensitive env: " + name)
+    for line in config.get("history", []):
+        if secret.search(line.get("created_by", "").encode()):
+            errors.add("credential signature in build history")
+    for layer in manifest["Layers"]:
+        print("layer", layer, flush=True)
+        with tarfile.open(fileobj=archive.extractfile(layer), mode="r|*") as files:
+            for member in files:
+                path = PurePosixPath(member.name)
+                name = path.name
+                if (name == ".env" or name.startswith(".env.") or name in
+                    {"client-config.json", ".netrc", ".npmrc", "id_rsa", "id_ed25519"} or name.endswith((".p12", ".pfx", ".key"))):
+                    errors.add("sensitive path: " + str(path))
+                if member.isfile():
+                    stream = files.extractfile(member)
+                    overlap = b""
+                    while chunk := stream.read(1024 * 1024):
+                        if secret.search(overlap + chunk):
+                            errors.add("credential signature: " + str(path))
+                            break
+                        overlap = chunk[-256:]
+if errors:
+    sys.exit("\n".join(sorted(errors)))
