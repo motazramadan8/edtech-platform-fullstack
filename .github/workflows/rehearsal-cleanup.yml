@@ -16,16 +16,19 @@ jobs:
           for suffix in ('backend','frontend-captain-english','dashboard-captain-english','frontend-mahmoud-elsaeed','dashboard-mahmoud-elsaeed'):
               package='edtech-platform-fullstack-'+suffix
               url=f'/users/motazramadan8/packages/container/{package}/versions'
-              versions=json.loads(subprocess.check_output(['gh','api',url]))
-              deleted=0
-              for v in versions:
-                  tags=set(v['metadata']['container']['tags'])
-                  for tag,sha in revisions.items():
-                      if tag not in tags: continue
-                      if tags!={tag,sha}: raise SystemExit(f'Unexpected extra tags on {package} {v["id"]}')
-                      print('Removing',package,v['id'],v['name'],sorted(tags),flush=True)
-                      subprocess.run(['gh','api','--method','DELETE',f'{url}/{v["id"]}'],check=True)
-                      deleted+=1
-              assert deleted==(1 if suffix=='backend' else 2), (package,deleted)
-              print('Confirmed removed versions:',package,deleted)
+              meta=json.loads(subprocess.check_output(['gh','api',url.removesuffix('/versions')]))
+              assert meta['repository']['full_name']=='motazramadan8/edtech-platform-fullstack'
+              assert meta['created_at']>='2026-11-28T15:30:00Z' and meta['created_at']<'2026-11-28T15:37:00Z'
+              def inventory():
+                  pages=json.loads(subprocess.check_output(['gh','api','--paginate','--slurp',url]))
+                  return {v['id']:set(v['metadata']['container']['tags']) for page in pages for v in page}
+              expected={frozenset([tag,sha]) for tag,sha in revisions.items() if suffix!='backend' or tag.endswith('.3')}
+              actual=inventory()
+              assert len(actual)==len(expected) and {frozenset(t) for t in actual.values()}==expected
+              print('All versions owned by rehearsal:', package,actual,flush=True)
+              assert inventory()==actual
+              subprocess.run(['gh','api','--method','DELETE',url.removesuffix('/versions')],check=True)
+              result=subprocess.run(['gh','api',url],capture_output=True,text=True)
+              assert result.returncode and '(HTTP 404)' in result.stderr
+              print('Confirmed 404',package)
           PY
