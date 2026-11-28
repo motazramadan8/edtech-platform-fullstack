@@ -5,7 +5,13 @@ import sys
 import tarfile
 from pathlib import PurePosixPath
 
-secret = re.compile(rb"-----BEGIN (?:[A-Z0-9 ]* )?PRIVATE KEY-----|(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{20,}")
+# Require actual PEM payload and standalone token boundaries. Libraries contain
+# header literals and encoded fonts contain coincidental token-like substrings.
+secret = re.compile(
+    rb"-----BEGIN (?:[A-Z0-9 ]* )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=]{48,}"
+    rb"|(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{80,}|"
+    rb"AKIA(?![A-Z0-9]{9}EXAMPLE)[A-Z0-9]{16}|xox[baprs]-[A-Za-z0-9-]{20,})(?![A-Za-z0-9_])"
+)
 sensitive = re.compile(r"(?:PASSWORD|SECRET|PRIVATE_KEY|API_KEY|ACCESS_KEY|TOKEN)$", re.I)
 errors = set()
 with tarfile.open(sys.argv[1]) as archive:
