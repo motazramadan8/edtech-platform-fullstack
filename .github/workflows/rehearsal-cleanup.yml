@@ -17,6 +17,7 @@ jobs:
               package='edtech-platform-fullstack-'+suffix
               url=f'/users/motazramadan8/packages/container/{package}/versions'
               versions=json.loads(subprocess.check_output(['gh','api',url]))
+              deleted=0
               for v in versions:
                   tags=set(v['metadata']['container']['tags'])
                   for tag,sha in revisions.items():
@@ -24,4 +25,7 @@ jobs:
                       if tags!={tag,sha}: raise SystemExit(f'Unexpected extra tags on {package} {v["id"]}')
                       print('Removing',package,v['id'],v['name'],sorted(tags),flush=True)
                       subprocess.run(['gh','api','--method','DELETE',f'{url}/{v["id"]}'],check=True)
+                      deleted+=1
+              assert deleted==(1 if suffix=='backend' else 2), (package,deleted)
+              print('Confirmed removed versions:',package,deleted)
           PY
