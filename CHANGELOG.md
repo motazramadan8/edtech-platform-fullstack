@@ -4,6 +4,8 @@ Proposed first release. Captain already has the historical project migrations be
 
 ## v1.0.0 (unreleased baseline)
 
+This release introduces a shared backend image, per-client web images, runtime API origin configuration, version reporting on detailed health, offline image deployment, and the expand/contract migration policy. The image transition introduces no project migrations relative to Captain's deployed `3e415c8`.
+
 ### Changes
 
 - 789e970 Merge pull request #18 from motazramadan8/security/soon-deps

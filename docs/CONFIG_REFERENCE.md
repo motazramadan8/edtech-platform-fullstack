@@ -93,6 +93,7 @@ Constants that are **not** configurable but differ in practice per client: `DATA
 | Name | Default | Required | Used at | Label |
 |---|---|---|---|---|
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | none | **Yes** | `docker-compose.prod.yml:10-12,44-46`; `deploy/backup.sh:7`, `deploy/restore.sh:6` (sourced) | V |
+| `PLATFORM_VERSION` | required | **Yes** | Release tag for Django/worker and both client web images | V |
 | `PUBLIC_API_URL` | none | **Yes** | runtime web origin in image-based compose | V |
 | `CLIENT_SLUG` | `captain-english` | should be set | selects the prebuilt web images | V |
 | `BACKUP_DIR`, `KEEP_NIGHTLY`, `KEEP_PREDEPLOY`, `OFFSITE_CMD` | `/root/backups`, `7`, `3`, empty | optional | `deploy/backup.sh:16-18,46` (shell env, not `.env`; set in `/etc/cron.d/lms-backup`) | V |
