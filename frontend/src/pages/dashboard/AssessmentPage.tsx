@@ -596,7 +596,7 @@ export default function AssessmentPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, startTime, answers, submitAssessment, cId, aId]);
+  }, [submitting, startTime, answers, submitAssessment, cId, aId, t]);
 
   // Timer expiry force-submits regardless of completion
   useEffect(() => {
