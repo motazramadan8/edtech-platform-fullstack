@@ -1,4 +1,5 @@
 """Inspect a docker-save archive, including files removed by later layers."""
+import hashlib
 import json
 import re
 import sys
@@ -36,11 +37,22 @@ with tarfile.open(sys.argv[1]) as archive:
                     errors.add("sensitive path: " + str(path))
                 if member.isfile():
                     stream = files.extractfile(member)
+                    # Debian gnutls28 3.8.9-3+deb13u4 contains public PEM material.
+                    # Permit only the byte-for-byte upstream amd64 object, including path.
+                    upstream = str(path) == "usr/lib/x86_64-linux-gnu/libgnutls.so.30.40.3"
+                    digest = hashlib.sha256() if upstream else None
+                    matched = False
                     overlap = b""
                     while chunk := stream.read(1024 * 1024):
+                        if digest is not None:
+                            digest.update(chunk)
                         if secret.search(overlap + chunk):
-                            errors.add("credential signature: " + str(path))
-                            break
+                            matched = True
+                            if not upstream:
+                                break
                         overlap = chunk[-256:]
+                    if matched and (digest is None or digest.hexdigest() !=
+                                    "4b14edde42e7cbeefd8a6d88d035e096f2e6412a535388bb1d073a1c196e2822"):
+                        errors.add("credential signature: " + str(path))
 if errors:
     sys.exit("\n".join(sorted(errors)))
