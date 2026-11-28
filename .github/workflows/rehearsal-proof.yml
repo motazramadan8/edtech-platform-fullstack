@@ -1,0 +1,35 @@
+name: Temporary GHCR rehearsal evidence
+on:
+  push:
+    branches: [rehearsal/image-proof-3]
+permissions: {contents: read, packages: read}
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Inspect published test tags and export verified backend
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          for suffix in backend frontend-captain-english dashboard-captain-english frontend-mahmoud-elsaeed dashboard-mahmoud-elsaeed; do
+            pkg=edtech-platform-fullstack-$suffix
+            image=ghcr.io/motazramadan8/$pkg:v0.0.0-test.3
+            docker pull "$image"
+            docker image inspect -f '{{.Size}} {{index .RepoDigests 0}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
+            gh api "/users/motazramadan8/packages/container/$pkg/versions" --jq '.[] | select(.metadata.container.tags | index("v0.0.0-test.3")) | [.id,.name,.metadata.container.tags] | @json'
+            if [[ $suffix == backend ]]; then
+              docker save "$image" | gzip -1 > "$RUNNER_TEMP/backend.tar.gz"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rehearsal-backend
+          path: ${{ runner.temp }}/backend.tar.gz
+          retention-days: 1
+          compression-level: 0
