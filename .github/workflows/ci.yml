@@ -67,6 +67,18 @@ jobs:
         if: steps.changed.outputs.run == 'true'
         run: scripts/server/tests/run.sh
 
+  nginx-templates:
+    # Blocking: deploy/nginx/ templates pass `nginx -t` together (nginx 1.24, as on Ubuntu 24.04), and the catch-all
+    # (00-default-deny.conf) closes unknown Hosts (444) and refuses unknown SNI, while known site names still reach
+    # their server blocks. Runs in a local container only; never touches a server.
+    name: nginx templates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash scripts/check-nginx-templates.sh
+
   backend:
     name: backend (Python 3.13, PostgreSQL 17, DEBUG=False)
     runs-on: ubuntu-latest

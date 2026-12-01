@@ -326,9 +326,31 @@ plans that deploy and its rollback.
 | `deploy/nginx/frontend.conf`, `dashboard.conf`, `api.conf` (repo) | **templates** (placeholders `example.com`, `/opt/lms`) | used once at bootstrap: placeholders replaced (`/opt/lms` → `/opt/edtech/<slug>`), installed as `/etc/nginx/sites-available/<domain>`, `dashboard.<domain>`, `api.<domain>`, symlinked into `sites-enabled`; `/etc/nginx/sites-enabled/default` removed |
 | `/etc/nginx/sites-available/<domain>`, `dashboard.<domain>`, `api.<domain>` (server) | **live, managed by certbot** after §3 | never overwritten by a template again (that drops the TLS block). A later template change is applied to a staged copy of the live file, diffed and copied back (runbook §3.2) |
 | `deploy/nginx/rate-limit.conf` (repo) → `/etc/nginx/conf.d/lms-rate-limit.conf` | **verbatim copy** (no placeholders) | replaced as a whole when the repo file changes |
-| `/etc/nginx/sites-available/00-default-deny` (server) | **live**, content below; no template in the repo yet (§12, C8) | enabled by symlink |
+| `deploy/nginx/00-default-deny.conf` (repo) → `/etc/nginx/sites-available/00-default-deny` | **verbatim copy** (no placeholders), content below; checked in CI (`scripts/check-nginx-templates.sh`) | installed at bootstrap (§8.2), enabled by symlink; replaced as a whole when the repo file changes |
 
 ### 8.2 The catch-all (`00-default-deny`)
+
+Template: `deploy/nginx/00-default-deny.conf` (the server blocks below, plus a header comment). CI runs
+`scripts/check-nginx-templates.sh`: `nginx -t` with this file, the rate-limit zone and the three site templates
+together (nginx 1.24, as Ubuntu 24.04 ships), then real requests in a local container: an unknown `Host` on 80
+gets the connection closed (444), an unknown SNI on 443 gets TLS alert 112 (no certificate shown), and known site
+names still reach their own server blocks.
+
+**Bootstrap (new servers, as root, before certbot):**
+
+```bash
+install -m 644 -o root -g root deploy/nginx/00-default-deny.conf /etc/nginx/sites-available/00-default-deny
+ln -s /etc/nginx/sites-available/00-default-deny /etc/nginx/sites-enabled/00-default-deny
+rm -f /etc/nginx/sites-enabled/default          # its own default_server would clash with this one
+nginx -t && systemctl reload nginx              # then the reload check of §8.4
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: unknown.example' http://127.0.0.1/   # 000: closed (444)
+echo | openssl s_client -connect 127.0.0.1:443 -servername unknown.example 2>&1 | grep -c 'unrecognized name'   # 1
+```
+
+The file has no placeholders, so it is never edited per server. **Captain:** the live
+`/etc/nginx/sites-available/00-default-deny` (2026-11-26, deploy log `7f52ca2` item 1) was **not read** for this
+contract; whether it is byte-identical to the template is **unverified**. Compare read-only when a root shell is next
+open (`diff /etc/nginx/sites-available/00-default-deny <template>`); do not replace it without that comparison.
 
 ```nginx
 server {
@@ -475,7 +497,7 @@ each row is a proposal for an owner-approved change. Key names only were or will
 | 16 | Unattended upgrades: active (2026-11-26); Docker blacklist and `Automatic-Reboot`: **unverified** | medium: an unplanned daemon restart = ~30 s outage | read `/etc/apt/apt.conf.d/50unattended-upgrades`; add the blacklist | none | revert the file |
 | 17 | Mode/owner of `.env` and `backend/.env.prod`: **unverified** (only `client-config.json` root:root 644 is recorded, 2026-11-27) | medium if world-readable: DB password and `SECRET_KEY` readable by `deploy` without sudo | `stat -c '%a %U:%G'`; `chown root:root`, `chmod 600` | none | `chmod` back |
 | 18 | `HEALTH_TOKEN` unset (deploy log 2026-11-27) | low: the control plane sees up/down but not the running version | generate it, add it to `.env.prod` and the control plane's secret store; takes effect when `django` is recreated (the next deploy) | none extra | remove the key |
-| 19 | No `00-default-deny` template in the repo; the live file exists (2026-11-26) | low | none on the server; repo follow-up §12, C8 | — | — |
+| 19 | `00-default-deny`: the live file exists (2026-11-26); the repo template `deploy/nginx/00-default-deny.conf` exists since G9 (2026-12-01). Live file vs template: **unverified** (live file not read) | low | read-only `diff` against the template when a root shell is next open; replace only if they differ and the owner agrees | — | — |
 
 Already matching the contract, each with its source. Deploy-log entries are rows of the runbook's deploy log;
 the times in brackets come from the backup folder names (server time, +01:00). None was re-checked for this
@@ -515,7 +537,7 @@ Reported, not resolved. Each needs an owner decision or a follow-up task.
 | C5 | `deploy.sh` does not install or update `docker-compose.prod.yml`, `deploy/*.sh` or itself; the server has no checkout in the image model | DEPLOY_SCRIPT.md, RELEASES.md (compose change = major) | files come from the release tag, installed by bootstrap or by a human (§4.1) | **deferred 2026-12-01 to the control plane design** |
 | C6 | `deploy.sh` preflight does not check the Compose version (≥ 2.17 for `--wait-timeout`) or that `PLATFORM_VERSION` is absent from `.env` | `deploy.sh` `step_preflight` | the bootstrap checks both (§1, §5.2) | **closed 2026-12-01 (G8):** `deploy.sh` preflight checks both (exit 4); tested in the throwaway-server suite |
 | C7 | The runbook still describes `/opt/captain-english`, `/root/backups` and build-on-server as the procedure; the handbook §3 sends new servers to `DEPLOY.md` | TESTING_AND_DEPLOYMENT_GUIDE.md §3–§5, PLATFORM_HANDBOOK.md §3 | `DEPLOY.md` now points here; the handbook got a one-line pointer; the runbook's Captain-specific text is left as the record of Captain | **decided 2026-12-01: after Captain's first image deploy** |
-| C8 | The nginx catch-all exists on Captain but not in the repo | `deploy/nginx/` | content given in §8.2 | open: owner will send it as a separate task |
+| C8 | The nginx catch-all exists on Captain but not in the repo | `deploy/nginx/` | content given in §8.2 | **closed 2026-12-01 (G9):** template `deploy/nginx/00-default-deny.conf`, bootstrap steps in §8.2, `nginx -t` + behaviour check in CI. Captain's live file vs template: unverified (§11 row 19) |
 | C9 | `edtech-ops-setup.sh` writes `HEALTH_TIMEOUT=300` and cannot set another value | `edtech-ops-setup.sh` | 300 s is the contract value | none unless a server needs more |
 | C10 | Bootstrap: the control plane design bootstraps with the provider's root password, entered once in its UI, never logged, rotated afterwards. The manual way (SERVER_INSPECTION_CHECKLIST.md Part A + the owner's tmux root shell) turns root SSH off **before** anyone else gets access, and no automation ever sees a password | §2.1, SERVER_INSPECTION_CHECKLIST.md Part A, the control plane design | §2.1 defines the end state both ways must reach; the manual way is "today", the automated one "not built yet" | in the control plane design: who rotates the root password and when, and how root password login is turned off at the end of the automated bootstrap |
 | C11 | Sources conflict: handbook §7 (checked 2026-11-26 ≈18:09 UTC) says root can log in with a password (`permitrootlogin yes`, `passwordauthentication yes`), fail2ban is inactive and there is no nightly backup cron. The deploy log says all three were changed later that day | `docs/PLATFORM_HANDBOOK.md:440-441` and `:426` vs `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389-390` | **handbook §7 is stale since the deploy-log entry 2026-11-26 `f420211` "Server hardening"** (backup `hardening-20261126-193509`, ≈18:35 UTC, after the §7 check). This contract follows the deploy log; neither was re-checked on the server | resolved 2026-12-01 (G7): handbook §7 updated to the deploy log |

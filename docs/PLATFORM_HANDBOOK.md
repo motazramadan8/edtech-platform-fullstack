@@ -312,7 +312,7 @@ chown -R 1000:1000 backend/media backend/staticfiles
 docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml exec django python manage.py createsuperuser
 # nginx: انسخ deploy/nginx/*.conf وغيّر /opt/lms لـ /opt/<slug> والـ domains (docs/TESTING_AND_DEPLOYMENT_GUIDE.md:96-108)
-# وضيف default_server catch-all زي 00-default-deny (§1.10)
+# وركّب الـ catch-all من deploy/nginx/00-default-deny.conf (خطوات الـ bootstrap في docs/SERVER_CONTRACT.md §8.2)
 nginx -t && systemctl reload nginx
 certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain>
 # بعد كده شغّل الـ post-deploy checks (docs/TESTING_AND_DEPLOYMENT_GUIDE.md:158-175) بالـ domains الجديدة
