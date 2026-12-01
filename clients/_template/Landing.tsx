@@ -1,5 +1,7 @@
 /** Generic, config-driven landing page for new clients (replace with a bespoke one when needed). */
 import { Link, Navigate } from "react-router-dom";
+import { SocialLinks } from "@/components/common/SocialLinks";
+import { SITE_CONFIG } from "@/constants/siteConfig";
 import { BRAND } from "@client/brand";
 import { displayName } from "../brand.types";
 
@@ -18,7 +20,11 @@ export default function Landing() {
         <Link to="/register" className="px-6 py-3 rounded-xl bg-atlantic text-white font-bold">إنشاء حساب</Link>
         <Link to="/login" className="px-6 py-3 rounded-xl border border-border font-bold">تسجيل الدخول</Link>
       </div>
-      <footer className="text-xs text-muted-foreground mt-10">© {BRAND.copy.rightsYear} {BRAND.legalName}</footer>
+      <footer className="text-xs text-muted-foreground mt-10">
+        {SITE_CONFIG.whatsappUrl && <a className="block" href={SITE_CONFIG.whatsappUrl}>واتساب</a>}
+        <SocialLinks />
+        <div>© {BRAND.copy.rightsYear} {BRAND.legalName}</div>
+      </footer>
     </main>
   );
 }

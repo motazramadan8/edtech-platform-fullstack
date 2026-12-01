@@ -99,11 +99,20 @@
     "sandbox": "Test environment — don't enter real card details; nothing will be charged.",
     "terms": "By clicking “Confirm and pay” you agree to the terms of use. Courses are activated after the order is reviewed."
   },
+  "contactLinks": {
+    "whatsapp": "WhatsApp",
+    "support": "Support",
+    "social": "Social media",
+    "facebook": "Facebook",
+    "instagram": "Instagram",
+    "youtube": "YouTube",
+    "tiktok": "TikTok"
+  },
   "common": {
     "backHome": "Back to home",
     "choose": "Choose...",
     "darkMode": "Switch to dark mode",
-    "egp": "EGP {{amount}}",
+    "price": "{{currency}} {{amount}}",
     "hide": "Hide",
     "lightMode": "Switch to light mode",
     "listSeparator": ", ",
@@ -382,7 +391,7 @@
     "copied": "Copied",
     "copy": "Copy",
     "formats": "JPG, PNG, WEBP or PDF — up to {{mb}} MB",
-    "howToPay": "Pay {{amount}} EGP, then upload a screenshot of the transfer",
+    "howToPay": "Pay {{amount}} {{currency}}, then upload a screenshot of the transfer",
     "howToPayHint": "Upload a clear screenshot or the PDF receipt so the team can match your payment.",
     "reference": "Transaction number",
     "referencePlaceholder": "Transaction number or sender phone (optional)",

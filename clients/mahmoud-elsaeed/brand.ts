@@ -2,7 +2,6 @@ import type { BrandConfig } from "../brand.types";
 
 /** Mahmoud El-Saeed — English teacher. Burgundy + gold on warm cream. */
 export const BRAND: BrandConfig = {
-  slug: "mahmoud-elsaeed",
   name: { primary: "Mahmoud", accent: "El-Saeed" },
   legalName: "محمود السعيد",
   // TODO(client): replace with Mahmoud El-Saeed's real contact details before launch.
@@ -17,7 +16,6 @@ export const BRAND: BrandConfig = {
     dir: "rtl",
   },
   assets: {
-    logo: "/iconmark.svg",
     logoDark: "/badge.svg",
     iconmark: "/iconmark.svg",
     favicon: "/favicon.svg",
@@ -33,7 +31,6 @@ export const BRAND: BrandConfig = {
     primary: "#7a0c1c",
     secondary: "#a3162b",
     accent: "#f5b52e",
-    cta: "#f5b52e",
     theme: {
       palette: {
         "chosen-blue": "#2c030a", // deep brand surface = landing footer

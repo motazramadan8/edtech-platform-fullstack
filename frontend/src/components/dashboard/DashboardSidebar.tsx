@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { LayoutGrid, BookOpen, User, LineChart, Receipt, ChevronLeft, ChevronRight, ClipboardCheck } from 'lucide-react'
+import { SITE_CONFIG } from '@/constants/siteConfig'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
 
@@ -19,6 +20,7 @@ const PARENT_NAV = [
 
 export function DashboardSidebar() {
   const { t } = useTranslation()
+  const supportUrl = SITE_CONFIG.supportUrl ?? SITE_CONFIG.whatsappUrl
   const location = useLocation()
   const [collapsed, setCollapsed] = useState(false)
   const isParent = localStorage.getItem('userType') === 'PARENT'
@@ -124,6 +126,11 @@ export function DashboardSidebar() {
       {/* Footer */}
       {!collapsed && (
         <div className="p-4 border-t border-white/5">
+          {supportUrl && (
+            <a href={supportUrl} className="block mb-2 text-center text-xs text-gold">
+              {t('contactLinks.support')}
+            </a>
+          )}
           <p className="text-[10px] text-concrete-white/20 text-center tracking-widest uppercase">
             © {BRAND.copy.rightsYear} {BRAND.name.primary} {BRAND.name.accent}
           </p>

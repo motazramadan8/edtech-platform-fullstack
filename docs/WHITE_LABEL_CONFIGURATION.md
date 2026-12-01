@@ -8,10 +8,10 @@ branding and behaviour are unchanged.
 
 | Layer | Location | Secret? | Applied |
 |---|---|---|---|
-| Frontend brand (names, contact, logos, colours, fonts, meta, copy, feature toggles) | `clients/<slug>/brand.ts` (typed by `clients/brand.types.ts`) | **No** — bundled into public JS | build time, `VITE_CLIENT=<slug>` |
+| Frontend brand (names, contact, social links, support URL, logos, colours, fonts, currency, meta, copy) | `clients/<slug>/brand.ts` (typed by `clients/brand.types.ts`) | **No** — bundled into public JS | build time, `VITE_CLIENT=<slug>` |
 | Client landing page | `clients/<slug>/Landing.tsx` | No | build time (`@client/Landing`) |
 | Static assets (logos, favicon, photos, videos) | `clients/<slug>/public/student/` (student app) and `clients/<slug>/public/dashboard/` (staff dashboard), served from the site root; paths referenced from `brand.ts` | No | build time (only the selected client's folder is copied) |
-| HTML title / description / `lang` / colour tokens | injected by `clients/vite-brand-plugin.ts` | No | build time |
+| HTML title / description / `lang` / colour tokens / Google Fonts stylesheet | injected by `clients/vite-brand-plugin.ts` | No | build time |
 | Backend business settings (brand name for messages, legal name, currency, phone country, feature flags, upload limits) | `backend/.env.prod` → `settings.CLIENT` | No | runtime |
 | Domains, DB, secrets, storage credentials | `.env`, `backend/.env.prod` | **Yes** | runtime / build args |
 | Lookup data (education systems, grades labels, governorates, nationalities, contact slots, English levels) | DB, editable in dashboard *Settings* | No | runtime |
@@ -22,12 +22,21 @@ branding and behaviour are unchanged.
 
 ```bash
 cp -r clients/_template clients/acme-academy
-$EDITOR clients/acme-academy/brand.ts         # slug, names, contact, colours, assets, meta, copy
+$EDITOR clients/acme-academy/brand.ts         # names, contact, social, supportUrl, colours, assets, fonts, currency, meta, copy
 # optional: bespoke landing → edit clients/acme-academy/Landing.tsx (template is generic & config-driven)
 # text: client-only strings in clients/acme-academy/i18n/{ar,en}.json (keep both files, `{}` if unused)
 # assets: replace the placeholders in clients/acme-academy/public/student/ (logo.svg, logo-dark.svg,
 #         iconmark.svg, favicon.svg) and public/dashboard/favicon.svg, then keep brand.ts `assets` in sync
 ```
+
+The folder name supplies the client slug. The student app loads the optional `fonts.googleFontsHref` stylesheet from
+`https://fonts.googleapis.com/` (placeholder `%BRAND_FONTS%` in `frontend/index.html`). The staff dashboard keeps its own
+Alexandria/Marion fonts and does not load brand fonts. Student prices and payment instructions use
+`currency.symbolAr` in Arabic and `currency.code` in English. Staff orders always use the code.
+
+Legal pages show the configured `social`, `contact.whatsapp` and `supportUrl` links. The template and Mahmoud
+landing footers show social links and WhatsApp. The student sidebar uses the support URL, falling back to WhatsApp.
+Social and support URLs require HTTPS. WhatsApp accepts an optional leading plus followed by 8–20 digits or spaces.
 
 **Static assets.** Each client's files live in `clients/<slug>/public/student/` (student app) and
 `clients/<slug>/public/dashboard/` (staff dashboard). Both Vite configs set `publicDir` to the selected client's
@@ -68,8 +77,8 @@ CI builds the `_template` client on every push to prove a second client compiles
 
 ## 3. Colour tokens
 
-`brand.colors.{primary, secondary, accent, cta}` are injected as
-`html:root{--color-atlantic; --color-astral; --color-gold; --brand-*}` — the Tailwind v4 theme variables
+`brand.colors.{primary, secondary, accent}` are injected as
+`html:root{--color-atlantic; --color-astral; --color-gold}` — the Tailwind v4 theme variables
 that the components already use (`bg-atlantic`, `text-gold`, …). Token names are historical (Captain
 English palette); they are now *roles* (primary/secondary/accent), not brand-specific colours.
 

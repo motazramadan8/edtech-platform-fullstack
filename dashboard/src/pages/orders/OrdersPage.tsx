@@ -1,3 +1,4 @@
+import { BRAND } from "@client/brand";
 import { useState } from "react";
 import {
   Receipt, CheckCircle2, Clock, XCircle, Wallet, CreditCard,
@@ -29,9 +30,9 @@ const STATUS_META: Record<OrderStatus, { icon: typeof Clock; color: string; bg: 
   CANCELLED: { icon: XCircle, color: "#E06A6A", bg: "rgba(224,106,106,0.12)" },
 };
 
-function egp(v: string | number) {
+function money(v: string | number) {
   const n = Number(v || 0);
-  return `${new Intl.NumberFormat("en-EG", { maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n)} EGP`;
+  return `${new Intl.NumberFormat("en-EG", { maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n)} ${BRAND.currency.code}`;
 }
 
 function fmtDate(iso: string) {
@@ -105,14 +106,14 @@ function OrderRow({ order }: { order: Order }) {
           {order.items.map((it) => (
             <div key={it.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12, color: "#C9D6EA", padding: "2px 0" }}>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.title}</span>
-              <span style={{ color: "#7A90B5", whiteSpace: "nowrap" }}>{egp(it.price)}</span>
+              <span style={{ color: "#7A90B5", whiteSpace: "nowrap" }}>{money(it.price)}</span>
             </div>
           ))}
         </div>
 
         {/* Right: total + meta */}
         <div style={{ textAlign: "end", minWidth: 120 }}>
-          <div style={{ fontSize: 16, fontWeight: 800, color: "#C99020" }}>{egp(order.total_amount)}</div>
+          <div style={{ fontSize: 16, fontWeight: 800, color: "#C99020" }}>{money(order.total_amount)}</div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 5, fontSize: 11, color: "#4A6480", marginTop: 3 }}>
             <PaymentIcon method={order.payment_method} />
             {order.payment_method_display}
@@ -176,7 +177,7 @@ export function OrdersPage() {
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 22 }}>
           <StatCard label={t("orders.pendingRequests")} value={String(pendingCount)} icon={Clock} accent="#E0A82E" />
           <StatCard label={t("orders.approvedOrders")} value={String(paidCount)} icon={CheckCircle2} accent="#3FB77E" />
-          <StatCard label={t("orders.totalRevenue")} value={egp(revenue)} icon={Wallet} accent="#C99020" />
+          <StatCard label={t("orders.totalRevenue")} value={money(revenue)} icon={Wallet} accent="#C99020" />
         </div>
 
         {/* Filters */}

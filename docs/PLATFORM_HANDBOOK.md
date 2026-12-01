@@ -200,14 +200,13 @@ flowchart TD
 
 | Field | تعريفه | بيستخدم فين | الحالة |
 |---|---|---|---|
-| `slug` | `brand.types.ts:7` | مفيش كود بيقراه (الفولدر هو اللي بيحدد الـ client) | ⚠️ للتوثيق بس |
 | `name.primary` / `name.accent` | `:9` | `frontend/src/constants/siteConfig.ts:13`، `frontend/src/components/auth/AuthLogo.tsx:13,17`، `frontend/src/components/dashboard/DashboardHeader.tsx:43`، `DashboardSidebar.tsx:66`؛ dashboard: `dashboard/src/components/layout/Sidebar.tsx:78`، `dashboard/src/pages/auth/LoginPage.tsx:120-121,157,308` | ✅ |
 | `legalName` / `legalNameEn` | `:11,13` | `frontend/src/constants/siteConfig.ts:10-12` (بيتغير مع اللغة) | ✅ |
 | `contact.phone` / `email` | `:14` | `siteConfig.ts:14-15`، `clients/mahmoud-elsaeed/landing/Footer.tsx:23-27` | ✅ |
 | `contact.address` / `addressEn` | `:14` | `siteConfig.ts:16-18` | ✅ |
-| `contact.whatsapp` | `:14` | مفيش حد بيقراه | ⚠️ متعرف ومش مستخدم |
-| `social` | `:15` | مفيش. Footer بتاع Captain فيه روابط ثابتة (`frontend/src/components/landing/Footer.tsx:5`) | ⚠️ متعرف ومش مستخدم |
-| `supportUrl` | `:16` | مفيش | ⚠️ متعرف ومش مستخدم |
+| `contact.whatsapp` | `:14` | لينك واتساب في الصفحات القانونية وفوتر الـ template ومحمود، وبديل للدعم في سايدبار الطالب | ✅ |
+| `social` | `:16` | الروابط اللي متحددة بتظهر في الصفحات القانونية وفوتر الـ template ومحمود. فوتر Captain لسه فيه روابط ثابتة | ✅ |
+| `supportUrl` | `:18` | لينك الدعم في الصفحات القانونية وسايدبار الطالب | ✅ |
 | `meta.title` / `adminTitle` | `:17` | `clients/vite-brand-plugin.ts:49,54` | ✅ |
 | `meta.description` | `:17` | `clients/vite-brand-plugin.ts:58` | ✅ |
 | `meta.lang` | `:17` | `clients/vite-brand-plugin.ts:53` | ✅ |
@@ -215,13 +214,11 @@ flowchart TD
 | `assets.favicon` | `:19` | `clients/vite-brand-plugin.ts:55` (الاتنين apps) | ⚠️ الـ dashboard مفيهوش أصول لمحمود (§8) |
 | `assets.logoDark` | `:19` | `frontend/src/components/dashboard/DashboardSidebar.tsx:65` | ✅ |
 | `assets.iconmark` | `:19` | `frontend/src/components/auth/AuthLogo.tsx:12` | ✅ |
-| `assets.logo` | `:19` | مفيش كود بيقراه | ⚠️ متعرف ومش مستخدم |
 | `colors.primary` / `secondary` / `accent` | `:25` | `--color-atlantic` / `--color-astral` / `--color-gold` في `brand-tokens` (`clients/vite-brand-plugin.ts:59-61`)، ودول variables مستخدمة في `frontend/src/index.css:9-12` | ✅ (student app) |
-| `colors.cta` | `:25` | بيتكتب كـ `--brand-cta` (`vite-brand-plugin.ts:61`)، بس مفيش CSS بيقرا `--brand-*` | ⚠️ متعرف ومش مستخدم |
 | `colors.theme` | `:25,70-75` | `clients/vite-brand-plugin.ts:28-42`، للـ student app بس | ✅ |
 | `fonts.body` / `display` | `:27` | `--font-body` / `--font-display` (`vite-brand-plugin.ts:31-32`) | ✅ (student app) |
-| `fonts.googleFontsHref` | `:27` | **مش** بيتحقن في `index.html`. خطوط محمود جاية من `@import` (`clients/mahmoud-elsaeed/landing/landing.css:2-4`) | ⚠️ |
-| `currency.code` / `symbolAr` | `:28` | مفيش. السعر مكتوب ثابت: `ج.م` / `EGP` في `frontend/src/i18n/locales/ar.json:106`، و `EGP` في الـ dashboard (`dashboard/src/pages/orders/OrdersPage.tsx:34`) | ⚠️ متعرف ومش مستخدم |
+| `fonts.googleFontsHref` | `:29` | الـ plugin بيضيف لينك Google Fonts في تطبيق الطالب لو متحدد. الـ dashboard ليه خطوطه (Alexandria) ومش بيحمّل خطوط الـ brand | ✅ |
+| `currency.code` / `symbolAr` | `:31` | أسعار الطالب وتعليمات الدفع بتعرض الرمز بالعربي والكود بالإنجليزي، وصفحة طلبات الـ dashboard بتعرض الكود | ✅ |
 | `features.parentDashboard` | `:30` | الواجهة مش بتقراه (الـ route `/parent-dashboard` دايماً موجود، `frontend/src/router/index.tsx:157`). الـ backend عنده flag منفصل (§6) | ⚠️ |
 | `features.cart` | `:31` | الواجهة مش بتقراه (الـ route `/cart` دايماً موجود، `frontend/src/router/index.tsx:123`) | ⚠️ متعرف ومش مستخدم |
 | `features.landingNewYearPromo` | `:32` | مفيش كود بيقراه | ⚠️ متعرف ومش مستخدم |
@@ -234,11 +231,12 @@ flowchart TD
 
 الـ dashboard بياخد من الـ brand الحاجات دي بس:
 - الاسم: `dashboard/src/components/layout/Sidebar.tsx:78` و `dashboard/src/pages/auth/LoginPage.tsx:120-121,157,308`؛
+- كود العملة في صفحة الطلبات؛
 - العنوان `adminTitle`، والـ favicon، و `lang`، والـ description: من الـ plugin بـ `variant "admin"` (`clients/vite-brand-plugin.ts:49-58`).
 
 اللي مش بيتبعه:
 - **مفيش `brand-theme`** في الـ dashboard (`clients/vite-brand-plugin.ts:50-51`).
-- الـ `brand-tokens` بيتكتبوا، بس مفيش ولا ملف في `dashboard/src` بيقرا `--color-atlantic` أو `--brand-*`.
+- الـ `brand-tokens` بيتكتبوا، بس مفيش ولا ملف في `dashboard/src` بيقرا `--color-atlantic`.
 - الـ dashboard ليه design system خاص بـ Captain (`dashboard/src/index.css:6,23`)، وفيه ألوان ثابتة كتير
   (مثلاً `#C9A227` في `dashboard/src/pages/auth/LoginPage.tsx:121`).
 
@@ -275,7 +273,7 @@ cp -r clients/_template clients/<slug>
 ```
 
 1. عدّل `clients/<slug>/brand.ts`، كل field:
-   - `slug` و `name` و `legalName` و `contact` و `meta`؛
+   - `name` و `legalName` و `contact` و `social` و `supportUrl` و `currency` و `meta`؛
    - `assets` و `colors` و `colors.theme` و `fonts`؛
    - `features` و `copy`.
 
@@ -408,7 +406,7 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | Cart | `brand.features.cart` | مفيش | ⚠️ متعرف ومش مستخدم، والـ cart دايماً شغال |
 | New Year promo في الـ landing | `brand.features.landingNewYearPromo` | مفيش | ⚠️ متعرف ومش مستخدم |
 | تعليمات الدفع (InstaPay / wallet) | `PAYMENT_*` في `backend/.env.prod` | `backend/payments/serializers.py:65-72` | ⚠️ على Captain النهارده **مفيش** مفاتيح `PAYMENT_*` في `.env.prod` (اتراجعت الأسماء بس)، فالتعليمات بتطلع فاضية |
-| العملة | `CLIENT_CURRENCY` و `brand.currency` | الـ API بيرجّعها (`backend/core/views.py:14`)، بس الواجهة مكتوب فيها `EGP` ثابت | ⚠️ |
+| العملة | `CLIENT_CURRENCY` و `brand.currency` | الـ API بيرجّعها (`backend/core/views.py:14`)، والطالب وطلبات الـ dashboard بياخدوا العملة من الـ brand. أسعار الكورسات وبعض نصوص الـ dashboard لسه ثابتة | ⚠️ |
 | بلد التليفون | `CLIENT_PHONE_COUNTRY` | `backend/core/phone.py:38,55` | ✅ |
 | `CLIENT_SUPPORT_EMAIL` و `DEFAULT_FROM_EMAIL` | `backend/project/settings.py:259,266` | مفيش كود بيقراهم | ⚠️ متعرفين ومش مستخدمين |
 | Error tracking (Sentry) | `SENTRY_DSN` | `backend/project/settings.py:294-299` | ❌ على Captain: المفتاح مش موجود، والـ `sentry_sdk` مش متسطب في الـ image (اتراجع النهارده) |
@@ -467,11 +465,9 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | مفيش سيرفر لمحمود | مش live | محمود | M |
 | الـ staff dashboard مش بيتبع الـ theme (§2.4) | dashboard محمود بألوان Captain | محمود (شكل) | L |
 | مفيش branch protection (plan مجاني) | ممكن merge والـ CI أحمر | الكل | S (upgrade للـ plan) |
-| flags متعرفة ومش مستخدمة (`cart`، `parentDashboard`، `landingNewYearPromo`، `STUDENT_TRACKS`، العملة) | المعلم يطلب يقفل feature ومنقدرش من غير كود | أي client عايز يقفل feature | M |
+| flags متعرفة ومش مستخدمة (`cart`، `parentDashboard`، `landingNewYearPromo`، `STUDENT_TRACKS`) | المعلم يطلب يقفل feature ومنقدرش من غير كود | أي client عايز يقفل feature | M |
 | مفيش نظام flags موحد ولا extension point (`docs/REPO_MIGRATION.md:220`) | مستوى 4 و 5 من السلّم مش متاحين | أي طلب خاص | L |
 | `/api/client-config/` الواجهة مش بتقراه | config الـ backend والواجهة ممكن يختلفوا | الكل | M |
-| `colors.cta` و `--brand-*` مش مستخدمين | field ملهوش تأثير | — | S |
-| `googleFontsHref` مش بيتحقن | خطوط محمود معتمدة على `@import` في الـ landing؛ لو اتعمل code-split هتختفي (`docs/REPO_MIGRATION.md:172-174`) | محمود | S |
 | أسماء tokens بأسماء Captain (`chosen-blue`، `maya`…) | تسمية بس، القيم بتتغير عادي | — | M (cosmetic) |
 | مفيش nightly backup ولا نسخة برا السيرفر | لو السيرفر وقع، الداتا كلها ممكن تضيع | Captain (ولأي client جديد) | S |
 | SSH بالباسورد لـ root مفتوح | خطر اختراق | Captain | S |
@@ -493,7 +489,7 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 لأ. لو الـ fix في الهوية يبقى جوا `clients/<slug>/`. لو في الـ core يبقى لكل الناس.
 مفيش branch طويل لأي client (`docs/REPO_MIGRATION.md:14-16`).
 
-**س: ينفع أكتب `if (BRAND.slug === "mahmoud-elsaeed")`؟**
+**س: ينفع أربط سلوك في الـ core باسم فولدر الـ client؟**
 لأ، دي القاعدة الذهبية (`docs/REPO_MIGRATION.md:216`). اعمل field في `brand.ts` أو flag.
 
 **س: غيّرت `CLIENT_SLUG` على السيرفر ومفيش حاجة اتغيرت. ليه؟**
