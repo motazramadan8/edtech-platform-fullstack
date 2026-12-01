@@ -14,6 +14,8 @@ from pathlib import Path
 from decouple import Csv, config
 from django.core.exceptions import ImproperlyConfigured
 
+from project.release import read_release_version
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
 
@@ -178,8 +180,10 @@ SIMPLE_JWT = {
 }
 
 # ── Health endpoint (core/health.py) ────────────────────────────────────────
-# Version shown in /api/health/ details; set by the deploy (build arg / env). "unknown" until then.
-APP_VERSION = config('APP_VERSION', default='unknown')
+# Version shown in /api/health/ details. Release images bake it into /app/RELEASE_VERSION at build time
+# (docker/backend/Dockerfile.prod, docs/RELEASES.md); that file wins, so an env value can never make an image
+# report a version it is not. Without the file (local dev, tests): env APP_VERSION, else "unknown".
+APP_VERSION = read_release_version(BASE_DIR / 'RELEASE_VERSION') or config('APP_VERSION', default='unknown')
 # Optional: callers sending header X-Health-Token with this value get the detailed health response.
 HEALTH_TOKEN = config('HEALTH_TOKEN', default='')
 if HEALTH_TOKEN and len(HEALTH_TOKEN) < 32:

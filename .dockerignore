@@ -10,8 +10,15 @@
 # Secrets & runtime data — never bake into images
 **/.env
 **/.env.*
-!**/.env.example
-!**/.env.prod.example
+**/client-config.json
+**/*.pem
+**/*.key
+**/*.p12
+**/.npmrc
+**/.netrc
+**/.ssh
+**/.aws
+backend/RELEASE_VERSION
 backend/db.sqlite3
 backend/media
 backend/staticfiles

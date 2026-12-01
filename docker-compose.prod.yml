@@ -98,7 +98,7 @@ services:
       dockerfile: ./docker/frontend/Dockerfile.prod
       args:
         VITE_API_URL: ${PUBLIC_API_URL}
-        VITE_CLIENT: ${CLIENT_SLUG:-captain-english}
+        VITE_CLIENT: ${CLIENT_SLUG:?set CLIENT_SLUG (a clients/ folder) in .env}
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:80"
@@ -112,7 +112,7 @@ services:
       dockerfile: ./docker/dashboard/Dockerfile.prod
       args:
         VITE_API_URL: ${PUBLIC_API_URL}
-        VITE_CLIENT: ${CLIENT_SLUG:-captain-english}
+        VITE_CLIENT: ${CLIENT_SLUG:?set CLIENT_SLUG (a clients/ folder) in .env}
     restart: unless-stopped
     ports:
       - "127.0.0.1:8081:80"

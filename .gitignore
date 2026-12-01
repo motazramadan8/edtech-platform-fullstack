@@ -26,3 +26,6 @@ backups/
 
 # Runtime client config is per server (docs/FEATURE_FLAGS.md); deploy/client-config.example.json is the template
 /client-config.json
+
+# Baked into release images only (docker/backend/Dockerfile.prod)
+backend/RELEASE_VERSION
