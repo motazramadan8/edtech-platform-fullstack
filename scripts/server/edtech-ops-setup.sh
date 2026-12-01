@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# edtech-ops-setup.sh: create the edtech-ops automation user on a client server (docs/EDTECH_OPS.md).
+#
+# Run as root by the control plane's bootstrap (never by hand on a live server without the owner's approval):
+#   edtech-ops-setup.sh --pubkey /path/control-plane.pub --app-dir /opt/<app> [--backup-dir /root/backups]
+#                       [--from <cidr>] [--no-reload]
+# Idempotent: every file is rewritten only when its content differs; re-running changes nothing.
+#
+# Result:
+#   /usr/local/lib/edtech/deploy.sh               root:root 0755  (copied from this folder)
+#   /usr/local/lib/edtech/edtech-ops-dispatch     root:root 0755  (forced command AND login shell)
+#   /etc/edtech/deploy.conf                       root:root 0600  APP_DIR / BACKUP_DIR / HEALTH_TIMEOUT
+#   user edtech-ops: system user, no password ('*': none can match), login shell = the dispatcher,
+#                    in no extra group (never "docker", never "sudo")
+#   /var/lib/edtech-ops/.ssh/authorized_keys      root:root 0644, ONE line:
+#                    restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cidr>"] <key>
+#   /etc/sudoers.d/60-edtech-ops                  root:root 0440: edtech-ops may run exactly
+#                    /usr/local/lib/edtech/deploy.sh, pinned by its sha256, as root, without a password
+#   /etc/ssh/sshd_config.d/60-edtech-ops.conf     Match User edtech-ops: publickey only, no tty, no forwarding of
+#                    any kind, ForceCommand = the dispatcher. Checked with `sshd -t` and `sshd -T` (the
+#                    `deploy` user and root must be unaffected) before sshd is reloaded.
+# Humans keep the `deploy` user and its sudo password; nothing here touches it.
+set -euo pipefail
+umask 022
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+USER_NAME=edtech-ops
+LIB=/usr/local/lib/edtech
+DISPATCH=$LIB/edtech-ops-dispatch
+DEPLOY=$LIB/deploy.sh
+HOME_DIR=/var/lib/edtech-ops
+SUDOERS=/etc/sudoers.d/60-edtech-ops
+SSHD_DROPIN=/etc/ssh/sshd_config.d/60-edtech-ops.conf
+SRC=$(cd "$(dirname "$0")" && pwd)
+
+PUBKEY=""; APP_DIR=""; BACKUP_DIR=/root/backups; FROM=""; RELOAD=1
+while [ $# -gt 0 ]; do
+  case $1 in
+    --pubkey) PUBKEY=$2; shift 2 ;;
+    --app-dir) APP_DIR=$2; shift 2 ;;
+    --backup-dir) BACKUP_DIR=$2; shift 2 ;;
+    --from) FROM=$2; shift 2 ;;
+    --no-reload) RELOAD=0; shift ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+die() { echo "edtech-ops-setup: $*" >&2; exit 1; }
+[ "$(id -u)" -eq 0 ] || die "run as root"
+[ -n "$PUBKEY" ] && [ -f "$PUBKEY" ] || die "--pubkey <file> is required"
+[[ $APP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $APP_DIR != *..* ]] || die "--app-dir must be an absolute path"
+[[ $BACKUP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $BACKUP_DIR != *..* ]] || die "--backup-dir must be an absolute path"
+[ -z "$FROM" ] || [[ $FROM =~ ^[0-9a-fA-F.:/,]+$ ]] || die "--from must be IP addresses / CIDRs"
+for tool in sshd sudo visudo ssh-keygen flock docker logger; do command -v "$tool" > /dev/null || die "missing $tool"; done
+[ -f "$SRC/deploy.sh" ] && [ -f "$SRC/edtech-ops-dispatch" ] || die "deploy.sh and edtech-ops-dispatch must be next to this script"
+
+changed=()
+put() {  # put <dest> <mode> <owner:group> : stdin -> dest, only when the content or mode differs
+  local dest=$1 mode=$2 owner=$3 tmp
+  tmp=$(mktemp "$(dirname "$dest")/.edtech-setup.XXXXXX")
+  cat > "$tmp"
+  chmod "$mode" "$tmp"; chown "$owner" "$tmp"
+  if [ -f "$dest" ] && cmp -s "$tmp" "$dest" && [ "$(stat -c '%a %U:%G' "$dest")" = "$(stat -c '%a %U:%G' "$tmp")" ]; then
+    rm -f "$tmp"
+  else
+    mv -f "$tmp" "$dest"; changed+=("$dest")
+  fi
+}
+
+# 1. Programs, root-owned and not writable by edtech-ops.
+install -d -o root -g root -m 0755 "$LIB" /etc/edtech
+put "$DEPLOY" 0755 root:root < "$SRC/deploy.sh"
+put "$DISPATCH" 0755 root:root < "$SRC/edtech-ops-dispatch"
+printf 'APP_DIR=%s\nBACKUP_DIR=%s\nHEALTH_TIMEOUT=300\n' "$APP_DIR" "$BACKUP_DIR" | put /etc/edtech/deploy.conf 0600 root:root
+
+# 2. The user: no password, the dispatcher as its shell, no extra groups.
+if ! id "$USER_NAME" > /dev/null 2>&1; then
+  useradd --system --user-group --home-dir "$HOME_DIR" --no-create-home --shell "$DISPATCH" \
+    --comment "EdTech control plane, forced command deploy only" "$USER_NAME"
+  changed+=("user $USER_NAME")
+fi
+[ "$(getent passwd "$USER_NAME" | cut -d: -f7)" = "$DISPATCH" ] || { usermod --shell "$DISPATCH" "$USER_NAME"; changed+=("shell"); }
+[ "$(getent shadow "$USER_NAME" | cut -d: -f2)" = "*" ] || { usermod --password '*' "$USER_NAME"; changed+=("password *"); }
+primary=$(id -gn "$USER_NAME")
+for g in $(id -Gn "$USER_NAME"); do
+  [ "$g" = "$primary" ] || { gpasswd -d "$USER_NAME" "$g" > /dev/null; changed+=("removed from group $g"); }
+done
+
+# 3. authorized_keys: root-owned (the user cannot change it), one restricted key.
+key=$(grep -v -e '^\s*#' -e '^\s*$' "$PUBKEY")
+[ "$(printf '%s\n' "$key" | wc -l)" -eq 1 ] || die "--pubkey must contain exactly one key"
+[[ $key =~ ^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa)\ [A-Za-z0-9+/=]+(\ [^\"]*)?$ ]] || die "not a public key line"
+ssh-keygen -l -f "$PUBKEY" > /dev/null || die "ssh-keygen cannot read the key"
+opts="restrict,command=\"$DISPATCH\""
+[ -z "$FROM" ] || opts="$opts,from=\"$FROM\""
+install -d -o root -g root -m 0755 "$HOME_DIR" "$HOME_DIR/.ssh"
+printf '%s %s\n' "$opts" "$key" | put "$HOME_DIR/.ssh/authorized_keys" 0644 root:root
+
+# 4. sudoers: exactly deploy.sh, pinned by digest, no password, no other command.
+digest=$(sha256sum "$DEPLOY" | cut -d' ' -f1)
+sudo_tmp=$(mktemp)
+cat > "$sudo_tmp" <<EOF
+# Managed by scripts/server/edtech-ops-setup.sh (docs/EDTECH_OPS.md). Do not edit by hand.
+# edtech-ops may run exactly the root-owned deploy script (this content, by sha256) and nothing else.
+# deploy.sh itself accepts only "vX.Y.Z [--dry-run]". No password is involved anywhere.
+Defaults:$USER_NAME !requiretty, env_reset, !lecture
+$USER_NAME ALL=(root) NOPASSWD: sha256:$digest $DEPLOY
+EOF
+visudo -cqf "$sudo_tmp" || { rm -f "$sudo_tmp"; die "generated sudoers file is invalid"; }
+put "$SUDOERS" 0440 root:root < "$sudo_tmp"; rm -f "$sudo_tmp"
+visudo -cq || die "sudoers configuration invalid after install"
+
+# 5. sshd: a Match block for edtech-ops only, verified not to leak into other users.
+grep -Eq '^\s*Include\s+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config \
+  || die "/etc/ssh/sshd_config does not Include /etc/ssh/sshd_config.d/*.conf; add the Match block by hand"
+before_deploy=$(sshd -T -C user=deploy,host=check.invalid,addr=192.0.2.1 2>/dev/null | sort || true)
+before_root=$(sshd -T -C user=root,host=check.invalid,addr=192.0.2.1 2>/dev/null | sort || true)
+old_dropin=""; [ -f "$SSHD_DROPIN" ] && old_dropin=$(cat "$SSHD_DROPIN")
+put "$SSHD_DROPIN" 0644 root:root <<EOF
+# Managed by scripts/server/edtech-ops-setup.sh (docs/EDTECH_OPS.md). Do not edit by hand.
+Match User $USER_NAME
+    AuthenticationMethods publickey
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    PermitTTY no
+    AllowTcpForwarding no
+    AllowStreamLocalForwarding no
+    AllowAgentForwarding no
+    X11Forwarding no
+    PermitTunnel no
+    GatewayPorts no
+    PermitUserRC no
+    ForceCommand $DISPATCH
+Match all
+EOF
+restore_dropin() { if [ -n "$old_dropin" ]; then printf '%s\n' "$old_dropin" > "$SSHD_DROPIN"; else rm -f "$SSHD_DROPIN"; fi; }
+sshd -t || { restore_dropin; die "sshd -t failed; drop-in reverted"; }
+eff=$(sshd -T -C user=$USER_NAME,host=check.invalid,addr=192.0.2.1)
+for want in "forcecommand $DISPATCH" "permittty no" "allowtcpforwarding no" "allowagentforwarding no" \
+            "x11forwarding no" "permittunnel no" "authenticationmethods publickey"; do
+  grep -qix "$want" <<< "$eff" || { restore_dropin; die "sshd -T for $USER_NAME lacks '$want'; drop-in reverted"; }
+done
+[ "$(sshd -T -C user=deploy,host=check.invalid,addr=192.0.2.1 | sort)" = "$before_deploy" ] \
+  && [ "$(sshd -T -C user=root,host=check.invalid,addr=192.0.2.1 | sort)" = "$before_root" ] \
+  || { restore_dropin; die "the drop-in changed the effective sshd settings of deploy or root; reverted"; }
+if [ $RELOAD -eq 1 ] && printf '%s\n' "${changed[@]:-}" | grep -q "$SSHD_DROPIN"; then
+  systemctl reload ssh 2>/dev/null || systemctl reload sshd || die "sshd reload failed (config was validated)"
+fi
+
+# 6. Report.
+echo "edtech-ops-setup: ok; changed: ${#changed[@]}"
+printf '  %s\n' "${changed[@]:-(nothing)}"
+sudo -l -U "$USER_NAME" | sed -n '/may run the following/,$p'

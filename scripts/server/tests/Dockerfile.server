@@ -1,0 +1,13 @@
+# Throwaway "client server" for scripts/server tests: Ubuntu 24.04 with its own Docker daemon, sshd, sudo and
+# syslog, like the real servers. Never used outside the test harness (run.sh).
+FROM ubuntu:24.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      docker.io docker-compose-v2 openssh-server openssh-client sudo rsyslog util-linux procps ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /run/sshd \
+ # Like the live server: humans log in as "deploy" (password allowed for that user only, Match block LAST).
+ && useradd --create-home --shell /bin/bash deploy \
+ && printf '\nMatch User deploy\n    PasswordAuthentication yes\n' >> /etc/ssh/sshd_config \
+ && sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
+COPY server-entrypoint.sh /usr/local/sbin/server-entrypoint.sh
+ENTRYPOINT ["/usr/local/sbin/server-entrypoint.sh"]

@@ -1,0 +1,389 @@
+#!/usr/bin/env bash
+# deploy.sh <vX.Y.Z> [--dry-run] : deploy one release on THIS server (docs/DEPLOY_SCRIPT.md).
+#
+# Installed root-owned by the control plane's bootstrap (scripts/server/edtech-ops-setup.sh) and run as root,
+# via sudo, by the edtech-ops forced-command user. It is the ONLY thing the control plane runs on a server.
+#
+# Input:  exactly one argument, the version, matching ^v[0-9]+\.[0-9]+\.[0-9]+$, optionally followed by
+#         --dry-run. Nothing else is accepted. Server-specific values come from the root-owned config file
+#         /etc/edtech/deploy.conf (APP_DIR, BACKUP_DIR, HEALTH_TIMEOUT) and the app's .env, never from the caller.
+# Stdin:  the registry token, ONE line, read only when an image is missing locally. It is never written to
+#         disk, never in argv, env, logs or output: `docker login --password-stdin` stores it in a throwaway
+#         DOCKER_CONFIG directory in RAM (/dev/shm), removed with `docker logout` right after the pull and
+#         again by the EXIT trap, whatever happens.
+# Output: one JSON line per step on stdout: {"step","status","start","end","duration_ms","exit_code","output"},
+#         then {"step":"result",...}. The same lines are appended to $APP_DIR/.deploy/deploy-log.jsonl.
+# Exit:   0 deployed / already at that version / dry-run ok   2 bad arguments   3 another deploy is running
+#         4 preflight failed   10 backup failed   11 images unavailable or wrong
+#         12 pre-switch check failed (database/Redis not healthy, check --deploy, or the gate itself errored)
+#         13 migration gate: a pending migration would break the previous release (nothing switched)
+#         14 migrate failed (nothing switched)
+#         20 failed after the switch, rolled back to the previous version, which is healthy
+#         21 failed after the switch and the rollback failed or there is no previous version: a human decides
+# Never restores a database automatically. Safe to re-run: a version already running and healthy is a no-op.
+set -uo pipefail
+umask 077
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+readonly VERSION_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+readonly CONF=${EDTECH_DEPLOY_CONF:-/etc/edtech/deploy.conf}   # sudo's env_reset drops this; tests set it
+OUT_MAX=1500
+
+# ── arguments ────────────────────────────────────────────────────────────────────────────────────────────────
+usage() {
+  printf '{"step":"arguments","status":"failed","exit_code":2,"output":"usage: deploy.sh vX.Y.Z [--dry-run]"}\n'
+  exit 2
+}
+[ $# -ge 1 ] && [ $# -le 2 ] || usage
+TARGET=$1
+DRY_RUN=0
+if [ $# -eq 2 ]; then [ "$2" = "--dry-run" ] || usage; DRY_RUN=1; fi
+[[ $TARGET =~ $VERSION_RE ]] && [ ${#TARGET} -le 32 ] || usage
+
+# ── JSON step output ─────────────────────────────────────────────────────────────────────────────────────────
+now_iso() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
+now_ms() { date +%s%3N; }
+REGISTRY_TOKEN=""
+json_str() {  # JSON string of $1 (control characters dropped, token redacted, last OUT_MAX bytes)
+  local s=$1
+  [ -n "$REGISTRY_TOKEN" ] && s=${s//"$REGISTRY_TOKEN"/[redacted]}
+  s=$(printf '%s' "$s" | tail -c "$OUT_MAX" | tr -d '\000-\010\013\014\016-\037\177')
+  s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\r'/}; s=${s//$'\n'/\\n}
+  printf '"%s"' "$s"
+}
+LOG_FILE=""
+emit() {  # emit <json line>
+  printf '%s\n' "$1"
+  if [ -n "$LOG_FILE" ]; then printf '%s\n' "$1" >> "$LOG_FILE" 2>/dev/null || true; fi
+}
+step_line() {  # step_line <step> <status> <start_iso> <end_iso> <duration_ms> <exit_code> <output>
+  emit "{\"step\":\"$1\",\"status\":\"$2\",\"start\":\"$3\",\"end\":\"$4\",\"duration_ms\":$5,\"exit_code\":$6,\"output\":$(json_str "$7")}"
+}
+STEP_OUT=""
+run_step() {  # run_step <name> <function> : runs the function, captures its output, emits one line, returns rc
+  local name=$1 fn=$2 start start_ms rc out tmp
+  start=$(now_iso); start_ms=$(now_ms)
+  tmp=$(mktemp)
+  "$fn" > "$tmp" 2>&1
+  rc=$?
+  out=$(cat "$tmp"); rm -f "$tmp"
+  STEP_OUT=$out
+  step_line "$name" "$([ $rc -eq 0 ] && echo ok || echo failed)" "$start" "$(now_iso)" $(( $(now_ms) - start_ms )) "$rc" "$out"
+  return $rc
+}
+planned() { step_line "$1" planned "$(now_iso)" "$(now_iso)" 0 0 "$2"; }
+PREVIOUS=""
+finish() {  # finish <status> <exit code> [message]
+  emit "{\"step\":\"result\",\"status\":\"$1\",\"version\":\"$TARGET\",\"previous\":\"${PREVIOUS:-none}\",\"exit_code\":$2,\"dry_run\":$([ $DRY_RUN -eq 1 ] && echo true || echo false),\"output\":$(json_str "${3:-}")}"
+  exit "$2"
+}
+
+# ── registry credentials: RAM only, always logged out ────────────────────────────────────────────────────────
+DOCKER_CFG=""
+LOGIN_HOST=""
+registry_logout() {
+  if [ -n "$DOCKER_CFG" ] && [ -d "$DOCKER_CFG" ]; then
+    docker --config "$DOCKER_CFG" logout "$LOGIN_HOST" > /dev/null 2>&1
+    rm -rf -- "$DOCKER_CFG"
+  fi
+  DOCKER_CFG=""
+  REGISTRY_TOKEN=""
+}
+on_exit() {
+  local rc=$?
+  if [ -n "$DOCKER_CFG" ]; then
+    local start; start=$(now_iso)
+    registry_logout
+    step_line registry_logout ok "$start" "$(now_iso)" 0 0 "logged out (exit trap); credential directory removed"
+  fi
+  exit $rc
+}
+trap on_exit EXIT
+trap 'exit 130' INT TERM HUP
+
+# ── configuration (root-owned file + the app's .env, parsed, never sourced) ─────────────────────────────────
+conf_get() {  # conf_get <file> <key> : last KEY=value line, surrounding quotes removed
+  local v
+  v=$(grep -E "^$2=" "$1" 2>/dev/null | tail -n 1 | cut -d= -f2-)
+  v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
+  printf '%s' "$v"
+}
+APP_DIR=""; BACKUP_DIR=""; HEALTH_TIMEOUT=""; STATE_DIR=""
+CLIENT_SLUG=""; REGISTRY_HOST=""; REGISTRY_USER=""; PUBLIC_API_URL=""; DB_USER=""; DB_NAME=""
+IMG_BACKEND=""; IMG_FRONTEND=""; IMG_DASHBOARD=""
+load_config() {
+  [ -f "$CONF" ] || { echo "missing $CONF"; return 4; }
+  APP_DIR=$(conf_get "$CONF" APP_DIR)
+  BACKUP_DIR=$(conf_get "$CONF" BACKUP_DIR); BACKUP_DIR=${BACKUP_DIR:-/root/backups}
+  HEALTH_TIMEOUT=$(conf_get "$CONF" HEALTH_TIMEOUT); HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-300}
+  [[ $APP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $APP_DIR != *..* ]] || { echo "APP_DIR invalid in $CONF"; return 4; }
+  [[ $BACKUP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $BACKUP_DIR != *..* ]] || { echo "BACKUP_DIR invalid in $CONF"; return 4; }
+  [[ $HEALTH_TIMEOUT =~ ^[0-9]{1,4}$ ]] || { echo "HEALTH_TIMEOUT invalid in $CONF"; return 4; }
+  STATE_DIR=$APP_DIR/.deploy
+  return 0
+}
+load_env() {
+  local env=$APP_DIR/.env
+  CLIENT_SLUG=$(conf_get "$env" CLIENT_SLUG)
+  REGISTRY_HOST=$(conf_get "$env" REGISTRY_HOST)
+  REGISTRY_USER=$(conf_get "$env" REGISTRY_USER); REGISTRY_USER=${REGISTRY_USER:-$CLIENT_SLUG}
+  PUBLIC_API_URL=$(conf_get "$env" PUBLIC_API_URL)
+  DB_USER=$(conf_get "$env" DB_USER); DB_NAME=$(conf_get "$env" DB_NAME)
+  [[ $CLIENT_SLUG =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || { echo ".env: CLIENT_SLUG missing or invalid"; return 4; }
+  [[ $REGISTRY_HOST =~ ^[a-z0-9.-]+(:[0-9]{1,5})?(/[a-z0-9._-]+)*$ ]] || { echo ".env: REGISTRY_HOST missing or invalid"; return 4; }
+  [[ $REGISTRY_USER =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo ".env: REGISTRY_USER invalid"; return 4; }
+  [[ $DB_USER =~ ^[A-Za-z0-9_]+$ && $DB_NAME =~ ^[A-Za-z0-9_]+$ ]] || { echo ".env: DB_USER / DB_NAME missing or invalid"; return 4; }
+  LOGIN_HOST=${REGISTRY_HOST%%/*}
+  IMG_BACKEND=$REGISTRY_HOST/edtech-backend:$TARGET
+  IMG_FRONTEND=$REGISTRY_HOST/edtech-frontend-$CLIENT_SLUG:$TARGET
+  IMG_DASHBOARD=$REGISTRY_HOST/edtech-dashboard-$CLIENT_SLUG:$TARGET
+  return 0
+}
+compose_v() {  # compose_v <version> <compose args...>
+  local v=$1; shift
+  PLATFORM_VERSION=$v docker compose --project-directory "$APP_DIR" -f "$APP_DIR/docker-compose.prod.yml" "$@"
+}
+read_state() { [ -f "$STATE_DIR/$1" ] && tr -cd 'v0-9.' < "$STATE_DIR/$1" || true; }
+
+# ── steps ────────────────────────────────────────────────────────────────────────────────────────────────────
+CURRENT=""
+step_preflight() {
+  [ "$(id -u)" -eq 0 ] || { echo "must run as root (via sudo from edtech-ops)"; return 4; }
+  load_config || return 4
+  local f
+  for f in docker-compose.prod.yml .env backend/.env.prod; do
+    [ -f "$APP_DIR/$f" ] || { echo "missing $APP_DIR/$f"; return 4; }
+  done
+  load_env || return 4
+  local cc; cc=$(conf_get "$APP_DIR/.env" CLIENT_CONFIG_FILE); cc=${cc:-./client-config.json}
+  [ -f "$APP_DIR/${cc#./}" ] || [ -f "$cc" ] || { echo "missing client config file ($cc)"; return 4; }
+  command -v docker > /dev/null && docker compose version > /dev/null 2>&1 || { echo "docker compose not available"; return 4; }
+  docker info > /dev/null 2>&1 || { echo "docker daemon not reachable"; return 4; }
+  compose_v "$TARGET" config --quiet || { echo "compose config invalid for $TARGET"; return 4; }
+  CURRENT=$(read_state current_version)
+  [[ -z $CURRENT || $CURRENT =~ $VERSION_RE ]] || { echo "state file current_version is corrupt"; return 4; }
+  echo "app=$APP_DIR client=$CLIENT_SLUG registry=$REGISTRY_HOST current=${CURRENT:-none} target=$TARGET"
+}
+
+BACKUP_PATH=""
+step_backup() {
+  local stamp b
+  stamp=$(date +%Y%m%d-%H%M%S)
+  mkdir -p "$BACKUP_DIR" && chmod 700 "$BACKUP_DIR" || return 10
+  b=$BACKUP_DIR/predeploy-$stamp
+  [ -e "$b" ] && b=$b-$$
+  mkdir "$b.partial" || return 10
+  if compose_v "$TARGET" ps --status running --services 2>/dev/null | grep -qx pgdb; then
+    compose_v "$TARGET" exec -T pgdb pg_dump -U "$DB_USER" -d "$DB_NAME" --format=custom --no-owner \
+      < /dev/null > "$b.partial/db.dump" || { echo "pg_dump failed"; return 10; }
+    [ -s "$b.partial/db.dump" ] || { echo "empty dump"; return 10; }
+    local n; n=$(compose_v "$TARGET" exec -T pgdb pg_restore --list < "$b.partial/db.dump" | grep -c ';') \
+      || { echo "pg_restore --list failed: dump is not readable"; return 10; }
+    echo "db.dump verified: pg_restore --list $n entries"
+  elif [ -n "$CURRENT" ]; then
+    echo "database container is not running, but version $CURRENT is recorded: refusing without a DB backup"
+    return 10
+  else
+    echo "no database running (first install): no dump" | tee "$b.partial/db.absent"
+  fi
+  if [ -d "$APP_DIR/backend/media" ]; then
+    tar -C "$APP_DIR/backend" -czf "$b.partial/media.tgz" media && tar -tzf "$b.partial/media.tgz" > /dev/null \
+      || { echo "media archive failed"; return 10; }
+    echo "media.tgz: $(tar -tzf "$b.partial/media.tgz" | grep -vc '/$') files"
+  fi
+  cp -a "$APP_DIR/.env" "$b.partial/.env" && cp -a "$APP_DIR/backend/.env.prod" "$b.partial/.env.prod" \
+    && cp -a "$APP_DIR/docker-compose.prod.yml" "$b.partial/" || { echo "copying env/compose failed"; return 10; }
+  local cc; cc=$(conf_get "$APP_DIR/.env" CLIENT_CONFIG_FILE); cc=${cc:-./client-config.json}
+  if [ -f "$APP_DIR/${cc#./}" ]; then cp -a "$APP_DIR/${cc#./}" "$b.partial/client-config.json"; else cp -a "$cc" "$b.partial/client-config.json"; fi \
+    || { echo "copying client config failed"; return 10; }
+  printf '%s\n' "${CURRENT:-none}" > "$b.partial/previous_version"
+  printf '%s\n' "$TARGET" > "$b.partial/target_version"
+  chmod -R go-rwx "$b.partial" && mv "$b.partial" "$b" && printf '%s\n' "$b" > "$BACKUP_DIR/LATEST" || return 10
+  BACKUP_PATH=$b
+  echo "backup: $b ($(du -sh "$b" | cut -f1))"
+}
+
+images_present() { docker image inspect "$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD" > /dev/null 2>&1; }
+step_images() {
+  if images_present; then
+    echo "all 3 images present locally (loaded): no registry login"
+    return 0
+  fi
+  IFS= read -r -t 30 REGISTRY_TOKEN || true
+  if ! [[ $REGISTRY_TOKEN =~ ^[A-Za-z0-9._~+/=:-]{8,4096}$ ]]; then
+    REGISTRY_TOKEN=""
+    echo "images missing locally and no valid registry token on stdin"
+    return 11
+  fi
+  local shm=/dev/shm; [ -d "$shm" ] && [ -w "$shm" ] || shm=/run
+  DOCKER_CFG=$(mktemp -d "$shm/edtech-deploy.XXXXXX") && chmod 700 "$DOCKER_CFG" || return 11
+  if ! printf '%s' "$REGISTRY_TOKEN" | docker --config "$DOCKER_CFG" login "$LOGIN_HOST" -u "$REGISTRY_USER" --password-stdin 2>&1; then
+    echo "registry login failed"; registry_logout; echo "logged out; credential directory removed"; return 11
+  fi
+  local img rc=0
+  for img in "$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD"; do
+    docker --config "$DOCKER_CFG" pull -q "$img" 2>&1 || { echo "pull failed: $img"; rc=11; break; }
+  done
+  registry_logout
+  echo "logged out; credential directory removed"
+  return $rc
+}
+
+step_verify_images() {
+  local img v
+  for img in "$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD"; do
+    v=$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$img" 2>/dev/null) \
+      || { echo "missing image $img"; return 11; }
+    [ "$v" = "$TARGET" ] || { echo "$img: label version '$v' is not $TARGET"; return 11; }
+  done
+  for img in "$IMG_FRONTEND" "$IMG_DASHBOARD"; do
+    v=$(docker image inspect -f '{{ index .Config.Labels "io.edtech.client" }}' "$img")
+    [ "$v" = "$CLIENT_SLUG" ] || { echo "$img: built for client '$v', not $CLIENT_SLUG"; return 11; }
+    if [ -n "$PUBLIC_API_URL" ]; then
+      v=$(docker image inspect -f '{{ index .Config.Labels "io.edtech.api-origin" }}' "$img")
+      [ "$v" = "$PUBLIC_API_URL" ] || { echo "$img: API origin '$v' differs from PUBLIC_API_URL in .env"; return 11; }
+    fi
+  done
+  docker image inspect -f '{{ .Id }} {{ index .RepoTags 0 }}' "$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD"
+}
+
+step_dependencies() {  # database + Redis up and healthy (no-op when already running unchanged)
+  compose_v "$TARGET" up -d --no-deps --wait --wait-timeout "$HEALTH_TIMEOUT" pgdb redis < /dev/null
+}
+
+step_check_deploy() {
+  compose_v "$TARGET" run --rm --no-deps -T django python manage.py check --deploy --fail-level ERROR < /dev/null
+}
+
+step_migration_gate() {
+  local rc
+  compose_v "$TARGET" run --rm --no-deps -T django python manage.py release_gate < /dev/null
+  rc=$?
+  [ $rc -eq 3 ] && return 13
+  [ $rc -eq 0 ] || return 12
+}
+
+step_migrate() {
+  compose_v "$TARGET" run --rm --no-deps -T django python manage.py migrate --noinput < /dev/null || return 14
+}
+
+SWITCH_VERSION=""
+step_switch() {
+  compose_v "$SWITCH_VERSION" up -d --no-build --pull never < /dev/null
+}
+
+wait_healthy() {  # wait_healthy <version> : every container running/healthy, on the right images, health reports <version>
+  local v=$1 deadline ids id line bad health
+  deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
+  local want_backend want_frontend want_dashboard
+  want_backend=$(docker image inspect -f '{{ .Id }}' "$REGISTRY_HOST/edtech-backend:$v") || { echo "image for $v missing"; return 1; }
+  want_frontend=$(docker image inspect -f '{{ .Id }}' "$REGISTRY_HOST/edtech-frontend-$CLIENT_SLUG:$v") || return 1
+  want_dashboard=$(docker image inspect -f '{{ .Id }}' "$REGISTRY_HOST/edtech-dashboard-$CLIENT_SLUG:$v") || return 1
+  while :; do
+    bad=""
+    ids=$(compose_v "$v" ps -a -q)
+    for id in $ids; do
+      line=$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.service" }} {{ .State.Status }} {{ if .State.Health }}{{ .State.Health.Status }}{{ else }}none{{ end }} {{ .Image }}' "$id")
+      set -- $line
+      case $1 in
+        django|worker) [ "$4" = "$want_backend" ] || bad="$bad $1:old-image" ;;
+        frontend) [ "$4" = "$want_frontend" ] || bad="$bad $1:old-image" ;;
+        dashboard) [ "$4" = "$want_dashboard" ] || bad="$bad $1:old-image" ;;
+      esac
+      [ "$2" = running ] || bad="$bad $1:$2"
+      [ "$3" = healthy ] || [ "$3" = none ] || bad="$bad $1:$3"
+    done
+    [ -n "$ids" ] || bad="no containers"
+    if [ -z "$bad" ]; then
+      health=$(compose_v "$v" exec -T django python /app/healthcheck.py --show < /dev/null 2>&1)
+      if printf '%s' "$health" | grep -Fq "\"status\": \"ok\"" && printf '%s' "$health" | grep -Fq "\"version\": \"$v\""; then
+        echo "all containers healthy on $v; detailed health: $health"
+        return 0
+      fi
+      bad="health: $health"
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "not healthy after ${HEALTH_TIMEOUT}s:$bad"
+      compose_v "$v" ps -a 2>&1 | tail -n 12
+      return 1
+    fi
+    sleep 3
+  done
+}
+VERIFY_VERSION=""
+step_verify() { wait_healthy "$VERIFY_VERSION"; }
+
+record_state() {
+  mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
+  if [ -n "$CURRENT" ] && [ "$CURRENT" != "$TARGET" ]; then printf '%s\n' "$CURRENT" > "$STATE_DIR/previous_version"; fi
+  printf '%s\n' "$TARGET" > "$STATE_DIR/current_version.tmp" && mv "$STATE_DIR/current_version.tmp" "$STATE_DIR/current_version"
+}
+
+# ── main ─────────────────────────────────────────────────────────────────────────────────────────────────────
+if ! run_step preflight step_preflight; then finish aborted 4 "$STEP_OUT"; fi
+if [ $DRY_RUN -eq 0 ]; then   # a dry run creates nothing: no state directory, no log line
+  mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" || finish aborted 4 "cannot create $STATE_DIR"
+  LOG_FILE=$STATE_DIR/deploy-log.jsonl
+fi
+if [ -d "$STATE_DIR" ]; then
+  exec 9> "$STATE_DIR/deploy.lock"
+  if ! flock -n 9; then
+    step_line lock failed "$(now_iso)" "$(now_iso)" 0 3 "another deploy is running"
+    finish busy 3 "another deploy is running"
+  fi
+fi
+PREVIOUS=$CURRENT
+
+if [ $DRY_RUN -eq 1 ]; then
+  if images_present; then planned images "all 3 images present locally: no registry login, no pull"
+  else planned images "missing locally: would read the registry token from stdin, login to $LOGIN_HOST, pull, logout"; fi
+  [ "$CURRENT" = "$TARGET" ] && planned unchanged "$TARGET is the recorded version: re-run checks health; a healthy stack is left as is"
+  planned backup "verified DB dump + media + .env, .env.prod, client-config.json, compose into $BACKUP_DIR/predeploy-<stamp>"
+  planned verify_images "labels: version $TARGET, client $CLIENT_SLUG${PUBLIC_API_URL:+, API origin $PUBLIC_API_URL}"
+  planned dependencies "docker compose up -d --wait pgdb redis (no-op when already running)"
+  planned check_deploy "one-off $IMG_BACKEND: manage.py check --deploy"
+  planned migration_gate "one-off $IMG_BACKEND: manage.py release_gate (abort before the switch if blocked)"
+  planned migrate "one-off $IMG_BACKEND: manage.py migrate"
+  planned switch "docker compose up -d with PLATFORM_VERSION=$TARGET"
+  planned verify "every container healthy, detailed /api/health/ reports $TARGET (timeout ${HEALTH_TIMEOUT}s)"
+  planned rollback "on failure after the switch: up -d ${CURRENT:-<no previous version: human decides>}; never a DB restore"
+  finish dry-run 0 "nothing changed"
+fi
+
+if [ "$CURRENT" = "$TARGET" ]; then
+  VERIFY_VERSION=$TARGET
+  if run_step verify step_verify; then
+    PREVIOUS=$(read_state previous_version)
+    finish unchanged 0 "$TARGET already deployed and healthy"
+  fi
+  PREVIOUS=$(read_state previous_version)   # unhealthy at the target: redeploy it; roll back to the one before
+fi
+
+run_step backup step_backup || finish aborted 10 "$STEP_OUT"
+run_step images step_images || finish aborted 11 "$STEP_OUT"
+run_step verify_images step_verify_images || finish aborted 11 "$STEP_OUT"
+run_step dependencies step_dependencies || finish aborted 12 "$STEP_OUT"
+run_step check_deploy step_check_deploy || finish aborted 12 "$STEP_OUT"
+run_step migration_gate step_migration_gate; rc=$?
+[ $rc -eq 0 ] || finish aborted "$rc" "$STEP_OUT"
+run_step migrate step_migrate || finish aborted 14 "$STEP_OUT (nothing switched; database backup: $BACKUP_PATH)"
+
+SWITCH_VERSION=$TARGET; VERIFY_VERSION=$TARGET
+if run_step switch step_switch && run_step verify step_verify; then
+  record_state
+  printf '{"at":"%s","from":"%s","to":"%s","result":"deployed","backup":"%s"}\n' "$(now_iso)" "${PREVIOUS:-none}" "$TARGET" "$BACKUP_PATH" >> "$STATE_DIR/history.jsonl"
+  finish deployed 0 "deployed $TARGET (backup $BACKUP_PATH)"
+fi
+
+# Failed after the switch: back to the previous version. Never an automatic database restore.
+if [ -z "$PREVIOUS" ] || [ "$PREVIOUS" = "$TARGET" ]; then
+  printf '{"at":"%s","from":"none","to":"%s","result":"failed_no_rollback","backup":"%s"}\n' "$(now_iso)" "$TARGET" "$BACKUP_PATH" >> "$STATE_DIR/history.jsonl"
+  finish rollback_failed 21 "no previous version to roll back to: a human decides (database backup: $BACKUP_PATH)"
+fi
+SWITCH_VERSION=$PREVIOUS; VERIFY_VERSION=$PREVIOUS
+if run_step rollback step_switch && run_step rollback_verify step_verify; then
+  printf '{"at":"%s","from":"%s","to":"%s","result":"rolled_back","backup":"%s"}\n' "$(now_iso)" "$PREVIOUS" "$TARGET" "$BACKUP_PATH" >> "$STATE_DIR/history.jsonl"
+  finish rolled_back 20 "$TARGET failed after the switch; rolled back to $PREVIOUS, healthy. Database not restored (backup: $BACKUP_PATH)"
+fi
+printf '{"at":"%s","from":"%s","to":"%s","result":"rollback_failed","backup":"%s"}\n' "$(now_iso)" "$PREVIOUS" "$TARGET" "$BACKUP_PATH" >> "$STATE_DIR/history.jsonl"
+finish rollback_failed 21 "rollback to $PREVIOUS failed: a human decides. Database not restored (backup: $BACKUP_PATH)"
