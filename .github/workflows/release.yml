@@ -1,0 +1,75 @@
+# Release: a pushed tag vX.Y.Z (or a vX.Y.Z-<pre> test tag) -> full CI -> every image -> GitHub release.
+# docs/RELEASES.md. GitHub Actions only builds and publishes; it never contacts a server
+# (scripts/check-workflows.py). A tag is a stable release only when this whole run is green: the GitHub release
+# and its release.json asset are created last, after CI passed and every planned image was pushed, so a tag
+# without a release (or a pre-release) is never offered for deploy.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  images:
+    needs: ci
+    uses: ./.github/workflows/_images.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      version: ${{ github.ref_name }}
+
+  publish:
+    needs: images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: ${{ runner.temp }}/images
+      - name: A stable release has its CHANGELOG.md section
+        run: |
+          set -eu
+          if printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            grep -q "^## $VERSION (" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
+          fi
+      - name: release.json (version, sha, image digests per client, migrations, changelog)
+        run: |
+          set -eu
+          previous=$(python3 scripts/changelog.py --previous-of "$VERSION")
+          python3 scripts/changelog.py "$previous" HEAD --version "$VERSION" --json > "$RUNNER_TEMP/changelog.json"
+          python3 scripts/release.py manifest --plan "$RUNNER_TEMP/plan/plan.json" --images "$RUNNER_TEMP/images" \
+            --changelog "$RUNNER_TEMP/changelog.json" --out "$RUNNER_TEMP/release.json"
+          python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["changelog_markdown"])' "$RUNNER_TEMP/release.json" > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/release.json"
+      - name: GitHub release with release.json
+        run: |
+          set -eu
+          flags=""
+          if ! printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then flags="--prerelease"; fi
+          gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            $flags "$RUNNER_TEMP/release.json"

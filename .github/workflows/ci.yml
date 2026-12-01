@@ -5,6 +5,8 @@ on:
     branches: [main, "remediation/**"]
   pull_request:
   workflow_dispatch:
+  # The release workflow (release.yml) runs this whole suite on the tag before building any image.
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -14,6 +16,29 @@ permissions:
   contents: read
 
 jobs:
+  release-guards:
+    # Blocking: workflows only build and publish (no server access), core release files name no client,
+    # no "latest" tag, release scripts tested, and new migrations follow docs/MIGRATION_POLICY.md.
+    name: release guards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Workflows build and publish only; core files name no client
+        run: python3 scripts/check-workflows.py
+      - name: Release script tests
+        run: python3 -m unittest discover -s scripts/tests -v
+      - name: New migrations follow the expand/contract policy
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/check-migrations.py "$BASE_SHA"
+
   backend:
     name: backend (Python 3.13, PostgreSQL 17, DEBUG=False)
     runs-on: ubuntu-latest
@@ -109,19 +134,8 @@ jobs:
           node --experimental-strip-types ../scripts/check-client-isolation.mjs "$variant" $args
       - name: Build the neutral template client
         run: VITE_CLIENT=_template npx vite build --outDir "$RUNNER_TEMP/template-build" --emptyOutDir
-      - name: Template build contains no Captain English branding
-        working-directory: ${{ runner.temp }}/template-build
-        run: |
-          set -u
-          hits_content=$(grep -rIil -E 'captain|awaad' . || true)
-          hits_binary=$(grep -rail -E 'captain|awaad' . || true)
-          hits_names=$(find . -iname '*captain*' -o -iname '*awaad*')
-          if [ -n "$hits_content$hits_binary$hits_names" ]; then
-            echo "::error::Template build leaks Captain English branding"
-            printf '%s\n' "$hits_content" "$hits_binary" "$hits_names" | sort -u | sed '/^$/d'
-            exit 1
-          fi
-          echo "Template build is brand-neutral."
+      - name: Template build carries no client's branding (names read from clients/)
+        run: python3 ../scripts/check-template-neutral.py "$RUNNER_TEMP/template-build"
       - name: Lint (non-blocking until pre-existing issues are fixed)
         continue-on-error: true
         run: npm run lint

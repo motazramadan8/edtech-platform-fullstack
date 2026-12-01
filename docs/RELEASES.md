@@ -1,0 +1,126 @@
+# Releases and images
+
+How code becomes a versioned, deployable release (Epic E). Decision 2026-12-01: Claude Code's job ends when
+a change is merged and tagged; GitHub Actions builds and publishes images on a tag and never touches a server;
+only the control plane deploys (with `scripts/server/deploy.sh`, Epic E2).
+
+## Versions
+
+Semantic version tags `vX.Y.Z` on `main`. A release is a tag, never a branch.
+
+| Part | Raise it when |
+| --- | --- |
+| `X` major | a release needs a manual step on servers (new required env key, an `incompatible` migration, a compose/server contract change) |
+| `Y` minor | new features (behind flags), additive migrations |
+| `Z` patch | fixes only, no migration |
+
+Pre-release tags `vX.Y.Z-<pre>` (e.g. `v0.0.0-test.1`) exist only to test the pipeline: they build and publish
+like a release, but their GitHub release is marked pre-release and `deploy.sh` accepts only `vX.Y.Z`.
+
+**First version: `v1.0.0`.** Captain English has run this code in production with real students since
+November 2026, and Epic E adds the last pieces that make a release well-defined: images, a version, a
+changelog, a deploy contract and a migration policy. `0.x` would say "not yet in production use", which is no
+longer true. Every later release is compared against `v1.0.0` (changelog, migrations, rollback).
+
+## What a release contains
+
+| Image | One per | Built from |
+| --- | --- | --- |
+| `ghcr.io/<owner>/edtech-backend` | release (every client runs the same backend) | `docker/backend/Dockerfile.prod` |
+| `ghcr.io/<owner>/edtech-frontend-<slug>` | client folder | `docker/frontend/Dockerfile.prod`, `VITE_CLIENT=<slug>` |
+| `ghcr.io/<owner>/edtech-dashboard-<slug>` | client folder | `docker/dashboard/Dockerfile.prod`, `VITE_CLIENT=<slug>` |
+
+- Tags: the version (`v1.0.0`) and the full git sha. Never `latest` (CI fails on it, `scripts/check-workflows.py`).
+- linux/amd64. Labels: `org.opencontainers.image.version`, `.revision` (git sha), `.source`; frontends also
+  `io.edtech.client` and `io.edtech.api-origin`.
+- The version is baked in: backend `/app/RELEASE_VERSION` (what the detailed `GET /api/health/` reports, read
+  before any env value, `backend/project/release.py`); frontends `/etc/edtech/RELEASE_VERSION`, outside the web
+  root, so the served files are exactly the Vite build output.
+- One repository per client image, so a registry can give each client a pull account limited to the shared
+  backend image and its own two images (docs/IMAGE_ACCESS.md, Epic E2).
+
+**Client list.** Always the `clients/` folder: every folder with a `brand.ts` except `_template`. Workflows and
+core files never name a client (`scripts/check-workflows.py`). A client's images need its API origin, which
+both SPAs bake in at build time, so it lives in the client folder: `clients/<slug>/build.json`
+`{"apiOrigin": "https://api.<domain>"}`. A client with `"apiOrigin": null` (no server yet) is skipped and listed
+under `skipped_clients` in `release.json`. Set its origin, then run **build-client** for the release it should start on.
+
+**No secrets in images.** `client-config.json`, `.env`, `.env.prod` and keys stay on the server; `.dockerignore`
+excludes them and `scripts/check-image.py` checks every built image before it is pushed: every layer (also files
+a later layer deleted), the environment variable names, the labels and the build history. It fails on `.env*`
+files, `client-config.json`, SSH/TLS private keys, token patterns (GitHub, AWS, Slack, Google), secret-named env
+vars with a value, and secret-named build arguments.
+
+**Client isolation on the images.** Each frontend/dashboard image's web root is copied out and checked with
+`scripts/check-client-isolation.mjs` (no other client's files or names), the same check CI runs on builds.
+
+## Pipeline (`.github/workflows/`)
+
+| Workflow | Trigger | Does |
+| --- | --- | --- |
+| `ci.yml` | push to main, PRs, called by `release.yml` | tests, builds, client isolation, release guards (no server access in workflows, no client names in core release files, no `latest`, migration policy on PRs) |
+| `release.yml` | push of a tag `v*` | 1. the full `ci.yml` on the tag; 2. `_images.yml`: plan, then per image build, check identity, check secrets, check isolation, smoke test, push version + sha tags; 3. publish: `release.json` + GitHub release |
+| `build-client.yml` | manual (`client`, `version`) | one client's two images for an existing release, then its entry in that release's `release.json` |
+| `_images.yml` | reusable | the image jobs above |
+
+No workflow has SSH, server addresses, deploy jobs or any secret except the built-in `GITHUB_TOKEN`.
+
+**Stable release** = a tag on `main` whose `release.yml` run is green: the GitHub release (not marked
+pre-release) and its `release.json` asset are created in the last job, only after CI passed and every planned
+image was pushed. A failed run leaves the tag without a release. The control plane lists only releases that
+have a `release.json`, so a failed tag is never offered for deploy. Some images of a failed run may already be in GHCR; they belong to no
+release and the next run of the same tag overwrites them.
+
+## `release.json` (GitHub release asset, schema 1)
+
+```json
+{
+  "schema": 1,
+  "version": "v1.0.0",
+  "stable": true,
+  "git_sha": "<40 hex>",
+  "previous_version": null,
+  "date": "<commit date, ISO 8601>",
+  "images": {
+    "backend": {"app": "backend", "client": null, "image": "ghcr.io/<owner>/edtech-backend",
+                "tags": ["v1.0.0", "<sha>"], "digest": "sha256:...", "ref": "<image>@sha256:...", "size_bytes": 0},
+    "clients": {"<slug>": {"frontend": {"...": "..."}, "dashboard": {"...": "..."}}}
+  },
+  "skipped_clients": [{"client": "<slug>", "reason": "..."}],
+  "migrations": [{"name": "app.0001_x", "path": "...", "policy": "safe|compatible|incompatible|unreviewed",
+                  "operations": [], "reason": ""}],
+  "changes": [{"sha": "abc1234", "pr": 18, "title": "..."}],
+  "changelog_markdown": "## v1.0.0 (...)\n..."
+}
+```
+
+Deploy by digest (`ref`) when possible: a tag can be re-pushed, a digest cannot change.
+
+## Cutting a release (exact commands)
+
+From an up-to-date `main`, with every PR for the release merged and CI green on `main`:
+
+```bash
+git switch main && git pull --ff-only
+PREV=$(python3 scripts/changelog.py --previous-of v1.1.0)        # "-" for the first release
+git switch -c release/v1.1.0
+python3 scripts/changelog.py "$PREV" HEAD --version v1.1.0 --write CHANGELOG.md
+git add CHANGELOG.md && git commit -m "release: v1.1.0"
+git push -u origin release/v1.1.0 && gh pr create --fill          # review the changelog, CI green
+gh pr merge <n> --merge                                          # owner approves
+git switch main && git pull --ff-only
+git tag -a v1.1.0 -m v1.1.0 && git push origin v1.1.0            # starts release.yml
+gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+gh release view v1.1.0                                           # exists only when everything passed
+```
+
+`release.yml` fails if a stable tag has no `## vX.Y.Z (` section in `CHANGELOG.md`. The changelog section in the
+release notes and `release.json` is regenerated from the tags themselves, so it also covers the release PR.
+
+Build one client for an existing release (new client, or its `build.json` changed):
+
+```bash
+gh workflow run build-client.yml -f client=<slug> -f version=v1.1.0
+```
+
+Never move or delete a published release tag. A broken release is fixed by the next patch release.

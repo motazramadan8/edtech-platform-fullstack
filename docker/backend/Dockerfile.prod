@@ -1,3 +1,5 @@
+# Release image of the backend, ONE image for every client (docs/RELEASES.md). Built by CI from a tag:
+#   docker build -f docker/backend/Dockerfile.prod --build-arg PLATFORM_VERSION=vX.Y.Z --build-arg GIT_SHA=<sha> .
 # Django 6 requires Python 3.12+
 FROM python:3.13-slim
 
@@ -12,6 +14,16 @@ RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir -r re
 
 COPY ./backend ./
 COPY ./docker/backend/entrypoint.sh /entrypoint.sh
+
+# Release identity: /app/RELEASE_VERSION is what GET /api/health/ reports (project/release.py). Declared after the
+# dependency layers so a new version reuses them. "dev" images (no build arg) write no file: health says "unknown".
+ARG PLATFORM_VERSION=dev
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.title="edtech-backend" \
+      org.opencontainers.image.version=$PLATFORM_VERSION \
+      org.opencontainers.image.revision=$GIT_SHA \
+      org.opencontainers.image.source="https://github.com/motazramadan8/edtech-platform-fullstack"
+RUN rm -f /app/RELEASE_VERSION && if [ "$PLATFORM_VERSION" != dev ]; then printf '%s\n' "$PLATFORM_VERSION" > /app/RELEASE_VERSION; fi
 
 # Run as an unprivileged user. Media/static volumes must be writable by uid 1000.
 RUN useradd --uid 1000 --create-home app && chmod +x /entrypoint.sh && chown -R app:app /app

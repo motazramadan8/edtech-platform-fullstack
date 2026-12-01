@@ -1,0 +1,82 @@
+# build-client: build ONE client's frontend + dashboard images for an existing release, on demand
+# (docs/RELEASES.md): a client added after the release, or a rebuild after its build.json changed.
+# The release must already exist (its tag passed CI and every image was built); this adds or replaces that
+# client's entry in the release's release.json. Core code always comes from the tag. A client folder that is
+# newer than the tag comes from main, and the image's isolation and secret checks still run.
+# Builds and publishes only; never contacts a server.
+name: build-client
+
+on:
+  workflow_dispatch:
+    inputs:
+      client:
+        description: Client folder under clients/
+        required: true
+        type: string
+      version:
+        description: Existing release tag (vX.Y.Z)
+        required: true
+        type: string
+
+concurrency:
+  group: release-refs/tags/${{ inputs.version }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      CLIENT: ${{ inputs.client }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Inputs are a client slug and a published release
+        run: |
+          set -eu
+          printf '%s' "$CLIENT" | grep -Eq '^[a-z0-9]+(-[a-z0-9]+)*$' || { echo "::error::invalid client"; exit 1; }
+          printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "::error::invalid version"; exit 1; }
+          gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx release.json \
+            || { echo "::error::$VERSION has no published release with release.json"; exit 1; }
+
+  images:
+    needs: check
+    uses: ./.github/workflows/_images.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      version: ${{ inputs.version }}
+      client: ${{ inputs.client }}
+
+  update-release:
+    needs: images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.version }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: ${{ runner.temp }}/plan
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: image-*
+          path: ${{ runner.temp }}/images
+      - name: Add the client's images to release.json
+        run: |
+          set -eu
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern release.json --dir "$RUNNER_TEMP/old"
+          python3 scripts/release.py merge-client --manifest "$RUNNER_TEMP/old/release.json" \
+            --plan "$RUNNER_TEMP/plan/plan.json" --images "$RUNNER_TEMP/images" --out "$RUNNER_TEMP/release.json"
+          gh release upload "$VERSION" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/release.json"
+          cat "$RUNNER_TEMP/release.json"

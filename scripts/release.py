@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Release planning and the release manifest (docs/RELEASES.md). Standard library only.
+
+  release.py plan --version vX.Y.Z [--client <slug>] [--namespace ghcr.io/<owner>] [--github-output FILE]
+      Which images a release builds, with their build arguments. The client list always comes from clients/:
+      every folder with a brand.ts, except folders starting with "_" (the template). A client is built only
+      when clients/<slug>/build.json has an "apiOrigin" (the HTTPS origin baked into its two SPAs); a client
+      without one (no server yet) is listed under "skipped" with the reason, never built half-configured.
+      --client selects one client (build-client workflow): its frontend + dashboard, no backend.
+
+  release.py manifest --plan plan.json --images DIR --changelog changelog.json --out release.json
+      Joins the plan, one JSON fragment per pushed image (written by the image job) and the changelog into
+      release.json. Fails unless EVERY planned image has a digest: a partial release is never published.
+
+  release.py merge-client --manifest release.json --plan plan.json --images DIR --out release.json
+      build-client: replace one client's images in an existing release.json.
+
+Image names: <namespace>/edtech-backend, <namespace>/edtech-frontend-<slug>, <namespace>/edtech-dashboard-<slug>.
+One repository per client image, so a registry can grant a client's pull account exactly its own images.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CLIENTS = ROOT / 'clients'
+SCHEMA = 1
+NUMBER = r'(0|[1-9][0-9]*)'
+STABLE_RE = re.compile(rf'^v{NUMBER}\.{NUMBER}\.{NUMBER}$')
+PRERELEASE_RE = re.compile(rf'^v{NUMBER}\.{NUMBER}\.{NUMBER}-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*$')
+SLUG_RE = re.compile(r'^[a-z0-9]+(-[a-z0-9]+)*$')
+ORIGIN_RE = re.compile(r'^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?$')
+NAMESPACE_RE = re.compile(r'^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)*$')
+APPS = ('frontend', 'dashboard')
+
+
+def fail(msg: str):
+    sys.exit(f'release.py: {msg}')
+
+
+def check_version(version: str) -> bool:
+    """True for a stable release, False for a pre-release; exits on anything else."""
+    if len(version) <= 64 and STABLE_RE.match(version):
+        return True
+    if len(version) <= 64 and PRERELEASE_RE.match(version):
+        return False
+    fail(f'not a release version: {version!r} (expected vX.Y.Z or vX.Y.Z-<pre>)')
+
+
+def clients() -> list[str]:
+    found = sorted(p.parent.name for p in CLIENTS.glob('*/brand.ts') if not p.parent.name.startswith('_'))
+    if not found:
+        fail('no client folders under clients/')
+    for slug in found:
+        if not SLUG_RE.match(slug):
+            fail(f'invalid client folder name: {slug!r}')
+    return found
+
+
+def api_origin(slug: str) -> str | None:
+    path = CLIENTS / slug / 'build.json'
+    if not path.is_file():
+        return None
+    data = json.loads(path.read_text())
+    if set(data) - {'apiOrigin'}:
+        fail(f'{path}: unknown keys {sorted(set(data) - {"apiOrigin"})}')
+    origin = data.get('apiOrigin')
+    if origin is not None and not (isinstance(origin, str) and ORIGIN_RE.match(origin)):
+        fail(f'{path}: apiOrigin must be null or an https origin without path, got {origin!r}')
+    return origin
+
+
+def git(*args: str) -> str:
+    return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
+
+
+def plan(version: str, client: str | None, namespace: str) -> dict:
+    stable = check_version(version)
+    if not NAMESPACE_RE.match(namespace):
+        fail(f'invalid image namespace: {namespace!r}')
+    names = clients()
+    if client is not None and client not in names:
+        fail(f'unknown client {client!r}; client folders: {", ".join(names)}')
+    sha = git('rev-parse', 'HEAD')
+    common = {'PLATFORM_VERSION': version, 'GIT_SHA': sha}
+    images, skipped = [], []
+    if client is None:
+        images.append({'id': 'backend', 'app': 'backend', 'client': None,
+                       'image': f'{namespace}/edtech-backend', 'build_args': dict(common)})
+    for slug in ([client] if client else names):
+        origin = api_origin(slug)
+        if origin is None:
+            if client:
+                fail(f'clients/{slug}/build.json has no apiOrigin: set it before building this client')
+            skipped.append({'client': slug, 'reason': 'clients/<slug>/build.json has no apiOrigin (no server yet)'})
+            continue
+        for app in APPS:
+            images.append({'id': f'{app}-{slug}', 'app': app, 'client': slug,
+                           'image': f'{namespace}/edtech-{app}-{slug}',
+                           'build_args': {**common, 'VITE_CLIENT': slug, 'VITE_API_URL': origin}})
+    return {'schema': SCHEMA, 'version': version, 'stable': stable, 'git_sha': sha,
+            'tags': [version, sha], 'images': images, 'skipped': skipped}
+
+
+def load_fragments(directory: Path) -> dict:
+    out = {}
+    for path in sorted(directory.rglob('*.json')):
+        frag = json.loads(path.read_text())
+        out[frag['id']] = frag
+    return out
+
+
+def resolve_images(the_plan: dict, directory: Path) -> list[dict]:
+    fragments = load_fragments(directory)
+    images, missing = [], []
+    for item in the_plan['images']:
+        frag = fragments.get(item['id'])
+        if not frag or not re.match(r'^sha256:[0-9a-f]{64}$', frag.get('digest', '')):
+            missing.append(item['id'])
+            continue
+        if frag.get('version') != the_plan['version'] or frag.get('git_sha') != the_plan['git_sha']:
+            fail(f'{item["id"]}: fragment is for {frag.get("version")}/{frag.get("git_sha")}, not this release')
+        images.append({'app': item['app'], 'client': item['client'], 'image': item['image'],
+                       'tags': the_plan['tags'], 'digest': frag['digest'],
+                       'ref': f'{item["image"]}@{frag["digest"]}', 'size_bytes': frag.get('size_bytes')})
+    if missing:
+        fail(f'images missing or without digest: {", ".join(missing)}; no manifest for a partial release')
+    return images
+
+
+def manifest(the_plan: dict, images_dir: Path, changelog: dict) -> dict:
+    images = resolve_images(the_plan, images_dir)
+    return {
+        'schema': SCHEMA,
+        'version': the_plan['version'],
+        'stable': the_plan['stable'],
+        'git_sha': the_plan['git_sha'],
+        'previous_version': changelog.get('previous'),
+        'date': git('show', '-s', '--format=%cI', the_plan['git_sha']),
+        'images': {
+            'backend': next(i for i in images if i['app'] == 'backend'),
+            'clients': {c: {i['app']: i for i in images if i['client'] == c}
+                        for c in sorted({i['client'] for i in images if i['client']})},
+        },
+        'skipped_clients': the_plan['skipped'],
+        'migrations': changelog['migrations'],
+        'changes': changelog['changes'],
+        'changelog_markdown': changelog['markdown'],
+    }
+
+
+def merge_client(existing: dict, the_plan: dict, images_dir: Path) -> dict:
+    if existing.get('version') != the_plan['version'] or existing.get('git_sha') != the_plan['git_sha']:
+        fail('release.json and the build-client plan are for different releases')
+    images = resolve_images(the_plan, images_dir)
+    slug = images[0]['client']
+    existing['images']['clients'][slug] = {i['app']: i for i in images}
+    existing['images']['clients'] = dict(sorted(existing['images']['clients'].items()))
+    existing['skipped_clients'] = [s for s in existing.get('skipped_clients', []) if s['client'] != slug]
+    return existing
+
+
+def write_github_output(path: str, the_plan: dict):
+    matrix = {'include': [{'id': i['id'], 'app': i['app'], 'client': i['client'] or ''} for i in the_plan['images']]}
+    with open(path, 'a') as out:
+        out.write(f'matrix={json.dumps(matrix)}\nversion={the_plan["version"]}\n')
+        out.write(f'sha={the_plan["git_sha"]}\nstable={str(the_plan["stable"]).lower()}\n')
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest='cmd', required=True)
+    sp = sub.add_parser('plan')
+    sp.add_argument('--version', required=True)
+    sp.add_argument('--client')
+    sp.add_argument('--namespace', default='ghcr.io/local')
+    sp.add_argument('--github-output')
+    sm = sub.add_parser('manifest')
+    sm.add_argument('--plan', required=True, type=Path)
+    sm.add_argument('--images', required=True, type=Path)
+    sm.add_argument('--changelog', required=True, type=Path)
+    sm.add_argument('--out', required=True, type=Path)
+    sc = sub.add_parser('merge-client')
+    sc.add_argument('--manifest', required=True, type=Path)
+    sc.add_argument('--plan', required=True, type=Path)
+    sc.add_argument('--images', required=True, type=Path)
+    sc.add_argument('--out', required=True, type=Path)
+    a = p.parse_args(argv)
+    if a.cmd == 'plan':
+        result = plan(a.version, a.client, a.namespace.lower())
+        if a.github_output:
+            write_github_output(a.github_output, result)
+        print(json.dumps(result, indent=2))
+    elif a.cmd == 'manifest':
+        result = manifest(json.loads(a.plan.read_text()), a.images, json.loads(a.changelog.read_text()))
+        a.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n')
+    else:
+        result = merge_client(json.loads(a.manifest.read_text()), json.loads(a.plan.read_text()), a.images)
+        a.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n')
+
+
+if __name__ == '__main__':
+    main()

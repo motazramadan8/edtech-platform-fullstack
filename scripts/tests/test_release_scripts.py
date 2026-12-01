@@ -1,0 +1,166 @@
+"""Unit tests for the release scripts (CI job "release guards"): python3 -m unittest discover -s scripts/tests"""
+import contextlib
+import importlib.util
+import io
+import json
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(SCRIPTS))
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name.replace('-', '_'), SCRIPTS / f'{name}.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+release = load('release')
+check_image = load('check-image')
+changelog = load('changelog')
+FAKE_KEY = ('-----BEGIN OPENSSH PRIVATE KEY-----\n' + 'b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAAB' * 2 +
+            '\n-----END OPENSSH PRIVATE KEY-----\n')
+
+
+class PlanTests(unittest.TestCase):
+    def plan(self, version, client=None):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return release.plan(version, client, 'ghcr.io/owner')
+
+    def test_versions(self):
+        self.assertTrue(self.plan('v1.0.0')['stable'])
+        self.assertFalse(self.plan('v0.0.0-test.1')['stable'])
+        for bad in ['1.0.0', 'v1.0', 'v01.0.0', 'latest', 'v1.0.0-', 'v1.0.0+build', 'v1.0.0;id', 'v1.0.0 ']:
+            with self.subTest(bad=bad), self.assertRaises(SystemExit):
+                self.plan(bad)
+
+    def test_full_plan_covers_every_client_folder_except_template(self):
+        result = self.plan('v1.2.3')
+        folders = sorted(p.parent.name for p in (release.CLIENTS).glob('*/brand.ts') if not p.parent.name.startswith('_'))
+        built = {i['client'] for i in result['images'] if i['client']}
+        skipped = {s['client'] for s in result['skipped']}
+        self.assertEqual(sorted(built | skipped), folders)
+        self.assertEqual(built & skipped, set())
+        self.assertEqual([i['id'] for i in result['images'] if i['app'] == 'backend'], ['backend'])
+        for item in result['images']:
+            self.assertEqual(item['build_args']['PLATFORM_VERSION'], 'v1.2.3')
+            if item['client']:
+                self.assertEqual(item['image'], f'ghcr.io/owner/edtech-{item["app"]}-{item["client"]}')
+                self.assertTrue(item['build_args']['VITE_API_URL'].startswith('https://'))
+        self.assertEqual(result['tags'], ['v1.2.3', result['git_sha']])
+
+    def test_single_client_plan(self):
+        built = [p.parent.name for p in release.CLIENTS.glob('*/build.json')
+                 if not p.parent.name.startswith('_') and json.loads(p.read_text())['apiOrigin']]
+        result = self.plan('v1.2.3', built[0])
+        self.assertEqual(sorted(i['app'] for i in result['images']), ['dashboard', 'frontend'])
+        with self.assertRaises(SystemExit):
+            self.plan('v1.2.3', '_template')
+        with self.assertRaises(SystemExit):
+            self.plan('v1.2.3', 'no-such-client')
+
+    def test_manifest_refuses_a_partial_release(self):
+        the_plan = self.plan('v1.2.3')
+        with tempfile.TemporaryDirectory() as d:
+            for item in the_plan['images'][:-1]:
+                Path(d, item['id'] + '.json').write_text(json.dumps({
+                    'id': item['id'], 'digest': 'sha256:' + 'a' * 64, 'version': 'v1.2.3',
+                    'git_sha': the_plan['git_sha']}))
+            with self.assertRaises(SystemExit):
+                release.resolve_images(the_plan, Path(d))
+            last = the_plan['images'][-1]
+            Path(d, last['id'] + '.json').write_text(json.dumps({
+                'id': last['id'], 'digest': 'sha256:' + 'b' * 64, 'version': 'v1.2.3', 'git_sha': the_plan['git_sha']}))
+            images = release.resolve_images(the_plan, Path(d))
+        self.assertEqual(len(images), len(the_plan['images']))
+
+
+def fake_image(path, layers, env=('PATH=/usr/bin',), history=('RUN build',)):
+    """A minimal `docker save` archive: manifest.json, config, one tar per layer."""
+    with tarfile.open(path, 'w') as out:
+        def add(name, data):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            out.addfile(info, io.BytesIO(data))
+        names = []
+        for i, files in enumerate(layers):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode='w') as layer:
+                for fname, content in files.items():
+                    info = tarfile.TarInfo(fname)
+                    info.size = len(content)
+                    layer.addfile(info, io.BytesIO(content))
+            add(f'layer{i}.tar', buf.getvalue())
+            names.append(f'layer{i}.tar')
+        config = {'config': {'Env': list(env), 'Labels': {}},
+                  'history': [{'created_by': h} for h in history] + [{'created_by': 'x'}] * len(layers)}
+        add('config.json', json.dumps(config).encode())
+        add('manifest.json', json.dumps([{'Config': 'config.json', 'Layers': names}]).encode())
+
+
+class CheckImageTests(unittest.TestCase):
+    def run_check(self, **kwargs):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, 'image.tar')
+            fake_image(path, **kwargs)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+                return check_image.main(str(path)), err.getvalue()
+
+    def test_clean_image_passes(self):
+        code, _ = self.run_check(layers=[{'app/manage.py': b'print(1)', 'etc/ssl/certs/ca.pem': b'CERT'}])
+        self.assertEqual(code, 0)
+
+    def test_env_file_and_client_config_fail(self):
+        code, err = self.run_check(layers=[{'app/.env.prod': b'X=1', 'app/client-config.json': b'{}'}])
+        self.assertEqual(code, 1)
+        self.assertIn('.env file', err)
+        self.assertIn('client-config.json', err)
+
+    def test_deleted_key_in_lower_layer_still_fails(self):
+        code, err = self.run_check(layers=[{'app/deploy_key.txt': FAKE_KEY.encode()},
+                                           {'app/.wh.deploy_key.txt': b''}])
+        self.assertEqual(code, 1)
+        self.assertIn('credential content', err)
+
+    def test_token_in_env_or_history_fails(self):
+        token = 'ghp_' + 'A1b2' * 9
+        self.assertEqual(self.run_check(layers=[{}], env=(f'GITHUB_TOKEN={token}',))[0], 1)
+        self.assertEqual(self.run_check(layers=[{}], history=('|1 DB_PASSWORD=hunter2 /bin/sh -c x',))[0], 1)
+        self.assertEqual(self.run_check(layers=[{}], env=('HEALTH_TOKEN=',))[0], 0)
+
+    def test_system_library_content_is_name_checked_only(self):
+        code, _ = self.run_check(layers=[{'usr/lib/x86_64-linux-gnu/libgnutls.so': FAKE_KEY.encode()}])
+        self.assertEqual(code, 0)
+        code, _ = self.run_check(layers=[{'usr/share/nginx/html/assets/a.js': FAKE_KEY.encode()}])
+        self.assertEqual(code, 1)
+
+
+class ChangelogTests(unittest.TestCase):
+    def test_first_release_lists_every_project_migration(self):
+        result = changelog.migrations(None, 'HEAD')
+        on_disk = sorted(str(p.relative_to(SCRIPTS.parent)) for p in
+                         (SCRIPTS.parent / 'backend').glob('*/migrations/[0-9]*.py'))
+        tracked = subprocess.check_output(['git', 'ls-files', 'backend/*/migrations/[0-9]*.py'],
+                                          cwd=SCRIPTS.parent, text=True).split()
+        self.assertEqual(sorted(m['path'] for m in result), sorted(set(on_disk) & set(tracked)))
+
+    def test_write_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, 'CHANGELOG.md')
+            changelog.write(path, 'v1.0.0', '## v1.0.0 (2026-01-01)\n\nfirst\n')
+            changelog.write(path, 'v1.1.0', '## v1.1.0 (2026-02-01)\n\nsecond\n')
+            changelog.write(path, 'v1.0.0', '## v1.0.0 (2026-01-01)\n\nfirst again\n')
+            text = path.read_text()
+        self.assertEqual(text.count('## v1.0.0'), 1)
+        self.assertIn('first again', text)
+        self.assertLess(text.index('## v1.1.0'), text.index('## v1.0.0'))
+
+
+if __name__ == '__main__':
+    unittest.main()

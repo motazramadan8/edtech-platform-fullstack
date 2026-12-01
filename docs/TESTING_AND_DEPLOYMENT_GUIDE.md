@@ -78,7 +78,7 @@ Never commit these files and never paste their values into chat or tickets. Chec
 | `SECURE_HSTS_SECONDS` | `0` until HTTPS is verified on all subdomains, then raise gradually | `check --deploy` warning W004 only |
 | ~~`FEATURE_*`~~ | **remove**: feature switches live in the runtime config file (`client-config.json`, `docs/FEATURE_FLAGS.md`). Django refuses to start while one is set. | startup error |
 | `CLIENT_SLUG` / `CLIENT_*` | `captain-english` (see `.env.prod.example`) | defaults apply |
-| `APP_VERSION` | optional: the deployed version (shown only in the detailed `/api/health/`; set by the deploy from Epic E on) | `unknown` |
+| `APP_VERSION` | optional, not needed with release images: they bake the version into `/app/RELEASE_VERSION`, which wins (docs/RELEASES.md) | `unknown` |
 | `HEALTH_TOKEN` | optional: ≥ 32 random chars; callers sending it as header `X-Health-Token` get the detailed `/api/health/` | details only from inside the container |
 | `DB_CONNECT_TIMEOUT` | optional, seconds (default `5`): give up on an unreachable database | `5` |
 

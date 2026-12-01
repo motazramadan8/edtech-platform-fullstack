@@ -1,0 +1,206 @@
+# Reusable: build, check and publish release images for one tag (docs/RELEASES.md).
+# Called by release.yml (every image of a tag) and build-client.yml (one client's two images).
+# Builds and publishes to GHCR only. It never contacts a server: scripts/check-workflows.py enforces that.
+name: images
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Release tag (vX.Y.Z or vX.Y.Z-<pre>)
+        required: true
+        type: string
+      client:
+        description: One client folder (build-client); empty = every image of the release
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      sha: ${{ steps.plan.outputs.sha }}
+      stable: ${{ steps.plan.outputs.stable }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.version }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: A stable tag must be on main
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -eu
+          if printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            git merge-base --is-ancestor HEAD origin/main || { echo "::error::$VERSION is not on main"; exit 1; }
+          fi
+      - name: Client folder from main when the tag predates it (build-client for a new client)
+        if: inputs.client != ''
+        env:
+          CLIENT: ${{ inputs.client }}
+        run: |
+          set -eu
+          if [ ! -f "clients/$CLIENT/brand.ts" ] && git cat-file -e "origin/main:clients/$CLIENT/brand.ts" 2>/dev/null; then
+            git checkout origin/main -- "clients/$CLIENT"
+            echo "clients/$CLIENT taken from main $(git rev-parse origin/main)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - id: plan
+        env:
+          VERSION: ${{ inputs.version }}
+          CLIENT: ${{ inputs.client }}
+          NAMESPACE: ghcr.io/${{ github.repository_owner }}
+        run: |
+          set -eu
+          python3 scripts/release.py plan --version "$VERSION" ${CLIENT:+--client "$CLIENT"} \
+            --namespace "$NAMESPACE" --github-output "$GITHUB_OUTPUT" > plan.json
+          cat plan.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plan
+          path: plan.json
+          if-no-files-found: error
+
+  image:
+    needs: plan
+    name: ${{ matrix.id }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      ID: ${{ matrix.id }}
+      APP: ${{ matrix.app }}
+      CLIENT: ${{ matrix.client }}
+      VERSION: ${{ inputs.version }}
+      SHA: ${{ needs.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: ${{ runner.temp }}/plan
+      - name: Same client folder as the plan
+        if: matrix.client != ''
+        run: |
+          set -eu
+          if [ ! -f "clients/$CLIENT/brand.ts" ]; then git checkout origin/main -- "clients/$CLIENT"; fi
+      - id: args
+        name: Build arguments from the plan
+        run: |
+          set -eu
+          python3 - "$RUNNER_TEMP/plan/plan.json" <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+          item = next(i for i in json.load(open(sys.argv[1]))['images'] if i['id'] == os.environ['ID'])
+          print('image=' + item['image'])
+          print('args<<__ARGS__')
+          print('\n'.join(f'{k}={v}' for k, v in item['build_args'].items()))
+          print('__ARGS__')
+          PY
+          echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - name: Build linux/amd64
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/${{ matrix.app }}/Dockerfile.prod
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+          tags: ${{ steps.args.outputs.image }}:${{ inputs.version }}
+          build-args: ${{ steps.args.outputs.args }}
+          cache-from: type=gha,scope=${{ matrix.id }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.id }}
+      - name: Release identity (labels and baked version)
+        env:
+          IMAGE: ${{ steps.args.outputs.image }}
+        run: |
+          set -eu
+          ref="$IMAGE:$VERSION"
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$ref")" = "$VERSION"
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$ref")" = "$SHA"
+          if [ "$APP" = backend ]; then
+            test "$(docker run --rm --entrypoint cat "$ref" /app/RELEASE_VERSION)" = "$VERSION"
+          else
+            test "$(docker run --rm --entrypoint cat "$ref" /etc/edtech/RELEASE_VERSION)" = "$VERSION"
+            test "$(docker inspect -f '{{ index .Config.Labels "io.edtech.client" }}' "$ref")" = "$CLIENT"
+          fi
+      - name: No secrets in any layer, the environment or the build history
+        env:
+          IMAGE: ${{ steps.args.outputs.image }}
+        run: |
+          set -eu
+          docker save "$IMAGE:$VERSION" -o "$RUNNER_TEMP/image.tar"
+          python3 scripts/check-image.py "$RUNNER_TEMP/image.tar"
+          rm -f "$RUNNER_TEMP/image.tar"
+      - name: Client isolation on the shipped web root
+        if: matrix.app != 'backend'
+        env:
+          IMAGE: ${{ steps.args.outputs.image }}
+        run: |
+          set -eu
+          id=$(docker create "$IMAGE:$VERSION")
+          docker cp "$id:/usr/share/nginx/html" "$RUNNER_TEMP/web"
+          docker rm "$id" > /dev/null
+          variant=$([ "$APP" = frontend ] && echo student || echo dashboard)
+          node --experimental-strip-types scripts/check-client-isolation.mjs "$variant" "$CLIENT=$RUNNER_TEMP/web"
+      - name: Smoke test
+        env:
+          IMAGE: ${{ steps.args.outputs.image }}
+        run: |
+          set -eu
+          ref="$IMAGE:$VERSION"
+          if [ "$APP" = backend ]; then
+            docker run --rm -e DEBUG=True -e SECRET_KEY=ci-only-not-a-secret "$ref" python manage.py check
+            test "$(docker run --rm -e DEBUG=True "$ref" python -c 'import django,os;os.environ.setdefault("DJANGO_SETTINGS_MODULE","project.settings");django.setup();from django.conf import settings;print(settings.APP_VERSION)')" = "$VERSION"
+          else
+            docker run -d --name smoke -p 18080:80 "$ref" > /dev/null
+            for _ in $(seq 1 20); do curl -fsS http://localhost:18080/ -o "$RUNNER_TEMP/index.html" && break; sleep 1; done
+            docker rm -f smoke > /dev/null
+            grep -q '<div id="root">' "$RUNNER_TEMP/index.html"
+          fi
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the version and git sha tags
+        id: push
+        env:
+          IMAGE: ${{ steps.args.outputs.image }}
+          START: ${{ steps.args.outputs.start }}
+        run: |
+          set -eu
+          docker tag "$IMAGE:$VERSION" "$IMAGE:$SHA"
+          docker push -q "$IMAGE:$VERSION"
+          docker push -q "$IMAGE:$SHA"
+          digest=$(docker inspect -f '{{ range .RepoDigests }}{{ println . }}{{ end }}' "$IMAGE:$VERSION" | grep "^$IMAGE@" | head -1 | cut -d@ -f2)
+          size=$(docker image inspect -f '{{ .Size }}' "$IMAGE:$VERSION")
+          seconds=$(( $(date +%s) - START ))
+          mkdir -p "$RUNNER_TEMP/fragment"
+          python3 - "$RUNNER_TEMP/fragment/$ID.json" <<PY
+          import json, sys
+          json.dump({'id': '$ID', 'image': '$IMAGE', 'version': '$VERSION', 'git_sha': '$SHA',
+                     'digest': '$digest', 'size_bytes': int('$size'), 'build_seconds': int('$seconds')},
+                    open(sys.argv[1], 'w'))
+          PY
+          echo "| \`$IMAGE\` | \`$VERSION\` \`$SHA\` | \`$digest\` | $((size / 1048576)) MB | ${seconds}s |" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-${{ matrix.id }}
+          path: ${{ runner.temp }}/fragment/${{ matrix.id }}.json
+          if-no-files-found: error

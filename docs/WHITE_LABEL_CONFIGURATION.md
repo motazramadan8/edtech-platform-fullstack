@@ -52,10 +52,13 @@ keys but not replace a shared string (error at startup). Shared strings never na
 **CI (blocking, step "Client isolation"):** builds every client in both apps and runs
 `scripts/check-client-isolation.mjs`. A build fails if it contains a file whose content (SHA-256) belongs to
 another client, or another client's name from its `brand.ts` (display name, `legalName`, `legalNameEn`,
-`copy.teamName`; case-insensitive, also as JS `\uXXXX` escapes). The step "Template build contains no Captain
-English branding" (any `captain`/`awaad` in the template build) is blocking too.
+`copy.teamName`; case-insensitive, also as JS `\uXXXX` escapes). The step "Template build carries no
+client's branding" is blocking too: `scripts/check-template-neutral.py` searches the template build for every real
+client's names, slug, contact email and API domain, read from `clients/` (so the check itself names no client).
 
-Server `.env`: `CLIENT_SLUG=acme-academy`, `PUBLIC_API_URL=https://api.acme.example`.
+Release images: `clients/acme-academy/build.json` = `{"apiOrigin": "https://api.acme.example"}` (the API origin both SPAs
+bake in; `null` until the client has a server, then its images are skipped). See docs/RELEASES.md.
+Server `.env`: `CLIENT_SLUG=acme-academy`, `PUBLIC_API_URL=https://api.acme.example` (same origin).
 `backend/.env.prod`: `CLIENT_*`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`.
 Runtime config file (`client-config.json`, feature flags + non-secret settings): see `docs/FEATURE_FLAGS.md`.
 Nginx: copy `deploy/nginx/*.conf`, replace `example.com` and `/opt/lms`.
