@@ -14,6 +14,8 @@ from pathlib import Path
 from decouple import Csv, config
 from django.core.exceptions import ImproperlyConfigured
 
+from core.error_tracking import init_error_tracking, parse_rate
+
 from project.release import read_release_version
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -343,11 +345,15 @@ LOGGING = {
     },
 }
 
-# Optional error tracking (Sentry). Enabled only when SENTRY_DSN is set and the SDK is installed.
+# ── Error tracking (Sentry, core/error_tracking.py) ─────────────────────────
+# Off unless SENTRY_DSN is set. No personal data is sent (no user, IP, cookies, headers, bodies, query strings).
+# Every error is reported; SENTRY_TRACES_SAMPLE_RATE (0-1, default 0.1) of requests are traced for performance.
+# The test runner never reports.
 SENTRY_DSN = config('SENTRY_DSN', default='')
-if SENTRY_DSN and not TESTING:
-    try:
-        import sentry_sdk
-        sentry_sdk.init(dsn=SENTRY_DSN, send_default_pii=False, traces_sample_rate=0.0)
-    except ImportError:  # pragma: no cover
-        pass
+SENTRY_TRACES_SAMPLE_RATE = parse_rate('SENTRY_TRACES_SAMPLE_RATE', config('SENTRY_TRACES_SAMPLE_RATE', default='0.1'))
+SENTRY_ENABLED = init_error_tracking(
+    '' if TESTING else SENTRY_DSN,
+    environment=config('SENTRY_ENVIRONMENT', default=CLIENT['SLUG']),
+    release=APP_VERSION,
+    traces_sample_rate=SENTRY_TRACES_SAMPLE_RATE,
+)

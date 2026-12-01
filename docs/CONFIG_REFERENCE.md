@@ -75,7 +75,9 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `DEFAULT_FROM_EMAIL` | `''` | — | `settings.py:266` | stored inside `CLIENT`, **not** Django's top-level setting; no email is sent anywhere | V |
 | `CLIENT_CONFIG_PATH` | `''` (no file = registry defaults) | set by `docker-compose.prod.yml` | `settings.py` → `core/client_config.py` | runtime config file: feature flags + non-secret settings, validated at startup. Replaces the old `FEATURE_*` keys, which are now a startup error. See `docs/FEATURE_FLAGS.md`. | V |
 | `LOG_LEVEL` | `INFO` | optional | `settings.py:277` | | V |
-| `SENTRY_DSN` | `''` | optional | `settings.py:295-301` | `sentry-sdk` is **not** in `requirements-prod.txt`, so setting it does nothing (ImportError swallowed). | V |
+| `SENTRY_DSN` | `''` | optional | `settings.py` → `core/error_tracking.py` | empty = Sentry off, nothing sent. Set = every error is reported without personal data (`send_default_pii=False`, no request bodies, local variables, query strings, headers, cookies or user). `sentry-sdk` is in `requirements.txt`. Never active in the test runner | V |
+| `SENTRY_ENVIRONMENT` | the client slug | optional | `settings.py` | Sentry `environment` tag | V |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0.1` | optional | `settings.py` → `core/error_tracking.parse_rate` | share of requests traced for performance (0–1; outside that range Django refuses to start). Errors are always sent at 100 % | V |
 | `APP_VERSION` | `unknown` | optional | `settings.py` (Health endpoint) | Shown only in the detailed `/api/health/`. Release images bake the version into `/app/RELEASE_VERSION`, which wins over this variable (docs/RELEASES.md); the variable only matters for non-release builds. | V |
 | `HEALTH_TOKEN` | `''` | optional, secret | `settings.py` (Health endpoint) | ≥ 32 chars or startup error. Header `X-Health-Token` → detailed `/api/health/`. | V |
 | `DB_CONNECT_TIMEOUT` | `5` | optional | `settings.py` (`DATABASES` OPTIONS, PostgreSQL only) | Seconds before an unreachable DB fails (health check and requests). | V |

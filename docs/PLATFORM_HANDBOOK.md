@@ -409,7 +409,7 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | العملة | `CLIENT_CURRENCY` و `brand.currency` | الـ API بيرجّعها (`backend/core/views.py:14`)، والطالب وطلبات الـ dashboard بياخدوا العملة من الـ brand. أسعار الكورسات وبعض نصوص الـ dashboard لسه ثابتة | ⚠️ |
 | بلد التليفون | `CLIENT_PHONE_COUNTRY` | `backend/core/phone.py:38,55` | ✅ |
 | `CLIENT_SUPPORT_EMAIL` و `DEFAULT_FROM_EMAIL` | `backend/project/settings.py:259,266` | مفيش كود بيقراهم | ⚠️ متعرفين ومش مستخدمين |
-| Error tracking (Sentry) | `SENTRY_DSN` | `backend/project/settings.py:294-299` | ❌ على Captain: المفتاح مش موجود، والـ `sentry_sdk` مش متسطب في الـ image (اتراجع النهارده) |
+| Error tracking (Sentry) | `SENTRY_DSN` (+ `SENTRY_ENVIRONMENT`، `SENTRY_TRACES_SAMPLE_RATE`) | `backend/core/error_tracking.py` | ⚠️ الكود جاهز و `sentry-sdk` في الـ requirements (G4)، بس مقفول لحد ما `SENTRY_DSN` يتحط. على Captain المفتاح مش موجود ولسه مفيش deploy بالـ image الجديدة |
 
 ---
 
