@@ -9,10 +9,26 @@
 #   newest $KEEP_NIGHTLY nightly-* (default 7) and newest $KEEP_PREDEPLOY predeploy-* (default 3).
 #   Any other folder in $BACKUP_DIR (nginx-*, secretkey-*, hardening-*, ...) is never touched.
 # Off-site copy: set OFFSITE_CMD (e.g. deploy/offsite-restic.sh). Unset = no off-site copy.
+# Image-based servers: PLATFORM_VERSION comes from .deploy/current_version (see below); exit 2 if it is broken.
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/.."
 set -a; source ./.env; set +a                       # DB_NAME / DB_USER
+# Image-based servers (scripts/server/deploy.sh): the compose file needs PLATFORM_VERSION, which only lives in
+# .deploy/current_version (never in .env, docs/SERVER_CONTRACT.md §5.2). Export it for every compose call below.
+# Build-based servers have no .deploy/ directory: nothing changes for them. A .deploy/ without a valid version is an
+# error: fail loudly before anything is written, never skip the backup silently.
+if [ -d .deploy ]; then
+  state="$PWD/.deploy/current_version"
+  if [ ! -f "$state" ] || [ ! -r "$state" ]; then
+    echo "backup.sh: $state is missing or unreadable; cannot tell which release is running" >&2; exit 2
+  fi
+  version=$(tr -d '[:space:]' < "$state")
+  if ! [[ $version =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+    echo "backup.sh: $state holds '${version}', not a release version vX.Y.Z; no backup taken" >&2; exit 2
+  fi
+  export PLATFORM_VERSION=$version
+fi
 DEST=${BACKUP_DIR:-/root/backups}
 KEEP_NIGHTLY=${KEEP_NIGHTLY:-7}
 KEEP_PREDEPLOY=${KEEP_PREDEPLOY:-3}

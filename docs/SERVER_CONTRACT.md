@@ -395,6 +395,13 @@ with a logrotate entry for `/var/log/edtech-backup.log`. Local retention (in `ba
 new dump is verified): newest **7** `nightly-*` and newest **3** `predeploy-*`. Off-site retention (in
 `offsite-restic.sh`): 7 daily, 4 weekly, 6 monthly.
 
+**Release version.** `docker-compose.prod.yml` needs `PLATFORM_VERSION`, which is never in `.env` (§5.2). On a server
+deployed by `deploy.sh` (it has `APP_DIR/.deploy/`), `backup.sh` reads `.deploy/current_version` and exports it for
+its compose calls, so the cron line above needs no version. If `.deploy/` exists but `current_version` is missing,
+empty or not `vX.Y.Z`, `backup.sh` writes an error to the log and exits 2 **before** writing anything: no backup
+that night, and it shows (the log, the missing `nightly-*` folder). A server without `.deploy/` (build-based, like
+Captain before its first image deploy) behaves exactly as before.
+
 ### 9.3 Off-site copy (restic)
 
 MUST be configured before a client goes live. `/etc/restic/restic.env` (from `deploy/restic.env.example`, 0600):
