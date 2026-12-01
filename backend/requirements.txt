@@ -17,3 +17,4 @@ django-storages[s3]==1.14.6
 boto3==1.40.40
 celery==5.5.3
 redis==6.4.0
+sentry-sdk==2.75.0

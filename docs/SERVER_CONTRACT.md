@@ -217,7 +217,8 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `DB_CONNECT_TIMEOUT`, `DB_CONN_MAX_AGE` | DB tuning | `5`, `60` | no | optional |
 | `AWS_PRIVATE_BUCKET`, `AWS_PUBLIC_BUCKET`, `AWS_S3_REGION_NAME`, `AWS_CLOUDFRONT_DOMAIN`, `AWS_CLOUDFRONT_KEY_ID` | S3 media (only with `MEDIA_BACKEND=s3`) | names | no | only for S3 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_CLOUDFRONT_KEY` | S3 / CloudFront credentials (prefer an IAM role) | — | **yes** | only for S3 |
-| `SENTRY_DSN` | error tracking (needs `sentry-sdk` in the image, not shipped today) | `https://…@…/…` | treat as **yes** | optional |
+| `SENTRY_DSN` | error tracking; empty = off, nothing is sent. No personal data is sent (`backend/core/error_tracking.py`) | `https://…@…/…` | treat as **yes** | optional |
+| `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | Sentry environment tag (default: the client slug); share of requests traced (0–1) | `<slug>`, `0.1` | no | optional |
 | `APP_VERSION` | ignored by release images (they bake `/app/RELEASE_VERSION`) | — | no | **do not set** |
 | `FEATURE_*` | removed; Django refuses to start while one is set | — | — | **MUST NOT exist** |
 | `DB_*`, `REDIS_URL`, `CELERY_BROKER_URL`, `CLIENT_CONFIG_PATH` | set by the compose file | — | — | **do not set here** |
