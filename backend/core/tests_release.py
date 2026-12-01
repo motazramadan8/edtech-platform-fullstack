@@ -141,6 +141,23 @@ class ReleaseGateTests(TestCase):
             code, body = self.run_gate()
         self.assertEqual((code, body['first_install'], body['blocked']), (0, True, []))
 
+    def test_database_with_applied_migrations_is_never_a_first_install(self):
+        # The real test database: every migration applied. The gate must protect the previous release.
+        from django.db.migrations.recorder import MigrationRecorder
+        self.assertTrue(MigrationRecorder(connection).applied_migrations())
+        plan, verdict = self.pending_core_migration('unreviewed')
+        with plan, verdict:
+            code, body = self.run_gate()
+        self.assertEqual((code, body['first_install'], body['blocked']), (3, False, ['core.0001_demorecord']))
+
+    def test_one_applied_migration_is_enough_to_not_be_a_first_install(self):
+        plan, verdict = self.pending_core_migration('unreviewed')
+        one = {('contenttypes', '0001_initial'): object()}
+        with plan, verdict, mock.patch('core.management.commands.release_gate.MigrationRecorder.applied_migrations',
+                                       return_value=one):
+            code, body = self.run_gate()
+        self.assertEqual((code, body['first_install'], body['blocked']), (3, False, ['core.0001_demorecord']))
+
     def test_inventory_lists_project_and_third_party_migrations(self):
         out = io.StringIO()
         call_command('migration_inventory', stdout=out)
