@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Check the nginx templates in deploy/nginx/ (blocking in CI; docs/SERVER_CONTRACT.md §8). Needs Docker only.
+#
+#   scripts/check-nginx-templates.sh
+#
+# Loads the catch-all, the rate-limit zone and the three site templates together into nginx 1.24 (the version of
+# Ubuntu 24.04's package on the servers) and runs `nginx -t`. Then starts it and checks behaviour through real
+# requests: an unknown Host on port 80 gets the connection closed without a response (444), an unknown SNI on 443
+# is refused in the TLS handshake, and a known site name still reaches its own server block. Touches no server.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+image=nginx:1.24.0-alpine
+name=edtech-nginx-check-$$
+conf=$(mktemp -d)
+trap 'docker rm -f "$name" > /dev/null 2>&1 || true; rm -rf -- "$conf"' EXIT
+
+cp "$root/deploy/nginx/00-default-deny.conf" "$root/deploy/nginx/rate-limit.conf" \
+   "$root/deploy/nginx/api.conf" "$root/deploy/nginx/frontend.conf" "$root/deploy/nginx/dashboard.conf" "$conf/"
+chmod 755 "$conf"; chmod 644 "$conf"/*.conf
+
+echo "== nginx -t ($image): catch-all + rate-limit zone + api/frontend/dashboard templates"
+docker run --rm -v "$conf:/etc/nginx/conf.d:ro" "$image" nginx -t
+
+echo "== behaviour"
+docker run -d --name "$name" -v "$conf:/etc/nginx/conf.d:ro" "$image" > /dev/null
+for _ in $(seq 1 20); do docker exec "$name" sh -c 'nc -z 127.0.0.1 80' 2> /dev/null && break; sleep 0.5; done
+fails=0
+check() {  # check <description> <command run inside the container>
+  if docker exec "$name" sh -c "$2" > /dev/null 2>&1; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi
+}
+# curl exit 52 = "empty reply from server": nginx closed the connection without a response (return 444).
+check "unknown Host on :80 -> connection closed, no response (444)" \
+  'apk add -q --no-cache curl openssl > /dev/null; curl -s -o /dev/null -H "Host: unknown.example" http://127.0.0.1/; [ $? -eq 52 ]'
+# The TCP connection is accepted (CONNECTED) and the handshake is refused with TLS alert 112 (unrecognized_name):
+# that is ssl_reject_handshake, not a closed port.
+check "unknown SNI on :443 -> TLS handshake refused (alert 112), no certificate shown" \
+  'out=$(echo | openssl s_client -connect 127.0.0.1:443 -servername unknown.example 2>&1); echo "$out" | grep -q "^CONNECTED" && echo "$out" | grep -q "unrecognized name" && ! echo "$out" | grep -q "BEGIN CERTIFICATE"'
+check "known site (api.example.com) still reaches its server block (proxied: 502 without a backend)" \
+  '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Host: api.example.com" http://127.0.0.1/api/health/)" = 502 ]'
+check "known site (example.com) still reaches its server block (not closed)" \
+  'code=$(curl -s -o /dev/null -w "%{http_code}" -H "Host: example.com" http://127.0.0.1/); [ "$code" != 000 ]'
+[ "$fails" -eq 0 ] || { echo "$fails check(s) failed" >&2; exit 1; }
+echo "nginx templates: ok"
