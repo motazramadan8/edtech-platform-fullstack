@@ -183,6 +183,29 @@ rc=$(deploy_rc dryrun "deploy v1.0.0 --dry-run")
 [ "$rc" = 0 ] && grep -q '"status":"dry-run"' "$WORK/dryrun.jsonl" && pass "dry-run: exit 0, plan printed" || fail "dry-run (rc=$rc)"
 expect "dry-run: no state directory, no backup created" sx "[ ! -e $APP/.deploy ] && [ ! -e /root/backups ]"
 
+# A docker wrapper ahead of /usr/bin/docker in deploy.sh's PATH: fakes an old Compose or a failing `image rm`
+# only while its flag file exists; otherwise it is transparent.
+sx "printf '%s\n' '#!/bin/sh' \
+  'if [ -e /tmp/fake-old-compose ] && [ \"\$1\" = compose ] && [ \"\$2\" = version ]; then echo 2.16.0; exit 0; fi' \
+  'if [ -e /tmp/fake-rm-fail ] && [ \"\$1\" = image ] && [ \"\$2\" = rm ]; then echo \"simulated rm failure\" >&2; exit 1; fi' \
+  'exec /usr/bin/docker \"\$@\"' > /usr/local/bin/docker && chmod 755 /usr/local/bin/docker"
+
+say "preflight: Docker Compose older than 2.17.0 -> exit 4"
+sx "touch /tmp/fake-old-compose"
+rc=$(deploy_rc oldcompose "deploy v1.0.0 --dry-run")
+sx "rm -f /tmp/fake-old-compose"
+[ "$rc" = 4 ] && grep -q 'Docker Compose 2.16.0 is older than 2.17.0' "$WORK/oldcompose.jsonl" && grep -q '"step":"preflight","status":"failed"' "$WORK/oldcompose.jsonl" \
+  && pass "old Compose (2.16.0): preflight exit 4 with a clear message" || fail "old Compose (rc=$rc)"
+
+say "preflight: PLATFORM_VERSION set in .env -> exit 4"
+for line in "PLATFORM_VERSION=v1.0.0" "export PLATFORM_VERSION=v1.0.0"; do
+  sx "echo '$line' >> $APP/.env"
+  rc=$(deploy_rc pvenv "deploy v1.0.0 --dry-run")
+  sx "sed -i '/PLATFORM_VERSION/d' $APP/.env"
+  [ "$rc" = 4 ] && grep -q 'PLATFORM_VERSION is set in' "$WORK/pvenv.jsonl" && pass "'$line' in .env: preflight exit 4" || fail "'$line' in .env (rc=$rc)"
+done
+expect ".env restored (no PLATFORM_VERSION line left)" sx "! grep -q PLATFORM_VERSION $APP/.env"
+
 say "first deploy v1.0.0 (registry pull with the token on stdin)"
 rc=$(deploy_rc first "deploy v1.0.0" token)
 [ "$rc" = 0 ] && pass "deploy v1.0.0: success (exit 0)" || fail "deploy v1.0.0 (rc=$rc)"
@@ -245,6 +268,27 @@ say "docker load fallback: v1.0.4 loaded locally, deployed without any token"
 docker save "$REG/edtech-backend:v1.0.4" "$REG/edtech-frontend-$C:v1.0.4" "$REG/edtech-dashboard-$C:v1.0.4" | docker exec -i "$SRV" docker load -q >> "$LOG"
 rc=$(deploy_rc loaded "deploy v1.0.4")
 [ "$rc" = 0 ] && grep -q 'present locally (loaded): no registry login' "$WORK/loaded.jsonl" && pass "loaded images: no login, deployed v1.0.4" || fail "loaded images (rc=$rc)"
+
+say "image prune: after a healthy deploy only the current and previous tags remain"
+expect "prune is the last step before the result, status ok, removed the 9 old tags (v1.0.0, v1.0.2, v1.0.3 x 3 repositories)" python3 - "$WORK/loaded.jsonl" <<'PY'
+import json, sys
+lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+assert lines[-2]['step'] == 'prune' and lines[-2]['status'] == 'ok', lines[-2]
+assert 'removed 9 tag(s)' in lines[-2]['output'], lines[-2]['output']
+assert lines[-1]['step'] == 'result' and lines[-1]['status'] == 'deployed' and lines[-1]['exit_code'] == 0
+PY
+expect "each of the 3 repositories keeps exactly v1.0.1 (previous) and v1.0.4 (current)" sx "for r in $REG/edtech-backend $REG/edtech-frontend-$C $REG/edtech-dashboard-$C; do [ \"\$(docker image ls --format '{{.Tag}}' \$r | sort | tr '\n' ' ')\" = 'v1.0.1 v1.0.4 ' ] || exit 1; done"
+expect "postgres, redis and other images untouched" sx "docker image inspect postgres:17.2 redis:7.4-alpine registry:2 > /dev/null"
+
+say "image prune failure: a warning, exit code 0, no rollback"
+sx "docker tag $REG/edtech-backend:v1.0.4 $REG/edtech-backend:v0.9.9 && touch /tmp/fake-rm-fail"
+rc=$(deploy_rc prunefail "deploy v1.0.1")
+sx "rm -f /tmp/fake-rm-fail"
+[ "$rc" = 0 ] && grep -q '"step":"prune","status":"warning"' "$WORK/prunefail.jsonl" && grep -q '"step":"result","status":"deployed"' "$WORK/prunefail.jsonl" \
+  && grep -q 'warning: image prune failed' "$WORK/prunefail.jsonl" && ! grep -q '"step":"rollback' "$WORK/prunefail.jsonl" \
+  && pass "prune failure: exit 0, status deployed, prune step 'warning', no rollback" || fail "prune failure (rc=$rc)"
+expect "after the prune failure: v1.0.1 serving and recorded" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.1\"' && [ \"\$(cat .deploy/current_version)\" = v1.0.1 ]"
+sx "docker image rm $REG/edtech-backend:v0.9.9 > /dev/null; rm -f /usr/local/bin/docker"
 
 say "lock: a second deploy while one runs"
 docker exec -d "$SRV" flock "$APP/.deploy/deploy.lock" sleep 20; sleep 1

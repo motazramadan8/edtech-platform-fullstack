@@ -30,7 +30,7 @@ Each step prints one JSON line on stdout and appends it to `$APP_DIR/.deploy/dep
 {"step":"backup","status":"ok","start":"2026-12-01T10:00:01.123Z","end":"2026-12-01T10:00:09.456Z","duration_ms":8333,"exit_code":0,"output":"db.dump verified: pg_restore --list 463 entries\nmedia.tgz: 113 files\nbackup: /opt/edtech/example/backups/predeploy-20261201-120001 (52M)"}
 ```
 
-`status` is `ok`, `failed` or `planned` (dry-run). `output` is the step's last 1500 characters, control characters
+`status` is `ok`, `failed`, `planned` (dry-run) or `warning` (only the `prune` step: it failed, the deploy did not). `output` is the step's last 1500 characters, control characters
 removed. The last line is always the result:
 
 ```json
@@ -39,7 +39,7 @@ removed. The last line is always the result:
 
 | # | Step | What it does | On failure |
 | --- | --- | --- | --- |
-| 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, `compose config` for the target, state file | exit 4 |
+| 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, **Docker Compose ≥ 2.17.0** (`docker compose version --short`; `up --wait-timeout` needs it), **no `PLATFORM_VERSION` line in `.env`** (also `export PLATFORM_VERSION=`), `compose config` for the target, state file | exit 4 |
 | — | lock | `flock` on `$APP_DIR/.deploy/deploy.lock`, non-blocking | exit 3 |
 | 2 | `backup` | `predeploy-<stamp>` in `BACKUP_DIR` (700, files 600): `db.dump` (pg_dump custom format) **verified with `pg_restore --list`**, `media.tgz` (verified readable), `.env`, `.env.prod`, `client-config.json`, the compose file, `previous_version`, `target_version`; `LATEST` points to it. Same folder pattern as the runbook, so `deploy/backup.sh` keeps the newest 3. | exit 10 |
 | 3 | `images` | the 3 images (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` at the version) present locally → no login. Else: token from stdin, `docker login --password-stdin` into a throwaway `DOCKER_CONFIG` in RAM (`/dev/shm`), pull, `docker logout`, directory removed. The EXIT trap logs out again whatever happens. | exit 11 |
@@ -51,6 +51,7 @@ removed. The last line is always the result:
 | 9 | `switch` | `docker compose up -d` with `PLATFORM_VERSION=<target>` (pgdb/redis not recreated) | rollback |
 | 10 | `verify` | every container running and healthy on the target images, and the detailed `/api/health/` (from inside the container) says `"status": "ok"` and `"version": "<target>"`, within `HEALTH_TIMEOUT` | rollback |
 | 11 | state | `.deploy/current_version` = target, `.deploy/previous_version` = the one before, a line in `.deploy/history.jsonl` | |
+| 12 | `prune` | **last, only after a healthy deploy**: for the 3 repositories (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` under `REGISTRY_HOST`), every tag other than `current_version` and `previous_version` is removed with `docker image rm <repo>:<tag>`. No global `docker image prune`: other images (postgres, redis, …) are never listed, so never touched | **never fatal**: status `warning`, exit code stays 0, no rollback; the result says `warning: image prune failed, see step prune` |
 | R | `rollback`, `rollback_verify` | `up -d` with the previous version, then the same verification for it. **Never a database restore.** | exit 20 if healthy, else 21 |
 
 A re-run of the version already running is safe: if it is healthy, the result is `unchanged` (exit 0, no backup,
@@ -66,7 +67,7 @@ would be needed. It creates no directory, backup, log line, container or pull.
 | 0 | deployed, or already running and healthy (`unchanged`), or dry-run ok | target (or unchanged) |
 | 2 | bad arguments | unchanged |
 | 3 | another deploy is running | unchanged |
-| 4 | preflight failed (config, files, docker, compose) | unchanged |
+| 4 | preflight failed (config, files, docker, compose, Compose older than 2.17.0, `PLATFORM_VERSION` in `.env`) | unchanged |
 | 10 | backup failed | unchanged |
 | 11 | images missing/unpullable, no or wrong token, or wrong labels | unchanged |
 | 12 | database/Redis not healthy, `check --deploy` failed, or the gate errored | unchanged |
