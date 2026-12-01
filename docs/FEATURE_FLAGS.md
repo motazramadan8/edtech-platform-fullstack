@@ -1,8 +1,7 @@
 # Feature flags and the runtime client config
 
 Every switchable feature is a **runtime flag of the server**, not a build setting and not client code.
-One registry in core lists every flag; one JSON file per server says which are on. The backend enforces them
-(off = 404); the student app and the staff dashboard only hide what the backend has switched off.
+One registry in core lists every flag; one JSON file per server says which are on. Django enforces flags whose apps include `backend`: guarded endpoints return 404 when off, while cart-off limits checkout to one course. Each SPA applies the flags registered for it.
 A future control plane will write the config file; this repo only defines its format and reads it.
 
 Core never names a client: per-client values live only in that server's config file.
@@ -25,14 +24,14 @@ The only place a flag is declared: `name`, `description`, `default`, `apps`
 | `registration_track_adult` | on | backend, student | Same for `/api/students/adult/…`. If no track is open, /register shows "Self-registration is not available right now". |
 
 **Defaults.** Flags migrated from the old switches default to the behaviour the platform already had, so a
-server without a config file behaves exactly as before. **Every new feature's flag defaults to OFF.**
+process with `CLIENT_CONFIG_PATH` unset uses the registry defaults. **Every new feature's flag defaults to OFF.**
 
 ## The runtime config file
 
 - Path: env `CLIENT_CONFIG_PATH` inside the backend containers. `docker-compose.prod.yml` mounts the host file
   `${CLIENT_CONFIG_FILE:-./client-config.json}` read-only at `/run/edtech/client-config.json` into `django` and
   `worker` and sets `CLIENT_CONFIG_PATH` to that path. On a control-plane server the host file will be
-  `/opt/edtech/client-config.json`.
+  `/opt/edtech/<slug>/client-config.json`.
 - Template: `deploy/client-config.example.json`. The real file is per server and never committed
   (`/client-config.json` is in `.gitignore`). **No secrets in it.**
 
@@ -62,7 +61,7 @@ can never silently fall back to a default:
 
 ## Using a flag
 
-**Backend (source of truth).** Put `requires_flag` first, so a feature that is off answers 404 even before authentication:
+**Backend (source of truth).** Put `requires_flag` first, so a feature that is off answers 404 for anonymous callers as well as authenticated ones:
 
 ```python
 from core.feature_flags import is_enabled, requires_flag
@@ -122,11 +121,11 @@ comment `flag-check: ignore`.
 
 `brand.features` is removed from `clients/brand.types.ts` and every `clients/*/brand.ts`.
 
-### Rolling it out to a server (Captain English: part of the next deploy)
+### Rolling it out to a server (Captain English: completed 2026-11-27, runbook deploy log at `77b30ee`)
 
 1. Write the server's config file (next to `docker-compose.prod.yml`, `chmod 644`, owned by root) with the
    values in the table. For Captain English that is every flag `true`.
 2. Remove the `FEATURE_*` lines from `backend/.env.prod`; Django refuses to start while one is present.
 3. Deploy as usual, then confirm `GET /api/client-config/` → `flags` shows the expected values.
 
-First rollout on a server whose payment values are not final: put only `flags` in the file, no `settings`, so .env stays the source.
+First rollout on a server whose payment values are not final: put only `flags` in the file, no `settings`, so `backend/.env.prod` stays the source.

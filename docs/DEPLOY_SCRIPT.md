@@ -17,7 +17,7 @@ sudo /usr/local/lib/edtech/deploy.sh vX.Y.Z [--dry-run]   # what the edtech-ops 
 | argument 1 | the version, `^v[0-9]+\.[0-9]+\.[0-9]+$` (no leading zeros, at most 32 chars). Pre-release tags are refused. |
 | argument 2 | optional, exactly `--dry-run`. Any other or extra argument: exit 2. |
 | stdin | the registry pull token, one line, read **only** if one of the 3 images is missing locally (30 s timeout). Never echoed, logged, written to disk, put in argv or env. |
-| `/etc/edtech/deploy.conf` | root-owned, written by the setup script: `APP_DIR`, `BACKUP_DIR` (default `/root/backups`), `HEALTH_TIMEOUT` (seconds, default 300). Parsed, never sourced. |
+| `/etc/edtech/deploy.conf` | root-owned, written by the setup script: `APP_DIR`, `BACKUP_DIR` (set by setup’s `--backup-dir` to `/opt/edtech/<slug>/backups` on new servers, also set as the cron `BACKUP_DIR`; Captain keeps the script fallback `/root/backups`), `HEALTH_TIMEOUT` (seconds, default 300). Parsed, never sourced. |
 | `$APP_DIR/.env` | compose variables; deploy.sh reads `CLIENT_SLUG`, `REGISTRY_HOST`, `REGISTRY_USER` (default the slug), `PUBLIC_API_URL`, `DB_USER`, `DB_NAME`. Parsed, never sourced. |
 
 Nothing else is input: no free-form command, no environment variable (sudo resets the environment).
@@ -27,7 +27,7 @@ Nothing else is input: no free-form command, no environment variable (sudo reset
 Each step prints one JSON line on stdout and appends it to `$APP_DIR/.deploy/deploy-log.jsonl`:
 
 ```json
-{"step":"backup","status":"ok","start":"2026-12-01T10:00:01.123Z","end":"2026-12-01T10:00:09.456Z","duration_ms":8333,"exit_code":0,"output":"db.dump verified: pg_restore --list 463 entries\nmedia.tgz: 113 files\nbackup: /root/backups/predeploy-20261201-120001 (52M)"}
+{"step":"backup","status":"ok","start":"2026-12-01T10:00:01.123Z","end":"2026-12-01T10:00:09.456Z","duration_ms":8333,"exit_code":0,"output":"db.dump verified: pg_restore --list 463 entries\nmedia.tgz: 113 files\nbackup: /opt/edtech/example/backups/predeploy-20261201-120001 (52M)"}
 ```
 
 `status` is `ok`, `failed` or `planned` (dry-run). `output` is the step's last 1500 characters, control characters
