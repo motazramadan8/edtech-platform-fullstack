@@ -298,6 +298,8 @@ cp -r clients/_template clients/<slug>
 6. افتح PR، واستنى الـ CI يبقى أخضر، وبعدين merge.
    ⚠️ الـ CI بيعمل build للـ `_template` بس (`.github/workflows/ci.yml:86-87`)، **مش** لكل client. يعني client مكسور ممكن يعدي من الـ CI.
 
+> **تحديث (Epic F):** `DEPLOY.md` اتشال. مواصفات السيرفر الجديد في `docs/SERVER_CONTRACT.md`، واللي المعلم يشتريه في `docs/VPS_SPEC.md`. الخطوات اللي تحت هي الطريقة القديمة (build على السيرفر)، ولـ `DEPLOY.md` القديم: `git show 3cad9ec:DEPLOY.md`.
+
 **ب) السيرفر (VPS جديد لكل معلم):** اتبع `DEPLOY.md` §1-§8، بس خد بالك من الحاجات دي:
 - `DEPLOY.md` مكتوب لـ Captain، وفيه خطوات قديمة. الملف نفسه بيقول كده (`DEPLOY.md:6-7`).
 - **متستخدمش** token في الـ clone (`DEPLOY.md:63`). استخدم deploy key (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:113-115`) أو git bundle.
