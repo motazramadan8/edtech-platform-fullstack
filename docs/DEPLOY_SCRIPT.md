@@ -1,0 +1,100 @@
+# deploy.sh: the server's deploy contract
+
+`scripts/server/deploy.sh` deploys one release on one client server. It is fixed and versioned in this repo.
+The control plane installs it on each server with `scripts/server/edtech-ops-setup.sh` (see docs/EDTECH_OPS.md),
+and it is the **only** thing the control plane may run there. Decision 2026-12-01: the control plane deploys;
+GitHub Actions never touches a server; Claude Code stops at merged + tagged.
+
+## Interface
+
+```
+ssh edtech-ops@<server> deploy vX.Y.Z [--dry-run]     # the control plane; stdin = registry token (one line)
+sudo /usr/local/lib/edtech/deploy.sh vX.Y.Z [--dry-run]   # what the edtech-ops dispatcher runs
+```
+
+| Input | Contract |
+| --- | --- |
+| argument 1 | the version, `^v[0-9]+\.[0-9]+\.[0-9]+$` (no leading zeros, at most 32 chars). Pre-release tags are refused. |
+| argument 2 | optional, exactly `--dry-run`. Any other or extra argument: exit 2. |
+| stdin | the registry pull token, one line, read **only** if one of the 3 images is missing locally (30 s timeout). Never echoed, logged, written to disk, put in argv or env. |
+| `/etc/edtech/deploy.conf` | root-owned, written by the setup script: `APP_DIR`, `BACKUP_DIR` (default `/root/backups`), `HEALTH_TIMEOUT` (seconds, default 300). Parsed, never sourced. |
+| `$APP_DIR/.env` | compose variables; deploy.sh reads `CLIENT_SLUG`, `REGISTRY_HOST`, `REGISTRY_USER` (default the slug), `PUBLIC_API_URL`, `DB_USER`, `DB_NAME`. Parsed, never sourced. |
+
+Nothing else is input: no free-form command, no environment variable (sudo resets the environment).
+
+## Steps
+
+Each step prints one JSON line on stdout and appends it to `$APP_DIR/.deploy/deploy-log.jsonl`:
+
+```json
+{"step":"backup","status":"ok","start":"2026-12-01T10:00:01.123Z","end":"2026-12-01T10:00:09.456Z","duration_ms":8333,"exit_code":0,"output":"db.dump verified: pg_restore --list 463 entries\nmedia.tgz: 113 files\nbackup: /root/backups/predeploy-20261201-120001 (52M)"}
+```
+
+`status` is `ok`, `failed` or `planned` (dry-run). `output` is the step's last 1500 characters, control characters
+removed. The last line is always the result:
+
+```json
+{"step":"result","status":"deployed","version":"v1.1.0","previous":"v1.0.0","exit_code":0,"dry_run":false,"output":"..."}
+```
+
+| # | Step | What it does | On failure |
+| --- | --- | --- | --- |
+| 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, `compose config` for the target, state file | exit 4 |
+| — | lock | `flock` on `$APP_DIR/.deploy/deploy.lock`, non-blocking | exit 3 |
+| 2 | `backup` | `predeploy-<stamp>` in `BACKUP_DIR` (700, files 600): `db.dump` (pg_dump custom format) **verified with `pg_restore --list`**, `media.tgz` (verified readable), `.env`, `.env.prod`, `client-config.json`, the compose file, `previous_version`, `target_version`; `LATEST` points to it. Same folder pattern as the runbook, so `deploy/backup.sh` keeps the newest 3. | exit 10 |
+| 3 | `images` | the 3 images (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` at the version) present locally → no login. Else: token from stdin, `docker login --password-stdin` into a throwaway `DOCKER_CONFIG` in RAM (`/dev/shm`), pull, `docker logout`, directory removed. The EXIT trap logs out again whatever happens. | exit 11 |
+| 4 | `verify_images` | labels: version = target, client = `CLIENT_SLUG`, API origin = `PUBLIC_API_URL` (when set) | exit 11 |
+| 5 | `dependencies` | `up -d --wait pgdb redis` (no-op when already running unchanged) | exit 12 |
+| 6 | `check_deploy` | one-off container of the NEW backend image: `manage.py check --deploy --fail-level ERROR` | exit 12 |
+| 7 | `migration_gate` | one-off NEW image: `manage.py release_gate`, expand/contract policy on the pending migrations (docs/MIGRATION_POLICY.md). Blocked → **abort before the switch** | exit 13 |
+| 8 | `migrate` | one-off NEW image: `manage.py migrate --noinput` (the previous release keeps serving: the migrations are compatible with it) | exit 14 |
+| 9 | `switch` | `docker compose up -d` with `PLATFORM_VERSION=<target>` (pgdb/redis not recreated) | rollback |
+| 10 | `verify` | every container running and healthy on the target images, and the detailed `/api/health/` (from inside the container) says `"status": "ok"` and `"version": "<target>"`, within `HEALTH_TIMEOUT` | rollback |
+| 11 | state | `.deploy/current_version` = target, `.deploy/previous_version` = the one before, a line in `.deploy/history.jsonl` | |
+| R | `rollback`, `rollback_verify` | `up -d` with the previous version, then the same verification for it. **Never a database restore.** | exit 20 if healthy, else 21 |
+
+A re-run of the version already running is safe: if it is healthy, the result is `unchanged` (exit 0, no backup,
+no token read). If it is not healthy, the deploy runs again and rolls back to the version before on failure.
+
+`--dry-run` runs `preflight` and prints every remaining step as `planned`, including whether a registry login
+would be needed. It creates no directory, backup, log line, container or pull.
+
+## Exit codes
+
+| Code | Meaning | Running version afterwards |
+| --- | --- | --- |
+| 0 | deployed, or already running and healthy (`unchanged`), or dry-run ok | target (or unchanged) |
+| 2 | bad arguments | unchanged |
+| 3 | another deploy is running | unchanged |
+| 4 | preflight failed (config, files, docker, compose) | unchanged |
+| 10 | backup failed | unchanged |
+| 11 | images missing/unpullable, no or wrong token, or wrong labels | unchanged |
+| 12 | database/Redis not healthy, `check --deploy` failed, or the gate errored | unchanged |
+| 13 | migration gate: a pending migration is `incompatible` or `unreviewed` | unchanged, nothing migrated |
+| 14 | `migrate` failed | unchanged images; some compatible migrations may be applied |
+| 20 | failed after the switch; rolled back to the previous version, which is healthy | previous |
+| 21 | failed after the switch; rollback failed or there was no previous version: **a human decides** | unknown, check |
+
+The database is never restored automatically. After 14, 20 or 21 the latest pre-deploy backup is in
+`$BACKUP_DIR/LATEST`; restoring it is the owner's decision (runbook §5).
+
+## Files on the server
+
+| Path | Owner / mode | Content |
+| --- | --- | --- |
+| `/usr/local/lib/edtech/deploy.sh` | root 0755 | this script (sudoers pins its sha256) |
+| `/etc/edtech/deploy.conf` | root 0600 | `APP_DIR`, `BACKUP_DIR`, `HEALTH_TIMEOUT` |
+| `$APP_DIR/.deploy/` | root 0700 | `current_version`, `previous_version`, `history.jsonl`, `deploy-log.jsonl`, `deploy.lock` |
+| `$BACKUP_DIR/predeploy-<stamp>/` | root 0700 | the verified backup of each deploy |
+
+Running compose by hand on such a server:
+`cd $APP_DIR && PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml ps`.
+
+## Tests
+
+`scripts/server/tests/run.sh` (Docker, about 15 minutes, everything in throwaway containers). It runs an
+Ubuntu 24.04 "server" with its own Docker daemon, sshd, sudo and syslog, plus a registry with password auth. It
+covers: success, failed health → automatic rollback, unreviewed migration → abort before the switch, bad
+arguments rejected (over SSH and directly), dry-run changes nothing, idempotent re-run, lock, the docker-load
+fallback with no token, logout on every failure, and the token never appearing in the process list, process
+environments, any file, image history, container config or deploy output. It also tests the edtech-ops user (docs/EDTECH_OPS.md).
