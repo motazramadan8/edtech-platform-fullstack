@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import {
   ArrowLeft, Plus, Trash2, ChevronRight, ChevronDown, Save,
@@ -121,13 +121,16 @@ function ModuleNode({
   onDoneAdding: () => void;
 }) {
   const isAddingHere = addingParentId === node.id;
-  const [open, setOpen] = useState(depth < 1);
+  const [open, setOpen] = useState(depth < 1 || isAddingHere);
   const hasChildren = node.children.length > 0 || isAddingHere;
   const isSelected = node.id === selectedId;
 
-  useEffect(() => {
+  // Starting to add a child here opens the node (adjusted while rendering, not in an effect).
+  const [wasAddingHere, setWasAddingHere] = useState(isAddingHere);
+  if (isAddingHere !== wasAddingHere) {
+    setWasAddingHere(isAddingHere);
     if (isAddingHere) setOpen(true);
-  }, [isAddingHere]);
+  }
 
   return (
     <div style={{ marginInlineStart: depth * 16 }}>
@@ -1215,9 +1218,12 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
   const [saved, setSaved] = useState(false);
   const thumbRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (course) setPrice(String(course.price ?? "0"));
-  }, [course?.price]);
+  // Follow the server price when it loads or changes (adjusted while rendering, not in an effect).
+  const [syncedPrice, setSyncedPrice] = useState(course?.price);
+  if (course && course.price !== syncedPrice) {
+    setSyncedPrice(course.price);
+    setPrice(String(course.price ?? "0"));
+  }
 
   if (!course) return null;
 

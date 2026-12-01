@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Plus, Trash2, ChevronDown, ChevronRight, Eye, EyeOff, FileText,
   HelpCircle, Check, X, Pencil, Clock,
@@ -535,12 +535,15 @@ export function ExamsPage() {
   const confirm = useConfirm();
   const { can } = usePermissions();
 
-  useEffect(() => {
-    if (highlightId && assessments.length > 0 && !selectedAssessment) {
-      const target = assessments.find((a) => a.id === highlightId);
-      if (target) setSelectedAssessment(target);
+  // ?highlight=<id> opens that assessment once it is in the list (adjusted while rendering, not in an effect).
+  const [appliedHighlight, setAppliedHighlight] = useState<number | null>(null);
+  if (highlightId && highlightId !== appliedHighlight && assessments.length > 0 && !selectedAssessment) {
+    const target = assessments.find((a) => a.id === highlightId);
+    if (target) {
+      setAppliedHighlight(highlightId);
+      setSelectedAssessment(target);
     }
-  }, [highlightId, assessments]);
+  }
 
   return (
     <div>

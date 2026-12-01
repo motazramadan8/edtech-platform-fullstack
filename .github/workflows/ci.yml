@@ -168,7 +168,15 @@ jobs:
         run: VITE_CLIENT=_template npx vite build --outDir "$RUNNER_TEMP/template-build" --emptyOutDir
       - name: Template build carries no client's branding (names read from clients/)
         run: python3 ../scripts/check-template-neutral.py "$RUNNER_TEMP/template-build"
-      - name: Lint (non-blocking until pre-existing issues are fixed)
+      - name: Lint (blocking; legacy landing visual effects excluded)
+        # components/reactbits/ and the legacy default landing (components/landing/, pages/landing/) are excluded
+        # until that landing is replaced; everything else must lint clean.
+        run: >-
+          npx eslint . --max-warnings 0
+          --ignore-pattern 'src/components/reactbits/**'
+          --ignore-pattern 'src/components/landing/**'
+          --ignore-pattern 'src/pages/landing/**'
+      - name: Lint, legacy landing visual effects (non-blocking report)
         continue-on-error: true
         run: npm run lint
       - name: Dependency audit (non-blocking)
