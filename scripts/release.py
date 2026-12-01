@@ -8,9 +8,14 @@
       without one (no server yet) is listed under "skipped" with the reason, never built half-configured.
       --client selects one client (build-client workflow): its frontend + dashboard, no backend.
 
-  release.py manifest --plan plan.json --images DIR --changelog changelog.json --out release.json
-      Joins the plan, one JSON fragment per pushed image (written by the image job) and the changelog into
-      release.json. Fails unless EVERY planned image has a digest: a partial release is never published.
+  release.py manifest --plan plan.json --images DIR --changelog changelog.json --inventory inventory.json
+                      [--previous-manifest previous-release.json] --out release.json
+      Joins the plan, one JSON fragment per pushed image (written by the image job), the changelog and the
+      backend image's migration inventory (`manage.py migration_inventory`) into release.json. Fails unless
+      EVERY planned image has a digest: a partial release is never published.
+      Migrations: the project migrations from the changelog (source "project", classified), plus the Django and
+      library migrations this release adds compared with the previous release's inventory (source
+      "third-party", policy "needs-review": listed for review, never blocking a deploy; docs/MIGRATION_POLICY.md).
 
   release.py merge-client --manifest release.json --plan plan.json --images DIR --out release.json
       build-client: replace one client's images in an existing release.json.
@@ -133,8 +138,30 @@ def resolve_images(the_plan: dict, directory: Path) -> list[dict]:
     return images
 
 
-def manifest(the_plan: dict, images_dir: Path, changelog: dict) -> dict:
+def third_party_added(inventory: list, previous: dict | None) -> list:
+    """Django/library migrations in this release's inventory that the previous release did not ship."""
+    if previous is not None and 'migration_inventory' not in previous:
+        fail('the previous release.json has no migration_inventory')
+    before = set(previous['migration_inventory']) if previous else set()
+    return [{'name': m['name'], 'source': 'third-party', 'policy': 'needs-review', 'operations': [],
+             'reason': m.get('reason', '')} for m in inventory
+            if m.get('source') == 'third-party' and m['name'] not in before]
+
+
+def notes(markdown: str, third_party: list, first: bool) -> str:
+    if not third_party:
+        return markdown
+    lines = ['', f'### Third-party migrations ({len(third_party)}, needs review)', '']
+    if first:
+        lines += ['First release: Django and library migrations up to this tag (already applied on existing servers).', '']
+    lines += [f'- `{m["name"]}`: needs-review' for m in third_party]
+    return markdown.rstrip('\n') + '\n' + '\n'.join(lines) + '\n'
+
+
+def manifest(the_plan: dict, images_dir: Path, changelog: dict, inventory: list, previous: dict | None) -> dict:
     images = resolve_images(the_plan, images_dir)
+    third_party = third_party_added(inventory, previous)
+    project = [{**m, 'source': 'project'} for m in changelog['migrations']]
     return {
         'schema': SCHEMA,
         'version': the_plan['version'],
@@ -148,9 +175,10 @@ def manifest(the_plan: dict, images_dir: Path, changelog: dict) -> dict:
                         for c in sorted({i['client'] for i in images if i['client']})},
         },
         'skipped_clients': the_plan['skipped'],
-        'migrations': changelog['migrations'],
+        'migrations': project + third_party,
+        'migration_inventory': [m['name'] for m in inventory],
         'changes': changelog['changes'],
-        'changelog_markdown': changelog['markdown'],
+        'changelog_markdown': notes(changelog['markdown'], third_party, previous is None),
     }
 
 
@@ -184,6 +212,8 @@ def main(argv=None):
     sm.add_argument('--plan', required=True, type=Path)
     sm.add_argument('--images', required=True, type=Path)
     sm.add_argument('--changelog', required=True, type=Path)
+    sm.add_argument('--inventory', required=True, type=Path)
+    sm.add_argument('--previous-manifest', type=Path)
     sm.add_argument('--out', required=True, type=Path)
     sc = sub.add_parser('merge-client')
     sc.add_argument('--manifest', required=True, type=Path)
@@ -197,7 +227,9 @@ def main(argv=None):
             write_github_output(a.github_output, result)
         print(json.dumps(result, indent=2))
     elif a.cmd == 'manifest':
-        result = manifest(json.loads(a.plan.read_text()), a.images, json.loads(a.changelog.read_text()))
+        previous = json.loads(a.previous_manifest.read_text()) if a.previous_manifest else None
+        result = manifest(json.loads(a.plan.read_text()), a.images, json.loads(a.changelog.read_text()),
+                          json.loads(a.inventory.read_text()), previous)
         a.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n')
     else:
         result = merge_client(json.loads(a.manifest.read_text()), json.loads(a.plan.read_text()), a.images)

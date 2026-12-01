@@ -92,9 +92,13 @@ Constants that are **not** configurable but differ in practice per client: `DATA
 
 | Name | Default | Required | Used at | Label |
 |---|---|---|---|---|
-| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | none | **Yes** | `docker-compose.prod.yml:10-12,44-46`; `deploy/backup.sh:7`, `deploy/restore.sh:6` (sourced) | V |
-| `PUBLIC_API_URL` | none | **Yes** | build arg `VITE_API_URL` (`docker-compose.prod.yml:81,94`) | V |
-| `CLIENT_SLUG` | `captain-english` | should be set | build arg `VITE_CLIENT` (`docker-compose.prod.yml:82,95`) | V |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | none | **Yes** (compose stops without them, `:?`) | `docker-compose.prod.yml` (pgdb, backend env); `deploy/backup.sh`, `deploy/restore.sh` (sourced); `scripts/server/deploy.sh` (dump) | V |
+| `CLIENT_SLUG` | none (the `captain-english` default was removed in Epic E) | **Yes** | image names `edtech-frontend-<slug>` / `edtech-dashboard-<slug>`; deploy.sh checks the image label `io.edtech.client` | V |
+| `REGISTRY_HOST` | none | **Yes** | image names `${REGISTRY_HOST}/edtech-*` in `docker-compose.prod.yml`; deploy.sh logs in to its host part (docs/IMAGE_ACCESS.md) | V |
+| `REGISTRY_USER` | `CLIENT_SLUG` | optional | deploy.sh: registry account name (token on stdin) | V |
+| `PUBLIC_API_URL` | none | optional, recommended | no longer a build arg (baked from `clients/<slug>/build.json`); deploy.sh refuses images whose `io.edtech.api-origin` label differs | V |
+| `CLIENT_CONFIG_FILE` | `./client-config.json` | optional | bind mount of the runtime client config | V |
+| `PLATFORM_VERSION` | none | set by deploy.sh per run, **not** in `.env` | image tags in `docker-compose.prod.yml`; recorded in `.deploy/current_version` | V |
 | `BACKUP_DIR`, `KEEP_NIGHTLY`, `KEEP_PREDEPLOY`, `OFFSITE_CMD` | `/root/backups`, `7`, `3`, empty | optional | `deploy/backup.sh:16-18,46` (shell env, not `.env`; set in `/etc/cron.d/lms-backup`) | V |
 
 Known gotcha (from the deploy guide `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1): Compose interpolates `$` inside
@@ -104,8 +108,8 @@ Known gotcha (from the deploy guide `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1
 
 | Name | Default | App | Read at | Label |
 |---|---|---|---|---|
-| `VITE_API_URL` | `http://127.0.0.1:8000` fallback in several files | frontend + dashboard | e.g. `frontend/src/lib/format.ts:3`, `frontend/src/components/TrackerBridge.tsx:24`, `frontend/src/services/baseApi.ts` | V |
-| `VITE_CLIENT` | `captain-english` | frontend + dashboard (vite config, not app code) | `frontend/vite.config.ts:8`, `dashboard/vite.config.ts:8` | V |
+| `VITE_API_URL` | `http://127.0.0.1:8000` fallback in several files (release images: `clients/<slug>/build.json` `apiOrigin`) | frontend + dashboard | e.g. `frontend/src/lib/format.ts:3`, `frontend/src/components/TrackerBridge.tsx:24`, `frontend/src/services/baseApi.ts` | V |
+| `VITE_CLIENT` | `captain-english` in the vite configs (local dev); **required** in the release Dockerfiles | frontend + dashboard (vite config, not app code) | `frontend/vite.config.ts:8`, `dashboard/vite.config.ts:8` | V |
 | `CHOKIDAR_USEPOLLING` | unset | dev only | vite configs | V |
 | `import.meta.env.PROD` | Vite built-in | frontend | `frontend/src/components/DevtoolsGuard.tsx:19` | V |
 

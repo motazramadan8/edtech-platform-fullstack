@@ -55,7 +55,20 @@ Put one line anywhere in the migration file:
 | `compatible` | risky operations, reviewed, reason given | pass | pass |
 | `incompatible` | explicitly breaks the previous release | pass (it is explicit) | **abort before the switch**: a human plans this deploy and its rollback |
 | `unreviewed` | risky operations, no marker | **fail** | **abort before the switch** |
-| `third-party` | Django or a library (deploy gate only) | n/a | pass, listed; review in the dependency upgrade PR |
+| `needs-review` | Django or a library (`source: third-party`) | n/a | pass, listed; review in the dependency upgrade PR |
+
+## Django and library migrations (rule, owner decision 2026-12-01)
+
+Migrations that come from Django or a library (not from `backend/<app>/migrations/` in this repo) carry no
+policy marker and **never block a deploy**. They are:
+
+- listed by the deploy gate (`release_gate`) with `"source": "third-party"`, `"policy": "needs-review"`;
+- listed in `release.json` the same way, and in the release notes under "Third-party migrations (needs review)":
+  every Django/library migration the release adds compared with the previous release's `migration_inventory`
+  (the backend image's `manage.py migration_inventory`), so the control plane can show them;
+- reviewed by a human in the pull request that upgrades the dependency (read the library's release notes: is the
+  migration additive? does the previous release still work against it?). If it is not compatible, ship the
+  upgrade in a major release and deploy it by hand.
 
 ## Where it is enforced
 

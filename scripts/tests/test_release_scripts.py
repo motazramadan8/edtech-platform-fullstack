@@ -81,6 +81,30 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(images), len(the_plan['images']))
 
 
+class ThirdPartyMigrationTests(unittest.TestCase):
+    INVENTORY = [{'name': 'auth.0001_initial', 'source': 'third-party'},
+                 {'name': 'core.0001_x', 'source': 'project'},
+                 {'name': 'auth.0013_new', 'source': 'third-party', 'reason': 'r'}]
+
+    def test_added_since_previous_release_are_needs_review(self):
+        added = release.third_party_added(self.INVENTORY, {'migration_inventory': ['auth.0001_initial', 'core.0001_x']})
+        self.assertEqual([(m['name'], m['source'], m['policy']) for m in added],
+                         [('auth.0013_new', 'third-party', 'needs-review')])
+
+    def test_first_release_lists_all_third_party(self):
+        self.assertEqual([m['name'] for m in release.third_party_added(self.INVENTORY, None)],
+                         ['auth.0001_initial', 'auth.0013_new'])
+
+    def test_previous_without_inventory_fails(self):
+        with self.assertRaises(SystemExit):
+            release.third_party_added(self.INVENTORY, {'version': 'v1.0.0'})
+
+    def test_release_notes_list_them(self):
+        added = release.third_party_added(self.INVENTORY, {'migration_inventory': []})
+        self.assertIn('### Third-party migrations (2, needs review)', release.notes('## v1\n', added, False))
+        self.assertEqual(release.notes('## v1\n', [], False), '## v1\n')
+
+
 def fake_image(path, layers, env=('PATH=/usr/bin',), history=('RUN build',)):
     """A minimal `docker save` archive: manifest.json, config, one tar per layer."""
     with tarfile.open(path, 'w') as out:

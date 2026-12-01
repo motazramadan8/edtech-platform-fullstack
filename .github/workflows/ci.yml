@@ -39,6 +39,34 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: python3 scripts/check-migrations.py "$BASE_SHA"
 
+  server-scripts:
+    # Blocking: shellcheck on the server scripts; on pull requests that change them (or the prod compose, the
+    # release Dockerfiles or the migration gate), the full throwaway-server suite (scripts/server/tests/run.sh:
+    # its own Docker daemon, sshd and registry inside a privileged container; nothing outside the runner).
+    name: server scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: shellcheck
+        run: |
+          docker run --rm -v "$PWD/scripts/server:/s:ro" --entrypoint sh koalaman/shellcheck-alpine:v0.10.0 \
+            -c 'shellcheck -S warning /s/*.sh /s/edtech-ops-dispatch /s/tests/*.sh'
+      - id: changed
+        name: Did this pull request change the server side?
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --name-only "$BASE_SHA"...HEAD | grep -Eq '^(scripts/server/|docker-compose\.prod\.yml|docker/|backend/core/management/commands/release_gate\.py|backend/core/migration_policy\.py)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Throwaway-server tests
+        if: steps.changed.outputs.run == 'true'
+        run: scripts/server/tests/run.sh
+
   backend:
     name: backend (Python 3.13, PostgreSQL 17, DEBUG=False)
     runs-on: ubuntu-latest

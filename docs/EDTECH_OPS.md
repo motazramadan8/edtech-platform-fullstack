@@ -1,0 +1,69 @@
+# edtech-ops: the control plane's restricted user
+
+Decision 2026-12-01, rule 4: the control plane reaches a client server as a separate user, `edtech-ops`, whose SSH
+key can do exactly one thing: run `deploy.sh` (docs/DEPLOY_SCRIPT.md). Humans keep the `deploy` user, which
+needs its sudo password; nothing here changes it.
+
+`scripts/server/edtech-ops-setup.sh` creates everything. It is idempotent and rewrites a file only when its
+content differs. The control plane's bootstrap runs it as root. **Nobody runs it on a live server without the
+owner's approval.** It has only been run in throwaway test containers (`scripts/server/tests/run.sh`).
+
+```bash
+edtech-ops-setup.sh --pubkey control-plane.pub --app-dir /opt/<app> [--backup-dir /root/backups] [--from <cp-ip>]
+```
+
+## What it sets up
+
+| Item | Setting | Why |
+| --- | --- | --- |
+| user `edtech-ops` | system user, password field `*` (no password can ever match; not `!`, which some sshd setups treat as locked), no extra groups | no password anywhere; never in `docker` or `sudo` |
+| login shell | `/usr/local/lib/edtech/edtech-ops-dispatch` | even `su edtech-ops` or a session without a command only reaches the dispatcher |
+| `~edtech-ops/.ssh/authorized_keys` | root-owned 0644, one line: `restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cp-ip>"] <key>` | `restrict` = no pty, no port/agent/X11 forwarding, no `~/.ssh/rc`; the key can only start the dispatcher; the user cannot edit the file |
+| `/etc/ssh/sshd_config.d/60-edtech-ops.conf` | `Match User edtech-ops`: publickey only, `PermitTTY no`, no TCP/stream/agent/X11 forwarding, no tunnel, `ForceCommand` = the dispatcher | the same limits again at the sshd level, independent of the key line; also covers sftp/scp subsystems |
+| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh` | the one privileged action, see below |
+| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch` | edtech-ops cannot change what it runs |
+| `/etc/edtech/deploy.conf` | root 0600 | deploy.sh's server-specific values, not caller input |
+
+Before reloading sshd the script checks `sshd -t` and the effective settings (`sshd -T -C user=...`). edtech-ops
+must get the forced command and every restriction, and the effective settings of `deploy` and `root` must be
+byte-identical to before. Otherwise the drop-in is reverted. The server's `sshd_config` must include
+`/etc/ssh/sshd_config.d/*.conf` (Ubuntu's default). If `AllowUsers`/`AllowGroups` is used, add `edtech-ops` by hand.
+
+## The dispatcher
+
+`SSH_ORIGINAL_COMMAND` must match exactly `^deploy (vX.Y.Z)( --dry-run)?$` (64 characters at most). Then the
+dispatcher `exec`s `sudo -n /usr/local/lib/edtech/deploy.sh <version> [--dry-run]`, and stdin (the registry token)
+passes straight through. Anything else exits 126 and is logged to syslog (`auth`, tag `edtech-ops`) with
+the length and a sanitized 80-character prefix. Refused examples: a shell, `id`, `deploy v1.0.0; id`,
+`deploy $(id)`, `deploy  v1.0.0` (two spaces), `deploy v1.0.0-test.1`, `deploy v1.0.0 --force`, scp, sftp.
+deploy.sh validates its arguments again (second line of defence).
+
+## How deploy.sh gets root: a pinned sudoers rule, not the docker group
+
+**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly one root-owned file, `/usr/local/lib/edtech/deploy.sh`,
+as root, with no password. The rule pins the file's sha256: if the file changes, sudo refuses to run it until the
+setup script runs again. The rule has no wildcard and names no other command. Its only input is a version that
+both the dispatcher and the script validate.
+
+**Why not the `docker` group:** membership in `docker` is root on the host. A user who can talk to the Docker
+socket can run `docker run -v /:/host --privileged ...` and do anything: read `.env.prod`, add keys, change
+sshd. Then the forced command would be the only barrier, and one bug in it would give full root. With sudoers, a
+dispatcher bug still only reaches a fixed script that validates its input, and any other command needs a
+password edtech-ops does not have. sudo also logs every run to the auth log with the exact arguments.
+
+No password is involved anywhere: edtech-ops has none, the rule is `NOPASSWD`, and `deploy`'s own sudo password
+stays as it is.
+
+## Tests (throwaway container)
+
+`scripts/server/tests/run.sh` runs the setup script twice (the second run reports `changed: 0`) in an Ubuntu
+24.04 container that has a Captain-like `Match User deploy` block at the end of `sshd_config`. It then checks
+over real SSH:
+
+- refused: no command (shell), `id`, `bash -i`, `deploy v1.0.0; id`, `deploy v1.0.0 && id`, `deploy $(id)`,
+  malformed versions, extra arguments, `sudo ...`, `cat /etc/edtech/deploy.conf`;
+- also refused: a pty request, scp (both protocols), sftp, local and remote port forwarding;
+- rejections are logged;
+- sudo allows only the pinned deploy.sh, refuses other commands and refuses a modified deploy.sh;
+- `deploy` keeps password login and no forced command;
+- `deploy vX.Y.Z` and `--dry-run` work and run deploy.sh.

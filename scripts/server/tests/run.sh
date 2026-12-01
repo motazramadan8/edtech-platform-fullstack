@@ -1,0 +1,260 @@
+#!/usr/bin/env bash
+# Tests for scripts/server (deploy.sh, edtech-ops-setup.sh, edtech-ops-dispatch) in throwaway containers.
+#
+#   scripts/server/tests/run.sh            needs Docker (privileged containers); about 15 minutes
+#
+# Builds this checkout's release images (backend + one client's frontend/dashboard, the first client folder
+# with an apiOrigin in clients/<slug>/build.json) plus derived test versions:
+#   v1.0.0, v1.0.1, v1.0.4  good releases (v1.0.4 is loaded with `docker load`, never pushed: fallback path)
+#   v1.0.2                  health check fails after the switch  -> automatic rollback expected
+#   v1.0.3                  adds an unreviewed migration (RunSQL) -> gate aborts before the switch expected
+# Starts an Ubuntu 24.04 "server" container with its own Docker daemon, sshd (with a `Match User deploy`
+# block at the end, like the live server), sudo and syslog; a registry with password auth inside it plays the control plane
+# registry. Then: edtech-ops-setup.sh (twice: idempotent), and every deploy goes through SSH as edtech-ops,
+# exactly like the control plane: `ssh edtech-ops@server deploy vX.Y.Z` with the registry token on stdin.
+# The token is random per run and only ever sent on stdin; the harness checks it never appears in the
+# server's process list, process environments, files, image history, container config or deploy output.
+# Everything is removed at the end (KEEP=1 keeps the server container for inspection).
+set -uo pipefail
+ROOT=${ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}   # ROOT=<checkout> lets a copy of this script run
+HERE=$ROOT/scripts/server/tests
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/edtech-server-tests.XXXXXX")
+SRV=edtech-server-test
+VOL=edtech-server-test-docker
+PORT=${SSH_PORT:-22422}
+REG=localhost:5000/edtech
+APP=/opt/testapp
+LOG=$WORK/run.log
+RESULTS=()
+
+say() { printf '\n== %s\n' "$*" | tee -a "$LOG"; }
+pass() { RESULTS+=("PASS  $1"); echo "PASS  $1" | tee -a "$LOG"; }
+fail() { RESULTS+=("FAIL  $1"); echo "FAIL  $1" | tee -a "$LOG"; }
+expect() { local name=$1; shift; if "$@" >> "$LOG" 2>&1; then pass "$name"; else fail "$name"; fi; }
+sx() { docker exec "$SRV" bash -c "$1"; }
+SSH_OPTS=(-i "$WORK/cp_key" -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+          -o LogLevel=ERROR -o ConnectTimeout=10)
+ops() { ssh "${SSH_OPTS[@]}" edtech-ops@127.0.0.1 "$@"; }
+deploy_rc() {  # deploy_rc <name> <ssh command> [token|none] : runs a deploy over SSH, saves output, prints rc
+  local name=$1 cmd=$2 tok=${3:-none} rc
+  if [ "$tok" = none ]; then ops "$cmd" < /dev/null > "$WORK/$name.jsonl" 2> "$WORK/$name.err"; rc=$?
+  else printf '%s\n' "$TOKEN" | ops "$cmd" > "$WORK/$name.jsonl" 2> "$WORK/$name.err"; rc=$?; fi
+  { echo "--- $name ($cmd) rc=$rc"; cat "$WORK/$name.jsonl" "$WORK/$name.err"; } >> "$LOG"
+  echo "$rc"
+}
+cleanup() {
+  if [ "${KEEP:-0}" != 1 ]; then docker rm -f "$SRV" > /dev/null 2>&1; docker volume rm -f "$VOL" > /dev/null 2>&1; fi
+  for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3 v1.0.4; do
+    docker rmi -f "$REG/edtech-backend:$v" "$REG/edtech-frontend-$C:$v" "$REG/edtech-dashboard-$C:$v" > /dev/null 2>&1
+  done
+  docker rmi -f edtech-server-test-image > /dev/null 2>&1
+}
+trap cleanup EXIT
+
+# ── client from clients/ (this harness names none) ──────────────────────────────────────────────────────────
+read -r C API < <(python3 - "$ROOT" <<'PY'
+import json, sys
+from pathlib import Path
+for p in sorted(Path(sys.argv[1], 'clients').glob('*/build.json')):
+    o = json.loads(p.read_text()).get('apiOrigin')
+    if o and not p.parent.name.startswith('_'):
+        print(p.parent.name, o); break
+PY
+)
+[ -n "${C:-}" ] || { echo "no client folder with an apiOrigin"; exit 1; }
+TOKEN=$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 40)
+SHA=$(git -C "$ROOT" rev-parse HEAD)
+echo "work dir: $WORK  client: $C  api: $API" | tee "$LOG"
+
+# ── images ───────────────────────────────────────────────────────────────────────────────────────────────────
+say "build release images v1.0.0 and derived test versions"
+docker build -q -f "$ROOT/docker/backend/Dockerfile.prod" --build-arg PLATFORM_VERSION=v1.0.0 --build-arg GIT_SHA="$SHA" \
+  -t "$REG/edtech-backend:v1.0.0" "$ROOT" >> "$LOG" || exit 1
+for app in frontend dashboard; do
+  docker build -q -f "$ROOT/docker/$app/Dockerfile.prod" --build-arg PLATFORM_VERSION=v1.0.0 --build-arg GIT_SHA="$SHA" \
+    --build-arg VITE_CLIENT="$C" --build-arg VITE_API_URL="$API" -t "$REG/edtech-$app-$C:v1.0.0" "$ROOT" >> "$LOG" || exit 1
+done
+MIGRATION=$(printf '%s\n' 'from django.db import migrations' '' 'class Migration(migrations.Migration):' \
+  "    dependencies = [('core', '0001_demorecord')]" "    operations = [migrations.RunSQL('SELECT 1', migrations.RunSQL.noop)]" | base64 | tr -d '\n')
+derive() {  # derive <version> <extra backend RUN, may be empty>
+  local v=$1 extra=$2
+  printf 'FROM %s\nUSER root\nRUN printf "%%s\\n" %s > /app/RELEASE_VERSION%s\nUSER app\nLABEL org.opencontainers.image.version=%s\n' \
+    "$REG/edtech-backend:v1.0.0" "$v" "${extra:+ && $extra}" "$v" | docker build -q -t "$REG/edtech-backend:$v" - >> "$LOG" || exit 1
+  for app in frontend dashboard; do
+    printf 'FROM %s\nRUN printf "%%s\\n" %s > /etc/edtech/RELEASE_VERSION\nLABEL org.opencontainers.image.version=%s\n' \
+      "$REG/edtech-$app-$C:v1.0.0" "$v" "$v" | docker build -q -t "$REG/edtech-$app-$C:$v" - >> "$LOG" || exit 1
+  done
+}
+derive v1.0.1 ""
+derive v1.0.2 "echo 'import sys; sys.exit(\"broken release (test)\")' > /app/healthcheck.py"
+derive v1.0.3 "echo $MIGRATION | base64 -d > /app/core/migrations/0002_gate_test.py"
+derive v1.0.4 ""
+for img in postgres:17.2 redis:7.4-alpine registry:2 httpd:2.4-alpine; do docker image inspect "$img" > /dev/null 2>&1 || docker pull -q "$img" >> "$LOG"; done
+
+# ── server ───────────────────────────────────────────────────────────────────────────────────────────────────
+say "start the throwaway server"
+docker build -q -t edtech-server-test-image "$HERE" -f "$HERE/Dockerfile.server" >> "$LOG" || exit 1
+docker rm -f "$SRV" > /dev/null 2>&1; docker volume rm -f "$VOL" > /dev/null 2>&1
+docker run -d --privileged --name "$SRV" -p "127.0.0.1:$PORT:22" -v "$VOL:/var/lib/docker" edtech-server-test-image > /dev/null
+for _ in $(seq 1 90); do docker logs "$SRV" 2>&1 | grep -q "server ready" && break; sleep 1; done
+# shellcheck disable=SC2046  # one word per image name, on purpose
+docker save postgres:17.2 redis:7.4-alpine registry:2 \
+  $(for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3; do echo "$REG/edtech-backend:$v $REG/edtech-frontend-$C:$v $REG/edtech-dashboard-$C:$v"; done) \
+  | docker exec -i "$SRV" docker load -q >> "$LOG" || exit 1
+
+say "registry with password auth (the client's pull account; password = this run's token)"
+sx "mkdir -p /opt/registry/auth /opt/registry/data && docker run -d --name registry --restart always -p 127.0.0.1:5000:5000 -v /opt/registry/data:/var/lib/registry registry:2" >> "$LOG"
+sleep 3
+sx "for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3; do for i in edtech-backend edtech-frontend-$C edtech-dashboard-$C; do docker push -q $REG/\$i:\$v || exit 1; docker rmi -f $REG/\$i:\$v > /dev/null; done; done" >> "$LOG" || exit 1
+printf '%s' "$TOKEN" | docker run --rm -i httpd:2.4-alpine htpasswd -niB "$C" | docker exec -i "$SRV" sh -c 'cat > /opt/registry/auth/htpasswd'
+sx "docker rm -f registry > /dev/null && docker run -d --name registry --restart always -p 127.0.0.1:5000:5000 -v /opt/registry/data:/var/lib/registry -v /opt/registry/auth:/auth:ro -e REGISTRY_AUTH=htpasswd -e REGISTRY_AUTH_HTPASSWD_REALM=test -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd registry:2" >> "$LOG"
+sleep 3
+expect "registry refuses anonymous pulls" sx "! docker pull -q $REG/edtech-backend:v1.0.0"
+
+say "app directory like a client server"
+sx "mkdir -p $APP/backend/media/lectures $APP/backend/staticfiles && echo test-media > $APP/backend/media/lectures/a.txt && chown -R 1000:1000 $APP/backend/media $APP/backend/staticfiles"
+docker cp "$ROOT/docker-compose.prod.yml" "$SRV:$APP/docker-compose.prod.yml"
+sx "printf '%s\n' DB_NAME=lms DB_USER=lms DB_PASSWORD=test-only-db-password CLIENT_SLUG=$C REGISTRY_HOST=$REG PUBLIC_API_URL=$API > $APP/.env"
+sx "printf '%s\n' DEBUG=False SECRET_KEY=test-only-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMN ALLOWED_HOSTS=api.test.example CORS_ALLOWED_ORIGINS=https://test.example CSRF_TRUSTED_ORIGINS=https://test.example > $APP/backend/.env.prod && echo '{\"flags\": {}}' > $APP/client-config.json && chmod 600 $APP/.env $APP/backend/.env.prod"
+
+# ── edtech-ops ───────────────────────────────────────────────────────────────────────────────────────────────
+say "edtech-ops-setup.sh (run twice: the second run must change nothing)"
+ssh-keygen -q -t ed25519 -N '' -C edtech-control-plane-test -f "$WORK/cp_key"
+sx "mkdir -p /tmp/setup"
+docker cp "$ROOT/scripts/server/." "$SRV:/tmp/setup/"
+docker cp "$WORK/cp_key.pub" "$SRV:/tmp/setup/cp_key.pub"
+expect "setup: first run succeeds" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload"
+[ "${RESULTS[${#RESULTS[@]}-1]}" = "PASS  setup: first run succeeds" ] || { echo "setup failed: stopping (later checks would pass vacuously)"; exit 1; }
+expect "setup: second run changes nothing (idempotent)" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
+sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=150/' /etc/edtech/deploy.conf && /usr/sbin/sshd"
+sleep 1
+expect "user: no password (shadow '*'), login shell is the dispatcher" sx "[ \"\$(getent shadow edtech-ops | cut -d: -f2)\" = '*' ] && [ \"\$(getent passwd edtech-ops | cut -d: -f7)\" = /usr/local/lib/edtech/edtech-ops-dispatch ]"
+expect "user: in no group but its own (not docker, not sudo)" sx "[ \"\$(id -Gn edtech-ops)\" = edtech-ops ]"
+expect "authorized_keys: root-owned, restrict + forced command" sx "stat -c '%U %a' /var/lib/edtech-ops/.ssh/authorized_keys | grep -qx 'root 644' && grep -q '^restrict,command=\"/usr/local/lib/edtech/edtech-ops-dispatch\" ssh-ed25519 ' /var/lib/edtech-ops/.ssh/authorized_keys"
+expect "sudo: edtech-ops may run only deploy.sh (pinned by sha256)" sx "sudo -l -U edtech-ops | grep -E '^\s+\(root\) NOPASSWD:' | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 1 ]"
+expect "sudo: any other command is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /bin/id' 2>/dev/null"
+expect "sudo: a modified deploy.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/deploy.sh /tmp/d.bak && echo '# tampered' >> /usr/local/lib/edtech/deploy.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/deploy.sh v1.0.0 --dry-run' > /dev/null 2>&1; rc=\$?; cp -a /tmp/d.bak /usr/local/lib/edtech/deploy.sh; exit \$rc"
+expect "sshd: deploy user unaffected (no forced command, password still allowed)" sx "sshd -T -C user=deploy,host=x,addr=192.0.2.1 | grep -qix 'passwordauthentication yes' && sshd -T -C user=deploy,host=x,addr=192.0.2.1 | grep -qix 'forcecommand none'"
+expect "su edtech-ops gets the dispatcher, not a shell" sx "su edtech-ops -c id 2>&1 | grep -q rejected"
+
+say "edtech-ops over SSH: only 'deploy vX.Y.Z [--dry-run]'"
+for cmd in "" "id" "bash -i" "deploy v1.0.0; id" "deploy v1.0.0 && id" 'deploy $(id)' "deploy 1.0.0" "deploy v1.0" \
+           "deploy v01.0.0" "deploy v1.0.0-test.1" "deploy  v1.0.0" "deploy v1.0.0 --force" "deploy v1.0.0 --dry-run x" \
+           "deploy latest" "sudo -n /usr/local/lib/edtech/deploy.sh v1.0.0" "cat /etc/edtech/deploy.conf"; do
+  out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
+  if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out" && ! grep -q 'APP_DIR' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
+done
+expect "rejected requests are logged to syslog" sx "grep -c 'edtech-ops.*rejected' /var/log/auth.log | grep -qv '^0$'"
+out=$(ssh "${SSH_OPTS[@]}" -tt edtech-ops@127.0.0.1 'deploy v1.0.0 --dry-run' < /dev/null 2>&1)
+if grep -q 'PTY allocation request failed' <<< "$out"; then pass "pty request refused"; else fail "pty request refused ($out)"; fi
+echo test > "$WORK/upload.txt"
+expect "scp (sftp protocol) refused" bash -c "! scp -q -P $PORT -i $WORK/cp_key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $WORK/upload.txt edtech-ops@127.0.0.1:/tmp/up1"
+expect "scp (legacy protocol) refused" bash -c "! scp -O -q -P $PORT -i $WORK/cp_key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null $WORK/upload.txt edtech-ops@127.0.0.1:/tmp/up2"
+expect "sftp refused" bash -c "! (echo 'ls /' | sftp -q -b - -P $PORT -i $WORK/cp_key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null edtech-ops@127.0.0.1)"
+expect "no file arrived through scp" sx "[ ! -e /tmp/up1 ] && [ ! -e /tmp/up2 ]"
+# The session must authenticate and stay up (else the check would pass vacuously); nothing may come through.
+ssh "${SSH_OPTS[@]}" -o LogLevel=INFO -N -L 127.0.0.1:15999:127.0.0.1:5000 edtech-ops@127.0.0.1 2> "$WORK/fwd.err" & fwd=$!
+sleep 3; fwd_out=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:15999/v2/ 2>&1); fwd_rc=$?
+if kill "$fwd" 2>/dev/null; then alive=yes; else alive=no; fi; wait "$fwd" 2>/dev/null
+if [ "$alive" = yes ] && [ "$fwd_rc" -ne 0 ] && [ "$fwd_out" = 000 ]; then pass "local port forwarding refused (session up, nothing forwarded; ssh: $(tr '\n' ' ' < "$WORK/fwd.err"))"
+else fail "local port forwarding refused (alive=$alive curl rc=$fwd_rc http=$fwd_out; $(cat "$WORK/fwd.err"))"; fi
+expect "remote port forwarding refused" bash -c "! timeout 15 ssh ${SSH_OPTS[*]} -o ExitOnForwardFailure=yes -N -R 127.0.0.1:15998:127.0.0.1:22 edtech-ops@127.0.0.1"
+
+# ── deploy.sh ────────────────────────────────────────────────────────────────────────────────────────────────
+say "deploy.sh argument validation (direct, as root: second line of defence)"
+for bad in "1.0.0" "v1.0" "v1.0.0;id" "v1.0.0 x" "latest" "" "v1.0.0-test.1" "--dry-run"; do
+  sx "/usr/local/lib/edtech/deploy.sh '$bad' > /dev/null"; rc=$?
+  if [ $rc -eq 2 ]; then pass "deploy.sh rejects '$bad' (exit 2)"; else fail "deploy.sh rejects '$bad' (rc=$rc)"; fi
+done
+sx "/usr/local/lib/edtech/deploy.sh v1.0.0 --dry-run --x > /dev/null"; rc=$?; [ $rc -eq 2 ] && pass "deploy.sh rejects a third argument" || fail "deploy.sh rejects a third argument (rc=$rc)"
+
+# token sampler: process arguments and environments on the server, several times a second, during deploys
+sampler() {
+  while [ -f "$WORK/sampling" ]; do
+    docker exec "$SRV" sh -c 'ps -eo args; for p in /proc/[0-9]*; do tr "\0" "\n" < $p/environ 2>/dev/null; tr "\0" " " < $p/cmdline 2>/dev/null; echo; done' 2>/dev/null \
+      | grep -F -c -- "$TOKEN" >> "$WORK/sampler.hits"
+    echo >> "$WORK/sampler.samples"
+  done
+}
+touch "$WORK/sampling"; sampler & SAMPLER=$!
+
+say "dry-run changes nothing"
+rc=$(deploy_rc dryrun "deploy v1.0.0 --dry-run")
+[ "$rc" = 0 ] && grep -q '"status":"dry-run"' "$WORK/dryrun.jsonl" && pass "dry-run: exit 0, plan printed" || fail "dry-run (rc=$rc)"
+expect "dry-run: no state directory, no backup created" sx "[ ! -e $APP/.deploy ] && [ ! -e /root/backups ]"
+
+say "first deploy v1.0.0 (registry pull with the token on stdin)"
+rc=$(deploy_rc first "deploy v1.0.0" token)
+[ "$rc" = 0 ] && pass "deploy v1.0.0: success (exit 0)" || fail "deploy v1.0.0 (rc=$rc)"
+expect "one JSON line per step, each with step/status/start/end/duration_ms/exit_code/output" python3 - "$WORK/first.jsonl" <<'PY'
+import json, sys
+lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+keys = {'step', 'status', 'start', 'end', 'duration_ms', 'exit_code', 'output'}
+steps = [l for l in lines if l['step'] != 'result']
+assert steps and all(keys <= set(l) for l in steps), steps
+assert [l['step'] for l in steps][:4] == ['preflight', 'backup', 'images', 'verify_images'], [l['step'] for l in steps]
+assert lines[-1]['step'] == 'result' and lines[-1]['exit_code'] == 0
+PY
+expect "images step logged in, pulled and logged out" grep -q 'logged out; credential directory removed' "$WORK/first.jsonl"
+expect "detailed health reports v1.0.0" sx "cd $APP && PLATFORM_VERSION=v1.0.0 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.0\"'"
+expect "state: current_version v1.0.0" sx "[ \"\$(cat $APP/.deploy/current_version)\" = v1.0.0 ]"
+
+say "deploy v1.0.1 (normal upgrade)"
+rc=$(deploy_rc up101 "deploy v1.0.1" token)
+[ "$rc" = 0 ] && pass "deploy v1.0.1: success" || fail "deploy v1.0.1 (rc=$rc)"
+expect "backup verified with pg_restore --list, media archived, env/config/compose copied" bash -c "grep -q 'db.dump verified: pg_restore --list' $WORK/up101.jsonl && docker exec $SRV bash -c 'b=\$(cat /root/backups/LATEST); for f in db.dump media.tgz .env .env.prod client-config.json docker-compose.prod.yml previous_version; do [ -s \$b/\$f ] || exit 1; done; [ \$(stat -c %a \$b) = 700 ] && [ \$(stat -c %a \$b/.env.prod) = 600 ] && [ \"\$(cat \$b/previous_version)\" = v1.0.0 ]'"
+expect "state: current v1.0.1, previous v1.0.0" sx "[ \"\$(cat $APP/.deploy/current_version)\" = v1.0.1 ] && [ \"\$(cat $APP/.deploy/previous_version)\" = v1.0.0 ]"
+
+say "re-run v1.0.1: idempotent"
+rc=$(deploy_rc rerun "deploy v1.0.1")
+[ "$rc" = 0 ] && grep -q '"status":"unchanged"' "$WORK/rerun.jsonl" && ! grep -q '"step":"backup"' "$WORK/rerun.jsonl" \
+  && pass "re-run of the running version: exit 0, unchanged, no backup, no token needed" || fail "re-run (rc=$rc)"
+
+say "deploy v1.0.2: health fails after the switch -> automatic rollback to v1.0.1"
+rc=$(deploy_rc broken "deploy v1.0.2" token)
+[ "$rc" = 20 ] && grep -q '"status":"rolled_back"' "$WORK/broken.jsonl" && pass "failed health: exit 20, rolled back" || fail "failed health (rc=$rc)"
+expect "after rollback: v1.0.1 healthy, state unchanged" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.1\"' && [ \"\$(cat .deploy/current_version)\" = v1.0.1 ]"
+expect "no automatic database restore (no restore step, rows untouched)" bash -c "! grep -qi 'pg_restore -d\|restore_db\|\"step\":\"restore' $WORK/broken.jsonl"
+
+say "deploy v1.0.3: unreviewed migration -> gate aborts BEFORE the switch"
+rc=$(deploy_rc gate "deploy v1.0.3" token)
+[ "$rc" = 13 ] && grep -q '"step":"migration_gate","status":"failed"' "$WORK/gate.jsonl" && ! grep -q '"step":"switch"' "$WORK/gate.jsonl" && ! grep -q '"step":"migrate"' "$WORK/gate.jsonl" \
+  && pass "incompatible migration: exit 13, no migrate, no switch" || fail "gate (rc=$rc)"
+expect "gate output names the blocked migration" grep -q 'core.0002_gate_test' "$WORK/gate.jsonl"
+expect "migration not applied; v1.0.1 still serving" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T pgdb psql -U lms -d lms -tAc \"select count(*) from django_migrations where app='core' and name='0002_gate_test'\" | grep -qx 0 && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.1\"'"
+
+say "logout always runs: failed pull, wrong token"
+rc=$(deploy_rc missing "deploy v1.0.9" token)
+[ "$rc" = 11 ] && grep -q 'logged out; credential directory removed' "$WORK/missing.jsonl" && pass "pull failure: exit 11, logged out" || fail "pull failure (rc=$rc)"
+saved=$TOKEN; TOKEN=wrong-token-value-123456; rc=$(deploy_rc wrongtoken "deploy v1.0.9" token); TOKEN=$saved
+[ "$rc" = 11 ] && grep -q 'logged out' "$WORK/wrongtoken.jsonl" && pass "wrong token: exit 11, logged out" || fail "wrong token (rc=$rc)"
+rc=$(deploy_rc notoken "deploy v1.0.9")
+[ "$rc" = 11 ] && pass "missing images and no token: exit 11" || fail "no token (rc=$rc)"
+expect "no credential directory left in /dev/shm or /run; root has no registry login" sx "! ls -d /dev/shm/edtech-deploy.* /run/edtech-deploy.* 2>/dev/null | grep -q . && ! grep -q localhost:5000 /root/.docker/config.json 2>/dev/null"
+
+say "docker load fallback: v1.0.4 loaded locally, deployed without any token"
+docker save "$REG/edtech-backend:v1.0.4" "$REG/edtech-frontend-$C:v1.0.4" "$REG/edtech-dashboard-$C:v1.0.4" | docker exec -i "$SRV" docker load -q >> "$LOG"
+rc=$(deploy_rc loaded "deploy v1.0.4")
+[ "$rc" = 0 ] && grep -q 'present locally (loaded): no registry login' "$WORK/loaded.jsonl" && pass "loaded images: no login, deployed v1.0.4" || fail "loaded images (rc=$rc)"
+
+say "lock: a second deploy while one runs"
+docker exec -d "$SRV" flock "$APP/.deploy/deploy.lock" sleep 20; sleep 1
+rc=$(deploy_rc locked "deploy v1.0.1")
+[ "$rc" = 3 ] && pass "overlapping deploy refused (exit 3)" || fail "lock (rc=$rc)"
+
+rm -f "$WORK/sampling"; wait $SAMPLER 2>/dev/null
+say "the token never appears anywhere on the server"
+samples=$(wc -l < "$WORK/sampler.samples" | tr -d ' '); hits=$(paste -sd+ "$WORK/sampler.hits" | bc)
+[ "$hits" = 0 ] && pass "ps / process environments: 0 hits in $samples samples during the deploys" || fail "token seen in processes ($hits)"
+files=$(printf '%s' "$TOKEN" | docker exec -i "$SRV" grep -rlaF -f - / --exclude-dir=proc --exclude-dir=sys 2>/dev/null)
+[ -z "$files" ] && pass "files: token in no file on the server (incl. /dev/shm, logs, docker data, backups)" || fail "token found in files: $files"
+hist=$(sx "for i in \$(docker images -q | sort -u); do docker history --no-trunc --format '{{.CreatedBy}}' \$i; docker image inspect \$i; done; for c in \$(docker ps -aq); do docker inspect \$c; done" | grep -cF -- "$TOKEN")
+[ "$hist" = 0 ] && pass "image history, image config, container config: no token" || fail "token in docker metadata ($hist)"
+out_hits=$(cat "$WORK"/*.jsonl "$WORK"/*.err | grep -cF -- "$TOKEN")
+[ "$out_hits" = 0 ] && pass "deploy output (all runs): no token" || fail "token in deploy output ($out_hits)"
+
+say "summary"
+printf '%s\n' "${RESULTS[@]}" | tee -a "$LOG" | grep -c PASS | xargs printf 'passed: %s\n'
+failed=$(printf '%s\n' "${RESULTS[@]}" | grep -c '^FAIL')
+echo "failed: $failed   (log: $LOG)"
+[ "$failed" -eq 0 ]

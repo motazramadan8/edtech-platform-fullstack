@@ -87,8 +87,10 @@ release and the next run of the same tag overwrites them.
     "clients": {"<slug>": {"frontend": {"...": "..."}, "dashboard": {"...": "..."}}}
   },
   "skipped_clients": [{"client": "<slug>", "reason": "..."}],
-  "migrations": [{"name": "app.0001_x", "path": "...", "policy": "safe|compatible|incompatible|unreviewed",
-                  "operations": [], "reason": ""}],
+  "migrations": [{"name": "app.0001_x", "source": "project", "path": "...",
+                  "policy": "safe|compatible|incompatible|unreviewed", "operations": [], "reason": ""},
+                 {"name": "auth.0013_x", "source": "third-party", "policy": "needs-review", "operations": [], "reason": "..."}],
+  "migration_inventory": ["contenttypes.0001_initial", "...every migration the backend image ships, in order"],
   "changes": [{"sha": "abc1234", "pr": 18, "title": "..."}],
   "changelog_markdown": "## v1.0.0 (...)\n..."
 }
