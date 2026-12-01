@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import {
   CreditCard, Wallet, Smartphone, ShieldCheck, Loader2,
   CheckCircle2, Clock, ArrowRight, ShoppingCart,
@@ -149,7 +149,6 @@ function OrderPlaced({ order: placed }: { order: Order }) {
 
 export default function CheckoutPage() {
   const { t } = useTranslation()
-  const navigate = useNavigate()
   const { data: cart, isLoading } = useGetCartQuery()
   const cartOn = useFlag('cart')
   const [checkout, { isLoading: placing }] = useCheckoutMutation()

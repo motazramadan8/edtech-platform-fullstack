@@ -19,4 +19,12 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // UI primitives re-export Radix parts (`export const Dialog = RadixDialog.Root`) next to components: that
+    // only affects fast refresh in dev, not the app.
+    files: ['src/components/ui/**/*.{ts,tsx}'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
 ])

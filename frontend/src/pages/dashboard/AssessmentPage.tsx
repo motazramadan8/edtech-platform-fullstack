@@ -36,10 +36,12 @@ interface Answer {
 
 function useTimer(seconds: number | null, active: boolean) {
   const [left, setLeft] = useState<number | null>(seconds);
-
-  useEffect(() => {
+  // A new duration resets the countdown (adjusted while rendering, not in an effect).
+  const [prevSeconds, setPrevSeconds] = useState(seconds);
+  if (seconds !== prevSeconds) {
+    setPrevSeconds(seconds);
     if (seconds !== null) setLeft(seconds);
-  }, [seconds]);
+  }
 
   useEffect(() => {
     if (!active || left === null || left <= 0) return;
@@ -166,7 +168,6 @@ function QuestionGrid({
 // ── Choice Option ─────────────────────────────────────────────────────────────
 
 function ChoiceOption({
-  id,
   text,
   selected,
   correct,
@@ -174,7 +175,6 @@ function ChoiceOption({
   disabled,
   onSelect,
 }: {
-  id: number;
   text: string;
   selected: boolean;
   correct?: boolean;
@@ -320,7 +320,6 @@ function QuestionCard({
             return (
               <ChoiceOption
                 key={choice.id}
-                id={choice.id}
                 text={choice.text}
                 selected={sel}
                 correct={submitted && choice.is_correct === true}
@@ -598,9 +597,12 @@ export default function AssessmentPage() {
     }
   }, [submitting, startTime, answers, submitAssessment, cId, aId, t]);
 
-  // Timer expiry force-submits regardless of completion
+  // Timer expiry force-submits regardless of completion. The submit runs as a timer callback (next tick), not
+  // synchronously inside the effect; handleSubmit's own `submitting` guard prevents a double submit.
   useEffect(() => {
-    if (expired && phase === "active") handleSubmit();
+    if (!expired || phase !== "active") return;
+    const id = setTimeout(handleSubmit, 0);
+    return () => clearTimeout(id);
   }, [expired, phase, handleSubmit]);
 
   function handleStart() {
