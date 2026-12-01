@@ -64,7 +64,7 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `AWS_S3_REGION_NAME` | `eu-central-1` | optional | `settings.py:220` | | V |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `None` | only without an IAM role | `settings.py:227-228` | secret | V |
 | `AWS_CLOUDFRONT_DOMAIN` / `AWS_CLOUDFRONT_KEY_ID` / `AWS_CLOUDFRONT_KEY` | `''` | optional | `settings.py:230-232` | key is secret (PEM, `\n`-escaped) | V |
-| `CLIENT_SLUG` | `captain-english` | optional in prod (compose passes `DEPLOY_CLIENT_SLUG`) | `settings.py` (`CLIENT['SLUG']`) | exposed by `/api/client-config/`; must equal `DEPLOY_CLIENT_SLUG` when both are set, or startup fails | V |
+| `CLIENT_SLUG` | `captain-english` only with `DEBUG=True` or in tests; with `DEBUG=False`, no slug (neither key) is a startup error | optional in prod (compose passes `DEPLOY_CLIENT_SLUG`) | `settings.py` (`CLIENT['SLUG']`) | exposed by `/api/client-config/`; must equal `DEPLOY_CLIENT_SLUG` when both are set, or startup fails | V |
 | `DEPLOY_CLIENT_SLUG` | `''` | set by `docker-compose.prod.yml` from `.env` `CLIENT_SLUG`; never set by hand | `settings.py` (`CLIENT['SLUG']`) | wins over `CLIENT_SLUG`; a different `CLIENT_SLUG` is a startup error | V |
 | `CLIENT_BRAND_NAME` | `Captain English` | should be set | `settings.py:255` | exposed; no other backend use found | V |
 | `CLIENT_LEGAL_NAME` | Arabic Captain English name | should be set | `settings.py:256` | exposed; no other backend use found | V |

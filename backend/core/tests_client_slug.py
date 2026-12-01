@@ -16,7 +16,7 @@ class ClientSlugStartupTests(SimpleTestCase):
     def _start(self, **env):
         clean = {k: v for k, v in os.environ.items()
                  if k not in ('CLIENT_SLUG', 'DEPLOY_CLIENT_SLUG', 'CLIENT_CONFIG_PATH') and not k.startswith('FEATURE_')}
-        clean.update(DJANGO_SETTINGS_MODULE='project.settings', DEBUG='True', **env)
+        clean.update({'DJANGO_SETTINGS_MODULE': 'project.settings', 'DEBUG': 'True', **env})
         code = 'import django; django.setup(); from django.conf import settings; print("slug=" + settings.CLIENT["SLUG"])'
         return subprocess.run([sys.executable, '-c', code], cwd=BACKEND_DIR, env=clean,
                               capture_output=True, text=True, timeout=120)
@@ -44,6 +44,21 @@ class ClientSlugStartupTests(SimpleTestCase):
 
     def test_default_unchanged_without_either(self):
         self.assertStartsWith(self._start(), 'captain-english')
+
+    PROD = dict(DEBUG='False', SECRET_KEY='test-only-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMN',
+                ALLOWED_HOSTS='api.test.example')
+
+    def test_production_without_a_slug_refuses_to_start(self):
+        r = self._start(**self.PROD)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('ImproperlyConfigured', r.stderr)
+        self.assertIn('No client slug', r.stderr)
+
+    def test_production_with_compose_slug_starts(self):
+        self.assertStartsWith(self._start(DEPLOY_CLIENT_SLUG='mahmoud-elsaeed', **self.PROD), 'mahmoud-elsaeed')
+
+    def test_production_with_backend_slug_starts(self):
+        self.assertStartsWith(self._start(CLIENT_SLUG='mahmoud-elsaeed', **self.PROD), 'mahmoud-elsaeed')
 
 
 class ProdComposeWiringTests(SimpleTestCase):

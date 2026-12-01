@@ -88,6 +88,8 @@ jobs:
       DB_PASSWORD: ci
       DB_HOST: localhost
       DB_PORT: "5432"
+      # Production refuses to start without a client slug; a neutral one for the DEBUG=False checks below.
+      CLIENT_SLUG: ci-client
       PYTHONDONTWRITEBYTECODE: "1"
     steps:
       - uses: actions/checkout@v4

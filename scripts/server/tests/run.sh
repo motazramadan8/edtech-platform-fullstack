@@ -216,6 +216,15 @@ rc=$(deploy_rc broken "deploy v1.0.2" token)
 expect "after rollback: v1.0.1 healthy, state unchanged" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.1\"' && [ \"\$(cat .deploy/current_version)\" = v1.0.1 ]"
 expect "no automatic database restore (no restore step, rows untouched)" bash -c "! grep -qi 'pg_restore -d\|restore_db\|\"step\":\"restore' $WORK/broken.jsonl"
 
+say "CLIENT_SLUG in backend/.env.prod differs from .env -> check_deploy aborts BEFORE the switch"
+sx "echo CLIENT_SLUG=not-$C >> $APP/backend/.env.prod"
+rc=$(deploy_rc slug "deploy v1.0.3" token)
+sx "sed -i '/^CLIENT_SLUG=/d' $APP/backend/.env.prod"
+[ "$rc" = 12 ] && grep -q '"step":"check_deploy","status":"failed"' "$WORK/slug.jsonl" && ! grep -q '"step":"migration_gate"' "$WORK/slug.jsonl" && ! grep -q '"step":"switch"' "$WORK/slug.jsonl" \
+  && pass "slug mismatch: exit 12 at check_deploy, no gate, no switch" || fail "slug mismatch (rc=$rc)"
+expect "check_deploy output names the mismatch (the one-off container got DEPLOY_CLIENT_SLUG)" grep -q "CLIENT_SLUG mismatch: backend env says 'not-$C', compose .env says '$C'" "$WORK/slug.jsonl"
+expect "after the slug abort: v1.0.1 still serving, state unchanged" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.1\"' && [ \"\$(cat .deploy/current_version)\" = v1.0.1 ]"
+
 say "deploy v1.0.3: unreviewed migration -> gate aborts BEFORE the switch"
 rc=$(deploy_rc gate "deploy v1.0.3" token)
 [ "$rc" = 13 ] && grep -q '"step":"migration_gate","status":"failed"' "$WORK/gate.jsonl" && ! grep -q '"step":"switch"' "$WORK/gate.jsonl" && ! grep -q '"step":"migrate"' "$WORK/gate.jsonl" \

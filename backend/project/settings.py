@@ -300,8 +300,17 @@ if _deploy_client_slug and _backend_client_slug and _backend_client_slug != _dep
         f"CLIENT_SLUG mismatch: backend env says '{_backend_client_slug}', compose .env says "
         f"'{_deploy_client_slug}'. Remove CLIENT_SLUG from backend/.env.prod or make it equal."
     )
+_client_slug = _deploy_client_slug or _backend_client_slug
+if not _client_slug:
+    if DEBUG or TESTING:
+        _client_slug = 'captain-english'  # local development and tests only
+    else:
+        raise ImproperlyConfigured(
+            'No client slug: set CLIENT_SLUG in the compose .env (docker-compose.prod.yml passes it as '
+            'DEPLOY_CLIENT_SLUG), or CLIENT_SLUG in the backend env when running without compose.'
+        )
 CLIENT = {
-    'SLUG': _deploy_client_slug or _backend_client_slug or 'captain-english',
+    'SLUG': _client_slug,
     'BRAND_NAME': _setting('brand_name', 'CLIENT_BRAND_NAME', 'Captain English'),
     'LEGAL_NAME': _setting('legal_name', 'CLIENT_LEGAL_NAME', 'كابتن إنجلش'),
     'CURRENCY': _setting('currency', 'CLIENT_CURRENCY', 'EGP'),
