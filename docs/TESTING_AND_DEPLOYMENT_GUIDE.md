@@ -75,7 +75,7 @@ Never commit these files and never paste their values into chat or tickets. Chec
 | `CORS_ALLOWED_ORIGINS` | `https://awaad-english.com,https://www.awaad-english.com,https://dashboard.awaad-english.com` | **both SPAs fail at login** (no CORS headers when `DEBUG=False`) |
 | `CSRF_TRUSTED_ORIGINS` | `https://api.awaad-english.com,https://dashboard.awaad-english.com` | `/admin` login → 403 CSRF |
 | `NUM_PROXIES` | `1` (host Nginx). Change it if a CDN/LB is added. | IP throttles key on the wrong address |
-| `SECURE_HSTS_SECONDS` | `0` until HTTPS is verified on all subdomains, then raise gradually | `check --deploy` warning W004 only |
+| `SECURE_HSTS_SECONDS` | `0` until HTTPS is verified, then `3600`, then `31536000` a week later; never preload (`docs/SERVER_CONTRACT.md` §5.3) | `check --deploy` warning W004 only while it is `0` |
 | ~~`FEATURE_*`~~ | **remove**: feature switches live in the runtime config file (`client-config.json`, `docs/FEATURE_FLAGS.md`). Django refuses to start while one is set. | startup error |
 | `CLIENT_SLUG` / `CLIENT_*` | `captain-english` (see `.env.prod.example`) | defaults apply |
 | `APP_VERSION` | optional, not needed with release images: they bake the version into `/app/RELEASE_VERSION`, which wins (docs/RELEASES.md) | `unknown` |
