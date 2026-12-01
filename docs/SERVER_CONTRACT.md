@@ -40,10 +40,10 @@ document disagree, the Epic E document describes what the code does today, and �
 | Swap | SHOULD be a 2–4 GB swap file (`/swapfile`, in `/etc/fstab`), `vm.swappiness=10`. | a 4-way gunicorn + Celery + Postgres stack with no swap gets OOM-killed under a spike instead of slowing down |
 | Unattended upgrades | MUST be on for security updates (`/etc/apt/apt.conf.d/20auto-upgrades`: `Update-Package-Lists "1"`, `Unattended-Upgrade "1"`). `Automatic-Reboot "false"`. Docker packages (`docker.io`, `docker-ce`, `containerd*`, `docker-compose*`) SHOULD be in `Unattended-Upgrade::Package-Blacklist`: an upgrade restarts the daemon and with it every container, so it belongs in a planned window. | reboots and daemon restarts are planned operations, recorded in the deploy log |
 | Time | NTP MUST be synchronised (`timedatectl`: `System clock synchronized: yes`, `systemd-timesyncd` or `chrony`). JWT and signed media URLs expire by the clock. | `timedatectl show -p NTPSynchronized` |
-| Time zone | **`Africa/Cairo`** (SHOULD; proposed, owner to confirm). The students and Django (`TIME_ZONE`) are in Cairo, so the 03:00 nightly backup runs at 03:00 for the students. `deploy.sh` and its logs use UTC whatever the time zone. | Captain is on `Europe/Berlin` (§11) |
+| Time zone | **`Africa/Cairo` on new servers** (owner decision 2026-12-01). The students and Django (`TIME_ZONE`) are in Cairo, so the 03:00 nightly backup runs at 03:00 for the students. `deploy.sh` and its logs use UTC whatever the time zone. | Captain keeps `Europe/Berlin` (same decision; §11 row 13) |
 | Docker logs | capped by the compose file (`json-file`, 10 MB × 5 per service). `/etc/docker/daemon.json` is optional. | `docker-compose.prod.yml` `x-logging` |
 | Disk layout | One root filesystem is fine (`/`, ext4). `/var/lib/docker` (images, Postgres volume) and `/opt/edtech` (media, backups) MUST be on the same local SSD/NVMe disk or on disks the provider snapshots together. No separate `/opt` mount is required. Space: §1.1. | — |
-| Minimum VPS | 4 vCPU, 8 GB RAM, 80 GB SSD, public IPv4. Details for the teacher: [VPS_SPEC.md](VPS_SPEC.md). | capacity test of client #1: 4 vCPU / 9 gunicorn workers ≈ 100 concurrent users (SERVER_INSPECTION_CHECKLIST.md) |
+| Minimum VPS | 4 vCPU, 8 GB RAM, 80 GB SSD, public IPv4. Details for the teacher: [VPS_SPEC.md](VPS_SPEC.md). 4 vCPU / 9 gunicorn workers ≈ 100 concurrent users: **measured on Captain, date unknown** (capacity test; cited in `docs/SERVER_INSPECTION_CHECKLIST.md:66` and `docs/PLATFORM_DISCOVERY.md:439`; the report itself, `docs/CAPACITY_REPORT.md` on branch `loadtest/capacity`, is not available in this clone) |
 
 ### 1.1 Disk budget
 
@@ -69,23 +69,40 @@ plane cannot see disk usage (§10), so this is checked at bootstrap and in the m
 | **`edtech-ops`** (the control plane) | Exactly as [EDTECH_OPS.md](EDTECH_OPS.md): forced command, can only run `deploy vX.Y.Z [--dry-run]`, pinned sudoers rule to `/usr/local/lib/edtech/deploy.sh`. **Created only by `scripts/server/edtech-ops-setup.sh`, run by the control plane's bootstrap, never by hand.** Its `authorized_keys` is root-owned and rewritten by the setup script. |
 | other users | None with a login shell, a key or sudo. The inspection (SERVER_INSPECTION_CHECKLIST.md B6) lists them; extra ones are removed by the owner before bootstrap. |
 
-### 2.1 How the control plane's key gets onto a server
+### 2.1 Bootstrap: how the control plane's key gets onto a server
 
-The control plane has no root and no password, so it cannot install itself. The order is:
+**End state the bootstrap MUST reach**, however it is done (checked before the server is marked ready):
 
-1. The owner does SERVER_INSPECTION_CHECKLIST.md **Part A** by hand (rotate the root password, create `deploy`
-   with the owner's key, harden sshd, ufw).
-2. The owner opens a **root shell in tmux** (§2.2) and runs the control plane's bootstrap there. The bootstrap
-   copies the release's `scripts/server/` folder to the server and runs
-   `edtech-ops-setup.sh --pubkey <control-plane>.pub --app-dir /opt/edtech/<slug> --backup-dir /opt/edtech/<slug>/backups [--from <cp-ip>]`.
-   The public key is the control plane's **per-server** deploy key (one key per client server, so one leak
-   reaches one server). `--from` SHOULD pin the control plane's egress IP when it has a fixed one.
-3. The bootstrap checks, from the control plane: `ssh edtech-ops@<server> deploy v0.0.0 --dry-run` reaches
-   `deploy.sh` (any exit code but 126; before the first install its preflight exits 4), and
-   `ssh edtech-ops@<server> id` exits 126 (refused by the dispatcher).
+- `edtech-ops` exists exactly as [EDTECH_OPS.md](EDTECH_OPS.md), installed by `scripts/server/edtech-ops-setup.sh`
+  with `--app-dir /opt/edtech/<slug> --backup-dir /opt/edtech/<slug>/backups`, and its `authorized_keys` holds
+  one key: the control plane's **per-server** public key (one key per client server, so one leak reaches one
+  server), `from=` pinned to the control plane's egress IP when it has a fixed one.
+- From the control plane, `ssh edtech-ops@<server> deploy v0.0.0 --dry-run` reaches `deploy.sh` (any exit code
+  but 126; before the first install its preflight exits 4), and `ssh edtech-ops@<server> id` exits 126.
+- root cannot log in over SSH, and password SSH login is off for everyone except `deploy` (§2 table).
+- `deploy` exists with the owner's key; its password (needed for sudo) is known only to the owner.
+- The control plane holds **no** password for the server and no root credential: any root password it was
+  given during bootstrap has been rotated and is no longer valid, and it appears in no log, no database row and
+  no backup of the control plane.
+- §1 baseline and §3 network are in place (the bootstrap verifies, it does not assume).
 
-Rotating the key = running the setup script again with the new `--pubkey` (it replaces the single line).
-Revoking = an empty `authorized_keys` is not supported by the script; the owner deletes
+**Today (manual).** The control plane's automated bootstrap does not exist yet. The owner:
+
+1. does SERVER_INSPECTION_CHECKLIST.md **Part A** by hand (rotate the root password, create `deploy` with the
+   owner's key, harden sshd, ufw);
+2. opens a **root shell in tmux** (§2.2), copies the release's `scripts/server/` folder to the server and runs
+   `edtech-ops-setup.sh --pubkey <control-plane>.pub --app-dir /opt/edtech/<slug> --backup-dir /opt/edtech/<slug>/backups [--from <cp-ip>]`;
+3. runs the two `ssh edtech-ops@…` checks above from the control plane side.
+
+**Planned (automated): not built yet.** Per the control plane design, the owner enters the provider's root
+password once in the control plane's UI; the bootstrap uses it for a single session to do the steps above, never
+logs or stores it, and the password is rotated afterwards. On a fresh VPS this means root password login is
+still on when the bootstrap starts, so turning it off (`00-hardening.conf`) is one of the bootstrap's own last
+steps, after a fresh `deploy` key login and `edtech-ops` check succeeded. This differs from the manual way, where
+root SSH is off before anyone else gets access (§12, C10).
+
+Rotating the control plane's key = running the setup script again with the new `--pubkey` (it replaces the
+single line). Revoking: the setup script cannot write an empty key list; the owner deletes
 `/var/lib/edtech-ops/.ssh/authorized_keys` in a root shell.
 
 ### 2.2 How a human gets root (the tmux method)
@@ -425,10 +442,10 @@ each row is a proposal for an owner-approved change. Key names only were or will
 | 7 | `.env` has no `REGISTRY_HOST` (the key did not exist before Epic E; **unverified** by key listing) | the Epic E compose file refuses to start (`:?`) | add the key with the add-only helper (runbook §3.1). Until the control plane registry exists: `REGISTRY_HOST=ghcr.io/<owner>` with images loaded by hand (IMAGE_ACCESS.md (b)); no GHCR credential on the server | none (takes effect at the next deploy) | remove the line |
 | 8 | `.env` `CLIENT_SLUG`: **unverified**. The current compose file defaults it to `captain-english`, so the key may be absent. Check with `cut -d= -f1 .env \| grep -x CLIENT_SLUG` (key name only) | the Epic E compose and `deploy.sh` refuse to run without it | add `CLIENT_SLUG=captain-english` if absent; `backend/.env.prod` `CLIENT_SLUG` is listed in the runbook (§3.1), check it the same way | none | remove the line |
 | 9 | Git checkout in the app directory (`.git`, source tree, `origin` without token) → only the files in §4 | low: unused by image deploys, but `deploy/backup.sh` is run from it (row 11) and humans may `git pull` by habit | after the first image deploy succeeded and one release later: keep the checkout until then (it is the rollback path of row 2) | none | — |
-| 10 | Backups in `/root/backups` → `/opt/edtech/captain-english/backups` | low; but see §12, C1: the Epic E documents name `/root/backups` as the default | keep `/root/backups` (pass `--backup-dir /root/backups`) unless the owner decides otherwise; moving needs cron, `deploy.conf`, restic paths and `LATEST` changed together | none | revert the three files |
+| 10 | Backups in `/root/backups` → `/opt/edtech/captain-english/backups` | low; but see §12, C1: the Epic E documents name `/root/backups` as the default **decided 2026-12-01: Captain keeps `/root/backups`** (bootstrap with `--backup-dir /root/backups`); not migrated | none | — |
 | 11 | Nightly cron `/etc/cron.d/lms-backup` runs `/opt/captain-english/deploy/backup.sh` from the git checkout, log `/var/log/lms-backup.log`; contract file name `edtech-backup` | low; works as long as the checkout exists | when the checkout goes (row 9), install `deploy/*.sh` from the release tag (§4.1) at the same path; renaming the cron file is cosmetic | none | restore the old cron file |
 | 12 | Off-site copy: restic 0.16.4 installed, **not configured** (2026-11-26), no `OFFSITE_CMD` | **high**: every copy is on the same disk; losing the VPS loses all data | owner chooses the target and creates credentials and the password (off-server copy); `/etc/restic/restic.env` 0600, `restic init`, add `OFFSITE_CMD` to the cron file; run once by hand; then the restore drill (§9.4) | none | remove `OFFSITE_CMD` |
-| 13 | Time zone `Europe/Berlin` (runbook §3.3) → `Africa/Cairo` (proposed) | low: the nightly backup runs at 04:00 Cairo time in winter, 1 h off | `timedatectl set-timezone Africa/Cairo`; cron then runs at 03:00 Cairo time | none | `timedatectl set-timezone Europe/Berlin` |
+| 13 | Time zone `Europe/Berlin` (runbook §3.3) vs `Africa/Cairo` for new servers | low: the nightly backup runs at 04:00 Cairo time in winter, 1 h off | **decided 2026-12-01: Captain keeps `Europe/Berlin`**; `Africa/Cairo` applies to new servers only. Not migrated | none | — |
 | 14 | Swap: none at discovery (SERVER_INSPECTION_CHECKLIST.md B2 note; **unverified** now) | medium: OOM kills under a spike | `fallocate -l 4G /swapfile`, `chmod 600`, `mkswap`, `swapon`, `/etc/fstab`, `vm.swappiness=10` | none | `swapoff`, remove the fstab line and file |
 | 15 | Docker / Compose version and install source: **unverified** (DEPLOY.md installed with `get.docker.com`) | high if Compose < 2.17: `deploy.sh` fails at step 5 (exit 12) | read `docker compose version`; upgrade only in a planned window | an engine upgrade restarts all containers (~30 s) | the provider snapshot, or apt downgrade |
 | 16 | Unattended upgrades: active (2026-11-26); Docker blacklist and `Automatic-Reboot`: **unverified** | medium: an unplanned daemon restart = ~30 s outage | read `/etc/apt/apt.conf.d/50unattended-upgrades`; add the blacklist | none | revert the file |
@@ -436,14 +453,28 @@ each row is a proposal for an owner-approved change. Key names only were or will
 | 18 | `HEALTH_TOKEN` unset (deploy log 2026-11-27) | low: the control plane sees up/down but not the running version | generate it, add it to `.env.prod` and the control plane's secret store; takes effect when `django` is recreated (the next deploy) | none extra | remove the key |
 | 19 | No `00-default-deny` template in the repo; the live file exists (2026-11-26) | low | none on the server; repo follow-up §12, C8 | — | — |
 
-Already matching the contract (as recorded 2026-11-26/27): root SSH login off and `00-hardening.conf`; `deploy`
-with key + password SSH (`Match User deploy` last), sudo with password; `ufw limit OpenSSH` + Nginx Full;
-fail2ban `sshd` jail aggressive with `bantime.increment`; nginx catch-all 444 / `ssl_reject_handshake`; certbot
-timer; rate-limit zone `lms_api_v2`; nightly backups 03:00 with 7/3 retention; compose log caps; `client-config.json`
-root:root 644; containers bound to 127.0.0.1.
+Already matching the contract, each with its source. Deploy-log entries are rows of the runbook's deploy log;
+the times in brackets come from the backup folder names (server time, +01:00). None was re-checked for this
+document.
+
+| Item | Source |
+| --- | --- |
+| root SSH login off, `PasswordAuthentication no` in `00-hardening.conf` | deploy log 2026-11-26 `f420211` "Server hardening", item (1) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389`; ≈18:35 UTC); runbook §3.3 (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:126`) |
+| `deploy` with key + password SSH (`Match User deploy` at the end of `sshd_config`); its sudo requires its password | deploy log 2026-11-26 `f420211` (no code change), item (4) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:390`; ≈19:23 UTC); runbook §3.3 (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:128-130`) |
+| `ufw limit OpenSSH` | deploy log 2026-11-26 `f420211` (no code change), item (4) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:390`) |
+| ufw allows Nginx Full (80, 443) and nothing else | handbook §7, checked 2026-11-26 ≈18:09 UTC (`docs/PLATFORM_HANDBOOK.md:436`); not in the deploy log |
+| fail2ban `sshd` jail, `mode = aggressive`, `bantime.increment` | installed: deploy log 2026-11-26 `f420211` "Server hardening", item (2) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389`); mode and increment: deploy log 2026-11-26 `f420211` (no code change), item (4) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:390`) |
+| nginx catch-all 444 / `ssl_reject_handshake` | deploy log 2026-11-26 `7f52ca2` (no code change), item (1) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:388`) |
+| certbot timer enabled | handbook §7, checked 2026-11-26 ≈18:09 UTC (`docs/PLATFORM_HANDBOOK.md:434`); not in the deploy log |
+| rate-limit zone `lms_api_v2` | deploy log 2026-11-27 `3e415c8`, item (5) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:393`) |
+| nightly backups at 03:00, verified dump | deploy log 2026-11-26 `f420211` "Server hardening", item (6) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389`); runbook §3.3 (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:134`) |
+| retention 7 nightly / 3 predeploy | **unverified**: stated in runbook §3.3 (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:134-136`) and the default of `deploy/backup.sh`; no deploy-log entry records it |
+| compose log caps (json-file 10 MB × 5) | deploy log 2026-11-26 `f420211` "Server hardening", item (5) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389`) |
+| `client-config.json` root:root 644 | deploy log 2026-11-27 `77b30ee`, item (2) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:391`) |
+| containers bound to 127.0.0.1 only | **unverified**: true for the compose file at `3e415c8`; the listening sockets were not recorded |
 
 **Suggested order** (each step its own owner-approved window, none done here): read-only inspection of rows
-8, 14–17 (SERVER_INSPECTION_CHECKLIST.md Part B) → off-site backup (12) → swap, time zone (13, 14) → cut
+8, 14–17 (SERVER_INSPECTION_CHECKLIST.md Part B) → off-site backup (12) → swap (14) → cut
 `v1.0.0` → `edtech-ops-setup.sh` with `--app-dir /opt/captain-english` (3–5) → first image deploy (2, 6–8) →
 later, optionally, the path and checkout clean-up (1, 9–11).
 
@@ -453,12 +484,14 @@ Reported, not resolved. Each needs an owner decision or a follow-up task.
 
 | # | Conflict / gap | Where | What this contract does | Decision needed |
 | --- | --- | --- | --- | --- |
-| C1 | Backups: the task's target is `/opt/edtech/<slug>/backups`; Epic E docs and scripts default to `/root/backups` (DEPLOY_SCRIPT.md, EDTECH_OPS.md, MIGRATION_POLICY.md "Rollback", runbook, `edtech-ops-setup.sh`, `backup.sh`, `offsite-restic.sh`) | both are supported by configuration (`--backup-dir`, `BACKUP_DIR`) | new servers: `/opt/edtech/<slug>/backups` via `--backup-dir` and the cron `BACKUP_DIR`; Captain keeps `/root/backups` (§11 row 10) | confirm the target; then update the "default" wording in the Epic E docs or the script defaults |
-| C2 | Media: the task lists `<slug>/media`; the compose file, nginx templates, `deploy.sh` and `backup.sh` use `<APP_DIR>/backend/media` | `docker-compose.prod.yml`, `deploy/nginx/api.conf`, `deploy.sh` step `backup`, `deploy/backup.sh` | `backend/media` (changing it is a compose change, out of scope) | keep `backend/media`, or move it in a major release |
-| C3 | `.env.prod`: the task lists it in `<slug>/`; compose and `deploy.sh` require `backend/.env.prod` | compose `env_file`, `deploy.sh` preflight | `backend/.env.prod` | none unless the path should change |
-| C4 | Image pruning ("keep current and previous") is not implemented anywhere, and `edtech-ops` can run nothing but `deploy.sh` | `deploy.sh`, EDTECH_OPS.md | rule stated, manual procedure given (§6) | add pruning as a final step of `deploy.sh` (one script, no new forced command), or a root cron job |
-| C5 | `deploy.sh` does not install or update `docker-compose.prod.yml`, `deploy/*.sh` or itself; the server has no checkout in the image model | DEPLOY_SCRIPT.md, RELEASES.md (compose change = major) | files come from the release tag, installed by bootstrap or by a human (§4.1) | whether the control plane's bootstrap re-runs for each major release, or `deploy.sh` takes the compose file from the backend image |
-| C6 | `deploy.sh` preflight does not check the Compose version (≥ 2.17 for `--wait-timeout`) or that `PLATFORM_VERSION` is absent from `.env` | `deploy.sh` `step_preflight` | the bootstrap checks both (§1, §5.2) | add both checks to preflight (exit 4) |
-| C7 | The runbook still describes `/opt/captain-english`, `/root/backups` and build-on-server as the procedure; the handbook §3 sends new servers to `DEPLOY.md` | TESTING_AND_DEPLOYMENT_GUIDE.md §3–§5, PLATFORM_HANDBOOK.md §3 | `DEPLOY.md` now points here; the handbook got a one-line pointer; the runbook's Captain-specific text is left as the record of Captain | rewrite runbook §3–§5 per server model after Captain's first image deploy |
-| C8 | The nginx catch-all exists on Captain but not in the repo | `deploy/nginx/` | content given in §8.2 | add `deploy/nginx/00-default-deny.conf` |
+| C1 | Backups: the task's target is `/opt/edtech/<slug>/backups`; Epic E docs and scripts default to `/root/backups` (DEPLOY_SCRIPT.md, EDTECH_OPS.md, MIGRATION_POLICY.md "Rollback", runbook, `edtech-ops-setup.sh`, `backup.sh`, `offsite-restic.sh`) | both are supported by configuration (`--backup-dir`, `BACKUP_DIR`) | new servers: `/opt/edtech/<slug>/backups` via `--backup-dir` and the cron `BACKUP_DIR`; Captain keeps `/root/backups` (§11 row 10) | **decided 2026-12-01: accepted as written** |
+| C2 | Media: the task lists `<slug>/media`; the compose file, nginx templates, `deploy.sh` and `backup.sh` use `<APP_DIR>/backend/media` | `docker-compose.prod.yml`, `deploy/nginx/api.conf`, `deploy.sh` step `backup`, `deploy/backup.sh` | `backend/media` (changing it is a compose change, out of scope) | **decided 2026-12-01: `backend/media`** |
+| C3 | `.env.prod`: the task lists it in `<slug>/`; compose and `deploy.sh` require `backend/.env.prod` | compose `env_file`, `deploy.sh` preflight | `backend/.env.prod` | **decided 2026-12-01: `backend/.env.prod`** |
+| C4 | Image pruning ("keep current and previous") is not implemented anywhere, and `edtech-ops` can run nothing but `deploy.sh` | `deploy.sh`, EDTECH_OPS.md | rule stated, manual procedure given (§6) | open: owner will send it as a separate task |
+| C5 | `deploy.sh` does not install or update `docker-compose.prod.yml`, `deploy/*.sh` or itself; the server has no checkout in the image model | DEPLOY_SCRIPT.md, RELEASES.md (compose change = major) | files come from the release tag, installed by bootstrap or by a human (§4.1) | **deferred 2026-12-01 to the control plane design** |
+| C6 | `deploy.sh` preflight does not check the Compose version (≥ 2.17 for `--wait-timeout`) or that `PLATFORM_VERSION` is absent from `.env` | `deploy.sh` `step_preflight` | the bootstrap checks both (§1, §5.2) | open: owner will send it as a separate task |
+| C7 | The runbook still describes `/opt/captain-english`, `/root/backups` and build-on-server as the procedure; the handbook §3 sends new servers to `DEPLOY.md` | TESTING_AND_DEPLOYMENT_GUIDE.md §3–§5, PLATFORM_HANDBOOK.md §3 | `DEPLOY.md` now points here; the handbook got a one-line pointer; the runbook's Captain-specific text is left as the record of Captain | **decided 2026-12-01: after Captain's first image deploy** |
+| C8 | The nginx catch-all exists on Captain but not in the repo | `deploy/nginx/` | content given in §8.2 | open: owner will send it as a separate task |
 | C9 | `edtech-ops-setup.sh` writes `HEALTH_TIMEOUT=300` and cannot set another value | `edtech-ops-setup.sh` | 300 s is the contract value | none unless a server needs more |
+| C10 | Bootstrap: the control plane design bootstraps with the provider's root password, entered once in its UI, never logged, rotated afterwards. The manual way (SERVER_INSPECTION_CHECKLIST.md Part A + the owner's tmux root shell) turns root SSH off **before** anyone else gets access, and no automation ever sees a password | §2.1, SERVER_INSPECTION_CHECKLIST.md Part A, the control plane design | §2.1 defines the end state both ways must reach; the manual way is "today", the automated one "not built yet" | in the control plane design: who rotates the root password and when, and how root password login is turned off at the end of the automated bootstrap |
+| C11 | Sources conflict: handbook §7 (checked 2026-11-26 ≈18:09 UTC) says root can log in with a password (`permitrootlogin yes`, `passwordauthentication yes`), fail2ban is inactive and there is no nightly backup cron. The deploy log says all three were changed later that day | `docs/PLATFORM_HANDBOOK.md:440-441` and `:426` vs `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389-390` | **handbook §7 is stale since the deploy-log entry 2026-11-26 `f420211` "Server hardening"** (backup `hardening-20261126-193509`, ≈18:35 UTC, after the §7 check). This contract follows the deploy log; neither was re-checked on the server | update handbook §7, or re-check read-only when the root shell is next open |
