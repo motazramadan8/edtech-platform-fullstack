@@ -75,7 +75,7 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `CLIENT_CONFIG_PATH` | `''` (no file = registry defaults) | set by `docker-compose.prod.yml` | `settings.py` → `core/client_config.py` | runtime config file: feature flags + non-secret settings, validated at startup. Replaces the old `FEATURE_*` keys, which are now a startup error. See `docs/FEATURE_FLAGS.md`. | V |
 | `LOG_LEVEL` | `INFO` | optional | `settings.py:277` | | V |
 | `SENTRY_DSN` | `''` | optional | `settings.py:295-301` | `sentry-sdk` is **not** in `requirements-prod.txt`, so setting it does nothing (ImportError swallowed). | V |
-| `APP_VERSION` | `unknown` | optional | `settings.py` (Health endpoint) | Shown only in the detailed `/api/health/`; set by the deploy (Epic E). | V |
+| `APP_VERSION` | `unknown` | optional | `settings.py` (Health endpoint) | Shown only in the detailed `/api/health/`. Release images bake the version into `/app/RELEASE_VERSION`, which wins over this variable (docs/RELEASES.md); the variable only matters for non-release builds. | V |
 | `HEALTH_TOKEN` | `''` | optional, secret | `settings.py` (Health endpoint) | ≥ 32 chars or startup error. Header `X-Health-Token` → detailed `/api/health/`. | V |
 | `DB_CONNECT_TIMEOUT` | `5` | optional | `settings.py` (`DATABASES` OPTIONS, PostgreSQL only) | Seconds before an unreachable DB fails (health check and requests). | V |
 | `LOCAL_NATIONALITY_NAME` | `'مصرية'` via `getattr` | not an env var | `settings_app/models.py:22`, migrations 0002/0003 | Not defined in settings.py; would need a code change to set. | V |
