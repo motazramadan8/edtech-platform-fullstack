@@ -1,8 +1,14 @@
 # Throwaway "client server" for scripts/server tests: Ubuntu 24.04 with its own Docker daemon, sshd, sudo and
 # syslog, like the real servers. Never used outside the test harness (run.sh).
 FROM ubuntu:24.04
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      docker.io docker-compose-v2 openssh-server openssh-client sudo rsyslog util-linux procps ca-certificates curl \
+# Package install retried (mirror hiccups made CI fail with apt exit 100): up to 3 attempts, 15 s apart.
+RUN for i in 1 2 3; do \
+      apt-get update -o Acquire::Retries=3 \
+      && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o Acquire::Retries=3 \
+         docker.io docker-compose-v2 openssh-server openssh-client sudo rsyslog util-linux procps ca-certificates curl \
+      && break; \
+      [ "$i" -lt 3 ] || exit 1; echo "apt attempt $i failed; retrying in 15 s" >&2; sleep 15; \
+    done \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /run/sshd \
  # Like the live server: humans log in as "deploy" (password allowed for that user only, Match block LAST).

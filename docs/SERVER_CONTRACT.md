@@ -34,7 +34,7 @@ document disagree, the Epic E document describes what the code does today, and �
 | --- | --- | --- |
 | OS | **Ubuntu 24.04 LTS, x86_64** (MUST). | the throwaway-server tests run on 24.04 (`scripts/server/tests/Dockerfile.server`); images are `linux/amd64` only (RELEASES.md), so ARM VPSes cannot run them |
 | Docker Engine | MUST be running and enabled at boot (`systemctl is-enabled docker`). Source: Ubuntu's `docker.io` package (what the test suite uses) or Docker's own apt repository. | `deploy.sh` preflight: `docker info` |
-| Docker Compose | **Compose v2 plugin, version ≥ 2.17.0** (MUST): `deploy.sh` runs `up -d --wait --wait-timeout` (step `dependencies`), and `--wait-timeout` first shipped in Compose 2.17.0. Tested: Ubuntu 24.04's `docker-compose-v2` package. The standalone `docker-compose` v1 is not supported. | `docker compose version`. **Note:** `deploy.sh` preflight checks only that `docker compose` exists, not its version. A too-old Compose fails at step 5 with exit 12, not at preflight with exit 4 (§12, C6) |
+| Docker Compose | **Compose v2 plugin, version ≥ 2.17.0** (MUST): `deploy.sh` runs `up -d --wait --wait-timeout` (step `dependencies`), and `--wait-timeout` first shipped in Compose 2.17.0. Tested: Ubuntu 24.04's `docker-compose-v2` package. The standalone `docker-compose` v1 is not supported. | `docker compose version`. `deploy.sh` preflight refuses an older Compose with exit 4 before anything changes (§12, C6 closed) |
 | Required packages | `docker.io` (or `docker-ce`), `docker-compose-v2` (or `docker-compose-plugin`), `nginx`, `certbot`, `python3-certbot-nginx`, `ufw`, `fail2ban`, `unattended-upgrades`, `restic`, `openssh-server`, `sudo`, `util-linux` (`flock`), `rsyslog` (or another syslog for `logger`), `curl`, `ca-certificates`, `tar`, `gzip`, `coreutils` | `edtech-ops-setup.sh` refuses to run without `sshd sudo visudo ssh-keygen flock docker logger` |
 | Not required | `git`. With release images, the server needs no repository checkout (§4). No language runtimes (Python/Node) on the host. | — |
 | Swap | SHOULD be a 2–4 GB swap file (`/swapfile`, in `/etc/fstab`), `vm.swappiness=10`. | a 4-way gunicorn + Celery + Postgres stack with no swap gets OOM-killed under a spike instead of slowing down |
@@ -237,7 +237,7 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `DB_PASSWORD` | Postgres password | 32+ random chars, no `$` | **yes** | MUST; never changed on an existing volume |
 | `PUBLIC_API_URL` | API origin; deploy.sh refuses images whose `io.edtech.api-origin` label differs | `https://api.example.com` | no | SHOULD (MUST for the label check to run) |
 | `CLIENT_CONFIG_FILE` | path of `client-config.json` | `./client-config.json` | no | optional (that default) |
-| `PLATFORM_VERSION` | set by `deploy.sh` per run | — | — | **MUST NOT be in `.env`**: a stale value would be used by every hand-run compose command |
+| `PLATFORM_VERSION` | set by `deploy.sh` per run | — | — | **MUST NOT be in `.env`**: a stale value would be used by every hand-run compose command. `deploy.sh` preflight refuses to run (exit 4) when `.env` has a `PLATFORM_VERSION` line |
 
 ### 5.3 HSTS rollout (`SECURE_HSTS_SECONDS`)
 
@@ -282,19 +282,12 @@ and the one before in `.deploy/previous_version`.
 **Pruning: keep the current and the previous release.** For each of the three repositories, only the images
 tagged `current_version` and `previous_version` stay; older `edtech-*` tags and dangling layers are removed;
 `postgres` and `redis` images are never removed. The previous release MUST stay because it is the automatic
-rollback target. **Nothing implements this today** (§12, C4): `deploy.sh` never prunes and `edtech-ops` can run
-nothing else. Until it is implemented, a human runs it in the root shell after a successful deploy:
-
-```bash
-cd /opt/edtech/<slug>; R=$(grep '^REGISTRY_HOST=' .env | cut -d= -f2-); S=$(grep '^CLIENT_SLUG=' .env | cut -d= -f2-)
-keep="$(cat .deploy/current_version) $(cat .deploy/previous_version 2>/dev/null)"
-for repo in "$R/edtech-backend" "$R/edtech-frontend-$S" "$R/edtech-dashboard-$S"; do
-  docker image ls "$repo" --format '{{.Tag}}' | while read -r t; do
-    case " $keep " in *" $t "*) ;; *) echo "remove $repo:$t" ;; esac      # review this list first
-  done
-done
-# then the same loop with `docker image rm "$repo:$t"` instead of echo, and: docker image prune -f
-```
+rollback target. **`deploy.sh` does this as its last step after every healthy deploy** (step `prune`, docs/DEPLOY_SCRIPT.md;
+§12, C4 closed): for each of the three repositories it removes every tag other than `current_version` and
+`previous_version` with `docker image rm`. It never runs a global `docker image prune`, so `postgres`, `redis` and
+any other image are never touched. A prune failure is a `warning` in the JSON output: it never fails the deploy,
+changes the exit code or rolls back. Layers left without a tag (dangling) are reclaimed by a later
+`docker image prune -f` in a human's maintenance window, if wanted.
 
 ## 7. Deploying
 
@@ -471,7 +464,7 @@ each row is a proposal for an owner-approved change. Key names only were or will
 | 12 | Off-site copy: restic 0.16.4 installed, **not configured** (2026-11-26), no `OFFSITE_CMD` | **high**: every copy is on the same disk; losing the VPS loses all data | owner chooses the target and creates credentials and the password (off-server copy); `/etc/restic/restic.env` 0600, `restic init`, add `OFFSITE_CMD` to the cron file; run once by hand; then the restore drill (§9.4) | none | remove `OFFSITE_CMD` |
 | 13 | Time zone `Europe/Berlin` (runbook §3.3) vs `Africa/Cairo` for new servers | low: the nightly backup runs at 04:00 Cairo time in winter, 1 h off | **decided 2026-12-01: Captain keeps `Europe/Berlin`**; `Africa/Cairo` applies to new servers only. Not migrated | none | — |
 | 14 | Swap: none at discovery (SERVER_INSPECTION_CHECKLIST.md B2 note; **unverified** now) | medium: OOM kills under a spike | `fallocate -l 4G /swapfile`, `chmod 600`, `mkswap`, `swapon`, `/etc/fstab`, `vm.swappiness=10` | none | `swapoff`, remove the fstab line and file |
-| 15 | Docker / Compose version and install source: **unverified** (DEPLOY.md installed with `get.docker.com`) | high if Compose < 2.17: `deploy.sh` fails at step 5 (exit 12) | read `docker compose version`; upgrade only in a planned window | an engine upgrade restarts all containers (~30 s) | the provider snapshot, or apt downgrade |
+| 15 | Docker / Compose version and install source: **unverified** (DEPLOY.md installed with `get.docker.com`) | high if Compose < 2.17: `deploy.sh` refuses at preflight (exit 4), nothing changed | read `docker compose version`; upgrade only in a planned window | an engine upgrade restarts all containers (~30 s) | the provider snapshot, or apt downgrade |
 | 16 | Unattended upgrades: active (2026-11-26); Docker blacklist and `Automatic-Reboot`: **unverified** | medium: an unplanned daemon restart = ~30 s outage | read `/etc/apt/apt.conf.d/50unattended-upgrades`; add the blacklist | none | revert the file |
 | 17 | Mode/owner of `.env` and `backend/.env.prod`: **unverified** (only `client-config.json` root:root 644 is recorded, 2026-11-27) | medium if world-readable: DB password and `SECRET_KEY` readable by `deploy` without sudo | `stat -c '%a %U:%G'`; `chown root:root`, `chmod 600` | none | `chmod` back |
 | 18 | `HEALTH_TOKEN` unset (deploy log 2026-11-27) | low: the control plane sees up/down but not the running version | generate it, add it to `.env.prod` and the control plane's secret store; takes effect when `django` is recreated (the next deploy) | none extra | remove the key |
@@ -511,9 +504,9 @@ Reported, not resolved. Each needs an owner decision or a follow-up task.
 | C1 | Backups: the task's target is `/opt/edtech/<slug>/backups`; Epic E docs and scripts default to `/root/backups` (DEPLOY_SCRIPT.md, EDTECH_OPS.md, MIGRATION_POLICY.md "Rollback", runbook, `edtech-ops-setup.sh`, `backup.sh`, `offsite-restic.sh`) | both are supported by configuration (`--backup-dir`, `BACKUP_DIR`) | new servers: `/opt/edtech/<slug>/backups` via `--backup-dir` and the cron `BACKUP_DIR`; Captain keeps `/root/backups` (§11 row 10) | **decided 2026-12-01: accepted as written**; docs follow-up completed 2026-12-01 (G7) |
 | C2 | Media: the task lists `<slug>/media`; the compose file, nginx templates, `deploy.sh` and `backup.sh` use `<APP_DIR>/backend/media` | `docker-compose.prod.yml`, `deploy/nginx/api.conf`, `deploy.sh` step `backup`, `deploy/backup.sh` | `backend/media` (changing it is a compose change, out of scope) | **decided 2026-12-01: `backend/media`** |
 | C3 | `.env.prod`: the task lists it in `<slug>/`; compose and `deploy.sh` require `backend/.env.prod` | compose `env_file`, `deploy.sh` preflight | `backend/.env.prod` | **decided 2026-12-01: `backend/.env.prod`** |
-| C4 | Image pruning ("keep current and previous") is not implemented anywhere, and `edtech-ops` can run nothing but `deploy.sh` | `deploy.sh`, EDTECH_OPS.md | rule stated, manual procedure given (§6) | open: owner will send it as a separate task |
+| C4 | Image pruning ("keep current and previous") is not implemented anywhere, and `edtech-ops` can run nothing but `deploy.sh` | `deploy.sh`, EDTECH_OPS.md | rule stated (§6) | **closed 2026-12-01 (G8):** `deploy.sh` step `prune`, last and never fatal; tested in the throwaway-server suite |
 | C5 | `deploy.sh` does not install or update `docker-compose.prod.yml`, `deploy/*.sh` or itself; the server has no checkout in the image model | DEPLOY_SCRIPT.md, RELEASES.md (compose change = major) | files come from the release tag, installed by bootstrap or by a human (§4.1) | **deferred 2026-12-01 to the control plane design** |
-| C6 | `deploy.sh` preflight does not check the Compose version (≥ 2.17 for `--wait-timeout`) or that `PLATFORM_VERSION` is absent from `.env` | `deploy.sh` `step_preflight` | the bootstrap checks both (§1, §5.2) | open: owner will send it as a separate task |
+| C6 | `deploy.sh` preflight does not check the Compose version (≥ 2.17 for `--wait-timeout`) or that `PLATFORM_VERSION` is absent from `.env` | `deploy.sh` `step_preflight` | the bootstrap checks both (§1, §5.2) | **closed 2026-12-01 (G8):** `deploy.sh` preflight checks both (exit 4); tested in the throwaway-server suite |
 | C7 | The runbook still describes `/opt/captain-english`, `/root/backups` and build-on-server as the procedure; the handbook §3 sends new servers to `DEPLOY.md` | TESTING_AND_DEPLOYMENT_GUIDE.md §3–§5, PLATFORM_HANDBOOK.md §3 | `DEPLOY.md` now points here; the handbook got a one-line pointer; the runbook's Captain-specific text is left as the record of Captain | **decided 2026-12-01: after Captain's first image deploy** |
 | C8 | The nginx catch-all exists on Captain but not in the repo | `deploy/nginx/` | content given in §8.2 | open: owner will send it as a separate task |
 | C9 | `edtech-ops-setup.sh` writes `HEALTH_TIMEOUT=300` and cannot set another value | `edtech-ops-setup.sh` | 300 s is the contract value | none unless a server needs more |

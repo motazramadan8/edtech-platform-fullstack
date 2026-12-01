@@ -14,19 +14,24 @@
 # Output: one JSON line per step on stdout: {"step","status","start","end","duration_ms","exit_code","output"},
 #         then {"step":"result",...}. The same lines are appended to $APP_DIR/.deploy/deploy-log.jsonl.
 # Exit:   0 deployed / already at that version / dry-run ok   2 bad arguments   3 another deploy is running
-#         4 preflight failed   10 backup failed   11 images unavailable or wrong
+#         4 preflight failed (incl. Docker Compose < 2.17.0, PLATFORM_VERSION set in .env)
+#         10 backup failed   11 images unavailable or wrong
 #         12 pre-switch check failed (database/Redis not healthy, check --deploy, or the gate itself errored)
 #         13 migration gate: a pending migration would break the previous release (nothing switched)
 #         14 migrate failed (nothing switched)
 #         20 failed after the switch, rolled back to the previous version, which is healthy
 #         21 failed after the switch and the rollback failed or there is no previous version: a human decides
 # Never restores a database automatically. Safe to re-run: a version already running and healthy is a no-op.
+# After a healthy deploy, the last step removes old image tags of this server's three repositories (backend, this
+# client's frontend and dashboard), keeping the current and the previous version; never other images (postgres,
+# redis). A prune failure is a warning in the JSON output and never changes the exit code or rolls back.
 set -uo pipefail
 umask 077
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly VERSION_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 readonly CONF=${EDTECH_DEPLOY_CONF:-/etc/edtech/deploy.conf}   # sudo's env_reset drops this; tests set it
+readonly COMPOSE_MIN=2.17.0   # `up --wait --wait-timeout` (docs/SERVER_CONTRACT.md §1)
 OUT_MAX=1500
 
 # ── arguments ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -158,6 +163,14 @@ step_preflight() {
   local cc; cc=$(conf_get "$APP_DIR/.env" CLIENT_CONFIG_FILE); cc=${cc:-./client-config.json}
   [ -f "$APP_DIR/${cc#./}" ] || [ -f "$cc" ] || { echo "missing client config file ($cc)"; return 4; }
   command -v docker > /dev/null && docker compose version > /dev/null 2>&1 || { echo "docker compose not available"; return 4; }
+  local cv; cv=$(docker compose version --short 2>/dev/null); cv=${cv#v}; cv=${cv%%[-+]*}
+  [[ $cv =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "cannot read the Docker Compose version ('$cv')"; return 4; }
+  [ "$(printf '%s\n%s\n' "$COMPOSE_MIN" "$cv" | sort -V | head -n 1)" = "$COMPOSE_MIN" ] \
+    || { echo "Docker Compose $cv is older than $COMPOSE_MIN (needed for up --wait-timeout)"; return 4; }
+  if grep -Eq '^[[:space:]]*(export[[:space:]]+)?PLATFORM_VERSION[[:space:]]*=' "$APP_DIR/.env"; then
+    echo "PLATFORM_VERSION is set in $APP_DIR/.env: remove it (deploy.sh sets it per run; docs/SERVER_CONTRACT.md §5.2)"
+    return 4
+  fi
   docker info > /dev/null 2>&1 || { echo "docker daemon not reachable"; return 4; }
   compose_v "$TARGET" config --quiet || { echo "compose config invalid for $TARGET"; return 4; }
   CURRENT=$(read_state current_version)
@@ -313,6 +326,25 @@ wait_healthy() {  # wait_healthy <version> : every container running/healthy, on
 VERIFY_VERSION=""
 step_verify() { wait_healthy "$VERIFY_VERSION"; }
 
+# Last step, after a healthy deploy only. Keeps the current and the previous version of this server's three
+# repositories and removes their other tags, one by one. Never a global prune: other images (postgres, redis, ...)
+# are never listed, so never touched. Its failure is reported, never fatal.
+step_prune() {
+  local keep_prev repo tag removed=0 failed=0
+  keep_prev=$(read_state previous_version)
+  for repo in "$REGISTRY_HOST/edtech-backend" "$REGISTRY_HOST/edtech-frontend-$CLIENT_SLUG" "$REGISTRY_HOST/edtech-dashboard-$CLIENT_SLUG"; do
+    local tags
+    tags=$(docker image ls --format '{{.Tag}}' "$repo") || { echo "cannot list $repo"; failed=1; continue; }
+    for tag in $tags; do
+      [ "$tag" = "$TARGET" ] || [ "$tag" = "$keep_prev" ] || [ "$tag" = "<none>" ] && continue
+      if docker image rm "$repo:$tag" > /dev/null 2>&1; then echo "removed $repo:$tag"; removed=$((removed + 1))
+      else echo "could not remove $repo:$tag"; failed=1; fi
+    done
+  done
+  echo "kept $TARGET${keep_prev:+ and $keep_prev}; removed $removed tag(s)"
+  return $failed
+}
+
 record_state() {
   mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
   if [ -n "$CURRENT" ] && [ "$CURRENT" != "$TARGET" ]; then printf '%s\n' "$CURRENT" > "$STATE_DIR/previous_version"; fi
@@ -347,6 +379,7 @@ if [ $DRY_RUN -eq 1 ]; then
   planned switch "docker compose up -d with PLATFORM_VERSION=$TARGET"
   planned verify "every container healthy, detailed /api/health/ reports $TARGET (timeout ${HEALTH_TIMEOUT}s)"
   planned rollback "on failure after the switch: up -d ${CURRENT:-<no previous version: human decides>}; never a DB restore"
+  planned prune "after a healthy deploy: remove old tags of the 3 repositories, keep $TARGET${CURRENT:+ and $CURRENT}; never fatal"
   finish dry-run 0 "nothing changed"
 fi
 
@@ -372,6 +405,11 @@ SWITCH_VERSION=$TARGET; VERIFY_VERSION=$TARGET
 if run_step switch step_switch && run_step verify step_verify; then
   record_state
   printf '{"at":"%s","from":"%s","to":"%s","result":"deployed","backup":"%s"}\n' "$(now_iso)" "${PREVIOUS:-none}" "$TARGET" "$BACKUP_PATH" >> "$STATE_DIR/history.jsonl"
+  # Image prune: last, and never fatal. Its own step line says "warning" when it fails; the exit code stays 0.
+  prune_start=$(now_iso); prune_ms=$(now_ms)
+  prune_out=$(step_prune 2>&1); prune_rc=$?
+  step_line prune "$([ $prune_rc -eq 0 ] && echo ok || echo warning)" "$prune_start" "$(now_iso)" $(( $(now_ms) - prune_ms )) "$prune_rc" "$prune_out"
+  if [ $prune_rc -ne 0 ]; then finish deployed 0 "deployed $TARGET (backup $BACKUP_PATH); warning: image prune failed, see step prune"; fi
   finish deployed 0 "deployed $TARGET (backup $BACKUP_PATH)"
 fi
 
