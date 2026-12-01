@@ -203,8 +203,15 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = config('SECURE_SSL_REDIRECT', default=not TESTING, cast=bool)
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
-    SECURE_HSTS_SECONDS = config('SECURE_HSTS_SECONDS', default=0, cast=int)  # enable after HTTPS verified
+    # HSTS (docs/SERVER_CONTRACT.md §5.1): off by default (0). Rollout per server: 3600 once HTTPS is verified,
+    # then 31536000 a week later. Preload is never enabled: it is not reversible on our side.
+    SECURE_HSTS_SECONDS = config('SECURE_HSTS_SECONDS', default=0, cast=int)
+    if SECURE_HSTS_SECONDS < 0:
+        raise ImproperlyConfigured('SECURE_HSTS_SECONDS must be 0 (off) or a positive number of seconds.')
     SECURE_HSTS_INCLUDE_SUBDOMAINS = config('SECURE_HSTS_INCLUDE_SUBDOMAINS', default=False, cast=bool)
+    SECURE_HSTS_PRELOAD = False  # deliberately not read from the environment
+    # check --deploy would warn (W021) that preload is off once HSTS is on; it is off on purpose.
+    SILENCED_SYSTEM_CHECKS = ['security.W021']
     SECURE_CONTENT_TYPE_NOSNIFF = True
     SECURE_REFERRER_POLICY = 'same-origin'
     X_FRAME_OPTIONS = 'DENY'

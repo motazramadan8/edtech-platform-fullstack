@@ -433,7 +433,7 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | **Nginx** | catch-all شغال (§1.10) | ✅ |
 | **Firewall** | `ufw` active: OpenSSH و Nginx Full بس | ✅ |
 | **Secrets: SECRET_KEY** | اتغير النهارده، 64 حرف (§1.11) | ✅ |
-| **Secrets: HSTS** | `SECURE_HSTS_SECONDS` لسه `0` عن قصد؛ `check --deploy` بيطلع W004 بس (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:78`) | ⚠️ |
+| **Secrets: HSTS** | `SECURE_HSTS_SECONDS` لسه `0` عن قصد؛ `check --deploy` بيطلع W004 بس. التفعيل على خطوتين: `3600` وبعد أسبوع `31536000`، ومفيش preload أبداً (`docs/SERVER_CONTRACT.md` §5.3) | ⚠️ |
 | **Access: SSH key** | فيه 2 keys في `authorized_keys` | ✅ |
 | **Access: password** | `sshd -T` بيقول `permitrootlogin yes` و `passwordauthentication yes`، يعني **root يقدر يدخل بالباسورد**. ده عكس الـ runbook (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:116`) | ⚠️ لازم يتقفل |
 | **Access: brute force** | `fail2ban` inactive | ⚠️ |

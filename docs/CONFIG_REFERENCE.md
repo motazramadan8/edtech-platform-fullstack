@@ -50,8 +50,9 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `CORS_ALLOWED_ORIGINS` | `''` | **Yes** (SPAs fail without it when `DEBUG=False`) | `settings.py:178-179` | | V |
 | `CSRF_TRUSTED_ORIGINS` | `''` | **Yes** for `/admin` | `settings.py:180` | | V |
 | `SECURE_SSL_REDIRECT` | `True` (False under tests) | optional | `settings.py:186` | only when `DEBUG=False` | V |
-| `SECURE_HSTS_SECONDS` | `0` | recommended | `settings.py:189` | | V |
-| `SECURE_HSTS_INCLUDE_SUBDOMAINS` | `False` | optional | `settings.py:190` | | V |
+| `SECURE_HSTS_SECONDS` | `0` (off) | recommended, in steps: `3600`, then `31536000` a week later (SERVER_CONTRACT §5.3) | `settings.py` (HTTPS hardening) | `DEBUG=False` only; negative or non-numeric stops startup | V |
+| `SECURE_HSTS_INCLUDE_SUBDOMAINS` | `False` | optional | `settings.py` (HTTPS hardening) | | V |
+| `SECURE_HSTS_PRELOAD` | — | **not read** | `settings.py` hard-codes `False` | preload is never enabled | V |
 | `NUM_PROXIES` | `1` (`0` if DEBUG) | set per topology | `settings.py:196-197` | Must change if a CDN/ALB is added (AWS). | V |
 | `UPLOAD_MAX_IMAGE_MB` / `UPLOAD_MAX_DOCUMENT_MB` / `UPLOAD_MAX_VIDEO_MB` | `8` / `50` / `2048` | optional | `settings.py:202-206` | Keep Nginx `client_max_body_size` in sync (`deploy/nginx/api.conf:8`). | V |
 | `MEDIA_BACKEND` | `local` | optional | `settings.py:210` | `local` or `s3`. | V |

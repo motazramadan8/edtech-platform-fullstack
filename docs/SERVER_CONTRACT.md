@@ -201,8 +201,10 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `CORS_ALLOWED_ORIGINS` | SPA origins | `https://example.com,https://www.example.com,https://dashboard.example.com` | no | MUST |
 | `CSRF_TRUSTED_ORIGINS` | `/admin` and dashboard forms | `https://api.example.com,https://dashboard.example.com` | no | MUST |
 | `NUM_PROXIES` | proxies in front of Django (host nginx) | `1` | no | MUST |
-| `SECURE_HSTS_SECONDS` | HSTS, raised after HTTPS is verified | `0`, then `3600`, then `31536000` | no | SHOULD |
-| `SECURE_HSTS_INCLUDE_SUBDOMAINS`, `SECURE_SSL_REDIRECT` | HSTS scope, redirect | `True` / `False` | no | optional |
+| `SECURE_HSTS_SECONDS` | HSTS `max-age` on API responses. Default `0` = off; a negative or non-numeric value stops Django. Raised in steps (§5.3) | `0`, then `3600`, then `31536000` | no | SHOULD (follow §5.3) |
+| `SECURE_HSTS_INCLUDE_SUBDOMAINS` | adds `includeSubDomains` (covers subdomains of the API host only) | `False` (default) | no | optional |
+| `SECURE_SSL_REDIRECT` | HTTP → HTTPS redirect in Django | `True` (default with `DEBUG=False`) | no | optional |
+| ~~`SECURE_HSTS_PRELOAD`~~ | **not read**: preload is hard-coded off (`backend/project/settings.py`) | — | — | MUST NOT be relied on |
 | `CLIENT_SLUG` | not needed: compose passes `.env`'s `CLIENT_SLUG` to Django as `DEPLOY_CLIENT_SLUG`. If set here it MUST be the same value, or Django refuses to start (`backend/project/settings.py`) | omit, or `<slug>` | no | optional |
 | `CLIENT_BRAND_NAME`, `CLIENT_LEGAL_NAME`, `CLIENT_CURRENCY`, `CLIENT_PHONE_COUNTRY`, `CLIENT_SUPPORT_EMAIL` | fallbacks; `client-config.json` `settings` wins | `Brand`, `EGP`, `EG` | no | optional |
 | `PAYMENT_INSTAPAY`, `PAYMENT_WALLET`, `PAYMENT_INSTRUCTIONS` | fallbacks; `client-config.json` `settings.payment` wins | text | no | optional |
@@ -236,6 +238,27 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `PUBLIC_API_URL` | API origin; deploy.sh refuses images whose `io.edtech.api-origin` label differs | `https://api.example.com` | no | SHOULD (MUST for the label check to run) |
 | `CLIENT_CONFIG_FILE` | path of `client-config.json` | `./client-config.json` | no | optional (that default) |
 | `PLATFORM_VERSION` | set by `deploy.sh` per run | — | — | **MUST NOT be in `.env`**: a stale value would be used by every hand-run compose command |
+
+### 5.3 HSTS rollout (`SECURE_HSTS_SECONDS`)
+
+HSTS makes browsers refuse plain HTTP to the API host for `max-age` seconds after they see the header. A wrong value
+cannot be taken back from browsers that already saw it until it expires, so it is raised in two steps, per server:
+
+1. **Before:** `SECURE_HSTS_SECONDS=0` (the default; no header). HTTPS works for the API host, the certificate renews
+   (`certbot renew --dry-run`), and every API URL the apps use is `https://`.
+2. **Step 1:** `SECURE_HSTS_SECONDS=3600` in `backend/.env.prod`, then restart `django` (deploy, or
+   `docker compose up -d django`). Check: `curl -sI https://api.<domain>/api/health/ | grep -i strict-transport`
+   shows `max-age=3600`. If anything breaks, set `0` again: browsers forget within an hour.
+3. **Step 2, one week later** with no HTTPS problems: `SECURE_HSTS_SECONDS=31536000` (one year), restart, check again.
+   Undoing this now takes up to a year for browsers that saw it.
+
+**Preload is never enabled.** `SECURE_HSTS_PRELOAD` is hard-coded `False` in `backend/project/settings.py` and is not
+read from the environment; do not submit any domain to the browser preload list. `SECURE_HSTS_INCLUDE_SUBDOMAINS` stays
+`False` unless every subdomain of the API host is HTTPS-only. With HSTS on, `check --deploy` still warns `W005`
+(includeSubDomains off): expected. `W021` (preload off) is silenced on purpose.
+
+Scope: Django sends the header on API responses only. The student site and dashboard hosts are served by nginx and
+send no HSTS header (gap C12).
 
 ## 6. Images
 
@@ -496,3 +519,4 @@ Reported, not resolved. Each needs an owner decision or a follow-up task.
 | C9 | `edtech-ops-setup.sh` writes `HEALTH_TIMEOUT=300` and cannot set another value | `edtech-ops-setup.sh` | 300 s is the contract value | none unless a server needs more |
 | C10 | Bootstrap: the control plane design bootstraps with the provider's root password, entered once in its UI, never logged, rotated afterwards. The manual way (SERVER_INSPECTION_CHECKLIST.md Part A + the owner's tmux root shell) turns root SSH off **before** anyone else gets access, and no automation ever sees a password | §2.1, SERVER_INSPECTION_CHECKLIST.md Part A, the control plane design | §2.1 defines the end state both ways must reach; the manual way is "today", the automated one "not built yet" | in the control plane design: who rotates the root password and when, and how root password login is turned off at the end of the automated bootstrap |
 | C11 | Sources conflict: handbook §7 (checked 2026-11-26 ≈18:09 UTC) says root can log in with a password (`permitrootlogin yes`, `passwordauthentication yes`), fail2ban is inactive and there is no nightly backup cron. The deploy log says all three were changed later that day | `docs/PLATFORM_HANDBOOK.md:440-441` and `:426` vs `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389-390` | **handbook §7 is stale since the deploy-log entry 2026-11-26 `f420211` "Server hardening"** (backup `hardening-20261126-193509`, ≈18:35 UTC, after the §7 check). This contract follows the deploy log; neither was re-checked on the server | update handbook §7, or re-check read-only when the root shell is next open |
+| C12 | HSTS covers the API host only: the student site and dashboard hosts (nginx, `deploy/nginx/frontend.conf`, `dashboard.conf`) send no `Strict-Transport-Security` header | `deploy/nginx/` | §5.3 rolls out HSTS for the API through `SECURE_HSTS_SECONDS`; the site hosts are not covered | open: an nginx `add_header Strict-Transport-Security` with the same two-step rollout, if wanted |
