@@ -296,6 +296,40 @@ sx "rm -f /tmp/fake-rm-fail"
 expect "after the prune failure: v1.0.1 serving and recorded" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.1\"' && [ \"\$(cat .deploy/current_version)\" = v1.0.1 ]"
 sx "docker image rm $REG/edtech-backend:v0.9.9 > /dev/null; rm -f /usr/local/bin/docker"
 
+say "deploy/backup.sh on an image-based server: PLATFORM_VERSION from .deploy/current_version"
+sx "mkdir -p $APP/deploy"
+docker cp "$ROOT/deploy/backup.sh" "$SRV:$APP/deploy/backup.sh"
+expect "nightly backup: exit 0 ('backup ok')" sx "BACKUP_DIR=/root/nightly-image $APP/deploy/backup.sh > /tmp/nb-image.log 2>&1 && grep -q 'backup ok' /tmp/nb-image.log"
+expect "its dump restores as a list (pg_restore --list, table data present) and media.tgz holds the media file" sx "d=\$(ls -d /root/nightly-image/nightly-* | tail -n 1) && cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump | grep -q 'TABLE DATA' && tar -tzf \$d/media.tgz | grep -qx 'media/lectures/a.txt'"
+
+say "deploy/backup.sh with a broken state file: loud failure, no backup"
+sx "cp -a $APP/.deploy/current_version /tmp/current_version.bak"
+for bad in "<empty>" "v1.0" "not-a-version" "<missing>"; do
+  case $bad in
+    "<empty>") sx ": > $APP/.deploy/current_version" ;;
+    "<missing>") sx "rm -f $APP/.deploy/current_version" ;;
+    *) sx "printf '%s\n' '$bad' > $APP/.deploy/current_version" ;;
+  esac
+  out=$(sx "BACKUP_DIR=/root/nightly-broken $APP/deploy/backup.sh 2>&1"); rc=$?
+  sx "cp -a /tmp/current_version.bak $APP/.deploy/current_version"
+  if [ "$rc" -ne 0 ] && grep -q '^backup.sh: .*current_version' <<< "$out"; then pass "state file $bad: exit $rc with an error ($out)"
+  else fail "state file $bad: rc=$rc ($out)"; fi
+done
+expect "the failed runs wrote nothing (no backup directory)" sx "[ ! -e /root/nightly-broken ]"
+expect "state file restored" sx "[ \"\$(cat $APP/.deploy/current_version)\" = v1.0.1 ]"
+
+say "deploy/backup.sh on a build-based server (no .deploy/): unchanged"
+printf '%s\n' 'services:' '  pgdb:' '    image: postgres:17.2' '    environment:' '      POSTGRES_DB: ${DB_NAME}' \
+  '      POSTGRES_USER: ${DB_USER}' '      POSTGRES_PASSWORD: ${DB_PASSWORD}' '    healthcheck:' \
+  '      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]' '      interval: 2s' '      retries: 30' > "$WORK/build-compose.yml"
+sx "mkdir -p /opt/buildapp/deploy /opt/buildapp/backend/media/x && echo build-media > /opt/buildapp/backend/media/x/b.txt && printf '%s\n' DB_NAME=lms2 DB_USER=lms2 DB_PASSWORD=test-only-build-pw > /opt/buildapp/.env && cp $APP/deploy/backup.sh /opt/buildapp/deploy/backup.sh"
+docker cp "$WORK/build-compose.yml" "$SRV:/opt/buildapp/docker-compose.prod.yml"
+sx "cd /opt/buildapp && docker compose -f docker-compose.prod.yml up -d --wait pgdb" >> "$LOG" 2>&1
+expect "build-based layout: no .deploy/, compose file without PLATFORM_VERSION" sx "[ ! -e /opt/buildapp/.deploy ] && ! grep -q PLATFORM_VERSION /opt/buildapp/docker-compose.prod.yml"
+expect "nightly backup: exit 0 ('backup ok')" sx "BACKUP_DIR=/root/nightly-build /opt/buildapp/deploy/backup.sh > /tmp/nb-build.log 2>&1 && grep -q 'backup ok' /tmp/nb-build.log"
+expect "its dump restores as a list and media.tgz holds the media file" sx "d=\$(ls -d /root/nightly-build/nightly-* | tail -n 1) && cd /opt/buildapp && docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump > /dev/null && tar -tzf \$d/media.tgz | grep -qx 'media/x/b.txt'"
+sx "cd /opt/buildapp && docker compose -f docker-compose.prod.yml down -v" >> "$LOG" 2>&1
+
 say "lock: a second deploy while one runs"
 docker exec -d "$SRV" flock "$APP/.deploy/deploy.lock" sleep 20; sleep 1
 rc=$(deploy_rc locked "deploy v1.0.1")
