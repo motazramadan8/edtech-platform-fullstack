@@ -147,6 +147,8 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npx tsc -p tsconfig.app.json --noEmit
+      - name: Type-check against every client folder (tsconfig maps @client to one client only)
+        run: bash ../scripts/check-client-types.sh "${{ matrix.app }}"
       - run: npm run build
       - name: Client isolation (every client's build holds no other client's files or names)
         run: |
