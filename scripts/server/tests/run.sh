@@ -183,19 +183,25 @@ rc=$(deploy_rc dryrun "deploy v1.0.0 --dry-run")
 [ "$rc" = 0 ] && grep -q '"status":"dry-run"' "$WORK/dryrun.jsonl" && pass "dry-run: exit 0, plan printed" || fail "dry-run (rc=$rc)"
 expect "dry-run: no state directory, no backup created" sx "[ ! -e $APP/.deploy ] && [ ! -e /root/backups ]"
 
-# A docker wrapper ahead of /usr/bin/docker in deploy.sh's PATH: fakes an old Compose or a failing `image rm`
+# A docker wrapper ahead of /usr/bin/docker in deploy.sh's PATH: fakes the Compose version or a failing `image rm`
 # only while its flag file exists; otherwise it is transparent.
 sx "printf '%s\n' '#!/bin/sh' \
-  'if [ -e /tmp/fake-old-compose ] && [ \"\$1\" = compose ] && [ \"\$2\" = version ]; then echo 2.16.0; exit 0; fi' \
+  'if [ -e /tmp/fake-compose-version ] && [ \"\$1\" = compose ] && [ \"\$2\" = version ]; then cat /tmp/fake-compose-version; exit 0; fi' \
   'if [ -e /tmp/fake-rm-fail ] && [ \"\$1\" = image ] && [ \"\$2\" = rm ]; then echo \"simulated rm failure\" >&2; exit 1; fi' \
   'exec /usr/bin/docker \"\$@\"' > /usr/local/bin/docker && chmod 755 /usr/local/bin/docker"
 
-say "preflight: Docker Compose older than 2.17.0 -> exit 4"
-sx "touch /tmp/fake-old-compose"
-rc=$(deploy_rc oldcompose "deploy v1.0.0 --dry-run")
-sx "rm -f /tmp/fake-old-compose"
-[ "$rc" = 4 ] && grep -q 'Docker Compose 2.16.0 is older than 2.17.0' "$WORK/oldcompose.jsonl" && grep -q '"step":"preflight","status":"failed"' "$WORK/oldcompose.jsonl" \
-  && pass "old Compose (2.16.0): preflight exit 4 with a clear message" || fail "old Compose (rc=$rc)"
+say "preflight: Docker Compose version compared numerically (minimum 2.17.0)"
+# <fake `docker compose version --short` output>:<expected exit of a dry-run>:<expected message (exit 4 only)>
+for case in "2.9.0:4:Docker Compose 2.9.0 is older than 2.17.0" "2.16.0:4:Docker Compose 2.16.0 is older than 2.17.0" \
+            "2.17.0:0:" "2.100.0:0:" "v2.29.1:0:" "2.29.1-desktop.1:0:" ":4:cannot read the Docker Compose version" \
+            "not-a-version:4:cannot read the Docker Compose version"; do
+  ver=${case%%:*}; rest=${case#*:}; want=${rest%%:*}; msg=${rest#*:}
+  sx "printf '%s' '$ver' > /tmp/fake-compose-version"
+  rc=$(deploy_rc composever "deploy v1.0.0 --dry-run")
+  if [ "$rc" = "$want" ] && { [ "$want" = 0 ] || grep -q "$msg" "$WORK/composever.jsonl"; }; then pass "Compose '${ver:-<empty>}': exit $rc as expected"
+  else fail "Compose '${ver:-<empty>}': exit $rc, expected $want"; fi
+done
+sx "rm -f /tmp/fake-compose-version"
 
 say "preflight: PLATFORM_VERSION set in .env -> exit 4"
 for line in "PLATFORM_VERSION=v1.0.0" "export PLATFORM_VERSION=v1.0.0"; do
