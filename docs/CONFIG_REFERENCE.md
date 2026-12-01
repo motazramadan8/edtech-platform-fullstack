@@ -122,17 +122,17 @@ Public, bundled into JS. Field → actually consumed?
 
 | Field | Consumed by | Label |
 |---|---|---|
-| `slug` | not read by app code | V |
+| ~~`slug`~~ | removed in G3: the folder name is the slug (`VITE_CLIENT` / `CLIENT_SLUG`) | V |
 | `name.primary/accent` | `frontend/src/constants/siteConfig.ts:13`, auth logo, sidebars, template landing | V |
 | `legalName`, `legalNameEn` | `siteConfig.ts:10-12` → legal pages, footer of template | V |
 | `contact.phone/email/address/addressEn` | `siteConfig.ts:14-18` | V |
-| `contact.whatsapp`, `social.*`, `supportUrl` | **not read** (landing `Footer.tsx:5+` has its own hard-coded `href: "#"` links) | V |
+| `contact.whatsapp`, `social.*`, `supportUrl` | `siteConfig.ts` → legal pages contact list (`pages/legal/LegalSection.tsx`), student sidebar support link (supportUrl, else WhatsApp), `components/common/SocialLinks.tsx`, template and Mahmoud footers; render nothing when unset. HTTPS / phone format checked at build time by the plugin. Captain's landing `Footer.tsx` keeps its own placeholder `href: "#"` links | V |
 | `meta.title/description/adminTitle/lang` | `clients/vite-brand-plugin.ts:15-25` (index.html) | V |
 | `meta.dir` | template landing only; app uses i18n direction | V / I |
-| `assets.*` | favicon via plugin; `logo`/`iconmark` in auth/sidebars | V |
-| `colors.*` | plugin injects CSS vars (`vite-brand-plugin.ts:23-25`) | V |
-| `fonts.*` | **not read**; fonts are hard-coded in `frontend/index.html:10` and `dashboard/index.html:10` | V |
-| `currency.*` | **not read**; currency comes from i18n key `common.egp` and hard-coded `EGP` in dashboard | V |
+| `assets.*` | favicon via plugin; `logoDark` in the student sidebar, `iconmark` in auth and the template landing (`assets.logo` removed in G3: unused) | V |
+| `colors.*` | plugin injects `--color-atlantic/--color-astral/--color-gold` and the `theme` overrides (`clients/vite-brand-plugin.ts`); `colors.cta` and the `--brand-*` vars removed in G3 (nothing read them) | V |
+| `fonts.*` | **student app only.** `googleFontsHref` → `<link>` at `%BRAND_FONTS%` in `frontend/index.html` (plugin; must be `https://fonts.googleapis.com/…`); `body`/`display` → `--font-body`/`--font-display`. The staff dashboard keeps its own fonts (Alexandria/Marion in `dashboard/index.html`) and loads no brand font | V |
+| `currency.*` | student: `formatPrice` / `payment.howToPay` via `currencyLabel()` (`frontend/src/lib/format.ts`: `symbolAr` in Arabic, `code` in English); dashboard `OrdersPage.tsx`: `code`. Other dashboard places still hard-code `EGP` (listed for G7) | V |
 | ~~`features.*`~~ | removed: feature switches are runtime flags now (`docs/FEATURE_FLAGS.md`) | V |
 | `copy.teamName`, `copy.rightsYear` | orders/checkout pages, template landing | V |
 
