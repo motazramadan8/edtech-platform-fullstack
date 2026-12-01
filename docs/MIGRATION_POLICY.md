@@ -90,4 +90,5 @@ release. Captain English has applied all of them, so none of them runs during a 
 - **Images**: `deploy.sh` rolls back automatically to the previous version on failure after the switch.
 - **Database**: never restored automatically. If a release ran an `incompatible` migration (only ever deployed
   by a human), or data is wrong, the owner decides whether to restore the verified pre-deploy dump
-  (`/root/backups/predeploy-<stamp>/db.dump`, runbook §5).
+  (`BACKUP_DIR/predeploy-<stamp>/db.dump`, runbook §5). New servers use `/opt/edtech/<slug>/backups`
+  for setup’s `--backup-dir` and the cron `BACKUP_DIR`. Captain keeps `/root/backups`.

@@ -9,8 +9,10 @@ content differs. The control plane's bootstrap runs it as root. **Nobody runs it
 owner's approval.** It has only been run in throwaway test containers (`scripts/server/tests/run.sh`).
 
 ```bash
-edtech-ops-setup.sh --pubkey control-plane.pub --app-dir /opt/<app> [--backup-dir /root/backups] [--from <cp-ip>]
+edtech-ops-setup.sh --pubkey control-plane.pub --app-dir /opt/<app> --backup-dir /opt/edtech/<slug>/backups [--from <cp-ip>]
 ```
+
+Set the nightly cron’s `BACKUP_DIR` to the same directory. Captain keeps `/root/backups` for both.
 
 ## What it sets up
 

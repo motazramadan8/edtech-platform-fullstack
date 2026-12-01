@@ -1,7 +1,7 @@
 # دليل المنصة (Platform Handbook)
 
-> آخر تحديث: **2026-11-26**. الريبو: `edtech-platform-fullstack`، فرع `main` عند `913876f`.
-> كل معلومة هنا متراجعة على الكود (`file:line`) أو على السيرفر **النهارده** (2026-11-26، مكتوب جنبها).
+> اللقطة الأصلية من 2026-11-26 عند `913876f`. آخر مراجعة للتناقضات: **2026-12-01**.
+> حالة السيرفر في §7 بتاريخ آخر فحص أو deploy مسجّل لكل بند.
 > الملف ده توثيق بس، مفيش فيه تغيير كود.
 
 **مفتاح الحالة:**
@@ -149,10 +149,10 @@
 ### 2.1 موديل الريبو ✅
 
 - **الـ clients فولدرات، مش branches.** كل معلم = `clients/<slug>/` (`docs/REPO_MIGRATION.md:8`).
-- **`main` فيه الـ core وكل الـ clients، وكل معلم بيعمل deploy من نفس الـ `main`** (`docs/REPO_MIGRATION.md:9-13`).
-  الفرق بين سيرفر وتاني حاجتين بس:
+- **`main` فيه الـ core وكل الـ clients.** الـ release بيتبني من tag، وكل سيرفر بيشغّل الصور بتاعة نسخته (`scripts/release.py`، `plan`).
+  إعدادات كل سيرفر بتشمل:
   - قيمة `CLIENT_SLUG` في `.env`؛
-  - الـ `.env` بتاع السيرفر نفسه (secrets و hosts).
+  - الـ `.env` بتاع السيرفر نفسه (secrets و hosts). وكمان `client-config.json` للـ flags والإعدادات.
 - الـ branches قصيرة العمر وللمراجعة بس: `client/<slug>`، `feat/...`، `fix/...` (`docs/REPO_MIGRATION.md:14-16`).
 - **Stack واحد لكل client:** `docker-compose.prod.yml:1` = "one stack per client". يعني لكل معلم:
   - DB خاصة بيه (`pgdb`، `docker-compose.prod.yml:4-17`)؛
@@ -167,7 +167,8 @@
 
 ```mermaid
 flowchart TD
-  A["server .env<br/>CLIENT_SLUG=captain-english"] --> B["docker-compose.prod.yml:82,95<br/>build arg VITE_CLIENT"]
+  A["server .env: CLIENT_SLUG"] --> K
+  R["release: clients/slug/build.json"] --> B["scripts/release.py: plan<br/>build args VITE_CLIENT, VITE_API_URL"]
   B --> C["docker/frontend/Dockerfile.prod:12,16-17<br/>COPY ./clients /clients<br/>ENV VITE_CLIENT"]
   B --> C2["docker/dashboard/Dockerfile.prod:16-17"]
   C --> D["frontend/vite.config.ts:8-10<br/>clientDir = ../clients/VITE_CLIENT<br/>import BRAND from brand.ts"]
@@ -180,17 +181,17 @@ flowchart TD
   E --> I["import BRAND from @client/brand<br/>siteConfig.ts, AuthLogo, Sidebar, Guards…"]
   G --> J["index.html: lang, title, favicon, description,<br/>brand-tokens + brand-theme styles"]
   H & I & F & J --> K["dist/ static bundle → nginx:alpine container<br/>127.0.0.1:8080 (frontend) / 8081 (dashboard)"]
-  A -.->|"backend/.env.prod CLIENT_SLUG, CLIENT_*, FEATURE_*"| L["backend/project/settings.py:253-273<br/>settings.CLIENT"]
+  A -.->|"DEPLOY_CLIENT_SLUG"| L["backend/project/settings.py: CLIENT, FLAGS"]
+  N["client-config.json"] --> L
   L --> M["GET /api/client-config/<br/>backend/core/views.py:9-20"]
 ```
 
 ملاحظات:
-- الاختيار بيحصل **وقت الـ build** بس. تغيير `CLIENT_SLUG` من غير rebuild ملوش أي تأثير على الواجهة.
+- الـ brand بيتحدد وقت بناء الصورة. على السيرفر، Compose بيختار الصورة الجاهزة باسم الـ client والـ version.
 - لو `VITE_CLIENT` مش موجود، الـ default هو `captain-english` (`frontend/vite.config.ts:8`، `dashboard/vite.config.ts:8`).
 - الـ backend بياخد الـ slug من `.env` بتاع Compose: `docker-compose.prod.yml` بيبعته لـ Django كـ `DEPLOY_CLIENT_SLUG`.
   `CLIENT_SLUG` في `backend/.env.prod` مش محتاجينه؛ لو موجود ومختلف، Django بيرفض يشتغل (`backend/project/settings.py`).
-- ⚠️ الـ endpoint `/api/client-config/` شغال (اتجرب النهارده، رجع `slug: captain-english`)، **بس ولا SPA بتقراه**:
-  مفيش أي ذكر لـ `client-config` في `frontend/src` أو `dashboard/src`. الـ healthcheck بس هو اللي بيستخدمه (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:219`).
+- التطبيقين بيقروا الـ flags من `/api/client-config/` عن طريق `useFlag` في `src/lib/flags.ts`. الـ healthcheck بيروح لـ `/api/health/` (`backend/healthcheck.py`، `URL`).
 
 ### 2.3 كل field في `brand.ts` وبيستخدم فين
 
@@ -211,19 +212,14 @@ flowchart TD
 | `meta.description` | `:17` | `clients/vite-brand-plugin.ts:58` | ✅ |
 | `meta.lang` | `:17` | `clients/vite-brand-plugin.ts:53` | ✅ |
 | `meta.dir` | `:17` | `clients/_template/Landing.tsx:11` بس. الـ `dir` الحقيقي بيتحدد من اللغة (`frontend/src/i18n/index.ts:32`) | ⚠️ الـ core مش بيقراه |
-| `assets.favicon` | `:19` | `clients/vite-brand-plugin.ts:55` (الاتنين apps) | ⚠️ الـ dashboard مفيهوش أصول لمحمود (§8) |
+| `assets.favicon` | `clients/brand.types.ts` | `brandHtml` في `clients/vite-brand-plugin.ts` للتطبيقين، ومحمود عنده `public/dashboard/favicon.svg` | ✅ |
 | `assets.logoDark` | `:19` | `frontend/src/components/dashboard/DashboardSidebar.tsx:65` | ✅ |
 | `assets.iconmark` | `:19` | `frontend/src/components/auth/AuthLogo.tsx:12` | ✅ |
 | `colors.primary` / `secondary` / `accent` | `:25` | `--color-atlantic` / `--color-astral` / `--color-gold` في `brand-tokens` (`clients/vite-brand-plugin.ts:59-61`)، ودول variables مستخدمة في `frontend/src/index.css:9-12` | ✅ (student app) |
 | `colors.theme` | `:25,70-75` | `clients/vite-brand-plugin.ts:28-42`، للـ student app بس | ✅ |
 | `fonts.body` / `display` | `:27` | `--font-body` / `--font-display` (`vite-brand-plugin.ts:31-32`) | ✅ (student app) |
-| `fonts.googleFontsHref` | `:29` | الـ plugin بيضيف لينك Google Fonts في تطبيق الطالب لو متحدد. الـ dashboard ليه خطوطه (Alexandria) ومش بيحمّل خطوط الـ brand | ✅ |
+| `fonts.googleFontsHref` | `:29` | الـ plugin بيضيف لينك Google Fonts في تطبيق الطالب لو متحدد. الـ dashboard ليه خطوطه (Alexandria وMarion)، فلينك خطوط الـ brand كان هيحمّل خطوط مش بيستخدمها | ✅ |
 | `currency.code` / `symbolAr` | `:31` | أسعار الطالب وتعليمات الدفع بتعرض الرمز بالعربي والكود بالإنجليزي، وصفحة طلبات الـ dashboard بتعرض الكود | ✅ |
-| `features.parentDashboard` | `:30` | الواجهة مش بتقراه (الـ route `/parent-dashboard` دايماً موجود، `frontend/src/router/index.tsx:157`). الـ backend عنده flag منفصل (§6) | ⚠️ |
-| `features.cart` | `:31` | الواجهة مش بتقراه (الـ route `/cart` دايماً موجود، `frontend/src/router/index.tsx:123`) | ⚠️ متعرف ومش مستخدم |
-| `features.landingNewYearPromo` | `:32` | مفيش كود بيقراه | ⚠️ متعرف ومش مستخدم |
-| `features.blockDevtools` | `:34` | `frontend/src/components/DevtoolsGuard.tsx:19` (في الـ production بس) | ✅ |
-| `features.contentProtection` | `:36` | `frontend/src/components/ContentProtectionGuard.tsx:22,34` | ✅ |
 | `copy.teamName` | `:40` | `frontend/src/pages/dashboard/CheckoutPage.tsx:106`، `OrdersPage.tsx:70` | ✅ |
 | `copy.rightsYear` | `:41` | `DashboardSidebar.tsx:128`، `clients/mahmoud-elsaeed/landing/Footer.tsx:41` | ✅ |
 
@@ -252,17 +248,15 @@ flowchart TD
 |---|---|---|---|
 | 1 | هوية: landing، ألوان، لوجو، نصوص | `clients/<slug>/` | ✅ |
 | 2 | قيمة المعلم يغيرها بنفسه | setting في الـ DB، يتعدل من الـ dashboard | ⚠️ بعض الإعدادات بس |
-| 3 | تشغيل/قفل feature موجودة | flag في config الـ client | ⚠️ شوية flags متفرقة (§6)، مفيش نظام flags موحد |
-| 4 | feature جديدة | في الـ core، ورا flag **مقفول by default** | ⚠️ مفيش نظام flags يدعم ده لسه |
+| 3 | تشغيل/قفل feature موجودة | flag في config الـ client | ✅ registry واحد في `backend/core/flags.py` |
+| 4 | feature جديدة | في الـ core، ورا flag **مقفول by default** | ✅ (§6) |
 | 5 | حاجة خاصة بمعلم واحد بس | extension: الواجهة في `clients/<slug>/`، والـ backend في `extensions/<slug>/` | ❌ مفيش extension point ولا فولدر `extensions/` |
-
-`docs/REPO_MIGRATION.md:220`: نظام الـ flags والـ extension point **مش متبنيين لسه**.
 
 ---
 
 ## 3. إضافة client جديد النهارده (قبل الـ control plane)
 
-⚠️ كله يدوي. مفيش أداة ولا سكريبت بيعمل ده.
+⚠️ تجهيز فولدر المعلم لسه يدوي؛ تجهيز مستخدم العمليات والـ deploy ليهم سكريبتات في `scripts/server/`.
 
 **أ) في الريبو (على جهازك):**
 
@@ -275,7 +269,7 @@ cp -r clients/_template clients/<slug>
 1. عدّل `clients/<slug>/brand.ts`، كل field:
    - `name` و `legalName` و `contact` و `social` و `supportUrl` و `currency` و `meta`؛
    - `assets` و `colors` و `colors.theme` و `fonts`؛
-   - `features` و `copy`.
+   - `copy`. الـ flags بتتظبط في ملف السيرفر (§6).
 
    كل قيم الـ template placeholders محايدة ("Your Brand"، `example.com`، أرقام أصفار)، فلازم تغير كل قيمة.
    النصوص الخاصة بالـ client (زي نصوص الـ landing) تتحط في `clients/<slug>/i18n/{ar,en}.json`، مش في `frontend/src/i18n/locales/`.
@@ -294,13 +288,12 @@ cp -r clients/_template clients/<slug>
    cd dashboard && VITE_CLIENT=<slug> npx vite build
    ```
 6. افتح PR، واستنى الـ CI يبقى أخضر، وبعدين merge.
-   ⚠️ الـ CI بيعمل build للـ `_template` بس (`.github/workflows/ci.yml:86-87`)، **مش** لكل client. يعني client مكسور ممكن يعدي من الـ CI.
+   الـ CI بيعمل type-check وbuild للتطبيقين لكل client، وبيفحص عزل الأصول (`.github/workflows/ci.yml`، `web`).
 
-> **تحديث (Epic F):** `DEPLOY.md` اتشال. مواصفات السيرفر الجديد في `docs/SERVER_CONTRACT.md`، واللي المعلم يشتريه في `docs/VPS_SPEC.md`. الخطوات اللي تحت هي الطريقة القديمة (build على السيرفر)، ولـ `DEPLOY.md` القديم: `git show 3cad9ec:DEPLOY.md`.
+> **تحديث (Epic F):** `DEPLOY.md` بقى بيشاور على عقد السيرفر. مواصفات السيرفر الجديد في `docs/SERVER_CONTRACT.md`، واللي المعلم يشتريه في `docs/VPS_SPEC.md`. الخطوات اللي تحت هي الطريقة القديمة (build على السيرفر)، ولـ `DEPLOY.md` القديم: `git show 3cad9ec:DEPLOY.md`.
 
-**ب) السيرفر (VPS جديد لكل معلم):** اتبع `DEPLOY.md` §1-§8، بس خد بالك من الحاجات دي:
-- `DEPLOY.md` مكتوب لـ Captain، وفيه خطوات قديمة. الملف نفسه بيقول كده (`DEPLOY.md:6-7`).
-- **متستخدمش** token في الـ clone (`DEPLOY.md:63`). استخدم deploy key (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:113-115`) أو git bundle.
+**ب) السيرفر (VPS جديد لكل معلم):** اتبع `docs/SERVER_CONTRACT.md` §§1–9. المثال اللي تحت سجل للطريقة القديمة قبل صور الـ release.
+- في الطريقة القديمة، استخدم deploy key أو git bundle لنقل الكود (الـ runbook §3.3).
 
 ```bash
 # DNS: A records للـ @ و dashboard و api، و CNAME للـ www (DEPLOY.md:20-31)
@@ -325,13 +318,13 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 # بعد كده شغّل الـ post-deploy checks (docs/TESTING_AND_DEPLOYMENT_GUIDE.md:158-175) بالـ domains الجديدة
 ```
 
-بعد التشغيل: اقفل الدخول بالـ password في SSH، وفعّل الـ nightly backup بنسخة برا السيرفر (§7).
+للـ VPS الجديد اتبع سياسة SSH والـ backup المحلي والخارجي في عقد السيرفر §§2، 9.
 
 ---
 
 ## 4. عملية الـ deploy النهارده ومخاطرها
 
-الـ runbook الرسمي: `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:119-179`. الخطوات:
+للـ release استخدم `scripts/server/deploy.sh vX.Y.Z` (عقد السيرفر §7). الخطوات اللي جاية بتاعة Captain قبل أول deploy بالصور، زي الـ runbook §4:
 
 1. **قبل ما تبدأ:** الـ CI أخضر على الـ commit، وهو على `main`، وكله `--ff-only` (`:121-122`).
 2. **Backup:** DB (`pg_dump --format=custom`، وتتأكد منه بـ `pg_restore --list`)، و media (`tar`)، والـ `.env`، و nginx،
@@ -344,54 +337,52 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 7. **Post-deploy checks:** curl من جهازك، وبعدين `ps` و `DisallowedHost`، وبعدين تجربة يدوي (`:158-175`).
 8. **سجّل** الـ deploy في الـ deploy log (`:206-213`).
 
-**المخاطر المعروفة:**
+**المخاطر المعروفة في الطريقة اليدوية دي:**
 
 | الخطر | التفاصيل | الحالة |
 |---|---|---|
 | كله يدوي | مفيش CD. كل سيرفر بيتعمله deploy باليد | ⚠️ |
 | downtime | حوالي دقيقة مع كل `up -d` للـ backend (`:148`)؛ container واحد لكل service ومفيش rolling | ⚠️ |
 | الـ migrations تلقائية | بتشتغل أول ما الـ web يبدأ (`entrypoint.sh:6`). migration بايظة = API واقع | ⚠️ |
-| الـ rollback بيمسح الداتا الجديدة | الـ rollback بيرجّع الـ dump بتاع قبل الـ deploy، فأي داتا اتكتبت بعده بتضيع (§5) | ⚠️ |
+| استرجاع الـ DB | لو اضطرينا نرجّع الـ dump، أي داتا اتكتبت بعده بتضيع. رجوع الكود لوحده بيسيب الـ DB زي ما هي (§5) | ⚠️ |
 | مفيش staging | مفيش بيئة تجربة قبل الـ production | ❌ |
-| الـ CI مش إجباري | الريبو private على plan مجاني، والـ branch protection مش متاح (GitHub رد 403 النهارده). "merge لما الـ CI يبقى أخضر" اتفاق بس، مش قاعدة مفروضة | ⚠️ |
-| الـ CI بيبني `_template` بس | build لـ `captain-english` أو `mahmoud-elsaeed` مش بيتجرب في الـ CI (`.github/workflows/ci.yml:86-87`) | ⚠️ |
+| الـ CI مش إجباري | الريبو private على plan مجاني، والـ branch protection مش متاح (GitHub رد 403 في فحص 2026-11-26). "merge لما الـ CI يبقى أخضر" اتفاق بس، مش قاعدة مفروضة | ⚠️ |
 | `$` في الـ env | Compose بيشيله من غير ما يقول (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:72`) | ⚠️ بيتكشف بـ `config --quiet` |
 | nginx بيتعدل باليد | الملفات managed by Certbot، فمتعملهاش overwrite من الـ template (`:99-101`) | ⚠️ |
-| `DEPLOY.md` قديم | الملف نفسه بيقول كده (`DEPLOY.md:6-7`) | ⚠️ |
 | SSH | السيرفر بيعمل reset للاتصالات لو فيه logins كتير ورا بعض؛ اعمل batch للأوامر في connection واحدة (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:212`) | ⚠️ |
 
 ---
 
 ## 5. التحديثات بتوصل للـ clients إزاي، والـ migrations، والـ rollback
 
-**التحديثات:** أي merge على `main` بيوصل **لكل** معلم، بس **في الـ deploy الجاي بتاعه** (`docs/REPO_MIGRATION.md:15`).
+**التحديثات:** الـ merge بيدخل `main`؛ المعلم بياخد التغيير لما السيرفر ينزّل release فيها التغيير (عقد السيرفر §7).
 - ⚠️ مفيش push تلقائي.
 - ⚠️ مفيش مكان واحد يقولك كل سيرفر شغال على أنهي commit. الـ deploy log بيغطي Captain بس (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:206-213`).
-- النهارده (2026-11-26) Captain شغال على `7f52ca2`. الـ `main` عند `913876f`، والفرق بينهم docs بس (PR #4 و PR #5).
+- آخر deploy مسجّل لـ Captain يوم 2026-11-27 كان `3e415c8` (الـ runbook، deploy log).
 
 **الـ migrations:**
 - كل client عنده DB خاصة بيه (`docker-compose.prod.yml:4-17`)، فكل سيرفر بيعمل migrate لوحده وقت الـ deploy (`docker/backend/entrypoint.sh:6`).
 - الـ CI بيتأكد إن الـ migrations كاملة (`.github/workflows/ci.yml:49`)، وبيشغل الـ tests على PostgreSQL 17 بـ `DEBUG=False` (`:47`).
-- ⚠️ مفيش فحص إن الـ migration تقدر ترجع (backward-compatible). الـ rollback معتمد على restore للـ DB.
+- الـ CI بيفحص الـ migrations الجديدة، وقبل التبديل `deploy.sh` بيشغّل `release_gate` على الـ DB (راجع `docs/MIGRATION_POLICY.md`).
 
-**الـ rollback** (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:181-204`):
-1. `stop django worker`.
+**الـ rollback:** في نشر الصور، `deploy.sh` بيرجّع النسخة اللي قبلها لو التبديل فشل وكان فيه نسخة سابقة. خطوات Captain القديمة في الـ runbook §5:
+1. اتأكد إن الـ backup بتاع الـ release الصح.
 2. `git checkout` على `previous_commit`.
-3. رجّع الـ `.env` و `.env.prod`.
-4. `pg_restore --clean` من `db.dump`.
-5. رجّع nginx، وبعدين `up -d --build`.
+3. رجّع الـ `.env` و `.env.prod` وحالة `client-config.json`.
+4. اتأكد من الـ config بـ `docker compose config --quiet`.
+5. شغّل `up -d --build`. لو nginx اتعدّل، رجّع الملفين من نفس الـ backup واتأكد من الـ reload.
 
 - لو الـ backup قديم وفيه `db.sql.gz` (plain SQL)، بيترجع بطريقة تانية (`:193`).
 - الـ media عمرها ما بتتمسح في الـ deploy. `deploy/restore.sh` موجود لو الملفات باظت (`:203`).
-- ⚠️ أي داتا اتكتبت بعد الـ deploy (طلبات، دفع، تقدم طلاب) **بتضيع** مع الـ restore.
+- ⚠️ أي داتا اتكتبت بعد الـ deploy (طلبات، دفع، تقدم طلاب) **بتضيع** لو المالك وافق بشكل منفصل على استرجاع الـ DB من الـ dump.
 
 ---
 
 ## 6. الـ features لكل client النهارده
 
-> **تحديث (Epic B):** الـ switches دي اتنقلت لـ runtime flags في ملف config لكل سيرفر، والـ backend بيطبقها. الجدول تحت هو الحالة **قبل** Epic B؛ الحالة الجديدة في `docs/FEATURE_FLAGS.md`.
+> **تحديث (Epic B):** الـ switches دي اتنقلت لـ runtime flags في ملف config لكل سيرفر، والـ backend بيطبقها. صفوف الـ flags في الجدول تحت بتحكي الحالة **قبل** Epic B؛ الحالة الجديدة في `docs/FEATURE_FLAGS.md`.
 
-فيه **مكانين** للـ flags، ومش مربوطين ببعض:
+قبل Epic B كان فيه **مكانين** للـ flags، ومكانوش مربوطين ببعض:
 1. `brand.features` في الواجهة (`clients/brand.types.ts:29-37`)؛
 2. `FEATURE_*` في `backend/.env.prod` (`backend/project/settings.py:267-273`).
 
@@ -401,45 +392,47 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | Content protection (الـ backend): رفض طلبات HLS اللي مش جاية من الـ player | `FEATURE_CONTENT_PROTECTION` | `backend/tracking/protection.py:26` | ✅ |
 | Block DevTools | `brand.features.blockDevtools` | `frontend/src/components/DevtoolsGuard.tsx:19` | ✅ |
 | Parent dashboard | `FEATURE_PARENT_DASHBOARD` (الـ backend) | `backend/accounts/parent_views.py:35` بيرجّع قائمة فاضية | ⚠️ الواجهة مش بتخفي الصفحة (`frontend/src/router/index.tsx:157`)، و `brand.features.parentDashboard` مش مستخدم |
-| Behavior tracking | `FEATURE_BEHAVIOR_TRACKING` | `backend/tracking/views.py:39` | ✅ (على Captain النهارده: `false`، حسب `/api/client-config/` العام) |
+| Behavior tracking | `FEATURE_BEHAVIOR_TRACKING` | `backend/tracking/views.py:39` | ✅ (كانت `false` قبل الـ hardening؛ سجل 2026-11-26 أكد تشغيلها وتسجيل أحداث فعلية) |
 | Student tracks (SCHOOL / IG / ADULT) | `FEATURE_STUDENT_TRACKS` | بيترجع في `backend/core/views.py:18` بس | ⚠️ مش بيتطبق: التسجيل مش بيقراه |
 | Cart | `brand.features.cart` | مفيش | ⚠️ متعرف ومش مستخدم، والـ cart دايماً شغال |
 | New Year promo في الـ landing | `brand.features.landingNewYearPromo` | مفيش | ⚠️ متعرف ومش مستخدم |
-| تعليمات الدفع (InstaPay / wallet) | `PAYMENT_*` في `backend/.env.prod` | `backend/payments/serializers.py:65-72` | ⚠️ على Captain النهارده **مفيش** مفاتيح `PAYMENT_*` في `.env.prod` (اتراجعت الأسماء بس)، فالتعليمات بتطلع فاضية |
+| تعليمات الدفع (InstaPay / wallet) | `settings.payment` أو `PAYMENT_*` | `backend/payments/serializers.py`، `OrderSerializer.get_payment_details` | ⚠️ مفاتيح Captain اتضافت فاضية في الـ hardening يوم 2026-11-26 |
 | العملة | `CLIENT_CURRENCY` و `brand.currency` | الـ API بيرجّعها (`backend/core/views.py:14`)، والطالب وطلبات الـ dashboard بياخدوا العملة من الـ brand. أسعار الكورسات وبعض نصوص الـ dashboard لسه ثابتة | ⚠️ |
 | بلد التليفون | `CLIENT_PHONE_COUNTRY` | `backend/core/phone.py:38,55` | ✅ |
 | `CLIENT_SUPPORT_EMAIL` و `DEFAULT_FROM_EMAIL` | `backend/project/settings.py:259,266` | مفيش كود بيقراهم | ⚠️ متعرفين ومش مستخدمين |
-| Error tracking (Sentry) | `SENTRY_DSN` (+ `SENTRY_ENVIRONMENT`، `SENTRY_TRACES_SAMPLE_RATE`) | `backend/core/error_tracking.py` | ⚠️ الكود جاهز و `sentry-sdk` في الـ requirements (G4)، بس مقفول لحد ما `SENTRY_DSN` يتحط. على Captain المفتاح مش موجود ولسه مفيش deploy بالـ image الجديدة |
+| Error tracking (Sentry) | `SENTRY_DSN` (+ `SENTRY_ENVIRONMENT`، `SENTRY_TRACES_SAMPLE_RATE`) | `backend/core/error_tracking.py` | ⚠️ الكود جاهز و `sentry-sdk` في الـ requirements (G4)، بس مقفول لحد ما `SENTRY_DSN` يتحط. آخر فحص سجّل إن Sentry مش متفعّل على Captain كان يوم 2026-11-26 (§7) |
 
 ---
 
-## 7. الـ Ops النهارده (Captain English VPS، اتراجع 2026-11-26 حوالي 18:09 UTC)
+## 7. الـ Ops النهارده (Captain English VPS، حسب آخر فحص مسجّل)
 
-| البند | الحالة النهارده | التقييم |
+الفحص الأصلي كان يوم 2026-11-26 حوالي 18:09 UTC. التحديثات من الـ deploy log في الـ runbook: صفّي `f420211` يوم 26 وصفّ `3e415c8` يوم 27. مفيش فحص جديد للسيرفر في مراجعة G7.
+
+| البند | الحالة وتاريخها | التقييم |
 |---|---|---|
-| **الـ containers** | `django` (healthy)، و `pgdb` و `redis` (healthy، up 6 days)، و `worker` و `frontend` و `dashboard` كلهم up | ✅ |
-| **الكود** | HEAD `7f52ca2`، مفيش tracked changes، و `origin` = الريبو الجديد من غير token | ✅ |
-| **الـ backups: موجودة** | `/root/backups` = 581M. الديسك مستخدم 17G من 193G (9%) | ✅ |
-| **الـ backups: صلاحيات** | بقت `700` / `600` النهارده (§1.12) | ✅ |
-| **الـ backups: تلقائية** | `crontab -l` بيقول "no crontab for root"، ومفيش backup في `/etc/cron.d` ولا `/etc/cron.daily`. `deploy/backup.sh` موجود بس مش متفعل (`deploy/backup.sh:3`) | ❌ مفيش nightly backup |
-| **الـ backups: برا السيرفر** | مفيش `OFFSITE_CMD` (`deploy/backup.sh:21`)، وكل النسخ على نفس السيرفر | ❌ |
-| **الـ backups: secrets جواها** | 11 نسخة من `.env` / `.env.prod`، فيها المفتاح القديم وباسوردات الـ DB. محمية دلوقتي بـ `600` | ⚠️ |
-| **Monitoring: health** | healthcheck للـ `django` (`docker-compose.prod.yml:51-56`) | ✅ |
-| **Monitoring: uptime من برا** | مفيش (مقترح في `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:220`) | ❌ |
-| **Error tracking** | Sentry مش متفعل (§6) | ❌ |
-| **Logs** | `docker compose logs` (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:217`)؛ gunicorn access و error على stdout (`docker/backend/entrypoint.sh:8-9`)؛ logger اسمه `security` (`backend/project/settings.py:278`) | ✅ |
-| **Logs: rotation** | الـ driver هو `json-file` ومفيش `/etc/docker/daemon.json`، فمفيش حد أقصى لحجم الـ logs | ⚠️ |
-| **TLS** | Certbot timer شغال؛ الشهادة `awaad-english.com` بتنتهي 2027-01-30 (فاضل 64 يوم) | ✅ |
-| **Nginx** | catch-all شغال (§1.10) | ✅ |
-| **Firewall** | `ufw` active: OpenSSH و Nginx Full بس | ✅ |
-| **Secrets: SECRET_KEY** | اتغير النهارده، 64 حرف (§1.11) | ✅ |
-| **Secrets: HSTS** | `SECURE_HSTS_SECONDS` لسه `0` عن قصد؛ `check --deploy` بيطلع W004 بس. التفعيل على خطوتين: `3600` وبعد أسبوع `31536000`، ومفيش preload أبداً (`docs/SERVER_CONTRACT.md` §5.3) | ⚠️ |
-| **Access: SSH key** | فيه 2 keys في `authorized_keys` | ✅ |
-| **Access: password** | `sshd -T` بيقول `permitrootlogin yes` و `passwordauthentication yes`، يعني **root يقدر يدخل بالباسورد**. ده عكس الـ runbook (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:116`) | ⚠️ لازم يتقفل |
-| **Access: brute force** | `fail2ban` inactive | ⚠️ |
-| **Updates** | `unattended-upgrades` active | ✅ |
+| **الـ containers** | 2026-11-27 — `django` و `pgdb` و `redis` healthy، الـ worker جاهز والموقعين ردّوا 200. | ✅ |
+| **الكود** | 2026-11-27 — آخر deploy مسجّل كان على `3e415c8` والـ working tree نضيف. | ✅ |
+| **الـ backups: موجودة** | 2026-11-26 18:09 UTC — `/root/backups` = 581M. الديسك مستخدم 17G من 193G (9%) | ✅ |
+| **الـ backups: صلاحيات** | 2026-11-26 18:09 UTC — بقت `700` / `600` (§1.12) | ✅ |
+| **الـ backups: تلقائية** | 2026-11-26 — `/etc/cron.d/lms-backup` الساعة 03:00 بتوقيت السيرفر، ومعاه logrotate. أول dump اتفحص بـ `pg_restore --list` واتجرّب في DB مؤقتة (90/90 مستخدم و64/64 migration)، والـ media كانت 113/113 ملف. | ✅ |
+| **الـ backups: برا السيرفر** | 2026-11-26 — restic 0.16.4 اتركّب، بس النسخ برا السيرفر لسه مش متظبط. | ❌ |
+| **الـ backups: secrets جواها** | 2026-11-26 18:09 UTC — 11 نسخة من `.env` / `.env.prod`، فيها المفتاح القديم وباسوردات الـ DB. محمية بـ `600` | ⚠️ |
+| **Monitoring: health** | 2026-11-27 — فحص `/api/health/` نجح للـ DB وRedis والـ migrations (صفر معلّقة). | ✅ |
+| **Monitoring: uptime من برا** | 2026-11-26 18:09 UTC — مفيش متابعة uptime من برا. | ❌ |
+| **Error tracking** | 2026-11-26 18:09 UTC — Sentry مش متفعل (§6) | ❌ |
+| **Logs** | 2026-11-26 18:09 UTC — الـ logs بتظهر في `docker compose logs`، وبتشمل gunicorn access/error والـ logger اللي اسمه `security`. | ✅ |
+| **Logs: rotation** | 2026-11-26 — اتطبّق حد 5 ملفات × 10 MB لكل container من الستة (`json-file`). | ✅ |
+| **TLS** | 2026-11-26 18:09 UTC — Certbot timer شغال؛ الشهادة `awaad-english.com` بتنتهي 2027-01-30 (فاضل 64 يوم) | ✅ |
+| **Nginx** | 2026-11-26 18:09 UTC — catch-all شغال (§1.10) | ✅ |
+| **Firewall** | 2026-11-26 — في فحص 18:09 كان المسموح OpenSSH وNginx Full بس. بعده اتطبّق `ufw limit OpenSSH`. | ✅ |
+| **Secrets: SECRET_KEY** | 2026-11-26 18:09 UTC — اتغير، 64 حرف (§1.11) | ✅ |
+| **Secrets: HSTS** | 2026-11-27 — الـ deploy check طلع W004. عقد السيرفر §5.3 محدد التفعيل على خطوتين: `3600` وبعد أسبوع `31536000`، من غير preload. | ⚠️ |
+| **Access: SSH key** | 2026-11-26 — مفتاح الـ load test اتشال من root؛ الدخول بالمفتاح شغال لـ `deploy`. | ✅ |
+| **Access: password** | 2026-11-26 — دخول root بالـ SSH مقفول (`PermitRootLogin no`). الباسورد مقفول بصفة عامة، والاستثناء لـ `deploy` بس؛ الـ sudo بيطلب باسورده. | ✅ |
+| **Access: brute force** | 2026-11-26 — fail2ban شغال بـ jail اسمه `sshd`، مع `mode = aggressive` و `bantime.increment`. | ✅ |
+| **Updates** | 2026-11-26 18:09 UTC — `unattended-upgrades` active | ✅ |
 
-**الـ backups الموجودة النهارده (2026-11-26):**
+**الـ backups وقت فحص 2026-11-26 حوالي 18:09 UTC، قبل الـ hardening:**
 
 | الفولدر | الحجم | التاريخ (توقيت السيرفر +01:00) | فيه إيه |
 |---|---|---|---|
@@ -451,7 +444,7 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | `nginx-20261126-155446` | 36K | 2026-11-26 15:54 | `conf.d`، `sites-available`، `sites-enabled` (فيها 3 symlinks) |
 | `secretkey-20261126-155522` | 8K | 2026-11-26 15:55 | `.env.prod` القديم (فيه المفتاح القديم) |
 
-مفيش حاجة اتمسحت. الـ `media.tgz` في نسخة 25 و 26 بنفس الحجم بالظبط (182,416,485 byte).
+بعد الفحص، أول نسختين في الجدول اتمسحوا بعد تجربة الـ restore (سجل الـ hardening يوم 2026-11-26). الـ `media.tgz` في نسخة 25 و 26 بنفس الحجم بالظبط (182,416,485 byte).
 
 ---
 
@@ -465,21 +458,17 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | مفيش سيرفر لمحمود | مش live | محمود | M |
 | الـ staff dashboard مش بيتبع الـ theme (§2.4) | dashboard محمود بألوان Captain | محمود (شكل) | L |
 | مفيش branch protection (plan مجاني) | ممكن merge والـ CI أحمر | الكل | S (upgrade للـ plan) |
-| flags متعرفة ومش مستخدمة (`cart`، `parentDashboard`، `landingNewYearPromo`، `STUDENT_TRACKS`) | المعلم يطلب يقفل feature ومنقدرش من غير كود | أي client عايز يقفل feature | M |
-| مفيش نظام flags موحد ولا extension point (`docs/REPO_MIGRATION.md:220`) | مستوى 4 و 5 من السلّم مش متاحين | أي طلب خاص | L |
-| `/api/client-config/` الواجهة مش بتقراه | config الـ backend والواجهة ممكن يختلفوا | الكل | M |
+| مفيش extension point للـ backend (§2.5) | المستوى 5 لسه مش متاح | أي طلب خاص | L |
 | أسماء tokens بأسماء Captain (`chosen-blue`، `maya`…) | تسمية بس، القيم بتتغير عادي | — | M (cosmetic) |
-| مفيش nightly backup ولا نسخة برا السيرفر | لو السيرفر وقع، الداتا كلها ممكن تضيع | Captain (ولأي client جديد) | S |
-| SSH بالباسورد لـ root مفتوح | خطر اختراق | Captain | S |
-| مفيش uptime monitoring ولا Sentry | الأعطال بنعرفها من المستخدمين | الكل | S |
-| الـ Docker logs من غير rotation | الديسك ممكن يتملي مع الوقت | Captain | S |
-| مفيش staging، والـ deploy يدوي | المخاطرة في كل deploy | الكل | L |
-| الـ rollback بيمسح الداتا الجديدة | داتا ضايعة لو رجعنا | الكل | M |
+| النسخة برا السيرفر لسه مش متظبطة حسب سجل 2026-11-26 (§7) | لو الديسك ضاع، النسخ المحلية تضيع معاه | Captain | S |
+| آخر فحص لـ Captain يوم 2026-11-26 مكنش فيه uptime monitoring من برا ولا Sentry شغال | الأعطال ممكن توصلنا من المستخدمين؛ الـ SDK موجود في `backend/requirements.txt` وبيشتغل لما نضبط `SENTRY_DSN` (§6) | Captain | S |
+| مفيش staging، وآخر deploy مسجّل لـ Captain يدوي | المخاطرة في كل deploy | الكل | L |
+| استرجاع الـ DB من backup قديم | الداتا اللي اتكتبت بعده بتضيع لو المالك وافق على الـ restore (§5) | الكل | M |
 | تعليمات الدفع `PAYMENT_*` مش متظبطة على Captain | الطالب مش شايف يحوّل فين | Captain | S |
-| `DEPLOY.md` قديم ومكتوب لـ Captain | سهل تمشي على خطوة غلط | أي سيرفر جديد | S |
-| فيه 22 ملف media متخزنين في git (`git ls-files backend/media`) | حجم الريبو، وملفات Captain جوا كل clone | — | S |
 | إثبات الـ pixel مش قابل للإعادة من الريبو | محتاج تعيد بناء السكريبتات علشان تثبت تاني | — | M |
-| CI soft failures: lint، و `pip-audit` (136 ثغرة معروفة في 8 packages)، و `npm audit` (`docs/REPO_MIGRATION.md:196-202`) | جودة وأمان | الكل | M |
+| الـ lint بتاع مؤثرات الـ landing القديمة و `pip-audit` و `npm audit` تقارير مش بتوقف الـ CI (باقي الـ lint إجباري في `.github/workflows/ci.yml`، `web`) | جودة وأمان | الكل | M |
+| الجنيه لسه ثابت عن قصد في `dashboard/src/pages/courses/CoursesPage.tsx:145,204` و `dashboard/src/pages/courses/CourseBuilderPage.tsx:585`، وفي `dashboard/src/i18n/locales/{en,ar}.json` (تسميات `priceEgp`، وأخبار الطلبات والإيرادات)، وفي نص الشروط في `frontend/src/pages/legal/TermsAndConditions.tsx:31,98` | لو العملة اتغيّرت، `brand.currency` بتتطبق بس على أسعار الطالب وتعليمات الدفع ومبالغ صفحة طلبات الموظفين (`OrdersPage`) | أي client بعملة غير الجنيه | متأجل عن قصد |
+| عدّاد الكويز بيبدأ من الأول لو الطالب عمل reload؛ ده موجود على `main` (`AssessmentPage.tsx`، `useTimer`) | الطالب ممكن ياخد وقت زيادة. الحل إن السيرفر يسجّل وقت بداية المحاولة في field جديد بـ expand/contract migration، والـ API يرجّع الوقت الباقي، والواجهة تكمّل منه | أي client عنده كويز بوقت | M |
 
 ---
 
@@ -493,7 +482,7 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 لأ، دي القاعدة الذهبية (`docs/REPO_MIGRATION.md:216`). اعمل field في `brand.ts` أو flag.
 
 **س: غيّرت `CLIENT_SLUG` على السيرفر ومفيش حاجة اتغيرت. ليه؟**
-الاختيار بيحصل وقت الـ build. لازم `docker compose build frontend dashboard` وبعدين `up -d`.
+الـ brand جوّه الصورة من وقت الـ build. في نشر الصور، لازم تختار صور الـ client الصح وتشغّلها بـ `deploy.sh` (§2.2).
 الـ backend بياخد نفس القيمة من `.env` (§2.2)؛ لو `backend/.env.prod` فيه `CLIENT_SLUG` قديم، شيله أو غيّره، وإلا Django مش هيشتغل.
 
 **س: ضفت مكتبة في landing الـ client والـ build وقع بـ `failed to resolve import`.**
@@ -510,13 +499,13 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 لأ، ده gap معروف (§2.4، §8).
 
 **س: Captain English شغال على أنهي commit؟**
-النهارده (2026-11-26): `7f52ca2`. لو عايز تتأكد: `git rev-parse --short HEAD` في `/opt/captain-english`.
+آخر deploy في السجل يوم 2026-11-27 كان `3e415c8`.
 
 **س: إزاي أرجع deploy؟**
-`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:181-204`. الـ backup بتاع آخر deploy مكتوب في `/root/backups/LATEST`.
+راجع الـ runbook §5. على Captain المسار `/root/backups/LATEST`؛ على السيرفر الجديد `/opt/edtech/<slug>/backups/LATEST` (عقد السيرفر §9).
 
 **س: ينفع أمسح الـ backups القديمة؟**
-لسه محدش مسح حاجة. قبل ما تمسح، اتأكد إن فيه نسخة برا السيرفر.
+نسختين قدام اتمسحوا بعد تجربة الاسترجاع (§7). قبل ما تمسح، اتأكد إن فيه نسخة برا السيرفر.
 
 **س: ينفع أبعت قيمة من الـ `.env` في الشات؟**
 لأ. قارن أسماء المفاتيح بس: `cut -d= -f1 backend/.env.prod` (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:65-66`).

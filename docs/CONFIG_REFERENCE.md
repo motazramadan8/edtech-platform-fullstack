@@ -14,9 +14,9 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | Django env file (prod) | `backend/.env.prod` (gitignored; template `backend/.env.prod.example`) | `env_file:` in `docker-compose.prod.yml:40-41,69-70` | runtime | V |
 | Django env file (dev) | `backend/.env` (gitignored; create it with `cp backend/.env.example backend/.env`) | `docker-compose.yml:28-29`, local `manage.py` | runtime | V |
 | Compose variables | `./.env` next to `docker-compose.prod.yml` (template `.env.prod.example`) | Compose interpolation `${…}` | `docker compose` time | V |
-| Compose-injected backend env | `docker-compose.prod.yml:42-50` (`DB_*`, `REDIS_URL`, `CELERY_BROKER_URL`) | django, worker | runtime | V |
+| Compose-injected backend env | `docker-compose.prod.yml` backend environment anchor `backend_env` (`DB_*`, `REDIS_URL`, `CELERY_BROKER_URL`, `CLIENT_CONFIG_PATH`, `DEPLOY_CLIENT_SLUG`) | django, worker | runtime | V |
 | Entrypoint env | `docker/backend/entrypoint.sh:8,12` | gunicorn / celery | runtime | V |
-| Frontend build args | `docker-compose.prod.yml:80-82,93-95` → `docker/*/Dockerfile.prod:15-17` | Vite | **build** | V |
+| Frontend build args | `scripts/release.py` (`plan`) → frontend/dashboard production Dockerfiles (`VITE_CLIENT`, `VITE_API_URL`) | Vite | **build** | V |
 | Brand config | `clients/<slug>/brand.ts` selected by `VITE_CLIENT` (`frontend/vite.config.ts:8-10`, `dashboard/vite.config.ts:8-10`) | Vite + app code via `@client/brand` | **build** | V |
 | Lookup data | DB tables in `settings_app` (editable in the dashboard *Settings* page) | API | runtime (DB) | V |
 | Role definitions | `backend/accounts/roles.py:19+` applied by `setup_roles` / `accounts/apps.py` post-migrate | DB groups | migrate time | V |
@@ -30,11 +30,11 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `DEBUG` | `False` | set `False` | `settings.py:20` | | V |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | **Yes** | `settings.py:30`; `backend/healthcheck.py:30` | Healthcheck uses the **first** entry as `Host`. | V |
 | `DB_ENGINE` | sqlite3 | injected by compose | `settings.py:92` | | V |
-| `DB_NAME` / `DB_USER` / `DB_PASSWORD` / `DB_HOST` / `DB_PORT` | sqlite file / empty | injected by compose from `./.env` | `settings.py:93-97` | | V |
+| `DB_NAME` / `DB_USER` / `DB_PASSWORD` / `DB_HOST` / `DB_PORT` | sqlite file / empty | injected by compose (name/user/password from `./.env`, host `pgdb`, port `5432`) | `settings.py` (`DATABASES`) | | V |
 | `DB_CONN_MAX_AGE` | `60` | optional | `settings.py:98` | No `CONN_HEALTH_CHECKS` (perf finding #7). | V |
 | `REDIS_URL` | `''` (LocMem cache) | **Yes** in prod (shared throttles) | `settings.py:105-109` | Injected by compose. | V |
 | `CELERY_BROKER_URL` | `= REDIS_URL` | injected | `settings.py:247-248` | Empty → tasks run eagerly in-process. | V |
-| `LANGUAGE_CODE` | `ar` | optional | `settings.py:118` | Backend messages are Arabic-only (I: no `gettext` usage found in API messages). | V / I |
+| `LANGUAGE_CODE` | `ar` | optional | `settings.py` (`LANGUAGE_CODE`) | Django’s default language. | V |
 | `TIME_ZONE` | `Africa/Cairo` | optional | `settings.py:119` | Also `CELERY_TIMEZONE`. | V |
 | `THROTTLE_LOGIN_IP` | `20/min` | optional | `settings.py:153` | | V |
 | `THROTTLE_LOGIN_FAIL_PHONE_IP` | falls back to `THROTTLE_LOGIN_PHONE`, then `10/hour` | optional | `settings.py:155-156` | failures only (`accounts/throttling.py:19+`) | V |
@@ -64,22 +64,22 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `AWS_PUBLIC_BUCKET` | `''` | optional | `settings.py:219` | | V |
 | `AWS_S3_REGION_NAME` | `eu-central-1` | optional | `settings.py:220` | | V |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `None` | only without an IAM role | `settings.py:227-228` | secret | V |
-| `AWS_CLOUDFRONT_DOMAIN` / `AWS_CLOUDFRONT_KEY_ID` / `AWS_CLOUDFRONT_KEY` | `''` | optional | `settings.py:230-232` | key is secret (PEM, `\n`-escaped) | V |
+| `AWS_CLOUDFRONT_DOMAIN` / `AWS_CLOUDFRONT_KEY_ID` / `AWS_CLOUDFRONT_KEY` | `''` | optional | `settings.py` (`AWS_CLOUDFRONT_KEY`; empty key becomes `None`) | key is secret (PEM, `\n`-escaped) | V |
 | `CLIENT_SLUG` | `captain-english` only with `DEBUG=True` or in tests; with `DEBUG=False`, no slug (neither key) is a startup error | optional in prod (compose passes `DEPLOY_CLIENT_SLUG`) | `settings.py` (`CLIENT['SLUG']`) | exposed by `/api/client-config/`; must equal `DEPLOY_CLIENT_SLUG` when both are set, or startup fails | V |
 | `DEPLOY_CLIENT_SLUG` | `''` | set by `docker-compose.prod.yml` from `.env` `CLIENT_SLUG`; never set by hand | `settings.py` (`CLIENT['SLUG']`) | wins over `CLIENT_SLUG`; a different `CLIENT_SLUG` is a startup error | V |
-| `CLIENT_BRAND_NAME` | `Captain English` | should be set | `settings.py:255` | exposed; no other backend use found | V |
-| `CLIENT_LEGAL_NAME` | Arabic Captain English name | should be set | `settings.py:256` | exposed; no other backend use found | V |
-| `CLIENT_CURRENCY` | `EGP` | optional | `settings.py:257` | exposed only; **frontends hard-code EGP** (see coupling inventory) | V |
+| `CLIENT_BRAND_NAME` | `Captain English` | optional fallback for JSON `settings.brand_name` | `settings.py` (`CLIENT`, `_setting`) | exposed; no other backend use found | V |
+| `CLIENT_LEGAL_NAME` | Arabic Captain English name | optional fallback for JSON `settings.legal_name` | `settings.py` (`CLIENT`, `_setting`) | exposed; no other backend use found | V |
+| `CLIENT_CURRENCY` | `EGP` | optional | `settings.py` (`CLIENT`, `_setting`) | API fallback. Student prices, payment instructions and staff order amounts use build-time `brand.currency` (see handbook §8 for remaining EGP) | V |
 | `CLIENT_PHONE_COUNTRY` | `EG` | optional | `settings.py:258` | drives `core/phone.py:38,55`; non-EG path is generic E.164-ish | V |
 | `CLIENT_SUPPORT_EMAIL` | `''` | optional | `settings.py:259` | **not read anywhere** else | V |
 | `PAYMENT_INSTAPAY` / `PAYMENT_WALLET` / `PAYMENT_INSTRUCTIONS` | `''` | optional (per client) | `settings.py:262-264` → `payments/serializers.py:71` | shown to students on unpaid orders | V |
 | `DEFAULT_FROM_EMAIL` | `''` | — | `settings.py:266` | stored inside `CLIENT`, **not** Django's top-level setting; no email is sent anywhere | V |
-| `CLIENT_CONFIG_PATH` | `''` (no file = registry defaults) | set by `docker-compose.prod.yml` | `settings.py` → `core/client_config.py` | runtime config file: feature flags + non-secret settings, validated at startup. Replaces the old `FEATURE_*` keys, which are now a startup error. See `docs/FEATURE_FLAGS.md`. | V |
+| `CLIENT_CONFIG_PATH` | `''` (unset path = registry defaults) | set by `docker-compose.prod.yml` | `settings.py` → `core/client_config.py` | runtime config file: feature flags + non-secret settings, validated at startup. Replaces the four keys in `core/client_config.py` (`LEGACY_FLAG_ENV`), which are now a startup error. See `docs/FEATURE_FLAGS.md`. | V |
 | `LOG_LEVEL` | `INFO` | optional | `settings.py:277` | | V |
 | `SENTRY_DSN` | `''` | optional | `settings.py` → `core/error_tracking.py` | empty = Sentry off, nothing sent. Set = every error is reported without personal data (`send_default_pii=False`, no request bodies, local variables, query strings, headers, cookies or user). `sentry-sdk` is in `requirements.txt`. Never active in the test runner | V |
 | `SENTRY_ENVIRONMENT` | the client slug | optional | `settings.py` | Sentry `environment` tag | V |
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.1` | optional | `settings.py` → `core/error_tracking.parse_rate` | share of requests traced for performance (0–1; outside that range Django refuses to start). Errors are always sent at 100 % | V |
-| `APP_VERSION` | `unknown` | optional | `settings.py` (Health endpoint) | Shown only in the detailed `/api/health/`. Release images bake the version into `/app/RELEASE_VERSION`, which wins over this variable (docs/RELEASES.md); the variable only matters for non-release builds. | V |
+| `APP_VERSION` | `unknown` | optional | `settings.py` (Health endpoint) | Shown in detailed `/api/health/` and passed to Sentry as `release` when enabled. Release images bake the version into `/app/RELEASE_VERSION`, which wins over this variable (docs/RELEASES.md); the variable only matters for non-release builds. | V |
 | `HEALTH_TOKEN` | `''` | optional, secret | `settings.py` (Health endpoint) | ≥ 32 chars or startup error. Header `X-Health-Token` → detailed `/api/health/`. | V |
 | `DB_CONNECT_TIMEOUT` | `5` | optional | `settings.py` (`DATABASES` OPTIONS, PostgreSQL only) | Seconds before an unreachable DB fails (health check and requests). | V |
 | `LOCAL_NATIONALITY_NAME` | `'مصرية'` via `getattr` | not an env var | `settings_app/models.py:22`, migrations 0002/0003 | Not defined in settings.py; would need a code change to set. | V |
@@ -103,7 +103,7 @@ Constants that are **not** configurable but differ in practice per client: `DATA
 | `PUBLIC_API_URL` | none | optional, recommended | no longer a build arg (baked from `clients/<slug>/build.json`); deploy.sh refuses images whose `io.edtech.api-origin` label differs | V |
 | `CLIENT_CONFIG_FILE` | `./client-config.json` | optional | bind mount of the runtime client config | V |
 | `PLATFORM_VERSION` | none | set by deploy.sh per run, **not** in `.env` | image tags in `docker-compose.prod.yml`; recorded in `.deploy/current_version` | V |
-| `BACKUP_DIR`, `KEEP_NIGHTLY`, `KEEP_PREDEPLOY`, `OFFSITE_CMD` | `/root/backups`, `7`, `3`, empty | optional | `deploy/backup.sh:16-18,46` (shell env, not `.env`; set in `/etc/cron.d/lms-backup`) | V |
+| `BACKUP_DIR`, `KEEP_NIGHTLY`, `KEEP_PREDEPLOY`, `OFFSITE_CMD` | Captain keeps the script fallback `/root/backups`; `7`, `3`, empty | new servers set `BACKUP_DIR=/opt/edtech/<slug>/backups` | `deploy/backup.sh` (`DEST`); set in cron, matching setup’s `--backup-dir` | V |
 
 Known gotcha (from the deploy guide `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1): Compose interpolates `$` inside
 `env_file` values, so a `SECRET_KEY` containing `$` is silently truncated unless escaped as `$$`. V (documented) / U (current prod state).
@@ -117,7 +117,7 @@ Known gotcha (from the deploy guide `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1
 | `CHOKIDAR_USEPOLLING` | unset | dev only | vite configs | V |
 | `import.meta.env.PROD` | Vite built-in | frontend | `frontend/src/components/DevtoolsGuard.tsx:19` | V |
 
-Committed dev env files: `frontend/.env.local` and `dashboard/.env.local` exist locally but are **not** tracked (V).
+Local overrides in `frontend/.env.local` and `dashboard/.env.local` are untracked.
 
 ## 5. Brand config (`clients/<slug>/brand.ts`, typed by `clients/brand.types.ts`)
 
@@ -134,16 +134,14 @@ Public, bundled into JS. Field → actually consumed?
 | `meta.dir` | template landing only; app uses i18n direction | V / I |
 | `assets.*` | favicon via plugin; `logoDark` in the student sidebar, `iconmark` in auth and the template landing (`assets.logo` removed in G3: unused) | V |
 | `colors.*` | plugin injects `--color-atlantic/--color-astral/--color-gold` and the `theme` overrides (`clients/vite-brand-plugin.ts`); `colors.cta` and the `--brand-*` vars removed in G3 (nothing read them) | V |
-| `fonts.*` | **student app only.** `googleFontsHref` → `<link>` at `%BRAND_FONTS%` in `frontend/index.html` (plugin; must be `https://fonts.googleapis.com/…`); `body`/`display` → `--font-body`/`--font-display`. The staff dashboard keeps its own fonts (Alexandria/Marion in `dashboard/index.html`) and loads no brand font | V |
-| `currency.*` | student: `formatPrice` / `payment.howToPay` via `currencyLabel()` (`frontend/src/lib/format.ts`: `symbolAr` in Arabic, `code` in English); dashboard `OrdersPage.tsx`: `code`. Other dashboard places still hard-code `EGP` (listed for G7) | V |
+| `fonts.*` | **student app only.** `googleFontsHref` → `<link>` at `%BRAND_FONTS%` in `frontend/index.html` (plugin; must be `https://fonts.googleapis.com/…`); `body`/`display` → `--font-body`/`--font-display`. The staff dashboard keeps its own fonts (Alexandria/Marion in `dashboard/src/index.css`) and loads no brand font | V |
+| `currency.*` | student: `formatPrice` / `payment.howToPay` via `currencyLabel()` (`frontend/src/lib/format.ts`: `symbolAr` in Arabic, `code` in English); dashboard `OrdersPage.tsx`: `code`. Other dashboard places still hard-code `EGP` (handbook §8) | V |
 | ~~`features.*`~~ | removed: feature switches are runtime flags now (`docs/FEATURE_FLAGS.md`) | V |
 | `copy.teamName`, `copy.rightsYear` | orders/checkout pages, template landing | V |
 
 ## 6. Runtime client config endpoint
 
-`GET /api/client-config/` (`backend/core/views.py:7-20`, public, also the container healthcheck target):
-returns `slug, brand_name, legal_name, currency, phone_country, features.{parent_dashboard, behavior_tracking, student_tracks}`.
-**Neither SPA calls it** (no reference to `client-config` in `frontend/src` or `dashboard/src`). V
+`GET /api/client-config/` (`backend/core/views.py`, `client_config`) returns `slug, brand_name, legal_name, currency, phone_country, flags` publicly. Both SPAs read the flags through `src/lib/flags.ts` (`useFlag`). The container probes `/api/health/` (`backend/healthcheck.py`, `URL`). V
 
 ## 7. Secrets inventory (names only)
 

@@ -4,7 +4,7 @@
 
 ```bash
 # Backend (SQLite, local media in a temp dir — no S3 needed)
-cd backend && source venv/bin/activate && python manage.py test
+(cd backend && source venv/bin/activate && python manage.py test)
 
 # Backend on PostgreSQL in Docker (same as CI)
 docker network create ce-ci-net
@@ -16,7 +16,7 @@ docker run --rm --network ce-ci-net -e DEBUG=False -e SECRET_KEY=ci-only-ci-only
   -e DB_HOST=ce-remediation-pg -e DB_PORT=5432 ce-backend-ci python manage.py test
 
 # Frontends
-cd frontend  && npm test && npx tsc -p tsconfig.app.json --noEmit && npm run build
+(cd frontend && npm test && npx tsc -p tsconfig.app.json --noEmit && npm run build)
 cd dashboard && npm test && npx tsc -p tsconfig.app.json --noEmit && npm run build
 VITE_CLIENT=_template npx vite build --outDir /tmp/template-build --emptyOutDir   # white-label smoke test
 ```
@@ -71,14 +71,14 @@ Never commit these files and never paste their values into chat or tickets. Chec
 |---|---|---|
 | `SECRET_KEY` | long random value. **Escape every `$` as `$$`**, because Compose interpolates env files (an unescaped `$abc` is silently dropped). | container refuses to start |
 | `DEBUG` | `False` | — (defaults to False) |
-| `ALLOWED_HOSTS` | `api.awaad-english.com` (public API host only; do **not** add `127.0.0.1`, the healthcheck sends this host) | 400 on every request |
+| `ALLOWED_HOSTS` | `api.awaad-english.com` (public API host only; do **not** add `127.0.0.1`, the healthcheck sends this host) | public API host rejected |
 | `CORS_ALLOWED_ORIGINS` | `https://awaad-english.com,https://www.awaad-english.com,https://dashboard.awaad-english.com` | **both SPAs fail at login** (no CORS headers when `DEBUG=False`) |
 | `CSRF_TRUSTED_ORIGINS` | `https://api.awaad-english.com,https://dashboard.awaad-english.com` | `/admin` login → 403 CSRF |
-| `NUM_PROXIES` | `1` (host Nginx). Change it if a CDN/LB is added. | IP throttles key on the wrong address |
+| `NUM_PROXIES` | `1` (host Nginx). Change it if a CDN/LB is added. | defaults to 1 with debug off |
 | `SECURE_HSTS_SECONDS` | `0` until HTTPS is verified, then `3600`, then `31536000` a week later; never preload (`docs/SERVER_CONTRACT.md` §5.3) | `check --deploy` warning W004 only while it is `0` |
-| ~~`FEATURE_*`~~ | **remove**: feature switches live in the runtime config file (`client-config.json`, `docs/FEATURE_FLAGS.md`). Django refuses to start while one is set. | startup error |
-| `CLIENT_SLUG` / `CLIENT_*` | `captain-english` (see `.env.prod.example`) | defaults apply |
-| `APP_VERSION` | optional, not needed with release images: they bake the version into `/app/RELEASE_VERSION`, which wins (docs/RELEASES.md) | `unknown` |
+| ~~`FEATURE_*`~~ | **remove**: feature switches live in the runtime config file (`client-config.json`, `docs/FEATURE_FLAGS.md`). Django refuses to start while one is set. | registry defaults unless overridden in the runtime file |
+| `CLIENT_SLUG` / other `CLIENT_*` | Omit backend slug or match Compose’s `DEPLOY_CLIENT_SLUG`. Runtime JSON settings override brand env values. | Compose supplies slug; other keys use `settings.py` (`CLIENT`) defaults |
+| `APP_VERSION` | optional, not needed with release images: they bake the version into `/app/RELEASE_VERSION`, which wins (docs/RELEASES.md) | baked release version, else `unknown` |
 | `HEALTH_TOKEN` | optional: ≥ 32 random chars; callers sending it as header `X-Health-Token` get the detailed `/api/health/` | details only from inside the container |
 | `DB_CONNECT_TIMEOUT` | optional, seconds (default `5`): give up on an unreachable database | `5` |
 
@@ -86,9 +86,9 @@ Never commit these files and never paste their values into chat or tickets. Chec
 
 | Key | Value | If missing |
 |---|---|---|
-| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | existing values; **never change them on an existing volume** | DB login fails |
-| `PUBLIC_API_URL` | `https://api.awaad-english.com` (baked into both SPAs at **build** time) | SPAs call an empty base URL |
-| `CLIENT_SLUG` | `captain-english` | default `captain-english` |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | existing values; **never change them on an existing volume** | Compose stops before startup |
+| `PUBLIC_API_URL` | expected origin for the deploy-time image label check; both SPAs bake in `clients/<slug>/build.json`’s `apiOrigin` | origin check skipped |
+| `CLIENT_SLUG`, `REGISTRY_HOST` | client folder name and registry namespace for the release images | Compose stops before startup (`PLATFORM_VERSION` is supplied by `deploy.sh` per run) |
 
 Add a key without touching existing values (prints nothing secret):
 ```bash
@@ -131,8 +131,8 @@ add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www
   (6+ connections in 30 s from one IP are blocked: batch commands over one connection). fail2ban `sshd` jail:
   `mode = aggressive`, 1 h ban after 5 failures in 10 min, longer for repeat offenders (`bantime.increment`).
   Passwords must not be shared. Before changing sshd, keep one session open and test a fresh login.
-* Nightly backups: `/etc/cron.d/lms-backup` runs `deploy/backup.sh` at 03:00 server time (Europe/Berlin) →
-  `/root/backups/nightly-<stamp>/{db.dump,media.tgz}`, dump verified with `pg_restore --list`, then keeps the newest
+* New servers use `/opt/edtech/<slug>/backups` for setup’s `--backup-dir` and the cron `BACKUP_DIR` (SERVER_CONTRACT §9). Captain keeps `/root/backups`. On Captain, `/etc/cron.d/lms-backup` runs `deploy/backup.sh` at 03:00 server time (Europe/Berlin) →
+  `/root/backups/nightly-<stamp>/{db.dump,media.tgz}`, dump verified with `pg_restore --list`, with script defaults to keep the newest
   7 `nightly-*` and 3 `predeploy-*` (other folders untouched). Log: `/var/log/lms-backup.log`.
 * Off-site copy: `deploy/offsite-restic.sh` (restic, S3-compatible), enabled by adding `OFFSITE_CMD=…` to the cron
   file once `/etc/restic/restic.env` exists (see the script header and `deploy/restic.env.example`).
@@ -143,7 +143,7 @@ add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www
 > (`${REGISTRY_HOST}/edtech-*:${PLATFORM_VERSION}`) and no longer builds on the server. Releases and their images:
 > docs/RELEASES.md. The deploy itself is `scripts/server/deploy.sh vX.Y.Z` (backup, images, gate, migrate,
 > switch, health, automatic rollback): docs/DEPLOY_SCRIPT.md. How the server gets images: docs/IMAGE_ACCESS.md.
-> The build-on-server procedure below applies only to a server still on a commit before Epic E. The first
+> The Captain examples in §§4–5 use its existing paths. The build-on-server procedure applies only to a server still on a commit before Epic E. The first
 > image-based deploy of a server is a one-time, owner-approved migration to that model.
 
 Pre-flight on your machine: CI is green for the commit to deploy, and it is on `main`
@@ -277,7 +277,7 @@ if real students were relying on unenforced access.
 
 ## 5. Rollback
 
-Decide quickly: if a post-deploy check fails and the fix isn't obvious, roll back.
+Release images use the rollback in `scripts/server/deploy.sh` after a failed switch. For Captain’s pre-Epic E procedure, if a post-deploy check fails and the fix is unclear, roll back as follows.
 
 ```bash
 cd /opt/captain-english; B=$(cat /root/backups/LATEST)
@@ -345,11 +345,11 @@ auth, no DRF throttles, no tracking; each check is bounded (DB connect `DB_CONNE
   * **Not** "the Docker network": the host Nginx reaches gunicorn through the published port, so every public request
     arrives from the Docker gateway (`172.x`). Trusting Docker addresses would show details to everyone.
 * The container healthcheck (`backend/healthcheck.py`) calls it, so `django` turns **unhealthy** when the database or
-  Redis is down or a migration is pending (it used to check only that Django answered). Nothing waits on `django`
-  being healthy, so this only changes what `docker compose ps` reports.
+  Redis is down or a migration is pending (it used to check only that Django answered). Image-based deploys wait for all containers to be healthy
+  and check detailed Django health before accepting the version (`scripts/server/deploy.sh`).
 * Monitoring: poll the public URL; alert on anything but 200.
 
-### Pending deploy plan — Captain English, C1 + C2 + Epic D
+### Deploy plan (completed 2026-11-27) — Captain English, C1 + C2 + Epic D
 
 1. **Approval and revision.** After the owner approves the merge, pin the green merge commit on
    `main`. Obtain separate approval for the production window. Use the owner's tmux root shell.
