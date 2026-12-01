@@ -203,7 +203,7 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `NUM_PROXIES` | proxies in front of Django (host nginx) | `1` | no | MUST |
 | `SECURE_HSTS_SECONDS` | HSTS, raised after HTTPS is verified | `0`, then `3600`, then `31536000` | no | SHOULD |
 | `SECURE_HSTS_INCLUDE_SUBDOMAINS`, `SECURE_SSL_REDIRECT` | HSTS scope, redirect | `True` / `False` | no | optional |
-| `CLIENT_SLUG` | backend's own client id; MUST equal `.env`'s `CLIENT_SLUG` (nothing checks this) | `<slug>` | no | MUST |
+| `CLIENT_SLUG` | not needed: compose passes `.env`'s `CLIENT_SLUG` to Django as `DEPLOY_CLIENT_SLUG`. If set here it MUST be the same value, or Django refuses to start (`backend/project/settings.py`) | omit, or `<slug>` | no | optional |
 | `CLIENT_BRAND_NAME`, `CLIENT_LEGAL_NAME`, `CLIENT_CURRENCY`, `CLIENT_PHONE_COUNTRY`, `CLIENT_SUPPORT_EMAIL` | fallbacks; `client-config.json` `settings` wins | `Brand`, `EGP`, `EG` | no | optional |
 | `PAYMENT_INSTAPAY`, `PAYMENT_WALLET`, `PAYMENT_INSTRUCTIONS` | fallbacks; `client-config.json` `settings.payment` wins | text | no | optional |
 | `HEALTH_TOKEN` | detailed `/api/health/` over HTTPS for the control plane (§10) | ≥ 32 random chars | **yes** | SHOULD |

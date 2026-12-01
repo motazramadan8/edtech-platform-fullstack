@@ -187,8 +187,8 @@ flowchart TD
 ملاحظات:
 - الاختيار بيحصل **وقت الـ build** بس. تغيير `CLIENT_SLUG` من غير rebuild ملوش أي تأثير على الواجهة.
 - لو `VITE_CLIENT` مش موجود، الـ default هو `captain-english` (`frontend/vite.config.ts:8`، `dashboard/vite.config.ts:8`).
-- الـ backend عنده `CLIENT_SLUG` منفصل في `backend/.env.prod` (`backend/project/settings.py:254`)، وده **مش** نفس متغير الـ `.env` بتاع Compose.
-  لازم الاتنين يبقوا متطابقين يدوياً. ⚠️ مفيش أي check بيتأكد من ده.
+- الـ backend بياخد الـ slug من `.env` بتاع Compose: `docker-compose.prod.yml` بيبعته لـ Django كـ `DEPLOY_CLIENT_SLUG`.
+  `CLIENT_SLUG` في `backend/.env.prod` مش محتاجينه؛ لو موجود ومختلف، Django بيرفض يشتغل (`backend/project/settings.py`).
 - ⚠️ الـ endpoint `/api/client-config/` شغال (اتجرب النهارده، رجع `slug: captain-english`)، **بس ولا SPA بتقراه**:
   مفيش أي ذكر لـ `client-config` في `frontend/src` أو `dashboard/src`. الـ healthcheck بس هو اللي بيستخدمه (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:219`).
 
@@ -470,7 +470,6 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | flags متعرفة ومش مستخدمة (`cart`، `parentDashboard`، `landingNewYearPromo`، `STUDENT_TRACKS`، العملة) | المعلم يطلب يقفل feature ومنقدرش من غير كود | أي client عايز يقفل feature | M |
 | مفيش نظام flags موحد ولا extension point (`docs/REPO_MIGRATION.md:220`) | مستوى 4 و 5 من السلّم مش متاحين | أي طلب خاص | L |
 | `/api/client-config/` الواجهة مش بتقراه | config الـ backend والواجهة ممكن يختلفوا | الكل | M |
-| `CLIENT_SLUG` في `.env` و في `.env.prod` منفصلين | ممكن يختلفوا من غير ما حد ياخد باله | الكل | S |
 | `colors.cta` و `--brand-*` مش مستخدمين | field ملهوش تأثير | — | S |
 | `googleFontsHref` مش بيتحقن | خطوط محمود معتمدة على `@import` في الـ landing؛ لو اتعمل code-split هتختفي (`docs/REPO_MIGRATION.md:172-174`) | محمود | S |
 | أسماء tokens بأسماء Captain (`chosen-blue`، `maya`…) | تسمية بس، القيم بتتغير عادي | — | M (cosmetic) |
@@ -499,7 +498,7 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 
 **س: غيّرت `CLIENT_SLUG` على السيرفر ومفيش حاجة اتغيرت. ليه؟**
 الاختيار بيحصل وقت الـ build. لازم `docker compose build frontend dashboard` وبعدين `up -d`.
-وغيّر `CLIENT_SLUG` في `backend/.env.prod` كمان (§2.2).
+الـ backend بياخد نفس القيمة من `.env` (§2.2)؛ لو `backend/.env.prod` فيه `CLIENT_SLUG` قديم، شيله أو غيّره، وإلا Django مش هيشتغل.
 
 **س: ضفت مكتبة في landing الـ client والـ build وقع بـ `failed to resolve import`.**
 ضيفها في `frontend/package.json` وفي `dedupe` (`frontend/vite.config.ts:37`).
