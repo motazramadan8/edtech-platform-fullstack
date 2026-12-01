@@ -1,5 +1,16 @@
-# Production stack for ONE client deployment (white-label: one stack per client).
-# Values come from ./.env (compose variables) and ./backend/.env.prod (Django) — see *.example files.
+# Production stack for ONE client deployment (white-label: one stack per client), run from release images.
+# Local development builds from source instead: docker-compose.yml.
+#
+# Images (docs/RELEASES.md): ${REGISTRY_HOST}/edtech-backend, ${REGISTRY_HOST}/edtech-frontend-${CLIENT_SLUG},
+# ${REGISTRY_HOST}/edtech-dashboard-${CLIENT_SLUG}, all at tag ${PLATFORM_VERSION} (vX.Y.Z, never "latest").
+# REGISTRY_HOST is the registry plus namespace the server uses: the control plane registry, ghcr.io/<owner>, or
+# any name images were `docker load`ed under. pull_policy: never: compose never pulls; scripts/server/deploy.sh
+# gets the images first (registry token on stdin, or images already loaded) and runs this file with
+# PLATFORM_VERSION set. By hand: PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml ps
+#
+# Values: ./.env (compose variables: DB_*, CLIENT_SLUG, REGISTRY_HOST; see .env.prod.example) and
+# ./backend/.env.prod (Django). Required values have no default (`:?`): a missing one stops compose before
+# anything starts, instead of silently running another client or an empty database name.
 
 # Container logs (json-file) are capped per service: at most 5 files of 10 MB each, so logs cannot fill the disk.
 # Applied when a container is (re)created; no Docker daemon restart needed.
@@ -9,6 +20,10 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "5"
 
+x-backend-image: &backend-image
+  image: ${REGISTRY_HOST:?set REGISTRY_HOST in .env}/edtech-backend:${PLATFORM_VERSION:?PLATFORM_VERSION is set by deploy.sh}
+  pull_policy: never
+
 services:
   pgdb:
     logging: *default-logging
@@ -17,9 +32,9 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data/
     environment:
-      POSTGRES_DB: ${DB_NAME}
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME:?set DB_NAME in .env}
+      POSTGRES_USER: ${DB_USER:?set DB_USER in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
       interval: 5s
@@ -39,9 +54,7 @@ services:
 
   django:
     logging: *default-logging
-    build:
-      context: .
-      dockerfile: ./docker/backend/Dockerfile.prod
+    <<: *backend-image
     restart: unless-stopped
     command: ["web"]
     ports:
@@ -70,15 +83,14 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+      start_period: 60s
     depends_on:
       pgdb: { condition: service_healthy }
       redis: { condition: service_healthy }
 
   worker:
     logging: *default-logging
-    build:
-      context: .
-      dockerfile: ./docker/backend/Dockerfile.prod
+    <<: *backend-image
     restart: unless-stopped
     command: ["worker"]
     volumes:
@@ -87,35 +99,46 @@ services:
     env_file:
       - ./backend/.env.prod
     environment: *backend_env
+    healthcheck:
+      # The worker answers a ping through the broker (deploy.sh waits for every container to be healthy).
+      test: ["CMD-SHELL", "celery -A project inspect ping -d \"celery@$$HOSTNAME\" --timeout 10 > /dev/null"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 60s
     depends_on:
       pgdb: { condition: service_healthy }
       redis: { condition: service_healthy }
 
   frontend:
     logging: *default-logging
-    build:
-      context: .
-      dockerfile: ./docker/frontend/Dockerfile.prod
-      args:
-        VITE_API_URL: ${PUBLIC_API_URL}
-        VITE_CLIENT: ${CLIENT_SLUG:?set CLIENT_SLUG (a clients/ folder) in .env}
+    image: ${REGISTRY_HOST:?set REGISTRY_HOST in .env}/edtech-frontend-${CLIENT_SLUG:?set CLIENT_SLUG (a clients/ folder) in .env}:${PLATFORM_VERSION:?PLATFORM_VERSION is set by deploy.sh}
+    pull_policy: never
     restart: unless-stopped
     ports:
       - "127.0.0.1:8080:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     depends_on:
       - django
 
   dashboard:
     logging: *default-logging
-    build:
-      context: .
-      dockerfile: ./docker/dashboard/Dockerfile.prod
-      args:
-        VITE_API_URL: ${PUBLIC_API_URL}
-        VITE_CLIENT: ${CLIENT_SLUG:?set CLIENT_SLUG (a clients/ folder) in .env}
+    image: ${REGISTRY_HOST:?set REGISTRY_HOST in .env}/edtech-dashboard-${CLIENT_SLUG:?set CLIENT_SLUG (a clients/ folder) in .env}:${PLATFORM_VERSION:?PLATFORM_VERSION is set by deploy.sh}
+    pull_policy: never
     restart: unless-stopped
     ports:
       - "127.0.0.1:8081:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     depends_on:
       - django
 
