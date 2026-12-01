@@ -1,30 +1,33 @@
 /**
  * White-label brand contract. Every client directory (clients/<slug>/brand.ts) must export
- * a `BRAND: BrandConfig`. Selected at build time with VITE_CLIENT=<slug> (default: captain-english).
+ * a `BRAND: BrandConfig`. Selected at build time with VITE_CLIENT=<slug>.
  * NEVER put secrets here — this file is bundled into public JavaScript.
  */
 export interface BrandConfig {
-  slug: string;
-  /** Latin brand name, split for the two-tone wordmark: "Captain" + "English". */
+  /** Latin brand name, split for the two-tone wordmark. */
   name: { primary: string; accent: string };
   /** Legal / Arabic company name used in legal pages and footers. */
   legalName: string;
   /** English legal name (English UI); falls back to `legalName`. */
   legalNameEn?: string;
+  /** WhatsApp accepts an optional leading + and 8–20 digits or spaces. */
   contact: { phone: string; email: string; address: string; addressEn?: string; whatsapp?: string };
+  /** Optional HTTPS profile links shown on legal pages and client landing pages. */
   social: { facebook?: string; instagram?: string; youtube?: string; tiktok?: string };
+  /** HTTPS support link. The student sidebar falls back to WhatsApp when omitted. */
   supportUrl?: string;
   meta: { title: string; description: string; adminTitle: string; lang: string; dir: "rtl" | "ltr" };
   /** Paths served from each app's /public directory. */
-  assets: { logo: string; logoDark: string; iconmark: string; favicon: string };
+  assets: { logoDark: string; iconmark: string; favicon: string };
   /**
    * Design tokens. Keys map onto the Tailwind @theme variables in frontend/src/index.css
    * (--color-atlantic = brand primary, --color-astral = brand secondary, --color-gold = accent).
    * `theme` overrides any other student-app colour variable (defaults live in frontend/src/index.css).
    */
-  colors: { primary: string; secondary: string; accent: string; cta: string; theme?: BrandTheme };
-  /** `body` / `display` become --font-body / --font-display in the student app; keep an Arabic family in each. */
+  colors: { primary: string; secondary: string; accent: string; theme?: BrandTheme };
+  /** `body` / `display` become --font-body / --font-display in the student app; keep an Arabic family in each. googleFontsHref loads the optional Google Fonts stylesheet in the student app (the staff dashboard keeps its own fonts). */
   fonts: { googleFontsHref?: string; body: string; display: string };
+  /** Student prices use symbolAr in Arabic and code otherwise. Staff orders use code. */
   currency: { code: string; symbolAr: string };
   /* Feature switches are NOT build-time brand data: they are runtime flags of each server
      (backend/core/flags.py, read with useFlag(); docs/FEATURE_FLAGS.md). */

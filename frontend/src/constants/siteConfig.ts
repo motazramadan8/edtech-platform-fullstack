@@ -12,6 +12,10 @@ export const SITE_CONFIG = {
   },
   brandName: `${BRAND.name.primary} ${BRAND.name.accent}`,
   phone: BRAND.contact.phone,
+  whatsapp: BRAND.contact.whatsapp,
+  whatsappUrl: BRAND.contact.whatsapp ? `https://wa.me/${BRAND.contact.whatsapp.replace(/\D/g, "")}` : undefined,
+  supportUrl: BRAND.supportUrl,
+  social: Object.entries(BRAND.social).filter((entry): entry is [string, string] => Boolean(entry[1])),
   email: BRAND.contact.email,
   get address() {
     return en() ? BRAND.contact.addressEn ?? BRAND.contact.address : BRAND.contact.address;

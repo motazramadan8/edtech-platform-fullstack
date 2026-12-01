@@ -2,7 +2,6 @@ import type { BrandConfig } from "../brand.types";
 
 /** TEMPLATE — copy this folder to clients/<your-slug>/ and edit every value. */
 export const BRAND: BrandConfig = {
-  slug: "template",
   // Every value below is a placeholder: no real names, numbers or addresses.
   name: { primary: "Your", accent: "Brand" },
   legalName: "اسم الجهة",
@@ -17,8 +16,8 @@ export const BRAND: BrandConfig = {
     dir: "rtl",
   },
   // Placeholders in public/student/ (and public/dashboard/favicon.svg): replace the files, keep or change the paths.
-  assets: { logo: "/logo.svg", logoDark: "/logo-dark.svg", iconmark: "/iconmark.svg", favicon: "/favicon.svg" },
-  colors: { primary: "#194e6b", secondary: "#377ea3", accent: "#98b8d4", cta: "#c9922a" },
+  assets: { logoDark: "/logo-dark.svg", iconmark: "/iconmark.svg", favicon: "/favicon.svg" },
+  colors: { primary: "#194e6b", secondary: "#377ea3", accent: "#98b8d4" },
   fonts: {
     googleFontsHref:
       "https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@300;400;500;600;700;900&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap",

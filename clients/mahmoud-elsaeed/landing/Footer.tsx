@@ -1,4 +1,6 @@
 import { Link } from "react-router-dom";
+import { SocialLinks } from "@/components/common/SocialLinks";
+import { SITE_CONFIG } from "@/constants/siteConfig";
 import { BRAND } from "@client/brand";
 import { Wordmark } from "./primitives";
 
@@ -26,6 +28,8 @@ export function Footer() {
           <a href={`mailto:${BRAND.contact.email}`} className={`block ${linkCls}`}>
             {BRAND.contact.email}
           </a>
+          {SITE_CONFIG.whatsappUrl && <a className={`block ${linkCls}`} href={SITE_CONFIG.whatsappUrl}>WhatsApp</a>}
+          <SocialLinks />
         </address>
       </div>
       <div className="overflow-hidden px-3" aria-hidden="true">

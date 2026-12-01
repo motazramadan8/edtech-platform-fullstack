@@ -63,6 +63,18 @@ function themeCss(brand: BrandConfig): string {
 }
 
 export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): HtmlPlugin {
+  const href = brand.fonts.googleFontsHref;
+  if (href !== undefined && (!href.startsWith("https://fonts.googleapis.com/") || /["<>]/.test(href))) {
+    throw new Error("brand.fonts.googleFontsHref must be a Google Fonts HTTPS URL without quotes or angle brackets");
+  }
+  for (const [key, url] of Object.entries({ ...brand.social, supportUrl: brand.supportUrl })) {
+    if (url !== undefined && (!url.startsWith("https://") || !URL.canParse(url))) {
+      throw new Error(`brand ${key} must be an HTTPS URL`);
+    }
+  }
+  if (brand.contact.whatsapp !== undefined && !/^\+?[0-9 ]{8,20}$/.test(brand.contact.whatsapp)) {
+    throw new Error("brand.contact.whatsapp must match an optional + followed by 8–20 digits or spaces");
+  }
   const c = brand.colors;
   return {
     name: "white-label-brand-html",
@@ -71,6 +83,9 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
       // The staff dashboard has its own design system (and its own --background etc.): no theme there.
       const theme = variant === "student" ? `\n    <style id="brand-theme">${themeCss(brand)}</style>` : "";
       return html
+        .replace(/^([ \t]*)%BRAND_FONTS%[ \t]*(\r?\n|$)/m, (_, indent, newline) =>
+          href ? `${indent}<link href="${href}" rel="stylesheet" />${newline}` : "",
+        )
         .replace(/<html lang="[^"]*"/, `<html lang="${brand.meta.lang}"`)
         .replace(/<title>.*<\/title>/, `<title>${title}</title>`)
         .replace(/<link rel="icon"[^>]*>/, `<link rel="icon" href="${brand.assets.favicon}" />`)
@@ -78,8 +93,7 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
           "</head>",
           `  <meta name="description" content="${brand.meta.description}" />\n` +
             `    <style id="brand-tokens">html:root{--color-atlantic:${c.primary};--color-astral:${c.secondary};` +
-            `--color-gold:${c.accent};--brand-primary:${c.primary};--brand-secondary:${c.secondary};` +
-            `--brand-accent:${c.accent};--brand-cta:${c.cta};}</style>${theme}\n  </head>`,
+            `--color-gold:${c.accent};}</style>${theme}\n  </head>`,
         );
     },
   };

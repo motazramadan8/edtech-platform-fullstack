@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useUploadOrderProofMutation } from '@/services/paymentsApi'
+import { currencyLabel } from '@/lib/format'
 import type { Order } from '@/types/api'
 
 const MAX_MB = 8
@@ -89,7 +90,7 @@ export function PaymentProof({ order }: { order: Order }) {
       {editing && (
         <>
           <div>
-            <p className="text-sm font-bold text-foreground">{t('payment.howToPay', { amount: order.total_amount })}</p>
+            <p className="text-sm font-bold text-foreground">{t('payment.howToPay', { amount: order.total_amount, currency: currencyLabel() })}</p>
             <p className="text-xs text-muted-foreground mt-0.5">{t('payment.howToPayHint')}</p>
           </div>
           {pay && (pay.instapay || pay.wallet || pay.instructions) && (

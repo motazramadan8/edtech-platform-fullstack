@@ -2,7 +2,6 @@ import type { BrandConfig } from "../brand.types";
 
 /** Captain English — the default (and original) client. */
 export const BRAND: BrandConfig = {
-  slug: "captain-english",
   name: { primary: "Captain", accent: "English" },
   legalName: "كابتن إنجلش",
   legalNameEn: "Captain English",
@@ -20,12 +19,11 @@ export const BRAND: BrandConfig = {
     lang: "ar",
     dir: "rtl",
   },
-  assets: { logo: "/logo.svg", logoDark: "/logo-dark.svg", iconmark: "/logos/iconmark.png", favicon: "/favicon.svg" },
+  assets: { logoDark: "/logo-dark.svg", iconmark: "/logos/iconmark.png", favicon: "/favicon.svg" },
   colors: {
     primary: "#194e6b",
     secondary: "#377ea3",
     accent: "#98b8d4",
-    cta: "#c9922a",
     // Captain English's exact current look (same values as the defaults in frontend/src/index.css).
     theme: {
       palette: {
@@ -84,6 +82,6 @@ export const BRAND: BrandConfig = {
     body: '"Noto Sans Arabic", system-ui, -apple-system, sans-serif',
     display: '"Noto Naskh Arabic", "Noto Sans Arabic", serif',
   },
-  currency: { code: "EGP", symbolAr: "جنيه" },
+  currency: { code: "EGP", symbolAr: "ج.م" },
   copy: { teamName: "Captain English", rightsYear: 2026 },
 };

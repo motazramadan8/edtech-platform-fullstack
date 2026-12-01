@@ -34,8 +34,8 @@ Proposed homes:
 | B10 | Dashboard design-system comments/tokens "Captain Blue", "Courage Gold" | `dashboard/src/index.css:4-23` | shared | core (rename to role tokens) | V |
 | B11 | Dashboard "Captain icon" SVG and logo placeholder | `dashboard/src/components/layout/Sidebar.tsx:51-60`, `dashboard/src/pages/auth/LoginPage.tsx:104` | inline brand art | brand `assets.iconmark` | V |
 | B12 | `teamName`, `rightsYear` | `clients/captain-english/brand.ts:33` | brand ✓ | brand (`rightsYear` → computed) | V |
-| B13 | Social links hard-coded as `href: "#"` (YouTube etc.); `brand.social` is unused | `frontend/src/components/landing/Footer.tsx:5-14` | shared | brand `social` (wire it) | V |
-| B14 | `contact.whatsapp`, `supportUrl` declared but unused | `clients/brand.types.ts:14-16` | unused | brand (wire) or delete | V |
+| B13 | Optional social profiles on legal pages and the template and Mahmoud landings | `frontend/src/components/common/SocialLinks.tsx` | brand ✓ | Captain landing retains its placeholder links | V |
+| B14 | Optional WhatsApp and support links | `frontend/src/constants/siteConfig.ts` | brand ✓ | student sidebar prefers supportUrl, then WhatsApp | V |
 | B15 | Postman collection named for client #1 | `backend/captain_english_postman_collection.json` | repo | core (rename, generic hosts) | V |
 | B16 | Comments mentioning the brand | `frontend/src/types/index.ts:1`, `backend/courses/management/commands/seed_courses.py:2` | cosmetic | core | V |
 
@@ -46,7 +46,7 @@ Proposed homes:
 | D1 | Four brand colour roles | `clients/captain-english/brand.ts:24` → injected CSS vars | brand ✓ | brand | V |
 | D2 | Same colours also hard-coded as Tailwind theme defaults | `frontend/src/index.css:9-13` | duplicated | core (defaults only; brand overrides) | V |
 | D3 | Hard-coded hex colours: **≈128 in the student SPA** (121 in `components/landing/` across 16 files) and **≈729 in the dashboard** across 48 files. Top: `dashboard/src/pages/courses/CourseEditorPage.tsx` (146), `frontend/src/index.css` (83), `dashboard/src/pages/exams/ExamsPage.tsx` (58), `StudentsPage.tsx` (48), `dashboard/.../LoginPage.tsx` (39), `dashboard/src/index.css` (29) | counted with `grep -E '#[0-9a-fA-F]{6}'` | core: replace with semantic tokens over time. Landing hexes → client-landing. Dashboard hexes are mostly neutral UI greys, so only the brand ones need tokens. | V (counts) / I (split brand vs neutral) |
-| D4 | Fonts hard-coded in HTML (Noto Sans/Naskh Arabic for the student SPA; Alexandria for the dashboard); `brand.fonts` unused | `frontend/index.html:10`, `dashboard/index.html:10`; `frontend/src/index.css:156,188` | shared | brand `fonts` (plugin injects `<link>` and the CSS var) | V |
+| D4 | Brand Google Fonts stylesheet in the student app (`%BRAND_FONTS%`) | `clients/vite-brand-plugin.ts`, `frontend/index.html` | brand ✓ | the staff dashboard keeps its own Alexandria/Marion design system and does not load brand fonts (loading them changed its text rendering) | V |
 | D5 | Logos, favicon, hero photos, two landing MP4 videos live in shared `frontend/public/` and ship in **every** client build | `frontend/public/{logo.svg,logo-dark.svg,favicon.svg,logos/*.png,photos/*.jpg,videos/*.mp4}` | shared | client-assets (copied per build). **Done (Epic C):** `clients/<slug>/public/student/`, blocking CI check | V |
 | D6 | Dashboard favicon | `dashboard/public/favicon.svg` | shared | client-assets. **Done (Epic C):** `clients/<slug>/public/dashboard/favicon.svg` | V |
 | D7 | Placeholder images from `placehold.co` in the landing | `frontend/src/components/landing/GradesSection.tsx:157`, `SkillsSection.tsx:5-12` (section commented out in `LandingPage.tsx:6`) | external | client-landing | V |
@@ -68,7 +68,7 @@ Proposed homes:
 | M1 | Phone normalization and validation (`01[0125]` + 8 digits; +20/0020 handling) | `backend/core/phone.py:21-59` (switch on `CLIENT_PHONE_COUNTRY`, `:38,55`) | backend partly configurable | locale-pack | V |
 | M2 | Same rules duplicated in the student SPA | `frontend/src/lib/registerValidation.ts:34-49` | hard-coded EG | locale-pack mirrored in TS, or validate server-side only | V |
 | M3 | Same rules duplicated in the dashboard | `dashboard/src/lib/staffValidation.ts:5,33` | hard-coded EG, English-only error text | same | V |
-| M4 | Currency EGP: i18n string, formatter, dashboard literals | `frontend/src/i18n/locales/ar.json:106` (`ج.م`), `en.json:106`, `frontend/src/lib/format.ts:10-17`; `dashboard/src/pages/courses/CourseBuilderPage.tsx:585`, `CoursesPage.tsx:145,204`, `dashboard/src/pages/orders/OrdersPage.tsx:34`; `brand.currency` unused; `CLIENT_CURRENCY` exposed only | hard-coded | brand/env `currency` → one `formatMoney()` per app | V |
+| M4 | Student prices, payment instructions and staff order amounts use brand currency | `frontend/src/lib/format.ts`, `PaymentProof.tsx`, staff `OrdersPage.tsx` | brand ✓ | EGP remains in staff `CoursesPage.tsx:145,204`, `CourseBuilderPage.tsx:585` and staff locale labels | V |
 | M5 | Locales `ar-EG`, `en-EG`, `en-GB` | `frontend/src/lib/format.ts:13,33`, `frontend/src/pages/dashboard/OrdersPage.tsx:18`, `dashboard/src/i18n/index.ts:42` | hard-coded | brand `locale` | V |
 | M6 | Time zone `Africa/Cairo`, language `ar` defaults | `backend/project/settings.py:118-119` | env with EG default | env | V |
 | M7 | Local nationality name `'مصرية'` decides required identity documents | `backend/settings_app/models.py:22`, `settings_app/migrations/0002…py:15`, `0003…py:15`; `students/serializers.py:17-26` | `getattr` fallback, no env var | DB (`Nationality.is_local` boolean) or env | V |

@@ -1,7 +1,4 @@
 /* Mahmoud El-Saeed landing — scoped to .me-landing so it never leaks into the LMS app. */
-/* Landing-only fonts. The shared brand plugin does not inject brand.fonts.googleFontsHref, and
-   index.html only loads Noto, so this client loads its own extra families here. */
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600;8..60,700&family=Silkscreen:wght@400;700&display=swap");
 
 .me-landing {
   --me-burgundy: #7a0c1c;
