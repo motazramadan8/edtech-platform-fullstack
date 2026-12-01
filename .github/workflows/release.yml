@@ -51,6 +51,10 @@ jobs:
         with:
           pattern: image-*
           path: ${{ runner.temp }}/images
+      - uses: actions/download-artifact@v4
+        with:
+          name: migration-inventory
+          path: ${{ runner.temp }}/inventory
       - name: A stable release has its CHANGELOG.md section
         run: |
           set -eu
@@ -62,8 +66,14 @@ jobs:
           set -eu
           previous=$(python3 scripts/changelog.py --previous-of "$VERSION")
           python3 scripts/changelog.py "$previous" HEAD --version "$VERSION" --json > "$RUNNER_TEMP/changelog.json"
+          prev_args=""
+          if [ "$previous" != "-" ]; then
+            gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern release.json --dir "$RUNNER_TEMP/previous"
+            prev_args="--previous-manifest $RUNNER_TEMP/previous/release.json"
+          fi
           python3 scripts/release.py manifest --plan "$RUNNER_TEMP/plan/plan.json" --images "$RUNNER_TEMP/images" \
-            --changelog "$RUNNER_TEMP/changelog.json" --out "$RUNNER_TEMP/release.json"
+            --changelog "$RUNNER_TEMP/changelog.json" --inventory "$RUNNER_TEMP/inventory/inventory.json" \
+            $prev_args --out "$RUNNER_TEMP/release.json"
           python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["changelog_markdown"])' "$RUNNER_TEMP/release.json" > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/release.json"
       - name: GitHub release with release.json

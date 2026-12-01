@@ -126,13 +126,31 @@ class ReleaseGateTests(TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(body['blocked'], ['core.0001_demorecord'])
         library = next(m for m in body['pending'] if m['name'] == 'auth.0001_initial')
-        self.assertEqual(library['policy'], 'third-party')
+        self.assertEqual((library['source'], library['policy']), ('third-party', 'needs-review'))
 
     def test_compatible_pending_migration_passes(self):
         plan, verdict = self.pending_core_migration('compatible')
         with plan, verdict:
             code, body = self.run_gate()
         self.assertEqual((code, body['blocked']), (0, []))
+
+    def test_empty_database_is_a_first_install(self):
+        plan, verdict = self.pending_core_migration('unreviewed')
+        with plan, verdict, mock.patch('core.management.commands.release_gate.MigrationRecorder.applied_migrations',
+                                       return_value={}):
+            code, body = self.run_gate()
+        self.assertEqual((code, body['first_install'], body['blocked']), (0, True, []))
+
+    def test_inventory_lists_project_and_third_party_migrations(self):
+        out = io.StringIO()
+        call_command('migration_inventory', stdout=out)
+        items = json.loads(out.getvalue())
+        names = [m['name'] for m in items]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertLess(names.index('contenttypes.0001_initial'), names.index('auth.0001_initial'))
+        sources = {m['name']: (m['source'], m['policy']) for m in items}
+        self.assertEqual(sources['auth.0001_initial'], ('third-party', 'needs-review'))
+        self.assertEqual(sources['core.0001_demorecord'], ('project', 'safe'))
 
     def test_first_install_never_blocks(self):
         plan, verdict = self.pending_core_migration('unreviewed')

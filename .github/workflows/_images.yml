@@ -173,6 +173,21 @@ jobs:
             docker rm -f smoke > /dev/null
             grep -q '<div id="root">' "$RUNNER_TEMP/index.html"
           fi
+      - name: Migration inventory (project and third-party, for release.json)
+        if: matrix.app == 'backend'
+        env:
+          IMAGE: ${{ steps.args.outputs.image }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/inventory"
+          docker run --rm -e DEBUG=True "$IMAGE:$VERSION" python manage.py migration_inventory > "$RUNNER_TEMP/inventory/inventory.json"
+          python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))), "migrations")' "$RUNNER_TEMP/inventory/inventory.json"
+      - if: matrix.app == 'backend'
+        uses: actions/upload-artifact@v4
+        with:
+          name: migration-inventory
+          path: ${{ runner.temp }}/inventory/inventory.json
+          if-no-files-found: error
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
