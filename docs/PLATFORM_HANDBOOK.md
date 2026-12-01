@@ -468,7 +468,7 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | إثبات الـ pixel مش قابل للإعادة من الريبو | محتاج تعيد بناء السكريبتات علشان تثبت تاني | — | M |
 | الـ lint بتاع مؤثرات الـ landing القديمة و `pip-audit` و `npm audit` تقارير مش بتوقف الـ CI (باقي الـ lint إجباري في `.github/workflows/ci.yml`، `web`) | جودة وأمان | الكل | M |
 | الجنيه لسه ثابت عن قصد في `dashboard/src/pages/courses/CoursesPage.tsx:145,204` و `dashboard/src/pages/courses/CourseBuilderPage.tsx:585`، وفي `dashboard/src/i18n/locales/{en,ar}.json` (تسميات `priceEgp`، وأخبار الطلبات والإيرادات)، وفي نص الشروط في `frontend/src/pages/legal/TermsAndConditions.tsx:31,98` | لو العملة اتغيّرت، `brand.currency` بتتطبق بس على أسعار الطالب وتعليمات الدفع ومبالغ صفحة طلبات الموظفين (`OrdersPage`) | أي client بعملة غير الجنيه | متأجل عن قصد |
-| عدّاد الكويز بيبدأ من الأول لو الطالب عمل reload؛ ده موجود على `main` (`AssessmentPage.tsx`، `useTimer`) | الطالب ممكن ياخد وقت زيادة. الحل إن السيرفر يسجّل وقت بداية المحاولة في field جديد بـ expand/contract migration، والـ API يرجّع الوقت الباقي، والواجهة تكمّل منه | أي client عنده كويز بوقت | M |
+| عدّاد الكويز بيبدأ من الأول لو الطالب عمل reload؛ ده موجود على `main` (`AssessmentPage.tsx`، `useTimer`) | الطالب ممكن ياخد وقت زيادة. الحل إن السيرفر يسجّل وقت بداية المحاولة في field جديد بـ expand/contract migration، والـ API يرجّع الوقت الباقي، والواجهة تكمّل منه. **قرار المالك 2026-12-01:** الكويزات تدريب بس دلوقتي؛ نرجعلها قبل أي استخدام بدرجات (Owner decision 2026-12-01: quizzes are practice for now; revisit before any graded use.) | أي client عنده كويز بوقت | M |
 
 ---
 
