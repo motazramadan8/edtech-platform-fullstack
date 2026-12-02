@@ -37,6 +37,9 @@ removed. The last line is always the result:
 {"step":"result","status":"deployed","version":"v1.1.0","previous":"v1.0.0","exit_code":0,"dry_run":false,"output":"..."}
 ```
 
+A dry-run's result line also has `"gate"`: `passed`, `blocked`, `error`, `not run: images not local` or
+`not run: database not running` (see below).
+
 | # | Step | What it does | On failure |
 | --- | --- | --- | --- |
 | 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, **Docker Compose ≥ 2.17.0** (`docker compose version --short`; `up --wait-timeout` needs it), **no `PLATFORM_VERSION` line in `.env`** (also `export PLATFORM_VERSION=`), `compose config` for the target, state file | exit 4 |
@@ -60,20 +63,33 @@ A re-run of the version already running is safe: if it is healthy, the result is
 no token read). If it is not healthy, the deploy runs again and rolls back to the version before on failure.
 
 `--dry-run` runs `preflight` and prints every remaining step as `planned`, including whether a registry login
-would be needed. It creates no directory, backup, log line, container or pull.
+would be needed. It also runs the **migration gate** when it can do so without changing anything:
+
+- the 3 target images are already on the server **and** the database is running: `manage.py release_gate` runs
+  in a one-off container of the new image (`compose run --rm --no-deps`, removed right after; the gate only
+  reads). Its step line is a real `migration_gate` line (`ok` or `failed`, the gate's JSON with the pending
+  migrations as output). Blocked → the dry-run stops there with **exit 13**; the gate itself fails → exit 12;
+  passed → the plan continues, exit 0;
+- an image is missing: **no pull** (no token is read, nothing is downloaded); the step is `planned` with
+  "gate not run: images not local", exit 0. Same for a database that is not running ("gate not run: database
+  not running", e.g. a first install).
+
+A dry-run **keeps nothing**: no directory, backup, log line, state change, pull, or container left behind (the
+gate's one-off container is removed). It is not a guarantee: the real run repeats every check, the gate
+included, right before migrating.
 
 ## Exit codes
 
 | Code | Meaning | Running version afterwards |
 | --- | --- | --- |
-| 0 | deployed, or already running and healthy (`unchanged`), or dry-run ok | target (or unchanged) |
+| 0 | deployed, or already running and healthy (`unchanged`), or dry-run ok (gate passed or not run) | target (or unchanged) |
 | 2 | bad arguments | unchanged |
 | 3 | another deploy is running | unchanged |
 | 4 | preflight failed (config, files, docker, compose, Compose older than 2.17.0, `PLATFORM_VERSION` in `.env`) | unchanged |
 | 10 | backup failed | unchanged |
 | 11 | images missing/unpullable, no or wrong token, or wrong labels | unchanged |
-| 12 | database/Redis not healthy, `check --deploy` failed, or the gate errored | unchanged |
-| 13 | migration gate: a pending migration is `incompatible` or `unreviewed` | unchanged, nothing migrated |
+| 12 | database/Redis not healthy, `check --deploy` failed, or the gate errored (also in a dry-run) | unchanged |
+| 13 | migration gate: a pending migration is `incompatible` or `unreviewed` (a dry-run reports the same when its gate ran) | unchanged, nothing migrated |
 | 14 | `migrate` failed | unchanged images; some compatible migrations may be applied |
 | 20 | failed after the switch; rolled back to the previous version, which is healthy | previous |
 | 21 | failed after the switch; rollback failed or there was no previous version: **a human decides** | unknown, check |
@@ -133,7 +149,7 @@ Running compose by hand on such a server:
 `scripts/server/tests/run.sh` (Docker, about 35 minutes, everything in throwaway containers). It runs an
 Ubuntu 24.04 "server" with its own Docker daemon, sshd, sudo and syslog, plus a registry with password auth. It
 covers: success, failed health → automatic rollback, unreviewed migration → abort before the switch, bad
-arguments rejected (over SSH and directly), dry-run changes nothing, idempotent re-run, lock, the docker-load
+arguments rejected (over SSH and directly), dry-run keeps nothing (gate run with local images, blocked by the test migration with exit 13, not run without images and nothing pulled), idempotent re-run, lock, the docker-load
 fallback with no token, logout on every failure, and the token never appearing in the process list, process
 environments, any file, image history, container config or deploy output. Interruptions: a dropped SSH session
 during migrate, right after `up -d`, during the health wait and during the rollback; SIGHUP after `up -d`; SIGTERM

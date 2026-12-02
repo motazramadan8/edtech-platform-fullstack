@@ -69,22 +69,29 @@ SHA=$(git -C "$ROOT" rev-parse HEAD)
 echo "work dir: $WORK  client: $C  api: $API" | tee "$LOG"
 
 # ── images ───────────────────────────────────────────────────────────────────────────────────────────────────
+build_image() {  # build_image <name> <docker build args...> : full build log kept; printed when the build fails
+  local name=$1; shift
+  if docker build --progress=plain "$@" > "$WORK/build-$name.log" 2>&1; then return 0; fi
+  echo "image build failed ($name); last 200 lines of its log ($WORK/build-$name.log):" | tee -a "$LOG"
+  tail -n 200 "$WORK/build-$name.log" | tee -a "$LOG"
+  return 1
+}
 say "build release images v1.0.0 and derived test versions"
-docker build -q -f "$ROOT/docker/backend/Dockerfile.prod" --build-arg PLATFORM_VERSION=v1.0.0 --build-arg GIT_SHA="$SHA" \
-  -t "$REG/edtech-backend:v1.0.0" "$ROOT" >> "$LOG" || exit 1
+build_image backend -f "$ROOT/docker/backend/Dockerfile.prod" --build-arg PLATFORM_VERSION=v1.0.0 --build-arg GIT_SHA="$SHA" \
+  -t "$REG/edtech-backend:v1.0.0" "$ROOT" || exit 1
 for app in frontend dashboard; do
-  docker build -q -f "$ROOT/docker/$app/Dockerfile.prod" --build-arg PLATFORM_VERSION=v1.0.0 --build-arg GIT_SHA="$SHA" \
-    --build-arg VITE_CLIENT="$C" --build-arg VITE_API_URL="$API" -t "$REG/edtech-$app-$C:v1.0.0" "$ROOT" >> "$LOG" || exit 1
+  build_image "$app" -f "$ROOT/docker/$app/Dockerfile.prod" --build-arg PLATFORM_VERSION=v1.0.0 --build-arg GIT_SHA="$SHA" \
+    --build-arg VITE_CLIENT="$C" --build-arg VITE_API_URL="$API" -t "$REG/edtech-$app-$C:v1.0.0" "$ROOT" || exit 1
 done
 MIGRATION=$(printf '%s\n' 'from django.db import migrations' '' 'class Migration(migrations.Migration):' \
   "    dependencies = [('core', '0001_demorecord')]" "    operations = [migrations.RunSQL('SELECT 1', migrations.RunSQL.noop)]" | base64 | tr -d '\n')
 derive() {  # derive <version> <extra backend RUN, may be empty>
   local v=$1 extra=$2
   printf 'FROM %s\nUSER root\nRUN printf "%%s\\n" %s > /app/RELEASE_VERSION%s\nUSER app\nLABEL org.opencontainers.image.version=%s\n' \
-    "$REG/edtech-backend:v1.0.0" "$v" "${extra:+ && $extra}" "$v" | docker build -q -t "$REG/edtech-backend:$v" - >> "$LOG" || exit 1
+    "$REG/edtech-backend:v1.0.0" "$v" "${extra:+ && $extra}" "$v" | build_image "backend-$v" -t "$REG/edtech-backend:$v" - || exit 1
   for app in frontend dashboard; do
     printf 'FROM %s\nRUN printf "%%s\\n" %s > /etc/edtech/RELEASE_VERSION\nLABEL org.opencontainers.image.version=%s\n' \
-      "$REG/edtech-$app-$C:v1.0.0" "$v" "$v" | docker build -q -t "$REG/edtech-$app-$C:$v" - >> "$LOG" || exit 1
+      "$REG/edtech-$app-$C:v1.0.0" "$v" "$v" | build_image "$app-$v" -t "$REG/edtech-$app-$C:$v" - || exit 1
   done
 }
 derive v1.0.1 ""
@@ -95,7 +102,7 @@ for img in postgres:17.2 redis:7.4-alpine registry:2 httpd:2.4-alpine; do docker
 
 # ── server ───────────────────────────────────────────────────────────────────────────────────────────────────
 say "start the throwaway server"
-docker build -q -t edtech-server-test-image "$HERE" -f "$HERE/Dockerfile.server" >> "$LOG" || exit 1
+build_image server -t edtech-server-test-image "$HERE" -f "$HERE/Dockerfile.server" || exit 1
 docker rm -f "$SRV" > /dev/null 2>&1; docker volume rm -f "$VOL" > /dev/null 2>&1
 docker run -d --privileged --name "$SRV" -p "127.0.0.1:$PORT:22" -v "$VOL:/var/lib/docker" edtech-server-test-image > /dev/null
 for _ in $(seq 1 90); do docker logs "$SRV" 2>&1 | grep -q "server ready" && break; sleep 1; done
@@ -184,6 +191,14 @@ say "dry-run changes nothing"
 rc=$(deploy_rc dryrun "deploy v1.0.0 --dry-run")
 [ "$rc" = 0 ] && grep -q '"status":"dry-run"' "$WORK/dryrun.jsonl" && pass "dry-run: exit 0, plan printed" || fail "dry-run (rc=$rc)"
 expect "dry-run: no state directory, no backup created" sx "[ ! -e $APP/.deploy ] && [ ! -e /root/backups ]"
+expect "dry-run with images missing: exit 0, gate not run (images not local), result field gate" python3 - "$WORK/dryrun.jsonl" <<'PY2'
+import json, sys
+lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+gate = [l for l in lines if l['step'] == 'migration_gate']
+assert gate and gate[0]['status'] == 'planned' and 'gate not run: images not local' in gate[0]['output'], gate
+assert lines[-1]['step'] == 'result' and lines[-1]['exit_code'] == 0 and lines[-1]['gate'] == 'not run: images not local', lines[-1]
+PY2
+expect "dry-run with images missing: nothing pulled (no edtech-* image of v1.0.0 on the server)" sx "! docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -q 'edtech-.*:v1.0.0'"
 
 # A docker wrapper ahead of /usr/bin/docker in deploy.sh's PATH: fakes the Compose version or a failing `image rm`
 # only while its flag file exists; otherwise it is transparent.
@@ -261,7 +276,33 @@ rc=$(deploy_rc gate "deploy v1.0.3" token)
 [ "$rc" = 13 ] && grep -q '"step":"migration_gate","status":"failed"' "$WORK/gate.jsonl" && ! grep -q '"step":"switch"' "$WORK/gate.jsonl" && ! grep -q '"step":"migrate"' "$WORK/gate.jsonl" \
   && pass "incompatible migration: exit 13, no migrate, no switch" || fail "gate (rc=$rc)"
 expect "gate output names the blocked migration" grep -q 'core.0002_gate_test' "$WORK/gate.jsonl"
+say "dry-run of v1.0.3 (images now local): the dry-run runs the gate and reports the blocking migration"
+expect "v1.0.3 images are local after the aborted deploy" sx "docker image inspect $REG/edtech-backend:v1.0.3 $REG/edtech-frontend-$C:v1.0.3 $REG/edtech-dashboard-$C:v1.0.3 > /dev/null"
+snapshot() { sx "docker ps -aq --no-trunc | sort; echo images:; docker image ls -q --no-trunc | sort -u; echo state:; cd $APP/.deploy && for f in *; do [ \"\$f\" = deploy.lock ] || sha256sum \"\$f\"; done; echo backups:; ls /root/backups"; }
+snapshot > "$WORK/snap-gate-before.txt"
+rc=$(deploy_rc gatedry "deploy v1.0.3 --dry-run")
+snapshot > "$WORK/snap-gate-after.txt"
+[ "$rc" = 13 ] && pass "dry-run v1.0.3: exit 13 (the gate would block)" || fail "dry-run v1.0.3: exit $rc, expected 13"
+expect "dry-run v1.0.3: the gate step ran, names core.0002_gate_test; result gate=blocked; no backup/switch/migrate steps" python3 - "$WORK/gatedry.jsonl" <<'PY2'
+import json, sys
+lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+gate = [l for l in lines if l['step'] == 'migration_gate']
+assert gate and gate[0]['status'] == 'failed' and gate[0]['exit_code'] == 13 and 'core.0002_gate_test' in gate[0]['output'], gate
+steps = {l['step']: l['status'] for l in lines}
+assert all(steps.get(s) in (None, 'planned') for s in ('backup', 'migrate', 'switch')), steps
+assert lines[-1]['step'] == 'result' and lines[-1]['status'] == 'dry-run' and lines[-1]['exit_code'] == 13 and lines[-1]['gate'] == 'blocked', lines[-1]
+PY2
+expect "dry-run v1.0.3: no container, image, state file or backup changed (the one-off gate container was removed)" diff "$WORK/snap-gate-before.txt" "$WORK/snap-gate-after.txt"
 expect "migration not applied; v1.0.1 still serving" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T pgdb psql -U lms -d lms -tAc \"select count(*) from django_migrations where app='core' and name='0002_gate_test'\" | grep -qx 0 && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.1\"'"
+
+say "dry-run of the running v1.0.1 (images local): the gate runs and passes, nothing is kept"
+snapshot > "$WORK/snap-dry-before.txt"
+rc=$(deploy_rc normaldry "deploy v1.0.1 --dry-run")
+snapshot > "$WORK/snap-dry-after.txt"
+[ "$rc" = 0 ] && grep -q '"step":"migration_gate","status":"ok"' "$WORK/normaldry.jsonl" && grep -q '"gate":"passed"' "$WORK/normaldry.jsonl" \
+  && pass "dry-run v1.0.1: exit 0, gate ran and passed (result gate=passed)" || fail "dry-run v1.0.1 (rc=$rc)"
+expect "dry-run v1.0.1: no container, image, state file or backup changed" diff "$WORK/snap-dry-before.txt" "$WORK/snap-dry-after.txt"
+expect "dry-run v1.0.1: no new deploy-log line (a dry-run writes no log)" bash -c "! grep -q '\"dry_run\":true' <(docker exec $SRV cat $APP/.deploy/deploy-log.jsonl)"
 
 say "logout always runs: failed pull, wrong token"
 rc=$(deploy_rc missing "deploy v1.0.9" token)

@@ -17,7 +17,8 @@
 #         4 preflight failed (incl. Docker Compose < 2.17.0, PLATFORM_VERSION set in .env)
 #         10 backup failed   11 images unavailable or wrong
 #         12 pre-switch check failed (database/Redis not healthy, check --deploy, or the gate itself errored)
-#         13 migration gate: a pending migration would break the previous release (nothing switched)
+#         13 migration gate: a pending migration would break the previous release (nothing switched; also a dry-run
+#            whose gate would block)
 #         14 migrate failed (nothing switched)
 #         20 failed after the switch, rolled back to the previous version, which is healthy
 #         21 failed after the switch and the rollback failed or there is no previous version: a human decides
@@ -84,8 +85,9 @@ run_step() {  # run_step <name> <function> : runs the function, captures its out
 }
 planned() { step_line "$1" planned "$(now_iso)" "$(now_iso)" 0 0 "$2"; }
 PREVIOUS=""
+GATE=""   # dry-run only: what the migration gate said (passed, blocked, error, or why it was not run)
 finish() {  # finish <status> <exit code> [message]
-  emit "{\"step\":\"result\",\"status\":\"$1\",\"version\":\"$TARGET\",\"previous\":\"${PREVIOUS:-none}\",\"exit_code\":$2,\"dry_run\":$([ $DRY_RUN -eq 1 ] && echo true || echo false),\"output\":$(json_str "${3:-}")}"
+  emit "{\"step\":\"result\",\"status\":\"$1\",\"version\":\"$TARGET\",\"previous\":\"${PREVIOUS:-none}\",\"exit_code\":$2,\"dry_run\":$([ $DRY_RUN -eq 1 ] && echo true || echo false)${GATE:+,\"gate\":$(json_str "$GATE")},\"output\":$(json_str "${3:-}")}"
   exit "$2"
 }
 
@@ -371,7 +373,7 @@ record_state() {
 
 # ── main ─────────────────────────────────────────────────────────────────────────────────────────────────────
 if ! run_step preflight step_preflight; then finish aborted 4 "$STEP_OUT"; fi
-if [ $DRY_RUN -eq 0 ]; then   # a dry run creates nothing: no state directory, no log line
+if [ $DRY_RUN -eq 0 ]; then   # a dry run keeps nothing: no state directory, no log line (only a removed one-off gate container)
   mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" || finish aborted 4 "cannot create $STATE_DIR"
   LOG_FILE=$STATE_DIR/deploy-log.jsonl
 fi
@@ -436,13 +438,29 @@ if [ $DRY_RUN -eq 1 ]; then
   planned verify_images "labels: version $TARGET, client $CLIENT_SLUG${PUBLIC_API_URL:+, API origin $PUBLIC_API_URL}"
   planned dependencies "docker compose up -d --wait pgdb redis (no-op when already running)"
   planned check_deploy "one-off $IMG_BACKEND: manage.py check --deploy"
-  planned migration_gate "one-off $IMG_BACKEND: manage.py release_gate (abort before the switch if blocked)"
+  # The gate itself, when it can run without changing anything: the 3 images already local (a dry-run never pulls)
+  # and the database running. One-off container of the NEW image, removed right after (run --rm); release_gate only
+  # reads. Not a guarantee: the real run repeats the gate right before migrating.
+  if ! images_present; then
+    GATE="not run: images not local"
+    planned migration_gate "gate not run: images not local (a dry-run never pulls); the real run checks it before the switch"
+  elif ! compose_v "$TARGET" ps --status running --services 2>/dev/null | grep -qx pgdb; then
+    GATE="not run: database not running"
+    planned migration_gate "gate not run: database not running (first install, or stopped); the real run checks it before the switch"
+  else
+    run_step migration_gate step_migration_gate; rc=$?
+    case $rc in
+      0) GATE=passed ;;
+      13) GATE=blocked; finish dry-run 13 "the migration gate would block this deploy (see step migration_gate); nothing changed" ;;
+      *) GATE=error; finish dry-run 12 "the migration gate itself failed (see step migration_gate); nothing changed" ;;
+    esac
+  fi
   planned migrate "one-off $IMG_BACKEND: manage.py migrate"
   planned switch "docker compose up -d with PLATFORM_VERSION=$TARGET"
   planned verify "every container healthy, detailed /api/health/ reports $TARGET (timeout ${HEALTH_TIMEOUT}s)"
   planned rollback "on failure after the switch: up -d ${CURRENT:-<no previous version: human decides>}; never a DB restore"
   planned prune "after a healthy deploy: remove old tags of the 3 repositories, keep $TARGET${CURRENT:+ and $CURRENT}; never fatal"
-  finish dry-run 0 "nothing changed"
+  finish dry-run 0 "nothing kept"
 fi
 
 if [ "$CURRENT" = "$TARGET" ]; then
