@@ -251,24 +251,23 @@ PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose
 
 On a later deploy, a failed switch or verification triggers automatic rollback. Exit 20 means the previous image version is healthy. Exit 21 means there was no previous version or rollback failed: inspect containers, logs and health before intervening. The first Captain switch succeeded, but had no previous image release. Its manual recovery point is the **imagedeploy** backup below, separate from the script's predeploy backup in LATEST.
 
-In the owner's root shell, verify the commit and anchor IDs against the manual backup. For the first switch only, restore the old Compose file and env and bring up the saved local images:
+In the owner's root shell, verify the commit and anchor IDs against the manual backup. For the first switch only, restore the old Compose file, `backup.sh` and env and bring up the saved local images. Paste the block into the interactive root shell as is: it has no `set -e`, so a failing command does not close the tmux session; read each command's output before going on. Fill in the two variables first (`B` = the manual imagedeploy backup of this deploy, `STAMP` = the time of the failure, `YYYYMMDD-HHMMSS`):
 
 ```bash
-set -eu
-cd /opt/captain-english
 B=/root/backups/imagedeploy-20261202-071818
-old=3e415c8
-for service in django worker frontend dashboard; do
-  image=captain-english-$service
-  docker tag "$image:rollback-$old" "$image:latest"
-done
-git checkout "$old" -- docker-compose.prod.yml
-install -o root -g root -m 600 "$B/.env" .env
-if test -d .deploy; then mv .deploy ".deploy.aside-$(date +%Y%m%d-%H%M%S)"; fi
+STAMP=<YYYYMMDD-HHMMSS>
+cd /opt/captain-english
+git checkout 3e415c8 -- docker-compose.prod.yml deploy/backup.sh
+cp -a "$B/.env" .env
+if test -d .deploy; then mv .deploy ".deploy.failed-$STAMP"; fi
+for s in django worker frontend dashboard; do docker image inspect captain-english-$s:latest >/dev/null 2>&1 || docker tag captain-english-$s:rollback-3e415c8 captain-english-$s:latest; done
 docker compose -f docker-compose.prod.yml up -d --no-build
+docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show
 ```
 
-Verify the old services and public checks. Without .deploy the installed backup.sh follows its original build-based path. Proposed (owner decision open for the anchors): keep the checkout and anchors through the next successful image release with a healthy previous image rollback point.
+`deploy/backup.sh` from the tag is only installed after a healthy deploy (§4), so on a failed deploy it was never replaced and the checkout changes nothing; it is kept so the block is correct in every case.
+
+Then verify the old services and the public checks (six containers healthy on the `:rollback-3e415c8` image IDs, the §4 curl block). `backend/.env.prod` and `client-config.json` are not changed by an image deploy; if they ever were, restore them from the same folder. If `deploy.sh` stopped **before** the switch (exit 4/10/11/12/13/14), the running stack never changed: revert only the files (the `git checkout`, `cp -a` and `mv` lines), without `up`. Proposed (owner decision open for the anchors): keep the checkout and anchors through the next successful image release with a healthy previous image rollback point.
 
 **Database recovery.** An image rollback preserves the live DB. Restoring a dump loses registrations, payments and progress written afterwards. Only the owner decides on a specific verified dump and restore using `deploy/restore.sh` (supply PLATFORM_VERSION from current_version while using image Compose); the deploy script never restores the DB automatically. Older references to build-based §5 refer to the [archived rollback](#historical-rollback).
 
