@@ -315,7 +315,10 @@ The deploy itself is `deploy.sh`: steps, JSON output, exit codes and state files
 | nobody else | GitHub Actions never touches a server; Claude Code stops at merged + tagged (decision 2026-12-01); `deploy` without sudo cannot | — |
 
 The control plane MUST run `--dry-run` first and show its plan, and MUST NOT start a second deploy while one
-runs (`deploy.sh` also refuses with exit 3).
+runs (`deploy.sh` also refuses with exit 3). A dry-run keeps nothing. When the three images are already on the
+server and the database runs, it also runs the migration gate (one-off container, removed) and exits 13 if the
+gate would block; otherwise its result says `"gate": "not run: …"` and it never pulls. It is not a guarantee: the
+real run repeats the gate right before migrating (DEPLOY_SCRIPT.md).
 
 **Rollback rules**
 
