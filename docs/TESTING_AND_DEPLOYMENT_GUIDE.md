@@ -135,7 +135,9 @@ add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www
 * Off-site copy: `deploy/offsite-restic.sh` (restic, S3-compatible), enabled by adding `OFFSITE_CMD=…` to the cron
   file once `/etc/restic/restic.env` exists (see the script header and `deploy/restic.env.example`).
 
-## 4. Deploy procedure
+## 4. Deploy procedure: Captain English (as run on 2026-12-02)
+
+**This is the Captain English procedure as run on 2026-12-02**, with Captain's paths, slug, hosts and commits. New servers follow [docs/SERVER_CONTRACT.md](SERVER_CONTRACT.md) (layout, files, deploy contract and rollback rules) and take their own values from it.
 
 Use the published tag and its `release.json`. Captain first ran this procedure on 2026-12-02 for `v1.0.0` (`48ea963`). Older discovery documents and deploy-log rows cite the build-based §§4–5. Those references, including “§4 step 2b” for git bundles, refer to the [historical deploy procedure](#historical-deploy-procedure) and [historical rollback](#historical-rollback).
 
@@ -146,27 +148,30 @@ List env key **names only** with `sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' 
 **Manual pre-switch backup.** Before replacing any files or tags, run in the app directory. Stop on failure and keep the completed backup path for §5.
 
 ```bash
-set -eu -o pipefail
-umask 077
-B=/root/backups/imagedeploy-$(date +%Y%m%d-%H%M%S)
-mkdir -m 700 "$B"
-docker exec "$PGDB" sh -ec 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$B/db.dump"
-docker exec -i "$PGDB" pg_restore --list < "$B/db.dump" > "$B/db.list"
-tar -C backend -czf "$B/media.tgz" media
-tar -tzf "$B/media.tgz" > "$B/media.list"
-cp .env backend/.env.prod client-config.json docker-compose.prod.yml deploy/backup.sh "$B/"
-tar -C /etc -czf "$B/nginx.tgz" nginx
-if test -f .deploy/current_version; then cp .deploy/current_version "$B/previous_version"; fi
-if test -d .git; then git rev-parse HEAD > "$B/previous_commit"; fi
-for service in pgdb redis django worker frontend dashboard; do
-  id=$(docker ps -q --filter label=com.docker.compose.project=captain-english --filter "label=com.docker.compose.service=$service")
-  docker inspect -f '{{.Name}} {{.Image}} {{.State.StartedAt}}' "$id"
-done > "$B/running-images"
-chmod 600 "$B"/* "$B"/.env "$B"/.env.prod
-sha256sum "$B/db.dump"
+(
+  set -eu -o pipefail
+  umask 077
+  B=/root/backups/imagedeploy-$(date +%Y%m%d-%H%M%S)
+  mkdir -m 700 "$B"
+  docker exec "$PGDB" sh -ec 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$B/db.dump"
+  docker exec -i "$PGDB" pg_restore --list < "$B/db.dump" > "$B/db.list"
+  tar -C backend -czf "$B/media.tgz" media
+  tar -tzf "$B/media.tgz" > "$B/media.list"
+  cp .env backend/.env.prod client-config.json docker-compose.prod.yml deploy/backup.sh "$B/"
+  tar -C /etc -czf "$B/nginx.tgz" nginx
+  if test -f .deploy/current_version; then cp .deploy/current_version "$B/previous_version"; fi
+  if test -d .git; then git rev-parse HEAD > "$B/previous_commit"; fi
+  for service in pgdb redis django worker frontend dashboard; do
+    id=$(docker ps -q --filter label=com.docker.compose.project=captain-english --filter "label=com.docker.compose.service=$service")
+    docker inspect -f '{{.Name}} {{.Image}} {{.State.StartedAt}}' "$id"
+  done > "$B/running-images"
+  chmod 600 "$B"/* "$B"/.env "$B"/.env.prod
+  sha256sum "$B/db.dump"
+  echo "backup: $B"
+)
 ```
 
-Check the dump inventory and media listing against the baseline. For the **first** switch, tag the four running application image IDs from that inventory as `captain-english-<service>:rollback-<old-commit>` and verify each tag resolves to its recorded ID. Keep their original `:latest` tags too.
+The block runs in a subshell: a failure ends only the subshell, and its `umask` and variables do not change your shell. Set `B=<the printed backup path>` in your shell before the steps below that use it, and keep that path for §5. Check the dump inventory and media listing against the baseline. For the **first** switch, tag the four running application image IDs from that inventory as `captain-english-<service>:rollback-<old-commit>` and verify each tag resolves to its recorded ID. Keep their original `:latest` tags too.
 
 Stage only the dump with `install -o deploy -g deploy -m 600 "$B/db.dump" "/home/deploy/${B##*/}.dump"`. On the owner's Mac use a private directory, `umask 077`, then `scp deploy@<server>:<staged-dump-path> .` and `shasum -a 256 <dump-file>`. Match the full hash to the server's `sha256sum`. Delete only the staged dump in deploy's home after verification. Keep the original backup under /root; env files stay there.
 
@@ -180,23 +185,25 @@ Stage only the dump with `install -o deploy -g deploy -m 600 "$B/db.dump" "/home
 
 Verify each installed file against its tag hash. Create or verify `/etc/edtech` (root:root 700) and site-specific `deploy.conf` (root:root 600) with `APP_DIR=/opt/captain-english`, `BACKUP_DIR=/root/backups`, `HEALTH_TIMEOUT=300`. On the first switch add `REGISTRY_HOST=ghcr.io/motazramadan8` to Compose's .env; the client slug is `captain-english` in both env files. Keep nginx and the existing backup cron in place.
 
-**Supply the images.** When the control plane registry exists, use its scoped pull token on deploy.sh stdin as described in [Image access](IMAGE_ACCESS.md). Captain used the following fallback. On the owner's Mac, set `V` to the target tag, `OWNER=motazramadan8` and `SERVER` to the SSH host. Use the published release.json in the current directory.
+**Supply the images.** When the control plane registry exists, use its scoped pull token on deploy.sh stdin as described in [Image access](IMAGE_ACCESS.md). Captain used the following fallback. On the owner's Mac, set `V` to the target tag, `OWNER=motazramadan8` and `SERVER` to the SSH host. Use the published release.json in the current directory. The block runs in a subshell, so a failure (and its `trap`) ends only the subshell, not your terminal.
 
 ```bash
-set -eu -o pipefail
-gh auth token | docker login ghcr.io -u "$OWNER" --password-stdin
-trap 'docker logout ghcr.io >/dev/null' EXIT
-for app in backend frontend dashboard; do
-  ref=$(jq -er --arg app "$app" '(.images.backend, .images.clients["captain-english"][]) | select(.app == $app) | .ref' release.json)
-  docker pull --platform linux/amd64 "$ref"
-  docker tag "$ref" "${ref%@*}:$V"
-done
-docker logout ghcr.io
-trap - EXIT
-R=ghcr.io/$OWNER
-docker save -o "captain-$V.tar" "$R/edtech-backend:$V" "$R/edtech-frontend-captain-english:$V" "$R/edtech-dashboard-captain-english:$V"
-shasum -a 256 "captain-$V.tar"
-scp "captain-$V.tar" "deploy@$SERVER:"
+(
+  set -eu -o pipefail
+  gh auth token | docker login ghcr.io -u "$OWNER" --password-stdin
+  trap 'docker logout ghcr.io >/dev/null' EXIT
+  for app in backend frontend dashboard; do
+    ref=$(jq -er --arg app "$app" '(.images.backend, .images.clients["captain-english"][]) | select(.app == $app) | .ref' release.json)
+    docker pull --platform linux/amd64 "$ref"
+    docker tag "$ref" "${ref%@*}:$V"
+  done
+  docker logout ghcr.io
+  trap - EXIT
+  R=ghcr.io/$OWNER
+  docker save -o "captain-$V.tar" "$R/edtech-backend:$V" "$R/edtech-frontend-captain-english:$V" "$R/edtech-dashboard-captain-english:$V"
+  shasum -a 256 "captain-$V.tar"
+  scp "captain-$V.tar" "deploy@$SERVER:"
+)
 ```
 
 As root, compare `sha256sum "/home/deploy/captain-$V.tar"` with the Mac's hash **before** `docker load -i "/home/deploy/captain-$V.tar"`. For each loaded release tag inspect `docker image inspect -f '{{.Id}} {{json .Config.Labels}}' <tag>`. Compare IDs with the corresponding release.json digests, OCI labels `org.opencontainers.image.version` and `org.opencontainers.image.revision` with the tag and commit, and both web images' `io.edtech.client` and `io.edtech.api-origin` with Captain's slug and `https://api.awaad-english.com`. Stop on mismatch. Remove the image tar only after the deploy is verified (post-deploy checks passed); keep the staged backup.sh until its post-check installation. No registry credential goes to Captain.
@@ -204,7 +211,7 @@ As root, compare `sha256sum "/home/deploy/captain-$V.tar"` with the Mac's hash *
 **Dry-run and switch.** Use the owner’s root shell. Set `V` in the server shell. With local images, run the following separately, reading each JSON step and the final result. Proceed only after dry-run exits 0. Start external probes for all three hosts before the real switch, and record the switch time for logs and downtime.
 
 ```bash
-/usr/local/lib/edtech/deploy.sh "$V" --dry-run < /dev/null || { rc=$?; echo "dry-run exit $rc"; exit "$rc"; }
+/usr/local/lib/edtech/deploy.sh "$V" --dry-run < /dev/null; echo "dry-run exit $?"
 ```
 
 After reviewing the plan, run:
@@ -245,16 +252,16 @@ PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose
 - Check client-config against the configured flags (Captain: nine true, no `features` key). Empty registration POSTs for general, ig and adult must each return 400; anonymous payments cart must return 401.
 - Request a signed HLS segment with player headers. Expect 200 video/mp2t, the allowed Origin echoed and Vary: Origin; an unknown Origin gets no grant and a tampered token returns 404.
 - Inspect django, worker, frontend and dashboard logs since the switch for ERROR, Traceback and DisallowedHost. Render both sites in a browser: no page errors or failed responses, each referenced asset 200. Repeat per-table row and media counts and investigate differences. Account for concurrent student activity. The first switch had identical counts (46 tables, 1070 rows, 113 files) without test writes.
-- After these checks install the tag's backup.sh if changed, verify its hash, run it once and check exit 0, dump inventory, media and retention. The 03:00 cron is unchanged. Remove the remaining staged files. On Captain the script kept seven nightly and three predeploy backups; the manual imagedeploy backup is outside pruning. Record the release, backup paths, checks and measured downtime in a **new** deploy-log row.
+- After these checks install the tag's backup.sh if changed, verify its hash, run it once and check exit 0, dump inventory, media and retention. The 03:00 cron is unchanged. Remove the remaining staged files. This run also prunes old backups per the retention rule: on Captain it deleted `predeploy-20261127-101541` (and `nightly-20261126-194341`) and kept seven nightly and three predeploy backups. Folders named `imagedeploy-*` are never pruned. Record the release, backup paths, checks and measured downtime in a **new** deploy-log row.
 
 ## 5. Rollback
 
 On a later deploy, a failed switch or verification triggers automatic rollback. Exit 20 means the previous image version is healthy. Exit 21 means there was no previous version or rollback failed: inspect containers, logs and health before intervening. The first Captain switch succeeded, but had no previous image release. Its manual recovery point is the **imagedeploy** backup below, separate from the script's predeploy backup in LATEST.
 
-In the owner's root shell, verify the commit and anchor IDs against the manual backup. For the first switch only, restore the old Compose file, `backup.sh` and env and bring up the saved local images. Paste the block into the interactive root shell as is: it has no `set -e`, so a failing command does not close the tmux session; read each command's output before going on. Fill in the two variables first (`B` = the manual imagedeploy backup of this deploy, `STAMP` = the time of the failure, `YYYYMMDD-HHMMSS`):
+In the owner's root shell, verify the commit and anchor IDs against the manual backup. For the first switch only, restore the old Compose file, `backup.sh` and env and bring up the saved local images. Paste the block into the interactive root shell as is: it has no `set -e`, so a failing command does not close the tmux session; read each command's output before going on. Fill in the two placeholders first (`B` = the manual imagedeploy backup of this deploy, on Captain's first switch `imagedeploy-20261202-071818`; `STAMP` = the time of the failure; both `YYYYMMDD-HHMMSS`):
 
 ```bash
-B=/root/backups/imagedeploy-20261202-071818
+B=/root/backups/imagedeploy-<YYYYMMDD-HHMMSS>
 STAMP=<YYYYMMDD-HHMMSS>
 cd /opt/captain-english
 git checkout 3e415c8 -- docker-compose.prod.yml deploy/backup.sh
@@ -266,6 +273,8 @@ docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck
 ```
 
 `deploy/backup.sh` from the tag is only installed after a healthy deploy (§4), so on a failed deploy it was never replaced and the checkout changes nothing; it is kept so the block is correct in every case.
+
+Captain-only commands: on another server `B`, the old commit and the anchor tags come from that server's own pre-deploy record. A server that had no pre-image stack has no first-deploy rollback: there, stop, keep the data volumes untouched (no `docker compose down -v`, no volume removal) and ask the owner; no database restore without the owner's approval.
 
 Then verify the old services and the public checks (six containers healthy on the `:rollback-3e415c8` image IDs, the §4 curl block). `backend/.env.prod` and `client-config.json` are not changed by an image deploy; if they ever were, restore them from the same folder. If `deploy.sh` stopped **before** the switch (exit 4/10/11/12/13/14), the running stack never changed: revert only the files (the `git checkout`, `cp -a` and `mv` lines), without `up`. Proposed (owner decision open for the anchors): keep the checkout and anchors through the next successful image release with a healthy previous image rollback point.
 

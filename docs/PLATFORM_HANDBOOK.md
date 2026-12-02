@@ -129,7 +129,7 @@
 
 - **إيه:** `SECRET_KEY` جديد طوله 64 حرف (`token_urlsafe`) ومفيهوش `$`.
 - **ليه:** القديم كان فيه `$` من غير escape، فـ Compose كان بيشيل حتتين منه، والطول الفعلي كان 39 بس
-  (الملاحظة في `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:72`).
+  (الملاحظة في `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1).
 - **إزاي:**
   - backup الأول (`/root/backups/secretkey-20261126-155522`).
   - recreate للـ `django` و `worker`، والـ API رجع بعد حوالي 15 ثانية.
@@ -306,13 +306,13 @@ cp .env.prod.example .env                     # DB_* و PUBLIC_API_URL و CLIENT
 cp backend/.env.prod.example backend/.env.prod
 # backend/.env.prod: SECRET_KEY (من غير '$'، أو اكتب كل '$' كـ '$$')، ALLOWED_HOSTS، CORS_ALLOWED_ORIGINS،
 #   CSRF_TRUSTED_ORIGINS، NUM_PROXIES=1، CLIENT_SLUG=<slug>، CLIENT_BRAND_NAME، CLIENT_LEGAL_NAME، PAYMENT_*، FEATURE_*
-#   (القائمة كاملة في docs/TESTING_AND_DEPLOYMENT_GUIDE.md:63-88)
+#   (القائمة كاملة في docs/TESTING_AND_DEPLOYMENT_GUIDE.md §3.1)
 docker compose -f docker-compose.prod.yml config --quiet   # لو فيه تحذير عن متغير فاضي يبقى فيه '$' مش متعمله escape
 docker compose -f docker-compose.prod.yml build
 chown -R 1000:1000 backend/media backend/staticfiles
 docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml exec django python manage.py createsuperuser
-# nginx: انسخ deploy/nginx/*.conf وغيّر /opt/lms لـ /opt/<slug> والـ domains (docs/TESTING_AND_DEPLOYMENT_GUIDE.md:96-108)
+# nginx: انسخ deploy/nginx/*.conf وغيّر /opt/lms لـ /opt/<slug> والـ domains (docs/TESTING_AND_DEPLOYMENT_GUIDE.md §3.2)
 # وركّب الـ catch-all من deploy/nginx/00-default-deny.conf (خطوات الـ bootstrap في docs/SERVER_CONTRACT.md §8.2)
 nginx -t && systemctl reload nginx
 certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain>
@@ -334,6 +334,7 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 5. شغّل `/usr/local/lib/edtech/deploy.sh` بالتاج، الأول `--dry-run` وبعدين النشر. مع الصور المحلية دخله من `/dev/null`.
 6. راجع النتيجة وصحة العلب والموقعين والـ API والفيديو والسجلات، وقارن أعداد الصفوف والملفات.
 7. بعد نجاح الفحص، لو سكربت النسخ اتغير ركّب نسخة التاج وشغّلها مرة. سجّل النتيجة في صف جديد في سجل النشر.
+   التشغيلة دي كمان بتمسح النسخ القديمة حسب قاعدة الاحتفاظ: على كابتن مسحت `predeploy-20261127-101541` (و`nightly-20261126-194341`). الفولدرات اللي اسمها `imagedeploy-*` عمرها ما بتتمسح.
 
 **مخاطر التشغيل:**
 
@@ -345,8 +346,8 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | استرجاع الـ DB | لو اضطرينا نرجّع الـ dump، أي داتا اتكتبت بعده بتضيع. رجوع الكود لوحده بيسيب الـ DB زي ما هي (§5) | ⚠️ |
 | مفيش staging | مفيش بيئة تجربة قبل الـ production | ❌ |
 | الـ CI مش إجباري | الريبو private على plan مجاني، والـ branch protection مش متاح (GitHub رد 403 في فحص 2026-11-26). "merge لما الـ CI يبقى أخضر" اتفاق بس، مش قاعدة مفروضة | ⚠️ |
-| `$` في الـ env | Compose بيشيله من غير ما يقول (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:72`) | ⚠️ بيتكشف بـ `config --quiet` |
-| nginx بيتعدل باليد | الملفات managed by Certbot، فمتعملهاش overwrite من الـ template (`:99-101`) | ⚠️ |
+| `$` في الـ env | Compose بيشيله من غير ما يقول (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1) | ⚠️ بيتكشف بـ `config --quiet` |
+| nginx بيتعدل باليد | الملفات managed by Certbot، فمتعملهاش overwrite من الـ template (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.2) | ⚠️ |
 | SSH | السيرفر بيعمل reset للاتصالات لو فيه logins كتير ورا بعض؛ اعمل batch للأوامر في connection واحدة (صفّ النشر الأول يوم ٢٦ نوفمبر في سجل النشر) | ⚠️ |
 
 ---
@@ -366,8 +367,8 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 **الـ rollback:** في نشر بعد أول إصدار، لو التبديل فشل والسكربت رجّع الصورة السابقة واتأكد إنها سليمة، بيخرج بـ20. كود 21 معناه مفيش نسخة سابقة أو محاولة الرجوع فشلت.
 أول نشر لكابتن ملوش إصدار صور سابق. الـ runbook §5 فيه خطوات استخدام علامات `:rollback-3e415c8` وملف Compose القديم وملف `.env` من النسخة اليدوية، ونقل `.deploy` على جنب ثم `up -d --no-build`.
 
-- لو الـ backup قديم وفيه `db.sql.gz` (plain SQL)، بيترجع بطريقة تانية (`:193`).
-- الـ media عمرها ما بتتمسح في الـ deploy. `deploy/restore.sh` موجود لو الملفات باظت (`:203`).
+- لو الـ backup قديم وفيه `db.sql.gz` (plain SQL)، بيترجع بطريقة تانية: `gunzip -c db.sql.gz | psql` بعد dropdb/createdb، مش بـ `deploy/restore.sh` (اللي بياخد `db.dump` بس). الـ backup ده في سجل النشر، صف 2026-11-20 `51329e9`.
+- الـ media عمرها ما بتتمسح في الـ deploy. `deploy/restore.sh` موجود لو الملفات باظت (الـ runbook، «Historical rollback»).
 - ⚠️ أي داتا اتكتبت بعد الـ deploy (طلبات، دفع، تقدم طلاب) **بتضيع** لو المالك وافق بشكل منفصل على استرجاع الـ DB من الـ dump.
 
 ---
@@ -502,7 +503,7 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 نسختين قدام اتمسحوا بعد تجربة الاسترجاع (§7). قبل ما تمسح، اتأكد إن فيه نسخة برا السيرفر.
 
 **س: ينفع أبعت قيمة من الـ `.env` في الشات؟**
-لأ. قارن أسماء المفاتيح بس: `cut -d= -f1 backend/.env.prod` (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:65-66`).
+لأ. قارن أسماء المفاتيح بس: `cut -d= -f1 backend/.env.prod` (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1).
 
 **س: ليه الكل اتعمله logout يوم 2026-11-26؟**
 عشان الـ `SECRET_KEY` اتغير (§1.11). ده حصل مرة واحدة ومقصود.

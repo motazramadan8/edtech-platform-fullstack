@@ -108,7 +108,7 @@ sudo -i
 - **كابتن:** `/etc/cron.d/lms-backup` بيشغّل `deploy/backup.sh` الساعة `03:00` بتوقيت السيرفر `Europe/Berlin`. الدرج `/root/backups` والسجل `/var/log/lms-backup.log`. يوم ٢٦ نوفمبر اتجرّبت نسخة في قاعدة مؤقتة وطلعت الأعداد مطابقة. ده دليل على النسخة دي؛ نجاح نسخة الليلة محتاج سجلّها.
 - **السيرفر الجديد:** الدرج `/opt/edtech/<slug>/backups`. ظبّط `--backup-dir` وقت التجهيز و`BACKUP_DIR` في الجدولة على نفس المكان. توقيت السيرفر الجديد `Africa/Cairo`.
 - **النسخة الليلية:** السكربت يمنع نسختين في نفس الوقت، ويكتب في فولدر مؤقت. يتأكد إن `db.dump` مش فاضي وإن `pg_restore --list` قاري الفهرس، ويجمع `backend/media` في `media.tgz`، وبعدها يسمّي الفولدر `nightly-<stamp>`. النسخة الليلية فيها القاعدة والملفات؛ نسخة ما قبل النشر بتحفظ الإعدادات كمان.
-- **الاحتفاظ:** **قرار المالك** عند اعتماد الإعدادات. السكربت افتراضياً بيحتفظ بأحدث ٧ من `nightly-*` و٣ من `predeploy-*` وبيحذف الأقدم من النوعين بعد نجاح النسخة. باقي الفولدرات بيسيبها. يوم ٢ ديسمبر سكربت النسخ من التاج اشتغل بعد الفحص وطبّق الأعداد دي. النسخة اليدوية `imagedeploy-20261202-071818` خارج التنضيف.
+- **الاحتفاظ:** **قرار المالك** عند اعتماد الإعدادات. السكربت افتراضياً بيحتفظ بأحدث ٧ من `nightly-*` و٣ من `predeploy-*` وبيحذف الأقدم من النوعين بعد نجاح النسخة. باقي الفولدرات بيسيبها. يوم ٢ ديسمبر سكربت النسخ من التاج اشتغل بعد الفحص وطبّق الأعداد دي. التشغيلة دي مسحت نسخ قديمة حسب قاعدة الاحتفاظ: `predeploy-20261127-101541` (و`nightly-20261126-194341`). الفولدرات اللي اسمها `imagedeploy-*` (زي النسخة اليدوية `imagedeploy-20261202-071818`) عمرها ما بتتمسح.
 - **رقم الإصدار:** لو `.deploy/` موجود، سكربت النسخ الحالي بيقرأ `.deploy/current_version` عشان `Compose`. لو الملف ناقص أو مش مقروء أو قيمته مش `vX.Y.Z` سليم، بيخرج بـ `2` قبل كتابة نسخة. ده كود **سكربت النسخ**. لو الفولدر مش موجود، مش محتاج رقم الإصدار.
 - **برا السيرفر:** آخر تسجيل على كابتن إن `restic` متركّب من غير إعداد ولا `OFFSITE_CMD`. المالك نقل ملف القاعدة بس للماك وقت النشر وراجع بصمته؛ النسخ الخارجي الدوري لسه مش متظبط. عشان النسخة تروح عمارة تانية، المالك يختار المكان ويجهّز بياناته ونسخة من باسورد الاسترجاع برّه السيرفر. بعد إعداد `/etc/restic/restic.env` وتفعيل `deploy/offsite-restic.sh`، السكربت ينسخ ويراجع المخزن.
 
@@ -211,7 +211,7 @@ cd $APP_DIR && PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f
 
 **٢. الريبو**
 
-- الكود المشترك، فولدر كل مدرس، اسم الفولدر ومثال كابتن ← `docs/PLATFORM_HANDBOOK.md:150-165`، `docs/SERVER_CONTRACT.md:21-23`. التطبيقات وأدوارها ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:5-21`، `docs/RELEASES.md:25-38`، `frontend/package.json:33`، `dashboard/package.json:36`.
+- الكود المشترك، فولدر كل مدرس، اسم الفولدر ومثال كابتن ← `docs/PLATFORM_HANDBOOK.md:150-165`، `docs/SERVER_CONTRACT.md:21-23`. التطبيقات وأدوارها ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §1، `docs/RELEASES.md:25-38`، `frontend/package.json:33`، `dashboard/package.json:36`.
 - منع اسم العميل في الكود المشترك، مكان الهوية، والمفتاح الافتراضي للخاصية الجديدة ← `docs/PLATFORM_HANDBOOK.md:242-254`، `docs/FEATURE_FLAGS.md:26-27`.
 
 **٣. من الكود للسيرفر**
@@ -223,19 +223,19 @@ cd $APP_DIR && PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f
 
 **٤. السيرفر**
 
-- الست خدمات وأدوارها ← `docker-compose.prod.yml:27-59`، `docker-compose.prod.yml:75-85`، `docker-compose.prod.yml:94-110`، `docker-compose.prod.yml:116-145`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:302`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:315`.
-- أسماء كابتن والتوجيه والتشفير ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:57-61`، `deploy/nginx/frontend.conf:1-13`، `deploy/nginx/dashboard.conf:1-13`، `deploy/nginx/api.conf:42-48`. التجديد والمنافذ الفعلية ← عقد السيرفر §١١.
+- الست خدمات وأدوارها ← `docker-compose.prod.yml:27-59`، `docker-compose.prod.yml:75-85`، `docker-compose.prod.yml:94-110`، `docker-compose.prod.yml:116-145`، سجل النشر، صف 2026-11-26 `f420211` «Server hardening»، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §6.
+- أسماء كابتن والتوجيه والتشفير ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3، `deploy/nginx/frontend.conf:1-13`، `deploy/nginx/dashboard.conf:1-13`، `deploy/nginx/api.conf:42-48`. التجديد والمنافذ الفعلية ← عقد السيرفر §١١.
 - متطلبات السيرفر ← عقد السيرفر §١. الإصدارات اللي اتفحصت وتحذير HSTS ← عقد السيرفر §١١ و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log). خطة الـ API ← عقد السيرفر §٥.٣.
 
 **٥. الدخول والأمان**
 
-- الحسابات والمفتاح والباسورد والإذن ← `docs/SERVER_CONTRACT.md:64-68`. ترتيب تعديلات ٢٦ نوفمبر واستثناء الموظّف ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:302-303`. البوابة وحدود الحظر ومدته وزيادته ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:124-131`، `docs/SERVER_CONTRACT.md:124-128`.
+- الحسابات والمفتاح والباسورد والإذن ← `docs/SERVER_CONTRACT.md:64-68`. ترتيب تعديلات ٢٦ نوفمبر واستثناء الموظّف ← سجل النشر، صفوف 2026-11-26 `f420211` «Server hardening» و`f420211` (no code change). البوابة وحدود الحظر ومدته وزيادته ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.3، `docs/SERVER_CONTRACT.md:124-128`.
 - جلسة المالك والأوامر وإنهاؤها وتسجيل التغيير ← `docs/SERVER_CONTRACT.md:107-120`. اختبار دخول تاني قبل القفل ← `docs/SERVER_INSPECTION_CHECKLIST.md:29-32`.
 - الباب الواحد، الأمر الإجباري، منع الجلسة ونقل الملفات واختبار القيود ← `docs/EDTECH_OPS.md:19-40`، `docs/EDTECH_OPS.md:59-71`، `scripts/server/edtech-ops-setup.sh:123-144`. غيابه عن كابتن ← [صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
 
 **٦. الإعدادات**
 
-- ملف أسرار التطبيق وقراءة الأسماء فقط ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:63-85`. ملف التشغيل، إعدادات القاعدة والصور ورقم الإصدار ← `docker-compose.prod.yml:4-13`، `docker-compose.prod.yml:67-85`، `docker-compose.prod.yml:94-104`، `docs/DEPLOY_SCRIPT.md:19-21`، `docs/DEPLOY_SCRIPT.md:42`.
+- ملف أسرار التطبيق وقراءة الأسماء فقط ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1. ملف التشغيل، إعدادات القاعدة والصور ورقم الإصدار ← `docker-compose.prod.yml:4-13`، `docker-compose.prod.yml:67-85`، `docker-compose.prod.yml:94-104`، `docs/DEPLOY_SCRIPT.md:19-21`، `docs/DEPLOY_SCRIPT.md:42`.
 - ملف المفاتيح، المثال، الأولويات، التحقق، وقراءة الواجهتين ← `docs/FEATURE_FLAGS.md:3-19`، `docs/FEATURE_FLAGS.md:26-60`، `docs/FEATURE_FLAGS.md:77-89`. أسماء المفاتيح ولوحة كابتن ← عقد السيرفر §١١ و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
 
 **٧. النشر والرجوع**
@@ -266,17 +266,17 @@ cd $APP_DIR && PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f
 
 **١١. القاموس**
 
-- السيرفر والعنوان والاتصال والأدوار والبوابة والحظر والتوجيه والأسماء والشهادة ← `docs/VPS_SPEC.md:10-17`، `docs/SERVER_CONTRACT.md:64-68`، `docs/SERVER_CONTRACT.md:124-130`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:59-61`.
+- السيرفر والعنوان والاتصال والأدوار والبوابة والحظر والتوجيه والأسماء والشهادة ← `docs/VPS_SPEC.md:10-17`، `docs/SERVER_CONTRACT.md:64-68`، `docs/SERVER_CONTRACT.md:124-130`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.
 - العلب والصور والبناء والإصدار والمخازن والنقل اليدوي والاختبارات وسجل التغييرات ← `docker-compose.prod.yml:1-13`، `docs/RELEASES.md:25-46`، `docs/RELEASES.md:57-95`، `docs/IMAGE_ACCESS.md:8-37`، `docs/IMAGE_ACCESS.md:39-61`.
 - زرار النشر والرجوع وتغيير القاعدة ← `docs/DEPLOY_SCRIPT.md:40-55`، `docs/MIGRATION_POLICY.md:12-22`. النسخ والجدولة والاسترجاع ← `deploy/backup.sh:2-12`، `deploy/offsite-restic.sh:2-9`، `deploy/restore.sh:2-20`.
-- المفاتيح واللوحة والكشف والسجلات والمكتب ← `docs/FEATURE_FLAGS.md:3-12`، `docs/FEATURE_FLAGS.md:29-36`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:275-292`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:309-316`، `docs/SERVER_CONTRACT.md:3-14`.
+- المفاتيح واللوحة والكشف والسجلات والمكتب ← `docs/FEATURE_FLAGS.md:3-12`، `docs/FEATURE_FLAGS.md:29-36`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` «Health endpoint» و§6، `docs/SERVER_CONTRACT.md:3-14`.
 
 **١٢. التصرف وقت العطل**
 
 - حالة الإصدار وفحص المواقع والرجوع ← دليل النشر §§٤–٥ و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
-- الفيديو والأجزاء والترويسات والتحقق والإبقاء على إعداد الشهادة ← `deploy/nginx/api.conf:30-40`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:101-118`، صفوف ٢٦ و٢٧ نوفمبر في سجل النشر و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
-- قفل الدخول والجلسة المفتوحة ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:124-131`. طريق الرجوع الموثّق هو لوحة الشركة؛ المصدر بيحدّد الوسيلة من غير خطوات خاصة بـ `VNC` ← `docs/VPS_SPEC.md:15`، `docs/SERVER_INSPECTION_CHECKLIST.md:17-32`.
-- فحص القرص وبيانات الصور من غير حذف ← `docs/SERVER_INSPECTION_CHECKLIST.md:57-65`، `docs/SERVER_INSPECTION_CHECKLIST.md:94-101`. مساحة الملفات والنسخ وسجلها وحدود تنضيف الصور ← `docs/VPS_SPEC.md:29-38`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:132-134`، `docs/DEPLOY_SCRIPT.md:54`.
+- الفيديو والأجزاء والترويسات والتحقق والإبقاء على إعداد الشهادة ← `deploy/nginx/api.conf:30-40`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.2، صفوف ٢٦ و٢٧ نوفمبر في سجل النشر و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
+- قفل الدخول والجلسة المفتوحة ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.3. طريق الرجوع الموثّق هو لوحة الشركة؛ المصدر بيحدّد الوسيلة من غير خطوات خاصة بـ `VNC` ← `docs/VPS_SPEC.md:15`، `docs/SERVER_INSPECTION_CHECKLIST.md:17-32`.
+- فحص القرص وبيانات الصور من غير حذف ← `docs/SERVER_INSPECTION_CHECKLIST.md:57-65`، `docs/SERVER_INSPECTION_CHECKLIST.md:94-101`. مساحة الملفات والنسخ وسجلها وحدود تنضيف الصور ← `docs/VPS_SPEC.md:29-38`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.3، `docs/DEPLOY_SCRIPT.md:54`.
 - معاني الأكواد كلها ← `scripts/server/deploy.sh:16-27`، `docs/DEPLOY_SCRIPT.md:63-80`. تصرّف `0` و`2` و`3` و`4` ← `docs/DEPLOY_SCRIPT.md:15-21`، `docs/DEPLOY_SCRIPT.md:42-43`، `docs/DEPLOY_SCRIPT.md:54-61`.
 - تصرّف `10` و`11` ← `docs/DEPLOY_SCRIPT.md:44-46`، `docs/IMAGE_ACCESS.md:39-61`. الفرق بين `12` و`13` و`14` ← `scripts/server/deploy.sh:263-283`، `docs/MIGRATION_POLICY.md:52-58`، `docs/DEPLOY_SCRIPT.md:73-80`.
 - تصرّف `20` و`21` ومين يقرر الاسترجاع ← `scripts/server/deploy.sh:404-427`، `docs/DEPLOY_SCRIPT.md:76-80`، دليل النشر §٥ و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
