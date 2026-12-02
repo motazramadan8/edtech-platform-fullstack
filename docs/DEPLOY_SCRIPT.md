@@ -92,8 +92,15 @@ From the switch until the verification or the rollback has a result, the script 
 
 - **A lost session does not stop it.** SIGHUP is ignored (also by the `docker compose` it runs) and SIGPIPE is
   caught: when stdout is gone, the script keeps going and writes its step and result lines to
-  `.deploy/deploy-log.jsonl` only. The caller reads the outcome there, or from `current_version` and
-  `history.jsonl`.
+  `.deploy/deploy-log.jsonl` only.
+- **What the control plane does after a lost session.** It can only run `deploy vX.Y.Z [--dry-run]` and never
+  reads files on the server. After exit 130, or when the output has no `result` line, it re-runs
+  `deploy <target>` and reads that run's JSON output and exit code. Exit 3 means the earlier run is still
+  finishing (it holds the lock): wait and re-run. If the earlier run had already finished with a rollback, the
+  re-run is a new attempt at the target (another switch, normally ending the same way); `deploy <target>
+  --dry-run` first shows `unchanged` when the target is already running and `recover` when a switch is
+  unfinished, without changing anything. A human on the server may also read `deploy-log.jsonl`,
+  `current_version` and `history.jsonl`.
 - **A marker records the unfinished switch.** Before each `up -d` (the switch, or the rollback's) the script writes
   `.deploy/in_progress` (`target`, `previous`, `backup`, `phase` = `switch` or `rollback`, `at`) and removes it
   once there is a result. Only a run that was killed anyway (SIGKILL, SIGTERM, power loss) leaves it.
@@ -107,7 +114,7 @@ From the switch until the verification or the rollback has a result, the script 
   It never starts a second switch on top of an unfinished one, and never restores the database. A marker that
   does not parse → exit 4, a human decides.
 - While the interrupted run is still alive (it keeps going without its session), it holds the lock: a new run gets
-  exit 3 and should wait.
+  exit 3; wait and re-run.
 
 ## Files on the server
 

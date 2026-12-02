@@ -65,7 +65,7 @@ plane cannot see disk usage (§10), so this is checked at bootstrap and in the m
 | --- | --- |
 | **root** | `PermitRootLogin no` and `PasswordAuthentication no` in `/etc/ssh/sshd_config.d/00-hardening.conf` (the `00-` prefix wins over `50-cloud-init.conf`; first value wins in sshd). Nobody logs in as root over SSH. |
 | **`deploy`** (humans) | Key login. Its sudo **requires its password** (no `NOPASSWD` rule for `deploy`). Password SSH login is allowed **for `deploy` only**, exactly as on Captain today: a `Match User deploy` / `PasswordAuthentication yes` block at the **end** of `/etc/ssh/sshd_config`. That password lives only in the owner's password manager; it is never shared, written down in the repo, or given to the control plane or Claude. Not in the `docker` group (docker = root). |
-| **`edtech-ops`** (the control plane) | Exactly as [EDTECH_OPS.md](EDTECH_OPS.md): forced command, can only run `deploy vX.Y.Z [--dry-run]`, pinned sudoers rule to `/usr/local/lib/edtech/deploy.sh`. **Created only by `scripts/server/edtech-ops-setup.sh`, run by the control plane's bootstrap, never by hand.** Its `authorized_keys` is root-owned and rewritten by the setup script. |
+| **`edtech-ops`** (the control plane) | Exactly as [EDTECH_OPS.md](EDTECH_OPS.md): forced command, can only run `deploy vX.Y.Z [--dry-run]`, pinned sudoers rule to `/usr/local/lib/edtech/deploy.sh`. **Created only by `scripts/server/edtech-ops-setup.sh`**: today the owner runs it in a root shell (§2.1 "Today (manual)"); the control plane's bootstrap will run it once that exists. Nobody edits its files by hand. Its `authorized_keys` is root-owned and rewritten by the setup script. |
 | other users | None with a login shell, a key or sudo. The inspection (SERVER_INSPECTION_CHECKLIST.md B6) lists them; extra ones are removed by the owner before bootstrap. |
 
 ### 2.1 Bootstrap: how the control plane's key gets onto a server
@@ -104,6 +104,17 @@ Rotating the control plane's key = running the setup script again with the new `
 single line). Revoking: the setup script cannot write an empty key list; the owner deletes
 `/var/lib/edtech-ops/.ssh/authorized_keys` in a root shell.
 
+**Manual steps that exist today**, all by the owner in the root tmux shell (§2.2), each recorded in the runbook's
+deploy log; none needs a secret in the repo:
+
+| Step | How it is done today | Later |
+| --- | --- | --- |
+| Set up `edtech-ops` on a new server | `edtech-ops-setup.sh` from the release's `scripts/server/`, as in "Today (manual)" above | control plane bootstrap |
+| Rotate or revoke the control plane's key | setup script again with the new `--pubkey`; revoke = delete `authorized_keys` (above) | control plane (rotation); revoking stays a human action |
+| Update the installed `deploy.sh` (and the dispatcher) to a new release | run the new release's `edtech-ops-setup.sh` again: it installs both files and rewrites the sudoers rule with the new file's sha256. Copying `deploy.sh` alone is refused by sudo (digest pin, [EDTECH_OPS.md](EDTECH_OPS.md)) | control plane, as part of a release rollout |
+| First onboarding of a server that ran build-on-server (Captain English) | one-time, owner-approved migration: the runbook's §4 "Captain English procedure" (pre-switch backup, files from the tag installed with owner/mode and sha256 compared, images by `docker save`/`docker load`, `deploy.sh` dry-run then run) and §5 for its manual rollback. On Captain `edtech-ops` is **not** installed yet (§11) | stays human: the control plane only deploys to servers that already meet this contract |
+| Supply images while the control plane registry does not exist | IMAGE_ACCESS.md (b), `docker save` / `docker load` by a human | control plane registry (§6) |
+
 ### 2.2 How a human gets root (the tmux method)
 
 Root is never reached by SSH. The owner:
@@ -124,8 +135,9 @@ runbook's deploy log.
 | Item | Contract |
 | --- | --- |
 | ufw | default deny incoming, allow outgoing. Rules: `ufw limit OpenSSH` (22/tcp, LIMIT: 6+ connections in 30 s from one IP are dropped), `ufw allow 'Nginx Full'` (80/tcp, 443/tcp). Nothing else. Docker services bind `127.0.0.1` only (`8000`, `8080`, `8081` in the compose file), so they are not reachable from outside even though Docker bypasses ufw for published ports. |
-| fail2ban | `sshd` jail enabled, `mode = aggressive`, `maxretry = 5`, `findtime = 10m`, `bantime = 1h`, `bantime.increment = true` (repeat offenders get longer bans), nftables banaction (Ubuntu 24.04 default). The control plane's IP SHOULD be in `ignoreip` so a burst of control-plane connections never bans it. |
+| fail2ban | `sshd` jail enabled, `mode = aggressive`, `maxretry = 5`, `findtime = 10m`, `bantime = 1h`, `bantime.increment = true` (repeat offenders get longer bans), nftables banaction (Ubuntu 24.04 default). The control plane's IP is **not** in `ignoreip`: a compromised control plane could then try the `deploy` user's password on every server without ever being banned. It does not need the exemption: it opens one SSH connection per deploy (next row). |
 | SSH batching | Because of LIMIT + fail2ban, the control plane MUST use one SSH connection per deploy (`deploy.sh` needs only one) and MUST NOT poll over SSH (§10). |
+| Control plane source IP | Pinned on its key, not in ufw: `from="<cp-ip>"` in `edtech-ops`'s `authorized_keys` (`edtech-ops-setup.sh --from`, §2.1), when the control plane has a fixed egress IP. It protects against the key being stolen and used from anywhere else. It does **not** protect against a compromised control plane, which connects from the allowed IP; that case is limited by `edtech-ops` itself (forced command, one pinned sudo rule, EDTECH_OPS.md) and by `deploy`'s sudo password, which the control plane never has. ufw keeps `limit OpenSSH` open to all, since humans log in as `deploy` from changing addresses. |
 | nginx catch-all | `/etc/nginx/sites-available/00-default-deny`, enabled, content in §8.2: `default_server` on 80 returns **444**; on 443 `ssl_reject_handshake on`. Requests to the bare IP or an unknown `Host` never reach Django. |
 | certbot | `certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain>` (one certificate, four names). Renewal: the `certbot.timer` systemd timer (MUST be enabled). DNS: A records for `@`, `dashboard`, `api`, CNAME `www` → `@`; any CAA record must allow Let's Encrypt. |
 
@@ -264,7 +276,8 @@ send no HSTS header (gap C12).
 Order of preference ([IMAGE_ACCESS.md](IMAGE_ACCESS.md)):
 
 1. **Control plane registry.** `.env` `REGISTRY_HOST=registry.<cp-domain>/edtech`. One pull-only account per
-   client (`<slug>`), allowed to pull only `edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>`.
+   client (`<slug>`), allowed to pull only `edtech/edtech-backend`, `edtech/edtech-frontend-<slug>` and
+   `edtech/edtech-dashboard-<slug>` (repository names include the `edtech/` namespace), and to push nothing.
    The control plane sends a short-lived token on the SSH session's stdin at deploy time only; `deploy.sh` logs
    in (RAM-only `DOCKER_CONFIG`), pulls, logs out. The token is never stored on the server.
 2. **Fallback: `docker save | ssh | docker load`**, done by a human in the root shell (IMAGE_ACCESS.md (b)).
@@ -311,7 +324,7 @@ runs (`deploy.sh` also refuses with exit 3).
 | failure before the switch (exit 2–14) | nothing switched; the previous release keeps serving. After 14 some compatible migrations may be applied, which the previous release tolerates (MIGRATION_POLICY.md) | control plane reports; nobody needs to roll back |
 | failure after the switch, previous version recorded | **automatic image rollback** to `.deploy/previous_version`, verified healthy: exit 20 | control plane reports; humans investigate |
 | failure after the switch, **no previous version** (the first image-based deploy of a server) or the rollback itself failed | exit 21, running state unknown | **a human, manually**: in the root shell, check container state and logs with `docker ps` and `docker logs`; for a first deploy on a server that ran build-on-server before, follow runbook §5 (saved image tags, previous compose and env, `up -d --no-build`). Those are Captain-only commands: on another server `B`, the old commit and the anchor tags come from that server's own pre-deploy record. A server that had no pre-image stack has no first-deploy rollback: stop, keep the data volumes untouched and ask the owner; no database restore without the owner's approval. The runbook block runs its commands in a subshell that first checks the backup folder and the timestamp, and runs nothing if they are not filled in |
-| the deploy is interrupted after the switch (lost SSH session, signal, power loss) | a lost session does not stop `deploy.sh`: it finishes and writes the result to `.deploy/deploy-log.jsonl`. If it is killed anyway, `.deploy/in_progress` stays and the next run first verifies that switch or rolls it back (DEPLOY_SCRIPT.md "Interruptions"); same exit codes | control plane: read `deploy-log.jsonl` / `current_version` after a lost session; re-run (exit 3 while the first run is still finishing) |
+| the deploy is interrupted after the switch (lost SSH session, signal, power loss) | a lost session does not stop `deploy.sh`: it finishes and writes the result to `.deploy/deploy-log.jsonl` on the server. If it is killed anyway, `.deploy/in_progress` stays and the next run first verifies that switch or rolls it back (DEPLOY_SCRIPT.md "Interruptions"); same exit codes | control plane (it can only run `deploy vX.Y.Z [--dry-run]`, never read files): after exit 130, or when the output has no `result` line (the session was lost), re-run `deploy <target>` and read its JSON output and exit code. Exit 3 means the earlier run is still finishing (it holds the lock): wait and re-run. If the earlier run had already finished with a rollback, the re-run is a new attempt at the target (another switch, normally ending the same way); `deploy <target> --dry-run` first shows `unchanged` when the target is already running and `recover` when a switch is unfinished, without changing anything. A human on the server may also read `.deploy/deploy-log.jsonl`, `current_version` and `history.jsonl` |
 | data is wrong, or an `incompatible` migration ran | the database is **never** restored automatically | **only with the owner's explicit approval** for that specific restore: verified dump in `$BACKUP_DIR/LATEST`, runbook §5 "Database recovery", `deploy/restore.sh` |
 
 An `incompatible` migration is never deployed by the control plane: the gate aborts it (exit 13) and a human
