@@ -1,7 +1,7 @@
 # دليل المنصة (Platform Handbook)
 
 للـ `ops` والسيرفرات بلغة بسيطة، اقرأ [دليل التشغيل](OPERATIONS_GUIDE_AR.md).
-> اللقطة الأصلية من 2026-11-26 عند `913876f`. آخر مراجعة للتناقضات: **2026-12-01**.
+> اللقطة الأصلية من 2026-11-26 عند `913876f`. آخر مراجعة للتناقضات: **2026-12-02**.
 > حالة السيرفر في §7 بتاريخ آخر فحص أو deploy مسجّل لكل بند.
 > الملف ده توثيق بس، مفيش فيه تغيير كود.
 
@@ -114,7 +114,7 @@
   - الكود اتبعت كـ git bundle، لأن السيرفر مفيهوش GitHub credential.
   - الـ `origin` اتغير للريبو الجديد من غير token.
   - اتعمل recreate للـ `frontend` و `dashboard` بس، وخد 3 ثواني.
-  - السجل في `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:212`، والـ commit `290d4a9` (PR #4، `3079c91`).
+  - السجل في صفّ النشر الأول يوم ٢٦ نوفمبر في سجل النشر، والـ commit `290d4a9` (PR #4، `3079c91`).
 
 ### 1.10 الـ nginx catch-all ✅ (متأكد منه على السيرفر 2026-11-26)
 
@@ -123,18 +123,18 @@
   - على 443 فيه `ssl_reject_handshake on`.
 - **ليه:** كان فيه حوالي 600 `DisallowedHost` في اليوم من scanners بيضربوا الـ IP على طول، والطلبات دي كانت بتوصل Django.
 - **إزاي:** backup `/root/backups/nginx-20261126-155446`، وبعدين `nginx -t` وبعدين reload. بعد التغيير: 0 `DisallowedHost`.
-  السجل في `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:213`، والـ commit `28b5afd` (PR #5، `913876f`).
+  السجل في صفّ متابعة النشر يوم ٢٦ نوفمبر في سجل النشر، والـ commit `28b5afd` (PR #5، `913876f`).
 
 ### 1.11 تغيير الـ SECRET_KEY ✅ (متأكد منه على السيرفر 2026-11-26)
 
 - **إيه:** `SECRET_KEY` جديد طوله 64 حرف (`token_urlsafe`) ومفيهوش `$`.
 - **ليه:** القديم كان فيه `$` من غير escape، فـ Compose كان بيشيل حتتين منه، والطول الفعلي كان 39 بس
-  (الملاحظة في `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:72`).
+  (الملاحظة في `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1).
 - **إزاي:**
   - backup الأول (`/root/backups/secretkey-20261126-155522`).
   - recreate للـ `django` و `worker`، والـ API رجع بعد حوالي 15 ثانية.
   - **التأثير:** كل المستخدمين اتعملهم logout مرة واحدة. مفيش بيانات متخزنة معتمدة على المفتاح، لأن مفاتيح الـ HLS عشوائية لكل فيديو.
-  - السجل في `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:213`.
+  - السجل في صفّ متابعة النشر يوم ٢٦ نوفمبر في سجل النشر.
 
 ### 1.12 صلاحيات الـ backups ✅ (اتعمل النهارده 2026-11-26)
 
@@ -294,7 +294,7 @@ cp -r clients/_template clients/<slug>
 > **تحديث (Epic F):** `DEPLOY.md` بقى بيشاور على عقد السيرفر. مواصفات السيرفر الجديد في `docs/SERVER_CONTRACT.md`، واللي المعلم يشتريه في `docs/VPS_SPEC.md`. الخطوات اللي تحت هي الطريقة القديمة (build على السيرفر)، ولـ `DEPLOY.md` القديم: `git show 3cad9ec:DEPLOY.md`.
 
 **ب) السيرفر (VPS جديد لكل معلم):** اتبع `docs/SERVER_CONTRACT.md` §§1–9. المثال اللي تحت سجل للطريقة القديمة قبل صور الـ release.
-- في الطريقة القديمة، استخدم deploy key أو git bundle لنقل الكود (الـ runbook §3.3).
+- نقل الكود بالـ deploy key أو git bundle موجود في القسم التاريخي من الـ runbook.
 
 ```bash
 # DNS: A records للـ @ و dashboard و api، و CNAME للـ www (DEPLOY.md:20-31)
@@ -306,17 +306,17 @@ cp .env.prod.example .env                     # DB_* و PUBLIC_API_URL و CLIENT
 cp backend/.env.prod.example backend/.env.prod
 # backend/.env.prod: SECRET_KEY (من غير '$'، أو اكتب كل '$' كـ '$$')، ALLOWED_HOSTS، CORS_ALLOWED_ORIGINS،
 #   CSRF_TRUSTED_ORIGINS، NUM_PROXIES=1، CLIENT_SLUG=<slug>، CLIENT_BRAND_NAME، CLIENT_LEGAL_NAME، PAYMENT_*، FEATURE_*
-#   (القائمة كاملة في docs/TESTING_AND_DEPLOYMENT_GUIDE.md:63-88)
+#   (القائمة كاملة في docs/TESTING_AND_DEPLOYMENT_GUIDE.md §3.1)
 docker compose -f docker-compose.prod.yml config --quiet   # لو فيه تحذير عن متغير فاضي يبقى فيه '$' مش متعمله escape
 docker compose -f docker-compose.prod.yml build
 chown -R 1000:1000 backend/media backend/staticfiles
 docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml exec django python manage.py createsuperuser
-# nginx: انسخ deploy/nginx/*.conf وغيّر /opt/lms لـ /opt/<slug> والـ domains (docs/TESTING_AND_DEPLOYMENT_GUIDE.md:96-108)
+# nginx: انسخ deploy/nginx/*.conf وغيّر /opt/lms لـ /opt/<slug> والـ domains (docs/TESTING_AND_DEPLOYMENT_GUIDE.md §3.2)
 # وركّب الـ catch-all من deploy/nginx/00-default-deny.conf (خطوات الـ bootstrap في docs/SERVER_CONTRACT.md §8.2)
 nginx -t && systemctl reload nginx
 certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain>
-# بعد كده شغّل الـ post-deploy checks (docs/TESTING_AND_DEPLOYMENT_GUIDE.md:158-175) بالـ domains الجديدة
+# بعد كده شغّل الـ post-deploy checks (دليل النشر §٤) بالـ domains الجديدة
 ```
 
 للـ VPS الجديد اتبع سياسة SSH والـ backup المحلي والخارجي في عقد السيرفر §§2، 9.
@@ -325,32 +325,30 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 
 ## 4. عملية الـ deploy النهارده ومخاطرها
 
-للـ release استخدم `scripts/server/deploy.sh vX.Y.Z` (عقد السيرفر §7). الخطوات اللي جاية بتاعة Captain قبل أول deploy بالصور، زي الـ runbook §4:
+يوم 2026-12-02 كابتن شغّل أول إصدار بالصور، `v1.0.0` من `48ea963`. الخطوات بالتفصيل في الـ runbook §4.
 
-1. **قبل ما تبدأ:** الـ CI أخضر على الـ commit، وهو على `main`، وكله `--ff-only` (`:121-122`).
-2. **Backup:** DB (`pg_dump --format=custom`، وتتأكد منه بـ `pg_restore --list`)، و media (`tar`)، والـ `.env`، و nginx،
-   و `previous_commit`، و `LATEST` (`:129-135`).
-3. **الكود:** git bundle من جهازك (`:139-142`)، لأن السيرفر مفيهوش credential (`:113-115`).
-4. **الـ config:** قارن **أسماء** المفاتيح بس، وبعدين `docker compose config --quiet` (`:145-146`).
-5. **Build وبعدين `up -d`.** الـ web entrypoint بيعمل `migrate` و `collectstatic` تلقائي (`docker/backend/entrypoint.sh:6-7`).
-   فيه حوالي دقيقة downtime (`:148-152`).
-6. **Nginx:** بس لو اتغير، بـ `nginx -t && systemctl reload nginx` (`:154-155`).
-7. **Post-deploy checks:** curl من جهازك، وبعدين `ps` و `DisallowedHost`، وبعدين تجربة يدوي (`:158-175`).
-8. **سجّل** الـ deploy في الـ deploy log (`:206-213`).
+1. قارن الإصدار والـ migrations وحالة العلب والمساحة، وسجّل أعداد الصفوف والملفات قبل التبديل.
+2. خُد نسخة في `/root/backups/imagedeploy-<stamp>`، وافحص القاعدة والـ media. انقل ملف القاعدة بس لجهاز المالك وقارن البصمة.
+3. ركّب سكربت النشر وملف Compose من التاج، وراجع البصمات وإعدادات الموقع.
+4. على ماك المالك اسحب الصور التلاتة بالبصمة من GHCR، وانقلها بـ `docker save` و`docker load`. راجع البصمة والـ labels على السيرفر.
+5. شغّل `/usr/local/lib/edtech/deploy.sh` بالتاج، الأول `--dry-run` وبعدين النشر. مع الصور المحلية دخله من `/dev/null`.
+6. راجع النتيجة وصحة العلب والموقعين والـ API والفيديو والسجلات، وقارن أعداد الصفوف والملفات.
+7. بعد نجاح الفحص، لو سكربت النسخ اتغير ركّب نسخة التاج وشغّلها مرة. سجّل النتيجة في صف جديد في سجل النشر.
+   التشغيلة دي كمان بتمسح النسخ القديمة حسب قاعدة الاحتفاظ: على كابتن مسحت `predeploy-20261127-101541` (و`nightly-20261126-194341`). الفولدرات اللي اسمها `imagedeploy-*` عمرها ما بتتمسح.
 
-**المخاطر المعروفة في الطريقة اليدوية دي:**
+**مخاطر التشغيل:**
 
 | الخطر | التفاصيل | الحالة |
 |---|---|---|
-| كله يدوي | مفيش CD. كل سيرفر بيتعمله deploy باليد | ⚠️ |
-| downtime | حوالي دقيقة مع كل `up -d` للـ backend (`:148`)؛ container واحد لكل service ومفيش rolling | ⚠️ |
-| الـ migrations تلقائية | بتشتغل أول ما الـ web يبدأ (`entrypoint.sh:6`). migration بايظة = API واقع | ⚠️ |
+| تشغيل النشر | المالك بيبدأ السكربت؛ حساب `edtech-ops` مش متركّب والـ control plane لسه متعملش | ⚠️ |
+| downtime | في أول تبديل الـ API وقف حوالي ١٨ ثانية والموقعين حوالي ٥ ثواني. القاعدة وRedis فضلوا شغّالين | ⚠️ |
+| الـ migrations | السكربت بيفحص التوافق وبيطبّق التغييرات قبل التبديل؛ راجع كود الخروج | ⚠️ |
 | استرجاع الـ DB | لو اضطرينا نرجّع الـ dump، أي داتا اتكتبت بعده بتضيع. رجوع الكود لوحده بيسيب الـ DB زي ما هي (§5) | ⚠️ |
 | مفيش staging | مفيش بيئة تجربة قبل الـ production | ❌ |
 | الـ CI مش إجباري | الريبو private على plan مجاني، والـ branch protection مش متاح (GitHub رد 403 في فحص 2026-11-26). "merge لما الـ CI يبقى أخضر" اتفاق بس، مش قاعدة مفروضة | ⚠️ |
-| `$` في الـ env | Compose بيشيله من غير ما يقول (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:72`) | ⚠️ بيتكشف بـ `config --quiet` |
-| nginx بيتعدل باليد | الملفات managed by Certbot، فمتعملهاش overwrite من الـ template (`:99-101`) | ⚠️ |
-| SSH | السيرفر بيعمل reset للاتصالات لو فيه logins كتير ورا بعض؛ اعمل batch للأوامر في connection واحدة (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:212`) | ⚠️ |
+| `$` في الـ env | Compose بيشيله من غير ما يقول (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1) | ⚠️ بيتكشف بـ `config --quiet` |
+| nginx بيتعدل باليد | الملفات managed by Certbot، فمتعملهاش overwrite من الـ template (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.2) | ⚠️ |
+| SSH | السيرفر بيعمل reset للاتصالات لو فيه logins كتير ورا بعض؛ اعمل batch للأوامر في connection واحدة (صفّ النشر الأول يوم ٢٦ نوفمبر في سجل النشر) | ⚠️ |
 
 ---
 
@@ -358,23 +356,19 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 
 **التحديثات:** الـ merge بيدخل `main`؛ المعلم بياخد التغيير لما السيرفر ينزّل release فيها التغيير (عقد السيرفر §7).
 - ⚠️ مفيش push تلقائي.
-- ⚠️ مفيش مكان واحد يقولك كل سيرفر شغال على أنهي commit. الـ deploy log بيغطي Captain بس (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:206-213`).
-- آخر deploy مسجّل لـ Captain يوم 2026-11-27 كان `3e415c8` (الـ runbook، deploy log).
+- ⚠️ مفيش مكان واحد يقولك كل سيرفر شغال على أنهي commit. الـ deploy log بيغطي Captain بس (سجل النشر في الـ runbook).
+- آخر إصدار على كابتن `v1.0.0`، والنسخة الحالية متسجّلة في `.deploy/current_version`.
 
 **الـ migrations:**
-- كل client عنده DB خاصة بيه (`docker-compose.prod.yml:4-17`)، فكل سيرفر بيعمل migrate لوحده وقت الـ deploy (`docker/backend/entrypoint.sh:6`).
+- كل client عنده DB خاصة بيه (`docker-compose.prod.yml:4-17`)، فكل سيرفر بيعمل migrate لوحده قبل التبديل عن طريق `deploy.sh`.
 - الـ CI بيتأكد إن الـ migrations كاملة (`.github/workflows/ci.yml:49`)، وبيشغل الـ tests على PostgreSQL 17 بـ `DEBUG=False` (`:47`).
 - الـ CI بيفحص الـ migrations الجديدة، وقبل التبديل `deploy.sh` بيشغّل `release_gate` على الـ DB (راجع `docs/MIGRATION_POLICY.md`).
 
-**الـ rollback:** في نشر الصور، `deploy.sh` بيرجّع النسخة اللي قبلها لو التبديل فشل وكان فيه نسخة سابقة. خطوات Captain القديمة في الـ runbook §5:
-1. اتأكد إن الـ backup بتاع الـ release الصح.
-2. `git checkout` على `previous_commit`.
-3. رجّع الـ `.env` و `.env.prod` وحالة `client-config.json`.
-4. اتأكد من الـ config بـ `docker compose config --quiet`.
-5. شغّل `up -d --build`. لو nginx اتعدّل، رجّع الملفين من نفس الـ backup واتأكد من الـ reload.
+**الـ rollback:** في نشر بعد أول إصدار، لو التبديل فشل والسكربت رجّع الصورة السابقة واتأكد إنها سليمة، بيخرج بـ20. كود 21 معناه مفيش نسخة سابقة أو محاولة الرجوع فشلت.
+أول نشر لكابتن ملوش إصدار صور سابق. الـ runbook §5 فيه خطوات استخدام علامات `:rollback-3e415c8` وملف Compose القديم وملف `.env` من النسخة اليدوية، ونقل `.deploy` على جنب ثم `up -d --no-build`.
 
-- لو الـ backup قديم وفيه `db.sql.gz` (plain SQL)، بيترجع بطريقة تانية (`:193`).
-- الـ media عمرها ما بتتمسح في الـ deploy. `deploy/restore.sh` موجود لو الملفات باظت (`:203`).
+- النسخ القديمة بصيغة db.sql.gz (قبل 2026-11-26) اتمسحت كلها. كل النسخ الحالية db.dump، واسترجاعها بـ deploy/restore.sh بموافقة المالك الصريحة بس (§5).
+- الـ media عمرها ما بتتمسح في الـ deploy. `deploy/restore.sh` موجود لو الملفات باظت (الـ runbook، «Historical rollback»).
 - ⚠️ أي داتا اتكتبت بعد الـ deploy (طلبات، دفع، تقدم طلاب) **بتضيع** لو المالك وافق بشكل منفصل على استرجاع الـ DB من الـ dump.
 
 ---
@@ -401,33 +395,33 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | العملة | `CLIENT_CURRENCY` و `brand.currency` | الـ API بيرجّعها (`backend/core/views.py:14`)، والطالب وطلبات الـ dashboard بياخدوا العملة من الـ brand. أسعار الكورسات وبعض نصوص الـ dashboard لسه ثابتة | ⚠️ |
 | بلد التليفون | `CLIENT_PHONE_COUNTRY` | `backend/core/phone.py:38,55` | ✅ |
 | `CLIENT_SUPPORT_EMAIL` و `DEFAULT_FROM_EMAIL` | `backend/project/settings.py:259,266` | مفيش كود بيقراهم | ⚠️ متعرفين ومش مستخدمين |
-| Error tracking (Sentry) | `SENTRY_DSN` (+ `SENTRY_ENVIRONMENT`، `SENTRY_TRACES_SAMPLE_RATE`) | `backend/core/error_tracking.py` | ⚠️ الكود جاهز و `sentry-sdk` في الـ requirements (G4)، بس مقفول لحد ما `SENTRY_DSN` يتحط. آخر فحص سجّل إن Sentry مش متفعّل على Captain كان يوم 2026-11-26 (§7) |
+| Error tracking (Sentry) | `SENTRY_DSN` (+ `SENTRY_ENVIRONMENT`، `SENTRY_TRACES_SAMPLE_RATE`) | `backend/core/error_tracking.py` | ⚠️ الكود جاهز و `sentry-sdk` في الـ requirements (G4)، بس مقفول لحد ما `SENTRY_DSN` يتحط. يوم 2026-12-02 المفتاح مكنش موجود على كابتن (§7) |
 
 ---
 
 ## 7. الـ Ops النهارده (Captain English VPS، حسب آخر فحص مسجّل)
 
-الفحص الأصلي كان يوم 2026-11-26 حوالي 18:09 UTC. التحديثات من الـ deploy log في الـ runbook: صفّي `f420211` يوم 26 وصفّ `3e415c8` يوم 27. مفيش فحص جديد للسيرفر في مراجعة G7.
+الفحص الأصلي يوم 2026-11-26 حوالي 18:09 UTC. تحديثات كابتن من فحوصات ١ و٢ ديسمبر و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log). كل بند ليه تاريخ آخر فحص.
 
 | البند | الحالة وتاريخها | التقييم |
 |---|---|---|
-| **الـ containers** | 2026-11-27 — `django` و `pgdb` و `redis` healthy، الـ worker جاهز والموقعين ردّوا 200. | ✅ |
-| **الكود** | 2026-11-27 — آخر deploy مسجّل كان على `3e415c8` والـ working tree نضيف. | ✅ |
-| **الـ backups: موجودة** | 2026-11-26 18:09 UTC — `/root/backups` = 581M. الديسك مستخدم 17G من 193G (9%) | ✅ |
+| **الـ containers** | 2026-12-02 — الست علب healthy، والـ worker جاهز والموقعين فتحوا من غير أخطاء. | ✅ |
+| **الإصدار والكود** | 2026-12-02 — الإصدار الشغّال `v1.0.0` من `48ea963`. الـ checkout القديم عند `3e415c8`؛ ملف Compose وسكربت النسخ متعدّلين و`.deploy/` خارج git. | ✅ |
+| **الـ backups: موجودة** | 2026-12-02 — في `/root/backups`، والاحتفاظ اتطبّق: ٧ ليلي و٣ قبل النشر. النسخة اليدوية خارج التنضيف. الديسك 193 GB، فاضي حوالي 174 GB. | ✅ |
 | **الـ backups: صلاحيات** | 2026-11-26 18:09 UTC — بقت `700` / `600` (§1.12) | ✅ |
 | **الـ backups: تلقائية** | 2026-11-26 — `/etc/cron.d/lms-backup` الساعة 03:00 بتوقيت السيرفر، ومعاه logrotate. أول dump اتفحص بـ `pg_restore --list` واتجرّب في DB مؤقتة (90/90 مستخدم و64/64 migration)، والـ media كانت 113/113 ملف. | ✅ |
-| **الـ backups: برا السيرفر** | 2026-11-26 — restic 0.16.4 اتركّب، بس النسخ برا السيرفر لسه مش متظبط. | ❌ |
+| **الـ backups: برا السيرفر** | 2026-12-02 — ملف القاعدة بتاع النسخة اليدوية اتنقل للماك وبصمته اتراجعت. النسخ الدوري بـ restic لسه مش متظبط. | ❌ |
 | **الـ backups: secrets جواها** | 2026-11-26 18:09 UTC — 11 نسخة من `.env` / `.env.prod`، فيها المفتاح القديم وباسوردات الـ DB. محمية بـ `600` | ⚠️ |
-| **Monitoring: health** | 2026-11-27 — فحص `/api/health/` نجح للـ DB وRedis والـ migrations (صفر معلّقة). | ✅ |
+| **Monitoring: health** | 2026-12-02 — الفحص الداخلي رجّع `v1.0.0`، القاعدة وRedis سليمين وصفر migrations معلّقة. | ✅ |
 | **Monitoring: uptime من برا** | 2026-11-26 18:09 UTC — مفيش متابعة uptime من برا. | ❌ |
-| **Error tracking** | 2026-11-26 18:09 UTC — Sentry مش متفعل (§6) | ❌ |
-| **Logs** | 2026-11-26 18:09 UTC — الـ logs بتظهر في `docker compose logs`، وبتشمل gunicorn access/error والـ logger اللي اسمه `security`. | ✅ |
+| **Error tracking** | 2026-12-02 — `SENTRY_DSN` مش موجود. | ❌ |
+| **Logs** | من فولدر كابتن شوف الـ logs بـ `PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml logs`، وبتشمل gunicorn access/error والـ logger اللي اسمه `security`. | ✅ |
 | **Logs: rotation** | 2026-11-26 — اتطبّق حد 5 ملفات × 10 MB لكل container من الستة (`json-file`). | ✅ |
 | **TLS** | 2026-11-26 18:09 UTC — Certbot timer شغال؛ الشهادة `awaad-english.com` بتنتهي 2027-01-30 (فاضل 64 يوم) | ✅ |
-| **Nginx** | 2026-11-26 18:09 UTC — catch-all شغال (§1.10) | ✅ |
+| **Nginx** | 2026-12-01 — الـ catch-all بيأدي نفس وظيفة الـ template؛ الفرق تعليقات وسطرين IPv6، وnginx مش بيسمع على IPv6. النشر سابه زي ما هو. | ✅ |
 | **Firewall** | 2026-11-26 — في فحص 18:09 كان المسموح OpenSSH وNginx Full بس. بعده اتطبّق `ufw limit OpenSSH`. | ✅ |
 | **Secrets: SECRET_KEY** | 2026-11-26 18:09 UTC — اتغير، 64 حرف (§1.11) | ✅ |
-| **Secrets: HSTS** | 2026-11-27 — الـ deploy check طلع W004. عقد السيرفر §5.3 محدد التفعيل على خطوتين: `3600` وبعد أسبوع `31536000`، من غير preload. | ⚠️ |
+| **Secrets: HSTS** | 2026-12-02 — فحص النشر طلع W004. مفتاح `SECURE_HSTS_SECONDS` موجود وقيمته ما اتقرتش. ترويسة HSTS لسه ناقصة على موقعي الطالب والفريق (C12). | ⚠️ |
 | **Access: SSH key** | 2026-11-26 — مفتاح الـ load test اتشال من root؛ الدخول بالمفتاح شغال لـ `deploy`. | ✅ |
 | **Access: password** | 2026-11-26 — دخول root بالـ SSH مقفول (`PermitRootLogin no`). الباسورد مقفول بصفة عامة، والاستثناء لـ `deploy` بس؛ الـ sudo بيطلب باسورده. | ✅ |
 | **Access: brute force** | 2026-11-26 — fail2ban شغال بـ jail اسمه `sshd`، مع `mode = aggressive` و `bantime.increment`. | ✅ |
@@ -461,9 +455,9 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 | مفيش branch protection (plan مجاني) | ممكن merge والـ CI أحمر | الكل | S (upgrade للـ plan) |
 | مفيش extension point للـ backend (§2.5) | المستوى 5 لسه مش متاح | أي طلب خاص | L |
 | أسماء tokens بأسماء Captain (`chosen-blue`، `maya`…) | تسمية بس، القيم بتتغير عادي | — | M (cosmetic) |
-| النسخة برا السيرفر لسه مش متظبطة حسب سجل 2026-11-26 (§7) | لو الديسك ضاع، النسخ المحلية تضيع معاه | Captain | S |
-| آخر فحص لـ Captain يوم 2026-11-26 مكنش فيه uptime monitoring من برا ولا Sentry شغال | الأعطال ممكن توصلنا من المستخدمين؛ الـ SDK موجود في `backend/requirements.txt` وبيشتغل لما نضبط `SENTRY_DSN` (§6) | Captain | S |
-| مفيش staging، وآخر deploy مسجّل لـ Captain يدوي | المخاطرة في كل deploy | الكل | L |
+| النسخة الدورية برا السيرفر لسه مش متظبطة حسب سجل 2026-12-02 (§7) | لو الديسك ضاع، النسخ المحلية تضيع معاه | Captain | S |
+| المراقبة المستمرة من برّه مكنتش شغّالة في فحص ٢٦ نوفمبر، وSentry لسه مقفول يوم ٢ ديسمبر | الأعطال ممكن توصلنا من المستخدمين؛ الـ SDK موجود في `backend/requirements.txt` وبيشتغل لما نضبط `SENTRY_DSN` (§6) | Captain | S |
+| مفيش staging، وآخر deploy مسجّل لـ Captain بدأه المالك بـ `deploy.sh` | المخاطرة في كل deploy | الكل | L |
 | استرجاع الـ DB من backup قديم | الداتا اللي اتكتبت بعده بتضيع لو المالك وافق على الـ restore (§5) | الكل | M |
 | تعليمات الدفع `PAYMENT_*` مش متظبطة على Captain | الطالب مش شايف يحوّل فين | Captain | S |
 | إثبات الـ pixel مش قابل للإعادة من الريبو | محتاج تعيد بناء السكريبتات علشان تثبت تاني | — | M |
@@ -500,16 +494,16 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 لأ، ده gap معروف (§2.4، §8).
 
 **س: Captain English شغال على أنهي commit؟**
-آخر deploy في السجل يوم 2026-11-27 كان `3e415c8`.
+كابتن شغّال على صور `v1.0.0` من `48ea963` حسب [صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
 
 **س: إزاي أرجع deploy؟**
-راجع الـ runbook §5. على Captain المسار `/root/backups/LATEST`؛ على السيرفر الجديد `/opt/edtech/<slug>/backups/LATEST` (عقد السيرفر §9).
+راجع الـ runbook §5. لأول نشر على كابتن، نسخة الرجوع اليدوية هي `/root/backups/imagedeploy-20261202-071818`. نسخة السكربت منفصلة ومسارها في `/root/backups/LATEST`.
 
 **س: ينفع أمسح الـ backups القديمة؟**
 نسختين قدام اتمسحوا بعد تجربة الاسترجاع (§7). قبل ما تمسح، اتأكد إن فيه نسخة برا السيرفر.
 
 **س: ينفع أبعت قيمة من الـ `.env` في الشات؟**
-لأ. قارن أسماء المفاتيح بس: `cut -d= -f1 backend/.env.prod` (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:65-66`).
+لأ. قارن أسماء المفاتيح بس: `cut -d= -f1 backend/.env.prod` (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1).
 
 **س: ليه الكل اتعمله logout يوم 2026-11-26؟**
 عشان الـ `SECRET_KEY` اتغير (§1.11). ده حصل مرة واحدة ومقصود.
