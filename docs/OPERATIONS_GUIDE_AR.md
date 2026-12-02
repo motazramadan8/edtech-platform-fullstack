@@ -2,13 +2,13 @@
 
 ## ١. الصورة الكبيرة — ⚠️ جزئي
 
-لكل مدرس سيرفر. تخيّل الـ `VPS` شقة إيجار في عمارة زي `Contabo`، والـ `IP` عنوانها. كابتن إنجلش بيخدم الطلبة والفريق من شقة واحدة. آخر نشر متسجّل يوم **٢٧ نوفمبر ٢٠٢٦** كان من نسخة الكود على السيرفر في `/opt/captain-english` عند `3e415c8`. السيرفر نفسه بنى الإصدار.
+لكل مدرس سيرفر. تخيّل الـ `VPS` شقة إيجار في عمارة زي `Contabo`، والـ `IP` عنوانها. كابتن إنجلش بيخدم الطلبة والفريق من شقة واحدة. يوم ٢ ديسمبر ٢٠٢٦ كابتن شغّل أول إصدار بالصور: `v1.0.0` من `48ea963`. نسخة الكود القديمة في `/opt/captain-english` لسه عند `3e415c8` للرجوع.
 
 ```mermaid
 flowchart TD
     dev["المطوّر"] --> ci["GitHub / CI — الكود والاختبارات"]
-    dev --> hand["كابتن النهارده — نقل الكود يدوي"]
-    hand --> cap["سيرفر كابتن — بيبني ويشغّل"]
+    images --> hand["ماك المالك — سحب بالبصمة ونقل الصور"]
+    hand --> cap["سيرفر كابتن — تحميل الصور وتشغيل الإصدار"]
     cap --> users["الطلبة وفريق المدرس"]
     ci --> images["GHCR — مسار بناء ونشر الصور جاهز"]
     images -.-> reg["مستقبلاً — مخزن صور الإدارة المركزية"]
@@ -16,7 +16,7 @@ flowchart TD
     servers -.-> users
 ```
 
-مسار الصور وسكربت النشر اتبنوا واتجرّبوا في `CI` على سيرفر مؤقت. لسه متركّبوش على أي سيرفر فعلي حسب توثيق ١ ديسمبر. الـ `control plane` هو المكتب الرئيسي اللي هيدير الشقق كلها. المكتب ومخزنه لسه متعملوش. كلمة «النهارده» هنا معناها آخر وضع متسجّل، من غير فحص مباشر جديد.
+سكربت النشر اتركّب على كابتن وشغّل الإصدار بنجاح. الصور اتنقلت من ماك المالك بـ `docker save` و`docker load`، وبيانات دخول المخزن فضلت على الماك. الـ `control plane` ومخزنه لسه متعملوش، وحساب `edtech-ops` مش متركّب على كابتن.
 
 ## ٢. الريبو — ✅ شغال النهارده
 
@@ -27,7 +27,7 @@ flowchart TD
 ## ٣. من الكود للـ `image` للسيرفر — ⚠️ جزئي
 
 1. المطوّر بيجهّز سجل التغييرات `CHANGELOG.md` بـ `scripts/changelog.py`. المالك بيراجع الدمج. بعد نجاح الاختبارات على `main`، المطوّر بيعلّم النقطة دي في `Git` بـ `tag`. رقم الإصدار `vX.Y.Z`: ارفع `X` لو السيرفر محتاج تدخل يدوي، و`Y` للخواص والإضافات المتوافقة لقاعدة البيانات، و`Z` للإصلاحات من غير تغيير في تركيبها.
-2. الـ `Docker image` وجبة متعبّية ومختومة. الـ `build` هو طبخها، والـ `version tag` هو الاستيكر على العلبة. أول إصدار ثابت مخطّط له `v1.0.0`؛ لسه مفيش علامة بالإسم ده. علامة الاختبار ممكن تشغّل البناء، بس سكربت النشر بيقبل الإصدار الثابت بس.
+2. الـ `Docker image` وجبة متعبّية ومختومة. الـ `build` هو طبخها، والـ `version tag` هو الاستيكر على العلبة. أول إصدار ثابت هو `v1.0.0`، والتاج على `48ea963`. علامة الاختبار ممكن تشغّل البناء، بس سكربت النشر بيقبل الإصدار الثابت بس.
 3. لما العلامة تترفع، `GitHub Actions` بيختبر الكود. `scripts/release.py` بيحدد الوجبات: واحدة مشتركة للـ `backend`، واتنين لكل مدرس جاهز، للطالب والفريق. عنوان الـ `API` بيتحط في الواجهتين وقت البناء من `clients/<slug>/build.json`. لو `apiOrigin` قيمته `null`، المدرس بيتسجّل ضمن المتأجلين.
 4. بعد فحص الصور، `CI` بيرفعها لـ `GHCR`، المخزن المركزي الكبير. بعد نجاح الشغل كله بينشر `release.json` مع الإصدار على `GitHub`: رقم الإصدار، نقطة الكود، بصمات الصور، التغييرات وتعديلات قاعدة البيانات. وجود العلامة لوحدها مش ضمان إن الإصدار جهز. شغل `GitHub Actions` بيقف هنا.
 5. في التصميم المستقبلي، الـ `control plane registry` مخزن صغير بحساب منفصل لكل شقة. المكتب الرئيسي هينقل له الصور ويتأكد من بصمتها. حساب الشقة يسحب الوجبات التلاتة بتوعها بس. البديل الجاهز `docker save` و`docker load`: تشيل الوجبة بإيدك، تنقل الملف، تقارن بصمته، وتحمّله على السيرفر. بيانات دخول `GHCR` تفضل على جهاز السحب.
@@ -45,11 +45,11 @@ flowchart TD
 | `frontend` | بتقدّم موقع الطالب. |
 | `dashboard` | بتقدّم موقع الفريق. |
 
-على السيرفر نفسه، `nginx` موظف الاستقبال. بيوجّه `awaad-english.com` و`www.awaad-english.com` للطالب على `8080`، و`dashboard.awaad-english.com` للفريق على `8081`، و`api.awaad-english.com` لـ `Django` على `8000`. دي منافذ محلية في إعدادات `Compose`؛ المنافذ المفتوحة فعلياً على كابتن مش متسجّل لها فحص مطابق. الاتصال المشفّر `TLS` بينتهي عند موظف الاستقبال. مؤقّت تجديد الشهادة بـ `Certbot` كان شغّال في فحص ٢٦ نوفمبر.
+على السيرفر نفسه، `nginx` موظف الاستقبال. بيوجّه `awaad-english.com` و`www.awaad-english.com` للطالب على `8080`، و`dashboard.awaad-english.com` للفريق على `8081`، و`api.awaad-english.com` لـ `Django` على `8000`. الفحص أكد إن التلات منافذ على `127.0.0.1`، واللي بيسمع على `0.0.0.0` بس هو `sshd` و`nginx`. الاتصال المشفّر `TLS` بينتهي عند موظف الاستقبال. مؤقّت تجديد الشهادة بـ `Certbot` كان شغّال في فحص ٢٦ نوفمبر.
 
-**للسيرفر الجديد:** العقد طالب `Ubuntu 24.04 LTS x86_64`، و`Docker Engine`، و`Docker Compose ≥ 2.17.0`. برامج التشغيل المطلوبة فيها كمان `nginx` و`certbot` وإضافته لـ `nginx`، و`OpenSSH` و`sudo` و`ufw` و`fail2ban` و`restic` و`unattended-upgrades`. ده معيار التجهيز. إصدارات `Docker` و`Compose` الفعلية على كابتن مش متحقّق منها.
+**للسيرفر الجديد:** العقد طالب `Ubuntu 24.04 LTS x86_64`، و`Docker Engine`، و`Docker Compose ≥ 2.17.0`. برامج التشغيل المطلوبة فيها كمان `nginx` و`certbot` وإضافته لـ `nginx`، و`OpenSSH` و`sudo` و`ufw` و`fail2ban` و`restic` و`unattended-upgrades`. ده معيار التجهيز. على كابتن: Ubuntu 24.04.4 LTS وDocker 29.6.1 وCompose 5.3.0. الرام 11 GiB ومفيش swap.
 
-**إجبار المتصفح على التشفير:** آخر فحص على كابتن سجّل تحذير `HSTS`؛ القيمة الفعلية الافتراضية `0` يعني مقفول. خطة الـ `API`: اتأكد إن `HTTPS` والتجديد شغّالين، حط `SECURE_HSTS_SECONDS=3600`، أعد تشغيل `django` وافحص الترويسة. بعد أسبوع من غير مشاكل، ارفعها لـ `31536000` وكرّر الفحص. مفيش `preload`. الخطتين يخصّوا اسم الـ `API` بس.
+**إجبار المتصفح على التشفير:** آخر فحص على كابتن سجّل تحذير `HSTS`؛ المفتاح موجود بس قيمته ما اتقرتش. موقعي الطالب والفريق لسه من غير ترويسة HSTS (C12). خطة الـ `API`: اتأكد إن `HTTPS` والتجديد شغّالين، حط `SECURE_HSTS_SECONDS=3600`، أعد تشغيل `django` وافحص الترويسة. بعد أسبوع من غير مشاكل، ارفعها لـ `31536000` وكرّر الفحص. مفيش `preload`. الخطتين يخصّوا اسم الـ `API` بس.
 
 ## ٥. الدخول والأمان — ⚠️ جزئي
 
@@ -81,11 +81,11 @@ sudo -i
 
 لو مفتاح مش مكتوب، التطبيق بياخد قيمته الافتراضية من `backend/core/flags.py`. قفل `parent_dashboard` مثلاً بيخفي مدخل ولي الأمر وبيرجّع `404` لطلباته. مفتاح مجهول أو مفتاح قديم من مفاتيح `FEATURE_*` المنقولة في ملف البيئة بيوقّف بداية التطبيق.
 
-على كابتن يوم ٢٧ نوفمبر كانت اللوحة فيها التسعة مفاتيح مفتوحين، ومن غير `settings`. وجود `REGISTRY_HOST` و`CLIENT_SLUG` في ملف `.env` الحالي مش متحقّق منه. راجع **أسماء** الإعدادات بس؛ متطبعش قيم الأسرار.
+يوم ٢ ديسمبر كابتن رجّع التسعة flags كلهم شغّالين. في ملفّي التشغيل `CLIENT_SLUG=captain-english`، وفي ملف Compose فيه `REGISTRY_HOST=ghcr.io/motazramadan8` و`PUBLIC_API_URL` ومفاتيح القاعدة التلاتة. `PLATFORM_VERSION` مش موجود فيه. ملف `backend/.env.prod` بقى 600. راجع أسماء المفاتيح بس.
 
-## ٧. الـ `deploy` والـ `rollback` — ⚠️ جزئي
+## ٧. الـ `deploy` والـ `rollback` — ✅ نشر الصور شغّال
 
-الـ `deploy` تبديل الوجبات القديمة بالجديدة. الـ `rollback` ترجيع الوجبات القديمة. `deploy.sh` زرار واحد في الأسانسير بيعمل الخطوات دي. **الزرار يخص نظام الصور**؛ كابتن لسه بالنشر اليدوي: نسخة احتياطية، نقل الكود، بناء على السيرفر، فحص، تبديل، وتجربة المواقع. لو لزم الرجوع، المالك بيراجع النسخة ويرجّع الكود والإعدادات ويبني تاني حسب دليل النشر §٥.
+كابتن شغّل `/usr/local/lib/edtech/deploy.sh v1.0.0` بعد تجربة `--dry-run`، والصور موجودة محلياً. النتيجة `0 deployed`؛ الـ API وقف حوالي ١٨ ثانية والموقعين حوالي ٥ ثواني. القاعدة وRedis فضلوا شغّالين. `.deploy/current_version` فيه `v1.0.0` ومفيش إصدار سابق. لو أول تبديل فشل، الرجوع اليدوي بالصور المحفوظة وملف Compose القديم ونسخة الإعدادات موضّح في دليل النشر §٥.
 
 | بالترتيب على سيرفر الصور | الزرار بيعمل إيه؟ |
 |---|---|
@@ -108,15 +108,15 @@ sudo -i
 - **كابتن:** `/etc/cron.d/lms-backup` بيشغّل `deploy/backup.sh` الساعة `03:00` بتوقيت السيرفر `Europe/Berlin`. الدرج `/root/backups` والسجل `/var/log/lms-backup.log`. يوم ٢٦ نوفمبر اتجرّبت نسخة في قاعدة مؤقتة وطلعت الأعداد مطابقة. ده دليل على النسخة دي؛ نجاح نسخة الليلة محتاج سجلّها.
 - **السيرفر الجديد:** الدرج `/opt/edtech/<slug>/backups`. ظبّط `--backup-dir` وقت التجهيز و`BACKUP_DIR` في الجدولة على نفس المكان. توقيت السيرفر الجديد `Africa/Cairo`.
 - **النسخة الليلية:** السكربت يمنع نسختين في نفس الوقت، ويكتب في فولدر مؤقت. يتأكد إن `db.dump` مش فاضي وإن `pg_restore --list` قاري الفهرس، ويجمع `backend/media` في `media.tgz`، وبعدها يسمّي الفولدر `nightly-<stamp>`. النسخة الليلية فيها القاعدة والملفات؛ نسخة ما قبل النشر بتحفظ الإعدادات كمان.
-- **الاحتفاظ:** **قرار المالك** عند اعتماد الإعدادات. السكربت افتراضياً بيحتفظ بأحدث ٧ من `nightly-*` و٣ من `predeploy-*` وبيحذف الأقدم من النوعين بعد نجاح النسخة. باقي الفولدرات بيسيبها. الأعداد الفعلية على كابتن مش متسجّلة.
-- **رقم الإصدار:** لو `.deploy/` موجود، سكربت النسخ الحالي بيقرأ `.deploy/current_version` عشان `Compose`. لو الملف ناقص أو مش مقروء أو قيمته مش `vX.Y.Z` سليم، بيخرج بـ `2` قبل كتابة نسخة. ده كود **سكربت النسخ**. لو الفولدر مش موجود، زي كابتن بالنظام القديم، مش محتاج رقم الإصدار.
-- **برا السيرفر:** آخر تسجيل على كابتن إن `restic` متركّب من غير إعداد ولا `OFFSITE_CMD`. عشان النسخة تروح عمارة تانية، المالك يختار المكان ويجهّز بياناته ونسخة من باسورد الاسترجاع برّه السيرفر. بعد إعداد `/etc/restic/restic.env` وتفعيل `deploy/offsite-restic.sh`، السكربت ينسخ ويراجع المخزن.
+- **الاحتفاظ:** **قرار المالك** عند اعتماد الإعدادات. السكربت افتراضياً بيحتفظ بأحدث ٧ من `nightly-*` و٣ من `predeploy-*` وبيحذف الأقدم من النوعين بعد نجاح النسخة. باقي الفولدرات بيسيبها. يوم ٢ ديسمبر سكربت النسخ من التاج اشتغل بعد الفحص وطبّق الأعداد دي. النسخة اليدوية `imagedeploy-20261202-071818` خارج التنضيف.
+- **رقم الإصدار:** لو `.deploy/` موجود، سكربت النسخ الحالي بيقرأ `.deploy/current_version` عشان `Compose`. لو الملف ناقص أو مش مقروء أو قيمته مش `vX.Y.Z` سليم، بيخرج بـ `2` قبل كتابة نسخة. ده كود **سكربت النسخ**. لو الفولدر مش موجود، مش محتاج رقم الإصدار.
+- **برا السيرفر:** آخر تسجيل على كابتن إن `restic` متركّب من غير إعداد ولا `OFFSITE_CMD`. المالك نقل ملف القاعدة بس للماك وقت النشر وراجع بصمته؛ النسخ الخارجي الدوري لسه مش متظبط. عشان النسخة تروح عمارة تانية، المالك يختار المكان ويجهّز بياناته ونسخة من باسورد الاسترجاع برّه السيرفر. بعد إعداد `/etc/restic/restic.env` وتفعيل `deploy/offsite-restic.sh`، السكربت ينسخ ويراجع المخزن.
 
 **الاسترجاع قرار المالك.** جرّب الأول في قاعدة مؤقتة منفصلة؛ العقد طالب تجربة شهرية وقبل استقبال الطلبة. قارن عدد المستخدمين والتعديلات والملفات وسجّل النتيجة. للاسترجاع الفعلي، `deploy/restore.sh` بيطلب اسم القاعدة للتأكيد، ويوقف `django` و`worker` ويستبدل محتواها. استرجع الملفات بس لو اتضرّت. بعد رجوع الخدمة جرّب الدخول وصفحة كورس ومستند محمي.
 
 ## ٩. المراقبة ويعني إيه «السايت واقع» — ⚠️ جزئي
 
-الـ `health endpoint` كشف سريع عند الدكتور. `/api/health/` بيفحص قاعدة البيانات و`Redis` ولو فيه تغييرات قاعدة مستنية. الرد العام `200` مع `{"status": "ok"}` أو `503` مع `{"status": "error"}`. شوف التفاصيل من جوه علبة `django` أو بـ `X-Health-Token` لو متظبط. على كابتن يوم ٢٧ نوفمبر التوكن مكنش متظبط والإصدار ظهر `unknown`.
+الـ `health endpoint` كشف سريع عند الدكتور. `/api/health/` بيفحص قاعدة البيانات و`Redis` ولو فيه تغييرات قاعدة مستنية. الرد العام `200` مع `{"status": "ok"}` أو `503` مع `{"status": "error"}`. شوف التفاصيل من جوه علبة `django` أو بـ `X-Health-Token` لو متظبط. يوم ٢ ديسمبر الفحص من جوّه رجّع الإصدار `v1.0.0` وصفر migrations مستنية.
 
 من جهازك افحص الـ `API`، وجرّب موقع الطالب وموقع الفريق كل واحد لوحده. على كابتن استخدم أوامر القراءة دي من فولدره في الجلسة المعتمدة:
 
@@ -126,11 +126,11 @@ curl -s https://api.awaad-english.com/api/health/; echo
 
 ```bash
 cd /opt/captain-english
-docker compose -f docker-compose.prod.yml ps
-docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show
+PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml ps
+PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show
 ```
 
-آخر نشر على كابتن سجّل فحص تلقائي لـ `django` و`pgdb` و`redis` بس. ملف الصور الجديد فيه فحص للستة. أخطاء التطبيق بتظهر في سجلات الخدمات؛ سجلات كل علبة على كابتن اتحدّدت بـ٥ ملفات × ١٠ ميجابايت. كود `Sentry` موجود لتجميع الأخطاء، ومقفول طول ما `SENTRY_DSN` فاضي. آخر فحص يوم ٢٦ نوفمبر مسجّلوش شغّال، ولا سجّل مراقبة مستمرة من برّه.
+آخر نشر على كابتن أكد إن الست علب healthy. سجلات كل علبة محدودة بـ٥ ملفات × ١٠ ميجابايت. `SENTRY_DSN` مش موجود. آخر فحص للمراقبة المستمرة من برّه كان يوم ٢٦ نوفمبر ومكنتش شغّالة.
 
 في **تصميم المكتب المستقبلي**، هيكشف من برّه كل دقيقة. تلات مرات ورا بعض يفشل فيها نفس الفحص تعني «واقع»؛ مرة واحدة تتسجّل بس. رد `503` فشل حتى لو السيرفر ردّ. لو الموقع سليم ورقم الإصدار مختلف، الحالة «شغّال بإصدار غير المتوقع». المراقبة دي لسه متبنتش.
 
@@ -140,7 +140,7 @@ docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck
 
 1. انسخ `clients/_template` لـ `clients/<slug>/`. ظبّط `brand.ts` واللوجو والنصوص وصفحة الاستقبال، واختبر تطبيق الطالب والفريق. راجع التغييرات وادمجها بعد الاختبارات.
 2. جهّز شقة للمدرس ودومين تقدر تغيّر الـ `DNS` بتاعه. الحد الأدنى `4 vCPU x86_64` و`8 GB RAM` و`80 GB SSD`. اربط أسماء الموقع و`www` و`dashboard` و`api`. ظبّط دخول الموظّف، والإعدادات التلاتة في §٦، وموظف الاستقبال وشهاداته.
-3. لأول نشر **بنظام الصور** محتاج إصدار فعلي وصور المدرس بعنوان `apiOrigin` الصح. لو الإصدار موجود، `build-client.yml` يقدر يبني صور واجهتيه. بموافقة المالك ركّب ملفات الإصدار والسكربتات، وجهّز الصور بالنقل اليدوي. جرّب `--dry-run` قبل التبديل. كابتن محتاج انتقال مستقل بموافقة المالك؛ نسخ ملف `Compose` الجديد فوق القديم لوحده مش إجراء نشر.
+3. لأول نشر **بنظام الصور** محتاج إصدار فعلي وصور المدرس بعنوان `apiOrigin` الصح. لو الإصدار موجود، `build-client.yml` يقدر يبني صور واجهتيه. بموافقة المالك ركّب ملفات الإصدار والسكربتات، وجهّز الصور بالنقل اليدوي. جرّب `--dry-run` قبل التبديل. كابتن خلّص الانتقال ده يوم ٢ ديسمبر.
 4. قبل استقبال الطلبة، جهّز النسخة الخارجية وجرّب الاسترجاع في مكان منفصل (**قرار المالك**). افحص الدومينات وجرّب الدخول كطالب وكفرد من الفريق وفتح محاضرة.
 
 **مستقبلاً:** المكتب الرئيسي هيجهّز السيرفر، ويكتب لوحة المفاتيح، ويوصل صور المدرس بحساب شقته، ويدوس زرار الإصدار ويتابع الكشف. لسه مفيش مكتب تنفّذ منه الخطوات دي.
@@ -197,7 +197,7 @@ cd $APP_DIR && PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f
 | `13` | الفحص اشتغل ورفض تغيير مشروع `incompatible` أو `unreviewed`. مفيش تغيير اتطبّق. | اقرأ اسم التغيير وتصنيفه. راجعه في الكود؛ غير المتوافق محتاج خطة يدوية ورجوع بـ **قرار المالك**. |
 | `14` | تطبيق تغييرات القاعدة فشل قبل التبديل. ممكن جزء متوافق يكون اتطبّق. | اقرأ مخرجات `migrate` ومسار النسخة في `LATEST`. الصور القديمة لسه مكانها. أي استرجاع للقاعدة **قرار المالك**. |
 | `20` | التبديل أو فحصه فشل، والقديم رجع واتأكد إنه سليم. | اقرأ `switch` و`verify` ونتيجة `rollback_verify` لتحديد سبب فشل الجديد. القاعدة فضلت زي ما هي؛ استرجاعها **قرار المالك**. |
-| `21` | التبديل أو فحصه فشل، والرجوع فشل أو مفيش إصدار سابق. الحالة مش معروفة. | افحص العلب والكشف والنسخة المحددة في النتيجة. أول انتقال لكابتن له مسار رجوع للكود القديم في دليل النشر §٥. التدخل وأي استرجاع للقاعدة **قرار المالك**. |
+| `21` | التبديل أو فحصه فشل، والرجوع فشل أو مفيش إصدار سابق. الحالة مش معروفة. | افحص العلب والكشف والنسخة المحددة في النتيجة. أول انتقال لكابتن له مسار رجوع للصور المحلية المحفوظة في دليل النشر §٥. التدخل وأي استرجاع للقاعدة **قرار المالك**. |
 
 ## ملحق: المصادر
 
@@ -206,77 +206,77 @@ cd $APP_DIR && PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f
 **١. الصورة الكبيرة**
 
 - سيرفر لكل مدرس، ومعنى العنوان، و`Contabo` كمثال لشركة استضافة ← `docs/VPS_SPEC.md:3-17`، `docs/SERVER_INSPECTION_CHECKLIST.md:17-21`.
-- كابتن والمسار اليدوي في الرسم وآخر نشر ناجح ← `docs/PLATFORM_HANDBOOK.md:326-337`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:392-393`، `docs/SERVER_CONTRACT.md:473-487`.
-- تاريخ المقارنة وغياب فحص حي ← `docs/SERVER_CONTRACT.md:18-20`. مسار الصور واختبار السيرفر المؤقت وحدود التركيب ← `.github/workflows/ci.yml:42-68`، `docs/DEPLOY_SCRIPT.md:94-101`، `docs/EDTECH_OPS.md:7-9`. المكتب ومخزنه لسه في التصميم ← `docs/SERVER_CONTRACT.md:89-102`، `docs/IMAGE_ACCESS.md:8-37`.
+- أول نشر بالصور، النقل من الماك، إصدار كابتن وحدود التركيب ← [صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log)، وعقد السيرفر §١١.
+- المكتب ومخزنه لسه في التصميم ← `docs/SERVER_CONTRACT.md:88-101`، `docs/IMAGE_ACCESS.md:8-37`.
 
 **٢. الريبو**
 
-- الكود المشترك، فولدر كل مدرس، اسم الفولدر ومثال كابتن ← `docs/PLATFORM_HANDBOOK.md:150-165`، `docs/SERVER_CONTRACT.md:22-24`. التطبيقات وأدوارها ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:5-21`، `docs/RELEASES.md:25-38`، `frontend/package.json:33`، `dashboard/package.json:36`.
+- الكود المشترك، فولدر كل مدرس، اسم الفولدر ومثال كابتن ← `docs/PLATFORM_HANDBOOK.md:150-165`، `docs/SERVER_CONTRACT.md:21-23`. التطبيقات وأدوارها ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:5-21`، `docs/RELEASES.md:25-38`، `frontend/package.json:33`، `dashboard/package.json:36`.
 - منع اسم العميل في الكود المشترك، مكان الهوية، والمفتاح الافتراضي للخاصية الجديدة ← `docs/PLATFORM_HANDBOOK.md:242-254`، `docs/FEATURE_FLAGS.md:26-27`.
 
 **٣. من الكود للسيرفر**
 
-- المسؤوليات، معنى أرقام الإصدار، علامات الاختبار، وخطوات سجل التغييرات والعلامة ← `docs/RELEASES.md:3-23`، `docs/RELEASES.md:101-120`، `scripts/changelog.py:41-89`. أول علامة لسه متعملتش ← `docs/SERVER_CONTRACT.md:483`.
+- المسؤوليات، معنى أرقام الإصدار، علامات الاختبار، وخطوات سجل التغييرات والعلامة ← `docs/RELEASES.md:3-23`، `docs/RELEASES.md:101-120`، `scripts/changelog.py:41-89`. أول تاج وإصداره على كابتن ← [صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
 - الصور التلاتة، اختيار المدرسين، عنوان الواجهتين والتأجيل ← `docs/RELEASES.md:25-46`، `scripts/release.py:60-81`، `scripts/release.py:87-114`.
 - ترتيب الاختبار والبناء والفحص والنشر، وبيانات الإصدار ← `.github/workflows/release.yml:9-35`، `.github/workflows/_images.yml:69-221`، `.github/workflows/release.yml:64-85`، `scripts/release.py:161-184`، `docs/RELEASES.md:57-72`.
 - نقل الصور للمخزن الصغير، حدود الحساب، بديل النقل اليدوي وفحص البصمة ومكان بيانات الدخول ← `docs/IMAGE_ACCESS.md:8-37`، `docs/IMAGE_ACCESS.md:39-61`.
 
 **٤. السيرفر**
 
-- الست خدمات وأدوارها ← `docker-compose.prod.yml:27-59`، `docker-compose.prod.yml:75-85`، `docker-compose.prod.yml:94-110`، `docker-compose.prod.yml:116-145`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:402`.
-- أسماء كابتن والتوجيه والتشفير ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:57-61`، `deploy/nginx/frontend.conf:1-13`، `deploy/nginx/dashboard.conf:1-13`، `deploy/nginx/api.conf:42-48`. التجديد وحدود التحقق من المنافذ ← `docs/SERVER_CONTRACT.md:514-520`.
-- البرامج المطلوبة وإصدارات كابتن المجهولة ← `docs/SERVER_CONTRACT.md:31-43`، `docs/SERVER_CONTRACT.md:496`. تحذير التشفير وقيمة البداية والخطوتين ونطاقهم ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:391-393`، `docs/SERVER_CONTRACT.md:242-261`.
+- الست خدمات وأدوارها ← `docker-compose.prod.yml:27-59`، `docker-compose.prod.yml:75-85`، `docker-compose.prod.yml:94-110`، `docker-compose.prod.yml:116-145`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:302`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:315`.
+- أسماء كابتن والتوجيه والتشفير ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:57-61`، `deploy/nginx/frontend.conf:1-13`، `deploy/nginx/dashboard.conf:1-13`، `deploy/nginx/api.conf:42-48`. التجديد والمنافذ الفعلية ← عقد السيرفر §١١.
+- متطلبات السيرفر ← عقد السيرفر §١. الإصدارات اللي اتفحصت وتحذير HSTS ← عقد السيرفر §١١ و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log). خطة الـ API ← عقد السيرفر §٥.٣.
 
 **٥. الدخول والأمان**
 
-- الحسابات والمفتاح والباسورد والإذن ← `docs/SERVER_CONTRACT.md:65-69`. ترتيب تعديلات ٢٦ نوفمبر واستثناء الموظّف ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389-390`. البوابة وحدود الحظر ومدته وزيادته ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:126-133`، `docs/SERVER_CONTRACT.md:125-129`.
-- جلسة المالك والأوامر وإنهاؤها وتسجيل التغيير ← `docs/SERVER_CONTRACT.md:108-121`. اختبار دخول تاني قبل القفل ← `docs/SERVER_INSPECTION_CHECKLIST.md:29-32`.
-- الباب الواحد، الأمر الإجباري، منع الجلسة ونقل الملفات واختبار القيود ← `docs/EDTECH_OPS.md:19-40`، `docs/EDTECH_OPS.md:59-71`، `scripts/server/edtech-ops-setup.sh:123-144`. غيابه عن كابتن ← `docs/SERVER_CONTRACT.md:484-486`.
+- الحسابات والمفتاح والباسورد والإذن ← `docs/SERVER_CONTRACT.md:64-68`. ترتيب تعديلات ٢٦ نوفمبر واستثناء الموظّف ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:302-303`. البوابة وحدود الحظر ومدته وزيادته ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:124-131`، `docs/SERVER_CONTRACT.md:124-128`.
+- جلسة المالك والأوامر وإنهاؤها وتسجيل التغيير ← `docs/SERVER_CONTRACT.md:107-120`. اختبار دخول تاني قبل القفل ← `docs/SERVER_INSPECTION_CHECKLIST.md:29-32`.
+- الباب الواحد، الأمر الإجباري، منع الجلسة ونقل الملفات واختبار القيود ← `docs/EDTECH_OPS.md:19-40`، `docs/EDTECH_OPS.md:59-71`، `scripts/server/edtech-ops-setup.sh:123-144`. غيابه عن كابتن ← [صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
 
 **٦. الإعدادات**
 
-- ملف أسرار التطبيق وقراءة الأسماء فقط ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:63-85`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:398`. ملف التشغيل، إعدادات القاعدة والصور ورقم الإصدار ← `docker-compose.prod.yml:4-13`، `docker-compose.prod.yml:67-85`، `docker-compose.prod.yml:94-104`، `docs/DEPLOY_SCRIPT.md:19-21`، `docs/DEPLOY_SCRIPT.md:42`.
-- ملف المفاتيح، المثال، الأولويات، التحقق، وقراءة الواجهتين ← `docs/FEATURE_FLAGS.md:3-19`، `docs/FEATURE_FLAGS.md:26-60`، `docs/FEATURE_FLAGS.md:77-89`. لوحة كابتن والمفتاحان غير المفحوصين ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:391`، `docs/SERVER_CONTRACT.md:488-489`.
+- ملف أسرار التطبيق وقراءة الأسماء فقط ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:63-85`. ملف التشغيل، إعدادات القاعدة والصور ورقم الإصدار ← `docker-compose.prod.yml:4-13`، `docker-compose.prod.yml:67-85`، `docker-compose.prod.yml:94-104`، `docs/DEPLOY_SCRIPT.md:19-21`، `docs/DEPLOY_SCRIPT.md:42`.
+- ملف المفاتيح، المثال، الأولويات، التحقق، وقراءة الواجهتين ← `docs/FEATURE_FLAGS.md:3-19`، `docs/FEATURE_FLAGS.md:26-60`، `docs/FEATURE_FLAGS.md:77-89`. أسماء المفاتيح ولوحة كابتن ← عقد السيرفر §١١ و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
 
 **٧. النشر والرجوع**
 
-- خطوات كابتن اليدوية والرجوع ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:140-188`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:198-205`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:278-304`.
+- خطوات نشر الصور والرجوع في أول نشر ← دليل النشر §§٤–٥ و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
 - الفحص والقفل والتجربة وإعادة نفس الإصدار ← `scripts/server/deploy.sh:155-181`، `scripts/server/deploy.sh:354-394`. النسخة والصور وعلاماتها ← `scripts/server/deploy.sh:182-262`، `docs/DEPLOY_SCRIPT.md:42-46`.
 - جاهزية الخدمات، فحص التطبيق، تغييرات القاعدة، التبديل والكشف ← `scripts/server/deploy.sh:263-327`، `docs/MIGRATION_POLICY.md:52-58`، `docs/MIGRATION_POLICY.md:78-83`. تسجيل الحالة والتنضيف والرجوع، بما فيه أول نشر ← `scripts/server/deploy.sh:332-352`، `scripts/server/deploy.sh:395-427`. سجل الخطوات والنتيجة ← `docs/DEPLOY_SCRIPT.md:25-37`.
-- توافق الإصدار السابق وخطورة فقدان التسجيلات والمدفوعات والتقدّم بعد النسخة ← `docs/MIGRATION_POLICY.md:3-22`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:322-325`.
+- توافق الإصدار السابق وخطورة فقدان التسجيلات والمدفوعات والتقدّم بعد النسخة ← `docs/MIGRATION_POLICY.md:3-22`، دليل النشر §٥.
 
 **٨. النسخ والاسترجاع**
 
-- مسارا النسخ والتوقيت والجدولة والسجل وتجربة كابتن ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:134-138`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389`، `docs/SERVER_CONTRACT.md:491-494`، `docs/SERVER_CONTRACT.md:533`.
-- قراءة الإصدار وحالات الخطأ ← `deploy/backup.sh:14-31`. القفل والنسخة المؤقتة والتحقق والاحتفاظ والتشغيل الخارجي ← `deploy/backup.sh:32-63`. الفرق عن نسخة النشر ← `docs/DEPLOY_SCRIPT.md:44`. الاحتفاظ الفعلي غير مؤكّد ← `docs/SERVER_CONTRACT.md:516-517`.
-- مخاطر نفس القرص وحالة النسخة الخارجية ← `docs/SERVER_CONTRACT.md:493`. اختيار الهدف والباسورد والنسخ والفحص ← `deploy/offsite-restic.sh:2-19`. تجربة الاسترجاع وموافقة المالك ← `docs/SERVER_CONTRACT.md:435-448`. الاستبدال والتحقق بعده والملفات المتضررة ← `deploy/restore.sh:2-20`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:322-330`.
+- مسارا النسخ والتوقيت والجدولة والسجل وتجربة الاسترجاع ← دليل النشر §٣.٣ وسجل ٢٦ نوفمبر؛ تشغيل السكربت الجديد ← [صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
+- قراءة الإصدار وحالات الخطأ ← `deploy/backup.sh:14-31`. القفل والنسخة المؤقتة والتحقق والاحتفاظ والتشغيل الخارجي ← `deploy/backup.sh:32-63`. الفرق عن نسخة النشر ← `docs/DEPLOY_SCRIPT.md:44`. الاحتفاظ الفعلي ← [صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
+- مخاطر نفس القرص وحالة النسخة الخارجية ← عقد السيرفر §١١ و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log). اختيار الهدف والباسورد والنسخ والفحص ← `deploy/offsite-restic.sh:2-19`. تجربة الاسترجاع وموافقة المالك ← `docs/SERVER_CONTRACT.md:432-445`. الاستبدال والتحقق بعده والملفات المتضررة ← `deploy/restore.sh:2-20`، دليل النشر §٥.
 
 **٩. المراقبة**
 
-- أوامر الفحص من البيت والسيرفر، وتفاصيل الرد ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:157-159`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:251-272`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:333-351`. الإصدار والتوكن والتلات فحوصات على كابتن ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:393`. الستة في ملف الصور ← `docker-compose.prod.yml:38-53`، `docker-compose.prod.yml:83-89`، `docker-compose.prod.yml:105-111`، `docker-compose.prod.yml:123-128`، `docker-compose.prod.yml:139-144`.
-- السجلات وحدّ حجمها، وآخر فحص للمراقبة الخارجية وتجميع الأخطاء ← `docs/PLATFORM_HANDBOOK.md:421-425`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389`. شرط تفعيل تجميع الأخطاء ← `backend/core/error_tracking.py:38-46`.
-- الكشف الخارجي المخطّط ومعنى الفشل وتغيّر الإصدار ← `docs/SERVER_CONTRACT.md:450-467`. استثناء الكشف من حد الطلبات ← `deploy/nginx/rate-limit.conf:1-6`.
+- أوامر الفحص وإصدار كابتن وسلامة الست علب ← دليل النشر §§٤–٥ و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
+- حدود السجلات ← صفّ التقوية يوم ٢٦ نوفمبر في سجل النشر. متابعة الأعطال من برّه وحالة Sentry ← دليل المنصة §٧. شرط التفعيل ← `backend/core/error_tracking.py:38-46`.
+- الكشف الخارجي المخطّط ومعنى الفشل وتغيّر الإصدار ← `docs/SERVER_CONTRACT.md:447-464`. استثناء الكشف من حد الطلبات ← `deploy/nginx/rate-limit.conf:1-6`.
 
 **١٠. إضافة مدرس**
 
-- القالب والهوية واختبارات الواجهتين والدمج ← `docs/PLATFORM_HANDBOOK.md:258-292`. مواصفات الشقة والأسماء ← `docs/VPS_SPEC.md:3-17`، `docs/SERVER_CONTRACT.md:127-131`.
-- التجهيز اليدوي والملفات من علامة الإصدار ← `docs/SERVER_CONTRACT.md:89-101`، `docs/SERVER_CONTRACT.md:179-187`. الإعدادات ← `docs/SERVER_CONTRACT.md:189-241`، `docs/FEATURE_FLAGS.md:29-36`. بناء صور مدرس لإصدار موجود ← `docs/RELEASES.md:42-46`، `.github/workflows/build-client.yml:29-82`.
-- النقل بالإيد والتجربة وانتقال كابتن ← `docs/IMAGE_ACCESS.md:39-61`، `docs/SERVER_CONTRACT.md:483-487`. التحقق قبل استقبال الطلبة ← `docs/SERVER_CONTRACT.md:427-448`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:251-272`.
-- دور المكتب المستقبلي في التجهيز والإعداد والتوزيع والنشر والمتابعة ← `docs/SERVER_CONTRACT.md:89-102`، `docs/FEATURE_FLAGS.md:3-5`، `docs/IMAGE_ACCESS.md:20-37`، `docs/SERVER_CONTRACT.md:292-303`، `docs/SERVER_CONTRACT.md:450-467`.
+- القالب والهوية واختبارات الواجهتين والدمج ← `docs/PLATFORM_HANDBOOK.md:258-292`. مواصفات الشقة والأسماء ← `docs/VPS_SPEC.md:3-17`، `docs/SERVER_CONTRACT.md:126-130`.
+- التجهيز اليدوي والملفات من علامة الإصدار ← `docs/SERVER_CONTRACT.md:88-100`، `docs/SERVER_CONTRACT.md:178-186`. الإعدادات ← `docs/SERVER_CONTRACT.md:188-240`، `docs/FEATURE_FLAGS.md:29-36`. بناء صور مدرس لإصدار موجود ← `docs/RELEASES.md:42-46`، `.github/workflows/build-client.yml:29-82`.
+- النقل بالإيد والتجربة وانتقال كابتن ← `docs/IMAGE_ACCESS.md:39-61`، [صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log). التحقق قبل استقبال الطلبة ← `docs/SERVER_CONTRACT.md:424-445`، دليل النشر §٤.
+- دور المكتب المستقبلي في التجهيز والإعداد والتوزيع والنشر والمتابعة ← `docs/SERVER_CONTRACT.md:88-101`، `docs/FEATURE_FLAGS.md:3-5`، `docs/IMAGE_ACCESS.md:20-37`، `docs/SERVER_CONTRACT.md:291-302`، `docs/SERVER_CONTRACT.md:447-464`.
 
 **١١. القاموس**
 
-- السيرفر والعنوان والاتصال والأدوار والبوابة والحظر والتوجيه والأسماء والشهادة ← `docs/VPS_SPEC.md:10-17`، `docs/SERVER_CONTRACT.md:65-69`، `docs/SERVER_CONTRACT.md:125-131`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:59-61`.
+- السيرفر والعنوان والاتصال والأدوار والبوابة والحظر والتوجيه والأسماء والشهادة ← `docs/VPS_SPEC.md:10-17`، `docs/SERVER_CONTRACT.md:64-68`، `docs/SERVER_CONTRACT.md:124-130`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:59-61`.
 - العلب والصور والبناء والإصدار والمخازن والنقل اليدوي والاختبارات وسجل التغييرات ← `docker-compose.prod.yml:1-13`، `docs/RELEASES.md:25-46`، `docs/RELEASES.md:57-95`، `docs/IMAGE_ACCESS.md:8-37`، `docs/IMAGE_ACCESS.md:39-61`.
 - زرار النشر والرجوع وتغيير القاعدة ← `docs/DEPLOY_SCRIPT.md:40-55`، `docs/MIGRATION_POLICY.md:12-22`. النسخ والجدولة والاسترجاع ← `deploy/backup.sh:2-12`، `deploy/offsite-restic.sh:2-9`، `deploy/restore.sh:2-20`.
-- المفاتيح واللوحة والكشف والسجلات والمكتب ← `docs/FEATURE_FLAGS.md:3-12`، `docs/FEATURE_FLAGS.md:29-36`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:333-351`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:395-401`، `docs/SERVER_CONTRACT.md:3-14`.
+- المفاتيح واللوحة والكشف والسجلات والمكتب ← `docs/FEATURE_FLAGS.md:3-12`، `docs/FEATURE_FLAGS.md:29-36`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:275-292`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:309-316`، `docs/SERVER_CONTRACT.md:3-14`.
 
 **١٢. التصرف وقت العطل**
 
-- أمر عرض حالة إصدار الصور ← `docs/DEPLOY_SCRIPT.md:91-92`. عطل الموقع: مقارنة المواقع والكشف والسجلات والرجوع اليدوي ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:251-272`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:278-304`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:392-393`.
-- الفيديو والأجزاء والترويسات والتحقق والإبقاء على إعداد الشهادة ← `deploy/nginx/api.conf:30-40`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:101-118`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:390-391`.
-- قفل الدخول والجلسة المفتوحة ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:126-133`. طريق الرجوع الموثّق هو لوحة الشركة؛ المصدر بيحدّد الوسيلة من غير خطوات خاصة بـ `VNC` ← `docs/VPS_SPEC.md:15`، `docs/SERVER_INSPECTION_CHECKLIST.md:17-32`.
-- فحص القرص وبيانات الصور من غير حذف ← `docs/SERVER_INSPECTION_CHECKLIST.md:57-65`، `docs/SERVER_INSPECTION_CHECKLIST.md:94-101`. مساحة الملفات والنسخ وسجلها وحدود تنضيف الصور ← `docs/VPS_SPEC.md:29-38`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:134-136`، `docs/DEPLOY_SCRIPT.md:54`.
+- حالة الإصدار وفحص المواقع والرجوع ← دليل النشر §§٤–٥ و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
+- الفيديو والأجزاء والترويسات والتحقق والإبقاء على إعداد الشهادة ← `deploy/nginx/api.conf:30-40`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:101-118`، صفوف ٢٦ و٢٧ نوفمبر في سجل النشر و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
+- قفل الدخول والجلسة المفتوحة ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:124-131`. طريق الرجوع الموثّق هو لوحة الشركة؛ المصدر بيحدّد الوسيلة من غير خطوات خاصة بـ `VNC` ← `docs/VPS_SPEC.md:15`، `docs/SERVER_INSPECTION_CHECKLIST.md:17-32`.
+- فحص القرص وبيانات الصور من غير حذف ← `docs/SERVER_INSPECTION_CHECKLIST.md:57-65`، `docs/SERVER_INSPECTION_CHECKLIST.md:94-101`. مساحة الملفات والنسخ وسجلها وحدود تنضيف الصور ← `docs/VPS_SPEC.md:29-38`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:132-134`، `docs/DEPLOY_SCRIPT.md:54`.
 - معاني الأكواد كلها ← `scripts/server/deploy.sh:16-27`، `docs/DEPLOY_SCRIPT.md:63-80`. تصرّف `0` و`2` و`3` و`4` ← `docs/DEPLOY_SCRIPT.md:15-21`، `docs/DEPLOY_SCRIPT.md:42-43`، `docs/DEPLOY_SCRIPT.md:54-61`.
 - تصرّف `10` و`11` ← `docs/DEPLOY_SCRIPT.md:44-46`، `docs/IMAGE_ACCESS.md:39-61`. الفرق بين `12` و`13` و`14` ← `scripts/server/deploy.sh:263-283`، `docs/MIGRATION_POLICY.md:52-58`، `docs/DEPLOY_SCRIPT.md:73-80`.
-- تصرّف `20` و`21` ومين يقرر الاسترجاع ← `scripts/server/deploy.sh:404-427`، `docs/DEPLOY_SCRIPT.md:76-80`، `docs/SERVER_CONTRACT.md:483-487`، `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:322-325`.
+- تصرّف `20` و`21` ومين يقرر الاسترجاع ← `scripts/server/deploy.sh:404-427`، `docs/DEPLOY_SCRIPT.md:76-80`، دليل النشر §٥ و[صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).

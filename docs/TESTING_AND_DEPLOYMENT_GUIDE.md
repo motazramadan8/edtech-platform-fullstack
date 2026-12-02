@@ -115,14 +115,12 @@ add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www
   installed Certbot site to a staging file outside nginx's include paths, apply the API template changes there,
   review the diff against the installed site, then copy the staged file back to the original site path.
   For C1/C2/Epic D the executable API-site change is the zone name in the existing `limit_req` directive.
-  Preserve the live TLS blocks, hostnames, media aliases and proxy headers. Use the reload check in §4.
+  Preserve the live TLS blocks, hostnames, media aliases and proxy headers. Use the [host nginx reload check](#host-nginx-reload-check).
 
 ### 3.3 Server prerequisites
 
 * The backend image runs as uid 1000: `chown -R 1000:1000 backend/media backend/staticfiles`.
-* Code transport: the server has **no GitHub credential**. Recommended: add a read-only **deploy key**
-  (GitHub → repo → Settings → Deploy keys), then `git remote set-url origin git@github.com:<owner>/<repo>.git`.
-  Never embed a personal access token in the remote URL. Until then, ship a bundle (§4 step 2b).
+* Release transport on Captain uses the owner’s machine and locally loaded images (§4). Earlier git bundle instructions are in the [historical deploy procedure](#historical-deploy-procedure).
 * SSH: no root login (`/etc/ssh/sshd_config.d/00-hardening.conf`: `PermitRootLogin no`, `PasswordAuthentication no`;
   the `00-` prefix matters because the first value wins over `50-cloud-init.conf`). Owner decision 2026-11-26: the
   `deploy` user may also log in with its password (`Match User deploy` / `PasswordAuthentication yes`, which must stay
@@ -137,13 +135,197 @@ add backend/.env.prod CORS_ALLOWED_ORIGINS https://awaad-english.com,https://www
 * Off-site copy: `deploy/offsite-restic.sh` (restic, S3-compatible), enabled by adding `OFFSITE_CMD=…` to the cron
   file once `/etc/restic/restic.env` exists (see the script header and `deploy/restic.env.example`).
 
-## 4. Deploy procedure (existing server)
+## 4. Deploy procedure
+
+Use the published tag and its `release.json`. Captain first ran this procedure on 2026-12-02 for `v1.0.0` (`48ea963`). Older discovery documents and deploy-log rows cite the build-based §§4–5. Those references, including “§4 step 2b” for git bundles, refer to the [historical deploy procedure](#historical-deploy-procedure) and [historical rollback](#historical-rollback).
+
+**Read-only pre-checks.** On the owner's machine match the release version, commit and Captain image refs to the tag. On Captain use Bash in the owner's root tmux shell (server contract §2.2), then `cd /opt/captain-english`. Check the OS, Docker engine and Compose versions, `df -h /`, `free -h`, git HEAD/status if a checkout exists, and the state files in `.deploy/` if present. Allow space for both backups, the transfer and the images. Record per-table row counts, the number of files in `backend/media`, running container names and image IDs, and the `StartedAt` of pgdb and redis. Use `docker ps` to identify the running containers and `docker inspect -f '{{.Name}} {{.Image}} {{.State.StartedAt}}' <container>` for each. Set `PGDB` to the running pgdb container name.
+
+List env key **names only** with `sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' .env` and repeat for `backend/.env.prod`. Captain's Compose keys are `CLIENT_SLUG DB_NAME DB_PASSWORD DB_USER PUBLIC_API_URL REGISTRY_HOST`. Confirm `PLATFORM_VERSION` is absent. Compare applied migration names in the live DB and the running app's `showmigrations --plan` with the target `release.json` field `migration_inventory`. Account for each pending target migration before switching. Captain had 64 applied, the same 64 in the release, zero pending.
+
+**Manual pre-switch backup.** Before replacing any files or tags, run in the app directory. Stop on failure and keep the completed backup path for §5.
+
+```bash
+set -eu -o pipefail
+umask 077
+B=/root/backups/imagedeploy-$(date +%Y%m%d-%H%M%S)
+mkdir -m 700 "$B"
+docker exec "$PGDB" sh -ec 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$B/db.dump"
+docker exec -i "$PGDB" pg_restore --list < "$B/db.dump" > "$B/db.list"
+tar -C backend -czf "$B/media.tgz" media
+tar -tzf "$B/media.tgz" > "$B/media.list"
+cp .env backend/.env.prod client-config.json docker-compose.prod.yml deploy/backup.sh "$B/"
+tar -C /etc -czf "$B/nginx.tgz" nginx
+if test -f .deploy/current_version; then cp .deploy/current_version "$B/previous_version"; fi
+if test -d .git; then git rev-parse HEAD > "$B/previous_commit"; fi
+for service in pgdb redis django worker frontend dashboard; do
+  id=$(docker ps -q --filter label=com.docker.compose.project=captain-english --filter "label=com.docker.compose.service=$service")
+  docker inspect -f '{{.Name}} {{.Image}} {{.State.StartedAt}}' "$id"
+done > "$B/running-images"
+chmod 600 "$B"/* "$B"/.env "$B"/.env.prod
+sha256sum "$B/db.dump"
+```
+
+Check the dump inventory and media listing against the baseline. For the **first** switch, tag the four running application image IDs from that inventory as `captain-english-<service>:rollback-<old-commit>` and verify each tag resolves to its recorded ID. Keep their original `:latest` tags too.
+
+Stage only the dump with `install -o deploy -g deploy -m 600 "$B/db.dump" "/home/deploy/${B##*/}.dump"`. On the owner's Mac use a private directory, `umask 077`, then `scp deploy@<server>:<staged-dump-path> .` and `shasum -a 256 <dump-file>`. Match the full hash to the server's `sha256sum`. Delete only the staged dump in deploy's home after verification. Keep the original backup under /root; env files stay there.
+
+**Install the tag's files.** On the owner's machine extract each of `scripts/server/deploy.sh`, `docker-compose.prod.yml` and `deploy/backup.sh` with `git show "$V:$path" > "$stage/${path##*/}"` (`V` is the release tag, `stage` a private staging directory). Check each extraction succeeded, hash the staged files and transfer them to deploy's home. As root compare full SHA-256 hashes and use `install -o root -g root -m MODE SOURCE DEST`:
+
+| File | Destination on Captain | Mode / timing |
+|---|---|---|
+| deploy.sh | /usr/local/lib/edtech/deploy.sh | 755 before dry-run (create its parent root:root 755) |
+| docker-compose.prod.yml | /opt/captain-english/docker-compose.prod.yml | 644 before dry-run |
+| backup.sh | /opt/captain-english/deploy/backup.sh | 755 **after acceptance**, if changed |
+
+Verify each installed file against its tag hash. Create or verify `/etc/edtech` (root:root 700) and site-specific `deploy.conf` (root:root 600) with `APP_DIR=/opt/captain-english`, `BACKUP_DIR=/root/backups`, `HEALTH_TIMEOUT=300`. On the first switch add `REGISTRY_HOST=ghcr.io/motazramadan8` to Compose's .env; the client slug is `captain-english` in both env files. Keep nginx and the existing backup cron in place.
+
+**Supply the images.** When the control plane registry exists, use its scoped pull token on deploy.sh stdin as described in [Image access](IMAGE_ACCESS.md). Captain used the following fallback. On the owner's Mac, set `V` to the target tag, `OWNER=motazramadan8` and `SERVER` to the SSH host. Use the published release.json in the current directory.
+
+```bash
+set -eu -o pipefail
+gh auth token | docker login ghcr.io -u "$OWNER" --password-stdin
+trap 'docker logout ghcr.io >/dev/null' EXIT
+for app in backend frontend dashboard; do
+  ref=$(jq -er --arg app "$app" '(.images.backend, .images.clients["captain-english"][]) | select(.app == $app) | .ref' release.json)
+  docker pull --platform linux/amd64 "$ref"
+  docker tag "$ref" "${ref%@*}:$V"
+done
+docker logout ghcr.io
+trap - EXIT
+R=ghcr.io/$OWNER
+docker save -o "captain-$V.tar" "$R/edtech-backend:$V" "$R/edtech-frontend-captain-english:$V" "$R/edtech-dashboard-captain-english:$V"
+shasum -a 256 "captain-$V.tar"
+scp "captain-$V.tar" "deploy@$SERVER:"
+```
+
+As root, compare `sha256sum "/home/deploy/captain-$V.tar"` with the Mac's hash **before** `docker load -i "/home/deploy/captain-$V.tar"`. For each loaded release tag inspect `docker image inspect -f '{{.Id}} {{json .Config.Labels}}' <tag>`. Compare IDs with the corresponding release.json digests, OCI labels `org.opencontainers.image.version` and `org.opencontainers.image.revision` with the tag and commit, and both web images' `io.edtech.client` and `io.edtech.api-origin` with Captain's slug and `https://api.awaad-english.com`. Stop on mismatch. Remove the image tar only after the deploy is verified (post-deploy checks passed); keep the staged backup.sh until its post-check installation. No registry credential goes to Captain.
+
+**Dry-run and switch.** Use the owner’s root shell. Set `V` in the server shell. With local images, run the following separately, reading each JSON step and the final result. Proceed only after dry-run exits 0. Start external probes for all three hosts before the real switch, and record the switch time for logs and downtime.
+
+```bash
+/usr/local/lib/edtech/deploy.sh "$V" --dry-run < /dev/null || { rc=$?; echo "dry-run exit $rc"; exit "$rc"; }
+```
+
+After reviewing the plan, run:
+
+```bash
+rc=0
+/usr/local/lib/edtech/deploy.sh "$V" < /dev/null || rc=$?
+printf 'deploy exit %s\n' "$rc"
+```
+
+Read the process exit code as well as the JSON result; see the [step and exit-code tables](DEPLOY_SCRIPT.md). On 2026-12-02 dry-run created nothing, the real run returned 0 (`deployed`), and the API and sites were unavailable for about 18 s and 5 s respectively.
+
+**Post-deploy checks.** Run them from your machine. All of them must pass.
+
+```bash
+c() { printf '%-40s %s\n' "$1" "$(curl -s -o /dev/null -w '%{http_code}' "${@:2}")"; }
+c "frontend 200"        https://awaad-english.com/
+c "dashboard 200"       https://dashboard.awaad-english.com/
+c "api config 200"      https://api.awaad-english.com/api/client-config/
+c "bad login 401"       -X POST -H 'Content-Type: application/json' -d '{"phone_number":"01000000999","password":"x"}' https://api.awaad-english.com/api/auth/login/
+c "admin 200"           https://api.awaad-english.com/admin/login/
+c "admin css 200"       https://api.awaad-english.com/static/admin/css/base.css
+c "private media 404"   https://api.awaad-english.com/media/student_docs/national_ids/x.jpg
+c "health 200"          https://api.awaad-english.com/api/health/                       # body must be exactly {"status":"ok"}
+curl -s https://api.awaad-english.com/api/health/; echo
+curl -s -D - -o /dev/null -X OPTIONS -H 'Origin: https://awaad-english.com' -H 'Access-Control-Request-Method: POST' \
+  https://api.awaad-english.com/api/auth/login/ | grep -i access-control-allow-origin   # must echo the origin
+```
+
+**Acceptance on Captain.** Hand-run Compose commands from the app directory with the recorded version. Plain `docker compose … exec` fails with “required variable PLATFORM_VERSION is missing a value”. Direct `docker exec <container> …` also works.
+
+```bash
+PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml ps
+PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show
+```
+
+- Confirm six healthy containers, the application image IDs, worker ready, detailed health OK at the target version with zero pending, and public health returning only status. Compare pgdb/redis StartedAt to the pre-checks.
+- Check client-config against the configured flags (Captain: nine true, no `features` key). Empty registration POSTs for general, ig and adult must each return 400; anonymous payments cart must return 401.
+- Request a signed HLS segment with player headers. Expect 200 video/mp2t, the allowed Origin echoed and Vary: Origin; an unknown Origin gets no grant and a tampered token returns 404.
+- Inspect django, worker, frontend and dashboard logs since the switch for ERROR, Traceback and DisallowedHost. Render both sites in a browser: no page errors or failed responses, each referenced asset 200. Repeat per-table row and media counts and investigate differences. Account for concurrent student activity. The first switch had identical counts (46 tables, 1070 rows, 113 files) without test writes.
+- After these checks install the tag's backup.sh if changed, verify its hash, run it once and check exit 0, dump inventory, media and retention. The 03:00 cron is unchanged. Remove the remaining staged files. On Captain the script kept seven nightly and three predeploy backups; the manual imagedeploy backup is outside pruning. Record the release, backup paths, checks and measured downtime in a **new** deploy-log row.
+
+## 5. Rollback
+
+On a later deploy, a failed switch or verification triggers automatic rollback. Exit 20 means the previous image version is healthy. Exit 21 means there was no previous version or rollback failed: inspect containers, logs and health before intervening. The first Captain switch succeeded, but had no previous image release. Its manual recovery point is the **imagedeploy** backup below, separate from the script's predeploy backup in LATEST.
+
+In the owner's root shell, verify the commit and anchor IDs against the manual backup. For the first switch only, restore the old Compose file and env and bring up the saved local images:
+
+```bash
+set -eu
+cd /opt/captain-english
+B=/root/backups/imagedeploy-20261202-071818
+old=3e415c8
+for service in django worker frontend dashboard; do
+  image=captain-english-$service
+  docker tag "$image:rollback-$old" "$image:latest"
+done
+git checkout "$old" -- docker-compose.prod.yml
+install -o root -g root -m 600 "$B/.env" .env
+if test -d .deploy; then mv .deploy ".deploy.aside-$(date +%Y%m%d-%H%M%S)"; fi
+docker compose -f docker-compose.prod.yml up -d --no-build
+```
+
+Verify the old services and public checks. Without .deploy the installed backup.sh follows its original build-based path. Proposed (owner decision open for the anchors): keep the checkout and anchors through the next successful image release with a healthy previous image rollback point.
+
+**Database recovery.** An image rollback preserves the live DB. Restoring a dump loses registrations, payments and progress written afterwards. Only the owner decides on a specific verified dump and restore using `deploy/restore.sh` (supply PLATFORM_VERSION from current_version while using image Compose); the deploy script never restores the DB automatically. Older references to build-based §5 refer to the [archived rollback](#historical-rollback).
+
+### Health endpoint: `GET /api/health/`
+
+`core/health.py`. Checks the database (`SELECT 1`), Redis (`PING`) and that no migration is pending. Read-only, no
+auth, no DRF throttles, no tracking; each check is bounded (DB connect `DB_CONNECT_TIMEOUT`, statements 2 s, Redis
+1 s), so even a dead dependency answers within ~6 s. About 8 ms when everything is up.
+
+* Public: `{"status": "ok"}` (200) or `{"status": "error"}` (503). Nothing else, not even which check failed.
+* Detailed (`status`, `version`, `checks` with each result and timing, pending migration names) only for:
+  * a request from **inside the container** (`REMOTE_ADDR` loopback and no `X-Forwarded-For`/`X-Real-IP`): the Docker
+    healthcheck and `docker compose exec django …`;
+  * a request with header `X-Health-Token: <HEALTH_TOKEN>` (constant-time compare; a wrong token gets the public
+    answer and logs `health_token_rejected`). Send it over HTTPS only.
+  * **Not** "the Docker network": the host Nginx reaches gunicorn through the published port, so every public request
+    arrives from the Docker gateway (`172.x`). Trusting Docker addresses would show details to everyone.
+* The container healthcheck (`backend/healthcheck.py`) calls it, so `django` turns **unhealthy** when the database or
+  Redis is down or a migration is pending (it used to check only that Django answered). Image-based deploys wait for all containers to be healthy
+  and check detailed Django health before accepting the version (`scripts/server/deploy.sh`).
+* Monitoring: poll the public URL; alert on anything but 200.
+
+### Deploy log
+
+| Date | Commit | Backup | Notes |
+|---|---|---|---|
+| 2026-11-20 | `51329e9` (from `c3102cc`) | `/root/backups/predeploy-20261120-140757` (plain SQL `db.sql.gz`) | First remediation deploy. Added CORS/CSRF/NUM_PROXIES/tracking/PUBLIC_API_URL keys, hardened api Nginx (private media 404), new stack with Redis + worker. Old token removed from the git remote; code shipped as a bundle. Known issue: healthcheck DisallowedHost (fixed in `10d00b7`, needs redeploy). |
+| 2026-11-25 | `57055a5` | `/root/backups/predeploy-20261125-175250` | Recorded afterwards from the server (git HEAD, backup dir, container ages). The 10 academics/protection/payments commits and their 10 migrations (all applied). Deployed from the old repo. |
+| 2026-11-26 | `7f52ca2` (from `57055a5`) | `/root/backups/predeploy-20261126-153216` (custom-format `db.dump`, verified with `pg_restore --list`) | First deploy from `edtech-platform-fullstack`: `origin` repointed (no token), code shipped as a bundle. No backend/migration/compose/nginx changes, so only `frontend` and `dashboard` were recreated (`up -d --no-deps frontend dashboard`, 3 s); `django`/`worker`/`pgdb`/`redis` untouched. All post-deploy checks passed; live CSS bundle byte-identical to the pixel-verified Captain English build. Open items found: (1) `SECRET_KEY` in `backend/.env.prod` has unescaped `$` (Compose drops two fragments; effective key 39 chars). Left as is: escaping it changes the effective key and logs everyone out; rotate in a planned window. (2) ~600 `DisallowedHost`/day from internet scanners hitting the bare IP (not the healthcheck); add an nginx catch-all `default_server` that returns 444. (3) sshd briefly reset new connections after many quick logins; batch commands per connection. |
+| 2026-11-26 | `7f52ca2` (no code change) | `/root/backups/nginx-20261126-155446`, `/root/backups/secretkey-20261126-155522` | Ops follow-ups to the deploy above. (1) Nginx catch-all `/etc/nginx/sites-available/00-default-deny` (enabled): `default_server` on 80 returns 444, on 443 `ssl_reject_handshake on`, so bare-IP/unknown-Host requests no longer reach Django (DisallowedHost: 0 after the change). (2) `SECRET_KEY` rotated to a 64-char `token_urlsafe` value (no `$`); `django` and `worker` recreated (API back in ~15 s). Effect: all users logged out once; short-lived media/HLS links re-issued on reload. No stored data depends on the key (HLS keys are random per video). Rollback: restore the two backups, `nginx -t && systemctl reload nginx`, recreate `django worker`. |
+| 2026-11-26 | `f420211` (from `7f52ca2`; app code unchanged, PRs #6 #7) | `/root/backups/hardening-20261126-193509` (`/etc/ssh`, `sudoers.d`, root crontab, `.env`, `.env.prod`, compose file), `/root/backups/nightly-20261126-194341` | Server hardening. (1) User `deploy` (your key only, passwordless sudo, uid 1000); after a fresh `deploy` login + sudo worked, `00-hardening.conf` set `PermitRootLogin no` + `PasswordAuthentication no` (`sshd -t`, reload); verified: root with key → denied, password not offered. (2) fail2ban 1.0.2, `sshd` jail (nftables). (3) `backend/.env.prod`: `PAYMENT_INSTAPAY`/`PAYMENT_WALLET`/`PAYMENT_INSTRUCTIONS` added **empty** with a `TODO(owner)` comment (empty = hidden from students); (4) `FEATURE_BEHAVIOR_TRACKING=True` (owner decision); `/api/client-config/` shows `behavior_tracking: true`. (5) Container log caps (json-file 10 MB × 5) applied by recreating all six services (API down ~30 s, 18:49:08–18:49:37 UTC; no migrations; celery queue was empty). (6) `/etc/cron.d/lms-backup` at 03:00 + logrotate; first run verified (`pg_restore --list` 448 entries; trial restore into a scratch DB: users 90/90, migrations 64/64; media 113/113 files); then deleted `predeploy-20261120-140757` and `predeploy-20261122-114656`. restic 0.16.4 installed, not configured. All post-deploy checks passed. Not verified: a live session producing tracking events (no demo account on production) and the checkout payment box (values empty, no pending orders). |
+| 2026-11-26 | `f420211` (no code change) | `/root/backups/nginx-cors-20261126-202840`, `/root/backups/sshkeys-20261126-200331`, `/root/backups/sshpw-20261126-202350` | (1) **Uploaded (HLS) lectures did not play** in hls.js browsers: `/protected-media/` (X-Accel target) dropped Django's `Access-Control-Allow-Origin`, so every segment failed CORS. Added `add_header Access-Control-Allow-Origin $upstream_http_access_control_allow_origin always; add_header Vary Origin always;` (`nginx -t`, reload). Verified with a temporary test student: playback 0:00 → 59.6 s (ended), 11/11 segments 200, in-page fetch `type: cors`; allowed origins echoed, unknown origin gets no header. (2) Tracking verified with a temporary test student (`session_start`, `page_view`, `video_play`, `video_complete`, …); both test students and all their rows deleted (counts identical before/after). (3) Load-test SSH key removed from root. (4) Owner decision: password SSH login for `deploy` only (`Match User deploy` at the end of `sshd_config`), `ufw limit OpenSSH`, fail2ban `sshd` jail `mode = aggressive` + `bantime.increment`; `deploy`'s sudo requires its password. |
+| 2026-11-27 | `77b30ee` (from `f420211`; PRs #9–#12) | `/root/backups/predeploy-20261127-101541` (custom-format `db.dump`, `pg_restore --list` 463 lines; `media.tgz` 113 files; `.env`, `.env.prod`, compose file, nginx, `previous_commit`; `untracked-files/` + `untracked-media.sha256`) | Runtime feature flags (Epic B), Django 6.0.10 / DRF 3.18.3 / Pillow 13.0.0 / certifi 2026.11.20 and the image-format restriction (Epic A must-fix), protected-media CORS in `deploy/nginx/api.conf` (already live since 2026-11-26, nginx not touched), and `backend/.env` / `backend/media/` / `.DS_Store` no longer tracked. Code shipped as a bundle (`f420211..origin/main`, sha256 checked), `git merge --ff-only`. (1) **Media protection:** PR #12 removes 22 formerly tracked files under `backend/media/` from git (PR text says 24; the real number is 22), and the merge deleted them from the working tree as expected (113 → 91). They had been copied aside with `cp -a --parents` and sha256 sums first, and were restored after the merge: 113 files, 22/22 checksums OK; `git status` clean, `backend/media/` shown as ignored, 0 media files tracked. `backend/.env` (unused by prod) was deleted by the merge; a copy is in the backup. (2) **Config:** `/opt/captain-english/client-config.json` (root:root, 644) with only `flags`, all 9 `true`, no `settings` (payment values not final, so `.env.prod` stays the source). `FEATURE_BEHAVIOR_TRACKING` removed from `backend/.env.prod` (the only `FEATURE_*` key). `config --quiet` OK; the file is mounted into `django` and `worker`. (3) **Pre-checks** in a one-off container of the new image: `check --deploy` rc 0, one pre-existing warning (W004, `SECURE_HSTS_SECONDS` unset); `showmigrations` 64 applied, 0 pending. (4) **Switch** `up -d` at 09:21:10 UTC, measured with a 0.5 s external probe: API 502 for ≈23 s (09:21:11–09:21:35), student site and dashboard 502 for ≈10 s (09:21:16–09:21:26). All six services up, `django` healthy, worker ready. (5) **Checks, all passed:** runbook curls (frontend/dashboard/config/admin/admin css 200, bad login 401, private media 404, CORS preflight echoes the origin); `/api/client-config/` → 9 flags all `true`, no `features` key; `field_choices` 200 and empty-body `register` 400 for `general`/`ig`/`adult`; `/api/payments/cart/` 401 anonymous; HLS lecture 5 via nginx with player headers: master/variant/key 200, segments 10/10 200 with `Access-Control-Allow-Origin: https://awaad-english.com` and `Vary: Origin`, unknown origin gets no header; image upload: temporary inactive course, PNG thumbnail upload 200 and served 200 `image/png`, course deleted 204, file removed, row counts of all managed models 759 → 759 and media files 113 → 113 (no table changed); `DisallowedHost` 0, no ERROR/Traceback in `django`/`worker` logs; live student and dashboard bundles contain the flag registry. Rollback point: `previous_commit` `f420211`, `.env.prod` in the backup, then remove `client-config.json` and `up -d --build`. |
+| 2026-11-27 | `3e415c8` (from `77b30ee`; PR #16, Epic D) — first attempt rolled back | `/root/backups/predeploy-20261127-172859` | First attempt of the release below. Backup, bundle (sha256 OK), ff-merge, build, pre-switch gate, switch (16:36:05 UTC), detailed health, nginx install and the 64/64 health burst all passed, but `/favicon.svg` on `awaad-english.com` and `dashboard.awaad-english.com` answered **403** (host nginx access log, 16:37:36 UTC). Cause: the shell ran with `umask 077`, so files written by the merge (the 14 files changed in `77b30ee..3e415c8`) were mode 600 and were copied into the web images unreadable by nginx. Rolled back per §5 (code `77b30ee`, env and client config, both nginx files, `up -d --build`; web images rebuilt under `umask 022`); DB not restored. §4 now uses `umask 022`. |
+| 2026-11-27 | `3e415c8` (from `77b30ee`; PR #16, Epic D) | `/root/backups/predeploy-20261127-183423` (custom-format `db.dump`, `pg_restore --list` 463 lines; `media.tgz` 113 files; `.env`, `.env.prod`, compose file, `client-config.json`, `/etc/nginx`, `previous_commit`) | `/api/health/` (database, Redis, pending migrations), Docker healthcheck on it, nginx zone `lms_api_v2` with the health exemption. No migrations, no tracked media change, no new env key (`HEALTH_TOKEN` optional, left unset; `APP_VERSION` unset → `unknown`). Shell at `umask 022`, backup in a 700 directory. (1) **Code:** server `main` already held `3e415c8` from the first attempt (tree `9ac13f0`, identical to GitHub); `git checkout main`; all tracked files/dirs normalised to 644/755 (755 for git mode 100755), 0 tracked files non-world-readable, `git status` clean, media 113. (2) **Gate** on the new image: `check --deploy` rc 0 (W004 only); 64 applied, 0 pending; candidate detailed health 200 `database ok, redis ok, migrations ok (0 pending), version unknown`. New web images: 0 unreadable files, `favicon.svg` 644. (3) **Switch** `up -d` at 17:38:02 UTC, 0.5 s external probe: API 502 ≈14 s (17:38:05–17:38:18), student site and dashboard 502 ≈3 s (17:38:06–17:38:09); `pgdb`/`redis` not recreated. `django`, `pgdb`, `redis` healthy (the only services with a healthcheck; `django`'s runs `/app/healthcheck.py` → `/api/health/`), `worker` ready. Live detailed health (`healthcheck.py --show`): all ok, 0 pending, version `unknown`. (4) **Assets before nginx:** both sites' index, favicon and every referenced JS/CSS 200. (5) **Host nginx:** staged Certbot site (one line: `zone=lms_api` → `lms_api_v2`), repo `rate-limit.conf` installed, `nginx -t` OK, 6 new worker PIDs, 0 log lines appended; burst 64/64 200; public body only `{"status": "ok"}`. (6) **Checks, all passed:** runbook curls (frontend/dashboard/config/admin/admin css/health 200, bad login 401, private media 404, CORS preflight echoes the origin, unknown origin none); 9 flags all `true`, no `features` key; `field_choices` 200 and empty-body `register` 400 for `general`/`ig`/`adult`; cart 401 anonymous; HLS lecture 5: 10/10 signed segments 200 with allowed Origin and `Vary`, unknown origin no grant; logs since the switch: ERROR 0, Traceback 0, DisallowedHost 0 (django/worker/frontend/dashboard); media 113 → 113; managed rows 759 → 759. Rollback point: `previous_commit` `77b30ee`, then §5 (both nginx files are in the backup). |
+| 2026-12-02 | **`v1.0.0`** (tag on `48ea963`; from `3e415c8`) — **first image-based deploy** (`deploy.sh`, release images) | `/root/backups/imagedeploy-20261202-071818` (manual, pre-switch: `db.dump` `pg_restore --list` 448 entries, sha256 `11a38c7b…`, also copied off the server to the owner's Mac; `media.tgz` 113 files; `.env`, `.env.prod`, `client-config.json`, old compose file, old `backup.sh`, `/etc/nginx`, `previous_commit`, anchor image IDs) and `/root/backups/predeploy-20261202-072218` (by `deploy.sh`: 463 entries, 113 files) | Root via the owner's tmux pane (contract §2.2), driven by Claude; no sudo by Claude, no secrets printed (key names only), `edtech-ops` **not** installed, nginx untouched. (1) **Pre-checks:** Compose 5.3.0, 176 GB free, 11 GiB RAM, no swap; `3e415c8` clean; 0 pending migrations (DB 64 applied = release inventory 64). (2) **Installed from the tag** (sha256 = tag): `/usr/local/lib/edtech/deploy.sh` (root 755, `9e03f104…`), `/etc/edtech/deploy.conf` (root 600: `APP_DIR=/opt/captain-english`, `BACKUP_DIR=/root/backups`, `HEALTH_TIMEOUT=300`), `docker-compose.prod.yml` (`88a7506c…`); `.env` + `REGISTRY_HOST=ghcr.io/motazramadan8`. Rollback anchors tagged `captain-english-{django,worker,frontend,dashboard}:rollback-3e415c8` (IDs `8c9b5cfb1187`, `8bdec0fb8530`, `4e0cfc70d108`, `8efdf00c831c`, = the running images). (3) **Images without registry credentials on the server:** pulled by digest on the owner's Mac (linux/amd64; login via stdin, logged out), `docker save` (tar sha256 `f255552d…`, equal on the server), `docker load`; IDs on the server = `release.json` digests (backend `1f17827156c6…`, frontend `ce664fa48dfa…`, dashboard `d874dba4cc05…`); labels `io.edtech.client=captain-english`, `io.edtech.api-origin=https://api.awaad-english.com`, version `v1.0.0`, revision `48ea963…`. (4) **`deploy.sh v1.0.0`** (dry-run first, exit 0, nothing created; then the real run, stdin `/dev/null`): **exit 0 `deployed`** 06:22:18–06:23:17 UTC; images local (no login); `check_deploy` W004 only; gate: 0 pending; migrate: no migrations; pgdb/redis **not recreated** (started 2026-11-26); `prune` removed 0 tags. **Downtime** (external probe ≈1.4 s resolution): API ≈18 s (06:22:56–06:23:13, 502/timeouts), student site and dashboard ≈5 s (06:22:59–06:23:04); 305 samples after, all 200. (5) **Checks, all passed:** all 6 containers healthy on the v1.0.0 images; detailed health `ok`, version `v1.0.0`, 0 pending; public health body `{"status": "ok"}`; runbook curls (frontend/dashboard/config/admin/admin css/health 200, bad login 401, private media 404, CORS preflight echoes the origin); 9 flags all `true`, no `features` key; empty `register` 400 for `general`/`ig`/`adult`; anonymous cart 401; HLS lecture 5 (only READY one): signed segment 200 `video/mp2t` with `Access-Control-Allow-Origin: https://awaad-english.com` + `Vary: Origin`, unknown origin no grant, tampered token 404; logs since the switch (django/worker/frontend/dashboard): ERROR 0, Traceback 0, DisallowedHost 0, worker ready; both apps render in headless Chrome (0 page errors, 0 failed responses), every referenced asset 200; row counts 46 tables / 1070 rows and media 113 identical before and after; no test write. (6) **After the checks:** `deploy/backup.sh` from the tag installed (`66735fde…`) and run once: exit 0, `nightly-20261202-072854` (dump 448 entries, 113 files; read `PLATFORM_VERSION` from `.deploy/current_version`; pruned `nightly-20261126-194341`, `predeploy-20261127-101541` per retention). `chmod 600 backend/.env.prod` (was 644; revert: `chmod 644`): `config --quiet` ok, no container restarted, django healthy. (7) **State:** `.deploy/current_version` = `v1.0.0`, no previous version; working tree `M docker-compose.prod.yml`, `M deploy/backup.sh`, `?? .deploy/` (HEAD stays `3e415c8`). Transfer files deleted. **Rollback point:** no previous image version (exit 21 path): `git checkout 3e415c8 -- docker-compose.prod.yml`, `.env` from `imagedeploy-20261202-071818`, move `.deploy/` aside (the new `backup.sh` then takes its unchanged build-based path), `docker compose -f docker-compose.prod.yml up -d --no-build` (anchors `:rollback-3e415c8`). |
+
+## 6. Operations
+
+* Logs: `PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml logs -f django worker` — `security` logger lines (`event=login_failed …`).
+* Error tracking: set `SENTRY_DSN` in `backend/.env.prod` (`sentry-sdk` ships in the image; empty = off). No personal data is sent.
+* Health: the `django` container runs `backend/healthcheck.py` (GET `/api/health/` with `Host` = first
+  `ALLOWED_HOSTS` entry and `X-Forwarded-Proto: https`; see "Health endpoint" in §5). Add external uptime monitoring of
+  the three domains, with `https://api.<domain>/api/health/` (expects 200) for the API.
+* Redis is required in production for shared throttles and the Celery broker.
+
+## History: build-based procedure (Captain until 2026-12-01)
+
+Kept as the operating record. Do not use this procedure on image-based servers.
+
+### Historical deploy procedure
 
 > **Epic E (2026-12-01): image-based deploys.** `docker-compose.prod.yml` now runs release images
 > (`${REGISTRY_HOST}/edtech-*:${PLATFORM_VERSION}`) and no longer builds on the server. Releases and their images:
 > docs/RELEASES.md. The deploy itself is `scripts/server/deploy.sh vX.Y.Z` (backup, images, gate, migrate,
 > switch, health, automatic rollback): docs/DEPLOY_SCRIPT.md. How the server gets images: docs/IMAGE_ACCESS.md.
-> The Captain examples in §§4–5 use its existing paths. The build-on-server procedure applies only to a server still on a commit before Epic E. The first
+> The Captain examples in historical §§4–5 use its existing paths. The build-on-server procedure applies only to a server still on a commit before Epic E. The first
 > image-based deploy of a server is a one-time, owner-approved migration to that model.
 
 Pre-flight on your machine: CI is green for the commit to deploy, and it is on `main`
@@ -204,6 +386,8 @@ has no unchecked entries.
 docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml logs django | grep -E "Applying|static files|Listening"
 ```
+
+<a id="host-nginx-reload-check"></a>
 
 **Host nginx reload check.** After staging and installing both files per §3.2, run the following in Bash.
 The master can reject a configuration asynchronously after the syntax check and reload command both succeed.
@@ -275,7 +459,7 @@ Then manually: staff login and dashboard, student login, open a lecture and a do
 now enforced) needs `python manage.py backfill_approval` (dry run) and then `--apply --approved-by <staff phone>`
 if real students were relying on unenforced access.
 
-## 5. Rollback
+### Historical rollback
 
 Release images use the rollback in `scripts/server/deploy.sh` after a failed switch. For Captain’s pre-Epic E procedure, if a post-deploy check fails and the fix is unclear, roll back as follows.
 
@@ -314,7 +498,7 @@ before the next reload. On Captain both files pre-exist. Verify both backups bef
 )
 ```
 
-Repeat the §4 nginx reload check, including the worker and error-log checks. Verify the previous release's
+Repeat the historical nginx reload check, including the worker and error-log checks. Verify the previous release's
 behaviour through the public API: for Captain at `77b30ee`, verify `/api/client-config/` returns HTTP 200
 with the previous flags, check the student and dashboard sites and protected media, and confirm container health.
 The Epic D health endpoint is available only on releases that contain it.
@@ -330,74 +514,31 @@ the database recovery procedure.
 * Media is never deleted by a deploy. Restore `media.tgz` only if files were damaged (`deploy/restore.sh`).
 * Afterwards: `git checkout main` again before the next deploy.
 
-### Health endpoint: `GET /api/health/`
-
-`core/health.py`. Checks the database (`SELECT 1`), Redis (`PING`) and that no migration is pending. Read-only, no
-auth, no DRF throttles, no tracking; each check is bounded (DB connect `DB_CONNECT_TIMEOUT`, statements 2 s, Redis
-1 s), so even a dead dependency answers within ~6 s. About 8 ms when everything is up.
-
-* Public: `{"status": "ok"}` (200) or `{"status": "error"}` (503). Nothing else, not even which check failed.
-* Detailed (`status`, `version`, `checks` with each result and timing, pending migration names) only for:
-  * a request from **inside the container** (`REMOTE_ADDR` loopback and no `X-Forwarded-For`/`X-Real-IP`): the Docker
-    healthcheck and `docker compose exec django …`;
-  * a request with header `X-Health-Token: <HEALTH_TOKEN>` (constant-time compare; a wrong token gets the public
-    answer and logs `health_token_rejected`). Send it over HTTPS only.
-  * **Not** "the Docker network": the host Nginx reaches gunicorn through the published port, so every public request
-    arrives from the Docker gateway (`172.x`). Trusting Docker addresses would show details to everyone.
-* The container healthcheck (`backend/healthcheck.py`) calls it, so `django` turns **unhealthy** when the database or
-  Redis is down or a migration is pending (it used to check only that Django answered). Image-based deploys wait for all containers to be healthy
-  and check detailed Django health before accepting the version (`scripts/server/deploy.sh`).
-* Monitoring: poll the public URL; alert on anything but 200.
-
 ### Deploy plan (completed 2026-11-27) — Captain English, C1 + C2 + Epic D
 
 1. **Approval and revision.** After the owner approves the merge, pin the green merge commit on
    `main`. Obtain separate approval for the production window. Use the owner's tmux root shell.
    Record the actual server HEAD (last documented: `77b30ee`), working tree, service health,
    client flags, media count and managed-model row counts. Stop on unexplained differences.
-2. **Backup and transport.** Complete §4 step 1, including the verified DB dump, media archive,
+2. **Backup and transport.** Complete historical §4 step 1, including the verified DB dump, media archive,
    both env files, client config, compose file and all of `/etc/nginx`. Check archive readability.
    Review the base-to-target diff for migration and tracked media changes. Preserve any affected
    bind-mounted files with checksums. Transfer the base-to-target Git bundle, compare SHA-256 at both
    ends, then fast-forward to the pinned target and verify HEAD.
 3. **Build and switch.** Keep Captain's existing flags and settings. Run Compose config validation,
-   build with the existing Captain client selection and run both §4 one-off Django pre-switch checks.
+   build with the existing Captain client selection and run both historical §4 one-off Django pre-switch checks.
    Stop and report any pending migration or failed check. Record downtime during `up -d`; wait for
    healthy Django, Postgres and Redis and a ready worker.
 4. **Host nginx.** Copy `deploy/nginx/rate-limit.conf` to `/etc/nginx/conf.d/lms-rate-limit.conf`.
    Apply `deploy/nginx/api.conf` to a staged copy of the live Certbot site as in §3.2 and install the
-   reviewed copy at `/etc/nginx/sites-available/api.awaad-english.com`. Run the full §4 reload check
+   reviewed copy at `/etc/nginx/sites-available/api.awaad-english.com`. Run the full historical §4 reload check
    and health burst. Require fresh workers, a clean reload log, 64 HTTP 200 responses and public JSON
    containing only `{"status":"ok"}`. Check detailed health from inside Django.
-5. **Acceptance.** Run the §4 external checks. Verify both apps load Captain assets, the nine flags
+5. **Acceptance.** Run the historical §4 external checks. Verify both apps load Captain assets, the nine flags
    retain their values, all three registration tracks answer, anonymous cart returns 401, and authorized
    HLS segments return 200 with the correct CORS origin. Check logs and compare media and row counts,
    accounting for concurrent student activity. Any temporary test write requires owner approval and cleanup.
-6. **Recovery and close.** On failure stop and report. Use §5 to restore the previous code and config,
+6. **Recovery and close.** On failure stop and report. Use historical §5 to restore the previous code and config,
    rebuild, restore the two backed-up nginx files, validate the reload and probe the previous release.
    Preserve the DB. Record revisions, backup path, downtime and outcomes in the deploy log, exit the
    privileged shell and have the owner close the tmux session.
-
-### Deploy log
-
-| Date | Commit | Backup | Notes |
-|---|---|---|---|
-| 2026-11-20 | `51329e9` (from `c3102cc`) | `/root/backups/predeploy-20261120-140757` (plain SQL `db.sql.gz`) | First remediation deploy. Added CORS/CSRF/NUM_PROXIES/tracking/PUBLIC_API_URL keys, hardened api Nginx (private media 404), new stack with Redis + worker. Old token removed from the git remote; code shipped as a bundle. Known issue: healthcheck DisallowedHost (fixed in `10d00b7`, needs redeploy). |
-| 2026-11-25 | `57055a5` | `/root/backups/predeploy-20261125-175250` | Recorded afterwards from the server (git HEAD, backup dir, container ages). The 10 academics/protection/payments commits and their 10 migrations (all applied). Deployed from the old repo. |
-| 2026-11-26 | `7f52ca2` (from `57055a5`) | `/root/backups/predeploy-20261126-153216` (custom-format `db.dump`, verified with `pg_restore --list`) | First deploy from `edtech-platform-fullstack`: `origin` repointed (no token), code shipped as a bundle. No backend/migration/compose/nginx changes, so only `frontend` and `dashboard` were recreated (`up -d --no-deps frontend dashboard`, 3 s); `django`/`worker`/`pgdb`/`redis` untouched. All post-deploy checks passed; live CSS bundle byte-identical to the pixel-verified Captain English build. Open items found: (1) `SECRET_KEY` in `backend/.env.prod` has unescaped `$` (Compose drops two fragments; effective key 39 chars). Left as is: escaping it changes the effective key and logs everyone out; rotate in a planned window. (2) ~600 `DisallowedHost`/day from internet scanners hitting the bare IP (not the healthcheck); add an nginx catch-all `default_server` that returns 444. (3) sshd briefly reset new connections after many quick logins; batch commands per connection. |
-| 2026-11-26 | `7f52ca2` (no code change) | `/root/backups/nginx-20261126-155446`, `/root/backups/secretkey-20261126-155522` | Ops follow-ups to the deploy above. (1) Nginx catch-all `/etc/nginx/sites-available/00-default-deny` (enabled): `default_server` on 80 returns 444, on 443 `ssl_reject_handshake on`, so bare-IP/unknown-Host requests no longer reach Django (DisallowedHost: 0 after the change). (2) `SECRET_KEY` rotated to a 64-char `token_urlsafe` value (no `$`); `django` and `worker` recreated (API back in ~15 s). Effect: all users logged out once; short-lived media/HLS links re-issued on reload. No stored data depends on the key (HLS keys are random per video). Rollback: restore the two backups, `nginx -t && systemctl reload nginx`, recreate `django worker`. |
-| 2026-11-26 | `f420211` (from `7f52ca2`; app code unchanged, PRs #6 #7) | `/root/backups/hardening-20261126-193509` (`/etc/ssh`, `sudoers.d`, root crontab, `.env`, `.env.prod`, compose file), `/root/backups/nightly-20261126-194341` | Server hardening. (1) User `deploy` (your key only, passwordless sudo, uid 1000); after a fresh `deploy` login + sudo worked, `00-hardening.conf` set `PermitRootLogin no` + `PasswordAuthentication no` (`sshd -t`, reload); verified: root with key → denied, password not offered. (2) fail2ban 1.0.2, `sshd` jail (nftables). (3) `backend/.env.prod`: `PAYMENT_INSTAPAY`/`PAYMENT_WALLET`/`PAYMENT_INSTRUCTIONS` added **empty** with a `TODO(owner)` comment (empty = hidden from students); (4) `FEATURE_BEHAVIOR_TRACKING=True` (owner decision); `/api/client-config/` shows `behavior_tracking: true`. (5) Container log caps (json-file 10 MB × 5) applied by recreating all six services (API down ~30 s, 18:49:08–18:49:37 UTC; no migrations; celery queue was empty). (6) `/etc/cron.d/lms-backup` at 03:00 + logrotate; first run verified (`pg_restore --list` 448 entries; trial restore into a scratch DB: users 90/90, migrations 64/64; media 113/113 files); then deleted `predeploy-20261120-140757` and `predeploy-20261122-114656`. restic 0.16.4 installed, not configured. All post-deploy checks passed. Not verified: a live session producing tracking events (no demo account on production) and the checkout payment box (values empty, no pending orders). |
-| 2026-11-26 | `f420211` (no code change) | `/root/backups/nginx-cors-20261126-202840`, `/root/backups/sshkeys-20261126-200331`, `/root/backups/sshpw-20261126-202350` | (1) **Uploaded (HLS) lectures did not play** in hls.js browsers: `/protected-media/` (X-Accel target) dropped Django's `Access-Control-Allow-Origin`, so every segment failed CORS. Added `add_header Access-Control-Allow-Origin $upstream_http_access_control_allow_origin always; add_header Vary Origin always;` (`nginx -t`, reload). Verified with a temporary test student: playback 0:00 → 59.6 s (ended), 11/11 segments 200, in-page fetch `type: cors`; allowed origins echoed, unknown origin gets no header. (2) Tracking verified with a temporary test student (`session_start`, `page_view`, `video_play`, `video_complete`, …); both test students and all their rows deleted (counts identical before/after). (3) Load-test SSH key removed from root. (4) Owner decision: password SSH login for `deploy` only (`Match User deploy` at the end of `sshd_config`), `ufw limit OpenSSH`, fail2ban `sshd` jail `mode = aggressive` + `bantime.increment`; `deploy`'s sudo requires its password. |
-| 2026-11-27 | `77b30ee` (from `f420211`; PRs #9–#12) | `/root/backups/predeploy-20261127-101541` (custom-format `db.dump`, `pg_restore --list` 463 lines; `media.tgz` 113 files; `.env`, `.env.prod`, compose file, nginx, `previous_commit`; `untracked-files/` + `untracked-media.sha256`) | Runtime feature flags (Epic B), Django 6.0.10 / DRF 3.18.3 / Pillow 13.0.0 / certifi 2026.11.20 and the image-format restriction (Epic A must-fix), protected-media CORS in `deploy/nginx/api.conf` (already live since 2026-11-26, nginx not touched), and `backend/.env` / `backend/media/` / `.DS_Store` no longer tracked. Code shipped as a bundle (`f420211..origin/main`, sha256 checked), `git merge --ff-only`. (1) **Media protection:** PR #12 removes 22 formerly tracked files under `backend/media/` from git (PR text says 24; the real number is 22), and the merge deleted them from the working tree as expected (113 → 91). They had been copied aside with `cp -a --parents` and sha256 sums first, and were restored after the merge: 113 files, 22/22 checksums OK; `git status` clean, `backend/media/` shown as ignored, 0 media files tracked. `backend/.env` (unused by prod) was deleted by the merge; a copy is in the backup. (2) **Config:** `/opt/captain-english/client-config.json` (root:root, 644) with only `flags`, all 9 `true`, no `settings` (payment values not final, so `.env.prod` stays the source). `FEATURE_BEHAVIOR_TRACKING` removed from `backend/.env.prod` (the only `FEATURE_*` key). `config --quiet` OK; the file is mounted into `django` and `worker`. (3) **Pre-checks** in a one-off container of the new image: `check --deploy` rc 0, one pre-existing warning (W004, `SECURE_HSTS_SECONDS` unset); `showmigrations` 64 applied, 0 pending. (4) **Switch** `up -d` at 09:21:10 UTC, measured with a 0.5 s external probe: API 502 for ≈23 s (09:21:11–09:21:35), student site and dashboard 502 for ≈10 s (09:21:16–09:21:26). All six services up, `django` healthy, worker ready. (5) **Checks, all passed:** runbook curls (frontend/dashboard/config/admin/admin css 200, bad login 401, private media 404, CORS preflight echoes the origin); `/api/client-config/` → 9 flags all `true`, no `features` key; `field_choices` 200 and empty-body `register` 400 for `general`/`ig`/`adult`; `/api/payments/cart/` 401 anonymous; HLS lecture 5 via nginx with player headers: master/variant/key 200, segments 10/10 200 with `Access-Control-Allow-Origin: https://awaad-english.com` and `Vary: Origin`, unknown origin gets no header; image upload: temporary inactive course, PNG thumbnail upload 200 and served 200 `image/png`, course deleted 204, file removed, row counts of all managed models 759 → 759 and media files 113 → 113 (no table changed); `DisallowedHost` 0, no ERROR/Traceback in `django`/`worker` logs; live student and dashboard bundles contain the flag registry. Rollback point: `previous_commit` `f420211`, `.env.prod` in the backup, then remove `client-config.json` and `up -d --build`. |
-| 2026-11-27 | `3e415c8` (from `77b30ee`; PR #16, Epic D) — first attempt rolled back | `/root/backups/predeploy-20261127-172859` | First attempt of the release below. Backup, bundle (sha256 OK), ff-merge, build, pre-switch gate, switch (16:36:05 UTC), detailed health, nginx install and the 64/64 health burst all passed, but `/favicon.svg` on `awaad-english.com` and `dashboard.awaad-english.com` answered **403** (host nginx access log, 16:37:36 UTC). Cause: the shell ran with `umask 077`, so files written by the merge (the 14 files changed in `77b30ee..3e415c8`) were mode 600 and were copied into the web images unreadable by nginx. Rolled back per §5 (code `77b30ee`, env and client config, both nginx files, `up -d --build`; web images rebuilt under `umask 022`); DB not restored. §4 now uses `umask 022`. |
-| 2026-11-27 | `3e415c8` (from `77b30ee`; PR #16, Epic D) | `/root/backups/predeploy-20261127-183423` (custom-format `db.dump`, `pg_restore --list` 463 lines; `media.tgz` 113 files; `.env`, `.env.prod`, compose file, `client-config.json`, `/etc/nginx`, `previous_commit`) | `/api/health/` (database, Redis, pending migrations), Docker healthcheck on it, nginx zone `lms_api_v2` with the health exemption. No migrations, no tracked media change, no new env key (`HEALTH_TOKEN` optional, left unset; `APP_VERSION` unset → `unknown`). Shell at `umask 022`, backup in a 700 directory. (1) **Code:** server `main` already held `3e415c8` from the first attempt (tree `9ac13f0`, identical to GitHub); `git checkout main`; all tracked files/dirs normalised to 644/755 (755 for git mode 100755), 0 tracked files non-world-readable, `git status` clean, media 113. (2) **Gate** on the new image: `check --deploy` rc 0 (W004 only); 64 applied, 0 pending; candidate detailed health 200 `database ok, redis ok, migrations ok (0 pending), version unknown`. New web images: 0 unreadable files, `favicon.svg` 644. (3) **Switch** `up -d` at 17:38:02 UTC, 0.5 s external probe: API 502 ≈14 s (17:38:05–17:38:18), student site and dashboard 502 ≈3 s (17:38:06–17:38:09); `pgdb`/`redis` not recreated. `django`, `pgdb`, `redis` healthy (the only services with a healthcheck; `django`'s runs `/app/healthcheck.py` → `/api/health/`), `worker` ready. Live detailed health (`healthcheck.py --show`): all ok, 0 pending, version `unknown`. (4) **Assets before nginx:** both sites' index, favicon and every referenced JS/CSS 200. (5) **Host nginx:** staged Certbot site (one line: `zone=lms_api` → `lms_api_v2`), repo `rate-limit.conf` installed, `nginx -t` OK, 6 new worker PIDs, 0 log lines appended; burst 64/64 200; public body only `{"status": "ok"}`. (6) **Checks, all passed:** runbook curls (frontend/dashboard/config/admin/admin css/health 200, bad login 401, private media 404, CORS preflight echoes the origin, unknown origin none); 9 flags all `true`, no `features` key; `field_choices` 200 and empty-body `register` 400 for `general`/`ig`/`adult`; cart 401 anonymous; HLS lecture 5: 10/10 signed segments 200 with allowed Origin and `Vary`, unknown origin no grant; logs since the switch: ERROR 0, Traceback 0, DisallowedHost 0 (django/worker/frontend/dashboard); media 113 → 113; managed rows 759 → 759. Rollback point: `previous_commit` `77b30ee`, then §5 (both nginx files are in the backup). |
-| 2026-12-02 | **`v1.0.0`** (tag on `48ea963`; from `3e415c8`) — **first image-based deploy** (`deploy.sh`, release images) | `/root/backups/imagedeploy-20261202-071818` (manual, pre-switch: `db.dump` `pg_restore --list` 448 entries, sha256 `11a38c7b…`, also copied off the server to the owner's Mac; `media.tgz` 113 files; `.env`, `.env.prod`, `client-config.json`, old compose file, old `backup.sh`, `/etc/nginx`, `previous_commit`, anchor image IDs) and `/root/backups/predeploy-20261202-072218` (by `deploy.sh`: 463 entries, 113 files) | Root via the owner's tmux pane (contract §2.2), driven by Claude; no sudo by Claude, no secrets printed (key names only), `edtech-ops` **not** installed, nginx untouched. (1) **Pre-checks:** Compose 5.3.0, 176 GB free, 11 GiB RAM, no swap; `3e415c8` clean; 0 pending migrations (DB 64 applied = release inventory 64). (2) **Installed from the tag** (sha256 = tag): `/usr/local/lib/edtech/deploy.sh` (root 755, `9e03f104…`), `/etc/edtech/deploy.conf` (root 600: `APP_DIR=/opt/captain-english`, `BACKUP_DIR=/root/backups`, `HEALTH_TIMEOUT=300`), `docker-compose.prod.yml` (`88a7506c…`); `.env` + `REGISTRY_HOST=ghcr.io/motazramadan8`. Rollback anchors tagged `captain-english-{django,worker,frontend,dashboard}:rollback-3e415c8` (IDs `8c9b5cfb1187`, `8bdec0fb8530`, `4e0cfc70d108`, `8efdf00c831c`, = the running images). (3) **Images without registry credentials on the server:** pulled by digest on the owner's Mac (linux/amd64; login via stdin, logged out), `docker save` (tar sha256 `f255552d…`, equal on the server), `docker load`; IDs on the server = `release.json` digests (backend `1f17827156c6…`, frontend `ce664fa48dfa…`, dashboard `d874dba4cc05…`); labels `io.edtech.client=captain-english`, `io.edtech.api-origin=https://api.awaad-english.com`, version `v1.0.0`, revision `48ea963…`. (4) **`deploy.sh v1.0.0`** (dry-run first, exit 0, nothing created; then the real run, stdin `/dev/null`): **exit 0 `deployed`** 06:22:18–06:23:17 UTC; images local (no login); `check_deploy` W004 only; gate: 0 pending; migrate: no migrations; pgdb/redis **not recreated** (started 2026-11-26); `prune` removed 0 tags. **Downtime** (external probe ≈1.4 s resolution): API ≈18 s (06:22:56–06:23:13, 502/timeouts), student site and dashboard ≈5 s (06:22:59–06:23:04); 305 samples after, all 200. (5) **Checks, all passed:** all 6 containers healthy on the v1.0.0 images; detailed health `ok`, version `v1.0.0`, 0 pending; public health body `{"status": "ok"}`; runbook curls (frontend/dashboard/config/admin/admin css/health 200, bad login 401, private media 404, CORS preflight echoes the origin); 9 flags all `true`, no `features` key; empty `register` 400 for `general`/`ig`/`adult`; anonymous cart 401; HLS lecture 5 (only READY one): signed segment 200 `video/mp2t` with `Access-Control-Allow-Origin: https://awaad-english.com` + `Vary: Origin`, unknown origin no grant, tampered token 404; logs since the switch (django/worker/frontend/dashboard): ERROR 0, Traceback 0, DisallowedHost 0, worker ready; both apps render in headless Chrome (0 page errors, 0 failed responses), every referenced asset 200; row counts 46 tables / 1070 rows and media 113 identical before and after; no test write. (6) **After the checks:** `deploy/backup.sh` from the tag installed (`66735fde…`) and run once: exit 0, `nightly-20261202-072854` (dump 448 entries, 113 files; read `PLATFORM_VERSION` from `.deploy/current_version`; pruned `nightly-20261126-194341`, `predeploy-20261127-101541` per retention). `chmod 600 backend/.env.prod` (was 644; revert: `chmod 644`): `config --quiet` ok, no container restarted, django healthy. (7) **State:** `.deploy/current_version` = `v1.0.0`, no previous version; working tree `M docker-compose.prod.yml`, `M deploy/backup.sh`, `?? .deploy/` (HEAD stays `3e415c8`). Transfer files deleted. **Rollback point:** no previous image version (exit 21 path): `git checkout 3e415c8 -- docker-compose.prod.yml`, `.env` from `imagedeploy-20261202-071818`, move `.deploy/` aside (the new `backup.sh` then takes its unchanged build-based path), `docker compose -f docker-compose.prod.yml up -d --no-build` (anchors `:rollback-3e415c8`). |
-
-## 6. Operations
-
-* Logs: `docker compose logs -f django worker` — `security` logger lines (`event=login_failed …`).
-* Error tracking: set `SENTRY_DSN` in `backend/.env.prod` (`sentry-sdk` ships in the image; empty = off). No personal data is sent.
-* Health: the `django` container runs `backend/healthcheck.py` (GET `/api/health/` with `Host` = first
-  `ALLOWED_HOSTS` entry and `X-Forwarded-Proto: https`; see "Health endpoint" in §5). Add external uptime monitoring of
-  the three domains, with `https://api.<domain>/api/health/` (expects 200) for the API.
-* Redis is required in production for shared throttles and the Celery broker.

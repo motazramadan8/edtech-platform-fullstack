@@ -15,9 +15,8 @@ VPS per teacher, one stack per client). It **references** the Epic E documents i
 | what a teacher must buy | [VPS_SPEC.md](VPS_SPEC.md) |
 | read-only inspection of a new server | [SERVER_INSPECTION_CHECKLIST.md](SERVER_INSPECTION_CHECKLIST.md) |
 
-Written 2026-12-01 against `main` `3cad9ec`. Docs only: nothing on any server was changed or read for this file.
-Captain English facts come from the runbook's deploy log (latest entry 2026-11-27) and the handbook; anything not
-re-checked on the server is marked **unverified**.
+Originally written 2026-12-01 against `main` `3cad9ec`. Captain's comparison in §11 includes the
+2026-12-01/02 server checks and the [2026-12-02 deploy-log entry](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log).
 
 Words: **MUST** = the control plane or `deploy.sh` breaks or a security rule is violated without it. **SHOULD** =
 recommended; the control plane warns. `<slug>` = the client folder name under `clients/`, `<domain>` = the
@@ -311,7 +310,7 @@ runs (`deploy.sh` also refuses with exit 3).
 | --- | --- | --- |
 | failure before the switch (exit 2–14) | nothing switched; the previous release keeps serving. After 14 some compatible migrations may be applied, which the previous release tolerates (MIGRATION_POLICY.md) | control plane reports; nobody needs to roll back |
 | failure after the switch, previous version recorded | **automatic image rollback** to `.deploy/previous_version`, verified healthy: exit 20 | control plane reports; humans investigate |
-| failure after the switch, **no previous version** (the first image-based deploy of a server) or the rollback itself failed | exit 21, running state unknown | **a human, manually**: in the root shell, check `docker compose ps` and logs; for a first deploy on a server that ran build-on-server before, follow runbook §5 (previous commit, env, `up -d --build`) |
+| failure after the switch, **no previous version** (the first image-based deploy of a server) or the rollback itself failed | exit 21, running state unknown | **a human, manually**: in the root shell, check container state and logs with `docker ps` and `docker logs`; for a first deploy on a server that ran build-on-server before, follow runbook §5 (saved image tags, previous compose and env, `up -d --no-build`) |
 | data is wrong, or an `incompatible` migration ran | the database is **never** restored automatically | **only with the owner's explicit approval** for that specific restore: verified dump in `$BACKUP_DIR/LATEST`, runbook §5 "Database recovery", `deploy/restore.sh` |
 
 An `incompatible` migration is never deployed by the control plane: the gate aborts it (exit 13) and a human
@@ -347,10 +346,8 @@ curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: unknown.example' http://127.0
 echo | openssl s_client -connect 127.0.0.1:443 -servername unknown.example 2>&1 | grep -c 'unrecognized name'   # 1
 ```
 
-The file has no placeholders, so it is never edited per server. **Captain:** the live
-`/etc/nginx/sites-available/00-default-deny` (2026-11-26, deploy log `7f52ca2` item 1) was **not read** for this
-contract; whether it is byte-identical to the template is **unverified**. Compare read-only when a root shell is next
-open (`diff /etc/nginx/sites-available/00-default-deny <template>`); do not replace it without that comparison.
+The file has no placeholders. On 2026-12-01 Captain's live catch-all differed only in comments and the two
+IPv6 listen lines. nginx had no IPv6 listener, so behaviour matched the template. The image deploy left nginx untouched.
 
 ```nginx
 server {
@@ -378,7 +375,7 @@ runs from `certbot.timer` and reloads nginx itself.
 ### 8.4 Reload verification
 
 `nginx -t` and `systemctl reload nginx` can both succeed while the master rejects the new configuration and keeps
-the old workers. Every reload MUST use the runbook's check (§4 "Host nginx reload check"): new worker PIDs appear,
+the old workers. Every reload MUST use the runbook's [host nginx reload check](TESTING_AND_DEPLOYMENT_GUIDE.md#host-nginx-reload-check): new worker PIDs appear,
 no `[emerg|alert|crit|error]` line appended to `/var/log/nginx/error.log` since the reload, and then a
 **behaviour** check: 64 parallel `GET https://api.<domain>/api/health/` from the server through nginx
 (`--resolve api.<domain>:443:127.0.0.1`), all 200, and the public body exactly `{"status": "ok"}`.
@@ -472,61 +469,55 @@ outside this contract.
 
 ## 11. Captain English today vs this contract
 
-Captain was set up before this contract and before Epic E. The facts below come from the runbook's deploy log
-(entries 2026-11-20 … 2026-11-27) and the handbook (§7, 2026-11-26); **nobody read the server for this
-document**, so each is "as recorded", and the ones never recorded are **unverified**. Nothing here is migrated;
-each row is a proposal for an owner-approved change. Key names only were or will be compared, never values.
+Captain's first image-based deploy was on 2026-12-02. The [deploy log](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log)
+records the switch from `3e415c8` to `v1.0.0` (tag on `48ea963`). This comparison includes the 2026-12-01/02
+server checks. Earlier observations retain their dates. Items without a recorded check remain **unverified**.
 
-| # | Difference (Captain today → contract) | Risk if left | How to migrate | Downtime | Rollback |
-| --- | --- | --- | --- | --- | --- |
-| 1 | App directory `/opt/captain-english` → `/opt/edtech/captain-english` | low: `deploy.sh` accepts any `APP_DIR` from `deploy.conf`; only the naming differs from other servers | **defer**: bootstrap Captain with `--app-dir /opt/captain-english`. If moved later: stop the stack, `mv`, update the nginx `alias`/`root` paths (static, public media, protected media), `deploy.conf`, cron, then `up`. The basename stays `captain-english`, so the compose project and the volume `captain-english_postgres_data` keep their names (verify the volume name first: `docker volume ls`) | the move: ~1 min (stop → up) | `mv` back, restore the nginx files and cron from the backup, reload, `up` |
-| 2 | Images **built on the server** from a git checkout (HEAD `3e415c8`, deploy log 2026-11-27; old compose file with `build:`) → release images pulled or loaded | medium: every deploy is a 1-minute build by hand; no automatic rollback | first image-based deploy: needs a **`v1.0.0` release (not cut yet: no tag exists)** with Captain's images (`clients/captain-english/build.json` has its API origin). Then: backup, install the Epic E compose file (§4.1), add the `.env` keys (rows 7–8), load or pull the images, `deploy.sh v1.0.0 --dry-run`, then for real, in the root shell | ≈15–25 s switch (measured on earlier switches) | exit 21 on failure (no previous version, row 6): runbook §5 back to `3e415c8` with `up -d --build`; DB not restored |
-| 3 | No `edtech-ops` user | the control plane cannot deploy | run `edtech-ops-setup.sh` from the root shell (owner-approved); it verifies that `deploy`'s and root's effective sshd settings are unchanged, or reverts | none | delete the user, `/etc/sudoers.d/60-edtech-ops`, `/etc/ssh/sshd_config.d/60-edtech-ops.conf`; `sshd -t`; reload ssh |
-| 4 | No `/usr/local/lib/edtech/deploy.sh` | no scripted deploy | installed by the same setup script (row 3) | none | remove `/usr/local/lib/edtech/` |
-| 5 | No `/etc/edtech/deploy.conf` | `deploy.sh` preflight fails (exit 4) | same setup script; `--app-dir` per row 1, `--backup-dir` per row 10 | none | remove `/etc/edtech/` |
-| 6 | No `.deploy/` state (no `current_version`) | the first image deploy has **no automatic rollback** (exit 21) | created by the first successful `deploy.sh` run (row 2). No hand-made state file: a fake `current_version` would point the rollback at images that do not exist | none | `rm -r .deploy` returns to "never deployed" |
-| 7 | `.env` has no `REGISTRY_HOST` (the key did not exist before Epic E; **unverified** by key listing) | the Epic E compose file refuses to start (`:?`) | add the key with the add-only helper (runbook §3.1). Until the control plane registry exists: `REGISTRY_HOST=ghcr.io/<owner>` with images loaded by hand (IMAGE_ACCESS.md (b)); no GHCR credential on the server | none (takes effect at the next deploy) | remove the line |
-| 8 | `.env` `CLIENT_SLUG`: **unverified**. The current compose file defaults it to `captain-english`, so the key may be absent. Check with `cut -d= -f1 .env \| grep -x CLIENT_SLUG` (key name only) | the Epic E compose and `deploy.sh` refuse to run without it | add `CLIENT_SLUG=captain-english` if absent; `backend/.env.prod` `CLIENT_SLUG` is listed in the runbook (§3.1), check it the same way | none | remove the line |
-| 9 | Git checkout in the app directory (`.git`, source tree, `origin` without token) → only the files in §4 | low: unused by image deploys, but `deploy/backup.sh` is run from it (row 11) and humans may `git pull` by habit | after the first image deploy succeeded and one release later: keep the checkout until then (it is the rollback path of row 2) | none | — |
-| 10 | Backups in `/root/backups` → `/opt/edtech/captain-english/backups` | low; but see §12, C1: the Epic E documents name `/root/backups` as the default **decided 2026-12-01: Captain keeps `/root/backups`** (bootstrap with `--backup-dir /root/backups`); not migrated | none | — |
-| 11 | Nightly cron `/etc/cron.d/lms-backup` runs `/opt/captain-english/deploy/backup.sh` from the git checkout, log `/var/log/lms-backup.log`; contract file name `edtech-backup` | low; works as long as the checkout exists | when the checkout goes (row 9), install `deploy/*.sh` from the release tag (§4.1) at the same path; renaming the cron file is cosmetic | none | restore the old cron file |
-| 12 | Off-site copy: restic 0.16.4 installed, **not configured** (2026-11-26), no `OFFSITE_CMD` | **high**: every copy is on the same disk; losing the VPS loses all data | owner chooses the target and creates credentials and the password (off-server copy); `/etc/restic/restic.env` 0600, `restic init`, add `OFFSITE_CMD` to the cron file; run once by hand; then the restore drill (§9.4) | none | remove `OFFSITE_CMD` |
-| 13 | Time zone `Europe/Berlin` (runbook §3.3) vs `Africa/Cairo` for new servers | low: the nightly backup runs at 04:00 Cairo time in winter, 1 h off | **decided 2026-12-01: Captain keeps `Europe/Berlin`**; `Africa/Cairo` applies to new servers only. Not migrated | none | — |
-| 14 | Swap: none at discovery (SERVER_INSPECTION_CHECKLIST.md B2 note; **unverified** now) | medium: OOM kills under a spike | `fallocate -l 4G /swapfile`, `chmod 600`, `mkswap`, `swapon`, `/etc/fstab`, `vm.swappiness=10` | none | `swapoff`, remove the fstab line and file |
-| 15 | Docker / Compose version and install source: **unverified** (DEPLOY.md installed with `get.docker.com`) | high if Compose < 2.17: `deploy.sh` refuses at preflight (exit 4), nothing changed | read `docker compose version`; upgrade only in a planned window | an engine upgrade restarts all containers (~30 s) | the provider snapshot, or apt downgrade |
-| 16 | Unattended upgrades: active (2026-11-26); Docker blacklist and `Automatic-Reboot`: **unverified** | medium: an unplanned daemon restart = ~30 s outage | read `/etc/apt/apt.conf.d/50unattended-upgrades`; add the blacklist | none | revert the file |
-| 17 | Mode/owner of `.env` and `backend/.env.prod`: **unverified** (only `client-config.json` root:root 644 is recorded, 2026-11-27) | medium if world-readable: DB password and `SECRET_KEY` readable by `deploy` without sudo | `stat -c '%a %U:%G'`; `chown root:root`, `chmod 600` | none | `chmod` back |
-| 18 | `HEALTH_TOKEN` unset (deploy log 2026-11-27) | low: the control plane sees up/down but not the running version | generate it, add it to `.env.prod` and the control plane's secret store; takes effect when `django` is recreated (the next deploy) | none extra | remove the key |
-| 19 | `00-default-deny`: the live file exists (2026-11-26); the repo template `deploy/nginx/00-default-deny.conf` exists since G9 (2026-12-01). Live file vs template: **unverified** (live file not read) | low | read-only `diff` against the template when a root shell is next open; replace only if they differ and the owner agrees | — | — |
+| # | Captain on 2026-12-02 | Status against the contract and operator action |
+|---|---|---|
+| 1 | App directory `/opt/captain-english` | Naming difference retained. New servers use `/opt/edtech/<slug>`. Any later move must account for nginx paths, compose volumes, cron and deploy.conf. |
+| 2 | Tag compose and the three `ghcr.io/motazramadan8` images: `edtech-backend`, `edtech-frontend-captain-english`, `edtech-dashboard-captain-english`. Pulled by digest on the owner's Mac, saved and loaded; server IDs matched release.json. | **Resolved 2026-12-02.** No server registry credentials. Exit 0; API downtime ≈18 s, sites ≈5 s. pgdb/redis retained their start times. |
+| 3 | `edtech-ops` absent; owner used the root tmux shell | Automation access remains open; control plane and registry are future work. |
+| 4 | `/usr/local/lib/edtech/deploy.sh` from tag, root:root 755, SHA-256 `9e03f104…` | **Resolved 2026-12-02.** Installed independently of the automation user. |
+| 5 | `/etc/edtech/` root 700; `deploy.conf` root:root 600, `APP_DIR=/opt/captain-english`, `BACKUP_DIR=/root/backups`, `HEALTH_TIMEOUT=300` | **Resolved 2026-12-02.** |
+| 6 | `.deploy/current_version` contains `v1.0.0`; no `previous_version` | **State initialized 2026-12-02.** First-deploy manual rollback remains available (runbook §5). |
+| 7 | Compose .env contains CLIENT_SLUG, DB_NAME, DB_PASSWORD, DB_USER, PUBLIC_API_URL and REGISTRY_HOST. `REGISTRY_HOST=ghcr.io/motazramadan8`; PLATFORM_VERSION absent. | **Resolved 2026-12-02.** For hand-run Compose supply the version from .deploy/current_version (runbook §4). |
+| 8 | `CLIENT_SLUG=captain-english` in both env files | **Verified 2026-12-02.** |
+| 9 | Old checkout at `3e415c8`, with `M docker-compose.prod.yml`, `M deploy/backup.sh`, `?? .deploy/`. Old django, worker, frontend and dashboard images retain both `:latest` and `:rollback-3e415c8` tags (~2.3 GB). | Cleanup deferred. Checkout: keep until one release after the first image deploy (the earlier rule of this row). Anchors: **owner decision open**; proposed to keep them on the same terms, until the next successful image release has a verified previous image version for rollback. Preserve live config, state, media and the cron script when retiring source files. |
+| 10 | `/root/backups` in deploy.conf | Accepted Captain-specific path (C1); new servers use `/opt/edtech/<slug>/backups`. |
+| 11 | Tag's `/opt/captain-english/deploy/backup.sh` installed after checks and run once (exit 0). Existing `/etc/cron.d/lms-backup` still runs it at 03:00. | **Script resolved 2026-12-02.** Cron name still differs from `edtech-backup`; log remains `/var/log/lms-backup.log`. |
+| 12 | restic installed, off-site backups still unconfigured. Only the manual pre-switch DB dump was copied to the owner's Mac and hash-checked. | Open. Owner selects target and credentials; configure scheduled off-site copies and verify a restore (§9). |
+| 13 | `Europe/Berlin` | Accepted Captain exception. New servers use `Africa/Cairo`; cron follows local server time. |
+| 14 | 11 GiB RAM, no swap | Open. Memory spikes can trigger OOM; contract swap settings in §1. |
+| 15 | Ubuntu 24.04.4 LTS, Docker 29.6.1, Compose 5.3.0. Root filesystem 193 GB, ≈174 GB free after deployment. | **Version check resolved 2026-12-02.** Docker install source unverified. |
+| 16 | Unattended upgrades active at last check (2026-11-26) | Docker blacklist and automatic reboot settings remain unverified. Inspect the apt configuration. |
+| 17 | `backend/.env.prod` tightened from 644 to 600 after checks; quiet compose validation passed, no restart. | **Backend mode resolved 2026-12-02.** Ownership of both env files and Compose .env mode remain unverified. |
+| 18 | HEALTH_TOKEN last recorded unset on 2026-11-27; current setting unverified. SENTRY_DSN absent. | Public health exposes status only; local detailed health reported v1.0.0. Token needed for remote detailed monitoring (§10). |
+| 19 | Live `00-default-deny` differs from the template only in comments and two IPv6 listen lines; nginx has no IPv6 listener. | **Comparison resolved 2026-12-01.** Functionally equivalent; nginx untouched on 2026-12-02. |
+| 20 | HSTS missing on nginx student/dashboard hosts (C12). Backend SECURE_HSTS_SECONDS key present; value unread. | Open. API check emitted W004. See §5.3 and C12 for the separate site-host rollout. |
 
 Already matching the contract, each with its source. Deploy-log entries are rows of the runbook's deploy log;
-the times in brackets come from the backup folder names (server time, +01:00). None was re-checked for this
-document.
+the times in brackets come from the backup folder names (server time, +01:00). The dated sources below identify the last recorded checks.
 
 | Item | Source |
 | --- | --- |
-| root SSH login off, `PasswordAuthentication no` in `00-hardening.conf` | deploy log 2026-11-26 `f420211` "Server hardening", item (1) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389`; ≈18:35 UTC); runbook §3.3 (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:126`) |
-| `deploy` with key + password SSH (`Match User deploy` at the end of `sshd_config`); its sudo requires its password | deploy log 2026-11-26 `f420211` (no code change), item (4) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:390`; ≈19:23 UTC); runbook §3.3 (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:128-130`) |
-| `ufw limit OpenSSH` | deploy log 2026-11-26 `f420211` (no code change), item (4) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:390`) |
-| ufw allows Nginx Full (80, 443) and nothing else | handbook §7, checked 2026-11-26 ≈18:09 UTC (`docs/PLATFORM_HANDBOOK.md:436`); not in the deploy log |
-| fail2ban `sshd` jail, `mode = aggressive`, `bantime.increment` | installed: deploy log 2026-11-26 `f420211` "Server hardening", item (2) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389`); mode and increment: deploy log 2026-11-26 `f420211` (no code change), item (4) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:390`) |
-| nginx catch-all 444 / `ssl_reject_handshake` | deploy log 2026-11-26 `7f52ca2` (no code change), item (1) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:388`) |
-| certbot timer enabled | handbook §7, checked 2026-11-26 ≈18:09 UTC (`docs/PLATFORM_HANDBOOK.md:434`); not in the deploy log |
-| rate-limit zone `lms_api_v2` | deploy log 2026-11-27 `3e415c8`, item (5) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:393`) |
-| nightly backups at 03:00, verified dump | deploy log 2026-11-26 `f420211` "Server hardening", item (6) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389`); runbook §3.3 (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:134`) |
-| retention 7 nightly / 3 predeploy | **unverified**: stated in runbook §3.3 (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:134-136`) and the default of `deploy/backup.sh`; no deploy-log entry records it |
-| compose log caps (json-file 10 MB × 5) | deploy log 2026-11-26 `f420211` "Server hardening", item (5) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389`) |
-| `client-config.json` root:root 644 | deploy log 2026-11-27 `77b30ee`, item (2) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:391`) |
-| containers bound to 127.0.0.1 only | **unverified**: true for the compose file at `3e415c8`; the listening sockets were not recorded |
-
-**Suggested order** (each step its own owner-approved window, none done here): read-only inspection of rows
-8, 14–17 (SERVER_INSPECTION_CHECKLIST.md Part B) → off-site backup (12) → swap (14) → cut
-`v1.0.0` → `edtech-ops-setup.sh` with `--app-dir /opt/captain-english` (3–5) → first image deploy (2, 6–8) →
-later, optionally, the path and checkout clean-up (1, 9–11).
+| root SSH login off, `PasswordAuthentication no` in `00-hardening.conf` | deploy log 2026-11-26 `f420211` "Server hardening", item (1) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:302`; ≈18:35 UTC); runbook §3.3 (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:124`) |
+| `deploy` with key + password SSH (`Match User deploy` at the end of `sshd_config`); its sudo requires its password | deploy log 2026-11-26 `f420211` (no code change), item (4) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:303`; ≈19:23 UTC); runbook §3.3 (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:126-128`) |
+| `ufw limit OpenSSH` | deploy log 2026-11-26 `f420211` (no code change), item (4) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:303`) |
+| ufw allows Nginx Full (80, 443) and nothing else | handbook §7, checked 2026-11-26 ≈18:09 UTC (`docs/PLATFORM_HANDBOOK.md:421`); not in the deploy log |
+| fail2ban `sshd` jail, `mode = aggressive`, `bantime.increment` | installed: deploy log 2026-11-26 `f420211` "Server hardening", item (2) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:302`); mode and increment: deploy log 2026-11-26 `f420211` (no code change), item (4) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:303`) |
+| nginx catch-all 444 / `ssl_reject_handshake` | deploy log 2026-11-26 `7f52ca2` (no code change), item (1) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:301`) |
+| certbot timer enabled | handbook §7, checked 2026-11-26 ≈18:09 UTC (`docs/PLATFORM_HANDBOOK.md:419`); not in the deploy log |
+| rate-limit zone `lms_api_v2` | deploy log 2026-11-27 `3e415c8`, item (5) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:306`) |
+| nightly backups at 03:00, verified dump | deploy log 2026-11-26 `f420211` "Server hardening", item (6) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:302`); runbook §3.3 (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:132`) |
+| retention applied: 7 nightly / 3 predeploy; manual `imagedeploy-20261202-071818` is never pruned by backup.sh | deploy log 2026-12-02, item (6), and server inventory |
+| compose log caps (json-file 10 MB × 5) | deploy log 2026-11-26 `f420211` "Server hardening", item (5) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:302`) |
+| `client-config.json` root:root 644 | deploy log 2026-11-27 `77b30ee`, item (2) (`docs/TESTING_AND_DEPLOYMENT_GUIDE.md:304`) |
+| App ports 8000/8080/8081 bound to 127.0.0.1; only sshd and nginx on 0.0.0.0 | server socket check, 2026-12-01/02 |
 
 ## 12. Conflicts and gaps found while writing this contract
 
-Reported, not resolved. Each needs an owner decision or a follow-up task.
+The decision column records closures, accepted exceptions and outstanding work.
 
 | # | Conflict / gap | Where | What this contract does | Decision needed |
 | --- | --- | --- | --- | --- |
@@ -536,9 +527,9 @@ Reported, not resolved. Each needs an owner decision or a follow-up task.
 | C4 | Image pruning ("keep current and previous") is not implemented anywhere, and `edtech-ops` can run nothing but `deploy.sh` | `deploy.sh`, EDTECH_OPS.md | rule stated (§6) | **closed 2026-12-01 (G8):** `deploy.sh` step `prune`, last and never fatal; tested in the throwaway-server suite |
 | C5 | `deploy.sh` does not install or update `docker-compose.prod.yml`, `deploy/*.sh` or itself; the server has no checkout in the image model | DEPLOY_SCRIPT.md, RELEASES.md (compose change = major) | files come from the release tag, installed by bootstrap or by a human (§4.1) | **deferred 2026-12-01 to the control plane design** |
 | C6 | `deploy.sh` preflight does not check the Compose version (≥ 2.17 for `--wait-timeout`) or that `PLATFORM_VERSION` is absent from `.env` | `deploy.sh` `step_preflight` | the bootstrap checks both (§1, §5.2) | **closed 2026-12-01 (G8):** `deploy.sh` preflight checks both (exit 4); tested in the throwaway-server suite |
-| C7 | The runbook still describes `/opt/captain-english`, `/root/backups` and build-on-server as the procedure; the handbook §3 sends new servers to `DEPLOY.md` | TESTING_AND_DEPLOYMENT_GUIDE.md §3–§5, PLATFORM_HANDBOOK.md §3 | `DEPLOY.md` now points here; the handbook got a one-line pointer; the runbook's Captain-specific text is left as the record of Captain | **decided 2026-12-01: after Captain's first image deploy** |
-| C8 | The nginx catch-all exists on Captain but not in the repo | `deploy/nginx/` | content given in §8.2 | **closed 2026-12-01 (G9):** template `deploy/nginx/00-default-deny.conf`, bootstrap steps in §8.2, `nginx -t` + behaviour check in CI. Captain's live file vs template: unverified (§11 row 19) |
+| C7 | Runbook transition after Captain’s first image deploy | TESTING_AND_DEPLOYMENT_GUIDE.md §§4–5, PLATFORM_HANDBOOK.md §§4–5 | Tagged image procedure is current; the prior procedure is archived. | **closed 2026-12-02 by this change (runbook rewritten for image-based deploys)** |
+| C8 | The nginx catch-all exists on Captain but not in the repo | `deploy/nginx/` | content given in §8.2 | **closed 2026-12-01 (G9):** template `deploy/nginx/00-default-deny.conf`, bootstrap steps in §8.2, `nginx -t` + behaviour check in CI. Captain comparison verified 2026-12-01 (§11 row 19) |
 | C9 | `edtech-ops-setup.sh` writes `HEALTH_TIMEOUT=300` and cannot set another value | `edtech-ops-setup.sh` | 300 s is the contract value | none unless a server needs more |
 | C10 | Bootstrap: the control plane design bootstraps with the provider's root password, entered once in its UI, never logged, rotated afterwards. The manual way (SERVER_INSPECTION_CHECKLIST.md Part A + the owner's tmux root shell) turns root SSH off **before** anyone else gets access, and no automation ever sees a password | §2.1, SERVER_INSPECTION_CHECKLIST.md Part A, the control plane design | §2.1 defines the end state both ways must reach; the manual way is "today", the automated one "not built yet" | in the control plane design: who rotates the root password and when, and how root password login is turned off at the end of the automated bootstrap |
-| C11 | Sources conflict: handbook §7 (checked 2026-11-26 ≈18:09 UTC) says root can log in with a password (`permitrootlogin yes`, `passwordauthentication yes`), fail2ban is inactive and there is no nightly backup cron. The deploy log says all three were changed later that day | `docs/PLATFORM_HANDBOOK.md:440-441` and `:426` vs `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:389-390` | **handbook §7 is stale since the deploy-log entry 2026-11-26 `f420211` "Server hardening"** (backup `hardening-20261126-193509`, ≈18:35 UTC, after the §7 check). This contract follows the deploy log; neither was re-checked on the server | resolved 2026-12-01 (G7): handbook §7 updated to the deploy log |
+| C11 | Sources conflict: handbook §7 (checked 2026-11-26 ≈18:09 UTC) says root can log in with a password (`permitrootlogin yes`, `passwordauthentication yes`), fail2ban is inactive and there is no nightly backup cron. The deploy log says all three were changed later that day | `docs/PLATFORM_HANDBOOK.md:425-426` and `:411` vs `docs/TESTING_AND_DEPLOYMENT_GUIDE.md:302-303` | **handbook §7 is stale since the deploy-log entry 2026-11-26 `f420211` "Server hardening"** (backup `hardening-20261126-193509`, ≈18:35 UTC, after the §7 check). This contract follows the deploy log; neither was re-checked on the server | resolved 2026-12-01 (G7): handbook §7 updated to the deploy log |
 | C12 | HSTS covers the API host only: the student site and dashboard hosts (nginx, `deploy/nginx/frontend.conf`, `dashboard.conf`) send no `Strict-Transport-Security` header | `deploy/nginx/` | §5.3 rolls out HSTS for the API through `SECURE_HSTS_SECONDS`; the site hosts are not covered | open: an nginx `add_header Strict-Transport-Security` with the same two-step rollout, if wanted |
