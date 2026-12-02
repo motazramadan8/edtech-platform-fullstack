@@ -367,7 +367,7 @@ certbot --nginx -d <domain> -d www.<domain> -d dashboard.<domain> -d api.<domain
 **الـ rollback:** في نشر بعد أول إصدار، لو التبديل فشل والسكربت رجّع الصورة السابقة واتأكد إنها سليمة، بيخرج بـ20. كود 21 معناه مفيش نسخة سابقة أو محاولة الرجوع فشلت.
 أول نشر لكابتن ملوش إصدار صور سابق. الـ runbook §5 فيه خطوات استخدام علامات `:rollback-3e415c8` وملف Compose القديم وملف `.env` من النسخة اليدوية، ونقل `.deploy` على جنب ثم `up -d --no-build`.
 
-- لو الـ backup قديم وفيه `db.sql.gz` (plain SQL)، بيترجع بطريقة تانية: `gunzip -c db.sql.gz | psql` بعد dropdb/createdb، مش بـ `deploy/restore.sh` (اللي بياخد `db.dump` بس). الـ backup ده في سجل النشر، صف 2026-11-20 `51329e9`.
+- النسخ القديمة بصيغة db.sql.gz (قبل 2026-11-26) اتمسحت كلها. كل النسخ الحالية db.dump، واسترجاعها بـ deploy/restore.sh بموافقة المالك الصريحة بس (§5).
 - الـ media عمرها ما بتتمسح في الـ deploy. `deploy/restore.sh` موجود لو الملفات باظت (الـ runbook، «Historical rollback»).
 - ⚠️ أي داتا اتكتبت بعد الـ deploy (طلبات، دفع، تقدم طلاب) **بتضيع** لو المالك وافق بشكل منفصل على استرجاع الـ DB من الـ dump.
 

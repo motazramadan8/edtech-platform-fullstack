@@ -258,18 +258,24 @@ PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose
 
 On a later deploy, a failed switch or verification triggers automatic rollback. Exit 20 means the previous image version is healthy. Exit 21 means there was no previous version or rollback failed: inspect containers, logs and health before intervening. The first Captain switch succeeded, but had no previous image release. Its manual recovery point is the **imagedeploy** backup below, separate from the script's predeploy backup in LATEST.
 
-In the owner's root shell, verify the commit and anchor IDs against the manual backup. For the first switch only, restore the old Compose file, `backup.sh` and env and bring up the saved local images. Paste the block into the interactive root shell as is: it has no `set -e`, so a failing command does not close the tmux session; read each command's output before going on. Fill in the two placeholders first (`B` = the manual imagedeploy backup of this deploy, on Captain's first switch `imagedeploy-20261202-071818`; `STAMP` = the time of the failure; both `YYYYMMDD-HHMMSS`):
+In the owner's root shell, verify the commit and anchor IDs against the manual backup. For the first switch only, restore the old Compose file, `backup.sh` and env and bring up the saved local images. Paste the block into the interactive root shell as is: it has no `set -e`, so a failing command does not close the tmux session; read each command's output before going on. Everything after the two assignments runs in a subshell that first checks that `B` is an existing folder with `.env` and `STAMP` is `YYYYMMDD-HHMMSS`; if not, it prints `STOP` and runs nothing else (the `exit 1` ends only the subshell). Fill in the two placeholders first (`B` = the manual imagedeploy backup of this deploy, on Captain's first switch `imagedeploy-20261202-071818`; `STAMP` = the time of the failure; both `YYYYMMDD-HHMMSS`):
 
 ```bash
-B=/root/backups/imagedeploy-<YYYYMMDD-HHMMSS>
-STAMP=<YYYYMMDD-HHMMSS>
-cd /opt/captain-english
-git checkout 3e415c8 -- docker-compose.prod.yml deploy/backup.sh
-cp -a "$B/.env" .env
-if test -d .deploy; then mv .deploy ".deploy.failed-$STAMP"; fi
-for s in django worker frontend dashboard; do docker image inspect captain-english-$s:latest >/dev/null 2>&1 || docker tag captain-english-$s:rollback-3e415c8 captain-english-$s:latest; done
-docker compose -f docker-compose.prod.yml up -d --no-build
-docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show
+B='/root/backups/imagedeploy-<YYYYMMDD-HHMMSS>'
+STAMP='<YYYYMMDD-HHMMSS>'
+(
+  if ! test -d "$B" || ! test -f "$B/.env" || ! printf '%s\n' "$STAMP" | grep -Eq '^[0-9]{8}-[0-9]{6}$'; then
+    echo "STOP: fill in B (an existing imagedeploy folder with .env) and STAMP (YYYYMMDD-HHMMSS); nothing was changed." >&2
+    exit 1
+  fi
+  cd /opt/captain-english
+  git checkout 3e415c8 -- docker-compose.prod.yml deploy/backup.sh
+  cp -a "$B/.env" .env
+  if test -d .deploy; then mv .deploy ".deploy.failed-$STAMP"; fi
+  for s in django worker frontend dashboard; do docker image inspect captain-english-$s:latest >/dev/null 2>&1 || docker tag captain-english-$s:rollback-3e415c8 captain-english-$s:latest; done
+  docker compose -f docker-compose.prod.yml up -d --no-build
+  docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show
+)
 ```
 
 `deploy/backup.sh` from the tag is only installed after a healthy deploy (§4), so on a failed deploy it was never replaced and the checkout changes nothing; it is kept so the block is correct in every case.

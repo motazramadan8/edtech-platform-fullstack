@@ -211,8 +211,8 @@ cd $APP_DIR && PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f
 
 **٢. الريبو**
 
-- الكود المشترك، فولدر كل مدرس، اسم الفولدر ومثال كابتن ← `docs/PLATFORM_HANDBOOK.md:150-165`، `docs/SERVER_CONTRACT.md:21-23`. التطبيقات وأدوارها ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §1، `docs/RELEASES.md:25-38`، `frontend/package.json:33`، `dashboard/package.json:36`.
-- منع اسم العميل في الكود المشترك، مكان الهوية، والمفتاح الافتراضي للخاصية الجديدة ← `docs/PLATFORM_HANDBOOK.md:242-254`، `docs/FEATURE_FLAGS.md:26-27`.
+- الكود المشترك، فولدر كل مدرس، اسم الفولدر ومثال كابتن ← `docs/PLATFORM_HANDBOOK.md` §2.1، `docs/SERVER_CONTRACT.md:21-23`. التطبيقات وأدوارها ← `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §1، `docs/RELEASES.md:25-38`، `frontend/package.json:33`، `dashboard/package.json:36`.
+- منع اسم العميل في الكود المشترك، مكان الهوية، والمفتاح الافتراضي للخاصية الجديدة ← `docs/PLATFORM_HANDBOOK.md` §2.5، `docs/FEATURE_FLAGS.md:26-27`.
 
 **٣. من الكود للسيرفر**
 
@@ -259,7 +259,7 @@ cd $APP_DIR && PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f
 
 **١٠. إضافة مدرس**
 
-- القالب والهوية واختبارات الواجهتين والدمج ← `docs/PLATFORM_HANDBOOK.md:258-292`. مواصفات الشقة والأسماء ← `docs/VPS_SPEC.md:3-17`، `docs/SERVER_CONTRACT.md:126-130`.
+- القالب والهوية واختبارات الواجهتين والدمج ← `docs/PLATFORM_HANDBOOK.md` §3 (أ). مواصفات الشقة والأسماء ← `docs/VPS_SPEC.md:3-17`، `docs/SERVER_CONTRACT.md:126-130`.
 - التجهيز اليدوي والملفات من علامة الإصدار ← `docs/SERVER_CONTRACT.md:88-100`، `docs/SERVER_CONTRACT.md:178-186`. الإعدادات ← `docs/SERVER_CONTRACT.md:188-240`، `docs/FEATURE_FLAGS.md:29-36`. بناء صور مدرس لإصدار موجود ← `docs/RELEASES.md:42-46`، `.github/workflows/build-client.yml:29-82`.
 - النقل بالإيد والتجربة وانتقال كابتن ← `docs/IMAGE_ACCESS.md:39-61`، [صف ٢ ديسمبر في سجل النشر](TESTING_AND_DEPLOYMENT_GUIDE.md#deploy-log). التحقق قبل استقبال الطلبة ← `docs/SERVER_CONTRACT.md:424-445`، دليل النشر §٤.
 - دور المكتب المستقبلي في التجهيز والإعداد والتوزيع والنشر والمتابعة ← `docs/SERVER_CONTRACT.md:88-101`، `docs/FEATURE_FLAGS.md:3-5`، `docs/IMAGE_ACCESS.md:20-37`، `docs/SERVER_CONTRACT.md:291-302`، `docs/SERVER_CONTRACT.md:447-464`.
