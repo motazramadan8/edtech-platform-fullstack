@@ -21,7 +21,12 @@
 #         14 migrate failed (nothing switched)
 #         20 failed after the switch, rolled back to the previous version, which is healthy
 #         21 failed after the switch and the rollback failed or there is no previous version: a human decides
+#         (130 interrupted by SIGINT/SIGTERM, or by SIGHUP before the switch: see "Interruptions" below)
 # Never restores a database automatically. Safe to re-run: a version already running and healthy is a no-op.
+# Interruptions: from the switch until the verification or the rollback has finished, a lost session (SIGHUP,
+# SIGPIPE, closed stdout) does not stop the script: it finishes and logs to $APP_DIR/.deploy/deploy-log.jsonl.
+# While that section runs, .deploy/in_progress records it; if the script is killed anyway (SIGKILL, SIGTERM, power
+# loss), the next run finds the marker and first verifies that switch or rolls it back, never switching on top of it.
 # After a healthy deploy, the last step removes old image tags of this server's three repositories (backend, this
 # client's frontend and dashboard), keeping the current and the previous version; never other images (postgres,
 # redis). A prune failure is a warning in the JSON output and never changes the exit code or rolls back.
@@ -57,9 +62,10 @@ json_str() {  # JSON string of $1 (control characters dropped, token redacted, l
   printf '"%s"' "$s"
 }
 LOG_FILE=""
-emit() {  # emit <json line>
-  printf '%s\n' "$1"
+SESSION_LOST=0
+emit() {  # emit <json line> : the log file first, then stdout (skipped once the session is gone)
   if [ -n "$LOG_FILE" ]; then printf '%s\n' "$1" >> "$LOG_FILE" 2>/dev/null || true; fi
+  if [ "$SESSION_LOST" -eq 0 ]; then printf '%s\n' "$1" 2>/dev/null || SESSION_LOST=1; fi
 }
 step_line() {  # step_line <step> <status> <start_iso> <end_iso> <duration_ms> <exit_code> <output>
   emit "{\"step\":\"$1\",\"status\":\"$2\",\"start\":\"$3\",\"end\":\"$4\",\"duration_ms\":$5,\"exit_code\":$6,\"output\":$(json_str "$7")}"
@@ -105,6 +111,10 @@ on_exit() {
 }
 trap on_exit EXIT
 trap 'exit 130' INT TERM HUP
+# From the switch until the verification or rollback has finished: a lost session must not stop the script.
+# SIGHUP is ignored (inherited by docker compose, which a terminal hangup would also signal); SIGPIPE gets a
+# handler, not SIG_IGN, so children keep the default; stdout writes then fail and emit() keeps only the log file.
+enter_critical() { trap '' HUP; trap 'SESSION_LOST=1' PIPE; }
 
 # ── configuration (root-owned file + the app's .env, parsed, never sourced) ─────────────────────────────────
 conf_get() {  # conf_get <file> <key> : last KEY=value line, surrounding quotes removed
@@ -345,6 +355,14 @@ step_prune() {
   return $failed
 }
 
+# .deploy/in_progress: an unfinished switch (target, previous, backup, phase = switch | rollback), written before
+# each `up -d` and removed once the verification or rollback has a result. Only an interrupted run leaves it.
+mark() {  # mark <target> <previous> <backup> <phase>
+  printf 'target=%s\nprevious=%s\nbackup=%s\nphase=%s\nat=%s\n' "$1" "$2" "$3" "$4" "$(now_iso)" > "$STATE_DIR/in_progress.tmp" \
+    && mv "$STATE_DIR/in_progress.tmp" "$STATE_DIR/in_progress"
+}
+unmark() { rm -f "$STATE_DIR/in_progress"; }
+
 record_state() {
   mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
   if [ -n "$CURRENT" ] && [ "$CURRENT" != "$TARGET" ]; then printf '%s\n' "$CURRENT" > "$STATE_DIR/previous_version"; fi
@@ -364,9 +382,53 @@ if [ -d "$STATE_DIR" ]; then
     finish busy 3 "another deploy is running"
   fi
 fi
+# An unfinished switch left by an interrupted run: verify it or roll it back before anything else.
+R_TARGET=""; R_PREVIOUS=""; R_BACKUP=""; R_PHASE=""
+if [ -f "$STATE_DIR/in_progress" ]; then
+  R_TARGET=$(conf_get "$STATE_DIR/in_progress" target); R_PREVIOUS=$(conf_get "$STATE_DIR/in_progress" previous)
+  R_BACKUP=$(conf_get "$STATE_DIR/in_progress" backup); R_PHASE=$(conf_get "$STATE_DIR/in_progress" phase)
+  if ! [[ $R_TARGET =~ $VERSION_RE && ( -z $R_PREVIOUS || $R_PREVIOUS =~ $VERSION_RE ) && ( -z $R_BACKUP || $R_BACKUP =~ ^/[A-Za-z0-9._/-]+$ ) && $R_PHASE =~ ^(switch|rollback)$ ]]; then
+    step_line recover failed "$(now_iso)" "$(now_iso)" 0 4 "$STATE_DIR/in_progress is corrupt: a human decides"
+    finish aborted 4 "state file in_progress is corrupt: a human decides"
+  fi
+fi
+if [ -n "$R_TARGET" ] && [ $DRY_RUN -eq 0 ]; then
+  enter_critical
+  step_line recover ok "$(now_iso)" "$(now_iso)" 0 0 "unfinished deploy of $R_TARGET found (phase $R_PHASE, previous ${R_PREVIOUS:-none}): finishing it before $TARGET"
+  PREVIOUS=$R_PREVIOUS; BACKUP_PATH=$R_BACKUP
+  if [ "$R_PHASE" = switch ]; then
+    VERIFY_VERSION=$R_TARGET
+    if run_step recover_verify step_verify; then
+      CURRENT=$(read_state current_version); TARGET_SAVED=$TARGET; TARGET=$R_TARGET; record_state; TARGET=$TARGET_SAVED
+      printf '{"at":"%s","from":"%s","to":"%s","result":"deployed","recovered":true,"backup":"%s"}\n' "$(now_iso)" "${R_PREVIOUS:-none}" "$R_TARGET" "$R_BACKUP" >> "$STATE_DIR/history.jsonl"
+      unmark
+    elif [ -z "$R_PREVIOUS" ] || [ "$R_PREVIOUS" = "$R_TARGET" ]; then
+      printf '{"at":"%s","from":"none","to":"%s","result":"failed_no_rollback","recovered":true,"backup":"%s"}\n' "$(now_iso)" "$R_TARGET" "$R_BACKUP" >> "$STATE_DIR/history.jsonl"
+      unmark
+      finish rollback_failed 21 "unfinished deploy of $R_TARGET is not healthy and there is no previous version: a human decides (database backup: $R_BACKUP)"
+    else
+      R_PHASE=rollback
+    fi
+  fi
+  if [ "$R_PHASE" = rollback ]; then
+    mark "$R_TARGET" "$R_PREVIOUS" "$R_BACKUP" rollback
+    SWITCH_VERSION=$R_PREVIOUS; VERIFY_VERSION=$R_PREVIOUS
+    if run_step rollback step_switch && run_step rollback_verify step_verify; then
+      printf '{"at":"%s","from":"%s","to":"%s","result":"rolled_back","recovered":true,"backup":"%s"}\n' "$(now_iso)" "$R_PREVIOUS" "$R_TARGET" "$R_BACKUP" >> "$STATE_DIR/history.jsonl"
+      unmark
+      [ "$TARGET" = "$R_TARGET" ] && finish rolled_back 20 "$R_TARGET was interrupted after the switch and is not healthy; rolled back to $R_PREVIOUS, healthy. Database not restored (backup: $R_BACKUP)"
+    else
+      printf '{"at":"%s","from":"%s","to":"%s","result":"rollback_failed","recovered":true,"backup":"%s"}\n' "$(now_iso)" "$R_PREVIOUS" "$R_TARGET" "$R_BACKUP" >> "$STATE_DIR/history.jsonl"
+      unmark
+      finish rollback_failed 21 "rollback of the unfinished deploy of $R_TARGET to $R_PREVIOUS failed: a human decides. Database not restored (backup: $R_BACKUP)"
+    fi
+  fi
+  CURRENT=$(read_state current_version)   # resolved: continue with the requested version
+fi
 PREVIOUS=$CURRENT
 
 if [ $DRY_RUN -eq 1 ]; then
+  [ -n "$R_TARGET" ] && planned recover "unfinished deploy of $R_TARGET (phase $R_PHASE): a real run first verifies it, or rolls back to ${R_PREVIOUS:-<no previous version: human decides>}, before anything else"
   if images_present; then planned images "all 3 images present locally: no registry login, no pull"
   else planned images "missing locally: would read the registry token from stdin, login to $LOGIN_HOST, pull, logout"; fi
   [ "$CURRENT" = "$TARGET" ] && planned unchanged "$TARGET is the recorded version: re-run checks health; a healthy stack is left as is"
@@ -402,8 +464,11 @@ run_step migration_gate step_migration_gate; rc=$?
 run_step migrate step_migrate || finish aborted 14 "$STEP_OUT (nothing switched; database backup: $BACKUP_PATH)"
 
 SWITCH_VERSION=$TARGET; VERIFY_VERSION=$TARGET
+enter_critical
+mark "$TARGET" "$PREVIOUS" "$BACKUP_PATH" switch || finish aborted 4 "cannot write $STATE_DIR/in_progress (nothing switched)"
 if run_step switch step_switch && run_step verify step_verify; then
   record_state
+  unmark
   printf '{"at":"%s","from":"%s","to":"%s","result":"deployed","backup":"%s"}\n' "$(now_iso)" "${PREVIOUS:-none}" "$TARGET" "$BACKUP_PATH" >> "$STATE_DIR/history.jsonl"
   # Image prune: last, and never fatal. Its own step line says "warning" when it fails; the exit code stays 0.
   prune_start=$(now_iso); prune_ms=$(now_ms)
@@ -416,12 +481,16 @@ fi
 # Failed after the switch: back to the previous version. Never an automatic database restore.
 if [ -z "$PREVIOUS" ] || [ "$PREVIOUS" = "$TARGET" ]; then
   printf '{"at":"%s","from":"none","to":"%s","result":"failed_no_rollback","backup":"%s"}\n' "$(now_iso)" "$TARGET" "$BACKUP_PATH" >> "$STATE_DIR/history.jsonl"
+  unmark
   finish rollback_failed 21 "no previous version to roll back to: a human decides (database backup: $BACKUP_PATH)"
 fi
 SWITCH_VERSION=$PREVIOUS; VERIFY_VERSION=$PREVIOUS
+mark "$TARGET" "$PREVIOUS" "$BACKUP_PATH" rollback
 if run_step rollback step_switch && run_step rollback_verify step_verify; then
   printf '{"at":"%s","from":"%s","to":"%s","result":"rolled_back","backup":"%s"}\n' "$(now_iso)" "$PREVIOUS" "$TARGET" "$BACKUP_PATH" >> "$STATE_DIR/history.jsonl"
+  unmark
   finish rolled_back 20 "$TARGET failed after the switch; rolled back to $PREVIOUS, healthy. Database not restored (backup: $BACKUP_PATH)"
 fi
 printf '{"at":"%s","from":"%s","to":"%s","result":"rollback_failed","backup":"%s"}\n' "$(now_iso)" "$PREVIOUS" "$TARGET" "$BACKUP_PATH" >> "$STATE_DIR/history.jsonl"
+unmark
 finish rollback_failed 21 "rollback to $PREVIOUS failed: a human decides. Database not restored (backup: $BACKUP_PATH)"

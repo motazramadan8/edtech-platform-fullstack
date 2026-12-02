@@ -146,7 +146,7 @@ Target layout for a new server. Owner `root:root` unless stated.
     │   └── staticfiles/                      1000:1000   collectstatic output (written by the web entrypoint)
     ├── deploy/                               root 0755   backup.sh, offsite-restic.sh, restore.sh (0755), from the release tag
     ├── backups/                              root 0700   BACKUP_DIR: nightly-*/, predeploy-*/, LATEST (files 0600)
-    └── .deploy/                              root 0700   deploy.sh state (DEPLOY_SCRIPT.md "Files on the server")
+    └── .deploy/                              root 0700   deploy.sh state, incl. in_progress while a switch is unfinished (DEPLOY_SCRIPT.md "Files on the server")
 
 /usr/local/lib/edtech/                        root 0755
 ├── deploy.sh                                 root 0755   sudoers pins its sha256
@@ -311,6 +311,7 @@ runs (`deploy.sh` also refuses with exit 3).
 | failure before the switch (exit 2–14) | nothing switched; the previous release keeps serving. After 14 some compatible migrations may be applied, which the previous release tolerates (MIGRATION_POLICY.md) | control plane reports; nobody needs to roll back |
 | failure after the switch, previous version recorded | **automatic image rollback** to `.deploy/previous_version`, verified healthy: exit 20 | control plane reports; humans investigate |
 | failure after the switch, **no previous version** (the first image-based deploy of a server) or the rollback itself failed | exit 21, running state unknown | **a human, manually**: in the root shell, check container state and logs with `docker ps` and `docker logs`; for a first deploy on a server that ran build-on-server before, follow runbook §5 (saved image tags, previous compose and env, `up -d --no-build`). Those are Captain-only commands: on another server `B`, the old commit and the anchor tags come from that server's own pre-deploy record. A server that had no pre-image stack has no first-deploy rollback: stop, keep the data volumes untouched and ask the owner; no database restore without the owner's approval. The runbook block runs its commands in a subshell that first checks the backup folder and the timestamp, and runs nothing if they are not filled in |
+| the deploy is interrupted after the switch (lost SSH session, signal, power loss) | a lost session does not stop `deploy.sh`: it finishes and writes the result to `.deploy/deploy-log.jsonl`. If it is killed anyway, `.deploy/in_progress` stays and the next run first verifies that switch or rolls it back (DEPLOY_SCRIPT.md "Interruptions"); same exit codes | control plane: read `deploy-log.jsonl` / `current_version` after a lost session; re-run (exit 3 while the first run is still finishing) |
 | data is wrong, or an `incompatible` migration ran | the database is **never** restored automatically | **only with the owner's explicit approval** for that specific restore: verified dump in `$BACKUP_DIR/LATEST`, runbook §5 "Database recovery", `deploy/restore.sh` |
 
 An `incompatible` migration is never deployed by the control plane: the gate aborts it (exit 13) and a human

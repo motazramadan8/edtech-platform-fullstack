@@ -48,11 +48,13 @@ removed. The last line is always the result:
 | 6 | `check_deploy` | one-off container of the NEW backend image: `manage.py check --deploy --fail-level ERROR` | exit 12 |
 | 7 | `migration_gate` | one-off NEW image: `manage.py release_gate`, expand/contract policy on the pending migrations (docs/MIGRATION_POLICY.md). Blocked → **abort before the switch** | exit 13 |
 | 8 | `migrate` | one-off NEW image: `manage.py migrate --noinput` (the previous release keeps serving: the migrations are compatible with it) | exit 14 |
-| 9 | `switch` | `docker compose up -d` with `PLATFORM_VERSION=<target>` (pgdb/redis not recreated) | rollback |
+| 9 | `switch` | writes `.deploy/in_progress` (see "Interruptions"), then `docker compose up -d` with `PLATFORM_VERSION=<target>` (pgdb/redis not recreated) | rollback |
 | 10 | `verify` | every container running and healthy on the target images, and the detailed `/api/health/` (from inside the container) says `"status": "ok"` and `"version": "<target>"`, within `HEALTH_TIMEOUT` | rollback |
-| 11 | state | `.deploy/current_version` = target, `.deploy/previous_version` = the one before, a line in `.deploy/history.jsonl` | |
+| 11 | state | `.deploy/current_version` = target, `.deploy/previous_version` = the one before, a line in `.deploy/history.jsonl`; `.deploy/in_progress` removed | |
 | 12 | `prune` | **last, only after a healthy deploy**: for the 3 repositories (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` under `REGISTRY_HOST`), every tag other than `current_version` and `previous_version` is removed with `docker image rm <repo>:<tag>`. No global `docker image prune`: other images (postgres, redis, …) are never listed, so never touched | **never fatal**: status `warning`, exit code stays 0, no rollback; the result says `warning: image prune failed, see step prune` |
 | R | `rollback`, `rollback_verify` | `up -d` with the previous version, then the same verification for it. **Never a database restore.** | exit 20 if healthy, else 21 |
+
+| — | `recover`, `recover_verify`, `rollback`, `rollback_verify` | only when `.deploy/in_progress` exists (an earlier run was interrupted after its switch): see "Interruptions" | 20 / 21, or continue |
 
 A re-run of the version already running is safe: if it is healthy, the result is `unchanged` (exit 0, no backup,
 no token read). If it is not healthy, the deploy runs again and rolls back to the version before on failure.
@@ -75,9 +77,37 @@ would be needed. It creates no directory, backup, log line, container or pull.
 | 14 | `migrate` failed | unchanged images; some compatible migrations may be applied |
 | 20 | failed after the switch; rolled back to the previous version, which is healthy | previous |
 | 21 | failed after the switch; rollback failed or there was no previous version: **a human decides** | unknown, check |
+| 130 | interrupted by SIGINT/SIGTERM (or SIGHUP before the switch). If it happened after the switch, `.deploy/in_progress` is left and the next run finishes it first | unchanged before the switch; after it, see "Interruptions" |
 
 The database is never restored automatically. After 14, 20 or 21 the latest pre-deploy backup is in
 `$BACKUP_DIR/LATEST`; restoring it is the owner's decision (runbook §5).
+
+## Interruptions
+
+The SSH session that runs `deploy.sh` can drop at any time. Before the switch that is harmless: the script stops
+at the next step boundary (a closed stdout ends it with SIGPIPE, a terminal hangup with exit 130), nothing is
+switched, and each step line is already in `deploy-log.jsonl` (the file is written before stdout).
+
+From the switch until the verification or the rollback has a result, the script must not stop half-way:
+
+- **A lost session does not stop it.** SIGHUP is ignored (also by the `docker compose` it runs) and SIGPIPE is
+  caught: when stdout is gone, the script keeps going and writes its step and result lines to
+  `.deploy/deploy-log.jsonl` only. The caller reads the outcome there, or from `current_version` and
+  `history.jsonl`.
+- **A marker records the unfinished switch.** Before each `up -d` (the switch, or the rollback's) the script writes
+  `.deploy/in_progress` (`target`, `previous`, `backup`, `phase` = `switch` or `rollback`, `at`) and removes it
+  once there is a result. Only a run that was killed anyway (SIGKILL, SIGTERM, power loss) leaves it.
+- **The next run finishes it first**, under the same lock, before anything else (a dry-run only reports it as
+  `recover`): phase `switch` → verify the target; healthy → record it (`current_version`, `history.jsonl` with
+  `"recovered": true`); not healthy → roll back to `previous` and verify (no previous version: exit 21). Phase
+  `rollback` → redo the rollback and verify. Then:
+  - the rollback failed → exit 21, a human decides;
+  - the run asked for the same version that was rolled back → exit 20;
+  - otherwise the requested deploy continues as a normal run (a version already running and healthy → `unchanged`).
+  It never starts a second switch on top of an unfinished one, and never restores the database. A marker that
+  does not parse → exit 4, a human decides.
+- While the interrupted run is still alive (it keeps going without its session), it holds the lock: a new run gets
+  exit 3 and should wait.
 
 ## Files on the server
 
@@ -85,7 +115,7 @@ The database is never restored automatically. After 14, 20 or 21 the latest pre-
 | --- | --- | --- |
 | `/usr/local/lib/edtech/deploy.sh` | root 0755 | this script (sudoers pins its sha256) |
 | `/etc/edtech/deploy.conf` | root 0600 | `APP_DIR`, `BACKUP_DIR`, `HEALTH_TIMEOUT` |
-| `$APP_DIR/.deploy/` | root 0700 | `current_version`, `previous_version`, `history.jsonl`, `deploy-log.jsonl`, `deploy.lock` |
+| `$APP_DIR/.deploy/` | root 0700 | `current_version`, `previous_version`, `history.jsonl`, `deploy-log.jsonl`, `deploy.lock`; `in_progress` only while a switch is unfinished |
 | `$BACKUP_DIR/predeploy-<stamp>/` | root 0700 | the verified backup of each deploy |
 
 Running compose by hand on such a server:
@@ -93,9 +123,11 @@ Running compose by hand on such a server:
 
 ## Tests
 
-`scripts/server/tests/run.sh` (Docker, about 15 minutes, everything in throwaway containers). It runs an
+`scripts/server/tests/run.sh` (Docker, about 35 minutes, everything in throwaway containers). It runs an
 Ubuntu 24.04 "server" with its own Docker daemon, sshd, sudo and syslog, plus a registry with password auth. It
 covers: success, failed health → automatic rollback, unreviewed migration → abort before the switch, bad
 arguments rejected (over SSH and directly), dry-run changes nothing, idempotent re-run, lock, the docker-load
 fallback with no token, logout on every failure, and the token never appearing in the process list, process
-environments, any file, image history, container config or deploy output. It also tests the edtech-ops user (docs/EDTECH_OPS.md).
+environments, any file, image history, container config or deploy output. Interruptions: a dropped SSH session
+during migrate, right after `up -d`, during the health wait and during the rollback; SIGHUP after `up -d`; SIGTERM
+during the health wait and SIGKILL after `up -d` and during the rollback, each followed by a re-run that recovers. It also tests the edtech-ops user (docs/EDTECH_OPS.md).

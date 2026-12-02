@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/server (deploy.sh, edtech-ops-setup.sh, edtech-ops-dispatch) in throwaway containers.
 #
-#   scripts/server/tests/run.sh            needs Docker (privileged containers); about 15 minutes
+#   scripts/server/tests/run.sh            needs Docker (privileged containers); about 35 minutes
 #
 # Builds this checkout's release images (backend + one client's frontend/dashboard, the first client folder
 # with an apiOrigin in clients/<slug>/build.json) plus derived test versions:
@@ -14,6 +14,8 @@
 # exactly like the control plane: `ssh edtech-ops@server deploy vX.Y.Z` with the registry token on stdin.
 # The token is random per run and only ever sent on stdin; the harness checks it never appears in the
 # server's process list, process environments, files, image history, container config or deploy output.
+# Interruptions: hook-docker.sh stops a deploy at one point (migrate, right after up -d, the health wait, the
+# rollback) by dropping the SSH session or sending a signal; stack-state.sh prints and checks the state left.
 # Everything is removed at the end (KEEP=1 keeps the server container for inspection).
 set -uo pipefail
 ROOT=${ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}   # ROOT=<checkout> lets a copy of this script run
@@ -329,6 +331,97 @@ expect "build-based layout: no .deploy/, compose file without PLATFORM_VERSION" 
 expect "nightly backup: exit 0 ('backup ok')" sx "BACKUP_DIR=/root/nightly-build /opt/buildapp/deploy/backup.sh > /tmp/nb-build.log 2>&1 && grep -q 'backup ok' /tmp/nb-build.log"
 expect "its dump restores as a list and media.tgz holds the media file" sx "d=\$(ls -d /root/nightly-build/nightly-* | tail -n 1) && cd /opt/buildapp && docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump > /dev/null && tar -tzf \$d/media.tgz | grep -qx 'media/x/b.txt'"
 sx "cd /opt/buildapp && docker compose -f docker-compose.prod.yml down -v" >> "$LOG" 2>&1
+
+# ── interruptions: a lost SSH session or a signal at each point of a deploy ──────────────────────────────────
+# hook-docker.sh fires once at the chosen point; stack-state.sh prints (and checks) what is left on the server.
+say "interruptions: setup (HEALTH_TIMEOUT=60 for this part)"
+sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=60/' /etc/edtech/deploy.conf"
+docker cp "$HERE/hook-docker.sh" "$SRV:/usr/local/bin/docker"
+docker cp "$HERE/stack-state.sh" "$SRV:/usr/local/bin/stack-state"
+sx "chmod 755 /usr/local/bin/docker /usr/local/bin/stack-state"
+hook() { sx "rm -f /tmp/hook-reached /tmp/hook-fired; echo '$1' > /tmp/hook"; }
+deploy_gone() { for _ in $(seq 1 200); do sx "! pgrep -f '^bash (/dev/fd/[0-9]+|/usr/local/lib/edtech/deploy[.]sh) v' > /dev/null" && return 0; sleep 3; done; return 1; }
+show_state() {  # show_state <title> : the state left on the server, on the console and in the log
+  printf '   state after %s:\n' "$1" | tee -a "$LOG"
+  sx "cat /tmp/hook-fired 2>/dev/null | sed 's/^/  hook fired: /'; stack-state $APP" | tee -a "$LOG"
+}
+drop_session() {  # drop_session <name> <ssh command> : deploy over SSH; when the hook fires, the session is lost:
+  # the SSH client dies and so does the server's sshd session process (what a ClientAlive timeout or a reset
+  # connection does), so deploy.sh's stdout and stderr are closed under it.
+  local name=$1 cmd=$2 pid
+  printf '%s\n' "$TOKEN" | ops "$cmd" > "$WORK/$name.jsonl" 2> "$WORK/$name.err" & pid=$!
+  for _ in $(seq 1 300); do sx "test -e /tmp/hook-reached" && break; sleep 1; done
+  kill -9 "$pid" 2> /dev/null; wait "$pid" 2> /dev/null
+  sx "pkill -KILL -f '^sshd: edtech-ops'" || true
+  { echo "--- $name ($cmd): SSH client and sshd session killed when the hook fired; output it got:"; cat "$WORK/$name.jsonl" "$WORK/$name.err"; } >> "$LOG"
+  deploy_gone || fail "$name: deploy.sh still running after 10 minutes"
+}
+last_result() { sx "tail -n 1 $APP/.deploy/deploy-log.jsonl | grep -q '\"step\":\"result\",\"status\":\"$1\"'"; }
+reset_to_101() {  # a known start for the next case: v1.0.1 serving and recorded (a normal deploy; also repairs a half switch)
+  sx "rm -f /tmp/hook"
+  local rc; rc=$(deploy_rc reset "deploy v1.0.1" token)
+  sx "stack-state $APP v1.0.1" >> "$LOG" 2>&1 || fail "reset to v1.0.1 before the next case (rc=$rc)"
+}
+reset_to_101
+
+say "lost session BEFORE the switch (during migrate of v1.0.0)"
+hook "migrate v1.0.0 drop"; drop_session int-migrate "deploy v1.0.0"; show_state "a lost session during migrate"
+expect "lost session before the switch: nothing switched, v1.0.1 serving and recorded, no marker" sx "stack-state $APP v1.0.1"
+expect "lost session before the switch: no switch step in the log" sx "! tail -n 3 $APP/.deploy/deploy-log.jsonl | grep -q '\"step\":\"switch\"'"
+reset_to_101
+
+say "lost session right AFTER up -d (switch to v1.0.0)"
+hook "switch v1.0.0 drop"; drop_session int-switch "deploy v1.0.0"; show_state "a lost session right after up -d"
+expect "lost session after up -d: the deploy finishes (v1.0.0 verified, recorded, no marker)" sx "stack-state $APP v1.0.0"
+expect "lost session after up -d: the result is in the log file (deployed)" last_result deployed
+reset_to_101
+
+say "lost session DURING the health wait (broken v1.0.2)"
+hook "health v1.0.2 drop"; drop_session int-health "deploy v1.0.2"; show_state "a lost session during the health wait"
+expect "lost session during the health wait: rolled back to v1.0.1, healthy and recorded, no marker" sx "stack-state $APP v1.0.1"
+expect "lost session during the health wait: the result is in the log file (rolled_back)" last_result rolled_back
+reset_to_101
+
+say "lost session DURING the rollback (v1.0.2 broken, right after the rollback's up -d to v1.0.1)"
+hook "switch v1.0.1 drop"; drop_session int-rollback "deploy v1.0.2"; show_state "a lost session during the rollback"
+expect "lost session during the rollback: the rollback finishes (v1.0.1 verified), no marker" sx "stack-state $APP v1.0.1"
+expect "lost session during the rollback: the result is in the log file (rolled_back)" last_result rolled_back
+reset_to_101
+
+say "SIGHUP right after up -d (switch to v1.0.0; what a terminal hangup sends)"
+hook "switch v1.0.0 HUP"; rc=$(deploy_rc int-hup "deploy v1.0.0" token); show_state "SIGHUP right after up -d"
+[ "$rc" = 0 ] && pass "SIGHUP after up -d: ignored, exit 0" || fail "SIGHUP after up -d: exit $rc, expected 0"
+expect "SIGHUP after up -d: v1.0.0 verified and recorded, no marker" sx "stack-state $APP v1.0.0"
+reset_to_101
+
+say "SIGTERM during the health wait (broken v1.0.2), then a re-run"
+hook "health v1.0.2 TERM"; rc=$(deploy_rc int-term "deploy v1.0.2" token); show_state "SIGTERM during the health wait"
+[ "$rc" = 130 ] && pass "SIGTERM during the health wait: exit 130 (interrupted)" || fail "SIGTERM during the health wait: exit $rc, expected 130"
+expect "SIGTERM during the health wait: unfinished-deploy marker left (target v1.0.2, phase switch)" sx "grep -qx target=v1.0.2 $APP/.deploy/in_progress && grep -qx phase=switch $APP/.deploy/in_progress"
+rc=$(deploy_rc int-term-rerun "deploy v1.0.2" token); show_state "the re-run after SIGTERM"
+[ "$rc" = 20 ] && pass "re-run after SIGTERM: recovers first (v1.0.2 unhealthy -> rolled back), exit 20" || fail "re-run after SIGTERM: exit $rc, expected 20"
+expect "re-run after SIGTERM: recovery steps, no second switch, no new backup" bash -c "grep -q '\"step\":\"recover\"' $WORK/int-term-rerun.jsonl && ! grep -q '\"step\":\"switch\"' $WORK/int-term-rerun.jsonl && ! grep -q '\"step\":\"backup\"' $WORK/int-term-rerun.jsonl"
+expect "re-run after SIGTERM: v1.0.1 serving and recorded, marker removed" sx "stack-state $APP v1.0.1"
+reset_to_101
+
+say "SIGKILL right after up -d (switch to v1.0.0: cannot be caught), then a re-run"
+hook "switch v1.0.0 KILL"; rc=$(deploy_rc int-kill "deploy v1.0.0" token); show_state "SIGKILL right after up -d"
+expect "SIGKILL after up -d: marker left (target v1.0.0, previous v1.0.1, phase switch)" sx "grep -qx target=v1.0.0 $APP/.deploy/in_progress && grep -qx previous=v1.0.1 $APP/.deploy/in_progress && grep -qx phase=switch $APP/.deploy/in_progress"
+rc=$(deploy_rc int-kill-rerun "deploy v1.0.0" token); show_state "the re-run after SIGKILL"
+[ "$rc" = 0 ] && pass "re-run after SIGKILL: verifies the unfinished switch to v1.0.0 and records it, exit 0" || fail "re-run after SIGKILL: exit $rc, expected 0"
+expect "re-run after SIGKILL: recovery verify, no second switch, no new backup" bash -c "grep -q '\"step\":\"recover\"' $WORK/int-kill-rerun.jsonl && ! grep -q '\"step\":\"switch\"' $WORK/int-kill-rerun.jsonl && ! grep -q '\"step\":\"backup\"' $WORK/int-kill-rerun.jsonl"
+expect "re-run after SIGKILL: v1.0.0 recorded (previous v1.0.1), marker removed" sx "stack-state $APP v1.0.0 && [ \"\$(cat $APP/.deploy/previous_version)\" = v1.0.1 ]"
+reset_to_101
+
+say "SIGKILL during the rollback (v1.0.2 broken, right after the rollback's up -d to v1.0.1), then a re-run of v1.0.1"
+hook "switch v1.0.1 KILL"; rc=$(deploy_rc int-kill-rb "deploy v1.0.2" token); show_state "SIGKILL during the rollback"
+expect "SIGKILL during the rollback: marker left (target v1.0.2, phase rollback)" sx "grep -qx target=v1.0.2 $APP/.deploy/in_progress && grep -qx phase=rollback $APP/.deploy/in_progress"
+rc=$(deploy_rc int-kill-rb-rerun "deploy v1.0.1" token); show_state "the re-run after SIGKILL during the rollback"
+[ "$rc" = 0 ] && pass "re-run after SIGKILL in the rollback: finishes the rollback, then v1.0.1 is already deployed: exit 0" || fail "re-run after SIGKILL in the rollback: exit $rc, expected 0"
+expect "re-run after SIGKILL in the rollback: recovery rollback, no switch to v1.0.2" bash -c "grep -q '\"step\":\"recover\"' $WORK/int-kill-rb-rerun.jsonl && grep -q '\"step\":\"rollback\"' $WORK/int-kill-rb-rerun.jsonl && ! grep -q '\"step\":\"switch\"' $WORK/int-kill-rb-rerun.jsonl"
+expect "re-run after SIGKILL in the rollback: v1.0.1 serving and recorded, marker removed" sx "stack-state $APP v1.0.1"
+
+sx "rm -f /tmp/hook /usr/local/bin/docker /usr/local/bin/stack-state; sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=150/' /etc/edtech/deploy.conf"
 
 say "lock: a second deploy while one runs"
 docker exec -d "$SRV" flock "$APP/.deploy/deploy.lock" sleep 20; sleep 1
