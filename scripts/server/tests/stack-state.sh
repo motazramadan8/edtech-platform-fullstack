@@ -12,7 +12,7 @@ cur=$(cat .deploy/current_version 2>/dev/null || echo -)
 prev=$(cat .deploy/previous_version 2>/dev/null || echo -)
 if [ -f .deploy/in_progress ]; then marker=$(tr '\n' ' ' < .deploy/in_progress); else marker=none; fi
 running=no
-pgrep -f '^bash /usr/local/lib/edtech/deploy.sh v' > /dev/null && running=yes
+pgrep -f '^bash (/dev/fd/[0-9]+|/usr/local/lib/edtech/deploy[.]sh) v' > /dev/null && running=yes
 echo "  deploy.sh running: $running"
 echo "  state files: current_version=$cur previous_version=$prev"
 echo "  unfinished-deploy marker (.deploy/in_progress): $marker"

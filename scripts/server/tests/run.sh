@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/server (deploy.sh, edtech-ops-setup.sh, edtech-ops-dispatch) in throwaway containers.
 #
-#   scripts/server/tests/run.sh            needs Docker (privileged containers); about 15 minutes
+#   scripts/server/tests/run.sh            needs Docker (privileged containers); about 35 minutes
 #
 # Builds this checkout's release images (backend + one client's frontend/dashboard, the first client folder
 # with an apiOrigin in clients/<slug>/build.json) plus derived test versions:
@@ -14,6 +14,8 @@
 # exactly like the control plane: `ssh edtech-ops@server deploy vX.Y.Z` with the registry token on stdin.
 # The token is random per run and only ever sent on stdin; the harness checks it never appears in the
 # server's process list, process environments, files, image history, container config or deploy output.
+# Interruptions: hook-docker.sh stops a deploy at one point (migrate, right after up -d, the health wait, the
+# rollback) by dropping the SSH session or sending a signal; stack-state.sh prints and checks the state left.
 # Everything is removed at the end (KEEP=1 keeps the server container for inspection).
 set -uo pipefail
 ROOT=${ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}   # ROOT=<checkout> lets a copy of this script run
@@ -338,17 +340,20 @@ docker cp "$HERE/hook-docker.sh" "$SRV:/usr/local/bin/docker"
 docker cp "$HERE/stack-state.sh" "$SRV:/usr/local/bin/stack-state"
 sx "chmod 755 /usr/local/bin/docker /usr/local/bin/stack-state"
 hook() { sx "rm -f /tmp/hook-reached /tmp/hook-fired; echo '$1' > /tmp/hook"; }
-deploy_gone() { for _ in $(seq 1 200); do sx "! pgrep -f '^bash /usr/local/lib/edtech/deploy.sh v' > /dev/null" && return 0; sleep 3; done; return 1; }
+deploy_gone() { for _ in $(seq 1 200); do sx "! pgrep -f '^bash (/dev/fd/[0-9]+|/usr/local/lib/edtech/deploy[.]sh) v' > /dev/null" && return 0; sleep 3; done; return 1; }
 show_state() {  # show_state <title> : the state left on the server, on the console and in the log
   printf '   state after %s:\n' "$1" | tee -a "$LOG"
   sx "cat /tmp/hook-fired 2>/dev/null | sed 's/^/  hook fired: /'; stack-state $APP" | tee -a "$LOG"
 }
-drop_session() {  # drop_session <name> <ssh command> : deploy over SSH, kill the SSH client when the hook fires
+drop_session() {  # drop_session <name> <ssh command> : deploy over SSH; when the hook fires, the session is lost:
+  # the SSH client dies and so does the server's sshd session process (what a ClientAlive timeout or a reset
+  # connection does), so deploy.sh's stdout and stderr are closed under it.
   local name=$1 cmd=$2 pid
   printf '%s\n' "$TOKEN" | ops "$cmd" > "$WORK/$name.jsonl" 2> "$WORK/$name.err" & pid=$!
   for _ in $(seq 1 300); do sx "test -e /tmp/hook-reached" && break; sleep 1; done
   kill -9 "$pid" 2> /dev/null; wait "$pid" 2> /dev/null
-  { echo "--- $name ($cmd): SSH client killed when the hook fired; output it got:"; cat "$WORK/$name.jsonl" "$WORK/$name.err"; } >> "$LOG"
+  sx "pkill -KILL -f '^sshd: edtech-ops'" || true
+  { echo "--- $name ($cmd): SSH client and sshd session killed when the hook fired; output it got:"; cat "$WORK/$name.jsonl" "$WORK/$name.err"; } >> "$LOG"
   deploy_gone || fail "$name: deploy.sh still running after 10 minutes"
 }
 last_result() { sx "tail -n 1 $APP/.deploy/deploy-log.jsonl | grep -q '\"step\":\"result\",\"status\":\"$1\"'"; }
