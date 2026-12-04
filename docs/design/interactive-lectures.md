@@ -1,6 +1,7 @@
 # Design: interactive in-video questions, lecture chapters, lecture studio
 
-Status: **draft for approval** (step 1). No feature code is written until this is approved.
+Status: **approved** with all 14 defaults in §7 and **built** in step 2 (see "As built" at the end).
+The approved design below is kept as written; differences are listed in "As built".
 Branch: `feat/interactive-lectures` from `origin/main` = `9a65aa7` (PR #40 merged, CI run 47383889954 green),
 with the PR #40 review notes cherry-picked (`ee6ff7c`).
 
@@ -514,3 +515,31 @@ flags file (`features_dev`).
     the lecture instead.
 13. **Teacher results permission:** **reuse `courses.view_assessmentattempt`** (whoever sees exam results today).
 14. **New dependency:** `hls.js` in the dashboard (studio chunk only, same version as the student app). **OK.**
+
+## As built (step 2)
+
+Where the code is:
+
+| Area | Files |
+|---|---|
+| Models, migration (class "safe": three `CreateModel`) | `backend/interactive/models.py`, `migrations/0001_initial.py` |
+| Rules: completion, allow-listed student payloads, grading, attempts, chapter / checkpoint validation | `backend/interactive/services.py` (grading reuses `courses.grading.grade_one`) |
+| Student endpoints (`/api/courses/<c>/lectures/<l>/chapters|checkpoints/…`) | `backend/interactive/student_views.py`, `course_urls.py` |
+| Studio endpoints (`/api/dashboard/studio/…`), teacher results (`/api/dashboard/interactive/…`), own results (`/api/interactive/me/results/`) | `backend/interactive/studio_views.py`, `results_views.py`, `results.py`, `permissions.py`, `urls.py` |
+| Storage interface (today's storage wrapped; R2 is the next implementation) | `backend/media_access/video_storage.py` |
+| Staff preview token (course id 0) | `backend/courses/hls_views.py` (`PREVIEW_COURSE_ID`, `_preview_allowed`) |
+| Seek / question rules (pure) | `frontend/src/lib/interactive/machine.ts`, copied to the dashboard by `scripts/flags.py gen` (CI `check` fails on drift) |
+| Student player | `frontend/src/components/video/ProtectedPlayer.tsx` (optional `interactive` prop), `components/interactive/*` |
+| Studio | `dashboard/src/pages/studio/*` (lazy chunk; hls.js only there), `services/studioApi.ts`, profile tab `pages/students/InteractiveResultsTab.tsx` |
+
+Rate limit: answers are throttled per student across all checkpoints at **30/min**
+(`THROTTLE_CHECKPOINT_ANSWER`, scope `checkpoint_answer`, `interactive/throttling.py`); no cap on retries.
+
+Differences from the design text:
+- The studio's external-video duration (Q5) is recorded from the YouTube IFrame API. A Vimeo embed in the studio
+  has no time reporting, so a Vimeo lecture without a known duration cannot get chapters or questions yet (NOTE).
+- The student page switches from the plain player to the interactive one when `/api/features/` answers with a
+  flag on; that answer arrives before the student can usually press play, and the drift guard sends playback
+  back to an open question if it was already past one.
+- An edited question time keeps its attempts; swapping the question of an answered checkpoint is refused
+  (remove it and add a new one), so stored attempts always describe the question that was asked.

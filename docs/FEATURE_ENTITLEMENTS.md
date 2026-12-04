@@ -27,6 +27,7 @@ server flag name. To add one: add it there, run `python3 scripts/flags.py gen` (
 |---|---|
 | `interactive_questions` | questions that pause a lecture video until the student answers |
 | `lecture_chapters` | chapter markers and a chapter list on lecture videos |
+| `lecture_studio` | the staff lecture studio: upload with progress, processing status, preview, chapter and question editors |
 | `ai_speaking` | AI review of a student's recorded speaking answer |
 | `payment_gateway` | online card / wallet payment at checkout |
 | `suspended_mode` | the platform is suspended: students see a notice instead of their content |
