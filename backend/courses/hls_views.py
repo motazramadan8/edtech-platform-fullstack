@@ -21,6 +21,16 @@ from . import hls, tree
 from .models import Lecture
 
 PLAYLIST_TYPE = 'application/vnd.apple.mpegurl'
+# Lecture studio preview (interactive.studio_views): a token with course id 0, which no real course has. Such a
+# token plays only for content staff who may view lectures, and only while the lecture_studio feature is on.
+# Tokens with a real course id take the unchanged path below.
+PREVIEW_COURSE_ID = 0
+
+
+def _preview_allowed(user):
+    from core.feature_entitlements import is_feature_enabled
+    return (is_feature_enabled('lecture_studio') and is_content_staff(user)
+            and (user.is_superuser or user.has_perm('courses.view_lecture')))
 
 
 def _resolve(token, *, check_access):
@@ -35,6 +45,10 @@ def _resolve(token, *, check_access):
         user = get_user_model().objects.filter(pk=data['u']).first()
         if user is None or not user.is_active or user.is_suspended:
             raise Http404
+        if int(data['c']) == PREVIEW_COURSE_ID:
+            if not _preview_allowed(user):
+                raise Http404
+            return lecture
         staff = is_content_staff(user)
         if not (staff or is_approved_student(user)) or not has_course_access(user, data['c']):
             raise Http404

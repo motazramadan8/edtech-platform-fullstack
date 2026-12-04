@@ -12,6 +12,8 @@ export const FEATURE_KEYS = [
   'payment_gateway',
   /** The platform is suspended: students see a notice instead of their content. */
   'suspended_mode',
+  /** Lecture studio in the staff dashboard: upload with progress, processing status, preview, chapter and in-video question editors. */
+  'lecture_studio',
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]

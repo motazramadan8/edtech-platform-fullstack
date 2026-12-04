@@ -3,6 +3,7 @@ from django.contrib import admin
 from django.urls import path, include, re_path
 
 from core import views as core_views
+from interactive import urls as interactive_urls
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -10,13 +11,19 @@ urlpatterns = [
     path('api/students/', include('students.urls')),
     path('api/settings/', include('settings_app.urls')),
     path('api/courses/', include('courses.urls')),
+    # Chapters / in-video questions of a lecture in a course (404 unless their signed feature is on).
+    path('api/courses/', include('interactive.course_urls')),
     path('api/payments/', include('payments.urls')),
+    # Lecture studio + interactive-question results (404 unless their signed feature is on). Before dashboard_api.
+    path('api/dashboard/studio/', include(interactive_urls.studio_urlpatterns)),
+    path('api/dashboard/interactive/', include(interactive_urls.dashboard_results_urlpatterns)),
     path('api/dashboard/', include('dashboard_api.urls')),
     path('api/tracking/', include('tracking.urls')),
     path('api/parent/', include('accounts.parent_urls')),
     path('api/media/', include('media_access.urls')),
     path('api/client-config/', include('core.urls')),
     path('api/features/', core_views.features, name='features'),
+    path('api/interactive/', include(interactive_urls.me_urlpatterns)),
     path('api/health/', core_views.health, name='health'),
 ]
 
