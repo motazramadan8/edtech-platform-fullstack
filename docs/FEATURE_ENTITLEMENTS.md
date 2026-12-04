@@ -159,7 +159,8 @@ this backend's slug; re-signing needs a higher `--version` than the last one the
 
 ### Review notes (independent read-only review of `fd8d69e`, no BLOCKER)
 
-- **Version write inside an outer transaction.** `_accept_version` uses a savepoint, which only contains DB
+- **FIXED (`core.tests_features_hardening`): version write inside an outer transaction.** Now written with
+  `atomic(durable=True)`, or on a separate connection when an outer transaction is open. Original note: `_accept_version` uses a savepoint, which only contains DB
   errors: if an outer transaction rolls back after a newer version was accepted, the stored version is rolled
   back while that worker's cache keeps the new one. Latent today (`ATOMIC_REQUESTS` off, no gated view runs inside
   `atomic()`). Before the first gated view ships, record the version with `atomic(durable=True)` or a separate
@@ -168,7 +169,8 @@ this backend's slug; re-signing needs a higher `--version` than the last one the
   the version on every re-sign; it must never re-sign an existing version.
 - **Not-yet-valid file** (`issued_at` > now + 300 s) is cached as all-OFF until the file changes; it should be
   retried after the cache window, like a database error.
-- **Parser errors outside the caught set** (huge integers, deep nesting, a version above 2^63 on SQLite) fail
+- **FIXED (`core.tests_features_hardening`): parser errors outside the caught set.** All parser errors are
+  `bad_json` / `bad_payload`, integers are capped at 2^63−1, and any unexpected error is a stored verdict. Original note: (huge integers, deep nesting, a version above 2^63 on SQLite) fail
   closed through the generic handler but are not cached, so the file is reread and a traceback is logged on every
   call. Catch `ValueError` / `RecursionError` / `OverflowError` and cache the verdict; cap `version` at 2^63−1.
 - **Coarse ctime filesystems** (some network or FAT mounts) could miss a same-size swap within one tick: a stale

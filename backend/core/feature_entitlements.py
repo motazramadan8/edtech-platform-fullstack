@@ -28,7 +28,8 @@ from functools import wraps
 
 from django.conf import settings
 from django.core.signals import setting_changed
-from django.db import DatabaseError, IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, connections, transaction
+from django.utils import timezone
 from django.http import Http404
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import BasePermission
@@ -89,21 +90,68 @@ def _stat_key(path: str):
 
 
 def _accept_version(client: str, version: int) -> bool:
-    """Record `version` as the highest accepted for `client` unless a higher one is recorded. True if accepted."""
+    """Record `version` as the highest accepted for `client` unless a higher one is recorded. True if accepted.
+
+    Durable: the write is committed on its own, never inside the caller's transaction, so a request that rolls back
+    later cannot undo it (the worker would otherwise keep a verdict the database forgot, and an older file could be
+    accepted by another worker). Outside any transaction: atomic(durable=True). Inside one (durable raises
+    RuntimeError): a separate connection that commits and closes at once.
+    """
+    try:
+        with transaction.atomic(durable=True):
+            return _accept_version_orm(client, version)
+    except RuntimeError as exc:
+        if 'durable' not in str(exc):
+            raise
+    return _accept_version_separate_connection(client, version)
+
+
+def _accept_version_orm(client: str, version: int) -> bool:
     from core.models import FeatureFileState
-    with transaction.atomic():   # a savepoint inside a request transaction: a DB error here cannot break it
-        try:
-            with transaction.atomic():
-                FeatureFileState.objects.get_or_create(client=client, defaults={'version': version})
-        except IntegrityError:
-            pass   # another worker created the row at the same moment
-        # Monotonic: only ever raised, in one conditional UPDATE, so concurrent workers cannot lower it.
-        FeatureFileState.objects.filter(client=client, version__lt=version).update(version=version)
-        highest = FeatureFileState.objects.filter(client=client).values_list('version', flat=True).get()
+    try:
+        with transaction.atomic():
+            FeatureFileState.objects.get_or_create(client=client, defaults={'version': version})
+    except IntegrityError:
+        pass   # another worker created the row at the same moment
+    # Monotonic: only ever raised, in one conditional UPDATE, so concurrent workers cannot lower it.
+    FeatureFileState.objects.filter(client=client, version__lt=version).update(version=version)
+    highest = FeatureFileState.objects.filter(client=client).values_list('version', flat=True).get()
+    return version >= highest
+
+
+def _accept_version_separate_connection(client: str, version: int) -> bool:
+    """The same three statements on a fresh connection (autocommit), so they commit outside the caller's transaction."""
+    from core.models import FeatureFileState
+    alias = transaction.get_connection().alias
+    conn = connections.create_connection(alias)
+    try:
+        q = conn.ops.quote_name
+        table = q(FeatureFileState._meta.db_table)
+        now = timezone.now()
+        with conn.cursor() as cur:
+            cur.execute(f'INSERT INTO {table} ({q("client")}, {q("version")}, {q("updated_at")}) VALUES (%s, %s, %s) '
+                        f'ON CONFLICT ({q("client")}) DO NOTHING', [client, version, now])
+            cur.execute(f'UPDATE {table} SET {q("version")} = %s, {q("updated_at")} = %s '
+                        f'WHERE {q("client")} = %s AND {q("version")} < %s', [version, now, client, version])
+            cur.execute(f'SELECT {q("version")} FROM {table} WHERE {q("client")} = %s', [client])
+            highest = cur.fetchone()[0]
+    finally:
+        conn.close()
     return version >= highest
 
 
 def _evaluate(identity: tuple, path: str, key_text: str, client: str, now_mono: float) -> _Verdict:
+    """The verdict for this file identity. Any unexpected error is a stored all-OFF verdict too, so a file that
+    breaks the parser is not re-read (and not re-logged) on every call; a new file is evaluated afresh."""
+    try:
+        return _evaluate_checked(identity, path, key_text, client, now_mono)
+    except Exception as exc:   # noqa: BLE001 — fail closed
+        _log(logging.ERROR, f'features: all OFF (unexpected error while checking the flags file: '
+                            f'{exc.__class__.__name__})')
+        return _Verdict(identity, _NOTHING, None, None, now_mono, False)
+
+
+def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, now_mono: float) -> _Verdict:
     def off(level: int, message: str, retry: bool = False) -> _Verdict:
         _log(level, f'features: all OFF ({message})')
         return _Verdict(identity, _NOTHING, None, None, now_mono, retry)
