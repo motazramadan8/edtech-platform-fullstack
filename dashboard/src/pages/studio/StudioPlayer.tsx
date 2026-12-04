@@ -46,23 +46,31 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard }: {
   const [time, setTime] = useState<StudioTime>({ current: 0, duration: 0, playing: false });
   const [error, setError] = useState(false);
   const controlRef = useRef<StudioControl | null>(null);
+  // the latest callbacks (the player is set up once per source; the page's callbacks change with its state)
+  const callbacks = useRef({ onTime, onControl });
+  useEffect(() => { callbacks.current = { onTime, onControl }; }, [onTime, onControl]);
   const kind = preview?.kind ?? null;
   const src = preview?.src ?? "";
 
   useEffect(() => {
     let destroy = () => {};
     let cancelled = false;
-    const report = (next: StudioTime) => { setTime(next); onTime(next); };
+    const report = (next: StudioTime) => { setTime(next); callbacks.current.onTime(next); };
     if ((kind === "hls" || kind === "file" || kind === "url") && videoRef.current) {
       const v = videoRef.current;
       const update = () => report({ current: v.currentTime, duration: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused });
       ["timeupdate", "durationchange", "play", "pause", "seeked", "loadedmetadata"].forEach((e) => v.addEventListener(e, update));
       const onErr = () => setError(true);
       v.addEventListener("error", onErr);
-      if (kind === "hls" && !v.canPlayType("application/vnd.apple.mpegurl")) {
+      if (kind === "hls") {
+        // hls.js first, like the student player (its requests carry the browser's CORS fetch metadata that the
+        // HLS endpoints check); the native player only where hls.js cannot run (iOS Safari).
         import("hls.js").then(({ default: Hls }) => {
           if (cancelled) return;
-          if (!Hls.isSupported()) { setError(true); return; }
+          if (!Hls.isSupported()) {
+            if (v.canPlayType("application/vnd.apple.mpegurl")) v.src = src; else setError(true);
+            return;
+          }
           const hls = new Hls();
           hls.on(Hls.Events.ERROR, (_e, data) => { if (data.fatal) setError(true); });
           hls.loadSource(src);
@@ -73,13 +81,12 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard }: {
         v.src = src;
       }
       controlRef.current = { seek: (s) => { v.currentTime = s; }, play: () => { void v.play().catch(() => {}); }, pause: () => v.pause() };
-      onControl(controlRef.current);
-      const base = destroy;
+      callbacks.current.onControl(controlRef.current);
       return () => {
         cancelled = true;
         ["timeupdate", "durationchange", "play", "pause", "seeked", "loadedmetadata"].forEach((e) => v.removeEventListener(e, update));
         v.removeEventListener("error", onErr);
-        base(); destroy();
+        destroy();
         v.removeAttribute("src"); v.load();
       };
     }
@@ -103,12 +110,10 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard }: {
       controlRef.current = {
         seek: (s) => player?.seekTo(s, true), play: () => player?.playVideo(), pause: () => player?.pauseVideo(),
       };
-      onControl(controlRef.current);
+      callbacks.current.onControl(controlRef.current);
       return () => { cancelled = true; window.clearInterval(timer); player?.destroy(); };
     }
     return () => { cancelled = true; };
-    // onTime/onControl are stable callbacks from the page
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, src]);
 
   const blocked = overlay != null;

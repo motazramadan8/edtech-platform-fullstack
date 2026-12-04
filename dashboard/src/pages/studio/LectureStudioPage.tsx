@@ -142,7 +142,7 @@ function Studio({ lectureId }: { lectureId: number }) {
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(320px, 1fr)", gap: 16, alignItems: "start" }} className="studio-grid">
-          <div>
+          <div style={{ minWidth: 0 }}>
             <Panel title={studentView ? t("studio.studentViewTitle") : t("studio.preview")}>
               {studentView && <p role="note" style={{ fontSize: 12, color: "var(--gold-500)", marginBottom: 10 }}>{t("studio.studentViewNote")}</p>}
               {lecture.preview ? (
@@ -174,7 +174,7 @@ function Studio({ lectureId }: { lectureId: number }) {
             )}
           </div>
 
-          <div>
+          <div style={{ minWidth: 0 }}>
             {canEdit && (
               <Panel title={lecture.has_video ? t("studio.replaceVideoTitle") : t("studio.uploadTitle")}>
                 {lecture.video_source === "EXTERNAL" && <p style={{ fontSize: 12, color: "var(--text-500)", marginBottom: 10 }}>{t("studio.externalNote")}</p>}
@@ -193,7 +193,7 @@ function Studio({ lectureId }: { lectureId: number }) {
             {questionsOn && lecture.preview && (
               <Panel title={t("studio.questions")}>
                 {!checkpoints.length && <p style={{ fontSize: 12, color: "var(--text-500)" }}>{t("studio.noCheckpoints")}</p>}
-                <div style={{ display: "grid", gap: 8 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}>
                   {checkpoints.map((cp) => (
                     <div key={cp.id} className="ce-card" style={{ padding: 10, display: "flex", gap: 10, alignItems: "center" }}>
                       <button type="button" className="badge badge-gold" style={{ border: 0, cursor: "pointer", fontVariantNumeric: "tabular-nums" }} dir="ltr"

@@ -15,7 +15,7 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
   onSubmit: (answer: { selected_choice_ids: number[]; text_answer: string }) => Promise<SubmitResult>
   onDone: () => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const q = checkpoint.question
   const multi = q.question_type === 'MULTI_SELECT'
   const short = q.question_type === 'SHORT_ANSWER'
@@ -58,11 +58,11 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
       role="dialog"
       aria-modal="true"
       aria-labelledby={`checkpoint-${checkpoint.id}`}
-      dir="auto"
+      dir={i18n.dir()} // the player itself is dir="ltr"; the question follows the page language
       className="w-full max-w-lg rounded-2xl border border-border bg-card p-4 text-start text-foreground shadow-2xl sm:p-5"
     >
       <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-gold">{t('interactive.questionLabel')}</p>
-      <h2 id={`checkpoint-${checkpoint.id}`} className="mb-3 text-base font-bold leading-snug sm:text-lg">{q.text}</h2>
+      <h2 id={`checkpoint-${checkpoint.id}`} dir="auto" className="mb-3 text-base font-bold leading-snug sm:text-lg">{q.text}</h2>
       {q.image && <img src={q.image} alt="" className="mb-3 max-h-40 w-full rounded-xl object-contain" />}
 
       {short ? (
@@ -71,6 +71,7 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
           onChange={(e) => setText(e.target.value)}
           disabled={!!verdict}
           rows={3}
+          dir="auto"
           maxLength={5000}
           aria-label={t('interactive.yourAnswer')}
           placeholder={t('interactive.yourAnswer')}
@@ -96,7 +97,7 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
                 }`}
               >
                 <span className={`flex h-4 w-4 flex-shrink-0 items-center justify-center border ${multi ? 'rounded' : 'rounded-full'} ${picked ? 'border-gold bg-gold' : 'border-muted-foreground'}`} />
-                <span className="flex-1">{c.text}</span>
+                <span dir="auto" className="flex-1 text-start">{c.text}</span>
                 {isAnswer && <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-label={t('interactive.correctAnswer')} />}
               </button>
             )
@@ -121,7 +122,7 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
                 : verdict.verdict === 'pending_review' ? t('interactive.pendingReview')
                   : wrongRetry ? t('interactive.wrongRetry') : t('interactive.wrong')}
             </p>
-            {verdict.feedback && <p className="mt-1 whitespace-pre-line">{verdict.feedback}</p>}
+            {verdict.feedback && <p dir="auto" className="mt-1 whitespace-pre-line">{verdict.feedback}</p>}
           </div>
         </div>
       )}
