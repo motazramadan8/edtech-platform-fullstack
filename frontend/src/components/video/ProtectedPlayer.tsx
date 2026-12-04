@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useVideoTracking } from './useVideoTracking'
 import { useTranslation } from 'react-i18next'
 import {
@@ -23,6 +23,25 @@ function fmt(seconds: number) {
 
 type Kind = 'html5' | 'youtube' | 'vimeo'
 
+/** Chapter starts and in-video questions drawn on the progress bar. */
+export interface PlayerMarker { at: number; kind: 'chapter' | 'question'; done?: boolean; label?: string }
+export interface PlayerControl { seek(to: number): void; play(): void; pause(): void }
+/**
+ * Optional interactive layer (lecture chapters / in-video questions). Without it the player is exactly the plain
+ * player: every seek goes straight to the engine, no markers, no overlay.
+ */
+export interface PlayerInteractive {
+  markers?: PlayerMarker[]
+  /** Where a seek from `from` to `to` may land (lib/interactive/machine.ts clampSeek). */
+  guard?: (from: number, to: number) => number
+  /** Every time update, with a control that bypasses `guard` (to send playback back to a question). */
+  onTime?: (current: number, control: PlayerControl) => void
+  /** A question on screen: playback is held paused and the player controls are hidden until it is null. */
+  overlay?: ReactNode
+  /** Receives a control that bypasses `guard` (chapter jumps are clamped by the caller), once per mount. */
+  onControl?: (control: PlayerControl) => void
+}
+
 function engineKind(video: LectureVideo): Kind | null {
   if (video.source === 'UPLOAD') return video.hls || video.url ? 'html5' : null
   if (video.source === 'EXTERNAL') {
@@ -43,7 +62,7 @@ function engineKind(video: LectureVideo): Kind | null {
  * - removing the watermark pauses playback.
  * Quality: Auto + every available rendition (360p–1080p) for uploads, Vimeo when allowed.
  */
-export function ProtectedPlayer({ video, watermark }: { video: LectureVideo; watermark: string }) {
+export function ProtectedPlayer({ video, watermark, interactive }: { video: LectureVideo; watermark: string; interactive?: PlayerInteractive }) {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -83,8 +102,23 @@ export function ProtectedPlayer({ video, watermark }: { video: LectureVideo; wat
   }, [])
 
   const engine = () => engineRef.current
-  const togglePlay = () => (state.playing ? engine()?.pause() : engine()?.play())
-  const seekBy = (d: number) => engine()?.seek(state.current + d)
+  const blocked = interactive?.overlay != null
+  const togglePlay = () => (blocked ? undefined : state.playing ? engine()?.pause() : engine()?.play())
+  const seekTo = (to: number) => engine()?.seek(interactive?.guard ? interactive.guard(state.current, to) : to)
+  const seekBy = (d: number) => seekTo(state.current + d)
+
+  // interactive layer only: report time updates, expose an unguarded control, hold playback while a question is up
+  const onTime = interactive?.onTime
+  const onControl = interactive?.onControl
+  const current = state.current
+  const control = useCallback((): PlayerControl => ({
+    seek: (to) => engineRef.current?.seek(to), play: () => engineRef.current?.play(), pause: () => engineRef.current?.pause(),
+  }), [])
+  useEffect(() => { onControl?.(control()) }, [onControl, control])
+  useEffect(() => { onTime?.(current, control()) }, [onTime, current, control])
+  useEffect(() => {
+    if (blocked && state.playing) engineRef.current?.pause()
+  }, [blocked, state.playing])
 
   async function toggleFullscreen() {
     const el = containerRef.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null
@@ -103,6 +137,7 @@ export function ProtectedPlayer({ video, watermark }: { video: LectureVideo; wat
   }
 
   function onKey(e: React.KeyboardEvent) {
+    if (blocked) return // keys belong to the question form
     const k = e.key.toLowerCase()
     if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay() }
     else if (k === 'arrowright') { e.preventDefault(); seekBy(5) }
@@ -131,7 +166,7 @@ export function ProtectedPlayer({ video, watermark }: { video: LectureVideo; wat
   const qualityLabel = state.level === -1
     ? (state.autoHeight ? t('player.autoWith', { quality: levelLabel(state.autoHeight) }) : t('player.auto'))
     : levelLabel(state.levels.find((l) => l.index === state.level)?.height ?? 0)
-  const showControls = controlsVisible || !state.playing || menu !== null
+  const showControls = !blocked && (controlsVisible || !state.playing || menu !== null)
   const pct = state.duration ? (state.current / state.duration) * 100 : 0
   const bufPct = state.duration ? Math.min(100, (state.buffered / state.duration) * 100) : 0
 
@@ -172,6 +207,12 @@ export function ProtectedPlayer({ video, watermark }: { video: LectureVideo; wat
 
       <MovingWatermark text={watermark} onTamper={onTamper} />
 
+      {blocked && (
+        <div className="absolute inset-0 z-[25] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-[2px] sm:p-6">
+          {interactive?.overlay}
+        </div>
+      )}
+
       {!state.ready && !state.error && (
         <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
           <Loader2 className="h-10 w-10 animate-spin text-white/70" />
@@ -188,7 +229,7 @@ export function ProtectedPlayer({ video, watermark }: { video: LectureVideo; wat
         </div>
       )}
 
-      {!state.playing && state.ready && !tampered && !state.error && (
+      {!state.playing && state.ready && !tampered && !state.error && !blocked && (
         <button
           type="button"
           onClick={togglePlay}
@@ -208,13 +249,26 @@ export function ProtectedPlayer({ video, watermark }: { video: LectureVideo; wat
         <div className="relative mb-2 h-1.5 w-full rounded-full bg-white/20">
           <div className="absolute inset-y-0 left-0 rounded-full bg-white/35" style={{ width: `${bufPct}%` }} />
           <div className="absolute inset-y-0 left-0 rounded-full bg-gold" style={{ width: `${pct}%` }} />
+          {state.duration > 0 && interactive?.markers?.map((m) => (
+            <span
+              key={`${m.kind}-${m.at}`}
+              title={m.label}
+              data-marker={m.kind}
+              className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 ${
+                m.kind === 'question'
+                  ? `h-3 w-3 rotate-45 rounded-[3px] ring-2 ring-black/60 ${m.done ? 'bg-white/70' : 'bg-gold'}`
+                  : 'h-2.5 w-[3px] rounded-full bg-white/90'
+              }`}
+              style={{ left: `${Math.min(100, (m.at / state.duration) * 100)}%` }}
+            />
+          ))}
           <input
             type="range"
             min={0}
             max={state.duration || 0}
             step={0.1}
             value={Math.min(state.current, state.duration || 0)}
-            onChange={(e) => engine()?.seek(Number(e.target.value))}
+            onChange={(e) => seekTo(Number(e.target.value))}
             aria-label={t('player.seek')}
             className="absolute -inset-y-1.5 inset-x-0 h-4 w-full cursor-pointer opacity-0"
           />

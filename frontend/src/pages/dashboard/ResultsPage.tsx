@@ -9,6 +9,8 @@ import { gradeTone } from '@/lib/grades'
 import { useGetMyNotesQuery, useGetMyResultQuery, useGetMyResultsQuery } from '@/services/resultsApi'
 import { uiLocale } from '@/lib/format'
 import type { FamilyAttempt } from '@/types/api'
+import { FeatureGate } from '@/components/FeatureGate'
+import { InteractiveResultsSection } from '@/components/interactive/InteractiveResultsSection'
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
@@ -125,6 +127,8 @@ export default function ResultsPage() {
                 </div>
               )}
             </section>
+
+            <FeatureGate feature="interactive_questions"><InteractiveResultsSection /></FeatureGate>
 
             <section>
               <h2 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2"><StickyNote className="w-4 h-4 text-gold" /> {t('results.teacherNotes')}</h2>
