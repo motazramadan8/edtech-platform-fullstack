@@ -29,3 +29,15 @@ backups/
 
 # Baked into release images only (docker/backend/Dockerfile.prod)
 backend/RELEASE_VERSION
+
+# Signing keys and signed flags files (docs/FEATURE_ENTITLEMENTS.md): a private key never enters this repo, and a
+# flags file belongs to one server. `manage.py features_dev` refuses to write either inside a checkout anyway.
+*.pem
+*.key
+*.p8
+*.pkcs8
+*ed25519*
+id_rsa*
+id_ecdsa*
+**/features.json
+**/features.signed.json

@@ -2,10 +2,11 @@ from django.conf import settings
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from core.feature_entitlements import enabled_features
 from core.feature_flags import public_flags
 
 
@@ -20,6 +21,20 @@ def client_config(request):
         # Every flag a frontend reads (core/flags.py apps "student"/"dashboard"); the frontends' useFlag() hook.
         'flags': public_flags(),
     })
+
+
+FEATURES_MAX_AGE = 30   # seconds browsers may reuse GET /api/features/
+
+
+@api_view(['GET'])
+@authentication_classes([])   # public and identical for everyone: a stale token must never turn it into a 401
+@permission_classes([AllowAny])
+def features(request):
+    """GET /api/features/: the sorted list of catalog features ON on this server, and nothing else (no version,
+    no signature, no expiry). Only hides UI in the frontends; the backend gates enforce (core/feature_entitlements.py)."""
+    response = Response(sorted(enabled_features()))
+    response['Cache-Control'] = f'max-age={FEATURES_MAX_AGE}'
+    return response
 
 
 @never_cache

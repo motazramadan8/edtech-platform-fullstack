@@ -16,6 +16,7 @@ urlpatterns = [
     path('api/parent/', include('accounts.parent_urls')),
     path('api/media/', include('media_access.urls')),
     path('api/client-config/', include('core.urls')),
+    path('api/features/', core_views.features, name='features'),
     path('api/health/', core_views.health, name='health'),
 ]
 

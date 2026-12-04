@@ -334,6 +334,14 @@ CLIENT = {
     'DEFAULT_FROM_EMAIL': _setting('default_from_email', 'DEFAULT_FROM_EMAIL'),
 }
 
+# ── Features switched on by the control plane (docs/FEATURE_ENTITLEMENTS.md) ──
+# A signed flags file (Ed25519) names the catalog features (backend/core/features.py) ON for this client. Only the
+# PUBLIC key is configured here; the private key stays with the control plane. Both unset (local dev, tests, a
+# server not yet managed by the control plane) = every feature OFF. A bad file never stops startup: it is read at
+# runtime and fails closed (core/feature_entitlements.py).
+FEATURES_FILE_PATH = config('FEATURES_FILE_PATH', default='')
+FEATURES_PUBLIC_KEY = config('FEATURES_PUBLIC_KEY', default='')
+
 # ── Logging ─────────────────────────────────────────────────────────────────
 LOG_LEVEL = config('LOG_LEVEL', default='INFO')
 LOGGING = {
