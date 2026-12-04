@@ -546,3 +546,93 @@ Differences from the design text:
 - Deleting (Q12): a checkpoint is deleted with its lecture while nobody answered it; once a student answered, the
   attempts protect it and the Library refuses the delete with 409. A bank question used by a checkpoint cannot be
   deleted (409, like a question used by an assessment); it can be deactivated.
+
+## Review notes (PR #41) and how they were resolved
+
+The independent review of PR #41 (head `f8c2a64`, merged as `cd9994e`) found no blocker and nine notes. Each note
+is quoted as the reviewer wrote it, followed by its resolution (branch `fix/interactive-hardening`). The rule
+tests are in `backend/interactive/tests_hardening.py`, and the default-client proof is in `tests_client_configs.py`.
+
+1. **NOTE (closest to data loss)**: backend/dashboard_api/views.py:262-273 (`_LegacyLeafViewSet.destroy`, used by
+   `DashboardLectureViewSet`). The method runs `obj.placements.all().delete()` and then `obj.delete()` with no
+   surrounding `transaction.atomic`, and `ATOMIC_REQUESTS` is not set. Before this PR nothing but placements
+   protected a Lecture; now a lecture with an answered checkpoint raises `ProtectedError` through checkpoint
+   CASCADE and attempt PROTECT. Scenario: `interactive_questions` is on and a student has answered a question in
+   lecture L. Staff delete L from the legacy course editor (`/courses/:id/legacy`). The placement is deleted and
+   committed, then the API answers 409 "cannot delete". L silently disappears from the course while staff are
+   told nothing happened. No student answers are lost, and L can be placed again from the library. Assessments
+   with attempts already behave this way on main. Fix: wrap lines 267-270 in `transaction.atomic()`.
+   **Resolved:** removing the placements and deleting the entity now happen in one transaction. A refused delete
+   (409) or any failure part-way keeps the placements. This applies to lectures, documents and assessments.
+   Tests: answered lecture (409, placement kept), a forced database error part-way (500, nothing deleted).
+2. **NOTE**: backend/dashboard_api/views.py:321-330 (legacy `DashboardQuestionViewSet.destroy`). Deleting a
+   question that is used as a checkpoint raises `ProtectedError` inside the atomic block, so the API returns 500.
+   The bank view (library_views.py:267-270) was changed to answer 409; this path was not. Scenario: in the legacy
+   assessment editor, staff delete a question that also sits in a lecture video. They get a 500, and everything
+   is rolled back, so nothing is lost.
+   **Resolved:** it now answers 409 with the same message as the bank, and its links and the question are kept.
+3. **NOTE (an answer can be seen in another context)**: interactive/services.py:190-207 (`validate_checkpoint`)
+   and studio_views.py:196-207. Any active bank question can be attached, including one linked to an assessment.
+   Scenario A: under `continue`, a wrong checkpoint answer returns `correct_choice_ids` for a question that is also
+   in an exam the student has not taken yet. Scenario B: the student checkpoint list shows the text and choices
+   of an upcoming exam question. The student did submit the checkpoint, so this is not rule (2), but the same
+   answer is then known for the exam. Consider refusing questions that have `assessment_links`, or documenting it.
+   **Resolved:** the server refuses, on create and on update, a question that belongs to an exam or quiz (an
+   assessment link, or the legacy direct `assessment` field). The 400 response carries
+   `code: question_in_assessment`. In the other direction, adding a question that sits in a lecture video to an
+   assessment is refused too.
+4. **NOTE**: studio_views.py:249-261 (checkpoint PATCH). `on_wrong` can be changed after students have answered.
+   Changing continue→retry reopens checkpoints for students who answered wrong and were already shown the
+   correct ids, and it changes their "completed" status after the fact. Separately, a bank edit can turn a
+   question used under `retry` into SHORT_ANSWER, which `validate_checkpoint` only blocks when the checkpoint is
+   written. The verdict is then always `pending_review`, which `completed_ids` never counts as completed under
+   `retry`, so the student is asked again on every viewing.
+   **Resolved:** once any attempt exists, changing `on_wrong` is refused with 400 `code: answered_locked`. The
+   studio disables the choice and explains why. Under `retry`, a `pending_review` attempt now completes the
+   question (§3: "pending_review acts like continue"), so the student is never asked forever.
+5. **NOTE (UX)**: frontend/src/components/interactive/CheckpointOverlay.tsx:41-45. Only a 409 releases the overlay.
+   A 403 or 404 shows a generic error and the student cannot get past the question. Scenario: content staff
+   viewing a lecture in the student app hit the first question and get 403 "students only", leaving them stuck.
+   Scenario: staff deactivate a checkpoint while a student is watching, so the answer returns 404 and the student
+   is stuck until they reload.
+   **Resolved:** a 403 or 404 means this viewer cannot answer this question. The box says so ("This question isn't
+   available to you right now") and offers Continue. Continue releases the question for this viewing only:
+   nothing is recorded as answered, the list is reloaded so a removed question disappears, and no answer is shown.
+   A 429, network error or server error keeps the question so the student can try again. A 409 moves on at once,
+   as before.
+6. **NOTE (future R2)**: dashboard/src/pages/studio/UploadPanel.tsx:12-14. The staff JWT is sent as
+   `Authorization` to whatever `ticket.url` the server returns. Today that is a same-origin proxy URL, so it is
+   fine. A future "direct" (R2 presigned) ticket would hand the staff bearer token to a third party unless this is
+   changed.
+   **Resolved:** `dashboard/src/pages/studio/uploadTarget.ts` enforces an origin allowlist that holds only the API's
+   own origin:
+   - The token is sent only for a `proxy` ticket whose URL resolves to that exact origin (scheme, host and port).
+   - A proxy ticket for any other origin is refused before anything is sent.
+   - Any other ticket mode (R2 presigned) never carries the token.
+
+   The server now returns the proxy ticket as a path on the API.
+7. **NOTE**: interactive/studio_views.py:119-140 (video replacement). Replacing the video keeps the existing
+   chapters and checkpoints without checking them against the new duration. Scenario: replace with a shorter
+   video, and checkpoints beyond the new end never fire, while the chapter rules (first at 0, inside the video)
+   are no longer met.
+   **Resolved:** a question at or after the end of the current video is never skipped. Students (and the studio's
+   student preview) are asked it one second before the end (`services.effective_at`). The studio flags it:
+   `past_end` on the question, `out_of_range` counts on the lecture, and a warning badge. While the new duration
+   is still unknown, nothing changes. Nothing is deleted or rewritten automatically: staff move the questions and
+   chapters, and saving chapters still enforces the rules.
+8. **NOTE**: interactive/studio_views.py:167-169, 215-217, 240-242, 272-274. The chapter and checkpoint studio views
+   gate only on `lecture_chapters` / `interactive_questions`, not on `lecture_studio`. With `lecture_studio` off but
+   the other flags on, these staff endpoints still answer. Staff permissions are enforced, so this is not a
+   security issue. It is not what the module docstring says ("Every view: its feature flag FIRST"). The
+   `StudioLectureResultsView` docstring also gives the wrong path: it is mounted at
+   `/api/dashboard/interactive/lectures/<pk>/results/`, and no frontend calls it.
+   **Resolved:** every studio view requires `lecture_studio` first, plus its own feature (404 while either is off).
+   That includes `StudioLectureResultsView`, whose docstring now has the right path. The studio route is hidden
+   while the flag is off (`StudioRoute`, tested).
+9. **NOTE**: interactive/studio_views.py:196-207. Attaching a checkpoint checks `change_lecture` but not
+   `courses.view_question`, and the staff payload then returns that question's `is_correct` choices. None of the
+   built-in roles in accounts/roles.py has lecture rights without question rights, so this is no escalation today.
+   A custom group could get bank answers this way.
+   **Resolved:** attaching or swapping a question needs `courses.view_question`; without it the server answers 403
+   and creates or changes nothing. The bank has no per-question visibility rule, so this is the model permission
+   that guards every bank question.
