@@ -6,6 +6,9 @@ A future control plane will write the config file; this repo only defines its fo
 
 Core never names a client: per-client values live only in that server's config file.
 
+New features that the control plane switches on per client (signed flags file, always OFF by default) are a
+separate layer: [FEATURE_ENTITLEMENTS.md](FEATURE_ENTITLEMENTS.md).
+
 ## The registry: `backend/core/flags.py`
 
 The only place a flag is declared: `name`, `description`, `default`, `apps`
