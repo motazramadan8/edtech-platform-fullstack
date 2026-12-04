@@ -1,0 +1,158 @@
+# Signed per-client features (control plane → server)
+
+New features (in-video questions, chapters, AI speaking review, payment gateway, suspended mode, …) ship in the
+same release to every client and stay **OFF** until the control plane switches them on for one client. It does
+that by placing a **flags file signed with Ed25519** on that client's server. Core code never names a client.
+
+This is a second, separate layer next to the server flags of [FEATURE_FLAGS.md](FEATURE_FLAGS.md):
+
+| | Server flags (`core/flags.py`) | Signed features (`core/features.py`) |
+|---|---|---|
+| Who sets them | whoever writes `client-config.json` on the server | only the control plane (holds the private key) |
+| Default | the platform's old behaviour (mostly ON) | **always OFF** |
+| Bad file | startup error | **every feature OFF**, one log line, no crash |
+| Reload | restart | within ~2 s of the file changing, no redeploy |
+| Frontend endpoint | `GET /api/client-config/` → `flags` | `GET /api/features/` → list of enabled keys |
+
+With no signed file (every server today), every catalog feature is OFF and nothing else changes: the server
+flags, `client-config.json` and `/api/client-config/` are untouched.
+
+## The catalog: `backend/core/features.py`
+
+The only place a feature is declared (`key`, `description`, default OFF, enforced). Keys must not clash with a
+server flag name. To add one: add it there, run `python3 scripts/flags.py gen` (writes
+`frontend|dashboard/src/lib/features.gen.ts`), gate the backend, hide the UI, add tests.
+
+| Key | What it switches on |
+|---|---|
+| `interactive_questions` | questions that pause a lecture video until the student answers |
+| `lecture_chapters` | chapter markers and a chapter list on lecture videos |
+| `ai_speaking` | AI review of a student's recorded speaking answer |
+| `payment_gateway` | online card / wallet payment at checkout |
+| `suspended_mode` | the platform is suspended: students see a notice instead of their content |
+
+## The flags file
+
+Backend env (`backend/.env.prod`; both optional, both unset = every feature OFF):
+
+| Key | Value |
+|---|---|
+| `FEATURES_FILE_PATH` | path of the signed file inside the backend containers |
+| `FEATURES_PUBLIC_KEY` | the control plane's Ed25519 **public** key: 32 raw bytes, base64url (or base64). Not a secret. |
+
+The **private** key exists only in the control plane. It is never in this repo, in an image, or on a client server.
+
+File (UTF-8 JSON, at most 64 KiB):
+
+```json
+{
+  "format": "edtech-features/1",
+  "payload": "<base64url of the payload bytes>",
+  "signature": "<base64url of Ed25519(\"edtech-features/1\\n\" + payload bytes)>"
+}
+```
+
+Payload (the bytes inside `payload`, UTF-8 JSON):
+
+```json
+{"client": "<slug>", "version": 7, "issued_at": 1764800000, "expires_at": 1767392000,
+ "enabled": ["lecture_chapters", "interactive_questions"]}
+```
+
+- `client` must equal this server's slug (`settings.CLIENT['SLUG']`): one client's file never works on another.
+- `version` is an integer ≥ 1 that the control plane raises with every new file. The server stores the highest
+  version it ever accepted in the database (`core.FeatureFileState`), shared by every worker and kept across
+  restarts; a lower version is rejected, so an old file cannot be replayed to switch a feature back on (or off).
+- `issued_at`, `expires_at`: Unix seconds. Expired → OFF; `issued_at` more than 300 s in the future → OFF.
+  The control plane must re-issue the file (with a higher version) before it expires.
+- `enabled`: catalog keys. Unknown keys are ignored and logged once per process (a newer control plane may know
+  features an older release does not).
+- The signature covers a fixed prefix plus the exact payload bytes, so no JSON canonicalisation is involved, and is
+  checked before any payload field is read. Extra payload fields are ignored: only `enabled` can switch anything on.
+
+### Fail closed
+
+Every one of these turns **every** feature OFF, logs one line on logger `features` (once per change of state,
+not per request) and never raises: path unset; public key unset or invalid; file missing, unreadable (also a
+directory) or over 64 KiB; not JSON; not the envelope above; no signature; signature invalid (other key, payload
+edited, signed without the prefix); payload malformed; another client's slug; expired; not yet valid; version
+older than the highest accepted; a database error while checking the version (retried after the cache window);
+any unexpected error.
+
+### Reload
+
+Each process caches its verdict for 2 s. After that it `stat()`s the file and rereads it only when its inode,
+size, mtime or ctime changed (ctime cannot be set back by `touch`). Expiry is checked on every call, so a file
+turns OFF exactly when it expires. Write the file **atomically** (write a temp file in the same directory, then
+`rename`), and mount the **directory** into the containers, not the single file: a single-file bind mount keeps
+the old inode and does not see a renamed replacement (see Follow-ups).
+
+## Using a feature
+
+**Backend (the authority).** A disabled feature answers **404**, not 403, so it does not advertise itself:
+
+```python
+from core.feature_entitlements import feature_required, is_feature_enabled, requires_feature
+
+class ChaptersView(APIView):
+    permission_classes = [requires_feature('lecture_chapters'), IsAuthenticated]   # first: 404 even anonymous
+
+@feature_required('ai_speaking')       # plain Django views
+def review(request): ...
+
+if is_feature_enabled('payment_gateway'): ...
+```
+
+An unknown key raises `KeyError` (at import for `requires_feature` / `feature_required`), and
+`python3 scripts/flags.py check` (CI) fails on any key used in code that is not in the catalog.
+
+**`GET /api/features/`**: public, no authentication (a stale token cannot turn it into a 401), `Cache-Control:
+max-age=30`. Body: the sorted list of enabled catalog keys, e.g. `["ai_speaking", "lecture_chapters"]`, and
+nothing else: no version, signature, expiry or slug.
+
+**Student app / dashboard.** UI hiding only:
+
+```tsx
+import { useFeature } from '@/lib/features'
+const on = useFeature('lecture_chapters')
+<Route path="/x" element={<FeatureRoute feature="lecture_chapters"><X /></FeatureRoute>} />
+<FeatureGate feature="ai_speaking"><MenuItem /></FeatureGate>
+```
+
+Everything is OFF until `/api/features/` answers, on error, and if the answer is not a list. `FeatureRoute`
+renders nothing while loading, then the page or the 404 page (student) / the overview (dashboard). No existing
+component calls these yet, so the apps do not request `/api/features/` until the first feature uses them.
+
+## Local testing: `manage.py features_dev`
+
+```bash
+cd backend
+python manage.py features_dev keygen --out-dir ~/.edtech-dev-keys
+#   prints FEATURES_PUBLIC_KEY=…  (writes features-dev-ed25519.pem 0600 and .pub; never overwrites)
+python manage.py features_dev sign --key ~/.edtech-dev-keys/features-dev-ed25519.pem \
+    --version 1 --enable lecture_chapters --ttl 3600 --out ~/edtech-dev/features.json
+FEATURES_FILE_PATH=~/edtech-dev/features.json FEATURES_PUBLIC_KEY=… python manage.py runserver
+curl -s http://127.0.0.1:8000/api/features/      # ["lecture_chapters"]
+```
+
+The key is a throwaway dev key. Both subcommands refuse to write inside a git checkout or the backend folder, and
+`.gitignore` ignores key files (`*.pem`, `*.key`, `*ed25519*`, …) and `features.json`. `--client` defaults to
+this backend's slug; re-signing needs a higher `--version` than the last one the local database accepted.
+
+## Follow-ups (not in this change)
+
+- **Server wiring.** `docker-compose.prod.yml` is unchanged, so no server reads a flags file yet (all OFF). Mounting
+  it is a compose / server-contract change (a major release, RELEASES.md): mount a root-owned directory such as
+  `/opt/edtech/<slug>/features/` read-only into `django` and `worker`, set `FEATURES_FILE_PATH` and
+  `FEATURES_PUBLIC_KEY`, and add both to SERVER_CONTRACT.md and the throwaway-server tests.
+- **Control plane signer.** Key generation and storage (offline or KMS), rotation (today one public key; a key id
+  plus a list of accepted keys would allow overlap), a version counter that never goes back, and re-issuing well
+  before `expires_at` (an expired file switches features OFF, including `suspended_mode`).
+- **Rollback state and database restores.** Restoring a database backup lowers the stored version; an older file
+  that has not expired could then be accepted again. Expiry bounds the window; keep lifetimes short.
+- **Maximum lifetime.** The server accepts any `expires_at`; the control plane should keep it short (days).
+- **First feature using it.** Add `feature?: FeatureKey` to the dashboard sidebar items when the first staff page
+  is gated; frontends then start requesting `/api/features/`.
+- **Pre-existing flaky test (unrelated).** `accounts.tests.LoginFailureGuardTests.test_throttled_response_has_retry_after`
+  expects `Retry-After: 3600` exactly; on a slow machine a second passes between requests and it reads `3599`.
+  Reproduced on `main` at `0782c28` (3 of 5 runs failed locally). It should assert a range (e.g. 3590–3600).

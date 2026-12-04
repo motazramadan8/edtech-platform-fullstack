@@ -12,6 +12,7 @@ VPS per teacher, one stack per client). It **references** the Epic E documents i
 | image names, labels, `release.json`, versions | [RELEASES.md](RELEASES.md) |
 | hand procedures (backup, nginx reload check, rollback, deploy log) | the runbook, [TESTING_AND_DEPLOYMENT_GUIDE.md](TESTING_AND_DEPLOYMENT_GUIDE.md) |
 | runtime flags and `client-config.json` | [FEATURE_FLAGS.md](FEATURE_FLAGS.md) |
+| signed per-client features (flags file from the control plane) | [FEATURE_ENTITLEMENTS.md](FEATURE_ENTITLEMENTS.md) |
 | what a teacher must buy | [VPS_SPEC.md](VPS_SPEC.md) |
 | read-only inspection of a new server | [SERVER_INSPECTION_CHECKLIST.md](SERVER_INSPECTION_CHECKLIST.md) |
 
