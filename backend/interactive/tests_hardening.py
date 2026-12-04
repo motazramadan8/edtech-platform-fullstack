@@ -277,3 +277,38 @@ class UploadTicketTests(_Base):
         ticket = self.as_(self.owner).post(f'{self.url}/upload/', {'filename': 'a.mp4', 'size': 10},
                                            format='json').json()
         self.assertEqual(ticket['url'], f'/api/dashboard/studio/lectures/{self.lecture.pk}/upload/file/')
+
+
+# ── Review of PR #42, stale write: an edit never undoes a concurrent change ──
+@features(*ALL)
+class NoStaleWriteTests(_Base):
+    def test_edit_does_not_reactivate_a_question_removed_meanwhile(self):
+        cp = self.checkpoint()
+        self.answered(cp)
+        real = __import__('interactive.services', fromlist=['validate_checkpoint']).validate_checkpoint
+
+        def removed_meanwhile(**kw):   # staff B removes (deactivates) it while staff A's edit is in flight
+            LectureCheckpoint.objects.filter(pk=cp.pk).update(is_active=False, feedback_correct='B wrote this')
+            return real(**kw)
+
+        with mock.patch('interactive.services.validate_checkpoint', side_effect=removed_meanwhile):
+            r = self.as_(self.owner).patch(f'{self.url}/checkpoints/{cp.pk}/', {'feedback_wrong': 'A wrote this'},
+                                           format='json')
+        self.assertEqual(r.status_code, 200)
+        cp.refresh_from_db()
+        self.assertFalse(cp.is_active)                          # still removed for students
+        self.assertEqual(cp.feedback_correct, 'B wrote this')   # B's other change kept
+        self.assertEqual(cp.feedback_wrong, 'A wrote this')     # A's own field saved
+
+    def test_answer_uses_the_rule_stored_now(self):
+        cp = self.checkpoint(on_wrong='continue')
+        LectureCheckpoint.objects.filter(pk=cp.pk).update(on_wrong='retry')   # changed after the view loaded it
+        from . import services
+        stale = LectureCheckpoint.objects.get(pk=cp.pk)
+        stale.on_wrong = 'continue'
+        wrong = self.q.choices.get(order=1).pk
+        body = services.submit_answer(user=self.student, course=self.course, checkpoint=stale,
+                                      data={'selected_choice_ids': [wrong]})
+        self.assertEqual(body['verdict'], 'wrong')
+        self.assertFalse(body['completed'])                    # graded under the stored `retry`
+        self.assertNotIn('correct_choice_ids', body)           # so the answer is not revealed

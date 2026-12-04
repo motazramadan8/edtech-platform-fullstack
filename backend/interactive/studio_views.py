@@ -275,9 +275,13 @@ class StudioCheckpointDetailView(_Studio):
     parser_classes = [JSONParser]
 
     def checkpoint(self):
+        """The checkpoint row, LOCKED until the request's transaction ends: a concurrent edit, removal or first
+        student answer waits instead of being overwritten (no stale write)."""
         lecture = self.lecture(edit=True)
-        return get_object_or_404(LectureCheckpoint, pk=self.kwargs['cp'], lecture=lecture, is_active=True)
+        return get_object_or_404(LectureCheckpoint.objects.select_for_update(), pk=self.kwargs['cp'], lecture=lecture,
+                                 is_active=True)
 
+    @transaction.atomic
     def patch(self, request, pk, cp):
         checkpoint = self.checkpoint()
         fields = _checkpoint_fields(request.data, partial=True, user=request.user)
@@ -297,9 +301,11 @@ class StudioCheckpointDetailView(_Studio):
                                        'code': 'answered_locked'})
         for k, v in fields.items():
             setattr(checkpoint, k, v)
-        checkpoint.save()
+        checkpoint.save(update_fields=[*fields, 'updated_at'])   # only what this request changed
+        checkpoint.refresh_from_db()
         return Response(staff_checkpoint_payload(checkpoint, checkpoint.attempts.count()))
 
+    @transaction.atomic
     def delete(self, request, pk, cp):
         checkpoint = self.checkpoint()
         if checkpoint.attempts.exists():

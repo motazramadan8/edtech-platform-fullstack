@@ -4,7 +4,7 @@ Security rule: nothing built for a student before they submit may contain a corr
 `student_checkpoint_payload` is an explicit allow-list for that reason (never a ModelSerializer over Question).
 """
 from django.db import IntegrityError, transaction
-from rest_framework.exceptions import APIException, ValidationError
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 
 from courses.grading import grade_one
 from courses.question_types import TYPE_RULES, normalize_question_type
@@ -142,6 +142,11 @@ def submit_answer(*, user, course, checkpoint, data) -> dict:
     for _ in range(5):   # attempt numbers are unique per (user, checkpoint): retry on a concurrent insert
         try:
             with transaction.atomic():
+                # Lock the checkpoint and grade under the rule stored NOW (a staff edit in flight waits for us,
+                # and we never use a copy loaded before it): `on_wrong` decides whether the answer is revealed.
+                checkpoint = LectureCheckpoint.objects.select_for_update().get(pk=checkpoint.pk)
+                if not checkpoint.is_active:
+                    raise NotFound()
                 existing = list(CheckpointAttempt.objects.select_for_update()
                                 .filter(user=user, checkpoint=checkpoint).values_list('is_correct', flat=True))
                 if any(completes(checkpoint.on_wrong, c) for c in existing):
