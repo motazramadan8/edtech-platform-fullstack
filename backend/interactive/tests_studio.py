@@ -274,3 +274,28 @@ class ResultsTests(_Studio):
         self.assertNotIn('selected_choice_ids', body)
         staff = self.as_(self.owner).get(f'/api/dashboard/interactive/students/{self.student.pk}/results/').json()
         self.assertEqual(staff['lectures'][0]['items'][0]['attempts'][0]['selected_choice_ids'], [1])
+
+
+@features(*ALL)
+class LibraryDeleteTests(_Studio):
+    """Q12: a lecture (or bank question) used by in-video questions: deleting it never loses an answer."""
+
+    def test_lecture_with_unanswered_questions_can_be_deleted(self):
+        LectureChapter.objects.create(lecture=self.lecture, title='A', start_seconds=0)
+        LectureCheckpoint.objects.create(lecture=self.lecture, at_seconds=10, question=self.q)
+        r = self.as_(self.manager).delete(f'/api/dashboard/library/lectures/{self.lecture.pk}/')
+        self.assertEqual(r.status_code, 204)
+        self.assertFalse(LectureCheckpoint.objects.exists())
+
+    def test_lecture_with_answers_is_refused_with_409(self):
+        cp = LectureCheckpoint.objects.create(lecture=self.lecture, at_seconds=10, question=self.q)
+        CheckpointAttempt.objects.create(user=self.student, checkpoint=cp, attempt_number=1, is_correct=True)
+        r = self.as_(self.manager).delete(f'/api/dashboard/library/lectures/{self.lecture.pk}/')
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(CheckpointAttempt.objects.count(), 1)
+
+    def test_bank_question_used_in_a_video_is_refused_with_409(self):
+        LectureCheckpoint.objects.create(lecture=self.lecture, at_seconds=10, question=self.q)
+        r = self.as_(self.manager).delete(f'/api/dashboard/library/questions/{self.q.pk}/')
+        self.assertEqual(r.status_code, 409)
+        self.assertTrue(type(self.q).objects.filter(pk=self.q.pk).exists())

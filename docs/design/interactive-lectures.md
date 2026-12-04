@@ -543,3 +543,6 @@ Differences from the design text:
   back to an open question if it was already past one.
 - An edited question time keeps its attempts; swapping the question of an answered checkpoint is refused
   (remove it and add a new one), so stored attempts always describe the question that was asked.
+- Deleting (Q12): a checkpoint is deleted with its lecture while nobody answered it; once a student answered, the
+  attempts protect it and the Library refuses the delete with 409. A bank question used by a checkpoint cannot be
+  deleted (409, like a question used by an assessment); it can be deactivated.

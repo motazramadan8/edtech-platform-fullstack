@@ -37,7 +37,9 @@ class LectureChapter(_Audit):
 
 
 class LectureCheckpoint(_Audit):
-    lecture = models.ForeignKey('courses.Lecture', on_delete=models.PROTECT, related_name='checkpoints')
+    # CASCADE: a lecture with questions nobody answered can be deleted; once a student answered, the attempts
+    # PROTECT their checkpoint, so deleting the lecture is refused (design Q12; the Library answers 409).
+    lecture = models.ForeignKey('courses.Lecture', on_delete=models.CASCADE, related_name='checkpoints')
     at_seconds = models.PositiveIntegerField()
     question = models.ForeignKey('courses.Question', on_delete=models.PROTECT, related_name='checkpoints')
     on_wrong = models.CharField(max_length=8, choices=ON_WRONG_CHOICES, default=ON_WRONG_CONTINUE)

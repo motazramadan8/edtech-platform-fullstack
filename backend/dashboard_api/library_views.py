@@ -264,7 +264,10 @@ class QuestionBankViewSet(viewsets.ModelViewSet):
             names = '، '.join(f'«{title}»' for _, title in used)
             return conflict(f'لا يمكن حذف السؤال لأنه مستخدم في التقييمات: {names}. أزله منها أولاً أو عطّله.',
                             assessments=[{'id': i, 'title': t} for i, t in used])
-        question.delete()
+        try:
+            question.delete()
+        except ProtectedError:   # e.g. placed in a lecture video as an in-video question
+            return conflict('لا يمكن حذف السؤال لأنه مستخدم في فيديو محاضرة. أزله من المحاضرة أولاً أو عطّله.')
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
