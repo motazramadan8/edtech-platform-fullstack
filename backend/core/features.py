@@ -31,6 +31,8 @@ _FEATURES = (
     Feature('ai_speaking', 'AI review of a student\'s recorded speaking answer.'),
     Feature('payment_gateway', 'Online card / wallet payment at checkout through a payment gateway.'),
     Feature('suspended_mode', 'The platform is suspended: students see a notice instead of their content.'),
+    Feature('lecture_studio', 'Lecture studio in the staff dashboard: upload with progress, processing status, preview, '
+                              'chapter and in-video question editors.'),
 )
 
 CATALOG: dict[str, Feature] = {f.key: f for f in _FEATURES}

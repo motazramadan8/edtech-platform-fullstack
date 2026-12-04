@@ -56,6 +56,27 @@ def parse_submission(data):
     return parsed, duration
 
 
+def grade_one(question, selected_ids):
+    """Grade one question (the rules in the module docstring). Shared by exams and in-video checkpoints.
+
+    Returns type, rules, choices (prefetched list), the selected ids that count (deduplicated, owned by the
+    question, invalid multi-selection on a single-answer question = none), the sorted correct ids, and
+    is_correct (None when the type is not auto-graded)."""
+    qtype = normalize_question_type(question.question_type)
+    rules = TYPE_RULES.get(qtype, TYPE_RULES['SHORT_ANSWER'])
+    choices = list(question.choices.all())
+    valid_ids = {c.id for c in choices}
+    correct_ids = sorted(c.id for c in choices if c.is_correct)
+    selected = [i for i in dict.fromkeys(selected_ids) if i in valid_ids]  # dedupe + ownership
+    if rules['max_selected'] == 1:
+        selected = selected[:1] if len(selected) <= 1 else []  # >1 for single-answer ⇒ invalid ⇒ wrong
+    if qtype == 'MULTI_SELECT' and question.max_selections and len(selected) > question.max_selections:
+        selected = []
+    is_correct = (bool(correct_ids) and sorted(selected) == correct_ids) if rules['auto_graded'] else None
+    return {'type': qtype, 'rules': rules, 'choices': choices, 'selected': selected, 'correct_ids': correct_ids,
+            'is_correct': is_correct}
+
+
 def grade(assessment, links, parsed):
     """Pure grading function. `links` = ordered AssessmentQuestion list with question+choices prefetched."""
     records = []
@@ -63,24 +84,16 @@ def grade(assessment, links, parsed):
     marks_awarded = gradable = total = Decimal('0')
     for link in links:
         q = link.question
-        qtype = normalize_question_type(q.question_type)
-        rules = TYPE_RULES.get(qtype, TYPE_RULES['SHORT_ANSWER'])
-        choices = list(q.choices.all())
-        valid_ids = {c.id for c in choices}
-        correct_ids = sorted(c.id for c in choices if c.is_correct)
         answer = parsed.get(str(q.id), {'selected': [], 'text': ''})
-        selected = [i for i in dict.fromkeys(answer['selected']) if i in valid_ids]  # dedupe + ownership
-        if rules['max_selected'] == 1:
-            selected = selected[:1] if len(selected) <= 1 else []  # >1 for single-answer ⇒ invalid ⇒ wrong
-        if qtype == 'MULTI_SELECT' and q.max_selections and len(selected) > q.max_selections:
-            selected = []
+        g = grade_one(q, answer['selected'])
+        qtype, rules, choices, selected, correct_ids = g['type'], g['rules'], g['choices'], g['selected'], g['correct_ids']
         marks = Decimal(link.marks)
         total += marks
         awarded = Decimal('0')
         if rules['auto_graded']:
             total_scoreable += 1
             gradable += marks
-            is_correct = bool(correct_ids) and sorted(selected) == correct_ids
+            is_correct = g['is_correct']
             if is_correct:
                 score += 1
                 awarded = marks

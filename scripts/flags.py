@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Feature-flag tooling. The registry is backend/core/flags.py (the only place a flag is declared).
 
-  python3 scripts/flags.py gen     write frontend|dashboard/src/lib/flags.gen.ts and features.gen.ts
+  python3 scripts/flags.py gen     write frontend|dashboard/src/lib/flags.gen.ts and features.gen.ts, and copy the
+                                   shared in-video question rules (frontend lib/interactive/machine.ts) to the dashboard
   python3 scripts/flags.py check   CI: generated files are current, every flag used in code exists in the registry
                                    and is available to the app that uses it, every feature used in code exists in
                                    the catalog; lists registry flags nothing reads.
@@ -40,6 +41,8 @@ TS_PATTERNS = [
     re.compile(r"""\bflag:\s*["']([a-z0-9_]+)["']"""),          # nav items: { …, flag: "behavior_tracking" }
 ]
 FEATURES_GENERATED = [REPO / 'frontend/src/lib/features.gen.ts', REPO / 'dashboard/src/lib/features.gen.ts']
+# One source for the player's seek / question rules; the dashboard studio's "preview as student" uses a copy.
+SHARED_COPIES = {REPO / 'frontend/src/lib/interactive/machine.ts': REPO / 'dashboard/src/lib/interactive/machine.ts'}
 
 # Where code reads a signed feature (backend/core/features.py, docs/FEATURE_ENTITLEMENTS.md).
 PY_FEATURE_PATTERNS = [re.compile(r"""\b(?:requires_feature|feature_required|is_feature_enabled)\(\s*['"]([a-z0-9_]+)['"]""")]
@@ -92,12 +95,14 @@ def gen(check_only: bool) -> list[str]:
     problems = []
     targets = [(path, render(app)) for path, app in GENERATED.items()]
     targets += [(path, render_features()) for path in FEATURES_GENERATED]
+    targets += [(copy, source.read_text(encoding='utf-8')) for source, copy in SHARED_COPIES.items()]
     for path, want in targets:
         have = path.read_text(encoding='utf-8') if path.exists() else None
         if have != want:
             if check_only:
                 problems.append(f'{path.relative_to(REPO)} is out of date: run `python3 scripts/flags.py gen`')
             else:
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(want, encoding='utf-8')
                 print(f'wrote {path.relative_to(REPO)}')
     return problems

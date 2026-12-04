@@ -1,0 +1,145 @@
+import { baseApi } from "./baseApi";
+
+/** Lecture studio (backend interactive.studio_views). Every endpoint 404s unless its signed feature is on. */
+export type ProcessingStatus = "NA" | "NONE" | "PENDING" | "PROCESSING" | "READY" | "FAILED";
+
+export interface StudioStatus {
+  metadata_status: ProcessingStatus;
+  hls_status: ProcessingStatus;
+  duration_seconds: number | null;
+  renditions: number[];
+  video_source: "NONE" | "UPLOAD" | "EXTERNAL";
+}
+
+export type StudioPreview =
+  | { kind: "hls" | "file" | "url"; src: string }
+  | { kind: "youtube" | "vimeo"; src: string }
+  | null;
+
+export interface StudioLecture extends StudioStatus {
+  id: number;
+  title: string;
+  description: string;
+  video_provider: string;
+  has_video: boolean;
+  preview: StudioPreview;
+  can_edit: boolean;
+}
+
+export interface UploadTicket { mode: "proxy"; method: "POST"; url: string; field: string }
+
+export interface StudioChapter { id?: number; title: string; start_seconds: number }
+
+export interface StudioChoice { id: number; text: string; order: number; is_correct: boolean }
+export interface StudioCheckpoint {
+  id: number;
+  at_seconds: number;
+  on_wrong: "continue" | "retry";
+  is_active: boolean;
+  feedback_correct: string;
+  feedback_wrong: string;
+  attempts: number;
+  question: { id: number; question_type: string; text: string; max_selections: number | null; choices: StudioChoice[] };
+}
+
+export interface CheckpointBody {
+  at_seconds?: number;
+  question?: number;
+  on_wrong?: "continue" | "retry";
+  feedback_correct?: string;
+  feedback_wrong?: string;
+}
+
+export interface InteractiveResultsStaff {
+  summary: { checkpoints: number; completed: number; first_try_correct: number; attempts: number; pending_review: number };
+  lectures: {
+    lecture_id: number; lecture_title: string; course_title: string | null;
+    items: {
+      checkpoint_id: number; at_seconds: number; question_text: string; question_type: string; on_wrong: string;
+      completed: boolean; first_try_correct: boolean; pending_review: boolean;
+      attempts: { attempt_number: number; is_correct: boolean | null; created_at: string; selected_choice_ids: number[]; text_answer: string; choices: { id: number; text: string; is_correct: boolean }[] }[];
+    }[];
+  }[];
+}
+
+const L = (id: number) => `dashboard/studio/lectures/${id}/`;
+
+export const studioApi = baseApi
+  .enhanceEndpoints({ addTagTypes: ["Studio", "StudioChapters", "StudioCheckpoints"] })
+  .injectEndpoints({
+    endpoints: (build) => ({
+      createStudioLecture: build.mutation<StudioLecture, { title: string; description?: string }>({
+        query: (body) => ({ url: "dashboard/studio/lectures/", method: "POST", body }),
+        invalidatesTags: ["Library"],
+      }),
+      getStudioLecture: build.query<StudioLecture, number>({
+        query: (id) => L(id),
+        providesTags: (_r, _e, id) => [{ type: "Studio", id }],
+      }),
+      updateStudioLecture: build.mutation<StudioLecture, { id: number; title?: string; description?: string }>({
+        query: ({ id, ...body }) => ({ url: L(id), method: "PATCH", body }),
+        invalidatesTags: (_r, _e, { id }) => [{ type: "Studio", id }, "Library"],
+      }),
+      getUploadTicket: build.mutation<UploadTicket, { id: number; filename: string; size: number }>({
+        query: ({ id, ...body }) => ({ url: `${L(id)}upload/`, method: "POST", body }),
+      }),
+      getStudioStatus: build.query<StudioStatus, number>({
+        query: (id) => `${L(id)}status/`,
+      }),
+      recordDuration: build.mutation<StudioStatus, { id: number; duration_seconds: number }>({
+        query: ({ id, ...body }) => ({ url: `${L(id)}duration/`, method: "POST", body }),
+        invalidatesTags: (_r, _e, { id }) => [{ type: "Studio", id }],
+      }),
+      getStudioChapters: build.query<StudioChapter[], number>({
+        query: (id) => `${L(id)}chapters/`,
+        providesTags: (_r, _e, id) => [{ type: "StudioChapters", id }],
+      }),
+      saveStudioChapters: build.mutation<StudioChapter[], { id: number; chapters: StudioChapter[] }>({
+        query: ({ id, chapters }) => ({ url: `${L(id)}chapters/`, method: "PUT", body: { chapters } }),
+        invalidatesTags: (_r, _e, { id }) => [{ type: "StudioChapters", id }],
+      }),
+      getStudioCheckpoints: build.query<StudioCheckpoint[], number>({
+        query: (id) => `${L(id)}checkpoints/`,
+        providesTags: (_r, _e, id) => [{ type: "StudioCheckpoints", id }],
+      }),
+      createStudioCheckpoint: build.mutation<StudioCheckpoint, { id: number; body: CheckpointBody }>({
+        query: ({ id, body }) => ({ url: `${L(id)}checkpoints/`, method: "POST", body }),
+        invalidatesTags: (_r, _e, { id }) => [{ type: "StudioCheckpoints", id }],
+      }),
+      updateStudioCheckpoint: build.mutation<StudioCheckpoint, { id: number; cp: number; body: CheckpointBody }>({
+        query: ({ id, cp, body }) => ({ url: `${L(id)}checkpoints/${cp}/`, method: "PATCH", body }),
+        invalidatesTags: (_r, _e, { id }) => [{ type: "StudioCheckpoints", id }],
+      }),
+      deleteStudioCheckpoint: build.mutation<void, { id: number; cp: number }>({
+        query: ({ id, cp }) => ({ url: `${L(id)}checkpoints/${cp}/`, method: "DELETE" }),
+        invalidatesTags: (_r, _e, { id }) => [{ type: "StudioCheckpoints", id }],
+      }),
+      getStudentInteractiveResults: build.query<InteractiveResultsStaff, number>({
+        query: (userId) => `dashboard/interactive/students/${userId}/results/`,
+      }),
+    }),
+  });
+
+export const {
+  useCreateStudioLectureMutation, useGetStudioLectureQuery, useUpdateStudioLectureMutation, useGetUploadTicketMutation,
+  useGetStudioStatusQuery, useRecordDurationMutation, useGetStudioChaptersQuery, useSaveStudioChaptersMutation,
+  useGetStudioCheckpointsQuery, useCreateStudioCheckpointMutation, useUpdateStudioCheckpointMutation,
+  useDeleteStudioCheckpointMutation, useGetStudentInteractiveResultsQuery,
+} = studioApi;
+
+/** A readable message from a studio error, including nested field errors ({"chapters": {"2": "..."}}). */
+export function studioErrorMessage(err: unknown, fallback: string): string {
+  const data = (err as { data?: unknown })?.data;
+  const first = (v: unknown): string | null => {
+    if (typeof v === "string") return v;
+    if (Array.isArray(v)) return v.map(first).filter(Boolean).join(" ") || null;
+    if (v && typeof v === "object") {
+      for (const x of Object.values(v as Record<string, unknown>)) {
+        const s = first(x);
+        if (s) return s;
+      }
+    }
+    return null;
+  };
+  return first(data) ?? fallback;
+}

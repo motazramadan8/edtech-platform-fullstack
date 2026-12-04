@@ -33,6 +33,10 @@ FORMAT = 'edtech-features/1'
 SIGNING_PREFIX = b'edtech-features/1\n'   # domain separation: a signature made for anything else never verifies
 MAX_FILE_BYTES = 64 * 1024
 MAX_CLOCK_SKEW = 300                       # seconds an issued_at may lie in the future (clock drift)
+MAX_INT = 2 ** 63 - 1                      # every integer field fits a signed 64-bit column
+# json.loads on hostile bytes: bad UTF-8 / JSON, an integer over 4300 digits (ValueError), deep nesting
+# (RecursionError), and anything else the parser may raise. All of them mean "not a valid file".
+_PARSE_ERRORS = (UnicodeDecodeError, ValueError, RecursionError, OverflowError, TypeError, MemoryError)
 _B64URL = re.compile(r'^[A-Za-z0-9_-]*={0,2}$')
 
 
@@ -77,8 +81,8 @@ def load_public_key(text: str) -> Ed25519PublicKey:
 
 def _int(data: dict, name: str, minimum: int = 0) -> int:
     value = data.get(name)
-    if type(value) is not int or value < minimum:   # bool is an int subclass: rejected on purpose
-        raise FeatureFileError('bad_payload', f'"{name}" must be an integer >= {minimum}')
+    if type(value) is not int or not minimum <= value <= MAX_INT:   # bool is an int subclass: rejected on purpose
+        raise FeatureFileError('bad_payload', f'"{name}" must be an integer from {minimum} to 2^63-1')
     return value
 
 
@@ -88,8 +92,8 @@ def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float)
         raise FeatureFileError('too_large', f'{len(raw)} bytes')
     try:
         envelope = json.loads(raw.decode('utf-8'))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FeatureFileError('bad_json', str(exc)) from exc
+    except _PARSE_ERRORS as exc:
+        raise FeatureFileError('bad_json', f'{exc.__class__.__name__}: {str(exc)[:200]}') from exc
     if not isinstance(envelope, dict) or envelope.get('format') != FORMAT:
         raise FeatureFileError('bad_format', f'expected an object with "format": "{FORMAT}"')
     if 'signature' not in envelope or 'payload' not in envelope:
@@ -107,8 +111,8 @@ def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float)
     # From here on the bytes come from the control plane.
     try:
         data = json.loads(payload_bytes.decode('utf-8'))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise FeatureFileError('bad_payload', str(exc)) from exc
+    except _PARSE_ERRORS as exc:
+        raise FeatureFileError('bad_payload', f'{exc.__class__.__name__}: {str(exc)[:200]}') from exc
     if not isinstance(data, dict):
         raise FeatureFileError('bad_payload', 'payload is not an object')
     if not isinstance(data.get('client'), str) or not data['client']:

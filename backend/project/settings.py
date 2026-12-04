@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     'django_filters',
     # Local
     'core',
+    'interactive',
     'accounts',
     'students',
     'settings_app',
@@ -167,6 +168,8 @@ REST_FRAMEWORK = {
         'password_change': config('THROTTLE_PASSWORD_CHANGE', default='10/hour'),
         'tracking': config('THROTTLE_TRACKING', default='120/min'),
         'media_sign': config('THROTTLE_MEDIA', default='300/min'),
+        # In-video question answers per student (interactive.throttling.CheckpointAnswerThrottle).
+        'checkpoint_answer': config('THROTTLE_CHECKPOINT_ANSWER', default='30/min'),
     },
 }
 

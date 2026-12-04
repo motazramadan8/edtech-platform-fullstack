@@ -27,6 +27,7 @@ server flag name. To add one: add it there, run `python3 scripts/flags.py gen` (
 |---|---|
 | `interactive_questions` | questions that pause a lecture video until the student answers |
 | `lecture_chapters` | chapter markers and a chapter list on lecture videos |
+| `lecture_studio` | the staff lecture studio: upload with progress, processing status, preview, chapter and question editors |
 | `ai_speaking` | AI review of a student's recorded speaking answer |
 | `payment_gateway` | online card / wallet payment at checkout |
 | `suspended_mode` | the platform is suspended: students see a notice instead of their content |
@@ -156,3 +157,28 @@ this backend's slug; re-signing needs a higher `--version` than the last one the
 - **Pre-existing flaky test (unrelated).** `accounts.tests.LoginFailureGuardTests.test_throttled_response_has_retry_after`
   expects `Retry-After: 3600` exactly; on a slow machine a second passes between requests and it reads `3599`.
   Reproduced on `main` at `0782c28` (3 of 5 runs failed locally). It should assert a range (e.g. 3590–3600).
+
+### Review notes (independent read-only review of `fd8d69e`, no BLOCKER)
+
+- **FIXED (`core.tests_features_hardening`): version write inside an outer transaction.** Now written with
+  `atomic(durable=True)`, or on a separate connection when an outer transaction is open. Original note: `_accept_version` uses a savepoint, which only contains DB
+  errors: if an outer transaction rolls back after a newer version was accepted, the stored version is rolled
+  back while that worker's cache keeps the new one. Latent today (`ATOMIC_REQUESTS` off, no gated view runs inside
+  `atomic()`). Before the first gated view ships, record the version with `atomic(durable=True)` or a separate
+  connection.
+- **Same version, different content** is accepted (`version >= highest`). Safe only while the control plane bumps
+  the version on every re-sign; it must never re-sign an existing version.
+- **Not-yet-valid file** (`issued_at` > now + 300 s) is cached as all-OFF until the file changes; it should be
+  retried after the cache window, like a database error.
+- **FIXED (`core.tests_features_hardening`): parser errors outside the caught set.** All parser errors are
+  `bad_json` / `bad_payload`, integers are capped at 2^63−1, and any unexpected error is a stored verdict. Original note: (huge integers, deep nesting, a version above 2^63 on SQLite) fail
+  closed through the generic handler but are not cached, so the file is reread and a traceback is logged on every
+  call. Catch `ValueError` / `RecursionError` / `OverflowError` and cache the verdict; cap `version` at 2^63−1.
+- **Coarse ctime filesystems** (some network or FAT mounts) could miss a same-size swap within one tick: a stale
+  verdict, never an unverified file. Use a local filesystem for the flags directory.
+- **401 before 404.** DRF authentication runs before permissions, so a bad JWT on a disabled-feature endpoint gets
+  401, not 404. Use `authentication_classes` order or a middleware-level gate if that matters for a feature.
+- **Frontend stale data.** After a refetch error RTK Query keeps the last answer, so the UI may show a feature the
+  server has since turned off (UI only; the backend gate decides).
+- **`features_dev` outside a git checkout** (e.g. an extracted release tree) still refuses only the backend folder;
+  `frontend/` or `dashboard/` would be allowed. Dev tooling only.

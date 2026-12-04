@@ -1,7 +1,8 @@
 /** Content library: reusable modules, lectures, documents and assessments (always-latest, shared). */
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
+import { Clapperboard, Copy, Pencil, Plus, Trash2 } from "lucide-react";
+import { FeatureGate } from "@/components/FeatureGate";
 import { TopBar } from "@/components/layout/TopBar";
 import { Empty, ErrorBox, Field, Modal, Panel } from "@/components/lib/ui";
 import {
@@ -94,6 +95,7 @@ export function LibraryPage() {
           actions={<>
             <input className="ce-input" style={{ width: 240 }} placeholder={t("library.search")} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
             {perm("add") && <button className="btn-primary" onClick={() => setEditing("new")}><Plus size={13} /> {t("library.new")}</button>}
+            {kind === "lecture" && perm("add") && <FeatureGate feature="lecture_studio"><Link to="/studio/lectures/new" className="btn-gold" style={{ textDecoration: "none" }}><Clapperboard size={13} /> {t("studio.newInStudio")}</Link></FeatureGate>}
           </>}
         >
           {isLoading && <Empty>{t("library.loading")}</Empty>}
@@ -108,6 +110,7 @@ export function LibraryPage() {
               {kind === "lecture" && <span className="badge badge-blue">{(item as LibraryLecture).video_source}{(item as LibraryLecture).video_provider ? ` · ${(item as LibraryLecture).video_provider}` : ""}</span>}
               {kind === "assessment" && <span className="badge badge-gold">{(item as { total_marks: string }).total_marks} {t("library.marks")}</span>}
               <span className="badge badge-dim">{t("library.usedIn")}{" "}{item.usage_count}</span>
+              {kind === "lecture" && <FeatureGate feature="lecture_studio"><Link to={`/studio/lectures/${item.id}`} className="btn-secondary" title={t("studio.openInStudio")} aria-label={t("studio.openInStudio")} style={{ textDecoration: "none" }}><Clapperboard size={12} /></Link></FeatureGate>}
               {perm("change") && <button className="btn-secondary" disabled={!item.can_edit} title={item.can_edit ? "Edit" : "Only the author or a content manager can edit"} onClick={() => setEditing(item)}><Pencil size={12} /></button>}
               {perm("add") && <button className="btn-secondary" title={t("library.duplicateIndependentCopy")} aria-label={t("library.duplicate")} onClick={async () => {
                 if (await confirm({ title: `Duplicate “${item.title}”?`, message: t("library.anIndependentCopyIsAdded"), confirmLabel: t("library.duplicate") }))

@@ -6,6 +6,8 @@ import { useMeQuery } from '@/services/authApi'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { ProtectedPlayer } from '@/components/video/ProtectedPlayer'
 import { watermarkText } from '@/lib/watermark'
+import { useFeature } from '@/lib/features'
+import { InteractiveLecturePlayer } from '@/components/interactive/InteractiveLecturePlayer'
 
 export default function LecturePage() {
   const { t } = useTranslation()
@@ -16,6 +18,8 @@ export default function LecturePage() {
   const { data: course } = useGetCourseQuery(cId)
   const { data: lecture, isLoading, isError } = useGetLectureQuery({ courseId: cId, lectureId: lId })
   const { data: me } = useMeQuery()
+  const chaptersOn = useFeature('lecture_chapters')
+  const questionsOn = useFeature('interactive_questions')
 
   return (
     <DashboardLayout>
@@ -53,7 +57,19 @@ export default function LecturePage() {
 
       {lecture && (
         <div className="space-y-6">
-          <ProtectedPlayer key={lecture.id} video={lecture.video} watermark={watermarkText(me)} />
+          {chaptersOn || questionsOn ? (
+            <InteractiveLecturePlayer
+              key={lecture.id}
+              courseId={cId}
+              lectureId={lecture.id}
+              video={lecture.video}
+              watermark={watermarkText(me)}
+              chaptersOn={chaptersOn}
+              questionsOn={questionsOn}
+            />
+          ) : (
+            <ProtectedPlayer key={lecture.id} video={lecture.video} watermark={watermarkText(me)} />
+          )}
 
           {/* Info card */}
           <div className="rounded-2xl border border-border bg-card p-5 space-y-4">
