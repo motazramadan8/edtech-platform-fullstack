@@ -17,8 +17,10 @@ import {
 import { formatDate, pctBadge, reviewStatusBadge } from "@/lib/academic";
 import { currentLanguage, t } from "@/i18n";
 import { RevokeCourseButton, StudentActions } from "./StudentActions";
+import { InteractiveResultsTab } from "./InteractiveResultsTab";
+import { useFeature } from "@/lib/features";
 
-type Tab = "overview" | "exams" | "activity" | "notes";
+type Tab = "overview" | "exams" | "interactive" | "activity" | "notes";
 
 /* ── Small building blocks ───────────────────────────────────────────── */
 function Section({ title, icon, children, actions }: { title: string; icon?: ReactNode; children: ReactNode; actions?: ReactNode }) {
@@ -527,7 +529,8 @@ export function StudentProfilePage() {
   const userId = Number(useParams().userId);
   const [tab, setTab] = useState<Tab>("overview");
   const { data: p, isLoading, isError, error } = useGetStudentProfileQuery(userId);
-  const { canArea } = usePermissions();
+  const { canArea, can } = usePermissions();
+  const interactiveTab = useFeature("interactive_questions") && can("courses.view_assessmentattempt");
 
   if (isLoading) return <div><TopBar title={t("studentProfile.title")} /><div style={{ padding: 28, color: "var(--text-500)" }}>{t("examReview.loading")}</div></div>;
   if (isError || !p) {
@@ -543,6 +546,7 @@ export function StudentProfilePage() {
   const tabs: { key: Tab; label: string; badge?: number | null }[] = [
     { key: "overview", label: t("studentProfile.tabOverview") },
     { key: "exams", label: t("studentProfile.tabExams"), badge: o.pending_reviews || null },
+    ...(interactiveTab ? [{ key: "interactive" as const, label: t("studio.tabInteractive") }] : []),
     { key: "activity", label: t("studentProfile.tabActivity") },
     { key: "notes", label: t("studentProfile.tabNotes"), badge: p.notes_count || null },
   ];
@@ -620,6 +624,7 @@ export function StudentProfilePage() {
 
         {tab === "overview" && <OverviewTab p={p} />}
         {tab === "exams" && <ExamsTab p={p} />}
+        {tab === "interactive" && interactiveTab && <InteractiveResultsTab userId={p.user_id} />}
         {tab === "activity" && <ActivityTab p={p} />}
         {tab === "notes" && <NotesTab p={p} />}
       </div>

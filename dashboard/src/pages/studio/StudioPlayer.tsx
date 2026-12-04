@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Pause, Play } from "lucide-react";
+import type { StudioPreview } from "@/services/studioApi";
+import { t } from "@/i18n";
+import { fmtTime } from "./time";
+
+export interface StudioControl { seek(to: number): void; play(): void; pause(): void }
+export interface StudioTime { current: number; duration: number; playing: boolean }
+
+interface YTPlayer {
+  getCurrentTime(): number; getDuration(): number; getPlayerState(): number;
+  seekTo(s: number, allow: boolean): void; playVideo(): void; pauseVideo(): void; destroy(): void;
+}
+type YTNamespace = { Player: new (el: HTMLElement, opts: object) => YTPlayer };
+declare global { interface Window { YT?: YTNamespace; onYouTubeIframeAPIReady?: () => void } }
+
+function loadYouTube(): Promise<YTNamespace> {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  return new Promise((resolve) => {
+    const prev = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => { prev?.(); resolve(window.YT as YTNamespace); };
+    if (!document.querySelector('script[data-studio-yt]')) {
+      const s = document.createElement("script");
+      s.src = "https://www.youtube.com/iframe_api";
+      s.dataset.studioYt = "1";
+      document.head.appendChild(s);
+    }
+  });
+}
+
+/**
+ * The studio's preview player: encrypted HLS (hls.js, loaded only in this chunk) or the uploaded file while it is
+ * processing, a YouTube embed through the IFrame API, otherwise a plain embed. Reports time; takes seek/play/pause.
+ */
+export function StudioPlayer({ preview, onTime, onControl, overlay, guard }: {
+  preview: StudioPreview;
+  onTime: (time: StudioTime) => void;
+  onControl: (control: StudioControl) => void;
+  /** a question on screen (preview as student): playback held, controls hidden */
+  overlay?: ReactNode;
+  /** where a seek from the progress bar may land (preview as student) */
+  guard?: (from: number, to: number) => number;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [time, setTime] = useState<StudioTime>({ current: 0, duration: 0, playing: false });
+  const [error, setError] = useState(false);
+  const controlRef = useRef<StudioControl | null>(null);
+  const kind = preview?.kind ?? null;
+  const src = preview?.src ?? "";
+
+  useEffect(() => {
+    let destroy = () => {};
+    let cancelled = false;
+    const report = (next: StudioTime) => { setTime(next); onTime(next); };
+    if ((kind === "hls" || kind === "file" || kind === "url") && videoRef.current) {
+      const v = videoRef.current;
+      const update = () => report({ current: v.currentTime, duration: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused });
+      ["timeupdate", "durationchange", "play", "pause", "seeked", "loadedmetadata"].forEach((e) => v.addEventListener(e, update));
+      const onErr = () => setError(true);
+      v.addEventListener("error", onErr);
+      if (kind === "hls" && !v.canPlayType("application/vnd.apple.mpegurl")) {
+        import("hls.js").then(({ default: Hls }) => {
+          if (cancelled) return;
+          if (!Hls.isSupported()) { setError(true); return; }
+          const hls = new Hls();
+          hls.on(Hls.Events.ERROR, (_e, data) => { if (data.fatal) setError(true); });
+          hls.loadSource(src);
+          hls.attachMedia(v);
+          destroy = () => hls.destroy();
+        });
+      } else {
+        v.src = src;
+      }
+      controlRef.current = { seek: (s) => { v.currentTime = s; }, play: () => { void v.play().catch(() => {}); }, pause: () => v.pause() };
+      onControl(controlRef.current);
+      const base = destroy;
+      return () => {
+        cancelled = true;
+        ["timeupdate", "durationchange", "play", "pause", "seeked", "loadedmetadata"].forEach((e) => v.removeEventListener(e, update));
+        v.removeEventListener("error", onErr);
+        base(); destroy();
+        v.removeAttribute("src"); v.load();
+      };
+    }
+    if (kind === "youtube" && hostRef.current) {
+      const el = document.createElement("div");
+      hostRef.current.replaceChildren(el);
+      let player: YTPlayer | null = null;
+      let timer = 0;
+      loadYouTube().then((YT) => {
+        if (cancelled) return;
+        player = new YT.Player(el, {
+          videoId: src, width: "100%", height: "100%",
+          playerVars: { controls: 0, disablekb: 1, modestbranding: 1, rel: 0, fs: 0, playsinline: 1 },
+          events: { onError: () => setError(true) },
+        });
+        timer = window.setInterval(() => {
+          if (!player?.getCurrentTime) return;
+          report({ current: player.getCurrentTime(), duration: player.getDuration() || 0, playing: player.getPlayerState() === 1 });
+        }, 250);
+      });
+      controlRef.current = {
+        seek: (s) => player?.seekTo(s, true), play: () => player?.playVideo(), pause: () => player?.pauseVideo(),
+      };
+      onControl(controlRef.current);
+      return () => { cancelled = true; window.clearInterval(timer); player?.destroy(); };
+    }
+    return () => { cancelled = true; };
+    // onTime/onControl are stable callbacks from the page
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, src]);
+
+  const blocked = overlay != null;
+  useEffect(() => { if (blocked && time.playing) controlRef.current?.pause(); }, [blocked, time.playing]);
+
+  if (!preview) return null;
+  const pct = time.duration ? (time.current / time.duration) * 100 : 0;
+  const seek = (to: number) => controlRef.current?.seek(guard ? guard(time.current, to) : to);
+
+  return (
+    <div dir="ltr" style={{ position: "relative", width: "100%", aspectRatio: "16 / 9", background: "#000", borderRadius: 12, overflow: "hidden" }}>
+      {kind === "youtube" ? (
+        <div ref={hostRef} style={{ position: "absolute", inset: 0 }} className="studio-embed" />
+      ) : kind === "vimeo" ? (
+        <iframe title={t("studio.preview")} src={`https://player.vimeo.com/video/${encodeURIComponent(src)}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0 }} allow="autoplay; fullscreen" />
+      ) : (
+        <video ref={videoRef} playsInline preload="metadata" style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
+          onClick={() => !blocked && (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />
+      )}
+      {kind === "youtube" && <div style={{ position: "absolute", inset: 0 }} onClick={() => !blocked && (time.playing ? controlRef.current?.pause() : controlRef.current?.play())} />}
+
+      {error && (
+        <div role="alert" style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.75)", color: "var(--text-100)", fontSize: 13, padding: 16, textAlign: "center" }}>
+          {t("studio.previewError")}
+        </div>
+      )}
+
+      {blocked && (
+        <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", background: "rgba(0,0,0,0.7)", padding: 16, overflowY: "auto", zIndex: 3 }}>
+          {overlay}
+        </div>
+      )}
+
+      {kind !== "vimeo" && !blocked && (
+        <div style={{ position: "absolute", insetInline: 0, bottom: 0, padding: "18px 12px 8px", background: "linear-gradient(to top, rgba(0,0,0,0.8), transparent)", display: "flex", alignItems: "center", gap: 10, zIndex: 2 }}>
+          <button type="button" className="btn-secondary" style={{ padding: "4px 8px" }}
+            aria-label={time.playing ? t("studio.pause") : t("studio.play")}
+            onClick={() => (time.playing ? controlRef.current?.pause() : controlRef.current?.play())}>
+            {time.playing ? <Pause size={14} /> : <Play size={14} />}
+          </button>
+          <div style={{ position: "relative", flex: 1, height: 6, borderRadius: 3, background: "rgba(255,255,255,0.2)" }}>
+            <div style={{ position: "absolute", insetBlock: 0, left: 0, width: `${pct}%`, borderRadius: 3, background: "var(--gold-500)" }} />
+            <input type="range" min={0} max={time.duration || 0} step={0.1} value={Math.min(time.current, time.duration || 0)}
+              onChange={(e) => seek(Number(e.target.value))} aria-label={t("studio.seek")}
+              style={{ position: "absolute", inset: "-6px 0", width: "100%", opacity: 0, cursor: "pointer" }} />
+          </div>
+          <span style={{ fontSize: 12, color: "var(--text-100)", fontVariantNumeric: "tabular-nums" }}>{fmtTime(time.current)} / {fmtTime(time.duration)}</span>
+        </div>
+      )}
+    </div>
+  );
+}
