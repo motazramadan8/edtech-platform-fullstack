@@ -26,8 +26,15 @@ class AlreadyCompleted(APIException):
 
 
 # ── Completion ───────────────────────────────────────────────────────────────
+def completes(on_wrong, is_correct) -> bool:
+    """Whether one attempt completes its checkpoint. `continue`: any attempt. `retry`: a correct one, or one
+    waiting for teacher review (a question edited into a short answer after it was placed under `retry` must not
+    ask the student again on every viewing; design §3: "pending_review acts like continue")."""
+    return on_wrong == ON_WRONG_CONTINUE or is_correct is not False
+
+
 def completed_ids(user, checkpoints) -> set[int]:
-    """`continue`: any attempt completes it. `retry`: only a correct attempt does."""
+    """`continue`: any attempt completes it. `retry`: a correct (or pending-review) attempt does."""
     cps = {c.id: c for c in checkpoints}
     if not cps or not user.is_authenticated:
         return set()
@@ -35,7 +42,7 @@ def completed_ids(user, checkpoints) -> set[int]:
     for cp_id, is_correct in CheckpointAttempt.objects.filter(user=user, checkpoint_id__in=cps) \
             .values_list('checkpoint_id', 'is_correct'):
         cp = cps[cp_id]
-        if cp.on_wrong == ON_WRONG_CONTINUE or is_correct is True:
+        if completes(cp.on_wrong, is_correct):
             done.add(cp_id)
     return done
 
@@ -72,13 +79,23 @@ def active_checkpoints(lecture):
                 .select_related('question').prefetch_related('question__choices').order_by('at_seconds', 'id'))
 
 
+def effective_at(at_seconds, duration):
+    """Where the player asks a question. A question placed past the end of the video (the video was replaced by a
+    shorter one) is asked one second before the end instead of never: never silently skipped. The studio flags it
+    (`past_end`) so staff can move it."""
+    if duration and at_seconds >= duration:
+        return max(duration - 1, 0)
+    return at_seconds
+
+
 def student_checkpoint_payload(lecture, user, request) -> list[dict]:
     cps = active_checkpoints(lecture)
     done = completed_ids(user, cps)
     counts = attempt_counts(user, [c.id for c in cps])
+    duration = lecture_duration(lecture)
     return [{
         'id': c.id,
-        'at_seconds': c.at_seconds,
+        'at_seconds': effective_at(c.at_seconds, duration),
         'on_wrong': c.on_wrong,
         'completed': c.id in done,
         'attempts': counts.get(c.id, 0),
@@ -127,7 +144,7 @@ def submit_answer(*, user, course, checkpoint, data) -> dict:
             with transaction.atomic():
                 existing = list(CheckpointAttempt.objects.select_for_update()
                                 .filter(user=user, checkpoint=checkpoint).values_list('is_correct', flat=True))
-                if existing and (checkpoint.on_wrong == ON_WRONG_CONTINUE or True in existing):
+                if any(completes(checkpoint.on_wrong, c) for c in existing):
                     raise AlreadyCompleted()
                 attempt = CheckpointAttempt.objects.create(
                     user=user, checkpoint=checkpoint, course=course, attempt_number=len(existing) + 1,
@@ -187,6 +204,11 @@ def validate_chapters(items, duration) -> list[dict]:
     return clean
 
 
+def question_in_assessment(question) -> bool:
+    """A question that belongs to an exam or quiz (a link, or the legacy direct FK)."""
+    return bool(question.assessment_id) or question.assessment_links.exists()
+
+
 def validate_checkpoint(*, lecture, at_seconds, question, on_wrong, exclude_id=None):
     duration = lecture_duration(lecture)
     if duration is None:
@@ -197,6 +219,11 @@ def validate_checkpoint(*, lecture, at_seconds, question, on_wrong, exclude_id=N
         raise ValidationError({'on_wrong': 'قيمة غير صالحة.'})
     if not question.is_active:
         raise ValidationError({'question': 'السؤال غير نشط.'})
+    if question_in_assessment(question):
+        # Under `continue` a wrong answer reveals the correct choices, and the student sees the question before
+        # the exam: an exam question can never be an in-video question.
+        raise ValidationError({'question': 'هذا السؤال مستخدم في امتحان أو اختبار، ولا يمكن وضعه داخل الفيديو. '
+                                           'اختر سؤالاً آخر أو انسخه سؤالاً جديداً.', 'code': 'question_in_assessment'})
     qtype = normalize_question_type(question.question_type)
     if not TYPE_RULES.get(qtype, {}).get('auto_graded') and on_wrong == ON_WRONG_RETRY:
         raise ValidationError({'on_wrong': 'سؤال الإجابة القصيرة يحتاج "متابعة" (يصححه المعلم).'})
