@@ -24,6 +24,8 @@ export interface StudioLecture extends StudioStatus {
   has_video: boolean;
   preview: StudioPreview;
   can_edit: boolean;
+  /** chapters / active questions at or after the end of the current video (it was replaced by a shorter one) */
+  out_of_range: { chapters: number; checkpoints: number };
 }
 
 export interface UploadTicket { mode: "proxy"; method: "POST"; url: string; field: string }
@@ -36,6 +38,8 @@ export interface StudioCheckpoint {
   at_seconds: number;
   on_wrong: "continue" | "retry";
   is_active: boolean;
+  /** placed at or after the end of the current video: students are asked it just before the end; move it */
+  past_end: boolean;
   feedback_correct: string;
   feedback_wrong: string;
   attempts: number;

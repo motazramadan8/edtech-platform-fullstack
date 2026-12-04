@@ -33,7 +33,7 @@ export function InteractiveLecturePlayer({ courseId, lectureId, video, watermark
   const { t } = useTranslation()
   const args = { courseId, lectureId }
   const { data: chapters = [] } = useGetLectureChaptersQuery(args, { skip: !chaptersOn })
-  const { data: checkpoints, isLoading: cpLoading } = useGetLectureCheckpointsQuery(args, { skip: !questionsOn })
+  const { data: checkpoints, isLoading: cpLoading, refetch: refetchCheckpoints } = useGetLectureCheckpointsQuery(args, { skip: !questionsOn })
   const [answer] = useAnswerCheckpointMutation()
 
   // completed on the server (earlier viewings) + completed in this viewing
@@ -74,11 +74,14 @@ export function InteractiveLecturePlayer({ courseId, lectureId, video, watermark
     return { ok: false, status }
   }
 
-  function done() {
+  /** The question is completed, or (unavailable: 403 / 404) this viewer cannot answer it: release it for this
+   *  viewing either way, and reload the list in the second case (a removed question then disappears). */
+  function done(how?: { unavailable: true }) {
     if (asking === null) return
     setDoneHere((d) => new Set(d).add(asking))
     setAsking(null)
     controlRef.current?.play()
+    if (how?.unavailable) refetchCheckpoints()
   }
 
   function jump(start: number) {

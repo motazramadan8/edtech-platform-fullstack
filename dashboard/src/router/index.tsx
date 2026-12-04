@@ -21,8 +21,7 @@ import { AssessmentEditorPage } from "@/pages/assessments/AssessmentEditorPage";
 import { AuthGuard } from "@/components/AuthGuard";
 import { RequireArea } from "@/components/RequireArea";
 import { FlagRoute } from "@/components/FlagRoute";
-import { FeatureRoute } from "@/components/FeatureRoute";
-import { LazyLectureStudio } from "@/pages/studio/LazyLectureStudio";
+import { StudioRoute } from "@/pages/studio/LazyLectureStudio";
 
 export const router = createBrowserRouter([
   {
@@ -43,7 +42,7 @@ export const router = createBrowserRouter([
       // Pre-library editor kept temporarily for staff familiarity (writes are synced server-side).
       { path: "courses/:courseId/legacy", element: <RequireArea area="courses"><CourseEditorPage /></RequireArea> },
       { path: "library", element: <RequireArea area="library"><LibraryPage /></RequireArea> },
-      { path: "studio/lectures/:lectureId", element: <FeatureRoute feature="lecture_studio"><RequireArea area="library"><LazyLectureStudio /></RequireArea></FeatureRoute> },
+      { path: "studio/lectures/:lectureId", element: <StudioRoute /> },
       { path: "question-bank", element: <RequireArea area="questionBank"><QuestionBankPage /></RequireArea> },
       { path: "assessments/:assessmentId", element: <RequireArea area="library"><AssessmentEditorPage /></RequireArea> },
       { path: "exams", element: <RequireArea area="exams"><ExamsHome /></RequireArea> },

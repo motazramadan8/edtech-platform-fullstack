@@ -7,13 +7,14 @@ export type SubmitResult = { ok: true; verdict: CheckpointVerdict } | { ok: fals
 
 /**
  * The in-video question. There is no skip or close button: the only ways out are a verdict that completes the
- * question ("Continue") or, under `retry`, answering again. The correct answer is never known here before the
- * server's verdict (the question payload carries none).
+ * question ("Continue"), under `retry` answering again, or the server refusing the answer outright (403 / 404:
+ * this viewer cannot answer it, or it was removed): then the box says so and "Continue" releases it for this
+ * viewing only. The correct answer is never known here before the server's verdict (the payload carries none).
  */
 export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
   checkpoint: LectureCheckpoint
   onSubmit: (answer: { selected_choice_ids: number[]; text_answer: string }) => Promise<SubmitResult>
-  onDone: () => void
+  onDone: (how?: { unavailable: true }) => void
 }) {
   const { t, i18n } = useTranslation()
   const q = checkpoint.question
@@ -24,9 +25,10 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [verdict, setVerdict] = useState<CheckpointVerdict | null>(null)
+  const [unavailable, setUnavailable] = useState(false)
 
   const limit = multi ? q.max_selections ?? q.choices.length : 1
-  const canSubmit = !busy && (short ? text.trim().length > 0 : selected.length > 0)
+  const canSubmit = !busy && !unavailable && (short ? text.trim().length > 0 : selected.length > 0)
 
   function toggle(id: number) {
     if (verdict) return
@@ -41,6 +43,7 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
     setBusy(false)
     if (result.ok) { setVerdict(result.verdict); return }
     if (result.status === 409) { onDone(); return } // already completed (another tab): move on
+    if (result.status === 403 || result.status === 404) { setUnavailable(true); return } // never stuck behind it
     setError(result.status === 429 ? t('interactive.tooMany') : t('interactive.submitError'))
   }
 
@@ -69,7 +72,7 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
-          disabled={!!verdict}
+          disabled={!!verdict || unavailable}
           rows={3}
           dir="auto"
           maxLength={5000}
@@ -89,7 +92,7 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
                 type="button"
                 role={multi ? 'checkbox' : 'radio'}
                 aria-checked={picked}
-                disabled={!!verdict}
+                disabled={!!verdict || unavailable}
                 onClick={() => toggle(c.id)}
                 className={`flex w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 text-start text-sm transition-colors disabled:cursor-default ${
                   isAnswer ? 'border-emerald-500 bg-emerald-500/10'
@@ -128,9 +131,15 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
       )}
 
       {error && <p role="alert" className="mt-3 text-sm text-red-600">{error}</p>}
+      {unavailable && <p role="alert" className="mt-3 text-sm text-muted-foreground">{t('interactive.unavailable')}</p>}
 
       <div className="mt-4 flex justify-end gap-2">
-        {!verdict && (
+        {unavailable && (
+          <button type="button" onClick={() => onDone({ unavailable: true })} className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+            {t('interactive.continue')}
+          </button>
+        )}
+        {!verdict && !unavailable && (
           <button
             type="button"
             onClick={submit}
@@ -147,7 +156,7 @@ export function CheckpointOverlay({ checkpoint, onSubmit, onDone }: {
           </button>
         )}
         {verdict && verdict.completed && (
-          <button type="button" onClick={onDone} className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
+          <button type="button" onClick={() => onDone()} className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90">
             {t('interactive.continue')}
           </button>
         )}
