@@ -5,9 +5,9 @@ import { useListQuestionsQuery } from "@/services/libraryApi";
 import {
   useCreateStudioCheckpointMutation, useUpdateStudioCheckpointMutation, studioErrorMessage, type StudioCheckpoint,
 } from "@/services/studioApi";
-import { usePermissions } from "@/lib/permissions";
 import { QuestionEditor as BankQuestionEditor } from "@/pages/questions/QuestionBankPage";
 import { t } from "@/i18n";
+import { useCanCreateBankQuestion } from "./access";
 import { fmtTime, parseTime } from "./time";
 
 const TYPE_LABEL: Record<string, string> = { MCQ: "MCQ", MULTI_SELECT: "Multi-select", TRUE_FALSE: "True / false", SHORT_ANSWER: "Short answer" };
@@ -26,7 +26,7 @@ export function QuestionEditor({ lectureId, at, checkpoint, duration, onClose }:
   const [fbWrong, setFbWrong] = useState(checkpoint?.feedback_wrong ?? "");
   const [error, setError] = useState<string | null>(null);
   const [creatingQuestion, setCreatingQuestion] = useState(false);
-  const { can } = usePermissions();
+  const canCreateQuestion = useCanCreateBankQuestion();
   const { data: bank, isFetching } = useListQuestionsQuery({ search: search || undefined, is_active: "true", page_size: 8 });
   const [create, { isLoading: creating }] = useCreateStudioCheckpointMutation();
   const [update, { isLoading: updating }] = useUpdateStudioCheckpointMutation();
@@ -84,7 +84,7 @@ export function QuestionEditor({ lectureId, at, checkpoint, duration, onClose }:
                 <Search size={13} style={{ position: "absolute", insetInlineStart: 10, top: 11, color: "var(--text-500)" }} />
                 <input className="ce-input" style={{ paddingInlineStart: 30 }} placeholder={t("studio.searchBank")} value={search} onChange={(e) => setSearch(e.target.value)} />
               </div>
-              {can("courses.add_question") && (
+              {canCreateQuestion && (
                 <button type="button" className="btn-secondary" onClick={() => setCreatingQuestion(true)}><Plus size={12} /> {t("studio.newBankQuestion")}</button>
               )}
             </div>
