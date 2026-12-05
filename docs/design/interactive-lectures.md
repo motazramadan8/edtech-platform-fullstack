@@ -636,3 +636,113 @@ tests are in `backend/interactive/tests_hardening.py`, and the default-client pr
    **Resolved:** attaching or swapping a question needs `courses.view_question`; without it the server answers 403
    and creates or changes nothing. The bank has no per-question visibility rule, so this is the model permission
    that guards every bank question.
+
+## Follow-ups
+
+Open notes from the reviews of PR #42 and PR #43 and from the local demo, recorded here and **not fixed**. Line
+numbers are as on `main` at `1f03295` (after PR #43). None is a blocker: no privilege escalation, auth bypass,
+leak or data loss with the built-in roles.
+
+### PR #42 review notes
+
+1. **Exam rule ignores removed checkpoints.** `backend/dashboard_api/library_views.py:187` refuses to add a question
+   to an exam only when it has an *active* checkpoint. A checkpoint with attempts is only deactivated when staff
+   delete it, so a `continue` question whose answer students were already shown can then go into an exam they have
+   not taken. *Fix:* drop the `is_active` filter, or also refuse when the question has any attempts.
+2. **Results count completion differently from the player.** `backend/interactive/results.py:34` and `:53` count
+   `continue` or `is_correct is True`, not `services.completes()`. A `retry` short answer that is
+   `pending_review` is complete for the player (and the server answers 409 to more tries) but shows as not
+   completed in `/api/interactive/me/results/` and both staff views. *Fix:* use `services.completes(on_wrong,
+   is_correct)` in both places, with a test.
+3. **Empty short answer completes a `retry` question.** `backend/interactive/services.py:29-33` (`completes`) with
+   `:116` (`parse_answer` accepts `text_answer: ""`). A `retry` question edited into a short answer is completed
+   by POSTing an empty text straight to the API (the UI blocks it). *Fix:* refuse an empty (whitespace-only)
+   `text_answer` for questions that do not use choices (400).
+4. **Every studio save needs `view_question`.** `backend/interactive/studio_views.py:235-238` checks
+   `view_question` whenever `question` is in the body, and `dashboard/src/pages/studio/QuestionEditor.tsx:41`
+   always sends it. A custom role with lecture rights but no `view_question` gets 403 on any edit (time,
+   feedback). *Fix:* check only when the id differs from the checkpoint's current question (server), and/or send
+   `question` only when it changed.
+5. **Placed questions' answers readable without `view_question`.** `studio_views.py:252-259` (GET checkpoints) and
+   the PATCH response (`:301`) return `is_correct` for every placed question. No built-in role has lecture rights
+   without question rights. *Fix:* omit `is_correct` (and the feedback) from the staff payload unless the user
+   has `view_question`, and grey out the answer view in the editor.
+6. **An answered `retry` checkpoint whose question became a short answer cannot be edited.**
+   `QuestionEditor.tsx:41` forces `on_wrong: "continue"` for a short answer, which `studio_views.py:288-298`
+   refuses (`answered_locked`); `retry` fails `validate_checkpoint`. Staff can only delete it, so a question past
+   the end cannot be moved. *Fix:* allow keeping the stored `on_wrong` when the question is unchanged (skip the
+   short-answer rule for an existing answered checkpoint), or let the editor send no `on_wrong` when unchanged.
+7. **Uploads break with an empty or relative `VITE_API_URL`.** `dashboard/src/pages/studio/uploadTarget.ts:11`
+   (`new URL(apiBase)`) throws; `UploadPanel.tsx:9` shows a generic "upload failed". Production images always set
+   an origin; a same-origin or dev build does not. *Fix:* resolve `apiBase` against `window.location.origin`.
+9. **Doc wording.** The "Review notes (PR #41)" note 8 resolution above says the studio route is hidden while the
+   flag is off as if that were new; the router already wrapped it in `FeatureRoute`. PR #42 only moved it into
+   `StudioRoute` and added a test. *Fix:* reword that sentence.
+
+(PR #42 note 8, the stale write on checkpoint edits, was fixed in PR #42.)
+
+### Re-verify notes for the stale-write fix (PR #42)
+
+1. **The row lock has no test that would fail without it.** SQLite ignores `select_for_update`, so the local
+   suite cannot see the race. *Fix:* a PostgreSQL-only test (CI runs PostgreSQL) with two connections, or a test
+   that asserts the queryset is built with `select_for_update`.
+2. **Answers to one checkpoint are serialized** on its row lock (`backend/interactive/services.py:147`). Fine at
+   today's load (a short transaction); worth measuring for a live class of hundreds answering the same question.
+   *Fix if needed:* lock the student's attempts only, and re-read the checkpoint without a lock.
+3. **An answer can be graded against a swapped question.** `services.py:135-136` loads `checkpoint.question` and
+   grades it before the lock at `:147`; a staff swap committed in between (allowed while there are no attempts)
+   stores an attempt graded against the old question under the new one. *Fix:* after the lock, if
+   `checkpoint.question_id != question.pk`, answer **409** (the student reloads the question).
+
+### PR #43 review notes
+
+1. **Unsaved library edits are lost through "Open in studio".** `dashboard/src/pages/library/LibraryPage.tsx:197-202`
+   navigates away from the edit dialog without asking. *Fix:* disable the link while the form is dirty, or confirm.
+2. **New question with a new topic needs `add_questiontopic`.** `dashboard/src/pages/studio/QuestionEditor.tsx:124`
+   opens the bank editor, whose new-topic path (`dashboard/src/pages/questions/QuestionBankPage.tsx:98`, `:125`)
+   needs `courses.add_questiontopic`; a role without it gets a 403 after filling the form. *Fix:* hide the
+   new-topic field without that permission.
+3. **Redundant check.** `dashboard/src/pages/studio/access.ts:15` `canArea("library")` is implied by
+   `courses.view_lecture`. *Fix:* keep one rule, the one the route uses, and say so in the comment.
+4. **Test gaps.** `dashboard/src/pages/courses/CourseBuilderPage.studio.test.tsx:65-72` does not isolate
+   `view_lecture` from the library area, and there is no test for the loading state (permissions not loaded yet).
+   *Fix:* one case per permission, plus a loading case that shows no link.
+5. **Weak flag-off test.** `dashboard/src/pages/studio/QuestionEditor.test.tsx:39-46` would pass if the button were
+   hidden for another reason. *Fix:* render with the permission and flag on, then flip only the flag.
+6. **Library row and "New in studio" use only the flag.** `LibraryPage.tsx:114` and `:99` use `FeatureGate`, not
+   `useCanOpenStudio`. *Fix:* use `useCanOpenStudio()` (and `add_lecture` for "New").
+7. **Studio link on lectures the user cannot edit.** `dashboard/src/pages/courses/CourseBuilderPage.tsx:275` shows
+   the link for every lecture; the studio then opens read-only. *Fix:* acceptable (read-only studio), or show it
+   only with `change_lecture`; decide and test.
+8. **Hard-coded English title.** `QuestionBankPage.tsx:112` (`"Edit question"` / `"New question"`). *Fix:* use
+   `t()` keys in both locales.
+
+### Demo UI notes
+
+1. **Arabic server errors in the English dashboard.** E.g. the exam refusal (`backend/dashboard_api/library_views.py:187-190`)
+   and the course-structure permission error (`library_views.py:43-44`); the dashboard shows `detail` as is.
+   *Fix:* return a stable `code` with each refusal and translate it in the dashboard (fall back to `detail`).
+2. **Exam-linked questions are offered in the studio picker.** `dashboard/src/pages/studio/QuestionEditor.tsx:30`
+   lists every active bank question; picking one used in an exam is then refused by the server. *Fix:* a
+   server filter (e.g. `?usable_in_video=true`) or a badge plus disabled row.
+6. **Past-end banner and timeline edge.** The banner (`dashboard/src/pages/studio/LectureStudioPage.tsx:139-143`)
+   wraps "Preview as student"; a checkpoint marker at the end (`dashboard/src/pages/studio/Timeline.tsx:51`,
+   `translateX(-50%)` inside `overflow: hidden` at `:29`) is cut in half. *Fix:* let the badge wrap on its own
+   line; clamp the marker inside the track.
+7. **Upload percentage shown three times.** `dashboard/src/pages/studio/UploadPanel.tsx:65` (drop zone label),
+   `:72` (text under the bar) and `:76` (button). *Fix:* keep the bar plus one percentage.
+8. **The watermark covers the question box.** The moving watermark (`frontend/src/components/video/Watermark.tsx:53`,
+   `z-30`, rendered by `ProtectedPlayer.tsx:208`) draws over the checkpoint overlay
+   (`frontend/src/components/interactive/InteractiveLecturePlayer.tsx:105`). *Fix:* keep the watermark visible
+   but behind the overlay card, or move it away while a question is open (it stays a deterrent while playing).
+9. **"Course completion 100%" after a partial watch: investigate.** `backend/dashboard_api/academic_views.py:426`
+   computes `lectures_watched / lectures_total`, and a lecture counts as watched once it is *opened* (server-side
+   open record; see `frontend/src/components/TrackerBridge.tsx:11`). So opening the only lecture shows 100%.
+   *To check:* whether "watched" should need a watch threshold (e.g. 90% of the duration) or the label should say
+   "opened"; decide before changing either.
+
+### Decision recorded
+
+Role permissions are already customizable in **Staff & permissions**. A teacher who should place lectures in
+courses gets the course-placement rights by editing their role there (as done for the demo teacher). No code
+change.

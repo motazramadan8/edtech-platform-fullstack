@@ -23,19 +23,29 @@ class Feature:
     key: str
     description: str
     default: bool = False   # every feature is OFF until a valid signed file enables it
+    # Shipped and ready to sell: `scripts/features_sign.py sign --all` enables exactly the released features.
+    released: bool = False
+    # A control switch, not a product feature (suspended_mode): never released, so `--all` can never turn it on.
+    # It is switched on only by naming it explicitly.
+    control: bool = False
 
 
 _FEATURES = (
-    Feature('interactive_questions', 'Questions that pause a lecture video until the student answers.'),
-    Feature('lecture_chapters', 'Chapter markers and a chapter list on lecture videos.'),
+    Feature('interactive_questions', 'Questions that pause a lecture video until the student answers.', released=True),
+    Feature('lecture_chapters', 'Chapter markers and a chapter list on lecture videos.', released=True),
     Feature('ai_speaking', 'AI review of a student\'s recorded speaking answer.'),
     Feature('payment_gateway', 'Online card / wallet payment at checkout through a payment gateway.'),
-    Feature('suspended_mode', 'The platform is suspended: students see a notice instead of their content.'),
+    Feature('suspended_mode', 'The platform is suspended: students see a notice instead of their content.', control=True),
     Feature('lecture_studio', 'Lecture studio in the staff dashboard: upload with progress, processing status, preview, '
-                              'chapter and in-video question editors.'),
+                              'chapter and in-video question editors.', released=True),
 )
 
 CATALOG: dict[str, Feature] = {f.key: f for f in _FEATURES}
+
+
+def released_keys() -> list[str]:
+    """The features `--all` enables: released, and never a control switch (checked again here on purpose)."""
+    return [f.key for f in _FEATURES if f.released and not f.control]
 
 
 def _check_catalog() -> None:
@@ -46,6 +56,8 @@ def _check_catalog() -> None:
             raise ValueError(f'feature {f.key!r} must default to OFF')
         if not f.description.strip():
             raise ValueError(f'feature {f.key!r} needs a description')
+        if f.control and f.released:
+            raise ValueError(f'feature {f.key!r} is a control switch: it can never be marked released')
         if f.key in _FLAG_REGISTRY:
             raise ValueError(f'feature key {f.key!r} is also a flag in core/flags.py; pick another name')
     if len(CATALOG) != len(_FEATURES):

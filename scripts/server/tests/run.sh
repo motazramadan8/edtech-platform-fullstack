@@ -245,9 +245,21 @@ expect "images step logged in, pulled and logged out" grep -q 'logged out; crede
 expect "detailed health reports v1.0.0" sx "cd $APP && PLATFORM_VERSION=v1.0.0 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.0\"'"
 expect "state: current_version v1.0.0" sx "[ \"\$(cat $APP/.deploy/current_version)\" = v1.0.0 ]"
 
+say "signed features: no file (every server today) -> the stack runs, every feature OFF"
+FEATURES_GET='import urllib.request as u; print(u.urlopen(u.Request("http://127.0.0.1:8000/api/features/", headers={"Host": "api.test.example", "X-Forwarded-Proto": "https"})).read().decode())'
+expect "no flags file: compose created /etc/edtech/features empty; django and worker mount it read-only" sx "[ -d /etc/edtech/features ] && [ -z \"\$(ls -A /etc/edtech/features)\" ] && cd $APP && for s in django worker; do PLATFORM_VERSION=v1.0.0 docker compose -f docker-compose.prod.yml exec -T \$s sh -c 'test -d /run/edtech/features && ! touch /run/edtech/features/probe 2>/dev/null' || exit 1; done"
+expect "no flags file: /api/features/ answers []" sx "cd $APP && PLATFORM_VERSION=v1.0.0 docker compose -f docker-compose.prod.yml exec -T django python -c '$FEATURES_GET' | grep -qx '\[\]'"
+expect "no flags file: features_status exits 0, every feature OFF" sx "cd $APP && PLATFORM_VERSION=v1.0.0 docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status | grep -q 'no flags file: every feature is OFF'"
+# A bad file stays in place through the next deploy: it must never stop the stack or switch anything on.
+sx "echo not-a-signed-file > /etc/edtech/features/features.json && chmod 644 /etc/edtech/features/features.json" >> "$LOG"
+
 say "deploy v1.0.1 (normal upgrade)"
 rc=$(deploy_rc up101 "deploy v1.0.1" token)
 [ "$rc" = 0 ] && pass "deploy v1.0.1: success" || fail "deploy v1.0.1 (rc=$rc)"
+expect "bad flags file: v1.0.1 started anyway and /api/features/ answers []" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python -c '$FEATURES_GET' | grep -qx '\[\]'"
+expect "bad flags file: features_status exits 1 (INVALID)" sx "cd $APP && out=\$(PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status); rc=\$?; [ \$rc = 1 ] && printf '%s' \"\$out\" | grep -q INVALID"
+sx "rm -f /etc/edtech/features/features.json" >> "$LOG"
+expect "flags file removed: features_status exits 0 again" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status > /dev/null"
 expect "backup verified with pg_restore --list, media archived, env/config/compose copied" bash -c "grep -q 'db.dump verified: pg_restore --list' $WORK/up101.jsonl && docker exec $SRV bash -c 'b=\$(cat /root/backups/LATEST); for f in db.dump media.tgz .env .env.prod client-config.json docker-compose.prod.yml previous_version; do [ -s \$b/\$f ] || exit 1; done; [ \$(stat -c %a \$b) = 700 ] && [ \$(stat -c %a \$b/.env.prod) = 600 ] && [ \"\$(cat \$b/previous_version)\" = v1.0.0 ]'"
 expect "state: current v1.0.1, previous v1.0.0" sx "[ \"\$(cat $APP/.deploy/current_version)\" = v1.0.1 ] && [ \"\$(cat $APP/.deploy/previous_version)\" = v1.0.0 ]"
 

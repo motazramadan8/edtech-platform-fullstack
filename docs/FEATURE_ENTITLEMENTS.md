@@ -20,7 +20,8 @@ flags, `client-config.json` and `/api/client-config/` are untouched.
 ## The catalog: `backend/core/features.py`
 
 The only place a feature is declared (`key`, `description`, default OFF, enforced). Keys must not clash with a
-server flag name. To add one: add it there, run `python3 scripts/flags.py gen` (writes
+server flag name. `released=True` marks a shipped feature (what `features_sign.py sign --all` enables);
+`control=True` marks a control switch (`suspended_mode`), which can never be released, so `--all` never turns it on. To add one: add it there, run `python3 scripts/flags.py gen` (writes
 `frontend|dashboard/src/lib/features.gen.ts`), gate the backend, hide the UI, add tests.
 
 | Key | What it switches on |
@@ -38,10 +39,12 @@ Backend env (`backend/.env.prod`; both optional, both unset = every feature OFF)
 
 | Key | Value |
 |---|---|
-| `FEATURES_FILE_PATH` | path of the signed file inside the backend containers |
+| `FEATURES_FILE_PATH` | path of the signed file inside the backend containers. Production: set by `docker-compose.prod.yml` to `/run/edtech/features/features.json` (host folder `/etc/edtech/features/`, read-only) |
 | `FEATURES_PUBLIC_KEY` | the control plane's Ed25519 **public** key: 32 raw bytes, base64url (or base64). Not a secret. |
 
-The **private** key exists only in the control plane. It is never in this repo, in an image, or on a client server.
+The **private** key exists only with the signer: until Phase 3 of the control plane, on the owner's computer
+(FEATURES_SIGNING.md, `scripts/features_sign.py`); then in the control plane. It is never in this repo, in an
+image, in CI, or on a client server.
 
 File (UTF-8 JSON, at most 64 KiB):
 
@@ -79,6 +82,11 @@ directory) or over 64 KiB; not JSON; not the envelope above; no signature; signa
 edited, signed without the prefix); payload malformed; another client's slug; expired; not yet valid; version
 older than the highest accepted; a database error while checking the version (retried after the cache window);
 any unexpected error.
+
+A missing file is logged at INFO (the normal state of a server without signed features, even with no public key);
+the rest at ERROR. Log lines give the reason only: never the file's contents, the parser's message (which can
+quote the file), the client named in a rejected file, or any key. `manage.py features_status` shows the same
+verdict on demand (read-only).
 
 ### Reload
 
@@ -142,10 +150,12 @@ this backend's slug; re-signing needs a higher `--version` than the last one the
 
 ## Follow-ups (not in this change)
 
-- **Server wiring.** `docker-compose.prod.yml` is unchanged, so no server reads a flags file yet (all OFF). Mounting
-  it is a compose / server-contract change (a major release, RELEASES.md): mount a root-owned directory such as
-  `/opt/edtech/<slug>/features/` read-only into `django` and `worker`, set `FEATURES_FILE_PATH` and
-  `FEATURES_PUBLIC_KEY`, and add both to SERVER_CONTRACT.md and the throwaway-server tests.
+- **DONE: server wiring.** `docker-compose.prod.yml` mounts the host folder `/etc/edtech/features/` read-only into
+  `django` and `worker` at `/run/edtech/features` and sets `FEATURES_FILE_PATH`; `FEATURES_PUBLIC_KEY` is in
+  `backend/.env.prod.example` (empty). The folder is created empty when missing, so no server needs a manual step
+  and a server without a file is all OFF (not a major release). Install and check: TESTING_AND_DEPLOYMENT_GUIDE.md
+  §4.1, `manage.py features_status`. Interim signing: FEATURES_SIGNING.md (`scripts/features_sign.py`, replaced
+  by the control plane in Phase 3).
 - **Control plane signer.** Key generation and storage (offline or KMS), rotation (today one public key; a key id
   plus a list of accepted keys would allow overlap), a version counter that never goes back, and re-issuing well
   before `expires_at` (an expired file switches features OFF, including `suspended_mode`).

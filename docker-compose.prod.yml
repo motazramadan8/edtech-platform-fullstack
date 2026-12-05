@@ -65,6 +65,11 @@ services:
       # Runtime client config (flags + non-secret settings, docs/FEATURE_FLAGS.md). Must exist before `up`:
       # a missing source becomes an empty directory and Django refuses to start (CLIENT_CONFIG_PATH is not a file).
       - ${CLIENT_CONFIG_FILE:-./client-config.json}:/run/edtech/client-config.json:ro
+      # Signed flags file (docs/FEATURE_ENTITLEMENTS.md): the control plane, or the operator, puts features.json
+      # in this host DIRECTORY. A directory, not the file itself: a missing directory is created empty (the
+      # backend then starts with every feature OFF; a single-file mount would stop compose or leave a directory
+      # named features.json), and an atomic replace of the file is seen without a restart.
+      - ${FEATURES_DIR:-/etc/edtech/features}:/run/edtech/features:ro
     env_file:
       - ./backend/.env.prod
     environment: &backend_env
@@ -77,6 +82,8 @@ services:
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CLIENT_CONFIG_PATH: /run/edtech/client-config.json
+      # Always set; a missing file means every feature OFF. FEATURES_PUBLIC_KEY comes from backend/.env.prod.
+      FEATURES_FILE_PATH: /run/edtech/features/features.json
       # One source for the client slug (the .env value that picks the images). Django refuses to start when
       # backend/.env.prod sets a different CLIENT_SLUG (backend/project/settings.py).
       DEPLOY_CLIENT_SLUG: ${CLIENT_SLUG:?set CLIENT_SLUG (a clients/ folder) in .env}
@@ -99,6 +106,7 @@ services:
     volumes:
       - ./backend/media:/app/media
       - ${CLIENT_CONFIG_FILE:-./client-config.json}:/run/edtech/client-config.json:ro
+      - ${FEATURES_DIR:-/etc/edtech/features}:/run/edtech/features:ro
     env_file:
       - ./backend/.env.prod
     environment: *backend_env

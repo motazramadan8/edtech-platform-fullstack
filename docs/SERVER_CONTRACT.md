@@ -165,6 +165,9 @@ Target layout for a new server. Owner `root:root` unless stated.
 ├── deploy.sh                                 root 0755   sudoers pins its sha256
 └── edtech-ops-dispatch                       root 0755
 /etc/edtech/deploy.conf                       root 0600   APP_DIR=/opt/edtech/<slug>, BACKUP_DIR=/opt/edtech/<slug>/backups, HEALTH_TIMEOUT=300
+/etc/edtech/features/                         root 0755   signed flags folder (FEATURE_ENTITLEMENTS.md), mounted read-only into django and
+│                                                         worker at /run/edtech/features; created empty by compose if missing
+└── features.json                             root 0644   optional; signed, not secret. No file = every signed feature OFF
 /etc/sudoers.d/60-edtech-ops                  root 0440
 /etc/ssh/sshd_config.d/00-hardening.conf      root 0644
 /etc/ssh/sshd_config.d/60-edtech-ops.conf     root 0644
@@ -235,7 +238,8 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | Sentry environment tag (default: the client slug); share of requests traced (0–1) | `<slug>`, `0.1` | no | optional |
 | `APP_VERSION` | ignored by release images (they bake `/app/RELEASE_VERSION`) | — | no | **do not set** |
 | `FEATURE_*` | removed; Django refuses to start while one is set | — | — | **MUST NOT exist** |
-| `DB_*`, `REDIS_URL`, `CELERY_BROKER_URL`, `CLIENT_CONFIG_PATH` | set by the compose file | — | — | **do not set here** |
+| `FEATURES_PUBLIC_KEY` | Ed25519 public key that verifies the signed flags file (FEATURE_ENTITLEMENTS.md). Empty = every signed feature OFF | 43 chars base64url | no (public) | optional |
+| `DB_*`, `REDIS_URL`, `CELERY_BROKER_URL`, `CLIENT_CONFIG_PATH`, `FEATURES_FILE_PATH` | set by the compose file | — | — | **do not set here** |
 
 ### 5.2 `.env` (compose variables, next to `docker-compose.prod.yml`)
 
@@ -249,6 +253,7 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `DB_PASSWORD` | Postgres password | 32+ random chars, no `$` | **yes** | MUST; never changed on an existing volume |
 | `PUBLIC_API_URL` | API origin; deploy.sh refuses images whose `io.edtech.api-origin` label differs | `https://api.example.com` | no | SHOULD (MUST for the label check to run) |
 | `CLIENT_CONFIG_FILE` | path of `client-config.json` | `./client-config.json` | no | optional (that default) |
+| `FEATURES_DIR` | host folder holding the signed `features.json` | `/etc/edtech/features` | no | optional (that default; leave unset) |
 | `PLATFORM_VERSION` | set by `deploy.sh` per run | — | — | **MUST NOT be in `.env`**: a stale value would be used by every hand-run compose command. `deploy.sh` preflight refuses to run (exit 4) when `.env` has a `PLATFORM_VERSION` line |
 
 ### 5.3 HSTS rollout (`SECURE_HSTS_SECONDS`)

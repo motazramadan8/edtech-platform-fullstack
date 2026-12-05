@@ -249,10 +249,70 @@ PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose
 ```
 
 - Confirm six healthy containers, the application image IDs, worker ready, detailed health OK at the target version with zero pending, and public health returning only status. Compare pgdb/redis StartedAt to the pre-checks.
+- Run `manage.py features_status` (§4.1): today it must say `no flags file: every feature is OFF` and exit 0.
 - Check client-config against the configured flags (Captain: nine true, no `features` key). Empty registration POSTs for general, ig and adult must each return 400; anonymous payments cart must return 401.
 - Request a signed HLS segment with player headers. Expect 200 video/mp2t, the allowed Origin echoed and Vary: Origin; an unknown Origin gets no grant and a tampered token returns 404.
 - Inspect django, worker, frontend and dashboard logs since the switch for ERROR, Traceback and DisallowedHost. Render both sites in a browser: no page errors or failed responses, each referenced asset 200. Repeat per-table row and media counts and investigate differences. Account for concurrent student activity. The first switch had identical counts (46 tables, 1070 rows, 113 files) without test writes.
 - After these checks install the tag's backup.sh if changed, verify its hash, run it once and check exit 0, dump inventory, media and retention. The 03:00 cron is unchanged. Remove the remaining staged files. This run also prunes old backups per the retention rule: on Captain it deleted `predeploy-20261127-101541` (and `nightly-20261126-194341`) and kept seven nightly and three predeploy backups. Folders named `imagedeploy-*` are never pruned. Record the release, backup paths, checks and measured downtime in a **new** deploy-log row.
+
+### 4.1 Signed features file (Captain)
+
+What the server needs for signed features ([FEATURE_ENTITLEMENTS.md](FEATURE_ENTITLEMENTS.md)). Captain has **no file
+today**: every signed feature is OFF and every page behaves as before. Nothing below is required for a deploy.
+
+**Where it lives.** The file sits in its own host folder, `/etc/edtech/features/features.json`. The production
+compose file mounts that *folder* read-only into `django` and `worker` at `/run/edtech/features` and sets
+`FEATURES_FILE_PATH=/run/edtech/features/features.json` (`FEATURES_DIR` in Compose's `.env` overrides the host
+folder; leave it unset). The whole `/etc/edtech` folder is never mounted, because it also holds `deploy.conf`.
+
+| Path | Owner / mode | Why |
+|---|---|---|
+| `/etc/edtech/features/` | root:root 755 | Created empty by Compose if missing, so a server without it still starts |
+| `/etc/edtech/features/features.json` | root:root 644 | Not a secret: it is signed, not encrypted. The containers (uid 1000) must read it |
+
+A folder is mounted, not the file: with a single-file mount a missing file makes Docker create a *folder* named
+`features.json` (or refuse to start), and an atomic replace of the file is not seen until a restart.
+
+**Public key.** `FEATURES_PUBLIC_KEY` in `backend/.env.prod` (it is public, not a secret). Empty means every signed
+feature is OFF. Setting it, or changing it, needs `django` and `worker` recreated to read the env file (a deploy
+does that). Without a file a key changes nothing.
+
+**What the server does with a file.** It never stops the stack. No file, a file that is tampered with, signed with
+another key, expired, for another client, or older than one already accepted: `/api/features/` returns `[]` and
+the backend logs one line with the reason (never the file's contents or any key). A valid file is picked up within
+a few seconds of being replaced, without a restart.
+
+**Install or replace the file** (as root, in the approved root shell). Sign it on your own computer
+([FEATURES_SIGNING.md](FEATURES_SIGNING.md)), copy it to deploy's home, compare its SHA-256 with your computer's,
+then:
+
+```bash
+install -d -o root -g root -m 755 /etc/edtech/features
+install -o root -g root -m 644 /home/deploy/features.json /etc/edtech/features/.features.json.new
+mv /etc/edtech/features/.features.json.new /etc/edtech/features/features.json   # atomic: readers never see half a file
+rm /home/deploy/features.json
+```
+
+**Check it.** From the app directory:
+
+```bash
+PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status
+```
+
+It prints whether the file is present, whether the signature is valid, the client, the version, the enabled keys
+and the days until expiry. Exit codes: `0` valid (or no file), `1` the file is rejected (all OFF), `2` valid but
+expires in under 30 days (re-sign and replace it), `3` no file with `--require-file`. Run it after every replace
+and as part of the post-deploy acceptance. It records nothing.
+
+**Versions only go up.** The server remembers the highest version it accepted (`core.FeatureFileState`) and refuses
+a lower one: `features_status` shows `INVALID (rollback …)` and every feature is OFF. To change what is enabled,
+or to renew the expiry, always sign a **new, higher** version. Restoring a database backup lowers the remembered
+version, so after a restore keep using the newest file.
+
+**Remove it.** `rm /etc/edtech/features/features.json`: within a few seconds every signed feature is OFF.
+
+**Release classification.** This is not a manual server step: the folder is created by Compose and the key is
+optional, so a release containing this change deploys like any other (RELEASES.md).
 
 ## 5. Rollback
 
