@@ -11,9 +11,10 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
-  ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ClipboardList, Copy, FileText, Folder, FolderOpen, Link2, Plus,
+  ArrowDown, ArrowUp, ChevronDown, ChevronLeft, Clapperboard, ClipboardList, Copy, FileText, Folder, FolderOpen, Link2, Plus,
   Trash2, Video, Eye, EyeOff, ImageIcon, Pencil, Upload,
 } from "lucide-react";
+import { FeatureGate } from "@/components/FeatureGate";
 import { TopBar } from "@/components/layout/TopBar";
 import { Empty, ErrorBox, Field, Modal, Panel } from "@/components/lib/ui";
 import { Pager } from "@/components/lib/Pagination";
@@ -270,6 +271,11 @@ function TreeRow(props: {
           onClick={() => run(updateItem({ kind: node.kind, id: node.item.id, body: { is_active: !node.item.is_active } }))}>
           {node.item.is_active ? <EyeOff size={12} /> : <Eye size={12} />}
         </button>
+        {node.kind === "lecture" && (
+          <FeatureGate feature="lecture_studio">
+            <Link to={`/studio/lectures/${node.item.id}`} className="btn-secondary" title={t("studio.openInStudioHint")} aria-label={t("studio.openInStudio")} style={{ textDecoration: "none" }}><Clapperboard size={12} /></Link>
+          </FeatureGate>
+        )}
         <button className="btn-secondary" title={`Edit ${KIND_LABEL[node.kind].toLowerCase()}`} aria-label={t("courseBuilder.edit")} onClick={() => setEditing(true)}><Pencil size={12} /></button>
         <button className="btn-secondary" title={t("courseBuilder.copyToTheLibraryThis")} aria-label={t("courseBuilder.copyToLibrary")} onClick={makeCopy}><Copy size={12} /></button>
         <button className="btn-danger" title={t("courseBuilder.removeFromHereContentStays")} aria-label={t("courseBuilder.remove")}

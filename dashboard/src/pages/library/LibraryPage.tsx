@@ -192,6 +192,15 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
         <Field label={t("library.description")}><textarea className="ce-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
         {kind === "lecture" && (
           <>
+            {item && (
+              <FeatureGate feature="lecture_studio">
+                <div className="ce-card" style={{ padding: 10, display: "flex", alignItems: "center", gap: 10 }}>
+                  <Clapperboard size={14} style={{ color: "var(--gold-500)", flexShrink: 0 }} />
+                  <span style={{ flex: 1, fontSize: 12, color: "var(--text-300)" }}>{t("studio.openInStudioHint")}</span>
+                  <Link to={`/studio/lectures/${item.id}`} className="btn-gold" style={{ textDecoration: "none" }}>{t("studio.openInStudio")}</Link>
+                </div>
+              </FeatureGate>
+            )}
             <Field label={t("library.videoSource")}>
               <select className="ce-input" value={source} onChange={(e) => setSource(e.target.value as typeof source)}>
                 <option value="NONE">{t("library.noVideo")}</option><option value="EXTERNAL">{t("library.externalUrl")}</option><option value="UPLOAD">{t("library.uploadedFile")}</option>

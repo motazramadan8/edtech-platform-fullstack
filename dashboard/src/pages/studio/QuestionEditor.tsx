@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { Search } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { ErrorBox, Field, Modal } from "@/components/lib/ui";
 import { useListQuestionsQuery } from "@/services/libraryApi";
 import {
   useCreateStudioCheckpointMutation, useUpdateStudioCheckpointMutation, studioErrorMessage, type StudioCheckpoint,
 } from "@/services/studioApi";
+import { usePermissions } from "@/lib/permissions";
+import { QuestionEditor as BankQuestionEditor } from "@/pages/questions/QuestionBankPage";
 import { t } from "@/i18n";
 import { fmtTime, parseTime } from "./time";
 
@@ -23,6 +25,8 @@ export function QuestionEditor({ lectureId, at, checkpoint, duration, onClose }:
   const [fbCorrect, setFbCorrect] = useState(checkpoint?.feedback_correct ?? "");
   const [fbWrong, setFbWrong] = useState(checkpoint?.feedback_wrong ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [creatingQuestion, setCreatingQuestion] = useState(false);
+  const { can } = usePermissions();
   const { data: bank, isFetching } = useListQuestionsQuery({ search: search || undefined, is_active: "true", page_size: 8 });
   const [create, { isLoading: creating }] = useCreateStudioCheckpointMutation();
   const [update, { isLoading: updating }] = useUpdateStudioCheckpointMutation();
@@ -43,6 +47,7 @@ export function QuestionEditor({ lectureId, at, checkpoint, duration, onClose }:
   }
 
   return (
+    <>
     <Modal title={checkpoint ? t("studio.editQuestion") : t("studio.addQuestion")} onClose={onClose} width={720}>
       <ErrorBox message={error} />
       <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: 14, marginBottom: 14 }}>
@@ -74,9 +79,14 @@ export function QuestionEditor({ lectureId, at, checkpoint, duration, onClose }:
           <p style={{ fontSize: 11, color: "var(--text-500)" }}>{t("studio.questionLocked")}</p>
         ) : (
           <>
-            <div style={{ position: "relative", marginBottom: 8 }}>
-              <Search size={13} style={{ position: "absolute", insetInlineStart: 10, top: 11, color: "var(--text-500)" }} />
-              <input className="ce-input" style={{ paddingInlineStart: 30 }} placeholder={t("studio.searchBank")} value={search} onChange={(e) => setSearch(e.target.value)} />
+            <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+              <div style={{ position: "relative", flex: 1 }}>
+                <Search size={13} style={{ position: "absolute", insetInlineStart: 10, top: 11, color: "var(--text-500)" }} />
+                <input className="ce-input" style={{ paddingInlineStart: 30 }} placeholder={t("studio.searchBank")} value={search} onChange={(e) => setSearch(e.target.value)} />
+              </div>
+              {can("courses.add_question") && (
+                <button type="button" className="btn-secondary" onClick={() => setCreatingQuestion(true)}><Plus size={12} /> {t("studio.newBankQuestion")}</button>
+              )}
             </div>
             <div role="listbox" aria-label={t("studio.questionBank")} style={{ display: "grid", gap: 6, maxHeight: 220, overflowY: "auto" }}>
               {isFetching && <p style={{ fontSize: 12, color: "var(--text-500)" }}>{t("studio.loading")}</p>}
@@ -109,5 +119,11 @@ export function QuestionEditor({ lectureId, at, checkpoint, duration, onClose }:
         <button type="button" className="btn-primary" disabled={creating || updating} onClick={save}>{creating || updating ? t("studio.saving") : t("studio.saveQuestion")}</button>
       </div>
     </Modal>
+    {/* a new bank question, written here and picked at once; it stays in the bank for reuse */}
+    {creatingQuestion && (
+      <BankQuestionEditor question={null} onClose={() => setCreatingQuestion(false)}
+        onSaved={(q) => { if (q.id) { setQuestionId(q.id); setQuestionType(q.question_type); setQuestionText(q.text); setError(null); } }} />
+    )}
+    </>
   );
 }
