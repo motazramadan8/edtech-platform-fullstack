@@ -741,6 +741,31 @@ leak or data loss with the built-in roles.
    *To check:* whether "watched" should need a watch threshold (e.g. 90% of the duration) or the label should say
    "opened"; decide before changing either.
 
+### PR #44 review notes (signed flags file delivery)
+
+Notes 1, 2, 3 and 10 of that review (ways the signing key could be overwritten or read from a repository) were
+fixed in PR #44. Open:
+
+4. **Log-hygiene test proves less than it claims.** `backend/core/tests_features_delivery.py`,
+   `LogHygieneTests.test_rejected_files_never_echo_their_content`: only the `wrong_client` case would have failed
+   before PR #44; the old `bad_json` / `bad_encoding` messages never contained the marker. *Fix:* add a case
+   whose old `str(exc)` really echoed input (e.g. a mocked parser error whose message contains the marker).
+5. **`features_status` crashes on a huge `expires_at`.** `backend/core/management/commands/features_status.py:30`
+   and `:103-105`: `datetime.fromtimestamp` on a signed value near 2^63 raises, so the command ends in a
+   traceback instead of a verdict (still non-zero; nothing is switched on). *Fix:* catch
+   `OverflowError`/`ValueError`/`OSError` and print the raw integer.
+6. **Whitespace-only public key worded differently.** `features_status.py:57`, `:77` say "not set";
+   `backend/core/feature_entitlements.py:170` logs "invalid". Both mean OFF. *Fix:* use the same test in both.
+7. **Production compose run locally on Docker Desktop.** `docker-compose.prod.yml:72`, `:109`: the default
+   `/etc/edtech/features` may not be shareable on macOS/Windows, so the stack would not start there (Linux servers
+   are unaffected). *Fix:* document `FEATURES_DIR=./features` for local runs of the production compose.
+8. **Database restore lowers the rollback guard; the flags file is not in the pre-deploy backup.** Deploy guide
+   §4.1 and `scripts/server/deploy.sh:219-221`. Both fail closed or keep the current file. *Fix (optional):*
+   `features_status` warns when the file's version is above the stored one, or backups record the version.
+9. **Live checks miss two bad-file shapes.** `scripts/server/tests/run.sh:248-262` covers no file, a garbage file
+   and a removed file, not an unreadable file (mode 600 vs container uid 1000) or a directory named
+   `features.json`. Unit tests cover both. *Fix:* add one live check for each.
+
 ### Decision recorded
 
 Role permissions are already customizable in **Staff & permissions**. A teacher who should place lectures in

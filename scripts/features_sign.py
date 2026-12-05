@@ -11,7 +11,8 @@ what the server verifies. Needs the `cryptography` package (the backend's virtua
 
   python3 scripts/features_sign.py sign --key ~/edtech-signing/features-signing-ed25519.pem \\
       --client <slug> --version 2 --enable lecture_chapters interactive_questions \\
-      [--expires-days 365] [--previous ~/edtech-signed/<slug>/features.json] --out ~/edtech-signed/<slug>/features.json
+      [--expires-days 365] [--previous ~/edtech-signed/<slug>/features.json] --out ~/edtech-signed/<slug>/features.json \\
+      [--force]   (replace an existing --out; never the key)
   python3 scripts/features_sign.py sign ... --all ...
       --all enables every released feature in backend/core/features.py and never a control switch (suspended_mode).
 
@@ -20,6 +21,7 @@ The private key is never printed, logged, or written anywhere but the keygen fol
 import argparse
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -49,11 +51,11 @@ def _inside_checkout(path: Path) -> Path | None:
     return None
 
 
-def _outside_checkout(path: Path, what: str) -> Path:
+def _outside_checkout(path: Path, what: str, verb: str = 'write') -> Path:
     resolved = path.expanduser().resolve()
     found = _inside_checkout(resolved)
     if found is not None:
-        raise Refused(f'refusing to write {what} inside {found} (a git checkout); use a folder outside any repository')
+        raise Refused(f'refusing to {verb} {what} inside {found} (a git checkout); use a folder outside any repository')
     return resolved
 
 
@@ -76,9 +78,13 @@ def keygen(out: str) -> str:
         fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)   # never overwrite an existing key
     except FileExistsError:
         raise Refused(f'{target} already exists: refusing to overwrite a signing key') from None
-    with os.fdopen(fd, 'wb') as fh:
-        fh.write(pem)
-    os.chmod(target, 0o600)   # whatever the umask
+    try:
+        with os.fdopen(fd, 'wb') as fh:
+            fh.write(pem)
+        os.chmod(target, 0o600)   # whatever the umask
+    except BaseException:
+        target.unlink(missing_ok=True)   # a partial key would block the next keygen and is useless anyway
+        raise
     return feature_file.public_key_text(key.public_key())
 
 
@@ -132,8 +138,39 @@ def enabled_keys(enable: list[str] | None, use_all: bool) -> list[str]:
     return keys
 
 
+def _output_path(out: str, key_path: Path, force: bool) -> Path:
+    """Where the signed file goes. Never the signing key (by path, symlink or hard link), never through a symlink,
+    never inside a checkout, and an existing file only with --force."""
+    given = Path(out).expanduser()
+    if given.is_symlink():
+        raise Refused('--out is a symbolic link: give the real file path')
+    target = _outside_checkout(given, 'a signed flags file')
+    if target == key_path or (target.exists() and os.path.samefile(target, key_path)):
+        raise Refused('--out is the signing key itself: refusing to overwrite it (with or without --force)')
+    if os.path.lexists(target) and not force:
+        raise Refused(f'{target} already exists: pass --force to replace it')
+    if target.exists() and not target.is_file():
+        raise Refused(f'{target} is not a regular file')
+    return target
+
+
+def _write_atomic(target: Path, data: bytes) -> None:
+    """A new temp file (O_CREAT|O_EXCL, unique name, same folder: no existing file or symlink is ever opened),
+    then an atomic rename over the target."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=f'.{target.name}.', suffix='.tmp', dir=target.parent)
+    try:
+        with os.fdopen(fd, 'wb') as fh:
+            fh.write(data)
+        os.chmod(tmp, 0o644)   # not secret: the containers (uid 1000) read it
+        os.replace(tmp, target)   # atomic: a reader never sees half a file
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 def sign(*, key: str, client: str, version: int, enable: list[str] | None, use_all: bool, expires_days: int,
-         out: str, previous: str | None = None, now: int | None = None) -> dict:
+         out: str, previous: str | None = None, now: int | None = None, force: bool = False) -> dict:
     """Sign a flags file and write it atomically to `out` (mode 0644). Returns what was signed (no key material)."""
     if client not in _client_slugs():
         raise Refused(f'unknown client {client!r}: it must be a folder in clients/ ({", ".join(_client_slugs())})')
@@ -142,8 +179,9 @@ def sign(*, key: str, client: str, version: int, enable: list[str] | None, use_a
     if not 1 <= expires_days <= MAX_EXPIRES_DAYS:
         raise Refused(f'--expires-days must be from 1 to {MAX_EXPIRES_DAYS}')
     keys = enabled_keys(enable, use_all)
-    target = _outside_checkout(Path(out), 'a signed flags file')
-    private_key = _load_private_key(key)
+    key_path = _outside_checkout(Path(key), 'a private key', verb='read')
+    target = _output_path(out, key_path, force)
+    private_key = _load_private_key(str(key_path))
     if previous:
         before = _previous_version(previous, private_key.public_key(), client)
         if version <= before:
@@ -156,13 +194,9 @@ def sign(*, key: str, client: str, version: int, enable: list[str] | None, use_a
     del private_key
     # Check the result with the server's own verifier before writing it.
     feature_file.verify(data, public_key, client=client, now=issued_at)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_name(f'.{target.name}.tmp')
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
-    with os.fdopen(fd, 'wb') as fh:
-        fh.write(data)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, target)   # atomic: a reader never sees half a file
+    if target.exists() and os.path.samefile(target, key_path):
+        raise Refused('--out is the signing key itself')   # re-checked right before writing
+    _write_atomic(target, data)
     return {'client': client, 'version': version, 'enabled': keys, 'issued_at': issued_at, 'expires_at': expires_at,
             'out': str(target)}
 
@@ -182,13 +216,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument('--expires-days', type=int, default=365, help='days until the file expires (default 365)')
     s.add_argument('--previous', help='the file signed last for this client: --version must be higher than its version')
     s.add_argument('--out', required=True, help='where to write the signed file (outside any git checkout)')
+    s.add_argument('--force', action='store_true', help='replace an existing --out file (never the signing key)')
     args = parser.parse_args(argv)
     try:
         if args.action == 'keygen':
             print(keygen(args.out))
             return 0
         done = sign(key=args.key, client=args.client, version=args.version, enable=args.enable, use_all=args.all,
-                    expires_days=args.expires_days, out=args.out, previous=args.previous)
+                    expires_days=args.expires_days, out=args.out, previous=args.previous, force=args.force)
     except Refused as exc:
         print(f'refused: {exc}', file=sys.stderr)
         return 2

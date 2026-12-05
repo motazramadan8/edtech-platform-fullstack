@@ -52,8 +52,13 @@ python3 scripts/features_sign.py sign \
   --version 2 \
   --enable lecture_chapters interactive_questions lecture_studio \
   --previous ~/edtech-signed/<slug>/features.json \
-  --out ~/edtech-signed/<slug>/features.json
+  --out ~/edtech-signed/<slug>/features.json --force
 ```
+
+`--force` is needed because `--out` replaces the last file (which `--previous` has just read). Without it the
+script refuses to replace any existing file. It never writes over the signing key (by path, symbolic link or hard
+link, even with `--force`), never writes through a symbolic link, and never reads a key that sits inside a git
+repository.
 
 - `--client` is the client's folder name in `clients/`. A file for one client is refused by every other server.
 - `--version` must be higher than every file you signed before for this client. Pass the last file as `--previous`

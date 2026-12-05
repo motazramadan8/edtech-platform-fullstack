@@ -93,6 +93,29 @@ class SignerKeygenTests(_TmpDir, SimpleTestCase):
             self.assertFalse(folder.exists())
 
 
+    def test_a_failed_write_leaves_no_partial_key(self):
+        """Review NOTE 3: a write that fails after the file is created must not block the next keygen."""
+        out = self.make_tmp()
+        real_fdopen = os.fdopen
+
+        class Broken:
+            def __init__(self, fd, mode):
+                self.fh = real_fdopen(fd, mode)
+            def __enter__(self):
+                return self
+            def __exit__(self, *exc):
+                self.fh.close()
+            def write(self, data):
+                self.fh.write(data[:10])
+                raise OSError(28, 'No space left on device')
+
+        with mock.patch.object(signer.os, 'fdopen', Broken), self.assertRaises(OSError):
+            signer.keygen(str(out))
+        self.assertFalse((out / signer.KEY_NAME).exists(), 'a partly written key file was left behind')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(signer.main(['keygen', '--out', str(out)]), 0)
+
+
 class SignerSignTests(_TmpDir, TestCase):
     def setUp(self):
         self.dir = self.make_tmp()
@@ -158,10 +181,12 @@ class SignerSignTests(_TmpDir, TestCase):
         shutil.copy(self.out, previous)
         for version in ('4', '5'):
             with self.subTest(version=version):
-                code, text = self.sign('--enable', 'lecture_chapters', '--previous', str(previous), version=version)
+                code, text = self.sign('--enable', 'lecture_chapters', '--previous', str(previous), '--force',
+                                       version=version)
                 self.assertEqual(code, 2)
                 self.assertIn('must be higher than the previous file\'s version 5', text)
-        self.assertEqual(self.sign('--enable', 'lecture_chapters', '--previous', str(previous), version='6')[0], 0)
+        self.assertEqual(self.sign('--enable', 'lecture_chapters', '--previous', str(previous), '--force',
+                                   version='6')[0], 0)
 
     def test_previous_must_be_signed_with_this_key_for_this_client(self):
         other_key = self.dir / 'other.pem'
@@ -209,6 +234,69 @@ class SignerSignTests(_TmpDir, TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             signer.main(['sign', '--key', self.key, '--client', self.client_slug, '--version', '1', '--all',
                          '--enable', 'lecture_chapters', '--out', str(self.out)])
+
+    def key_bytes(self) -> bytes:
+        return Path(self.key).read_bytes()
+
+    def test_out_onto_the_key_file_is_refused_even_with_force(self):
+        """Review NOTE 1: a mistyped --out must never overwrite the signing key."""
+        before = self.key_bytes()
+        link = self.dir / 'link-to-key.pem'
+        link.symlink_to(self.key)
+        hard = self.dir / 'hardlink-to-key.pem'
+        os.link(self.key, hard)
+        for out in (Path(self.key), link, hard):
+            for force in ((), ('--force',)):
+                with self.subTest(out=out.name, force=force):
+                    code, text = self.sign('--enable', 'lecture_chapters', *force, out=out)
+                    self.assertEqual(code, 2, text)
+                    self.assertEqual(self.key_bytes(), before)
+
+    def test_an_existing_out_needs_force(self):
+        self.assertEqual(self.sign('--enable', 'lecture_chapters')[0], 0)
+        first = self.out.read_bytes()
+        code, text = self.sign('--enable', 'lecture_studio', version='2')
+        self.assertEqual(code, 2)
+        self.assertIn('--force', text)
+        self.assertEqual(self.out.read_bytes(), first)
+        code, text = self.sign('--enable', 'lecture_studio', '--force', version='2')
+        self.assertEqual(code, 0, text)
+        self.assertNotEqual(self.out.read_bytes(), first)
+
+    def test_an_out_that_is_a_symlink_is_refused(self):
+        victim = self.dir / 'victim.txt'
+        victim.write_text('keep me')
+        link = self.dir / 'out-link.json'
+        link.symlink_to(victim)
+        for force in ((), ('--force',)):
+            with self.subTest(force=force):
+                code, text = self.sign('--enable', 'lecture_chapters', *force, out=link)
+                self.assertEqual(code, 2, text)
+                self.assertEqual(victim.read_text(), 'keep me')
+
+    def test_the_temp_file_never_follows_a_planted_symlink(self):
+        """Review NOTE 2: the temp file is new and exclusive, so a symlink at any name in the folder is not followed."""
+        victim = self.dir / 'victim.txt'
+        victim.write_text('keep me')
+        self.out.parent.mkdir(parents=True, exist_ok=True)
+        (self.out.parent / f'.{self.out.name}.tmp').symlink_to(victim)   # the old fixed temp name
+        code, text = self.sign('--enable', 'lecture_chapters')
+        self.assertEqual(code, 0, text)
+        self.assertEqual(victim.read_text(), 'keep me')
+        self.assertEqual(stat.S_IMODE(self.out.stat().st_mode), 0o644)
+        self.assertFalse(self.out.is_symlink())
+        leftovers = [p.name for p in self.out.parent.iterdir() if p.name not in (self.out.name, f'.{self.out.name}.tmp')]
+        self.assertEqual(leftovers, [], 'no temp file is left behind')
+
+    def test_a_key_inside_a_git_checkout_is_refused(self):
+        """Review NOTE 10: like keygen, sign never reads a key that sits inside a repository (none is created here)."""
+        inside = REPO / 'backend' / 'not-a-real-key.pem'
+        self.assertFalse(inside.exists())
+        code, text = self.run_main('sign', '--key', str(inside), '--client', self.client_slug, '--version', '1',
+                                   '--enable', 'lecture_chapters', '--out', str(self.out))
+        self.assertEqual(code, 2)
+        self.assertIn('git checkout', text)
+        self.assertFalse(self.out.exists())
 
     def test_refuses_to_write_inside_the_checkout(self):
         target = REPO / 'backend' / 'features.json'
