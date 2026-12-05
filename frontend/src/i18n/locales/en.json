@@ -770,6 +770,7 @@
     "summary": "{{completed}} of {{total}} questions completed · {{first}} right on the first try",
     "tooMany": "Too many answers in a short time. Wait a moment and try again.",
     "tryAgain": "Try again",
+    "unavailable": "This question isn't available to you right now. You can carry on watching.",
     "wrong": "Not quite.",
     "wrongRetry": "Not quite. Try again to continue the video.",
     "yourAnswer": "Your answer"

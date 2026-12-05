@@ -1,12 +1,14 @@
 """Lecture studio API, /api/dashboard/studio/ (docs/design/interactive-lectures.md §2, §5).
 
-Every view: its feature flag FIRST (404 while off), then LectureStudioPermission, then (writes) require_edit on the
-lecture. The staff payloads here DO carry answers and feedback: they are for people who may edit the lecture.
+Every view: `lecture_studio` FIRST and, for chapters / questions, that feature too (404 while either is off), then
+LectureStudioPermission, then (writes) require_edit on the lecture. Attaching a question also needs
+courses.view_question. The staff payloads here DO carry answers and feedback: they are for people who may edit the
+lecture.
 """
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from rest_framework import status
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -30,11 +32,20 @@ from .results import results_for_lecture
 MAX_EXTERNAL_DURATION = 24 * 3600
 
 
+STUDIO = 'lecture_studio'
+
+
+def studio_feature_gates(feature):
+    """`lecture_studio` always, plus the view's own feature (chapters / questions) when it is another one."""
+    keys = [STUDIO] + ([feature] if feature != STUDIO else [])
+    return [requires_feature(k)() for k in keys]
+
+
 class _Studio(APIView):
-    feature = 'lecture_studio'
+    feature = STUDIO
 
     def get_permissions(self):
-        return [requires_feature(self.feature)(), LectureStudioPermission()]
+        return [*studio_feature_gates(self.feature), LectureStudioPermission()]
 
     def lecture(self, *, edit=False):
         lecture = get_object_or_404(Lecture, pk=self.kwargs['pk'])
@@ -65,12 +76,28 @@ def status_payload(lecture):
             'video_source': lecture.video_source}
 
 
+def past_end(at_seconds, duration):
+    return bool(duration) and at_seconds >= duration
+
+
+def out_of_range(lecture):
+    """Chapters / active questions that start at or after the end of the current video (it was replaced by a
+    shorter one). Students are still asked such a question, just before the end (services.effective_at); the
+    studio shows these so staff move them."""
+    duration = services.lecture_duration(lecture)
+    if not duration:
+        return {'chapters': 0, 'checkpoints': 0}
+    return {'chapters': LectureChapter.objects.filter(lecture=lecture, start_seconds__gte=duration).count(),
+            'checkpoints': LectureCheckpoint.objects.filter(lecture=lecture, is_active=True,
+                                                            at_seconds__gte=duration).count()}
+
+
 def studio_payload(lecture, request):
     return {'id': lecture.pk, 'title': lecture.title, 'description': lecture.description,
             'video_source': lecture.video_source, 'video_provider': lecture.video_provider,
             'has_video': bool(lecture.video_file) or bool(lecture.video_url),
             **status_payload(lecture), 'preview': _preview(lecture, request),
-            'can_edit': can_manage_object(request.user, lecture)}
+            'can_edit': can_manage_object(request.user, lecture), 'out_of_range': out_of_range(lecture)}
 
 
 class StudioLectureCreateView(_Studio):
@@ -186,6 +213,7 @@ class StudioChaptersView(_Studio):
 def staff_checkpoint_payload(cp, attempts=0):
     q = cp.question
     return {'id': cp.id, 'at_seconds': cp.at_seconds, 'on_wrong': cp.on_wrong, 'is_active': cp.is_active,
+            'past_end': past_end(cp.at_seconds, services.lecture_duration(cp.lecture)),
             'feedback_correct': cp.feedback_correct, 'feedback_wrong': cp.feedback_wrong, 'attempts': attempts,
             'question': {'id': q.id, 'question_type': normalize_question_type(q.question_type), 'text': q.text,
                          'max_selections': q.max_selections,
@@ -193,7 +221,7 @@ def staff_checkpoint_payload(cp, attempts=0):
                                      for c in q.choices.all()]}}
 
 
-def _checkpoint_fields(data, *, partial, current=None):
+def _checkpoint_fields(data, *, partial, user):
     out = {}
     for key in ('at_seconds', 'question', 'on_wrong', 'feedback_correct', 'feedback_wrong'):
         if key in data:
@@ -204,6 +232,10 @@ def _checkpoint_fields(data, *, partial, current=None):
         qid = out['question']
         if type(qid) is not int:
             raise ValidationError({'question': 'قيمة غير صالحة.'})
+        # The staff payload returns the question's correct choices: only for someone who may read the bank.
+        # (Django model permission: the bank has no per-question visibility rule.)
+        if not (user.is_superuser or user.has_perm('courses.view_question')):
+            raise PermissionDenied('لا تملك صلاحية عرض بنك الأسئلة.')
         out['question'] = get_object_or_404(Question, pk=qid)
     for key in ('feedback_correct', 'feedback_wrong'):
         if key in out:
@@ -220,7 +252,7 @@ class StudioCheckpointsView(_Studio):
     def get(self, request, pk):
         lecture = self.lecture()
         cps = (LectureCheckpoint.objects.filter(lecture=lecture, is_active=True)
-               .select_related('question').prefetch_related('question__choices').order_by('at_seconds'))
+               .select_related('question', 'lecture').prefetch_related('question__choices').order_by('at_seconds'))
         counts = {}
         for cp_id in LectureCheckpoint.objects.filter(lecture=lecture).values_list('attempts__checkpoint_id', flat=True):
             if cp_id:
@@ -229,7 +261,7 @@ class StudioCheckpointsView(_Studio):
 
     def post(self, request, pk):
         lecture = self.lecture(edit=True)
-        fields = _checkpoint_fields(request.data, partial=False)
+        fields = _checkpoint_fields(request.data, partial=False, user=request.user)
         fields.setdefault('on_wrong', 'continue')
         services.validate_checkpoint(lecture=lecture, at_seconds=fields['at_seconds'], question=fields['question'],
                                      on_wrong=fields['on_wrong'])
@@ -243,23 +275,37 @@ class StudioCheckpointDetailView(_Studio):
     parser_classes = [JSONParser]
 
     def checkpoint(self):
+        """The checkpoint row, LOCKED until the request's transaction ends: a concurrent edit, removal or first
+        student answer waits instead of being overwritten (no stale write)."""
         lecture = self.lecture(edit=True)
-        return get_object_or_404(LectureCheckpoint, pk=self.kwargs['cp'], lecture=lecture, is_active=True)
+        return get_object_or_404(LectureCheckpoint.objects.select_for_update(), pk=self.kwargs['cp'], lecture=lecture,
+                                 is_active=True)
 
+    @transaction.atomic
     def patch(self, request, pk, cp):
         checkpoint = self.checkpoint()
-        fields = _checkpoint_fields(request.data, partial=True)
+        fields = _checkpoint_fields(request.data, partial=True, user=request.user)
         merged = {'at_seconds': checkpoint.at_seconds, 'question': checkpoint.question,
                   'on_wrong': checkpoint.on_wrong, **fields}
         services.validate_checkpoint(lecture=checkpoint.lecture, at_seconds=merged['at_seconds'],
                                      question=merged['question'], on_wrong=merged['on_wrong'], exclude_id=checkpoint.pk)
-        if checkpoint.attempts.exists() and ('question' in fields and fields['question'].pk != checkpoint.question_id):
-            raise ValidationError({'question': 'لا يمكن تغيير سؤال أجاب عليه طلاب؛ احذفه وأضف سؤالاً جديداً.'})
+        if checkpoint.attempts.exists():
+            if 'question' in fields and fields['question'].pk != checkpoint.question_id:
+                raise ValidationError({'question': 'لا يمكن تغيير سؤال أجاب عليه طلاب؛ احذفه وأضف سؤالاً جديداً.',
+                                       'code': 'answered_locked'})
+            if 'on_wrong' in fields and fields['on_wrong'] != checkpoint.on_wrong:
+                # Students already answered under the current rule (some were shown the answer under
+                # `continue`); changing it would reopen or close their question after the fact.
+                raise ValidationError({'on_wrong': 'لا يمكن تغيير ما يحدث عند الإجابة الخاطئة بعد أن أجاب طلاب على '
+                                                   'هذا السؤال؛ احذفه وأضف سؤالاً جديداً.',
+                                       'code': 'answered_locked'})
         for k, v in fields.items():
             setattr(checkpoint, k, v)
-        checkpoint.save()
+        checkpoint.save(update_fields=[*fields, 'updated_at'])   # only what this request changed
+        checkpoint.refresh_from_db()
         return Response(staff_checkpoint_payload(checkpoint, checkpoint.attempts.count()))
 
+    @transaction.atomic
     def delete(self, request, pk, cp):
         checkpoint = self.checkpoint()
         if checkpoint.attempts.exists():
@@ -270,12 +316,12 @@ class StudioCheckpointDetailView(_Studio):
 
 
 class StudioLectureResultsView(_Studio):
-    """GET /api/dashboard/studio/lectures/<pk>/results/: per-checkpoint success, for the studio."""
+    """GET /api/dashboard/interactive/lectures/<pk>/results/: per-checkpoint success, for the studio."""
     feature = 'interactive_questions'
 
     def get_permissions(self):
         from .permissions import CanViewResults
-        return [requires_feature(self.feature)(), CanViewResults()]
+        return [*studio_feature_gates(self.feature), CanViewResults()]
 
     def get(self, request, pk):
         return Response(results_for_lecture(self.lecture()))

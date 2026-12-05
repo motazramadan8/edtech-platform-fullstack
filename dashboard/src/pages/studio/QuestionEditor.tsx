@@ -52,13 +52,14 @@ export function QuestionEditor({ lectureId, at, checkpoint, duration, onClose }:
         <Field label={t("studio.onWrong")} group>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {(["retry", "continue"] as const).map((p) => (
-              <button key={p} type="button" aria-pressed={(short ? "continue" : onWrong) === p} disabled={short && p === "retry"}
+              <button key={p} type="button" aria-pressed={(short ? "continue" : onWrong) === p} disabled={answered || (short && p === "retry")}
                 className={(short ? "continue" : onWrong) === p ? "btn-primary" : "btn-secondary"} onClick={() => setOnWrong(p)}>
                 {p === "retry" ? t("studio.policyRetry") : t("studio.policyContinue")}
               </button>
             ))}
           </div>
           {short && <p style={{ fontSize: 11, color: "var(--text-500)", marginTop: 6 }}>{t("studio.shortAnswerContinue")}</p>}
+          {answered && <p style={{ fontSize: 11, color: "var(--text-500)", marginTop: 6 }}>{t("studio.onWrongLocked")}</p>}
         </Field>
       </div>
 

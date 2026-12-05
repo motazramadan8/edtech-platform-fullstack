@@ -264,10 +264,13 @@ class _LegacyLeafViewSet(NoPagination, StaffModelViewSet):
         if obj.placements.count() > 1:
             return Response({'detail': 'العنصر مستخدم في أكثر من مكان. أزله من الأماكن الأخرى أولاً.'},
                             status=status.HTTP_409_CONFLICT)
-        obj.placements.all().delete()
         from django.db.models import ProtectedError
         try:
-            obj.delete()
+            # One transaction: if the entity cannot be deleted (or anything fails), its placements are kept too, so
+            # it never silently disappears from a course.
+            with transaction.atomic():
+                obj.placements.all().delete()
+                obj.delete()
         except ProtectedError:
             return Response({'detail': 'لا يمكن حذف العنصر لوجود سجلات مرتبطة (محاولات طلاب). يمكنك تعطيله.'},
                             status=status.HTTP_409_CONFLICT)
@@ -324,9 +327,14 @@ class DashboardQuestionViewSet(NoPagination, StaffModelViewSet):
         if links.count() > 1:
             return Response({'detail': 'السؤال مستخدم في أكثر من تقييم. استخدم بنك الأسئلة لإزالته.'},
                             status=status.HTTP_409_CONFLICT)
-        with transaction.atomic():
-            links.delete()
-            question.delete()
+        from django.db.models import ProtectedError
+        try:
+            with transaction.atomic():
+                links.delete()
+                question.delete()
+        except ProtectedError:   # e.g. placed in a lecture video as an in-video question (nothing was deleted)
+            return Response({'detail': 'لا يمكن حذف السؤال لأنه مستخدم في فيديو محاضرة. أزله من المحاضرة أولاً أو عطّله.'},
+                            status=status.HTTP_409_CONFLICT)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

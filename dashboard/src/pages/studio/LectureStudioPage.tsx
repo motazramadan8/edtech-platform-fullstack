@@ -93,9 +93,11 @@ function Studio({ lectureId }: { lectureId: number }) {
   }, [lecture, time.duration, recordDuration, lectureId]);
 
   const gates = useMemo<Gate[]>(() => {
-    const base = checkpoints.map((c) => ({ id: c.id, at: c.at_seconds, completed: false }));
+    // like the student payload (backend services.effective_at): a question past the end is asked just before it
+    const end = lecture?.duration_seconds ?? 0;
+    const base = checkpoints.map((c) => ({ id: c.id, at: end && c.at_seconds >= end ? Math.max(end - 1, 0) : c.at_seconds, completed: false }));
     return [...previewDone].reduce((g, id) => completeGate(g, id), base);
-  }, [checkpoints, previewDone]);
+  }, [checkpoints, previewDone, lecture?.duration_seconds]);
 
   const onTime = useCallback((next: StudioTime) => {
     setTime(next);
@@ -134,6 +136,11 @@ function Studio({ lectureId }: { lectureId: number }) {
           <span className={`badge ${STATUS_BADGE[st.metadata_status] ?? "badge-dim"}`}>{t("studio.metadata")}: {t(`studio.status.${st.metadata_status}`)}</span>
           <span className={`badge ${STATUS_BADGE[st.hls_status] ?? "badge-dim"}`}>{t("studio.stream")}: {t(`studio.status.${st.hls_status}`)}</span>
           {duration > 0 && <span className="badge badge-dim">{t("studio.duration")}: {fmtTime(duration)}</span>}
+          {(lecture.out_of_range.checkpoints > 0 || lecture.out_of_range.chapters > 0) && (
+            <span role="status" className="badge badge-amber">
+              {t("studio.pastEndWarning", { checkpoints: lecture.out_of_range.checkpoints, chapters: lecture.out_of_range.chapters })}
+            </span>
+          )}
           {lecture.preview && questionsOn && (
             <button type="button" className={studentView ? "btn-gold" : "btn-secondary"} style={{ marginInlineStart: "auto" }} onClick={toggleStudentView} aria-pressed={studentView}>
               <Eye size={13} /> {studentView ? t("studio.exitStudentView") : t("studio.previewAsStudent")}
@@ -202,6 +209,7 @@ function Studio({ lectureId }: { lectureId: number }) {
                         <p style={{ fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cp.question.text}</p>
                         <p style={{ fontSize: 11, color: "var(--text-500)" }}>
                           {cp.on_wrong === "retry" ? t("studio.policyRetry") : t("studio.policyContinue")} · {t("studio.attemptCount", { count: cp.attempts })}
+                          {cp.past_end && <> · <span className="badge badge-amber" title={t("studio.pastEndHint")}>{t("studio.pastEnd")}</span></>}
                         </p>
                       </div>
                       {canEdit && <button type="button" className="btn-secondary" aria-label={t("studio.editQuestion")} onClick={() => setEditing(cp)}><Pencil size={12} /></button>}

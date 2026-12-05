@@ -4,14 +4,24 @@ import { ErrorBox } from "@/components/lib/ui";
 import { store } from "@/store";
 import { useGetUploadTicketMutation, studioErrorMessage, type UploadTicket } from "@/services/studioApi";
 import { t } from "@/i18n";
+import { uploadTarget } from "./uploadTarget";
 
-/** Send the file where the storage ticket says, reporting real progress from the browser's upload events. */
+const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
+
+/** Send the file where the storage ticket says, reporting real progress from the browser's upload events. The staff
+ *  token goes only to the API's own origin (uploadTarget); a ticket for another origin is refused before sending. */
 function sendWithTicket(ticket: UploadTicket, file: File, onProgress: (pct: number) => void): Promise<unknown> {
+  let target: ReturnType<typeof uploadTarget>;
+  try {
+    target = uploadTarget(ticket, API_URL);
+  } catch {
+    return Promise.reject({ status: "BAD_TICKET", data: { detail: t("studio.uploadFailed") } });
+  }
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open(ticket.method, ticket.url);
+    xhr.open(ticket.method, target.url);
     const token = store.getState().auth.accessToken;
-    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    if (token && target.withToken) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
     xhr.onload = () => {
       let data: unknown = xhr.responseText;
