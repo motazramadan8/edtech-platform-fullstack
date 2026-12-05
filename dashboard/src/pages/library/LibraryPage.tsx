@@ -19,6 +19,7 @@ import { baseApi } from "@/services/baseApi";
 import { useDispatch } from "react-redux";
 import { Pager } from "@/components/lib/Pagination";
 import { usePermissions } from "@/lib/permissions";
+import { useCanOpenStudio } from "@/pages/studio/access";
 import { t } from "@/i18n";
 
 const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
@@ -129,6 +130,7 @@ export function LibraryPage() {
 
 export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryItem | null; onClose: () => void }) {
   const lecture = item as LibraryLecture | null;
+  const canOpenStudio = useCanOpenStudio();
   const [title, setTitle] = useState(item?.title ?? "");
   const [description, setDescription] = useState(item?.description ?? "");
   const [active, setActive] = useState(item?.is_active ?? true);
@@ -192,6 +194,13 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
         <Field label={t("library.description")}><textarea className="ce-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
         {kind === "lecture" && (
           <>
+            {item && canOpenStudio && (
+              <div className="ce-card" style={{ padding: 10, display: "flex", alignItems: "center", gap: 10 }}>
+                <Clapperboard size={14} style={{ color: "var(--gold-500)", flexShrink: 0 }} />
+                <span style={{ flex: 1, fontSize: 12, color: "var(--text-300)" }}>{t("studio.openInStudioHint")}</span>
+                <Link to={`/studio/lectures/${item.id}`} className="btn-gold" style={{ textDecoration: "none" }}>{t("studio.openInStudio")}</Link>
+              </div>
+            )}
             <Field label={t("library.videoSource")}>
               <select className="ce-input" value={source} onChange={(e) => setSource(e.target.value as typeof source)}>
                 <option value="NONE">{t("library.noVideo")}</option><option value="EXTERNAL">{t("library.externalUrl")}</option><option value="UPLOAD">{t("library.uploadedFile")}</option>

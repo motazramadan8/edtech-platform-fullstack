@@ -11,7 +11,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import {
-  ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ClipboardList, Copy, FileText, Folder, FolderOpen, Link2, Plus,
+  ArrowDown, ArrowUp, ChevronDown, ChevronLeft, Clapperboard, ClipboardList, Copy, FileText, Folder, FolderOpen, Link2, Plus,
   Trash2, Video, Eye, EyeOff, ImageIcon, Pencil, Upload,
 } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
@@ -41,6 +41,7 @@ import { baseApi } from "@/services/baseApi";
 import { useDispatch } from "react-redux";
 import { KIND_PATH } from "@/types/library";
 import { usePermissions } from "@/lib/permissions";
+import { useCanOpenStudio } from "@/pages/studio/access";
 import { t } from "@/i18n";
 
 export const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
@@ -169,6 +170,7 @@ function TreeRow(props: {
   onAdd: (c: Container) => void; run: (p: Promise<unknown>) => Promise<void>;
 }) {
   const { node, container, run } = props;
+  const canOpenStudio = useCanOpenStudio();
   const [open, setOpen] = useState(props.depth < 1);
   const [remove] = useRemovePlacementMutation();
   const [move] = useMovePlacementMutation();
@@ -270,6 +272,9 @@ function TreeRow(props: {
           onClick={() => run(updateItem({ kind: node.kind, id: node.item.id, body: { is_active: !node.item.is_active } }))}>
           {node.item.is_active ? <EyeOff size={12} /> : <Eye size={12} />}
         </button>
+        {node.kind === "lecture" && canOpenStudio && (
+          <Link to={`/studio/lectures/${node.item.id}`} className="btn-secondary" title={t("studio.openInStudioHint")} aria-label={t("studio.openInStudio")} style={{ textDecoration: "none" }}><Clapperboard size={12} /></Link>
+        )}
         <button className="btn-secondary" title={`Edit ${KIND_LABEL[node.kind].toLowerCase()}`} aria-label={t("courseBuilder.edit")} onClick={() => setEditing(true)}><Pencil size={12} /></button>
         <button className="btn-secondary" title={t("courseBuilder.copyToTheLibraryThis")} aria-label={t("courseBuilder.copyToLibrary")} onClick={makeCopy}><Copy size={12} /></button>
         <button className="btn-danger" title={t("courseBuilder.removeFromHereContentStays")} aria-label={t("courseBuilder.remove")}
