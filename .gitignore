@@ -39,5 +39,9 @@ backend/RELEASE_VERSION
 *ed25519*
 id_rsa*
 id_ecdsa*
+*.der
+*private*key*
+*signing-key*
+edtech-signing/
 **/features.json
 **/features.signed.json

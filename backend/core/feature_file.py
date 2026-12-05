@@ -88,33 +88,8 @@ def _int(data: dict, name: str, minimum: int = 0) -> int:
 
 def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float) -> Payload:
     """Return the verified payload, or raise FeatureFileError. Version (rollback) is checked by the caller."""
-    if len(raw) > MAX_FILE_BYTES:
-        raise FeatureFileError('too_large', f'{len(raw)} bytes')
-    try:
-        envelope = json.loads(raw.decode('utf-8'))
-    except _PARSE_ERRORS as exc:
-        raise FeatureFileError('bad_json', f'{exc.__class__.__name__}: {str(exc)[:200]}') from exc
-    if not isinstance(envelope, dict) or envelope.get('format') != FORMAT:
-        raise FeatureFileError('bad_format', f'expected an object with "format": "{FORMAT}"')
-    if 'signature' not in envelope or 'payload' not in envelope:
-        raise FeatureFileError('unsigned', 'no "signature" / "payload"')
-    try:
-        payload_bytes = b64url_decode(envelope['payload'])
-        signature = b64url_decode(envelope['signature'])
-    except (ValueError, binascii.Error) as exc:
-        raise FeatureFileError('bad_encoding', str(exc)) from exc
-    try:
-        public_key.verify(signature, SIGNING_PREFIX + payload_bytes)
-    except InvalidSignature as exc:
-        raise FeatureFileError('bad_signature') from exc
-
+    data = read_signed_payload(raw, public_key)   # the signature is checked before any payload field is read
     # From here on the bytes come from the control plane.
-    try:
-        data = json.loads(payload_bytes.decode('utf-8'))
-    except _PARSE_ERRORS as exc:
-        raise FeatureFileError('bad_payload', f'{exc.__class__.__name__}: {str(exc)[:200]}') from exc
-    if not isinstance(data, dict):
-        raise FeatureFileError('bad_payload', 'payload is not an object')
     if not isinstance(data.get('client'), str) or not data['client']:
         raise FeatureFileError('bad_payload', '"client" must be a non-empty string')
     version = _int(data, 'version', minimum=1)
@@ -125,7 +100,7 @@ def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float)
         raise FeatureFileError('bad_payload', '"enabled" must be a list of strings')
 
     if data['client'] != client:
-        raise FeatureFileError('wrong_client', f'file is for {data["client"]!r}, this server is {client!r}')
+        raise FeatureFileError('wrong_client', f'the file is signed for another client, this server is {client!r}')
     if expires_at <= issued_at:
         raise FeatureFileError('bad_payload', 'expires_at is not after issued_at')
     if issued_at > now + MAX_CLOCK_SKEW:
@@ -134,6 +109,38 @@ def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float)
         raise FeatureFileError('expired', f'expired at {expires_at}')
     return Payload(client=data['client'], version=version, issued_at=issued_at, expires_at=expires_at,
                    enabled=tuple(dict.fromkeys(enabled)))
+
+
+def read_signed_payload(raw: bytes, public_key: Ed25519PublicKey) -> dict:
+    """The signed payload as a dict, checking only the envelope and the signature (not client, version or expiry).
+    For operator tooling that reports what a file says (features_status, the signing script's --previous).
+    Raises FeatureFileError like verify()."""
+    if len(raw) > MAX_FILE_BYTES:
+        raise FeatureFileError('too_large', f'{len(raw)} bytes')
+    try:
+        envelope = json.loads(raw.decode('utf-8'))
+    except _PARSE_ERRORS as exc:
+        raise FeatureFileError('bad_json', exc.__class__.__name__) from exc
+    if not isinstance(envelope, dict) or envelope.get('format') != FORMAT:
+        raise FeatureFileError('bad_format', f'expected an object with "format": "{FORMAT}"')
+    if 'signature' not in envelope or 'payload' not in envelope:
+        raise FeatureFileError('unsigned', 'no "signature" / "payload"')
+    try:
+        payload_bytes = b64url_decode(envelope['payload'])
+        signature = b64url_decode(envelope['signature'])
+    except (ValueError, binascii.Error) as exc:
+        raise FeatureFileError('bad_encoding', exc.__class__.__name__) from exc
+    try:
+        public_key.verify(signature, SIGNING_PREFIX + payload_bytes)
+    except InvalidSignature as exc:
+        raise FeatureFileError('bad_signature') from exc
+    try:
+        data = json.loads(payload_bytes.decode('utf-8'))
+    except _PARSE_ERRORS as exc:
+        raise FeatureFileError('bad_payload', exc.__class__.__name__) from exc
+    if not isinstance(data, dict):
+        raise FeatureFileError('bad_payload', 'payload is not an object')
+    return data
 
 
 def sign(private_key: Ed25519PrivateKey, *, client: str, version: int, issued_at: int, expires_at: int,

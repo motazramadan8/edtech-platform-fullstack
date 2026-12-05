@@ -158,19 +158,21 @@ def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, no
 
     if not path:
         return off(logging.INFO, 'no flags file configured: FEATURES_FILE_PATH is empty')
-    if not key_text:
-        return off(logging.ERROR, 'FEATURES_PUBLIC_KEY is empty')
-    try:
-        public_key = feature_file.load_public_key(key_text)
-    except feature_file.FeatureFileError as exc:
-        return off(logging.ERROR, f'FEATURES_PUBLIC_KEY is invalid: {exc}')
+    # The file first: no file is the normal state of a server without signed features (the production compose
+    # always sets the path), and is not an error even when no public key is configured either.
     try:
         with open(path, 'rb') as fh:
             raw = fh.read(feature_file.MAX_FILE_BYTES + 1)
     except FileNotFoundError:
-        return off(logging.WARNING, f'flags file {path} is missing')
+        return off(logging.INFO, f'flags file {path} is missing: this server has no signed features')
     except OSError as exc:
-        return off(logging.ERROR, f'flags file {path} is unreadable: {exc.strerror or exc}')
+        return off(logging.ERROR, f'flags file {path} is unreadable: {exc.strerror or exc.__class__.__name__}')
+    if not key_text:
+        return off(logging.ERROR, f'a flags file is present at {path} but FEATURES_PUBLIC_KEY is empty')
+    try:
+        public_key = feature_file.load_public_key(key_text)
+    except feature_file.FeatureFileError as exc:
+        return off(logging.ERROR, f'FEATURES_PUBLIC_KEY is invalid: {exc.reason}')
     try:
         payload = feature_file.verify(raw, public_key, client=client, now=_now())
     except feature_file.FeatureFileError as exc:
