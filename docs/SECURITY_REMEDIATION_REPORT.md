@@ -55,7 +55,7 @@ parents, or forcing a password change on first login.
 | No Content-Security-Policy | landing page uses inline styles/3rd-party fonts; needs audit | add CSP in Nginx after inventory |
 | Signed video URL shareable for 4 h | inherent to URL capabilities | shorter TTL + CloudFront signed cookies if leakage observed |
 | Behavior tracking SDK collects copied text, devtools usage (minors) | product/legal decision; SDK still **not initialized** in the frontend | privacy review (Egypt PDPL 151/2020) before enabling; `FEATURE_BEHAVIOR_TRACKING` flag exists |
-| `createtestdata` creates test students with phone passwords | dev-only command | never run in production |
+| `createtestdata` creates test students with phone passwords | dev-only command | **Guarded (SEC-2):** `createtestdata` and `seed_behavior` (like `seed_demo`) refuse to run with DEBUG=False unless `--allow-production` is passed (`core/dev_seed.py`, test `core.tests_dev_seed`); never pass it in production |
 | Server-side assessment time limit not enforced | needs an attempt-start record | add `AttemptStart` + deadline check |
 | Dependency CVEs | `pip-audit`/`npm audit` added to CI as warnings | make blocking after first triage |
 

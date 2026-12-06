@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
    The watermark is the real component: on these screens it is rendered into document.body. */
 
 const submitCalls: unknown[] = [];
+const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
 let timeLimit: number | null = null;
 
@@ -26,6 +27,7 @@ vi.mock("@/services/coursesApi", () => ({
         expected_time_seconds: null, choices: [{ id: 11, text: "A", order: 1 }, { id: 12, text: "B", order: 2 }] }],
     },
   }),
+  useStartAssessmentMutation: () => [(args: unknown) => { startCalls.push(args); return Promise.resolve({}); }],
   useSubmitAssessmentMutation: () => [
     (args: unknown) => {
       submitCalls.push(args);
@@ -57,7 +59,7 @@ const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ })
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 const watermarks = () => [...document.body.querySelectorAll<HTMLElement>('div[aria-hidden][dir="ltr"]')].filter((el) => el.querySelector(".grid-cols-3"));
 
-beforeEach(() => { submitCalls.length = 0; timeLimit = null; });
+beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("ui_v2 exam: the watermark", () => {
@@ -142,3 +144,15 @@ function renderStartAnd(then: () => void) {
   start();
   then();
 }
+
+describe("server start record (SEC-3), v2", () => {
+  it("start tells the server once, like v1, never while the config loads", () => {
+    timeLimit = 1;
+    const view = render(quiz("loading"));
+    start();
+    expect(startCalls).toHaveLength(0);
+    view.rerender(quiz("v2"));
+    start();
+    expect(startCalls).toEqual([{ courseId: 3, assessmentId: 10 }]);
+  });
+});

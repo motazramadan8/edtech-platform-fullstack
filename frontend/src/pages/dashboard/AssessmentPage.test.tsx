@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
    server answer we release by hand (so a request can be "in flight" while the user clicks again). */
 
 const submitCalls: unknown[] = [];
+const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
 let timeLimit: number | null = null;
 
@@ -26,6 +27,7 @@ vi.mock("@/services/coursesApi", () => ({
         expected_time_seconds: null, choices: [{ id: 11, text: "A", order: 1 }, { id: 12, text: "B", order: 2 }] }],
     },
   }),
+  useStartAssessmentMutation: () => [(args: unknown) => { startCalls.push(args); return Promise.resolve({}); }],
   useSubmitAssessmentMutation: () => [
     (args: unknown) => {
       submitCalls.push(args);
@@ -58,7 +60,7 @@ const start = () => fireEvent.click(screen.getByRole("button", { name: "quiz.sta
 const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ }));
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 
-beforeEach(() => { submitCalls.length = 0; timeLimit = null; });
+beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("the exam waits for the server config", () => {
@@ -76,6 +78,19 @@ describe("the exam waits for the server config", () => {
     start();
     expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
     expect(screen.getByText("01:00")).toBeInTheDocument();
+  });
+});
+
+describe("server start record (SEC-3)", () => {
+  it("start tells the server once per start, never while the config loads; the screen does not wait for it", () => {
+    timeLimit = 1;
+    const view = renderQuiz("loading");
+    start();
+    expect(startCalls).toHaveLength(0);
+    view.rerender(quiz("v1"));
+    start();
+    expect(startCalls).toEqual([{ courseId: 3, assessmentId: 10 }]);
+    expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument(); // active at once
   });
 });
 

@@ -4,7 +4,7 @@ from rest_framework.routers import DefaultRouter
 from . import hls_views
 from .views import (
     CourseAssessmentViewSet, CourseModuleViewSet, CourseViewSet, DocumentDetailViewSet, LectureDetailViewSet,
-    SubmitAssessmentView, question_types,
+    StartAssessmentView, SubmitAssessmentView, question_types,
 )
 
 router = DefaultRouter()
@@ -32,6 +32,8 @@ urlpatterns = [
          name='course-document-detail'),
     path('<int:course_pk>/assessments/<int:pk>/', CourseAssessmentViewSet.as_view({'get': 'retrieve'}),
          name='course-assessment-detail'),
+    path('<int:course_pk>/assessments/<int:pk>/start/', StartAssessmentView.as_view(),
+         name='course-assessment-start'),
     path('<int:course_pk>/assessments/<int:pk>/submit/', SubmitAssessmentView.as_view(),
          name='course-assessment-submit'),
 ]
