@@ -40,6 +40,28 @@ const result = (id, title, pct, review_status) => ({
   reviewed_by: null, answers_hidden: false,
 })
 
+/** Shop (cart, checkout, orders): fixture courses and orders; no real payment details. */
+const cartWith = (n) => {
+  const items = [
+    { id: 1, added_at: NOW, course: { id: 3, title: 'Fixture Course C', thumbnail: null, price: '300.00', is_free: false, english_level_name: 'Fixture level B1', module_count: 3 } },
+    { id: 2, added_at: NOW, course: { id: 4, title: 'Fixture Course D with a much longer title to check how the row wraps on a phone', thumbnail: null, price: '1250.00', is_free: false, english_level_name: null, module_count: 6 } },
+  ].slice(0, n)
+  const total = items.reduce((t, it) => t + Number(it.course.price), 0)
+  return { id: 1, items, total: total.toFixed(2), item_count: items.length, updated_at: NOW }
+}
+const order = (id, status, proof_status, extra = {}) => ({
+  id, reference: `FIX-${1000 + id}`, status, status_display: { PENDING: 'Fixture pending', PAID: 'Fixture paid', CANCELLED: 'Fixture cancelled' }[status],
+  payment_method: 'INSTAPAY', payment_method_display: 'InstaPay', total_amount: '1550.00', created_at: NOW, paid_at: null,
+  items: [
+    { id: id * 10 + 1, course_id: 3, title: 'Fixture Course C', price: '300.00', thumbnail: null },
+    { id: id * 10 + 2, course_id: null, title: 'Fixture removed course', price: '1250.00', thumbnail: null },
+  ],
+  proof_status, proof_url: proof_status === 'NONE' ? null : '/fixture-media/proof.png', proof_uploaded_at: proof_status === 'NONE' ? null : NOW,
+  proof_rejection_reason: proof_status === 'REJECTED' ? 'Fixture reason: the screenshot is not readable.' : '', payment_reference: '',
+  payment_details: status === 'PENDING' ? { instapay: 'fixture@instapay', wallet: '01000000009', instructions: 'Fixture instructions: send the exact amount and keep the receipt.' } : null,
+  ...extra,
+})
+
 /** Flags for the shots: the redesign on, everything else at its default. */
 export const FLAGS = {
   ui_v2: true, staff_ui_v2: true, cart: true, parent_dashboard: true, behavior_tracking: true,
@@ -142,6 +164,46 @@ export const STUDENT = [
     courses: [progress(1, 'Fixture Course A', 7, 12), progress(2, 'Fixture Course B', 2, 12)],
     pending_reviews: 1, latest_results: [result(1, 'Fixture Quiz 1', 85, 'REVIEWED'), result(2, 'Fixture Quiz 2', 55, 'PENDING')],
     shared_notes: 0,
+  }],
+  // results page: page 1 carries the overview; one attempt's detail; the shared notes; interactive questions
+  ['GET', /^\/api\/students\/me\/results\/$/, {
+    count: 4, next: null, previous: null, total_pages: 1, results: [
+      { ...result(1, 'Fixture Quiz 1', 85, 'REVIEWED'), teacher_feedback: 'Fixture teacher feedback: good use of the tense.', reviewed_by: 'Fixture Teacher' },
+      { ...result(2, 'Fixture Unit 1 Exam', 55, 'PENDING'), type: 'EXAM' },
+      result(3, 'Fixture Quiz 3 with a much longer title to check how the row wraps on a phone', 40, 'AUTO'),
+      result(4, 'Fixture Quiz 4', 100, 'AUTO'),
+    ],
+    overview: {
+      total_attempts: 4, avg_pct: 70, best_pct: 100, pending_reviews: 1, graded_by_teacher: 1, trend: [], mistakes: [],
+      strengths: [{ topic: 'Fixture topic: tenses', questions: 8, correct: 7, pct: 87.5 }, { topic: 'Fixture topic: reading', questions: 5, correct: 4, pct: 80 }],
+      weaknesses: [{ topic: 'Fixture topic: articles', questions: 6, correct: 2, pct: 33.3 }],
+    },
+  }],
+  ['GET', /^\/api\/students\/me\/results\/(\d+)\/$/, (m) => ({
+    ...result(Number(m[1]), 'Fixture Quiz 1', 85, 'REVIEWED'), teacher_feedback: 'Fixture teacher feedback: good use of the tense.',
+    reviewed_by: 'Fixture Teacher', summary: { marks_awarded: '17', total_marks: '20', pending_count: 0, pct: 85 },
+    records: [
+      { id: 1, text: 'Fixture question 1: choose the correct form.', type: 'MCQ', marks: '1', marks_awarded: '1', selected_ids: [1],
+        text_answer: '', correct_ids: [1], is_correct: true, choices: [{ id: 1, text: 'has gone' }, { id: 2, text: 'have went' }] },
+      { id: 2, text: 'Fixture question 2: the sentence is correct.', type: 'TRUE_FALSE', marks: '1', marks_awarded: '0', selected_ids: [3],
+        text_answer: '', correct_ids: [4], is_correct: false, choices: [{ id: 3, text: 'True' }, { id: 4, text: 'False' }] },
+      { id: 3, text: 'Fixture question 3: rewrite the sentence.', type: 'SHORT_ANSWER', marks: '2', marks_awarded: '1', selected_ids: [],
+        text_answer: 'Fixture written answer.', correct_ids: [], is_correct: null, outcome: 'partial', choices: [],
+        feedback: 'Fixture comment on this answer.' },
+    ],
+  })],
+  ['GET', /^\/api\/students\/me\/notes\/$/, { count: 1, next: null, previous: null, results: [
+    { id: 1, body: 'Fixture note: review the unit 1 vocabulary before the next exam.', created_at: NOW,
+      category_name_ar: 'Fixture category', category_name_en: 'Fixture category', author_name: 'Fixture Teacher' },
+  ] }],
+  ['GET', /^\/api\/interactive\/me\/results\/$/, {
+    summary: { checkpoints: 3, completed: 2, first_try_correct: 1, attempts: 4, pending_review: 0 },
+    lectures: [{ lecture_id: 7, lecture_title: 'Fixture lesson 7: the present perfect', course_id: 1, course_title: 'Fixture Course A', items: [
+      { checkpoint_id: 1, at_seconds: 400, on_wrong: 'retry', question_text: 'Fixture in-video question 1', question_type: 'MCQ', completed: true,
+        first_try_correct: true, pending_review: false, attempts: [{ attempt_number: 1, is_correct: true, created_at: NOW }] },
+      { checkpoint_id: 2, at_seconds: 690, on_wrong: 'continue', question_text: 'Fixture in-video question 2', question_type: 'MCQ', completed: true,
+        first_try_correct: false, pending_review: false, attempts: [{ attempt_number: 1, is_correct: false, created_at: NOW }] },
+    ] }],
   }],
 ]
 
@@ -287,6 +349,62 @@ export const SCREENS = {
     courses: { path: '/courses', ready: '[data-screen="courses-v2"] [data-course-card]' },
     // where the top bar's search lands: /courses already filtered by ?search=
     'courses-search': { path: '/courses?search=Fixture%20Course%20B', ready: '[data-screen="courses-v2"] [data-course-card]' },
+    results: { path: '/results', ready: '[data-screen="results-v2"] [data-attempt]' },
+    // one attempt opened: the teacher feedback and every answer
+    'results-open': {
+      path: '/results', ready: '[data-screen="results-v2"] [data-attempt]',
+      before: {
+        script: `() => document.querySelector('[data-screen="results-v2"] [data-attempt] button')?.click()`,
+        ready: '[data-screen="results-v2"] [data-outcome]',
+      },
+    },
+    // a student with no results yet: no average or best tile, empty lists
+    'results-empty': {
+      path: '/results',
+      ready: '[data-screen="results-v2"] h2',
+      fixtures: [
+        ['GET', /^\/api\/students\/me\/results\/$/, { count: 0, next: null, previous: null, total_pages: 1, results: [], overview: {
+          total_attempts: 0, avg_pct: null, best_pct: null, pending_reviews: 0, graded_by_teacher: 0, trend: [], mistakes: [], strengths: [], weaknesses: [],
+        } }],
+        ['GET', /^\/api\/students\/me\/notes\/$/, { count: 0, next: null, previous: null, results: [] }],
+        ['GET', /^\/api\/interactive\/me\/results\/$/, { summary: { checkpoints: 0, completed: 0, first_try_correct: 0, attempts: 0, pending_review: 0 }, lectures: [] }],
+      ],
+    },
+    cart: {
+      path: '/cart', ready: '[data-screen="cart-v2"] [data-cart-item]',
+      fixtures: [['GET', /^\/api\/payments\/cart\/$/, cartWith(2)]],
+    },
+    // the shared cart fixture has no items: the empty state
+    'cart-empty': { path: '/cart', ready: '[data-screen="cart-v2"] a[href="/courses"]' },
+    checkout: {
+      path: '/checkout', ready: '[data-screen="checkout-v2"] [data-method]',
+      fixtures: [['GET', /^\/api\/payments\/cart\/$/, cartWith(2)]],
+    },
+    // after "confirm and pay": the confirmation with the payment-proof upload (the fixture answers the checkout)
+    'checkout-placed': {
+      path: '/checkout', ready: '[data-screen="checkout-v2"] [data-checkout-summary] button',
+      fixtures: [
+        ['GET', /^\/api\/payments\/cart\/$/, cartWith(2)],
+        ['POST', /^\/api\/payments\/checkout\/$/, order(1, 'PENDING', 'NONE')],
+        ['GET', /^\/api\/payments\/orders\/1\/$/, order(1, 'PENDING', 'NONE')],
+      ],
+      before: {
+        script: `() => document.querySelector('[data-screen="checkout-v2"] [data-checkout-summary] button')?.click()`,
+        ready: '[data-screen="order-placed-v2"] [data-payment-proof]',
+      },
+    },
+    // every order state: unpaid (no proof, proof under review, proof rejected), paid, cancelled
+    orders: {
+      path: '/orders', ready: '[data-screen="orders-v2"] [data-order]',
+      fixtures: [['GET', /^\/api\/payments\/orders\/$/, [
+        order(1, 'PENDING', 'NONE'), order(2, 'PENDING', 'SUBMITTED'), order(3, 'PENDING', 'REJECTED'),
+        order(4, 'PAID', 'ACCEPTED', { paid_at: NOW }), order(5, 'CANCELLED', 'NONE'),
+      ]]],
+    },
+    'orders-empty': {
+      path: '/orders', ready: '[data-screen="orders-v2"] a[href="/courses"]',
+      fixtures: [['GET', /^\/api\/payments\/orders\/$/, []]],
+    },
     course: { path: '/courses/1', ready: '[data-screen="course-v2"] h1' },
     'course-locked': { path: '/courses/3', ready: '[data-purchase-panel]' },
     lecture: { path: '/courses/1/lectures/7', ready: '[data-ui="v2"] main video', watermark: 'lecture' },

@@ -12,6 +12,8 @@ import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
 import { PaymentProof } from '@/components/orders/PaymentProof'
 import { useFlag } from '@/lib/flags'
+import { useUiVersion } from '@/lib/uiVersion'
+import { CheckoutPageV2 } from './v2/shop/CheckoutPageV2'
 
 const PAYMENT_METHODS = [
   { code: 'DUMMY_CARD', icon: CreditCard },
@@ -147,7 +149,7 @@ function OrderPlaced({ order: placed }: { order: Order }) {
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
-export default function CheckoutPage() {
+function CheckoutPageV1() {
   const { t } = useTranslation()
   const { data: cart, isLoading } = useGetCartQuery()
   const cartOn = useFlag('cart')
@@ -303,4 +305,9 @@ export default function CheckoutPage() {
       )}
     </DashboardLayout>
   )
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function CheckoutPage() {
+  return useUiVersion() === 'v2' ? <CheckoutPageV2 /> : <CheckoutPageV1 />
 }

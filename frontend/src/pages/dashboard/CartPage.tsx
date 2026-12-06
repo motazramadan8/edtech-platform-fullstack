@@ -9,6 +9,8 @@ import {
 import { mediaUrl, formatPrice } from '@/lib/format'
 import type { CartItem } from '@/types/api'
 import { useTranslation } from 'react-i18next'
+import { useUiVersion } from '@/lib/uiVersion'
+import { CartPageV2 } from './v2/shop/CartPageV2'
 
 function CartRow({ item }: { item: CartItem }) {
   const [removeFromCart, { isLoading }] = useRemoveFromCartMutation()
@@ -59,7 +61,7 @@ function CartRow({ item }: { item: CartItem }) {
   )
 }
 
-export default function CartPage() {
+function CartPageV1() {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { data: cart, isLoading } = useGetCartQuery()
@@ -146,4 +148,9 @@ export default function CartPage() {
       )}
     </DashboardLayout>
   )
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function CartPage() {
+  return useUiVersion() === 'v2' ? <CartPageV2 /> : <CartPageV1 />
 }
