@@ -12,6 +12,7 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { t } from "@/i18n";
 import { useConfirm } from "@/lib/confirm";
 import { usePermissions } from "@/lib/permissions";
+import { cn } from "@/lib/utils";
 import { StaffSurface } from "@/components/StaffSurface";
 import {
   Alert, Btn, Chip, InspectorPanel, Muted, SearchInput, Select, StaffTopBar, Table, TablePager, type Column,
@@ -47,11 +48,15 @@ export function QuestionBankV2() {
 
   const columns: Column<BankQuestion>[] = [
     {
-      key: "text", header: t("questionBank.question"), className: "min-w-[260px]",
+      key: "text", header: t("questionBank.question"), className: "min-w-[200px]",
       cell: (q) => (
         <div className="flex flex-col gap-1">
           <span dir="auto" data-question-text className="line-clamp-2 font-medium">{q.text}</span>
-          {q.issues.length > 0 && <span title={q.issues.join(" ")}><Chip tone="bad" dot>{t("questionBank.needsFixing")}</Chip></span>}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ui-ink-muted">
+            {q.topic_name && <bdi>{q.topic_name}</bdi>}
+            <span>{t("questionBankV2.usedInCount", { count: q.usage_count })}</span>
+            {q.issues.length > 0 && <span title={q.issues.join(" ")}><Chip tone="bad" dot>{t("questionBank.needsFixing")}</Chip></span>}
+          </span>
         </div>
       ),
     },
@@ -60,9 +65,7 @@ export function QuestionBankV2() {
       key: "difficulty", header: t("questionBank.difficulty"),
       cell: (q) => <Chip tone={DIFFICULTY_TONE[q.difficulty] ?? "neutral"}>{t(`questionBank.${q.difficulty.toLowerCase()}`)}</Chip>,
     },
-    { key: "topic", header: t("questionBank.topic"), cell: (q) => q.topic_name ? <bdi>{q.topic_name}</bdi> : <span className="text-ui-ink-muted">—</span> },
-    { key: "marks", header: t("questionBank.defaultMarks"), align: "end", cell: (q) => q.default_marks },
-    { key: "usage", header: t("questionBankV2.usedIn"), align: "end", cell: (q) => q.usage_count },
+    { key: "marks", header: t("questionBankV2.marks"), align: "end", cell: (q) => q.default_marks },
     {
       key: "actions", header: <span className="sr-only">{t("questionBankV2.actions")}</span>, align: "end",
       cell: (q) => (
@@ -93,19 +96,19 @@ export function QuestionBankV2() {
           ) : undefined} />
         <div className="flex flex-col gap-4 px-7 py-6">
           <Alert message={error} />
-          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
+          <div className={cn("grid items-start gap-5", editing && "xl:grid-cols-[minmax(0,1fr)_400px]")}>
             <div className="flex min-w-0 flex-col gap-3">
-              <div role="search" className="grid gap-2 md:grid-cols-[2fr_1fr_1fr_1fr]">
-                <SearchInput label={t("questionBank.searchText")} onChange={(e) => set("search", e.target.value)} />
-                <Select aria-label={t("questionBank.type")} onChange={(e) => set("question_type", e.target.value)}>
+              <div role="search" className="flex flex-wrap gap-2">
+                <SearchInput label={t("questionBank.searchText")} onChange={(e) => set("search", e.target.value)} className="min-w-[220px] flex-1" />
+                <Select aria-label={t("questionBank.type")} className="w-auto" onChange={(e) => set("question_type", e.target.value)}>
                   <option value="">{t("questionBank.allTypes")}</option>
                   {TYPE_KEYS.map((k) => <option key={k} value={k}>{t(`questionBankV2.type.${k}`)}</option>)}
                 </Select>
-                <Select aria-label={t("questionBank.difficulty")} onChange={(e) => set("difficulty", e.target.value)}>
+                <Select aria-label={t("questionBank.difficulty")} className="w-auto" onChange={(e) => set("difficulty", e.target.value)}>
                   <option value="">{t("questionBank.anyDifficulty")}</option>
                   {DIFFICULTIES.map((d) => <option key={d} value={d}>{t(`questionBank.${d.toLowerCase()}`)}</option>)}
                 </Select>
-                <Select aria-label={t("questionBank.topic")} onChange={(e) => set("topic", e.target.value)}>
+                <Select aria-label={t("questionBank.topic")} className="w-auto max-w-[220px]" onChange={(e) => set("topic", e.target.value)}>
                   <option value="">{t("questionBank.allTopics")}</option>
                   {topics.map((topic) => <option key={topic.id} value={topic.id}>{topicLabel(topic)}</option>)}
                 </Select>
@@ -116,15 +119,11 @@ export function QuestionBankV2() {
                 selectedKey={editing && editing !== "new" ? editing.id : null} />
               {data && <TablePager page={page} total={data.count} onChange={setPage} />}
             </div>
-            {editing ? (
+            {editing && (
               <InspectorPanel title={editing === "new" ? t("questionBank.newQuestion") : t("questionBankV2.editQuestion")}
                 onClose={() => setEditing(null)} className="xl:sticky xl:top-20">
                 <QuestionForm key={editing === "new" ? "new" : editing.id} question={editing === "new" ? null : editing} onClose={() => setEditing(null)} />
               </InspectorPanel>
-            ) : (
-              <aside aria-label={t("staffKit.inspector")} className="hidden rounded-2xl border border-dashed border-ui-line-strong px-6 py-10 text-center xl:block">
-                <Muted>{t("questionBankV2.pickHint")}</Muted>
-              </aside>
             )}
           </div>
         </div>

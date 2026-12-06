@@ -962,10 +962,8 @@
     },
     "count_one": "{{count}} question",
     "count_other": "{{count}} questions",
-    "usedIn": "Used in",
     "actions": "Actions",
     "editQuestion": "Edit question",
-    "pickHint": "Choose a question to edit, or add a new one. The editor opens here.",
     "sharedEdit_one": "Used in {{count}} assessment: edits apply to all of them (past attempts are not changed).",
     "sharedEdit_other": "Used in {{count}} assessments: edits apply to all of them (past attempts are not changed).",
     "choicesOne": "Choices: mark the one correct answer",
@@ -984,7 +982,10 @@
     "minutes_other": "{{count}} min",
     "noTimeLimit": "No time limit",
     "marksFor": "Marks for question {{n}}",
-    "addHint": "Add questions from the bank, or write a new one: it is saved in the bank too."
+    "addHint": "Add questions from the bank, or write a new one: it is saved in the bank too.",
+    "usedInCount_one": "In {{count}} assessment",
+    "usedInCount_other": "In {{count}} assessments",
+    "marks": "Marks"
   },
   "reports": {
     "assessments": "assessments",
