@@ -145,29 +145,37 @@ jobs:
       - run: python3 scripts/flags.py check
 
   ui-shots:
-    # Redesign review (docs/design/redesign.md §6.1): the student app built for the neutral template client with
-    # made-up fixture data, shot in light/dark x RTL/LTR x phone/desktop x two non-client colour pairs. Blocking:
-    # a screen that never renders, a page error or a failed watermark position check fails the job. The images
-    # are attached to the run as the "ui-shots" artifact.
-    name: ui screenshots (student)
+    # Redesign review (docs/design/redesign.md §6.1): the student and staff apps built for the neutral template
+    # client with made-up fixture data, shot in light/dark x RTL/LTR x phone/desktop (staff: 1024/1440) x two
+    # non-client colour pairs. Blocking: a screen that never renders, a page error or a failed watermark position
+    # check fails the job. The images are attached to the run as the "ui-shots-<app>" artifact: this is where PR
+    # screenshots come from (not local runs).
+    name: ui screenshots (${{ matrix.app }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: student, dir: frontend }
+          - { app: dashboard, dir: dashboard }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: ${{ matrix.dir }}/package-lock.json
       - run: npm ci
-        working-directory: frontend
-      - run: node scripts/ui-shots/run.mjs --app student --build --out ui-shots/student
+        working-directory: ${{ matrix.dir }}
+      - run: node scripts/ui-shots/run.mjs --app ${{ matrix.app }} --build --out ui-shots/${{ matrix.app }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ui-shots
+          name: ui-shots-${{ matrix.app }}
           path: |
-            ui-shots/student/*.png
-            ui-shots/student/report.json
+            ui-shots/${{ matrix.app }}/*.png
+            ui-shots/${{ matrix.app }}/report.json
+          if-no-files-found: ignore
           retention-days: 14
 
   web:
