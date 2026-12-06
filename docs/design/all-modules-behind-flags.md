@@ -386,3 +386,23 @@ PRs 5 to 10 each set `gated_since` for their own key only and can be reviewed on
 Principle: **platform keys stay small and independent; packages live in the panel** (top of this document).
 
 No open questions remain for this design.
+
+## 9. Follow-ups
+
+These are from the review of PR 1 (#49): items 1–4 are its notes 1–4, and item 5 is its note 6. They were
+recorded, not fixed there; each one is a small PR of its own.
+
+1. `features_status` exits 2 for both `WARNING` (under 10 days) and `CRITICAL` (under 3 days), so a monitor must
+   read the text to tell them apart. Give `CRITICAL` its own exit code, or state in `docs/FEATURES_SIGNING.md`
+   that both are 2 and the text decides.
+2. `--critical-days` is not checked against `--warn-days`. With critical ≥ warn, every expiring file reads
+   `CRITICAL`. Refuse that combination.
+3. `features_dev` (`backend/core/management/commands/features_dev.py`, development only) does not check
+   requirements, unlike `scripts/features_sign.py`. Make it refuse an incomplete list the same way.
+4. The "nothing reads the module keys" test (`backend/core/tests_features_modules.py`) relies on
+   `scripts/flags.py usages()`, which recognises only literal keys in the usual calls. A key passed through a
+   variable or a computed string would slip past it. Gating PRs should read keys literally, or the scanner
+   should be widened.
+5. `--all` now signs every module key. Once gating lands, re-signing a client with `--all` gives
+   it every module. `docs/FEATURES_SIGNING.md` should say so plainly, and the panel should prefer an explicit
+   list.
