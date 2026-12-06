@@ -210,6 +210,10 @@ async function openScreen(browser, screen, { pair, mode, lang, width, height }) 
     readySelector = screen.before.ready
     ready = await waitFor(tab, readySelector)
   }
+  if (ready && screen.click) {
+    const clicked = await evaluate(tab, `(() => { const el = document.querySelector(${JSON.stringify(screen.click)}); el?.click(); return !!el })()`).catch(() => false)
+    if (!clicked) tab.errors.push(`click target not found: ${screen.click}`)
+  }
   await evaluate(tab, 'document.fonts.ready.then(() => true)').catch(() => {})
   await sleep(600)
   return { tab, ready, readySelector }

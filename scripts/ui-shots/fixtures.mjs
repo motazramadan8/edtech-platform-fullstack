@@ -121,21 +121,11 @@ export const STUDENT = [
 const staffUser = {
   id: 2, phone_number: '01000000002', display_name: 'Fixture Teacher', user_type: 'ADMIN', is_active: true, date_joined: NOW,
 }
-const staffMe = { id: 2, full_name: 'Fixture Teacher', is_superuser: true, can_manage_staff: true, roles: ['Fixture role'], permissions: [] }
 
-/** A playable half second of silence (an 8 kHz WAV): the studio preview loads it like a video, with no network. */
-const SILENT_MEDIA = (() => {
-  const n = 4000
-  const b = Buffer.alloc(44 + n, 128)
-  b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20)
-  b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34)
-  b.write('data', 36); b.writeUInt32LE(n, 40)
-  return `data:audio/wav;base64,${b.toString('base64')}`
-})()
-
+// The studio preview plays the silent WAV of MEDIA (served by the fixture server), like a video, with no network.
 const studioLecture = {
   id: 4, title: 'Fixture lecture 4', description: 'Fixture lecture description.', video_provider: 'UPLOAD',
-  has_video: true, preview: { kind: 'file', src: SILENT_MEDIA }, can_edit: true, out_of_range: { chapters: 0, checkpoints: 0 },
+  has_video: true, preview: { kind: 'file', src: '/fixture-media/silence.wav' }, can_edit: true, out_of_range: { chapters: 0, checkpoints: 0 },
   metadata_status: 'READY', hls_status: 'READY', duration_seconds: 1085, renditions: [360, 720], video_source: 'UPLOAD',
 }
 const checkpoint = (id, at, text, choices, extra = {}) => ({
@@ -145,6 +135,47 @@ const checkpoint = (id, at, text, choices, extra = {}) => ({
     choices: choices.map((c, i) => ({ id: id * 10 + i, text: c, order: i, is_correct: i === 2 })) },
   ...extra,
 })
+
+// Staff fixtures: a teacher who may build courses and open the studio (made-up account).
+const staffMe = {
+  id: 2, full_name: 'Fixture Teacher', is_superuser: false, can_manage_staff: false, roles: ['Teacher'],
+  permissions: [
+    'courses.view_course', 'courses.change_course', 'courses.view_contentplacement', 'courses.change_contentplacement',
+    'courses.view_coursemodule', 'courses.view_lecture', 'courses.change_lecture', 'courses.view_document',
+    'courses.view_assessment', 'courses.view_question', 'payments.view_enrollment', 'payments.add_enrollment',
+    'payments.delete_enrollment',
+  ],
+}
+
+const staffCourse = {
+  id: 3, title: 'Fixture Course A', description: 'Fixture course description.', thumbnail: null, price: '300.00',
+  is_active: true, is_for_all_systems: true, education_systems: [], english_level: null, order: 1, created_at: NOW,
+  updated_at: NOW, module_count: 3, enrollment_count: 2, audiences: [],
+}
+
+const node = (placement, kind, id, title, extra = {}, children = []) => ({
+  placement_id: placement, kind, order: placement, item: { id, title, is_active: true, ...extra }, children,
+})
+const treeLecture = (placement, id, title, duration) => node(placement, 'lecture', id, title, { video_source: 'UPLOAD', video_provider: 'LOCAL', duration })
+
+const courseTree = {
+  course_id: 3,
+  items: [
+    node(1, 'module', 11, 'Fixture unit 1', {}, [
+      treeLecture(11, 101, 'Fixture lesson 1', 12),
+      treeLecture(12, 102, 'Fixture lesson 2', 15),
+      node(13, 'document', 201, 'Fixture unit 1 handout', { content_type: 'application/pdf' }),
+      treeLecture(14, 103, 'Fixture lesson 3', 18),
+      node(15, 'assessment', 301, 'Fixture unit 1 exam', { assessment_type: 'EXAM', question_count: 20, total_marks: '20.00' }),
+    ]),
+    node(2, 'module', 12, 'Fixture unit 2', {}, [
+      treeLecture(21, 104, 'Fixture lesson 4', 14),
+      { ...treeLecture(22, 105, 'Fixture lesson 5', 16), item: { id: 105, title: 'Fixture lesson 5', is_active: false, video_source: 'EXTERNAL', duration: 16 } },
+    ]),
+    node(3, 'module', 13, 'Fixture unit 3', {}, []),
+    treeLecture(4, 106, 'Fixture welcome lesson', 5),
+  ],
+}
 
 export const DASHBOARD = [
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
@@ -163,12 +194,17 @@ export const DASHBOARD = [
     checkpoint(2, 462, 'Fixture question B', ['Fixture choice 1', 'Fixture choice 2', 'Fixture choice 3', 'Fixture choice 4']),
     checkpoint(3, 905, 'Fixture question C', ['Fixture choice 1', 'Fixture choice 2', 'Fixture choice 3']),
   ]],
+  ['GET', /^\/api\/dashboard\/courses\/3\/$/, staffCourse],
+  ['GET', /^\/api\/dashboard\/courses\/3\/tree\/$/, courseTree],
+  ['GET', /^\/api\/dashboard\/settings\/(education-systems|english-levels)\/$/, []],
+  ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 0, next: null, previous: null, page: 1, results: [] }],
 ]
 
 /**
  * Screens to shoot. `ready` is a CSS selector that exists once the screen has rendered; `watermark` runs the
  * position checks of checks.mjs ('lecture' | 'exam'). `before` (optional) brings the screen to the state to shoot:
  * `script` (a function source, run in the page as a user gesture) and the selector that is `ready` after it.
+ * `click` (optional) is a selector clicked once ready (after `before`), before the shot.
  * Lecture screens also run the checks in native fullscreen, the older Safari path and pseudo-fullscreen. Screen
  * PRs add their screens here.
  */
@@ -191,6 +227,12 @@ export const SCREENS = {
   },
   dashboard: {
     studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]' },
+    // `click` (optional): a selector clicked once the screen is ready, before the shot.
+    courseBuilder: { path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]' },
+    courseBuilderItem: {
+      path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
+      click: '[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button',
+    },
   },
 }
 

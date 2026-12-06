@@ -85,6 +85,7 @@ describe("feature, flag and area checks, per file", () => {
       "lib/features.ts useFeatureState - ×2",
       "lib/flags.ts useFlag -",
       "pages/courses/CourseBuilderPage.tsx useCanOpenStudio -",
+      "pages/courses/v2/Inspector.tsx useCanOpenStudio -",
       "pages/library/LibraryPage.tsx FeatureGate lecture_studio ×2",
       "pages/library/LibraryPage.tsx useCanOpenStudio -",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
@@ -111,6 +112,14 @@ describe("feature, flag and area checks, per file", () => {
       "router/index.tsx RequireArea studentProfile",
       "router/index.tsx RequireArea students",
     ]);
+  });
+
+  it("the redesigned course builder reads the same checks as the current one (CourseBuilderPage.tsx)", () => {
+    const keys = (files: string[]) => new Set(files.flatMap((f) =>
+      [...stripComments(f).matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`))));
+    const v1 = keys([read("pages/courses/CourseBuilderPage.tsx")]);
+    const v2 = keys(Object.entries(SOURCES).filter(([f]) => f.startsWith("pages/courses/v2/")).map(([, code]) => code));
+    expect([...v2].sort()).toEqual([...v1].sort());
   });
 
   it("staff_ui_v2 is read in exactly one place (the switch above the shell)", () => {
