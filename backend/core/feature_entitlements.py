@@ -360,3 +360,148 @@ def feature_required(key: str):
             return view(request, *args, **kwargs)
         return wrapped
     return decorator
+
+
+# ── Gate plumbing (docs/design/all-modules-behind-flags.md §4.1). Nothing in the platform uses it yet (§7 PR 3):
+# the module PRs wrap their routes, admin models and tasks with it, one module at a time.
+
+def _gate_view(key: str, view):
+    """`view` behind feature `key`: Http404 BEFORE the view runs (so before DRF authentication and permissions:
+    a bad or expired token also gets 404). Keeps the view's attributes (DRF's cls / initkwargs / actions,
+    csrf_exempt) and marks the result with `gated_feature` for the walkers."""
+    @wraps(view)
+    def gated_view(request, *args, **kwargs):
+        if not is_feature_enabled(key):
+            raise Http404()
+        return view(request, *args, **kwargs)
+    gated_view.gated_feature = key
+    return gated_view
+
+
+def _gate_patterns(key: str, patterns) -> list:
+    from django.urls import URLPattern, URLResolver
+    out = []
+    for p in patterns:
+        if isinstance(p, URLResolver):
+            out.append(URLResolver(p.pattern, _gate_patterns(key, p.url_patterns), p.default_kwargs, p.app_name,
+                                   p.namespace))
+        elif isinstance(p, URLPattern):
+            out.append(URLPattern(p.pattern, _gate_view(key, p.callback), p.default_args, p.name))
+        else:
+            raise TypeError(f'gated(): cannot gate {p!r}')
+    return out
+
+
+def gated(key: str, target):
+    """Gate a route in the URL table: a view callback (`View.as_view()`, a function view) or a whole `include()`
+    (every route under it). 404 for everyone while feature `key` is OFF (§3.1).
+
+        path('cart/', gated('<key>', CartView.as_view()), name='cart'),
+        path('x/', gated('<key>', include('x.urls'))),
+
+    An include() may be gated only when every route under it belongs to that module (core/modules.py)."""
+    _known(key)
+    if isinstance(target, tuple) and len(target) == 3:   # include(): (urlconf module or list, app_name, namespace)
+        urlconf, app_name, namespace = target
+        return (_gate_patterns(key, getattr(urlconf, 'urlpatterns', urlconf)), app_name, namespace)
+    if callable(target):
+        return _gate_view(key, target)
+    raise TypeError('gated() takes a view callback or an include()')
+
+
+def gated_viewset(key: str, viewset):
+    """A DRF viewset whose every router route (list, detail, actions) is gated by feature `key`:
+
+        router.register(r'orders', gated_viewset('<key>', DashboardOrderViewSet), basename='dash-order')
+    """
+    _known(key)
+
+    class Gated(viewset):
+        gated_feature = key
+
+        @classmethod
+        def as_view(cls, actions=None, **initkwargs):
+            return _gate_view(key, super().as_view(actions, **initkwargs))
+
+    Gated.__name__, Gated.__qualname__, Gated.__module__ = viewset.__name__, viewset.__qualname__, viewset.__module__
+    Gated.__doc__ = viewset.__doc__
+    return Gated
+
+
+def module_fields(key: str, **fields) -> dict:
+    """The fields of module `key` for a response that also carries other data (§3.1, "any endpoint that reads
+    another module's data"): all of them while `key` is ON, none while it is OFF. A callable value is called only
+    when ON, so nothing of an OFF module is even read:
+
+        data.update(module_fields('<key>', results=lambda: results_for(user), attempts=lambda: attempts_for(user)))
+    """
+    if not is_feature_enabled(_known(key)):
+        return {}
+    return {name: value() if callable(value) else value for name, value in fields.items()}
+
+
+def module_items(key: str, items):
+    """`items` (a queryset or any iterable) while module `key` is ON; nothing while it is OFF (`.none()` for a
+    queryset, so it can still be filtered and counted)."""
+    if is_feature_enabled(_known(key)):
+        return items
+    none = getattr(items, 'none', None)
+    return none() if callable(none) else []
+
+
+class GatedAdminMixin:
+    """Per-model Django admin gate (§3.1): while `feature_key` is OFF the model is hidden from the admin index and
+    every one of its admin URLs answers 404. Put it first: `class OrderAdmin(GatedAdminMixin, admin.ModelAdmin)`."""
+    feature_key: str = ''
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if cls.feature_key:
+            _known(cls.feature_key)
+
+    def _feature_on(self) -> bool:
+        return bool(self.feature_key) and is_feature_enabled(_known(self.feature_key))
+
+    def has_module_permission(self, request):
+        return self._feature_on() and super().has_module_permission(request)
+
+    def has_view_permission(self, request, obj=None):
+        return self._feature_on() and super().has_view_permission(request, obj)
+
+    def has_add_permission(self, request, *args, **kwargs):
+        return self._feature_on() and super().has_add_permission(request, *args, **kwargs)
+
+    def has_change_permission(self, request, obj=None):
+        return self._feature_on() and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return self._feature_on() and super().has_delete_permission(request, obj)
+
+    def get_urls(self):
+        _known(self.feature_key)
+        return _gate_patterns(self.feature_key, super().get_urls())
+
+
+task_logger = logging.getLogger('features.tasks')
+
+
+def feature_task(key: str):
+    """Celery task gate, checked when the task RUNS (not only when queued). OFF: one log line, return None,
+    no row changed (no "failed" status). Put it under the Celery decorator:
+
+        @shared_task(bind=True)
+        @feature_task('<key>')
+        def build_report(self, ...): ...
+    """
+    _known(key)
+
+    def decorator(fn):
+        @wraps(fn)
+        def run(*args, **kwargs):
+            if not is_feature_enabled(key):
+                task_logger.info('task %s skipped: feature %s is OFF (nothing changed)', fn.__qualname__, key)
+                return None
+            return fn(*args, **kwargs)
+        run.gated_feature = key
+        return run
+    return decorator
