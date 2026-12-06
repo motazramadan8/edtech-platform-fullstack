@@ -69,7 +69,13 @@ export function html5Engine(
   let hls: Hls | null = null
   // a source swap in progress: where to come back to
   let swap: { at: number; play: boolean; rate: number; level: number; timer: ReturnType<typeof setTimeout> } | null = null
-  const on = (ev: string, fn: () => void) => video.addEventListener(ev, () => { if (!(swap && SWAP_SILENT.has(ev))) fn() })
+  // the safety timer gave the events back before a slow source reached the position (see finishSwap)
+  let late: number | null = null
+  const on = (ev: string, fn: () => void) => video.addEventListener(ev, () => {
+    if (swap && SWAP_SILENT.has(ev)) return
+    if (ev === 'timeupdate' && late !== null && video.currentTime < 1) return // a slow source, not yet back in place
+    fn()
+  })
 
   on('play', () => emit({ playing: true }))
   on('pause', () => emit({ playing: false }))
@@ -95,7 +101,6 @@ export function html5Engine(
   // swap bookkeeping (only ever active after swapSource)
   // `late`: the safety timer gave the events back before the new source reached the position (slow network); the
   // position is still restored when it arrives, and reported only then.
-  let late: number | null = null
   const finishSwap = (settled = true) => {
     if (!swap) return
     const s = swap
@@ -111,6 +116,13 @@ export function html5Engine(
     })
   }
   const target = () => (swap ? swap.at : late)
+  video.addEventListener('seeking', () => {
+    // the student seeks elsewhere before a slow source came back: forget the old position
+    if (late !== null && Math.abs(video.currentTime - late) >= 2) {
+      late = null
+      if (hls) hls.config.startPosition = -1
+    }
+  })
   video.addEventListener('loadedmetadata', () => {
     // native HLS / MP4: come back to the position (hls.js seeks there itself, from config.startPosition)
     const at = target()
@@ -151,11 +163,13 @@ export function html5Engine(
         // maybe the signed grant expired (hls.js does not always pass the HTTP status on, e.g. after it gave up on
         // every level): renew once. If that fails: the usual error for a refused request, else retry as before.
         const refused = EXPIRED_STATUS.has(data.response?.code ?? 0)
+        const resume = swap?.play ?? false // a swap that failed: keep its play intent for the retry below
         if (swap) { clearTimeout(swap.timer); swap = null }
         void renewal.onExpired().then((renewed) => {
           if (renewed) return
-          if (refused) emit({ error: 'playback' })
-          else instance.startLoad()
+          if (refused) { emit({ error: 'playback' }); return }
+          instance.startLoad()
+          if (resume && video.paused) void video.play().catch(() => emit({ playing: false }))
         })
         return
       }

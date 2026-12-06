@@ -178,8 +178,26 @@ describe('html5Engine.swapSource on a slow network', () => {
     vi.advanceTimersByTime(15000)
     expect(emit).toHaveBeenCalledWith(expect.objectContaining({ playing: false, rate: 1 }))
     for (const [patch] of emit.mock.calls) expect(patch).not.toHaveProperty('current') // no jump to 0 reported
+    video.dispatchEvent(new Event('timeupdate')) // still at 0: not reported
+    for (const [patch] of emit.mock.calls) expect(patch).not.toHaveProperty('current')
     setMedia(video, { readyState: 1 })
     video.dispatchEvent(new Event('loadedmetadata'))
     expect(video.currentTime).toBe(3700)
+  })
+
+  it('a seek elsewhere before the slow source arrives drops the old position (no jump back later)', () => {
+    vi.useFakeTimers()
+    const video = document.createElement('video')
+    setMedia(video, { currentTime: 0, paused: true, readyState: 0, duration: 7200, ended: false })
+    const engine = html5Engine(video, { url: signed(0).url }, vi.fn(), { onExpired: async () => false, onRecovered: () => {} })
+    setMedia(video, { currentTime: 3700, paused: true, readyState: 4 })
+    engine.swapSource!(signed(1))
+    setMedia(video, { currentTime: 0, readyState: 0 })
+    vi.advanceTimersByTime(15000)
+    setMedia(video, { currentTime: 5000 })
+    video.dispatchEvent(new Event('seeking'))
+    setMedia(video, { readyState: 1 })
+    video.dispatchEvent(new Event('loadedmetadata'))
+    expect(video.currentTime).toBe(5000)
   })
 })
