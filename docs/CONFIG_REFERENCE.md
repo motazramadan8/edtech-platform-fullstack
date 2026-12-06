@@ -26,7 +26,7 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 
 | Name | Default in code | Required in prod? | Read at | Notes | Label |
 |---|---|---|---|---|---|
-| `SECRET_KEY` | `''` → dev key if `DEBUG` or tests | **Yes** (startup fails without it) | `settings.py:22-28` | Also signs media URLs, HLS tokens and JWTs (SimpleJWT default `SIGNING_KEY=SECRET_KEY`). Rotation logs everyone out. Must be unique per client. | V |
+| `SECRET_KEY` | `''` → dev key if `DEBUG` or tests | **Yes** (startup fails without it, and with DEBUG=False also when it starts with `django-insecure-`, is shorter than 50 characters or has fewer than 5 distinct characters: Django's W009 criteria, enforced; the error names the rule, never the key) | `settings.py` (`SECRET_KEY`), `project/secret_key.py` | Also signs media URLs, HLS tokens and JWTs (SimpleJWT default `SIGNING_KEY=SECRET_KEY`). Rotation logs everyone out. Must be unique per client. | V |
 | `DEBUG` | `False` | set `False` | `settings.py:20` | | V |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | **Yes** | `settings.py:30`; `backend/healthcheck.py:30` | Healthcheck uses the **first** entry as `Host`. | V |
 | `DB_ENGINE` | sqlite3 | injected by compose | `settings.py:92` | | V |

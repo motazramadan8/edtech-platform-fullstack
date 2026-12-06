@@ -11,7 +11,7 @@ docker network create ce-ci-net
 docker run -d --rm --name ce-remediation-pg --network ce-ci-net \
   -e POSTGRES_DB=ci -e POSTGRES_USER=ci -e POSTGRES_PASSWORD=ci postgres:17.2
 docker build -f docker/backend/Dockerfile.prod -t ce-backend-ci .
-docker run --rm --network ce-ci-net -e DEBUG=False -e SECRET_KEY=ci-only-ci-only-ci-only-ci-only-ci-only-ci-only \
+docker run --rm --network ce-ci-net -e DEBUG=False -e SECRET_KEY=ci-only-NOT-a-secret-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJ \
   -e DB_ENGINE=django.db.backends.postgresql -e DB_NAME=ci -e DB_USER=ci -e DB_PASSWORD=ci \
   -e DB_HOST=ce-remediation-pg -e DB_PORT=5432 ce-backend-ci python manage.py test
 
@@ -52,7 +52,7 @@ course-builder component interaction tests. The E2E journey is covered at API le
 | `CourseViewSet` writes removed from `/api/courses/` (use `/api/dashboard/courses/`) | nothing in the repo used them | — |
 | Private media under `/media/…` → 404 | any bookmarked direct file links | use the app (signed URLs) |
 | `JWT` no longer contains `phone_number` | none in repo | — |
-| Production refuses to start without `SECRET_KEY`; `DEBUG` defaults to False | ops | set env (see `.env.prod.example`) |
+| Production refuses to start without `SECRET_KEY`, or with a weak one (`django-insecure-` prefix, < 50 characters or < 5 distinct characters); `DEBUG` defaults to False | ops | set env (see `.env.prod.example`) |
 
 ## 3. Production configuration (one-time, then keep in sync)
 
@@ -69,7 +69,7 @@ Never commit these files and never paste their values into chat or tickets. Chec
 
 | Key | Production value | If missing |
 |---|---|---|
-| `SECRET_KEY` | long random value. **Escape every `$` as `$$`**, because Compose interpolates env files (an unescaped `$abc` is silently dropped). | container refuses to start |
+| `SECRET_KEY` | long random value (at least 50 characters, at least 5 distinct, not `django-insecure-…`, or the container refuses to start). **Escape every `$` as `$$`**, because Compose interpolates env files (an unescaped `$abc` is silently dropped). | container refuses to start |
 | `DEBUG` | `False` | — (defaults to False) |
 | `ALLOWED_HOSTS` | `api.awaad-english.com` (public API host only; do **not** add `127.0.0.1`, the healthcheck sends this host) | public API host rejected |
 | `CORS_ALLOWED_ORIGINS` | `https://awaad-english.com,https://www.awaad-english.com,https://dashboard.awaad-english.com` | **both SPAs fail at login** (no CORS headers when `DEBUG=False`) |

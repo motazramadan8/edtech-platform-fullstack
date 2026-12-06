@@ -3,7 +3,8 @@
 All environment-specific values come from environment variables (python-decouple).
 Production safety rules:
   * DEBUG defaults to False.
-  * SECRET_KEY is mandatory when DEBUG is False (no insecure fallback in production).
+  * SECRET_KEY is mandatory when DEBUG is False (no insecure fallback in production) and must
+    pass Django's W009 strength criteria (project/secret_key.py).
   * CORS / CSRF origins are explicit lists in production.
 See docs/TESTING_AND_DEPLOYMENT_GUIDE.md for the full variable reference.
 """
@@ -17,6 +18,7 @@ from django.core.exceptions import ImproperlyConfigured
 from core.error_tracking import init_error_tracking, parse_rate
 
 from project.release import read_release_version
+from project.secret_key import insecure_secret_key_reason
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
@@ -30,6 +32,13 @@ if not SECRET_KEY:
         SECRET_KEY = _DEV_SECRET
     else:
         raise ImproperlyConfigured('SECRET_KEY must be set when DEBUG=False.')
+elif not DEBUG and not TESTING:
+    # SEC-1: Django's W009 criteria, refused instead of only warned. The message never contains the key.
+    _secret_key_problem = insecure_secret_key_reason(SECRET_KEY)
+    if _secret_key_problem:
+        raise ImproperlyConfigured(
+            _secret_key_problem + ' Generate one with: python -c "from django.core.management.utils '
+            'import get_random_secret_key; print(get_random_secret_key())"')
 
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=Csv())
 
