@@ -37,8 +37,14 @@ byte-identical to before. Otherwise the drop-in is reverted. The server's `sshd_
 dispatcher `exec`s `sudo -n /usr/local/lib/edtech/deploy.sh <version> [--dry-run]`, and stdin (the registry token)
 passes straight through. Anything else exits 126 and is logged to syslog (`auth`, tag `edtech-ops`) with
 the length and a sanitized 80-character prefix. Refused examples: a shell, `id`, `deploy v1.0.0; id`,
-`deploy $(id)`, `deploy  v1.0.0` (two spaces), `deploy v1.0.0-test.1`, `deploy v1.0.0 --force`, scp, sftp.
-deploy.sh validates its arguments again (second line of defence).
+`deploy $(id)`, `deploy  v1.0.0` (two spaces), `deploy v1.0.0-test.1`, `deploy v1.0.0 --force`,
+`deploy v1.0.0 --below-features-floor`, scp, sftp. deploy.sh validates its arguments again (second line of defence).
+
+**Argument contract: `--below-features-floor` is root-shell only.** `deploy.sh` also accepts it, to deploy a release
+below `.deploy/features_floor` (docs/DEPLOY_SCRIPT.md "Features gate and floor"). The dispatcher never passes it,
+and `deploy.sh` refuses it (exit 2) when run through sudo by `edtech-ops` (`SUDO_USER=edtech-ops`), so the control
+plane can never downgrade a server below the release that started gating its modules. Only the owner, in the root
+shell, can.
 
 ## How deploy.sh gets root: a pinned sudoers rule, not the docker group
 
@@ -68,4 +74,5 @@ over real SSH:
 - rejections are logged;
 - sudo allows only the pinned deploy.sh, refuses other commands and refuses a modified deploy.sh;
 - `deploy` keeps password login and no forced command;
-- `deploy vX.Y.Z` and `--dry-run` work and run deploy.sh.
+- `deploy vX.Y.Z` and `--dry-run` work and run deploy.sh;
+- `deploy vX.Y.Z --below-features-floor` is refused over SSH (126) and through the sudo rule (deploy.sh exit 2).

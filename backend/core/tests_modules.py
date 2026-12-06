@@ -6,7 +6,8 @@
 - The walkers (URL, admin, Celery) and the run-time reads check run in REPORT mode: findings are printed, never
   failing (they become strict in PR 11).
 - Existing installs are unchanged: no platform route, admin model or task is gated, so with the --all file, with
-  no file and with an invalid file every platform route answers exactly the same.
+  no file and with an invalid file the platform routes tried (one URL per name, GET as a superuser) answer with
+  the same status; the guarantee itself is that nothing is gated (test_nothing_in_the_platform_is_gated_yet).
 """
 import sys
 from unittest import mock
@@ -350,7 +351,8 @@ class ReadsRuntimeReportTests(_FeaturesBase, BaseAPITest):
 
 
 class ExistingInstallsUnchangedTests(_FeaturesBase, BaseAPITest):
-    """Nothing is gated yet, so every platform GET route answers with the same status whatever the flags file:
+    """Nothing is gated yet, so the platform GET routes (one URL per name, as a superuser) answer with the same
+    status whatever the flags file:
     the --all file, no file, and an invalid file (§5.4: an existing install stays identical)."""
 
     def statuses(self, user, ids):
