@@ -1,0 +1,29 @@
+# The root-run checker (scripts/server/edtech-checker.sh; control-plane design docs/design/observability.md §8.1 A2).
+# Started by edtech-checker.timer every 5 minutes; writes /var/lib/edtech/checker/snapshot.json for the reporting agent.
+# NOT installed by anything yet: the server baseline that installs it is a later PR (A5). Install path, when it is:
+#   /usr/local/lib/edtech/edtech-checker.sh (root:root 0755) and /etc/systemd/system/edtech-checker.{service,timer}
+[Unit]
+Description=EdTech checker: containers, Docker disk, backups, security counts -> one JSON snapshot
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=oneshot
+User=root
+# APP_DIR names the compose project (written by edtech-ops-setup.sh); optional so a missing file is not fatal.
+EnvironmentFile=-/etc/edtech/deploy.conf
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/local/lib/edtech/edtech-checker.sh
+TimeoutStartSec=4min
+Nice=10
+IOSchedulingClass=idle
+# It reads; it writes only its own snapshot and state.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+StateDirectory=edtech/checker
+StateDirectoryMode=0755

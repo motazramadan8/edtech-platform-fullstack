@@ -1,0 +1,14 @@
+# Runs edtech-checker.service every 5 minutes (control-plane design docs/design/observability.md §8.1 A2).
+# NOT installed by anything yet (see edtech-checker.service).
+[Unit]
+Description=EdTech checker every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+RandomizedDelaySec=20s
+Persistent=false
+
+[Install]
+WantedBy=timers.target
