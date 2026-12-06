@@ -1567,5 +1567,19 @@
   },
   "ui": {
     "close": "Close"
+  },
+  "ordersV2": {
+    "order": "Order",
+    "student": "Student",
+    "items": "Items",
+    "total": "Total",
+    "payment": "Payment",
+    "date": "Date",
+    "proof": "Proof",
+    "status": "Status",
+    "details": "Order details",
+    "pickOne": "Choose an order to see its details and proof.",
+    "moreItems": "+{{count}} more",
+    "table": "Orders"
   }
 }
