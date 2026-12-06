@@ -171,6 +171,28 @@ Everything is OFF until `/api/features/` answers, on error, and if the answer is
 renders nothing while loading, then the page or the 404 page (student) / the overview (dashboard). No existing
 component calls these yet, so the apps do not request `/api/features/` until the first feature uses them.
 
+## Gating a whole module (plumbing; nothing uses it yet)
+
+For the platform modules (docs/design/all-modules-behind-flags.md §4.1), `core/feature_entitlements.py` also has:
+
+| Helper | Where | While the key is OFF |
+|---|---|---|
+| `gated(key, view)` / `gated(key, include(...))` | URL table | **404 before the view runs** (before DRF authentication: a bad token also gets 404), for anonymous, students and superusers alike |
+| `gated_viewset(key, ViewSet)` | `router.register(...)` | every router route of the viewset (list, detail, actions) as above |
+| `module_fields(key, name=value_or_callable, ...)` | a response that also carries another module's data | `{}`: the fields are left out; callables are not even called |
+| `module_items(key, queryset_or_list)` | the same, for lists | `.none()` (still filterable) or `[]` |
+| `GatedAdminMixin` (`feature_key = ...`) | a `ModelAdmin` | the model is hidden from the admin index and every one of its admin URLs answers 404 |
+| `@feature_task(key)` (under `@shared_task`) | a Celery task | checked when the task **runs**: one log line on `features.tasks`, returns `None`, changes no row |
+
+`core/modules.py` is the ownership table: each module key → its routes (URL names or router basenames), admin
+models, own models (the tables that mean "this server uses the module") and tasks; every core route, admin model
+and task with a one-line reason; and `READS`, the other modules each route reads. It is data, not logic.
+`core/module_walkers.py` compares it with the code (URL table, admin registry, Celery registry), and
+`core/tests_modules.py` runs those walkers plus a run-time reads check (a database execute wrapper records the
+tables each GET reads with every key ON). Today they only **report** (findings printed in the test log, never
+failing); a later change makes them strict. `scripts/flags.py check` also validates the keys passed to these
+helpers.
+
 ## Local testing: `manage.py features_dev`
 
 ```bash
