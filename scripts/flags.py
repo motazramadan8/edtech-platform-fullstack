@@ -45,7 +45,10 @@ FEATURES_GENERATED = [REPO / 'frontend/src/lib/features.gen.ts', REPO / 'dashboa
 SHARED_COPIES = {REPO / 'frontend/src/lib/interactive/machine.ts': REPO / 'dashboard/src/lib/interactive/machine.ts'}
 
 # Where code reads a signed feature (backend/core/features.py, docs/FEATURE_ENTITLEMENTS.md).
-PY_FEATURE_PATTERNS = [re.compile(r"""\b(?:requires_feature|feature_required|is_feature_enabled)\(\s*['"]([a-z0-9_]+)['"]""")]
+PY_FEATURE_PATTERNS = [
+    re.compile(r"""\b(?:requires_feature|feature_required|is_feature_enabled|gated|gated_viewset|module_fields|module_items|feature_task)\(\s*['"]([a-z0-9_]+)['"]"""),
+    re.compile(r"""^\s*feature_key\s*=\s*['"]([a-z0-9_]+)['"]""", re.MULTILINE),   # GatedAdminMixin subclasses
+]
 TS_FEATURE_PATTERNS = [
     re.compile(r"""\buseFeature\(\s*['"]([a-z0-9_]+)['"]"""),
     re.compile(r"""\bfeature=["']([a-z0-9_]+)["']"""),
