@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 /**
  * Moving, semi-transparent identity watermark (student name · phone · date — lib/watermark.ts).
@@ -6,18 +7,29 @@ import { useEffect, useRef, useState } from 'react'
  * It wanders across the area so it can't be cropped out of a screen recording, and a faint
  * tiled copy covers the whole surface so even a partial screenshot shows who took it.
  * If it is removed or hidden (e.g. through dev tools) `onTamper` fires — the player pauses.
+ *
+ * `raised` is the redesign's layering (docs/design/redesign.md §4.1), used only by the ui_v2 screens; without it
+ * the layer is exactly what it always was. Content, density, interval, look and tamper check never change:
+ * - lecture (not `fixed`): the same absolute child of the player wrapper, its z-index raised above the player's
+ *   controls bar and error overlay (z-40), so every player layer sits under it;
+ * - exam (`fixed`): rendered through a portal into document.body, so no ancestor transform / filter / contain /
+ *   overflow can clip it or make its `fixed` box-relative, at a z-index above every page layer (exam dialogs are
+ *   z-50) and below only the protection overlays (z-[9998] / z-[9999]).
  */
 export function MovingWatermark({
   text,
   fixed = false,
   intervalMs = 3500,
   onTamper,
+  raised = false,
 }: {
   text: string
   /** cover the viewport (exams) instead of the parent element (video player) */
   fixed?: boolean
   intervalMs?: number
   onTamper?: () => void
+  /** the ui_v2 layering (§4.1); see above */
+  raised?: boolean
 }) {
   const [pos, setPos] = useState({ x: 12, y: 14 })
   const markRef = useRef<HTMLDivElement>(null)
@@ -46,11 +58,13 @@ export function MovingWatermark({
   if (!text) return null
   const tiles = Array.from({ length: fixed ? 36 : 24 })
 
-  return (
+  const layer = (
     <div
       aria-hidden
       dir="ltr"
-      className={`${fixed ? 'fixed' : 'absolute'} inset-0 z-30 overflow-hidden pointer-events-none select-none`}
+      className={raised
+        ? `${fixed ? 'fixed' : 'absolute'} inset-0 ${fixed ? RAISED_EXAM_Z : RAISED_LECTURE_Z} overflow-hidden pointer-events-none select-none`
+        : `${fixed ? 'fixed' : 'absolute'} inset-0 z-30 overflow-hidden pointer-events-none select-none`}
       onCopy={(e) => e.preventDefault()}
     >
       {/* faint tiled copy: survives crops of any part of the frame */}
@@ -79,4 +93,10 @@ export function MovingWatermark({
       </div>
     </div>
   )
+  return raised && fixed ? createPortal(layer, document.body) : layer
 }
+
+/** ui_v2 lecture layer: above the player's controls bar and error overlay (z-40). */
+const RAISED_LECTURE_Z = 'z-50'
+/** ui_v2 exam layer: above every page layer (dialogs are z-50), under the protection overlays (z-[9998]+). */
+const RAISED_EXAM_Z = 'z-[9000]'
