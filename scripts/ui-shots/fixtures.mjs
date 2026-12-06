@@ -446,6 +446,23 @@ const studentFixtures = [
   ] }],
 ]
 
+/** Content library rows (made up), one list per kind. */
+const libBase = (id, title, extra = {}) => ({
+  id, title, description: '', is_active: true, usage_count: (id % 4) + 1, can_edit: true, created_by_phone: '01000000002',
+  updated_at: NOW, ...extra,
+})
+const libraryLists = {
+  lectures: [1, 2, 3, 4, 5, 6].map((n) => libBase(n, `Fixture lesson ${n}: the present perfect`, {
+    video_source: n % 3 === 0 ? 'EXTERNAL' : 'UPLOAD', video_provider: n % 3 === 0 ? 'YOUTUBE' : '', video_url: '', video_file_url: null,
+    duration: 18, duration_seconds: 1080, metadata_status: 'DONE', ...(n === 5 ? { is_active: false } : {}), ...(n === 6 ? { can_edit: false } : {}),
+  })),
+  modules: [1, 2, 3].map((n) => libBase(10 + n, `Fixture unit ${n}`, { image_url: null, child_count: 4 })),
+  documents: [1, 2].map((n) => libBase(20 + n, `Fixture worksheet ${n}`, { file_url: null, file_size: 120000, content_type: 'application/pdf' })),
+  assessments: [1, 2, 3].map((n) => libBase(30 + n, n === 3 ? 'Fixture unit 1 exam' : `Fixture Quiz ${n}`, {
+    assessment_type: n === 3 ? 'EXAM' : 'QUIZ', time_limit: 30, reveal_answers: 'AFTER_SUBMIT', question_count: 10, total_marks: '20.00', attempt_count: 12,
+  })),
+}
+
 // Question bank and assessment editor (wave 4): every question type, a question that needs fixing, a long one,
 // one the role may not edit, and one in Arabic; made-up text only.
 const bankQuestion = (id, type, text, extra = {}) => ({
@@ -495,6 +512,10 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/settings\/(education-systems|english-levels)\/$/, []],
   ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 0, next: null, previous: null, page: 1, results: [] }],
   ['GET', /^\/api\/dashboard\/overview\/$/, staffOverview],
+  ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/$/, (m) => {
+    const results = libraryLists[m[1]]
+    return { count: results.length, next: null, previous: null, results }
+  }],
   ['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage(bankQuestions)],
   ['GET', /^\/api\/dashboard\/library\/topics\/$/, bankTopics],
   ['GET', /^\/api\/dashboard\/library\/assessments\/9\/$/, libraryAssessment],
@@ -652,6 +673,27 @@ export const SCREENS = {
     'not-found': { path: '/fixture-missing-page', ready: '[data-screen="not-found-v2"] h1' },
   },
   dashboard: {
+    // the content library for an owner: every action, the studio entry points (lecture_studio on)
+    library: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    // the assessments tab
+    libraryAssessments: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="library-v2"] [role="tab"]:nth-child(4)',
+    },
+    // a teacher (views every kind, may change lectures only): no New, no duplicate or delete
+    libraryTeacher: { path: '/library', ready: '[data-screen="library-v2"] table tbody tr' },
+    // nothing in the library yet
+    libraryEmpty: {
+      path: '/library', ready: '[data-screen="library-v2"] table',
+      fixtures: [
+        ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+        ['GET', /^\/api\/dashboard\/library\/lectures\/$/, { count: 0, next: null, previous: null, results: [] }],
+      ],
+    },
     studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]' },
     // a question selected on the timeline: its card over the video and its text / choices in the side panel
     studioQuestion: {
