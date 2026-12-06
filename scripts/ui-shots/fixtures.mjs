@@ -119,6 +119,42 @@ export const MEDIA = {
   '/fixture-media/silence.wav': ['audio/wav', silenceWav],
 }
 
+/** Account page profile (made up). */
+const accountProfile = {
+  phone_number: '01000000001', user_type: 'STUDENT', student_type: 'SCHOOL', date_joined: NOW, full_name: 'Fixture Student',
+  is_approved: true, children: [], details: [
+    { key: 'first_name', label: 'First name', value: 'Fixture' },
+    { key: 'grade', label: 'Grade', value: 'Fixture grade 3' },
+    { key: 'school', label: 'School', value: 'Fixture School' },
+    { key: 'governorate', label: 'Governorate', value: 'Fixture governorate' },
+    { key: 'parent_phone', label: 'Parent phone', value: '01000000002' },
+  ],
+}
+const parentMe = { ...me, id: 5, phone_number: '01000000002', display_name: 'Fixture Parent', user_type: 'PARENT', student_type: null, is_approved: null }
+const answer = (id, ok) => ({
+  id, text: `Fixture question ${id}: choose the correct form.`, type: 'MCQ', marks: '1.00', marks_awarded: ok ? '1.00' : '0.00',
+  selected_ids: [ok ? 1 : 2], text_answer: '', correct_ids: [1], is_correct: ok,
+  choices: [{ id: 1, text: 'has gone' }, { id: 2, text: 'have went' }],
+})
+const parentAttempt = (id, type, pct, extra = {}) => ({
+  id, type, title: type === 'EXAM' ? 'Fixture unit 1 exam' : `Fixture Quiz ${id}`, assessment_id: id, score: Math.round(pct / 20),
+  total_scoreable: 5, score_pct: pct, grade_pct: pct, marks_awarded: String(pct / 20), total_marks: '5', duration_seconds: 900,
+  submitted_at: NOW, review_status: 'AUTO', pending_count: 0, teacher_feedback: '', reviewed_by: null,
+  answers: [answer(1, true), answer(2, pct >= 50)], ...extra,
+})
+const childAnalytics = (id, name) => ({
+  student: { id, name, phone: `0100000000${id}`, grade: 'Fixture grade 3', school: 'Fixture School', governorate: 'Fixture governorate', is_approved: true },
+  last_login: NOW, total_sessions: 24, avg_session_duration_minutes: 18, total_watch_time_minutes: 340, lectures_watched: 14,
+  lectures_total: 22, lectures_not_watched: 8, courses_count: 2,
+  course_progress: [progress(1, 'Fixture Course A', 9, 12), progress(2, 'Fixture Course B', 5, 10)],
+  assessment_scores: [parentAttempt(71, 'EXAM', 85), parentAttempt(72, 'QUIZ', 64, { review_status: 'PENDING', pending_count: 1 }), parentAttempt(73, 'QUIZ', 40)],
+  weekly_activity: ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((d, i) => ({ date: `2026-01-${String(9 + i).padStart(2, '0')}`, day_ar: d, sessions: [2, 0, 3, 1, 4, 2, 1][i], page_views: [6, 0, 9, 3, 12, 5, 2][i] })),
+  activity_by_hour: Array.from({ length: 24 }, (_, h) => ({ hour: h, event_count: h >= 16 && h <= 22 ? (h - 15) * 3 : h >= 8 && h <= 11 ? 4 : 0 })),
+  most_active_hour: 21,
+  results_overview: { total_attempts: 3, avg_pct: 63, best_pct: 85, pending_reviews: 1, graded_by_teacher: 0, trend: [], mistakes: [],
+    strengths: [{ topic: 'Fixture topic: tenses', questions: 10, correct: 9, pct: 90 }], weaknesses: [{ topic: 'Fixture topic: articles', questions: 6, correct: 2, pct: 33 }] },
+  teacher_notes: [{ id: 1, body: 'Fixture note: keep practising the irregular verbs.', created_at: NOW, category_name_ar: 'Fixture category', category_name_en: 'Fixture category', author_name: 'Fixture Teacher' }],
+})
 const choiceItem = (id, extra = {}) => ({ id, name_ar: `Fixture option ${id}`, name_en: `Fixture option ${id}`, is_active: true, order: id, ...extra })
 /** Register form dropdowns (made up). */
 const registrationChoices = {
@@ -136,6 +172,8 @@ const clientConfig = {
 }
 
 export const STUDENT = [
+  ['GET', /^\/api\/auth\/profile\/$/, accountProfile],
+  ['GET', /^\/api\/parent\/dashboard\/$/, { students: [childAnalytics(3, 'Fixture Child One'), childAnalytics(4, 'Fixture Child Two')] }],
   ['GET', /^\/api\/settings\/registration-choices\/$/, registrationChoices],
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, me],
@@ -439,6 +477,33 @@ export const SCREENS = {
         script: `() => { const b = [...document.querySelectorAll('[data-ui="v2"] main button')].at(-1); b && b.click() }`,
         ready: '[data-ui="v2"] main [aria-current="step"]',
       },
+    },
+    account: { path: '/account', ready: '[data-screen="account-v2"] form' },
+    // a parent's account: no edit hint, the linked children
+    'account-parent': {
+      path: '/account', ready: '[data-screen="account-v2"] form', storage: { userType: 'PARENT' },
+      fixtures: [
+        ['GET', /^\/api\/auth\/me\/$/, parentMe],
+        ['GET', /^\/api\/auth\/profile\/$/, { ...accountProfile, user_type: 'PARENT', student_type: null, is_approved: null,
+          full_name: 'Fixture Parent', phone_number: '01000000002', details: [],
+          children: [{ name: 'Fixture Child One', relation: 'Son', grade: 'Fixture grade 3', school: 'Fixture School' }] }],
+      ],
+    },
+    // the parent home: two children (the selector), every block with data
+    parent: {
+      path: '/parent-dashboard', ready: '[data-screen="parent-v2"] [data-student]', storage: { userType: 'PARENT' },
+      fixtures: [['GET', /^\/api\/auth\/me\/$/, parentMe]],
+    },
+    // one attempt opened: the teacher feedback and the answers
+    'parent-open': {
+      path: '/parent-dashboard', ready: '[data-screen="parent-v2"] [data-attempt]', storage: { userType: 'PARENT' },
+      fixtures: [['GET', /^\/api\/auth\/me\/$/, parentMe]],
+      click: '[data-screen="parent-v2"] [data-attempt] button',
+    },
+    // a parent with no linked student
+    'parent-empty': {
+      path: '/parent-dashboard', ready: '[data-screen="parent-v2"] h1', storage: { userType: 'PARENT' },
+      fixtures: [['GET', /^\/api\/auth\/me\/$/, parentMe], ['GET', /^\/api\/parent\/dashboard\/$/, { students: [] }]],
     },
     // screens outside the signed-in shell (signedOut: no session in localStorage, as for a visitor)
     login: { path: '/login', ready: '[data-screen="login-v2"] form', signedOut: true },

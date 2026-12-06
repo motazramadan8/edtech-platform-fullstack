@@ -9,38 +9,11 @@ import type {
   ParentAssessmentScore, WeeklyActivity, HourActivity,
 } from '@/types/api'
 import { useTranslation } from 'react-i18next'
-import i18n from '@/i18n'
 import { uiLocale } from '@/lib/format'
+import { formatHour, formatRelativeTime, formatWatchTime } from './parentFormat'
 import { AnswerReviewList, ReviewStatusBadge, StrengthsWeaknesses, TeacherFeedback, TeacherNotesList } from '@/components/results/ResultsShared'
-
-// ── Helpers ────────────────────────────────────────────────────────────────────
-
-function formatRelativeTime(isoString: string): string {
-  const diff = Date.now() - new Date(isoString).getTime()
-  const m = Math.floor(diff / 60000)
-  const h = Math.floor(m / 60)
-  const d = Math.floor(h / 24)
-  const rtf = new Intl.RelativeTimeFormat(uiLocale(), { numeric: 'auto' })
-  if (m < 1) return i18n.t('parent.now')
-  if (m < 60) return rtf.format(-m, 'minute')
-  if (h < 24) return rtf.format(-h, 'hour')
-  if (d < 7) return rtf.format(-d, 'day')
-  return new Date(isoString).toLocaleDateString(uiLocale(), { month: 'short', day: 'numeric' })
-}
-
-function formatWatchTime(minutes: number): string {
-  if (minutes < 1) return i18n.t('common.minAbbr', { n: 0 })
-  if (minutes < 60) return i18n.t('parent.minutes', { n: Math.round(minutes) })
-  const h = Math.floor(minutes / 60)
-  const m = Math.round(minutes % 60)
-  return m > 0 ? i18n.t('parent.hoursMinutes', { h, m }) : i18n.t('parent.hours', { n: h })
-}
-
-function formatHour(h: number): string {
-  const d = new Date()
-  d.setHours(h, 0, 0, 0)
-  return d.toLocaleTimeString(uiLocale(), { hour: 'numeric', hour12: true })
-}
+import { useUiVersion } from '@/lib/uiVersion'
+import { ParentDashboardV2 } from './v2/ParentDashboardV2'
 
 // ── Stat Card ──────────────────────────────────────────────────────────────────
 
@@ -620,7 +593,7 @@ function Skeleton() {
 
 // ── Parent Dashboard ───────────────────────────────────────────────────────────
 
-export default function ParentDashboard() {
+function ParentDashboardV1() {
   const { t } = useTranslation()
   const { data, isLoading, isError } = useGetParentDashboardQuery()
   const [selectedIdx, setSelectedIdx] = useState(0)
@@ -802,4 +775,9 @@ export default function ParentDashboard() {
       )}
     </DashboardLayout>
   )
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function ParentDashboard() {
+  return useUiVersion() === 'v2' ? <ParentDashboardV2 /> : <ParentDashboardV1 />
 }
