@@ -4,8 +4,10 @@ import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { CourseCard } from '@/components/dashboard/CourseCard'
 import { useGetCoursesQuery } from '@/services/coursesApi'
 import { useTranslation } from 'react-i18next'
+import { useUiVersion } from '@/lib/uiVersion'
+import { CoursesPageV2 } from './v2/CoursesPageV2'
 
-export default function CoursesPage() {
+function CoursesPageV1() {
   const { t } = useTranslation()
   const { data, isLoading, isError } = useGetCoursesQuery()
   const [query, setQuery] = useState('')
@@ -85,4 +87,9 @@ export default function CoursesPage() {
       )}
     </DashboardLayout>
   )
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function CoursesPage() {
+  return useUiVersion() === 'v2' ? <CoursesPageV2 /> : <CoursesPageV1 />
 }

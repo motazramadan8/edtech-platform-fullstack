@@ -104,6 +104,8 @@ describe('feature and flag checks, per file', () => {
       'pages/dashboard/LecturePage.tsx useFeature interactive_questions',
       'pages/dashboard/LecturePage.tsx useFeature lecture_chapters',
       'pages/dashboard/ResultsPage.tsx FeatureGate interactive_questions',
+      // ui_v2 course page: the same cart check as PurchasePanel (added with the redesigned course page)
+      'pages/dashboard/v2/PurchasePanelV2.tsx useFlag cart',
       'pages/landing/LandingPage.tsx useFlag landing_new_year_promo',
       'router/index.tsx FlagRoute cart',
       'router/index.tsx FlagRoute parent_dashboard',
