@@ -70,7 +70,22 @@ const server = createServer((req, res) => {
     const [type, make] = MEDIA[url.pathname]
     if (!media.has(url.pathname)) media.set(url.pathname, make())
     const body = media.get(url.pathname)
-    res.writeHead(200, { 'content-type': type, 'content-length': body.length }).end(body)
+    // byte ranges, as real media storage serves them: without them Chrome cannot seek the fixture media
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, body.length - Number(range[2]))
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), body.length - 1) : body.length - 1
+      if (start > end || start >= body.length) {
+        res.writeHead(416, { 'content-range': `bytes */${body.length}` }).end()
+        return
+      }
+      res.writeHead(206, {
+        'content-type': type, 'accept-ranges': 'bytes', 'content-length': end - start + 1,
+        'content-range': `bytes ${start}-${end}/${body.length}`,
+      }).end(body.subarray(start, end + 1))
+      return
+    }
+    res.writeHead(200, { 'content-type': type, 'content-length': body.length, 'accept-ranges': 'bytes' }).end(body)
     return
   }
   if (url.pathname.startsWith('/api/')) {
