@@ -2,6 +2,8 @@ import { Link } from "react-router-dom";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { useTranslation } from "react-i18next";
+import { usePublicUiV2 } from "@/lib/publicUiVersion";
+import { PageNotFoundV2 } from "./v2/PageNotFoundV2";
 
 /** Where "home" is for the current visitor (avoids bouncing through the landing-page redirect). */
 function homePath(): string {
@@ -14,7 +16,7 @@ function homePath(): string {
   }
 }
 
-export default function PageNotFound() {
+function PageNotFoundV1() {
   const { t } = useTranslation();
   return (
     <div
@@ -34,4 +36,10 @@ export default function PageNotFound() {
       </Link>
     </div>
   );
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function PageNotFound() {
+  const v2 = usePublicUiV2();
+  return v2 ? <PageNotFoundV2 home={homePath()} /> : <PageNotFoundV1 />;
 }
