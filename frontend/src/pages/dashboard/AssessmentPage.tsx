@@ -5,7 +5,7 @@ import {
   ArrowRight, Clock, ClipboardList, CheckCircle, XCircle,
   ChevronLeft, ChevronRight, AlertCircle, BookOpen, Bookmark, BookmarkCheck,
 } from "lucide-react";
-import { useGetAssessmentDirectQuery, useGetCourseQuery, useSubmitAssessmentMutation } from "@/services/coursesApi";
+import { useGetAssessmentDirectQuery, useGetCourseQuery, useStartAssessmentMutation, useSubmitAssessmentMutation } from "@/services/coursesApi";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
@@ -14,6 +14,8 @@ import type { AssessmentAttemptResult } from "@/types/api";
 import type { Question } from "@/types/api";
 import { isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
 import { useTranslation } from "react-i18next";
+import { EmptyState, Skeleton, buttonClass } from "@/components/kit";
+import { ExamActiveV2, ExamCrumbsV2, ExamResultV2, ExamStartV2, QuestionCardV2 } from "./v2/ExamV2";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -559,6 +561,7 @@ export default function AssessmentPage() {
   const { t } = useTranslation();
   const { data: assessment, isLoading, isError } = useGetAssessmentDirectQuery({ courseId: cId, assessmentId: aId });
   const [submitAssessment] = useSubmitAssessmentMutation();
+  const [startAssessment] = useStartAssessmentMutation();
 
   const [phase, setPhase] = useState<Phase>("start");
   const [answers, setAnswers] = useState<Record<number, Answer>>({});
@@ -573,6 +576,9 @@ export default function AssessmentPage() {
   // Nothing about an attempt starts until the server config has answered (the ui_v2 choice is made then):
   // the start does nothing and no timer runs while it is loading (docs/design/redesign.md §6.2).
   const configReady = useUiVersion() !== "loading";
+  // The redesigned screens (ui_v2): the same state, timer, submit and review below, drawn by ExamV2. The
+  // version is held while the exam is open (lib/uiVersion.ts), so the screens never swap mid-exam.
+  const v2 = useUiVersion() === "v2";
   const timeLimitSeconds = assessment?.time_limit ? assessment.time_limit * 60 : null;
   const { left: timeLeft, fmt: timerFmt, expired } = useTimer(
     phase === "active" ? timeLimitSeconds : null,
@@ -617,6 +623,10 @@ export default function AssessmentPage() {
     setMarked({});
     setSubmitError(null);
     setStartTime(Date.now());
+    // Server start record (the server enforces the time limit from it). Fire-and-forget: the page does not wait
+    // for it and a failure changes nothing on screen (the server then keeps the pre-start-record behaviour).
+    // Every exam screen (v1 here, and any v2 one) must make this call when the student starts.
+    void startAssessment({ courseId: cId, assessmentId: aId });
   }
 
   function handleRetry() {
@@ -653,6 +663,17 @@ export default function AssessmentPage() {
     handleSubmit();
   }
 
+  if (isLoading && v2) {
+    return (
+      <DashboardLayout>
+        <div className="flex flex-col gap-5" aria-busy="true">
+          <Skeleton className="h-10 w-1/2" />
+          <Skeleton className="mx-auto h-[420px] w-full max-w-[760px] rounded-[32px]" />
+        </div>
+      </DashboardLayout>
+    );
+  }
+
   if (isLoading) {
     return (
       <DashboardLayout>
@@ -660,6 +681,18 @@ export default function AssessmentPage() {
           <div className="h-8 w-1/2 bg-accent rounded-xl" />
           {[1, 2, 3].map((i) => <div key={i} className="h-32 bg-accent rounded-2xl" />)}
         </div>
+      </DashboardLayout>
+    );
+  }
+
+  if ((isError || !assessment) && v2) {
+    return (
+      <DashboardLayout>
+        <EmptyState
+          icon={<BookOpen className="h-7 w-7" />}
+          title={t('quiz.notFound')}
+          action={<Link to={`/courses/${cId}`} className={buttonClass("outline")}>{t('lecture.backToCourse')}</Link>}
+        />
       </DashboardLayout>
     );
   }
@@ -685,6 +718,95 @@ export default function AssessmentPage() {
   const answeredCount = questions.filter((q) => isQuestionAnswered(q, answers[q.id])).length;
   const isExam = assessment.assessment_type === "EXAM";
   const currentQuestion = questions[currentIdx];
+
+  if (v2) {
+    return (
+      <DashboardLayout>
+        {/* Identity watermark over the whole exam (start, questions and results), rendered at the top level of
+            the page through a portal into document.body (docs/design/redesign.md §4.1). */}
+        <MovingWatermark fixed raised text={watermarkText(me)} intervalMs={4500} />
+        <div className="flex flex-col gap-6">
+          <ExamCrumbsV2
+            back={`/courses/${cId}`}
+            crumbs={[
+              { label: t('nav.courses'), to: "/courses" },
+              { label: course?.title ?? "…", to: `/courses/${cId}` },
+              { label: assessment.title },
+            ]}
+          />
+
+          {phase === "start" && (
+            <ExamStartV2
+              title={assessment.title}
+              description={assessment.description || undefined}
+              isExam={isExam}
+              questionCount={questions.length}
+              timeLimit={assessment.time_limit}
+              onStart={handleStart}
+            />
+          )}
+
+          {phase === "active" && (
+            <ExamActiveV2
+              title={assessment.title}
+              isExam={isExam}
+              questions={questions}
+              answers={answers}
+              marked={marked}
+              currentIdx={currentIdx}
+              onNavigate={setCurrentIdx}
+              onAnswer={handleAnswerChange}
+              onMark={handleToggleMark}
+              onTrySubmit={handleTrySubmit}
+              submitError={submitError}
+              serverError={serverError}
+              submitting={submitting}
+              timerFmt={timerFmt}
+              timeLeft={timeLeft}
+            />
+          )}
+
+          {phase === "submitted" && (
+            <>
+              <ExamResultV2
+                title={assessment.title}
+                correct={correct}
+                total={total}
+                rewriteCount={rewriteCount}
+                courseId={cId}
+                onRetry={handleRetry}
+                scoreLine={result && (
+                  <p className="m-0 text-[15px] font-bold text-ui-ink">
+                    {t('quiz.score', { awarded: Number(result.marks_awarded), total: Number(result.gradable_marks) })}
+                    {Number(result.total_marks) !== Number(result.gradable_marks) && (
+                      <span className="font-normal text-ui-ink-muted">{t('quiz.scoreNote', { total: Number(result.total_marks) })}</span>
+                    )}
+                  </p>
+                )}
+              />
+              <section className="mx-auto flex w-full max-w-3xl flex-col gap-4" aria-labelledby="exam-review">
+                <h2 id="exam-review" className="m-0 flex items-center gap-2 font-ui-display text-[18px] font-bold text-ui-ink">
+                  <ClipboardList className="h-5 w-5 text-ui-accent-ink" /> {t('quiz.reviewAnswers')}
+                </h2>
+                {questions.map((q, i) => (
+                  <QuestionCardV2
+                    key={q.id}
+                    question={q}
+                    index={i}
+                    answer={answers[q.id]}
+                    submitted={true}
+                    marked={false}
+                    onChange={() => {}}
+                    onMark={() => {}}
+                  />
+                ))}
+              </section>
+            </>
+          )}
+        </div>
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>
