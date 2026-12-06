@@ -77,8 +77,10 @@ Payload (the bytes inside `payload`, UTF-8 JSON):
 - `version` is an integer ≥ 1 that the control plane raises with every new file. The server stores the highest
   version it ever accepted in the database (`core.FeatureFileState`), shared by every worker and kept across
   restarts; a lower version is rejected, so an old file cannot be replayed to switch a feature back on (or off).
-- `issued_at`, `expires_at`: Unix seconds. Expired → OFF; `issued_at` more than 300 s in the future → OFF.
-  The control plane must re-issue the file (with a higher version) before it expires.
+- `issued_at`, `expires_at`: Unix seconds. `issued_at` more than 300 s in the future → OFF. Expired → see
+  **Grace** below: a file this server accepted keeps its features for 7 more days, then everything is OFF; an
+  expired file the server never accepted is OFF at once. The control plane must re-issue the file (with a higher
+  version) before it expires.
 - `enabled`: catalog keys. Unknown keys are ignored and logged once per process (a newer control plane may know
   features an older release does not).
 - The signature covers a fixed prefix plus the exact payload bytes, so no JSON canonicalisation is involved, and is
@@ -89,9 +91,36 @@ Payload (the bytes inside `payload`, UTF-8 JSON):
 Every one of these turns **every** feature OFF, logs one line on logger `features` (once per change of state,
 not per request) and never raises: path unset; public key unset or invalid; file missing, unreadable (also a
 directory) or over 64 KiB; not JSON; not the envelope above; no signature; signature invalid (other key, payload
-edited, signed without the prefix); payload malformed; another client's slug; expired; not yet valid; version
-older than the highest accepted; a database error while checking the version (retried after the cache window);
-any unexpected error.
+edited, signed without the prefix); payload malformed; another client's slug; expired (after the grace period,
+or at once for a file never accepted); not yet valid; version older than the highest accepted; a database error
+while checking the version (retried after the cache window); any unexpected error.
+
+### Effective features
+
+A key whose requirement (`requires`) is not ON is OFF too, also transitively, and is logged once per process
+(`… is enabled by the flags file but OFF: it requires …`). `enabled_features()`, `is_feature_enabled()` and
+`GET /api/features/` all return the effective keys. Only a hand-made file can lack a requirement (the signer refuses
+one); `--all` always names every requirement, so for it nothing changes.
+
+### Grace
+
+A file this server **accepted while it was valid** (its version is the one recorded in `FeatureFileState`) and that
+is now only past `expires_at` keeps its whole verdict for **7 days**: every key it names stays ON. Meanwhile the
+backend logs a CRITICAL line on logger `features` (`features: GRACE: …`, at most once an hour per process),
+`features_status` exits **4** (`GRACE: expired <date>, every feature OFF on <date>`) and the staff endpoint below
+reports `grace`. After the 7 days every feature is OFF (logged at ERROR). The grace survives a restart (the version
+is in the database) and never applies to a file that is invalid for any other reason (signature, client, version,
+format), nor to an expired file the server never accepted: an expired file is never newly accepted and never raises
+the recorded version. Non-payment is handled by `suspended_mode`, not by letting a file expire.
+
+### Staff state endpoint
+
+**`GET /api/dashboard/features-state/`**: core, staff only (any dashboard role or a superuser; others 401/403),
+`Cache-Control: private, no-store`. Body: `{"state": …, "days_left": …}`, never the file, its version, its client
+or a key. `state` is `valid` (10 days or more left), `warning` (under 10), `critical` (under 3), `grace` (expired,
+features still ON; `days_left` counts to the day everything turns OFF), `expired` (grace over, all OFF), `invalid`
+or `none` (no file); `days_left` is whole days, `null` for the last three. The staff banner that reads it is a
+later frontend change.
 
 A missing file is logged at INFO (the normal state of a server without signed features, even with no public key);
 the rest at ERROR. Log lines give the reason only: never the file's contents, the parser's message (which can

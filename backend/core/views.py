@@ -5,9 +5,11 @@ from django.views.decorators.http import require_safe
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from core.feature_entitlements import enabled_features
+from core.feature_entitlements import enabled_features, file_state
 from core.feature_flags import public_flags
+from core.permissions import DashboardAccess
 
 
 @api_view(['GET'])
@@ -35,6 +37,18 @@ def features(request):
     response = Response(sorted(enabled_features()))
     response['Cache-Control'] = f'max-age={FEATURES_MAX_AGE}'
     return response
+
+
+class FeaturesStateView(APIView):
+    """GET /api/dashboard/features-state/: core, staff only (any dashboard role). The flags file's state and the
+    days left, for the staff banner (core.feature_entitlements.file_state). Never the file, its version or a key."""
+    permission_classes = [DashboardAccess]
+    http_method_names = ['get', 'head', 'options']
+
+    def get(self, request):
+        response = Response(file_state())
+        response['Cache-Control'] = 'private, no-store'
+        return response
 
 
 @never_cache

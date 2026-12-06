@@ -13,6 +13,8 @@ from .library_views import (
     AssessmentQuestionViewSet, LibraryAssessmentViewSet, LibraryDocumentViewSet, LibraryLectureViewSet,
     LibraryModuleViewSet, PlacementViewSet, QuestionBankViewSet, QuestionTopicViewSet,
 )
+from core.views import FeaturesStateView
+
 from .staff import PermissionCatalogView, RoleViewSet, StaffUserViewSet
 from .views import (
     AvgExamTimeView, BehaviorEventViewSet, BehaviorSessionViewSet, ContactTimeSlotViewSet, DashboardAssessmentViewSet,
@@ -67,6 +69,7 @@ urlpatterns = router.urls + [
     path('student-profiles/<int:user_id>/', StudentProfileView.as_view(), name='dashboard-student-profile'),
     path('student-profiles/<int:user_id>/actions/', StudentActionView.as_view(), name='dashboard-student-actions'),
     path('permissions/', PermissionCatalogView.as_view(), name='dashboard-permissions'),
+    path('features-state/', FeaturesStateView.as_view(), name='dashboard-features-state'),
     path('pending-students/', PendingStudentsView.as_view(), name='dashboard-pending-students'),
     path('reports/overview/', OverviewReportView.as_view(), name='report-overview'),
     path('reports/at-risk/', AtRiskReportView.as_view(), name='report-at-risk'),

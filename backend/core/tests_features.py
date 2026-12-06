@@ -284,10 +284,10 @@ class ReloadTests(_FeaturesBase):
     def test_new_file_is_picked_up_after_the_cache_window(self):
         self.write(self.signed(version=1, enabled=['lecture_chapters']))
         self.assertEqual(fe.enabled_features(), {'lecture_chapters'})
-        self.write(self.signed(version=2, enabled=['ai_speaking']))
+        self.write(self.signed(version=2, enabled=['interactive_questions']))
         self.assertEqual(fe.enabled_features(), {'lecture_chapters'})   # still inside the short cache
         self.tick()
-        self.assertEqual(fe.enabled_features(), {'ai_speaking'})
+        self.assertEqual(fe.enabled_features(), {'interactive_questions'})
 
     def test_removing_the_file_turns_everything_off(self):
         self.write(self.signed())
@@ -306,9 +306,10 @@ class ReloadTests(_FeaturesBase):
         verify.assert_not_called()
 
     def test_expiry_applies_without_a_file_change(self):
+        # Past expiry an accepted file is in its grace period (tests_features_grace.py); after it, all OFF.
         self.write(self.signed(expires_at=NOW + 100))
         self.assertEqual(fe.enabled_features(), {'lecture_chapters'})
-        self.now = NOW + 100
+        self.now = NOW + 100 + fe.GRACE_SECONDS
         self.assertAllOff('expired')
 
 
@@ -347,9 +348,9 @@ class FeaturesEndpointTests(_FeaturesBase, BaseAPITest):
         self.assertEqual(r['Cache-Control'], 'max-age=30')
 
     def test_only_the_sorted_enabled_keys(self):
-        self.write(self.signed(version=9, enabled=['suspended_mode', 'teleport', 'ai_speaking']))
+        self.write(self.signed(version=9, enabled=['suspended_mode', 'teleport', 'ai_speaking', 'exams']))
         r = self.client.get('/api/features/')
-        self.assertEqual(r.json(), ['ai_speaking', 'suspended_mode'])
+        self.assertEqual(r.json(), ['ai_speaking', 'exams', 'suspended_mode'])
         body = r.content.decode()
         for leak in ('version', 'signature', 'payload', 'expires', 'issued', SLUG, '9'):
             self.assertNotIn(leak, body)
@@ -385,7 +386,7 @@ class DevCommandTests(_FeaturesBase):
             call_command('features_dev', 'keygen', '--out-dir', str(keys), stdout=io.StringIO())
 
         call_command('features_dev', 'sign', '--key', str(pem), '--client', SLUG, '--version', '3',
-                     '--enable', 'payment_gateway', '--issued-at', str(NOW - 10), '--ttl', '600',
+                     '--enable', 'payment_gateway,online_sales', '--issued-at', str(NOW - 10), '--ttl', '600',
                      '--out', str(self.path), stdout=io.StringIO())
         self.configure(public_key=public)
-        self.assertEqual(fe.enabled_features(), {'payment_gateway'})
+        self.assertEqual(fe.enabled_features(), {'payment_gateway', 'online_sales'})
