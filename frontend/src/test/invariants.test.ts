@@ -148,6 +148,15 @@ describe('feature and flag checks, per file', () => {
     expect(keys('pages/dashboard/v2/ResultsPageV2.tsx')).toEqual(['FeatureGate interactive_questions'])
   })
 
+  it('the redesigned account and parent home read exactly the same feature and flag keys as the current ones (none)', () => {
+    const keys = (...rels: string[]) =>
+      rels.flatMap((rel) => [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`)).sort()
+    expect(keys('pages/dashboard/v2/AccountPageV2.tsx', 'hooks/useChangePasswordForm.ts')).toEqual(keys('pages/dashboard/AccountPage.tsx'))
+    expect(keys('pages/dashboard/v2/ParentDashboardV2.tsx', 'pages/dashboard/v2/ResultsPartsV2.tsx'))
+      .toEqual(keys('pages/dashboard/ParentDashboard.tsx', 'components/results/ResultsShared.tsx'))
+    expect(keys('pages/dashboard/v2/ParentDashboardV2.tsx')).toEqual([])
+  })
+
   it('the redesigned cart, checkout and orders read exactly the same feature and flag keys as the current ones', () => {
     const keys = (rel: string) =>
       [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`).sort()
