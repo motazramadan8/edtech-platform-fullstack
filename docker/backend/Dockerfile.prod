@@ -22,7 +22,8 @@ ARG GIT_SHA=unknown
 LABEL org.opencontainers.image.title="edtech-backend" \
       org.opencontainers.image.version=$PLATFORM_VERSION \
       org.opencontainers.image.revision=$GIT_SHA \
-      org.opencontainers.image.source="https://github.com/motazramadan8/edtech-platform-fullstack"
+      org.opencontainers.image.source="https://github.com/motazramadan8/edtech-platform-fullstack" \
+      io.edtech.features-gate="1"
 RUN rm -f /app/RELEASE_VERSION && if [ "$PLATFORM_VERSION" != dev ]; then printf '%s\n' "$PLATFORM_VERSION" > /app/RELEASE_VERSION; fi
 
 # Run as an unprivileged user. Media/static volumes must be writable by uid 1000.
