@@ -13,13 +13,26 @@ import { useConfirm } from "@/lib/confirm";
 import { Pager } from "@/components/lib/Pagination";
 import { usePermissions } from "@/lib/permissions";
 import { currentLanguage, t } from "@/i18n";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { QuestionBankV2 } from "./v2/QuestionBankV2";
 
 /** Topic name in the UI language (Arabic name when set), managed in Settings → Question topics. */
 function topicLabel(topic: { name: string; name_ar?: string }): string {
   return currentLanguage() === "ar" && topic.name_ar ? topic.name_ar : topic.name;
 }
 
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned question bank for 'v2', the current
+ * one otherwise. Until the server config answers, a loading line: never the current screen first and then the new one.
+ */
 export function QuestionBankPage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("questionBank.loading")}</Empty></div>;
+  if (version === "v2") return <QuestionBankV2 />;
+  return <QuestionBankV1 />;
+}
+
+function QuestionBankV1() {
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
   const { can } = usePermissions();

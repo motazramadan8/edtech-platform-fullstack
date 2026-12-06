@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
-import { Alert, Btn, Card, CardTitle, Chip, Field, InspectorPanel, Input, Muted, Select, StaffTopBar, Status, Table, Tabs, Textarea } from "./ui";
+import { Alert, Btn, Card, CardTitle, Chip, Field, InspectorPanel, Input, Muted, SearchInput, Select, StaffTopBar, Status, Table, TablePager, Tabs, Textarea } from "./ui";
 import { btnClass, INPUT } from "./styles";
 import * as builderUi from "@/pages/courses/v2/ui";
 import * as builderStyles from "@/pages/courses/v2/styles";
@@ -107,5 +107,44 @@ describe("inspector", () => {
     render(<InspectorPanel title="Fixture item" onClose={close}><p>x</p></InspectorPanel>);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(close).toHaveBeenCalled();
+  });
+});
+
+describe("table: sticky header, busy state, search and pages (wave 4)", () => {
+  const columns = [{ key: "name", header: "Name", cell: (r: { id: number }) => `Fixture ${r.id}` }];
+  it("the sticky header stays on top of its own scroll box; busy rows are marked", () => {
+    const { container } = render(<Table caption="Fixture rows" columns={columns} rows={[{ id: 1 }]} rowKey={(r) => r.id} stickyHeader busy />);
+    expect(screen.getByRole("columnheader").className).toMatch(/\bsticky\b.*\btop-0\b/);
+    const box = container.firstElementChild as HTMLElement;
+    expect(box.className).toMatch(/overflow-auto/);
+    expect(box).toHaveAttribute("aria-busy", "true");
+    cleanup();
+    const plain = render(<Table caption="Fixture rows" columns={columns} rows={[{ id: 1 }]} rowKey={(r) => r.id} />);
+    expect(screen.getByRole("columnheader").className).not.toMatch(/\bsticky\b/);
+    expect(plain.container.firstElementChild).not.toHaveAttribute("aria-busy");
+  });
+
+  it("a labelled search box", () => {
+    const change = vi.fn();
+    render(<SearchInput label="Fixture search" onChange={change} />);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Fixture search" }), { target: { value: "x" } });
+    expect(change).toHaveBeenCalled();
+  });
+
+  it("the pager: nothing for one page; previous, numbers and next otherwise", () => {
+    const go = vi.fn();
+    const { container } = render(<TablePager page={1} total={20} onChange={go} />);
+    expect(container).toBeEmptyDOMElement();
+    cleanup();
+    render(<TablePager page={2} total={95} onChange={go} />);
+    const nav = screen.getByRole("navigation");
+    expect(nav).toHaveTextContent("21–40");
+    expect(within(nav).getByRole("button", { name: "2" })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(within(nav).getByRole("button", { name: "Next page" }));
+    expect(go).toHaveBeenLastCalledWith(3);
+    fireEvent.click(within(nav).getByRole("button", { name: "Previous page" }));
+    expect(go).toHaveBeenLastCalledWith(1);
+    fireEvent.click(within(nav).getByRole("button", { name: "5" }));
+    expect(go).toHaveBeenLastCalledWith(5);
   });
 });
