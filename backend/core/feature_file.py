@@ -86,8 +86,12 @@ def _int(data: dict, name: str, minimum: int = 0) -> int:
     return value
 
 
-def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float) -> Payload:
-    """Return the verified payload, or raise FeatureFileError. Version (rollback) is checked by the caller."""
+def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float, grace: int = 0) -> Payload:
+    """Return the verified payload, or raise FeatureFileError. Version (rollback) is checked by the caller.
+
+    `grace` (seconds): a file past `expires_at` but less than `grace` seconds past it is returned instead of being
+    rejected as expired. The caller decides what that means (core/feature_entitlements.py keeps a file it had
+    already accepted for its grace period, and never newly accepts an expired one)."""
     data = read_signed_payload(raw, public_key)   # the signature is checked before any payload field is read
     # From here on the bytes come from the control plane.
     if not isinstance(data.get('client'), str) or not data['client']:
@@ -105,7 +109,7 @@ def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float)
         raise FeatureFileError('bad_payload', 'expires_at is not after issued_at')
     if issued_at > now + MAX_CLOCK_SKEW:
         raise FeatureFileError('not_yet_valid', f'issued_at {issued_at} is in the future')
-    if now >= expires_at:
+    if now >= expires_at + max(grace, 0):
         raise FeatureFileError('expired', f'expired at {expires_at}')
     return Payload(client=data['client'], version=version, issued_at=issued_at, expires_at=expires_at,
                    enabled=tuple(dict.fromkeys(enabled)))

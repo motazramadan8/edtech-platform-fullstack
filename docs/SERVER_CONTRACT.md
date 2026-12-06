@@ -350,6 +350,9 @@ plans that deploy and its rollback.
 | `deploy/nginx/rate-limit.conf` (repo) → `/etc/nginx/conf.d/lms-rate-limit.conf` | **verbatim copy** (no placeholders) | replaced as a whole when the repo file changes |
 | `deploy/nginx/00-default-deny.conf` (repo) → `/etc/nginx/sites-available/00-default-deny` | **verbatim copy** (no placeholders), content below; checked in CI (`scripts/check-nginx-templates.sh`) | installed at bootstrap (§8.2), enabled by symlink; replaced as a whole when the repo file changes |
 
+The three site templates send a **report-only** Content-Security-Policy (per-server `$csp_api` / `$csp_media`
+values, how to roll it out to a live site and when to enforce: [CONTENT_SECURITY_POLICY.md](CONTENT_SECURITY_POLICY.md)).
+
 ### 8.2 The catch-all (`00-default-deny`)
 
 Template: `deploy/nginx/00-default-deny.conf` (the server blocks below, plus a header comment). CI runs

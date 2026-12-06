@@ -19,7 +19,15 @@ Needs Node 24 (or 22.18+) and Chrome/Chromium (`CHROME_PATH` if it is not in a s
 **Adding a screen** (in the PR that redesigns it): add it to `SCREENS` with the path and a `ready` selector, add
 the fixtures its API calls need (the run lists every API path that had none), and set `watermark: 'lecture'` or
 `'exam'` on lecture and exam screens: `checks.mjs` then verifies the watermark's real position, density and
-stacking in the browser, and the run fails if a check fails. A screen may set `click` (a selector clicked once
+stacking in the browser, and the run fails if a check fails. A screen whose state needs a click (the exam in
+progress, for example) sets `before: { script, ready }`; a screen may also set `click` (a selector clicked once
 the screen is ready) to shoot a state such as a selected item.
+
+Lecture screens are also checked in native fullscreen, the older Safari `webkitRequestFullscreen` path (emulated
+over the real fullscreen) and the player's pseudo-fullscreen, each entered with the player's own "f" key; the run
+saves one image per path (`lecture-fullscreen__…`, `lecture-webkitfullscreen__…`, `lecture-pseudofullscreen__…`)
+and fails if the layer moves, is remounted, or the tamper check fires. Headless Chrome needs the fullscreen
+permission granted and allows one element fullscreen per process, so each native path runs in a Chrome of its own.
+The lecture's "video" is a silent fixture file the script serves (`MEDIA` in `fixtures.mjs`): no real media.
 
 Fixture data is invented ("Fixture …" names, `0100000000x` phones). Never put real data here.

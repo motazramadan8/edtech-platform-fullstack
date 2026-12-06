@@ -23,8 +23,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brandColorVars, deriveColors } from '../../clients/brand-colors.ts'
-import { WATERMARK_CHECK } from './checks.mjs'
-import { DASHBOARD, SCREENS, SESSION, STUDENT } from './fixtures.mjs'
+import { FULLSCREEN_MODES, TAMPER_CHECK, WATERMARK_CHECK } from './checks.mjs'
+import { DASHBOARD, MEDIA, SCREENS, SESSION, STUDENT } from './fixtures.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const args = Object.fromEntries(
@@ -63,8 +63,16 @@ if (!existsSync(path.join(dist, 'index.html'))) throw new Error(`no build at ${d
 // ── local server: the build, plus the fixture API on the same origin (no CORS) ──────────────────────────────
 const missing = new Set()
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.webp': 'image/webp', '.jpg': 'image/jpeg' }
+const media = new Map()
 const server = createServer((req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${port}`)
+  if (MEDIA[url.pathname]) {
+    const [type, make] = MEDIA[url.pathname]
+    if (!media.has(url.pathname)) media.set(url.pathname, make())
+    const body = media.get(url.pathname)
+    res.writeHead(200, { 'content-type': type, 'content-length': body.length }).end(body)
+    return
+  }
   if (url.pathname.startsWith('/api/')) {
     const hit = fixtures.find(([m, re]) => m === req.method && re.test(url.pathname))
     if (!hit) {
@@ -94,20 +102,50 @@ const chromePath = [
   '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser',
 ].find((p) => p && existsSync(p))
 if (!chromePath) throw new Error('no Chrome found: set CHROME_PATH')
-const profile = mkdtempSync(path.join(os.tmpdir(), 'ui-shots-chrome-'))
-const chrome = spawn(chromePath, [
-  '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
-  '--hide-scrollbars', '--force-color-profile=srgb', '--disable-extensions', 'about:blank',
-], { stdio: 'ignore' })
-let devtoolsPort
-for (let i = 0; i < 100 && !devtoolsPort; i++) {
-  const f = path.join(profile, 'DevToolsActivePort')
-  if (existsSync(f)) devtoolsPort = readFileSync(f, 'utf8').split('\n')[0]
-  else await new Promise((r) => setTimeout(r, 100))
+/**
+ * One headless Chrome. The origin is granted fullscreen: headless Chrome otherwise refuses element fullscreen
+ * ("Permissions check failed"). Headless Chrome also allows only ONE element fullscreen per browser process (a
+ * second request after leaving is refused), so each native fullscreen check runs in a Chrome of its own.
+ */
+async function launchChrome(attempt = 1) {
+  const profile = mkdtempSync(path.join(os.tmpdir(), 'ui-shots-chrome-'))
+  const proc = spawn(chromePath, [
+    '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
+    '--hide-scrollbars', '--force-color-profile=srgb', '--disable-extensions', 'about:blank',
+  ], { stdio: 'ignore' })
+  let devtoolsPort
+  for (let i = 0; i < 300 && !devtoolsPort; i++) {
+    const f = path.join(profile, 'DevToolsActivePort')
+    if (existsSync(f)) devtoolsPort = readFileSync(f, 'utf8').split('\n')[0]
+    else await new Promise((r) => setTimeout(r, 100))
+  }
+  const stop = async () => {
+    const exited = new Promise((r) => proc.once('exit', r))
+    proc.kill()
+    await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))])
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  }
+  if (!devtoolsPort) {
+    await stop()
+    if (attempt < 3) return launchChrome(attempt + 1) // a busy machine can be slow to start Chrome
+    throw new Error('Chrome did not start')
+  }
+  const version = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/version`)).json()
+  const browser = new WebSocket(version.webSocketDebuggerUrl)
+  await new Promise((r) => { browser.onopen = r })
+  const granted = new Promise((r) => { browser.onmessage = (m) => { if (JSON.parse(m.data).id === 1) r() } })
+  browser.send(JSON.stringify({ id: 1, method: 'Browser.setPermission', params: {
+    permission: { name: 'fullscreen', allowWithoutGesture: true }, setting: 'granted', origin: `http://127.0.0.1:${port}`,
+  } }))
+  await granted
+  // the grant lasts as long as this connection: it is closed only when the browser stops
+  const stopBrowser = async () => { browser.close(); await stop() }
+  return { devtoolsPort, stop: stopBrowser }
 }
-if (!devtoolsPort) throw new Error('Chrome did not start')
+const chrome = await launchChrome()
 
-async function openTab() {
+async function openTab(browser = chrome) {
+  const { devtoolsPort } = browser
   const target = await (await fetch(`http://127.0.0.1:${devtoolsPort}/json/new?about:blank`, { method: 'PUT' })).json()
   const ws = new WebSocket(target.webSocketDebuggerUrl)
   let id = 0
@@ -128,7 +166,20 @@ async function openTab() {
   return { send, close, errors }
 }
 
-const evaluate = async (tab, expression) => (await tab.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value
+const evaluate = async (tab, expression, userGesture = false) =>
+  (await tab.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture })).result.value
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+async function waitFor(tab, selector) {
+  for (let i = 0; i < 80; i++) {
+    if (await evaluate(tab, `!!document.querySelector(${JSON.stringify(selector)})`).catch(() => false)) return true
+    await sleep(250)
+  }
+  return false
+}
+// player.tampered in both languages: the text of the overlay the tamper check raises
+const TAMPER_TEXTS = app === 'student'
+  ? ['ar', 'en'].map((l) => JSON.parse(readFileSync(path.join(appDir, 'src/i18n/locales', `${l}.json`), 'utf8')).player.tampered)
+  : []
 
 function bootScript({ mode, lang, pair }) {
   const storage = { ...SESSION[app], theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode, dashboard_lang: lang } : {}) }
@@ -144,45 +195,110 @@ function bootScript({ mode, lang, pair }) {
   })()`
 }
 
+/** Opens one screen in a new tab of `browser` and brings it to the state to shoot. */
+async function openScreen(browser, screen, { pair, mode, lang, width, height }) {
+  const tab = await openTab(browser)
+  await tab.send('Page.enable')
+  await tab.send('Runtime.enable')
+  await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 })
+  await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript({ mode, lang, pair }) })
+  await tab.send('Page.navigate', { url: `http://127.0.0.1:${port}${screen.path}` })
+  let readySelector = screen.ready
+  let ready = await waitFor(tab, readySelector)
+  if (ready && screen.before) {
+    await evaluate(tab, `(${screen.before.script})()`, true)
+    readySelector = screen.before.ready
+    ready = await waitFor(tab, readySelector)
+  }
+  if (ready && screen.click) {
+    const clicked = await evaluate(tab, `(() => { const el = document.querySelector(${JSON.stringify(screen.click)}); el?.click(); return !!el })()`).catch(() => false)
+    if (!clicked) tab.errors.push(`click target not found: ${screen.click}`)
+  }
+  await evaluate(tab, 'document.fonts.ready.then(() => true)').catch(() => {})
+  await sleep(600)
+  return { tab, ready, readySelector }
+}
+
+const FIND_WM = `[...document.querySelectorAll('div[aria-hidden][dir="ltr"]')].find((el) => el.querySelector('.grid-cols-3'))`
+
+/**
+ * §4.1 on a lecture: the position checks in one fullscreen path, then leave it. The layer must be the same node
+ * before and after (no remount), and entering / leaving must never trigger the tamper check.
+ */
+async function fullscreenChecks(tab, fs, shotFile) {
+  const failures = []
+  await evaluate(tab, `(() => { window.__uiShotsWm = ${FIND_WM}; return true })()`)
+  const step = (src) => evaluate(tab, `(${src})()`).catch((e) => `failed: ${e.message}`)
+  const pressF = async () => {
+    await tab.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'f', code: 'KeyF', text: 'f', windowsVirtualKeyCode: 70 })
+    await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'f', code: 'KeyF', windowsVirtualKeyCode: 70 })
+  }
+  const setup = await step(fs.setup)
+  if (setup !== true) return [`${fs.name}: ${setup}`]
+  await pressF()
+  const entered = await step(fs.entered)
+  await sleep(500)
+  if (entered !== true) failures.push(`${fs.name}: ${entered || 'did not enter'}`)
+  else {
+    const fr = await evaluate(tab, `(${WATERMARK_CHECK})('lecture')`)
+    for (const f of fr?.failures ?? ['the check did not run']) failures.push(`${fs.name}: ${f}`)
+    const shot = await tab.send('Page.captureScreenshot', { format: 'png' })
+    writeFileSync(shotFile, Buffer.from(shot.data, 'base64'))
+  }
+  await evaluate(tab, `(() => { const p = ${FIND_WM}?.parentElement; p && p.focus(); return true })()`)
+  await pressF()
+  const left = await step(fs.left)
+  await sleep(500)
+  if (left !== true) failures.push(`${fs.name}: ${left || 'did not leave'}`)
+  if (!(await evaluate(tab, `${FIND_WM} === window.__uiShotsWm`))) failures.push(`${fs.name}: the watermark layer was remounted`)
+  await sleep(1200) // the tamper check runs every second
+  const tr = await evaluate(tab, `(${TAMPER_CHECK})(${JSON.stringify(TAMPER_TEXTS)})`)
+  for (const f of tr?.failures ?? ['the tamper check did not run']) failures.push(`${fs.name}: ${f}`)
+  return failures
+}
+
 const results = []
 let failed = false
 try {
   for (const [name, screen] of screens) {
     for (const pair of ['template', 'stress']) for (const mode of MODES) for (const lang of LANGS) for (const width of WIDTHS) {
-      const tab = await openTab()
-      const height = width < 600 ? 844 : 900
-      await tab.send('Page.enable')
-      await tab.send('Runtime.enable')
-      await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 })
-      await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript({ mode, lang, pair }) })
-      await tab.send('Page.navigate', { url: `http://127.0.0.1:${port}${screen.path}` })
-      let ready = false
-      for (let i = 0; i < 80 && !ready; i++) {
-        ready = await evaluate(tab, `!!document.querySelector(${JSON.stringify(screen.ready)})`).catch(() => false)
-        if (!ready) await new Promise((r) => setTimeout(r, 250))
-      }
-      if (ready && screen.click) {
-        const clicked = await evaluate(tab, `(() => { const el = document.querySelector(${JSON.stringify(screen.click)}); el?.click(); return !!el })()`).catch(() => false)
-        if (!clicked) tab.errors.push(`click target not found: ${screen.click}`)
-      }
-      await evaluate(tab, 'document.fonts.ready.then(() => true)').catch(() => {})
-      await new Promise((r) => setTimeout(r, 600))
+      const combo = { pair, mode, lang, width, height: width < 600 ? 844 : 900 }
+      const { height } = combo
+      const { tab, ready, readySelector } = await openScreen(chrome, screen, combo)
       const file = `${name}__${pair}__${mode}__${lang}__${width}.png`
       const row = { screen: name, pair, mode, lang, width, file, ready, errors: [...tab.errors], failures: [] }
       if (ready) {
         const { contentSize } = await tab.send('Page.getLayoutMetrics')
         const full = Math.min(Math.ceil(contentSize.height), 6000)
         await tab.send('Emulation.setDeviceMetricsOverride', { width, height: Math.max(height, full), deviceScaleFactor: 1, mobile: width < 600 })
-        await new Promise((r) => setTimeout(r, 200))
+        await sleep(200)
         const shot = await tab.send('Page.captureScreenshot', { format: 'png' })
         writeFileSync(path.join(out, file), Buffer.from(shot.data, 'base64'))
         if (screen.watermark) {
           await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 })
           const r = await evaluate(tab, `(${WATERMARK_CHECK})(${JSON.stringify(screen.watermark)})`)
           row.failures = r?.failures ?? ['the check did not run']
+          if (screen.watermark === 'lecture') {
+            // §4.1: native fullscreen, the older Safari path (emulated) and pseudo-fullscreen. A native path gets a
+            // Chrome of its own (headless Chrome allows one element fullscreen per process).
+            for (const fs of FULLSCREEN_MODES) {
+              const shotFile = path.join(out, `${name}-${fs.name}__${pair}__${mode}__${lang}__${width}.png`)
+              if (!fs.native) { row.failures.push(...await fullscreenChecks(tab, fs, shotFile)); continue }
+              const own = await launchChrome()
+              try {
+                const opened = await openScreen(own, screen, combo)
+                if (!opened.ready) row.failures.push(`${fs.name}: not ready: ${opened.readySelector} never appeared`)
+                else row.failures.push(...await fullscreenChecks(opened.tab, fs, shotFile))
+                row.errors.push(...opened.tab.errors)
+                await opened.tab.close()
+              } finally {
+                await own.stop()
+              }
+            }
+          }
         }
       } else {
-        row.failures = [`not ready: ${screen.ready} never appeared`]
+        row.failures = [`not ready: ${readySelector} never appeared`]
       }
       if (row.failures.length || row.errors.length) failed = true
       results.push(row)
@@ -191,11 +307,8 @@ try {
     }
   }
 } finally {
-  const exited = new Promise((r) => chrome.once('exit', r))
-  chrome.kill()
-  await Promise.race([exited, new Promise((r) => setTimeout(r, 5000))])
+  await chrome.stop()
   server.close()
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 
 writeFileSync(path.join(out, 'report.json'), JSON.stringify({ app, screens: screens.map(([n]) => n), missingFixtures: [...missing], results }, null, 2))
