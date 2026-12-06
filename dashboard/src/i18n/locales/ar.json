@@ -1467,6 +1467,11 @@
         "MULTI_SELECT": "اختيار متعدد",
         "TRUE_FALSE": "صح أو خطأ",
         "SHORT_ANSWER": "إجابة قصيرة"
+      },
+      "save": {
+        "saved": "اتحفظ",
+        "saving": "بيحفظ…",
+        "failed": "ما اتحفظش"
       }
     }
   },

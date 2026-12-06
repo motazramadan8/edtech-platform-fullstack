@@ -7,13 +7,13 @@
  */
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, Eye, Loader2, Moon, Pause, Play, RotateCcw, RotateCw, Sun } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, Eye, Loader2, Moon, Pause, Play, RotateCcw, RotateCw, Sun } from "lucide-react";
 import { StaffSurface } from "@/components/StaffSurface";
 import { ErrorBox } from "@/components/lib/ui";
 import { useFeature } from "@/lib/features";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
-import { useCreateStudioLectureMutation, studioErrorMessage, type ProcessingStatus, type StudioCheckpoint } from "@/services/studioApi";
+import { useCreateStudioLectureMutation, studioErrorMessage, type StudioCheckpoint } from "@/services/studioApi";
 import { t } from "@/i18n";
 import { ChapterEditor } from "../ChapterEditor";
 import { PreviewQuestion } from "../PreviewQuestion";
@@ -22,16 +22,29 @@ import { StudioPlayer } from "../StudioPlayer";
 import { UploadPanel } from "../UploadPanel";
 import { fmtTime } from "../time";
 import { useStudioSession } from "../useStudioSession";
+import { QuestionCard } from "./QuestionCard";
 import { QuestionInspector } from "./QuestionInspector";
+import { useSaveState } from "./saveState";
 import { StudioOutline } from "./StudioOutline";
 import { TimelineV2 } from "./TimelineV2";
 import "./studio-v2.css";
 
-const STATUS_TONE: Record<ProcessingStatus, string> = {
-  NA: "bg-ui-sunken text-ui-ink-soft", NONE: "bg-ui-sunken text-ui-ink-soft", PENDING: "bg-ui-warn-bg text-ui-warn",
-  PROCESSING: "bg-ui-tint-primary text-ui-primary-ink", READY: "bg-ui-good-bg text-ui-good", FAILED: "bg-ui-bad-bg text-ui-bad",
-};
 const SKIP = 5;
+/** the selected question's preview card shows over the video while the preview stands this close to its time */
+const CARD_WINDOW = 1.5;
+
+/** Saved / saving / not saved, from the studio's own saves (saveState.ts). There is no publish action for a lecture
+ *  in the studio API, so the header has no publish button. */
+function SaveStatus() {
+  const state = useSaveState();
+  return (
+    <Chip role="status" data-testid="studio-v2-save-state"
+      className={state === "saving" ? "bg-ui-sunken text-ui-ink-soft" : state === "failed" ? "bg-ui-bad-bg text-ui-bad" : "bg-ui-good-bg text-ui-good"}>
+      {state === "saving" ? <Loader2 size={13} className="spin" /> : state === "failed" ? <AlertCircle size={13} /> : <Check size={13} strokeWidth={3} />}
+      {t(`studio.v2.save.${state}`)}
+    </Chip>
+  );
+}
 
 function Surface({ children }: { children: ReactNode }) {
   return <StaffSurface className="studio-v2 studio-v2-legacy flex flex-1 flex-col">{children}</StaffSurface>;
@@ -138,6 +151,8 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   const activeTab = tab ?? (contentOn ? "content" : canEdit ? "video" : null);
   const selected = selection?.kind === "question" && questionsOn ? checkpoints.find((c) => c.id === selection.id) : undefined;
   const transport = !!lecture.preview && lecture.preview.kind !== "vimeo";
+  const card = selected && !studentView && Math.abs(time.current - selected.at_seconds) <= CARD_WINDOW ? selected : undefined;
+  const length = duration || time.duration;
 
   /** every seek from this layout: in "preview as student" never past an unanswered question */
   const seek = (to: number) => controlRef.current?.seek(studentView ? guard(time.current, to) : to);
@@ -175,8 +190,9 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   return (
     <Surface>
       <Header title={lecture.title} eyebrow={t("studio.subtitle")}>
-        <Chip className={STATUS_TONE[st.metadata_status]}>{t("studio.metadata")}: {t(`studio.status.${st.metadata_status}`)}</Chip>
-        <Chip className={STATUS_TONE[st.hls_status]}>{t("studio.stream")}: {t(`studio.status.${st.hls_status}`)}</Chip>
+        <SaveStatus />
+        {processing && <Chip role="status" className="bg-ui-tint-primary text-ui-primary-ink"><Loader2 size={13} className="spin" /> {t("studio.processing")}</Chip>}
+        {st.hls_status === "FAILED" && <Chip className="bg-ui-bad-bg text-ui-bad">{t("studio.stream")}: {t("studio.status.FAILED")}</Chip>}
         {duration > 0 && <Chip className="bg-ui-sunken text-ui-ink-soft">{t("studio.duration")}: <span dir="ltr" className="tabular-nums">{fmtTime(duration)}</span></Chip>}
         <div className="ms-auto flex flex-wrap items-center gap-2.5">
           {tabs.length > 1 && (
@@ -212,11 +228,16 @@ function StudioV2({ lectureId }: { lectureId: number }) {
         <section aria-label={studentView ? t("studio.studentViewTitle") : t("studio.preview")}
           className={cn("flex min-w-0 flex-col gap-2.5 order-1 xl:order-2", contentOn && "col-span-2 xl:col-span-1")}>
           {studentView && <p role="note" className="rounded-xl bg-ui-tint-accent px-3 py-2 text-xs text-ui-ink">{t("studio.studentViewNote")}</p>}
-          {/* a dark stage in both themes: the player's own controls and the preview question are drawn on it */}
-          <div className="staff-v2 studio-v2-legacy text-ui-ink" data-staff-theme="dark" data-testid="studio-v2-stage">
+          {/* a dark stage in both themes: the preview question of "preview as student" is drawn on it */}
+          <div className="staff-v2 studio-v2-legacy relative text-ui-ink" data-staff-theme="dark" data-testid="studio-v2-stage">
             {lecture.preview ? (
-              <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview}
-                overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} /> : null} />
+              <>
+                {/* one set of controls: the bar under the video (same play / pause / seek, same guard) */}
+                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview} controls={false}
+                  overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} /> : null} />
+                {/* the selected question, previewed over the video at its time (editing only; nothing is asked or stored) */}
+                {card && <QuestionCard checkpoint={card} />}
+              </>
             ) : (
               <div className="flex aspect-video items-center justify-center gap-2 rounded-2xl border border-dashed border-ui-line-strong bg-ui-card text-[13px] text-ui-ink-muted">
                 {processing ? <><Loader2 size={16} className="spin" /> {t("studio.processing")}</> : t("studio.noVideoYet")}
@@ -224,7 +245,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
             )}
           </div>
           {transport && (
-            <div dir="ltr" className="flex items-center justify-center gap-[18px] rounded-2xl border border-ui-line bg-ui-card p-2 text-[13.5px] text-ui-ink-soft">
+            <div dir="ltr" className="flex items-center gap-3 rounded-2xl border border-ui-line bg-ui-card px-3 py-2 text-[13.5px] text-ui-ink-soft">
               <button type="button" aria-label={t("studio.v2.back5")} disabled={!!asked} onClick={() => seek(Math.max(0, time.current - SKIP))}
                 className="grid size-9 place-items-center rounded-full hover:bg-ui-sunken disabled:opacity-40"><RotateCcw size={19} /></button>
               <button type="button" aria-label={time.playing ? t("studio.pause") : t("studio.play")} disabled={!!asked}
@@ -234,7 +255,10 @@ function StudioV2({ lectureId }: { lectureId: number }) {
               </button>
               <button type="button" aria-label={t("studio.v2.forward5")} disabled={!!asked} onClick={() => seek(time.current + SKIP)}
                 className="grid size-9 place-items-center rounded-full hover:bg-ui-sunken disabled:opacity-40"><RotateCw size={19} /></button>
-              <span className="tabular-nums"><b className="text-ui-ink">{fmtTime(time.current)}</b> / {fmtTime(duration || time.duration)}</span>
+              <span className="shrink-0 tabular-nums"><b className="text-ui-ink">{fmtTime(time.current)}</b> / {fmtTime(length)}</span>
+              <input type="range" min={0} max={length || 0} step={0.1} value={Math.min(time.current, length || 0)} disabled={!!asked}
+                aria-label={t("studio.seek")} onChange={(e) => seek(Number(e.target.value))}
+                className="h-1.5 min-w-0 flex-1 cursor-pointer accent-ui-primary disabled:opacity-40" />
             </div>
           )}
           {processing && lecture.preview?.kind === "file" && (

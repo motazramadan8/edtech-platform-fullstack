@@ -33,7 +33,7 @@ function loadYouTube(): Promise<YTNamespace> {
  * The studio's preview player: encrypted HLS (hls.js, loaded only in this chunk) or the uploaded file while it is
  * processing, a YouTube embed through the IFrame API, otherwise a plain embed. Reports time; takes seek/play/pause.
  */
-export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew }: {
+export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew, controls = true }: {
   preview: StudioPreview;
   onTime: (time: StudioTime) => void;
   onControl: (control: StudioControl) => void;
@@ -46,6 +46,8 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
    * in the same <video> before it expires and once when a media request is refused, keeping position and play state.
    */
   renew?: () => Promise<StudioPreview>;
+  /** false: no built-in controls bar (the redesigned studio draws one under the video, with the same guard) */
+  controls?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -214,7 +216,7 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
         </div>
       )}
 
-      {kind !== "vimeo" && !blocked && (
+      {controls && kind !== "vimeo" && !blocked && (
         <div style={{ position: "absolute", insetInline: 0, bottom: 0, padding: "18px 12px 8px", background: "linear-gradient(to top, rgba(0,0,0,0.8), transparent)", display: "flex", alignItems: "center", gap: 10, zIndex: 2 }}>
           <button type="button" className="btn-secondary" style={{ padding: "4px 8px" }}
             aria-label={time.playing ? t("studio.pause") : t("studio.play")}

@@ -1491,6 +1491,11 @@
         "MULTI_SELECT": "Multi-select",
         "TRUE_FALSE": "True / false",
         "SHORT_ANSWER": "Short answer"
+      },
+      "save": {
+        "saved": "Saved",
+        "saving": "Saving…",
+        "failed": "Not saved"
       }
     }
   },
