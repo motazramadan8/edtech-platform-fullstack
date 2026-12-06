@@ -358,6 +358,31 @@ const staffOverview = {
 // An owner account for the staff home (every area); the default staff fixture is a teacher.
 const staffOwner = { ...staffMe, id: 3, full_name: 'Fixture Owner', is_superuser: true, can_manage_staff: true, roles: ['Owner'] }
 
+/** Staff orders (made up): a review queue, paid and cancelled orders, and the summary. */
+const PROOF_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="420"><rect width="300" height="420" fill="#eeeeee"/>'
+  + '<rect x="30" y="40" width="240" height="24" fill="#bbbbbb"/><rect x="30" y="90" width="180" height="14" fill="#cccccc"/>'
+  + '<rect x="30" y="120" width="200" height="14" fill="#cccccc"/><rect x="30" y="300" width="120" height="40" fill="#999999"/></svg>')
+const staffOrder = (id, extra = {}) => ({
+  id, reference: `FX-${1000 + id}`, user: 200 + id, user_phone: `0100000${String(1000 + id).slice(-4)}`, user_name: `Fixture Buyer ${id}`,
+  status: 'PENDING', status_display: 'Pending', payment_method: 'INSTAPAY', payment_method_display: 'InstaPay',
+  total_amount: id % 2 ? '450.00' : '300.00', created_at: NOW, paid_at: null,
+  items: [{ id: id * 10, course: 3, title: 'Fixture course: grammar', price: '300.00' },
+    ...(id % 2 ? [{ id: id * 10 + 1, course: 4, title: 'Fixture course: vocabulary', price: '150.00' }] : [])],
+  proof_status: 'SUBMITTED', proof_url: PROOF_IMG, proof_is_pdf: false, proof_uploaded_at: NOW,
+  payment_reference: `TX${400000 + id}`, proof_note: id === 1 ? 'Fixture note from the student' : '', proof_rejection_reason: '',
+  reviewed_by_name: null, reviewed_at: null, ...extra,
+})
+const ordersQueue = [1, 2, 3].map((n) => staffOrder(n, n === 3 ? { proof_is_pdf: true } : {}))
+const ordersAll = [
+  ...ordersQueue,
+  staffOrder(4, { status: 'PAID', status_display: 'Paid', proof_status: 'ACCEPTED', paid_at: NOW, reviewed_by_name: 'Fixture Owner', reviewed_at: NOW }),
+  staffOrder(5, { status: 'PENDING', proof_status: 'REJECTED', proof_rejection_reason: 'Fixture: the amount does not match', reviewed_by_name: 'Fixture Owner' }),
+  staffOrder(6, { status: 'CANCELLED', status_display: 'Cancelled', proof_status: 'NONE', proof_url: null, proof_uploaded_at: null, payment_reference: '' }),
+]
+const ordersSummary = { total: 42, by_status: { PENDING: 9, PAID: 30, CANCELLED: 3 }, revenue: 12600, proofs_to_review: 3 }
+const ordersPage = (results) => ({ count: results.length, next: null, previous: null, page: 1, results })
+
 /** Content library rows (made up), one list per kind. */
 const libBase = (id, title, extra = {}) => ({
   id, title, description: '', is_active: true, usage_count: (id % 4) + 1, can_edit: true, created_by_phone: '01000000002',
@@ -487,6 +512,9 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/settings\/(education-systems|english-levels)\/$/, []],
   ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 0, next: null, previous: null, page: 1, results: [] }],
   ['GET', /^\/api\/dashboard\/overview\/$/, staffOverview],
+  ['GET', /^\/api\/dashboard\/orders\/summary\/$/, ordersSummary],
+  ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => ordersPage(url.searchParams.get('proof') === 'SUBMITTED' ? ordersQueue
+    : ordersAll.filter((o) => !url.searchParams.get('status') || o.status === url.searchParams.get('status')))],
   ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/$/, (m) => {
     const results = libraryLists[m[1]]
     return { count: results.length, next: null, previous: null, results }
@@ -655,6 +683,27 @@ export const SCREENS = {
     'not-found': { path: '/fixture-missing-page', ready: '[data-screen="not-found-v2"] h1' },
   },
   dashboard: {
+    // staff orders, owner: the review queue (proofs waiting), with the first order open in the inspector
+    orders: {
+      path: '/orders', ready: '[data-screen="orders-v2"] table tbody tr',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="orders-v2"] table tbody tr:first-child button',
+    },
+    // every order (the All tab): paid, rejected-proof and cancelled rows
+    ordersAll: {
+      path: '/orders', ready: '[data-screen="orders-v2"] table tbody tr',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="orders-v2"] [role="tab"]:nth-child(2)',
+    },
+    // an empty view
+    ordersEmpty: {
+      path: '/orders', ready: '[data-screen="orders-v2"] table',
+      fixtures: [
+        ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+        ['GET', /^\/api\/dashboard\/orders\/summary\/$/, { total: 0, by_status: {}, revenue: 0, proofs_to_review: 0 }],
+        ['GET', /^\/api\/dashboard\/orders\/$/, ordersPage([])],
+      ],
+    },
     // the content library for an owner: every action, the studio entry points (lecture_studio on)
     library: {
       path: '/library', ready: '[data-screen="library-v2"] table tbody tr',

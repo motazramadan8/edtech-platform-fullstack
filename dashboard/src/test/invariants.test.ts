@@ -136,6 +136,29 @@ describe("feature, flag and area checks, per file", () => {
     expect([...hooks(v1)].sort()).toEqual(["useGetOverviewQuery"]);
   });
 
+  it("the redesigned orders screen reads the same checks, permission and calls as the current one (OrdersPage.tsx, ProofPanel.tsx)", () => {
+    const keys = (code: string) => [...stripComments(code).matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)).sort();
+    const perms = (code: string) => new Set([...stripComments(code).matchAll(/\bcan\("([^"]+)"\)/g)].map((m) => m[1]));
+    const hooks = (code: string) => new Set([...stripComments(code).matchAll(/\buse[A-Z]\w*(?:Query|Mutation)\b|\buseOrdersList\b/g)].map((m) => m[0]));
+    const page = read("pages/orders/OrdersPage.tsx"); // the switch reads no check of its own
+    const v1 = page + read("pages/orders/ProofPanel.tsx");
+    const v2 = read("pages/orders/v2/OrdersV2.tsx");
+    expect(keys(v2)).toEqual(keys(v1));
+    expect(keys(v2)).toEqual([]);
+    expect([...perms(v2)]).toEqual(["payments.change_order"]);
+    expect([...perms(v2)].sort()).toEqual([...perms(v1)].sort());
+    expect([...hooks(v2)].sort()).toEqual([...hooks(v1)].sort());
+    // the same decision guards as the current row and ProofPanel
+    for (const guard of [
+      'order.status === "PENDING" && canDecide',
+      'canDecide && order.status === "PENDING" && order.proof_status === "SUBMITTED"',
+      'order.status === "CANCELLED" && order.proof_status === "NONE"',
+    ]) {
+      expect(v1).toContain(guard);
+      expect(v2).toContain(guard);
+    }
+  });
+
   it("the redesigned library reads the same checks, permissions and list call as the current one (LibraryPage.tsx)", () => {
     const keys = (code: string) => [...stripComments(code).matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)).sort();
     const perms = (code: string) => new Set([...stripComments(code).matchAll(/\bcan\(`([^`]+)`\)/g)].map((m) => m[1]));

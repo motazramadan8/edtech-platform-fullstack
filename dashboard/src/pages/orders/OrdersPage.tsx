@@ -1,43 +1,24 @@
-import { BRAND } from "@client/brand";
-import { useState } from "react";
 import {
   Receipt, CheckCircle2, Clock, XCircle, Wallet, CreditCard,
   BadgeCheck, Ban, Loader2,
 } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
-import {
-  useGetOrdersQuery, useGetOrdersSummaryQuery, useApproveOrderMutation, useCancelOrderMutation,
-} from "@/services/ordersApi";
+import { useApproveOrderMutation, useCancelOrderMutation } from "@/services/ordersApi";
 import { ProofPanel } from "./ProofPanel";
 import type { Order, OrderStatus } from "@/types";
+import { FILTERS, fmtDate, money, useOrdersList } from "./useOrdersList";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { OrdersV2 } from "./v2/OrdersV2";
+import { Empty } from "@/components/lib/ui";
 import { Pager } from "@/components/lib/Pagination";
-import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { t } from "@/i18n";
-
-type Filter = OrderStatus | "ALL" | "PROOF";
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: "PROOF", label: t("orders.proofToReview") },
-  { value: "ALL", label: t("orders.all") },
-  { value: "PENDING", label: t("orders.pending") },
-  { value: "PAID", label: t("orders.approved") },
-  { value: "CANCELLED", label: t("orders.cancelled") },
-];
 
 const STATUS_META: Record<OrderStatus, { icon: typeof Clock; color: string; bg: string }> = {
   PENDING: { icon: Clock, color: "#E0A82E", bg: "rgba(224,168,46,0.12)" },
   PAID: { icon: CheckCircle2, color: "#3FB77E", bg: "rgba(63,183,126,0.12)" },
   CANCELLED: { icon: XCircle, color: "#E06A6A", bg: "rgba(224,106,106,0.12)" },
 };
-
-function money(v: string | number) {
-  const n = Number(v || 0);
-  return `${new Intl.NumberFormat("en-EG", { maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n)} ${BRAND.currency.code}`;
-}
-
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-}
 
 function StatCard({ label, value, icon: Icon, accent }: {
   label: string; value: string; icon: typeof Receipt; accent: string;
@@ -153,15 +134,21 @@ function OrderRow({ order }: { order: Order }) {
   );
 }
 
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned orders screen for 'v2', the current
+ * one otherwise. Until the server config answers, a loading line (AppLayout already waits for it, so this is a guard).
+ */
 export function OrdersPage() {
-  const { data: summary } = useGetOrdersSummaryQuery();
-  // Open on the review queue when proofs are waiting (the most common job on this page).
-  const [picked, setFilter] = useState<Filter | null>(null);
-  const filter: Filter = picked ?? ((summary?.proofs_to_review ?? 0) > 0 ? "PROOF" : "ALL");
-  const [page, setPage] = usePage(filter);
-  const { data, isLoading } = useGetOrdersQuery(filter === "PROOF"
-    ? { status: "PENDING", proof: "SUBMITTED", page }
-    : { status: filter === "ALL" ? undefined : filter, page });
+  const version = useStaffUiVersion();
+  if (version === "loading") {
+    return <div aria-busy="true"><Empty>{t("orders.loadingOrders")}</Empty></div>;
+  }
+  if (version === "v2") return <OrdersV2 />;
+  return <OrdersV1 />;
+}
+
+function OrdersV1() {
+  const { summary, filter, setFilter, page, setPage, data, isLoading, countOf } = useOrdersList();
 
   const shown = data?.results ?? [];
   const pendingCount = summary?.by_status.PENDING ?? 0;
@@ -184,8 +171,7 @@ export function OrdersPage() {
         <div style={{ display: "flex", gap: 6, marginBottom: 18, flexWrap: "wrap" }}>
           {FILTERS.map((f) => {
             const active = filter === f.value;
-            const count = f.value === "ALL" ? (summary?.total ?? 0)
-              : f.value === "PROOF" ? (summary?.proofs_to_review ?? 0) : (summary?.by_status[f.value] ?? 0);
+            const count = countOf(f.value);
             return (
               <button
                 key={f.value}
