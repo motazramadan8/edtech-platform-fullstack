@@ -45,3 +45,62 @@ export const WATERMARK_CHECK = String.raw`(kind) => {
   }
   return { failures }
 }`
+
+/**
+ * Lecture fullscreen paths (§4.1). run.mjs runs `setup` in the page, then presses the player's own "f" key as real
+ * (trusted) keyboard input, so the player's real toggle runs, then `entered`; to leave it presses "f" again and
+ * runs `left`. Each is a function source returning true or a failure text.
+ * - fullscreen: the standard requestFullscreen on the player wrapper;
+ * - webkitfullscreen: the older Safari path, emulated: requestFullscreen hidden on the wrapper and
+ *   webkitRequestFullscreen forwarding to the browser's real fullscreen, so the player takes that branch;
+ * - pseudofullscreen: neither available (iPhone), so the player fills the viewport itself (`pseudoFull`).
+ * `native` paths use the browser's real element fullscreen (run.mjs gives each a Chrome of its own).
+ */
+const PLAYER = String.raw`const wm = [...document.querySelectorAll('div[aria-hidden][dir="ltr"]')].find((el) => el.querySelector('.grid-cols-3'));
+  const player = wm && wm.parentElement;
+  if (!player) return 'no player wrapper';
+  const until = async (ok) => { for (let i = 0; i < 40 && !ok(); i++) await new Promise((r) => setTimeout(r, 50)); return ok() };
+  const isFixed = () => getComputedStyle(player).position === 'fixed';`
+
+const fsName = String.raw`(document.fullscreenElement ? document.fullscreenElement.tagName : 'none')`
+const cleanup = String.raw`delete player.requestFullscreen; delete player.webkitRequestFullscreen;`
+
+export const FULLSCREEN_MODES = [
+  {
+    name: 'fullscreen',
+    native: true,
+    setup: String.raw`() => { ${PLAYER} player.focus(); return document.activeElement === player || 'the player did not take focus' }`,
+    entered: String.raw`async () => { ${PLAYER} return (await until(() => document.fullscreenElement === player)) || 'fullscreen element: ' + ${fsName} }`,
+    left: String.raw`async () => { ${PLAYER} return (await until(() => !document.fullscreenElement)) || 'still fullscreen' }`,
+  },
+  {
+    name: 'webkitfullscreen',
+    native: true,
+    setup: String.raw`() => { ${PLAYER}
+      const native = Element.prototype.requestFullscreen;
+      Object.defineProperty(player, 'requestFullscreen', { configurable: true, value: undefined });
+      Object.defineProperty(player, 'webkitRequestFullscreen', { configurable: true, value: function () { window.__uiShotsWebkit = true; native.call(this) } });
+      window.__uiShotsWebkit = false;
+      player.focus(); return document.activeElement === player || 'the player did not take focus' }`,
+    entered: String.raw`async () => { ${PLAYER}
+      if (!window.__uiShotsWebkit) return 'the player did not take the webkitRequestFullscreen path';
+      return (await until(() => document.fullscreenElement === player)) || 'fullscreen element: ' + ${fsName} }`,
+    left: String.raw`async () => { ${PLAYER} const ok = await until(() => !document.fullscreenElement); ${cleanup} return ok || 'still fullscreen' }`,
+  },
+  {
+    name: 'pseudofullscreen',
+    native: false,
+    setup: String.raw`() => { ${PLAYER}
+      Object.defineProperty(player, 'requestFullscreen', { configurable: true, value: undefined });
+      Object.defineProperty(player, 'webkitRequestFullscreen', { configurable: true, value: undefined });
+      player.focus(); return document.activeElement === player || 'the player did not take focus' }`,
+    entered: String.raw`async () => { ${PLAYER} return (await until(isFixed)) || 'the player did not switch to pseudo-fullscreen' }`,
+    left: String.raw`async () => { ${PLAYER} const ok = await until(() => !isFixed()); ${cleanup} return ok || 'still pseudo-fullscreen' }`,
+  },
+]
+
+/** The tamper overlay (player.tampered, either language) must never appear: { failures: string[] }. */
+export const TAMPER_CHECK = String.raw`(texts) => {
+  const body = document.body.innerText;
+  return { failures: texts.some((t) => t && body.includes(t)) ? ['the tamper check fired (playback stopped)'] : [] }
+}`

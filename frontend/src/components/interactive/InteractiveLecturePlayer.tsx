@@ -21,14 +21,18 @@ function fmt(seconds: number) {
  * The lecture player with chapters and/or in-video questions (each behind its own signed feature). Used only
  * when at least one of the two features is on; otherwise the page renders the plain ProtectedPlayer exactly as
  * before.
+ *
+ * `v2` (the ui_v2 lecture page only): the watermark's raised layering (docs/design/redesign.md §4.1) and the
+ * chapters drawn as chips. The seek guard, the question overlay and every call are the same either way.
  */
-export function InteractiveLecturePlayer({ courseId, lectureId, video, watermark, chaptersOn, questionsOn }: {
+export function InteractiveLecturePlayer({ courseId, lectureId, video, watermark, chaptersOn, questionsOn, v2 = false }: {
   courseId: number
   lectureId: number
   video: LectureVideo
   watermark: string
   chaptersOn: boolean
   questionsOn: boolean
+  v2?: boolean
 }) {
   const { t } = useTranslation()
   const args = { courseId, lectureId }
@@ -97,6 +101,7 @@ export function InteractiveLecturePlayer({ courseId, lectureId, video, watermark
       <ProtectedPlayer
         video={video}
         watermark={watermark}
+        raisedWatermark={v2}
         interactive={{
           markers,
           guard,
@@ -106,7 +111,38 @@ export function InteractiveLecturePlayer({ courseId, lectureId, video, watermark
         }}
       />
 
-      {chaptersOn && chapters.length > 0 && (
+      {v2 && chaptersOn && chapters.length > 0 && (
+        <section aria-labelledby="lecture-chapters">
+          <h2 id="lecture-chapters" className="sr-only">{t('interactive.chapters')}</h2>
+          <ol className="flex flex-wrap gap-2.5">
+            {chapters.map((c, i) => {
+              const locked = c.start_seconds > openAt
+              const active = i === activeChapter
+              return (
+                <li key={c.id} className="flex min-w-0 flex-[1_1_160px]">
+                  <button
+                    type="button"
+                    onClick={() => jump(c.start_seconds)}
+                    aria-current={active ? 'true' : undefined}
+                    title={locked ? t('interactive.lockedChapter') : undefined}
+                    className={`flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-2xl px-4 py-3 text-start transition-colors focus-visible:outline-2 focus-visible:outline-ui-primary-ink ${
+                      active ? 'bg-ui-tint-primary outline-[1.5px] outline -outline-offset-[1.5px] outline-ui-primary' : 'border border-ui-line-strong bg-ui-card hover:border-ui-primary-ink'
+                    }`}
+                  >
+                    <span className={`flex items-center gap-1.5 text-xs tabular-nums ${active ? 'text-ui-primary-ink' : 'text-ui-ink-muted'}`}>
+                      <span dir="ltr">{fmt(c.start_seconds)}</span>
+                      {locked && <Lock className="h-3.5 w-3.5 flex-shrink-0" aria-label={t('interactive.lockedChapter')} />}
+                    </span>
+                    <span className="truncate text-[14.5px] font-semibold text-ui-ink">{c.title}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ol>
+        </section>
+      )}
+
+      {!v2 && chaptersOn && chapters.length > 0 && (
         <section className="rounded-2xl border border-border bg-card p-4" aria-labelledby="lecture-chapters">
           <h2 id="lecture-chapters" className="mb-3 flex items-center gap-2 text-sm font-bold text-foreground">
             <ListVideo className="h-4 w-4 text-astral" /> {t('interactive.chapters')}

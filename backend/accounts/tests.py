@@ -134,7 +134,8 @@ class LoginFailureGuardTests(BaseAPITest):
         resp = self.client.post(LOGIN, {'phone_number': self.user.phone_number, 'password': 'bad'},
                                 format='json', REMOTE_ADDR='10.0.0.1')
         self.assertEqual(resp.status_code, 429)
-        self.assertEqual(resp['Retry-After'], '3600')
+        # About one hour: a slow machine can let a second or more pass between the requests (it read 3599).
+        self.assertTrue(3590 <= int(resp['Retry-After']) <= 3600, resp['Retry-After'])
 
     def test_attacker_on_one_ip_cannot_lock_victim_on_another(self):
         for _ in range(6):
