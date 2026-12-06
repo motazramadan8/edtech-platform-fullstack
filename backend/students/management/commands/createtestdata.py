@@ -1,5 +1,6 @@
 from django.core.management.base import BaseCommand
 from django.contrib.auth import get_user_model
+from core.dev_seed import add_allow_production_argument, refuse_in_production
 from settings_app.models import Nationality, Governorate, EducationSystem, ContactTimeSlot, EnglishLevel
 from students.models import GeneralSecondaryStudent, IGStudent, AdultLearner
 
@@ -9,7 +10,11 @@ User = get_user_model()
 class Command(BaseCommand):
     help = 'ينشئ بيانات اختبار للطلاب'
 
+    def add_arguments(self, parser):
+        add_allow_production_argument(parser)
+
     def handle(self, *args, **kwargs):
+        refuse_in_production(kwargs, 'createtestdata')
         try:
             egyptian = Nationality.objects.get(name_ar='مصرية')
             saudi = Nationality.objects.get(name_ar='سعودية')
