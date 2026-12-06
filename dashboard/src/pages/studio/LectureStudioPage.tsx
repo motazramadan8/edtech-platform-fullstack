@@ -61,7 +61,7 @@ function Studio({ lectureId }: { lectureId: number }) {
   const questionsOn = useFeature("interactive_questions");
   const {
     lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
-    time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked,
+    time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked, renewPreview,
   } = useStudioSession(lectureId, chaptersOn, questionsOn);
 
   if (isLoading) return <div><TopBar title={t("studio.title")} /><div style={{ padding: 28, color: "var(--text-500)" }}>{t("studio.loading")}</div></div>;
@@ -99,7 +99,7 @@ function Studio({ lectureId }: { lectureId: number }) {
             <Panel title={studentView ? t("studio.studentViewTitle") : t("studio.preview")}>
               {studentView && <p role="note" style={{ fontSize: 12, color: "var(--gold-500)", marginBottom: 10 }}>{t("studio.studentViewNote")}</p>}
               {lecture.preview ? (
-                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined}
+                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview}
                   overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} /> : null} />
               ) : (
                 <div style={{ aspectRatio: "16 / 9", borderRadius: 12, border: "1px dashed var(--border-dim)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-500)", fontSize: 13, gap: 8 }}>

@@ -107,7 +107,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   const questionsOn = useFeature("interactive_questions");
   const {
     lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
-    time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked,
+    time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked, renewPreview,
   } = useStudioSession(lectureId, chaptersOn, questionsOn);
   const [selection, setSelection] = useState<Selection>(chaptersOn ? { kind: "chapters" } : null);
   const [tab, setTab] = useState<"content" | "video" | null>(null);
@@ -215,7 +215,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
           {/* a dark stage in both themes: the player's own controls and the preview question are drawn on it */}
           <div className="staff-v2 studio-v2-legacy text-ui-ink" data-staff-theme="dark" data-testid="studio-v2-stage">
             {lecture.preview ? (
-              <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined}
+              <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview}
                 overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} /> : null} />
             ) : (
               <div className="flex aspect-video items-center justify-center gap-2 rounded-2xl border border-dashed border-ui-line-strong bg-ui-card text-[13px] text-ui-ink-muted">

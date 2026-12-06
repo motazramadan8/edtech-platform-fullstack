@@ -3,6 +3,7 @@ import { Pause, Play } from "lucide-react";
 import type { StudioPreview } from "@/services/studioApi";
 import { t } from "@/i18n";
 import { fmtTime } from "./time";
+import { createPreviewRenewal, type PreviewRenewal } from "./previewRenewal";
 
 export interface StudioControl { seek(to: number): void; play(): void; pause(): void }
 export interface StudioTime { current: number; duration: number; playing: boolean }
@@ -32,7 +33,7 @@ function loadYouTube(): Promise<YTNamespace> {
  * The studio's preview player: encrypted HLS (hls.js, loaded only in this chunk) or the uploaded file while it is
  * processing, a YouTube embed through the IFrame API, otherwise a plain embed. Reports time; takes seek/play/pause.
  */
-export function StudioPlayer({ preview, onTime, onControl, overlay, guard }: {
+export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew }: {
   preview: StudioPreview;
   onTime: (time: StudioTime) => void;
   onControl: (control: StudioControl) => void;
@@ -40,6 +41,11 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard }: {
   overlay?: ReactNode;
   /** where a seek from the progress bar may land (preview as student) */
   guard?: (from: number, to: number) => number;
+  /**
+   * A fresh preview (the studio lecture, uncached). With it the signed HLS / file URL, valid for an hour, is renewed
+   * in the same <video> before it expires and once when a media request is refused, keeping position and play state.
+   */
+  renew?: () => Promise<StudioPreview>;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -49,6 +55,8 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard }: {
   // the latest callbacks (the player is set up once per source; the page's callbacks change with its state)
   const callbacks = useRef({ onTime, onControl });
   useEffect(() => { callbacks.current = { onTime, onControl }; }, [onTime, onControl]);
+  const renewRef = useRef(renew);
+  useEffect(() => { renewRef.current = renew; }, [renew]);
   const kind = preview?.kind ?? null;
   const src = preview?.src ?? "";
 
@@ -58,9 +66,57 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard }: {
     const report = (next: StudioTime) => { setTime(next); callbacks.current.onTime(next); };
     if ((kind === "hls" || kind === "file" || kind === "url") && videoRef.current) {
       const v = videoRef.current;
-      const update = () => report({ current: v.currentTime, duration: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused });
+      // a renewed URL being swapped in: where to come back to (the swap's own events are not reported)
+      let swapping: { at: number; play: boolean; timer: ReturnType<typeof setTimeout> } | null = null;
+      let hlsInstance: { config: { startPosition: number }; loadSource(src: string): void } | null = null;
+      const update = () => { if (!swapping) report({ current: v.currentTime, duration: Number.isFinite(v.duration) ? v.duration : 0, playing: !v.paused }); };
       ["timeupdate", "durationchange", "play", "pause", "seeked", "loadedmetadata"].forEach((e) => v.addEventListener(e, update));
-      const onErr = () => setError(true);
+      const renewal: PreviewRenewal | null = renewRef.current && (kind === "hls" || kind === "file") ? createPreviewRenewal({
+        fetchSrc: async () => { const next = await renewRef.current?.(); return next && next.kind === kind ? next.src : null; },
+        apply: (next) => {
+          const at = swapping ? swapping.at : v.currentTime;
+          const play = swapping ? swapping.play : !v.paused;
+          if (swapping) clearTimeout(swapping.timer);
+          swapping = { at, play, timer: setTimeout(safety, 15000) };
+          if (hlsInstance) { hlsInstance.config.startPosition = at; hlsInstance.loadSource(next); } else v.src = next;
+          return true;
+        },
+      }) : null;
+      // never stay silent for long, but keep the position until the new source has its metadata (slow network)
+      const safety = () => {
+        if (!swapping) return;
+        if (v.readyState < 1) swapping.timer = setTimeout(safety, 15000);
+        else if (Math.abs(v.currentTime - swapping.at) > 1 && !hlsInstance) {
+          v.currentTime = swapping.at;
+          swapping.timer = setTimeout(finishSwap, 15000);
+        } else finishSwap();
+      };
+      const finishSwap = () => {
+        if (!swapping) return;
+        const { play, timer } = swapping;
+        clearTimeout(timer);
+        swapping = null;
+        if (hlsInstance) hlsInstance.config.startPosition = -1; // back to the default for any later reload
+        if (play && v.paused) void v.play().catch(() => {});
+        update();
+      };
+      const settle = () => {
+        if (!swapping) return;
+        if (Math.abs(v.currentTime - swapping.at) > 1) {
+          if (!hlsInstance && v.readyState >= 1) v.currentTime = swapping.at; // the file: back to the position
+          return;
+        }
+        if (v.readyState >= (swapping.play ? 2 : 1)) finishSwap();
+      };
+      ["loadedmetadata", "seeked", "canplay"].forEach((e) => v.addEventListener(e, settle));
+      const onPlaying = () => { if (!swapping) renewal?.recovered(); };
+      v.addEventListener("playing", onPlaying);
+      const fail = () => {
+        if (!renewal) { setError(true); return; }
+        if (swapping) { clearTimeout(swapping.timer); swapping = null; }
+        void renewal.onFailure().then((renewed) => { if (!renewed) setError(true); });
+      };
+      const onErr = () => fail();
       v.addEventListener("error", onErr);
       if (kind === "hls") {
         // hls.js first, like the student player (its requests carry the browser's CORS fetch metadata that the
@@ -72,19 +128,30 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard }: {
             return;
           }
           const hls = new Hls();
-          hls.on(Hls.Events.ERROR, (_e, data) => { if (data.fatal) setError(true); });
+          hls.on(Hls.Events.ERROR, (_e, data) => {
+            if (!data.fatal) return;
+            // a fatal network error may be the expired signed URL (hls.js does not always pass the status on)
+            if (renewal && data.type === Hls.ErrorTypes.NETWORK_ERROR) fail();
+            else setError(true);
+          });
           hls.loadSource(src);
           hls.attachMedia(v);
+          hlsInstance = hls;
           destroy = () => hls.destroy();
         });
       } else {
         v.src = src;
       }
+      renewal?.start();
       controlRef.current = { seek: (s) => { v.currentTime = s; }, play: () => { void v.play().catch(() => {}); }, pause: () => v.pause() };
       callbacks.current.onControl(controlRef.current);
       return () => {
         cancelled = true;
+        renewal?.stop();
+        if (swapping) clearTimeout(swapping.timer);
         ["timeupdate", "durationchange", "play", "pause", "seeked", "loadedmetadata"].forEach((e) => v.removeEventListener(e, update));
+        ["loadedmetadata", "seeked", "canplay"].forEach((e) => v.removeEventListener(e, settle));
+        v.removeEventListener("playing", onPlaying);
         v.removeEventListener("error", onErr);
         destroy();
         v.removeAttribute("src"); v.load();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useVideoTracking } from './useVideoTracking'
 import { useTranslation } from 'react-i18next'
 import {
@@ -9,6 +9,7 @@ import {
   INITIAL_STATE, html5Engine, vimeoEngine, youtubeEngine, type Engine, type EngineState,
 } from './engines'
 import type { LectureVideo } from '@/types/api'
+import { PlaybackRenewalContext, createSourceRenewal } from './sourceRenewal'
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
 
@@ -85,6 +86,9 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   const [tampered, setTampered] = useState(false)
   const hideTimer = useRef<number | undefined>(undefined)
   const kind = engineKind(video)
+  // signed upload URLs expire after an hour: renewed in place when the page provides PlaybackRenewal (SEC-7)
+  const fetchFresh = useContext(PlaybackRenewalContext)
+  const renewable = video.source === 'UPLOAD' && fetchFresh !== null
 
   const emit = useCallback((patch: Partial<EngineState>) => setState((s) => ({ ...s, ...patch })), [])
   useVideoTracking(state) // play / pause / seek / complete → behaviour tracker, for every engine
@@ -92,7 +96,14 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   // (state starts fresh per video: the page keys this component by lecture id)
   useEffect(() => {
     let engine: Engine | null = null
-    if (kind === 'html5' && videoRef.current) {
+    let stopRenewal = () => {}
+    if (kind === 'html5' && videoRef.current && renewable && fetchFresh) {
+      const renewal = createSourceRenewal({ fetchSource: fetchFresh, apply: (src) => engine?.swapSource?.(src) ?? false })
+      engine = html5Engine(videoRef.current, { hls: video.hls, url: video.url }, emit,
+        { onExpired: () => renewal.onFailure(), onRecovered: () => renewal.recovered() })
+      renewal.start()
+      stopRenewal = () => renewal.stop()
+    } else if (kind === 'html5' && videoRef.current) {
       engine = html5Engine(videoRef.current, { hls: video.hls, url: video.url }, emit)
     } else if (kind === 'youtube' && hostRef.current) {
       engine = youtubeEngine(hostRef.current, video.external_id, emit)
@@ -100,8 +111,8 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       engine = vimeoEngine(hostRef.current, video.external_id, emit)
     }
     engineRef.current = engine
-    return () => { engine?.destroy(); engineRef.current = null }
-  }, [kind, video.hls, video.url, video.external_id, emit])
+    return () => { stopRenewal(); engine?.destroy(); engineRef.current = null }
+  }, [kind, video.hls, video.url, video.external_id, emit, renewable, fetchFresh])
 
   // fullscreen bookkeeping (the wrapper is fullscreened so the watermark stays on top)
   useEffect(() => {

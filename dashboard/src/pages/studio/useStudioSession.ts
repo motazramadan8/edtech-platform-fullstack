@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clampSeek, completeGate, driftTarget, dueGate, type Gate } from "@/lib/interactive/machine";
 import {
   useDeleteStudioCheckpointMutation, useGetStudioChaptersQuery, useGetStudioCheckpointsQuery, useGetStudioLectureQuery,
-  useGetStudioStatusQuery, useRecordDurationMutation, type StudioCheckpoint,
+  useLazyRenewStudioPreviewQuery, useGetStudioStatusQuery, useRecordDurationMutation, type StudioCheckpoint,
 } from "@/services/studioApi";
 import type { StudioControl, StudioTime } from "./StudioPlayer";
 
@@ -61,6 +61,9 @@ export function useStudioSession(lectureId: number, chaptersOn: boolean, questio
   }, [studentView, asking, gates]);
   const onControl = useCallback((c: StudioControl) => { controlRef.current = c; }, []);
   const guard = useCallback((from: number, to: number) => clampSeek(gates, from, to), [gates]);
+  // the preview's signed URL lives an hour: the player renews it in place (SEC-7)
+  const [fetchPreview] = useLazyRenewStudioPreviewQuery();
+  const renewPreview = useCallback(async () => (await fetchPreview(lectureId, false).unwrap()).preview, [fetchPreview, lectureId]);
 
   function toggleStudentView() {
     setStudentView((v) => !v);
@@ -80,6 +83,6 @@ export function useStudioSession(lectureId: number, chaptersOn: boolean, questio
   return {
     lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
     time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView,
-    finishAsked,
+    finishAsked, renewPreview,
   };
 }
