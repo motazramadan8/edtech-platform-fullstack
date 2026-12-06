@@ -229,7 +229,7 @@ name `exams`: Captain would lose exams on deploy. The rollout makes that impossi
    installs it as in the guide's §4.1, and `features_status` shows every key valid. No restart (the key is
    already loaded).
 4. **Gating release** (*N+1*): each module PR sets `gated_since = N+1`. `deploy.sh` refuses it on a server whose
-   file does not name every key newly gated since that server's current version (§5.2), and the image refuses by
+   file does not name a key newly gated since that server's current version whose module has data there (§5.2), and the image refuses by
    itself too (§5.2, second guard).
 
 **No new server between *N* and *N+1*.** A server installed from a release before *N+1* runs every module without a
@@ -251,18 +251,21 @@ will. It uses the server's own verifier, and it compares the file's version with
 `FeatureFileState` **read-only**, as `features_status` does: the gate never writes the database (a dry-run keeps
 nothing, and a refused deploy must leave no trace).
 
-The gate refuses only when **this deploy would take a module away from this server**: when the target **newly**
-gates keys (`gated_since` later than `--current`). Then it refuses (exit 3, and `deploy.sh` exits **15**: "features
-gate failed, nothing changed") if:
+The gate refuses only when **this deploy would take a module away from this server**: for a key the target
+**newly** gates (`gated_since` later than `--current`) **and whose module already has data on this server** (at least
+one row in the module's own tables, as listed in `core/modules.py`, e.g. `Assessment` or `AssessmentAttempt` for
+`exams`). A key that was ungated before this release was free for every server, so data means the server uses it.
+For such a key it refuses (exit 3, and `deploy.sh` exits **15**: "features gate failed, nothing changed") if:
 
 | Case | Message |
 |---|---|
-| the file is missing | `no flags file: this release newly gates <keys>` |
+| the file is missing | `no flags file: this release newly gates <keys>, and this server has data for them` |
 | the file is invalid (bad signature, another client, expired or in its grace period, a version lower than the one accepted, unreadable) | the same reason `features_status` prints |
 | the file does not name a newly gated key | `the file does not enable <key>, gated from <version>: this server would lose it on deploy` |
 | fewer than 10 days are left | `the file expires in <n> days (minimum 10 for a release that newly gates keys): sign a new version first` |
 
-Otherwise it passes and prints the file's state (valid, warning, grace, invalid or missing). A release that gates
+Otherwise it passes and prints the file's state (valid, warning, grace, invalid or missing). A newly gated key
+whose module has **no data** on this server never blocks: the module simply starts off, and it has nothing to lose. A release that gates
 nothing new, such as a hotfix, is never blocked by the file: the modules it gates are already off or on as the file
 says, and the deploy does not change that. Keys gated in an earlier release are never required: a client who never
 bought `exams` does not need it. A **first install** (no current version) has nothing to lose: it passes with or
@@ -271,20 +274,38 @@ without a file, and without one every module is off and core works (decided, §8
 **Second guard: the image refuses by itself.** The first guard exists only once the new `deploy.sh` is installed
 (§5.1 step 2). So that a forgotten install cannot break a server, the backend image of a gating release also carries
 a Django system check tagged `deploy`, which the existing `check_deploy` step already runs (`check --deploy
---fail-level ERROR`, exit 12, before the switch). It errors when a key whose `gated_since` is this image's own
-version is not named by a valid file with at least 10 days left. It cannot know the server's current version, so it
-covers the release that introduces the gating (*N+1*), which is the one that matters for a server coming from *N*.
+--fail-level ERROR`, exit 12, before the switch). It errors **only** for a key whose `gated_since` is this image's
+own version **and** whose module already has data in this server's database (the same rule and the same tables as
+the first guard), **and** the file does not cover it: missing, invalid (including in its grace period), not naming
+that key, or under 10 days left. A new server, or a client that never used that module, has no rows and passes,
+with or without a file (decision 6, §8). It cannot know the server's current version, so it covers the release that
+introduces the gating (*N+1*), which is the one that matters for a server coming from *N*.
+
+There is no override flag, on purpose. To take a module away from a server that has used it, at the very release
+that starts gating it, the owner deploys with a file that still names the key and then installs a new, higher file
+without it (a file is replaced without a restart, guide §4.1).
+
+**Re-deploying a gating release can be blocked by the file.** The second guard runs on every deploy of an image,
+including a deploy of *N+1* by hand later (for example back from *N+2*). If the file is then under 10 days, in its
+grace period, invalid or missing a key whose module has data, `check_deploy` refuses with exit 12 before the switch:
+the server **stays on its current release**, and nothing is lost or changed. Install a valid file, then deploy
+again.
 
 **Old images.** `deploy.sh` runs the `features_gate` step only if the target image carries the label
 `io.edtech.features-gate=1` (set by the backend Dockerfile from release *N*). Older targets (e.g. a `deploy.sh
 v1.1.0` rollback) skip it, so rollback stays possible.
 
-**No downgrade below gating.** The first time a gating release is deployed, `deploy.sh` records
-`.deploy/features_floor`. Every later `deploy.sh` run with a target below the floor is refused (exit 4), because an
-older release would show every module without a signed key. The owner can override it only from the root shell
-with `--below-features-floor`. The automatic rollback inside a run is not a new run: it goes to the recorded
-previous version, which on any server deployed from a gating release is itself at or above the floor; on Captain,
-which had every module before, it is harmless either way.
+**No downgrade below gating.** `deploy.sh` records `.deploy/features_floor` **only after a healthy deploy of a
+gating release**, in the same place it records `current_version` (never before or during the switch, so a failed
+or rolled-back deploy of a gating release records no floor). From then on, a `deploy.sh` run whose **requested
+target** is below the floor is refused in preflight (exit 4), because an older release would show every module
+without a signed key. The owner can override it only from the root shell with `--below-features-floor`.
+
+The floor checks **only the requested target**. It never applies to a rollback that `deploy.sh` performs itself:
+neither the automatic rollback after a failed switch, nor the recovery of an interrupted run (`.deploy/in_progress`
+→ its recorded previous version). Those restore the release that was running before, and refusing them could leave
+an unhealthy stack. On any server deployed from a gating release that previous release is itself at or above the
+floor; on Captain, which had every module before, it is harmless either way.
 
 **Argument contract.** `--below-features-floor` is **root-shell only**. The control plane's dispatcher
 (`scripts/server/edtech-ops-dispatch`) keeps accepting only `deploy vX.Y.Z [--dry-run]` and never passes it, so the
