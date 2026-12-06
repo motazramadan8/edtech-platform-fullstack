@@ -383,6 +383,50 @@ const ordersAll = [
 const ordersSummary = { total: 42, by_status: { PENDING: 9, PAID: 30, CANCELLED: 3 }, revenue: 12600, proofs_to_review: 3 }
 const ordersPage = (results) => ({ count: results.length, next: null, previous: null, page: 1, results })
 
+/** Content library rows (made up), one list per kind. */
+const libBase = (id, title, extra = {}) => ({
+  id, title, description: '', is_active: true, usage_count: (id % 4) + 1, can_edit: true, created_by_phone: '01000000002',
+  updated_at: NOW, ...extra,
+})
+const libraryLists = {
+  lectures: [1, 2, 3, 4, 5, 6].map((n) => libBase(n, `Fixture lesson ${n}: the present perfect`, {
+    video_source: n % 3 === 0 ? 'EXTERNAL' : 'UPLOAD', video_provider: n % 3 === 0 ? 'YOUTUBE' : '', video_url: '', video_file_url: null,
+    duration: 18, duration_seconds: 1080, metadata_status: 'DONE', ...(n === 5 ? { is_active: false } : {}), ...(n === 6 ? { can_edit: false } : {}),
+  })),
+  modules: [1, 2, 3].map((n) => libBase(10 + n, `Fixture unit ${n}`, { image_url: null, child_count: 4 })),
+  documents: [1, 2].map((n) => libBase(20 + n, `Fixture worksheet ${n}`, { file_url: null, file_size: 120000, content_type: 'application/pdf' })),
+  assessments: [1, 2, 3].map((n) => libBase(30 + n, n === 3 ? 'Fixture unit 1 exam' : `Fixture Quiz ${n}`, {
+    assessment_type: n === 3 ? 'EXAM' : 'QUIZ', time_limit: 30, reveal_answers: 'AFTER_SUBMIT', question_count: 10, total_marks: '20.00', attempt_count: 12,
+  })),
+}
+
+// Question bank and assessment editor (wave 4): every question type, a question that needs fixing, a long one,
+// one the role may not edit, and one in Arabic; made-up text only.
+const bankQuestion = (id, type, text, extra = {}) => ({
+  id, question_type: type, text, image_url: null, topic: 1, topic_name: 'Fixture topic 1', difficulty: 'MEDIUM',
+  default_marks: '1.00', expected_time_seconds: 60, max_selections: null, is_active: true, issues: [], usage_count: 1, can_edit: true,
+  choices: type === 'SHORT_ANSWER' ? [] : type === 'TRUE_FALSE'
+    ? [{ id: id * 10, text: 'صح', is_correct: true, order: 0 }, { id: id * 10 + 1, text: 'خطأ', is_correct: false, order: 1 }]
+    : [0, 1, 2, 3].map((i) => ({ id: id * 10 + i, text: `Fixture choice ${i + 1}`, is_correct: i === 1, order: i })),
+  ...extra,
+})
+const bankQuestions = [
+  bankQuestion(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { usage_count: 3 }),
+  bankQuestion(2, 'MULTI_SELECT', 'Fixture question: select every sentence in the past tense.', { difficulty: 'HARD', default_marks: '2.00', max_selections: 2 }),
+  bankQuestion(3, 'TRUE_FALSE', 'Fixture question: the sentence is correct.', { difficulty: 'EASY', topic: null, topic_name: null }),
+  bankQuestion(4, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', { default_marks: '5.00', usage_count: 0 }),
+  bankQuestion(5, 'MCQ', 'Fixture question with a long text that wraps onto a second line in the table, to show how a long question reads next to its type, difficulty and marks.', { issues: ['Fixture issue: no correct choice.'] }),
+  bankQuestion(6, 'MCQ', 'سؤال تجريبي: اختر الإجابة الصحيحة.', { topic: 2, topic_name: 'موضوع تجريبي', can_edit: false }),
+]
+const bankTopics = [{ id: 1, name: 'Fixture topic 1', name_ar: 'موضوع تجريبي 1', is_active: true }, { id: 2, name: 'Fixture topic 2', name_ar: 'موضوع تجريبي', is_active: true }]
+const bankLink = (id, q, marks) => ({ id, question: q.id, question_text: q.text, question_type: q.question_type, default_marks: q.default_marks, marks, order: id, issues: q.issues })
+const libraryAssessment = {
+  id: 9, title: 'Fixture unit 1 exam', description: '', is_active: true, usage_count: 1, can_edit: true, created_by_phone: null, updated_at: NOW,
+  assessment_type: 'EXAM', time_limit: 30, reveal_answers: 'AFTER_SUBMIT', question_count: 4, total_marks: '10.00', attempt_count: 12,
+  questions: [bankLink(1, bankQuestions[0], '2.00'), bankLink(2, bankQuestions[1], '2.00'), bankLink(3, bankQuestions[3], '5.00'), bankLink(4, bankQuestions[4], '1.00')],
+}
+const bankPage = (results) => ({ count: results.length, next: null, previous: null, results })
+
 export const DASHBOARD = [
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, staffUser],
@@ -408,6 +452,13 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/orders\/summary\/$/, ordersSummary],
   ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => ordersPage(url.searchParams.get('proof') === 'SUBMITTED' ? ordersQueue
     : ordersAll.filter((o) => !url.searchParams.get('status') || o.status === url.searchParams.get('status')))],
+  ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/$/, (m) => {
+    const results = libraryLists[m[1]]
+    return { count: results.length, next: null, previous: null, results }
+  }],
+  ['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage(bankQuestions)],
+  ['GET', /^\/api\/dashboard\/library\/topics\/$/, bankTopics],
+  ['GET', /^\/api\/dashboard\/library\/assessments\/9\/$/, libraryAssessment],
 ]
 
 /**
@@ -583,6 +634,27 @@ export const SCREENS = {
         ['GET', /^\/api\/dashboard\/orders\/$/, ordersPage([])],
       ],
     },
+    // the content library for an owner: every action, the studio entry points (lecture_studio on)
+    library: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    // the assessments tab
+    libraryAssessments: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="library-v2"] [role="tab"]:nth-child(4)',
+    },
+    // a teacher (views every kind, may change lectures only): no New, no duplicate or delete
+    libraryTeacher: { path: '/library', ready: '[data-screen="library-v2"] table tbody tr' },
+    // nothing in the library yet
+    libraryEmpty: {
+      path: '/library', ready: '[data-screen="library-v2"] table',
+      fixtures: [
+        ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+        ['GET', /^\/api\/dashboard\/library\/lectures\/$/, { count: 0, next: null, previous: null, results: [] }],
+      ],
+    },
     studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]' },
     // a question selected on the timeline: its card over the video and its text / choices in the side panel
     studioQuestion: {
@@ -620,6 +692,26 @@ export const SCREENS = {
         today: { lectures_started: 131, exam_submissions: 48 },
         feed: staffOverview.feed.filter((f) => f.type === 'exam_submitted'),
       }]],
+    },
+    // the question bank (wave 4) for an owner: every action; a teacher's role may not add or delete
+    questionBank: {
+      path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    questionBankEdit: {
+      path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="question-bank-v2"] [data-action="edit"]',
+    },
+    questionBankTeacher: { path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]' },
+    questionBankEmpty: {
+      path: '/question-bank', ready: '[data-screen="question-bank-v2"] table',
+      fixtures: [['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage([])]],
+    },
+    assessmentEditor: { path: '/assessments/9', ready: '[data-screen="assessment-editor-v2"] [data-assessment-summary]' },
+    assessmentEditorPicker: {
+      path: '/assessments/9', ready: '[data-screen="assessment-editor-v2"] [data-assessment-summary]',
+      click: '[data-screen="assessment-editor-v2"] [data-action="add-from-bank"]',
     },
   },
 }

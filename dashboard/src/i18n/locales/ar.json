@@ -927,6 +927,35 @@
     "type": "النوع",
     "usedIn": "مستخدم في"
   },
+  "questionBankV2": {
+    "type": {
+      "MCQ": "اختيار من متعدد",
+      "MULTI_SELECT": "اختيار متعدد الإجابات",
+      "TRUE_FALSE": "صح أو خطأ",
+      "SHORT_ANSWER": "إجابة قصيرة"
+    },
+    "count": "{{count}} سؤال",
+    "actions": "إجراءات",
+    "editQuestion": "تعديل السؤال",
+    "sharedEdit": "مستخدم في {{count}} اختبار: التعديل يسري عليها كلها (المحاولات السابقة لا تتغير).",
+    "choicesOne": "الاختيارات: حدّد الإجابة الصحيحة الوحيدة",
+    "choicesMany": "الاختيارات: حدّد كل إجابة صحيحة",
+    "choiceCorrect": "الاختيار {{n}} صحيح",
+    "choiceText": "الاختيار {{n}}",
+    "save": "حفظ السؤال",
+    "saving": "جارٍ الحفظ…",
+    "cancel": "إلغاء",
+    "assessment": "اختبار",
+    "backToLibrary": "العودة إلى المكتبة",
+    "questionCount": "{{count}} سؤال",
+    "totalMarks": "المجموع {{marks}} درجة",
+    "minutes": "{{count}} دقيقة",
+    "noTimeLimit": "بدون حد زمني",
+    "marksFor": "درجة السؤال {{n}}",
+    "addHint": "أضف أسئلة من البنك أو اكتب سؤالًا جديدًا: يُحفظ في البنك أيضًا.",
+    "usedInCount": "في {{count}} اختبار",
+    "marks": "الدرجة"
+  },
   "reports": {
     "assessments": "تقييم",
     "averageExamTime": "متوسط وقت الامتحان",

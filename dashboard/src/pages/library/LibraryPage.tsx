@@ -6,13 +6,10 @@ import { FeatureGate } from "@/components/FeatureGate";
 import { TopBar } from "@/components/layout/TopBar";
 import { Empty, ErrorBox, Field, Modal, Panel } from "@/components/lib/ui";
 import {
-  apiErrorMessage, useCreateLibraryItemMutation, useDeleteLibraryItemMutation, useDuplicateLibraryItemMutation,
-  useLazyGetReferencesQuery, useListLibraryQuery, useUpdateLibraryItemMutation,
+  apiErrorMessage, useCreateLibraryItemMutation, useListLibraryQuery, useUpdateLibraryItemMutation,
 } from "@/services/libraryApi";
 import type { Kind, LibraryItem, LibraryLecture } from "@/types/library";
 import { KIND_PATH } from "@/types/library";
-import { useConfirm } from "@/lib/confirm";
-import { UsageList } from "@/components/lib/ConfirmDialog";
 import { Dropzone } from "@/components/lib/Dropzone";
 import { uploadWithProgress } from "@/lib/upload";
 import { baseApi } from "@/services/baseApi";
@@ -21,11 +18,13 @@ import { Pager } from "@/components/lib/Pagination";
 import { usePermissions } from "@/lib/permissions";
 import { useCanOpenStudio } from "@/pages/studio/access";
 import { t } from "@/i18n";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { useLibraryActions } from "./useLibraryActions";
+import { LibraryV2 } from "./v2/LibraryV2";
 
 const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
 const DOC_ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp3,.m4a";
 const IMAGE_ACCEPT = "image/jpeg,image/png,image/webp,image/gif";
-const KIND_NOUN: Record<Kind, string> = { module: "module", lecture: "lecture", document: "document", assessment: "assessment" };
 
 const TABS: { kind: Kind; label: string }[] = [
   { kind: "module", label: t("library.modules") }, { kind: "lecture", label: t("library.lectures") },
@@ -35,7 +34,18 @@ const TABS: { kind: Kind; label: string }[] = [
 /** Django model behind each library kind (for permission codenames). */
 const KIND_MODEL: Record<Kind, string> = { module: "coursemodule", lecture: "lecture", document: "document", assessment: "assessment" };
 
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned library for 'v2', the current one
+ * otherwise. Until the server config answers, a loading line (AppLayout already waits for it, so this is a guard).
+ */
 export function LibraryPage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("library.loading")}</Empty></div>;
+  if (version === "v2") return <LibraryV2 />;
+  return <LibraryV1 />;
+}
+
+function LibraryV1() {
   const { can } = usePermissions();
   const tabs = TABS.filter((tab) => can(`courses.view_${KIND_MODEL[tab.kind]}`));
   const [kind, setKind] = useState<Kind>(() => (tabs.find((tab) => tab.kind === "lecture") ?? tabs[0])?.kind ?? "lecture");
@@ -43,43 +53,8 @@ export function LibraryPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<LibraryItem | "new" | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const { data, isLoading, isError } = useListLibraryQuery({ kind, search, page });
-  const [del] = useDeleteLibraryItemMutation();
-  const [dup] = useDuplicateLibraryItemMutation();
-  const [loadRefs] = useLazyGetReferencesQuery();
-  const confirm = useConfirm();
-
-  async function onDelete(item: LibraryItem) {
-    setError(null);
-    let refs: { courses: { id: number; title: string }[]; modules?: string[] } = { courses: [], modules: [] };
-    try { refs = await loadRefs({ kind, id: item.id }).unwrap(); } catch { /* fall back to the server's 409 */ }
-    const courses = refs.courses.map((c) => c.title ?? `Course #${c.id}`);
-    const modules = refs.modules ?? [];
-    const used = courses.length + modules.length > 0;
-    const usage = (
-      <div style={{ display: "grid", gap: 8 }}>
-        <UsageList label={t("library.usedInCourses")} items={courses} />
-        <UsageList label={t("library.usedInsideModules")} items={modules} />
-      </div>
-    );
-    const ok = await confirm(used ? {
-      title: `“${item.title}” can't be deleted yet`,
-      message: usage,
-      blockedReason: `Remove this ${KIND_NOUN[kind]} from the places above first, or deactivate it to hide it everywhere.`,
-    } : {
-      title: `Delete “${item.title}” permanently?`,
-      message: t("library.itIsnTUsedIn"),
-      confirmLabel: t("library.delete"),
-      tone: "danger",
-    });
-    if (!ok) return;
-    try { await del({ kind, id: item.id }).unwrap(); }
-    catch (e) {
-      // The server message already names the courses/modules that use this item.
-      setError(apiErrorMessage(e));
-    }
-  }
+  const { error, onDelete, onDuplicate } = useLibraryActions(kind);
 
   return (
     <div>
@@ -113,10 +88,7 @@ export function LibraryPage() {
               <span className="badge badge-dim">{t("library.usedIn")}{" "}{item.usage_count}</span>
               {kind === "lecture" && <FeatureGate feature="lecture_studio"><Link to={`/studio/lectures/${item.id}`} className="btn-secondary" title={t("studio.openInStudio")} aria-label={t("studio.openInStudio")} style={{ textDecoration: "none" }}><Clapperboard size={12} /></Link></FeatureGate>}
               {perm("change") && <button className="btn-secondary" disabled={!item.can_edit} title={item.can_edit ? "Edit" : "Only the author or a content manager can edit"} onClick={() => setEditing(item)}><Pencil size={12} /></button>}
-              {perm("add") && <button className="btn-secondary" title={t("library.duplicateIndependentCopy")} aria-label={t("library.duplicate")} onClick={async () => {
-                if (await confirm({ title: `Duplicate “${item.title}”?`, message: t("library.anIndependentCopyIsAdded"), confirmLabel: t("library.duplicate") }))
-                  dup({ kind, id: item.id }).unwrap().catch((e) => setError(apiErrorMessage(e)));
-              }}><Copy size={12} /></button>}
+              {perm("add") && <button className="btn-secondary" title={t("library.duplicateIndependentCopy")} aria-label={t("library.duplicate")} onClick={() => onDuplicate(item)}><Copy size={12} /></button>}
               {perm("delete") && <button className="btn-danger" disabled={!item.can_edit} onClick={() => onDelete(item)} aria-label={t("library.delete")}><Trash2 size={12} /></button>}
             </div>
           ))}

@@ -9,17 +9,16 @@
  */
 import { useEffect, useRef, useState } from "react";
 import {
-  BadgeCheck, Ban, CheckCircle2, ChevronLeft, ChevronRight, Clock, CreditCard, FileText, Loader2, Maximize2, ShieldX,
+  BadgeCheck, Ban, CheckCircle2, Clock, CreditCard, FileText, Loader2, Maximize2, ShieldX,
   Wallet, XCircle,
 } from "lucide-react";
 import { StaffSurface } from "@/components/StaffSurface";
 import { Modal } from "@/components/lib/ui";
 import { btnClass } from "@/components/kit/styles";
 import {
-  Alert, Btn, Card, Chip, Field, InspectorPanel, Muted, StaffTopBar, Table, Tabs, Textarea, type ChipTone, type Column,
+  Alert, Btn, Card, Chip, Field, InspectorPanel, Muted, StaffTopBar, Table, TablePager, Tabs, Textarea, type ChipTone, type Column,
 } from "@/components/kit/ui";
 import { t, uiLocale } from "@/i18n";
-import { PAGE_SIZE } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { apiErrorMessage } from "@/services/academicApi";
 import { useApproveOrderMutation, useCancelOrderMutation, useRejectProofMutation } from "@/services/ordersApi";
@@ -51,9 +50,6 @@ export function OrdersV2() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const rows = data?.results ?? [];
   const selected = rows.find((o) => o.id === selectedId) ?? null;
-  const total = data?.count ?? 0;
-  const current = data?.page ?? page;
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   const columns: Column<Order>[] = [
     {
@@ -121,20 +117,7 @@ export function OrdersV2() {
                 <Table stickyHeader caption={t("ordersV2.table")} columns={columns} rows={rows} rowKey={(o) => o.id}
                   empty={t("orders.noOrdersInThisView")} onRowClick={(o) => setSelectedId(o.id)} selectedKey={selected?.id ?? null} />
               )}
-              {data && pages > 1 && (
-                <nav aria-label={t("pagination.pagination")} className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-ui-ink-muted">
-                  <span>{t("pagination.showing")} {(current - 1) * PAGE_SIZE + 1}–{Math.min(current * PAGE_SIZE, total)} {t("pagination.of")} {total} {t("orders.orders")}</span>
-                  <span className="flex items-center gap-2">
-                    <Btn size="sm" disabled={current <= 1} onClick={() => setPage(current - 1)} aria-label={t("pagination.previousPage")}>
-                      <ChevronRight size={14} className="ltr:rotate-180" />
-                    </Btn>
-                    <span className="tabular-nums text-ui-ink">{current} / {pages}</span>
-                    <Btn size="sm" disabled={current >= pages} onClick={() => setPage(current + 1)} aria-label={t("pagination.nextPage")}>
-                      <ChevronLeft size={14} className="ltr:rotate-180" />
-                    </Btn>
-                  </span>
-                </nav>
-              )}
+              {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} />}
             </div>
 
             {selected ? (

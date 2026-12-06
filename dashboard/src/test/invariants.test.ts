@@ -88,6 +88,8 @@ describe("feature, flag and area checks, per file", () => {
       "pages/courses/v2/Inspector.tsx useCanOpenStudio -",
       "pages/library/LibraryPage.tsx FeatureGate lecture_studio ×2",
       "pages/library/LibraryPage.tsx useCanOpenStudio -",
+      // staff_ui_v2 library: the same studio gates as LibraryPage (added with the library redesign)
+      "pages/library/v2/LibraryV2.tsx FeatureGate lecture_studio ×2",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
       "pages/studio/LazyLectureStudio.tsx FeatureRoute lecture_studio",
       "pages/studio/LazyLectureStudio.tsx RequireArea library",
@@ -155,6 +157,50 @@ describe("feature, flag and area checks, per file", () => {
       expect(v1).toContain(guard);
       expect(v2).toContain(guard);
     }
+  });
+
+  it("the redesigned library reads the same checks, permissions and list call as the current one (LibraryPage.tsx)", () => {
+    const keys = (code: string) => [...stripComments(code).matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)).sort();
+    const perms = (code: string) => new Set([...stripComments(code).matchAll(/\bcan\(`([^`]+)`\)/g)].map((m) => m[1]));
+    const hooks = (code: string) => new Set([...stripComments(code).matchAll(/\buse[A-Z]\w*(?:Query|Mutation)\b|\buseLibraryActions\b/g)].map((m) => m[0]));
+    const page = read("pages/library/LibraryPage.tsx");
+    const v1 = page.slice(page.indexOf("function LibraryV1()"), page.indexOf("export function EditDialog"));
+    const v2 = read("pages/library/v2/LibraryV2.tsx");
+    expect(keys(v2)).toEqual(keys(v1));
+    expect(keys(v2)).toEqual(["FeatureGate lecture_studio", "FeatureGate lecture_studio"]);
+    expect([...perms(v2)].sort()).toEqual([...perms(v1)].sort());
+    expect([...hooks(v2)].sort()).toEqual([...hooks(v1)].sort());
+    // the create / edit dialog (uploads, studio link under useCanOpenStudio) is the current one, reused
+    expect(v2).toMatch(/import \{ EditDialog \} from "\.\.\/LibraryPage"/);
+  });
+
+  // Wave 4: each redesigned exams / question-bank screen against the screen it replaces. `v1` is the current
+  // screen's file; `v2` the redesigned screen's own files (shared pieces it reuses are listed in both).
+  const SAME_AS: { name: string; v1: string[]; v2: string[] }[] = [
+    { name: "question bank", v1: ["pages/questions/QuestionBankPage.tsx"],
+      v2: ["pages/questions/v2/QuestionBankV2.tsx", "pages/questions/v2/QuestionForm.tsx"] },
+    { name: "assessment editor", v1: ["pages/assessments/AssessmentEditorPage.tsx"], v2: ["pages/assessments/v2/AssessmentEditorV2.tsx"] },
+  ];
+  it.each(SAME_AS)("the redesigned $name reads the same checks, permissions, areas and API hooks as the current one", ({ v1, v2 }) => {
+    const sets = (files: string[]) => {
+      const code = files.map((f) => stripComments(read(f))).join("\n");
+      const all = (re: RegExp) => [...new Set([...code.matchAll(re)].map((m) => m[1] ?? m[0]))].sort();
+      return {
+        checks: [...new Set([...code.matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)))].sort(),
+        perms: all(/\bcan(?:Any)?\(\s*["']([a-z_]+\.[a-z_]+)["']/g),
+        areas: all(/\bcanArea\(\s*["']([A-Za-z]+)["']\s*\)/g),
+        hooks: all(/\buse[A-Z]\w*(?:Query|Mutation)\b/g),
+      };
+    };
+    const old = sets(v1);
+    expect(sets(v2)).toEqual(old);
+    expect(old.hooks.length).toBeGreaterThan(0);
+  });
+
+  it("the redesigned question bank does not depend on the exam screens (shared core, all-modules-behind-flags §8.1)", () => {
+    const files = Object.keys(SOURCES).filter((f) => f.startsWith("pages/questions/"));
+    expect(files.length).toBeGreaterThan(2);
+    for (const f of files) expect(stripComments(read(f))).not.toMatch(/from ["'](?:@\/pages\/(?:exams|assessments)|\.\.\/(?:\.\.\/)?(?:exams|assessments))/);
   });
 
   it("staff_ui_v2 is read in exactly one place (the switch above the shell)", () => {
