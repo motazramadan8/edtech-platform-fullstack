@@ -1,57 +1,19 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { motion } from 'motion/react'
 import { Clock, CheckCircle2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AuthLogo } from '@/components/auth/AuthLogo'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { LanguageToggle } from '@/components/LanguageToggle'
-import { useLazyMeQuery } from '@/services/authApi'
 import { Alert } from '@/components/ui/alert'
-import { useAppDispatch, useAppSelector } from '@/store/hooks'
-import { clearCredentials, selectCurrentToken, setUser } from '@/features/auth/authSlice'
-import { logout as endSession } from '@/lib/session'
 import { useTranslation } from 'react-i18next'
+import { usePendingApproval } from '@/hooks/usePendingApproval'
+import { usePublicUiV2 } from '@/lib/publicUiVersion'
+import { PendingApprovalV2 } from './v2/PendingApprovalV2'
 
-export default function PendingApprovalPage() {
+function PendingApprovalV1() {
   const { t } = useTranslation()
-  const dispatch = useAppDispatch()
-  const navigate = useNavigate()
-  const token = useAppSelector(selectCurrentToken)
-  const [fetchMe, { isFetching: checking }] = useLazyMeQuery()
-  const [status, setStatus] = useState<string | null>(null)
-
-  async function handleLogout() {
-    dispatch(clearCredentials())
-    await endSession(token) // revokes the token, clears the session and reloads into /login
-  }
-
-  async function handleCheckStatus() {
-    setStatus(null)
-    // Not logged in (e.g. right after registering): log in to check.
-    if (!localStorage.getItem('refreshToken')) {
-      localStorage.removeItem('pendingApproval')
-      navigate('/login')
-      return
-    }
-    try {
-      // Always ask the server — never trust a cached answer for this.
-      const user = await fetchMe(undefined, false).unwrap()
-      dispatch(setUser(user))
-      if (user.user_type !== 'STUDENT' || user.is_approved === true) {
-        localStorage.removeItem('pendingApproval')
-        navigate(user.user_type === 'PARENT' ? '/parent-dashboard' : '/dashboard', { replace: true })
-      } else {
-        setStatus(t('pending.notYet'))
-      }
-    } catch {
-      // Session expired / account deactivated → log in again to see the real status.
-      localStorage.removeItem('refreshToken')
-      localStorage.removeItem('pendingApproval')
-      dispatch(clearCredentials())
-      navigate('/login')
-    }
-  }
+  const { checking, status, handleLogout, handleCheckStatus } = usePendingApproval()
 
   return (
     <div
@@ -139,4 +101,9 @@ export default function PendingApprovalPage() {
       </motion.div>
     </div>
   )
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function PendingApprovalPage() {
+  return usePublicUiV2() ? <PendingApprovalV2 /> : <PendingApprovalV1 />
 }
