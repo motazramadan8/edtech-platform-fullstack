@@ -145,7 +145,7 @@ export interface Column<R> {
   className?: string;
 }
 
-export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, selectedKey }: {
+export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, selectedKey, stickyHeader, rowLabel }: {
   columns: Column<R>[];
   rows: R[];
   rowKey: (row: R) => string | number;
@@ -153,17 +153,28 @@ export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, se
   caption: string;
   /** shown in place of the rows when there are none */
   empty?: ReactNode;
+  /** a row opens something: the row is then also reachable with Tab and opens with Enter or Space */
   onRowClick?: (row: R) => void;
   selectedKey?: string | number | null;
+  /** the header row stays in view: the table scrolls inside its card (at most 70% of the window high) */
+  stickyHeader?: boolean;
+  /** the accessible name of a clickable row (for example the student's name) */
+  rowLabel?: (row: R) => string;
 }) {
+  function onRowKey(e: KeyboardEvent<HTMLTableRowElement>, r: R) {
+    // only the row itself: Enter or Space on a button or link inside the row keeps its own meaning
+    if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    onRowClick?.(r);
+  }
   return (
-    <div className="overflow-x-auto rounded-2xl border border-ui-line bg-ui-card">
+    <div className={cn("overflow-x-auto rounded-2xl border border-ui-line bg-ui-card", stickyHeader && "max-h-[70vh] overflow-y-auto")}>
       <table className="w-full border-collapse text-sm text-ui-ink">
         <caption className="sr-only">{caption}</caption>
-        <thead>
+        <thead className={cn(stickyHeader && "sticky top-0 z-[1]")}>
           <tr className="border-b border-ui-line bg-ui-sunken text-xs text-ui-ink-muted">
             {columns.map((c) => (
-              <th key={c.key} scope="col" className={cn("px-4 py-2.5 font-semibold", c.align === "end" ? "text-end" : "text-start", c.className)}>
+              <th key={c.key} scope="col" className={cn("px-4 py-2.5 font-semibold", stickyHeader && "bg-ui-sunken", c.align === "end" ? "text-end" : "text-start", c.className)}>
                 {c.header}
               </th>
             ))}
@@ -177,8 +188,11 @@ export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, se
             return (
               <tr key={key} aria-selected={onRowClick ? key === selectedKey : undefined}
                 onClick={onRowClick ? () => onRowClick(r) : undefined}
+                tabIndex={onRowClick ? 0 : undefined}
+                onKeyDown={onRowClick ? (e) => onRowKey(e, r) : undefined}
+                aria-label={onRowClick && rowLabel ? rowLabel(r) : undefined}
                 className={cn("border-b border-ui-line last:border-b-0",
-                  onRowClick && "cursor-pointer hover:bg-ui-sunken", key === selectedKey && "bg-ui-tint-primary")}>
+                  onRowClick && cn("cursor-pointer hover:bg-ui-sunken", FOCUS), key === selectedKey && "bg-ui-tint-primary")}>
                 {columns.map((c) => (
                   <td key={c.key} className={cn("px-4 py-3", c.align === "end" ? "text-end tabular-nums" : "text-start", c.className)}>{c.cell(r)}</td>
                 ))}

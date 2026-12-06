@@ -117,6 +117,11 @@ function silenceWav(seconds = 1080, rate = 8000) {
 /** Non-API files the fixture server answers (path → [content type, () => Buffer]). */
 export const MEDIA = {
   '/fixture-media/silence.wav': ['audio/wav', silenceWav],
+  // a stand-in scan for the staff Students screens' document thumbnails (no real document)
+  '/fixture-media/document.svg': ['image/svg+xml', () => Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#e9edf2"/>' +
+    '<rect x="24" y="28" width="150" height="14" rx="4" fill="#b8c2cf"/><rect x="24" y="56" width="272" height="10" rx="4" fill="#cdd5df"/>' +
+    '<rect x="24" y="76" width="240" height="10" rx="4" fill="#cdd5df"/><rect x="24" y="96" width="256" height="10" rx="4" fill="#cdd5df"/></svg>')],
 }
 
 const clientConfig = {
@@ -307,6 +312,89 @@ const staffOverview = {
 // An owner account for the staff home (every area); the default staff fixture is a teacher.
 const staffOwner = { ...staffMe, id: 3, full_name: 'Fixture Owner', is_superuser: true, can_manage_staff: true, roles: ['Owner'] }
 
+// Staff Students screens (wave 4 G1): a list in every status, the IG / adult queue, one student's profile.
+const fixtureStudent = (id, status, over = {}) => ({
+  id, user: 50 + id, full_name: `Fixture Student ${id}`, first_name: 'Fixture', second_name: 'Second', third_name: 'Third', last_name: `Student ${id}`,
+  age: 16, gender: id % 2 ? 'M' : 'F', phone_number: `010000000${String(id).padStart(2, '0')}`, personal_phone: `010000000${String(id).padStart(2, '0')}`,
+  father_phone: '01000000091', mother_phone: '01000000092', email: null, guardian_occupation: 'Fixture occupation', academic_grade: String((id % 3) + 1),
+  school_name: 'Fixture School', education_system: 1, education_system_name: 'Fixture system', nationality: 1, nationality_name: 'Fixture nationality',
+  governorate: 1, governorate_name: 'Fixture governorate', preferred_contact_day: 'sun', preferred_contact_time: 1, contact_time_label: 'Fixture evening',
+  birth_certificate: '/fixture-media/document.svg', national_id_card: '/fixture-media/document.svg', residence_permit: null, original_nationality_doc: null,
+  passport_copy: null, is_approved: status === 'approved', approved_at: status === 'approved' ? ago(9000) : null, created_at: ago(1440 * id),
+  is_active: true, is_suspended: status === 'suspended', suspended_at: status === 'suspended' ? ago(2000) : null,
+  suspension_reason: status === 'suspended' ? 'Fixture reason' : '', status, ...over,
+})
+const fixtureStudents = [
+  fixtureStudent(1, 'pending'), fixtureStudent(2, 'pending'), fixtureStudent(3, 'approved'), fixtureStudent(4, 'approved'),
+  fixtureStudent(5, 'approved', { full_name: 'Fixture Student 5 with a much longer name than the others' }), fixtureStudent(6, 'suspended'),
+  fixtureStudent(7, 'approved'), fixtureStudent(8, 'pending'),
+]
+// the list answers the status filter it is asked for, like the server
+const staffStudentsList = (_m, url) => {
+  const status = url.searchParams.get('status')
+  const results = fixtureStudents.filter((s) => !status || s.status === status)
+  return { count: results.length, next: null, previous: null, page: 1, results }
+}
+const staffPendingTracks = { count: 2, next: null, previous: null, page: 1, results: [
+  { track: 'IG', id: 31, name: 'Fixture IG Applicant', phone: '01000000031', created_at: ago(600) },
+  { track: 'ADULT', id: 32, name: 'Fixture Adult Applicant', phone: '01000000032', created_at: ago(1600) },
+] }
+const fixtureProfile = {
+  user_id: 53, status: 'approved', suspension_reason: '', profile_id: 3, track: 'SCHOOL', name: 'Fixture Student 3',
+  actions: { approve: false, reject: false, suspend: true, unsuspend: false, reset_password: true, logout_all: true, grant_course: true, revoke_course: true },
+  grantable_courses: [{ id: 4, title: 'Fixture Course B', price: '200.00' }],
+  account: { phone_number: '01000000003', is_active: true, is_suspended: false, date_joined: ago(1440 * 90), last_login: ago(180) },
+  personal: { full_name: 'Fixture Student 3', age: 16, gender: 'Male', nationality: 'Fixture nationality', governorate: 'Fixture governorate',
+    academic_grade: '2nd secondary', school_name: 'Fixture School', education_system: 'Fixture system', is_approved: true,
+    approved_at: ago(1440 * 88), registered_at: ago(1440 * 90) },
+  contact: { personal_phone: '01000000003', father_phone: '01000000091', mother_phone: '01000000092', email: 'fixture@example.test',
+    guardian_occupation: 'Fixture occupation', preferred_contact_day: 'Sunday', preferred_contact_time: 'Fixture evening' },
+  parents: [{ relation: 'Father', phone: '01000000091', last_login: ago(4000) }],
+  enrollments: [{ course_id: 3, title: 'Fixture Course A', source: 'PURCHASE', since: ago(1440 * 60) }],
+  permissions: { contact: true, exams: true, activity: true, notes: true, add_note: true, grade: true, manage_all_notes: true },
+  progress: { courses: [{ course_id: 3, title: 'Fixture Course A', lectures_watched: 14, total_lectures: 22, completion_pct: 64 }],
+    lectures_watched: 14, lectures_total: 22, total_watch_time_minutes: 412 },
+  activity: {
+    last_login: ago(180), total_sessions: 46, avg_session_duration_minutes: 27,
+    weekly_activity: [6, 5, 4, 3, 2, 1, 0].map((back, i) => ({ date: day(back), sessions: [2, 0, 3, 1, 4, 2, 1][i], page_views: [14, 0, 21, 6, 30, 12, 8][i] })),
+    activity_by_hour: [], most_active_hour: 19, active_days_30: 18,
+    recent_sessions: [
+      { started_at: ago(180), ended_at: ago(140), page_views: 12, total_idle_seconds: 240, duration_minutes: 40 },
+      { started_at: ago(1600), ended_at: ago(1580), page_views: 6, total_idle_seconds: 60, duration_minutes: 20 },
+    ],
+  },
+  exams: {
+    history: [
+      { id: 81, assessment_title: 'Fixture Quiz 1', submitted_at: ago(1440 * 20), score: 7, total_scoreable: 10, total_marks: null, marks_awarded: null, final_marks: null, grade_pct: 70, review_status: 'AUTO' },
+      { id: 82, assessment_title: 'Fixture unit 1 exam', submitted_at: ago(1440 * 9), score: 0, total_scoreable: 0, total_marks: '20.00', marks_awarded: '17.00', final_marks: '17.00', grade_pct: 85, review_status: 'REVIEWED' },
+      { id: 83, assessment_title: 'Fixture unit 2 exam', submitted_at: ago(1440 * 2), score: 0, total_scoreable: 0, total_marks: '20.00', marks_awarded: '9.00', final_marks: null, grade_pct: 45, review_status: 'PENDING' },
+    ],
+    total_attempts: 3, pending_reviews: 1, avg_pct: 66.7, best_pct: 85, worst_pct: 45,
+    trend: [[81, 'Fixture Quiz 1', 20, 70], [82, 'Fixture unit 1 exam', 9, 85], [83, 'Fixture unit 2 exam', 2, 45]]
+      .map(([attempt_id, title, back, pct]) => ({ attempt_id, title, submitted_at: ago(1440 * back), pct })),
+    by_topic: [{ topic: 'Fixture grammar', pct: 82, questions: 11 }, { topic: 'Fixture vocabulary', pct: 48, questions: 9 }],
+    by_question_type: [{ type: 'MCQ', pct: 76, questions: 16 }, { type: 'SHORT_ANSWER', pct: 40, questions: 4 }],
+    by_assessment_type: [],
+    weaknesses: [{ topic: 'Fixture vocabulary', pct: 48, questions: 9 }],
+    strengths: [{ topic: 'Fixture grammar', pct: 82, questions: 11 }],
+    mistakes: [{ attempt_id: 83, assessment_title: 'Fixture unit 2 exam', submitted_at: ago(1440 * 2), question_id: 5, question: 'Fixture question: choose the right form.',
+      type: 'MCQ', topic: 'Fixture vocabulary', student_answer: 'Fixture answer B', correct_answer: 'Fixture answer A', marks: '2', marks_awarded: '0', outcome: 'wrong', feedback: 'Fixture teacher comment.' }],
+  },
+  notes_count: 2,
+  note_categories: [{ id: 1, name_ar: 'عام', name_en: 'General' }, { id: 2, name_ar: 'سلوك', name_en: 'Behaviour' }],
+  overview: { courses: 1, completion_pct: 64, avg_exam_pct: 66.7, exams_taken: 3, pending_reviews: 1, active_days_30: 18, last_login: ago(180) },
+}
+const studentFixtures = [
+  ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+  ['GET', /^\/api\/dashboard\/students\/$/, staffStudentsList],
+  ['GET', /^\/api\/dashboard\/pending-students\/$/, staffPendingTracks],
+  ['GET', /^\/api\/dashboard\/student-profiles\/\d+\/$/, fixtureProfile],
+  ['GET', /^\/api\/dashboard\/student-notes\/$/, { count: 2, next: null, previous: null, page: 1, results: [
+    { id: 1, student: 53, category: 1, category_name_ar: 'عام', category_name_en: 'General', body: 'Fixture note: doing well, keep the pace.', visible_to_family: true, author: 3, author_name: 'Fixture Owner', created_at: ago(3000), updated_at: ago(3000), can_edit: true },
+    { id: 2, student: 53, category: 2, category_name_ar: 'سلوك', category_name_en: 'Behaviour', body: 'Fixture note for staff only.', visible_to_family: false, author: 2, author_name: 'Fixture Teacher', created_at: ago(9000), updated_at: ago(8000), can_edit: false },
+  ] }],
+]
+
 export const DASHBOARD = [
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, staffUser],
@@ -440,6 +528,21 @@ export const SCREENS = {
     courseBuilderItem: {
       path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
       click: '[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button',
+    },
+    // staff Students (wave 4 G1): the list, the approval queue, one student's side panel with documents, the profile
+    students: { path: '/students', ready: '[data-screen="students-v2"] tbody tr[tabindex]', fixtures: studentFixtures },
+    studentsQueue: {
+      path: '/students', ready: '[data-screen="students-v2"] tbody tr[tabindex]', fixtures: studentFixtures,
+      click: '[data-screen="students-v2"] [role="tab"]:nth-child(2)',
+    },
+    studentsPanel: {
+      path: '/students', ready: '[data-screen="students-v2"] tbody tr[tabindex]', fixtures: studentFixtures,
+      click: '[data-screen="students-v2"] tbody tr[tabindex]:nth-child(3)',
+    },
+    studentProfile: { path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [role="tablist"]', fixtures: studentFixtures },
+    studentProfileExams: {
+      path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [role="tablist"]', fixtures: studentFixtures,
+      click: '[data-screen="student-profile-v2"] [role="tab"]:nth-child(2)',
     },
     // the v2 staff shell (plan PR 15): side nav with the owner's items and badges from the overview counts,
     // open and collapsed (every shot runs light / dark, ar / en)
