@@ -385,7 +385,8 @@ class AssessmentStart(models.Model):
                                    related_name='starts', verbose_name='التقييم')
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='+', verbose_name='الكورس')
     started_at = models.DateTimeField(default=timezone.now, verbose_name='وقت البدء')
-    attempt = models.OneToOneField(AssessmentAttempt, on_delete=models.SET_NULL, null=True, blank=True,
+    # CASCADE: deleting an attempt (e.g. to allow a retake) must not turn its start back into an open one.
+    attempt = models.OneToOneField(AssessmentAttempt, on_delete=models.CASCADE, null=True, blank=True,
                                    related_name='start', verbose_name='المحاولة')
     submitted_late = models.BooleanField(default=False, verbose_name='سُلّم بعد انتهاء الوقت')
 

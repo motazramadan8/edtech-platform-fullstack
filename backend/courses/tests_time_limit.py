@@ -138,6 +138,12 @@ class ExamTimeLimitTests(BaseAPITest):
         theirs.refresh_from_db()
         self.assertIsNone(theirs.attempt)  # my submit did not consume their start
 
+    def test_deleting_an_attempt_does_not_reopen_its_start(self):
+        self.start()
+        self.submit()
+        AssessmentAttempt.objects.all().delete()
+        self.assertFalse(AssessmentStart.objects.filter(attempt__isnull=True).exists())
+
     def test_start_requires_the_same_access_as_submit(self):
         hidden = Factory.assessment([(self.mcq, 1)], title='Not placed')
         self.assertEqual(self.start(assessment=hidden).status_code, 404)

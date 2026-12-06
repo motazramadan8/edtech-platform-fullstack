@@ -21,7 +21,7 @@ class Migration(migrations.Migration):
                 ('started_at', models.DateTimeField(default=django.utils.timezone.now, verbose_name='وقت البدء')),
                 ('submitted_late', models.BooleanField(default=False, verbose_name='سُلّم بعد انتهاء الوقت')),
                 ('assessment', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='starts', to='courses.assessment', verbose_name='التقييم')),
-                ('attempt', models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='start', to='courses.assessmentattempt', verbose_name='المحاولة')),
+                ('attempt', models.OneToOneField(blank=True, null=True, on_delete=django.db.models.deletion.CASCADE, related_name='start', to='courses.assessmentattempt', verbose_name='المحاولة')),
                 ('course', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='+', to='courses.course', verbose_name='الكورس')),
                 ('user', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='assessment_starts', to=settings.AUTH_USER_MODEL, verbose_name='المستخدم')),
             ],
