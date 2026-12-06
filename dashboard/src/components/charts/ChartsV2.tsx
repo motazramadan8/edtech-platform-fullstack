@@ -2,7 +2,9 @@
  * The Reports chart blocks for the redesigned staff screens (staff_ui_v2). Same data, same empty rules and the
  * same number formatting as charts.tsx; only the look changes: every colour is a redesign token (styles/tokens.css),
  * so the charts follow the staff member's light or dark choice. Recharts draws SVG attributes, which cannot read CSS
- * variables, so the token values are read from the page (useTokenColors) and passed in.
+ * variables, so the token values are read from the page (useTokenColors) and passed in. The values are the scoped
+ * redesign variables (--ui-*, set on .staff-v2 by styles/tokens.css): the --color-ui-* aliases of index.css resolve
+ * at :root, where those are not set, so they are empty inside a redesigned screen.
  */
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
@@ -15,8 +17,13 @@ import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
 import { fmt, shortDate } from "./chartTheme";
 
-const TOKENS = ["primary", "accent", "good", "warn", "bad", "ink-soft", "ink-muted", "line", "card"] as const;
-type Token = (typeof TOKENS)[number];
+/** Chart colour name → the redesign variable it reads (styles/tokens.css). */
+const VARS = {
+  primary: "--ui-brand-primary", accent: "--ui-brand-accent", good: "--ui-good", warn: "--ui-warn", bad: "--ui-bad",
+  "ink-soft": "--ui-ink-soft", "ink-muted": "--ui-ink-muted", line: "--ui-line", card: "--ui-surface-card",
+} as const;
+type Token = keyof typeof VARS;
+const TOKENS = Object.keys(VARS) as Token[];
 
 /** The current token colours under `ref` (a node inside .staff-v2), read again when the theme changes. */
 function useTokenColors() {
@@ -26,7 +33,7 @@ function useTokenColors() {
   useLayoutEffect(() => {
     if (!ref.current) return;
     const css = getComputedStyle(ref.current);
-    const next = Object.fromEntries(TOKENS.map((k) => [k, css.getPropertyValue(`--color-ui-${k}`).trim() || "currentColor"])) as Record<Token, string>;
+    const next = Object.fromEntries(TOKENS.map((k) => [k, css.getPropertyValue(VARS[k]).trim() || "currentColor"])) as Record<Token, string>;
     setColors((prev) => (TOKENS.every((k) => prev[k] === next[k]) ? prev : next));
   }, [theme]);
   return { ref, colors };
@@ -38,11 +45,11 @@ const SERIES_CLASS = ["bg-ui-primary", "bg-ui-accent", "bg-ui-good", "bg-ui-warn
 
 const tooltipProps = {
   contentStyle: {
-    background: "var(--color-ui-card)", border: "1px solid var(--color-ui-line-strong)", borderRadius: 10, fontSize: 12,
-    color: "var(--color-ui-ink)",
+    background: "var(--ui-surface-card)", border: "1px solid var(--ui-line-strong)", borderRadius: 10, fontSize: 12,
+    color: "var(--ui-ink)",
   },
-  labelStyle: { color: "var(--color-ui-ink-muted)", marginBottom: 4 },
-  itemStyle: { color: "var(--color-ui-ink)" },
+  labelStyle: { color: "var(--ui-ink-muted)", marginBottom: 4 },
+  itemStyle: { color: "var(--ui-ink)" },
 };
 
 /* ── Card ─────────────────────────────────────────────────────────────── */
@@ -101,10 +108,11 @@ export function TrendChartV2<T extends { date: string }>({ data, dataKey, label,
 }) {
   const { ref, colors: c } = useTokenColors();
   const total = data.reduce((s, d) => s + (Number(d[dataKey]) || 0), 0);
-  if (!total) return <EmptyChartV2 />;
   const id = `grad-v2-${dataKey}`;
   return (
-    <div ref={ref} role="img" aria-label={t("analytics.trendAria", { label, total: fmt(total) })} style={{ width: "100%", height }}>
+    <div ref={ref}>
+    {!total ? <EmptyChartV2 /> : (
+    <div role="img" aria-label={t("analytics.trendAria", { label, total: fmt(total) })} style={{ width: "100%", height }}>
       <ResponsiveContainer>
         <AreaChart data={data as Record<string, unknown>[]} margin={{ top: 6, right: 8, bottom: 0, left: -18 }}>
           <defs>
@@ -123,6 +131,8 @@ export function TrendChartV2<T extends { date: string }>({ data, dataKey, label,
         </AreaChart>
       </ResponsiveContainer>
     </div>
+    )}
+    </div>
   );
 }
 
@@ -132,9 +142,10 @@ export function BarsV2<T extends object>({ data, x, y, label, height = 200, unit
   refLine?: { x: string | number; label: string }; xFormatter?: (v: string) => string; tooltipTitle?: (row: T) => string;
 }) {
   const { ref, colors: c } = useTokenColors();
-  if (!data.some((d) => Number(d[y]) > 0)) return <EmptyChartV2 />;
   return (
-    <div ref={ref} role="img" aria-label={label} style={{ width: "100%", height }}>
+    <div ref={ref}>
+    {!data.some((d) => Number(d[y]) > 0) ? <EmptyChartV2 /> : (
+    <div role="img" aria-label={label} style={{ width: "100%", height }}>
       <ResponsiveContainer>
         <BarChart data={data as Record<string, unknown>[]} margin={{ top: 6, right: 8, bottom: 0, left: -18 }} barCategoryGap="18%">
           <CartesianGrid stroke={c.line} vertical={false} />
@@ -153,6 +164,8 @@ export function BarsV2<T extends object>({ data, x, y, label, height = 200, unit
         </BarChart>
       </ResponsiveContainer>
     </div>
+    )}
+    </div>
   );
 }
 
@@ -162,10 +175,10 @@ export function StackedDailyV2({ data, keys, labels, height = 200 }: {
 }) {
   const { ref, colors: c } = useTokenColors();
   const any = data.some((d) => keys.some((k) => Number(d[k]) > 0));
-  if (!any) return <EmptyChartV2>{t("analytics.noViolations")}</EmptyChartV2>;
   const color = (i: number) => c[SERIES_TOKENS[i % SERIES_TOKENS.length]];
   return (
     <div ref={ref}>
+      {!any ? <EmptyChartV2>{t("analytics.noViolations")}</EmptyChartV2> : <>
       <LegendV2 items={keys.map((k, i) => ({ label: labels[k] ?? k, index: i }))} />
       <div role="img" aria-label={t("analytics.violationsPerDay")} style={{ width: "100%", height }}>
         <ResponsiveContainer>
@@ -181,6 +194,7 @@ export function StackedDailyV2({ data, keys, labels, height = 200 }: {
           </BarChart>
         </ResponsiveContainer>
       </div>
+      </>}
     </div>
   );
 }
@@ -229,8 +243,8 @@ export function BarListV2({ rows, max = 100, unit = "%", empty }: {
 /* ── Weekday × hour heatmap (one sequential hue: the primary token) ───── */
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7]; // ISO: Monday = 1
 const STEPS = 7;
-const shade = (step: number) => (step === 0 ? "var(--color-ui-sunken)"
-  : `color-mix(in srgb, var(--color-ui-primary) ${Math.round(12 + (step / (STEPS - 1)) * 88)}%, var(--color-ui-sunken))`);
+const shade = (step: number) => (step === 0 ? "var(--ui-surface-sunken)"
+  : `color-mix(in srgb, var(--ui-brand-primary) ${Math.round(12 + (step / (STEPS - 1)) * 88)}%, var(--ui-surface-sunken))`);
 
 export function HeatmapV2({ cells }: { cells: { weekday: number; hour: number; count: number }[] }) {
   const grid = new Map(cells.map((c) => [`${c.weekday}-${c.hour}`, c.count]));

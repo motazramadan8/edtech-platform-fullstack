@@ -231,6 +231,8 @@ describe("feature, flag and area checks, per file", () => {
       '{ key: "integrity", icon: ShieldAlert, show: canAny("tracking.view_behaviorevent") }',
       'useGetCoursesQuery(undefined, { skip: !canAny("courses.view_course") })',
     ]) expect(shared).toContain(rule);
+    // the redesigned charts read the scoped redesign variables: the --color-ui-* aliases are empty inside .staff-v2
+    expect(stripComments(read("components/charts/ChartsV2.tsx"))).not.toMatch(/--color-ui-/);
     // the report links keep their area checks
     for (const [file, n] of [["pages/reports/v2/ReportTabsV2.tsx", 3]] as const) {
       expect(stripComments(read(file)).match(/canArea\(/g)).toHaveLength(n);

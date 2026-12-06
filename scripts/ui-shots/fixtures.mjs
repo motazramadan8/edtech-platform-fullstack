@@ -515,6 +515,8 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/settings\/(education-systems|english-levels)\/$/, []],
   ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 0, next: null, previous: null, page: 1, results: [] }],
   ['GET', /^\/api\/dashboard\/overview\/$/, staffOverview],
+  // the staff course list for the reports' course filter (getCourses: no query params; a paged list screen would need its own)
+  // the staff course list for the reports' course filter (getCourses, no params); a paged course-list screen needs its own
   ['GET', /^\/api\/dashboard\/courses\/$/, [staffCourse, { ...staffCourse, id: 4, title: 'Fixture course: vocabulary' }]],
   ['GET', /^\/api\/dashboard\/reports\/overview\/$/, reportOverview],
   ['GET', /^\/api\/dashboard\/reports\/at-risk\/$/, reportAtRisk],
