@@ -188,19 +188,14 @@ describe("the selected question's card over the video", () => {
 });
 
 describe("the shell around the v2 studio", () => {
-  it("every shell rule applies only while a v2 studio surface is on the page", () => {
-    const shell = css.slice(css.indexOf("*/", css.indexOf("The app shell around the redesigned studio")) + 2);
-    const selectors = [...shell.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter(Boolean);
+  // Plan PR 15: the v2 staff shell draws its own light / dark side nav (components/layout/v2), so the studio's
+  // stylesheet no longer reaches into the app shell (the fragile `.h-screen:has(> main .studio-v2…)` rules are gone).
+  it("the studio's stylesheet styles only the studio, never the app shell", () => {
+    expect(css).not.toMatch(/\.h-screen:has\(/);
+    expect(css).not.toMatch(/> aside/);
+    const selectors = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter(Boolean);
     expect(selectors.length).toBeGreaterThan(5);
-    for (const s of selectors) for (const part of s.split(",")) expect(part.trim()).toMatch(/^\.h-screen:has\(> main \.studio-v2(\[data-staff-theme="(light|dark)"\])?\)/);
-  });
-
-  it("light side nav in light mode only, platform font for the brand name, page colour behind the surface", () => {
-    expect(css).toMatch(/\.studio-v2\[data-staff-theme="light"\]\) > aside \{[^}]*background: var\(--sv2-side\) !important/);
-    expect(css).not.toMatch(/data-staff-theme="dark"\]\) > aside/);
-    expect(css).toMatch(/> aside > div:first-child[^{]*\{\s*font-family: "Alexandria"/);
-    expect(css).toMatch(/data-staff-theme="light"\]\) \{ background: var\(--sv2-page-light\) !important; \}/);
-    expect(css).toMatch(/data-staff-theme="dark"\]\) \{ background: var\(--sv2-page-dark\) !important; \}/);
+    for (const s of selectors) for (const part of s.split(",")) expect(part.trim()).toMatch(/^\.studio-v2/);
   });
 
   it("the surface carries the class and theme the shell rules look for", () => {
