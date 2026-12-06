@@ -56,8 +56,10 @@ INSTALLED_APPS = [
     'payments',
     'tracking',
     'dashboard_api',
-    'media_access',
+    # No models: never last here (accounts/apps.py applies roles on the LAST app's post_migrate, which an app
+    # without models never sends).
     'observability',
+    'media_access',
 ]
 
 MIDDLEWARE = [
