@@ -11,6 +11,8 @@ import { uiLocale } from '@/lib/format'
 import type { FamilyAttempt } from '@/types/api'
 import { FeatureGate } from '@/components/FeatureGate'
 import { InteractiveResultsSection } from '@/components/interactive/InteractiveResultsSection'
+import { useUiVersion } from '@/lib/uiVersion'
+import { ResultsPageV2 } from './v2/ResultsPageV2'
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
@@ -73,7 +75,7 @@ function AttemptRow({ a }: { a: FamilyAttempt }) {
   )
 }
 
-export default function ResultsPage() {
+function ResultsPageV1() {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
   const { data, isLoading, isError } = useGetMyResultsQuery({ page })
@@ -139,4 +141,9 @@ export default function ResultsPage() {
       </div>
     </DashboardLayout>
   )
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function ResultsPage() {
+  return useUiVersion() === 'v2' ? <ResultsPageV2 /> : <ResultsPageV1 />
 }
