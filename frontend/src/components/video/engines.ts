@@ -42,14 +42,40 @@ export interface Engine {
   setRate(r: number): void
   setLevel(index: number): void
   destroy(): void
+  /**
+   * <video> engine only: play renewed signed URLs in the same element, keeping position, play state, speed and a
+   * chosen quality. False when the source cannot be played here (nothing changed).
+   */
+  swapSource?(src: { hls?: string | null; url?: string | null }): boolean
 }
 
 type Emit = (patch: Partial<EngineState>) => void
 
+/**
+ * Signed-URL renewal hooks (components/video/sourceRenewal.ts). Without them the engine behaves exactly as before.
+ * `onExpired`: a media request failed (a fatal hls.js network error, or an error of the <video> element); resolve
+ * true when a fresh source was swapped in, so the error is not shown. `onRecovered`: the swapped source plays.
+ */
+export interface Html5Renewal { onExpired(): Promise<boolean>; onRecovered(): void }
+
+const EXPIRED_STATUS = new Set([401, 403, 404, 410])
+// events a source swap produces on its own (new MediaSource, seek back to the position): not reported to the player
+const SWAP_SILENT = new Set(['play', 'pause', 'ended', 'loadedmetadata', 'durationchange', 'timeupdate', 'progress', 'ratechange'])
+
 // ── <video>: encrypted HLS (hls.js / native) or a plain MP4 ─────────────────
-export function html5Engine(video: HTMLVideoElement, src: { hls?: string | null; url?: string | null }, emit: Emit): Engine {
+export function html5Engine(
+  video: HTMLVideoElement, src: { hls?: string | null; url?: string | null }, emit: Emit, renewal?: Html5Renewal,
+): Engine {
   let hls: Hls | null = null
-  const on = (ev: string, fn: () => void) => video.addEventListener(ev, fn)
+  // a source swap in progress: where to come back to
+  let swap: { at: number; play: boolean; rate: number; level: number; timer: ReturnType<typeof setTimeout> } | null = null
+  // the safety timer gave the events back before a slow source reached the position (see finishSwap)
+  let late: number | null = null
+  const on = (ev: string, fn: () => void) => video.addEventListener(ev, () => {
+    if (swap && SWAP_SILENT.has(ev)) return
+    if (ev === 'timeupdate' && late !== null && video.currentTime < 1) return // a slow source, not yet back in place
+    fn()
+  })
 
   on('play', () => emit({ playing: true }))
   on('pause', () => emit({ playing: false }))
@@ -63,29 +89,102 @@ export function html5Engine(video: HTMLVideoElement, src: { hls?: string | null;
   })
   on('volumechange', () => emit({ volume: video.volume, muted: video.muted }))
   on('ratechange', () => emit({ rate: video.playbackRate }))
-  on('error', () => emit({ error: 'playback' }))
+  on('error', () => {
+    if (!renewal) { emit({ error: 'playback' }); return }
+    expired()
+  })
+  function expired() {
+    if (swap) { clearTimeout(swap.timer); swap = null } // the swapped source failed too
+    void renewal!.onExpired().then((renewed) => { if (!renewed) emit({ error: 'playback' }) })
+  }
 
-  if (src.hls && Hls.isSupported()) {
-    hls = new Hls({ enableWorker: true, capLevelToPlayerSize: false, startLevel: -1 })
-    hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+  // swap bookkeeping (only ever active after swapSource)
+  // `late`: the safety timer gave the events back before the new source reached the position (slow network); the
+  // position is still restored when it arrives, and reported only then.
+  const finishSwap = (settled = true) => {
+    if (!swap) return
+    const s = swap
+    clearTimeout(s.timer)
+    swap = null
+    late = settled ? null : s.at
+    if (hls && settled) hls.config.startPosition = -1 // back to the default, for any later reload / media recovery
+    video.playbackRate = s.rate
+    if (s.play && video.paused) void video.play().catch(() => emit({ playing: false }))
+    emit({
+      ...(settled ? { current: video.currentTime } : {}), duration: video.duration || 0, rate: video.playbackRate,
+      playing: !video.paused, error: null, ...(video.readyState >= 1 ? { ready: true } : {}),
+    })
+  }
+  const target = () => (swap ? swap.at : late)
+  video.addEventListener('seeking', () => {
+    // the student seeks elsewhere before a slow source came back: forget the old position
+    if (late !== null && Math.abs(video.currentTime - late) >= 2) {
+      late = null
+      if (hls) hls.config.startPosition = -1
+    }
+  })
+  video.addEventListener('loadedmetadata', () => {
+    // native HLS / MP4: come back to the position (hls.js seeks there itself, from config.startPosition)
+    const at = target()
+    if (at !== null && !hls && Math.abs(video.currentTime - at) > 0.5) video.currentTime = at
+    settle()
+  })
+  // back at the position: with a frame to play when it was playing, with the metadata when it was paused
+  function settle() {
+    if (late !== null && Math.abs(video.currentTime - late) < 2) {
+      late = null
+      if (hls) hls.config.startPosition = -1
+    }
+    if (swap && Math.abs(video.currentTime - swap.at) < 2 && video.readyState >= (swap.play ? 2 : 1)) finishSwap()
+  }
+  video.addEventListener('seeked', settle)
+  video.addEventListener('canplay', settle)
+  video.addEventListener('timeupdate', settle)
+  video.addEventListener('playing', () => { if (!swap) renewal?.onRecovered() })
+
+  const nativeHls = () => video.canPlayType('application/vnd.apple.mpegurl')
+  function startHls(url: string) {
+    const instance = new Hls({ enableWorker: true, capLevelToPlayerSize: false, startLevel: -1 })
+    hls = instance
+    instance.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+      if (swap && swap.level >= 0) instance.currentLevel = swap.level // keep a chosen quality across a swap
       emit({
         levels: data.levels.map((l, i) => ({ index: i, height: l.height })).sort((a, b) => b.height - a.height),
-        level: -1,
+        level: swap ? swap.level : -1,
       })
     })
-    hls.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
-      emit({ autoHeight: hls?.levels[data.level]?.height ?? null })
+    instance.on(Hls.Events.LEVEL_SWITCHED, (_e, data) => {
+      emit({ autoHeight: instance.levels[data.level]?.height ?? null })
     })
     let mediaRecoveries = 0
-    hls.on(Hls.Events.ERROR, (_e, data) => {
+    instance.on(Hls.Events.ERROR, (_e, data) => {
       if (!data.fatal) return
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls?.startLoad()
-      else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries++ < 2) hls?.recoverMediaError()
+      if (renewal && data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+        // maybe the signed grant expired (hls.js does not always pass the HTTP status on, e.g. after it gave up on
+        // every level): renew once. If that fails: the usual error for a refused request, else retry as before.
+        const refused = EXPIRED_STATUS.has(data.response?.code ?? 0)
+        const resume = swap?.play ?? false // a swap that failed: keep its play intent for the retry below
+        if (swap) { clearTimeout(swap.timer); swap = null }
+        void renewal.onExpired().then((renewed) => {
+          if (renewed) return
+          if (refused) { emit({ error: 'playback' }); return }
+          instance.startLoad()
+          if (resume && video.paused) void video.play().catch(() => emit({ playing: false }))
+        })
+        return
+      }
+      if (data.type === Hls.ErrorTypes.NETWORK_ERROR) instance.startLoad()
+      else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries++ < 2) instance.recoverMediaError()
       else emit({ error: 'playback' })
     })
-    hls.loadSource(src.hls)
-    hls.attachMedia(video)
-  } else if (src.hls && video.canPlayType('application/vnd.apple.mpegurl')) {
+    if (swap) instance.config.startPosition = swap.at
+    instance.loadSource(url)
+    instance.attachMedia(video)
+  }
+
+  if (src.hls && Hls.isSupported()) {
+    startHls(src.hls)
+  } else if (src.hls && nativeHls()) {
     video.src = src.hls // Safari / iOS: native HLS, quality chosen automatically by the OS
   } else if (src.url) {
     video.src = src.url
@@ -101,7 +200,33 @@ export function html5Engine(video: HTMLVideoElement, src: { hls?: string | null;
     setMuted: (m) => { video.muted = m },
     setRate: (r) => { video.playbackRate = r },
     setLevel: (i) => { if (hls) { hls.currentLevel = i; emit({ level: i }) } },
-    destroy: () => { hls?.destroy(); video.removeAttribute('src'); video.load() },
+    destroy: () => { if (swap) clearTimeout(swap.timer); swap = null; hls?.destroy(); video.removeAttribute('src'); video.load() },
+    swapSource: (next) => {
+      const at = swap ? swap.at : late ?? video.currentTime
+      const play = swap ? swap.play : !video.paused && !video.ended
+      const rate = swap ? swap.rate : video.playbackRate
+      const level = swap ? swap.level : (hls && !hls.autoLevelEnabled ? hls.currentLevel : -1)
+      if (swap) clearTimeout(swap.timer)
+      // never stay silent: give the player its events back even if the new source never settles
+      swap = { at, play, rate, level, timer: setTimeout(() => finishSwap(false), 15000) }
+      if (next.hls && hls) {
+        hls.config.startPosition = at
+        hls.loadSource(next.hls)
+      } else if (next.hls && Hls.isSupported()) {
+        video.removeAttribute('src') // was the MP4 while the stream was being prepared
+        startHls(next.hls)
+      } else if (next.hls && nativeHls()) {
+        video.src = next.hls
+      } else if (next.url) {
+        if (hls) { hls.destroy(); hls = null } // the stream was replaced and is being prepared again
+        video.src = next.url
+      } else {
+        clearTimeout(swap.timer)
+        swap = null
+        return false
+      }
+      return true
+    },
   }
 }
 
