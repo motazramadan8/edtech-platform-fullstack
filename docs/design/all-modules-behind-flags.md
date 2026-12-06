@@ -387,6 +387,19 @@ Principle: **platform keys stay small and independent; packages live in the pane
 
 No open questions remain for this design.
 
+### 8.1 Cross-module reads (owner, 2026-12-06)
+
+The report-only run of the gate plumbing (#66) found five routes that read another module's data without
+declaring it. Decisions, each applied in the gating PR for that key (and tested there, with the key OFF):
+
+| # | Read | Decision |
+|---|---|---|
+| 1 | Lecture checkpoints, studio checkpoints and interactive results read the question bank (`courses_question`, `exams`) | **The question bank is shared core.** Interactive questions keep working with `exams` OFF; only the exam screens and routes are gated by `exams`. (`report-course-lectures` reading assessments stays under `exams`/`reports`.) |
+| 2 | `protection-status` reads tracking events (`student_tracking`) | **Content protection and its own events are core.** They keep working with `student_tracking` OFF; only behaviour tracking is gated |
+| 3 | The course tree reads the cart (`online_sales`) | With `online_sales` OFF the **course stays visible**; purchase and cart elements are hidden (no cart read) |
+| 4 | Staff overview reads orders (`online_sales`) | With `online_sales` OFF the **order figures are hidden** (no order read) |
+| 5 | Staff student profile reads parent links (`parent_portal`) | With `parent_portal` OFF the **parent section is hidden** (no parent-link read) |
+
 ## 9. Follow-ups
 
 These are from the review of PR 1 (#49): items 1–4 are its notes 1–4, and item 5 is its note 6. They were
