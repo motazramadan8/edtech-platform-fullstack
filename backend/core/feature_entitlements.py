@@ -18,6 +18,14 @@ database error while checking that version: every feature is OFF. Each change of
 Reload without a redeploy: the verdict is cached per process for CACHE_SECONDS; after that the file is stat()ed
 and reread only when its inode, size, mtime or ctime changed. Expiry is checked on every call. The highest
 accepted version lives in the database (FeatureFileState), so every gunicorn worker and every restart shares it.
+
+Effective features: a key whose requirement (core/features.py `requires`) is not ON is OFF too, logged once
+(core.features.effective_keys). `--all` always names every requirement, so for it nothing changes.
+
+Grace (docs/design/all-modules-behind-flags.md §5.3): a file this server accepted while it was valid, and that is
+now only past its `expires_at`, keeps its whole verdict for GRACE_DAYS more days, with a CRITICAL log line once an
+hour per process. After that every feature is OFF. An expired file this server never accepted gets no grace, and
+the grace never applies to a file that is invalid for any other reason.
 """
 import logging
 import os
@@ -35,11 +43,16 @@ from rest_framework.exceptions import NotFound
 from rest_framework.permissions import BasePermission
 
 from core import feature_file
-from core.features import CATALOG
+from core.features import CATALOG, effective_keys
 
 logger = logging.getLogger('features')
 
 CACHE_SECONDS = 2.0
+DAY = 86400
+GRACE_DAYS = 7
+GRACE_SECONDS = GRACE_DAYS * DAY
+GRACE_ALERT_SECONDS = 3600   # the grace CRITICAL line: at most once an hour per process
+WARN_DAYS, CRITICAL_DAYS = 10, 3   # alert thresholds before expiry (file_state() and features_status)
 _NOTHING: frozenset[str] = frozenset()
 
 
@@ -54,17 +67,20 @@ def _mono() -> float:    # monotonic clock: the in-process cache (patched in tes
 @dataclass
 class _Verdict:
     identity: tuple            # (path, public key, client slug, stat key): any change → re-evaluate
-    enabled: frozenset[str]
+    enabled: frozenset[str]    # effective keys (requirements applied)
     expires_at: float | None   # Unix seconds; None when nothing is enabled
     version: int | None
     checked_at: float          # time.monotonic() of the last stat()
     retry: bool                # a transient failure (database): evaluate again after CACHE_SECONDS
+    state: str = 'invalid'     # 'valid' (accepted), 'none' (no file configured or present) or 'invalid'
 
 
 _lock = threading.Lock()
 _verdict: _Verdict | None = None
 _last_logged: str | None = None
 _unknown_logged: set[str] = set()
+_unmet_logged: set[str] = set()
+_grace_alerted_at: float | None = None
 
 
 def _log(level: int, message: str) -> None:
@@ -140,6 +156,16 @@ def _accept_version_separate_connection(client: str, version: int) -> bool:
     return version >= highest
 
 
+def _highest_version(client: str) -> int | None:
+    """The highest accepted version, read-only (None: none recorded yet)."""
+    from core.models import FeatureFileState
+    return FeatureFileState.objects.filter(client=client).values_list('version', flat=True).first()
+
+
+def _when(ts: float) -> str:
+    return time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(ts))
+
+
 def _evaluate(identity: tuple, path: str, key_text: str, client: str, now_mono: float) -> _Verdict:
     """The verdict for this file identity. Any unexpected error is a stored all-OFF verdict too, so a file that
     breaks the parser is not re-read (and not re-logged) on every call; a new file is evaluated afresh."""
@@ -152,19 +178,19 @@ def _evaluate(identity: tuple, path: str, key_text: str, client: str, now_mono: 
 
 
 def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, now_mono: float) -> _Verdict:
-    def off(level: int, message: str, retry: bool = False) -> _Verdict:
+    def off(level: int, message: str, retry: bool = False, state: str = 'invalid') -> _Verdict:
         _log(level, f'features: all OFF ({message})')
-        return _Verdict(identity, _NOTHING, None, None, now_mono, retry)
+        return _Verdict(identity, _NOTHING, None, None, now_mono, retry, state)
 
     if not path:
-        return off(logging.INFO, 'no flags file configured: FEATURES_FILE_PATH is empty')
+        return off(logging.INFO, 'no flags file configured: FEATURES_FILE_PATH is empty', state='none')
     # The file first: no file is the normal state of a server without signed features (the production compose
     # always sets the path), and is not an error even when no public key is configured either.
     try:
         with open(path, 'rb') as fh:
             raw = fh.read(feature_file.MAX_FILE_BYTES + 1)
     except FileNotFoundError:
-        return off(logging.INFO, f'flags file {path} is missing: this server has no signed features')
+        return off(logging.INFO, f'flags file {path} is missing: this server has no signed features', state='none')
     except OSError as exc:
         return off(logging.ERROR, f'flags file {path} is unreadable: {exc.strerror or exc.__class__.__name__}')
     if not key_text:
@@ -173,26 +199,58 @@ def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, no
         public_key = feature_file.load_public_key(key_text)
     except feature_file.FeatureFileError as exc:
         return off(logging.ERROR, f'FEATURES_PUBLIC_KEY is invalid: {exc.reason}')
+    now = _now()
     try:
-        payload = feature_file.verify(raw, public_key, client=client, now=_now())
+        payload = feature_file.verify(raw, public_key, client=client, now=now, grace=GRACE_SECONDS)
     except feature_file.FeatureFileError as exc:
         return off(logging.ERROR, f'flags file {path} rejected: {exc}')
-    try:
-        accepted = _accept_version(client, payload.version)
-    except DatabaseError as exc:
-        return off(logging.ERROR, f'cannot check the flags file version: {exc.__class__.__name__}', retry=True)
-    if not accepted:
-        return off(logging.ERROR, f'flags file {path} rejected: rollback: version {payload.version} is older '
-                                  'than the highest version already accepted')
+    rollback = (f'flags file {path} rejected: rollback: version {payload.version} is older than the highest '
+                'version already accepted')
+    if now >= payload.expires_at:
+        # Past expiry, inside the grace window: kept only if this server already accepted exactly this version.
+        # Read-only: an expired file is never newly accepted and never raises the recorded version.
+        try:
+            highest = _highest_version(client)
+        except DatabaseError as exc:
+            return off(logging.ERROR, f'cannot check the flags file version: {exc.__class__.__name__}', retry=True)
+        if highest is not None and payload.version < highest:
+            return off(logging.ERROR, rollback)
+        if highest != payload.version:
+            return off(logging.ERROR, f'flags file {path} rejected: expired: expired at {payload.expires_at}; the '
+                                      'grace period applies only to a file this server accepted before it expired')
+    else:
+        try:
+            accepted = _accept_version(client, payload.version)
+        except DatabaseError as exc:
+            return off(logging.ERROR, f'cannot check the flags file version: {exc.__class__.__name__}', retry=True)
+        if not accepted:
+            return off(logging.ERROR, rollback)
 
     for key in payload.enabled:
         if key not in CATALOG and key not in _unknown_logged:
             _unknown_logged.add(key)
             logger.warning('features: ignoring unknown key %r in the flags file (not in core/features.py)', key)
-    enabled = frozenset(k for k in payload.enabled if k in CATALOG)
+    named = frozenset(k for k in payload.enabled if k in CATALOG)
+    enabled = effective_keys(named)
+    for key in sorted(named - enabled):
+        if key not in _unmet_logged:
+            _unmet_logged.add(key)
+            missing = ', '.join(r for r in CATALOG[key].requires if r not in enabled)
+            logger.warning('features: %s is enabled by the flags file but OFF: it requires %s, which is not ON',
+                           key, missing)
     _log(logging.INFO, f'features: flags file version {payload.version} accepted, enabled: '
                        f'{", ".join(sorted(enabled)) or "(none)"}; expires at {payload.expires_at}')
-    return _Verdict(identity, enabled, float(payload.expires_at), payload.version, now_mono, False)
+    return _Verdict(identity, enabled, float(payload.expires_at), payload.version, now_mono, False, 'valid')
+
+
+def _grace_alert(v: _Verdict, now: float) -> None:
+    """The CRITICAL line of the grace period, at most once per GRACE_ALERT_SECONDS per process."""
+    global _grace_alerted_at
+    if _grace_alerted_at is not None and 0 <= now - _grace_alerted_at < GRACE_ALERT_SECONDS:
+        return
+    _grace_alerted_at = now
+    logger.critical('features: GRACE: flags file version %s expired at %s; every feature turns OFF at %s unless a '
+                    'new signed file is installed', v.version, _when(v.expires_at), _when(v.expires_at + GRACE_SECONDS))
 
 
 def enabled_features() -> frozenset[str]:
@@ -212,9 +270,13 @@ def enabled_features() -> frozenset[str]:
                 else:
                     v.checked_at = now_mono
                 _verdict = v
-            if v.expires_at is not None and _now() >= v.expires_at:
-                _log(logging.ERROR, f'features: all OFF (flags file version {v.version} expired at {int(v.expires_at)})')
-                return _NOTHING
+            now = _now()
+            if v.expires_at is not None and now >= v.expires_at:
+                if now >= v.expires_at + GRACE_SECONDS:
+                    _log(logging.ERROR, f'features: all OFF (flags file version {v.version} expired at '
+                                        f'{int(v.expires_at)} and its {GRACE_DAYS}-day grace period is over)')
+                    return _NOTHING
+                _grace_alert(v, now)
             return v.enabled
     except Exception:   # noqa: BLE001 — fail closed, never break a request because of this check
         logger.exception('features: all OFF (unexpected error while checking the flags file)')
@@ -225,13 +287,42 @@ def is_feature_enabled(key: str) -> bool:
     return _known(key) in enabled_features()
 
 
+def file_state() -> dict:
+    """The flags file's state for the staff banner (GET /api/dashboard/features-state/). Never the file, its
+    version, its client or a key. `state` is one of:
+        valid     accepted, expires in WARN_DAYS days or more          days_left: whole days until it expires
+        warning   accepted, expires in fewer than WARN_DAYS days       days_left: whole days until it expires
+        critical  accepted, expires in fewer than CRITICAL_DAYS days   days_left: whole days until it expires
+        grace     expired, in its grace period (features still ON)     days_left: whole days until all is OFF
+        expired   expired and its grace period is over (all OFF)       days_left: None
+        invalid   the file or its configuration is rejected (all OFF)  days_left: None
+        none      no flags file on this server (all OFF)               days_left: None
+    """
+    enabled_features()   # refresh the verdict first (never raises)
+    with _lock:
+        v = _verdict
+    if v is None:
+        return {'state': 'invalid', 'days_left': None}
+    if v.state != 'valid' or v.expires_at is None:
+        return {'state': v.state, 'days_left': None}
+    left = v.expires_at - _now()
+    if left <= 0:
+        if left + GRACE_SECONDS <= 0:
+            return {'state': 'expired', 'days_left': None}
+        return {'state': 'grace', 'days_left': int((left + GRACE_SECONDS) // DAY)}
+    state = 'critical' if left < CRITICAL_DAYS * DAY else 'warning' if left < WARN_DAYS * DAY else 'valid'
+    return {'state': state, 'days_left': int(left // DAY)}
+
+
 def reset_cache() -> None:
     """Forget the cached verdict and the log de-duplication (tests, and settings changes)."""
-    global _verdict, _last_logged
+    global _verdict, _last_logged, _grace_alerted_at
     with _lock:
         _verdict = None
         _last_logged = None
+        _grace_alerted_at = None
         _unknown_logged.clear()
+        _unmet_logged.clear()
 
 
 def _on_setting_changed(setting, **kwargs):
