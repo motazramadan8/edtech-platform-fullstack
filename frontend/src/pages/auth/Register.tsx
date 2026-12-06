@@ -18,8 +18,10 @@ import { LanguageToggle } from '@/components/LanguageToggle'
 import { useRegisterForm } from '@/hooks/useRegisterForm'
 import { RegisterErrorsContext } from '@/lib/registerErrorsContext'
 import { useTranslation } from 'react-i18next'
+import { usePublicUiV2 } from '@/lib/publicUiVersion'
+import { RegisterV2 } from './v2/RegisterV2'
 
-export default function SignUpPage() {
+function SignUpV1() {
   const { t } = useTranslation()
   const {
     step,
@@ -181,4 +183,9 @@ export default function SignUpPage() {
       </div>
     </div>
   )
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function SignUpPage() {
+  return usePublicUiV2() ? <RegisterV2 /> : <SignUpV1 />
 }

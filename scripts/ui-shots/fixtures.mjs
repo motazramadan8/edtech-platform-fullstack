@@ -119,11 +119,24 @@ export const MEDIA = {
   '/fixture-media/silence.wav': ['audio/wav', silenceWav],
 }
 
+const choiceItem = (id, extra = {}) => ({ id, name_ar: `Fixture option ${id}`, name_en: `Fixture option ${id}`, is_active: true, order: id, ...extra })
+/** Register form dropdowns (made up). */
+const registrationChoices = {
+  nationalities: [choiceItem(1, { is_local: true }), choiceItem(2)],
+  governorates: [choiceItem(1), choiceItem(2)],
+  education_systems: [choiceItem(1), choiceItem(2)],
+  contact_time_slots: [1, 2].map((id) => ({ id, label_ar: `Fixture slot ${id}`, label_en: `Fixture slot ${id}`, is_active: true, order: id })),
+  english_levels: [choiceItem(1), choiceItem(2)],
+  student_types: [{ key: 'school', value: 'school' }, { key: 'ig', value: 'ig' }, { key: 'adult', value: 'adult' }],
+  weekdays: [{ key: 'sat', value: 'sat' }, { key: 'sun', value: 'sun' }],
+}
+
 const clientConfig = {
   slug: 'fixture', brand_name: 'Fixture Brand', legal_name: 'Fixture Brand', currency: 'EGP', phone_country: 'EG', flags: FLAGS,
 }
 
 export const STUDENT = [
+  ['GET', /^\/api\/settings\/registration-choices\/$/, registrationChoices],
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, me],
   ['GET', /^\/api\/client-config\/$/, clientConfig],
@@ -457,6 +470,33 @@ export const SCREENS = {
         ready: '[data-ui="v2"] main [aria-current="step"]',
       },
     },
+    // screens outside the signed-in shell (signedOut: no session in localStorage, as for a visitor)
+    login: { path: '/login', ready: '[data-screen="login-v2"] form', signedOut: true },
+    // the parent tab chosen: the parent note shows (the tabs exist only with parent_dashboard on)
+    'login-parent': {
+      path: '/login', ready: '[data-screen="login-v2"] form', signedOut: true,
+      click: '[data-screen="login-v2"] [aria-pressed="false"]',
+    },
+    register: { path: '/register', ready: '[data-screen="register-v2"] [data-track]', signedOut: true },
+    // the school track chosen: step 2 of 5, the current form step inside the new frame
+    'register-form': {
+      path: '/register', ready: '[data-screen="register-v2"] [data-track]', signedOut: true,
+      before: {
+        script: `() => document.querySelector('[data-screen="register-v2"] [data-track="general"]')?.click()`,
+        ready: '[data-screen="register-v2"] [data-steps] [aria-current="step"]',
+      },
+    },
+    // every registration track closed on the server: the notice instead of the choices
+    'register-closed': {
+      path: '/register', ready: '[data-screen="register-v2"] [role="status"]', signedOut: true,
+      fixtures: [['GET', /^\/api\/client-config\/$/, { ...clientConfig, flags: {
+        ...FLAGS, registration_track_school: false, registration_track_ig: false, registration_track_adult: false,
+      } }]],
+    },
+    pending: { path: '/pending-approval', ready: '[data-screen="pending-v2"] h1' },
+    terms: { path: '/terms', ready: '[data-screen="legal-v2"] h2', signedOut: true },
+    'return-policy': { path: '/return-policy', ready: '[data-screen="legal-v2"] h2', signedOut: true },
+    'not-found': { path: '/fixture-missing-page', ready: '[data-screen="not-found-v2"] h1' },
   },
   dashboard: {
     studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]' },

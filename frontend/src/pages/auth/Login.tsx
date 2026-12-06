@@ -14,8 +14,10 @@ import { useLoginForm } from '@/hooks/useLoginForm'
 import { useTranslation } from 'react-i18next'
 import { formatCountdown } from '@/lib/loginLock'
 import { useFlag } from '@/lib/flags'
+import { usePublicUiV2 } from '@/lib/publicUiVersion'
+import { LoginV2 } from './v2/LoginV2'
 
-export default function LoginPage() {
+function LoginV1() {
   const {
     userType, setUserType,
     phone, setPhone,
@@ -131,4 +133,9 @@ export default function LoginPage() {
       </motion.div>
     </div>
   )
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function LoginPage() {
+  return usePublicUiV2() ? <LoginV2 /> : <LoginV1 />
 }
