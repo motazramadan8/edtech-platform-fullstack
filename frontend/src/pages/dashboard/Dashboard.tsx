@@ -8,6 +8,8 @@ import { useGetMyOverviewQuery } from '@/services/resultsApi'
 import { ReviewStatusBadge } from '@/components/results/ResultsShared'
 import { gradeTone } from '@/lib/grades'
 import type { FamilyAttempt } from '@/types/api'
+import { useUiVersion } from '@/lib/uiVersion'
+import { DashboardV2 } from './v2/DashboardV2'
 
 // ── Stat card ──────────────────────────────────────────────────────────────────
 function StatCard({
@@ -161,7 +163,7 @@ function LatestResults({ results, pending }: { results: FamilyAttempt[]; pending
 }
 
 // ── Dashboard page ─────────────────────────────────────────────────────────────
-export default function Dashboard() {
+function DashboardV1() {
   const { t } = useTranslation()
   const { data, isLoading, isError } = useGetCoursesQuery()
   const courseCount = data?.results.length ?? 0
@@ -233,4 +235,9 @@ export default function Dashboard() {
       )}
     </DashboardLayout>
   )
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function Dashboard() {
+  return useUiVersion() === 'v2' ? <DashboardV2 /> : <DashboardV1 />
 }
