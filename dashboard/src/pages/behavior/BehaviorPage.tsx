@@ -1,25 +1,14 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Activity, AlertTriangle, Clock, Search } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
-import { useGetBehaviorEventsQuery, useGetBehaviorSessionsQuery } from "@/services/reportsApi";
 import { formatDuration } from "@/lib/utils";
 import { formatDate } from "@/lib/academic";
 import { Pager } from "@/components/lib/Pagination";
-import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
-import type { BehaviorEvent } from "@/types";
+import { useStaffUiVersion } from "@/lib/uiVersion";
 import { t } from "@/i18n";
-
-/** Every event type the platform records (backend tracking.models.BehaviorEvent.EVENT_TYPES). */
-const ALL_TYPES = [
-  "page_view", "video_play", "video_pause", "video_seek", "video_complete", "quiz_start", "quiz_submit",
-  "exam_start", "exam_submit", "session_start", "session_end", "idle_start", "idle_end", "tab_blur", "tab_focus",
-  "download_tool_detected", "adblock_detected", "screenshot_attempt", "devtools_open", "right_click", "copy_text",
-  "scroll", "click",
-];
-const GROUPS = ["", "video", "learning", "violations", "focus"] as const;
-const VIOLATIONS = new Set(["devtools_open", "right_click", "copy_text", "download_tool_detected", "adblock_detected", "screenshot_attempt"]);
+import { ALL_TYPES, GROUPS, VIOLATIONS, describe, label, useBehavior } from "./useBehavior";
+import { BehaviorV2 } from "./v2/BehaviorV2";
 
 function eventColor(type: string): string {
   if (VIOLATIONS.has(type)) return "#EF4444";
@@ -27,25 +16,6 @@ function eventColor(type: string): string {
   if (type.startsWith("video")) return "#10B981";
   if (type.includes("quiz") || type.includes("exam")) return "#3A8FE0";
   return "#8FA8CC";
-}
-
-const label = (type: string) => t(`behavior.ev_${type}`, { defaultValue: type });
-const mmss = (s: unknown) => (typeof s === "number" ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}` : "");
-
-/** Human summary of the metadata the moderator actually needs. */
-function describe(ev: BehaviorEvent): string {
-  const m = ev.metadata as Record<string, unknown>;
-  const parts: string[] = [];
-  if (m.lecture_id) parts.push(t("behavior.lectureN", { id: m.lecture_id }));
-  if (ev.event_type.startsWith("video_")) {
-    if (typeof m.position === "number") parts.push(t("behavior.atPosition", { pos: mmss(m.position) }));
-    if (typeof m.duration === "number" && m.duration > 0) parts.push(t("behavior.watchedFor", { dur: formatDuration(m.duration) }));
-    if (ev.event_type === "video_seek") parts.push(`${mmss(m.from)} → ${mmss(m.to)}`);
-  }
-  if (ev.event_type === "download_tool_detected" && m.user_agent) parts.push(String(m.user_agent).slice(0, 80));
-  if (ev.event_type === "copy_text" && m.selected) parts.push(`“${String(m.selected).slice(0, 60)}”`);
-  if (ev.event_type === "idle_end" && typeof m.idle_duration === "number") parts.push(formatDuration(m.idle_duration));
-  return parts.join(" · ");
 }
 
 function Who({ id, name, phone }: { id: number; name?: string | null; phone?: string | null }) {
@@ -61,21 +31,24 @@ function Who({ id, name, phone }: { id: number; name?: string | null; phone?: st
   );
 }
 
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned screen for 'v2', the current one
+ * otherwise. Until the server config answers, a loading line (AppLayout already waits for it, so this is a guard).
+ */
 export function BehaviorPage() {
-  const [view, setView] = useState<"sessions" | "events">("events");
-  const [eventType, setEventType] = useState("");
-  const [group, setGroup] = useState<(typeof GROUPS)[number]>("");
-  const [search, setSearch] = useState("");
-  const [showNoise, setShowNoise] = useState(false);
-  const term = search.trim() || undefined;
-  const [sessPage, setSessPage] = usePage(term ?? "");
-  const [evPage, setEvPage] = usePage(`${eventType}|${group}|${term}|${showNoise}`);
+  const version = useStaffUiVersion();
+  if (version === "loading") {
+    return <div aria-busy="true" style={{ textAlign: "center", padding: 40, color: "var(--text-500)", fontSize: 13 }}>{t("analytics.loading")}</div>;
+  }
+  if (version === "v2") return <BehaviorV2 />;
+  return <BehaviorV1 />;
+}
 
-  const { data: sessions } = useGetBehaviorSessionsQuery({ page: sessPage, search: term }, { skip: view !== "sessions" });
-  const { data: events } = useGetBehaviorEventsQuery({
-    page: evPage, event_type: eventType || undefined, group: group || undefined, search: term,
-    hide_noise: showNoise || eventType ? undefined : 1,
-  }, { skip: view !== "events" });
+function BehaviorV1() {
+  const {
+    view, setView, eventType, setEventType, group, setGroup, search, setSearch, showNoise, setShowNoise,
+    sessPage, setSessPage, evPage, setEvPage, sessions, events,
+  } = useBehavior();
 
   return (
     <div>

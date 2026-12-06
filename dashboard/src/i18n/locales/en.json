@@ -1581,5 +1581,9 @@
     "pickOne": "Choose an order to see its details and proof.",
     "moreItems": "+{{count}} more",
     "table": "Orders"
+  },
+  "behaviorV2": {
+    "page": "Page and details",
+    "time": "Time"
   }
 }
