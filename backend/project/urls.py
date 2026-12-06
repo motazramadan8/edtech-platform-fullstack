@@ -4,6 +4,7 @@ from django.urls import path, include, re_path
 
 from core import views as core_views
 from interactive import urls as interactive_urls
+from observability import views as observability_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -25,6 +26,8 @@ urlpatterns = [
     path('api/features/', core_views.features, name='features'),
     path('api/interactive/', include(interactive_urls.me_urlpatterns)),
     path('api/health/', core_views.health, name='health'),
+    # Internal only (observability/views.py): never proxied by the host Nginx; 404 without the shared secret.
+    path('internal/stats/', observability_views.internal_stats, name='internal-stats'),
 ]
 
 if settings.DEBUG and settings.MEDIA_BACKEND == 'local':
