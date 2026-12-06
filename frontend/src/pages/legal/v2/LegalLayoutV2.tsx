@@ -24,7 +24,7 @@ export function LegalLayoutV2({ title, updatedAt, children }: { title: string; u
         <Card className="p-6 shadow-[var(--ui-shadow)] sm:p-10">
           <h1 className="m-0 font-ui-display text-3xl font-bold leading-snug text-ui-ink sm:text-4xl">{title}</h1>
           <p className="mb-8 mt-2 text-sm text-ui-ink-muted">{t('legal.lastUpdated', { date: updatedAt })}</p>
-          <div className="space-y-8 text-sm leading-relaxed sm:text-base [--lp-text-body:var(--ui-ink-soft)] [--lp-text-h:var(--ui-ink)] [--lp-text-muted:var(--ui-ink-muted)] [&_a]:text-ui-primary-ink [&_a]:underline [&_h2]:font-ui-display"
+          <div className="space-y-8 text-sm leading-relaxed sm:text-base [--lp-text-body:var(--ui-ink-soft)] [--lp-text-h:var(--ui-ink)] [--lp-text-muted:var(--ui-ink-muted)] [&_a]:text-ui-primary-ink [&_a]:underline [&_h2]:!font-ui-display"
             style={{ color: 'var(--lp-text-body)' }}>
             {children}
           </div>
