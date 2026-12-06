@@ -21,7 +21,11 @@ flags, `client-config.json` and `/api/client-config/` are untouched.
 
 The only place a feature is declared (`key`, `description`, default OFF, enforced). Keys must not clash with a
 server flag name. `released=True` marks a shipped feature (what `features_sign.py sign --all` enables);
-`control=True` marks a control switch (`suspended_mode`), which can never be released, so `--all` never turns it on. To add one: add it there, run `python3 scripts/flags.py gen` (writes
+`control=True` marks a control switch (`suspended_mode`), which can never be released, so `--all` never turns it on.
+`requires` lists the features one needs (the signer refuses a file without them, `features_status` shows a gap);
+the catalog refuses unknown or cyclic requirements, a released feature that needs an unreleased one, and a control
+switch on either side. `gated_since` is the first release whose code checks the key (empty while nothing does). To
+add one: add it there, run `python3 scripts/flags.py gen` (writes
 `frontend|dashboard/src/lib/features.gen.ts`), gate the backend, hide the UI, add tests.
 
 | Key | What it switches on |
@@ -29,8 +33,14 @@ server flag name. `released=True` marks a shipped feature (what `features_sign.p
 | `interactive_questions` | questions that pause a lecture video until the student answers |
 | `lecture_chapters` | chapter markers and a chapter list on lecture videos |
 | `lecture_studio` | the staff lecture studio: upload with progress, processing status, preview, chapter and question editors |
-| `ai_speaking` | AI review of a student's recorded speaking answer |
-| `payment_gateway` | online card / wallet payment at checkout |
+| `ai_speaking` | AI review of a student's recorded speaking answer (requires `exams`) |
+| `payment_gateway` | online card / wallet payment at checkout (requires `online_sales`) |
+| `exams` | platform module: exams and quizzes (released; nothing gated yet) |
+| `online_sales` | platform module: cart, checkout, orders, payment proofs (released; nothing gated yet) |
+| `parent_portal` | platform module: parent sign-in and dashboard (released; nothing gated yet) |
+| `student_tracking` | platform module: behaviour sessions and events (released; nothing gated yet) |
+| `student_notes` | platform module: staff notes on students (released; nothing gated yet) |
+| `reports` | platform module: the staff Reports page (released; nothing gated yet) |
 | `suspended_mode` | the platform is suspended: students see a notice instead of their content |
 
 ## The flags file

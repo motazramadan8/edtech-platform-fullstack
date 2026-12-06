@@ -72,3 +72,15 @@ describe.each(FEATURE_KEYS)("%s", (key) => {
     expect(screen.queryByText("fallback") !== null).toBe(!on)
   })
 })
+
+describe("module keys (catalog only, nothing gated yet)", () => {
+  const modules = ["exams", "online_sales", "parent_portal", "student_tracking", "student_notes", "reports"]
+  it("are catalog keys", () => {
+    for (const k of modules) expect((FEATURE_KEYS as readonly string[]).includes(k)).toBe(true)
+  })
+  it("leave the three keys of the version-1 file exactly as before and every module key off", () => {
+    const v1 = ["interactive_questions", "lecture_chapters", "lecture_studio"]
+    expect([...enabledFeatures(v1)].sort()).toEqual(v1)
+    for (const k of modules) expect(enabledFeatures(v1).has(k as (typeof FEATURE_KEYS)[number])).toBe(false)
+  })
+})

@@ -33,7 +33,7 @@ try:
 except ModuleNotFoundError as exc:   # pragma: no cover - depends on the operator's Python
     sys.exit(f'features_sign.py needs the {exc.name!r} package: run it with the backend\'s virtualenv '
              '(source backend/venv/bin/activate)')
-from core.features import CATALOG, released_keys  # noqa: E402
+from core.features import CATALOG, missing_requirements, released_keys  # noqa: E402
 
 KEY_NAME = 'features-signing-ed25519.pem'
 DAY = 86400
@@ -125,17 +125,26 @@ def _previous_version(path: str, public_key, client: str) -> int:
     return version
 
 
+def _require_complete(keys: list[str]) -> list[str]:
+    """Refuse a list that enables a feature without the features it requires (core/features.py `requires`)."""
+    missing = missing_requirements(keys)
+    if missing:
+        raise Refused('incomplete --enable: ' + '; '.join(f'{k} requires {", ".join(m)}' for k, m in missing.items())
+                      + ' (add them, or use --all)')
+    return keys
+
+
 def enabled_keys(enable: list[str] | None, use_all: bool) -> list[str]:
     if use_all:
         keys = released_keys()
         if 'suspended_mode' in keys or any(CATALOG[k].control for k in keys):   # belt and braces: never via --all
             raise Refused('--all must never enable a control switch')
-        return keys
+        return _require_complete(keys)   # complete by construction (the catalog checks it); checked again here
     keys = list(dict.fromkeys(k.strip() for item in (enable or []) for k in item.split(',') if k.strip()))
     unknown = [k for k in keys if k not in CATALOG]
     if unknown:
         raise Refused(f'unknown feature key(s): {", ".join(unknown)} (known: {", ".join(sorted(CATALOG))})')
-    return keys
+    return _require_complete(keys)
 
 
 def _output_path(out: str, key_path: Path, force: bool) -> Path:

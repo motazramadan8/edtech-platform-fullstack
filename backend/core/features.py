@@ -12,7 +12,10 @@ Rules:
   requires_feature); an unknown key in the signed file is ignored and logged once.
 - Keys never collide with a flag name in core/flags.py (checked below).
 - Core code never names a client: which client has which feature lives only in that server's signed file.
+- Keys stay small and independent; packages that bundle keys live in the control plane
+  (docs/design/all-modules-behind-flags.md).
 """
+import re
 from dataclasses import dataclass
 
 from core.flags import REGISTRY as _FLAG_REGISTRY
@@ -28,24 +31,53 @@ class Feature:
     # A control switch, not a product feature (suspended_mode): never released, so `--all` can never turn it on.
     # It is switched on only by naming it explicitly.
     control: bool = False
+    # Keys this feature needs: the signer refuses a file that enables it without them, and features_status shows
+    # any that are missing (docs/design/all-modules-behind-flags.md §2.2).
+    requires: tuple[str, ...] = ()
+    # The first release whose code checks this key ('vX.Y.Z'); empty while nothing reads it. Read by the deploy
+    # features gate of a later change; set by the change that starts gating the module.
+    gated_since: str = ''
 
 
 _FEATURES = (
     Feature('interactive_questions', 'Questions that pause a lecture video until the student answers.', released=True),
     Feature('lecture_chapters', 'Chapter markers and a chapter list on lecture videos.', released=True),
-    Feature('ai_speaking', 'AI review of a student\'s recorded speaking answer.'),
-    Feature('payment_gateway', 'Online card / wallet payment at checkout through a payment gateway.'),
+    Feature('ai_speaking', 'AI review of a student\'s recorded speaking answer.', requires=('exams',)),
+    Feature('payment_gateway', 'Online card / wallet payment at checkout through a payment gateway.',
+            requires=('online_sales',)),
     Feature('suspended_mode', 'The platform is suspended: students see a notice instead of their content.', control=True),
     Feature('lecture_studio', 'Lecture studio in the staff dashboard: upload with progress, processing status, preview, '
                               'chapter and in-video question editors.', released=True),
+    # Platform modules (docs/design/all-modules-behind-flags.md). Released so `--all` names them, and nothing reads
+    # them yet (gated_since is empty): until a release gates a module, it stays available on every server.
+    Feature('exams', 'Exams and quizzes: assessments, question bank, topics, attempts, grading and exam results.',
+            released=True),
+    Feature('online_sales', 'Online sales: cart, checkout, orders, payment proofs and the staff Orders page.',
+            released=True),
+    Feature('parent_portal', 'Parent portal: parent sign-in and the parent dashboard.', released=True),
+    Feature('student_tracking', 'Student behaviour tracking: sessions and events, the staff Behaviour page.',
+            released=True),
+    Feature('student_notes', 'Staff notes on students, note categories and the student\'s notes card.',
+            released=True),
+    Feature('reports', 'The staff Reports page; each report leaves out the data of modules that are off.',
+            released=True),
 )
 
 CATALOG: dict[str, Feature] = {f.key: f for f in _FEATURES}
+_VERSION = re.compile(r'v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 
 
 def released_keys() -> list[str]:
     """The features `--all` enables: released, and never a control switch (checked again here on purpose)."""
     return [f.key for f in _FEATURES if f.released and not f.control]
+
+
+def missing_requirements(keys) -> dict[str, list[str]]:
+    """For each catalog key in `keys` whose requirements are not all in `keys`: the missing ones, in catalog order.
+    Unknown keys are skipped (they are refused or ignored elsewhere)."""
+    have = set(keys)
+    return {k: [r for r in CATALOG[k].requires if r not in have]
+            for k in dict.fromkeys(keys) if k in CATALOG and any(r not in have for r in CATALOG[k].requires)}
 
 
 def _check_catalog() -> None:
@@ -60,8 +92,32 @@ def _check_catalog() -> None:
             raise ValueError(f'feature {f.key!r} is a control switch: it can never be marked released')
         if f.key in _FLAG_REGISTRY:
             raise ValueError(f'feature key {f.key!r} is also a flag in core/flags.py; pick another name')
-    if len(CATALOG) != len(_FEATURES):
+        if f.gated_since and not _VERSION.fullmatch(f.gated_since):
+            raise ValueError(f'feature {f.key!r}: gated_since must be empty or vX.Y.Z')
+    catalog = {f.key: f for f in _FEATURES}   # built here: tests check a patched _FEATURES
+    if len(catalog) != len(_FEATURES):
         raise ValueError('duplicate feature keys in the catalog')
+    for f in _FEATURES:
+        for r in f.requires:
+            if r not in catalog:
+                raise ValueError(f'feature {f.key!r} requires unknown feature {r!r}')
+            if r == f.key:
+                raise ValueError(f'feature {f.key!r} requires itself')
+        if f.control and f.requires:
+            raise ValueError(f'feature {f.key!r} is a control switch: it cannot require other features')
+        if any(catalog[r].control for r in f.requires):
+            raise ValueError(f'feature {f.key!r} cannot require a control switch')
+        if f.released and any(not catalog[r].released for r in f.requires):
+            # `--all` enables only released keys, so it would sign a file with an unmet requirement.
+            raise ValueError(f'released feature {f.key!r} requires an unreleased feature')
+    # No cycles (a requirement chain that comes back to its start).
+    def visit(key: str, path: tuple[str, ...]) -> None:
+        if key in path:
+            raise ValueError(f'feature requirements form a cycle: {" -> ".join((*path, key))}')
+        for r in catalog[key].requires:
+            visit(r, (*path, key))
+    for f in _FEATURES:
+        visit(f.key, ())
 
 
 _check_catalog()

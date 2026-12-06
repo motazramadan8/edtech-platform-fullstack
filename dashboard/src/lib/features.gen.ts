@@ -14,6 +14,18 @@ export const FEATURE_KEYS = [
   'suspended_mode',
   /** Lecture studio in the staff dashboard: upload with progress, processing status, preview, chapter and in-video question editors. */
   'lecture_studio',
+  /** Exams and quizzes: assessments, question bank, topics, attempts, grading and exam results. */
+  'exams',
+  /** Online sales: cart, checkout, orders, payment proofs and the staff Orders page. */
+  'online_sales',
+  /** Parent portal: parent sign-in and the parent dashboard. */
+  'parent_portal',
+  /** Student behaviour tracking: sessions and events, the staff Behaviour page. */
+  'student_tracking',
+  /** Staff notes on students, note categories and the student's notes card. */
+  'student_notes',
+  /** The staff Reports page; each report leaves out the data of modules that are off. */
+  'reports',
 ] as const
 
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
