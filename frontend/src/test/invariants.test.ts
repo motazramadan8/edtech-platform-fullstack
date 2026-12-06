@@ -109,6 +109,8 @@ describe('feature and flag checks, per file', () => {
       'pages/dashboard/v2/LecturePageV2.tsx useFeature lecture_chapters',
       // ui_v2 course page: the same cart check as PurchasePanel (added with the redesigned course page)
       'pages/dashboard/v2/PurchasePanelV2.tsx useFlag cart',
+      // ui_v2 results page: the same interactive-questions gate as ResultsPage (added with the results redesign)
+      'pages/dashboard/v2/ResultsPageV2.tsx FeatureGate interactive_questions',
       'pages/landing/LandingPage.tsx useFlag landing_new_year_promo',
       'router/index.tsx FlagRoute cart',
       'router/index.tsx FlagRoute parent_dashboard',
@@ -128,6 +130,14 @@ describe('feature and flag checks, per file', () => {
       [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`).sort()
     expect(keys('pages/dashboard/v2/LecturePageV2.tsx')).toEqual(keys('pages/dashboard/LecturePage.tsx'))
     expect(keys('pages/dashboard/v2/LecturePageV2.tsx')).toEqual(['useFeature interactive_questions', 'useFeature lecture_chapters'])
+  })
+
+  it('the redesigned results page reads exactly the same feature and flag keys as the current one', () => {
+    const keys = (...rels: string[]) =>
+      rels.flatMap((rel) => [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`)).sort()
+    expect(keys('pages/dashboard/v2/ResultsPageV2.tsx', 'pages/dashboard/v2/ResultsPartsV2.tsx', 'pages/dashboard/v2/InteractiveResultsV2.tsx'))
+      .toEqual(keys('pages/dashboard/ResultsPage.tsx', 'components/results/ResultsShared.tsx', 'components/interactive/InteractiveResultsSection.tsx'))
+    expect(keys('pages/dashboard/v2/ResultsPageV2.tsx')).toEqual(['FeatureGate interactive_questions'])
   })
 })
 

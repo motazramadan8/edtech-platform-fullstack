@@ -143,6 +143,46 @@ export const STUDENT = [
     pending_reviews: 1, latest_results: [result(1, 'Fixture Quiz 1', 85, 'REVIEWED'), result(2, 'Fixture Quiz 2', 55, 'PENDING')],
     shared_notes: 0,
   }],
+  // results page: page 1 carries the overview; one attempt's detail; the shared notes; interactive questions
+  ['GET', /^\/api\/students\/me\/results\/$/, {
+    count: 4, next: null, previous: null, total_pages: 1, results: [
+      { ...result(1, 'Fixture Quiz 1', 85, 'REVIEWED'), teacher_feedback: 'Fixture teacher feedback: good use of the tense.', reviewed_by: 'Fixture Teacher' },
+      { ...result(2, 'Fixture Unit 1 Exam', 55, 'PENDING'), type: 'EXAM' },
+      result(3, 'Fixture Quiz 3 with a much longer title to check how the row wraps on a phone', 40, 'AUTO'),
+      result(4, 'Fixture Quiz 4', 100, 'AUTO'),
+    ],
+    overview: {
+      total_attempts: 4, avg_pct: 70, best_pct: 100, pending_reviews: 1, graded_by_teacher: 1, trend: [], mistakes: [],
+      strengths: [{ topic: 'Fixture topic: tenses', questions: 8, correct: 7, pct: 87.5 }, { topic: 'Fixture topic: reading', questions: 5, correct: 4, pct: 80 }],
+      weaknesses: [{ topic: 'Fixture topic: articles', questions: 6, correct: 2, pct: 33.3 }],
+    },
+  }],
+  ['GET', /^\/api\/students\/me\/results\/(\d+)\/$/, (m) => ({
+    ...result(Number(m[1]), 'Fixture Quiz 1', 85, 'REVIEWED'), teacher_feedback: 'Fixture teacher feedback: good use of the tense.',
+    reviewed_by: 'Fixture Teacher', summary: { marks_awarded: '17', total_marks: '20', pending_count: 0, pct: 85 },
+    records: [
+      { id: 1, text: 'Fixture question 1: choose the correct form.', type: 'MCQ', marks: '1', marks_awarded: '1', selected_ids: [1],
+        text_answer: '', correct_ids: [1], is_correct: true, choices: [{ id: 1, text: 'has gone' }, { id: 2, text: 'have went' }] },
+      { id: 2, text: 'Fixture question 2: the sentence is correct.', type: 'TRUE_FALSE', marks: '1', marks_awarded: '0', selected_ids: [3],
+        text_answer: '', correct_ids: [4], is_correct: false, choices: [{ id: 3, text: 'True' }, { id: 4, text: 'False' }] },
+      { id: 3, text: 'Fixture question 3: rewrite the sentence.', type: 'SHORT_ANSWER', marks: '2', marks_awarded: '1', selected_ids: [],
+        text_answer: 'Fixture written answer.', correct_ids: [], is_correct: null, outcome: 'partial', choices: [],
+        feedback: 'Fixture comment on this answer.' },
+    ],
+  })],
+  ['GET', /^\/api\/students\/me\/notes\/$/, { count: 1, next: null, previous: null, results: [
+    { id: 1, body: 'Fixture note: review the unit 1 vocabulary before the next exam.', created_at: NOW,
+      category_name_ar: 'Fixture category', category_name_en: 'Fixture category', author_name: 'Fixture Teacher' },
+  ] }],
+  ['GET', /^\/api\/interactive\/me\/results\/$/, {
+    summary: { checkpoints: 3, completed: 2, first_try_correct: 1, attempts: 4, pending_review: 0 },
+    lectures: [{ lecture_id: 7, lecture_title: 'Fixture lesson 7: the present perfect', course_id: 1, course_title: 'Fixture Course A', items: [
+      { checkpoint_id: 1, at_seconds: 400, on_wrong: 'retry', question_text: 'Fixture in-video question 1', question_type: 'MCQ', completed: true,
+        first_try_correct: true, pending_review: false, attempts: [{ attempt_number: 1, is_correct: true, created_at: NOW }] },
+      { checkpoint_id: 2, at_seconds: 690, on_wrong: 'continue', question_text: 'Fixture in-video question 2', question_type: 'MCQ', completed: true,
+        first_try_correct: false, pending_review: false, attempts: [{ attempt_number: 1, is_correct: false, created_at: NOW }] },
+    ] }],
+  }],
 ]
 
 const staffUser = {
@@ -287,6 +327,27 @@ export const SCREENS = {
     courses: { path: '/courses', ready: '[data-screen="courses-v2"] [data-course-card]' },
     // where the top bar's search lands: /courses already filtered by ?search=
     'courses-search': { path: '/courses?search=Fixture%20Course%20B', ready: '[data-screen="courses-v2"] [data-course-card]' },
+    results: { path: '/results', ready: '[data-screen="results-v2"] [data-attempt]' },
+    // one attempt opened: the teacher feedback and every answer
+    'results-open': {
+      path: '/results', ready: '[data-screen="results-v2"] [data-attempt]',
+      before: {
+        script: `() => document.querySelector('[data-screen="results-v2"] [data-attempt] button')?.click()`,
+        ready: '[data-screen="results-v2"] [data-outcome]',
+      },
+    },
+    // a student with no results yet: no average or best tile, empty lists
+    'results-empty': {
+      path: '/results',
+      ready: '[data-screen="results-v2"] h2',
+      fixtures: [
+        ['GET', /^\/api\/students\/me\/results\/$/, { count: 0, next: null, previous: null, total_pages: 1, results: [], overview: {
+          total_attempts: 0, avg_pct: null, best_pct: null, pending_reviews: 0, graded_by_teacher: 0, trend: [], mistakes: [], strengths: [], weaknesses: [],
+        } }],
+        ['GET', /^\/api\/students\/me\/notes\/$/, { count: 0, next: null, previous: null, results: [] }],
+        ['GET', /^\/api\/interactive\/me\/results\/$/, { summary: { checkpoints: 0, completed: 0, first_try_correct: 0, attempts: 0, pending_review: 0 }, lectures: [] }],
+      ],
+    },
     course: { path: '/courses/1', ready: '[data-screen="course-v2"] h1' },
     'course-locked': { path: '/courses/3', ready: '[data-purchase-panel]' },
     lecture: { path: '/courses/1/lectures/7', ready: '[data-ui="v2"] main video', watermark: 'lecture' },
