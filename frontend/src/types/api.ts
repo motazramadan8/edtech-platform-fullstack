@@ -435,6 +435,8 @@ export interface AssessmentAttemptResult {
   gradable_marks: string
   total_marks: string
   submitted_at: string
+  /** Submitted after the server-side time limit + grace (accepted and graded, marked late). */
+  late?: boolean
   review: AttemptReviewItem[]
 }
 
