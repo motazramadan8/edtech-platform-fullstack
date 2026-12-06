@@ -18,6 +18,9 @@ import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { t } from "@/i18n";
 import { ExamsTabs } from "./ExamReviewStudentsPage";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { Empty } from "@/components/lib/ui";
+import { ExamsManageV2 } from "./v2/ExamsManageV2";
 
 const Q_TYPES: { value: Question["question_type"]; label: string }[] = [
   { value: "MCQ", label: t("exams.multipleChoiceMcq") },
@@ -512,7 +515,18 @@ function CreateAssessmentForm({ onClose }: { onClose: () => void }) {
 }
 
 /* ── Main page ───────────────────────────────────────────── */
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned screen for 'v2', the current one
+ * otherwise. Until the server config answers, a loading line: never the current screen first and then the new one.
+ */
 export function ExamsPage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("exams.loadingAssessments")}</Empty></div>;
+  if (version === "v2") return <ExamsManageV2 />;
+  return <ExamsV1 />;
+}
+
+function ExamsV1() {
   const [searchParams] = useSearchParams();
   const highlightId = searchParams.get("highlight") ? parseInt(searchParams.get("highlight")!) : null;
 

@@ -693,6 +693,27 @@
     "trueFalse": "صح / خطأ",
     "type": "النوع"
   },
+  "examsV2": {
+    "sections": "أقسام الاختبارات",
+    "markCorrect": "تحديد كإجابة صحيحة",
+    "markWrong": "تحديد كإجابة خاطئة",
+    "choiceText": "نص الاختيار",
+    "save": "حفظ",
+    "editChoice": "تعديل الاختيار",
+    "deleteChoice": "حذف الاختيار",
+    "editQuestion": "تعديل السؤال",
+    "courseFirst": "اختر كورسًا أولًا",
+    "noModules": "لا توجد وحدات",
+    "selectModule": "اختر الوحدة",
+    "timeLimit": "الحد الزمني",
+    "status": "الحالة",
+    "active": "ظاهر",
+    "hidden": "مخفي",
+    "actions": "إجراءات",
+    "hide": "إخفاء عن الطلاب",
+    "show": "إظهار للطلاب",
+    "deleteAssessment": "حذف «{{title}}»؟"
+  },
   "library": {
     "activeVisibleToStudentsWhere": "نشط (ظاهر للطلاب حيث وُضع)",
     "afterSubmit": "بعد التسليم",
@@ -935,10 +956,8 @@
       "SHORT_ANSWER": "إجابة قصيرة"
     },
     "count": "{{count}} سؤال",
-    "usedIn": "مستخدم في",
     "actions": "إجراءات",
     "editQuestion": "تعديل السؤال",
-    "pickHint": "اختر سؤالًا لتعديله أو أضف سؤالًا جديدًا. يفتح المحرر هنا.",
     "sharedEdit": "مستخدم في {{count}} اختبار: التعديل يسري عليها كلها (المحاولات السابقة لا تتغير).",
     "choicesOne": "الاختيارات: حدّد الإجابة الصحيحة الوحيدة",
     "choicesMany": "الاختيارات: حدّد كل إجابة صحيحة",
@@ -954,7 +973,9 @@
     "minutes": "{{count}} دقيقة",
     "noTimeLimit": "بدون حد زمني",
     "marksFor": "درجة السؤال {{n}}",
-    "addHint": "أضف أسئلة من البنك أو اكتب سؤالًا جديدًا: يُحفظ في البنك أيضًا."
+    "addHint": "أضف أسئلة من البنك أو اكتب سؤالًا جديدًا: يُحفظ في البنك أيضًا.",
+    "usedInCount": "في {{count}} اختبار",
+    "marks": "الدرجة"
   },
   "reports": {
     "assessments": "تقييم",

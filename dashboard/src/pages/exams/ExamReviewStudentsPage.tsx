@@ -8,6 +8,9 @@ import { usePermissions } from "@/lib/permissions";
 import { useGetReviewStudentsQuery, type ReviewStudent } from "@/services/academicApi";
 import { t } from "@/i18n";
 import { formatDate, pctBadge } from "@/lib/academic";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { Empty } from "@/components/lib/ui";
+import { ExamReviewStudentsV2 } from "./v2/ExamReviewStudentsV2";
 
 /** /exams → the grading list when the user may review attempts, otherwise exam management. */
 export function ExamsHome() {
@@ -87,7 +90,18 @@ function StudentRow({ s }: { s: ReviewStudent }) {
   );
 }
 
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned screen for 'v2', the current one
+ * otherwise. Until the server config answers, a loading line: never the current screen first and then the new one.
+ */
 export function ExamReviewStudentsPage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("examReview.loading")}</Empty></div>;
+  if (version === "v2") return <ExamReviewStudentsV2 />;
+  return <ExamReviewStudentsV1 />;
+}
+
+function ExamReviewStudentsV1() {
   const [status, setStatus] = useState<string>("pending");
   const [search, setSearch] = useState("");
   const [page, setPage] = usePage(`${status}|${search}`);
