@@ -57,9 +57,12 @@ INSTALLED_APPS = [
     'tracking',
     'dashboard_api',
     'media_access',
+    'observability',
 ]
 
 MIDDLEWARE = [
+    # First: times the whole stack; aggregates only, never changes a response (observability/metrics.py).
+    'observability.middleware.RequestMetricsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -193,6 +196,14 @@ APP_VERSION = read_release_version(BASE_DIR / 'RELEASE_VERSION') or config('APP_
 HEALTH_TOKEN = config('HEALTH_TOKEN', default='')
 if HEALTH_TOKEN and len(HEALTH_TOKEN) < 32:
     raise ImproperlyConfigured('HEALTH_TOKEN must be at least 32 characters (or empty to disable).')
+
+# ── Internal stats endpoint (observability/views.py) ────────────────────────
+# GET /internal/stats/ for the server's reporting agent only: never proxied by the host Nginx, reached over the
+# internal Docker network `internal_stats`, and only with header X-Internal-Stats-Secret equal to this value
+# (constant-time compare). Empty (the default) = the endpoint is disabled (404).
+INTERNAL_STATS_SECRET = config('INTERNAL_STATS_SECRET', default='')
+if INTERNAL_STATS_SECRET and len(INTERNAL_STATS_SECRET) < 32:
+    raise ImproperlyConfigured('INTERNAL_STATS_SECRET must be at least 32 characters (or empty to disable).')
 
 # ── CORS / CSRF ─────────────────────────────────────────────────────────────
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='', cast=Csv())

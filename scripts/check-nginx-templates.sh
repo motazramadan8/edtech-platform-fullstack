@@ -38,6 +38,19 @@ check "unknown SNI on :443 -> TLS handshake refused (alert 112), no certificate 
   'out=$(echo | openssl s_client -connect 127.0.0.1:443 -servername unknown.example 2>&1); echo "$out" | grep -q "^CONNECTED" && echo "$out" | grep -q "unrecognized name" && ! echo "$out" | grep -q "BEGIN CERTIFICATE"'
 check "known site (api.example.com) still reaches its server block (proxied: 502 without a backend)" \
   '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Host: api.example.com" http://127.0.0.1/api/health/)" = 502 ]'
+# /internal/ (the agent's stats endpoint, backend/observability/views.py) is never proxied to Django: nginx answers
+# 404 itself (a proxied request would be 502 here, as there is no backend), whatever the spelling of the path.
+for p in /internal/stats/ /internal/ /internal //internal/stats/ /%69nternal/stats/ /api/../internal/stats/ \
+         /./internal/stats/ '/internal/stats/?x=1'; do
+  check "api site: $p -> 404 from nginx, never proxied" \
+    "[ \"\$(curl -s --path-as-is -o /dev/null -w '%{http_code}' -H 'Host: api.example.com' 'http://127.0.0.1$p')\" = 404 ]"
+done
+check "api site: /internal/stats/ with a secret header -> still 404 from nginx" \
+  '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Host: api.example.com" -H "X-Internal-Stats-Secret: x" http://127.0.0.1/internal/stats/)" = 404 ]'
+for site in example.com dashboard.example.com; do
+  check "$site never proxies /internal/ to Django (its SPA container port, not :8000)" \
+    "! grep -Eq 'proxy_pass[[:space:]]+http://127\\.0\\.0\\.1:8000' /etc/nginx/conf.d/$([ $site = example.com ] && echo frontend || echo dashboard).conf"
+done
 check "known site (example.com) still reaches its server block (not closed)" \
   'code=$(curl -s -o /dev/null -w "%{http_code}" -H "Host: example.com" http://127.0.0.1/); [ "$code" != 000 ]'
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed" >&2; exit 1; }

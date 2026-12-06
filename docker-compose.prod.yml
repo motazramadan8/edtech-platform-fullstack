@@ -59,6 +59,11 @@ services:
     command: ["web"]
     ports:
       - "127.0.0.1:8000:8000"   # host Nginx reverse-proxies to it
+    networks:
+      - default
+      # Only the backend and the reporting agent join this network (agent: platform PR A3). The agent reads
+      # GET /internal/stats/ over it (backend/observability/views.py); the host Nginx never proxies /internal/.
+      - internal_stats
     volumes:
       - ./backend/staticfiles:/app/staticfiles
       - ./backend/media:/app/media
@@ -152,6 +157,11 @@ services:
       start_period: 10s
     depends_on:
       - django
+
+networks:
+  # Internal: no route out to the host's network or the internet; only containers attached to it can talk on it.
+  internal_stats:
+    internal: true
 
 volumes:
   postgres_data:

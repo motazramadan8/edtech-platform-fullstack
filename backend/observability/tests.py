@@ -1,0 +1,340 @@
+"""GET /internal/stats/ and the request metrics (observability/)."""
+import json
+import re
+from datetime import timedelta
+from decimal import Decimal
+from unittest import mock
+
+from django.core.cache import cache
+from django.http import HttpResponse
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.urls import URLResolver, get_resolver, include, path
+from django.utils import timezone
+
+from observability import metrics, stats, views
+
+URL = '/internal/stats/'
+SECRET = 's' * 48
+HEADER = {'HTTP_X_INTERNAL_STATS_SECRET': SECRET}
+T0 = 1_900_000_020.0  # 20 s into a minute
+
+
+def _raise(request, pk):
+    raise ValueError('secret detail 01000000071 fixture.leak@example.org')
+
+
+def _teapot(request, pk):
+    return HttpResponse(status=418)
+
+
+# Test URLconf: the project's URLs plus a view that fails, to see exception classes and 5xx counts.
+urlpatterns = [
+    path('obs-test/boom/<int:pk>/', _raise),
+    path('obs-test/teapot/<int:pk>/', _teapot),
+    path('', include('project.urls')),
+]
+
+
+def fresh():
+    cache.clear()
+    metrics.recorder.reset()
+
+
+def read(now, *recorders):
+    """The worker buffers up to FLUSH_EVERY_S; flush it (and any other 'worker') as time passing would."""
+    for r in (metrics.recorder, *recorders):
+        r.flush()
+    return stats.app_stats(now=now)
+
+
+@override_settings(INTERNAL_STATS_SECRET=SECRET)
+class AccessTests(TestCase):
+    """Control 2 of §8.1: the shared secret. Every refusal is the same 404 as any unknown URL."""
+
+    def setUp(self):
+        fresh()
+
+    def assert_hidden(self, resp):
+        unknown = self.client.get('/definitely-not-a-route/')
+        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(resp.content, unknown.content)
+        self.assertNotIn(b'schema', resp.content)
+
+    def test_right_secret_gets_stats(self):
+        resp = self.client.get(URL, **HEADER)
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body['schema'], stats.SCHEMA)
+        self.assertEqual(set(body), {'schema', 'generated_at', 'app', 'database', 'jobs', 'business', 'unavailable'})
+        self.assertIn('no-store', resp['Cache-Control'])
+
+    def test_missing_secret_is_404(self):
+        self.assert_hidden(self.client.get(URL))
+
+    def test_wrong_secret_is_404(self):
+        self.assert_hidden(self.client.get(URL, HTTP_X_INTERNAL_STATS_SECRET='x' * 48))
+        self.assert_hidden(self.client.get(URL, HTTP_X_INTERNAL_STATS_SECRET=SECRET[:-1]))
+        self.assert_hidden(self.client.get(URL, HTTP_X_INTERNAL_STATS_SECRET=''))
+
+    def test_no_secret_configured_disables_the_endpoint(self):
+        with override_settings(INTERNAL_STATS_SECRET=''):
+            self.assert_hidden(self.client.get(URL, HTTP_X_INTERNAL_STATS_SECRET=''))
+            self.assert_hidden(self.client.get(URL, **HEADER))
+
+    def test_through_the_host_nginx_is_404_even_with_the_secret(self):
+        # The host Nginx always sets these; the agent on the internal network never does.
+        self.assert_hidden(self.client.get(URL, HTTP_X_REAL_IP='203.0.113.7', **HEADER))
+        self.assert_hidden(self.client.get(URL, HTTP_X_FORWARDED_FOR='203.0.113.7', **HEADER))
+
+    def test_other_methods(self):
+        self.assert_hidden(self.client.post(URL))
+        self.assertEqual(self.client.post(URL, **HEADER).status_code, 405)
+
+    def test_compare_is_constant_time(self):
+        with mock.patch('observability.views.hmac.compare_digest', wraps=views.hmac.compare_digest) as spy:
+            self.assertEqual(self.client.get(URL, **HEADER).status_code, 200)
+            self.assertEqual(self.client.get(URL, HTTP_X_INTERNAL_STATS_SECRET='nope').status_code, 404)
+        self.assertEqual(spy.call_count, 2)
+        for call in spy.call_args_list:
+            self.assertIsInstance(call.args[0], bytes)
+            self.assertEqual(call.args[1], SECRET.encode())
+        source = open(views.__file__).read()
+        self.assertNotRegex(source, r'given\s*==|==\s*expected|expected\s*==|!=\s*expected')
+
+    def test_wrong_secret_is_logged_without_the_value(self):
+        with self.assertLogs('security', 'WARNING') as logs:
+            self.client.get(URL, HTTP_X_INTERNAL_STATS_SECRET='wrong-value-1234')
+        self.assertNotIn('wrong-value-1234', '\n'.join(logs.output))
+
+    def test_short_secret_refused_at_startup(self):
+        settings_src = open(__import__('project.settings', fromlist=['x']).__file__).read()
+        self.assertIn("INTERNAL_STATS_SECRET must be at least 32 characters", settings_src)
+
+
+@override_settings(INTERNAL_STATS_SECRET=SECRET, ROOT_URLCONF='observability.tests', REDIS_URL='')
+class RequestMetricsTests(TestCase):
+    def setUp(self):
+        fresh()
+        self.client.raise_request_exception = False
+
+    def at(self, t):
+        return mock.patch('observability.metrics._now', return_value=t)
+
+    def test_route_templates_counts_and_errors(self):
+        with self.at(T0):
+            self.client.get('/api/health/?phone=01000000071')
+            self.client.get('/api/courses/555444333/')
+            self.client.get('/no/such/path/555444333/fixture.leak@example.org')
+            self.client.get('/obs-test/boom/555444333/')
+            self.client.get('/obs-test/teapot/555444333/')
+            self.client.get(URL, **HEADER)  # not measured
+        with self.at(T0 + 60):
+            app = read(T0 + 60)
+        self.assertEqual(app['rpm'], 5)
+        self.assertEqual(app['http_5xx'], 1)
+        self.assertEqual(app['http_4xx'], 3)  # unknown path 404, teapot 418, course 401/404
+        self.assertEqual(app['exceptions'], 1)
+        routes = {r['route'] for r in app['routes']}
+        self.assertIn('GET /api/health/', routes)
+        self.assertIn('GET /obs-test/boom/<int:pk>/', routes)
+        self.assertIn('GET /<unmatched>', routes)
+        self.assertFalse(any('555444333' in r or 'internal' in r for r in routes))
+        self.assertEqual(app['errors'], [{'route': 'GET /obs-test/boom/<int:pk>/', 'status': 500,
+                                          'exception': 'ValueError', 'count': 1}])
+        for r in app['routes']:
+            self.assertRegex(r['route'], r'^(GET|POST|PUT|PATCH|DELETE) /[a-z0-9/_<>:-]{0,120}$')
+        self.assertIsNotNone(app['p50_ms'])
+        self.assertLessEqual(app['p50_ms'], app['p95_ms'])
+        self.assertLessEqual(app['p95_ms'], app['p99_ms'])
+
+    def test_only_the_last_complete_minute_counts_for_totals(self):
+        with self.at(T0):
+            self.client.get('/api/health/')
+        with self.at(T0 + 60):
+            self.client.get('/api/health/')
+            self.client.get('/api/health/')
+        app = read(T0 + 120)
+        self.assertEqual(app['rpm'], 2)
+        hour = {r['route']: r['requests'] for r in app['routes']}
+        self.assertEqual(hour['GET /api/health/'], 3)  # routes: the last hour
+
+    def test_workers_merge(self):
+        other = metrics.Recorder()  # a second worker process
+        with self.at(T0):
+            metrics.recorder.record('GET', '/api/x/', 200, 12.0)
+            other.record('GET', '/api/x/', 503, 40.0, 'TimeoutError')
+        app = read(T0 + 60, other)
+        self.assertEqual(app['rpm'], 2)
+        self.assertEqual(app['http_5xx'], 1)
+        self.assertEqual(app['routes'][0]['max_ms'], 40.0)
+
+    def test_middleware_never_changes_the_response(self):
+        public = {'HTTP_X_REAL_IP': '203.0.113.7'}  # the public answer: no timings in the body
+        with self.at(T0):
+            measured = self.client.get('/api/health/', **public)
+        with self.modify_settings(MIDDLEWARE={'remove': 'observability.middleware.RequestMetricsMiddleware'}):
+            plain = self.client.get('/api/health/', **public)
+        self.assertEqual(measured.status_code, plain.status_code)
+        self.assertEqual(measured.content, plain.content)
+        self.assertEqual(sorted(measured.headers), sorted(plain.headers))
+
+    def test_a_broken_recorder_or_cache_never_breaks_a_request(self):
+        with mock.patch.object(metrics.recorder, 'record', side_effect=RuntimeError):
+            self.assertEqual(self.client.get('/api/health/').status_code, 200)
+        with mock.patch('observability.metrics.cache.set', side_effect=ConnectionError), self.at(T0):
+            self.assertEqual(self.client.get('/api/health/').status_code, 200)
+
+    def test_flush_is_throttled(self):
+        with mock.patch('observability.metrics.cache.set') as cache_set, self.at(T0):
+            for _ in range(20):
+                self.client.get('/api/health/')
+        self.assertEqual(cache_set.call_count, 1)  # one write in FLUSH_EVERY_S, not one per request
+
+
+class RouteTemplateTests(SimpleTestCase):
+    def test_every_project_route_is_a_clean_template(self):
+        def walk(resolver, prefix=''):
+            for p in resolver.url_patterns:
+                if isinstance(p, URLResolver):
+                    yield from walk(p, prefix + str(p.pattern))
+                else:
+                    yield prefix + str(p.pattern)
+        routes = list(walk(get_resolver('project.urls')))
+        self.assertGreater(len(routes), 50)
+        for route in routes:
+            template = metrics.route_template(route)
+            self.assertRegex(template, metrics.ROUTE_RE)
+            self.assertNotEqual(template, metrics.OTHER, route)
+
+    def test_regex_routes(self):
+        self.assertEqual(metrics.route_template('api/x/^items/(?P<pk>[^/.]+)/$'), '/api/x/items/<pk>/')
+        self.assertEqual(metrics.route_template('^media/(?P<path>(?:a|b)/.+)$'), '/media/<path>')
+        self.assertEqual(metrics.route_template(None), metrics.UNMATCHED)
+        self.assertEqual(metrics.route_template('api/(unbalanced'), metrics.OTHER)
+        self.assertEqual(metrics.route_template('api/Ünï"cøde/'), metrics.OTHER)
+
+    def test_percentile(self):
+        hist = [0] * (len(metrics.BUCKETS_MS) + 1)
+        self.assertIsNone(metrics.percentile(hist, 50))
+        hist[metrics.bucket_index(30)] = 100
+        self.assertTrue(25 <= metrics.percentile(hist, 50) <= 50)
+
+
+PII = ('Zubaidafixture', 'Leakname', 'Fixture Leakname', '01000000071', '01000000072', 'fixture.leak@example.org',
+       'REFLEAK123', '555444333', 'phone=', 'example.org')
+IDS = (987654321, 876543210, 765432109)
+
+
+@override_settings(INTERNAL_STATS_SECRET=SECRET, ROOT_URLCONF='observability.tests', REDIS_URL='')
+class PrivacyTests(TestCase):
+    """The answer holds aggregates only: no name, phone, email, id, path or error text (design §3)."""
+
+    def setUp(self):
+        fresh()
+        self.client.raise_request_exception = False
+        from core.testing import Factory
+        from courses.models import AssessmentAttempt, LectureProgress
+        from payments.models import Order
+        from students.models import GeneralSecondaryStudent
+        from tracking.models import BehaviorEvent, BehaviorSession
+        from accounts.models import User
+
+        student = Factory.school_student()
+        GeneralSecondaryStudent.objects.filter(user=student).update(
+            first_name='Zubaidafixture', last_name='Leakname', email='fixture.leak@example.org',
+            personal_phone='01000000071', father_phone='01000000072')
+        User.objects.filter(pk=student.pk).update(full_name='Fixture Leakname')
+        self.user = User.objects.create_user(id=IDS[0], phone_number='01000000073', password='x' * 12,
+                                             user_type='STUDENT', full_name='Fixture Leakname')
+        Order.objects.create(id=IDS[1], user=self.user, reference='REFLEAK123', status='PAID',
+                             payment_method='INSTAPAY', total_amount=Decimal('149.50'), paid_at=timezone.now())
+        course = Factory.course()
+        lecture = Factory.lecture()
+        LectureProgress.objects.create(user=self.user, course=course, lecture=lecture)
+        assessment = Factory.assessment()
+        AssessmentAttempt.objects.create(id=IDS[2], user=student, assessment=assessment, course=course)
+        session = BehaviorSession.objects.create(user=student, session_id='sess-fixture-leak',
+                                                 user_agent='FixtureAgent', ip_address='198.51.100.9')
+        BehaviorEvent.objects.create(user=student, session=session, session_key='sess-fixture-leak',
+                                     event_type='video_pause', page='/courses/555444333/fixture.leak@example.org',
+                                     metadata={'duration': 1800, 'course_id': course.pk}, timestamp=timezone.now())
+
+    def test_output_holds_no_personal_data_and_no_ids(self):
+        with mock.patch('observability.metrics._now', return_value=T0):
+            self.client.get('/api/health/?phone=01000000071&email=fixture.leak@example.org')
+            self.client.get('/api/courses/555444333/')
+            self.client.get('/obs-test/boom/555444333/')
+            self.client.get('/no/fixture.leak@example.org/01000000071/')
+        metrics.recorder.flush()
+        with mock.patch('observability.metrics._now', return_value=T0 + 60):
+            resp = self.client.get(URL, **HEADER)
+        self.assertEqual(resp.status_code, 200)
+        text = resp.content.decode()
+        body = json.loads(text)
+        for needle in PII + ('sess-fixture-leak', 'FixtureAgent', '198.51.100.9', 'secret detail'):
+            self.assertNotIn(needle, text)
+        for pk in IDS:
+            self.assertNotIn(str(pk), text)
+
+        # Business numbers are there, as counts and sums.
+        b = body['business']
+        self.assertEqual(b['students_total'], 2)
+        self.assertEqual(b['registrations_day'], 2)
+        self.assertEqual(b['orders'], [{'currency': 'EGP', 'count': 1, 'amount': 149.5}])
+        self.assertEqual(b['watch_hours_day'], 0.5)
+        self.assertEqual(b['exam_attempts_day'], 1)
+        self.assertEqual(b['daily_actions'], 1)
+        self.assertEqual(b['active_7d'], 2)
+        self.assertEqual(b['active_30d'], 2)
+        self.assertEqual(body['unavailable'], [])
+        self.assertTrue(body['database']['connected'])
+        self.assertEqual(body['database']['unapplied_migrations'], 0)
+        from django.db import connection
+        if connection.vendor == 'postgresql':  # CI and the local gate
+            for key in ('connections_max', 'connections_used', 'active', 'idle', 'idle_in_tx', 'long_queries',
+                        'size', 'oldest_tx_s', 'locks_waiting'):
+                self.assertIsInstance(body['database'][key], int, key)
+            self.assertIsInstance(body['database']['cache_hit_pct'], (int, float))
+
+        # Structure: every string is one of a few strict shapes; no free text anywhere.
+        allowed = [re.compile(p) for p in (
+            r'^(GET|POST|PUT|PATCH|DELETE) /[a-z0-9/_<>:-]{0,120}$',   # route template
+            r'^[A-Za-z_][A-Za-z0-9_.]{0,80}$',                          # exception class / queue / section name
+            r'^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}Z)?$',              # stamp or day
+            r'^[A-Z]{3}$',                                             # currency
+            r'^edtech-internal-stats/1$',
+        )]
+
+        def walk(value, where):
+            if isinstance(value, dict):
+                for k, v in value.items():
+                    self.assertRegex(k, r'^[a-z0-9_]{1,40}$', where)
+                    walk(v, f'{where}.{k}')
+            elif isinstance(value, list):
+                for i, v in enumerate(value):
+                    walk(v, f'{where}[{i}]')
+            elif isinstance(value, str):
+                self.assertTrue(any(p.match(value) for p in allowed), f'{where}: {value!r}')
+            else:
+                self.assertTrue(value is None or isinstance(value, (bool, int, float)), where)
+        walk(body, '$')
+
+    def test_a_failing_section_hides_its_error(self):
+        with mock.patch('observability.stats.business_stats', side_effect=RuntimeError('01000000071 leak')), \
+                mock.patch.object(stats, 'SECTIONS', (('app', stats.app_stats), ('database', stats.database_stats),
+                                                      ('jobs', stats.jobs_stats),
+                                                      ('business', stats.business_stats))):
+            resp = self.client.get(URL, **HEADER)
+        body = resp.json()
+        self.assertIsNone(body['business'])
+        self.assertEqual(body['unavailable'], ['business'])
+        self.assertNotIn('01000000071', resp.content.decode())
+
+    def test_old_activity_is_not_active(self):
+        from tracking.models import BehaviorSession
+        BehaviorSession.objects.all().update(started_at=timezone.now() - timedelta(days=10))
+        from courses.models import AssessmentAttempt, LectureProgress
+        AssessmentAttempt.objects.all().update(submitted_at=timezone.now() - timedelta(days=10))
+        LectureProgress.objects.all().update(last_opened_at=timezone.now() - timedelta(days=40))
+        b = stats.business_stats()
+        self.assertEqual((b['active_7d'], b['active_30d']), (0, 1))
