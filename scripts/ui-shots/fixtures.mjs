@@ -153,7 +153,7 @@ const staffUser = {
 const studioLecture = {
   id: 4, title: 'Fixture lecture 4', description: 'Fixture lecture description.', video_provider: 'UPLOAD',
   has_video: true, preview: { kind: 'file', src: '/fixture-media/silence.wav' }, can_edit: true, out_of_range: { chapters: 0, checkpoints: 0 },
-  metadata_status: 'READY', hls_status: 'READY', duration_seconds: 1085, renditions: [360, 720], video_source: 'UPLOAD',
+  published: false, metadata_status: 'READY', hls_status: 'READY', duration_seconds: 1085, renditions: [360, 720], video_source: 'UPLOAD',
 }
 const checkpoint = (id, at, text, choices, extra = {}) => ({
   id, at_seconds: at, on_wrong: 'retry', is_active: true, past_end: false, attempts: 3,
@@ -169,7 +169,7 @@ const staffMe = {
   permissions: [
     'courses.view_course', 'courses.change_course', 'courses.view_contentplacement', 'courses.change_contentplacement',
     'courses.view_coursemodule', 'courses.view_lecture', 'courses.change_lecture', 'courses.view_document',
-    'courses.view_assessment', 'courses.view_question', 'payments.view_enrollment', 'payments.add_enrollment',
+    'courses.view_assessment', 'courses.view_question', 'courses.change_question', 'payments.view_enrollment', 'payments.add_enrollment',
     'payments.delete_enrollment',
   ],
 }
@@ -256,6 +256,11 @@ export const SCREENS = {
   },
   dashboard: {
     studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]' },
+    // a question selected on the timeline: its card over the video and its text / choices in the side panel
+    studioQuestion: {
+      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]',
+      click: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
+    },
     // `click` (optional): a selector clicked once the screen is ready, before the shot.
     courseBuilder: { path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]' },
     courseBuilderItem: {

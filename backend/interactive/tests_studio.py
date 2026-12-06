@@ -299,3 +299,65 @@ class LibraryDeleteTests(_Studio):
         r = self.as_(self.manager).delete(f'/api/dashboard/library/questions/{self.q.pk}/')
         self.assertEqual(r.status_code, 409)
         self.assertTrue(type(self.q).objects.filter(pk=self.q.pk).exists())
+
+
+@features(*ALL)
+class PublishTests(_Studio):
+    """POST <lecture>/publish/ {published}: the lecture's existing is_active, with the other studio writes' rule."""
+
+    def publish(self, user, published):
+        return self.as_(user).post(f'{self.url}/publish/', {'published': published}, format='json')
+
+    def test_owner_and_content_manager_may_publish_and_hide(self):
+        for user in (self.owner, self.manager):
+            with self.subTest(user=user.pk):
+                r = self.publish(user, False)
+                self.assertEqual(r.status_code, 200, r.content)
+                self.assertFalse(r.json()['published'])
+                self.lecture.refresh_from_db()
+                self.assertFalse(self.lecture.is_active)
+                r = self.publish(user, True)
+                self.assertEqual(r.status_code, 200, r.content)
+                self.assertTrue(r.json()['published'])
+                self.lecture.refresh_from_db()
+                self.assertTrue(self.lecture.is_active)
+
+    def test_denied_users_change_nothing(self):
+        for user in (self.other_teacher, self.sales):
+            with self.subTest(user=user.pk):
+                self.assertEqual(self.publish(user, False).status_code, 403)
+        for user in (self.student, None):
+            with self.subTest(user=user and user.pk):
+                self.assertIn(self.publish(user, False).status_code, (401, 403))
+        self.lecture.refresh_from_db()
+        self.assertTrue(self.lecture.is_active)
+
+    def test_only_a_boolean(self):
+        for body in ({}, {'published': 'yes'}, {'published': 1}, {'published': None}):
+            with self.subTest(body=body):
+                r = self.as_(self.owner).post(f'{self.url}/publish/', body, format='json')
+                self.assertEqual(r.status_code, 400)
+        self.lecture.refresh_from_db()
+        self.assertTrue(self.lecture.is_active)
+
+    def test_payload_carries_the_state(self):
+        self.assertTrue(self.as_(self.owner).get(f'{self.url}/').json()['published'])
+
+    def test_hidden_lecture_leaves_the_students_course(self):
+        from courses.tree import reachable
+        course = Factory.course()
+        Factory.place(self.lecture, course=course)
+        self.assertIn(self.lecture.pk, reachable(course).ids('lecture'))
+        self.publish(self.owner, False)
+        self.assertNotIn(self.lecture.pk, reachable(course).ids('lecture'))
+        self.publish(self.owner, True)
+        self.assertIn(self.lecture.pk, reachable(course).ids('lecture'))
+
+
+class PublishFlagOffTests(_Studio):
+    def test_404_while_the_studio_is_off(self):
+        with features('interactive_questions', 'lecture_chapters'):
+            r = self.as_(self.manager).post(f'{self.url}/publish/', {'published': False}, format='json')
+            self.assertEqual(r.status_code, 404)
+        self.lecture.refresh_from_db()
+        self.assertTrue(self.lecture.is_active)

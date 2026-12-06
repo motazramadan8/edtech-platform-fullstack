@@ -1472,7 +1472,18 @@
         "saved": "اتحفظ",
         "saving": "بيحفظ…",
         "failed": "ما اتحفظش"
-      }
+      },
+      "publish": "نشر",
+      "unpublish": "إخفاء عن الطلاب",
+      "published": "منشورة",
+      "hidden": "مخفية عن الطلاب",
+      "publishFailed": "تعذّر تغيير النشر. حاول مرة أخرى.",
+      "markCorrect": "الإجابة الصحيحة: {{text}}",
+      "choiceText": "الاختيار {{n}}",
+      "saveQuestion": "حفظ السؤال",
+      "resetQuestion": "تراجع عن التعديلات",
+      "bankNote": "التعديل هيغيّر السؤال في بنك الأسئلة، في كل مكان مستخدم فيه.",
+      "seekValue": "{{current}} من {{total}}"
     }
   },
   "topBar": {
