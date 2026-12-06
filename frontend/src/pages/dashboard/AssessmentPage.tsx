@@ -9,6 +9,7 @@ import { useGetAssessmentDirectQuery, useGetCourseQuery, useSubmitAssessmentMuta
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
+import { useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult } from "@/types/api";
 import type { Question } from "@/types/api";
 import { isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
@@ -569,10 +570,13 @@ export default function AssessmentPage() {
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
 
+  // Nothing about an attempt starts until the server config has answered (the ui_v2 choice is made then):
+  // the start does nothing and no timer runs while it is loading (docs/design/redesign.md §6.2).
+  const configReady = useUiVersion() !== "loading";
   const timeLimitSeconds = assessment?.time_limit ? assessment.time_limit * 60 : null;
   const { left: timeLeft, fmt: timerFmt, expired } = useTimer(
     phase === "active" ? timeLimitSeconds : null,
-    phase === "active",
+    phase === "active" && configReady,
   );
 
   const handleSubmit = useCallback(async () => {
@@ -606,6 +610,7 @@ export default function AssessmentPage() {
   }, [expired, phase, handleSubmit]);
 
   function handleStart() {
+    if (!configReady) return;
     setPhase("active");
     setCurrentIdx(0);
     setAnswers({});

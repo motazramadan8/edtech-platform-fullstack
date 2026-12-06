@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
+import { StaffUiVersionProvider } from "@/components/StaffUiVersionProvider";
 import { LoginPage } from "@/pages/auth/LoginPage";
 import { OverviewPage } from "@/pages/overview/OverviewPage";
 import { CoursesPage } from "@/pages/courses/CoursesPage";
@@ -32,7 +33,9 @@ export const router = createBrowserRouter([
     path: "/",
     element: (
       <AuthGuard>
-        <AppLayout />
+        <StaffUiVersionProvider>
+          <AppLayout />
+        </StaffUiVersionProvider>
       </AuthGuard>
     ),
     children: [

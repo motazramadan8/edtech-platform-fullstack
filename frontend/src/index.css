@@ -1,4 +1,35 @@
 @import "tailwindcss";
+/* Redesign tokens (docs/design/redesign.md §1.2): new names only, read by the ui_v2 screens. */
+@import "./styles/tokens.css";
+
+/* Redesign utilities: bg-ui-card, text-ui-ink, bg-ui-primary, text-ui-on-primary, … (all prefixed ui-). */
+@theme inline {
+  --color-ui-page: var(--ui-surface-page);
+  --color-ui-card: var(--ui-surface-card);
+  --color-ui-sunken: var(--ui-surface-sunken);
+  --color-ui-line: var(--ui-line);
+  --color-ui-line-strong: var(--ui-line-strong);
+  --color-ui-ink: var(--ui-ink);
+  --color-ui-ink-soft: var(--ui-ink-soft);
+  --color-ui-ink-muted: var(--ui-ink-muted);
+  --color-ui-primary: var(--ui-brand-primary);
+  --color-ui-accent: var(--ui-brand-accent);
+  --color-ui-on-primary: var(--ui-on-primary);
+  --color-ui-on-accent: var(--ui-on-accent);
+  --color-ui-primary-ink: var(--ui-primary-ink);
+  --color-ui-accent-ink: var(--ui-accent-ink);
+  --color-ui-tint-primary: var(--ui-tint-primary);
+  --color-ui-tint-accent: var(--ui-tint-accent);
+  --color-ui-good: var(--ui-good);
+  --color-ui-warn: var(--ui-warn);
+  --color-ui-bad: var(--ui-bad);
+  --color-ui-good-bg: var(--ui-good-bg);
+  --color-ui-warn-bg: var(--ui-warn-bg);
+  --color-ui-bad-bg: var(--ui-bad-bg);
+  --font-ui-display: var(--ui-font-display);
+  --font-ui-body: var(--ui-font-body);
+  --shadow-ui: var(--ui-shadow);
+}
 
 /* ── Class-based dark mode ── */
 @custom-variant dark (&:where(.dark, .dark *));

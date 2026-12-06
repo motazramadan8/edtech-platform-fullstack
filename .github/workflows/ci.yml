@@ -144,6 +144,32 @@ jobs:
           python-version: "3.13"
       - run: python3 scripts/flags.py check
 
+  ui-shots:
+    # Redesign review (docs/design/redesign.md §6.1): the student app built for the neutral template client with
+    # made-up fixture data, shot in light/dark x RTL/LTR x phone/desktop x two non-client colour pairs. Blocking:
+    # a screen that never renders, a page error or a failed watermark position check fails the job. The images
+    # are attached to the run as the "ui-shots" artifact.
+    name: ui screenshots (student)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: node scripts/ui-shots/run.mjs --app student --build --out ui-shots/student
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-shots
+          path: |
+            ui-shots/student/*.png
+            ui-shots/student/report.json
+          retention-days: 14
+
   web:
     name: ${{ matrix.app }}
     runs-on: ubuntu-latest

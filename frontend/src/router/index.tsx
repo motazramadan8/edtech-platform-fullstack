@@ -26,6 +26,7 @@ import { DevtoolsGuard } from "@/components/DevtoolsGuard";
 import { ContentProtectionGuard } from "@/components/ContentProtectionGuard";
 import { TrackerBridge } from "@/components/TrackerBridge";
 import { FlagRoute } from "@/components/FlagRoute";
+import { UiVersionProvider } from "@/components/UiVersionProvider";
 
 export default function Router() {
   return (
@@ -33,6 +34,7 @@ export default function Router() {
       <DevtoolsGuard />
       <ContentProtectionGuard />
       <TrackerBridge />
+      <UiVersionProvider>
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route
@@ -169,6 +171,7 @@ export default function Router() {
 
         <Route path="*" element={<PageNotFound />} />
       </Routes>
+      </UiVersionProvider>
     </BrowserRouter>
   );
 }

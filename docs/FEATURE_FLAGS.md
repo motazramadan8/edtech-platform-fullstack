@@ -25,6 +25,8 @@ The only place a flag is declared: `name`, `description`, `default`, `apps`
 | `registration_track_school` | on | backend, student | `/api/students/general/register/` and `…/field_choices/` → 404; the option is not offered on /register. Existing students and staff management are unaffected. |
 | `registration_track_ig` | on | backend, student | Same for `/api/students/ig/…`. |
 | `registration_track_adult` | on | backend, student | Same for `/api/students/adult/…`. If no track is open, /register shows "Self-registration is not available right now". |
+| `ui_v2` | off | student | The redesigned student screens ([design](design/redesign.md)). Off: today's screens, unchanged. Chosen once above the shell after the config loads (failure: off), kept while a lecture or exam is open. |
+| `staff_ui_v2` | off | dashboard | The redesigned staff screens (phase 2 of the same design). Off: today's screens, unchanged. Kept while the lecture studio or the course builder is open. |
 
 **Defaults.** Flags migrated from the old switches default to the behaviour the platform already had, so a
 process with `CLIENT_CONFIG_PATH` unset uses the registry defaults. **Every new feature's flag defaults to OFF.**
