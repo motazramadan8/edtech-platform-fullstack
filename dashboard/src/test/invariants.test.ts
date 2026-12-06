@@ -95,6 +95,8 @@ describe("feature, flag and area checks, per file", () => {
       "pages/studio/LectureStudioPage.tsx useFeature lecture_chapters",
       "pages/studio/access.ts useCanOpenStudio -",
       "pages/studio/access.ts useFeature lecture_studio ×2",
+      "pages/studio/v2/LectureStudioV2.tsx useFeature interactive_questions",
+      "pages/studio/v2/LectureStudioV2.tsx useFeature lecture_chapters",
       "router/index.tsx FlagRoute behavior_tracking",
       "router/index.tsx RequireArea behavior",
       "router/index.tsx RequireArea courses ×3",

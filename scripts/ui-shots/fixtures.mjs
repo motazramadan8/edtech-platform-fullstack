@@ -145,6 +145,24 @@ export const STUDENT = [
   }],
 ]
 
+const staffUser = {
+  id: 2, phone_number: '01000000002', display_name: 'Fixture Teacher', user_type: 'ADMIN', is_active: true, date_joined: NOW,
+}
+
+// The studio preview plays the silent WAV of MEDIA (served by the fixture server), like a video, with no network.
+const studioLecture = {
+  id: 4, title: 'Fixture lecture 4', description: 'Fixture lecture description.', video_provider: 'UPLOAD',
+  has_video: true, preview: { kind: 'file', src: '/fixture-media/silence.wav' }, can_edit: true, out_of_range: { chapters: 0, checkpoints: 0 },
+  metadata_status: 'READY', hls_status: 'READY', duration_seconds: 1085, renditions: [360, 720], video_source: 'UPLOAD',
+}
+const checkpoint = (id, at, text, choices, extra = {}) => ({
+  id, at_seconds: at, on_wrong: 'retry', is_active: true, past_end: false, attempts: 3,
+  feedback_correct: 'Fixture feedback when correct.', feedback_wrong: 'Fixture feedback when wrong.',
+  question: { id: 100 + id, question_type: 'MCQ', text, max_selections: null,
+    choices: choices.map((c, i) => ({ id: id * 10 + i, text: c, order: i, is_correct: i === 2 })) },
+  ...extra,
+})
+
 // Staff fixtures: a teacher who may build courses and open the studio (made-up account).
 const staffMe = {
   id: 2, full_name: 'Fixture Teacher', is_superuser: false, can_manage_staff: false, roles: ['Teacher'],
@@ -188,9 +206,21 @@ const courseTree = {
 
 export const DASHBOARD = [
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
+  ['GET', /^\/api\/auth\/me\/$/, staffUser],
+  ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffMe],
   ['GET', /^\/api\/client-config\/$/, clientConfig],
   ['GET', /^\/api\/features\/$/, ['interactive_questions', 'lecture_chapters', 'lecture_studio']],
-  ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffMe],
+  ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/$/, studioLecture],
+  ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/chapters\/$/, [
+    { id: 1, title: 'Fixture chapter 1', start_seconds: 0 },
+    { id: 2, title: 'Fixture chapter 2', start_seconds: 220 },
+    { id: 3, title: 'Fixture chapter 3', start_seconds: 690 },
+  ]],
+  ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/checkpoints\/$/, [
+    checkpoint(1, 310, 'Fixture question A', ['Fixture choice 1', 'Fixture choice 2', 'Fixture choice 3', 'Fixture choice 4'], { on_wrong: 'continue', attempts: 0 }),
+    checkpoint(2, 462, 'Fixture question B', ['Fixture choice 1', 'Fixture choice 2', 'Fixture choice 3', 'Fixture choice 4']),
+    checkpoint(3, 905, 'Fixture question C', ['Fixture choice 1', 'Fixture choice 2', 'Fixture choice 3']),
+  ]],
   ['GET', /^\/api\/dashboard\/courses\/3\/$/, staffCourse],
   ['GET', /^\/api\/dashboard\/courses\/3\/tree\/$/, courseTree],
   ['GET', /^\/api\/dashboard\/settings\/(education-systems|english-levels)\/$/, []],
@@ -225,6 +255,7 @@ export const SCREENS = {
     },
   },
   dashboard: {
+    studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]' },
     // `click` (optional): a selector clicked once the screen is ready, before the shot.
     courseBuilder: { path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]' },
     courseBuilderItem: {
