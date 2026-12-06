@@ -88,6 +88,8 @@ describe("feature, flag and area checks, per file", () => {
       "pages/courses/v2/Inspector.tsx useCanOpenStudio -",
       "pages/library/LibraryPage.tsx FeatureGate lecture_studio ×2",
       "pages/library/LibraryPage.tsx useCanOpenStudio -",
+      // staff_ui_v2 library: the same studio gates as LibraryPage (added with the library redesign)
+      "pages/library/v2/LibraryV2.tsx FeatureGate lecture_studio ×2",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
       "pages/studio/LazyLectureStudio.tsx FeatureRoute lecture_studio",
       "pages/studio/LazyLectureStudio.tsx RequireArea library",
@@ -132,6 +134,21 @@ describe("feature, flag and area checks, per file", () => {
     expect([...areas(v2)].sort()).toEqual([...areas(v1)].sort());
     expect([...hooks(v2)].sort()).toEqual(["useGetOverviewQuery"]);
     expect([...hooks(v1)].sort()).toEqual(["useGetOverviewQuery"]);
+  });
+
+  it("the redesigned library reads the same checks, permissions and list call as the current one (LibraryPage.tsx)", () => {
+    const keys = (code: string) => [...stripComments(code).matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)).sort();
+    const perms = (code: string) => new Set([...stripComments(code).matchAll(/\bcan\(`([^`]+)`\)/g)].map((m) => m[1]));
+    const hooks = (code: string) => new Set([...stripComments(code).matchAll(/\buse[A-Z]\w*(?:Query|Mutation)\b|\buseLibraryActions\b/g)].map((m) => m[0]));
+    const page = read("pages/library/LibraryPage.tsx");
+    const v1 = page.slice(page.indexOf("function LibraryV1()"), page.indexOf("export function EditDialog"));
+    const v2 = read("pages/library/v2/LibraryV2.tsx");
+    expect(keys(v2)).toEqual(keys(v1));
+    expect(keys(v2)).toEqual(["FeatureGate lecture_studio", "FeatureGate lecture_studio"]);
+    expect([...perms(v2)].sort()).toEqual([...perms(v1)].sort());
+    expect([...hooks(v2)].sort()).toEqual([...hooks(v1)].sort());
+    // the create / edit dialog (uploads, studio link under useCanOpenStudio) is the current one, reused
+    expect(v2).toMatch(/import \{ EditDialog \} from "\.\.\/LibraryPage"/);
   });
 
   it("staff_ui_v2 is read in exactly one place (the switch above the shell)", () => {
