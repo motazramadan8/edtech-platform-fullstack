@@ -63,10 +63,13 @@ describe('routes and guards (router/index.tsx)', () => {
     ])
   })
 
-  it('the app-wide guards stay mounted above every route', () => {
-    const top = source.slice(source.indexOf('<BrowserRouter>'), source.indexOf('<Routes>'))
+  it('the app-wide guards stay mounted above every route, unconditionally', () => {
+    // Comments (including JSX {/* … */}) are removed first, and each guard must stand alone on its line: a
+    // commented-out guard or a conditional one ({cond && <Guard />}) fails.
+    const code = stripComments(source)
+    const top = code.slice(code.indexOf('<BrowserRouter>'), code.indexOf('<Routes>'))
     for (const guard of ['<DevtoolsGuard />', '<ContentProtectionGuard />', '<TrackerBridge />', '<UiVersionProvider>']) {
-      expect(top).toContain(guard)
+      expect(top).toMatch(new RegExp(`^\\s*${guard.replace(/[/]/g, '\\/')}\\s*$`, 'm'))
     }
   })
 })
@@ -74,17 +77,18 @@ describe('routes and guards (router/index.tsx)', () => {
 describe('feature and flag checks, per file', () => {
   const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']/g
 
-  it('every check keeps its key and its place', () => {
-    const found = new Set<string>()
+  it('every check keeps its key, its place and its count (" ×N" when a file has it N > 1 times)', () => {
+    const found = new Map<string, number>()
     for (const file of files(SRC)) {
       if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file) || /\.gen\.ts$/.test(file)) continue
       const code = stripComments(readFileSync(file, 'utf8'))
       for (const m of code.matchAll(CHECK)) {
         const [kind, key] = m[1] ? [m[1], m[2]] : [m[3], m[4]]
-        found.add(`${path.relative(SRC, file)} ${kind} ${key}`)
+        const id = `${path.relative(SRC, file)} ${kind} ${key}`
+        found.set(id, (found.get(id) ?? 0) + 1)
       }
     }
-    expect([...found].sort()).toEqual([
+    expect([...found].map(([id, n]) => (n > 1 ? `${id} ×${n}` : id)).sort()).toEqual([
       'components/ContentProtectionGuard.tsx useFlag content_protection',
       'components/DevtoolsGuard.tsx useFlag block_devtools',
       'components/TrackerBridge.tsx useFlag behavior_tracking',
@@ -143,6 +147,20 @@ describe('watermark (docs/design/redesign.md §4.1)', () => {
       "if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) < 0.15) {",
       '}, 1000)',
     ]) expect(wm).toContain(s)
+  })
+
+  it('the lecture page plays its video only through ProtectedPlayer, with the student watermark', () => {
+    const page = stripComments(read('pages/dashboard/LecturePage.tsx'))
+    expect(page).toContain("import { ProtectedPlayer } from '@/components/video/ProtectedPlayer'")
+    expect(page).toContain('<ProtectedPlayer key={lecture.id} video={lecture.video} watermark={watermarkText(me)} />')
+    expect(page).not.toMatch(/<(video|iframe)\b/)
+  })
+
+  it('exams: nothing starts before the server config answers', () => {
+    const exam = stripComments(read('pages/dashboard/AssessmentPage.tsx'))
+    expect(exam).toContain('const configReady = useUiVersion() !== "loading";')
+    expect(exam).toContain('if (!configReady) return;')
+    expect(exam).toContain('phase === "active" && configReady,')
   })
 
   it('lectures: inside the player wrapper, the element every fullscreen path uses; tamper pauses', () => {

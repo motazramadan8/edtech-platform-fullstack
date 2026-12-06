@@ -23,6 +23,19 @@ export function parseHex(hex: string): RGB {
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB;
 }
 
+/**
+ * Build-time check of a client colour (brand.colors.primary / secondary / accent): only #rgb or #rrggbb, because
+ * contrast is computed from it. Anything else (rgb(), hsl(), a name, a CSS variable) stops the build here.
+ */
+export function assertBrandHex(field: string, value: unknown): void {
+  if (typeof value !== "string" || !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim())) {
+    throw new Error(
+      `brand.colors.${field} must be a hex colour, #rgb or #rrggbb (e.g. "#194e6b"), got ${JSON.stringify(value)}. ` +
+        "The redesigned screens compute text contrast from it when the app is built.",
+    );
+  }
+}
+
 export function toHex([r, g, b]: RGB): string {
   return "#" + [r, g, b].map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
 }

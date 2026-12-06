@@ -10,7 +10,7 @@ const submitCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
 let timeLimit: number | null = null;
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
 vi.mock("@/components/dashboard/DashboardLayout", () => ({ DashboardLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock("@/components/video/Watermark", () => ({ MovingWatermark: () => null }));
 vi.mock("@/lib/watermark", () => ({ watermarkText: () => "" }));
@@ -40,13 +40,19 @@ vi.mock("@/services/coursesApi", () => ({
 }));
 
 const { default: AssessmentPage } = await import("./AssessmentPage");
+const { UiVersionContext } = await import("@/lib/uiVersion");
 
-function renderQuiz() {
-  return render(
-    <MemoryRouter initialEntries={["/courses/3/assessments/10"]}>
-      <Routes><Route path="/courses/:courseId/assessments/:assessmentId" element={<AssessmentPage />} /></Routes>
-    </MemoryRouter>,
+function quiz(version: "loading" | "v1" = "v1") {
+  return (
+    <UiVersionContext.Provider value={version}>
+      <MemoryRouter initialEntries={["/courses/3/assessments/10"]}>
+        <Routes><Route path="/courses/:courseId/assessments/:assessmentId" element={<AssessmentPage />} /></Routes>
+      </MemoryRouter>
+    </UiVersionContext.Provider>
   );
+}
+function renderQuiz(version: "loading" | "v1" = "v1") {
+  return render(quiz(version));
 }
 const start = () => fireEvent.click(screen.getByRole("button", { name: "quiz.start" }));
 const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ }));
@@ -54,6 +60,24 @@ const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ 
 
 beforeEach(() => { submitCalls.length = 0; timeLimit = null; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+describe("the exam waits for the server config", () => {
+  it("while the config loads, start does nothing and no timer runs; once it answers, start works", () => {
+    vi.useFakeTimers();
+    timeLimit = 1;
+    const view = renderQuiz("loading");
+    start();
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeInTheDocument(); // still the start screen
+    expect(screen.queryByRole("button", { name: /^A$/ })).toBeNull();
+    act(() => { vi.advanceTimersByTime(120_000); });
+    expect(submitCalls).toHaveLength(0);
+
+    view.rerender(quiz("v1"));
+    start();
+    expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
+    expect(screen.getByText("01:00")).toBeInTheDocument();
+  });
+});
 
 describe("quiz submission", () => {
   it("(a) a manual submit before time-up sends exactly one request", async () => {

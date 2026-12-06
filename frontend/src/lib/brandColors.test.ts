@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { brandColorVars, contrast, deriveColors, onColor, LIGHT_CARD, DARK_CARD, mix } from '../../../clients/brand-colors'
+import { assertBrandHex, brandColorVars, contrast, deriveColors, onColor, LIGHT_CARD, DARK_CARD, mix } from '../../../clients/brand-colors'
+import { brandHtml } from '../../../clients/vite-brand-plugin'
+import type { BrandConfig } from '../../../clients/brand.types'
 
 // Test colour pairs only: the template's colours and a deliberately hard "stress" pair. Never a client's.
 const PAIRS: [string, string][] = [['#194e6b', '#98b8d4'], ['#f4d35e', '#1b2a41'], ['#ffffff', '#000000'], ['#777777', '#888888']]
@@ -42,5 +44,28 @@ describe('derived brand colours (docs/design/redesign.md §1.3)', () => {
       '--brand-primary', '--brand-accent', '--on-primary', '--on-accent',
       '--primary-ink-light', '--accent-ink-light', '--primary-ink-dark', '--accent-ink-dark',
     ])
+  })
+})
+
+describe('client colours must be hex (build error)', () => {
+  it('accepts #rgb and #rrggbb', () => {
+    for (const v of ['#194e6b', '#ABC', ' #98b8d4 ']) expect(() => assertBrandHex('primary', v)).not.toThrow()
+  })
+
+  it.each(['rgb(25, 78, 107)', 'hsl(200 60% 26%)', 'teal', 'var(--x)', '#12345', '#1234567', '', undefined])(
+    'rejects %j with a message naming the field',
+    (v) => {
+      expect(() => assertBrandHex('accent', v)).toThrow(/^brand\.colors\.accent must be a hex colour, #rgb or #rrggbb/)
+    },
+  )
+
+  it('the brand plugin stops the build on a non-hex primary, secondary or accent', () => {
+    const base = { fonts: {}, social: {}, contact: {}, meta: { description: '' },
+      colors: { primary: '#194e6b', secondary: '#377ea3', accent: '#98b8d4' } }
+    expect(() => brandHtml(base as unknown as BrandConfig, 'student')).not.toThrow()
+    for (const field of ['primary', 'secondary', 'accent'] as const) {
+      const brand = { ...base, colors: { ...base.colors, [field]: 'rgb(1, 2, 3)' } }
+      expect(() => brandHtml(brand as unknown as BrandConfig, 'student')).toThrow(`brand.colors.${field} must be a hex colour`)
+    }
   })
 })

@@ -5,7 +5,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { BrandConfig, BrandTheme } from "./brand.types";
-import { brandColorVars, deriveColors } from "./brand-colors";
+import { assertBrandHex, brandColorVars, deriveColors } from "./brand-colors";
 
 /**
  * The selected client's static files: clients/<slug>/public/student/ (student app) or .../dashboard/ (staff
@@ -77,6 +77,7 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
     throw new Error("brand.contact.whatsapp must match an optional + followed by 8–20 digits or spaces");
   }
   const c = brand.colors;
+  for (const field of ["primary", "secondary", "accent"] as const) assertBrandHex(field, c[field]);
   // Redesigned screens (docs/design/redesign.md §1): every tint derives from primary + accent; the contrast
   // values are computed here, once per build. New variable names only: the current screens read none of them.
   const derived = deriveColors(c.primary, c.accent);

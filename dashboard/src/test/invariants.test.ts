@@ -53,6 +53,7 @@ describe("staff routes and guards (router/index.tsx)", () => {
   });
 
   it("the signed-in area stays behind AuthGuard, with the switch above the shell", () => {
+    // `source` has its comments removed: a commented-out guard cannot satisfy this.
     expect(source).toMatch(/<AuthGuard>\s*<StaffUiVersionProvider>\s*<AppLayout \/>\s*<\/StaffUiVersionProvider>\s*<\/AuthGuard>/);
     expect(source).toContain('path: "/login"');
   });
@@ -67,23 +68,24 @@ describe("staff routes and guards (router/index.tsx)", () => {
 describe("feature, flag and area checks, per file", () => {
   const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled|useCanOpenStudio)\(\s*(?:['"]([a-z_0-9]+)['"])?|<(FeatureGate|FeatureRoute|FlagRoute|RequireArea)\s+(?:feature|flag|area)=["']([A-Za-z_0-9]+)["']/g;
 
-  it("every check keeps its key and its place", () => {
-    const found = new Set<string>();
+  it('every check keeps its key, its place and its count (" ×N" when a file has it N > 1 times)', () => {
+    const found = new Map<string, number>();
     for (const [file, code] of Object.entries(SOURCES)) {
       for (const m of stripComments(code).matchAll(CHECK)) {
         const [kind, key] = m[1] ? [m[1], m[2] ?? "-"] : [m[3], m[4]];
-        found.add(`${file} ${kind} ${key}`);
+        const id = `${file} ${kind} ${key}`;
+        found.set(id, (found.get(id) ?? 0) + 1);
       }
     }
-    expect([...found].sort()).toEqual([
+    expect([...found].map(([id, n]) => (n > 1 ? `${id} ×${n}` : id)).sort()).toEqual([
       "components/FeatureGate.tsx useFeature -",
       "components/FeatureRoute.tsx useFeatureState -",
       "components/FlagRoute.tsx useFlag -",
       "lib/features.ts useFeature -",
-      "lib/features.ts useFeatureState -",
+      "lib/features.ts useFeatureState - ×2",
       "lib/flags.ts useFlag -",
       "pages/courses/CourseBuilderPage.tsx useCanOpenStudio -",
-      "pages/library/LibraryPage.tsx FeatureGate lecture_studio",
+      "pages/library/LibraryPage.tsx FeatureGate lecture_studio ×2",
       "pages/library/LibraryPage.tsx useCanOpenStudio -",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
       "pages/studio/LazyLectureStudio.tsx FeatureRoute lecture_studio",
@@ -91,14 +93,14 @@ describe("feature, flag and area checks, per file", () => {
       "pages/studio/LectureStudioPage.tsx useFeature interactive_questions",
       "pages/studio/LectureStudioPage.tsx useFeature lecture_chapters",
       "pages/studio/access.ts useCanOpenStudio -",
-      "pages/studio/access.ts useFeature lecture_studio",
+      "pages/studio/access.ts useFeature lecture_studio ×2",
       "router/index.tsx FlagRoute behavior_tracking",
       "router/index.tsx RequireArea behavior",
-      "router/index.tsx RequireArea courses",
+      "router/index.tsx RequireArea courses ×3",
       "router/index.tsx RequireArea examManage",
-      "router/index.tsx RequireArea examReview",
+      "router/index.tsx RequireArea examReview ×2",
       "router/index.tsx RequireArea exams",
-      "router/index.tsx RequireArea library",
+      "router/index.tsx RequireArea library ×2",
       "router/index.tsx RequireArea orders",
       "router/index.tsx RequireArea questionBank",
       "router/index.tsx RequireArea reports",
