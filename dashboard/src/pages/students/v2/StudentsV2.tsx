@@ -54,10 +54,10 @@ function OtherTracksQueue() {
       </div>
     ) },
     { key: "track", header: t("studentsV2.track"), cell: (r) => <Chip tone="primary">{TRACKS[r.track]()}</Chip> },
-    { key: "date", header: t("students.joined"), cell: (r) => <span className="whitespace-nowrap text-ui-ink-muted">{formatDate(r.created_at)}</span> },
+    { key: "date", header: t("students.joined"), cell: (r) => <bdi className="whitespace-nowrap text-ui-ink-muted">{formatDate(r.created_at)}</bdi> },
     { key: "actions", header: <span className="sr-only">{t("students.actions")}</span>, align: "end", cell: (r) =>
       can(r.track === "IG" ? "students.change_igstudent" : "students.change_adultlearner") ? (
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Btn tone="primary" size="sm" disabled={deciding} onClick={() => act(r, "approve")}><CheckCircle2 size={14} aria-hidden="true" /> {t("students.approve")}</Btn>
           <Btn tone="danger" size="sm" disabled={deciding} onClick={() => act(r, "reject")}><XCircle size={14} aria-hidden="true" /> {t("students.reject")}</Btn>
         </div>
@@ -162,10 +162,10 @@ export function StudentsV2() {
     ) },
     { key: "grade", header: t("students.grade"), cell: (s) => <span className="whitespace-nowrap text-ui-ink-soft">{label(GRADES, s.academic_grade)}</span> },
     { key: "status", header: t("students.status"), cell: (s) => <StatusChip student={s} /> },
-    { key: "joined", header: t("students.joined"), cell: (s) => <span className="whitespace-nowrap text-ui-ink-muted">{formatDate(s.created_at)}</span> },
+    { key: "joined", header: t("students.joined"), cell: (s) => <bdi className="whitespace-nowrap text-ui-ink-muted">{formatDate(s.created_at)}</bdi> },
     { key: "actions", header: <span className="sr-only">{t("students.actions")}</span>, align: "end", cell: (s) => (
       // the row opens the panel; its buttons act on their own
-      <div className="flex justify-end gap-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+      <div className="flex flex-wrap justify-end gap-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
         <ActionButtons student={s} actions={actionsFor(s)} size="sm" />
       </div>
     ) },
