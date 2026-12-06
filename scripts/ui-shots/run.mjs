@@ -182,7 +182,7 @@ const TAMPER_TEXTS = app === 'student'
   : []
 
 function bootScript({ mode, lang, pair }) {
-  const storage = { ...SESSION[app], theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode } : {}) }
+  const storage = { ...SESSION[app], theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode, dashboard_lang: lang } : {}) }
   const stress = pair === 'stress'
     ? Object.entries({
       ...brandColorVars(STRESS), '--color-atlantic': STRESS.primary, '--color-gold': STRESS.accent,
@@ -209,6 +209,10 @@ async function openScreen(browser, screen, { pair, mode, lang, width, height }) 
     await evaluate(tab, `(${screen.before.script})()`, true)
     readySelector = screen.before.ready
     ready = await waitFor(tab, readySelector)
+  }
+  if (ready && screen.click) {
+    const clicked = await evaluate(tab, `(() => { const el = document.querySelector(${JSON.stringify(screen.click)}); el?.click(); return !!el })()`).catch(() => false)
+    if (!clicked) tab.errors.push(`click target not found: ${screen.click}`)
   }
   await evaluate(tab, 'document.fonts.ready.then(() => true)').catch(() => {})
   await sleep(600)
