@@ -91,6 +91,7 @@ describe("feature, flag and area checks, per file", () => {
       // staff_ui_v2 library: the same studio gates as LibraryPage (added with the library redesign)
       "pages/library/v2/LibraryV2.tsx FeatureGate lecture_studio ×2",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
+      "pages/students/v2/StudentProfileV2.tsx useFeature interactive_questions",
       "pages/studio/LazyLectureStudio.tsx FeatureRoute lecture_studio",
       "pages/studio/LazyLectureStudio.tsx RequireArea library",
       "pages/studio/LectureStudioPage.tsx useFeature interactive_questions",
@@ -134,6 +135,28 @@ describe("feature, flag and area checks, per file", () => {
     expect([...areas(v2)].sort()).toEqual([...areas(v1)].sort());
     expect([...hooks(v2)].sort()).toEqual(["useGetOverviewQuery"]);
     expect([...hooks(v1)].sort()).toEqual(["useGetOverviewQuery"]);
+  });
+
+  it("the redesigned Students screens read the same checks, areas, permissions and API hooks as the current ones", () => {
+    const code = (files: string[]) => files.map((f) => stripComments(read(f))).join("\n");
+    const v1 = code(["pages/students/StudentsPage.tsx", "pages/students/StudentProfilePage.tsx", "pages/students/StudentActions.tsx", "pages/students/InteractiveResultsTab.tsx"]);
+    const v2 = Object.entries(SOURCES).filter(([f]) => f.startsWith("pages/students/v2/")).map(([, c]) => stripComments(c)).join("\n");
+    const sets = {
+      checks: (c: string) => [...c.matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)),
+      areas: (c: string) => [...c.matchAll(/\bcanArea\(\s*["']([A-Za-z]+)["']\s*\)/g)].map((m) => m[1]),
+      perms: (c: string) => [...c.matchAll(/["']((?:students|courses|payments)\.(?:view|change|add|delete)_[a-z_]+)["']/g)].map((m) => m[1]),
+      // the profile's server-sent switches (actions.*, permissions.*) as well
+      profile: (c: string) => [...c.matchAll(/\b(?:a|p\.actions|p\.permissions)\.([a-z_]+)\b/g)].map((m) => m[1]),
+      hooks: (c: string) => [...c.matchAll(/\buse[A-Z]\w*(?:Query|Mutation)\b/g)].map((m) => m[0]),
+    };
+    for (const [name, get] of Object.entries(sets)) {
+      const uniq = (c: string) => [...new Set(get(c))].sort();
+      expect([name, uniq(v2)]).toEqual([name, uniq(v1)]);
+      expect([name, uniq(v1).length > 0]).toEqual([name, true]);
+    }
+    expect([...new Set(sets.hooks(v1))].length).toBeGreaterThanOrEqual(15);
+    expect(new Set(sets.perms(v1))).toEqual(new Set(["students.change_generalsecondarystudent", "students.change_igstudent",
+      "students.change_adultlearner", "courses.view_assessmentattempt"]));
   });
 
   it("the redesigned orders screen reads the same checks, permission and calls as the current one (OrdersPage.tsx, ProofPanel.tsx)", () => {

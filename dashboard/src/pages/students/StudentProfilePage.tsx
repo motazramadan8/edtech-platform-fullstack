@@ -5,7 +5,9 @@ import {
 } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { Pager } from "@/components/lib/Pagination";
-import { ErrorBox } from "@/components/lib/ui";
+import { Empty, ErrorBox } from "@/components/lib/ui";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { StudentProfileV2 } from "./v2/StudentProfileV2";
 import { useConfirm } from "@/lib/confirm";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
@@ -525,7 +527,18 @@ function NotesTab({ p }: { p: StudentProfile }) {
 }
 
 /* ── Page ───────────────────────────────────────────────────────────── */
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned student profile for 'v2', the current
+ * one otherwise. Until the server config answers, a loading line: never the current screen first and then the new one.
+ */
 export function StudentProfilePage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("examReview.loading")}</Empty></div>;
+  if (version === "v2") return <StudentProfileV2 />;
+  return <StudentProfileV1 />;
+}
+
+function StudentProfileV1() {
   const userId = Number(useParams().userId);
   const [tab, setTab] = useState<Tab>("overview");
   const { data: p, isLoading, isError, error } = useGetStudentProfileQuery(userId);
