@@ -7,13 +7,15 @@
  */
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, ArrowLeft, Check, Eye, Loader2, Moon, Pause, Play, RotateCcw, RotateCw, Sun } from "lucide-react";
+import { AlertCircle, ArrowLeft, Check, EyeOff, Eye, Loader2, Moon, Pause, Play, RotateCcw, RotateCw, Sun } from "lucide-react";
 import { StaffSurface } from "@/components/StaffSurface";
 import { ErrorBox } from "@/components/lib/ui";
 import { useFeature } from "@/lib/features";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
-import { useCreateStudioLectureMutation, studioErrorMessage, type StudioCheckpoint } from "@/services/studioApi";
+import {
+  useCreateStudioLectureMutation, usePublishStudioLectureMutation, studioErrorMessage, type StudioCheckpoint, type StudioLecture,
+} from "@/services/studioApi";
 import { t } from "@/i18n";
 import { ChapterEditor } from "../ChapterEditor";
 import { PreviewQuestion } from "../PreviewQuestion";
@@ -25,6 +27,7 @@ import { useStudioSession } from "../useStudioSession";
 import { QuestionCard } from "./QuestionCard";
 import { QuestionInspector } from "./QuestionInspector";
 import { useSaveState } from "./saveState";
+import { useCanEditBankQuestion } from "./staffMe";
 import { StudioOutline } from "./StudioOutline";
 import { TimelineV2 } from "./TimelineV2";
 import "./studio-v2.css";
@@ -33,8 +36,7 @@ const SKIP = 5;
 /** the selected question's preview card shows over the video while the preview stands this close to its time */
 const CARD_WINDOW = 1.5;
 
-/** Saved / saving / not saved, from the studio's own saves (saveState.ts). There is no publish action for a lecture
- *  in the studio API, so the header has no publish button. */
+/** Saved / saving / not saved, from the studio's own saves (saveState.ts). */
 function SaveStatus() {
   const state = useSaveState();
   return (
@@ -43,6 +45,39 @@ function SaveStatus() {
       {state === "saving" ? <Loader2 size={13} className="spin" /> : state === "failed" ? <AlertCircle size={13} /> : <Check size={13} strokeWidth={3} />}
       {t(`studio.v2.save.${state}`)}
     </Chip>
+  );
+}
+
+/** Published / hidden, from the lecture payload (its existing is_active). */
+function PublishState({ published }: { published: boolean }) {
+  return (
+    <Chip data-testid="studio-v2-publish-state"
+      className={published ? "bg-ui-good-bg text-ui-good" : "bg-ui-warn-bg text-ui-warn"}>
+      {published ? <Eye size={13} /> : <EyeOff size={13} />}
+      {published ? t("studio.v2.published") : t("studio.v2.hidden")}
+    </Chip>
+  );
+}
+
+/** "نشر" / hide, for whoever may edit the lecture (the server checks the same rule as every studio write). */
+function PublishButton({ lecture }: { lecture: StudioLecture }) {
+  const [publish, { isLoading }] = usePublishStudioLectureMutation();
+  const [error, setError] = useState(false);
+  const published = !!lecture.published;
+  async function toggle() {
+    setError(false);
+    try { await publish({ id: lecture.id, published: !published }).unwrap(); } catch { setError(true); }
+  }
+  return (
+    <>
+      {error && <span role="alert" className="text-xs text-ui-bad">{t("studio.v2.publishFailed")}</span>}
+      <button type="button" onClick={toggle} disabled={isLoading}
+        className={cn("inline-flex h-10 items-center gap-2 rounded-xl px-[18px] text-sm font-semibold disabled:opacity-60",
+          published ? "border border-ui-line-strong text-ui-ink-soft hover:bg-ui-sunken" : "bg-ui-primary text-ui-on-primary")}>
+        {isLoading && <Loader2 size={15} className="spin" />}
+        {published ? t("studio.v2.unpublish") : t("studio.v2.publish")}
+      </button>
+    </>
   );
 }
 
@@ -121,9 +156,11 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   const {
     lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
     time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked, renewPreview,
+    refetchCheckpoints,
   } = useStudioSession(lectureId, chaptersOn, questionsOn);
   const [selection, setSelection] = useState<Selection>(chaptersOn ? { kind: "chapters" } : null);
   const [tab, setTab] = useState<"content" | "video" | null>(null);
+  const canChangeQuestions = useCanEditBankQuestion();
 
   if (isLoading) {
     return (
@@ -151,8 +188,13 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   const activeTab = tab ?? (contentOn ? "content" : canEdit ? "video" : null);
   const selected = selection?.kind === "question" && questionsOn ? checkpoints.find((c) => c.id === selection.id) : undefined;
   const transport = !!lecture.preview && lecture.preview.kind !== "vimeo";
-  const card = selected && !studentView && Math.abs(time.current - selected.at_seconds) <= CARD_WINDOW ? selected : undefined;
+  // the selected question's card stands over the video at its time (selecting one pauses there); a Vimeo embed
+  // reports no time, so there it shows while the question is selected
+  const atQuestion = (cp: StudioCheckpoint) => !transport || Math.abs(time.current - cp.at_seconds) <= CARD_WINDOW;
+  const card = selected && !studentView && atQuestion(selected) ? selected : undefined;
   const length = duration || time.duration;
+  // the question's text and choices: the question bank's own change permission (the server applies the bank's rules)
+  const canEditQuestion = !studentView && canChangeQuestions;
 
   /** every seek from this layout: in "preview as student" never past an unanswered question */
   const seek = (to: number) => controlRef.current?.seek(studentView ? guard(time.current, to) : to);
@@ -160,7 +202,15 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   const removeQuestion = (cp: StudioCheckpoint) => {
     if (window.confirm(cp.attempts ? t("studio.confirmDeactivate") : t("studio.confirmRemove"))) void deleteCheckpoint({ id: lectureId, cp: cp.id });
   };
-  const selectQuestion = (cp: StudioCheckpoint) => { setSelection({ kind: "question", id: cp.id }); setTab("content"); };
+  /** select a question (outline or timeline) and stand the preview on it, so its card shows over the video */
+  const selectQuestion = (cp: StudioCheckpoint) => {
+    if (!studentView) controlRef.current?.pause();
+    seek(cp.at_seconds);
+    setSelection({ kind: "question", id: cp.id });
+    setTab("content");
+  };
+  /** the bank saved the question: reload the lecture's questions (the marker, the card and the panel follow) */
+  const questionSaved = () => { void refetchCheckpoints(); };
 
   const tabs = [
     contentOn && { id: "content" as const, label: t("studio.v2.tabContent") },
@@ -175,7 +225,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
     </div>
   ) : activeTab === "content" && selected ? (
     <QuestionInspector checkpoint={selected} canEdit={canEdit} onEdit={() => setEditing(selected)} onRemove={() => removeQuestion(selected)}
-      onJump={() => seek(selected.at_seconds)} />
+      onJump={() => seek(selected.at_seconds)} canEditQuestion={canEditQuestion} onQuestionSaved={questionSaved} />
   ) : activeTab === "content" && chaptersOn && selection?.kind === "chapters" ? (
     <div className="flex flex-col gap-3">
       <h2 className="font-ui-display text-[15px] font-semibold">{t("studio.chapters")}</h2>
@@ -191,6 +241,8 @@ function StudioV2({ lectureId }: { lectureId: number }) {
     <Surface>
       <Header title={lecture.title} eyebrow={t("studio.subtitle")}>
         <SaveStatus />
+        {/* publishing: only when the server reports it (a payload without `published` has no publish action) */}
+        {lecture.published !== undefined && <PublishState published={lecture.published} />}
         {processing && <Chip role="status" className="bg-ui-tint-primary text-ui-primary-ink"><Loader2 size={13} className="spin" /> {t("studio.processing")}</Chip>}
         {st.hls_status === "FAILED" && <Chip className="bg-ui-bad-bg text-ui-bad">{t("studio.stream")}: {t("studio.status.FAILED")}</Chip>}
         {duration > 0 && <Chip className="bg-ui-sunken text-ui-ink-soft">{t("studio.duration")}: <span dir="ltr" className="tabular-nums">{fmtTime(duration)}</span></Chip>}
@@ -213,6 +265,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
               <Eye size={17} /> {studentView ? t("studio.exitStudentView") : t("studio.previewAsStudent")}
             </button>
           )}
+          {canEdit && lecture.published !== undefined && <PublishButton lecture={lecture} />}
         </div>
       </Header>
 
@@ -257,7 +310,8 @@ function StudioV2({ lectureId }: { lectureId: number }) {
                 className="grid size-9 place-items-center rounded-full hover:bg-ui-sunken disabled:opacity-40"><RotateCw size={19} /></button>
               <span className="shrink-0 tabular-nums"><b className="text-ui-ink">{fmtTime(time.current)}</b> / {fmtTime(length)}</span>
               <input type="range" min={0} max={length || 0} step={0.1} value={Math.min(time.current, length || 0)} disabled={!!asked}
-                aria-label={t("studio.seek")} onChange={(e) => seek(Number(e.target.value))}
+                aria-label={t("studio.seek")} aria-valuetext={t("studio.v2.seekValue", { current: fmtTime(time.current), total: fmtTime(length) })}
+                onChange={(e) => seek(Number(e.target.value))}
                 className="h-1.5 min-w-0 flex-1 cursor-pointer accent-ui-primary disabled:opacity-40" />
             </div>
           )}
@@ -272,7 +326,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
             <StudioOutline chapters={chaptersOn ? chapters : []} checkpoints={questionsOn ? checkpoints : []} current={time.current}
               selectedId={selected?.id ?? null}
               onChapter={(c) => { seek(c.start_seconds); setSelection({ kind: "chapters" }); setTab("content"); }}
-              onQuestion={(cp) => { seek(cp.at_seconds); selectQuestion(cp); }}
+              onQuestion={selectQuestion}
               onEditChapters={chaptersOn && canEdit ? () => { setSelection({ kind: "chapters" }); setTab("content"); } : undefined}
               onAddQuestion={canAddQuestion ? addQuestion : undefined} />
           </div>

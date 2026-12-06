@@ -1,20 +1,28 @@
-import { Check, Pencil, Trash2 } from "lucide-react";
-import type { StudioCheckpoint } from "@/services/studioApi";
+import { useState } from "react";
+import { Check, Loader2, Pencil, Trash2 } from "lucide-react";
+import { ErrorBox } from "@/components/lib/ui";
+import { useSaveQuestionMutation } from "@/services/libraryApi";
+import { studioErrorMessage, type StudioCheckpoint, type StudioChoice } from "@/services/studioApi";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { fmtTime } from "../time";
 
 /**
- * The selected question, as the staff payload has it (staff already see the answers). Read-only here: "Edit" opens
- * the studio's own question window (same endpoints, same rules) and "Remove" is the old list's remove, both only for
- * a staff member who may edit the lecture. The question's own text and choices live in the question bank.
+ * The selected question, as the staff payload has it (staff already see the answers). "Edit" opens the studio's own
+ * question window (same endpoints, same rules) and "Remove" is the old list's remove, both only for a staff member who
+ * may edit the lecture. The question's text and choices live in the question bank: with `canEditQuestion` (the
+ * bank's own change permission) they are edited here through the bank's update, the call the question bank page
+ * makes, and the server applies the bank's rules (ownership included); otherwise they are shown read-only.
  */
-export function QuestionInspector({ checkpoint: cp, canEdit, onEdit, onRemove, onJump }: {
+export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = false, onEdit, onRemove, onJump, onQuestionSaved }: {
   checkpoint: StudioCheckpoint;
   canEdit: boolean;
+  canEditQuestion?: boolean;
   onEdit: () => void;
   onRemove: () => void;
   onJump: () => void;
+  /** after the bank saved the question: refresh the lecture's questions (marker, card, this panel) */
+  onQuestionSaved?: () => void;
 }) {
   const q = cp.question;
   const retry = cp.on_wrong === "retry";
@@ -46,6 +54,11 @@ export function QuestionInspector({ checkpoint: cp, canEdit, onEdit, onRemove, o
 
       {cp.past_end && <p role="note" className="rounded-lg bg-ui-warn-bg px-3 py-2 text-xs text-ui-warn">{t("studio.pastEndHint")}</p>}
 
+      {canEditQuestion ? (
+        <QuestionForm key={`${q.id}:${q.text}:${q.choices.map((c) => `${c.id}${c.text}${c.is_correct}`).join("|")}`}
+          question={q} onSaved={onQuestionSaved} />
+      ) : (
+      <>
       <div className="flex flex-col gap-1.5">
         <span className="text-[12.5px] font-semibold text-ui-ink-soft">{t("studio.v2.questionText")}</span>
         <p dir="auto" className="rounded-lg border border-ui-line-strong px-2.5 py-2 text-sm">{q.text}</p>
@@ -68,6 +81,8 @@ export function QuestionInspector({ checkpoint: cp, canEdit, onEdit, onRemove, o
             ))}
           </ul>
         </div>
+      )}
+      </>
       )}
 
       <div className="flex items-center justify-between gap-3 rounded-lg bg-ui-sunken px-3 py-2.5 text-[13px]">
@@ -95,5 +110,74 @@ export function QuestionInspector({ checkpoint: cp, canEdit, onEdit, onRemove, o
 
       <p className="text-xs text-ui-ink-muted">{t("studio.attemptCount", { count: cp.attempts })}</p>
     </div>
+  );
+}
+
+/**
+ * The question's text and choices, edited in place. Saves with the question bank's own update (PATCH
+ * dashboard/library/questions/<id>/, `saveQuestion`), sending only the text and the existing choices (ids kept, so
+ * the bank updates them in place): the type, the number of choices and everything else stay as they are.
+ */
+function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["question"]; onSaved?: () => void }) {
+  const initial = [...question.choices].sort((a, b) => a.order - b.order);
+  const [text, setText] = useState(question.text);
+  const [choices, setChoices] = useState<StudioChoice[]>(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [save, { isLoading }] = useSaveQuestionMutation();
+  const multi = question.question_type === "MULTI_SELECT";
+  const fixedText = question.question_type === "TRUE_FALSE";
+  const changed = text !== question.text
+    || choices.some((c, i) => c.text !== initial[i].text || c.is_correct !== initial[i].is_correct);
+
+  const mark = (i: number) => setChoices(choices.map((c, j) =>
+    multi ? (j === i ? { ...c, is_correct: !c.is_correct } : c) : { ...c, is_correct: j === i }));
+
+  async function submit() {
+    setError(null);
+    try {
+      await save({
+        id: question.id,
+        body: { text, choices: choices.map((c, i) => ({ id: c.id, text: c.text, is_correct: c.is_correct, order: i })) },
+      }).unwrap();
+      onSaved?.();
+    } catch (e) { setError(studioErrorMessage(e, t("studio.saveFailed"))); }
+  }
+
+  return (
+    <form className="flex flex-col gap-3" aria-label={t("studio.v2.selectedQuestion")}
+      onSubmit={(e) => { e.preventDefault(); if (changed && !isLoading) void submit(); }}>
+      <label className="flex flex-col gap-1.5 text-[12.5px] font-semibold text-ui-ink-soft">
+        {t("studio.v2.questionText")}
+        <textarea dir="auto" rows={2} className="ce-input font-normal" value={text} onChange={(e) => setText(e.target.value)} />
+      </label>
+      {choices.length > 0 && (
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1.5 text-[12.5px] font-semibold text-ui-ink-soft">{t("studio.v2.choices")}</legend>
+          {choices.map((c, i) => (
+            <div key={c.id} className={cn("flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5",
+              c.is_correct ? "border-ui-good bg-ui-good-bg" : "border-ui-line-strong")}>
+              <input type={multi ? "checkbox" : "radio"} name={`studio-q-${question.id}`} checked={c.is_correct} onChange={() => mark(i)}
+                aria-label={t("studio.v2.markCorrect", { text: c.text })} className="size-4 shrink-0 accent-ui-good" />
+              <input dir="auto" className="ce-input min-w-0 flex-1" value={c.text} disabled={fixedText}
+                aria-label={t("studio.v2.choiceText", { n: i + 1 })}
+                onChange={(e) => setChoices(choices.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} />
+            </div>
+          ))}
+        </fieldset>
+      )}
+      <p className="text-xs text-ui-ink-muted">{t("studio.v2.bankNote")}</p>
+      <ErrorBox message={error} />
+      <div className="flex items-center gap-2">
+        <button type="submit" className="btn-primary" disabled={!changed || isLoading}>
+          {isLoading && <Loader2 size={13} className="spin" />} {t("studio.v2.saveQuestion")}
+        </button>
+        {changed && (
+          <button type="button" className="btn-secondary" disabled={isLoading}
+            onClick={() => { setText(question.text); setChoices(initial); setError(null); }}>
+            {t("studio.v2.resetQuestion")}
+          </button>
+        )}
+      </div>
+    </form>
   );
 }
