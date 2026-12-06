@@ -5,6 +5,8 @@ so that the Behavior Tracking and Reports pages show data.
 Usage:
     python manage.py seed_behavior
     python manage.py seed_behavior --days 14 --sessions-per-user 5
+
+Dev only: refuses to run with DEBUG=False unless --allow-production is given.
 """
 import uuid
 import random
@@ -12,6 +14,7 @@ from datetime import timedelta
 from django.core.management.base import BaseCommand
 from django.contrib.auth import get_user_model
 from django.utils import timezone
+from core.dev_seed import add_allow_production_argument, refuse_in_production
 from tracking.models import BehaviorSession, BehaviorEvent
 
 User = get_user_model()
@@ -49,8 +52,10 @@ class Command(BaseCommand):
                             help="Average sessions per active user (default: 4)")
         parser.add_argument("--clear", action="store_true",
                             help="Delete existing behavior data before seeding")
+        add_allow_production_argument(parser)
 
     def handle(self, *args, **options):
+        refuse_in_production(options, "seed_behavior")
         days = options["days"]
         sessions_per = options["sessions_per_user"]
 

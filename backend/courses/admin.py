@@ -1,8 +1,8 @@
 from django.contrib import admin
 
 from .models import (
-    Assessment, AssessmentAttempt, AssessmentQuestion, ContentPlacement, Course, CourseAudience, CourseModule,
-    Document, Lecture, Question, QuestionChoice, QuestionTopic,
+    Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseAudience,
+    CourseModule, Document, Lecture, Question, QuestionChoice, QuestionTopic,
 )
 
 
@@ -99,3 +99,17 @@ class AssessmentAttemptAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False  # historical records are immutable
+
+
+@admin.register(AssessmentStart)
+class AssessmentStartAdmin(admin.ModelAdmin):
+    """Read-only: written by the start/submit API only (SEC-3)."""
+    list_display = ('user', 'assessment', 'course', 'started_at', 'attempt', 'submitted_late')
+    list_filter = ('submitted_late',)
+    readonly_fields = [f.name for f in AssessmentStart._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
