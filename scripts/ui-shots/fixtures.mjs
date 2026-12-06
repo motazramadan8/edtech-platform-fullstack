@@ -129,7 +129,7 @@ export const STUDENT = [
   ['GET', /^\/api\/client-config\/$/, clientConfig],
   ['GET', /^\/api\/features\/$/, ['interactive_questions', 'lecture_chapters', 'lecture_studio']],
   ['GET', /^\/api\/tracking\/protection\/$/, { enabled: true, download_tool: false, detected_at: null }],
-  ['GET', /^\/api\/payments\/cart\/$/, { id: 1, items: [], total: '0.00', item_count: 1, updated_at: NOW }],
+  ['GET', /^\/api\/payments\/cart\/$/, { id: 1, items: [], total: '0.00', item_count: 0, updated_at: NOW }],
   ['GET', /^\/api\/courses\/$/, { count: 3, next: null, previous: null, results: [
     course(1, 'Fixture Course A'), course(2, 'Fixture Course B'), course(3, 'Fixture Course C', { is_enrolled: false, has_access: false }),
   ] }],
@@ -158,6 +158,14 @@ export const STUDENT = [
         choices: [choice(1, 'Fixture choice 1'), choice(2, 'Fixture choice 2')] } },
   ]],
   ['GET', /^\/api\/courses\/\d+\/assessments\/(\d+)\/$/, (m) => assessment(Number(m[1]))],
+  // exam start (SEC-3, StartAssessmentView): the server's start time, the deadline (time limit + the default
+  // 60 s grace, as courses/grading.py deadline()) and the time limit; 201 on a first start
+  ['POST', /^\/api\/courses\/\d+\/assessments\/(\d+)\/start\/$/, (m) => {
+    const time_limit = assessment(Number(m[1])).time_limit
+    const started = new Date()
+    const deadline = time_limit ? new Date(started.getTime() + (time_limit * 60 + 60) * 1000).toISOString() : null
+    return { started_at: started.toISOString(), deadline, time_limit }
+  }, 201],
   ['GET', /^\/api\/students\/me\/overview\/$/, {
     courses_current: 2, courses_completed: 0, lectures_watched: 9, lectures_total: 24, completion_pct: 37.5,
     this_week: [1, 0, 2, 1, 0, 0, 0], last_week: [0, 1, 1, 0, 2, 0, 1],
