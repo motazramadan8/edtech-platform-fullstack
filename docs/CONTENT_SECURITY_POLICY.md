@@ -61,7 +61,8 @@ Per runbook §3.2 (TESTING_AND_DEPLOYMENT_GUIDE.md), for each of the three sites
 1. Copy the live site file to a staging file outside nginx's include paths.
 2. Add the template's `set $csp_api …;`, `set $csp_media …;` (the per-server values above) and the `add_header
    Content-Security-Policy-Report-Only … always;` line into the **TLS** server block (the one Certbot gave
-   `listen 443 ssl`). For the API site, also add the line inside `location /protected-media/`.
+   `listen 443 ssl`). Repeat a policy in **every** location that has its own `add_header` (nginx does not inherit
+   into those): on the API site at least `location /protected-media/`, with the line from the template.
 3. Diff against the live file, copy back, then run the host nginx reload check.
 4. Check: `curl -sI https://<domain>/ | grep -i content-security-policy` shows only the `-Report-Only` header.
 
