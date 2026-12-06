@@ -7,7 +7,7 @@
  * - the proof block hidden for a cancelled order with no proof, as ProofPanel does.
  * Self-contained: no online-sales gating here (docs/design/all-modules-behind-flags.md §8.1 is a later change).
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   BadgeCheck, Ban, CheckCircle2, ChevronLeft, ChevronRight, Clock, CreditCard, FileText, Loader2, Maximize2, ShieldX,
   Wallet, XCircle,
@@ -60,7 +60,7 @@ export function OrdersV2() {
       key: "order", header: t("ordersV2.order"),
       cell: (o) => (
         <span className="flex flex-col items-start gap-1">
-          <button type="button" aria-label={`${t("ordersV2.details")} #${o.reference}`} aria-expanded={o.id === selectedId}
+          <button type="button" aria-label={`${t("ordersV2.details")} #${o.reference}`} aria-pressed={o.id === selectedId} data-order-ref={o.id}
             onClick={(e) => { e.stopPropagation(); setSelectedId(o.id); }}
             className="rounded font-mono text-[13px] font-semibold text-ui-ink hover:text-ui-primary-ink hover:underline focus-visible:outline-2 focus-visible:outline-ui-primary" dir="ltr">
             #{o.reference}
@@ -138,7 +138,12 @@ export function OrdersV2() {
             </div>
 
             {selected ? (
-              <OrderInspector key={selected.id} order={selected} canDecide={canDecide} onClose={() => setSelectedId(null)} />
+              <OrderInspector key={selected.id} order={selected} canDecide={canDecide} onClose={() => {
+                const id = selected.id;
+                setSelectedId(null);
+                // back to the order's own button, so keyboard focus is not lost
+                requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-order-ref="${id}"]`)?.focus());
+              }} />
             ) : rows.length > 0 && (
               <Card className="hidden p-5 xl:block"><Muted>{t("ordersV2.pickOne")}</Muted></Card>
             )}
@@ -163,12 +168,19 @@ function Stat({ icon: Icon, tone, label, value }: { icon: typeof Clock; tone: "w
 }
 
 function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide: boolean; onClose: () => void }) {
+  // Opened by a click or the keyboard: bring the panel into view and move focus to it (it sits below the table on
+  // narrow screens).
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.scrollIntoView?.({ block: "nearest" });
+    box.current?.focus({ preventScroll: true });
+  }, []);
   const [approve, { isLoading: approving }] = useApproveOrderMutation();
   const [cancel, { isLoading: cancelling }] = useCancelOrderMutation();
   const showProof = !(order.status === "CANCELLED" && order.proof_status === "NONE");
   return (
     <InspectorPanel title={<span dir="ltr" className="font-mono">#{order.reference}</span>} onClose={onClose} className="xl:sticky xl:top-20">
-      <div data-inspector={order.id} className="flex flex-col gap-4">
+      <div ref={box} tabIndex={-1} data-inspector={order.id} className="flex flex-col gap-4 outline-none">
         <div className="flex flex-wrap items-center gap-2"><StatusChip order={order} /></div>
         <div className="flex flex-col">
           <bdi className="font-semibold">{order.user_name || "—"}</bdi>

@@ -135,6 +135,14 @@ describe("orders v2", () => {
     expect(within(inspector()).queryByText("Payment proof")).toBeNull();
   });
 
+  it("keyboard: opening moves focus into the panel, closing returns it to the order's button", async () => {
+    renderOrders();
+    open("FIX-1");
+    expect(document.activeElement).toBe(inspector());
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /#FIX-1$/ })));
+  });
+
   it("an empty view says so inside the table", () => {
     renderOrders({ orders: [] });
     expect(screen.getByRole("table")).toHaveTextContent("No orders in this view");
