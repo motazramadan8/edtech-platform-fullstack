@@ -48,7 +48,7 @@ export function TimelineV2({ duration, current, chapters, checkpoints, showChapt
           )}
           {showQuestions && (
             <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden className="size-2.5 rotate-45 rounded-[2px] bg-ui-accent-ink" />{t("studio.v2.questionsLegend")}
+              <span aria-hidden className="size-2.5 rotate-45 rounded-[2px] bg-ui-accent ring-1 ring-ui-accent-ink" />{t("studio.v2.questionsLegend")}
             </span>
           )}
           <span className="inline-flex items-center gap-1">
@@ -61,8 +61,10 @@ export function TimelineV2({ duration, current, chapters, checkpoints, showChapt
         </div>
       </div>
 
-      <div dir="ltr" className="overflow-x-auto pb-1" role="group" aria-label={t("studio.timeline")}>
-        <div className="relative flex flex-col gap-1.5" style={{ width: `${zoom * 100}%`, minWidth: "100%" }}>
+      {/* markers at either end stay inside the padding, so the timeline never overflows its card at 1x */}
+      <div dir="ltr" className="overflow-x-auto overflow-y-hidden" role="group" aria-label={t("studio.timeline")} data-testid="studio-v2-timeline-scroll">
+        <div className="px-2.5 py-1.5" style={{ width: `${zoom * 100}%`, minWidth: "100%" }}>
+        <div className="relative flex flex-col gap-1.5">
           <div className="relative h-5 cursor-pointer text-[11px] text-ui-ink-muted tabular-nums" onClick={seekAt} data-testid="studio-v2-ruler">
             {rulerMarks(duration, zoom).map((s) => (
               <span key={s} className="absolute top-0 -translate-x-1/2 first:translate-x-0" style={{ left: pct(s) }}>{fmtTime(s)}</span>
@@ -100,9 +102,9 @@ export function TimelineV2({ duration, current, chapters, checkpoints, showChapt
                     aria-pressed={selected}
                     title={`${fmtTime(cp.at_seconds)} · ${cp.question.text}`}
                     onClick={(e) => { e.stopPropagation(); onSelectCheckpoint?.(cp); }}
-                    className={cn("absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[3px] border-2 border-ui-card p-0",
-                      selected ? "size-5 outline-3 outline-ui-accent-ink/40" : "size-4",
-                      cp.on_wrong === "retry" ? "bg-ui-accent-ink" : "bg-ui-card ring-2 ring-inset ring-ui-accent-ink",
+                    data-selected={selected || undefined}
+                    className={cn("absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded-[3px] bg-ui-accent p-0 ring-1 ring-ui-accent-ink",
+                      selected ? "size-5 outline-3 outline-offset-1 outline-ui-accent-ink/45" : "size-4",
                       onSelectCheckpoint ? "cursor-pointer" : "cursor-default")}
                     style={{ left: pct(cp.at_seconds) }} />
                 );
@@ -110,9 +112,10 @@ export function TimelineV2({ duration, current, chapters, checkpoints, showChapt
             </div>
           )}
 
-          <div aria-hidden className="pointer-events-none absolute top-5 -bottom-1 w-0.5 bg-ui-bad" style={{ left: pct(current) }}>
-            <span className="absolute -top-1.5 -left-[5px] size-3 rounded-full bg-ui-bad" />
+          <div aria-hidden className="pointer-events-none absolute top-5 bottom-0 w-0.5 -translate-x-1/2 bg-ui-bad" style={{ left: pct(current) }}>
+            <span className="absolute -top-1.5 left-1/2 size-3 -translate-x-1/2 rounded-full bg-ui-bad" />
           </div>
+        </div>
         </div>
       </div>
     </div>
