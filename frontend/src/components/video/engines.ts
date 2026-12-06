@@ -53,8 +53,8 @@ type Emit = (patch: Partial<EngineState>) => void
 
 /**
  * Signed-URL renewal hooks (components/video/sourceRenewal.ts). Without them the engine behaves exactly as before.
- * `onExpired`: a media request was refused (HTTP 401/403/404/410 from hls.js, or an error of the <video> element);
- * resolve true when a fresh source was swapped in, so the error is not shown. `onRecovered`: the swapped source plays.
+ * `onExpired`: a media request failed (a fatal hls.js network error, or an error of the <video> element); resolve
+ * true when a fresh source was swapped in, so the error is not shown. `onRecovered`: the swapped source plays.
  */
 export interface Html5Renewal { onExpired(): Promise<boolean>; onRecovered(): void }
 
@@ -98,6 +98,7 @@ export function html5Engine(
     const s = swap
     clearTimeout(s.timer)
     swap = null
+    if (hls) hls.config.startPosition = -1 // back to the default, for any later reload / media recovery
     video.playbackRate = s.rate
     if (s.play && video.paused) void video.play().catch(() => emit({ playing: false }))
     emit({
@@ -136,9 +137,16 @@ export function html5Engine(
     let mediaRecoveries = 0
     instance.on(Hls.Events.ERROR, (_e, data) => {
       if (!data.fatal) return
-      if (renewal && data.type === Hls.ErrorTypes.NETWORK_ERROR && EXPIRED_STATUS.has(data.response?.code ?? 0)) {
-        // the signed grant expired (or access was re-checked and refused): renew once, else the usual error
-        expired()
+      if (renewal && data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+        // maybe the signed grant expired (hls.js does not always pass the HTTP status on, e.g. after it gave up on
+        // every level): renew once. If that fails: the usual error for a refused request, else retry as before.
+        const refused = EXPIRED_STATUS.has(data.response?.code ?? 0)
+        if (swap) { clearTimeout(swap.timer); swap = null }
+        void renewal.onExpired().then((renewed) => {
+          if (renewed) return
+          if (refused) emit({ error: 'playback' })
+          else instance.startLoad()
+        })
         return
       }
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR) instance.startLoad()

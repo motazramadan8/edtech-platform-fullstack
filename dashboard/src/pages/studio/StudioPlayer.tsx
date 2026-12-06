@@ -5,8 +5,6 @@ import { t } from "@/i18n";
 import { fmtTime } from "./time";
 import { createPreviewRenewal, type PreviewRenewal } from "./previewRenewal";
 
-const EXPIRED_STATUS = [401, 403, 404, 410];
-
 export interface StudioControl { seek(to: number): void; play(): void; pause(): void }
 export interface StudioTime { current: number; duration: number; playing: boolean }
 
@@ -89,6 +87,7 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
         const { play, timer } = swapping;
         clearTimeout(timer);
         swapping = null;
+        if (hlsInstance) hlsInstance.config.startPosition = -1; // back to the default for any later reload
         if (play && v.paused) void v.play().catch(() => {});
         update();
       };
@@ -122,7 +121,8 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
           const hls = new Hls();
           hls.on(Hls.Events.ERROR, (_e, data) => {
             if (!data.fatal) return;
-            if (renewal && data.type === Hls.ErrorTypes.NETWORK_ERROR && EXPIRED_STATUS.includes(data.response?.code ?? 0)) fail();
+            // a fatal network error may be the expired signed URL (hls.js does not always pass the status on)
+            if (renewal && data.type === Hls.ErrorTypes.NETWORK_ERROR) fail();
             else setError(true);
           });
           hls.loadSource(src);
