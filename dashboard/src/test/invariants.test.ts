@@ -149,4 +149,19 @@ describe("staff tokens stay in step with the student tokens", () => {
       body(studentTokens).replace(":root {", ".staff-v2 {").replace(".dark {", '.staff-v2[data-staff-theme="dark"] {'),
     );
   });
+
+  // Vitest serves every .css import (?raw included) as an empty module, so the comparison above compares two empty
+  // strings. The same check on the files as they are on disk:
+  it("the same, read from disk (the stylesheets are not empty)", async () => {
+    const fs = (await import(/* @vite-ignore */ ["node", "fs"].join(":"))) as { readFileSync: (p: string, enc: string) => string };
+    const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd(); // the dashboard app (npm test)
+    const staff = fs.readFileSync(`${cwd}/src/styles/tokens.css`, "utf8");
+    const student = fs.readFileSync(`${cwd}/../frontend/src/styles/tokens.css`, "utf8");
+    const body = (css: string) => css.split("*/\n").slice(1).join("*/\n");
+    expect(body(staff)).toMatch(/\.staff-v2 \{[\s\S]*--ui-brand-primary/);
+    expect(body(student)).toMatch(/:root \{/);
+    expect(body(staff)).toBe(
+      body(student).replace(":root {", ".staff-v2 {").replace(".dark {", '.staff-v2[data-staff-theme="dark"] {'),
+    );
+  });
 });

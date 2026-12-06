@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
+import { StaffShell } from "./v2/StaffShell";
+import { useStaffUiVersion } from "@/lib/uiVersion";
 import { useGetStaffMeQuery } from "@/services/authApi";
 import { useAppSelector } from "@/store/hooks";
 import { endSession } from "@/lib/session";
@@ -13,6 +15,7 @@ export function AppLayout() {
   // takes effect without waiting for them to log out.
   const { data: me, error, refetch } = useGetStaffMeQuery(undefined, { refetchOnFocus: true });
   const noRole = isNoRoleError(error);
+  const version = useStaffUiVersion();
 
   useEffect(() => {
     if (!noRole) return;
@@ -22,7 +25,9 @@ export function AppLayout() {
     void endSession(refreshToken);
   }, [noRole, refreshToken]);
 
-  if (!me) {
+  // the shell follows staff_ui_v2 (chosen once, above the shell): until the config answers, the loading state
+  // below, never the current shell first and then the new one (docs/design/redesign.md §6.2)
+  if (!me || version === "loading") {
     return (
       <div className="flex h-screen items-center justify-center" style={{ background: "#060C18", color: "#4A6480", fontSize: 13 }}>
         {error && !noRole ? (
@@ -34,6 +39,8 @@ export function AppLayout() {
       </div>
     );
   }
+
+  if (version === "v2") return <StaffShell />;
 
   return (
     <div className="flex h-screen overflow-hidden" style={{ background: "#060C18" }}>

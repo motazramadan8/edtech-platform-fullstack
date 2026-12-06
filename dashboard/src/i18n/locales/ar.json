@@ -1005,6 +1005,17 @@
     "students": "الطلاب",
     "superuser": "مدير نظام"
   },
+  "staffShell": {
+    "darkMode": "الوضع الداكن",
+    "collapse": "تصغير القائمة",
+    "expand": "توسيع القائمة",
+    "waiting": "{{count}} في الانتظار"
+  },
+  "staffKit": {
+    "empty": "لا يوجد شيء هنا بعد.",
+    "inspector": "التفاصيل",
+    "close": "إغلاق"
+  },
   "staff": {
     "activeCanLogIn": "نشط (يمكنه تسجيل الدخول)",
     "addStaffUser": "إضافة موظف",

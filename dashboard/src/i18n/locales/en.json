@@ -1031,6 +1031,17 @@
     "students": "Students",
     "superuser": "Superuser"
   },
+  "staffShell": {
+    "darkMode": "Dark mode",
+    "collapse": "Collapse the menu",
+    "expand": "Expand the menu",
+    "waiting": "{{count}} waiting"
+  },
+  "staffKit": {
+    "empty": "Nothing here yet.",
+    "inspector": "Details",
+    "close": "Close"
+  },
   "staff": {
     "activeCanLogIn": "Active (can log in)",
     "addStaffUser": "Add staff user",
