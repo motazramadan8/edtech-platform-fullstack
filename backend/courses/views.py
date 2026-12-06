@@ -5,6 +5,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.access import IsApprovedStudentOrStaff
@@ -136,6 +137,11 @@ class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
         return Response(serialize_legacy_module(node, {'request': request}))
 
 
+class PlaybackRenewThrottle(UserRateThrottle):
+    """Per viewer; the player asks about once every 50 minutes (rate shared with media signing, THROTTLE_MEDIA)."""
+    scope = 'media_sign'
+
+
 class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
     def retrieve(self, request, course_pk=None, pk=None):
         self.course()
@@ -144,6 +150,23 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
         if request.user.user_type == 'STUDENT' and not request.user.is_staff:
             LectureProgress.record_open(request.user, int(course_pk), lecture.pk)
         return Response(LectureSerializer(lecture, context={'request': request, 'course_id': course_pk}).data)
+
+    def playback(self, request, course_pk=None, pk=None):
+        """GET .../lectures/<pk>/playback/: fresh signed video URLs for a lecture that is already open.
+
+        The player calls it before its URLs expire (MEDIA_VIDEO_SIGNED_URL_TTL) so a long lecture keeps playing.
+        The same checks as `retrieve` (approved student or staff, course licence, course visible, lecture in the
+        course) and the same `video` object; nothing else is returned and no lecture open is recorded."""
+        self.course()
+        self.require_in_course('lecture', pk)
+        lecture = get_object_or_404(Lecture, pk=pk)
+        video = LectureSerializer(lecture, context={'request': request, 'course_id': course_pk}).data['video']
+        response = Response({'video': video})
+        response['Cache-Control'] = 'no-store, private'
+        return response
+
+    def get_throttles(self):
+        return [PlaybackRenewThrottle()] if self.action == 'playback' else super().get_throttles()
 
 
 class DocumentDetailViewSet(_CourseContentMixin, viewsets.ViewSet):

@@ -228,7 +228,7 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `GUNICORN_WORKERS` | web workers | `9` on 4 vCPU (measured), default `3` | no | SHOULD |
 | `JWT_ACCESS_MINUTES`, `JWT_REFRESH_DAYS` | token lifetimes | `30`, `30` | no | optional |
 | `MEDIA_BACKEND` | `local` or `s3` | `local` | no | optional (default `local`) |
-| `MEDIA_SIGNED_URL_TTL`, `MEDIA_VIDEO_SIGNED_URL_TTL`, `MEDIA_USE_X_ACCEL`, `MEDIA_X_ACCEL_PREFIX` | signed media | `900`, `14400` | no | optional |
+| `MEDIA_SIGNED_URL_TTL`, `MEDIA_VIDEO_SIGNED_URL_TTL`, `MEDIA_USE_X_ACCEL`, `MEDIA_X_ACCEL_PREFIX` | signed media | `900`, `3600` | no | optional |
 | `UPLOAD_MAX_IMAGE_MB`, `UPLOAD_MAX_DOCUMENT_MB`, `UPLOAD_MAX_VIDEO_MB` | upload limits (keep nginx `client_max_body_size` in sync) | `8`, `50`, `2048` | no | optional |
 | `THROTTLE_*` | rate overrides | `10/min` | no | optional |
 | `DB_CONNECT_TIMEOUT`, `DB_CONN_MAX_AGE` | DB tuning | `5`, `60` | no | optional |

@@ -236,7 +236,7 @@ UPLOAD_LIMITS_MB = {
 # See docs/MEDIA_STORAGE_ARCHITECTURE.md
 MEDIA_BACKEND = config('MEDIA_BACKEND', default='local')  # 'local' | 's3'
 MEDIA_SIGNED_URL_TTL = config('MEDIA_SIGNED_URL_TTL', default=900, cast=int)          # documents/images
-MEDIA_VIDEO_SIGNED_URL_TTL = config('MEDIA_VIDEO_SIGNED_URL_TTL', default=14400, cast=int)  # video playback
+MEDIA_VIDEO_SIGNED_URL_TTL = config('MEDIA_VIDEO_SIGNED_URL_TTL', default=3600, cast=int)  # video playback (players renew it)
 # Local backend: in production Nginx serves files through an `internal` location.
 MEDIA_USE_X_ACCEL = config('MEDIA_USE_X_ACCEL', default=not DEBUG, cast=bool)
 MEDIA_X_ACCEL_PREFIX = config('MEDIA_X_ACCEL_PREFIX', default='/protected-media/')
