@@ -204,6 +204,39 @@ const courseTree = {
   ],
 }
 
+// Staff home (the overview endpoint): what it answers an owner, every block. Times are relative to the run so
+// the feed reads "minutes ago"; the trend is the 14 completed days before the run.
+const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString()
+const day = (back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10)
+const staffOverview = {
+  attention: {
+    pending_students: {
+      count: 12,
+      items: [1, 2, 3].map((n) => ({ user_id: 40 + n, name: `Fixture Applicant ${n}`, track: 'SCHOOL', since: ago(2900 - n) })),
+    },
+    pending_grading: {
+      count: 4, oldest_days: 2,
+      items: [1, 2].map((n) => ({ attempt_id: 70 + n, user_id: 50 + n, title: 'Fixture unit 1 exam', name: `Fixture Student ${n}`, since: ago(3000 - n) })),
+    },
+    pending_orders: { count: 3, amount: 450, oldest: ago(1500), with_proof: 3 },
+    at_risk: { count: 27, items: [1, 2, 3].map((n) => ({ user_id: 60 + n, name: `Fixture Learner ${n}`, reasons: ['inactive'] })) },
+    violations: { count: 0, download_attempts: 0, students: 0 },
+  },
+  today: { active_students: 248, online_now: 19, lectures_started: 131, exam_submissions: 48, new_students: 12, revenue_month: 15600, paid_orders_month: 312 },
+  trend: [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((back, i) => ({ date: day(back), active_students: [180, 196, 172, 210, 224, 205, 160, 188, 231, 240, 219, 252, 236, 244][i] })),
+  feed: [
+    { type: 'registered', at: ago(2), user_id: 41, name: 'Fixture Applicant 1' },
+    { type: 'order_pending', at: ago(15), user_id: 52, name: 'Fixture Student 2', amount: 150, reference: 'FIX-0001' },
+    { type: 'exam_submitted', at: ago(42), user_id: 51, name: 'Fixture Student 1', title: 'Fixture unit 1 exam', pct: 85, attempt_id: 71, pending: true },
+    { type: 'order_paid', at: ago(95), user_id: 53, name: 'Fixture Student 3', amount: 300, reference: 'FIX-0002' },
+    { type: 'screenshot_attempt', at: ago(130), user_id: 61, name: 'Fixture Learner 1' },
+    { type: 'screenshot_attempt', at: ago(131), user_id: 61, name: 'Fixture Learner 1' },
+    { type: 'exam_submitted', at: ago(300), user_id: 54, name: 'Fixture Student 4', title: 'Fixture Quiz 1', pct: 64, attempt_id: 69, pending: false },
+  ],
+}
+// An owner account for the staff home (every area); the default staff fixture is a teacher.
+const staffOwner = { ...staffMe, id: 3, full_name: 'Fixture Owner', is_superuser: true, can_manage_staff: true, roles: ['Owner'] }
+
 export const DASHBOARD = [
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, staffUser],
@@ -225,6 +258,7 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/courses\/3\/tree\/$/, courseTree],
   ['GET', /^\/api\/dashboard\/settings\/(education-systems|english-levels)\/$/, []],
   ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 0, next: null, previous: null, page: 1, results: [] }],
+  ['GET', /^\/api\/dashboard\/overview\/$/, staffOverview],
 ]
 
 /**
@@ -275,6 +309,21 @@ export const SCREENS = {
     courseBuilderItem: {
       path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
       click: '[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button',
+    },
+    // the staff home for an owner: every block the overview endpoint sends
+    staffHome: {
+      path: '/', ready: '[data-screen="staff-home-v2"] [data-block="feed"]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    // the same screen for a teacher: the endpoint leaves out the blocks the role may not see (no sales, no
+    // trend, no student approvals), so the page shows fewer blocks
+    staffHomeTeacher: {
+      path: '/', ready: '[data-screen="staff-home-v2"] [data-block="feed"]',
+      fixtures: [['GET', /^\/api\/dashboard\/overview\/$/, {
+        attention: { pending_grading: staffOverview.attention.pending_grading, at_risk: { count: 0, items: [] } },
+        today: { lectures_started: 131, exam_submissions: 48 },
+        feed: staffOverview.feed.filter((f) => f.type === 'exam_submitted'),
+      }]],
     },
   },
 }
