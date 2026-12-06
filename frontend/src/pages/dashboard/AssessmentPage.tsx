@@ -5,7 +5,7 @@ import {
   ArrowRight, Clock, ClipboardList, CheckCircle, XCircle,
   ChevronLeft, ChevronRight, AlertCircle, BookOpen, Bookmark, BookmarkCheck,
 } from "lucide-react";
-import { useGetAssessmentDirectQuery, useGetCourseQuery, useSubmitAssessmentMutation } from "@/services/coursesApi";
+import { useGetAssessmentDirectQuery, useGetCourseQuery, useStartAssessmentMutation, useSubmitAssessmentMutation } from "@/services/coursesApi";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
@@ -561,6 +561,7 @@ export default function AssessmentPage() {
   const { t } = useTranslation();
   const { data: assessment, isLoading, isError } = useGetAssessmentDirectQuery({ courseId: cId, assessmentId: aId });
   const [submitAssessment] = useSubmitAssessmentMutation();
+  const [startAssessment] = useStartAssessmentMutation();
 
   const [phase, setPhase] = useState<Phase>("start");
   const [answers, setAnswers] = useState<Record<number, Answer>>({});
@@ -622,6 +623,10 @@ export default function AssessmentPage() {
     setMarked({});
     setSubmitError(null);
     setStartTime(Date.now());
+    // Server start record (the server enforces the time limit from it). Fire-and-forget: the page does not wait
+    // for it and a failure changes nothing on screen (the server then keeps the pre-start-record behaviour).
+    // Every exam screen (v1 here, and any v2 one) must make this call when the student starts.
+    void startAssessment({ courseId: cId, assessmentId: aId });
   }
 
   function handleRetry() {

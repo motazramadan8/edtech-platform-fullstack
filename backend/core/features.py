@@ -80,6 +80,18 @@ def missing_requirements(keys) -> dict[str, list[str]]:
             for k in dict.fromkeys(keys) if k in CATALOG and any(r not in have for r in CATALOG[k].requires)}
 
 
+def effective_keys(keys) -> frozenset[str]:
+    """The catalog keys of `keys` that are effectively ON: a key whose requirement is not itself effectively ON is
+    OFF (transitively). Unknown keys are dropped. `--all` always includes every requirement, so for it this removes
+    nothing (docs/design/all-modules-behind-flags.md §2.2)."""
+    on = {k for k in keys if k in CATALOG}
+    while True:
+        drop = {k for k in on if any(r not in on for r in CATALOG[k].requires)}
+        if not drop:
+            return frozenset(on)
+        on -= drop
+
+
 def _check_catalog() -> None:
     for f in _FEATURES:
         if not f.key.isidentifier() or f.key != f.key.lower():

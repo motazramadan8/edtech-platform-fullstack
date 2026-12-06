@@ -77,8 +77,10 @@ Payload (the bytes inside `payload`, UTF-8 JSON):
 - `version` is an integer ≥ 1 that the control plane raises with every new file. The server stores the highest
   version it ever accepted in the database (`core.FeatureFileState`), shared by every worker and kept across
   restarts; a lower version is rejected, so an old file cannot be replayed to switch a feature back on (or off).
-- `issued_at`, `expires_at`: Unix seconds. Expired → OFF; `issued_at` more than 300 s in the future → OFF.
-  The control plane must re-issue the file (with a higher version) before it expires.
+- `issued_at`, `expires_at`: Unix seconds. `issued_at` more than 300 s in the future → OFF. Expired → see
+  **Grace** below: a file this server accepted keeps its features for 7 more days, then everything is OFF; an
+  expired file the server never accepted is OFF at once. The control plane must re-issue the file (with a higher
+  version) before it expires.
 - `enabled`: catalog keys. Unknown keys are ignored and logged once per process (a newer control plane may know
   features an older release does not).
 - The signature covers a fixed prefix plus the exact payload bytes, so no JSON canonicalisation is involved, and is
@@ -89,9 +91,36 @@ Payload (the bytes inside `payload`, UTF-8 JSON):
 Every one of these turns **every** feature OFF, logs one line on logger `features` (once per change of state,
 not per request) and never raises: path unset; public key unset or invalid; file missing, unreadable (also a
 directory) or over 64 KiB; not JSON; not the envelope above; no signature; signature invalid (other key, payload
-edited, signed without the prefix); payload malformed; another client's slug; expired; not yet valid; version
-older than the highest accepted; a database error while checking the version (retried after the cache window);
-any unexpected error.
+edited, signed without the prefix); payload malformed; another client's slug; expired (after the grace period,
+or at once for a file never accepted); not yet valid; version older than the highest accepted; a database error
+while checking the version (retried after the cache window); any unexpected error.
+
+### Effective features
+
+A key whose requirement (`requires`) is not ON is OFF too, also transitively, and is logged once per process
+(`… is enabled by the flags file but OFF: it requires …`). `enabled_features()`, `is_feature_enabled()` and
+`GET /api/features/` all return the effective keys. Only a hand-made file can lack a requirement (the signer refuses
+one); `--all` always names every requirement, so for it nothing changes.
+
+### Grace
+
+A file this server **accepted while it was valid** (its version is the one recorded in `FeatureFileState`) and that
+is now only past `expires_at` keeps its whole verdict for **7 days**: every key it names stays ON. Meanwhile the
+backend logs a CRITICAL line on logger `features` (`features: GRACE: …`, at most once an hour per process),
+`features_status` exits **4** (`GRACE: expired <date>, every feature OFF on <date>`) and the staff endpoint below
+reports `grace`. After the 7 days every feature is OFF (logged at ERROR). The grace survives a restart (the version
+is in the database) and never applies to a file that is invalid for any other reason (signature, client, version,
+format), nor to an expired file the server never accepted: an expired file is never newly accepted and never raises
+the recorded version. Non-payment is handled by `suspended_mode`, not by letting a file expire.
+
+### Staff state endpoint
+
+**`GET /api/dashboard/features-state/`**: core, staff only (any dashboard role or a superuser; others 401/403),
+`Cache-Control: private, no-store`. Body: `{"state": …, "days_left": …}`, never the file, its version, its client
+or a key. `state` is `valid` (10 days or more left), `warning` (under 10), `critical` (under 3), `grace` (expired,
+features still ON; `days_left` counts to the day everything turns OFF), `expired` (grace over, all OFF), `invalid`
+or `none` (no file); `days_left` is whole days, `null` for the last three. The staff banner that reads it is a
+later frontend change.
 
 A missing file is logged at INFO (the normal state of a server without signed features, even with no public key);
 the rest at ERROR. Log lines give the reason only: never the file's contents, the parser's message (which can
@@ -141,6 +170,28 @@ const on = useFeature('lecture_chapters')
 Everything is OFF until `/api/features/` answers, on error, and if the answer is not a list. `FeatureRoute`
 renders nothing while loading, then the page or the 404 page (student) / the overview (dashboard). No existing
 component calls these yet, so the apps do not request `/api/features/` until the first feature uses them.
+
+## Gating a whole module (plumbing; nothing uses it yet)
+
+For the platform modules (docs/design/all-modules-behind-flags.md §4.1), `core/feature_entitlements.py` also has:
+
+| Helper | Where | While the key is OFF |
+|---|---|---|
+| `gated(key, view)` / `gated(key, include(...))` | URL table | **404 before the view runs** (before DRF authentication: a bad token also gets 404), for anonymous, students and superusers alike |
+| `gated_viewset(key, ViewSet)` | `router.register(...)` | every router route of the viewset (list, detail, actions) as above |
+| `module_fields(key, name=value_or_callable, ...)` | a response that also carries another module's data | `{}`: the fields are left out; callables are not even called |
+| `module_items(key, queryset_or_list)` | the same, for lists | `.none()` (still filterable) or `[]` |
+| `GatedAdminMixin` (`feature_key = ...`) | a `ModelAdmin` | the model is hidden from the admin index and every one of its admin URLs answers 404 |
+| `@feature_task(key)` (under `@shared_task`) | a Celery task | checked when the task **runs**: one log line on `features.tasks`, returns `None`, changes no row |
+
+`core/modules.py` is the ownership table: each module key → its routes (URL names or router basenames), admin
+models, own models (the tables that mean "this server uses the module") and tasks; every core route, admin model
+and task with a one-line reason; and `READS`, the other modules each route reads. It is data, not logic.
+`core/module_walkers.py` compares it with the code (URL table, admin registry, Celery registry), and
+`core/tests_modules.py` runs those walkers plus a run-time reads check (a database execute wrapper records the
+tables each GET reads with every key ON). Today they only **report** (findings printed in the test log, never
+failing); a later change makes them strict. `scripts/flags.py check` also validates the keys passed to these
+helpers.
 
 ## Local testing: `manage.py features_dev`
 

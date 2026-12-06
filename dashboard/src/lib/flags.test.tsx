@@ -8,6 +8,10 @@ import { FLAG_DEFAULTS } from "./flags.gen";
 import { isFlagOn } from "./flags";
 import { FlagRoute } from "@/components/FlagRoute";
 
+// These tests render the whole router: fast alone, but over 5 s when the machine runs several test suites
+// at once. A longer limit for this file only; what the tests check is unchanged.
+vi.setConfig({ testTimeout: 30_000 });
+
 const h = vi.hoisted(() => ({ flags: {} as Record<string, boolean> }));
 vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }));
 vi.mock("@/lib/permissions", () => ({ usePermissions: () => ({ canArea: () => true, me: { full_name: "Staff", roles: [], is_superuser: false } }) }));
