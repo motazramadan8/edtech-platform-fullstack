@@ -12,6 +12,8 @@ Exit codes (for the deploy procedure and the operator):
     2  the file is valid but expires in fewer than --warn-days days (default 10: WARNING) or fewer than
        --critical-days days (default 3: CRITICAL): re-sign and replace it
     3  there is no file and --require-file was given
+    4  GRACE: the file this server accepted has expired and is in its 7-day grace period: every feature it names
+       stays ON until the grace ends, then every feature is OFF. Install a new signed file now
 """
 import time
 from datetime import datetime, timezone
@@ -21,9 +23,10 @@ from django.core.management.base import BaseCommand
 from django.db import DatabaseError
 
 from core import feature_file
-from core.features import CATALOG, missing_requirements
+from core.feature_entitlements import CRITICAL_DAYS, GRACE_SECONDS, WARN_DAYS
+from core.features import CATALOG, effective_keys, missing_requirements
 
-OK, INVALID, EXPIRING, NO_FILE = 0, 1, 2, 3
+OK, INVALID, EXPIRING, NO_FILE, GRACE = 0, 1, 2, 3, 4
 DAY = 86400
 
 
@@ -35,10 +38,11 @@ class Command(BaseCommand):
     help = 'Show and check the signed flags file: present, signature, client, version, enabled keys, expiry.'
 
     def add_arguments(self, parser):
-        parser.add_argument('--warn-days', type=int, default=10,
-                            help='exit 2 (WARNING) when the file expires in fewer days than this (default 10)')
-        parser.add_argument('--critical-days', type=int, default=3,
-                            help='exit 2 (CRITICAL) when the file expires in fewer days than this (default 3)')
+        parser.add_argument('--warn-days', type=int, default=WARN_DAYS,
+                            help=f'exit 2 (WARNING) when the file expires in fewer days than this (default {WARN_DAYS})')
+        parser.add_argument('--critical-days', type=int, default=CRITICAL_DAYS,
+                            help=f'exit 2 (CRITICAL) when the file expires in fewer days than this '
+                                 f'(default {CRITICAL_DAYS})')
         parser.add_argument('--require-file', action='store_true',
                             help='exit 3 when no flags file is present (default: no file is fine, all OFF)')
 
@@ -109,7 +113,8 @@ class Command(BaseCommand):
             self.line('expires', f'{_when(expires_at)} ({"in " + str(days) + " days" if expires_at > now else "EXPIRED"})')
 
         try:
-            payload = feature_file.verify(raw, public_key, client=server, now=now)
+            # The grace window is let through here and decided below, exactly as the server does.
+            payload = feature_file.verify(raw, public_key, client=server, now=now, grace=GRACE_SECONDS)
         except feature_file.FeatureFileError as exc:
             return verdict(INVALID, f'INVALID ({exc.reason}): every feature is OFF')
 
@@ -123,10 +128,18 @@ class Command(BaseCommand):
         if highest is not None and payload.version < highest:
             return verdict(INVALID, f'INVALID (rollback: version {payload.version} is older than {highest}): '
                                     'every feature is OFF')
+        on = effective_keys(known)
+        if now >= payload.expires_at:
+            if highest != payload.version:
+                # The server never accepted this file while it was valid: no grace (it is rejected as expired).
+                return verdict(INVALID, 'INVALID (expired): every feature is OFF')
+            return verdict(GRACE, f'GRACE: expired {_when(payload.expires_at)}, every feature OFF on '
+                                  f'{_when(payload.expires_at + GRACE_SECONDS)}: {len(on)} feature(s) ON until '
+                                  'then; sign a new version and replace the file now')
 
         days_left = (payload.expires_at - now) // DAY
         for level, limit in (('CRITICAL', opts['critical_days']), ('WARNING', opts['warn_days'])):
             if payload.expires_at - now < limit * DAY:
                 return verdict(EXPIRING, f'{level}: VALID but expires in {days_left} days (< {limit}): '
                                          're-sign with a higher version and replace the file')
-        return verdict(OK, f'VALID: {len(known)} feature(s) ON')
+        return verdict(OK, f'VALID: {len(on)} feature(s) ON')

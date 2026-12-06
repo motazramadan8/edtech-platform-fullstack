@@ -71,8 +71,9 @@ repository.
 - `--client` is the client's folder name in `clients/`. A file for one client is refused by every other server.
 - `--version` must be higher than every file you signed before for this client. Pass the last file as `--previous`
   and the script refuses a version that is not higher. Servers refuse a lower version too.
-- `--expires-days` defaults to 365. An expired file switches every feature OFF, so sign a new one well before:
-  `features_status` warns from 10 days before (`WARNING`) and again from 3 days (`CRITICAL`).
+- `--expires-days` defaults to 365. Sign a new one well before it expires: `features_status` warns from 10 days
+  before (`WARNING`) and again from 3 days (`CRITICAL`). After expiry the server keeps the file's features for a
+  7-day grace (CRITICAL log line, `features_status` exit 4), then switches every feature OFF.
 - Unknown feature names are refused.
 
 Keep the signed files (`~/edtech-signed/<slug>/`): the last one is your `--previous` next time.
@@ -101,8 +102,10 @@ PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose
 You should see `signature:  valid`, your client, your version, the features you enabled, the expiry, and
 `verdict: VALID`. Exit `1` means the server rejected the file and every feature is OFF: the line says why
 (wrong key, another client, expired, older version). Exit `2` means it is valid but expires within 10 days
-(`WARNING`) or 3 days (`CRITICAL`). A `requires:` line means the file enables a feature without one it needs (only a
-hand-made file can; this script refuses it).
+(`WARNING`) or 3 days (`CRITICAL`). Exit `4` (`GRACE`) means the file has expired and is in its 7-day grace period:
+its features stay ON until the date shown, then every feature is OFF; sign and install a new version now. A
+`requires:` line means the file enables a feature without one it needs (only a hand-made file can; this script
+refuses it); the server keeps that feature OFF.
 
 ## Taking features away
 
