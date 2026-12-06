@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Search, CheckCircle2, XCircle, GraduationCap, FileImage, User, Phone, MapPin, BookOpen, X, Ban, RotateCcw, Pencil } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
-import { ErrorBox, Field, Modal } from "@/components/lib/ui";
+import { Empty, ErrorBox, Field, Modal } from "@/components/lib/ui";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { StudentsV2 } from "./v2/StudentsV2";
 import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 import {
@@ -560,7 +562,18 @@ function OtherTracksPending() {
   );
 }
 
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned Students list for 'v2', the current
+ * one otherwise. Until the server config answers, a loading line: never the current screen first and then the new one.
+ */
 export function StudentsPage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("students.loading")}</Empty></div>;
+  if (version === "v2") return <StudentsV2 />;
+  return <StudentsV1 />;
+}
+
+function StudentsV1() {
   const [tab, setTab] = useState<Tab>("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
