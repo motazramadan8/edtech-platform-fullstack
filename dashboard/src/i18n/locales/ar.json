@@ -1437,7 +1437,38 @@
     "verdictCorrect": "إجابة صحيحة!",
     "verdictPending": "أُرسلت للمعلم للمراجعة.",
     "verdictWrong": "إجابة غير صحيحة.",
-    "verdictWrongRetry": "إجابة غير صحيحة. حاول مرة أخرى للمتابعة."
+    "verdictWrongRetry": "إجابة غير صحيحة. حاول مرة أخرى للمتابعة.",
+    "v2": {
+      "outline": "هيكل المحاضرة",
+      "outlineEmpty": "لا توجد فصول أو أسئلة بعد.",
+      "untitledChapter": "فصل بلا عنوان",
+      "editChapters": "تعديل الفصول",
+      "questionsLegend": "الأسئلة",
+      "inspector": "التفاصيل",
+      "inspectorEmpty": "اختر فصلًا أو سؤالًا من الهيكل أو من الخط الزمني.",
+      "selectedQuestion": "السؤال المختار",
+      "time": "الوقت",
+      "jumpHere": "انقل المعاينة إلى هنا",
+      "type": "النوع",
+      "questionText": "نص السؤال",
+      "choices": "الاختيارات (الإجابة الصحيحة معلّمة)",
+      "correct": "صحيحة",
+      "tabContent": "الفصول والأسئلة",
+      "tabVideo": "إعدادات الفيديو",
+      "modes": "وضع الاستوديو",
+      "darkMode": "الوضع الداكن",
+      "back5": "رجوع 5 ثوانٍ",
+      "forward5": "تقديم 5 ثوانٍ",
+      "zoom": "التكبير: {{n}}x",
+      "zoomIn": "تكبير",
+      "zoomOut": "تصغير",
+      "types": {
+        "MCQ": "اختيار من متعدد",
+        "MULTI_SELECT": "اختيار متعدد",
+        "TRUE_FALSE": "صح أو خطأ",
+        "SHORT_ANSWER": "إجابة قصيرة"
+      }
+    }
   },
   "topBar": {
     "quickSearch": "بحث سريع..."

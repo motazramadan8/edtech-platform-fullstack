@@ -1461,7 +1461,38 @@
     "verdictCorrect": "Correct!",
     "verdictPending": "Sent for the teacher to review.",
     "verdictWrong": "Not quite.",
-    "verdictWrongRetry": "Not quite. Try again to continue."
+    "verdictWrongRetry": "Not quite. Try again to continue.",
+    "v2": {
+      "outline": "Lecture outline",
+      "outlineEmpty": "No chapters or questions yet.",
+      "untitledChapter": "Untitled chapter",
+      "editChapters": "Edit chapters",
+      "questionsLegend": "Questions",
+      "inspector": "Inspector",
+      "inspectorEmpty": "Select a chapter or a question in the outline or on the timeline.",
+      "selectedQuestion": "Selected question",
+      "time": "Time",
+      "jumpHere": "Move the preview here",
+      "type": "Type",
+      "questionText": "Question text",
+      "choices": "Choices (the correct one is marked)",
+      "correct": "Correct",
+      "tabContent": "Chapters and questions",
+      "tabVideo": "Video settings",
+      "modes": "Studio mode",
+      "darkMode": "Dark mode",
+      "back5": "Back 5 seconds",
+      "forward5": "Forward 5 seconds",
+      "zoom": "Zoom: {{n}}x",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "types": {
+        "MCQ": "Multiple choice",
+        "MULTI_SELECT": "Multi-select",
+        "TRUE_FALSE": "True / false",
+        "SHORT_ANSWER": "Short answer"
+      }
+    }
   },
   "topBar": {
     "quickSearch": "Quick search..."
