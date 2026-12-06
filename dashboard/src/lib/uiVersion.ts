@@ -28,9 +28,14 @@ export function liveVersion(state: { isError: boolean; isSuccess: boolean; flags
   return isFlagOn(state.flags, 'staff_ui_v2') ? 'v2' : 'v1'
 }
 
+/**
+ * A settled value never goes back to 'loading': a failed config is fetched again when a new screen subscribes,
+ * and the screen must not turn into the loading line while that retry runs.
+ */
 export function nextHeld(held: UiVersion, live: UiVersion, pathname: string): UiVersion {
   if (held === live) return held
   if (held === 'loading') return live
+  if (live === 'loading') return held
   return isHoldRoute(pathname) ? held : live
 }
 

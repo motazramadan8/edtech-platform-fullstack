@@ -4,7 +4,8 @@
  * useUiVersion() and never the flag itself.
  *
  * - Until /api/client-config/ answers: 'loading' (the shell shows the same spinner AuthGuard shows).
- * - If the config request fails: 'v1' (the flag's default), never an endless spinner.
+ * - If the config request fails (10 s per try, one retry: services/configApi.ts): 'v1' (the flag's default),
+ *   never an endless spinner.
  * - While a lecture or an exam is open the value is held: a flag change or a config reload never swaps the
  *   shell or the screen mid-lecture or mid-exam. The new value applies on the next route that is neither.
  */
@@ -30,10 +31,15 @@ export function liveVersion(state: { isError: boolean; isSuccess: boolean; flags
   return isFlagOn(state.flags, 'ui_v2') ? 'v2' : 'v1'
 }
 
-/** The held value: it follows `live` except that, on a hold route, a settled value never changes. */
+/**
+ * The held value: it follows `live` except that, on a hold route, a settled value never changes, and a settled
+ * value never goes back to 'loading' (a failed config is fetched again when a new screen subscribes; the screen
+ * must not turn into the loading line while that retry runs).
+ */
 export function nextHeld(held: UiVersion, live: UiVersion, pathname: string): UiVersion {
   if (held === live) return held
   if (held === 'loading') return live
+  if (live === 'loading') return held
   return isHoldRoute(pathname) ? held : live
 }
 

@@ -29,4 +29,10 @@ describe('ui_v2 switch (docs/design/redesign.md §6.2)', () => {
     expect(nextHeld('v1', 'v2', '/dashboard')).toBe('v2')
     expect(nextHeld('v2', 'v1', '/courses')).toBe('v1')
   })
+
+  it('a settled value never goes back to loading (a failed config being fetched again)', () => {
+    expect(nextHeld('v1', 'loading', '/dashboard')).toBe('v1')
+    expect(nextHeld('v2', 'loading', '/courses')).toBe('v2')
+    expect(nextHeld('loading', 'loading', '/dashboard')).toBe('loading')
+  })
 })
