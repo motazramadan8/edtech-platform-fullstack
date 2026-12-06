@@ -17,7 +17,7 @@ export function useStudioSession(lectureId: number, chaptersOn: boolean, questio
   const processing = !!lecture && lecture.video_source === "UPLOAD" && (lecture.hls_status === "PENDING" || lecture.hls_status === "PROCESSING" || lecture.metadata_status === "PENDING");
   const { data: status } = useGetStudioStatusQuery(lectureId, { pollingInterval: processing ? 3000 : 0, skip: !processing });
   const { data: chapters = [] } = useGetStudioChaptersQuery(lectureId, { skip: !chaptersOn });
-  const { data: checkpoints = [] } = useGetStudioCheckpointsQuery(lectureId, { skip: !questionsOn });
+  const { data: checkpoints = [], refetch: refetchCheckpoints } = useGetStudioCheckpointsQuery(lectureId, { skip: !questionsOn });
   const [deleteCheckpoint] = useDeleteStudioCheckpointMutation();
   const [recordDuration] = useRecordDurationMutation();
 
@@ -83,6 +83,6 @@ export function useStudioSession(lectureId: number, chaptersOn: boolean, questio
   return {
     lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
     time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView,
-    finishAsked, renewPreview,
+    finishAsked, renewPreview, refetchCheckpoints,
   };
 }
