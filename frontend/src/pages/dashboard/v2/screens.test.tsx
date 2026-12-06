@@ -194,27 +194,25 @@ describe('home (/dashboard)', () => {
 
 // ── courses ───────────────────────────────────────────────────────────────────────────────────────────────
 describe('courses (/courses)', () => {
-  it('v2: own courses first, every card opens its course, search filters the loaded list', () => {
+  it('v2: own courses first, every card opens its course; no search field of its own (the top bar has it)', () => {
     const { container } = renderAt('/courses', <CoursesPage />)
     expect(container.querySelector('[data-screen="courses-v2"]')).not.toBeNull()
     expect(queries.overview).not.toHaveBeenCalled() // no extra call on this page
     expect(screen.getByRole('heading', { name: i18n.t('home.myCourses') })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: i18n.t('courses.more') })).toBeInTheDocument()
     expect(hrefs()).toEqual(['/courses/1', '/courses/2', '/courses/3', '/courses/4'])
-
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'course c' } })
-    expect(hrefs()).toEqual(['/courses/3'])
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing like it' } })
-    expect(screen.getByText(i18n.t('courses.noResults'))).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: i18n.t('courses.clearSearch') }))
-    expect(hrefs()).toHaveLength(4)
+    expect(screen.queryByRole('searchbox')).toBeNull()
   })
 
-  it('v2 opens already filtered from the top bar (?search=…), and its own field keeps the URL in step', () => {
-    renderAt('/courses?search=course%20b', <CoursesPage />, 'v2', '/courses')
-    expect(screen.getByRole('searchbox')).toHaveValue('course b')
-    expect(hrefs()).toEqual(['/courses/2'])
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
+  it('v2 filters the loaded list by ?search= (what the top bar search sets)', () => {
+    renderAt('/courses?search=course%20c', <CoursesPage />, 'v2', '/courses')
+    expect(hrefs()).toEqual(['/courses/3'])
+  })
+
+  it('v2 with no match: "clear search" removes ?search= and shows every course again', () => {
+    renderAt('/courses?search=nothing%20like%20it', <CoursesPage />, 'v2', '/courses')
+    expect(screen.getByText(i18n.t('courses.noResults'))).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('courses.clearSearch') }))
     expect(hrefs()).toHaveLength(4)
   })
 

@@ -101,9 +101,25 @@ describe('ShellV2', () => {
     expect(screen.getByTestId('where')).toHaveTextContent(/^\/courses$/)
   })
 
-  it('on /courses the field starts with the search already applied there', () => {
+  it('on /courses the field is the page search: it shows ?search= and edits it as you type', () => {
     renderShell('/courses?search=grammar')
-    expect(screen.getByRole('searchbox')).toHaveValue('grammar')
+    const box = screen.getByRole('searchbox')
+    expect(box).toHaveValue('grammar')
+    fireEvent.change(box, { target: { value: 'vocab' } })
+    expect(screen.getByTestId('where')).toHaveTextContent('/courses?search=vocab')
+    expect(box).toHaveValue('vocab')
+    fireEvent.change(box, { target: { value: '' } })
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/courses$/)
+    fireEvent.submit(screen.getByRole('search'))
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/courses$/)
+  })
+
+  it('a search from another page clears the field once it has opened /courses', () => {
+    renderShell('/results')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'b' } })
+    fireEvent.submit(screen.getByRole('search'))
+    expect(screen.getByTestId('where')).toHaveTextContent('/courses?search=b')
+    expect(screen.getByRole('searchbox')).toHaveValue('b') // now the page's own ?search=
   })
 
   it('parents have no courses page, so no search', () => {

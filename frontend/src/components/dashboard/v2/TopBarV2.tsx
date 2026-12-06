@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
 import { Menu, Search, ShoppingCart, UserRound } from 'lucide-react'
@@ -16,12 +16,14 @@ import { useGetCartQuery } from '@/services/paymentsApi'
  * icon only when the `cart` flag is on and the user is not a parent, with the same cart query.
  *
  * Search needs no new data (§5, decision 9): it opens /courses?search=…, where the courses page filters the list
- * it already loads. Parents have no courses page, so they get no search. No notifications bell (none exist).
+ * it already loads. On /courses this field IS the page's search: it edits ?search= as you type (the page has no
+ * second field). Parents have no courses page, so they get no search. No notifications bell (none exist).
  */
 export function TopBarV2({ onMenu }: { onMenu: () => void }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const { pathname, search } = useLocation()
+  const { pathname } = useLocation()
+  const [params, setParams] = useSearchParams()
   // /api/auth/me/ is the query AuthGuard already holds: reading it here adds no request.
   const { data: me } = useMeQuery()
   const stored = useSelector(selectCurrentUser)
@@ -33,12 +35,23 @@ export function TopBarV2({ onMenu }: { onMenu: () => void }) {
   const phone = user?.phone_number ?? ''
   const name = user?.display_name?.trim() ?? ''
   const initial = Array.from(name)[0] ?? (phone ? phone.slice(-2) : '')
-  // On /courses the field starts with the search already applied there.
-  const [query, setQuery] = useState(() => (pathname === '/courses' ? new URLSearchParams(search).get('search') ?? '' : ''))
+  // On /courses the field edits the page's ?search= directly; elsewhere it holds its text until submitted.
+  const onCourses = pathname === '/courses'
+  const [draft, setDraft] = useState('')
+  const query = onCourses ? params.get('search') ?? '' : draft
+  const setQuery = (value: string) => {
+    if (!onCourses) return setDraft(value)
+    const next = new URLSearchParams(params)
+    if (value) next.set('search', value)
+    else next.delete('search')
+    setParams(next, { replace: true })
+  }
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
-    const q = query.trim()
+    if (onCourses) return
+    const q = draft.trim()
+    setDraft('')
     navigate(q ? `/courses?search=${encodeURIComponent(q)}` : '/courses')
   }
 
