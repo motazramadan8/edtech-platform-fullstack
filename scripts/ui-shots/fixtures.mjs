@@ -54,10 +54,51 @@ export const STUDENT = [
   }],
 ]
 
+const staffUser = {
+  id: 2, phone_number: '01000000002', display_name: 'Fixture Teacher', user_type: 'ADMIN', is_active: true, date_joined: NOW,
+}
+const staffMe = { id: 2, full_name: 'Fixture Teacher', is_superuser: true, can_manage_staff: true, roles: ['Fixture role'], permissions: [] }
+
+/** A playable half second of silence (an 8 kHz WAV): the studio preview loads it like a video, with no network. */
+const SILENT_MEDIA = (() => {
+  const n = 4000
+  const b = Buffer.alloc(44 + n, 128)
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20)
+  b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34)
+  b.write('data', 36); b.writeUInt32LE(n, 40)
+  return `data:audio/wav;base64,${b.toString('base64')}`
+})()
+
+const studioLecture = {
+  id: 4, title: 'Fixture lecture 4', description: 'Fixture lecture description.', video_provider: 'UPLOAD',
+  has_video: true, preview: { kind: 'file', src: SILENT_MEDIA }, can_edit: true, out_of_range: { chapters: 0, checkpoints: 0 },
+  metadata_status: 'READY', hls_status: 'READY', duration_seconds: 1085, renditions: [360, 720], video_source: 'UPLOAD',
+}
+const checkpoint = (id, at, text, choices, extra = {}) => ({
+  id, at_seconds: at, on_wrong: 'retry', is_active: true, past_end: false, attempts: 3,
+  feedback_correct: 'Fixture feedback when correct.', feedback_wrong: 'Fixture feedback when wrong.',
+  question: { id: 100 + id, question_type: 'MCQ', text, max_selections: null,
+    choices: choices.map((c, i) => ({ id: id * 10 + i, text: c, order: i, is_correct: i === 2 })) },
+  ...extra,
+})
+
 export const DASHBOARD = [
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
+  ['GET', /^\/api\/auth\/me\/$/, staffUser],
+  ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffMe],
   ['GET', /^\/api\/client-config\/$/, clientConfig],
   ['GET', /^\/api\/features\/$/, ['interactive_questions', 'lecture_chapters', 'lecture_studio']],
+  ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/$/, studioLecture],
+  ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/chapters\/$/, [
+    { id: 1, title: 'Fixture chapter 1', start_seconds: 0 },
+    { id: 2, title: 'Fixture chapter 2', start_seconds: 220 },
+    { id: 3, title: 'Fixture chapter 3', start_seconds: 690 },
+  ]],
+  ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/checkpoints\/$/, [
+    checkpoint(1, 310, 'Fixture question A', ['Fixture choice 1', 'Fixture choice 2', 'Fixture choice 3', 'Fixture choice 4'], { on_wrong: 'continue', attempts: 0 }),
+    checkpoint(2, 462, 'Fixture question B', ['Fixture choice 1', 'Fixture choice 2', 'Fixture choice 3', 'Fixture choice 4']),
+    checkpoint(3, 905, 'Fixture question C', ['Fixture choice 1', 'Fixture choice 2', 'Fixture choice 3']),
+  ]],
 ]
 
 /**
@@ -69,11 +110,13 @@ export const SCREENS = {
     home: { path: '/dashboard', ready: '[data-ui="v2"] main' },
     courses: { path: '/courses', ready: '[data-ui="v2"] main' },
   },
-  dashboard: {},
+  dashboard: {
+    studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]' },
+  },
 }
 
 /** localStorage for a signed-in session, per app. */
 export const SESSION = {
   student: { refreshToken: 'fixture-refresh', userType: 'STUDENT', sessionUserId: '1' },
-  dashboard: { dashboard_refresh: 'fixture-refresh' },
+  dashboard: { dashboard_access: 'fixture-access', dashboard_refresh: 'fixture-refresh' },
 }

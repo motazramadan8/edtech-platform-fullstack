@@ -131,7 +131,7 @@ async function openTab() {
 const evaluate = async (tab, expression) => (await tab.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value
 
 function bootScript({ mode, lang, pair }) {
-  const storage = { ...SESSION[app], theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode } : {}) }
+  const storage = { ...SESSION[app], theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode, dashboard_lang: lang } : {}) }
   const stress = pair === 'stress'
     ? Object.entries({
       ...brandColorVars(STRESS), '--color-atlantic': STRESS.primary, '--color-gold': STRESS.accent,
