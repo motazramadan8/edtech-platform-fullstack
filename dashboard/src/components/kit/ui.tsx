@@ -6,8 +6,9 @@
  */
 import { useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode,
   type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
-import { X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { t } from "@/i18n";
+import { PAGE_SIZE, pageWindow } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 import { btnClass, FOCUS, INPUT, type Tone } from "./styles";
 
@@ -145,7 +146,7 @@ export interface Column<R> {
   className?: string;
 }
 
-export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, selectedKey, stickyHeader, rowLabel }: {
+export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, selectedKey, stickyHeader, busy, rowLabel }: {
   columns: Column<R>[];
   rows: R[];
   rowKey: (row: R) => string | number;
@@ -156,8 +157,10 @@ export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, se
   /** a row opens something: the row is then also reachable with Tab and opens with Enter or Space */
   onRowClick?: (row: R) => void;
   selectedKey?: string | number | null;
-  /** the header row stays in view: the table scrolls inside its card (at most 70% of the window high) */
+  /** the table scrolls inside its own box (up to 70% of the viewport) and the header row stays on top */
   stickyHeader?: boolean;
+  /** the rows are being refreshed (a new page, search or filter): dimmed, and aria-busy */
+  busy?: boolean;
   /** the accessible name of a clickable row (for example the student's name) */
   rowLabel?: (row: R) => string;
 }) {
@@ -168,13 +171,16 @@ export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, se
     onRowClick?.(r);
   }
   return (
-    <div className={cn("overflow-x-auto rounded-2xl border border-ui-line bg-ui-card", stickyHeader && "max-h-[70vh] overflow-y-auto")}>
+    <div aria-busy={busy || undefined}
+      className={cn("rounded-2xl border border-ui-line bg-ui-card", stickyHeader ? "max-h-[70vh] overflow-auto" : "overflow-x-auto",
+        busy && "opacity-70")}>
       <table className="w-full border-collapse text-sm text-ui-ink">
         <caption className="sr-only">{caption}</caption>
-        <thead className={cn(stickyHeader && "sticky top-0 z-[1]")}>
+        <thead>
           <tr className="border-b border-ui-line bg-ui-sunken text-xs text-ui-ink-muted">
             {columns.map((c) => (
-              <th key={c.key} scope="col" className={cn("px-4 py-2.5 font-semibold", stickyHeader && "bg-ui-sunken", c.align === "end" ? "text-end" : "text-start", c.className)}>
+              <th key={c.key} scope="col" className={cn("px-4 py-2.5 font-semibold", c.align === "end" ? "text-end" : "text-start",
+                stickyHeader && "sticky top-0 z-[1] bg-ui-sunken shadow-[inset_0_-1px_0_var(--ui-line)]", c.className)}>
                 {c.header}
               </th>
             ))}
@@ -253,5 +259,48 @@ export function StaffTopBar({ title, eyebrow, back, actions }: {
       </div>
       {actions && <div className="ms-auto flex flex-wrap items-center gap-2.5">{actions}</div>}
     </header>
+  );
+}
+
+/* ── Search and pages: the toolbar search box and the footer pager of a server-paginated table ─────────── */
+
+/** A search box: the kit input with a search icon; `label` is its accessible name and placeholder. */
+export function SearchInput({ label, className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label: string }) {
+  return (
+    <div className={cn("relative min-w-0", className)}>
+      <Search size={15} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ui-ink-muted" />
+      <input type="search" aria-label={label} placeholder={label} {...rest} className={cn(INPUT, "ps-9")} />
+    </div>
+  );
+}
+
+/** Footer pager for a server-paginated list (pass the API `count`); nothing for a single page, like the current
+ *  Pager (components/lib/Pagination.tsx). */
+export function TablePager({ page, total, onChange, pageSize = PAGE_SIZE }: {
+  page: number;
+  total: number;
+  onChange: (page: number) => void;
+  pageSize?: number;
+}) {
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  if (pages <= 1) return null;
+  const from = (page - 1) * pageSize + 1;
+  const to = Math.min(page * pageSize, total);
+  return (
+    <nav aria-label={t("pagination.pagination")} className="flex flex-wrap items-center justify-between gap-3 px-1 py-2 text-[13px] text-ui-ink-muted">
+      <span className="tabular-nums">{t("pagination.showing")} {from}–{to} {t("pagination.of")} {total}</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Btn size="sm" disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label={t("pagination.previousPage")}>
+          <ChevronRight size={14} aria-hidden="true" className="ltr:rotate-180" />
+        </Btn>
+        {pageWindow(page, pages).map((p, i) => p === null
+          ? <span key={`gap-${i}`} aria-hidden="true" className="px-1">…</span>
+          : <Btn key={p} size="sm" tone={p === page ? "primary" : "quiet"} aria-current={p === page ? "page" : undefined}
+              onClick={() => onChange(p)} className="min-w-8 tabular-nums">{p}</Btn>)}
+        <Btn size="sm" disabled={page >= pages} onClick={() => onChange(page + 1)} aria-label={t("pagination.nextPage")}>
+          <ChevronLeft size={14} aria-hidden="true" className="ltr:rotate-180" />
+        </Btn>
+      </div>
+    </nav>
   );
 }

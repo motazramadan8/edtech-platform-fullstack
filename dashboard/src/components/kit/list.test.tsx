@@ -71,7 +71,7 @@ describe("table rows that open something", () => {
     fireEvent.keyDown(one, { key: "a" });
     fireEvent.keyDown(within(one).getByRole("button"), { key: "Enter" });
     expect(pick.mock.calls).toEqual([[rows[0]], [rows[1]]]);
-    expect(screen.getByRole("table").querySelector("thead")?.className).toMatch(/sticky/);
+    expect(screen.getByRole("table").querySelector("th")?.className).toMatch(/sticky/);
   });
 
   it("rows without onRowClick are not in the tab order", () => {

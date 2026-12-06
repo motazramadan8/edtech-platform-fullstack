@@ -109,7 +109,7 @@ describe("the same requests as the current page", () => {
   it("a sticky header and an empty state with a way back when the search finds nothing", () => {
     h.rows = [];
     open();
-    expect(table().querySelector("thead")?.className).toMatch(/sticky/);
+    expect(table().querySelector("th")?.className).toMatch(/sticky/);
     expect(screen.getByText("No students found")).toBeInTheDocument();
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzz" } });
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
