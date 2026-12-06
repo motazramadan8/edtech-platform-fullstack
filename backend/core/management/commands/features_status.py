@@ -9,7 +9,8 @@ Exit codes (for the deploy procedure and the operator):
     0  the file is valid and expires in --warn-days days or more, or there is no file (every feature OFF)
     1  a file is present but the server rejects it (all OFF): bad signature, wrong client, expired, older version,
        unreadable, no or bad public key, or the accepted version cannot be read
-    2  the file is valid but expires in fewer than --warn-days days (default 30): re-sign and replace it
+    2  the file is valid but expires in fewer than --warn-days days (default 10: WARNING) or fewer than
+       --critical-days days (default 3: CRITICAL): re-sign and replace it
     3  there is no file and --require-file was given
 """
 import time
@@ -20,7 +21,7 @@ from django.core.management.base import BaseCommand
 from django.db import DatabaseError
 
 from core import feature_file
-from core.features import CATALOG
+from core.features import CATALOG, missing_requirements
 
 OK, INVALID, EXPIRING, NO_FILE = 0, 1, 2, 3
 DAY = 86400
@@ -34,8 +35,10 @@ class Command(BaseCommand):
     help = 'Show and check the signed flags file: present, signature, client, version, enabled keys, expiry.'
 
     def add_arguments(self, parser):
-        parser.add_argument('--warn-days', type=int, default=30,
-                            help='exit 2 when the file expires in fewer days than this (default 30)')
+        parser.add_argument('--warn-days', type=int, default=10,
+                            help='exit 2 (WARNING) when the file expires in fewer days than this (default 10)')
+        parser.add_argument('--critical-days', type=int, default=3,
+                            help='exit 2 (CRITICAL) when the file expires in fewer days than this (default 3)')
         parser.add_argument('--require-file', action='store_true',
                             help='exit 3 when no flags file is present (default: no file is fine, all OFF)')
 
@@ -98,6 +101,8 @@ class Command(BaseCommand):
         self.line('enabled', ', '.join(known) or '(none)')
         if unknown:
             self.line('ignored', f'{len(unknown)} key(s) not in core/features.py')
+        for key, needs in missing_requirements(known).items():
+            self.line('requires', f'{key} needs {", ".join(needs)}, which this file does not enable')
         expires_at = data.get('expires_at')
         if type(expires_at) is int:
             days = (expires_at - now) // DAY
@@ -120,7 +125,8 @@ class Command(BaseCommand):
                                     'every feature is OFF')
 
         days_left = (payload.expires_at - now) // DAY
-        if payload.expires_at - now < opts['warn_days'] * DAY:
-            return verdict(EXPIRING, f'VALID but expires in {days_left} days (< {opts["warn_days"]}): '
-                                     're-sign with a higher version and replace the file')
+        for level, limit in (('CRITICAL', opts['critical_days']), ('WARNING', opts['warn_days'])):
+            if payload.expires_at - now < limit * DAY:
+                return verdict(EXPIRING, f'{level}: VALID but expires in {days_left} days (< {limit}): '
+                                         're-sign with a higher version and replace the file')
         return verdict(OK, f'VALID: {len(known)} feature(s) ON')

@@ -42,8 +42,16 @@ The server reads it at the next deploy (or when `django` and `worker` are recrea
 
 ## Each time: sign a file for one client
 
-Pick the features by name (the list is `backend/core/features.py`), or use `--all` for every released feature.
-`--all` never switches on `suspended_mode`; that is only ever switched on by naming it.
+Pick the features by name (the list is `backend/core/features.py`), or use `--all` for every released feature:
+today `interactive_questions`, `lecture_chapters`, `lecture_studio` and the six platform modules `exams`,
+`online_sales`, `parent_portal`, `student_tracking`, `student_notes` and `reports`
+([design](design/all-modules-behind-flags.md); nothing checks the module keys yet, so naming them changes nothing
+until a release gates a module). `--all` never switches on `suspended_mode`; that is only ever switched on by
+naming it.
+
+Some features need others: `payment_gateway` needs `online_sales`, and `ai_speaking` needs `exams`. The script
+refuses an `--enable` list that names one without what it needs (`incomplete --enable: …`); `--all` is always
+complete.
 
 ```bash
 python3 scripts/features_sign.py sign \
@@ -63,8 +71,8 @@ repository.
 - `--client` is the client's folder name in `clients/`. A file for one client is refused by every other server.
 - `--version` must be higher than every file you signed before for this client. Pass the last file as `--previous`
   and the script refuses a version that is not higher. Servers refuse a lower version too.
-- `--expires-days` defaults to 365. An expired file switches every feature OFF, so sign a new one well before
-  (`features_status` warns from 30 days before).
+- `--expires-days` defaults to 365. An expired file switches every feature OFF, so sign a new one well before:
+  `features_status` warns from 10 days before (`WARNING`) and again from 3 days (`CRITICAL`).
 - Unknown feature names are refused.
 
 Keep the signed files (`~/edtech-signed/<slug>/`): the last one is your `--previous` next time.
@@ -92,7 +100,9 @@ PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose
 
 You should see `signature:  valid`, your client, your version, the features you enabled, the expiry, and
 `verdict: VALID`. Exit `1` means the server rejected the file and every feature is OFF: the line says why
-(wrong key, another client, expired, older version). Exit `2` means it is valid but expires within 30 days.
+(wrong key, another client, expired, older version). Exit `2` means it is valid but expires within 10 days
+(`WARNING`) or 3 days (`CRITICAL`). A `requires:` line means the file enables a feature without one it needs (only a
+hand-made file can; this script refuses it).
 
 ## Taking features away
 

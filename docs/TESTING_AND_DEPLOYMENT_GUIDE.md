@@ -302,7 +302,7 @@ PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose
 
 It prints whether the file is present, whether the signature is valid, the client, the version, the enabled keys
 and the days until expiry. Exit codes: `0` valid (or no file), `1` the file is rejected (all OFF), `2` valid but
-expires in under 30 days (re-sign and replace it), `3` no file with `--require-file`. Run it after every replace
+expires in under 10 days (`WARNING`) or under 3 days (`CRITICAL`): re-sign and replace it, `3` no file with `--require-file`. Run it after every replace
 and as part of the post-deploy acceptance. It records nothing.
 
 **Versions only go up.** The server remembers the highest version it accepted (`core.FeatureFileState`) and refuses

@@ -226,6 +226,32 @@ class SignerSignTests(_TmpDir, TestCase):
                 self.assertRaisesRegex(signer.Refused, 'never enable a control switch'):
             signer.enabled_keys(None, use_all=True)
 
+    def test_all_names_the_six_module_keys_and_never_suspended_mode(self):
+        code, text = self.sign('--all')
+        self.assertEqual(code, 0, text)
+        enabled = feature_file.read_signed_payload(self.out.read_bytes(),
+                                                   feature_file.load_public_key(self.public))['enabled']
+        self.assertEqual(enabled, ['interactive_questions', 'lecture_chapters', 'lecture_studio', 'exams',
+                                   'online_sales', 'parent_portal', 'student_tracking', 'student_notes', 'reports'])
+        self.assertNotIn('suspended_mode', enabled)
+        self.assertEqual(features.missing_requirements(enabled), {})
+
+    def test_enable_refuses_a_feature_without_its_requirement(self):
+        for key, needs in (('payment_gateway', 'online_sales'), ('ai_speaking', 'exams')):
+            with self.subTest(key):
+                code, text = self.sign('--enable', 'lecture_chapters', key)
+                self.assertEqual(code, 2)
+                self.assertIn(f'incomplete --enable: {key} requires {needs}', text)
+                self.assertFalse(self.out.exists())
+        code, text = self.sign('--enable', 'payment_gateway,online_sales', 'ai_speaking', 'exams')
+        self.assertEqual(code, 0, text)
+
+    def test_all_is_checked_for_completeness_too(self):
+        # --all is complete by construction; if the released list ever lost a requirement, the signer refuses.
+        with mock.patch.object(signer, 'released_keys', return_value=['lecture_chapters', 'payment_gateway']), \
+                self.assertRaisesRegex(signer.Refused, 'payment_gateway requires online_sales'):
+            signer.enabled_keys(None, use_all=True)
+
     def test_suspended_mode_only_by_naming_it(self):
         code, text = self.sign('--enable', 'suspended_mode')
         self.assertEqual(code, 0, text)
@@ -366,12 +392,35 @@ class FeaturesStatusTests(_TmpDir, TestCase):
         self.assertEqual(code, 0)
         self.assertIn('no flags file: every feature is OFF', text)
 
-    def test_expiring_within_30_days(self):
-        self.write(days=10)
+    def test_warning_under_10_days_and_critical_under_3(self):
+        # The alerts decided for the control plane: 10 days (warning) and 3 days (critical); no 30-day alert.
+        self.write(days=30)
+        code, text = self.status()
+        self.assertEqual(code, 0, text)
+        self.assertIn('VALID: 1 feature(s) ON', text)
+        self.write(days=10, version=4)   # exactly 10 days left: not under 10 yet
+        self.assertEqual(self.status()[0], 0)
+        self.write(days=9, version=5)
         code, text = self.status()
         self.assertEqual(code, 2)
-        self.assertIn('expires in 10 days', text)
-        self.assertEqual(self.status('--warn-days', '5')[0], 0)
+        self.assertIn('WARNING: VALID but expires in', text)
+        self.assertIn('(< 10)', text)
+        self.write(days=2, version=6)
+        code, text = self.status()
+        self.assertEqual(code, 2)
+        self.assertIn('CRITICAL: VALID but expires in', text)
+        self.assertIn('(< 3)', text)
+        self.assertNotIn('WARNING', text)
+        self.assertEqual(self.status('--critical-days', '1', '--warn-days', '1')[0], 0)
+
+    def test_unmet_requirements_are_shown_not_applied(self):
+        # The signer refuses such a file; a hand-made one is shown. Applying requirements is a later change.
+        self.write(enabled=('payment_gateway', 'lecture_chapters'))
+        code, text = self.status()
+        self.assertEqual(code, 0, text)
+        self.assertIn('requires:   payment_gateway needs online_sales, which this file does not enable', text)
+        self.write(enabled=('payment_gateway', 'online_sales'), version=4)
+        self.assertNotIn('requires:', self.status()[1])
 
     def test_invalid_files_exit_1(self):
         cases = {
