@@ -1,0 +1,295 @@
+/**
+ * The redesigned staff orders screen (docs/design/redesign.md §3.2), shown for staff_ui_v2 = 'v2' only (OrdersPage
+ * picks it). Presentation only, with the current page's rules and requests:
+ * - the same summary and list calls, filters and review-queue default (useOrdersList, shared);
+ * - approve, cancel and reject-proof only with `payments.change_order`, approve / cancel only while the order is
+ *   pending, reject only for a pending order whose proof is waiting, through the same mutations;
+ * - the proof block hidden for a cancelled order with no proof, as ProofPanel does.
+ * Self-contained: no online-sales gating here (docs/design/all-modules-behind-flags.md §8.1 is a later change).
+ */
+import { useState } from "react";
+import {
+  BadgeCheck, Ban, CheckCircle2, ChevronLeft, ChevronRight, Clock, CreditCard, FileText, Loader2, Maximize2, ShieldX,
+  Wallet, XCircle,
+} from "lucide-react";
+import { StaffSurface } from "@/components/StaffSurface";
+import { Modal } from "@/components/lib/ui";
+import { btnClass } from "@/components/kit/styles";
+import {
+  Alert, Btn, Card, Chip, Field, InspectorPanel, Muted, StaffTopBar, Table, Tabs, Textarea, type ChipTone, type Column,
+} from "@/components/kit/ui";
+import { t, uiLocale } from "@/i18n";
+import { PAGE_SIZE } from "@/lib/pagination";
+import { usePermissions } from "@/lib/permissions";
+import { apiErrorMessage } from "@/services/academicApi";
+import { useApproveOrderMutation, useCancelOrderMutation, useRejectProofMutation } from "@/services/ordersApi";
+import type { Order, OrderStatus } from "@/types";
+import { FILTERS, fmtDate, money, useOrdersList } from "../useOrdersList";
+
+const STATUS_TONE: Record<OrderStatus, { tone: ChipTone; icon: typeof Clock }> = {
+  PENDING: { tone: "warn", icon: Clock },
+  PAID: { tone: "good", icon: CheckCircle2 },
+  CANCELLED: { tone: "bad", icon: XCircle },
+};
+
+const PROOF: Record<Order["proof_status"], { tone: ChipTone; label: () => string }> = {
+  NONE: { tone: "neutral", label: () => t("orders.noProof") },
+  SUBMITTED: { tone: "warn", label: () => t("orders.proofSubmitted") },
+  REJECTED: { tone: "bad", label: () => t("orders.proofRejected") },
+  ACCEPTED: { tone: "good", label: () => t("orders.proofAccepted") },
+};
+
+function StatusChip({ order }: { order: Order }) {
+  const meta = STATUS_TONE[order.status] ?? STATUS_TONE.PENDING;
+  const Icon = meta.icon;
+  return <Chip tone={meta.tone}><Icon size={12} aria-hidden="true" /> {order.status_display}</Chip>;
+}
+
+export function OrdersV2() {
+  const { summary, filter, setFilter, page, setPage, data, isLoading, countOf } = useOrdersList();
+  const canDecide = usePermissions().can("payments.change_order");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const rows = data?.results ?? [];
+  const selected = rows.find((o) => o.id === selectedId) ?? null;
+  const total = data?.count ?? 0;
+  const current = data?.page ?? page;
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  const columns: Column<Order>[] = [
+    {
+      key: "order", header: t("ordersV2.order"),
+      cell: (o) => (
+        <span className="flex flex-col items-start gap-1">
+          <button type="button" aria-label={`${t("ordersV2.details")} #${o.reference}`} aria-expanded={o.id === selectedId}
+            onClick={(e) => { e.stopPropagation(); setSelectedId(o.id); }}
+            className="rounded font-mono text-[13px] font-semibold text-ui-ink hover:text-ui-primary-ink hover:underline focus-visible:outline-2 focus-visible:outline-ui-primary" dir="ltr">
+            #{o.reference}
+          </button>
+          <StatusChip order={o} />
+        </span>
+      ),
+    },
+    {
+      key: "student", header: t("ordersV2.student"),
+      cell: (o) => (
+        <span className="flex flex-col">
+          <bdi className="font-medium">{o.user_name || "—"}</bdi>
+          <span className="text-xs text-ui-ink-muted" dir="ltr">{o.user_phone}</span>
+        </span>
+      ),
+    },
+    {
+      key: "items", header: t("ordersV2.items"),
+      cell: (o) => (
+        <span className="flex max-w-[260px] flex-col">
+          <bdi className="truncate">{o.items[0]?.title ?? "—"}</bdi>
+          {o.items.length > 1 && <span className="text-xs text-ui-ink-muted">{t("ordersV2.moreItems", { count: o.items.length - 1 })}</span>}
+        </span>
+      ),
+    },
+    { key: "total", header: t("ordersV2.total"), align: "end", cell: (o) => <span className="font-semibold">{money(o.total_amount)}</span> },
+    {
+      key: "proof", header: t("ordersV2.proof"),
+      cell: (o) => (o.status === "CANCELLED" && o.proof_status === "NONE" ? <span className="text-ui-ink-muted">—</span>
+        : <Chip tone={(PROOF[o.proof_status] ?? PROOF.NONE).tone}>{(PROOF[o.proof_status] ?? PROOF.NONE).label()}</Chip>),
+    },
+    { key: "date", header: t("ordersV2.date"), align: "end", cell: (o) => <span className="whitespace-nowrap text-ui-ink-soft">{fmtDate(o.created_at)}</span> },
+  ];
+
+  return (
+    <StaffSurface className="flex flex-col">
+      <div data-screen="orders-v2" className="contents">
+        <StaffTopBar title={t("orders.ordersSales")} eyebrow={t("orders.reviewCheckoutRequestsAndGrant")} />
+
+        <div className="flex flex-col gap-5 p-6">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Stat icon={Clock} tone="warn" label={t("orders.pendingRequests")} value={String(summary?.by_status.PENDING ?? 0)} />
+            <Stat icon={CheckCircle2} tone="good" label={t("orders.approvedOrders")} value={String(summary?.by_status.PAID ?? 0)} />
+            <Stat icon={Wallet} tone="accent" label={t("orders.totalRevenue")} value={money(summary?.revenue ?? 0)} />
+          </div>
+
+          <Tabs label={t("ordersV2.table")} value={filter} onChange={(f) => { setFilter(f); setSelectedId(null); }}
+            tabs={FILTERS.map((f) => ({ id: f.value, label: f.label, count: countOf(f.value) }))} />
+
+          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+            <div className="flex min-w-0 flex-col gap-3">
+              {isLoading ? (
+                <div aria-busy="true" className="rounded-2xl border border-ui-line bg-ui-card px-4 py-10 text-center text-[13px] text-ui-ink-muted">
+                  {t("orders.loadingOrders")}
+                </div>
+              ) : (
+                <Table stickyHeader caption={t("ordersV2.table")} columns={columns} rows={rows} rowKey={(o) => o.id}
+                  empty={t("orders.noOrdersInThisView")} onRowClick={(o) => setSelectedId(o.id)} selectedKey={selected?.id ?? null} />
+              )}
+              {data && pages > 1 && (
+                <nav aria-label={t("pagination.pagination")} className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-ui-ink-muted">
+                  <span>{t("pagination.showing")} {(current - 1) * PAGE_SIZE + 1}–{Math.min(current * PAGE_SIZE, total)} {t("pagination.of")} {total} {t("orders.orders")}</span>
+                  <span className="flex items-center gap-2">
+                    <Btn size="sm" disabled={current <= 1} onClick={() => setPage(current - 1)} aria-label={t("pagination.previousPage")}>
+                      <ChevronRight size={14} className="ltr:rotate-180" />
+                    </Btn>
+                    <span className="tabular-nums text-ui-ink">{current} / {pages}</span>
+                    <Btn size="sm" disabled={current >= pages} onClick={() => setPage(current + 1)} aria-label={t("pagination.nextPage")}>
+                      <ChevronLeft size={14} className="ltr:rotate-180" />
+                    </Btn>
+                  </span>
+                </nav>
+              )}
+            </div>
+
+            {selected ? (
+              <OrderInspector key={selected.id} order={selected} canDecide={canDecide} onClose={() => setSelectedId(null)} />
+            ) : rows.length > 0 && (
+              <Card className="hidden p-5 xl:block"><Muted>{t("ordersV2.pickOne")}</Muted></Card>
+            )}
+          </div>
+        </div>
+      </div>
+    </StaffSurface>
+  );
+}
+
+function Stat({ icon: Icon, tone, label, value }: { icon: typeof Clock; tone: "warn" | "good" | "accent"; label: string; value: string }) {
+  const box = { warn: "bg-ui-warn-bg text-ui-warn", good: "bg-ui-good-bg text-ui-good", accent: "bg-ui-tint-accent text-ui-accent-ink" }[tone];
+  return (
+    <Card className="flex items-center gap-3 p-4">
+      <span aria-hidden="true" className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${box}`}><Icon size={18} /></span>
+      <span className="flex flex-col">
+        <b className="font-ui-display text-lg tabular-nums text-ui-ink">{value}</b>
+        <span className="text-xs text-ui-ink-muted">{label}</span>
+      </span>
+    </Card>
+  );
+}
+
+function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide: boolean; onClose: () => void }) {
+  const [approve, { isLoading: approving }] = useApproveOrderMutation();
+  const [cancel, { isLoading: cancelling }] = useCancelOrderMutation();
+  const showProof = !(order.status === "CANCELLED" && order.proof_status === "NONE");
+  return (
+    <InspectorPanel title={<span dir="ltr" className="font-mono">#{order.reference}</span>} onClose={onClose} className="xl:sticky xl:top-20">
+      <div data-inspector={order.id} className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2"><StatusChip order={order} /></div>
+        <div className="flex flex-col">
+          <bdi className="font-semibold">{order.user_name || "—"}</bdi>
+          <span className="text-xs text-ui-ink-muted" dir="ltr">{order.user_phone}</span>
+        </div>
+        <ul className="m-0 flex list-none flex-col gap-1.5 rounded-xl bg-ui-sunken p-3 text-[13px]">
+          {order.items.map((it) => (
+            <li key={it.id} className="flex justify-between gap-3">
+              <bdi className="min-w-0 truncate">{it.title}</bdi>
+              <span className="whitespace-nowrap text-ui-ink-soft">{money(it.price)}</span>
+            </li>
+          ))}
+          <li className="mt-1 flex justify-between gap-3 border-t border-ui-line pt-2 font-semibold">
+            <span>{t("ordersV2.total")}</span><span>{money(order.total_amount)}</span>
+          </li>
+        </ul>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ui-ink-muted">
+          <span className="inline-flex items-center gap-1.5">
+            {order.payment_method.includes("WALLET") ? <Wallet size={13} /> : <CreditCard size={13} />}{order.payment_method_display}
+          </span>
+          <span>{fmtDate(order.created_at)}</span>
+        </div>
+
+        {showProof && <ProofV2 order={order} canDecide={canDecide} />}
+
+        {order.status === "PENDING" && canDecide && (
+          <div className="flex flex-wrap gap-2 border-t border-ui-line pt-4">
+            <Btn tone="primary" disabled={approving || cancelling} onClick={() => approve(order.id)}>
+              {approving ? <Loader2 size={15} className="animate-spin" /> : <BadgeCheck size={15} />}{t("orders.approveGrantLicense")}
+            </Btn>
+            <Btn disabled={approving || cancelling} onClick={() => cancel(order.id)}><Ban size={15} /> {t("orders.cancel")}</Btn>
+          </div>
+        )}
+      </div>
+    </InspectorPanel>
+  );
+}
+
+/** The payment proof: preview, details and the reject form, with the same request and checks as ProofPanel. */
+function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
+  const [zoom, setZoom] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [reject, { isLoading }] = useRejectProofMutation();
+  const st = PROOF[order.proof_status] ?? PROOF.NONE;
+  const when = order.proof_uploaded_at
+    ? new Date(order.proof_uploaded_at).toLocaleString(uiLocale(), { dateStyle: "medium", timeStyle: "short" }) : null;
+
+  async function submit() {
+    setError(null);
+    try {
+      await reject({ id: order.id, reason: reason.trim() }).unwrap();
+      setRejecting(false); setReason("");
+    } catch (err) {
+      setError(apiErrorMessage(err, t("studentActions.failed")));
+    }
+  }
+
+  return (
+    <section aria-label={t("orders.paymentProof")} className="flex flex-col gap-3 border-t border-ui-line pt-4 text-[13px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold text-ui-ink-soft">{t("orders.paymentProof")}</span>
+        <Chip tone={st.tone}>{st.label()}</Chip>
+      </div>
+      {order.proof_url && (order.proof_is_pdf ? (
+        <a href={order.proof_url} target="_blank" rel="noreferrer" className={btnClass("quiet", "sm")}>
+          <FileText size={14} /> {t("orders.openPdf")}
+        </a>
+      ) : (
+        <button type="button" onClick={() => setZoom(true)} aria-label={t("orders.enlarge")}
+          className="group relative w-fit cursor-zoom-in overflow-hidden rounded-xl border border-ui-line-strong p-0">
+          <img src={order.proof_url} alt={t("orders.paymentProof")} className="block h-36 w-36 object-cover" />
+          <span className="absolute bottom-1.5 end-1.5 flex rounded-md bg-ui-card p-1 text-ui-ink"><Maximize2 size={12} /></span>
+        </button>
+      ))}
+      <dl className="m-0 grid gap-1.5">
+        {order.payment_reference && (
+          <div className="flex gap-1.5"><dt className="text-ui-ink-muted">{t("orders.transactionNo")}:</dt><dd className="m-0 font-mono" dir="ltr">{order.payment_reference}</dd></div>
+        )}
+        {order.proof_note && (
+          <div className="flex gap-1.5"><dt className="text-ui-ink-muted">{t("orders.studentNote")}:</dt><dd className="m-0"><bdi>{order.proof_note}</bdi></dd></div>
+        )}
+        {when && <div className="text-ui-ink-muted">{t("orders.uploaded")}: {when}</div>}
+        {order.proof_rejection_reason && order.proof_status === "REJECTED" && (
+          <div className="text-ui-bad">{t("orders.lastRejection")}: <bdi>{order.proof_rejection_reason}</bdi></div>
+        )}
+        {order.reviewed_by_name && order.proof_status !== "SUBMITTED" && (
+          <div className="text-ui-ink-muted">{t("orders.reviewedBy", { name: order.reviewed_by_name })}</div>
+        )}
+      </dl>
+
+      {canDecide && order.status === "PENDING" && order.proof_status === "SUBMITTED" && !rejecting && (
+        <Btn tone="danger" size="sm" className="w-fit" onClick={() => { setRejecting(true); setError(null); }}>
+          <ShieldX size={14} /> {t("orders.rejectProof")}
+        </Btn>
+      )}
+
+      {rejecting && (
+        <div className="flex flex-col gap-3 rounded-xl border border-ui-line-strong p-3" data-reject-form>
+          <b className="text-ui-ink">{t("orders.rejectProofTitle")}</b>
+          <Muted>{t("orders.rejectProofBody")}</Muted>
+          <Field label={t("orders.rejectReason")}>
+            <Textarea rows={3} value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)}
+              placeholder={t("orders.rejectReasonPlaceholder")} dir="auto" />
+          </Field>
+          <Alert message={error} />
+          <div className="flex justify-end gap-2">
+            <Btn size="sm" onClick={() => setRejecting(false)}>{t("orders.cancelAction")}</Btn>
+            <Btn size="sm" tone="danger" disabled={isLoading || !reason.trim()} onClick={submit}>
+              <ShieldX size={14} /> {t("orders.rejectProof")}
+            </Btn>
+          </div>
+        </div>
+      )}
+
+      {zoom && order.proof_url && (
+        <Modal title={`${t("orders.paymentProof")} — #${order.reference}`} onClose={() => setZoom(false)} width={860}>
+          <img src={order.proof_url} alt={t("orders.paymentProof")} style={{ width: "100%", maxHeight: "75vh", objectFit: "contain", borderRadius: 10, background: "var(--navy-950)" }} />
+        </Modal>
+      )}
+    </section>
+  );
+}
