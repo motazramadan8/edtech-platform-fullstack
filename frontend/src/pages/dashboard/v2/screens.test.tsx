@@ -153,6 +153,38 @@ describe('home (/dashboard)', () => {
     expect(screen.queryByText(i18n.t('home.latestResults'))).toBeNull()
   })
 
+  it('with side content (progress, results, activity) the home has its side column', () => {
+    const { container } = renderAt('/dashboard', <Dashboard />)
+    expect(container.querySelector('[data-screen="home-v2"]')).toHaveAttribute('data-side', 'on')
+    expect(screen.getByRole('complementary')).toBeInTheDocument()
+    expect(container.querySelector('[data-screen="home-v2"]')?.className).toContain('xl:grid-cols-[minmax(0,1fr)_340px]')
+  })
+
+  it('a new student (no lectures, results or activity yet): no side column, the main column takes the full width', () => {
+    state.overview = {
+      ...OVERVIEW, lectures_watched: 0, lectures_total: 0, completion_pct: 0, courses: [], latest_results: [],
+      pending_reviews: 0, this_week: [0, 0, 0, 0, 0, 0, 0], last_week: [0, 0, 0, 0, 0, 0, 0],
+    }
+    const { container } = renderAt('/dashboard', <Dashboard />)
+    const root = container.querySelector('[data-screen="home-v2"]')
+    expect(root).toHaveAttribute('data-side', 'off')
+    expect(root?.className).not.toContain('grid-cols-[')
+    expect(screen.queryByRole('complementary')).toBeNull()
+    expect(screen.queryByText(i18n.t('home.progress'))).toBeNull()
+    expect(screen.queryByText(i18n.t('home.activity'))).toBeNull()
+    // the main column still shows the courses and the stats
+    expect(hrefs()).toEqual(expect.arrayContaining(['/courses/1', '/courses/2']))
+    expect(screen.getByText(i18n.t('home.current'))).toBeInTheDocument()
+  })
+
+  it('results alone are enough for the side column', () => {
+    state.overview = { ...OVERVIEW, lectures_total: 0, this_week: [0, 0, 0, 0, 0, 0, 0], last_week: [0, 0, 0, 0, 0, 0, 0] }
+    renderAt('/dashboard', <Dashboard />)
+    const side = screen.getByRole('complementary')
+    expect(within(side).getByText('Quiz seven')).toBeInTheDocument()
+    expect(within(side).queryByText(i18n.t('home.progress'))).toBeNull()
+  })
+
   it('ui_v2 off renders the current home', () => {
     const { container } = renderAt('/dashboard', <Dashboard />, 'v1')
     expect(container.querySelector('[data-screen]')).toBeNull()
@@ -175,6 +207,14 @@ describe('courses (/courses)', () => {
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing like it' } })
     expect(screen.getByText(i18n.t('courses.noResults'))).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: i18n.t('courses.clearSearch') }))
+    expect(hrefs()).toHaveLength(4)
+  })
+
+  it('v2 opens already filtered from the top bar (?search=…), and its own field keeps the URL in step', () => {
+    renderAt('/courses?search=course%20b', <CoursesPage />, 'v2', '/courses')
+    expect(screen.getByRole('searchbox')).toHaveValue('course b')
+    expect(hrefs()).toEqual(['/courses/2'])
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: '' } })
     expect(hrefs()).toHaveLength(4)
   })
 

@@ -232,13 +232,27 @@ export const DASHBOARD = [
  * position checks of checks.mjs ('lecture' | 'exam'). `before` (optional) brings the screen to the state to shoot:
  * `script` (a function source, run in the page as a user gesture) and the selector that is `ready` after it.
  * `click` (optional) is a selector clicked once ready (after `before`), before the shot.
+ * `fixtures` (optional): entries in the same form as STUDENT / DASHBOARD, answered first for that screen only
+ * (for example an empty overview for a new student).
  * Lecture screens also run the checks in native fullscreen, the older Safari path and pseudo-fullscreen. Screen
  * PRs add their screens here.
  */
 export const SCREENS = {
   student: {
     home: { path: '/dashboard', ready: '[data-screen="home-v2"] [data-course-card]' },
+    // a new student: nothing opened, no results, no activity, so no side column (the main column is full width)
+    'home-new': {
+      path: '/dashboard',
+      ready: '[data-screen="home-v2"][data-side="off"] [data-course-card]',
+      fixtures: [['GET', /^\/api\/students\/me\/overview\/$/, {
+        courses_current: 2, courses_completed: 0, lectures_watched: 0, lectures_total: 0, completion_pct: 0,
+        this_week: [0, 0, 0, 0, 0, 0, 0], last_week: [0, 0, 0, 0, 0, 0, 0], courses: [],
+        pending_reviews: 0, latest_results: [], shared_notes: 0,
+      }]],
+    },
     courses: { path: '/courses', ready: '[data-screen="courses-v2"] [data-course-card]' },
+    // where the top bar's search lands: /courses already filtered by ?search=
+    'courses-search': { path: '/courses?search=Fixture%20Course%20B', ready: '[data-screen="courses-v2"] [data-course-card]' },
     course: { path: '/courses/1', ready: '[data-screen="course-v2"] h1' },
     'course-locked': { path: '/courses/3', ready: '[data-purchase-panel]' },
     lecture: { path: '/courses/1/lectures/7', ready: '[data-ui="v2"] main video', watermark: 'lecture' },

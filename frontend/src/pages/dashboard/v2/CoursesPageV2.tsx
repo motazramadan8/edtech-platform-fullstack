@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { BookOpen, Search } from 'lucide-react'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
@@ -9,13 +9,16 @@ import { CourseCardV2, CourseGrid } from './CourseCardV2'
 
 /**
  * /courses in the redesign (ui_v2, §3.1). The same single call as the current page (/api/courses/) and the same
- * search: it filters the list already loaded, never the server (§5, decision 9). The student's own courses come
+ * search: it filters the list already loaded, never the server (§5, decision 9). The search text lives in the URL
+ * (`?search=…`), so the top bar's search field lands here already filtered. The student's own courses come
  * first; course progress is not on this page because this page does not load the overview (§4.4).
  */
 export function CoursesPageV2() {
   const { t } = useTranslation()
   const { data, isLoading, isError } = useGetCoursesQuery()
-  const [query, setQuery] = useState('')
+  const [params, setParams] = useSearchParams()
+  const query = params.get('search') ?? ''
+  const setQuery = (value: string) => setParams(value ? { search: value } : {}, { replace: true })
 
   const q = query.toLowerCase()
   const filtered = data?.results.filter((c) =>

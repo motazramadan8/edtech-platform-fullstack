@@ -1,7 +1,8 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useSelector } from 'react-redux'
 import { useTranslation } from 'react-i18next'
-import { Menu, ShoppingCart, UserRound } from 'lucide-react'
+import { Menu, Search, ShoppingCart, UserRound } from 'lucide-react'
 import { LanguageToggle } from '@/components/LanguageToggle'
 import { iconButtonClass } from '@/components/kit'
 import { selectCurrentUser } from '@/features/auth/authSlice'
@@ -10,12 +11,17 @@ import { useMeQuery } from '@/services/authApi'
 import { useGetCartQuery } from '@/services/paymentsApi'
 
 /**
- * Top bar of the redesign. Same data and the same checks as the current header (DashboardHeader.tsx): the cart
- * icon only when the `cart` flag is on and the user is not a parent, with the same cart query. No search (it
- * would need data this bar does not load) and no notifications bell (none exist): §5.
+ * Top bar of the redesign: search on the start side, actions (cart, language, account) on the end side, aligned
+ * with the page content. Same data and the same checks as the current header (DashboardHeader.tsx): the cart
+ * icon only when the `cart` flag is on and the user is not a parent, with the same cart query.
+ *
+ * Search needs no new data (§5, decision 9): it opens /courses?search=…, where the courses page filters the list
+ * it already loads. Parents have no courses page, so they get no search. No notifications bell (none exist).
  */
 export function TopBarV2({ onMenu }: { onMenu: () => void }) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
+  const { pathname, search } = useLocation()
   // /api/auth/me/ is the query AuthGuard already holds: reading it here adds no request.
   const { data: me } = useMeQuery()
   const stored = useSelector(selectCurrentUser)
@@ -27,32 +33,58 @@ export function TopBarV2({ onMenu }: { onMenu: () => void }) {
   const phone = user?.phone_number ?? ''
   const name = user?.display_name?.trim() ?? ''
   const initial = Array.from(name)[0] ?? (phone ? phone.slice(-2) : '')
+  // On /courses the field starts with the search already applied there.
+  const [query, setQuery] = useState(() => (pathname === '/courses' ? new URLSearchParams(search).get('search') ?? '' : ''))
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault()
+    const q = query.trim()
+    navigate(q ? `/courses?search=${encodeURIComponent(q)}` : '/courses')
+  }
 
   return (
     <header className="flex items-center gap-3">
-      <button type="button" onClick={onMenu} aria-label={t('shell.openMenu')} className={iconButtonClass('lg:hidden')}>
+      <button type="button" onClick={onMenu} aria-label={t('shell.openMenu')} className={iconButtonClass('flex-none lg:hidden')}>
         <Menu aria-hidden="true" className="h-[22px] w-[22px]" />
       </button>
-      <div className="flex-1" />
-      {!isParent && cartOn && (
-        <Link to="/cart" aria-label={t('header.cart')} className={iconButtonClass('relative')}>
-          <ShoppingCart aria-hidden="true" className="h-[22px] w-[22px]" />
-          {cartCount > 0 && (
-            <span className="absolute -top-1 -start-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-ui-accent px-1 text-[11px] font-bold text-ui-on-accent tabular-nums">
-              {cartCount}
-            </span>
-          )}
-        </Link>
+      {isParent ? (
+        <div className="flex-1" />
+      ) : (
+        <form role="search" onSubmit={submit} className="flex min-w-0 flex-1">
+          <label className="flex h-12 w-full min-w-0 items-center gap-2.5 rounded-full bg-ui-card px-4 text-ui-ink-muted focus-within:outline-2 focus-within:outline-ui-primary-ink md:max-w-[420px] md:px-5">
+            <Search aria-hidden="true" className="h-5 w-5 flex-none" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('courses.search')}
+              aria-label={t('courses.search')}
+              className="min-w-0 flex-1 border-0 bg-transparent text-[15px] text-ui-ink outline-none placeholder:text-ui-ink-muted"
+            />
+          </label>
+        </form>
       )}
-      <LanguageToggle />
-      <div className="flex items-center gap-3 rounded-[18px] bg-ui-card py-1.5 ps-1.5 pe-4">
-        <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-xl bg-ui-tint-accent font-semibold text-ui-ink">
-          {initial || <UserRound className="h-4 w-4" />}
-        </span>
-        <span className="hidden min-w-0 flex-col leading-tight sm:flex">
-          {name && <span className="truncate text-[15px] font-semibold text-ui-ink">{name}</span>}
-          {phone && <span className="text-[13px] text-ui-ink-muted tabular-nums" dir="ltr">{phone}</span>}
-        </span>
+      <div className="flex flex-none items-center gap-2 sm:gap-3">
+        {!isParent && cartOn && (
+          <Link to="/cart" aria-label={t('header.cart')} className={iconButtonClass('relative')}>
+            <ShoppingCart aria-hidden="true" className="h-[22px] w-[22px]" />
+            {cartCount > 0 && (
+              <span className="absolute -top-1 -start-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-ui-accent px-1 text-[11px] font-bold text-ui-on-accent tabular-nums">
+                {cartCount}
+              </span>
+            )}
+          </Link>
+        )}
+        <LanguageToggle className="h-12 rounded-2xl border-0 bg-ui-card px-3 text-ui-ink-soft hover:bg-ui-tint-primary" />
+        <div className="flex items-center gap-3 rounded-[18px] bg-ui-card p-1 sm:py-1.5 sm:ps-1.5 sm:pe-4">
+          <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-xl bg-ui-tint-accent font-semibold text-ui-ink">
+            {initial || <UserRound className="h-4 w-4" />}
+          </span>
+          <span className="hidden min-w-0 max-w-[180px] flex-col leading-tight md:flex">
+            {name && <span className="truncate text-[15px] font-semibold text-ui-ink">{name}</span>}
+            {phone && <span className="text-[13px] text-ui-ink-muted tabular-nums" dir="ltr">{phone}</span>}
+          </span>
+        </div>
       </div>
     </header>
   )
