@@ -29,6 +29,8 @@ vi.mock("@/services/coursesApi", () => ({
     data: { id: 7, title: "Fixture lecture", description: "Fixture description", duration: 18,
       video: { source: "EXTERNAL", provider: "OTHER", external_id: "", url: "data:," } },
   }),
+  // signed-URL renewal (SEC-7): the page provides it to the player, which only uses it for uploads
+  useLazyGetLecturePlaybackQuery: () => [vi.fn()],
 }));
 
 const { default: LecturePage } = await import("./LecturePage");

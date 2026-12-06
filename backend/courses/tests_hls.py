@@ -235,3 +235,111 @@ class LectureProgressTests(StreamFixture):
         from courses.models import LectureProgress
         self._video(Factory.staff(roles=[ROLE_ADMINISTRATOR]))
         self.assertFalse(LectureProgress.objects.exists())
+
+
+class SignedUrlLifetimeTests(StreamFixture):
+    """SEC-7: signed video URLs live one hour; the player renews them through the playback endpoint."""
+
+    def test_default_lifetime_is_one_hour(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, 'project', 'settings.py'), encoding='utf-8') as fh:
+            self.assertIn("config('MEDIA_VIDEO_SIGNED_URL_TTL', default=3600, cast=int)", fh.read())
+        with open(os.path.join(root, '.env.prod.example'), encoding='utf-8') as fh:
+            self.assertIn('\nMEDIA_VIDEO_SIGNED_URL_TTL=3600\n', fh.read())
+
+    def test_token_segments_and_key_expire_after_the_ttl(self):
+        hls_dir = Lecture.objects.get(pk=self.lecture.pk).hls_dir
+        default_storage.save(f'{hls_dir}/480/seg_00000.ts', ContentFile(b'\x00' * 188))
+        now = time.time()
+        with self.settings(MEDIA_VIDEO_SIGNED_URL_TTL=3600):
+            with mock.patch('time.time', return_value=now):
+                base = self._path(self._video()['video']['hls']).rsplit('/', 1)[0]
+                self.client.force_authenticate(user=None)
+                seg = next(l for l in self.client.get(f'{base}/480.m3u8').content.decode().splitlines()
+                           if l.startswith('http'))
+            with mock.patch('time.time', return_value=now + 3590):  # inside the hour
+                self.assertEqual(self.client.get(f'{base}/key').status_code, 200)
+                self.assertEqual(self.client.get(self._path(seg)).status_code, 200)
+            with mock.patch('time.time', return_value=now + 3610):  # past it: every URL of that grant is refused
+                for path in (f'{base}/master.m3u8', f'{base}/480.m3u8', f'{base}/key', self._path(seg)):
+                    self.assertEqual(self.client.get(path).status_code, 404, path)
+
+
+class PlaybackRenewalTests(StreamFixture):
+    """GET /api/courses/<c>/lectures/<l>/playback/: fresh URLs, the same checks as the lecture itself."""
+
+    def url(self, course=None):
+        return f'/api/courses/{(course or self.course).pk}/lectures/{self.lecture.pk}/playback/'
+
+    def test_returns_only_fresh_video_urls_and_records_no_open(self):
+        from courses.models import LectureProgress
+        now = time.time()
+        with mock.patch('time.time', return_value=now):
+            first = self._video()['video']['hls']
+        LectureProgress.objects.all().delete()
+        with mock.patch('time.time', return_value=now + 3000):  # the player renews at ~50 min
+            resp = self.auth(self.student).get(self.url())
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(set(resp.data), {'video'})
+        self.assertEqual(resp['Cache-Control'], 'no-store, private')
+        video = resp.data['video']
+        self.assertEqual(set(video), {'source', 'provider', 'external_id', 'url', 'hls', 'qualities', 'stream_status'})
+        self.assertIsNone(video['url'])  # the original file is still never handed out
+        self.assertNotEqual(video['hls'], first)
+        self.assertFalse(LectureProgress.objects.exists())  # renewing is not opening the lecture again
+        # the renewed grant plays on after the first one has expired
+        old_base = self._path(first).rsplit('/', 1)[0]
+        new_base = self._path(video['hls']).rsplit('/', 1)[0]
+        self.client.force_authenticate(user=None)
+        with mock.patch('time.time', return_value=now + 3000 + 3500):
+            self.assertEqual(self.client.get(f'{old_base}/key').status_code, 404)
+            self.assertEqual(self.client.get(f'{new_base}/key').status_code, 200)
+            self.assertEqual(self.client.get(f'{new_base}/480.m3u8').status_code, 200)
+
+    def test_processing_stream_renews_the_signed_file(self):
+        Lecture.objects.filter(pk=self.lecture.pk).update(hls_status='PROCESSING')
+        video = self.auth(self.student).get(self.url()).data['video']
+        self.assertIsNone(video['hls'])
+        self.assertIn('/api/media/f/', video['url'])
+
+    def test_needs_sign_in(self):
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get(self.url()).status_code, 401)
+
+    def test_paid_course_refused_without_or_after_losing_the_enrollment(self):
+        from payments.models import Enrollment
+        self.course.price = 100
+        self.course.save(update_fields=['price'])
+        other = Factory.school_student()
+        self.assertEqual(self.auth(other).get(self.url()).status_code, 403)  # another student, not enrolled
+        Enrollment.objects.create(user=self.student, course=self.course)
+        self.assertEqual(self.auth(self.student).get(self.url()).status_code, 200)
+        Enrollment.objects.filter(user=self.student, course=self.course).delete()  # expired / revoked
+        self.assertEqual(self.auth(self.student).get(self.url()).status_code, 403)
+        self.assertEqual(self.auth(other).get(self.url()).status_code, 403)
+
+    def test_unapproved_student_or_other_course_refused(self):
+        self.assertEqual(self.auth(Factory.school_student(approved=False)).get(self.url()).status_code, 403)
+        elsewhere = Factory.course(price='0', title='Other')
+        self.assertEqual(self.auth(self.student).get(self.url(course=elsewhere)).status_code, 404)
+
+    def test_hidden_lecture_refused(self):
+        Lecture.objects.filter(pk=self.lecture.pk).update(is_active=False)
+        self.assertEqual(self.auth(self.student).get(self.url()).status_code, 404)
+
+    def test_throttled_per_viewer(self):
+        from django.core.cache import cache
+        from django.conf import settings as dj
+        from courses.views import PlaybackRenewThrottle
+        cache.clear()
+        rates = {**dj.REST_FRAMEWORK['DEFAULT_THROTTLE_RATES'], 'media_sign': '2/min'}
+        try:
+            with mock.patch.object(PlaybackRenewThrottle, 'THROTTLE_RATES', rates):
+                c = self.auth(self.student)
+                self.assertEqual(c.get(self.url()).status_code, 200)
+                self.assertEqual(c.get(self.url()).status_code, 200)
+                self.assertEqual(c.get(self.url()).status_code, 429)
+                # the lecture page itself is not throttled by it
+                self.assertEqual(c.get(f'/api/courses/{self.course.pk}/lectures/{self.lecture.pk}/').status_code, 200)
+        finally:
+            cache.clear()
