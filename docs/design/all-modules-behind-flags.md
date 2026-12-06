@@ -389,7 +389,8 @@ No open questions remain for this design.
 
 ## 9. Follow-ups
 
-These are from the review of PR 1 (#49). They were recorded, not fixed there; each one is a small PR of its own.
+These are from the review of PR 1 (#49): items 1–4 are its notes 1–4, and item 5 is its note 6. They were
+recorded, not fixed there; each one is a small PR of its own.
 
 1. `features_status` exits 2 for both `WARNING` (under 10 days) and `CRITICAL` (under 3 days), so a monitor must
    read the text to tell them apart. Give `CRITICAL` its own exit code, or state in `docs/FEATURES_SIGNING.md`
@@ -402,6 +403,6 @@ These are from the review of PR 1 (#49). They were recorded, not fixed there; ea
    `scripts/flags.py usages()`, which recognises only literal keys in the usual calls. A key passed through a
    variable or a computed string would slip past it. Gating PRs should read keys literally, or the scanner
    should be widened.
-5. (review note 6) `--all` now signs every module key. Once gating lands, re-signing a client with `--all` gives
+5. `--all` now signs every module key. Once gating lands, re-signing a client with `--all` gives
    it every module. `docs/FEATURES_SIGNING.md` should say so plainly, and the panel should prefer an explicit
    list.
