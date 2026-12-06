@@ -83,7 +83,7 @@ All are `released=True` from the PR that adds them (so `--all` includes them, §
 | `parent_portal` | Parent sign-in and the parent dashboard | — | server flag `parent_dashboard` stays as a sub-switch |
 | `student_tracking` | Behaviour sessions and events, the staff Behaviour page | — | server flag `behavior_tracking` stays as a sub-switch |
 | `student_notes` | Staff notes on students, note categories, the student's notes card | — | — |
-| `reports` | The staff Reports page and `/api/dashboard/reports/*` | — (each report also needs its source module: exam reports need `exams`, integrity and idle need `student_tracking`) | — |
+| `reports` | The staff Reports page and `/api/dashboard/reports/*` | — (each report leaves out the parts of modules that are OFF, §3.1: exam figures need `exams`, watch, idle, integrity and activity figures need `student_tracking`) | — |
 | `interactive_questions`, `lecture_chapters`, `lecture_studio` | unchanged | — | already signed |
 | `payment_gateway` (not built) | unchanged | **`online_sales`** (new dependency) | — |
 | `ai_speaking` (not built) | unchanged | **`exams`** (new dependency) | — |
@@ -114,7 +114,7 @@ something further OFF; it can never grant a module the file does not name. Examp
 | Where | Behaviour |
 |---|---|
 | Backend endpoints of the module | **404**, raised before authentication and before any other permission (the existing `requires_feature` convention): anonymous, student and superuser alike. Not 403: a module that is not sold does not advertise that it exists |
-| Core endpoints that embed module data | the module's fields and items are **left out** of the response, never a 404 of the whole endpoint. E.g. without `exams` the student course tree (`/api/courses/<id>/` and modules) lists no assessments; the student profile has no exams or notes section; stats and overview drop the module's tiles; `/api/students/me/results/` returns 404 (it is the module's own endpoint) |
+| **Any endpoint that reads another module's data**, core or module | that module's fields and items are **left out** of the response, never a 404 of the whole endpoint (the endpoint's own key still decides whether it answers at all). Every such endpoint today, from the code: the student course tree (`/api/courses/<id>/` and modules: assessments need `exams`); the staff student profile (`student-profiles/<id>/`: exams, notes, tracking sections); stats and overview (`/api/dashboard/stats/`, `overview/`, `/api/students/me/overview/`); **the parent dashboard** (`/api/parent/dashboard/`, `accounts/parent_views.py`: exam results and attempts from `AssessmentAttempt` need `exams`, `teacher_notes` from `StudentNote` need `student_notes`, behaviour analytics from `BehaviorSession`/`BehaviorEvent` need `student_tracking`); and **every report** (`dashboard_api/reports_views.py`, `views.py`: overview, at-risk, courses and course-lectures read `AssessmentAttempt` and `BehaviorEvent`/`BehaviorSession`; exams and exam-time are wholly `exams` and answer 404 without it; integrity, idle and watch-time are wholly `student_tracking` and answer 404 without it). `/api/students/me/results/` and `me/notes/` are the modules' own endpoints and answer 404 |
 | Django admin | the module's models are hidden (`has_module_permission` false) and their admin URLs answer 404 |
 | Celery tasks of the module | the task checks the key when it **runs**, not only when queued; OFF: it logs one line and returns without changing any row (no "failed" status). Today no task belongs to a gated module (both tasks are core); the rule applies to future ones |
 | Student and staff apps | routes redirect (staff: to `/`; student: to the page-not-found screen) and menu entries, buttons and tiles are hidden. The apps fail closed: nothing gated shows while `/api/features/` is loading or failed |
@@ -154,10 +154,11 @@ router.register(r'orders', gated_viewset('online_sales', DashboardOrderViewSet),
   `is_feature_enabled(key)` (effective features, §2.2) and raises `Http404` **before** the view runs, so before DRF
   authentication and permissions. It works for DRF and plain Django views alike.
 - `requires_feature` stays for the few checks that are not a whole route (e.g. the studio's per-action keys).
-- Core endpoints that embed module data use one helper, `module_fields(key, …)` in serializers and querysets, so
-  "leave the items out" is written once.
-- One **ownership table**, `core/modules.py`: each module key → its URL names and admin models. Core routes are
-  listed explicitly with a one-line reason. It is data, not logic: the gate reads `gated()`, the tests read the
+- Every endpoint that reads another module's data, core or module, uses one helper, `module_fields(key, …)`, in
+  serializers, querysets and report builders, so "leave the items out" is written once.
+- One **ownership table**, `core/modules.py`: each module key → its URL names, admin models and models. For
+  every endpoint it also lists **which other modules' models it reads** (e.g. the parent dashboard reads `exams`,
+  `student_notes` and `student_tracking`). Core routes are listed explicitly with a one-line reason. It is data, not logic: the gate reads `gated()`, the tests read the
   table.
 
 ### 4.2 Frontends: one helper per app
@@ -179,8 +180,12 @@ The frontends only hide. The backend is the authority: a hand-typed URL or API c
    be the gate's 404. Routers' generated routes (list, detail, actions) are included because the walker sees the
    final patterns.
 2. **Admin walker.** Every model in `admin.site._registry` is classified; gated ones are hidden and 404 while OFF.
-3. **Serializer test per module.** The core endpoints that embed module data (course tree, student profile, stats,
-   overview) return none of the module's items while OFF.
+3. **Cross-module data test, derived from the ownership table.** For every endpoint and every module it reads
+   (not a hand-written list: the table's "reads" column, so a new endpoint is covered when it is classified), with
+   that module OFF and the endpoint's own key ON, the response holds none of the module's rows (fixtures with
+   known exam attempts, notes and tracking events; the test searches the response for their ids and values). A
+   second check keeps the column honest: a static scan of each view module's imports of another module's models
+   (e.g. `from courses.models import AssessmentAttempt` in `accounts/parent_views.py`) must match the table.
 4. **Celery test.** Every task registered in the Celery app is classified; a gated one with its key OFF changes no
    row.
 5. **Frontend route walker** (Vitest, both apps). Walk the router config (`dashboard` uses an object config; the
