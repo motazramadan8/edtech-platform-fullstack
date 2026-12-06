@@ -1,0 +1,139 @@
+/**
+ * The redesigned question editor (staff_ui_v2), drawn inside an inspector panel. It saves exactly as the current
+ * editor (QuestionEditor in ../QuestionBankPage.tsx, which the studio and the current screens keep using): an
+ * optional new topic first (createTopic), then saveQuestion with the same body, field for field.
+ */
+import { useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { t } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { Alert, Btn, Field, Input, Muted, Select, Textarea } from "@/components/kit/ui";
+import { apiErrorMessage, useCreateTopicMutation, useListTopicsQuery, useSaveQuestionMutation } from "@/services/libraryApi";
+import type { BankChoice, BankQuestion, QuestionType } from "@/types/library";
+import { DIFFICULTIES, TYPE_KEYS, topicLabel } from "./labels";
+
+export function QuestionForm({ question, onClose, onSaved }: {
+  question: BankQuestion | null;
+  onClose: () => void;
+  onSaved?: (q: BankQuestion) => void;
+}) {
+  const [type, setType] = useState<QuestionType>(question?.question_type ?? "MCQ");
+  const [text, setText] = useState(question?.text ?? "");
+  const [difficulty, setDifficulty] = useState(question?.difficulty ?? "MEDIUM");
+  const [marks, setMarks] = useState(question?.default_marks ?? "1");
+  const [expected, setExpected] = useState(String(question?.expected_time_seconds ?? ""));
+  const [topic, setTopic] = useState(question?.topic ? String(question.topic) : "");
+  const [newTopic, setNewTopic] = useState("");
+  const [maxSel, setMaxSel] = useState(String(question?.max_selections ?? ""));
+  const [choices, setChoices] = useState<BankChoice[]>(question?.choices ?? [{ text: "", is_correct: true }, { text: "", is_correct: false }]);
+  const [error, setError] = useState<string | null>(null);
+  const { data: topics = [] } = useListTopicsQuery();
+  const [save, { isLoading }] = useSaveQuestionMutation();
+  const [createTopic] = useCreateTopicMutation();
+  const single = type === "MCQ" || type === "TRUE_FALSE";
+
+  function changeType(next: QuestionType) {
+    setType(next);
+    // the same two choices as the current editor
+    if (next === "TRUE_FALSE") setChoices([{ text: "صح", is_correct: true }, { text: "خطأ", is_correct: false }]);
+  }
+
+  function toggleCorrect(i: number) {
+    setChoices(choices.map((c, j) => single ? { ...c, is_correct: j === i } : j === i ? { ...c, is_correct: !c.is_correct } : c));
+  }
+
+  async function submit() {
+    setError(null);
+    let topicId = topic ? Number(topic) : null;
+    try {
+      if (newTopic.trim()) topicId = (await createTopic(newTopic.trim()).unwrap()).id;
+      const body: Record<string, unknown> = {
+        question_type: type, text, difficulty, default_marks: marks, topic: topicId,
+        expected_time_seconds: expected ? Number(expected) : null,
+        max_selections: type === "MULTI_SELECT" && maxSel ? Number(maxSel) : null,
+        choices: type === "SHORT_ANSWER" ? [] : choices.map((c, i) => ({ ...c, order: i })),
+      };
+      const saved = await save({ id: question?.id, body }).unwrap();
+      onSaved?.(saved);
+      onClose();
+    } catch (e) { setError(apiErrorMessage(e)); }
+  }
+
+  return (
+    <div className="flex flex-col gap-4" data-question-form>
+      {question && question.usage_count > 1 && (
+        <p role="note" className="m-0 rounded-xl bg-ui-warn-bg px-3 py-2 text-[13px] text-ui-warn">
+          {t("questionBankV2.sharedEdit", { count: question.usage_count })}
+        </p>
+      )}
+      <Alert message={error} />
+      <Field label={t("questionBank.type")}>
+        <Select value={type} onChange={(e) => changeType(e.target.value as QuestionType)}>
+          {TYPE_KEYS.map((k) => <option key={k} value={k}>{t(`questionBankV2.type.${k}`)}</option>)}
+        </Select>
+      </Field>
+      <Field label={t("questionBank.question")}>
+        <Textarea rows={3} dir="auto" value={text} onChange={(e) => setText(e.target.value)} />
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label={t("questionBank.difficulty")}>
+          <Select value={difficulty} onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}>
+            {DIFFICULTIES.map((d) => <option key={d} value={d}>{t(`questionBank.${d.toLowerCase()}`)}</option>)}
+          </Select>
+        </Field>
+        <Field label={t("questionBank.defaultMarks")}>
+          <Input type="number" min="0.01" step="0.5" value={marks} onChange={(e) => setMarks(e.target.value)} />
+        </Field>
+        <Field label={t("questionBank.expectedTimeSec")}>
+          <Input type="number" min={0} value={expected} onChange={(e) => setExpected(e.target.value)} />
+        </Field>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t("questionBank.topic")}>
+          <Select value={topic} onChange={(e) => setTopic(e.target.value)}>
+            <option value="">—</option>
+            {topics.filter((x) => x.is_active !== false || String(x.id) === topic).map((x) => <option key={x.id} value={x.id}>{topicLabel(x)}</option>)}
+          </Select>
+        </Field>
+        <Field label={t("questionBank.orNewTopic")}>
+          <Input value={newTopic} onChange={(e) => setNewTopic(e.target.value)} />
+        </Field>
+      </div>
+      {type === "MULTI_SELECT" && (
+        <Field label={t("questionBank.maxSelectionsOptional")}>
+          <Input type="number" min={1} value={maxSel} onChange={(e) => setMaxSel(e.target.value)} />
+        </Field>
+      )}
+      {type !== "SHORT_ANSWER" ? (
+        <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+          <legend className="mb-2 p-0 text-[13px] font-semibold text-ui-ink-soft">
+            {single ? t("questionBankV2.choicesOne") : t("questionBankV2.choicesMany")}
+          </legend>
+          {choices.map((c, i) => (
+            <div key={i} data-choice className={cn("flex items-center gap-2 rounded-xl border px-2.5 py-1.5",
+              c.is_correct ? "border-ui-good bg-ui-good-bg" : "border-ui-line")}>
+              <input type={single ? "radio" : "checkbox"} checked={c.is_correct} onChange={() => toggleCorrect(i)}
+                aria-label={t("questionBankV2.choiceCorrect", { n: i + 1 })} className="size-4 shrink-0 accent-ui-good" />
+              <Input value={c.text} dir="auto" disabled={type === "TRUE_FALSE"} aria-label={t("questionBankV2.choiceText", { n: i + 1 })}
+                onChange={(e) => setChoices(choices.map((x, j) => j === i ? { ...x, text: e.target.value } : x))} className="h-9" />
+              {type !== "TRUE_FALSE" && (
+                <Btn size="icon" tone="danger" onClick={() => setChoices(choices.filter((_, j) => j !== i))} aria-label={t("questionBank.removeChoice")}>
+                  <Trash2 size={14} aria-hidden="true" />
+                </Btn>
+              )}
+            </div>
+          ))}
+          {type !== "TRUE_FALSE" && (
+            <div><Btn size="sm" onClick={() => setChoices([...choices, { text: "", is_correct: false }])}>
+              <Plus size={14} aria-hidden="true" /> {t("questionBank.addChoice")}
+            </Btn></div>
+          )}
+        </fieldset>
+      ) : <Muted>{t("questionBank.shortAnswerQuestionsAreNot")}</Muted>}
+      <div className="flex flex-wrap gap-2">
+        <Btn tone="primary" disabled={isLoading} onClick={submit}>{isLoading ? t("questionBankV2.saving") : t("questionBankV2.save")}</Btn>
+        <Btn onClick={onClose}>{t("questionBankV2.cancel")}</Btn>
+      </div>
+    </div>
+  );
+}
