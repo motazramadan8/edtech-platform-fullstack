@@ -7,6 +7,8 @@ import type { Order, OrderStatus } from '@/types/api'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
 import { PaymentProof, ProofAccepted } from '@/components/orders/PaymentProof'
+import { useUiVersion } from '@/lib/uiVersion'
+import { OrdersPageV2 } from './v2/shop/OrdersPageV2'
 
 const STATUS_STYLE: Record<OrderStatus, { icon: typeof Clock; cls: string }> = {
   PENDING: { icon: Clock, cls: 'bg-amber-500/10 text-amber-600 dark:text-amber-500' },
@@ -77,7 +79,7 @@ function OrderCard({ order }: { order: Order }) {
   )
 }
 
-export default function OrdersPage() {
+function OrdersPageV1() {
   const { t } = useTranslation()
   const { data: orders, isLoading } = useGetOrdersQuery()
   const list = orders ?? []
@@ -112,4 +114,9 @@ export default function OrdersPage() {
       )}
     </DashboardLayout>
   )
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function OrdersPage() {
+  return useUiVersion() === 'v2' ? <OrdersPageV2 /> : <OrdersPageV1 />
 }
