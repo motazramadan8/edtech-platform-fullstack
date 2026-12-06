@@ -64,6 +64,8 @@ if (!existsSync(path.join(dist, 'index.html'))) throw new Error(`no build at ${d
 const missing = new Set()
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.webp': 'image/webp', '.jpg': 'image/jpeg' }
 const media = new Map()
+// Per-screen fixtures (SCREENS[app][name].fixtures), checked before the shared list; screens are shot one at a time.
+let screenFixtures = []
 const server = createServer((req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${port}`)
   if (MEDIA[url.pathname]) {
@@ -74,7 +76,7 @@ const server = createServer((req, res) => {
     return
   }
   if (url.pathname.startsWith('/api/')) {
-    const hit = fixtures.find(([m, re]) => m === req.method && re.test(url.pathname))
+    const hit = [...screenFixtures, ...fixtures].find(([m, re]) => m === req.method && re.test(url.pathname))
     if (!hit) {
       missing.add(`${req.method} ${url.pathname}`)
       res.writeHead(404, { 'content-type': 'application/json' }).end('{"detail":"no fixture"}')
@@ -261,6 +263,7 @@ const results = []
 let failed = false
 try {
   for (const [name, screen] of screens) {
+    screenFixtures = screen.fixtures ?? []
     for (const pair of ['template', 'stress']) for (const mode of MODES) for (const lang of LANGS) for (const width of WIDTHS) {
       const combo = { pair, mode, lang, width, height: width < 600 ? 844 : 900 }
       const { height } = combo

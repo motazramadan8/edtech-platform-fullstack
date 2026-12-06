@@ -4,6 +4,7 @@ import { BookOpen, CheckCircle2, ClipboardCheck, Play, PlayCircle, Zap } from 'l
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { Card, Chip, EmptyState, ProgressBar, Skeleton, StatTile, buttonClass } from '@/components/kit'
 import { uiLocale } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { useGetCoursesQuery } from '@/services/coursesApi'
 import { useGetMyOverviewQuery } from '@/services/resultsApi'
 import type { FamilyAttempt, ParentCourseProgress } from '@/types/api'
@@ -15,7 +16,7 @@ import { ReviewChip } from './shared'
  * Student home of the redesign (ui_v2, docs/design/redesign.md §3.1, mockup "Main"). The same two calls as the
  * current home (Dashboard.tsx): /api/courses/ and /api/students/me/overview/. Mockup parts that need data the
  * API does not return yet stay out (§5): weekly goal (D2), "required from you" and a lecture-level continue
- * (D3), average grade (D3), study time (needs the tracking module), search.
+ * (D3), average grade (D3), study time (needs the tracking module). Search lives in the top bar (ShellV2).
  */
 export function DashboardV2() {
   const { t } = useTranslation()
@@ -30,10 +31,17 @@ export function DashboardV2() {
     .sort((a, b) => (b.last_accessed ?? '').localeCompare(a.last_accessed ?? ''))[0]
   const mine = courses.filter((c) => c.is_enrolled)
   const preview = (mine.length > 0 ? mine : courses).slice(0, 3)
+  // The side column shows only real content: progress once there are lectures, results once there are some,
+  // activity once there was any. With none of them the main column takes the full width (no empty half-page).
+  const hasProgress = !!me && me.lectures_total > 0
+  const hasResults = !!me && me.latest_results.length > 0
+  const hasActivity = !!me && [...me.this_week, ...me.last_week].some((n) => n > 0)
+  const hasSide = hasProgress || hasResults || hasActivity
 
   return (
     <DashboardLayout>
-      <div data-screen="home-v2" className="grid gap-7 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div data-screen="home-v2" data-side={hasSide ? 'on' : 'off'}
+        className={cn('grid gap-7', hasSide && 'xl:grid-cols-[minmax(0,1fr)_340px]')}>
         <div className="flex min-w-0 flex-col gap-8">
           <Hero last={last} />
 
@@ -45,7 +53,7 @@ export function DashboardV2() {
               <Link to="/courses" className="text-sm font-semibold text-ui-primary-ink hover:underline">{t('common.viewAll')}</Link>
             </div>
             {isLoading && (
-              <CourseGrid>{[0, 1].map((i) => <Skeleton key={i} className="h-72 rounded-3xl" />)}</CourseGrid>
+              <CourseGrid className={hasSide ? undefined : 'xl:grid-cols-3'}>{[0, 1].map((i) => <Skeleton key={i} className="h-72 rounded-3xl" />)}</CourseGrid>
             )}
             {isError && <EmptyState icon={<BookOpen className="h-7 w-7" />} title={t('home.loadError')} />}
             {data && courses.length === 0 && (
@@ -53,7 +61,7 @@ export function DashboardV2() {
                 action={<p className="m-0 text-sm text-ui-ink-muted">{t('home.followUs')}</p>} />
             )}
             {preview.length > 0 && (
-              <CourseGrid>
+              <CourseGrid className={hasSide ? undefined : 'xl:grid-cols-3'}>
                 {preview.map((course) => (
                   <CourseCardV2 key={course.id} course={course} progress={progressById.get(course.id)}
                     active={last?.course_id === course.id} />
@@ -72,22 +80,24 @@ export function DashboardV2() {
           )}
         </div>
 
-        <aside className="flex min-w-0 flex-col gap-7">
-          {me && (
-            <Card className="flex flex-col gap-3 p-[22px]">
-              <h2 className="m-0 font-ui-display text-[19px] font-bold">{t('home.progress')}</h2>
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-sm text-ui-ink-soft">
-                  {me.lectures_total ? t('home.lecturesOf', { watched: me.lectures_watched, total: me.lectures_total }) : t('home.progressHint')}
-                </span>
-                <b className="font-ui-display text-[22px] tabular-nums">{Math.round(me.completion_pct)}%</b>
-              </div>
-              <ProgressBar value={me.completion_pct} label={t('home.lessonsOpened')} />
-            </Card>
-          )}
-          {me && <LatestResults results={me.latest_results} pending={me.pending_reviews} />}
-          {me && <Activity thisWeek={me.this_week} lastWeek={me.last_week} />}
-        </aside>
+        {me && hasSide && (
+          <aside className="flex min-w-0 flex-col gap-7">
+            {hasProgress && (
+              <Card className="flex flex-col gap-3 p-[22px]">
+                <h2 className="m-0 font-ui-display text-[19px] font-bold">{t('home.progress')}</h2>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-sm text-ui-ink-soft">
+                    {t('home.lecturesOf', { watched: me.lectures_watched, total: me.lectures_total })}
+                  </span>
+                  <b className="font-ui-display text-[22px] tabular-nums">{Math.round(me.completion_pct)}%</b>
+                </div>
+                <ProgressBar value={me.completion_pct} label={t('home.lessonsOpened')} />
+              </Card>
+            )}
+            {hasResults && <LatestResults results={me.latest_results} pending={me.pending_reviews} />}
+            {hasActivity && <Activity thisWeek={me.this_week} lastWeek={me.last_week} />}
+          </aside>
+        )}
       </div>
     </DashboardLayout>
   )
