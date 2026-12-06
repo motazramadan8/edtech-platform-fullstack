@@ -22,7 +22,8 @@ PR body. Run it locally only for a single quick shot while debugging one screen 
 the fixtures its API calls need (the run lists every API path that had none), and set `watermark: 'lecture'` or
 `'exam'` on lecture and exam screens: `checks.mjs` then verifies the watermark's real position, density and
 stacking in the browser, and the run fails if a check fails. A screen whose state needs a click (the exam in
-progress, for example) sets `before: { script, ready }`.
+progress, for example) sets `before: { script, ready }`; a screen may also set `click` (a selector clicked once
+the screen is ready) to shoot a state such as a selected item.
 
 Lecture screens are also checked in native fullscreen, the older Safari `webkitRequestFullscreen` path (emulated
 over the real fullscreen) and the player's pseudo-fullscreen, each entered with the player's own "f" key; the run

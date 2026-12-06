@@ -43,18 +43,31 @@ import { KIND_PATH } from "@/types/library";
 import { usePermissions } from "@/lib/permissions";
 import { useCanOpenStudio } from "@/pages/studio/access";
 import { t } from "@/i18n";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { CourseBuilderV2 } from "./v2/CourseBuilderV2";
 
 export const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
 export const VIDEO_MAX_MB = 2048;
 
-type Container = { course?: number; parent_module?: number; label: string };
+export type Container = { course?: number; parent_module?: number; label: string };
 
 const KIND_ICON: Record<Kind, typeof Folder> = { module: Folder, lecture: Video, document: FileText, assessment: ClipboardList };
 const KIND_LABEL: Record<Kind, string> = { module: "Module", lecture: "Lecture", document: "Document", assessment: "Assessment" };
 
 const READONLY_FIELDSET = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const;
 
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned builder for 'v2', the current one
+ * otherwise. Until the server config answers, a loading line: never the current screen first and then the new one.
+ */
 export function CourseBuilderPage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("courseBuilder.loading")}</Empty></div>;
+  if (version === "v2") return <CourseBuilderV2 />;
+  return <CourseBuilderV1 />;
+}
+
+function CourseBuilderV1() {
   const { can, canArea } = usePermissions();
   const canEditCourse = can("courses.change_course");
   const canEditContent = can("courses.change_contentplacement");
@@ -299,7 +312,7 @@ function TreeRow(props: {
   );
 }
 
-function AddDialog({ container, onClose }: { container: Container; onClose: () => void }) {
+export function AddDialog({ container, onClose }: { container: Container; onClose: () => void }) {
   const [kind, setKind] = useState<Kind>("module");
   const [mode, setMode] = useState<"existing" | "new">("new");
   const [search, setSearch] = useState("");
@@ -570,7 +583,7 @@ function CourseImageEditor({ courseId, thumbnail }: { courseId: number; thumbnai
 }
 
 /** Loads the full library item behind a tree node and opens the shared library edit dialog. */
-function TreeItemEditor({ kind, id, onClose }: { kind: Kind; id: number; onClose: () => void }) {
+export function TreeItemEditor({ kind, id, onClose }: { kind: Kind; id: number; onClose: () => void }) {
   const { data: item, isLoading, isError, error } = useGetLibraryItemQuery({ kind, id }, { refetchOnMountOrArgChange: true });
   if (item && item.can_edit) return <EditDialog kind={kind} item={item} onClose={onClose} />;
   return (
