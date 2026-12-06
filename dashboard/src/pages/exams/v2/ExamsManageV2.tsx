@@ -116,7 +116,7 @@ function QuestionBlock({ question, index, onUpdate, onDelete }: {
 
   return (
     <li data-question className="overflow-hidden rounded-xl border border-ui-line bg-ui-card">
-      <div className="flex items-start gap-2.5 px-3.5 py-3">
+      <div className="flex flex-wrap items-start gap-2.5 px-3.5 py-3">
         <span className="grid size-6 shrink-0 place-items-center rounded-md bg-ui-tint-primary text-xs font-bold text-ui-primary-ink">{index + 1}</span>
         {editing ? (
           <div className="flex flex-1 items-center gap-1.5">
@@ -132,9 +132,9 @@ function QuestionBlock({ question, index, onUpdate, onDelete }: {
             <ChevronDown size={16} aria-hidden="true" className={cn("mt-0.5 shrink-0 text-ui-ink-muted transition-transform", !expanded && "ltr:-rotate-90 rtl:rotate-90")} />
           </button>
         )}
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex w-full items-center gap-1 ps-8">
           <Chip tone="primary">{TYPE_LABEL[question.question_type]?.() ?? question.question_type}</Chip>
-          <span className="hidden text-xs text-ui-ink-muted sm:inline">{question.choices?.length ?? 0} {t("exams.choices")}</span>
+          <span className="me-auto text-xs text-ui-ink-muted">{question.choices?.length ?? 0} {t("exams.choices")}</span>
           <Btn size="icon" className="size-8" onClick={() => { setEditing(true); setEditText(question.text); setExpanded(true); }} aria-label={t("examsV2.editQuestion")}>
             <Pencil size={13} aria-hidden="true" />
           </Btn>
@@ -337,21 +337,22 @@ export function ExamsManageV2() {
         <div className="flex flex-col">
           <span dir="auto" data-assessment-title className="font-semibold">{a.title}</span>
           <span dir="auto" className="text-xs text-ui-ink-muted">{a.course_title} › {a.module_title}</span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-ui-ink-muted">
+            {a.time_limit && <span className="inline-flex items-center gap-1"><Clock size={12} aria-hidden="true" /> {a.time_limit} {t("exams.min")}</span>}
+            <span>{a.question_count ?? 0} {t("exams.questions")}</span>
+          </span>
         </div>
       ),
     },
     { key: "type", header: t("exams.type"), cell: (a) => <Chip tone={a.assessment_type === "EXAM" ? "accent" : "primary"}>{kind(a.assessment_type)}</Chip> },
-    {
-      key: "time", header: t("examsV2.timeLimit"), align: "end",
-      cell: (a) => a.time_limit ? <span className="inline-flex items-center gap-1"><Clock size={12} aria-hidden="true" /> {a.time_limit} {t("exams.min")}</span> : <span className="text-ui-ink-muted">—</span>,
-    },
-    { key: "questions", header: t("exams.questions2"), align: "end", cell: (a) => a.question_count ?? 0 },
     { key: "status", header: t("examsV2.status"), cell: (a) => <Chip tone={a.is_active ? "good" : "neutral"} dot>{a.is_active ? t("examsV2.active") : t("examsV2.hidden")}</Chip> },
     {
       key: "actions", header: <span className="sr-only">{t("examsV2.actions")}</span>, align: "end",
       cell: (a) => (
         <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <Btn size="sm" data-action="questions" onClick={() => setSelectedAssessment(a)}><HelpCircle size={14} aria-hidden="true" /> {t("exams.questions2")}</Btn>
+          <Btn size="sm" data-action="questions" onClick={() => setSelectedAssessment(a)} aria-label={t("exams.questions2")} title={t("exams.questions2")}>
+            <HelpCircle size={14} aria-hidden="true" /> <span className={cn(selectedAssessment && "sr-only")}>{t("exams.questions2")}</span>
+          </Btn>
           {can("courses.change_assessment") && (
             <Btn size="icon" className="size-8" onClick={() => updateAssessment({ id: a.id, is_active: !a.is_active })}
               aria-label={a.is_active ? t("examsV2.hide") : t("examsV2.show")} title={a.is_active ? t("examsV2.hide") : t("examsV2.show")}>
@@ -399,7 +400,7 @@ export function ExamsManageV2() {
 
           {showCreate && <CreateAssessmentForm onClose={() => setShowCreate(false)} />}
 
-          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_460px]">
+          <div className={cn("grid items-start gap-5", selectedAssessment && "xl:grid-cols-[minmax(0,1fr)_440px]")}>
             <div className="flex min-w-0 flex-col gap-3">
               <Table caption={t("exams.examsQuizzes")} columns={columns} rows={assessments} rowKey={(a) => a.id} stickyHeader
                 busy={isFetching && !isLoading} empty={empty} selectedKey={selectedAssessment?.id ?? null} />
