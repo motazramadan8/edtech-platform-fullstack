@@ -208,6 +208,7 @@ class StudioFlagTests(_Base):
                 ('post', f'{self.url}/checkpoints/'), ('patch', f'{self.url}/checkpoints/{cp.pk}/'),
                 ('delete', f'{self.url}/checkpoints/{cp.pk}/'), ('post', f'{self.url}/upload/'),
                 ('post', f'{self.url}/upload/file/'), ('post', f'{self.url}/duration/'),
+                ('post', f'{self.url}/publish/'),
                 ('post', '/api/dashboard/studio/lectures/'),
                 ('get', f'/api/dashboard/interactive/lectures/{self.lecture.pk}/results/')]
 
