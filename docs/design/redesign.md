@@ -334,6 +334,9 @@ today:
 - A screen may show less (for example a tile hidden when its data is missing).
 - It never calls more or other endpoints.
 - New data reaches a screen only through the separate data PRs of §5.
+- Added by SEC-3 (server-side exam time limit): the exam screen calls `startAssessment`
+  (`POST /api/courses/<c>/assessments/<id>/start/`) when the student starts, before `submitAssessment`. The v1
+  screen does; any v2 exam screen must make the same call at the same moment.
 
 ### 4.5 Every permission, feature and flag check
 
