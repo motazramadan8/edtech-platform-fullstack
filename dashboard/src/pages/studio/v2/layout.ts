@@ -1,17 +1,21 @@
 import type { StudioChapter, StudioCheckpoint } from "@/services/studioApi";
 
-export type OutlineItem =
-  | { kind: "chapter"; at: number; chapter: StudioChapter; index: number }
-  | { kind: "question"; at: number; checkpoint: StudioCheckpoint };
+export interface OutlineTree {
+  /** questions before the first chapter (all of them when there are no chapters) */
+  loose: StudioCheckpoint[];
+  /** each chapter in time order, with the questions that fall inside it */
+  groups: { chapter: StudioChapter; index: number; questions: StudioCheckpoint[] }[];
+}
 
-/** Chapters and questions in one list, in time order (a chapter before a question at the same second). */
-export function outlineItems(chapters: StudioChapter[], checkpoints: StudioCheckpoint[]): OutlineItem[] {
+/** The outline as a tree: every question under the chapter it falls in, both in time order. */
+export function outlineTree(chapters: StudioChapter[], checkpoints: StudioCheckpoint[]): OutlineTree {
   const sorted = [...chapters].sort((a, b) => a.start_seconds - b.start_seconds);
-  const items: OutlineItem[] = [
-    ...sorted.map((chapter, index) => ({ kind: "chapter" as const, at: chapter.start_seconds, chapter, index })),
-    ...checkpoints.map((checkpoint) => ({ kind: "question" as const, at: checkpoint.at_seconds, checkpoint })),
-  ];
-  return items.sort((a, b) => a.at - b.at || (a.kind === b.kind ? 0 : a.kind === "chapter" ? -1 : 1));
+  const cps = [...checkpoints].sort((a, b) => a.at_seconds - b.at_seconds);
+  const owner = (at: number) => sorted.reduce((found, c, i) => (c.start_seconds <= at ? i : found), -1);
+  return {
+    loose: cps.filter((cp) => owner(cp.at_seconds) < 0),
+    groups: sorted.map((chapter, index) => ({ chapter, index, questions: cps.filter((cp) => owner(cp.at_seconds) === index) })),
+  };
 }
 
 const STEPS = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
