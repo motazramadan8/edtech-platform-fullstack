@@ -155,6 +155,17 @@ const childAnalytics = (id, name) => ({
     strengths: [{ topic: 'Fixture topic: tenses', questions: 10, correct: 9, pct: 90 }], weaknesses: [{ topic: 'Fixture topic: articles', questions: 6, correct: 2, pct: 33 }] },
   teacher_notes: [{ id: 1, body: 'Fixture note: keep practising the irregular verbs.', created_at: NOW, category_name_ar: 'Fixture category', category_name_en: 'Fixture category', author_name: 'Fixture Teacher' }],
 })
+const choiceItem = (id, extra = {}) => ({ id, name_ar: `Fixture option ${id}`, name_en: `Fixture option ${id}`, is_active: true, order: id, ...extra })
+/** Register form dropdowns (made up). */
+const registrationChoices = {
+  nationalities: [choiceItem(1, { is_local: true }), choiceItem(2)],
+  governorates: [choiceItem(1), choiceItem(2)],
+  education_systems: [choiceItem(1), choiceItem(2)],
+  contact_time_slots: [1, 2].map((id) => ({ id, label_ar: `Fixture slot ${id}`, label_en: `Fixture slot ${id}`, is_active: true, order: id })),
+  english_levels: [choiceItem(1), choiceItem(2)],
+  student_types: [{ key: 'school', value: 'school' }, { key: 'ig', value: 'ig' }, { key: 'adult', value: 'adult' }],
+  weekdays: [{ key: 'sat', value: 'sat' }, { key: 'sun', value: 'sun' }],
+}
 
 const clientConfig = {
   slug: 'fixture', brand_name: 'Fixture Brand', legal_name: 'Fixture Brand', currency: 'EGP', phone_country: 'EG', flags: FLAGS,
@@ -163,12 +174,13 @@ const clientConfig = {
 export const STUDENT = [
   ['GET', /^\/api\/auth\/profile\/$/, accountProfile],
   ['GET', /^\/api\/parent\/dashboard\/$/, { students: [childAnalytics(3, 'Fixture Child One'), childAnalytics(4, 'Fixture Child Two')] }],
+  ['GET', /^\/api\/settings\/registration-choices\/$/, registrationChoices],
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, me],
   ['GET', /^\/api\/client-config\/$/, clientConfig],
   ['GET', /^\/api\/features\/$/, ['interactive_questions', 'lecture_chapters', 'lecture_studio']],
   ['GET', /^\/api\/tracking\/protection\/$/, { enabled: true, download_tool: false, detected_at: null }],
-  ['GET', /^\/api\/payments\/cart\/$/, { id: 1, items: [], total: '0.00', item_count: 1, updated_at: NOW }],
+  ['GET', /^\/api\/payments\/cart\/$/, { id: 1, items: [], total: '0.00', item_count: 0, updated_at: NOW }],
   ['GET', /^\/api\/courses\/$/, { count: 3, next: null, previous: null, results: [
     course(1, 'Fixture Course A'), course(2, 'Fixture Course B'), course(3, 'Fixture Course C', { is_enrolled: false, has_access: false }),
   ] }],
@@ -197,6 +209,14 @@ export const STUDENT = [
         choices: [choice(1, 'Fixture choice 1'), choice(2, 'Fixture choice 2')] } },
   ]],
   ['GET', /^\/api\/courses\/\d+\/assessments\/(\d+)\/$/, (m) => assessment(Number(m[1]))],
+  // exam start (SEC-3, StartAssessmentView): the server's start time, the deadline (time limit + the default
+  // 60 s grace, as courses/grading.py deadline()) and the time limit; 201 on a first start
+  ['POST', /^\/api\/courses\/\d+\/assessments\/(\d+)\/start\/$/, (m) => {
+    const time_limit = assessment(Number(m[1])).time_limit
+    const started = new Date()
+    const deadline = time_limit ? new Date(started.getTime() + (time_limit * 60 + 60) * 1000).toISOString() : null
+    return { started_at: started.toISOString(), deadline, time_limit }
+  }, 201],
   ['GET', /^\/api\/students\/me\/overview\/$/, {
     courses_current: 2, courses_completed: 0, lectures_watched: 9, lectures_total: 24, completion_pct: 37.5,
     this_week: [1, 0, 2, 1, 0, 0, 0], last_week: [0, 1, 1, 0, 2, 0, 1],
@@ -254,7 +274,7 @@ const staffUser = {
 const studioLecture = {
   id: 4, title: 'Fixture lecture 4', description: 'Fixture lecture description.', video_provider: 'UPLOAD',
   has_video: true, preview: { kind: 'file', src: '/fixture-media/silence.wav' }, can_edit: true, out_of_range: { chapters: 0, checkpoints: 0 },
-  metadata_status: 'READY', hls_status: 'READY', duration_seconds: 1085, renditions: [360, 720], video_source: 'UPLOAD',
+  published: false, metadata_status: 'READY', hls_status: 'READY', duration_seconds: 1085, renditions: [360, 720], video_source: 'UPLOAD',
 }
 const checkpoint = (id, at, text, choices, extra = {}) => ({
   id, at_seconds: at, on_wrong: 'retry', is_active: true, past_end: false, attempts: 3,
@@ -270,7 +290,7 @@ const staffMe = {
   permissions: [
     'courses.view_course', 'courses.change_course', 'courses.view_contentplacement', 'courses.change_contentplacement',
     'courses.view_coursemodule', 'courses.view_lecture', 'courses.change_lecture', 'courses.view_document',
-    'courses.view_assessment', 'courses.view_question', 'payments.view_enrollment', 'payments.add_enrollment',
+    'courses.view_assessment', 'courses.view_question', 'courses.change_question', 'payments.view_enrollment', 'payments.add_enrollment',
     'payments.delete_enrollment',
   ],
 }
@@ -485,14 +505,57 @@ export const SCREENS = {
       path: '/parent-dashboard', ready: '[data-screen="parent-v2"] h1', storage: { userType: 'PARENT' },
       fixtures: [['GET', /^\/api\/auth\/me\/$/, parentMe], ['GET', /^\/api\/parent\/dashboard\/$/, { students: [] }]],
     },
+    // screens outside the signed-in shell (signedOut: no session in localStorage, as for a visitor)
+    login: { path: '/login', ready: '[data-screen="login-v2"] form', signedOut: true },
+    // the parent tab chosen: the parent note shows (the tabs exist only with parent_dashboard on)
+    'login-parent': {
+      path: '/login', ready: '[data-screen="login-v2"] form', signedOut: true,
+      click: '[data-screen="login-v2"] [aria-pressed="false"]',
+    },
+    register: { path: '/register', ready: '[data-screen="register-v2"] [data-track]', signedOut: true },
+    // the school track chosen: step 2 of 5, the current form step inside the new frame
+    'register-form': {
+      path: '/register', ready: '[data-screen="register-v2"] [data-track]', signedOut: true,
+      before: {
+        script: `() => document.querySelector('[data-screen="register-v2"] [data-track="general"]')?.click()`,
+        ready: '[data-screen="register-v2"] [data-steps] [aria-current="step"]',
+      },
+    },
+    // every registration track closed on the server: the notice instead of the choices
+    'register-closed': {
+      path: '/register', ready: '[data-screen="register-v2"] [role="status"]', signedOut: true,
+      fixtures: [['GET', /^\/api\/client-config\/$/, { ...clientConfig, flags: {
+        ...FLAGS, registration_track_school: false, registration_track_ig: false, registration_track_adult: false,
+      } }]],
+    },
+    pending: { path: '/pending-approval', ready: '[data-screen="pending-v2"] h1' },
+    terms: { path: '/terms', ready: '[data-screen="legal-v2"] h2', signedOut: true },
+    'return-policy': { path: '/return-policy', ready: '[data-screen="legal-v2"] h2', signedOut: true },
+    'not-found': { path: '/fixture-missing-page', ready: '[data-screen="not-found-v2"] h1' },
   },
   dashboard: {
     studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]' },
+    // a question selected on the timeline: its card over the video and its text / choices in the side panel
+    studioQuestion: {
+      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]',
+      click: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
+    },
     // `click` (optional): a selector clicked once the screen is ready, before the shot.
     courseBuilder: { path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]' },
     courseBuilderItem: {
       path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
       click: '[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button',
+    },
+    // the v2 staff shell (plan PR 15): side nav with the owner's items and badges from the overview counts,
+    // open and collapsed (every shot runs light / dark, ar / en)
+    shell: {
+      path: '/', ready: '[data-testid="staff-side-nav"] [data-badge]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    shellCollapsed: {
+      path: '/', ready: '[data-testid="staff-side-nav"] [data-badge]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-testid="staff-side-nav"] button[aria-expanded="true"]',
     },
     // the staff home for an owner: every block the overview endpoint sends
     staffHome: {

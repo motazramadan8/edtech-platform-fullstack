@@ -49,4 +49,35 @@ describe('UiVersionProvider', () => {
     fireEvent.click(screen.getByRole('button', { name: 'leave' }))
     expect(screen.getByText('version:v1')).toBeInTheDocument()
   })
+
+  // The config query gives up after its timeout and one retry (services/configApi.ts) and then errors.
+  it('falls back to v1 when the config fails (both tries), instead of loading forever', () => {
+    const view = render(app('/dashboard'))
+    expect(screen.getByText('version:loading')).toBeInTheDocument()
+    setConfig({ data: undefined, isError: true, isSuccess: false })
+    view.rerender(app('/dashboard'))
+    expect(screen.getByText('version:v1')).toBeInTheDocument()
+  })
+
+  it('no fallback while a lecture or an exam is open: a settled v2 stays until the student leaves', () => {
+    setConfig({ data: { flags: { ui_v2: true } }, isError: false, isSuccess: true })
+    const view = render(app('/courses/1/lectures/2'))
+    expect(screen.getByText('version:v2')).toBeInTheDocument()
+    // a later fetch of the config fails, and then is fetched again (pending)
+    setConfig({ data: undefined, isError: true, isSuccess: false })
+    view.rerender(app('/courses/1/lectures/2'))
+    expect(screen.getByText('version:v2')).toBeInTheDocument()
+    setConfig({ data: undefined, isError: false, isSuccess: false })
+    view.rerender(app('/courses/1/lectures/2'))
+    expect(screen.getByText('version:v2')).toBeInTheDocument()
+  })
+
+  it('a settled value never turns back into the loading line while the config is fetched again', () => {
+    setConfig({ data: undefined, isError: true, isSuccess: false })
+    const view = render(app('/dashboard'))
+    expect(screen.getByText('version:v1')).toBeInTheDocument()
+    setConfig({ data: undefined, isError: false, isSuccess: false })
+    view.rerender(app('/dashboard'))
+    expect(screen.getByText('version:v1')).toBeInTheDocument()
+  })
 })

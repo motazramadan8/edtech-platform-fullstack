@@ -1,0 +1,162 @@
+/** The redesigned staff shell (plan PR 15): chosen by staff_ui_v2 above the shell, the current shell unchanged
+ *  otherwise; the same nav items, areas and flag as the current Sidebar; badges only from the overview counts. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Provider } from "react-redux";
+import { configureStore } from "@reduxjs/toolkit";
+import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
+import type { Area } from "@/lib/access";
+import { AppLayout } from "../AppLayout";
+import { Sidebar } from "../Sidebar";
+import { NAV_COLLAPSED_KEY, navBadges } from "./nav";
+import { StaffSideNav } from "./StaffSideNav";
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const ALL_AREAS: Area[] = ["overview", "courses", "library", "questionBank", "exams", "students", "orders", "staff", "reports", "behavior", "settings"];
+const h = vi.hoisted(() => ({
+  flags: {} as Record<string, boolean>,
+  areas: [] as string[],
+  overview: undefined as unknown,
+  overviewArgs: [] as unknown[],
+  endSession: vi.fn(async () => {}),
+}));
+vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }));
+vi.mock("@/lib/permissions", () => ({
+  usePermissions: () => ({ canArea: (a: string) => h.areas.includes(a), me: { full_name: "Staff", roles: ["Teacher"], is_superuser: false } }),
+}));
+vi.mock("@/services/authApi", async (orig) => ({
+  ...(await orig()),
+  useGetStaffMeQuery: () => ({ data: { id: 1, roles: ["Teacher"], permissions: [], is_superuser: false }, error: undefined, refetch: () => {} }),
+}));
+vi.mock("@/services/reportsApi", async (orig) => ({
+  ...(await orig()),
+  useGetOverviewQuery: (...args: unknown[]) => { h.overviewArgs.push(args); return { data: h.overview }; },
+}));
+vi.mock("@/lib/session", () => ({ endSession: h.endSession }));
+
+const store = () => configureStore({ reducer: { auth: () => ({ user: { phone_number: "01000000000" }, refreshToken: "r", token: "t" }) } });
+
+function shell(version: UiVersion, theme: "light" | "dark" = "light", toggleTheme = () => {}) {
+  return render(
+    <Provider store={store()}>
+      <StaffUiContext.Provider value={{ version, theme, toggleTheme }}>
+        <MemoryRouter initialEntries={["/"]}>
+          <Routes><Route element={<AppLayout />}><Route index element={<p>page body</p>} /></Route></Routes>
+        </MemoryRouter>
+      </StaffUiContext.Provider>
+    </Provider>,
+  );
+}
+const hrefs = (root: Element) => [...root.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+
+beforeEach(() => {
+  h.flags = { behavior_tracking: true };
+  h.areas = [...ALL_AREAS];
+  h.overview = undefined;
+  h.overviewArgs = [];
+  localStorage.clear();
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+describe("the shell follows staff_ui_v2", () => {
+  it("v1: the current Sidebar, as today", () => {
+    const { container } = shell("v1");
+    expect(container.querySelector(".nav-item")).not.toBeNull();
+    expect(screen.queryByTestId("staff-side-nav")).toBeNull();
+    expect(screen.getByText("page body")).toBeInTheDocument();
+  });
+
+  it("v2: the redesigned side nav and the page; the page area is outside the redesign tokens", () => {
+    const { container } = shell("v2");
+    const nav = screen.getByTestId("staff-side-nav");
+    expect(container.querySelector(".nav-item")).toBeNull();
+    expect(nav.closest(".staff-v2")).toHaveAttribute("data-staff-theme", "light");
+    const main = screen.getByText("page body").closest("main") as HTMLElement;
+    expect(main.closest(".staff-v2")).toBeNull();
+  });
+
+  it("dark is the staff member's choice", () => {
+    shell("v2", "dark");
+    expect(screen.getByTestId("staff-side-nav").closest(".staff-v2")).toHaveAttribute("data-staff-theme", "dark");
+  });
+
+  it("loading: neither shell until the config answers", () => {
+    const { container } = shell("loading");
+    expect(container.querySelector(".nav-item")).toBeNull();
+    expect(screen.queryByTestId("staff-side-nav")).toBeNull();
+    expect(screen.queryByText("page body")).toBeNull();
+  });
+});
+
+describe("the same items, areas and flag as the current Sidebar", () => {
+  const cases: [string, string[], boolean][] = [
+    ["every area, behaviour on", ALL_AREAS, true],
+    ["every area, behaviour off", ALL_AREAS, false],
+    ["a teacher", ["overview", "courses", "library", "questionBank", "exams"], true],
+    ["sales", ["orders", "students"], true],
+    ["no area", [], true],
+  ];
+  it.each(cases)("%s", (_name, areas, behaviour) => {
+    h.areas = areas;
+    h.flags = { behavior_tracking: behaviour };
+    const old = render(<Provider store={store()}><MemoryRouter><Sidebar /></MemoryRouter></Provider>);
+    const expected = hrefs(old.container.querySelector("nav") as Element);
+    cleanup();
+    render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
+    expect(hrefs(screen.getByRole("navigation"))).toEqual(expected);
+  });
+});
+
+describe("badges come only from the overview's counts", () => {
+  it("maps the waiting counts to their items; missing or zero counts show nothing", () => {
+    expect(navBadges(undefined)).toEqual({});
+    expect(navBadges({ pending_students: { count: 3, items: [] }, pending_orders: { count: 0, amount: 0, oldest: null },
+      pending_grading: { count: 7, oldest_days: 1, items: [] } })).toEqual({ "/students": 3, "/exams": 7 });
+  });
+
+  it("draws them on the nav, with the same polling as the staff home", () => {
+    h.overview = { attention: { pending_students: { count: 3, items: [] }, pending_orders: { count: 120, amount: 9, oldest: null } }, today: {}, feed: [] };
+    render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
+    const nav = screen.getByRole("navigation");
+    expect(within(nav).getByRole("link", { name: /Students/ }).querySelector('[data-badge="/students"]')).toHaveTextContent("3");
+    expect(within(nav).getByRole("link", { name: /Orders/ }).querySelector('[data-badge="/orders"]')).toHaveTextContent("99+");
+    expect(nav.querySelector('[data-badge="/exams"]')).toBeNull();
+    expect(h.overviewArgs.at(-1)).toEqual([undefined, { skip: false, pollingInterval: 120_000 }]);
+  });
+
+  it("no overview area: no call and no badges", () => {
+    h.areas = ["students", "orders"];
+    h.overview = { attention: { pending_students: { count: 3, items: [] } }, today: {}, feed: [] };
+    render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
+    expect(screen.getByRole("navigation").querySelector("[data-badge]")).toBeNull();
+    expect(h.overviewArgs.at(-1)).toEqual([undefined, { skip: true, pollingInterval: 120_000 }]);
+  });
+});
+
+describe("the nav's own controls", () => {
+  it("collapses to icons and remembers it; links keep their names", () => {
+    render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
+    fireEvent.click(screen.getByRole("button", { name: "Collapse the menu" }));
+    expect(screen.getByTestId("staff-side-nav")).toHaveAttribute("data-collapsed", "true");
+    expect(localStorage.getItem(NAV_COLLAPSED_KEY)).toBe("1");
+    expect(screen.getByRole("link", { name: "Courses" })).toBeInTheDocument();
+    expect(screen.queryByText("Navigation")).toBeNull();
+    cleanup();
+
+    render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
+    expect(screen.getByTestId("staff-side-nav")).toHaveAttribute("data-collapsed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Expand the menu" }));
+    expect(localStorage.getItem(NAV_COLLAPSED_KEY)).toBe("0");
+  });
+
+  it("theme toggle and sign out (the current sign-out: the session ends)", () => {
+    const toggleTheme = vi.fn();
+    shell("v2", "light", toggleTheme);
+    fireEvent.click(screen.getByRole("button", { name: "Dark mode" }));
+    expect(toggleTheme).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(h.endSession).toHaveBeenCalledWith("r");
+  });
+});

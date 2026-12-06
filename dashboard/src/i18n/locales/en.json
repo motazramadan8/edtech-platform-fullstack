@@ -1031,6 +1031,17 @@
     "students": "Students",
     "superuser": "Superuser"
   },
+  "staffShell": {
+    "darkMode": "Dark mode",
+    "collapse": "Collapse the menu",
+    "expand": "Expand the menu",
+    "waiting": "{{count}} waiting"
+  },
+  "staffKit": {
+    "empty": "Nothing here yet.",
+    "inspector": "Details",
+    "close": "Close"
+  },
   "staff": {
     "activeCanLogIn": "Active (can log in)",
     "addStaffUser": "Add staff user",
@@ -1503,7 +1514,18 @@
         "saved": "Saved",
         "saving": "Saving…",
         "failed": "Not saved"
-      }
+      },
+      "publish": "Publish",
+      "unpublish": "Hide from students",
+      "published": "Published",
+      "hidden": "Hidden from students",
+      "publishFailed": "Could not change publishing. Try again.",
+      "markCorrect": "Correct answer: {{text}}",
+      "choiceText": "Choice {{n}}",
+      "saveQuestion": "Save question",
+      "resetQuestion": "Undo changes",
+      "bankNote": "This changes the question in the question bank, everywhere it is used.",
+      "seekValue": "{{current}} of {{total}}"
     }
   },
   "topBar": {

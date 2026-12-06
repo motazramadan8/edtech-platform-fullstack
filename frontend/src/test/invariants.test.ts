@@ -100,6 +100,12 @@ describe('feature and flag checks, per file', () => {
       // ui_v2 top bar: the same cart check as DashboardHeader (added with the redesign foundation)
       'components/dashboard/v2/TopBarV2.tsx useFlag cart',
       'pages/auth/Login.tsx useFlag parent_dashboard',
+      // ui_v2 auth screens: the same parent-portal check as Login and the same three track checks as
+      // EducationTypeStep (added with the auth redesign)
+      'pages/auth/v2/EducationTypeStepV2.tsx useFlag registration_track_adult',
+      'pages/auth/v2/EducationTypeStepV2.tsx useFlag registration_track_ig',
+      'pages/auth/v2/EducationTypeStepV2.tsx useFlag registration_track_school',
+      'pages/auth/v2/LoginV2.tsx useFlag parent_dashboard',
       'pages/dashboard/CheckoutPage.tsx useFlag cart',
       'pages/dashboard/LecturePage.tsx useFeature interactive_questions',
       'pages/dashboard/LecturePage.tsx useFeature lecture_chapters',
@@ -161,6 +167,32 @@ describe('feature and flag checks, per file', () => {
       ['pages/dashboard/v2/shop/PaymentProofV2.tsx', 'components/orders/PaymentProof.tsx'],
     ]) expect(keys(v2)).toEqual(keys(v1))
     expect(keys('pages/dashboard/v2/shop/CheckoutPageV2.tsx')).toEqual(['useFlag cart'])
+  })
+})
+
+describe('ui_v2 screens outside the signed-in shell read the same keys as the screens they replace', () => {
+  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']/g
+  const keys = (...rels: string[]) =>
+    rels.flatMap((rel) => [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`)).sort()
+
+  it('sign-in: the parent-portal flag', () => {
+    expect(keys('pages/auth/v2/LoginV2.tsx', 'pages/auth/v2/AuthFrameV2.tsx')).toEqual(keys('pages/auth/Login.tsx'))
+    expect(keys('pages/auth/v2/LoginV2.tsx')).toEqual(['useFlag parent_dashboard'])
+  })
+
+  it('register: the three registration tracks, and every form step is the current component', () => {
+    expect(keys('pages/auth/v2/RegisterV2.tsx', 'pages/auth/v2/EducationTypeStepV2.tsx'))
+      .toEqual(keys('pages/auth/Register.tsx', 'components/auth/steps/EducationTypeStep.tsx'))
+    expect(keys('pages/auth/v2/EducationTypeStepV2.tsx'))
+      .toEqual(['useFlag registration_track_adult', 'useFlag registration_track_ig', 'useFlag registration_track_school'])
+    const steps = (rel: string) => [...read(rel).matchAll(/<([A-Z]\w*Step)\b/g)].map((m) => m[1]).filter((s) => s !== 'EducationTypeStep')
+    expect(steps('pages/auth/v2/RegisterV2.tsx').filter((s) => s !== 'EducationTypeStepV2')).toEqual(steps('pages/auth/Register.tsx'))
+  })
+
+  it('pending approval, 404 and the legal pages: no checks, as today', () => {
+    expect(keys('pages/auth/v2/PendingApprovalV2.tsx', 'hooks/usePendingApproval.ts')).toEqual(keys('pages/auth/PendingApproval.tsx'))
+    expect(keys('pages/layout/v2/PageNotFoundV2.tsx')).toEqual(keys('pages/layout/PageNotFound.tsx'))
+    expect(keys('pages/legal/v2/LegalLayoutV2.tsx')).toEqual(keys('pages/legal/LegalLayout.tsx'))
   })
 })
 

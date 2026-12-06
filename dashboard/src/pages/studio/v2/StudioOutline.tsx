@@ -75,7 +75,7 @@ export function StudioOutline({ chapters, checkpoints, current, selectedId, onCh
           )}
           {onAddQuestion && (
             <button type="button" onClick={onAddQuestion}
-              className={cn("inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-ui-accent text-[13px] font-semibold text-ui-on-accent",
+              className={cn("inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-ui-primary text-[13px] font-semibold text-ui-on-primary hover:opacity-90",
                 !onEditChapters && "col-span-2")}>
               <Plus size={14} /> {t("studio.addQuestion")}
             </button>

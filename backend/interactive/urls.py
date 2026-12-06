@@ -6,6 +6,7 @@ from . import results_views, studio_views as sv
 studio_urlpatterns = [   # /api/dashboard/studio/
     path('lectures/', sv.StudioLectureCreateView.as_view(), name='studio-lecture-create'),
     path('lectures/<int:pk>/', sv.StudioLectureView.as_view(), name='studio-lecture'),
+    path('lectures/<int:pk>/publish/', sv.StudioPublishView.as_view(), name='studio-lecture-publish'),
     path('lectures/<int:pk>/upload/', sv.StudioUploadTicketView.as_view(), name='studio-lecture-upload'),
     path('lectures/<int:pk>/upload/file/', sv.StudioUploadFileView.as_view(), name='studio-lecture-upload-file'),
     path('lectures/<int:pk>/status/', sv.StudioStatusView.as_view(), name='studio-lecture-status'),

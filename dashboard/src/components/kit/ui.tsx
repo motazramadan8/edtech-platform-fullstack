@@ -1,0 +1,243 @@
+/**
+ * The staff kit (docs/design/redesign.md §2.2, §3.2, plan PR 15): small presentational pieces shared by the
+ * redesigned staff screens. Colours come only from the redesign tokens (bg-ui-*, text-ui-*); they resolve inside
+ * a `.staff-v2` surface. Btn, Field, Card, CardTitle, Chip, Alert, Status and Muted moved here unchanged from the
+ * redesigned course builder (pages/courses/v2/ui.tsx re-exports them).
+ */
+import { useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode,
+  type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { X } from "lucide-react";
+import { t } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { btnClass, FOCUS, INPUT, type Tone } from "./styles";
+
+export function Btn({ tone, size, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: Tone; size?: "md" | "sm" | "icon" }) {
+  return <button type="button" {...rest} className={cn(btnClass(tone, size), className)} />;
+}
+
+export function Field({ label, hint, error, children }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-2 text-[13px] font-semibold text-ui-ink-soft">
+      {label}
+      {children}
+      {(error || hint) && <span className={cn("text-xs font-normal", error ? "text-ui-bad" : "text-ui-ink-muted")}>{error ?? hint}</span>}
+    </label>
+  );
+}
+
+export function Card({ className, children }: { className?: string; children: ReactNode }) {
+  return <section className={cn("rounded-2xl border border-ui-line bg-ui-card", className)}>{children}</section>;
+}
+
+export function CardTitle({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ui-line px-5 py-4">
+      <h2 className="m-0 font-ui-display text-base font-semibold text-ui-ink">{children}</h2>
+      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export type ChipTone = "neutral" | "primary" | "accent" | "good" | "warn" | "bad";
+const CHIPS: Record<ChipTone, string> = {
+  neutral: "border border-ui-line-strong text-ui-ink-soft",
+  primary: "bg-ui-tint-primary text-ui-primary-ink",
+  accent: "bg-ui-tint-accent text-ui-accent-ink",
+  good: "bg-ui-good-bg text-ui-good",
+  warn: "bg-ui-warn-bg text-ui-warn",
+  bad: "bg-ui-bad-bg text-ui-bad",
+};
+
+export function Chip({ tone = "neutral", dot, children }: { tone?: ChipTone; dot?: boolean; children: ReactNode }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-0.5 text-xs font-semibold", CHIPS[tone])}>
+      {dot && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
+      {children}
+    </span>
+  );
+}
+
+export function Alert({ message }: { message: string | null }) {
+  if (!message) return null;
+  return <div role="alert" className="rounded-xl bg-ui-bad-bg px-4 py-2.5 text-sm text-ui-bad">{message}</div>;
+}
+
+export function Status({ children }: { children: ReactNode }) {
+  if (!children) return null;
+  return <p role="status" className="m-0 text-[13px] text-ui-good">{children}</p>;
+}
+
+export function Muted({ children, className }: { children: ReactNode; className?: string }) {
+  return <p className={cn("m-0 text-[13px] text-ui-ink-muted", className)}>{children}</p>;
+}
+
+/* ── Form fields: the kit's input look (INPUT), for use inside <Field> ─────────────── */
+
+export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...rest} className={cn(INPUT, className)} />;
+}
+
+export function Select({ className, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select {...rest} className={cn(INPUT, "pe-8", className)} />;
+}
+
+export function Textarea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  return <textarea {...rest} className={cn(INPUT, "h-auto min-h-20 py-2", className)} />;
+}
+
+/* ── Tabs: a tablist with arrow keys, Home and End (WAI-ARIA tabs); the caller draws the panel ─────────── */
+
+export interface TabItem<T extends string> { id: T; label: ReactNode; count?: number }
+
+export function Tabs<T extends string>({ tabs, value, onChange, label, className }: {
+  tabs: TabItem<T>[];
+  value: T;
+  onChange: (id: T) => void;
+  /** the tablist's accessible name */
+  label: string;
+  className?: string;
+}) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  const base = useId();
+  function onKey(e: KeyboardEvent<HTMLDivElement>) {
+    const i = tabs.findIndex((x) => x.id === value);
+    // the reading direction: the nearest dir attribute (the app sets it on <html>)
+    const rtl = (e.currentTarget.closest("[dir]")?.getAttribute("dir") ?? document.documentElement.dir) === "rtl";
+    const step = { ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 } as Record<string, number>;
+    let next = -1;
+    if (e.key in step) next = (i + step[e.key] + tabs.length) % tabs.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = tabs.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    onChange(tabs[next].id);
+    refs.current[next]?.focus();
+  }
+  return (
+    <div role="tablist" aria-label={label} onKeyDown={onKey}
+      className={cn("inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-ui-sunken p-1 text-[13.5px]", className)}>
+      {tabs.map((x, i) => {
+        const on = x.id === value;
+        return (
+          <button key={x.id} ref={(el) => { refs.current[i] = el; }} type="button" role="tab" id={`${base}-${x.id}`}
+            aria-selected={on} tabIndex={on ? 0 : -1} onClick={() => onChange(x.id)}
+            className={cn("inline-flex shrink-0 items-center gap-2 rounded-[9px] px-3.5 py-2", FOCUS,
+              on ? "bg-ui-card font-semibold text-ui-ink shadow-sm" : "text-ui-ink-muted hover:text-ui-ink")}>
+            {x.label}
+            {x.count !== undefined && (
+              <span className="rounded-md bg-ui-tint-primary px-1.5 text-xs font-semibold tabular-nums text-ui-primary-ink">{x.count}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ── Table: a real <table> with a caption, one header row and an empty state ─────────── */
+
+export interface Column<R> {
+  key: string;
+  header: ReactNode;
+  cell: (row: R) => ReactNode;
+  /** numbers and dates line up at the end */
+  align?: "start" | "end";
+  className?: string;
+}
+
+export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, selectedKey }: {
+  columns: Column<R>[];
+  rows: R[];
+  rowKey: (row: R) => string | number;
+  /** what the table lists (read by screen readers; visually hidden) */
+  caption: string;
+  /** shown in place of the rows when there are none */
+  empty?: ReactNode;
+  onRowClick?: (row: R) => void;
+  selectedKey?: string | number | null;
+}) {
+  return (
+    <div className="overflow-x-auto rounded-2xl border border-ui-line bg-ui-card">
+      <table className="w-full border-collapse text-sm text-ui-ink">
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr className="border-b border-ui-line bg-ui-sunken text-xs text-ui-ink-muted">
+            {columns.map((c) => (
+              <th key={c.key} scope="col" className={cn("px-4 py-2.5 font-semibold", c.align === "end" ? "text-end" : "text-start", c.className)}>
+                {c.header}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr><td colSpan={columns.length} className="px-4 py-8 text-center text-[13px] text-ui-ink-muted">{empty ?? t("staffKit.empty")}</td></tr>
+          ) : rows.map((r) => {
+            const key = rowKey(r);
+            return (
+              <tr key={key} aria-selected={onRowClick ? key === selectedKey : undefined}
+                onClick={onRowClick ? () => onRowClick(r) : undefined}
+                className={cn("border-b border-ui-line last:border-b-0",
+                  onRowClick && "cursor-pointer hover:bg-ui-sunken", key === selectedKey && "bg-ui-tint-primary")}>
+                {columns.map((c) => (
+                  <td key={c.key} className={cn("px-4 py-3", c.align === "end" ? "text-end tabular-nums" : "text-start", c.className)}>{c.cell(r)}</td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ── Inspector: the side panel for the selected item (studio, course builder) ─────────── */
+
+export function InspectorPanel({ title, actions, onClose, children, className }: {
+  title: ReactNode;
+  actions?: ReactNode;
+  /** a close button, when the panel can be dismissed */
+  onClose?: () => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <aside aria-label={typeof title === "string" ? title : t("staffKit.inspector")}
+      className={cn("flex min-w-0 flex-col gap-4 rounded-2xl border border-ui-line bg-ui-card p-[18px] text-ui-ink", className)}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="m-0 font-ui-display text-[15px] font-semibold">{title}</h2>
+        <div className="flex items-center gap-1">
+          {actions}
+          {onClose && (
+            <button type="button" onClick={onClose} aria-label={t("staffKit.close")}
+              className={cn("grid size-9 place-items-center rounded-lg text-ui-ink-soft hover:bg-ui-sunken", FOCUS)}>
+              <X size={16} />
+            </button>
+          )}
+        </div>
+      </div>
+      {children}
+    </aside>
+  );
+}
+
+/* ── Top bar: a page's header row (back, eyebrow, title, actions) ─────────── */
+
+export function StaffTopBar({ title, eyebrow, back, actions }: {
+  title: ReactNode;
+  eyebrow?: ReactNode;
+  /** a back link or button, drawn first */
+  back?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3.5 border-b border-ui-line bg-ui-card px-[18px] py-2.5 text-ui-ink">
+      {back}
+      <div className="flex min-w-0 flex-col">
+        {eyebrow && <span className="text-xs text-ui-ink-muted">{eyebrow}</span>}
+        <h1 dir="auto" className="m-0 truncate font-ui-display text-[17px] font-bold">{title}</h1>
+      </div>
+      {actions && <div className="ms-auto flex flex-wrap items-center gap-2.5">{actions}</div>}
+    </header>
+  );
+}

@@ -72,7 +72,22 @@ const server = createServer((req, res) => {
     const [type, make] = MEDIA[url.pathname]
     if (!media.has(url.pathname)) media.set(url.pathname, make())
     const body = media.get(url.pathname)
-    res.writeHead(200, { 'content-type': type, 'content-length': body.length }).end(body)
+    // byte ranges, as real media storage serves them: without them Chrome cannot seek the fixture media
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '')
+    if (range && (range[1] || range[2])) {
+      const start = range[1] ? Number(range[1]) : Math.max(0, body.length - Number(range[2]))
+      const end = range[1] && range[2] ? Math.min(Number(range[2]), body.length - 1) : body.length - 1
+      if (start > end || start >= body.length) {
+        res.writeHead(416, { 'content-range': `bytes */${body.length}` }).end()
+        return
+      }
+      res.writeHead(206, {
+        'content-type': type, 'accept-ranges': 'bytes', 'content-length': end - start + 1,
+        'content-range': `bytes ${start}-${end}/${body.length}`,
+      }).end(body.subarray(start, end + 1))
+      return
+    }
+    res.writeHead(200, { 'content-type': type, 'content-length': body.length, 'accept-ranges': 'bytes' }).end(body)
     return
   }
   if (url.pathname.startsWith('/api/')) {
@@ -183,8 +198,8 @@ const TAMPER_TEXTS = app === 'student'
   ? ['ar', 'en'].map((l) => JSON.parse(readFileSync(path.join(appDir, 'src/i18n/locales', `${l}.json`), 'utf8')).player.tampered)
   : []
 
-function bootScript({ mode, lang, pair, storage: extra = {} }) {
-  const storage = { ...SESSION[app], ...extra, theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode, dashboard_lang: lang } : {}) }
+function bootScript({ mode, lang, pair, signedOut = false, storage: extra = {} }) {
+  const storage = { ...(signedOut ? {} : SESSION[app]), ...extra, theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode, dashboard_lang: lang } : {}) }
   const stress = pair === 'stress'
     ? Object.entries({
       ...brandColorVars(STRESS), '--color-atlantic': STRESS.primary, '--color-gold': STRESS.accent,
@@ -203,7 +218,7 @@ async function openScreen(browser, screen, { pair, mode, lang, width, height }) 
   await tab.send('Page.enable')
   await tab.send('Runtime.enable')
   await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 })
-  await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript({ mode, lang, pair, storage: screen.storage }) })
+  await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript({ mode, lang, pair, signedOut: screen.signedOut === true, storage: screen.storage }) })
   await tab.send('Page.navigate', { url: `http://127.0.0.1:${port}${screen.path}` })
   let readySelector = screen.ready
   let ready = await waitFor(tab, readySelector)

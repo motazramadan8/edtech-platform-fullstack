@@ -25,8 +25,8 @@ export function QuestionCard({ checkpoint: cp }: { checkpoint: StudioCheckpoint 
           <div dir="auto" className="grid grid-cols-2 gap-2 text-sm">
             {choices.map((c) => (
               <span key={c.id} className={cn("flex items-center gap-2 rounded-lg border px-3 py-2",
-                c.is_correct ? "border-ui-good bg-ui-good-bg font-semibold" : "border-ui-line-strong")}>
-                {c.is_correct && <Check size={13} strokeWidth={3} className="shrink-0 text-ui-good" />}
+                c.is_correct ? "border-[1.5px] border-ui-primary bg-ui-tint-primary font-semibold" : "border-ui-line-strong")}>
+                {c.is_correct && <Check size={13} strokeWidth={3} className="shrink-0 text-ui-primary-ink" />}
                 <span className="min-w-0 truncate">{c.text}</span>
               </span>
             ))}
