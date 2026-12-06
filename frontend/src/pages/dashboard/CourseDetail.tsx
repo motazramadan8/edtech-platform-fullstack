@@ -10,6 +10,8 @@ import { PurchasePanel } from '@/components/dashboard/PurchasePanel'
 import { mediaUrl, formatPrice } from '@/lib/format'
 import type { CourseModule, CourseModuleSummary, TreeNode } from '@/types/api'
 import { useTranslation } from 'react-i18next'
+import { useUiVersion } from '@/lib/uiVersion'
+import { CourseDetailV2 } from './v2/CourseDetailV2'
 
 const CARD_GRADIENTS = [
   'from-atlantic to-chosen-blue',
@@ -171,7 +173,7 @@ function LockedModuleCard({ module, index }: { module: CourseModuleSummary; inde
 
 // ── Page ────────────────────────────────────────────────────────────────────
 
-export default function CourseDetail() {
+function CourseDetailV1() {
   const { t } = useTranslation()
   const { courseId } = useParams<{ courseId: string }>()
   const id = Number(courseId)
@@ -408,4 +410,9 @@ function RootItemRow({ node, courseId }: { node: TreeNode; courseId: number }) {
       <span className="text-xs text-muted-foreground">{t(`course.kind.${node.kind}`)}</span>
     </Link>
   )
+}
+
+/** ui_v2 picks the redesigned screen (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function CourseDetail() {
+  return useUiVersion() === 'v2' ? <CourseDetailV2 /> : <CourseDetailV1 />
 }
