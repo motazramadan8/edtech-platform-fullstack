@@ -19,6 +19,7 @@ Needs Node 24 (or 22.18+) and Chrome/Chromium (`CHROME_PATH` if it is not in a s
 **Adding a screen** (in the PR that redesigns it): add it to `SCREENS` with the path and a `ready` selector, add
 the fixtures its API calls need (the run lists every API path that had none), and set `watermark: 'lecture'` or
 `'exam'` on lecture and exam screens: `checks.mjs` then verifies the watermark's real position, density and
-stacking in the browser, and the run fails if a check fails.
+stacking in the browser, and the run fails if a check fails. A screen may set `click` (a selector clicked once
+the screen is ready) to shoot a state such as a selected item.
 
 Fixture data is invented ("Fixture …" names, `0100000000x` phones). Never put real data here.

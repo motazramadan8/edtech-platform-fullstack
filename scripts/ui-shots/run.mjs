@@ -131,7 +131,7 @@ async function openTab() {
 const evaluate = async (tab, expression) => (await tab.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value
 
 function bootScript({ mode, lang, pair }) {
-  const storage = { ...SESSION[app], theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode } : {}) }
+  const storage = { ...SESSION[app], theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode, dashboard_lang: lang } : {}) }
   const stress = pair === 'stress'
     ? Object.entries({
       ...brandColorVars(STRESS), '--color-atlantic': STRESS.primary, '--color-gold': STRESS.accent,
@@ -160,6 +160,10 @@ try {
       for (let i = 0; i < 80 && !ready; i++) {
         ready = await evaluate(tab, `!!document.querySelector(${JSON.stringify(screen.ready)})`).catch(() => false)
         if (!ready) await new Promise((r) => setTimeout(r, 250))
+      }
+      if (ready && screen.click) {
+        const clicked = await evaluate(tab, `(() => { const el = document.querySelector(${JSON.stringify(screen.click)}); el?.click(); return !!el })()`).catch(() => false)
+        if (!clicked) tab.errors.push(`click target not found: ${screen.click}`)
       }
       await evaluate(tab, 'document.fonts.ready.then(() => true)').catch(() => {})
       await new Promise((r) => setTimeout(r, 600))
