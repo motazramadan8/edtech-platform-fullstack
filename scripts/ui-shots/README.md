@@ -14,7 +14,9 @@ node scripts/ui-shots/run.mjs --app student --dist /tmp/shots/dist-student --scr
 ```
 
 Needs Node 24 (or 22.18+) and Chrome/Chromium (`CHROME_PATH` if it is not in a standard place). CI runs it as the
-"ui screenshots (student)" job and attaches the images as the `ui-shots` artifact.
+"ui screenshots (student)" and "ui screenshots (dashboard)" jobs and attaches the images as the `ui-shots-student`
+and `ui-shots-dashboard` artifacts. **PR screenshots come from these artifacts**: link the run's artifact in the
+PR body. Run it locally only for a single quick shot while debugging one screen (`--screens <name>`).
 
 **Adding a screen** (in the PR that redesigns it): add it to `SCREENS` with the path and a `ready` selector, add
 the fixtures its API calls need (the run lists every API path that had none), and set `watermark: 'lecture'` or
