@@ -1,0 +1,127 @@
+/**
+ * Staff-dashboard redesign invariants (docs/design/redesign.md §4.5, §4.6): every route with its guards, every
+ * feature / flag / area check as (file, check, key), and the studio's own gate. A redesign PR that changes a list
+ * must say so in its description; only additions are allowed, except in the cleanup PR.
+ */
+import { describe, expect, it } from "vitest";
+import studentTokens from "../../../frontend/src/styles/tokens.css?raw";
+
+// Every source file of the app, as text (Vite's glob: no Node APIs needed in this app's type-check).
+const SOURCES = Object.fromEntries(
+  Object.entries(import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../**/*.gen.ts"], {
+    query: "?raw", import: "default", eager: true,
+  }) as Record<string, string>).map(([k, v]) => [k.replace(/^\.\.\//, ""), v]),
+);
+const STAFF_TOKENS = Object.values(import.meta.glob("../styles/tokens.css", { query: "?raw", import: "default", eager: true }) as Record<string, string>)[0];
+const read = (rel: string) => {
+  if (!(rel in SOURCES)) throw new Error(`no source ${rel}`);
+  return SOURCES[rel];
+};
+const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
+describe("staff routes and guards (router/index.tsx)", () => {
+  const source = stripComments(read("router/index.tsx"));
+
+  it("every child route keeps its path and guards", () => {
+    const rows = [...source.matchAll(/\{\s*(?:path:\s*"([^"]+)"|index:\s*true),\s*element:\s*(.+?)\s*\},?\s*$/gm)].map(([, p, el]) => {
+      const tags = [...el.matchAll(/<([A-Z][A-Za-z]*)((?:\s+[a-z]+(?:="[^"]*")?)*)\s*\/?>/g)].map(([, t, props]) => (t + props).trim());
+      return `${p ?? "(index)"}: ${tags.join(" > ")}`;
+    });
+    expect(rows).toEqual([
+      "/login: LoginPage",
+      "(index): OverviewPage",
+      'courses: RequireArea area="courses" > CoursesPage',
+      'courses/:courseId: RequireArea area="courses" > CourseBuilderPage',
+      'courses/:courseId/legacy: RequireArea area="courses" > CourseEditorPage',
+      'library: RequireArea area="library" > LibraryPage',
+      "studio/lectures/:lectureId: StudioRoute",
+      'question-bank: RequireArea area="questionBank" > QuestionBankPage',
+      'assessments/:assessmentId: RequireArea area="library" > AssessmentEditorPage',
+      'exams: RequireArea area="exams" > ExamsHome',
+      'exams/review: RequireArea area="examReview" > ExamReviewStudentsPage',
+      'exams/review/:userId: RequireArea area="examReview" > StudentExamReviewPage',
+      'exams/manage: RequireArea area="examManage" > ExamsPage',
+      'students: RequireArea area="students" > StudentsPage',
+      'students/:userId/profile: RequireArea area="studentProfile" > StudentProfilePage',
+      'orders: RequireArea area="orders" > OrdersPage',
+      'staff: RequireArea area="staff" > StaffPage',
+      'reports: RequireArea area="reports" > ReportsPage',
+      'behavior: FlagRoute flag="behavior_tracking" > RequireArea area="behavior" > BehaviorPage',
+      'settings: RequireArea area="settings" > SettingsPage',
+      '*: Navigate to="/" replace',
+    ]);
+  });
+
+  it("the signed-in area stays behind AuthGuard, with the switch above the shell", () => {
+    expect(source).toMatch(/<AuthGuard>\s*<StaffUiVersionProvider>\s*<AppLayout \/>\s*<\/StaffUiVersionProvider>\s*<\/AuthGuard>/);
+    expect(source).toContain('path: "/login"');
+  });
+
+  it("the studio route keeps the lecture_studio feature and the library area", () => {
+    expect(stripComments(read("pages/studio/LazyLectureStudio.tsx"))).toContain(
+      '<FeatureRoute feature="lecture_studio"><RequireArea area="library"><LazyLectureStudio /></RequireArea></FeatureRoute>',
+    );
+  });
+});
+
+describe("feature, flag and area checks, per file", () => {
+  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled|useCanOpenStudio)\(\s*(?:['"]([a-z_0-9]+)['"])?|<(FeatureGate|FeatureRoute|FlagRoute|RequireArea)\s+(?:feature|flag|area)=["']([A-Za-z_0-9]+)["']/g;
+
+  it("every check keeps its key and its place", () => {
+    const found = new Set<string>();
+    for (const [file, code] of Object.entries(SOURCES)) {
+      for (const m of stripComments(code).matchAll(CHECK)) {
+        const [kind, key] = m[1] ? [m[1], m[2] ?? "-"] : [m[3], m[4]];
+        found.add(`${file} ${kind} ${key}`);
+      }
+    }
+    expect([...found].sort()).toEqual([
+      "components/FeatureGate.tsx useFeature -",
+      "components/FeatureRoute.tsx useFeatureState -",
+      "components/FlagRoute.tsx useFlag -",
+      "lib/features.ts useFeature -",
+      "lib/features.ts useFeatureState -",
+      "lib/flags.ts useFlag -",
+      "pages/courses/CourseBuilderPage.tsx useCanOpenStudio -",
+      "pages/library/LibraryPage.tsx FeatureGate lecture_studio",
+      "pages/library/LibraryPage.tsx useCanOpenStudio -",
+      "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
+      "pages/studio/LazyLectureStudio.tsx FeatureRoute lecture_studio",
+      "pages/studio/LazyLectureStudio.tsx RequireArea library",
+      "pages/studio/LectureStudioPage.tsx useFeature interactive_questions",
+      "pages/studio/LectureStudioPage.tsx useFeature lecture_chapters",
+      "pages/studio/access.ts useCanOpenStudio -",
+      "pages/studio/access.ts useFeature lecture_studio",
+      "router/index.tsx FlagRoute behavior_tracking",
+      "router/index.tsx RequireArea behavior",
+      "router/index.tsx RequireArea courses",
+      "router/index.tsx RequireArea examManage",
+      "router/index.tsx RequireArea examReview",
+      "router/index.tsx RequireArea exams",
+      "router/index.tsx RequireArea library",
+      "router/index.tsx RequireArea orders",
+      "router/index.tsx RequireArea questionBank",
+      "router/index.tsx RequireArea reports",
+      "router/index.tsx RequireArea settings",
+      "router/index.tsx RequireArea staff",
+      "router/index.tsx RequireArea studentProfile",
+      "router/index.tsx RequireArea students",
+    ]);
+  });
+
+  it("staff_ui_v2 is read in exactly one place (the switch above the shell)", () => {
+    const readers = Object.entries(SOURCES)
+      .filter(([, code]) => /['"]staff_ui_v2['"]/.test(stripComments(code)))
+      .map(([file]) => file);
+    expect(readers).toEqual(["lib/uiVersion.ts"]);
+  });
+});
+
+describe("staff tokens stay in step with the student tokens", () => {
+  it("same declarations, only the selectors scoped to .staff-v2", () => {
+    const body = (css: string) => css.split("*/\n").slice(1).join("*/\n");
+    expect(body(STAFF_TOKENS)).toBe(
+      body(studentTokens).replace(":root {", ".staff-v2 {").replace(".dark {", '.staff-v2[data-staff-theme="dark"] {'),
+    );
+  });
+});

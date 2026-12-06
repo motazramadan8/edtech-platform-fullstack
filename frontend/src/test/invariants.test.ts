@@ -1,0 +1,160 @@
+/**
+ * Redesign invariants (docs/design/redesign.md §4.6): what the redesign may never change, locked as explicit
+ * lists. A redesign PR that changes one of these lists must say so in its description (§4.6); only additions
+ * are allowed, except in the cleanup PR.
+ *   1. every route: path and its guards, in order
+ *   2. every feature / flag check, as (file, check, key): a new screen that drops a check fails even while the
+ *      old screen still has it
+ *   3. the watermark: content, density, behaviour, and where lectures and exams render it
+ */
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const SRC = path.resolve(__dirname, '..')
+const read = (rel: string) => readFileSync(path.join(SRC, rel), 'utf8')
+const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const p = path.join(dir, name)
+    return statSync(p).isDirectory() ? files(p) : [p]
+  })
+}
+
+/** Every route of router/index.tsx as "path: Wrapper prop=value > … > Page". */
+function routes(source: string): string[] {
+  return source.split(/<Route(?=\s)/).slice(1).map((chunk) => {
+    const body = chunk.split(/\/>\s*(?=<Route|<\/Routes>)/)[0]
+    const pathMatch = /path="([^"]+)"/.exec(body)
+    const element = /element=\{([\s\S]*)\}/.exec(body)?.[1] ?? ''
+    const tags = [...element.matchAll(/<([A-Z][A-Za-z]*)((?:\s+[a-z]+="[^"]*")*)\s*\/?>/g)].map(
+      ([, tag, props]) => (tag + props.replace(/\s+/g, ' ')).trim(),
+    )
+    return `${pathMatch?.[1] ?? '?'}: ${tags.join(' > ')}`
+  })
+}
+
+describe('routes and guards (router/index.tsx)', () => {
+  const source = read('router/index.tsx')
+
+  it('every route keeps its path and guards', () => {
+    expect(routes(source)).toEqual([
+      '/: LandingPage',
+      '/login: PendingGuard > Login',
+      '/register: PendingGuard > Register',
+      '/pending-approval: PendingApproval',
+      '/terms: TermsAndConditions',
+      '/return-policy: ReturnPolicy',
+      '/dashboard: AuthGuard > Dashboard',
+      '/results: AuthGuard > ResultsPage',
+      '/courses: AuthGuard > CoursesPage',
+      '/courses/:courseId: AuthGuard > CourseDetail',
+      '/courses/:courseId/modules/:moduleId: AuthGuard > ModuleDetail',
+      '/courses/:courseId/lectures/:lectureId: AuthGuard > LecturePage',
+      '/courses/:courseId/documents/:documentId: AuthGuard > DocumentPage',
+      '/courses/:courseId/assessments/:assessmentId: AuthGuard > AssessmentPage',
+      '/cart: FlagRoute flag="cart" > AuthGuard > CartPage',
+      '/checkout: AuthGuard > CheckoutPage',
+      '/orders: AuthGuard > OrdersPage',
+      '/account: AuthGuard > AccountPage',
+      '/parent-dashboard: FlagRoute flag="parent_dashboard" > ParentGuard > ParentDashboard',
+      '*: PageNotFound',
+    ])
+  })
+
+  it('the app-wide guards stay mounted above every route', () => {
+    const top = source.slice(source.indexOf('<BrowserRouter>'), source.indexOf('<Routes>'))
+    for (const guard of ['<DevtoolsGuard />', '<ContentProtectionGuard />', '<TrackerBridge />', '<UiVersionProvider>']) {
+      expect(top).toContain(guard)
+    }
+  })
+})
+
+describe('feature and flag checks, per file', () => {
+  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']/g
+
+  it('every check keeps its key and its place', () => {
+    const found = new Set<string>()
+    for (const file of files(SRC)) {
+      if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file) || /\.gen\.ts$/.test(file)) continue
+      const code = stripComments(readFileSync(file, 'utf8'))
+      for (const m of code.matchAll(CHECK)) {
+        const [kind, key] = m[1] ? [m[1], m[2]] : [m[3], m[4]]
+        found.add(`${path.relative(SRC, file)} ${kind} ${key}`)
+      }
+    }
+    expect([...found].sort()).toEqual([
+      'components/ContentProtectionGuard.tsx useFlag content_protection',
+      'components/DevtoolsGuard.tsx useFlag block_devtools',
+      'components/TrackerBridge.tsx useFlag behavior_tracking',
+      'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_adult',
+      'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_ig',
+      'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_school',
+      'components/dashboard/DashboardHeader.tsx useFlag cart',
+      'components/dashboard/PurchasePanel.tsx useFlag cart',
+      // ui_v2 top bar: the same cart check as DashboardHeader (added with the redesign foundation)
+      'components/dashboard/v2/TopBarV2.tsx useFlag cart',
+      'pages/auth/Login.tsx useFlag parent_dashboard',
+      'pages/dashboard/CheckoutPage.tsx useFlag cart',
+      'pages/dashboard/LecturePage.tsx useFeature interactive_questions',
+      'pages/dashboard/LecturePage.tsx useFeature lecture_chapters',
+      'pages/dashboard/ResultsPage.tsx FeatureGate interactive_questions',
+      'pages/landing/LandingPage.tsx useFlag landing_new_year_promo',
+      'router/index.tsx FlagRoute cart',
+      'router/index.tsx FlagRoute parent_dashboard',
+    ])
+  })
+
+  it('ui_v2 is read in exactly one place (the switch above the shell)', () => {
+    const readers = files(SRC)
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !/\.gen\.ts$/.test(f))
+      .filter((f) => /['"]ui_v2['"]/.test(stripComments(readFileSync(f, 'utf8'))))
+      .map((f) => path.relative(SRC, f))
+    expect(readers).toEqual(['lib/uiVersion.ts'])
+  })
+})
+
+describe('watermark (docs/design/redesign.md §4.1)', () => {
+  it('the text: student name · phone · date', () => {
+    const lib = read('lib/watermark.ts')
+    expect(lib).toContain("if (!me?.phone_number) return ''")
+    expect(lib).toContain("return [me.display_name, me.phone_number, date].filter(Boolean).join(' · ')")
+  })
+
+  it('density, look and tamper check are unchanged', () => {
+    const wm = stripComments(read('components/video/Watermark.tsx'))
+    for (const s of [
+      'intervalMs = 3500',
+      'Array.from({ length: fixed ? 36 : 24 })',
+      "className={`${fixed ? 'fixed' : 'absolute'} inset-0 z-30 overflow-hidden pointer-events-none select-none`}",
+      'dir="ltr"',
+      'aria-hidden',
+      'onCopy={(e) => e.preventDefault()}',
+      'absolute -inset-1/4 grid grid-cols-3 content-around -rotate-[18deg] opacity-[0.16]',
+      "text-center text-xs md:text-sm font-bold text-white whitespace-nowrap py-5",
+      "textShadow: '0 0 2px rgba(0,0,0,0.9)'",
+      'absolute rounded-md px-2 py-1 text-sm md:text-base font-bold tracking-wider text-white/60 whitespace-nowrap',
+      'opacity: 0.75',
+      "textShadow: '0 0 3px rgba(0,0,0,0.85), 0 0 1px rgba(0,0,0,0.9)'",
+      "background: 'rgba(0,0,0,0.12)'",
+      'setPos({ x: 4 + Math.random() * 72, y: 6 + Math.random() * 80 })',
+      "if (!el || !el.isConnected) return tamperRef.current?.()",
+      "if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) < 0.15) {",
+      '}, 1000)',
+    ]) expect(wm).toContain(s)
+  })
+
+  it('lectures: inside the player wrapper, the element every fullscreen path uses; tamper pauses', () => {
+    const player = stripComments(read('components/video/ProtectedPlayer.tsx'))
+    expect(player).toContain('<MovingWatermark text={watermark} onTamper={onTamper} />')
+    expect(player).toContain('if (el.requestFullscreen) await el.requestFullscreen().catch(() => setPseudoFull(true))')
+    expect(player).toContain('else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen()')
+    expect(player).toContain("pseudoFull ? 'fixed left-0 top-0 z-[100] h-[100dvh] w-screen rounded-none'")
+  })
+
+  it('exams: fixed over the viewport, 4.5 s interval', () => {
+    const exam = stripComments(read('pages/dashboard/AssessmentPage.tsx'))
+    expect(exam).toContain('<MovingWatermark fixed text={watermarkText(me)} intervalMs={4500} />')
+  })
+})

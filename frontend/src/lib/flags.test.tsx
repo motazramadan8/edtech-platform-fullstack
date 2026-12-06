@@ -146,8 +146,12 @@ describe.each([true, false])('flags = %s', (on) => {
   })
 })
 
+it('ui_v2 is off by default: the current screens, unchanged (docs/design/redesign.md §6.2)', () => {
+  expect(FLAG_DEFAULTS.ui_v2).toBe(false)
+})
+
 it('every student flag in the registry is covered by this file', () => {
-  const covered = ['cart', 'parent_dashboard', 'registration_track_school', 'registration_track_ig',
+  const covered = ['ui_v2', 'cart', 'parent_dashboard', 'registration_track_school', 'registration_track_ig',
     'registration_track_adult', 'behavior_tracking', 'block_devtools', 'content_protection', 'landing_new_year_promo']
   expect(Object.keys(FLAG_DEFAULTS).sort()).toEqual(covered.sort())
 })

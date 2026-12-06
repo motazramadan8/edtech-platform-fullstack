@@ -4,6 +4,8 @@
 export const FLAG_DEFAULTS = {
   /** Collect student behaviour events (sessions, page views, video play/pause) and show the staff Behaviour page. Off: the tracker does not start, /api/tracking/track/ and the staff behaviour API return 404. */
   behavior_tracking: true,
+  /** Staff dashboard: the redesigned screens (docs/design/redesign.md, phase 2). Off: the current screens, unchanged. Kept while the lecture studio or the course builder is open. */
+  staff_ui_v2: false,
 } as const satisfies Record<string, boolean>
 
 export type FlagName = keyof typeof FLAG_DEFAULTS

@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest'
+import { brandColorVars, contrast, deriveColors, onColor, LIGHT_CARD, DARK_CARD, mix } from '../../../clients/brand-colors'
+
+// Test colour pairs only: the template's colours and a deliberately hard "stress" pair. Never a client's.
+const PAIRS: [string, string][] = [['#194e6b', '#98b8d4'], ['#f4d35e', '#1b2a41'], ['#ffffff', '#000000'], ['#777777', '#888888']]
+
+describe('derived brand colours (docs/design/redesign.md §1.3)', () => {
+  it.each(PAIRS)('text on and in %s / %s always reaches 4.5:1', (primary, accent) => {
+    const d = deriveColors(primary, accent)
+    expect(contrast(d.onPrimary, d.primary)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(d.onAccent, d.accent)).toBeGreaterThanOrEqual(4.5)
+    for (const [ink, card, tint, pct] of [
+      [d.primaryInk, LIGHT_CARD, d.primary, 0.1], [d.accentInk, LIGHT_CARD, d.accent, 0.22],
+      [d.primaryInkDark, DARK_CARD, d.primary, 0.18], [d.accentInkDark, DARK_CARD, d.accent, 0.28],
+    ] as const) {
+      expect(contrast(ink, card)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(ink, mix(card, tint, pct))).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('a dark primary is left unchanged; a too-light one is darkened only as text, with a warning', () => {
+    expect(deriveColors('#194e6b', '#98b8d4').primaryInk).toBe('#194e6b')
+    const light = deriveColors('#f4d35e', '#1b2a41')
+    expect(light.primary).toBe('#f4d35e') // fills keep the true colour
+    expect(light.primaryInk).not.toBe('#f4d35e')
+    expect(light.adjusted.join('\n')).toContain('primary #f4d35e is too light')
+  })
+
+  it('the better of white or near-black always reaches 4.5:1', () => {
+    for (let v = 0; v <= 255; v += 5) {
+      const hex = '#' + v.toString(16).padStart(2, '0').repeat(3)
+      expect(contrast(onColor(hex), hex)).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+
+  it('refuses anything but #rgb / #rrggbb, so a style tag can never be broken out of', () => {
+    for (const bad of ['red', 'rgb(1,2,3)', '#12', '#1234567', '#194e6b;}</style>']) expect(() => deriveColors(bad, '#000')).toThrow()
+  })
+
+  it('writes only the new variable names', () => {
+    expect(Object.keys(brandColorVars(deriveColors('#194e6b', '#98b8d4')))).toEqual([
+      '--brand-primary', '--brand-accent', '--on-primary', '--on-accent',
+      '--primary-ink-light', '--accent-ink-light', '--primary-ink-dark', '--accent-ink-dark',
+    ])
+  })
+})

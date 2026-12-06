@@ -774,5 +774,14 @@
     "wrong": "Not quite.",
     "wrongRetry": "Not quite. Try again to continue the video.",
     "yourAnswer": "Your answer"
+  },
+  "shell": {
+    "mainNav": "Main menu",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu"
+  },
+  "kit": {
+    "back": "Back",
+    "breadcrumb": "You are here"
   }
 }

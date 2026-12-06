@@ -45,6 +45,10 @@ describe.each([true, false])("behavior_tracking = %s", (on) => {
   });
 });
 
+it("staff_ui_v2 is off by default: the current staff screens, unchanged", () => {
+  expect(FLAG_DEFAULTS.staff_ui_v2).toBe(false);
+});
+
 it("every dashboard flag in the registry is covered by this file", () => {
-  expect(Object.keys(FLAG_DEFAULTS)).toEqual(["behavior_tracking"]);
+  expect(Object.keys(FLAG_DEFAULTS)).toEqual(["behavior_tracking", "staff_ui_v2"]);
 });

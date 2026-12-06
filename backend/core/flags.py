@@ -56,6 +56,14 @@ _FLAGS = (
     Flag('registration_track_adult',
          'Self-registration for adult learners.',
          default=True, apps=('backend', 'student')),
+    Flag('ui_v2',
+         'Student app: the redesigned screens (docs/design/redesign.md). Off: the current screens, unchanged. '
+         'Chosen once above the shell and kept while a lecture or exam is open.',
+         default=False, apps=('student',)),
+    Flag('staff_ui_v2',
+         'Staff dashboard: the redesigned screens (docs/design/redesign.md, phase 2). Off: the current screens, '
+         'unchanged. Kept while the lecture studio or the course builder is open.',
+         default=False, apps=('dashboard',)),
 )
 
 REGISTRY: dict[str, Flag] = {f.name: f for f in _FLAGS}
