@@ -274,6 +274,9 @@
     "minutes_zero": "{{count}} minutes",
     "notFound": "Lecture not found"
   },
+  "lectureV2": {
+    "about": "About this lesson"
+  },
   "legal": {
     "lastUpdated": "Last updated: {{date}}"
   },

@@ -104,6 +104,9 @@ describe('feature and flag checks, per file', () => {
       'pages/dashboard/LecturePage.tsx useFeature interactive_questions',
       'pages/dashboard/LecturePage.tsx useFeature lecture_chapters',
       'pages/dashboard/ResultsPage.tsx FeatureGate interactive_questions',
+      // ui_v2 lecture page: the same two feature checks as LecturePage (added with the lecture redesign)
+      'pages/dashboard/v2/LecturePageV2.tsx useFeature interactive_questions',
+      'pages/dashboard/v2/LecturePageV2.tsx useFeature lecture_chapters',
       // ui_v2 course page: the same cart check as PurchasePanel (added with the redesigned course page)
       'pages/dashboard/v2/PurchasePanelV2.tsx useFlag cart',
       'pages/landing/LandingPage.tsx useFlag landing_new_year_promo',
@@ -119,6 +122,13 @@ describe('feature and flag checks, per file', () => {
       .map((f) => path.relative(SRC, f))
     expect(readers).toEqual(['lib/uiVersion.ts'])
   })
+
+  it('the redesigned lecture page reads exactly the same feature and flag keys as the current one', () => {
+    const keys = (rel: string) =>
+      [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`).sort()
+    expect(keys('pages/dashboard/v2/LecturePageV2.tsx')).toEqual(keys('pages/dashboard/LecturePage.tsx'))
+    expect(keys('pages/dashboard/v2/LecturePageV2.tsx')).toEqual(['useFeature interactive_questions', 'useFeature lecture_chapters'])
+  })
 })
 
 describe('watermark (docs/design/redesign.md §4.1)', () => {
@@ -133,7 +143,14 @@ describe('watermark (docs/design/redesign.md §4.1)', () => {
     for (const s of [
       'intervalMs = 3500',
       'Array.from({ length: fixed ? 36 : 24 })',
-      "className={`${fixed ? 'fixed' : 'absolute'} inset-0 z-30 overflow-hidden pointer-events-none select-none`}",
+      // the current layer (ui_v2 off): the same class string as before; only its `className={` prefix moved,
+      // because the ui_v2 variant now sits beside it
+      ": `${fixed ? 'fixed' : 'absolute'} inset-0 z-30 overflow-hidden pointer-events-none select-none`}",
+      // the ui_v2 layering (§4.1): the same layer, only the z-index differs; the exam layer goes into body
+      "? `${fixed ? 'fixed' : 'absolute'} inset-0 ${fixed ? RAISED_EXAM_Z : RAISED_LECTURE_Z} overflow-hidden pointer-events-none select-none`",
+      "const RAISED_LECTURE_Z = 'z-50'",
+      "const RAISED_EXAM_Z = 'z-[9000]'",
+      'return raised && fixed ? createPortal(layer, document.body) : layer',
       'dir="ltr"',
       'aria-hidden',
       'onCopy={(e) => e.preventDefault()}',
@@ -176,5 +193,21 @@ describe('watermark (docs/design/redesign.md §4.1)', () => {
   it('exams: fixed over the viewport, 4.5 s interval', () => {
     const exam = stripComments(read('pages/dashboard/AssessmentPage.tsx'))
     expect(exam).toContain('<MovingWatermark fixed text={watermarkText(me)} intervalMs={4500} />')
+    // ui_v2: the same layer, rendered at the top level of the page (§4.1)
+    expect(exam).toContain('<MovingWatermark fixed raised text={watermarkText(me)} intervalMs={4500} />')
+  })
+
+  it('ui_v2 lectures: the redesigned page plays only through ProtectedPlayer, watermark raised inside the player', () => {
+    const page = stripComments(read('pages/dashboard/v2/LecturePageV2.tsx'))
+    expect(page).toContain("import { ProtectedPlayer } from '@/components/video/ProtectedPlayer'")
+    expect(page).toContain('<ProtectedPlayer key={lecture.id} video={lecture.video} watermark={watermarkText(me)} raisedWatermark />')
+    expect(page).toMatch(/<InteractiveLecturePlayer[^>]*watermark=\{watermarkText\(me\)\}[^>]*\bv2\s*\/>/)
+    expect(page).not.toMatch(/<(video|iframe)\b/)
+    const player = stripComments(read('components/video/ProtectedPlayer.tsx'))
+    expect(player).toContain('<MovingWatermark raised text={watermark} onTamper={onTamper} />')
+    expect(stripComments(read('components/interactive/InteractiveLecturePlayer.tsx'))).toContain('raisedWatermark={v2}')
+    // the switch: the current page for v1 and while loading, the redesign only for v2
+    expect(stripComments(read('pages/dashboard/LecturePage.tsx')))
+      .toContain("return useUiVersion() === 'v2' ? <LecturePageV2 /> : <LecturePageV1 />")
   })
 })

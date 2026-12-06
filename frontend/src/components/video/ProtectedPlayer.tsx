@@ -61,8 +61,17 @@ function engineKind(video: LectureVideo): Kind | null {
  *   (we fullscreen the wrapper, never the bare <video>/<iframe>);
  * - removing the watermark pauses playback.
  * Quality: Auto + every available rendition (360p–1080p) for uploads, Vimeo when allowed.
+ *
+ * `raisedWatermark` (ui_v2 lecture page only, docs/design/redesign.md §4.1): the watermark stays this wrapper's
+ * child, with its z-index raised above the controls bar and the error overlay; the wrapper isolates its own
+ * stacking so the raised layer never rises over the page around the player. Without it, nothing changes.
  */
-export function ProtectedPlayer({ video, watermark, interactive }: { video: LectureVideo; watermark: string; interactive?: PlayerInteractive }) {
+export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark = false }: {
+  video: LectureVideo
+  watermark: string
+  interactive?: PlayerInteractive
+  raisedWatermark?: boolean
+}) {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -183,7 +192,7 @@ export function ProtectedPlayer({ video, watermark, interactive }: { video: Lect
       className={`group w-full overflow-hidden bg-black shadow-lg outline-none select-none focus-visible:ring-2 focus-visible:ring-gold ${
         // exactly one position utility: `relative` would otherwise beat `fixed` in the generated CSS
         pseudoFull ? 'fixed left-0 top-0 z-[100] h-[100dvh] w-screen rounded-none' : fullscreen ? 'relative' : 'relative aspect-video rounded-2xl'
-      } ${fullscreen || pseudoFull ? 'flex items-center' : ''}`}
+      } ${fullscreen || pseudoFull ? 'flex items-center' : ''}${raisedWatermark ? ' isolate' : ''}`}
     >
       {kind === 'html5' ? (
         <video
@@ -205,7 +214,9 @@ export function ProtectedPlayer({ video, watermark, interactive }: { video: Lect
       {/* click shield over embeds (no access to YouTube/Vimeo UI) and play/pause on click */}
       {kind !== 'html5' && <button type="button" aria-label={state.playing ? t('player.pause') : t('player.play')} className="absolute inset-0 z-10 cursor-pointer" onClick={togglePlay} />}
 
-      <MovingWatermark text={watermark} onTamper={onTamper} />
+      {raisedWatermark
+        ? <MovingWatermark raised text={watermark} onTamper={onTamper} />
+        : <MovingWatermark text={watermark} onTamper={onTamper} />}
 
       {blocked && (
         <div className="absolute inset-0 z-[25] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-[2px] sm:p-6">
