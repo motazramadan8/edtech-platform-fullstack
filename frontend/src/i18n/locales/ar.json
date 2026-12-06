@@ -264,6 +264,9 @@
     "minutes_zero": "{{count}} دقيقة",
     "notFound": "المحاضرة غير موجودة"
   },
+  "lectureV2": {
+    "about": "عن الدرس"
+  },
   "legal": {
     "lastUpdated": "آخر تحديث: {{date}}"
   },

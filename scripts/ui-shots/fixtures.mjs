@@ -33,6 +33,56 @@ export const FLAGS = {
   registration_track_school: true, registration_track_ig: true, registration_track_adult: true,
 }
 
+/** A course with its units (course detail: lecture and exam pages read it for the breadcrumb and side list). */
+const courseDetail = (id) => ({
+  ...course(id, id === 2 ? 'Fixture Course B' : 'Fixture Course A'),
+  modules: [1, 2, 3].map((n) => ({
+    id: id * 10 + n, title: `Fixture unit ${n}`, description: '', image: null, order: n,
+    lecture_count: 3 + n, document_count: 1, assessment_count: 1,
+  })),
+})
+
+/** A lecture whose video is a silent fixture file served by run.mjs (MEDIA): no real media, never played. */
+const lecture = (id) => ({
+  id, title: `Fixture lesson ${id}: the present perfect`, thumbnail: null, video_url: '', video_file: null,
+  description: 'Fixture lecture description. When to use the tense, how to build it, and how it differs from the past.',
+  duration: 18, duration_seconds: 1080, order: id,
+  video: { source: 'EXTERNAL', provider: 'OTHER', external_id: '', url: '/fixture-media/silence.wav' },
+})
+
+const choice = (id, text) => ({ id, text, order: id })
+/** An exam as the student sees it before submitting: no correct answers (the backend never sends them). */
+const assessment = (id) => ({
+  id, title: 'Fixture unit 1 exam', description: 'Fixture exam description.', assessment_type: 'EXAM', time_limit: 30,
+  order: 1, question_count: 5, total_marks: '5.00',
+  questions: [
+    { id: 501, question_type: 'MCQ', text: 'Fixture question 1: choose the correct form.', image: null, order: 1, max_selections: null, marks: '1.00', expected_time_seconds: null,
+      choices: [choice(5011, 'has gone'), choice(5012, 'have went'), choice(5013, 'has went'), choice(5014, 'going')] },
+    { id: 502, question_type: 'TRUE_FALSE', text: 'Fixture question 2: the sentence is correct.', image: null, order: 2, max_selections: null, marks: '1.00', expected_time_seconds: null,
+      choices: [choice(5021, 'True'), choice(5022, 'False')] },
+    { id: 503, question_type: 'MULTI_SELECT', text: 'Fixture question 3: choose every correct answer.', image: null, order: 3, max_selections: 2, marks: '1.00', expected_time_seconds: null,
+      choices: [choice(5031, 'since'), choice(5032, 'for'), choice(5033, 'ago')] },
+    { id: 504, question_type: 'SHORT_ANSWER', text: 'Fixture question 4: rewrite the sentence.', image: null, order: 4, max_selections: null, marks: '1.00', expected_time_seconds: null, choices: [] },
+    { id: 505, question_type: 'MCQ', text: 'Fixture question 5: choose one.', image: null, order: 5, max_selections: null, marks: '1.00', expected_time_seconds: null,
+      choices: [choice(5051, 'already'), choice(5052, 'yet')] },
+  ],
+})
+
+/** Silent 8 kHz 8-bit mono WAV (18 minutes): the lecture player's fake video source. */
+function silenceWav(seconds = 1080, rate = 8000) {
+  const data = seconds * rate
+  const b = Buffer.alloc(44 + data, 0x80)
+  b.write('RIFF', 0); b.writeUInt32LE(36 + data, 4); b.write('WAVE', 8); b.write('fmt ', 12)
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24)
+  b.writeUInt32LE(rate, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(data, 40)
+  return b
+}
+
+/** Non-API files the fixture server answers (path → [content type, () => Buffer]). */
+export const MEDIA = {
+  '/fixture-media/silence.wav': ['audio/wav', silenceWav],
+}
+
 const clientConfig = {
   slug: 'fixture', brand_name: 'Fixture Brand', legal_name: 'Fixture Brand', currency: 'EGP', phone_country: 'EG', flags: FLAGS,
 }
@@ -42,10 +92,24 @@ export const STUDENT = [
   ['GET', /^\/api\/auth\/me\/$/, me],
   ['GET', /^\/api\/client-config\/$/, clientConfig],
   ['GET', /^\/api\/features\/$/, ['interactive_questions', 'lecture_chapters', 'lecture_studio']],
+  ['GET', /^\/api\/tracking\/protection\/$/, { enabled: true, download_tool: false, detected_at: null }],
   ['GET', /^\/api\/payments\/cart\/$/, { id: 1, items: [], total: '0.00', item_count: 1, updated_at: NOW }],
   ['GET', /^\/api\/courses\/$/, { count: 3, next: null, previous: null, results: [
     course(1, 'Fixture Course A'), course(2, 'Fixture Course B'), course(3, 'Fixture Course C', { is_enrolled: false, has_access: false }),
   ] }],
+  ['GET', /^\/api\/courses\/(\d+)\/$/, (m) => courseDetail(Number(m[1]))],
+  ['GET', /^\/api\/courses\/\d+\/lectures\/(\d+)\/$/, (m) => lecture(Number(m[1]))],
+  ['GET', /^\/api\/courses\/\d+\/lectures\/\d+\/chapters\/$/, [
+    { id: 1, title: 'Fixture chapter: introduction', start_seconds: 0 },
+    { id: 2, title: 'Fixture chapter: the rule', start_seconds: 220 },
+    { id: 3, title: 'Fixture chapter: practice', start_seconds: 690 },
+  ]],
+  ['GET', /^\/api\/courses\/\d+\/lectures\/\d+\/checkpoints\/$/, [
+    { id: 1, at_seconds: 400, on_wrong: 'retry', completed: false, attempts: 0,
+      question: { id: 1, question_type: 'MCQ', text: 'Fixture in-video question', image: null, max_selections: null,
+        choices: [choice(1, 'Fixture choice 1'), choice(2, 'Fixture choice 2')] } },
+  ]],
+  ['GET', /^\/api\/courses\/\d+\/assessments\/(\d+)\/$/, (m) => assessment(Number(m[1]))],
   ['GET', /^\/api\/students\/me\/overview\/$/, {
     courses_current: 2, courses_completed: 0, lectures_watched: 9, lectures_total: 24, completion_pct: 37.5,
     this_week: [1, 0, 2, 1, 0, 0, 0], last_week: [0, 1, 1, 0, 2, 0, 1],
@@ -62,12 +126,27 @@ export const DASHBOARD = [
 
 /**
  * Screens to shoot. `ready` is a CSS selector that exists once the screen has rendered; `watermark` runs the
- * position checks of checks.mjs ('lecture' | 'exam'). Screen PRs add their screens here.
+ * position checks of checks.mjs ('lecture' | 'exam'). `before` (optional) brings the screen to the state to shoot:
+ * `script` (a function source, run in the page as a user gesture) and the selector that is `ready` after it.
+ * Lecture screens also run the checks in native fullscreen, the older Safari path and pseudo-fullscreen. Screen
+ * PRs add their screens here.
  */
 export const SCREENS = {
   student: {
     home: { path: '/dashboard', ready: '[data-ui="v2"] main' },
     courses: { path: '/courses', ready: '[data-ui="v2"] main' },
+    lecture: { path: '/courses/1/lectures/7', ready: '[data-ui="v2"] main video', watermark: 'lecture' },
+    'exam-start': { path: '/courses/1/assessments/9', ready: '[data-ui="v2"] main h1', watermark: 'exam' },
+    exam: {
+      path: '/courses/1/assessments/9',
+      ready: '[data-ui="v2"] main h1',
+      watermark: 'exam',
+      // in-exam state: press the start button (the last button of the start card)
+      before: {
+        script: `() => { const b = [...document.querySelectorAll('[data-ui="v2"] main button')].at(-1); b && b.click() }`,
+        ready: '[data-ui="v2"] main [aria-current="step"]',
+      },
+    },
   },
   dashboard: {},
 }
