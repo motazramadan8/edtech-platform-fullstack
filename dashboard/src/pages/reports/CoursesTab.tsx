@@ -1,18 +1,15 @@
-import { useState } from "react";
 import { BarList, Bars, ChartCard, EmptyChart } from "@/components/charts/charts";
 import { fmt } from "@/components/charts/chartTheme";
 import { ErrorBox } from "@/components/lib/ui";
 import { pctBadge } from "@/lib/academic";
-import { useGetCourseLecturesReportQuery, useGetCoursesReportQuery } from "@/services/analyticsApi";
+import { biggestDrop, useCoursesReport, useLectureFunnel } from "./useReports";
 import { t } from "@/i18n";
 
 export function CoursesTab({ days }: { days: number }) {
-  const { data, isLoading, isError } = useGetCoursesReportQuery({ days });
-  const [selected, setSelected] = useState<number | null>(null);
+  const { data, isLoading, isError, current, setSelected } = useCoursesReport(days);
   if (isLoading) return <EmptyChart>{t("analytics.loading")}</EmptyChart>;
   if (isError || !data) return <ErrorBox message={t("analytics.loadError")} />;
   const rows = data.results;
-  const current = selected ?? rows[0]?.course_id ?? null;
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -72,15 +69,10 @@ export function CoursesTab({ days }: { days: number }) {
 }
 
 function LectureFunnel({ course, days }: { course: number; days: number }) {
-  const { data, isLoading } = useGetCourseLecturesReportQuery({ course, days });
+  const { data, isLoading } = useLectureFunnel(course, days);
   if (isLoading || !data) return <ChartCard title={t("analytics.lectureDropOff")}><EmptyChart>{t("analytics.loading")}</EmptyChart></ChartCard>;
   const rows = data.results.map((r) => ({ ...r, label: `#${r.position}`, reach: r.reach_pct ?? 0 }));
-  // biggest single drop between consecutive lectures — where students quit
-  let drop: { from: number; to: number; diff: number } | null = null;
-  for (let i = 1; i < rows.length; i++) {
-    const diff = rows[i - 1].students - rows[i].students;
-    if (diff > 0 && (!drop || diff > drop.diff)) drop = { from: rows[i - 1].position, to: rows[i].position, diff };
-  }
+  const drop = biggestDrop(rows);
   return (
     <ChartCard title={t("analytics.lectureDropOffFor", { title: data.title })}
       hint={t("analytics.lectureDropOffHint", { enrolled: data.enrolled })}>
