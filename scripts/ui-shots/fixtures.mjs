@@ -402,7 +402,7 @@ const attemptSummaries = [
   attemptSummary(70, 'Fixture Quiz 1', 'REVIEWED', 90, { reviewed_at: ago(600), reviewed_by_name: 'Fixture Teacher' }),
   attemptSummary(69, 'Fixture Quiz 2', 'AUTO', 45),
 ]
-const answer = (id, type, text, extra = {}) => ({
+const reviewAnswer = (id, type, text, extra = {}) => ({
   id, text, type, marks: '2', marks_awarded: '2', auto_marks_awarded: '2', teacher_marks: null, selected_ids: [], correct_ids: [],
   text_answer: '', is_correct: true, choices: [], feedback: '', needs_review: false, outcome: 'correct', ...extra,
 })
@@ -414,15 +414,15 @@ const attemptDetail = {
   summary: { marks_awarded: '6', total_marks: '10', pending_count: 1, pct: 60 },
   can_grade: true,
   records: [
-    answer(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { choices: fixtureChoices(10), selected_ids: [11], correct_ids: [11] }),
-    answer(2, 'MULTI_SELECT', 'Fixture question: select every sentence in the past tense.', {
+    reviewAnswer(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { choices: fixtureChoices(10), selected_ids: [11], correct_ids: [11] }),
+    reviewAnswer(2, 'MULTI_SELECT', 'Fixture question: select every sentence in the past tense.', {
       choices: fixtureChoices(20), selected_ids: [20, 22], correct_ids: [20, 21], marks_awarded: '1', auto_marks_awarded: '1', is_correct: false, outcome: 'partial',
     }),
-    answer(3, 'TRUE_FALSE', 'Fixture question: the sentence is correct.', {
+    reviewAnswer(3, 'TRUE_FALSE', 'Fixture question: the sentence is correct.', {
       choices: [{ id: 30, text: 'صح' }, { id: 31, text: 'خطأ' }], selected_ids: [30], correct_ids: [31], marks_awarded: '0', auto_marks_awarded: '0', is_correct: false, outcome: 'wrong',
       teacher_marks: '0', feedback: 'Fixture comment: read the sentence again.',
     }),
-    answer(4, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', {
+    reviewAnswer(4, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', {
       marks: '4', marks_awarded: '0', auto_marks_awarded: null, is_correct: null, needs_review: true, outcome: 'pending',
       text_answer: 'Fixture answer: I visited my family. We had lunch together and played in the garden.',
     }),
