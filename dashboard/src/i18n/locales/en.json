@@ -448,6 +448,13 @@
     "nextPage": "Next page",
     "pageOf": "Page {{page}} of {{pages}}"
   },
+  "staffHomeV2": {
+    "todayNumbers": "Today's numbers",
+    "sales": "Sales this month",
+    "needsAction": "Needs action",
+    "lightMode": "Switch to light mode",
+    "darkMode": "Switch to dark mode"
+  },
   "courseEditor": {
     "add": "Add",
     "addAssessment": "Add Assessment",

@@ -432,6 +432,13 @@
     "nextPage": "الصفحة التالية",
     "pageOf": "صفحة {{page}} من {{pages}}"
   },
+  "staffHomeV2": {
+    "todayNumbers": "أرقام اليوم",
+    "sales": "المبيعات هذا الشهر",
+    "needsAction": "يحتاج إجراء منك",
+    "lightMode": "الوضع الفاتح",
+    "darkMode": "الوضع الداكن"
+  },
   "courseEditor": {
     "add": "إضافة",
     "addAssessment": "إضافة تقييم",
