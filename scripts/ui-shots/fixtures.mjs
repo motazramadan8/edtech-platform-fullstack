@@ -481,6 +481,17 @@ export const SCREENS = {
       path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
       click: '[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button',
     },
+    // the v2 staff shell (plan PR 15): side nav with the owner's items and badges from the overview counts,
+    // open and collapsed (every shot runs light / dark, ar / en)
+    shell: {
+      path: '/', ready: '[data-testid="staff-side-nav"] [data-badge]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    shellCollapsed: {
+      path: '/', ready: '[data-testid="staff-side-nav"] [data-badge]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-testid="staff-side-nav"] button[aria-expanded="true"]',
+    },
     // the staff home for an owner: every block the overview endpoint sends
     staffHome: {
       path: '/', ready: '[data-screen="staff-home-v2"] [data-block="feed"]',

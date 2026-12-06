@@ -24,8 +24,8 @@ import { usePermissions } from "@/lib/permissions";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
 import { useGetOverviewQuery, type OverviewData } from "@/services/reportsApi";
-import { btnClass, FOCUS } from "@/pages/courses/v2/styles";
-import { Alert, Btn, Card, CardTitle, Chip, Muted } from "@/pages/courses/v2/ui";
+import { btnClass, FOCUS } from "@/components/kit/styles";
+import { Alert, Btn, Card, CardTitle, Chip, Muted } from "@/components/kit/ui";
 import { groupFeed, relTime } from "../feed";
 
 type Tone = "primary" | "accent" | "good" | "warn" | "bad" | "neutral";
