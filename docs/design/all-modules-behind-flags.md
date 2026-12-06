@@ -1,13 +1,17 @@
 # Design: every platform module behind a signed feature
 
-Status: **proposed** (design only; nothing here is built). Branch `docs/all-modules-behind-flags` from `main` =
-`0e43c48`.
+Status: **proposed**, with the owner's answers of 2026-12-06 folded in (§8). Design only; nothing here is built.
+Branch `docs/all-modules-behind-flags` from `main` = `0e43c48`.
 
 **Goal.** The business sells packages: a small teacher gets courses only, a big teacher gets everything. Each
 sellable module becomes a feature in the signed flags file ([FEATURE_ENTITLEMENTS.md](../FEATURE_ENTITLEMENTS.md)),
 the same mechanism that already gates `interactive_questions`, `lecture_chapters` and `lecture_studio`. A server runs
 a module only while its own signed file names it; anything else (no file, a bad file, an expired file) leaves the
 module OFF. Core code never names a client: who has what lives only in each server's signed file.
+
+**Principle (owner, 2026-12-06): platform keys stay small and independent; packages live in the panel.** A key is
+one module with its own data. Bundles ("small teacher", "big teacher") are a control-plane function: the panel
+turns a package into a list of keys and signs that list. The platform never knows package names.
 
 Words used below:
 - **signed feature** (or *key*): an entry of `backend/core/features.py`, ON only through the signed file.
@@ -25,7 +29,8 @@ links.
 **Modules that do not exist** (so nothing to gate): course completion certificates (the only "certificate" is the
 birth-certificate upload at registration, `students/models.py`), notifications (only a placeholder comment in
 `accounts/signals.py`), live sessions, and assignments (assessments are only `EXAM` and `QUIZ`,
-`courses/choices.py`). When one is built, it is born behind its own key (§4.5).
+`courses/choices.py`). When one is built, it is born behind its own key: the walkers of §4.3 refuse a new route, admin model or task
+that has no key and is not listed as core.
 
 | Module | Backend app / models | API endpoints | Celery / admin | Student app | Staff app |
 |---|---|---|---|---|---|
@@ -36,7 +41,7 @@ birth-certificate upload at registration, `students/models.py`), notifications (
 | **Interactive lectures** (already signed) | `interactive`: `LectureChapter`, `LectureCheckpoint`, `CheckpointAttempt` | `/api/courses/…/chapters/`, `…/checkpoints/`, `…/answer/` (`interactive/course_urls.py`); `/api/dashboard/studio/…`, `/api/dashboard/interactive/…`, `/api/interactive/me/results/` (`interactive/urls.py`) | — | lecture page chapters and questions, `/results` (interactive part) | `/studio/lectures/:lectureId` |
 | **Online sales: cart, checkout, orders** | `payments`: `Cart`, `CartItem`, `Order`, `OrderItem` | `/api/payments/` cart, cart/items, cart/clear, checkout, orders, orders/<id>, orders/<id>/proof (`payments/urls.py`); `/api/dashboard/orders` | admin: `payments/admin.py` | `/cart`, `/checkout`, `/orders`; "Buy" buttons on course pages | `/orders` |
 | **Parent portal** | `students`: `ParentStudentLink` | `/api/parent/dashboard/` (`accounts/parent_urls.py`, `accounts/parent_views.py`) | — | `/parent-dashboard`, parent tab on `/login` | — |
-| **Behaviour tracking** | `tracking`: `BehaviorSession`, `BehaviorEvent` | `/api/tracking/` sessions, events, `track/` (`tracking/urls.py`); `/api/dashboard/behavior/{sessions,events}` | admin: `tracking/admin.py` | background tracker | `/behavior` |
+| **Behaviour tracking** | `tracking`: `BehaviorSession`, `BehaviorEvent` | `/api/tracking/` sessions, events, `track/` (`tracking/urls.py`); `/api/dashboard/behavior/{sessions,events}`. **Not** `/api/tracking/protection/` (`ProtectionStatusView`): it belongs to content protection, which is core (§2.2) | admin: `tracking/admin.py` | background tracker | `/behavior` |
 | **Student notes** (staff follow-up) | `students`: `StudentNote`; `settings_app`: `NoteCategory` | `/api/students/me/notes/`; `/api/dashboard/student-notes`, `settings/note-categories` | — | notes on `/dashboard` | notes in the student profile; settings tab |
 | **Reports** | none (reads the others) | `/api/dashboard/reports/` overview, at-risk, courses, courses/<id>/lectures, exams, integrity, idle, exam-time, watch-time (`reports_views.py`, `views.py`) | — | — | `/reports` |
 | **Overview and stats** | none | `/api/dashboard/stats/`, `overview/`; `/api/students/me/overview/` | — | `/dashboard` | `/` |
@@ -61,15 +66,16 @@ walker test in §4.3 would have caught it; PR 7 (§7) fixes it.
 
 | Core part | Why it can never be turned off |
 |---|---|
-| Accounts and sign-in, staff and roles | Nobody could sign in or manage who can; the owner must always be able to reach the dashboard, also to export data or act on a suspension |
+| Accounts and sign-in, staff and roles | Nobody could sign in or manage who can; the owner must always be able to reach the dashboard, also to act on a suspension |
 | Students: registration, approval, student profile | Every package has students. (Which *tracks* are open stays a server flag) |
 | **Courses and content**, including lectures and videos, documents, the library, placements, enrollments and their Celery tasks | It is the smallest package that is sold ("courses only"). Keeping it core also means an **expired or missing file never blanks a paying client's courses**: students keep their lessons whatever happens to the file |
-| Settings lookups, overview and stats (sections inside them hide per module, §3.2) | Registration and every page need them |
+| Settings lookups, overview and stats (sections inside them hide per module, §3.1) | Registration and every page need them |
 | Private media, client-config, `/api/features/`, health, `/admin/` | Plumbing: the frontends read features from `/api/features/`, the deploy reads health |
 
 Enrollment is access control, not sales: staff can always enroll a student by hand (`/api/dashboard/enrollments`)
 even without the online-sales module, and `/api/payments/enrollments/` (a student's own enrollments) stays core
-although it sits under `/api/payments/`.
+although it sits under `/api/payments/`. Likewise its admin, `Enrollment` in `payments/admin.py`, is core: gating is
+decided **per route and per model**, never per app or URL prefix.
 
 ### 2.2 Proposed module keys
 
@@ -83,15 +89,15 @@ All are `released=True` from the PR that adds them (so `--all` includes them, §
 | `parent_portal` | Parent sign-in and the parent dashboard | — | server flag `parent_dashboard` stays as a sub-switch |
 | `student_tracking` | Behaviour sessions and events, the staff Behaviour page | — | server flag `behavior_tracking` stays as a sub-switch |
 | `student_notes` | Staff notes on students, note categories, the student's notes card | — | — |
-| `reports` | The staff Reports page and `/api/dashboard/reports/*` | — (each report leaves out the parts of modules that are OFF, §3.1: exam figures need `exams`, watch, idle, integrity and activity figures need `student_tracking`) | — |
+| `reports` | The staff Reports page and `/api/dashboard/reports/*` | — (no hard requirement: each report leaves out the parts of modules that are OFF, §3.1. Per report: overview, at-risk and courses read `exams` and `student_tracking` data; course-lectures reads `student_tracking`; exams and exam-time are wholly `exams`; integrity, idle and watch-time are wholly `student_tracking`) | — |
 | `interactive_questions`, `lecture_chapters`, `lecture_studio` | unchanged | — | already signed |
 | `payment_gateway` (not built) | unchanged | **`online_sales`** (new dependency) | — |
 | `ai_speaking` (not built) | unchanged | **`exams`** (new dependency) | — |
 
 Names avoid the server-flag names (`core/features.py` refuses a collision), hence `online_sales`, `parent_portal`
 and `student_tracking`. `content_protection` stays a core server flag: it protects every teacher's videos and is
-not sold. Exams and quizzes share one key because they share every model and endpoint; splitting them is an open
-question (§8).
+not sold. Decided (§8): exams and quizzes are **one key**; `reports` is **its own key**; `student_notes` and
+`student_tracking` are **separate keys**. Selling them together is a package in the panel.
 
 Dependencies are checked in three places, so a file can never switch on a module without its base:
 1. `core/features.py` refuses a catalog whose `requires` names an unknown key or forms a cycle (import-time check,
@@ -113,12 +119,12 @@ something further OFF; it can never grant a module the file does not name. Examp
 
 | Where | Behaviour |
 |---|---|
-| Backend endpoints of the module | **404**, raised before authentication and before any other permission (the existing `requires_feature` convention): anonymous, student and superuser alike. Not 403: a module that is not sold does not advertise that it exists |
+| Backend endpoints of the module | **404** for anonymous, student and superuser alike, raised by `gated()` (§4.1) **before the view runs**, so before DRF authentication: a bad or expired token also gets 404, not 401. (Today's `requires_feature` and `requires_flag` are DRF permissions, which run *after* authentication: a bad token gets 401 there. `gated()` closes that difference.) Not 403: a module that is not sold does not advertise that it exists |
 | **Any endpoint that reads another module's data**, core or module | that module's fields and items are **left out** of the response, never a 404 of the whole endpoint (the endpoint's own key still decides whether it answers at all). Every such endpoint today, from the code: the student course tree (`/api/courses/<id>/` and modules: assessments need `exams`); the staff student profile (`student-profiles/<id>/`: exams, notes, tracking sections); stats and overview (`/api/dashboard/stats/`, `overview/`, `/api/students/me/overview/`); **the parent dashboard** (`/api/parent/dashboard/`, `accounts/parent_views.py`: exam results and attempts from `AssessmentAttempt` need `exams`, `teacher_notes` from `StudentNote` need `student_notes`, behaviour analytics from `BehaviorSession`/`BehaviorEvent` need `student_tracking`); and **every report** (`dashboard_api/reports_views.py`, `views.py`: overview, at-risk, courses and course-lectures read `AssessmentAttempt` and `BehaviorEvent`/`BehaviorSession`; exams and exam-time are wholly `exams` and answer 404 without it; integrity, idle and watch-time are wholly `student_tracking` and answer 404 without it). `/api/students/me/results/` and `me/notes/` are the modules' own endpoints and answer 404 |
-| Django admin | the module's models are hidden (`has_module_permission` false) and their admin URLs answer 404 |
+| Django admin | classified **per model**, not per app: the module's models are hidden (`has_module_permission` false) and their admin URLs answer 404. Mixed admin pages follow the cross-module rule: the course and module placement inlines (`RootPlacementInline`, `ChildPlacementInline` in `courses/admin.py`) and the core `placements` API offer no assessments while `exams` is OFF. An assessment placed earlier stays placed (data kept), and students cannot see or open it |
 | Celery tasks of the module | the task checks the key when it **runs**, not only when queued; OFF: it logs one line and returns without changing any row (no "failed" status). Today no task belongs to a gated module (both tasks are core); the rule applies to future ones |
-| Student and staff apps | routes redirect (staff: to `/`; student: to the page-not-found screen) and menu entries, buttons and tiles are hidden. The apps fail closed: nothing gated shows while `/api/features/` is loading or failed |
-| Data | **kept, never deleted, never changed.** No migration, signal, task or command removes or edits a module's rows because its key is OFF. A key turning OFF only hides; staff permissions, enrollments and orders are untouched |
+| Student and staff apps | routes redirect (staff: to `/`; student: to the page-not-found screen) and menu entries, buttons and tiles are hidden. The apps fail closed, but a network error is not an answer: `/api/features/` is retried (3 tries, backing off), a later failed refetch keeps the last good list for the session, and a gated route reached while the list has **never** loaded shows a "could not load, retry" screen instead of redirecting. Nothing gated shows until a list has loaded |
+| Data | **kept, never deleted, never changed because a key is OFF.** No migration, signal, task or command removes or edits a module's rows because its key is OFF. A key turning OFF only hides; staff permissions, enrollments and orders are untouched. This rule is about keys: a staff member deleting a **core** object still cascades exactly as today (e.g. deleting a course or a parent module deletes its `ContentPlacement` rows, assessment placements included), whether or not the module is ON |
 
 Edge cases that keep data safe:
 - **An exam in progress** when `exams` turns OFF: the submit answers 404 and the attempt row stays as it is. When
@@ -144,22 +150,27 @@ Today each view lists `requires_feature(key)` in its permission classes. That wo
 The proposal moves the check to the **URL table**, so a route cannot be mounted ungated by accident:
 
 ```python
-# backend/project/urls.py (sketch)
-path('api/payments/', gated('online_sales', include('payments.urls'))),
-# inside a mixed app, per route or router registration:
+# backend/payments/urls.py (sketch): gated per route, because enrollments/ is core (§2.1)
+path('cart/', gated('online_sales', CartView.as_view()), name='cart'),
+path('enrollments/', EnrollmentListView.as_view(), name='enrollment-list'),   # core: listed in core/modules.py
+# backend/tracking/urls.py: protection/ is core (content_protection), the rest is student_tracking
+# backend/dashboard_api/urls.py, per router registration:
 router.register(r'orders', gated_viewset('online_sales', DashboardOrderViewSet), basename='dash-order')
 ```
 
-- `gated(key, ...)` (in `core/feature_entitlements.py`) wraps every view callback under it: it calls
-  `is_feature_enabled(key)` (effective features, §2.2) and raises `Http404` **before** the view runs, so before DRF
-  authentication and permissions. It works for DRF and plain Django views alike.
+A whole `include()` may be gated only when the ownership table lists **every** route under it as that module's.
+The URL walker (§4.3) checks this, so wrapping `/api/payments/` or `/api/tracking/` as a whole fails CI.
+
+- `gated(key, ...)` (in `core/feature_entitlements.py`) wraps a view callback, or every callback of an
+  `include()`: it calls `is_feature_enabled(key)` (effective features, §2.2) and raises `Http404` **before** the view
+  runs, so before DRF authentication and permissions. It works for DRF and plain Django views alike.
 - `requires_feature` stays for the few checks that are not a whole route (e.g. the studio's per-action keys).
 - Every endpoint that reads another module's data, core or module, uses one helper, `module_fields(key, …)`, in
   serializers, querysets and report builders, so "leave the items out" is written once.
 - One **ownership table**, `core/modules.py`: each module key → its URL names, admin models and models. For
   every endpoint it also lists **which other modules' models it reads** (e.g. the parent dashboard reads `exams`,
-  `student_notes` and `student_tracking`). Core routes are listed explicitly with a one-line reason. It is data, not logic: the gate reads `gated()`, the tests read the
-  table.
+  `student_notes` and `student_tracking`). Core routes and core admin models are listed explicitly with a one-line
+  reason. It is data, not logic: the gate reads `gated()`, the tests read the table.
 
 ### 4.2 Frontends: one helper per app
 
@@ -184,8 +195,12 @@ The frontends only hide. The backend is the authority: a hand-typed URL or API c
    (not a hand-written list: the table's "reads" column, so a new endpoint is covered when it is classified), with
    that module OFF and the endpoint's own key ON, the response holds none of the module's rows (fixtures with
    known exam attempts, notes and tracking events; the test searches the response for their ids and values). A
-   second check keeps the column honest: a static scan of each view module's imports of another module's models
-   (e.g. `from courses.models import AssessmentAttempt` in `accounts/parent_views.py`) must match the table.
+   second check keeps the column honest **at run time**, not by reading imports: while the URL walker calls each
+   endpoint with every key ON, a database execute wrapper records which tables the request read, and each table
+   maps to its module. A table of another module that the "reads" column does not list fails CI. This also catches
+   reads through helpers in other files and imports inside functions (e.g. the parent dashboard reaches exam data
+   through `students.family_views.results_overview`, the overview through `reports_views.at_risk_rows`), which a
+   scan of top-level imports would miss.
 4. **Celery test.** Every task registered in the Celery app is classified; a gated one with its key OFF changes no
    row.
 5. **Frontend route walker** (Vitest, both apps). Walk the router config (`dashboard` uses an object config; the
@@ -203,55 +218,94 @@ name `exams`: Captain would lose exams on deploy. The rollout makes that impossi
 ### 5.1 Order
 
 1. **Keys first, no gating** (release *N*): the catalog gains the module keys (`released=True`, `gated_since`
-   empty). Nothing reads them, so nothing changes for anyone. Release *N* also ships the deploy features gate
-   (§5.2).
-2. **Captain's new file**: the owner signs version 2 with `--all` (now including the module keys) and `--previous`,
+   empty). Nothing reads them, so nothing changes for anyone. Release *N* also ships `manage.py features_gate`
+   (in the image) and the new `deploy.sh` (in the tag).
+2. **Install the new `deploy.sh` on every server.** `deploy.sh` is not in the images: a deploy of release *N* does
+   not update it. On a server with edtech-ops, the owner re-runs `edtech-ops-setup.sh` from tag *N*, which installs
+   it and updates the sudoers sha256 pin (a hand-copied `deploy.sh` would make `sudo -n` refuse every deploy). On
+   Captain, which has no edtech-ops, it is installed by hand from the tag as for v1.1.0 (sha256 compared). Verified
+   by `deploy.sh v<N> --dry-run` printing a `features_gate` line.
+3. **Captain's new file**: the owner signs version 2 with `--all` (now including the module keys) and `--previous`,
    installs it as in the guide's §4.1, and `features_status` shows every key valid. No restart (the key is
    already loaded).
-3. **Gating release** (*N+1*): each module PR sets `gated_since = N+1`. `deploy.sh` refuses it on a server whose
-   file does not name every key newly gated since that server's current version (§5.2).
+4. **Gating release** (*N+1*): each module PR sets `gated_since = N+1`. `deploy.sh` refuses it on a server whose
+   file does not name every key newly gated since that server's current version (§5.2), and the image refuses by
+   itself too (§5.2, second guard).
+
+**No new server between *N* and *N+1*.** A server installed from a release before *N+1* runs every module without a
+key (nothing is gated yet). New clients are installed from *N+1* or later only; *N* and *N+1* are released close
+together.
 
 ### 5.2 The deploy features gate
 
-A new step in `scripts/server/deploy.sh`, `features_gate`, after `migration_gate` and **before** `migrate` and the
-switch, also run by `--dry-run`. It runs a new command **from the target image**, like `release_gate`:
+**First guard: a `deploy.sh` step.** A new step, `features_gate`, after `migration_gate` and **before** `migrate`
+and the switch, also run by `--dry-run`. It runs a new command **from the target image**, like `release_gate`:
 
 ```bash
-compose_v "$TARGET" run --rm --no-deps -T django python manage.py features_gate --current "$CURRENT" --min-days 10
+compose_v "$TARGET" run --rm --no-deps -T django python manage.py features_gate --current "$CURRENT"
 ```
 
 The target image's catalog knows which keys it gates and since when; the container sees the live file at
 `/run/edtech/features/features.json` and `FEATURES_PUBLIC_KEY` from `backend/.env.prod`, exactly as the running app
-will. It reuses the server's own verifier and the `FeatureFileState` version rule. It refuses (exit 3, and
-`deploy.sh` exits **15**: "features gate failed, nothing changed") when the target gates at least one module and:
+will. It uses the server's own verifier, and it compares the file's version with the accepted one in
+`FeatureFileState` **read-only**, as `features_status` does: the gate never writes the database (a dry-run keeps
+nothing, and a refused deploy must leave no trace).
+
+The gate refuses only when **this deploy would take a module away from this server**: when the target **newly**
+gates keys (`gated_since` later than `--current`). Then it refuses (exit 3, and `deploy.sh` exits **15**: "features
+gate failed, nothing changed") if:
 
 | Case | Message |
 |---|---|
-| the file is missing | `no flags file: this release gates <keys>` |
-| the file is invalid (bad signature, another client, expired, a version lower than the one accepted, unreadable) | the same reason `features_status` prints |
-| the file does not name a key the target **newly** gates (`gated_since` later than `--current`) | `the file does not enable <key>, gated from <version>: this server would lose it on deploy` |
-| fewer than 10 days are left | `the file expires in <n> days (minimum 10): sign a new version first` |
+| the file is missing | `no flags file: this release newly gates <keys>` |
+| the file is invalid (bad signature, another client, expired or in its grace period, a version lower than the one accepted, unreadable) | the same reason `features_status` prints |
+| the file does not name a newly gated key | `the file does not enable <key>, gated from <version>: this server would lose it on deploy` |
+| fewer than 10 days are left | `the file expires in <n> days (minimum 10 for a release that newly gates keys): sign a new version first` |
 
-Keys gated in an earlier release are not required: a client who never bought `exams` does not need it. A first
-install (no current version) only needs a valid file; with `--no-features-file`, an explicit owner choice, it
-installs with every module OFF.
+Otherwise it passes and prints the file's state (valid, warning, grace, invalid or missing). A release that gates
+nothing new, such as a hotfix, is never blocked by the file: the modules it gates are already off or on as the file
+says, and the deploy does not change that. Keys gated in an earlier release are never required: a client who never
+bought `exams` does not need it. A **first install** (no current version) has nothing to lose: it passes with or
+without a file, and without one every module is off and core works (decided, §8).
 
-Two safety rules that come with it:
-- **Old images.** `deploy.sh` runs the step only if the target image carries the label `io.edtech.features-gate=1`
-  (set by the backend Dockerfile from release *N*). Older targets (e.g. a manual `deploy.sh v1.1.0` rollback) skip
-  it, so rollback stays possible.
-- **No downgrade below gating.** The first time a gating release is deployed, `deploy.sh` records
-  `.deploy/features_floor`. A later *manual* deploy of a version below the floor is refused (exit 4) unless the owner
-  passes `--below-features-floor`, because an older release would show every module without a signed key. The
-  automatic rollback after a failed switch goes to the previous version, which on any server deployed from a
-  gating release is itself at or above the floor; on Captain, which had every module before, it is harmless either
-  way.
+**Second guard: the image refuses by itself.** The first guard exists only once the new `deploy.sh` is installed
+(§5.1 step 2). So that a forgotten install cannot break a server, the backend image of a gating release also carries
+a Django system check tagged `deploy`, which the existing `check_deploy` step already runs (`check --deploy
+--fail-level ERROR`, exit 12, before the switch). It errors when a key whose `gated_since` is this image's own
+version is not named by a valid file with at least 10 days left. It cannot know the server's current version, so it
+covers the release that introduces the gating (*N+1*), which is the one that matters for a server coming from *N*.
+
+**Old images.** `deploy.sh` runs the `features_gate` step only if the target image carries the label
+`io.edtech.features-gate=1` (set by the backend Dockerfile from release *N*). Older targets (e.g. a `deploy.sh
+v1.1.0` rollback) skip it, so rollback stays possible.
+
+**No downgrade below gating.** The first time a gating release is deployed, `deploy.sh` records
+`.deploy/features_floor`. Every later `deploy.sh` run with a target below the floor is refused (exit 4), because an
+older release would show every module without a signed key. The owner can override it only from the root shell
+with `--below-features-floor`. The automatic rollback inside a run is not a new run: it goes to the recorded
+previous version, which on any server deployed from a gating release is itself at or above the floor; on Captain,
+which had every module before, it is harmless either way.
+
+**Argument contract.** `--below-features-floor` is **root-shell only**. The control plane's dispatcher
+(`scripts/server/edtech-ops-dispatch`) keeps accepting only `deploy vX.Y.Z [--dry-run]` and never passes it, so the
+panel cannot downgrade below the floor. PR 4 changes `deploy.sh`'s `usage()` and documents the flag in
+`docs/DEPLOY_SCRIPT.md` and `docs/EDTECH_OPS.md`.
 
 ### 5.3 Day to day after the rollout
 
-`features_status` (exit 2 under 30 days) stays the warning, and the deploy refuses under 10 days. When a file
-expires anyway, every **module** turns OFF; courses and everything core keep working (§2.1). How strict that should
-be is an open question (§8).
+Decided (§8):
+- **Files last 30 days** once the control plane signs them (Captain's interim file lasts 365 days).
+- **Alerts at 10 days (warning) and 3 days (critical)**, as already decided; there is no 30-day alert. PR 1 changes
+  `features_status`' warning threshold from 30 to these two (exit 2 for both, the line says which).
+- **Grace of 7 days after expiry.** A file that was valid, accepted and is only past `expires_at` keeps its whole
+  verdict for 7 more days: every key it names stays ON. During the grace the backend logs a CRITICAL line (once an
+  hour), `features_status` exits with a new code, **4**, and prints `GRACE: expired <date>, every feature OFF on <date>`
+  (1 keeps its meaning, "rejected, every feature OFF"), and staff see a banner
+  in the dashboard (from a small staff-only, core endpoint `/api/dashboard/features-state/` returning the state and
+  the days left, never the file or a key). After the 7 days every **module** is OFF; courses and everything core
+  keep working (§2.1). The grace never applies to a file that is invalid for any other reason (signature, client,
+  version, format).
+- **Non-payment is not expiry.** It is handled by `suspended_mode` (§6), not by letting a file run out.
 
 ### 5.4 Proof that Captain stays identical with the `--all` file
 
@@ -270,7 +324,8 @@ be is an open question (§8).
 
 `suspended_mode` (a control switch, never in `--all`) wins over every module key for **students and parents**:
 while it is ON they see the suspension notice, whatever the file enables. Staff keep core access (sign-in, students,
-staff, settings, exports) so the business can act. Module keys still decide which staff pages exist. Data is kept
+staff, settings) so the business can act; there is no export feature today. Non-payment is handled here, not by
+expiry (§5.3). Module keys still decide which staff pages exist. Data is kept
 either way. Precedence, highest first: `suspended_mode` → module key and its requirements → server flag. Designing
 the suspension itself (L10) is out of scope; this only fixes the order.
 
@@ -278,30 +333,35 @@ the suspension itself (L10) is out of scope; this only fixes the order.
 
 | # | PR | Behaviour change |
 |---|---|---|
-| 1 | Catalog: module keys (`released=True`), `requires`, `gated_since`, dependency checks; signer refuses an incomplete `--enable`; `features_status` shows unmet requirements; `features.gen.ts` regenerated | none |
-| 2 | Effective features (requirements applied) in `enabled_features()` and `/api/features/` | none (no requirement exists among released keys yet) |
-| 3 | Gate plumbing: `gated()`, `gated_viewset()`, `module_fields()`, admin mixin, Celery task decorator, `core/modules.py`; frontend `modules.ts` and menu `feature` field; walkers in **report mode** (unclassified routes listed, not failing) | none |
-| 4 | `manage.py features_gate`, image label, `deploy.sh` step and exit 15, `--no-features-file`, features floor; server-script tests | none on Captain (the gate passes) |
-| — | **Release N**; deploy to Captain; owner signs and installs file version 2 with `--all` | — |
+| 1 | Catalog: module keys (`released=True`), `requires`, `gated_since`, dependency checks; signer refuses an incomplete `--enable`; `features_status` shows unmet requirements and warns at 10 and 3 days instead of 30; `features.gen.ts` regenerated | none |
+| 2 | Effective features (requirements applied) in `enabled_features()` and `/api/features/`; the 7-day grace, its CRITICAL log, `features_status` `GRACE` (exit 4), and the staff `features-state` endpoint and banner | none for a valid file |
+| 3 | Gate plumbing: `gated()`, `gated_viewset()`, `module_fields()`, per-model admin mixin, Celery task decorator, `core/modules.py` with its "reads" column; frontend `modules.ts`, menu `feature` field, `/api/features/` retry; walkers and the run-time reads check in **report mode** (findings listed, not failing) | none |
+| 4 | `manage.py features_gate` (read-only), the deploy-tagged system check, image label, `deploy.sh` step and exit 15, features floor and root-only `--below-features-floor`, `usage()`, DEPLOY_SCRIPT.md and EDTECH_OPS.md; server-script tests | none on Captain (nothing newly gated yet) |
+| — | **Release N**; deploy to Captain; install the new `deploy.sh` (§5.1 step 2, checked by the dry-run's `features_gate` line); owner signs and installs file version 2 with `--all` | — |
 | 5 | Gate `exams` (backend routes, admin, course tree and profile fields, both apps) | yes: OFF without the key |
 | 6 | Gate `online_sales` (with `cart` as sub-switch) | yes |
 | 7 | Gate `student_tracking` (with `behavior_tracking`; fixes the §1 gap) | yes |
 | 8 | Gate `parent_portal` (with `parent_dashboard`) | yes |
 | 9 | Gate `student_notes` | yes |
-| 10 | Gate `reports` (each report also checks its source module) | yes |
-| 11 | Walkers in **strict mode**: an unclassified route, admin model or task fails CI; parity tests required | none |
+| 10 | Gate `reports` (each report leaves out the modules that are OFF, §3.1) | yes |
+| 11 | Walkers and the run-time reads check in **strict mode**: an unclassified route, admin model or task, or an unlisted cross-module read, fails CI; parity tests required | none |
 | — | **Release N+1** (gating); `deploy.sh --dry-run` shows `features_gate ok` on Captain, then deploy | — |
 
-PRs 5 to 10 each set `gated_since` for their own key only and can be reviewed one at a time.
+PRs 5 to 10 each set `gated_since` for their own key only and can be reviewed one at a time. PR 7 also wires the
+`behavior_tracking` server flag into `/api/dashboard/behavior/*` (the §1 gap).
 
-## 8. Open questions for Moataz
+## 8. Decisions (owner, 2026-12-06)
 
-1. Should **courses** stay always-on (the smallest package), as proposed, or also be a key?
-2. **Exams and quizzes**: one product (`exams`), or sold separately?
-3. Should **reports** be its own package, or come with each module (exam reports with exams, and so on)?
-4. **When a file expires**: turn every module OFF straight away (proposed), or keep them ON for a grace period (for
-   example 14 days) while the dashboard shows a warning?
-5. Is **10 days** the right minimum for a deploy, and do you want an alert (for example from the nightly backup
-   job) when fewer than 30 days are left?
-6. For a **brand-new server**, may the first install run without a file (every module OFF until you send one)?
-7. **Student notes** and **behaviour tracking**: separate products, or one "student follow-up" package?
+| # | Question | Decision |
+|---|---|---|
+| 1 | Courses: core or a key? | **Core**, always on (§2.1) |
+| 2 | Exams and quizzes | **One key**, `exams` |
+| 3 | Reports | **Its own key**, `reports`; each report already leaves out the data of modules that are off (§3.1) |
+| 4 | When a file expires | **7-day grace** with a critical alert and a staff banner, then modules off (§5.3). Non-payment is handled by `suspended_mode`, not by expiry |
+| 5 | Alerts and the deploy minimum | Alerts at **10 and 3 days**, as already decided; files last 30 days, so no 30-day alert. The **10-day deploy minimum applies only to releases that newly gate keys** (§5.2) |
+| 6 | A new server without a file | **Yes**: core works and every module key is off (§5.2) |
+| 7 | Notes and tracking | **Separate keys.** Packages that bundle keys are a control-plane function |
+
+Principle: **platform keys stay small and independent; packages live in the panel** (top of this document).
+
+No open questions remain for this design.
