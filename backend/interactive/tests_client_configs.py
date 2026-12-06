@@ -89,7 +89,7 @@ class ClientConfigsKeepNewFeaturesOffTests(BaseAPITest):
             ('post', f'{L}/upload/'), ('post', f'{L}/upload/file/'), ('get', f'{L}/status/'),
             ('post', f'{L}/duration/'), ('get', f'{L}/chapters/'), ('put', f'{L}/chapters/'),
             ('get', f'{L}/checkpoints/'), ('post', f'{L}/checkpoints/'), ('patch', f'{L}/checkpoints/{self.cp.pk}/'),
-            ('delete', f'{L}/checkpoints/{self.cp.pk}/'),
+            ('delete', f'{L}/checkpoints/{self.cp.pk}/'), ('post', f'{L}/publish/'),
             ('get', f'/api/dashboard/interactive/lectures/{self.lecture.pk}/results/'),
             ('get', f'/api/dashboard/interactive/students/{self.student.pk}/results/'),
         ]
