@@ -93,26 +93,36 @@ export function html5Engine(
   }
 
   // swap bookkeeping (only ever active after swapSource)
-  const finishSwap = () => {
+  // `late`: the safety timer gave the events back before the new source reached the position (slow network); the
+  // position is still restored when it arrives, and reported only then.
+  let late: number | null = null
+  const finishSwap = (settled = true) => {
     if (!swap) return
     const s = swap
     clearTimeout(s.timer)
     swap = null
-    if (hls) hls.config.startPosition = -1 // back to the default, for any later reload / media recovery
+    late = settled ? null : s.at
+    if (hls && settled) hls.config.startPosition = -1 // back to the default, for any later reload / media recovery
     video.playbackRate = s.rate
     if (s.play && video.paused) void video.play().catch(() => emit({ playing: false }))
     emit({
-      current: video.currentTime, duration: video.duration || 0, rate: video.playbackRate, playing: !video.paused,
-      error: null, ...(video.readyState >= 1 ? { ready: true } : {}),
+      ...(settled ? { current: video.currentTime } : {}), duration: video.duration || 0, rate: video.playbackRate,
+      playing: !video.paused, error: null, ...(video.readyState >= 1 ? { ready: true } : {}),
     })
   }
+  const target = () => (swap ? swap.at : late)
   video.addEventListener('loadedmetadata', () => {
     // native HLS / MP4: come back to the position (hls.js seeks there itself, from config.startPosition)
-    if (swap && !hls && Math.abs(video.currentTime - swap.at) > 0.5) video.currentTime = swap.at
+    const at = target()
+    if (at !== null && !hls && Math.abs(video.currentTime - at) > 0.5) video.currentTime = at
     settle()
   })
   // back at the position: with a frame to play when it was playing, with the metadata when it was paused
   function settle() {
+    if (late !== null && Math.abs(video.currentTime - late) < 2) {
+      late = null
+      if (hls) hls.config.startPosition = -1
+    }
     if (swap && Math.abs(video.currentTime - swap.at) < 2 && video.readyState >= (swap.play ? 2 : 1)) finishSwap()
   }
   video.addEventListener('seeked', settle)
@@ -178,13 +188,13 @@ export function html5Engine(
     setLevel: (i) => { if (hls) { hls.currentLevel = i; emit({ level: i }) } },
     destroy: () => { if (swap) clearTimeout(swap.timer); swap = null; hls?.destroy(); video.removeAttribute('src'); video.load() },
     swapSource: (next) => {
-      const at = swap ? swap.at : video.currentTime
+      const at = swap ? swap.at : late ?? video.currentTime
       const play = swap ? swap.play : !video.paused && !video.ended
       const rate = swap ? swap.rate : video.playbackRate
       const level = swap ? swap.level : (hls && !hls.autoLevelEnabled ? hls.currentLevel : -1)
       if (swap) clearTimeout(swap.timer)
       // never stay silent: give the player its events back even if the new source never settles
-      swap = { at, play, rate, level, timer: setTimeout(finishSwap, 15000) }
+      swap = { at, play, rate, level, timer: setTimeout(() => finishSwap(false), 15000) }
       if (next.hls && hls) {
         hls.config.startPosition = at
         hls.loadSource(next.hls)

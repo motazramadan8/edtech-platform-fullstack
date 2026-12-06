@@ -77,11 +77,20 @@ export function StudioPlayer({ preview, onTime, onControl, overlay, guard, renew
           const at = swapping ? swapping.at : v.currentTime;
           const play = swapping ? swapping.play : !v.paused;
           if (swapping) clearTimeout(swapping.timer);
-          swapping = { at, play, timer: setTimeout(() => finishSwap(), 15000) };
+          swapping = { at, play, timer: setTimeout(safety, 15000) };
           if (hlsInstance) { hlsInstance.config.startPosition = at; hlsInstance.loadSource(next); } else v.src = next;
           return true;
         },
       }) : null;
+      // never stay silent for long, but keep the position until the new source has its metadata (slow network)
+      const safety = () => {
+        if (!swapping) return;
+        if (v.readyState < 1) swapping.timer = setTimeout(safety, 15000);
+        else if (Math.abs(v.currentTime - swapping.at) > 1 && !hlsInstance) {
+          v.currentTime = swapping.at;
+          swapping.timer = setTimeout(finishSwap, 15000);
+        } else finishSwap();
+      };
       const finishSwap = () => {
         if (!swapping) return;
         const { play, timer } = swapping;

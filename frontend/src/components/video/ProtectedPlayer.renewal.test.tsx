@@ -163,3 +163,23 @@ describe('ProtectedPlayer with PlaybackRenewal', () => {
     expect(screen.getByText('player.error')).toBeTruthy()
   })
 })
+
+describe('html5Engine.swapSource on a slow network', () => {
+  it('the safety timer gives the events back, and the position is still restored when the metadata arrives', () => {
+    vi.useFakeTimers()
+    const video = document.createElement('video')
+    setMedia(video, { currentTime: 0, paused: true, readyState: 0, duration: 7200, ended: false })
+    const emit = vi.fn()
+    const engine = html5Engine(video, { url: signed(0).url }, emit, { onExpired: async () => false, onRecovered: () => {} })
+    setMedia(video, { currentTime: 3700, paused: true, readyState: 4 })
+    engine.swapSource!(signed(1))
+    setMedia(video, { currentTime: 0, readyState: 0 })
+    emit.mockClear()
+    vi.advanceTimersByTime(15000)
+    expect(emit).toHaveBeenCalledWith(expect.objectContaining({ playing: false, rate: 1 }))
+    for (const [patch] of emit.mock.calls) expect(patch).not.toHaveProperty('current') // no jump to 0 reported
+    setMedia(video, { readyState: 1 })
+    video.dispatchEvent(new Event('loadedmetadata'))
+    expect(video.currentTime).toBe(3700)
+  })
+})
