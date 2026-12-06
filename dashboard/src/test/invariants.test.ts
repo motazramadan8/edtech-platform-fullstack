@@ -151,6 +151,35 @@ describe("feature, flag and area checks, per file", () => {
     expect(v2).toMatch(/import \{ EditDialog \} from "\.\.\/LibraryPage"/);
   });
 
+  // Wave 4: each redesigned exams / question-bank screen against the screen it replaces. `v1` is the current
+  // screen's file; `v2` the redesigned screen's own files (shared pieces it reuses are listed in both).
+  const SAME_AS: { name: string; v1: string[]; v2: string[] }[] = [
+    { name: "question bank", v1: ["pages/questions/QuestionBankPage.tsx"],
+      v2: ["pages/questions/v2/QuestionBankV2.tsx", "pages/questions/v2/QuestionForm.tsx"] },
+    { name: "assessment editor", v1: ["pages/assessments/AssessmentEditorPage.tsx"], v2: ["pages/assessments/v2/AssessmentEditorV2.tsx"] },
+  ];
+  it.each(SAME_AS)("the redesigned $name reads the same checks, permissions, areas and API hooks as the current one", ({ v1, v2 }) => {
+    const sets = (files: string[]) => {
+      const code = files.map((f) => stripComments(read(f))).join("\n");
+      const all = (re: RegExp) => [...new Set([...code.matchAll(re)].map((m) => m[1] ?? m[0]))].sort();
+      return {
+        checks: [...new Set([...code.matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)))].sort(),
+        perms: all(/\bcan(?:Any)?\(\s*["']([a-z_]+\.[a-z_]+)["']/g),
+        areas: all(/\bcanArea\(\s*["']([A-Za-z]+)["']\s*\)/g),
+        hooks: all(/\buse[A-Z]\w*(?:Query|Mutation)\b/g),
+      };
+    };
+    const old = sets(v1);
+    expect(sets(v2)).toEqual(old);
+    expect(old.hooks.length).toBeGreaterThan(0);
+  });
+
+  it("the redesigned question bank does not depend on the exam screens (shared core, all-modules-behind-flags §8.1)", () => {
+    const files = Object.keys(SOURCES).filter((f) => f.startsWith("pages/questions/"));
+    expect(files.length).toBeGreaterThan(2);
+    for (const f of files) expect(stripComments(read(f))).not.toMatch(/from ["'](?:@\/pages\/(?:exams|assessments)|\.\.\/(?:\.\.\/)?(?:exams|assessments))/);
+  });
+
   it("staff_ui_v2 is read in exactly one place (the switch above the shell)", () => {
     const readers = Object.entries(SOURCES)
       .filter(([, code]) => /['"]staff_ui_v2['"]/.test(stripComments(code)))

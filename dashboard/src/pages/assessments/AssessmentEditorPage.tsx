@@ -10,8 +10,21 @@ import {
 } from "@/services/libraryApi";
 import { QuestionEditor } from "@/pages/questions/QuestionBankPage";
 import { t } from "@/i18n";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { AssessmentEditorV2 } from "./v2/AssessmentEditorV2";
 
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned editor for 'v2', the current one
+ * otherwise. Until the server config answers, a loading line: never the current screen first and then the new one.
+ */
 export function AssessmentEditorPage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("assessmentEditor.loading")}</Empty></div>;
+  if (version === "v2") return <AssessmentEditorV2 />;
+  return <AssessmentEditorV1 />;
+}
+
+function AssessmentEditorV1() {
   const id = Number(useParams().assessmentId);
   const { data, isLoading, isError } = useGetAssessmentQuery(id);
   const [picking, setPicking] = useState(false);

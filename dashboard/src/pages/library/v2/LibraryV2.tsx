@@ -10,13 +10,12 @@
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Clapperboard, Copy, Library, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { Clapperboard, Copy, Library, Pencil, Plus, Trash2 } from "lucide-react";
 import { FeatureGate } from "@/components/FeatureGate";
 import { StaffSurface } from "@/components/StaffSurface";
 import { btnClass } from "@/components/kit/styles";
-import { Alert, Btn, Chip, Input, StaffTopBar, Table, Tabs, type Column } from "@/components/kit/ui";
+import { Alert, Btn, Chip, SearchInput, StaffTopBar, Table, TablePager, Tabs, type Column } from "@/components/kit/ui";
 import { t } from "@/i18n";
-import { PAGE_SIZE } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { useListLibraryQuery } from "@/services/libraryApi";
 import type { Kind, LibraryAssessment, LibraryItem, LibraryLecture } from "@/types/library";
@@ -101,9 +100,6 @@ export function LibraryV2() {
     },
   ];
 
-  const total = data?.count ?? 0;
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
   return (
     <StaffSurface className="flex flex-col" >
       <div data-screen="library-v2" className="contents">
@@ -125,12 +121,8 @@ export function LibraryV2() {
                 onChange={(k) => { setKind(k); setPage(1); }} />
             )}
             <Link to="/question-bank" className={btnClass("quiet", "sm")}><Library size={14} /> {t("library.questionBank")}</Link>
-            <label className="relative ms-auto w-full sm:w-72">
-              <span className="sr-only">{t("library.search")}</span>
-              <Search aria-hidden="true" size={15} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ui-ink-muted" />
-              <Input type="search" className="ps-9" placeholder={t("library.search")} value={search}
-                onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-            </label>
+            <SearchInput label={t("library.search")} className="ms-auto w-full sm:w-72" value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
           </div>
 
           <Alert message={error} />
@@ -140,27 +132,12 @@ export function LibraryV2() {
             <div aria-busy="true" className="rounded-2xl border border-ui-line bg-ui-card px-4 py-10 text-center text-[13px] text-ui-ink-muted">
               {t("library.loading")}
             </div>
-          ) : !isError && (
+          ) : (!isError || data) && (
             <Table stickyHeader caption={t("library.contentLibrary")} columns={columns} rows={data?.results ?? []}
               rowKey={(item) => item.id} empty={t("library.nothingHereYet")} />
           )}
 
-          {data && pages > 1 && (
-            <nav aria-label={t("pagination.pagination")} className="flex flex-wrap items-center justify-between gap-3 text-[13px] text-ui-ink-muted">
-              <span>
-                {t("pagination.showing")} {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} {t("pagination.of")} {total} {t("library.items")}
-              </span>
-              <span className="flex items-center gap-2">
-                <Btn size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label={t("pagination.previousPage")}>
-                  <ChevronRight size={14} className="ltr:rotate-180" />
-                </Btn>
-                <span className="tabular-nums text-ui-ink">{page} / {pages}</span>
-                <Btn size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)} aria-label={t("pagination.nextPage")}>
-                  <ChevronLeft size={14} className="ltr:rotate-180" />
-                </Btn>
-              </span>
-            </nav>
-          )}
+          {data && <TablePager page={page} total={data.count} onChange={setPage} />}
         </div>
       </div>
       {editing && <EditDialog kind={kind} item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
