@@ -57,7 +57,7 @@ parents, or forcing a password change on first login.
 | Behavior tracking SDK collects copied text, devtools usage (minors) | product/legal decision; SDK still **not initialized** in the frontend | privacy review (Egypt PDPL 151/2020) before enabling; `FEATURE_BEHAVIOR_TRACKING` flag exists |
 | `createtestdata` creates test students with phone passwords | dev-only command | **Guarded (SEC-2):** `createtestdata` and `seed_behavior` (like `seed_demo`) refuse to run with DEBUG=False unless `--allow-production` is passed (`core/dev_seed.py`, test `core.tests_dev_seed`); never pass it in production |
 | Server-side assessment time limit not enforced | needs an attempt-start record | add `AttemptStart` + deadline check |
-| Dependency CVEs | `pip-audit`/`npm audit` added to CI as warnings | make blocking after first triage |
+| Dependency CVEs | shipped code is now audited **blocking** in CI (SEC-4): `pip-audit -r requirements-prod.txt` (includes `requirements.txt`) and `npm audit --omit=dev --audit-level=high` for both web apps; the full npm audit including dev tooling stays a non-blocking report | triage any non-blocking dev-tooling advisory with `npm audit fix` (no `--force`) |
 
 ## 4. Secrets committed to Git — rotation & cleanup checklist (MANUAL)
 
