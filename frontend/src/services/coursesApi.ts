@@ -62,6 +62,16 @@ export const coursesApi = baseApi.injectEndpoints({
       query: ({ courseId, moduleId, assessmentId }) =>
         `/api/courses/${courseId}/modules/${moduleId}/assessments/${assessmentId}/`,
     }),
+    // Server record of when the student starts (the server enforces the time limit from it). Idempotent.
+    startAssessment: builder.mutation<
+      { started_at: string; deadline: string | null; time_limit: number | null },
+      { courseId: number; assessmentId: number }
+    >({
+      query: ({ courseId, assessmentId }) => ({
+        url: `/api/courses/${courseId}/assessments/${assessmentId}/start/`,
+        method: 'POST',
+      }),
+    }),
     submitAssessment: builder.mutation<
       AssessmentAttemptResult,
       {
@@ -90,5 +100,6 @@ export const {
   useGetLectureQuery,
   useGetAssessmentDirectQuery,
   useGetAssessmentQuery,
+  useStartAssessmentMutation,
   useSubmitAssessmentMutation,
 } = coursesApi;
