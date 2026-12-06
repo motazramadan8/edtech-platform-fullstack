@@ -171,6 +171,7 @@ class CheckerTests(unittest.TestCase):
         for call in calls:
             self.assertRegex(call, r'^(ps -aq|inspect|stats --no-stream|image inspect|system df)( |$)')
         self.assertIn('--filter label=com.docker.compose.project=lms', calls[0])
+        self.assertIn('--filter label=com.docker.compose.oneoff=False', calls[0])  # not `compose run` one-offs
 
     def test_written_atomically_and_readable_by_the_agent(self):
         self.out.parent.mkdir(parents=True)

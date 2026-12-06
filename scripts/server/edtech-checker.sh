@@ -107,7 +107,7 @@ docker_json=null
 if ! has docker || [ -z "$PROJECT" ]; then
   unavailable containers; unavailable docker_disk
 else
-  if ids=$(bounded docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$PROJECT"); then
+  if ids=$(bounded docker ps -aq --no-trunc --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.oneoff=False"); then
     containers_json='[]'
     if [ -n "$ids" ]; then
       # shellcheck disable=SC2086  # one argument per container id, on purpose
@@ -121,7 +121,7 @@ else
         digests=$(bounded docker image inspect --format '{{.Id}}|{{range .RepoDigests}}{{.}} {{end}}' $image_ids) || digests=""
       fi
       [ -n "$inspect" ] || unavailable containers
-      mkdir -p "$STATE" && chmod 700 "$STATE"
+      [ -d "$STATE" ] || { mkdir -p "$STATE" && chmod 700 "$STATE"; }   # never re-mode an existing directory
       history="$STATE/restarts.tsv"
       touch "$history"
       items=()
@@ -152,7 +152,8 @@ else
         if [ "$restarts" != null ]; then
           r24=$(awk -v s="$service" -v now="$NOW" -v cur="$restarts" '
             $2 == s && $1 >= now - 86400 { if (seen && $3 > prev) sum += $3 - prev; else if (seen && $3 < prev) sum += $3; prev = $3; seen = 1 }
-            END { if (!seen) { print 0; exit } if (cur > prev) sum += cur - prev; else if (cur < prev) sum += cur; print sum + 0 }' "$history")
+            END { if (!seen) { print 0; exit } if (cur > prev) sum += cur - prev; else if (cur < prev) sum += cur; print sum + 0 }' "$history" 2> /dev/null)
+          r24=${r24:-null}
           samples+="$NOW $service $restarts"$'\n'
         fi
         items+=("{\"name\":\"$service\",\"image\":$(str_or_null "$image" "$IMAGE_RE"),\"image_id\":$(str_or_null "$image_id" "$DIGEST_RE"),\"digest\":$digest,\"state\":$(str_or_null "$state" "$STATE_RE"),\"health\":$(str_or_null "$health" "$HEALTH_RE"),\"started_at\":$(stamp_or_null "$started"),\"restarts\":$restarts,\"restarts_24h\":$r24,\"cpu_pct\":$cpu,\"mem_used\":$mem_used,\"mem_limit\":$mem_limit}")
@@ -279,7 +280,9 @@ fi
 snapshot="{\"schema\":\"edtech-checker/1\",\"taken_at\":\"$TAKEN_AT\",\"containers\":$containers_json,\"docker\":$docker_json,\"security\":$security_json,\"backups\":$backups_json,\"unavailable\":$unavailable_json}"
 
 out_dir=$(dirname -- "$OUT")
-if ! { mkdir -p -- "$out_dir" && chmod 755 "$out_dir"; }; then echo "edtech-checker: cannot create $out_dir" >&2; exit 1; fi
+if [ ! -d "$out_dir" ] && ! { mkdir -p -- "$out_dir" && chmod 755 "$out_dir"; }; then
+  echo "edtech-checker: cannot create $out_dir" >&2; exit 1
+fi
 tmp=$(mktemp "$out_dir/.snapshot.XXXXXX") || { echo "edtech-checker: cannot write in $out_dir" >&2; exit 1; }
 trap 'rm -f -- "$tmp"' EXIT
 if printf '%s\n' "$snapshot" > "$tmp" && chmod 644 "$tmp" && mv -f -- "$tmp" "$OUT"; then
