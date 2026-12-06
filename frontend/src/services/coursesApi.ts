@@ -5,6 +5,7 @@ import type {
   CourseModule,
   CourseTree,
   Lecture,
+  LectureVideo,
   Document,
   Assessment,
   AssessmentAttemptResult,
@@ -48,6 +49,12 @@ export const coursesApi = baseApi.injectEndpoints({
           `/api/courses/${courseId}/lectures/${lectureId}/`,
       },
     ),
+    // Fresh signed video URLs for an open lecture (the player renews them before they expire; nothing cached).
+    getLecturePlayback: builder.query<{ video: LectureVideo }, { courseId: number; lectureId: number }>({
+      query: ({ courseId, lectureId }) =>
+        `/api/courses/${courseId}/lectures/${lectureId}/playback/`,
+      keepUnusedDataFor: 0,
+    }),
     getAssessmentDirect: builder.query<
       Assessment,
       { courseId: number; assessmentId: number }
@@ -98,6 +105,7 @@ export const {
   useGetCourseModuleQuery,
   useGetDocumentQuery,
   useGetLectureQuery,
+  useLazyGetLecturePlaybackQuery,
   useGetAssessmentDirectQuery,
   useGetAssessmentQuery,
   useStartAssessmentMutation,

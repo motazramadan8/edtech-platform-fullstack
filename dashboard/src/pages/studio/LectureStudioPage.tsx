@@ -12,7 +12,7 @@ import { useFeature } from "@/lib/features";
 import { clampSeek, completeGate, driftTarget, dueGate, type Gate } from "@/lib/interactive/machine";
 import {
   useCreateStudioLectureMutation, useDeleteStudioCheckpointMutation, useGetStudioChaptersQuery, useGetStudioCheckpointsQuery,
-  useGetStudioLectureQuery, useGetStudioStatusQuery, useRecordDurationMutation, studioErrorMessage,
+  useGetStudioLectureQuery, useLazyRenewStudioPreviewQuery, useGetStudioStatusQuery, useRecordDurationMutation, studioErrorMessage,
   type ProcessingStatus, type StudioCheckpoint,
 } from "@/services/studioApi";
 import { t } from "@/i18n";
@@ -109,6 +109,9 @@ function Studio({ lectureId }: { lectureId: number }) {
   }, [studentView, asking, gates]);
   const onControl = useCallback((c: StudioControl) => { controlRef.current = c; }, []);
   const guard = useCallback((from: number, to: number) => clampSeek(gates, from, to), [gates]);
+  // the preview's signed URL lives an hour: the player renews it in place (SEC-7)
+  const [fetchPreview] = useLazyRenewStudioPreviewQuery();
+  const renewPreview = useCallback(async () => (await fetchPreview(lectureId, false).unwrap()).preview, [fetchPreview, lectureId]);
 
   function toggleStudentView() {
     setStudentView((v) => !v);
@@ -153,7 +156,7 @@ function Studio({ lectureId }: { lectureId: number }) {
             <Panel title={studentView ? t("studio.studentViewTitle") : t("studio.preview")}>
               {studentView && <p role="note" style={{ fontSize: 12, color: "var(--gold-500)", marginBottom: 10 }}>{t("studio.studentViewNote")}</p>}
               {lecture.preview ? (
-                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined}
+                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview}
                   overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => {
                     setPreviewDone((d) => new Set(d).add(asked.id)); setAsking(null); controlRef.current?.play();
                   }} /> : null} />
