@@ -198,8 +198,8 @@ const TAMPER_TEXTS = app === 'student'
   ? ['ar', 'en'].map((l) => JSON.parse(readFileSync(path.join(appDir, 'src/i18n/locales', `${l}.json`), 'utf8')).player.tampered)
   : []
 
-function bootScript({ mode, lang, pair }) {
-  const storage = { ...SESSION[app], theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode, dashboard_lang: lang } : {}) }
+function bootScript({ mode, lang, pair, signedOut = false, storage: extra = {} }) {
+  const storage = { ...(signedOut ? {} : SESSION[app]), ...extra, theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode, dashboard_lang: lang } : {}) }
   const stress = pair === 'stress'
     ? Object.entries({
       ...brandColorVars(STRESS), '--color-atlantic': STRESS.primary, '--color-gold': STRESS.accent,
@@ -218,7 +218,7 @@ async function openScreen(browser, screen, { pair, mode, lang, width, height }) 
   await tab.send('Page.enable')
   await tab.send('Runtime.enable')
   await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 })
-  await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript({ mode, lang, pair }) })
+  await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript({ mode, lang, pair, signedOut: screen.signedOut === true, storage: screen.storage }) })
   await tab.send('Page.navigate', { url: `http://127.0.0.1:${port}${screen.path}` })
   let readySelector = screen.ready
   let ready = await waitFor(tab, readySelector)
