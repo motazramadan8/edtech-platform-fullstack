@@ -50,7 +50,7 @@ Dashboard routes come from `dashboard/src/router/index.tsx`.
 | DevTools deterrent | Stu, Par | — | `DevtoolsGuard.tsx` | FLAG | V | `BRAND.features.blockDevtools`. |
 | Server-side lecture progress / completion | Stu | recorded on lecture open (`LectureProgress`, `courses/models.py:482-499`) | course pages | CORE | V | |
 | Document delivery (PDF viewer, signed URL) | Stu | `/api/courses/<c>/documents/<id>/`, `/api/media/f/<token>/` | `/courses/:c/documents/:id` | CORE | V | Nginx `X-Accel-Redirect` locally; S3 pre-signed when `MEDIA_BACKEND=s3`. |
-| Quizzes / exams: take and submit, server-side grading, answer key hidden | Stu | `/api/courses/<c>/assessments/<id>/`, `…/submit/` | `/courses/:c/assessments/:id` | CORE | V | Submit is not idempotent (perf #5). No server-side time limit (security §3). |
+| Quizzes / exams: take and submit, server-side grading, answer key hidden | Stu | `/api/courses/<c>/assessments/<id>/`, `…/start/`, `…/submit/` | `/courses/:c/assessments/:id` | CORE | V | Submit is not idempotent (perf #5). Time limit enforced on the server from the start record; late submissions accepted and marked late. |
 | Results, teacher feedback, notes visible to family | Stu | `/api/students/me/results/`, `/me/results/<id>/`, `/me/notes/` | `/results` | CORE | V | |
 | Arabic / English UI with RTL/LTR | all | — | `frontend/src/i18n/*` (933 keys per locale) | CORE+CFG | V | Backend messages are Arabic only (I). Default language per client is not configurable in the SPA (I). |
 | Light/dark theme | all | — | `frontend/index.html` inline script | CORE | V | |
@@ -115,7 +115,7 @@ Dashboard routes come from `dashboard/src/router/index.tsx`.
 | Client config endpoint | `/api/client-config/` | CORE | V | unused by SPAs |
 | Notifications (email / SMS / WhatsApp / push) | none | FLAG (future) | V (absent) | No `send_mail` and no SMS SDK anywhere in `backend/`. |
 | Demo data seeding | `manage.py seed_demo` (`core/management/commands/seed_demo.py`), `DemoRecord` model | CORE (tooling) | V | |
-| Other seeds | `seed_choices`, `seed_courses`, `seed_comprehension`, `seed_behavior`, `createtestdata`, `seed_admin`, `setup_roles` | tooling | V | `createtestdata` creates phone-password users: dev only. |
+| Other seeds | `seed_choices`, `seed_courses`, `seed_comprehension`, `seed_behavior`, `createtestdata`, `seed_admin`, `setup_roles` | tooling | V | `createtestdata` creates phone-password users: dev only. `createtestdata`, `seed_behavior` and `seed_demo` refuse to run with DEBUG=False unless `--allow-production` is passed. |
 | Data/ops commands | `transcode_lectures`, `backfill_media_metadata`, `sync_legacy_structure`, `backfill_approval`, `migrate_media_to_s3` | tooling | V | |
 
 ## 8. Flag candidates (summary)

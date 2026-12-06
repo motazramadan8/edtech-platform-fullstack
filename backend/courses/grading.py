@@ -8,10 +8,23 @@ Rules:
                       until a teacher marks it (AnswerReview) — see `effective_records`.
 Marks come from AssessmentQuestion.marks (assessment-specific), never from Question.default_marks.
 Submitted attempts store a full snapshot and are never re-graded when content changes.
+
+Time limit (SEC-3): the exam page records a server start (`start_attempt`) when the student starts. On submit,
+for an assessment with a time limit, the stored duration is measured by the server from that start, and a
+submission after start + time_limit + EXAM_SUBMIT_GRACE_SECONDS is still accepted and graded (no student work is
+lost) but marked late on its start record (`AssessmentStart.submitted_late`). A submit with no start record (a
+client from before this change, mid-deploy) keeps the old behaviour (client-sent duration) and is logged.
 """
+import logging
+from datetime import timedelta
 from decimal import Decimal
 
+from django.conf import settings
+from django.db import transaction
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
+
+logger = logging.getLogger(__name__)
 
 TWO = Decimal('0.01')
 
@@ -19,7 +32,7 @@ TWO = Decimal('0.01')
 def fmt(value):
     return str(Decimal(value or 0).quantize(TWO))
 
-from .models import AnswerReview, AssessmentAttempt
+from .models import AnswerReview, AssessmentAttempt, AssessmentStart
 from .question_types import TYPE_RULES, normalize_question_type
 
 MAX_TEXT_ANSWER = 5000
@@ -119,21 +132,70 @@ def grade(assessment, links, parsed):
     }
 
 
+# ─── Time limit (server start record) ─────────────────────────────────────────
+def grace_seconds():
+    return max(0, int(getattr(settings, 'EXAM_SUBMIT_GRACE_SECONDS', 60)))
+
+
+def deadline(start, assessment):
+    """Last moment a submission counts as on time, or None when the assessment has no time limit."""
+    if not assessment.time_limit:
+        return None
+    return start.started_at + timedelta(seconds=assessment.time_limit * 60 + grace_seconds())
+
+
+def _open_starts(user, assessment, course):
+    return AssessmentStart.objects.filter(user=user, assessment=assessment, course=course,
+                                          attempt__isnull=True).order_by('-started_at', '-id')
+
+
+def start_attempt(*, user, assessment, course):
+    """Record (or return) the student's current start. Idempotent: starting again while the current start is
+    still running returns it unchanged (the clock is not reset). Only a start whose time (plus grace) is over
+    is left as abandoned history and replaced by a new one. Returns (start, created)."""
+    now = timezone.now()
+    current = _open_starts(user, assessment, course).first()
+    if current is not None:
+        end = deadline(current, assessment)
+        if end is None or now <= end:
+            return current, False
+    return AssessmentStart.objects.create(user=user, assessment=assessment, course=course, started_at=now), True
+
+
 def submit_attempt(*, user, assessment, course, data):
     parsed, duration = parse_submission(data)
     links = list(assessment.assessment_questions.select_related('question')
                  .prefetch_related('question__choices').filter(question__is_active=True))
     result = grade(assessment, links, parsed)
-    attempt = AssessmentAttempt.objects.create(
-        user=user, assessment=assessment, course=course,
-        score=result['score'], total_scoreable=result['total_scoreable'], score_pct=result['score_pct'],
-        marks_awarded=result['marks_awarded'], gradable_marks=result['gradable_marks'],
-        total_marks=result['total_marks'], grading_version=2,
-        duration_seconds=duration, answers=result['records'],
-        review_status=(AssessmentAttempt.REVIEW_PENDING
-                       if any(r['is_correct'] is None for r in result['records'])
-                       else AssessmentAttempt.REVIEW_AUTO),
-    )
+    with transaction.atomic():
+        now = timezone.now()
+        # Lock the current start so two simultaneous submits cannot both claim it.
+        start = _open_starts(user, assessment, course).select_for_update().first()
+        late = False
+        if start is not None and assessment.time_limit:
+            duration = max(0, min(int((now - start.started_at).total_seconds()), MAX_DURATION_SECONDS))
+            late = now > deadline(start, assessment)
+        elif start is None and assessment.time_limit:
+            logger.warning('exam submit without a server start record (old client?): user=%s assessment=%s '
+                           'course=%s; client duration kept', user.pk, assessment.pk, getattr(course, 'pk', None))
+        attempt = AssessmentAttempt.objects.create(
+            user=user, assessment=assessment, course=course,
+            score=result['score'], total_scoreable=result['total_scoreable'], score_pct=result['score_pct'],
+            marks_awarded=result['marks_awarded'], gradable_marks=result['gradable_marks'],
+            total_marks=result['total_marks'], grading_version=2,
+            duration_seconds=duration, answers=result['records'],
+            review_status=(AssessmentAttempt.REVIEW_PENDING
+                           if any(r['is_correct'] is None for r in result['records'])
+                           else AssessmentAttempt.REVIEW_AUTO),
+        )
+        if start is not None:
+            start.attempt = attempt
+            start.submitted_late = late
+            start.save(update_fields=['attempt', 'submitted_late'])
+            if late:
+                logger.info('late exam submission accepted and marked late: attempt=%s start=%s',
+                            attempt.pk, start.pk)
+    result['late'] = late
     return attempt, result
 
 

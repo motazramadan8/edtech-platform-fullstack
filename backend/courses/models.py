@@ -372,6 +372,35 @@ class AssessmentAttempt(models.Model):
         return f'{self.user} — {self.assessment} ({self.score_pct:.0f}%)'
 
 
+class AssessmentStart(models.Model):
+    """Server record of when a student started an assessment (SEC-3: the time limit is enforced here).
+
+    Written by the start endpoint (courses.views.StartAssessmentView); the submit links the student's
+    current open start to the attempt it created (courses.grading.submit_attempt). A start with no
+    attempt is "open". Never deleted: abandoned starts stay as history.
+    """
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                             related_name='assessment_starts', verbose_name='المستخدم')
+    assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE,
+                                   related_name='starts', verbose_name='التقييم')
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='+', verbose_name='الكورس')
+    started_at = models.DateTimeField(default=timezone.now, verbose_name='وقت البدء')
+    # CASCADE: deleting an attempt (e.g. to allow a retake) must not turn its start back into an open one.
+    attempt = models.OneToOneField(AssessmentAttempt, on_delete=models.CASCADE, null=True, blank=True,
+                                   related_name='start', verbose_name='المحاولة')
+    submitted_late = models.BooleanField(default=False, verbose_name='سُلّم بعد انتهاء الوقت')
+
+    class Meta:
+        verbose_name = 'بدء اختبار'
+        verbose_name_plural = 'بدء الاختبارات'
+        ordering = ['-started_at']
+        indexes = [models.Index(fields=['user', 'assessment', 'course', '-started_at'],
+                                name='assessmentstart_lookup_idx')]
+
+    def __str__(self):
+        return f'{self.user_id} → {self.course_id}/{self.assessment_id} @ {self.started_at:%Y-%m-%d %H:%M}'
+
+
 class AnswerReview(models.Model):
     """A teacher's mark + comment for one question of a submitted attempt.
 
