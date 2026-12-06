@@ -83,7 +83,7 @@ MODULES: dict[str, Module] = {
     ),
     'lecture_studio': Module(
         routes=('studio-lecture-create', 'studio-lecture', 'studio-lecture-upload', 'studio-lecture-upload-file',
-                'studio-lecture-status', 'studio-lecture-duration'),
+                'studio-lecture-status', 'studio-lecture-duration', 'studio-lecture-publish'),
         per_view=True,
         note='no tables of its own (it edits core lectures)',
     ),
