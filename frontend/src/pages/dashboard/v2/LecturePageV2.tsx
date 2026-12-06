@@ -11,6 +11,7 @@ import { useGetLectureQuery, useGetCourseQuery } from '@/services/coursesApi'
 import { useMeQuery } from '@/services/authApi'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { ProtectedPlayer } from '@/components/video/ProtectedPlayer'
+import { PlaybackRenewal } from '@/components/video/PlaybackRenewal'
 import { watermarkText } from '@/lib/watermark'
 import { useFeature } from '@/lib/features'
 import { InteractiveLecturePlayer } from '@/components/interactive/InteractiveLecturePlayer'
@@ -73,20 +74,22 @@ export default function LecturePageV2() {
         {lecture && (
           <div className="flex flex-wrap items-start gap-6">
             <div className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
-              {chaptersOn || questionsOn ? (
-                <InteractiveLecturePlayer
-                  key={lecture.id}
-                  courseId={cId}
-                  lectureId={lecture.id}
-                  video={lecture.video}
-                  watermark={watermarkText(me)}
-                  chaptersOn={chaptersOn}
-                  questionsOn={questionsOn}
-                  v2
-                />
-              ) : (
-                <ProtectedPlayer key={lecture.id} video={lecture.video} watermark={watermarkText(me)} raisedWatermark />
-              )}
+              <PlaybackRenewal courseId={cId} lectureId={lecture.id}>
+                {chaptersOn || questionsOn ? (
+                  <InteractiveLecturePlayer
+                    key={lecture.id}
+                    courseId={cId}
+                    lectureId={lecture.id}
+                    video={lecture.video}
+                    watermark={watermarkText(me)}
+                    chaptersOn={chaptersOn}
+                    questionsOn={questionsOn}
+                    v2
+                  />
+                ) : (
+                  <ProtectedPlayer key={lecture.id} video={lecture.video} watermark={watermarkText(me)} raisedWatermark />
+                )}
+              </PlaybackRenewal>
 
               {lecture.description && (
                 <Card className="flex flex-col gap-3 p-6">

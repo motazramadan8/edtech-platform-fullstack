@@ -80,6 +80,11 @@ export const studioApi = baseApi
         query: (id) => L(id),
         providesTags: (_r, _e, id) => [{ type: "Studio", id }],
       }),
+      // The same lecture, uncached: the preview player renews its signed URL with it (the page's data stays as is).
+      renewStudioPreview: build.query<StudioLecture, number>({
+        query: (id) => L(id),
+        keepUnusedDataFor: 0,
+      }),
       updateStudioLecture: build.mutation<StudioLecture, { id: number; title?: string; description?: string }>({
         query: ({ id, ...body }) => ({ url: L(id), method: "PATCH", body }),
         invalidatesTags: (_r, _e, { id }) => [{ type: "Studio", id }, "Library"],
@@ -125,7 +130,7 @@ export const studioApi = baseApi
   });
 
 export const {
-  useCreateStudioLectureMutation, useGetStudioLectureQuery, useUpdateStudioLectureMutation, useGetUploadTicketMutation,
+  useCreateStudioLectureMutation, useGetStudioLectureQuery, useLazyRenewStudioPreviewQuery, useUpdateStudioLectureMutation, useGetUploadTicketMutation,
   useGetStudioStatusQuery, useRecordDurationMutation, useGetStudioChaptersQuery, useSaveStudioChaptersMutation,
   useGetStudioCheckpointsQuery, useCreateStudioCheckpointMutation, useUpdateStudioCheckpointMutation,
   useDeleteStudioCheckpointMutation, useGetStudentInteractiveResultsQuery,

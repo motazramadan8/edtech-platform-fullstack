@@ -57,7 +57,7 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `UPLOAD_MAX_IMAGE_MB` / `UPLOAD_MAX_DOCUMENT_MB` / `UPLOAD_MAX_VIDEO_MB` | `8` / `50` / `2048` | optional | `settings.py:202-206` | Keep Nginx `client_max_body_size` in sync (`deploy/nginx/api.conf:8`). | V |
 | `MEDIA_BACKEND` | `local` | optional | `settings.py:210` | `local` or `s3`. | V |
 | `MEDIA_SIGNED_URL_TTL` | `900` s | optional | `settings.py:211` | | V |
-| `MEDIA_VIDEO_SIGNED_URL_TTL` | `14400` s | optional | `settings.py:212` | also HLS token TTL (`courses/hls.py:127`) | V |
+| `MEDIA_VIDEO_SIGNED_URL_TTL` | `3600` s | optional | `settings.py:239` | also HLS token and segment URL TTL (`courses/hls.py`). The lecture players renew it while a student watches (`/api/courses/<c>/lectures/<l>/playback/`, ~50 min, or once on a failed media request), so keep it above 10 min. | V |
 | `MEDIA_USE_X_ACCEL` | `not DEBUG` | optional | `settings.py:214` | | V |
 | `MEDIA_X_ACCEL_PREFIX` | `/protected-media/` | optional | `settings.py:215` | must match Nginx `internal` location | V |
 | `AWS_PRIVATE_BUCKET` | — | **Yes if `MEDIA_BACKEND=s3`** | `settings.py:218` | | V |
