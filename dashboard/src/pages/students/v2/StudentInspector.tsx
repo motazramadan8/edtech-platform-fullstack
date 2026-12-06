@@ -118,10 +118,16 @@ export function StudentInspector({ student, onClose, actions, onEdit }: {
   const close = useRef(onClose);
   useEffect(() => { close.current = onClose; });
   useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
     panel.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector('[role="dialog"][aria-modal="true"]:not([data-drawer])')) close.current(); };
+    // Escape closes the panel, unless another modal sits on top (a kit dialog, or the shared confirm prompt, an
+    // alertdialog): that one closes first, on its own Escape handling
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector('[aria-modal="true"]:not([data-drawer])')) close.current(); };
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      before?.focus?.(); // back to the row the panel was opened from
+    };
   }, []);
 
   return (

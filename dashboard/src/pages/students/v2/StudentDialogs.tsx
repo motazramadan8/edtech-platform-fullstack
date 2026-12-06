@@ -144,7 +144,7 @@ export function SuspendDialog({ student, onClose, onConfirm, loading }: {
       </>}>
       <p className="m-0 text-[13px] leading-relaxed text-ui-ink-soft">{t("students.theStudentWillBeSigned")}</p>
       <Field label={t("students.reasonOptionalInternal")}>
-        <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("students.eGUnpaidInstallmentPolicy")} autoFocus />
+        <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("students.eGUnpaidInstallmentPolicy")} />
       </Field>
     </Dialog>
   );

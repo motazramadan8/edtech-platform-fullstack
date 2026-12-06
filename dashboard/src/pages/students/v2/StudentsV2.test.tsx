@@ -7,6 +7,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffMe } from "@/lib/access";
 import { ConfirmContext } from "@/lib/confirm";
+import { ConfirmProvider } from "@/components/lib/ConfirmDialog";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 import type { Student } from "@/types";
 import { StudentsPage } from "../StudentsPage";
@@ -173,6 +174,33 @@ describe("the side panel", () => {
     expect(within(panel).getAllByText("Not uploaded").length).toBe(4);
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByTestId("students-v2-inspector")).toBeNull();
+  });
+
+  it("Escape on the real confirm prompt over the panel closes the prompt only; focus goes back to the row", async () => {
+    h.me = staff(CHANGE);
+    const store = configureStore({ reducer: { none: () => 0 } });
+    render(
+      <Provider store={store}>
+        <ConfirmProvider>
+          <StaffUiContext.Provider value={{ version: "v2", theme: "light", toggleTheme: () => {} }}>
+            <MemoryRouter><StudentsPage /></MemoryRouter>
+          </StaffUiContext.Provider>
+        </ConfirmProvider>
+      </Provider>,
+    );
+    const r = row("Fixture Student 1");
+    r.focus();
+    fireEvent.keyDown(r, { key: "Enter" });
+    const panel = screen.getByTestId("students-v2-inspector");
+    fireEvent.click(within(panel).getByRole("button", { name: /Reject/ }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.getByTestId("students-v2-inspector")).toBeInTheDocument();
+    expect(h.m.useRejectStudentMutation).not.toHaveBeenCalled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByTestId("students-v2-inspector")).toBeNull();
+    expect(row("Fixture Student 1")).toHaveFocus();
   });
 
   it("Enter on a row's own button acts on the button, not the row", () => {

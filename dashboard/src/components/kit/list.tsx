@@ -76,8 +76,8 @@ export function Dialog({ title, onClose, children, footer, width = 560 }: {
   useEffect(() => { close.current = onClose; });
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    // an autofocus field first, then the first field, else the dialog itself (never the close button)
-    const first = box.current?.querySelector<HTMLElement>("[autofocus]") ?? box.current?.querySelector<HTMLElement>("input, select, textarea");
+    // the first field, else the dialog itself (never the close button); no autoFocus inside: it would run before this
+    const first = box.current?.querySelector<HTMLElement>("input, select, textarea");
     (first ?? box.current)?.focus();
     const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === "Escape") close.current(); };
     document.addEventListener("keydown", onKey);
