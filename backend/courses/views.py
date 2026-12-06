@@ -11,7 +11,7 @@ from accounts.access import IsApprovedStudentOrStaff
 from core.permissions import is_content_staff
 from payments.access import HasCourseAccess, has_course_access
 from . import tree
-from .grading import fmt, review_payload, submit_attempt
+from .grading import deadline, fmt, review_payload, start_attempt, submit_attempt
 from .models import (
     Assessment, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture, LectureProgress,
 )
@@ -178,17 +178,42 @@ class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
 AssessmentDetailViewSet = CourseAssessmentViewSet
 
 
+def _submittable(request, course_pk, pk):
+    """The course and assessment a student may start/submit, or an error Response (same checks for both)."""
+    course = get_object_or_404(Course, pk=course_pk)
+    if not has_course_access(request.user, course):
+        raise PermissionDenied('يجب شراء هذا الكورس لتقديم هذا الاختبار.')
+    if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
+        return None, None, Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
+    return course, get_object_or_404(Assessment, pk=pk), None
+
+
+class StartAssessmentView(APIView):
+    """POST /api/courses/{course_pk}/assessments/{pk}/start/  — record when the student starts (SEC-3).
+
+    Idempotent while the current start is running: the clock is never reset by starting again."""
+    permission_classes = STUDENT_PERMS
+
+    def post(self, request, course_pk, pk):
+        course, assessment, error = _submittable(request, course_pk, pk)
+        if error is not None:
+            return error
+        start, created = start_attempt(user=request.user, assessment=assessment, course=course)
+        return Response({
+            'started_at': start.started_at,
+            'deadline': deadline(start, assessment),
+            'time_limit': assessment.time_limit,
+        }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
 class SubmitAssessmentView(APIView):
     """POST /api/courses/{course_pk}/assessments/{pk}/submit/  — server-side grading only."""
     permission_classes = STUDENT_PERMS
 
     def post(self, request, course_pk, pk):
-        course = get_object_or_404(Course, pk=course_pk)
-        if not has_course_access(request.user, course):
-            raise PermissionDenied('يجب شراء هذا الكورس لتقديم هذا الاختبار.')
-        if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
-            return Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
-        assessment = get_object_or_404(Assessment, pk=pk)
+        course, assessment, error = _submittable(request, course_pk, pk)
+        if error is not None:
+            return error
         attempt, result = submit_attempt(user=request.user, assessment=assessment, course=course, data=request.data)
         return Response({
             'id': attempt.id,
@@ -199,6 +224,7 @@ class SubmitAssessmentView(APIView):
             'gradable_marks': fmt(result['gradable_marks']),
             'total_marks': fmt(result['total_marks']),
             'submitted_at': attempt.submitted_at,
+            'late': result['late'],
             'review': review_payload(assessment, result['records']),
         }, status=status.HTTP_201_CREATED)
 

@@ -236,6 +236,10 @@ if not DEBUG:
 NUM_PROXIES = config('NUM_PROXIES', default=0 if DEBUG else 1, cast=int)
 REST_FRAMEWORK['NUM_PROXIES'] = NUM_PROXIES
 
+# ── Exams ───────────────────────────────────────────────────────────────────
+# Seconds after an assessment's time limit before a submission is marked late (courses.grading, SEC-3).
+EXAM_SUBMIT_GRACE_SECONDS = config('EXAM_SUBMIT_GRACE_SECONDS', default=60, cast=int)
+
 # ── Uploads ─────────────────────────────────────────────────────────────────
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
