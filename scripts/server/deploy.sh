@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# deploy.sh <vX.Y.Z> [--dry-run] : deploy one release on THIS server (docs/DEPLOY_SCRIPT.md).
+# deploy.sh <vX.Y.Z> [--dry-run] [--below-features-floor] : deploy one release on THIS server (docs/DEPLOY_SCRIPT.md).
 #
 # Installed root-owned by the control plane's bootstrap (scripts/server/edtech-ops-setup.sh) and run as root,
 # via sudo, by the edtech-ops forced-command user. It is the ONLY thing the control plane runs on a server.
 #
 # Input:  exactly one argument, the version, matching ^v[0-9]+\.[0-9]+\.[0-9]+$, optionally followed by
-#         --dry-run. Nothing else is accepted. Server-specific values come from the root-owned config file
+#         --dry-run and/or --below-features-floor (ROOT SHELL ONLY: refused when run through sudo by edtech-ops;
+#         the dispatcher never passes it). Nothing else is accepted. Server-specific values come from the root-owned config file
 #         /etc/edtech/deploy.conf (APP_DIR, BACKUP_DIR, HEALTH_TIMEOUT) and the app's .env, never from the caller.
 # Stdin:  the registry token, ONE line, read only when an image is missing locally. It is never written to
 #         disk, never in argv, env, logs or output: `docker login --password-stdin` stores it in a throwaway
@@ -14,12 +15,15 @@
 # Output: one JSON line per step on stdout: {"step","status","start","end","duration_ms","exit_code","output"},
 #         then {"step":"result",...}. The same lines are appended to $APP_DIR/.deploy/deploy-log.jsonl.
 # Exit:   0 deployed / already at that version / dry-run ok   2 bad arguments   3 another deploy is running
-#         4 preflight failed (incl. Docker Compose < 2.17.0, PLATFORM_VERSION set in .env)
+#         4 preflight failed (incl. Docker Compose < 2.17.0, PLATFORM_VERSION set in .env, a target below the
+#           features floor without --below-features-floor)
 #         10 backup failed   11 images unavailable or wrong
 #         12 pre-switch check failed (database/Redis not healthy, check --deploy, or the gate itself errored)
 #         13 migration gate: a pending migration would break the previous release (nothing switched; also a dry-run
 #            whose gate would block)
 #         14 migrate failed (nothing switched)
+#         15 features gate failed: this release newly gates a module that has data on this server and the signed
+#            flags file does not cover it (nothing changed; also a dry-run whose features gate would refuse)
 #         20 failed after the switch, rolled back to the previous version, which is healthy
 #         21 failed after the switch and the rollback failed or there is no previous version: a human decides
 #         (130 interrupted by SIGINT/SIGTERM, or by SIGHUP before the switch: see "Interruptions" below)
@@ -31,6 +35,11 @@
 # After a healthy deploy, the last step removes old image tags of this server's three repositories (backend, this
 # client's frontend and dashboard), keeping the current and the previous version; never other images (postgres,
 # redis). A prune failure is a warning in the JSON output and never changes the exit code or rolls back.
+# Features (docs/design/all-modules-behind-flags.md §5.2): when the target backend image carries the label
+# io.edtech.features-gate=1, `manage.py features_gate` runs from it after the migration gate and before migrate
+# (exit 15 when it refuses). After a healthy deploy of a release that gates modules, .deploy/features_floor records
+# the first release that gates any; a later requested target below it is refused in preflight (exit 4) unless
+# --below-features-floor is given from the root shell. deploy.sh's own rollbacks and recoveries never check the floor.
 set -uo pipefail
 umask 077
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -42,14 +51,24 @@ OUT_MAX=1500
 
 # ── arguments ────────────────────────────────────────────────────────────────────────────────────────────────
 usage() {
-  printf '{"step":"arguments","status":"failed","exit_code":2,"output":"usage: deploy.sh vX.Y.Z [--dry-run]"}\n'
+  printf '{"step":"arguments","status":"failed","exit_code":2,"output":"usage: deploy.sh vX.Y.Z [--dry-run] [--below-features-floor] (--below-features-floor: root shell only)"}\n'
   exit 2
 }
-[ $# -ge 1 ] && [ $# -le 2 ] || usage
+[ $# -ge 1 ] && [ $# -le 3 ] || usage
 TARGET=$1
 DRY_RUN=0
-if [ $# -eq 2 ]; then [ "$2" = "--dry-run" ] || usage; DRY_RUN=1; fi
+BELOW_FLOOR=0
+shift
+for arg in "$@"; do
+  case $arg in
+    --dry-run) [ $DRY_RUN -eq 0 ] || usage; DRY_RUN=1 ;;
+    --below-features-floor) [ $BELOW_FLOOR -eq 0 ] || usage; BELOW_FLOOR=1 ;;
+    *) usage ;;
+  esac
+done
 [[ $TARGET =~ $VERSION_RE ]] && [ ${#TARGET} -le 32 ] || usage
+# Root shell only: never through the automation user's sudo rule (the dispatcher never passes it either).
+if [ $BELOW_FLOOR -eq 1 ] && [ "${SUDO_USER:-}" = edtech-ops ]; then usage; fi
 
 # ── JSON step output ─────────────────────────────────────────────────────────────────────────────────────────
 now_iso() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
@@ -86,8 +105,9 @@ run_step() {  # run_step <name> <function> : runs the function, captures its out
 planned() { step_line "$1" planned "$(now_iso)" "$(now_iso)" 0 0 "$2"; }
 PREVIOUS=""
 GATE=""   # dry-run only: what the migration gate said (passed, blocked, error, or why it was not run)
+FGATE=""  # dry-run only: what the features gate said (passed, refused, error, skipped, or why it was not run)
 finish() {  # finish <status> <exit code> [message]
-  emit "{\"step\":\"result\",\"status\":\"$1\",\"version\":\"$TARGET\",\"previous\":\"${PREVIOUS:-none}\",\"exit_code\":$2,\"dry_run\":$([ $DRY_RUN -eq 1 ] && echo true || echo false)${GATE:+,\"gate\":$(json_str "$GATE")},\"output\":$(json_str "${3:-}")}"
+  emit "{\"step\":\"result\",\"status\":\"$1\",\"version\":\"$TARGET\",\"previous\":\"${PREVIOUS:-none}\",\"exit_code\":$2,\"dry_run\":$([ $DRY_RUN -eq 1 ] && echo true || echo false)${GATE:+,\"gate\":$(json_str "$GATE")}${FGATE:+,\"features_gate\":$(json_str "$FGATE")},\"output\":$(json_str "${3:-}")}"
   exit "$2"
 }
 
@@ -161,6 +181,9 @@ compose_v() {  # compose_v <version> <compose args...>
   PLATFORM_VERSION=$v docker compose --project-directory "$APP_DIR" -f "$APP_DIR/docker-compose.prod.yml" "$@"
 }
 read_state() { [ -f "$STATE_DIR/$1" ] && tr -cd 'v0-9.' < "$STATE_DIR/$1" || true; }
+version_lt() {  # version_lt <a> <b> : true when version a sorts strictly before b (numerically, vX.Y.Z)
+  [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "${1#v}" ]
+}
 
 # ── steps ────────────────────────────────────────────────────────────────────────────────────────────────────
 CURRENT=""
@@ -187,7 +210,17 @@ step_preflight() {
   compose_v "$TARGET" config --quiet || { echo "compose config invalid for $TARGET"; return 4; }
   CURRENT=$(read_state current_version)
   [[ -z $CURRENT || $CURRENT =~ $VERSION_RE ]] || { echo "state file current_version is corrupt"; return 4; }
-  echo "app=$APP_DIR client=$CLIENT_SLUG registry=$REGISTRY_HOST current=${CURRENT:-none} target=$TARGET"
+  # The features floor checks only the requested target (never deploy.sh's own rollback or recovery).
+  local floor; floor=$(read_state features_floor)
+  [[ -z $floor || $floor =~ $VERSION_RE ]] || { echo "state file features_floor is corrupt"; return 4; }
+  if [ -n "$floor" ] && version_lt "$TARGET" "$floor"; then
+    if [ $BELOW_FLOOR -eq 0 ]; then
+      echo "$TARGET is below the features floor $floor: releases before $floor run every module without a signed key. Refused; the owner may override from the root shell with --below-features-floor"
+      return 4
+    fi
+    echo "warning: $TARGET is below the features floor $floor (--below-features-floor given from the root shell)"
+  fi
+  echo "app=$APP_DIR client=$CLIENT_SLUG registry=$REGISTRY_HOST current=${CURRENT:-none} target=$TARGET${floor:+ features_floor=$floor}"
 }
 
 BACKUP_PATH=""
@@ -288,6 +321,23 @@ step_migration_gate() {
   [ $rc -eq 0 ] || return 12
 }
 
+# The deploy features gate (docs/design/all-modules-behind-flags.md §5.2), from the TARGET image, read-only.
+# Only for images that carry the label io.edtech.features-gate=1 (older targets, e.g. a rollback, skip it).
+FGATE_FLOOR=""   # from the gate's output: the first release whose catalog gates any key (empty: none gated)
+features_gate_supported() {
+  [ "$(docker image inspect -f '{{ index .Config.Labels "io.edtech.features-gate" }}' "$IMG_BACKEND" 2>/dev/null)" = 1 ]
+}
+step_features_gate() {
+  local out rc
+  out=$(compose_v "$TARGET" run --rm --no-deps -T django python manage.py features_gate --current "$CURRENT" < /dev/null 2>&1)
+  rc=$?
+  printf '%s\n' "$out"
+  FGATE_FLOOR=$(printf '%s\n' "$out" | sed -n 's/^features_floor=//p' | tail -n 1)
+  [[ -z $FGATE_FLOOR || $FGATE_FLOOR =~ $VERSION_RE ]] || FGATE_FLOOR=""
+  [ $rc -eq 3 ] && return 15
+  [ $rc -eq 0 ] || return 12
+}
+
 step_migrate() {
   compose_v "$TARGET" run --rm --no-deps -T django python manage.py migrate --noinput < /dev/null || return 14
 }
@@ -369,6 +419,15 @@ record_state() {
   mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR"
   if [ -n "$CURRENT" ] && [ "$CURRENT" != "$TARGET" ]; then printf '%s\n' "$CURRENT" > "$STATE_DIR/previous_version"; fi
   printf '%s\n' "$TARGET" > "$STATE_DIR/current_version.tmp" && mv "$STATE_DIR/current_version.tmp" "$STATE_DIR/current_version"
+}
+# After a healthy deploy of a release that gates modules only (never before or during the switch, never on a
+# rollback): the floor only ever rises.
+record_features_floor() {
+  [ -n "$FGATE_FLOOR" ] || return 0
+  local old; old=$(read_state features_floor)
+  if [ -z "$old" ] || version_lt "$old" "$FGATE_FLOOR"; then
+    printf '%s\n' "$FGATE_FLOOR" > "$STATE_DIR/features_floor.tmp" && mv "$STATE_DIR/features_floor.tmp" "$STATE_DIR/features_floor"
+  fi
 }
 
 # ── main ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -455,6 +514,24 @@ if [ $DRY_RUN -eq 1 ]; then
       *) GATE=error; finish dry-run 12 "the migration gate itself failed (see step migration_gate); nothing changed" ;;
     esac
   fi
+  # The features gate, under the same conditions (it reads the database and the flags file, writes nothing).
+  if ! images_present; then
+    FGATE="not run: images not local"
+    planned features_gate "features gate not run: images not local; the real run checks it before the switch"
+  elif ! features_gate_supported; then
+    FGATE="skipped: target image has no features gate"
+    planned features_gate "skipped: $IMG_BACKEND has no io.edtech.features-gate label (an older release)"
+  elif ! compose_v "$TARGET" ps --status running --services 2>/dev/null | grep -qx pgdb; then
+    FGATE="not run: database not running"
+    planned features_gate "features gate not run: database not running; the real run checks it before the switch"
+  else
+    run_step features_gate step_features_gate; rc=$?
+    case $rc in
+      0) FGATE=passed ;;
+      15) FGATE=refused; finish dry-run 15 "the features gate would refuse this deploy (see step features_gate); nothing changed" ;;
+      *) FGATE=error; finish dry-run 12 "the features gate itself failed (see step features_gate); nothing changed" ;;
+    esac
+  fi
   planned migrate "one-off $IMG_BACKEND: manage.py migrate"
   planned switch "docker compose up -d with PLATFORM_VERSION=$TARGET"
   planned verify "every container healthy, detailed /api/health/ reports $TARGET (timeout ${HEALTH_TIMEOUT}s)"
@@ -479,6 +556,12 @@ run_step dependencies step_dependencies || finish aborted 12 "$STEP_OUT"
 run_step check_deploy step_check_deploy || finish aborted 12 "$STEP_OUT"
 run_step migration_gate step_migration_gate; rc=$?
 [ $rc -eq 0 ] || finish aborted "$rc" "$STEP_OUT"
+if features_gate_supported; then
+  run_step features_gate step_features_gate; rc=$?
+  [ $rc -eq 0 ] || finish aborted "$rc" "$STEP_OUT (nothing changed)"
+else
+  step_line features_gate skipped "$(now_iso)" "$(now_iso)" 0 0 "$IMG_BACKEND has no io.edtech.features-gate label (an older release): skipped"
+fi
 run_step migrate step_migrate || finish aborted 14 "$STEP_OUT (nothing switched; database backup: $BACKUP_PATH)"
 
 SWITCH_VERSION=$TARGET; VERIFY_VERSION=$TARGET
@@ -486,6 +569,7 @@ enter_critical
 mark "$TARGET" "$PREVIOUS" "$BACKUP_PATH" switch || finish aborted 4 "cannot write $STATE_DIR/in_progress (nothing switched)"
 if run_step switch step_switch && run_step verify step_verify; then
   record_state
+  record_features_floor
   unmark
   printf '{"at":"%s","from":"%s","to":"%s","result":"deployed","backup":"%s"}\n' "$(now_iso)" "${PREVIOUS:-none}" "$TARGET" "$BACKUP_PATH" >> "$STATE_DIR/history.jsonl"
   # Image prune: last, and never fatal. Its own step line says "warning" when it fails; the exit code stays 0.

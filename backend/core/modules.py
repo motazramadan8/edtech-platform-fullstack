@@ -7,7 +7,7 @@ a one-line reason.
 
 A route is named by its URL name, or for a router-generated route by the router's basename (it covers list,
 detail and every action). Nothing here switches anything: `gated()` / `gated_viewset()` in the URL table gate a
-route, `GatedAdmin` an admin model, `feature_task` a Celery task (core/feature_entitlements.py). The walkers
+route, `GatedAdminMixin` an admin model, `feature_task` a Celery task (core/feature_entitlements.py). The walkers
 (core/module_walkers.py) compare this table with the code; today they only REPORT what differs (§7 PR 3) and
 become strict in PR 11.
 
@@ -119,7 +119,7 @@ CORE_ROUTES: dict[str, str] = {
     'api-root': "DRF router root (lists the router's routes)",
 }
 # The Django admin's own pages (index, login, app lists) are core; its model pages follow the admin model.
-CORE_URL_NAMESPACES: dict[str, str] = {'admin': 'Django admin: per model, see ADMIN below'}
+CORE_URL_NAMESPACES: dict[str, str] = {'admin': 'Django admin: per model, see CORE_ADMIN_MODELS below'}
 
 CORE_ADMIN_MODELS: dict[str, str] = {
     'accounts.User': 'accounts and sign-in',

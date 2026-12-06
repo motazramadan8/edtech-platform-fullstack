@@ -8,6 +8,7 @@
 #   v1.0.0, v1.0.1, v1.0.4  good releases (v1.0.4 is loaded with `docker load`, never pushed: fallback path)
 #   v1.0.2                  health check fails after the switch  -> automatic rollback expected
 #   v1.0.3                  adds an unreviewed migration (RunSQL) -> gate aborts before the switch expected
+#   v1.0.5, v1.0.6, v1.0.7  the catalog gates `exams` (from v1.0.5, v1.0.5, v1.0.7): the deploy features guards
 # Starts an Ubuntu 24.04 "server" container with its own Docker daemon, sshd (with a `Match User deploy`
 # block at the end, like the live server), sudo and syslog; a registry with password auth inside it plays the control plane
 # registry. Then: edtech-ops-setup.sh (twice: idempotent), and every deploy goes through SSH as edtech-ops,
@@ -46,7 +47,7 @@ deploy_rc() {  # deploy_rc <name> <ssh command> [token|none] : runs a deploy ove
 }
 cleanup() {
   if [ "${KEEP:-0}" != 1 ]; then docker rm -f "$SRV" > /dev/null 2>&1; docker volume rm -f "$VOL" > /dev/null 2>&1; fi
-  for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3 v1.0.4; do
+  for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3 v1.0.4 v1.0.5 v1.0.6 v1.0.7; do
     docker rmi -f "$REG/edtech-backend:$v" "$REG/edtech-frontend-$C:$v" "$REG/edtech-dashboard-$C:$v" > /dev/null 2>&1
   done
   docker rmi -f edtech-server-test-image > /dev/null 2>&1
@@ -98,6 +99,10 @@ derive v1.0.1 ""
 derive v1.0.2 "echo 'import sys; sys.exit(\"broken release (test)\")' > /app/healthcheck.py"
 derive v1.0.3 "echo $MIGRATION | base64 -d > /app/core/migrations/0002_gate_test.py"
 derive v1.0.4 ""
+gate_exams() { echo "echo 'import dataclasses as _dc; CATALOG[\"exams\"] = _dc.replace(CATALOG[\"exams\"], gated_since=\"$1\")' >> /app/core/features.py"; }
+derive v1.0.5 "$(gate_exams v1.0.5)"
+derive v1.0.6 "$(gate_exams v1.0.5)"
+derive v1.0.7 "$(gate_exams v1.0.7)"
 for img in postgres:17.2 redis:7.4-alpine registry:2 httpd:2.4-alpine; do docker image inspect "$img" > /dev/null 2>&1 || docker pull -q "$img" >> "$LOG"; done
 
 # ── server ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -108,13 +113,13 @@ docker run -d --privileged --name "$SRV" -p "127.0.0.1:$PORT:22" -v "$VOL:/var/l
 for _ in $(seq 1 90); do docker logs "$SRV" 2>&1 | grep -q "server ready" && break; sleep 1; done
 # shellcheck disable=SC2046  # one word per image name, on purpose
 docker save postgres:17.2 redis:7.4-alpine registry:2 \
-  $(for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3; do echo "$REG/edtech-backend:$v $REG/edtech-frontend-$C:$v $REG/edtech-dashboard-$C:$v"; done) \
+  $(for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3 v1.0.5 v1.0.6 v1.0.7; do echo "$REG/edtech-backend:$v $REG/edtech-frontend-$C:$v $REG/edtech-dashboard-$C:$v"; done) \
   | docker exec -i "$SRV" docker load -q >> "$LOG" || exit 1
 
 say "registry with password auth (the client's pull account; password = this run's token)"
 sx "mkdir -p /opt/registry/auth /opt/registry/data && docker run -d --name registry --restart always -p 127.0.0.1:5000:5000 -v /opt/registry/data:/var/lib/registry registry:2" >> "$LOG"
 sleep 3
-sx "for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3; do for i in edtech-backend edtech-frontend-$C edtech-dashboard-$C; do docker push -q $REG/\$i:\$v || exit 1; docker rmi -f $REG/\$i:\$v > /dev/null; done; done" >> "$LOG" || exit 1
+sx "for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3 v1.0.5 v1.0.6 v1.0.7; do for i in edtech-backend edtech-frontend-$C edtech-dashboard-$C; do docker push -q $REG/\$i:\$v || exit 1; docker rmi -f $REG/\$i:\$v > /dev/null; done; done" >> "$LOG" || exit 1
 printf '%s' "$TOKEN" | docker run --rm -i httpd:2.4-alpine htpasswd -niB "$C" | docker exec -i "$SRV" sh -c 'cat > /opt/registry/auth/htpasswd'
 sx "docker rm -f registry > /dev/null && docker run -d --name registry --restart always -p 127.0.0.1:5000:5000 -v /opt/registry/data:/var/lib/registry -v /opt/registry/auth:/auth:ro -e REGISTRY_AUTH=htpasswd -e REGISTRY_AUTH_HTPASSWD_REALM=test -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd registry:2" >> "$LOG"
 sleep 3
@@ -149,6 +154,7 @@ expect "su edtech-ops gets the dispatcher, not a shell" sx "su edtech-ops -c id 
 say "edtech-ops over SSH: only 'deploy vX.Y.Z [--dry-run]'"
 for cmd in "" "id" "bash -i" "deploy v1.0.0; id" "deploy v1.0.0 && id" 'deploy $(id)' "deploy 1.0.0" "deploy v1.0" \
            "deploy v01.0.0" "deploy v1.0.0-test.1" "deploy  v1.0.0" "deploy v1.0.0 --force" "deploy v1.0.0 --dry-run x" \
+           "deploy v1.0.0 --below-features-floor" "deploy v1.0.0 --dry-run --below-features-floor" \
            "deploy latest" "sudo -n /usr/local/lib/edtech/deploy.sh v1.0.0" "cat /etc/edtech/deploy.conf"; do
   out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
   if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out" && ! grep -q 'APP_DIR' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
@@ -171,7 +177,7 @@ expect "remote port forwarding refused" bash -c "! timeout 15 ssh ${SSH_OPTS[*]}
 
 # ── deploy.sh ────────────────────────────────────────────────────────────────────────────────────────────────
 say "deploy.sh argument validation (direct, as root: second line of defence)"
-for bad in "1.0.0" "v1.0" "v1.0.0;id" "v1.0.0 x" "latest" "" "v1.0.0-test.1" "--dry-run"; do
+for bad in "1.0.0" "v1.0" "v1.0.0;id" "v1.0.0 x" "latest" "" "v1.0.0-test.1" "--dry-run" "--below-features-floor"; do
   sx "/usr/local/lib/edtech/deploy.sh '$bad' > /dev/null"; rc=$?
   if [ $rc -eq 2 ]; then pass "deploy.sh rejects '$bad' (exit 2)"; else fail "deploy.sh rejects '$bad' (rc=$rc)"; fi
 done
@@ -480,6 +486,53 @@ say "lock: a second deploy while one runs"
 docker exec -d "$SRV" flock "$APP/.deploy/deploy.lock" sleep 20; sleep 1
 rc=$(deploy_rc locked "deploy v1.0.1")
 [ "$rc" = 3 ] && pass "overlapping deploy refused (exit 3)" || fail "lock (rc=$rc)"
+
+# ── features gate and floor (docs/design/all-modules-behind-flags.md §5.2) ──────────────────────────────────
+# v1.0.5 gates exams from v1.0.5 (its own version: the image's deploy system check guards it, at check_deploy);
+# v1.0.6 gates exams from v1.0.5 (newly gated since the running v1.0.1: the features_gate step guards it);
+# v1.0.7 gates exams from v1.0.7 and the server has no exam data: it passes both guards and records the floor.
+# No flags file is signed here: every case runs with no file or a bad one.
+say "features gate: a release that gates nothing passes; a newly gated module with data and no file is refused"
+sx "flock $APP/.deploy/deploy.lock true"   # the lock test above may still hold the lock
+expect "the backend image carries io.edtech.features-gate=1" sx "[ \"\$(docker image inspect -f '{{ index .Config.Labels \"io.edtech.features-gate\" }}' $REG/edtech-backend:v1.0.1)\" = 1 ]"
+rc=$(deploy_rc fgdry "deploy v1.0.1 --dry-run")
+[ "$rc" = 0 ] && grep -q '"step":"features_gate","status":"ok"' "$WORK/fgdry.jsonl" && grep -q '"features_gate":"passed"' "$WORK/fgdry.jsonl" \
+  && pass "dry-run v1.0.1: the features gate ran and passed (result features_gate=passed)" || fail "dry-run v1.0.1 features gate (rc=$rc)"
+expect "dry-run v1.0.1: the gate says this release gates nothing newly" grep -q 'gates no key newly' "$WORK/fgdry.jsonl"
+expect "exam data on the server (one assessment row)" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python manage.py shell -c \"from courses.models import Assessment; Assessment.objects.create(title='gate test', assessment_type='QUIZ'); print(Assessment.objects.count())\" | grep -qx 1"
+
+rc=$(deploy_rc fg105 "deploy v1.0.5" token)
+[ "$rc" = 12 ] && grep -q '"step":"check_deploy","status":"failed"' "$WORK/fg105.jsonl" && ! grep -q '"step":"switch"' "$WORK/fg105.jsonl" \
+  && pass "v1.0.5 (gates exams itself, data, no file): check_deploy refuses, exit 12, no switch" || fail "v1.0.5 system check (rc=$rc)"
+expect "v1.0.5: the check names the key and the missing file" grep -q 'no flags file: this release newly gates exams' "$WORK/fg105.jsonl"
+
+rc=$(deploy_rc fg106 "deploy v1.0.6" token)
+[ "$rc" = 15 ] && grep -q '"step":"features_gate","status":"failed"' "$WORK/fg106.jsonl" && ! grep -q '"step":"migrate"' "$WORK/fg106.jsonl" && ! grep -q '"step":"switch"' "$WORK/fg106.jsonl" \
+  && pass "v1.0.6 (exams newly gated since v1.0.1, data, no file): exit 15 at features_gate, no migrate, no switch" || fail "v1.0.6 (rc=$rc)"
+expect "v1.0.6: the gate names the key and the missing file" grep -q 'no flags file: this release newly gates exams, and this server has data for them' "$WORK/fg106.jsonl"
+rc=$(deploy_rc fg106dry "deploy v1.0.6 --dry-run")
+[ "$rc" = 15 ] && grep -q '"features_gate":"refused"' "$WORK/fg106dry.jsonl" && pass "dry-run v1.0.6 (images now local): exit 15, the features gate would refuse" || fail "dry-run v1.0.6 (rc=$rc)"
+sx "echo not-a-signed-file > /etc/edtech/features/features.json && chmod 644 /etc/edtech/features/features.json"
+rc=$(deploy_rc fg106bad "deploy v1.0.6")
+sx "rm -f /etc/edtech/features/features.json"
+[ "$rc" = 15 ] && grep -q 'the flags file is invalid' "$WORK/fg106bad.jsonl" && pass "v1.0.6 with an invalid file: exit 15, the reason printed" || fail "v1.0.6 invalid file (rc=$rc)"
+expect "after the refused deploys: v1.0.1 still serving and recorded, no features floor" sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.0.1\"' && [ \"\$(cat .deploy/current_version)\" = v1.0.1 ] && [ ! -e .deploy/features_floor ]"
+
+say "features floor: recorded after a healthy deploy of a gating release; a lower requested target is refused"
+sx "cd $APP && PLATFORM_VERSION=v1.0.1 docker compose -f docker-compose.prod.yml exec -T django python manage.py shell -c \"from courses.models import Assessment; Assessment.objects.all().delete()\"" >> "$LOG" 2>&1
+rc=$(deploy_rc fg107 "deploy v1.0.7" token)
+[ "$rc" = 0 ] && grep -q '"step":"features_gate","status":"ok"' "$WORK/fg107.jsonl" && pass "v1.0.7 (gates exams, no exam data, no file): deployed, exit 0" || fail "v1.0.7 (rc=$rc)"
+expect "features floor recorded: v1.0.7" sx "[ \"\$(cat $APP/.deploy/features_floor)\" = v1.0.7 ]"
+rc=$(deploy_rc fgbelow "deploy v1.0.1")
+[ "$rc" = 4 ] && grep -q 'below the features floor v1.0.7' "$WORK/fgbelow.jsonl" && pass "deploy v1.0.1 below the floor through edtech-ops: preflight exit 4" || fail "below floor (rc=$rc)"
+rc=$(deploy_rc fgbelowdry "deploy v1.0.1 --dry-run")
+[ "$rc" = 4 ] && pass "dry-run below the floor: exit 4 too" || fail "dry-run below floor (rc=$rc)"
+out=$(ops "deploy v1.0.1 --below-features-floor" < /dev/null 2>&1); rc=$?
+[ $rc -eq 126 ] && pass "ssh refused: 'deploy v1.0.1 --below-features-floor' (the dispatcher never passes it)" || fail "dispatcher and the floor flag (rc=$rc: $out)"
+expect "edtech-ops' sudo rule with --below-features-floor: deploy.sh exit 2 (root shell only)" sx "su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/deploy.sh v1.0.1 --below-features-floor' > /tmp/fl.out 2>&1; rc=\$?; [ \$rc = 2 ] && grep -q 'root shell only' /tmp/fl.out"
+expect "after the refusals: v1.0.7 still serving and recorded" sx "[ \"\$(cat $APP/.deploy/current_version)\" = v1.0.7 ]"
+expect "root shell: deploy.sh v1.0.1 --below-features-floor deploys it (exit 0, warning printed)" sx "/usr/local/lib/edtech/deploy.sh v1.0.1 --below-features-floor < /dev/null > /tmp/fl-root.out 2>&1; rc=\$?; grep -q 'below the features floor v1.0.7 (--below-features-floor' /tmp/fl-root.out && [ \$rc = 0 ] && [ \"\$(cat $APP/.deploy/current_version)\" = v1.0.1 ]"
+expect "the floor stays v1.0.7 after the override (it only ever rises)" sx "[ \"\$(cat $APP/.deploy/features_floor)\" = v1.0.7 ]"
 
 rm -f "$WORK/sampling"; wait $SAMPLER 2>/dev/null
 say "the token never appears anywhere on the server"

@@ -7,22 +7,13 @@ import {
 import { TopBar } from "@/components/layout/TopBar";
 import { TrendChart } from "@/components/charts/charts";
 import { fmt } from "@/components/charts/chartTheme";
-import { ErrorBox } from "@/components/lib/ui";
+import { Empty, ErrorBox } from "@/components/lib/ui";
 import { usePermissions } from "@/lib/permissions";
 import { useGetOverviewQuery, type OverviewData } from "@/services/reportsApi";
 import { currentLanguage, t, uiLocale } from "@/i18n";
-
-/* ── helpers ─────────────────────────────────────────────────────────── */
-function relTime(iso: string): string {
-  const diff = (new Date(iso).getTime() - Date.now()) / 1000; // negative = past
-  const rtf = new Intl.RelativeTimeFormat(uiLocale(), { numeric: "auto" });
-  const abs = Math.abs(diff);
-  if (abs < 60) return rtf.format(Math.round(diff), "second");
-  if (abs < 3600) return rtf.format(Math.round(diff / 60), "minute");
-  if (abs < 86400) return rtf.format(Math.round(diff / 3600), "hour");
-  if (abs < 86400 * 7) return rtf.format(Math.round(diff / 86400), "day");
-  return new Date(iso).toLocaleDateString(uiLocale(), { day: "numeric", month: "short" });
-}
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { groupFeed, relTime } from "./feed";
+import { StaffHomeV2 } from "./v2/StaffHomeV2";
 
 const Card = ({ children, style }: { children: ReactNode; style?: React.CSSProperties }) => (
   <section className="ce-card" style={{ padding: 0, overflow: "hidden", ...style }}>{children}</section>
@@ -138,19 +129,6 @@ const FEED: Record<string, { icon: React.ElementType; color: string }> = {
   screenshot_attempt: { icon: ShieldAlert, color: "#EF4444" },
   adblock_detected: { icon: ShieldAlert, color: "#F59E0B" },
 };
-type FeedItem = OverviewData["feed"][number] & { repeat: number };
-
-function groupFeed(items: OverviewData["feed"]): FeedItem[] {
-  const out: FeedItem[] = [];
-  for (const it of items) {
-    const prev = out[out.length - 1];
-    // consecutive identical events (same student, same kind, not an exam) collapse into "×N"
-    if (prev && prev.type === it.type && prev.user_id === it.user_id && it.type !== "exam_submitted") prev.repeat += 1;
-    else out.push({ ...it, repeat: 1 });
-  }
-  return out;
-}
-
 function FeedList({ items, profileLinks }: { items: OverviewData["feed"]; profileLinks: boolean }) {
   const rows = groupFeed(items).slice(0, 10);
   if (!rows.length) return <p style={{ padding: 18, fontSize: 12, color: "var(--text-500)" }}>{t("overview.noActivity")}</p>;
@@ -188,7 +166,18 @@ function FeedList({ items, profileLinks }: { items: OverviewData["feed"]; profil
 }
 
 /* ── Page ───────────────────────────────────────────────────────────── */
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned staff home for 'v2', the current
+ * one otherwise. Until the server config answers, a loading line: never the current screen first and then the new one.
+ */
 export function OverviewPage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("overview.loading")}</Empty></div>;
+  if (version === "v2") return <StaffHomeV2 />;
+  return <OverviewV1 />;
+}
+
+function OverviewV1() {
   const { data, isLoading, isError } = useGetOverviewQuery(undefined, { pollingInterval: 120_000 });
   const { canArea, me } = usePermissions();
   const name = (me?.full_name || "").trim();

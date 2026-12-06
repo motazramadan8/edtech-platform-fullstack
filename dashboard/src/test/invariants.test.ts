@@ -122,6 +122,18 @@ describe("feature, flag and area checks, per file", () => {
     expect([...v2].sort()).toEqual([...v1].sort());
   });
 
+  it("the redesigned staff home reads the same checks, areas and API hooks as the current one (OverviewPage.tsx)", () => {
+    const keys = (code: string) => new Set([...stripComments(code).matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)));
+    const areas = (code: string) => new Set([...stripComments(code).matchAll(/\bcanArea\(\s*["']([A-Za-z]+)["']\s*\)/g)].map((m) => m[1]));
+    const hooks = (code: string) => new Set([...stripComments(code).matchAll(/\buse[A-Z]\w*(?:Query|Mutation)\b/g)].map((m) => m[0]));
+    const v1 = read("pages/overview/OverviewPage.tsx");
+    const v2 = read("pages/overview/v2/StaffHomeV2.tsx");
+    expect([...keys(v2)].sort()).toEqual([...keys(v1)].sort());
+    expect([...areas(v2)].sort()).toEqual([...areas(v1)].sort());
+    expect([...hooks(v2)].sort()).toEqual(["useGetOverviewQuery"]);
+    expect([...hooks(v1)].sort()).toEqual(["useGetOverviewQuery"]);
+  });
+
   it("staff_ui_v2 is read in exactly one place (the switch above the shell)", () => {
     const readers = Object.entries(SOURCES)
       .filter(([, code]) => /['"]staff_ui_v2['"]/.test(stripComments(code)))
