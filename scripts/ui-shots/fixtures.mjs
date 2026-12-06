@@ -26,6 +26,20 @@ const progress = (id, title, watched, total) => ({
   last_accessed: NOW,
 })
 
+const unit = (id, title, extra = {}) => ({
+  id, title, description: '', image: null, order: id, lecture_count: 4, document_count: 1, assessment_count: 1,
+  lectures: [], documents: [], assessments: [], children: [], items: [], ...extra,
+})
+
+const treeItem = (placement_id, kind, id, title) => ({ placement_id, kind, order: placement_id, item: { id, title }, children: [] })
+
+const result = (id, title, pct, review_status) => ({
+  id, assessment_id: id, title, type: 'QUIZ', course_id: 1, course_title: 'Fixture Course A', submitted_at: NOW,
+  duration_seconds: 600, grade_pct: pct, auto_pct: pct, marks_awarded: String(pct / 5), total_marks: '20',
+  review_status, pending_count: review_status === 'PENDING' ? 1 : 0, teacher_feedback: '', reviewed_at: null,
+  reviewed_by: null, answers_hidden: false,
+})
+
 /** Flags for the shots: the redesign on, everything else at its default. */
 export const FLAGS = {
   ui_v2: true, staff_ui_v2: true, cart: true, parent_dashboard: true, behavior_tracking: true,
@@ -97,6 +111,18 @@ export const STUDENT = [
   ['GET', /^\/api\/courses\/$/, { count: 3, next: null, previous: null, results: [
     course(1, 'Fixture Course A'), course(2, 'Fixture Course B'), course(3, 'Fixture Course C', { is_enrolled: false, has_access: false }),
   ] }],
+  // course page (before the generic course detail): course 1's units and root items, and a locked course 3
+  ['GET', /^\/api\/courses\/1\/modules\/$/, [
+    unit(11, 'Fixture unit 1', { children: [unit(111, 'Fixture lesson group')] }), unit(12, 'Fixture unit 2'), unit(13, 'Fixture unit 3'),
+  ]],
+  ['GET', /^\/api\/courses\/1\/tree\/$/, { course_id: 1, has_access: true, items: [
+    treeItem(1, 'module', 11, 'Fixture unit 1'), treeItem(2, 'lecture', 21, 'Fixture lecture at the root'),
+    treeItem(3, 'document', 22, 'Fixture document'), treeItem(4, 'assessment', 23, 'Fixture final quiz'),
+  ] }],
+  ['GET', /^\/api\/courses\/3\/$/, {
+    ...course(3, 'Fixture Course C', { is_enrolled: false, has_access: false }),
+    modules: [1, 2, 3].map((n) => unit(30 + n, `Fixture unit ${n}`)),
+  }],
   ['GET', /^\/api\/courses\/(\d+)\/$/, (m) => courseDetail(Number(m[1]))],
   ['GET', /^\/api\/courses\/\d+\/lectures\/(\d+)\/$/, (m) => lecture(Number(m[1]))],
   ['GET', /^\/api\/courses\/\d+\/lectures\/\d+\/chapters\/$/, [
@@ -114,7 +140,8 @@ export const STUDENT = [
     courses_current: 2, courses_completed: 0, lectures_watched: 9, lectures_total: 24, completion_pct: 37.5,
     this_week: [1, 0, 2, 1, 0, 0, 0], last_week: [0, 1, 1, 0, 2, 0, 1],
     courses: [progress(1, 'Fixture Course A', 7, 12), progress(2, 'Fixture Course B', 2, 12)],
-    pending_reviews: 0, latest_results: [], shared_notes: 0,
+    pending_reviews: 1, latest_results: [result(1, 'Fixture Quiz 1', 85, 'REVIEWED'), result(2, 'Fixture Quiz 2', 55, 'PENDING')],
+    shared_notes: 0,
   }],
 ]
 
@@ -210,8 +237,10 @@ export const DASHBOARD = [
  */
 export const SCREENS = {
   student: {
-    home: { path: '/dashboard', ready: '[data-ui="v2"] main' },
-    courses: { path: '/courses', ready: '[data-ui="v2"] main' },
+    home: { path: '/dashboard', ready: '[data-screen="home-v2"] [data-course-card]' },
+    courses: { path: '/courses', ready: '[data-screen="courses-v2"] [data-course-card]' },
+    course: { path: '/courses/1', ready: '[data-screen="course-v2"] h1' },
+    'course-locked': { path: '/courses/3', ready: '[data-purchase-panel]' },
     lecture: { path: '/courses/1/lectures/7', ready: '[data-ui="v2"] main video', watermark: 'lecture' },
     'exam-start': { path: '/courses/1/assessments/9', ready: '[data-ui="v2"] main h1', watermark: 'exam' },
     exam: {
