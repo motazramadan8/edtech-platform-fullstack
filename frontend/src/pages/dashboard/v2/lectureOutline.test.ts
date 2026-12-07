@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CourseTree, TreeNode } from '@/types/api'
-import { lectureCounts, leafPath, leaves, nextAfter, unitOf } from './lectureOutline'
+import { lectureCounts, leafPath, leaves, nextAfter, unitOf, unitOfLeaf } from './lectureOutline'
 
 let pid = 0
 const n = (kind: TreeNode['kind'], id: number, children: TreeNode[] = []): TreeNode =>
@@ -23,6 +23,8 @@ describe('lecture outline', () => {
     expect(unitOf(TREE, 3)?.item.id).toBe(200)
     expect(unitOf(TREE, 4)?.kind).toBe('lecture')
     expect(unitOf(TREE, 99)).toBeNull()
+    expect(unitOfLeaf(TREE, 'assessment', 7)?.item.id).toBe(100)
+    expect(unitOfLeaf(TREE, 'assessment', 1)).toBeNull() // lecture 1 is not an exam
   })
   it('the next item crosses into files, exams and the next unit; none after the last', () => {
     expect(nextAfter(TREE, 2)?.kind).toBe('document')

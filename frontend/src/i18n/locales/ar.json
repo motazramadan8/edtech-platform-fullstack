@@ -564,7 +564,10 @@
     "typeQuizShort": "اختبار قصير",
     "unansweredList": "الأسئلة غير المجاب عليها: {{list}}",
     "unansweredTitle": "أسئلة لم تتم الإجابة عنها",
-    "unmark": "إلغاء التأشير"
+    "unmark": "إلغاء التأشير",
+    "startExam": "ابدأ الامتحان",
+    "duration": "المدة",
+    "minutesShort": "{{count}} د"
   },
   "register": {
     "docs": {

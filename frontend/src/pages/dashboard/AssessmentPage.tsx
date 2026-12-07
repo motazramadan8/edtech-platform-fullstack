@@ -5,7 +5,9 @@ import {
   ArrowRight, Clock, ClipboardList, CheckCircle, XCircle,
   ChevronLeft, ChevronRight, AlertCircle, BookOpen, Bookmark, BookmarkCheck,
 } from "lucide-react";
-import { useGetAssessmentDirectQuery, useGetCourseQuery, useStartAssessmentMutation, useSubmitAssessmentMutation } from "@/services/coursesApi";
+import { useGetAssessmentDirectQuery, useGetCourseQuery, useGetCourseTreeQuery, useStartAssessmentMutation, useSubmitAssessmentMutation } from "@/services/coursesApi";
+import { FocusShellV2 } from "@/components/dashboard/v2/FocusShellV2";
+import { unitOfLeaf } from "./v2/lectureOutline";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
@@ -619,6 +621,10 @@ export default function AssessmentPage() {
   // The redesigned screens (ui_v2): the same state, timer, submit and review below, drawn by ExamV2. The
   // version is held while the exam is open (lib/uiVersion.ts), so the screens never swap mid-exam.
   const v2 = useUiVersion() === "v2";
+  // v2 only: the course tree names the exam's unit (Exam board chip and breadcrumb); the course page's call, cached
+  const { data: tree } = useGetCourseTreeQuery(cId, { skip: !v2 || !assessment });
+  const unitNode = tree && assessment ? unitOfLeaf(tree, "assessment", assessment.id) : null;
+  const unitTitle = unitNode?.kind === "module" ? unitNode.item.title : null;
   const timeLimitSeconds = assessment?.time_limit ? assessment.time_limit * 60 : null;
   const [serverClock, setServerClock] = useState<ServerClock | null>(null);
   const startToken = useRef(0);
@@ -801,20 +807,19 @@ export default function AssessmentPage() {
   const currentQuestion = questions[currentIdx];
 
   if (v2) {
+    const crumbs = [
+      { label: t('nav.courses'), to: "/courses" },
+      { label: course?.title ?? "…", to: `/courses/${cId}` },
+      ...(unitTitle && unitNode ? [{ label: unitTitle, to: `/courses/${cId}/modules/${unitNode.item.id}` }] : []),
+      { label: assessment.title },
+    ];
+    // Exam board: the focus layout (no app nav), its bar the back + breadcrumb
     return (
-      <DashboardLayout>
+      <FocusShellV2 bar={<ExamCrumbsV2 back={`/courses/${cId}`} crumbs={crumbs} />}>
         {/* Identity watermark over the whole exam (start, questions and results), rendered at the top level of
             the page through a portal into document.body (docs/design/redesign.md §4.1). */}
         <MovingWatermark fixed raised text={watermarkText(me)} intervalMs={4500} />
         <div className="flex flex-col gap-6">
-          <ExamCrumbsV2
-            back={`/courses/${cId}`}
-            crumbs={[
-              { label: t('nav.courses'), to: "/courses" },
-              { label: course?.title ?? "…", to: `/courses/${cId}` },
-              { label: assessment.title },
-            ]}
-          />
 
           {phase === "start" && (
             <ExamStartV2
@@ -823,6 +828,7 @@ export default function AssessmentPage() {
               isExam={isExam}
               questionCount={questions.length}
               timeLimit={assessment.time_limit}
+              unit={unitTitle}
               onStart={handleStart}
             />
           )}
@@ -885,7 +891,7 @@ export default function AssessmentPage() {
             </>
           )}
         </div>
-      </DashboardLayout>
+      </FocusShellV2>
     );
   }
 

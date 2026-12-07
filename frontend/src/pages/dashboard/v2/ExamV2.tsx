@@ -55,8 +55,10 @@ export function ExamCrumbsV2({ back, crumbs }: { back: string; crumbs: Crumb[] }
 
 // ── Start ─────────────────────────────────────────────────────────────────────
 
-export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, onStart }: {
+export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, onStart }: {
   title: string;
+  /** the unit that holds it (Exam board: "امتحان · الوحدة الأولى"); absent at the course root or without the tree */
+  unit?: string | null;
   description?: string;
   isExam: boolean;
   questionCount: number;
@@ -72,6 +74,7 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
       </IconBox>
       <Chip tone={isExam ? "bad" : "primary"} className="rounded-full px-3.5">
         {isExam ? t("quiz.typeExam") : t("quiz.typeQuizShort")}
+        {unit ? <span data-unit> · <bdi>{unit}</bdi></span> : null}
       </Chip>
       <h1 className="m-0 text-center font-ui-display text-[26px] font-bold leading-snug text-ui-ink sm:text-[30px]">{title}</h1>
       {description && <p className="m-0 text-center text-[15px] leading-relaxed text-ui-ink-soft">{description}</p>}
@@ -84,8 +87,8 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
         </div>
         {timeLimit ? (
           <div className="flex flex-col items-center gap-1 rounded-[18px] bg-ui-sunken px-2.5 py-4">
-            <b className="font-ui-display text-[22px] text-ui-ink">{timeLimit}</b>
-            <span className="text-[13px] text-ui-ink-muted">{t("quiz.minuteUnit")}</span>
+            <b className="font-ui-display text-[22px] text-ui-ink">{t("quiz.minutesShort", { count: timeLimit })}</b>
+            <span className="text-[13px] text-ui-ink-muted">{t("quiz.duration")}</span>
           </div>
         ) : null}
       </div>
@@ -100,7 +103,7 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
       </ul>
 
       <Button onClick={onStart} className="w-full rounded-[18px] py-4 text-[17px]">
-        {t("quiz.start")}
+        {isExam ? t("quiz.startExam") : t("quiz.start")}
         <ChevronLeft aria-hidden="true" className="h-5 w-5 ltr:rotate-180" />
       </Button>
     </Card>

@@ -15,10 +15,18 @@ let startResult: unknown = {}; // what the start request resolves with (RTK shap
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
 vi.mock("@/components/dashboard/DashboardLayout", () => ({ DashboardLayout: ({ children }: { children: ReactNode }) => <div id="layout">{children}</div> }));
+// v2 draws the focus layout (Exam board): the page, with its bar, inside #layout like the shell before
+vi.mock("@/components/dashboard/v2/FocusShellV2", () => ({
+  FocusShellV2: ({ bar, children }: { bar: ReactNode; children: ReactNode }) => <div id="layout" data-shell="focus">{bar}{children}</div>,
+}));
 vi.mock("@/lib/watermark", () => ({ watermarkText: () => "Fixture Student · 01000000001" }));
 vi.mock("@/services/authApi", () => ({ useMeQuery: () => ({ data: { id: 1, phone_number: "01000000001" } }) }));
 vi.mock("@/services/coursesApi", () => ({
   useGetCourseQuery: () => ({ data: { id: 3, title: "Course" } }),
+  // the course tree names the unit of assessment 10
+  useGetCourseTreeQuery: () => ({ data: { course_id: 3, has_access: true, items: [
+    { placement_id: 1, kind: "module", order: 1, item: { id: 31, title: "Fixture unit" }, children: [
+      { placement_id: 2, kind: "assessment", order: 2, item: { id: 10, title: "Quiz" }, children: [] }] }] } }),
   useGetAssessmentDirectQuery: () => ({
     isLoading: false,
     isError: false,
@@ -275,5 +283,19 @@ describe("ui_v2 exam: answers survive a reload", () => {
     fireEvent.click(submitButton());
     expect(submitCalls).toHaveLength(1);
     expect(sentAnswers()).toEqual(answerA);
+  });
+});
+
+/* Exam board (design fix plan PR 11): focus layout, the unit in the kind chip and the breadcrumb, wording. */
+describe("ui_v2 exam start: Exam board", () => {
+  it("focus layout with the bar; the unit in the chip and in the breadcrumb; the quiz keeps its start wording", () => {
+    timeLimit = 30;
+    const { container } = render(quiz());
+    expect(container.querySelector('[data-shell="focus"]')).not.toBeNull();
+    expect(container.querySelector("[data-unit]")).toHaveTextContent("Fixture unit");
+    expect(container.querySelector('a[href="/courses/3/modules/31"]')).toHaveTextContent("Fixture unit");
+    expect(screen.getByText("quiz.duration")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /quiz\.start$/ })).toBeInTheDocument();
+    expect(screen.queryByText("quiz.startExam")).toBeNull();
   });
 });

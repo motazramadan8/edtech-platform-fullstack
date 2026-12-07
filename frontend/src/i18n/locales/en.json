@@ -564,7 +564,10 @@
     "typeQuizShort": "Short quiz",
     "unansweredList": "Unanswered questions: {{list}}",
     "unansweredTitle": "Unanswered questions",
-    "unmark": "Remove review mark"
+    "unmark": "Remove review mark",
+    "startExam": "Start the exam",
+    "duration": "Duration",
+    "minutesShort": "{{count}} min"
   },
   "register": {
     "docs": {
