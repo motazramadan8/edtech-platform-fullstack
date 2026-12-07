@@ -211,3 +211,135 @@ describe("the exam clock follows the server's start", () => {
     expect(screen.queryByText(/^\d\d:\d\d$/)).toBeNull();
   });
 });
+
+/* Answers survive a reload (owner decision): the page keeps the answers of the open server start in this browser
+   (lib/examDraft.ts) and restores them when the server returns the same start again. */
+describe("exam answers survive a reload", () => {
+  const T0 = Date.parse("2026-03-01T10:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const serverStart = (minutesLimit: number | null, serverNowMs: number, startedAtMs = T0) => ({
+    data: {
+      started_at: iso(startedAtMs), time_limit: minutesLimit, server_now: iso(serverNowMs),
+      deadline: minutesLimit !== null ? iso(startedAtMs + minutesLimit * 60_000 + 60_000) : null,
+    },
+  });
+  const fake = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
+  const flush = () => act(async () => { await Promise.resolve(); });
+  const drafts = () => Object.keys(localStorage).filter((k) => k.startsWith("examDraft:"));
+  const sentAnswers = (i = 0) => (submitCalls[i] as { answers: unknown }).answers;
+  const answerA = { 1: { selected_choice_ids: [11], text_answer: "" } };
+
+  beforeEach(() => { localStorage.clear(); });
+
+  /** First visit: start, answer A, then the page is thrown away (a reload or leaving the page). */
+  async function answerThenReload() {
+    const first = renderQuiz(); start();
+    await flush();
+    answer();
+    expect(drafts()).toEqual([`examDraft:1:3:10:${iso(T0)}`]);
+    first.unmount();
+  }
+
+  it("a reload mid-exam restores the answers and the time left continues", async () => {
+    fake();
+    timeLimit = 10;
+    startResult = serverStart(10, T0 + 2 * 60_000);
+    await answerThenReload();
+    startResult = serverStart(10, T0 + 4 * 60_000); // the same open start, 2 minutes later
+    renderQuiz(); start();
+    await flush();
+    expect(screen.getByText("06:00")).toBeInTheDocument();
+    fireEvent.click(submitButton()); // the restored answer counts: the submit is not blocked as unanswered
+    expect(submitCalls).toHaveLength(1);
+    expect(sentAnswers()).toEqual(answerA);
+  });
+
+  it("a reload inside the grace window auto-submits the restored answers, not an empty attempt", async () => {
+    fake();
+    timeLimit = 10;
+    startResult = serverStart(10, T0 + 9 * 60_000);
+    await answerThenReload();
+    startResult = serverStart(10, T0 + 10 * 60_000 + 30_000); // time is up, still inside the 60 s grace
+    renderQuiz(); start();
+    await flush();
+    await act(async () => { vi.advanceTimersByTime(10); });
+    expect(submitCalls).toHaveLength(1);
+    expect(sentAnswers()).toEqual(answerA);
+    await act(async () => { releaseSubmit(); });
+    expect(drafts()).toEqual([]);
+  });
+
+  it("the timer reaching zero after a reload auto-submits the saved answers", async () => {
+    fake();
+    timeLimit = 1;
+    startResult = serverStart(1, T0 + 10_000);
+    await answerThenReload();
+    startResult = serverStart(1, T0 + 30_000);
+    renderQuiz(); start();
+    await flush();
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    await act(async () => { vi.advanceTimersByTime(10); });
+    expect(submitCalls).toHaveLength(1);
+    expect(sentAnswers()).toEqual(answerA);
+  });
+
+  it("a new start (after the grace) does not restore old answers, and drops them", async () => {
+    fake();
+    timeLimit = 10;
+    startResult = serverStart(10, T0 + 60_000);
+    await answerThenReload();
+    const T1 = T0 + 20 * 60_000; // the old start is over: the server made a new one
+    startResult = serverStart(10, T1, T1);
+    renderQuiz(); start();
+    await flush();
+    expect(screen.getByText("10:00")).toBeInTheDocument();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(0); // nothing is answered in this start
+    expect(drafts()).toEqual([`examDraft:1:3:10:${iso(T1)}`]);
+  });
+
+  it("a successful submit clears the saved answers", async () => {
+    startResult = serverStart(null, T0);
+    renderQuiz(); start();
+    await flush();
+    answer();
+    expect(drafts()).toHaveLength(1);
+    fireEvent.click(submitButton());
+    await act(async () => { releaseSubmit(); });
+    expect(drafts()).toEqual([]);
+  });
+
+  it("logout clears the saved answers", async () => {
+    const { clearLocalSession } = await import("@/lib/session");
+    startResult = serverStart(null, T0);
+    renderQuiz(); start();
+    await flush();
+    answer();
+    expect(drafts()).toHaveLength(1);
+    clearLocalSession();
+    expect(drafts()).toEqual([]);
+  });
+
+  it("no time limit: no clock, and the answers are restored too", async () => {
+    fake();
+    startResult = serverStart(null, T0);
+    await answerThenReload();
+    startResult = serverStart(null, T0 + 3600_000); // an open start without a limit stays the same start
+    renderQuiz(); start();
+    await flush();
+    expect(screen.queryByText(/^\d\d:\d\d$/)).toBeNull();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    expect(sentAnswers()).toEqual(answerA);
+  });
+
+  it("without a server start (the request failed) nothing is saved, and the exam works as before", async () => {
+    startResult = { error: { status: 500 } };
+    renderQuiz(); start();
+    await flush();
+    answer();
+    expect(drafts()).toEqual([]);
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+  });
+});
