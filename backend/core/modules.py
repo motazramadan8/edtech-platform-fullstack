@@ -109,6 +109,7 @@ CORE_ROUTES: dict[str, str] = {
                                                'dash-contact-slot', 'dash-eng-level')},
     **{n: 'overview and stats (sections hide per module)' for n in ('dashboard-stats', 'dashboard-overview',
                                                                      'my-overview')},
+    'course-lecture-search': 'courses and content: in-lesson search',
     'protection-status': 'content protection (a core server flag, not sold)',
     'media-signed-file': 'private media: signed links',
     'serve': 'public media in local debug mode',
@@ -158,6 +159,7 @@ READS: dict[str, tuple[str, ...]] = {
     'dashboard-stats': ('exams', 'online_sales', 'student_tracking'),
     'dashboard-overview': ('exams', 'student_tracking'),
     'my-overview': ('exams',),
+    'course-lecture-search': ('lecture_chapters',),  # chapter titles only while lecture_chapters is ON
     'parent-dashboard': ('exams', 'student_notes', 'student_tracking'),
     'report-overview': ('exams', 'student_tracking'),
     'report-at-risk': ('exams', 'student_tracking'),
