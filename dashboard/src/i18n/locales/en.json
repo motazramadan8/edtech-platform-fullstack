@@ -615,6 +615,8 @@
     "fullMarks": "Give full marks",
     "gradeSubtitle": "Review submitted answers and grade them",
     "lastSubmission": "Last submission",
+    "late": "Late",
+    "lateHint": "Submitted after the time limit",
     "loadError": "Couldn't load this data.",
     "loading": "Loading…",
     "markAllFirst_one": "Mark {{count}} more question before finalizing.",
