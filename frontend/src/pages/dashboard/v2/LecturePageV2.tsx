@@ -13,6 +13,7 @@ import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { ProtectedPlayer } from '@/components/video/ProtectedPlayer'
 import { PlaybackRenewal } from '@/components/video/PlaybackRenewal'
 import { watermarkText } from '@/lib/watermark'
+import { formatClock } from '@/lib/format'
 import { useFeature } from '@/lib/features'
 import { InteractiveLecturePlayer } from '@/components/interactive/InteractiveLecturePlayer'
 import { Card, Chip, EmptyState, ListRow, PageHeader, Skeleton, buttonClass } from '@/components/kit'
@@ -45,8 +46,15 @@ export default function LecturePageV2() {
             title={lecture.title}
             meta={<>
               <Chip>{t('lecture.label')}</Chip>
-              {lecture.duration ? (
-                <span className="inline-flex items-center gap-1.5">
+              {lecture.duration_seconds ? (
+                // the real length (finding #1): exact, as the player shows it
+                <span className="inline-flex items-center gap-1.5" data-duration="seconds">
+                  <Clock aria-hidden="true" className="h-4 w-4" />
+                  <span className="sr-only">{t('lecture.length')}</span>
+                  <span dir="ltr" className="tabular-nums">{formatClock(lecture.duration_seconds)}</span>
+                </span>
+              ) : lecture.duration ? (
+                <span className="inline-flex items-center gap-1.5" data-duration="minutes">
                   <Clock aria-hidden="true" className="h-4 w-4" /> {t('lecture.minutes', { count: lecture.duration })}
                 </span>
               ) : null}
