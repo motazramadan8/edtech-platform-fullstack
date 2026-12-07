@@ -324,6 +324,42 @@ describe("feature, flag and area checks, per file", () => {
     for (const f of files) expect(stripComments(read(f))).not.toMatch(/from ["'](?:@\/pages\/(?:exams|assessments)|\.\.\/(?:\.\.\/)?(?:exams|assessments))/);
   });
 
+  it("the redesigned reports read the same checks, areas and report calls as the current ones (ReportsPage.tsx and its tabs)", () => {
+    const sets = (files: string[]) => {
+      const code = files.map((f) => stripComments(read(f))).join("\n");
+      const all = (re: RegExp) => [...new Set([...code.matchAll(re)].map((m) => m[1] ?? m[0]))].sort();
+      return {
+        checks: [...code.matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)).sort(),
+        perms: all(/\bcan(?:Any)?\(\s*["'`]([a-z_]+\.[a-z_]+)["'`]/g),
+        areas: all(/\bcanArea\(\s*["']([A-Za-z]+)["']\s*\)/g),
+        hooks: all(/\buse[A-Z]\w*(?:Query|Mutation)\b|\buse(?:ReportsFilters|AtRiskReport|CoursesReport|LectureFunnel|ExamsReport|IntegrityReport)\b/g),
+      };
+    };
+    const v1 = sets(["pages/reports/ReportsPage.tsx", "pages/reports/OverviewTab.tsx", "pages/reports/AtRiskTab.tsx",
+      "pages/reports/CoursesTab.tsx", "pages/reports/ExamsTab.tsx", "pages/reports/IntegrityTab.tsx"]);
+    const v2 = sets(["pages/reports/v2/ReportsV2.tsx", "pages/reports/v2/ReportTabsV2.tsx"]);
+    expect(v2).toEqual(v1);
+    expect(v1.areas).toEqual(["examReview", "studentProfile"]);
+    expect(v1.hooks).toEqual(["useAtRiskReport", "useCoursesReport", "useExamsReport", "useGetOverviewReportQuery",
+      "useIntegrityReport", "useLectureFunnel", "useReportsFilters"]);
+    // the tab rules both screens share (moved unchanged from ReportsPage.tsx)
+    const shared = stripComments(read("pages/reports/useReports.ts"));
+    for (const rule of [
+      '{ key: "overview", icon: BarChart3, show: true }',
+      '{ key: "atRisk", icon: AlertTriangle, show: canAny(...STUDENT_VIEW, "courses.view_assessmentattempt") }',
+      '{ key: "courses", icon: BookOpen, show: canAny("courses.view_course") }',
+      '{ key: "exams", icon: ClipboardCheck, show: canAny("courses.view_assessmentattempt") }',
+      '{ key: "integrity", icon: ShieldAlert, show: canAny("tracking.view_behaviorevent") }',
+      'useGetCoursesQuery(undefined, { skip: !canAny("courses.view_course") })',
+    ]) expect(shared).toContain(rule);
+    // the redesigned charts read the scoped redesign variables: the --color-ui-* aliases are empty inside .staff-v2
+    expect(stripComments(read("components/charts/ChartsV2.tsx"))).not.toMatch(/--color-ui-/);
+    // the report links keep their area checks
+    for (const [file, n] of [["pages/reports/v2/ReportTabsV2.tsx", 3]] as const) {
+      expect(stripComments(read(file)).match(/canArea\(/g)).toHaveLength(n);
+    }
+  });
+
   it("staff_ui_v2 is read in exactly one place (the switch above the shell)", () => {
     const readers = Object.entries(SOURCES)
       .filter(([, code]) => /['"]staff_ui_v2['"]/.test(stripComments(code)))

@@ -1,19 +1,16 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { BarList, Bars, ChartCard, EmptyChart, KpiTile } from "@/components/charts/charts";
 import { fmt } from "@/components/charts/chartTheme";
 import { ErrorBox } from "@/components/lib/ui";
 import { pctBadge } from "@/lib/academic";
 import { usePermissions } from "@/lib/permissions";
-import { useGetExamsReportQuery } from "@/services/analyticsApi";
 import { t } from "@/i18n";
-import type { Filters } from "./ReportsPage";
+import { useExamsReport, type Filters } from "./useReports";
 
 const Q_TYPE: Record<string, string> = { MCQ: "MCQ", MULTI_SELECT: "Multi", TRUE_FALSE: "T/F", SHORT_ANSWER: "Short" };
 
 export function ExamsTab({ filters }: { filters: Filters }) {
-  const [assessment, setAssessment] = useState<number | undefined>(undefined);
-  const { data, isLoading, isError } = useGetExamsReportQuery({ ...filters, assessment });
+  const { assessment, setAssessment, data, isLoading, isError } = useExamsReport(filters);
   const { canArea } = usePermissions();
   if (isLoading) return <EmptyChart>{t("analytics.loading")}</EmptyChart>;
   if (isError || !data) return <ErrorBox message={t("analytics.loadError")} />;

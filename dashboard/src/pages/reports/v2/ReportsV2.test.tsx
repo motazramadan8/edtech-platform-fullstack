@@ -1,0 +1,168 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { StaffMe } from "@/lib/access";
+import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
+
+/* The redesigned reports (staff_ui_v2): the same tabs for the same permissions, the same filters and report calls,
+   links only behind the same area checks, and only what each endpoint returns. Made-up fixture data only. */
+const { h, call, NOW, DAILY } = vi.hoisted(() => {
+  const h = { me: undefined as unknown, calls: {} as Record<string, unknown[]> };
+  const call = (name: string, data: unknown) => (arg: unknown) => {
+    (h.calls[name] ??= []).push(arg);
+    return { data, isLoading: false, isError: false, isFetching: false };
+  };
+  const NOW = "2026-01-15T09:00:00Z";
+  const DAILY = [{ date: "2026-01-14", active_students: 4, lectures_started: 2 }, { date: "2026-01-15", active_students: 6, lectures_started: 3 }];
+  return { h, call, NOW, DAILY };
+});
+vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
+vi.mock("@/services/coursesApi", async (orig) => ({
+  ...(await orig()),
+  useGetCoursesQuery: (arg: unknown, opts: unknown) => {
+    (h.calls.courses ??= []).push([arg, opts]);
+    return { data: [{ id: 3, title: "Fixture course" }] };
+  },
+}));
+vi.mock("@/services/analyticsApi", async (orig) => ({
+  ...(await orig()),
+  useGetOverviewReportQuery: call("overview", {
+    days: 30, course: null, series: DAILY, heatmap: null,
+    kpis: { active_students: { value: 41, previous: 30, change_pct: 36.7 }, violations: { value: 2, previous: 1, change_pct: 100 } },
+  }),
+  useGetAtRiskReportQuery: call("atRisk", {
+    count: 1, next: null, previous: null, page: 1,
+    summary: { inactive: 1, low_grade: 0, low_completion: 0, violations: 0 },
+    thresholds: { inactive_days: 7, low_grade: 50, low_completion: 30, completion_grace_days: 14, violations: 3 },
+    results: [{ user_id: 21, name: "Fixture Student", phone: "01000000021", reasons: ["inactive"], last_active: NOW, days_inactive: 9,
+      avg_grade: 45, exams: 2, completion_pct: 20, courses: 1, violations: 0, download_attempts: 0 }],
+  }),
+  useGetCoursesReportQuery: call("courses", { days: 30, results: [
+    { course_id: 3, title: "Fixture course", is_active: true, lectures: 4, enrolled: 10, active_learners: 6, avg_completion: 55, finished: 2,
+      lectures_started: 30, watch_hours: 12, exam_submissions: 8, avg_grade: 71 },
+    { course_id: 4, title: "Fixture course two", is_active: false, lectures: 2, enrolled: 3, active_learners: 1, avg_completion: null, finished: 0,
+      lectures_started: 2, watch_hours: 1, exam_submissions: 0, avg_grade: null },
+  ] }),
+  useGetCourseLecturesReportQuery: call("lectures", { course_id: 3, title: "Fixture course", enrolled: 10, results: [
+    { position: 1, lecture_id: 1, title: "Fixture lecture 1", module: null, students: 9, reach_pct: 90, opens: 12, opened_in_period: 9, completed_video: 7, avg_watch_minutes: 14 },
+    { position: 2, lecture_id: 2, title: "Fixture lecture 2", module: null, students: 4, reach_pct: 40, opens: 5, opened_in_period: 4, completed_video: 3, avg_watch_minutes: 9 },
+  ] }),
+  useGetExamsReportQuery: call("exams", {
+    days: 30, assessment: null, pass_mark: 50, totals: { attempts: 8, students: 6, avg_grade: 64, pending: 2 },
+    results: [{ assessment_id: 9, title: "Fixture exam", type: "EXAM", attempts: 8, students: 6, avg_grade: 64, pass_rate: 75, avg_minutes: 21, pending: 2 }],
+    distribution: [{ range: "50–59", from: 50, count: 3 }], hardest_questions: [],
+  }),
+  useGetIntegrityReportQuery: call("integrity", {
+    count: 1, next: null, previous: null, page: 1, days: 30, types: ["copy_text", "devtools_open"], by_type: { copy_text: 3, devtools_open: 1 },
+    daily: [{ date: "2026-01-15", copy_text: 3, devtools_open: 1 }],
+    results: [{ user_id: 22, name: "Fixture Offender", phone: null, total: 4, by_type: { copy_text: 3, devtools_open: 1 }, last_at: NOW }],
+  }),
+}));
+vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
+// recharts needs a laid-out box; the charts are not what these tests check
+vi.mock("recharts", async (orig) => ({ ...(await orig()), ResponsiveContainer: () => <div data-testid="chart" /> }));
+
+import { ReportsPage } from "../ReportsPage";
+
+const ALL = ["students.view_generalsecondarystudent", "courses.view_assessmentattempt", "courses.view_course", "tracking.view_behaviorevent"];
+const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Teacher"], permissions });
+
+afterEach(() => { cleanup(); h.calls = {}; });
+
+function renderReports({ version = "v2", permissions = ALL }: { version?: UiVersion; permissions?: string[] } = {}) {
+  h.me = me(permissions);
+  return render(
+    <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
+      <MemoryRouter><ReportsPage /></MemoryRouter>
+    </StaffUiContext.Provider>,
+  );
+}
+const tab = (name: RegExp) => fireEvent.click(screen.getByRole("tab", { name }));
+const report = (name: string) => document.querySelector(`[data-report="${name}"]`) as HTMLElement;
+
+describe("reports: the staff_ui_v2 switch", () => {
+  it("v1 draws the current page, v2 the redesigned one, with the same overview and course-list calls", () => {
+    const v1 = renderReports({ version: "v1" });
+    expect(v1.container.querySelector(".staff-v2")).toBeNull();
+    const first = { ...h.calls };
+    cleanup(); h.calls = {};
+    const v2 = renderReports();
+    expect(v2.container.querySelector(".staff-v2 [data-screen='reports-v2']")).not.toBeNull();
+    expect(h.calls.overview[0]).toEqual(first.overview[0]);
+    expect(h.calls.courses[0]).toEqual(first.courses[0]);
+    expect(h.calls.overview[0]).toEqual({ days: 30, course: undefined });
+  });
+
+  it("loading: neither screen and no report call", () => {
+    const { container } = renderReports({ version: "loading" });
+    expect(container.querySelector("[aria-busy='true']")).not.toBeNull();
+    expect(h.calls.overview).toBeUndefined();
+  });
+});
+
+describe("reports v2", () => {
+  it("shows a tab only for the same permissions", () => {
+    renderReports();
+    expect(screen.getAllByRole("tab").map((x) => x.textContent)).toHaveLength(5);
+    cleanup();
+    renderReports({ permissions: ["courses.view_course"] });
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    expect(h.calls.courses.at(-1)).toEqual([undefined, { skip: false }]);
+    cleanup();
+    renderReports({ permissions: ["tracking.view_behaviorevent"] });
+    expect(screen.getAllByRole("tab")).toHaveLength(2);
+    expect(h.calls.courses.at(-1)).toEqual([undefined, { skip: true }]);
+  });
+
+  it("the period and course filters drive the same overview call", () => {
+    renderReports();
+    fireEvent.click(screen.getByRole("button", { name: /^7/ }));
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "3" } });
+    expect(h.calls.overview.at(-1)).toEqual({ days: 7, course: 3 });
+    expect(report("overview")).toHaveTextContent("41");
+  });
+
+  it("at risk: no period filter; reason and search drive the same call; profile links follow the area", () => {
+    renderReports();
+    tab(/at risk/i);
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(h.calls.atRisk.at(-1)).toEqual({ page: 1, reason: undefined, search: undefined, course: undefined });
+    fireEvent.click(within(report("atRisk")).getAllByRole("button", { pressed: false })[0]);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: " fix " } });
+    expect(h.calls.atRisk.at(-1)).toEqual({ page: 1, reason: "inactive", search: "fix", course: undefined });
+    expect(screen.getByRole("link", { name: "Fixture Student" })).toHaveAttribute("href", "/students/21/profile");
+  });
+
+  it("integrity without the student-profile area (tracking only): names without links", () => {
+    renderReports({ permissions: ["tracking.view_behaviorevent"] });
+    tab(/integrity/i);
+    expect(screen.getByText("Fixture Offender")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Fixture Offender" })).toBeNull();
+  });
+
+  it("courses: the lecture drop-off of the first course, then of the picked one", () => {
+    renderReports();
+    tab(/courses/i);
+    expect(h.calls.courses.at(-1)).toEqual({ days: 30 });
+    expect(h.calls.lectures.at(-1)).toEqual({ course: 3, days: 30 });
+    expect(report("courses")).toHaveTextContent(/5/);
+    fireEvent.click(screen.getByRole("button", { name: /Fixture course two/ }));
+    expect(h.calls.lectures.at(-1)).toEqual({ course: 4, days: 30 });
+  });
+
+  it("exams: picking an exam narrows the same call; the pending link only with the exam-review area", () => {
+    renderReports();
+    tab(/exams/i);
+    expect(h.calls.exams.at(-1)).toEqual({ days: 30, course: undefined, assessment: undefined });
+    expect(screen.getByRole("link", { name: "2" })).toHaveAttribute("href", "/exams/review");
+    fireEvent.click(screen.getByRole("button", { name: "Fixture exam" }));
+    expect(h.calls.exams.at(-1)).toEqual({ days: 30, course: undefined, assessment: 9 });
+  });
+
+  it("integrity: the search drives the same call", () => {
+    renderReports();
+    tab(/integrity/i);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "off" } });
+    expect(h.calls.integrity.at(-1)).toEqual({ days: 30, page: 1, search: "off" });
+  });
+});
