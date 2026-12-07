@@ -829,6 +829,9 @@ export default function AssessmentPage() {
               questionCount={questions.length}
               timeLimit={assessment.time_limit}
               unit={unitTitle}
+              maxAttempts={assessment.max_attempts}
+              passMarkPct={assessment.pass_mark_pct}
+              closesAt={assessment.closes_at}
               onStart={handleStart}
             />
           )}

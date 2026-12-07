@@ -14,6 +14,7 @@ import { Button, Card, Chip, IconBox, ProgressBar, buttonClass, type Crumb } fro
 import { cn } from "@/lib/utils";
 import { isQuestionAnswered, scoreQuestion } from "@/lib/assessment";
 import type { Question } from "@/types/api";
+import { closesLine } from "./examRules";
 
 export interface ExamAnswer {
   selectedIds: number[];
@@ -55,7 +56,18 @@ export function ExamCrumbsV2({ back, crumbs }: { back: string; crumbs: Crumb[] }
 
 // ── Start ─────────────────────────────────────────────────────────────────────
 
-export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, onStart }: {
+const TILE_COLS: Record<number, string> = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-2 sm:grid-cols-4" };
+
+function Tile({ value, label, name }: { value: ReactNode; label: string; name: string }) {
+  return (
+    <div data-tile={name} className="flex flex-col items-center gap-1 rounded-[18px] bg-ui-sunken px-2.5 py-4">
+      <b className="font-ui-display text-[22px] text-ui-ink">{value}</b>
+      <span className="text-[13px] text-ui-ink-muted">{label}</span>
+    </div>
+  );
+}
+
+export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, onStart }: {
   title: string;
   /** the unit that holds it (Exam board: "امتحان · الوحدة الأولى"); absent at the course root or without the tree */
   unit?: string | null;
@@ -63,10 +75,21 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
   isExam: boolean;
   questionCount: number;
   timeLimit: number | null;
+  /** optional rules (#105); each tile or line shows only when the assessment has that rule */
+  maxAttempts?: number | null;
+  passMarkPct?: number | null;
+  closesAt?: string | null;
   onStart: () => void;
 }) {
   const { t } = useTranslation();
   const rules = [...(timeLimit ? [t("quiz.rule.timer")] : []), t("quiz.rule.answerAll"), t("quiz.rule.mark")];
+  const tiles = [
+    <Tile key="q" name="questions" value={questionCount} label={t("quiz.questionUnit")} />,
+    ...(timeLimit ? [<Tile key="d" name="duration" value={t("quiz.minutesShort", { count: timeLimit })} label={t("quiz.duration")} />] : []),
+    ...(maxAttempts ? [<Tile key="a" name="attempts" value={maxAttempts} label={t("quiz.attemptsUnit", { count: maxAttempts })} />] : []),
+    ...(passMarkPct ? [<Tile key="p" name="pass-mark" value={<span dir="ltr">{passMarkPct}%</span>} label={t("quiz.passMark")} />] : []),
+  ];
+  const closes = closesLine(closesAt);
   return (
     <Card className="mx-auto flex w-full max-w-[760px] flex-col items-center gap-5 px-5 py-8 shadow-ui sm:px-11 sm:py-10">
       <IconBox tone="accent" size="lg" className="h-[88px] w-[88px] rounded-[26px]">
@@ -79,19 +102,7 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
       <h1 className="m-0 text-center font-ui-display text-[26px] font-bold leading-snug text-ui-ink sm:text-[30px]">{title}</h1>
       {description && <p className="m-0 text-center text-[15px] leading-relaxed text-ui-ink-soft">{description}</p>}
 
-      {/* Questions and duration exist today; attempts, pass mark and closing time wait for data PR D1 (§5). */}
-      <div className="grid w-full grid-cols-2 gap-3">
-        <div className="flex flex-col items-center gap-1 rounded-[18px] bg-ui-sunken px-2.5 py-4">
-          <b className="font-ui-display text-[22px] text-ui-ink">{questionCount}</b>
-          <span className="text-[13px] text-ui-ink-muted">{t("quiz.questionUnit")}</span>
-        </div>
-        {timeLimit ? (
-          <div className="flex flex-col items-center gap-1 rounded-[18px] bg-ui-sunken px-2.5 py-4">
-            <b className="font-ui-display text-[22px] text-ui-ink">{t("quiz.minutesShort", { count: timeLimit })}</b>
-            <span className="text-[13px] text-ui-ink-muted">{t("quiz.duration")}</span>
-          </div>
-        ) : null}
-      </div>
+      <div className={`grid w-full gap-3 ${TILE_COLS[tiles.length]}`}>{tiles}</div>
 
       <ul className="m-0 flex w-full list-none flex-col gap-2.5 rounded-[18px] bg-ui-tint-primary px-5 py-4 text-[14.5px] text-ui-ink-soft">
         {rules.map((r) => (
@@ -106,6 +117,11 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
         {isExam ? t("quiz.startExam") : t("quiz.start")}
         <ChevronLeft aria-hidden="true" className="h-5 w-5 ltr:rotate-180" />
       </Button>
+      {closes && (
+        <p data-closes={closes.key} className="m-0 -mt-1 text-center text-[13px] text-ui-ink-muted">
+          {t(closes.key, { date: closes.date, time: closes.time })}
+        </p>
+      )}
     </Card>
   );
 }

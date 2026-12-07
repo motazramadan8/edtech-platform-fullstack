@@ -127,11 +127,25 @@ export interface AssessmentList {
   order: number
   question_count: number
   total_marks: string
+  /** optional rules (courses.assessment_rules); null or absent = no rule */
+  closes_at?: string | null
+  max_attempts?: number | null
+  pass_mark_pct?: number | null
+}
+
+export interface AssessmentAvailability {
+  is_closed: boolean
+  attempts_used: number | null
+  attempts_left: number | null
+  can_start: boolean
+  blocked_reason: 'closed' | 'attempts_used_up' | null
 }
 
 export interface Assessment extends AssessmentList {
   description: string
   questions: Question[]
+  /** this student's view of the rules in this course; null without a course */
+  availability?: AssessmentAvailability | null
 }
 
 export type VideoSource = 'NONE' | 'UPLOAD' | 'EXTERNAL'

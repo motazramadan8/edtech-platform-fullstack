@@ -11,6 +11,7 @@ const submitCalls: unknown[] = [];
 const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
 let timeLimit: number | null = null;
+let rules: Record<string, unknown> = {}; // optional assessment rules (#105)
 let startResult: unknown = {}; // what the start request resolves with (RTK shape: { data } or { error })
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
@@ -31,7 +32,7 @@ vi.mock("@/services/coursesApi", () => ({
     isLoading: false,
     isError: false,
     data: {
-      id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT",
+      id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT", ...rules,
       questions: [{ id: 1, question_type: "MCQ", text: "Q1", image: null, order: 1, max_selections: null, marks: "1.00",
         expected_time_seconds: null, choices: [{ id: 11, text: "A", order: 1 }, { id: 12, text: "B", order: 2 }] }],
     },
@@ -68,7 +69,7 @@ const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ })
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 const watermarks = () => [...document.body.querySelectorAll<HTMLElement>('div[aria-hidden][dir="ltr"]')].filter((el) => el.querySelector(".grid-cols-3"));
 
-beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; });
+beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("ui_v2 exam: the watermark", () => {
@@ -297,5 +298,25 @@ describe("ui_v2 exam start: Exam board", () => {
     expect(screen.getByText("quiz.duration")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /quiz\.start$/ })).toBeInTheDocument();
     expect(screen.queryByText("quiz.startExam")).toBeNull();
+  });
+});
+
+describe("ui_v2 exam start: the assessment's rules (#105), each only when set", () => {
+  const tiles = (c: HTMLElement) => [...c.querySelectorAll("[data-tile]")].map((x) => x.getAttribute("data-tile"));
+  it("questions, duration, attempts and pass mark tiles, and the closing line", () => {
+    timeLimit = 30;
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    rules = { max_attempts: 2, pass_mark_pct: 50, closes_at: later };
+    const { container } = render(quiz());
+    expect(tiles(container)).toEqual(["questions", "duration", "attempts", "pass-mark"]);
+    expect(container.querySelector('[data-tile="pass-mark"]')).toHaveTextContent("50%");
+    expect(container.querySelector('[data-tile="attempts"]')).toHaveTextContent("2");
+    expect(container.querySelector("[data-closes]")).toHaveAttribute("data-closes", "quiz.closesOn");
+  });
+  it("no rules: the questions and duration tiles only, no closing line (as before)", () => {
+    timeLimit = 30;
+    const { container } = render(quiz());
+    expect(tiles(container)).toEqual(["questions", "duration"]);
+    expect(container.querySelector("[data-closes]")).toBeNull();
   });
 });

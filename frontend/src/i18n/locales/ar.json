@@ -567,7 +567,17 @@
     "unmark": "إلغاء التأشير",
     "startExam": "ابدأ الامتحان",
     "duration": "المدة",
-    "minutesShort": "{{count}} د"
+    "minutesShort": "{{count}} د",
+    "attemptsUnit_zero": "محاولة",
+    "attemptsUnit_one": "محاولة",
+    "attemptsUnit_two": "محاولات",
+    "attemptsUnit_few": "محاولات",
+    "attemptsUnit_many": "محاولة",
+    "attemptsUnit_other": "محاولة",
+    "passMark": "درجة النجاح",
+    "closesToday": "ينتهي اليوم الساعة {{time}}",
+    "closesOn": "ينتهي {{date}} الساعة {{time}}",
+    "closedOn": "انتهى {{date}} الساعة {{time}}"
   },
   "register": {
     "docs": {

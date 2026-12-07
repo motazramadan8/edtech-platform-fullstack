@@ -567,7 +567,17 @@
     "unmark": "Remove review mark",
     "startExam": "Start the exam",
     "duration": "Duration",
-    "minutesShort": "{{count}} min"
+    "minutesShort": "{{count}} min",
+    "attemptsUnit_zero": "attempts",
+    "attemptsUnit_one": "attempt",
+    "attemptsUnit_two": "attempts",
+    "attemptsUnit_few": "attempts",
+    "attemptsUnit_many": "attempts",
+    "attemptsUnit_other": "attempts",
+    "passMark": "Pass mark",
+    "closesToday": "Closes today at {{time}}",
+    "closesOn": "Closes {{date}} at {{time}}",
+    "closedOn": "Closed {{date}} at {{time}}"
   },
   "register": {
     "docs": {
