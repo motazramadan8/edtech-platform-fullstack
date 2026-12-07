@@ -12,8 +12,8 @@ import {
 } from "lucide-react";
 import { StaffSurface } from "@/components/StaffSurface";
 import { btnClass, FOCUS } from "@/components/kit/styles";
-import { Alert, Btn, Card, CardTitle, Chip, Muted, StaffTopBar, Table, Tabs, Textarea, type ChipTone, type Column } from "@/components/kit/ui";
-import { EmptyState, Meter, PageNav, StatTile } from "@/components/kit/list";
+import { Alert, Btn, Card, CardTitle, Chip, Muted, StaffTopBar, Table, TablePager, Tabs, Textarea, type ChipTone, type Column } from "@/components/kit/ui";
+import { EmptyState, Meter, StatTile } from "@/components/kit/list";
 import { currentLanguage, t } from "@/i18n";
 import { formatDate } from "@/lib/academic";
 import { useConfirm } from "@/lib/confirm";
@@ -467,7 +467,7 @@ function NotesTab({ p }: { p: StudentProfile }) {
       {isLoading ? <Muted>{t("examReview.loading")}</Muted>
         : !data?.results.length ? <EmptyState icon={<StickyNote size={20} />} title={t("studentProfile.noNotes")} />
           : <ul className="m-0 flex list-none flex-col gap-2.5 p-0">{data.results.map((n) => <NoteItem key={n.id} note={n} />)}</ul>}
-      {data && <PageNav page={data.page ?? page} total={data.count} onChange={setPage} />}
+      {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} />}
     </Section>
   );
 }

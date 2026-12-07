@@ -1,26 +1,13 @@
 /**
- * The staff kit, list screens (wave 4, docs/design/redesign.md §3.2): search, empty state, pager, dialog, stat tile,
- * meter and notice. Tokens only (bg-ui-*, text-ui-*), inside a `.staff-v2` surface.
+ * The staff kit, list screens (wave 4, docs/design/redesign.md §3.2): empty state, dialog, stat tile, meter and
+ * notice. The search box and the pager are the kit's SearchInput and TablePager (ui.tsx), used by every v2 screen.
+ * Tokens only (bg-ui-*, text-ui-*), inside a `.staff-v2` surface.
  */
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { X } from "lucide-react";
 import { t } from "@/i18n";
-import { PAGE_SIZE, pageWindow } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
-import { btnClass, FOCUS, INPUT } from "./styles";
-
-/** A search box with its icon; the label is for screen readers (the placeholder says the same). */
-export function SearchField({ value, onChange, label, placeholder, className }: {
-  value: string; onChange: (v: string) => void; label: string; placeholder?: string; className?: string;
-}) {
-  return (
-    <div className={cn("relative w-full max-w-80", className)}>
-      <Search size={15} aria-hidden="true" className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ui-ink-muted" />
-      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}
-        placeholder={placeholder ?? label} className={cn(INPUT, "ps-9")} />
-    </div>
-  );
-}
+import { FOCUS } from "./styles";
 
 /** What a list shows when it has nothing: an icon, a line, and an optional action. */
 export function EmptyState({ icon, title, hint, action }: { icon?: ReactNode; title: ReactNode; hint?: ReactNode; action?: ReactNode }) {
@@ -31,35 +18,6 @@ export function EmptyState({ icon, title, hint, action }: { icon?: ReactNode; ti
       {hint && <p className="m-0 max-w-md text-[13px] text-ui-ink-muted">{hint}</p>}
       {action}
     </div>
-  );
-}
-
-/** Footer pager for a server-paginated list (the API `count`); nothing for a single page. */
-export function PageNav({ page, total, onChange, pageSize = PAGE_SIZE }: {
-  page: number; total: number; onChange: (page: number) => void; pageSize?: number;
-}) {
-  const pages = Math.max(1, Math.ceil(total / pageSize));
-  if (pages <= 1) return null;
-  const from = (page - 1) * pageSize + 1;
-  const to = Math.min(page * pageSize, total);
-  return (
-    <nav aria-label={t("pagination.pagination")} className="flex flex-wrap items-center justify-between gap-3 pt-3 text-[13px] text-ui-ink-muted">
-      <span className="tabular-nums">{t("staffList.range", { from, to, total })}</span>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" className={btnClass("quiet", "icon")} disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label={t("pagination.previousPage")}>
-          <ChevronLeft size={15} className="flip-rtl" aria-hidden="true" />
-        </button>
-        {pageWindow(page, pages).map((p, i) => p === null
-          ? <span key={`gap-${i}`} aria-hidden="true" className="px-1">…</span>
-          : (
-            <button key={p} type="button" aria-current={p === page ? "page" : undefined} onClick={() => onChange(p)}
-              className={cn(btnClass(p === page ? "primary" : "quiet", "icon"), "tabular-nums")}>{p}</button>
-          ))}
-        <button type="button" className={btnClass("quiet", "icon")} disabled={page >= pages} onClick={() => onChange(page + 1)} aria-label={t("pagination.nextPage")}>
-          <ChevronRight size={15} className="flip-rtl" aria-hidden="true" />
-        </button>
-      </div>
-    </nav>
   );
 }
 
