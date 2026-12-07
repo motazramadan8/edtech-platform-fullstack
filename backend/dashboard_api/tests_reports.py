@@ -143,6 +143,30 @@ class OverviewPageTests(ReportsBase):
         self.assertTrue(data['feed'] and all('name' in f for f in data['feed']))
         self.assertIn('revenue_month', data['today'])
 
+    def test_home_kpis_lecture_views_and_completion(self):
+        """Design fix plan PR 13: KPI value / previous / 14-day series, lecture views per day, course completion."""
+        BehaviorEvent.objects.create(user=self.active, session_key='s1', event_type='page_view', timestamp=timezone.now(),
+                                     page=f'/courses/{self.course.pk}/lectures/{self.l1.pk}')
+        BehaviorEvent.objects.create(user=self.active, session_key='s1', event_type='page_view', timestamp=timezone.now(),
+                                     page=f'/courses/{self.course.pk}')  # not a lecture
+        data = self.auth(self.admin).get('/api/dashboard/overview/').data
+        kpis = data['kpis']
+        self.assertEqual(set(kpis), {'active_students', 'new_students', 'paid_orders_month', 'revenue_month'})
+        self.assertTrue(all(len(k['series']) == 14 for k in kpis.values()))
+        self.assertEqual((kpis['active_students']['value'], kpis['active_students']['series'][-1]), (1, 1))
+        self.assertEqual(kpis['new_students']['value'], 1)  # the idle student joined 40 days ago
+        self.assertEqual(kpis['new_students']['previous'], 0)
+        self.assertEqual(len(data['lecture_views']), 14)
+        self.assertEqual(data['lecture_views'][-1]['views'], 1)
+        # 2 enrolled, one opened 1 of 2 lectures → (50 + 0) / 2
+        self.assertEqual(data['completion'], [{'course_id': self.course.pk, 'title': 'Grammar', 'students': 2,
+                                               'completion_pct': 25.0}])
+
+    def test_home_blocks_follow_roles(self):
+        data = self.auth(Factory.staff(roles=[ROLE_TEACHER])).get('/api/dashboard/overview/').data
+        self.assertNotIn('revenue_month', data.get('kpis', {}))
+        self.assertNotIn('active_students', data.get('kpis', {}))
+
     def test_blocks_follow_roles(self):
         data = self.auth(Factory.staff(roles=[ROLE_TEACHER])).get('/api/dashboard/overview/').data
         self.assertIn('pending_grading', data['attention'])
