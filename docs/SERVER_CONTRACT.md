@@ -165,6 +165,7 @@ Target layout for a new server. Owner `root:root` unless stated.
 ├── deploy.sh                                 root 0755   sudoers pins its sha256
 └── edtech-ops-dispatch                       root 0755
 /etc/edtech/deploy.conf                       root 0600   APP_DIR=/opt/edtech/<slug>, BACKUP_DIR=/opt/edtech/<slug>/backups, HEALTH_TIMEOUT=300
+                                                          optional REPORTING_AGENT=on|off (default off; §5.6)
 /etc/edtech/features/                         root 0755   signed flags folder (FEATURE_ENTITLEMENTS.md), mounted read-only into django and
 │                                                         worker at /run/edtech/features; created empty by compose if missing
 └── features.json                             root 0644   optional; signed, not secret. No file = every signed feature OFF
@@ -559,3 +560,23 @@ The decision column records closures, accepted exceptions and outstanding work.
 | C10 | Bootstrap: the control plane design bootstraps with the provider's root password, entered once in its UI, never logged, rotated afterwards. The manual way (SERVER_INSPECTION_CHECKLIST.md Part A + the owner's tmux root shell) turns root SSH off **before** anyone else gets access, and no automation ever sees a password | §2.1, SERVER_INSPECTION_CHECKLIST.md Part A, the control plane design | §2.1 defines the end state both ways must reach; the manual way is "today", the automated one "not built yet" | in the control plane design: who rotates the root password and when, and how root password login is turned off at the end of the automated bootstrap |
 | C11 | Sources conflict: handbook §7 (checked 2026-11-26 ≈18:09 UTC) says root can log in with a password (`permitrootlogin yes`, `passwordauthentication yes`), fail2ban is inactive and there is no nightly backup cron. The deploy log says all three were changed later that day | handbook §7, rows «Access: password», «Access: brute force» and «الـ backups: تلقائية», vs deploy log rows 2026-11-26 `f420211` "Server hardening" and 2026-11-26 `f420211` (no code change) | **handbook §7 is stale since the deploy-log entry 2026-11-26 `f420211` "Server hardening"** (backup `hardening-20261126-193509`, ≈18:35 UTC, after the §7 check). This contract follows the deploy log; neither was re-checked on the server | resolved 2026-12-01 (G7): handbook §7 updated to the deploy log |
 | C12 | HSTS covers the API host only: the student site and dashboard hosts (nginx, `deploy/nginx/frontend.conf`, `dashboard.conf`) send no `Strict-Transport-Security` header | `deploy/nginx/` | §5.3 rolls out HSTS for the API through `SECURE_HSTS_SECONDS`; the site hosts are not covered | open: an nginx `add_header Strict-Transport-Security` with the same two-step rollout, if wanted |
+
+## 5.6 Reporting agent switch (control-plane observability §8.1 A5)
+
+Off by default on every server; nothing changes until a human turns it on.
+
+- `REPORTING_AGENT` in `/etc/edtech/deploy.conf`: absent or `off` = `deploy.sh` runs exactly the commands it ran
+  before (proved by `scripts/server/tests/agent-switch.sh`); `on` = every compose command also uses
+  `$APP_DIR/docker-compose.agent.yml`, so the agent is deployed, switched and rolled back with the stack, and the
+  predeploy backup also copies that file. `on` without the file, or without `/etc/edtech/agent.env` (root 0600)
+  holding a report token, fails preflight (exit 4, nothing changed).
+- Turn it on, as root, from a checkout of the release the server runs, after `/etc/edtech/agent.env` has
+  `EDTECH_REPORT_URL`, `EDTECH_SERVER_ID`, `INTERNAL_STATS_SECRET`, `EDTECH_STATS_HOST` and the token
+  (`report-token install`): `scripts/server/observability-setup.sh on`. It installs the root checker
+  (`/usr/local/lib/edtech/edtech-checker.sh`, systemd timer every 5 minutes, snapshot in `/var/lib/edtech/checker`),
+  the agent's override file, sets the switch and starts the agent at the running version, under `deploy.sh`'s lock.
+- `observability-setup.sh off` removes the agent container, sets `off` and disables the checker timer; the files
+  stay, inert. `observability-setup.sh status` prints the switch, timer and agent state.
+- The control plane never runs it (the `edtech-ops` dispatcher does not know it). Turn it on on a staging server
+  first (QUESTIONS §21).
+

@@ -1,8 +1,10 @@
 # The server's reporting agent (control-plane design docs/design/observability.md §8.1 A3; backend/reporting_agent/).
 # An OVERRIDE file, used only together with the production file:
 #   docker compose -f docker-compose.prod.yml -f docker-compose.agent.yml up -d agent
-# Nothing runs it yet: deploy.sh and the server baseline start it from platform PR A5, after the token install
-# command (A4) has written /etc/edtech/agent.env. Without this file the stack is exactly as before.
+# Used only on a server whose /etc/edtech/deploy.conf says REPORTING_AGENT=on (platform PR A5): a human turns it on
+# with scripts/server/observability-setup.sh after the token install command (A4) has written
+# /etc/edtech/agent.env; deploy.sh then adds this file to every compose command. Off (the default): the stack is
+# exactly as before.
 #
 # The agent runs from the backend image as uid 1000 with no Docker socket, a read-only root filesystem, no Linux
 # capabilities and no privilege gain. What it can read:
