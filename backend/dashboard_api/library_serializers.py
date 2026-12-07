@@ -209,6 +209,7 @@ class LibraryAssessmentSerializer(OwnerFieldsMixin, serializers.ModelSerializer)
     class Meta:
         model = Assessment
         fields = ('id', 'title', 'description', 'assessment_type', 'time_limit', 'reveal_answers', 'is_active',
+                  'closes_at', 'max_attempts', 'pass_mark_pct',
                   'question_count', 'total_marks', 'usage_count', 'attempt_count', 'created_by',
                   'created_by_phone', 'can_edit', 'created_at', 'updated_at')
         read_only_fields = ('created_by', 'created_at', 'updated_at')
