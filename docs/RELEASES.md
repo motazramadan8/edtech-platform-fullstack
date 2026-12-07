@@ -125,8 +125,8 @@ the previous release's and attach the result to the release PR:
 
 ```bash
 PREV=v1.0.0                                                       # the previous release tag
-OLD=$(gh run list --workflow release.yml --branch "$PREV" --limit 1 --json databaseId --jq '.[0].databaseId')
-NEW=$(gh run list --workflow ci.yml --branch release/v1.1.0 --limit 1 --json databaseId --jq '.[0].databaseId')
+OLD=$(gh run list --workflow release.yml --branch "$PREV" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+NEW=$(gh run list --workflow ci.yml --branch release/v1.1.0 --status success --limit 1 --json databaseId --jq '.[0].databaseId')
 D=$(mktemp -d)
 for app in student dashboard; do
   gh run download "$OLD" -n "ui-shots-$app-v1" -D "$D/old/$app"

@@ -10,11 +10,11 @@ const NOW = '2026-01-15T09:00:00Z'
 
 /**
  * The fixtures' clock. Unpinned (the redesign run): real time. Pinned (`run.mjs --ui v1` sets UI_SHOTS_PIN_CLOCK
- * before loading this file): real time shifted so the run starts at NOW; run.mjs shifts the page's Date by the
- * same CLOCK_SHIFT, so "x minutes ago", day labels and exam deadlines read the same on every run.
+ * before loading this file): always NOW, and run.mjs starts every page's Date at NOW too, so "x minutes ago", day
+ * labels and exam deadlines read the same on every screen of every run, however long the run takes.
  */
-export const CLOCK_SHIFT = process.env.UI_SHOTS_PIN_CLOCK ? Date.parse(NOW) - Date.now() : 0
-const clockNow = () => Date.now() + CLOCK_SHIFT
+export const PINNED_NOW = process.env.UI_SHOTS_PIN_CLOCK ? Date.parse(NOW) : null
+const clockNow = () => PINNED_NOW ?? Date.now()
 
 const me = {
   id: 1, phone_number: '01000000001', display_name: 'Fixture Student', user_type: 'STUDENT', student_type: 'SCHOOL',
@@ -1243,6 +1243,7 @@ export const SCREENS_V1 = {
     reports: { path: '/reports', ready: 'main [role="tablist"]', text: 'Fixture Course A', fixtures: asOwner },
     behavior: { path: '/behavior', ready: 'main a[href="/students/41/profile"]', fixtures: asOwner },
     settings: { path: '/settings', ready: 'main [role="tablist"]', text: 'Fixture grammar', fixtures: settingsFixtures },
-    login: { path: '/login', ready: 'form input', signedOut: true },
+    // the staff sign-in page asks for no client config (no flag decides it)
+    login: { path: '/login', ready: 'form input', signedOut: true, config: false },
   },
 }

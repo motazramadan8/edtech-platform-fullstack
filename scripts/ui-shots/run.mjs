@@ -42,7 +42,7 @@ const ui = String(args.ui ?? 'v2')
 if (!['v1', 'v2'].includes(ui)) throw new Error('--ui v1|v2')
 // v1: one clock for the fixtures (read when fixtures.mjs loads) and the page (bootScript), pinned to the fixtures' NOW
 if (ui === 'v1') process.env.UI_SHOTS_PIN_CLOCK = '1'
-const { CLOCK_SHIFT, DASHBOARD, FLAGS_V1, MEDIA, SCREENS, SCREENS_V1, SESSION, STUDENT, clientConfigWith } = await import('./fixtures.mjs')
+const { PINNED_NOW, DASHBOARD, FLAGS_V1, MEDIA, SCREENS, SCREENS_V1, SESSION, STUDENT, clientConfigWith } = await import('./fixtures.mjs')
 const out = path.resolve(args.out ?? path.join(os.tmpdir(), 'ui-shots'))
 const port = Number(args.port ?? 4791)
 const screens = Object.entries((ui === 'v1' ? SCREENS_V1 : SCREENS)[app])
@@ -203,8 +203,11 @@ const evaluate = async (tab, expression, userGesture = false) =>
   (await tab.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture })).result.value
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 /** `selector` is present and, when `text` is given, the page shows that text (a v1 screen's fixture data loaded). */
-async function waitFor(tab, selector, text) {
-  const probe = `!!document.querySelector(${JSON.stringify(selector)})${text ? ` && document.body.innerText.includes(${JSON.stringify(text)})` : ''}`
+async function waitFor(tab, selector, text, config = false) {
+  // v1: also wait until the client config (the flags) has answered, so the shot and the redesign-markup check see
+  // the screen the flags chose, not the one shown while the config loads
+  const configured = config ? ` && performance.getEntriesByType('resource').some((e) => e.name.endsWith('/api/client-config/') && e.responseEnd > 0)` : ''
+  const probe = `!!document.querySelector(${JSON.stringify(selector)})${text ? ` && document.body.innerText.includes(${JSON.stringify(text)})` : ''}${configured}`
   for (let i = 0; i < 80; i++) {
     if (await evaluate(tab, probe).catch(() => false)) return true
     await sleep(250)
@@ -230,9 +233,9 @@ function bootScript({ mode, lang, pair, signedOut = false, storage: extra = {} }
       ...brandColorVars(STRESS), '--color-atlantic': STRESS.primary, '--color-gold': STRESS.accent,
     }).map(([k, v]) => `${k}:${v};`).join('')
     : ''
-  // v1: the page's clock runs CLOCK_SHIFT ahead (or behind), the same shift the fixtures use: dates and "x ago"
-  // texts read the same on every run. Date only (timers keep real time); new Date(x) and Date.parse are unchanged.
-  const clock = ui === 'v1' && CLOCK_SHIFT ? `const D = Date, s = ${CLOCK_SHIFT};
+  // v1: the page's clock starts at the fixtures' pinned NOW when the page loads, then runs: dates and "x ago" texts
+  // read the same on every run. Date only (timers keep real time); new Date(x) and Date.parse are unchanged.
+  const clock = ui === 'v1' && PINNED_NOW ? `const D = Date, s = ${PINNED_NOW} - D.now();
     function P(...a) { if (!new.target) return new D(D.now() + s).toString(); return a.length ? new D(...a) : new D(D.now() + s) }
     P.prototype = D.prototype; P.now = () => D.now() + s; P.UTC = D.UTC; P.parse = D.parse; globalThis.Date = P;` : ''
   return `(() => {
@@ -254,11 +257,13 @@ async function openScreen(browser, screen, { pair, mode, lang, width, height }) 
   await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript({ mode, lang, pair, signedOut: screen.signedOut === true, storage: screen.storage }) })
   await tab.send('Page.navigate', { url: `http://127.0.0.1:${port}${screen.path}` })
   let [readySelector, readyText] = [screen.ready, screen.text]
-  let ready = await waitFor(tab, readySelector, readyText)
+  // v1: wait for the flags too, unless the screen never asks for them (`config: false`)
+  const config = ui === 'v1' && screen.config !== false
+  let ready = await waitFor(tab, readySelector, readyText, config)
   if (ready && screen.before) {
     await evaluate(tab, `(${screen.before.script})()`, true)
     ;[readySelector, readyText] = [screen.before.ready, screen.before.text]
-    ready = await waitFor(tab, readySelector, readyText)
+    ready = await waitFor(tab, readySelector, readyText, config)
   }
   if (!ready && readyText) readySelector += ` with the text "${readyText}"`
   if (ready && screen.click) {

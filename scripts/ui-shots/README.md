@@ -47,6 +47,8 @@ else is the same fixtures. Differences from the redesign run, to keep CI time do
   jumps to a random place every few seconds) and endless animations (spinners) are held at their first frame;
 - a `ready` selector plus, where the current screen has no data attribute to wait for, `text`: a fixture string
   that must be on the page (the data has loaded, not just the frame);
+- a screen is ready only once `/api/client-config/` has answered (the flags chose the screen); a screen that never
+  asks for it (the staff sign-in) sets `config: false`;
 - the run fails if any redesign root (`data-ui="v2"`, `data-staff-ui="v2"`, `data-screen="…-v2"`) is on the
   page: the flags-off run must draw the current screens.
 
@@ -66,6 +68,8 @@ off)" and "ui screenshots (dashboard, flags off)") on every PR, on main and on e
 (GitHub's maximum for a public repository).
 
 ## Proof against the previous release: `compare.mjs`
+
+Needs Node 22.2 or newer (`zlib.crc32`).
 
 ```bash
 node scripts/ui-shots/compare.mjs <old-dir> <new-dir> --out compare.md --diff <diff-dir>
