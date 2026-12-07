@@ -272,7 +272,8 @@
     "minutes_other": "{{count}} دقيقة",
     "minutes_two": "دقيقتان",
     "minutes_zero": "{{count}} دقيقة",
-    "notFound": "المحاضرة غير موجودة"
+    "notFound": "المحاضرة غير موجودة",
+    "length": "المدة"
   },
   "lectureV2": {
     "about": "عن الدرس"

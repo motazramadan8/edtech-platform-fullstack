@@ -171,6 +171,19 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
         response['Cache-Control'] = 'no-store, private'
         return response
 
+    def search(self, request, course_pk=None, pk=None):
+        """GET .../lectures/<pk>/search/?q=: in-lesson search (courses.lesson_search). Same checks as `retrieve`."""
+        self.course()
+        self.require_in_course('lecture', pk)
+        lecture = get_object_or_404(Lecture, pk=pk)
+        from .lesson_search import fold, search_lesson
+        q = (request.query_params.get('q') or '').strip()
+        # Length of what is actually compared: a query of only tashkeel/tatweel folds to nothing.
+        if not 2 <= len(fold(q).strip()) or len(q) > 100:
+            return Response({'q': 'من 2 إلى 100 حرف.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'q': q, 'results': search_lesson(int(course_pk), lecture, q,
+                                                          active_only=not is_content_staff(request.user))})
+
     def progress(self, request, course_pk=None, pk=None):
         """POST .../lectures/<pk>/progress/ {"position": seconds}: the player's heartbeat (courses.progress)."""
         lecture = self._student_lecture(course_pk, pk)

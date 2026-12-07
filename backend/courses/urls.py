@@ -28,6 +28,8 @@ urlpatterns = [
          name='course-lecture-detail'),
     path('<int:course_pk>/lectures/<int:pk>/playback/', LectureDetailViewSet.as_view({'get': 'playback'}),
          name='course-lecture-playback'),
+    path('<int:course_pk>/lectures/<int:pk>/search/', LectureDetailViewSet.as_view({'get': 'search'}),
+         name='course-lecture-search'),
     path('<int:course_pk>/lectures/<int:pk>/progress/', LectureDetailViewSet.as_view({'post': 'progress'}),
          name='course-lecture-progress'),
     path('<int:course_pk>/lectures/<int:pk>/complete/', LectureDetailViewSet.as_view({'post': 'complete'}),
