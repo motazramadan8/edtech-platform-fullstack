@@ -68,13 +68,13 @@ describe("the shell follows staff_ui_v2", () => {
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
-  it("v2: the redesigned side nav and the page; the page area is outside the redesign tokens", () => {
+  it("v2: the redesigned side nav and the page, in one redesign scope (StaffSurfaces.test.tsx)", () => {
     const { container } = shell("v2");
     const nav = screen.getByTestId("staff-side-nav");
     expect(container.querySelector(".nav-item")).toBeNull();
     expect(nav.closest(".staff-v2")).toHaveAttribute("data-staff-theme", "light");
     const main = screen.getByText("page body").closest("main") as HTMLElement;
-    expect(main.closest(".staff-v2")).toBeNull();
+    expect(main.closest(".staff-v2")).toBe(nav.closest(".staff-v2"));
   });
 
   it("dark is the staff member's choice", () => {
