@@ -51,6 +51,13 @@ class LessonSearchTests(BaseAPITest):
     def test_validation_and_access(self):
         self.assertEqual(self.search('م').status_code, 400)
         self.assertEqual(self.search('x' * 101).status_code, 400)
+        self.assertEqual(self.search('\u064b\u064b').status_code, 400)  # only tashkeel: folds to nothing
+        self.assertEqual(self.search('\u0640\u0640\u0640').status_code, 400)  # only tatweel
+
+    def test_empty_folded_query_never_matches_or_crashes(self):
+        from courses.lesson_search import _find
+        self.assertIsNone(_find('', '\u064b\u064b'))
+        self.assertIsNone(_find('نص', '\u064b'))
         outside = Factory.lecture(title='elsewhere')
         r = self.client.get(f'/api/courses/{self.course.pk}/lectures/{outside.pk}/search/', {'q': 'el'})
         self.assertEqual(r.status_code, 404)

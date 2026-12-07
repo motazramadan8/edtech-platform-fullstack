@@ -13,6 +13,7 @@ from core.feature_entitlements import enabled_features
 from .models import ContentPlacement, Document
 
 MAX_RESULTS = 50
+MAX_FIELD = 20000  # characters searched per field (bounds the cost of a very long description)
 SNIPPET = 60
 _DIACRITICS = re.compile('[\u0610-\u061a\u064b-\u065f\u0670\u06d6-\u06ed\u0640]')
 _FOLD = str.maketrans({'أ': 'ا', 'إ': 'ا', 'آ': 'ا', 'ٱ': 'ا', 'ى': 'ي', 'ة': 'ه'})
@@ -24,17 +25,21 @@ def fold(text):
 
 
 def _find(text, q):
-    """(start, end) of q in text using folded comparison, mapped back to the original text; None if absent."""
+    """(start, end) of q in text using folded comparison, mapped back to the original text; None if absent
+    (also for an empty folded query, and beyond the first MAX_FIELD characters of a field)."""
+    needle = fold(q)
+    if not needle:
+        return None
     folded, index = [], []
-    for i, ch in enumerate(text or ''):
+    for i, ch in enumerate((text or '')[:MAX_FIELD]):
         f = fold(ch)
         folded.append(f)
         index.extend([i] * len(f))
     hay = ''.join(folded)
-    pos = hay.find(fold(q))
+    pos = hay.find(needle)
     if pos < 0:
         return None
-    end = pos + len(fold(q)) - 1
+    end = pos + len(needle) - 1
     return index[pos], index[end] + 1
 
 

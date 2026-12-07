@@ -171,10 +171,11 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
         self.course()
         self.require_in_course('lecture', pk)
         lecture = get_object_or_404(Lecture, pk=pk)
+        from .lesson_search import fold, search_lesson
         q = (request.query_params.get('q') or '').strip()
-        if not 2 <= len(q) <= 100:
+        # Length of what is actually compared: a query of only tashkeel/tatweel folds to nothing.
+        if not 2 <= len(fold(q).strip()) or len(q) > 100:
             return Response({'q': 'من 2 إلى 100 حرف.'}, status=status.HTTP_400_BAD_REQUEST)
-        from .lesson_search import search_lesson
         return Response({'q': q, 'results': search_lesson(int(course_pk), lecture, q,
                                                           active_only=not is_content_staff(request.user))})
 
