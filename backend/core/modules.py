@@ -112,6 +112,8 @@ CORE_ROUTES: dict[str, str] = {
                                                'dash-contact-slot', 'dash-eng-level')},
     **{n: 'overview and stats (sections hide per module)' for n in ('dashboard-stats', 'dashboard-overview',
                                                                      'my-overview')},
+    **{n: 'courses and content: lesson progress and study goal' for n in ('course-lecture-progress',
+                                                                          'course-lecture-complete', 'my-goal')},
     'protection-status': 'content protection (a core server flag, not sold)',
     'media-signed-file': 'private media: signed links',
     'serve': 'public media in local debug mode',
