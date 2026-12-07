@@ -36,14 +36,18 @@ export function AccountPageV2() {
         )}
 
         {profile && (
-          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-            <Section icon={<UserRound className="h-5 w-5" />} title={t('register.sections.personal')}>
+          // the two columns are the same height on wide screens (audit #6: "equal cards")
+          <div data-account-grid className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Section className="h-full" icon={<UserRound className="h-5 w-5" />} title={t('register.sections.personal')}>
               <div className="mb-4 flex items-center gap-3">
                 <span aria-hidden="true" className="flex h-14 w-14 flex-none items-center justify-center rounded-2xl bg-ui-tint-accent font-ui-display text-xl font-bold text-ui-ink">
                   {(profile.full_name || profile.phone_number).trim().charAt(0)}
                 </span>
                 <div className="flex min-w-0 flex-col gap-1">
-                  <p className="m-0 truncate text-[17px] font-bold text-ui-ink">{profile.full_name || (isParent ? t('auth.parent') : t('auth.student'))}</p>
+                  {/* no name anywhere: the phone (the account's username), never the role word (audit #6) */}
+                  {profile.full_name
+                    ? <p data-account-name className="m-0 truncate text-[17px] font-bold text-ui-ink">{profile.full_name}</p>
+                    : <p data-account-name className="m-0 truncate text-[17px] font-bold text-ui-ink tabular-nums" dir="ltr">{profile.phone_number}</p>}
                   {profile.is_approved !== null && (
                     profile.is_approved
                       ? <Chip tone="good" className="self-start"><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />{t('account.active')}</Chip>
@@ -64,7 +68,7 @@ export function AccountPageV2() {
             </Section>
 
             <div className="flex flex-col gap-4">
-              <Section icon={<KeyRound className="h-5 w-5" />} title={t('account.pw.title')}>
+              <Section className="flex-1" icon={<KeyRound className="h-5 w-5" />} title={t('account.pw.title')}>
                 <ChangePasswordFormV2 phone={profile.phone_number} />
               </Section>
 
@@ -90,9 +94,9 @@ export function AccountPageV2() {
   )
 }
 
-function Section({ icon, title, children }: { icon: React.ReactNode; title: string; children: React.ReactNode }) {
+function Section({ icon, title, children, className }: { icon: React.ReactNode; title: string; children: React.ReactNode; className?: string }) {
   return (
-    <Card className="p-6">
+    <Card data-account-card className={cn('p-6', className)}>
       <h2 className="m-0 mb-5 flex items-center gap-3 text-base font-bold text-ui-ink">
         <IconBox size="sm">{icon}</IconBox>{title}
       </h2>

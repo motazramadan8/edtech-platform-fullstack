@@ -170,6 +170,9 @@ class ProfileView(APIView):
                 if value:
                     data['details'].append({'key': name, 'label': str(profile._meta.get_field(name).verbose_name),
                                             'value': value})
+        if not data['full_name']:
+            # a profile with no names, or a parent: the account's own name (was '' and the page showed "طالب")
+            data['full_name'] = (user.full_name or '').strip()
         if user.user_type == 'PARENT':
             for link in user.child_links.select_related('student'):
                 st = link.student

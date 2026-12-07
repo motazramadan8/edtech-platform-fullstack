@@ -107,6 +107,27 @@ describe('account (v2)', () => {
     expect(screen.queryByText(i18n.t('account.editHint'))).toBeNull()
   })
 
+  it('the name heads the card; with no name the phone does, never the role word (audit #6)', () => {
+    at(<AccountPage />)
+    expect(document.querySelector('[data-account-name]')).toHaveTextContent('Fixture Student')
+    cleanup()
+    state.profile = profile({ full_name: '' })
+    at(<AccountPage />)
+    const name = document.querySelector('[data-account-name]')!
+    expect(name).toHaveTextContent('01000000001')
+    expect(name).toHaveAttribute('dir', 'ltr')
+    expect(screen.queryByText(i18n.t('auth.student'))).toBeNull()
+  })
+
+  it('the two cards stretch to the same height on wide screens', () => {
+    at(<AccountPage />)
+    const grid = document.querySelector('[data-account-grid]')!
+    expect(grid.className).not.toMatch(/items-start/)
+    const [details, password] = Array.from(document.querySelectorAll('[data-account-card]'))
+    expect(details.className).toMatch(/\bh-full\b/)
+    expect(password.className).toMatch(/\bflex-1\b/)
+  })
+
   it('the change-password form runs through the shared hook and shows its errors and message', () => {
     pw.errors = { new_password: 'Too short' }
     pw.message = { ok: false, text: i18n.t('account.pw.fixFields') }
