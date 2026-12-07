@@ -105,6 +105,77 @@ class MyNotesView(APIView):
         return paginator.get_paginated_response([note_payload(n) for n in page])
 
 
+TODO_LIMIT = 4
+
+
+def home_extras(user, courses, monday):
+    """The redesigned student home's extra numbers (design fix plan PR 8; all additive, no new table):
+
+    - first_name: for the greeting.
+    - continue_lecture: the lecture opened last, in a course the student can still open, still in that course.
+    - todo: up to TODO_LIMIT exams / quizzes of those courses the student has not attempted yet, the most
+      recently opened course first ("المطلوب منك"; due dates come with the assessment rules, plan PR 7).
+    - avg_pct: the average grade of every attempt (the same number as the results page's average).
+    - study_minutes_week: minutes of the study sessions that started this week (Monday, local time).
+    """
+    from datetime import datetime, time
+
+    from django.utils import timezone
+
+    from accounts.access import student_profile
+    from courses import tree
+    from courses.models import Assessment, LectureProgress
+    from payments.access import has_course_access
+    from tracking.models import BehaviorSession
+
+    profile = student_profile(user)
+    first_name = (getattr(profile, 'first_name', '') or '').strip() if profile else ''
+    if not first_name:
+        first_name = (user.full_name or '').strip().split(' ')[0] if user.full_name else ''
+
+    open_ids = [c['course_id'] for c in courses if has_course_access(user, c['course_id'])]  # most recent first
+    titles = {c['course_id']: c['title'] for c in courses}
+    reach = tree.reachable_many(open_ids)
+
+    continue_lecture = None
+    for row in (LectureProgress.objects.filter(user=user, course_id__in=open_ids)
+                .select_related('lecture').order_by('-last_opened_at')[:20]):
+        if row.lecture_id in reach[row.course_id].lectures:
+            continue_lecture = {'course_id': row.course_id, 'course_title': titles.get(row.course_id, ''),
+                                'lecture_id': row.lecture_id, 'title': row.lecture.title}
+            break
+
+    attempted = set(AssessmentAttempt.objects.filter(user=user).values_list('assessment_id', flat=True))
+    todo = []
+    for cid in open_ids:
+        ids = sorted(reach[cid].assessments - attempted)
+        if not ids:
+            continue
+        rows = (Assessment.objects.filter(pk__in=ids).annotate(n=Count('assessment_questions'))
+                .values('id', 'title', 'assessment_type', 'n'))
+        for a in rows:
+            todo.append({'assessment_id': a['id'], 'course_id': cid, 'course_title': titles.get(cid, ''),
+                         'title': a['title'], 'type': a['assessment_type'], 'questions': a['n']})
+            if len(todo) >= TODO_LIMIT:
+                break
+        if len(todo) >= TODO_LIMIT:
+            break
+
+    grades = [attempt_grade(a) for a in AssessmentAttempt.objects.filter(user=user)
+              .select_related('assessment').prefetch_related('answer_reviews').order_by('-submitted_at')[:200]]
+    week_start = timezone.make_aware(datetime.combine(monday, time.min))
+    seconds = sum((s['ended_at'] - s['started_at']).total_seconds() for s in
+                  BehaviorSession.objects.filter(user=user, started_at__gte=week_start, ended_at__isnull=False)
+                  .values('started_at', 'ended_at'))
+    return {
+        'first_name': first_name,
+        'continue_lecture': continue_lecture,
+        'todo': todo,
+        'avg_pct': round(sum(grades) / len(grades), 1) if grades else None,
+        'study_minutes_week': round(max(seconds, 0) / 60),
+    }
+
+
 class MyOverviewView(APIView):
     """Student home page: real progress, this/last-week activity and the latest results + feedback."""
     permission_classes = [IsStudent]
@@ -131,7 +202,9 @@ class MyOverviewView(APIView):
 
         latest = list(AssessmentAttempt.objects.filter(user=user).select_related('assessment', 'course', 'reviewed_by')
                       .prefetch_related('answer_reviews').order_by('-submitted_at')[:3])
+        home = home_extras(user, courses, monday)
         return Response({
+            **home,
             'courses_current': len(courses),
             'courses_completed': sum(1 for c in courses if c['total_lectures'] and c['completion_pct'] >= 100),
             'lectures_watched': data['lectures_watched'],

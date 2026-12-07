@@ -81,3 +81,53 @@ class FamilyViewTests(BaseAPITest):
         self.assertEqual(len(data['this_week']), 7)
         self.assertEqual(data['latest_results'][0]['title'], 'Unit quiz')
         self.assertEqual(data['pending_reviews'], 1)
+
+    def test_home_extras_for_the_redesigned_home(self):
+        """Design fix plan PR 8: greeting name, the lecture to continue, what is left to do, average, study time."""
+        from django.utils import timezone
+
+        from courses.models import LectureProgress
+        from payments.models import Enrollment
+        from tracking.models import BehaviorSession
+        course = Factory.course(price='100', title='Fixture course')
+        first, second = Factory.lecture(title='Lesson one'), Factory.lecture(title='Lesson two')
+        Factory.place(first, course=course, order=0)
+        Factory.place(second, course=course, order=1)
+        Factory.place(self.exam, course=course, order=2)  # attempted in setUp: not "to do"
+        todo_quiz = Factory.assessment([(self.mcq, 1)], title='Fixture quiz')
+        Factory.place(todo_quiz, course=course, order=3)
+        Enrollment.objects.create(user=self.student, course=course)
+        LectureProgress.record_open(self.student, course.pk, first.pk)
+        LectureProgress.objects.filter(user=self.student, lecture=first).update(
+            last_opened_at=timezone.now() - timezone.timedelta(hours=1))
+        LectureProgress.record_open(self.student, course.pk, second.pk)
+        now = timezone.now()
+        session = BehaviorSession.objects.create(user=self.student)  # started_at is auto_now_add
+        today = timezone.localdate()
+        week_start = timezone.make_aware(timezone.datetime.combine(
+            today - timezone.timedelta(days=today.weekday()), timezone.datetime.min.time()))
+        start = max(now - timezone.timedelta(minutes=40), week_start)  # inside this week at any hour
+        BehaviorSession.objects.filter(pk=session.pk).update(started_at=start,
+                                                             ended_at=start + timezone.timedelta(minutes=30))
+
+        data = self.auth(self.student).get('/api/students/me/overview/').data
+        self.assertEqual(data['first_name'], 'Ali')
+        self.assertEqual(data['continue_lecture'], {'course_id': course.pk, 'course_title': 'Fixture course',
+                                                    'lecture_id': second.pk, 'title': 'Lesson two'})
+        self.assertEqual([(t['title'], t['questions'], t['course_id']) for t in data['todo']],
+                         [('Fixture quiz', 1, course.pk)])
+        self.assertEqual(data['avg_pct'], self.auth(self.student).get(R).data['overview']['avg_pct'])
+        self.assertEqual(data['study_minutes_week'], 30)
+
+    def test_home_extras_hide_content_the_student_cannot_open(self):
+        from courses.models import LectureProgress
+        course = Factory.course(price='100')
+        lec = Factory.lecture()
+        Factory.place(lec, course=course)
+        Factory.place(Factory.assessment([(self.mcq, 1)], title='Locked quiz'), course=course)
+        LectureProgress.record_open(self.student, course.pk, lec.pk)  # opened, but no licence (any more)
+        data = self.auth(self.student).get('/api/students/me/overview/').data
+        self.assertIsNone(data['continue_lecture'])
+        self.assertEqual(data['todo'], [])
+        fresh = self.auth(self.other).get('/api/students/me/overview/').data
+        self.assertEqual((fresh['avg_pct'], fresh['study_minutes_week'], fresh['todo']), (None, 0, []))

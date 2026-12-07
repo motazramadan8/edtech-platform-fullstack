@@ -260,7 +260,22 @@
     "stats": "Your stats",
     "suggested": "Suggested courses",
     "thisWeek": "This week",
-    "welcome": "Welcome! Start learning"
+    "welcome": "Welcome! Start learning",
+    "hello": "Hi {{name}}, pick up where you left off",
+    "helloNew": "Hi {{name}}, start learning",
+    "continueLesson": "Continue: {{title}}",
+    "todo": "To do",
+    "todoAll": "All",
+    "todoQuestions_one": "{{count}} question",
+    "todoQuestions_other": "{{count}} questions",
+    "studyTime": "Study time this week",
+    "average": "Your average",
+    "minutes": "{{count}} min",
+    "hours": "{{count}} h",
+    "todoQuestions_zero": "No questions",
+    "todoQuestions_two": "2 questions",
+    "todoQuestions_few": "{{count}} questions",
+    "todoQuestions_many": "{{count}} questions"
   },
   "lecture": {
     "backToCourse": "Back to the course",
