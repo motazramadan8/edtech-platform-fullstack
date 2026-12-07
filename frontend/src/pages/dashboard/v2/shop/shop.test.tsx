@@ -163,6 +163,28 @@ describe.each(['v1', 'v2'] as const)('checkout (/checkout), %s', (version) => {
   })
 })
 
+describe('order dates', () => {
+  const long = (locale: string) => new Date(NOW).toLocaleDateString(locale, { year: 'numeric', month: 'long', day: 'numeric' })
+  afterEach(() => { void i18n.changeLanguage('ar') })
+
+  it('v2 shows them in the interface language (owner decision, §5)', async () => {
+    await i18n.changeLanguage('en')
+    renderAt('/orders', <OrdersPage />, 'v2')
+    expect(screen.getAllByText(long('en-GB')).length).toBeGreaterThan(0)
+    expect(screen.queryByText(long('ar-EG'))).toBeNull()
+    cleanup()
+    await i18n.changeLanguage('ar')
+    renderAt('/orders', <OrdersPage />, 'v2')
+    expect(screen.getAllByText(long('ar-EG')).length).toBeGreaterThan(0)
+  })
+
+  it('v1 keeps its fixed Arabic date in either language', async () => {
+    await i18n.changeLanguage('en')
+    renderAt('/orders', <OrdersPage />, 'v1')
+    expect(screen.getAllByText(long('ar-EG')).length).toBeGreaterThan(0)
+  })
+})
+
 describe.each(['v1', 'v2'] as const)('orders and the payment proof (/orders), %s', (version) => {
   it('lists every order with its items, links and states', () => {
     renderAt('/orders', <OrdersPage />, version)

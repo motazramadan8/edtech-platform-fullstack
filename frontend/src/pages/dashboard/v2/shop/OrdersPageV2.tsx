@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { CheckCircle2, ChevronLeft, Clock, Receipt, XCircle } from 'lucide-react'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { Card, Chip, EmptyState, PageHeader, Skeleton, buttonClass, type Tone } from '@/components/kit'
-import { formatPrice } from '@/lib/format'
+import { formatPrice, uiLocale } from '@/lib/format'
 import { useGetOrdersQuery } from '@/services/paymentsApi'
 import type { Order, OrderStatus } from '@/types/api'
 import { BRAND } from '@client/brand'
@@ -53,8 +53,8 @@ export function OrdersPageV2() {
 export function OrderCardV2({ order }: { order: Order }) {
   const { t } = useTranslation()
   const status = STATUS[order.status] ?? STATUS.PENDING
-  // The same fixed 'ar-EG' date as OrdersPage (whether it should follow the interface language is an owner question).
-  const date = new Date(order.created_at).toLocaleDateString('ar-EG', { year: 'numeric', month: 'long', day: 'numeric' })
+  // The order date in the interface language (owner decision, redesign §5); the current OrdersPage keeps 'ar-EG'.
+  const date = new Date(order.created_at).toLocaleDateString(uiLocale(), { year: 'numeric', month: 'long', day: 'numeric' })
   return (
     <Card data-order={order.id} className="overflow-hidden">
       <div className="flex items-center justify-between gap-3 border-b border-ui-line p-5">
