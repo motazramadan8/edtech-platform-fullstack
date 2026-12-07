@@ -714,6 +714,26 @@
     "trueFalse": "True / False",
     "type": "Type"
   },
+  "examsV2": {
+    "sections": "Exams sections",
+    "markCorrect": "Mark as correct",
+    "markWrong": "Mark as wrong",
+    "choiceText": "Choice text",
+    "save": "Save",
+    "editChoice": "Edit choice",
+    "deleteChoice": "Delete choice",
+    "editQuestion": "Edit question",
+    "courseFirst": "Select a course first",
+    "noModules": "No modules found",
+    "selectModule": "Select a module",
+    "status": "Status",
+    "active": "Active",
+    "hidden": "Hidden",
+    "actions": "Actions",
+    "hide": "Hide from students",
+    "show": "Show to students",
+    "deleteAssessment": "Delete “{{title}}”?"
+  },
   "library": {
     "activeVisibleToStudentsWhere": "Active (visible to students where placed)",
     "afterSubmit": "After submit",

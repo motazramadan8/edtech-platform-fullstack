@@ -203,6 +203,10 @@ describe("feature, flag and area checks, per file", () => {
     { name: "question bank", v1: ["pages/questions/QuestionBankPage.tsx"],
       v2: ["pages/questions/v2/QuestionBankV2.tsx", "pages/questions/v2/QuestionForm.tsx"] },
     { name: "assessment editor", v1: ["pages/assessments/AssessmentEditorPage.tsx"], v2: ["pages/assessments/v2/AssessmentEditorV2.tsx"] },
+    { name: "grading list", v1: ["pages/exams/ExamReviewStudentsPage.tsx"],
+      v2: ["pages/exams/v2/ExamReviewStudentsV2.tsx", "pages/exams/v2/ExamsTabsV2.tsx"] },
+    { name: "grading screen", v1: ["pages/exams/StudentExamReviewPage.tsx"], v2: ["pages/exams/v2/StudentExamReviewV2.tsx"] },
+    { name: "exam management", v1: ["pages/exams/ExamsPage.tsx"], v2: ["pages/exams/v2/ExamsManageV2.tsx"] },
   ];
   it.each(SAME_AS)("the redesigned $name reads the same checks, permissions, areas and API hooks as the current one", ({ v1, v2 }) => {
     const sets = (files: string[]) => {
