@@ -8,7 +8,7 @@ AUTO_COMPLETE_RATIO of a known duration was watched. Study time per local day (S
 """
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import F, Sum
 from django.utils import timezone
 
@@ -58,11 +58,18 @@ def heartbeat(user, course_id, lecture, position, now=None):
             fields.append('completed_at')
         row.save(update_fields=fields)
         if credit:
-            day = timezone.localdate(now)
-            updated = StudyDay.objects.filter(user=user, date=day).update(seconds=F('seconds') + credit)
-            if not updated:
-                StudyDay.objects.create(user=user, date=day, seconds=credit)
+            _add_study_seconds(user, timezone.localdate(now), credit)
     return row
+
+
+def _add_study_seconds(user, day, seconds):
+    if StudyDay.objects.filter(user=user, date=day).update(seconds=F('seconds') + seconds):
+        return
+    try:
+        with transaction.atomic():  # savepoint: a concurrent first beat of the day (another tab) may win
+            StudyDay.objects.create(user=user, date=day, seconds=seconds)
+    except IntegrityError:
+        StudyDay.objects.filter(user=user, date=day).update(seconds=F('seconds') + seconds)
 
 
 def mark_complete(user, course_id, lecture_id, now=None):

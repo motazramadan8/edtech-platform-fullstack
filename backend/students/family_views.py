@@ -116,7 +116,11 @@ def next_lesson(user, course_progress):
     for r in rows:
         if r.course_id not in last_used or r.last_opened_at > last_used[r.course_id]:
             last_used[r.course_id] = r.last_opened_at
+    from courses.views import visible_courses
+    from payments.access import has_course_access
     ids = [c['course_id'] for c in course_progress if c.get('course_id') is not None]
+    allowed = {c.pk: c for c in visible_courses(user).filter(pk__in=ids)}
+    ids = [i for i in ids if i in allowed and has_course_access(user, allowed[i])]  # only courses they can open
     recent = sorted((i for i in ids if i in last_used), key=lambda i: last_used[i], reverse=True)
     ordered = recent + [i for i in ids if i not in last_used]
     courses = Course.objects.in_bulk(ordered)
@@ -174,8 +178,7 @@ class MyOverviewView(APIView):
         week_start, week_end = week_bounds(today)
         minutes_this_week = study_minutes(user, week_start, week_end)
         goal = StudyGoal.objects.filter(user=user).first()
-        grades = [attempt_grade(a) for a in AssessmentAttempt.objects.filter(user=user)
-                  .prefetch_related('answer_reviews').order_by('-submitted_at')[:200]]
+        grades = [attempt_grade(a) for a in AssessmentAttempt.objects.filter(user=user).order_by('-submitted_at')[:200]]
         return Response({
             'courses_current': len(courses),
             'courses_completed': sum(1 for c in courses if c['total_lectures'] and c['completion_pct'] >= 100),

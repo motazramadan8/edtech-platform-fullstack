@@ -65,6 +65,33 @@ class ProgressTests(BaseAPITest):
         detail = self.client.get(f'/api/courses/{self.course.pk}/lectures/{self.l1.pk}/').data
         self.assertTrue(detail['progress']['completed'])
 
+    def test_next_lesson_skips_courses_without_access(self):
+        paid = Factory.course(price='100', title='Paid')
+        lec = Factory.lecture(title='Paid L1')
+        Factory.place(lec, course=paid)
+        self.client.get(f'/api/courses/{self.course.pk}/lectures/{self.l1.pk}/')
+        LectureProgress.objects.create(user=self.student, course=paid, lecture=lec,  # e.g. an expired enrollment,
+                                       last_opened_at=timezone.now() + timedelta(hours=1))  # used most recently
+        from accounts import parent_views
+        real = parent_views.learning_analytics
+        def with_paid(user, **kw):
+            data = real(user, **kw)
+            data['course_progress'] = [{'course_id': paid.pk, 'total_lectures': 1, 'completion_pct': 0}] + data['course_progress']
+            return data
+        with mock.patch('accounts.parent_views.learning_analytics', with_paid):
+            nxt = self.client.get('/api/students/me/overview/').data['next_lesson']
+        self.assertEqual(nxt['course_id'], self.course.pk)
+        nxt = self.client.get('/api/students/me/overview/').data['next_lesson']
+        self.assertEqual(nxt['course_id'], self.course.pk)
+
+    def test_study_day_first_beat_race_is_absorbed(self):
+        from courses.progress import _add_study_seconds
+        StudyDay.objects.create(user=self.student, date=timezone.localdate(), seconds=5)
+        with mock.patch('courses.models.StudyDay.objects.filter') as f:
+            f.return_value.update.side_effect = [0, 1]  # first update finds nothing, the retry succeeds
+            _add_study_seconds(self.student, timezone.localdate(), 10)  # create hits the unique row: no 500
+            self.assertEqual(f.return_value.update.call_count, 2)
+
     def test_weekly_goal(self):
         self.assertEqual(self.client.put('/api/students/me/goal/', {'weekly_minutes': 0}, format='json').status_code,
                          400)
