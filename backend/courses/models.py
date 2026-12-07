@@ -18,7 +18,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
@@ -225,6 +225,14 @@ class Assessment(LibraryEntityMixin):
                                       verbose_name='إظهار الإجابات الصحيحة')
     order = models.PositiveIntegerField(default=0, verbose_name='الترتيب (قديم)')
     is_active = models.BooleanField(default=True, verbose_name='نشط')
+    # Optional rules (v2 exam screens). Empty = no rule, exactly the behaviour before they existed.
+    closes_at = models.DateTimeField(null=True, blank=True, verbose_name='يغلق في',
+                                     help_text='لا يمكن البدء بعد هذا الوقت (من بدأ قبله يسلّم عادياً).')
+    max_attempts = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MinValueValidator(1)],
+                                                    verbose_name='أقصى عدد للمحاولات')
+    pass_mark_pct = models.PositiveSmallIntegerField(null=True, blank=True,
+                                                     validators=[MinValueValidator(1), MaxValueValidator(100)],
+                                                     verbose_name='درجة النجاح (%)')
     questions = models.ManyToManyField('Question', through='AssessmentQuestion', related_name='assessments',
                                             blank=True)
 
