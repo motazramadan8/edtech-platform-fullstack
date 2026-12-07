@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const players: Record<string, unknown>[] = [];
 const interactive: Record<string, unknown>[] = [];
 let features: string[] = [];
+const lengths = { duration: 18 as number | null, duration_seconds: null as number | null };
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
 vi.mock("@/components/dashboard/DashboardLayout", () => ({ DashboardLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
@@ -26,7 +27,7 @@ vi.mock("@/services/coursesApi", () => ({
   useGetCourseQuery: () => ({ data: { id: 3, title: "Fixture Course", modules: [{ id: 31, title: "Fixture unit", lecture_count: 4 }] } }),
   useGetLectureQuery: () => ({
     isLoading: false, isError: false,
-    data: { id: 7, title: "Fixture lecture", description: "Fixture description", duration: 18,
+    data: { id: 7, title: "Fixture lecture", description: "Fixture description", ...lengths,
       video: { source: "EXTERNAL", provider: "OTHER", external_id: "", url: "data:," } },
   }),
   // signed-URL renewal (SEC-7): the page provides it to the player, which only uses it for uploads
@@ -46,7 +47,7 @@ function renderLecture(version: "loading" | "v1" | "v2") {
   );
 }
 
-beforeEach(() => { players.length = 0; interactive.length = 0; features = []; });
+beforeEach(() => { players.length = 0; interactive.length = 0; features = []; lengths.duration = 18; lengths.duration_seconds = null; });
 afterEach(cleanup);
 
 describe("lecture page switch", () => {
@@ -80,5 +81,22 @@ describe("lecture page switch", () => {
     features = ["lecture_chapters"];
     renderLecture("v1");
     expect(interactive.at(-1)!.v2).toBeUndefined();
+  });
+});
+
+describe("v2 lecture length (design audit finding #1)", () => {
+  it("the real length in seconds, as the player shows it, not the typed minutes", () => {
+    lengths.duration = 32;
+    lengths.duration_seconds = 60;
+    const { container } = renderLecture("v2");
+    const el = container.querySelector('[data-duration="seconds"]') as HTMLElement;
+    expect(el.querySelector('[dir="ltr"]')).toHaveTextContent(/^1:00$/);
+    expect(container.querySelector('[data-duration="minutes"]')).toBeNull();
+  });
+
+  it("no known length: the typed minutes, as before", () => {
+    const { container } = renderLecture("v2");
+    expect(container.querySelector('[data-duration="minutes"]')).toHaveTextContent("lecture.minutes");
+    expect(container.querySelector('[data-duration="seconds"]')).toBeNull();
   });
 });

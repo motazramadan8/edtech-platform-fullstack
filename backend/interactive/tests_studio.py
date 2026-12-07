@@ -195,6 +195,7 @@ class ChapterAndCheckpointRuleTests(_Studio):
         self.assertEqual(self.as_(self.owner).post(url, {'duration_seconds': 321}, format='json').json()['duration_seconds'], 321)
         self.assertEqual(self.as_(self.owner).post(url, {'duration_seconds': 999}, format='json').json()['duration_seconds'], 321)
         self.assertEqual(self.as_(self.owner).post(url, {'duration_seconds': 0}, format='json').status_code, 400)
+        self.assertEqual(Lecture.objects.get(pk=ext.pk).duration, 5)  # the minutes follow the real length (321 s)
 
 
 @features(*ALL)
