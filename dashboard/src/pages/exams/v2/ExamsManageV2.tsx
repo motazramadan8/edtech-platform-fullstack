@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import { StaffSurface } from "@/components/StaffSurface";
 import { FOCUS } from "@/components/kit/styles";
 import {
-  Btn, Card, CardTitle, Chip, Field, Input, InspectorPanel, Muted, Select, StaffTopBar, Table, TablePager, Textarea, type Column,
+  Alert, Btn, Card, CardTitle, Chip, Field, Input, InspectorPanel, Muted, Select, StaffTopBar, Table, TablePager, Textarea, type Column,
 } from "@/components/kit/ui";
 import {
   useGetCoursesQuery, useGetCourseModulesQuery,
@@ -28,6 +28,7 @@ import {
   useGetAssessmentQuestionsQuery, useCreateQuestionMutation, useUpdateQuestionMutation, useDeleteQuestionMutation,
   useCreateChoiceMutation, useUpdateChoiceMutation, useDeleteChoiceMutation,
 } from "@/services/coursesApi";
+import { apiErrorMessage } from "@/services/libraryApi";
 import type { Assessment, Question, QuestionChoice } from "@/types";
 import { ExamsTabsV2 } from "./ExamsTabsV2";
 
@@ -96,6 +97,10 @@ function QuestionBlock({ question, index, onUpdate, onDelete }: {
   const [updateChoice] = useUpdateChoiceMutation();
   const [deleteChoice] = useDeleteChoiceMutation();
   const confirm = useConfirm();
+  // A refused choice change (e.g. the server's answer-key lock once students answered) shows the server's message.
+  const [choiceError, setChoiceError] = useState<string | null>(null);
+  const runChoice = (req: { unwrap: () => Promise<unknown> }) =>
+    req.unwrap().then(() => setChoiceError(null), (e) => setChoiceError(apiErrorMessage(e)));
   const hasChoices = question.question_type !== "SHORT_ANSWER";
 
   async function saveEdit() {
@@ -105,13 +110,13 @@ function QuestionBlock({ question, index, onUpdate, onDelete }: {
 
   async function addChoice() {
     if (!addChoiceText.trim()) return;
-    await createChoice({ question: question.id, text: addChoiceText, is_correct: false, order: (question.choices?.length ?? 0) });
+    await runChoice(createChoice({ question: question.id, text: addChoiceText, is_correct: false, order: (question.choices?.length ?? 0) }));
     setAddChoiceText("");
   }
 
   async function addTrueFalse() {
-    await createChoice({ question: question.id, text: t("exams.true"), is_correct: true, order: 0 });
-    await createChoice({ question: question.id, text: t("exams.false"), is_correct: false, order: 1 });
+    await runChoice(createChoice({ question: question.id, text: t("exams.true"), is_correct: true, order: 0 }));
+    await runChoice(createChoice({ question: question.id, text: t("exams.false"), is_correct: false, order: 1 }));
   }
 
   return (
@@ -149,9 +154,10 @@ function QuestionBlock({ question, index, onUpdate, onDelete }: {
         <div className="flex flex-col gap-2 border-t border-ui-line px-3.5 py-3">
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {(question.choices ?? []).map((c) => (
-              <ChoiceRow key={c.id} choice={c} onUpdate={(data) => updateChoice(data)} onDelete={(id) => deleteChoice(id)} />
+              <ChoiceRow key={c.id} choice={c} onUpdate={(data) => runChoice(updateChoice(data))} onDelete={(id) => runChoice(deleteChoice(id))} />
             ))}
           </ul>
+          <Alert message={choiceError} />
           {question.question_type === "TRUE_FALSE" && (question.choices?.length ?? 0) === 0 ? (
             <div><Btn size="sm" onClick={addTrueFalse}><Plus size={14} aria-hidden="true" /> {t("exams.autoAddTrueFalseChoices")}</Btn></div>
           ) : (

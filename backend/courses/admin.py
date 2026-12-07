@@ -1,5 +1,8 @@
 from django.contrib import admin
+from django.core.exceptions import ValidationError
+from django.forms.models import BaseInlineFormSet
 
+from .answer_key import LOCKED_MESSAGE, key_changes, question_has_attempts
 from .models import (
     Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseAudience,
     CourseModule, Document, Lecture, Question, QuestionChoice, QuestionTopic,
@@ -72,8 +75,24 @@ class AssessmentAdmin(admin.ModelAdmin):
     inlines = [AssessmentQuestionInline]
 
 
+class QuestionChoiceFormSet(BaseInlineFormSet):
+    """Answered questions keep their answer key here too (courses.answer_key)."""
+
+    def clean(self):
+        super().clean()
+        incoming = []
+        for form in self.forms:
+            data = getattr(form, 'cleaned_data', None)
+            if not data or data.get('DELETE'):
+                continue
+            incoming.append({'id': form.instance.pk, 'is_correct': bool(data.get('is_correct'))})
+        if key_changes(self.instance, incoming) and question_has_attempts(self.instance.pk):
+            raise ValidationError(str(LOCKED_MESSAGE))
+
+
 class QuestionChoiceInline(admin.TabularInline):
     model = QuestionChoice
+    formset = QuestionChoiceFormSet
     extra = 0
 
 
