@@ -47,13 +47,13 @@ describe('routes and guards (router/index.tsx)', () => {
       '/terms: TermsAndConditions',
       '/return-policy: ReturnPolicy',
       '/dashboard: AuthGuard > Dashboard',
-      '/results: AuthGuard > ResultsPage',
+      '/results: AuthGuard > FeatureRoute feature="exams" > ResultsPage',
       '/courses: AuthGuard > CoursesPage',
       '/courses/:courseId: AuthGuard > CourseDetail',
       '/courses/:courseId/modules/:moduleId: AuthGuard > ModuleDetail',
       '/courses/:courseId/lectures/:lectureId: AuthGuard > LecturePage',
       '/courses/:courseId/documents/:documentId: AuthGuard > DocumentPage',
-      '/courses/:courseId/assessments/:assessmentId: AuthGuard > AssessmentPage',
+      '/courses/:courseId/assessments/:assessmentId: AuthGuard > FeatureRoute feature="exams" > AssessmentPage',
       '/cart: FlagRoute flag="cart" > AuthGuard > CartPage',
       '/checkout: AuthGuard > CheckoutPage',
       '/orders: AuthGuard > OrdersPage',
@@ -75,7 +75,8 @@ describe('routes and guards (router/index.tsx)', () => {
 })
 
 describe('feature and flag checks, per file', () => {
-  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']/g
+  // menu entries count too: `feature: 'key'` in a nav list (flags PR 5)
+  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']|\bfeature:\s*['"]([a-z_0-9]+)['"]/g
 
   it('every check keeps its key, its place and its count (" ×N" when a file has it N > 1 times)', () => {
     const found = new Map<string, number>()
@@ -83,7 +84,7 @@ describe('feature and flag checks, per file', () => {
       if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file) || /\.gen\.ts$/.test(file)) continue
       const code = stripComments(readFileSync(file, 'utf8'))
       for (const m of code.matchAll(CHECK)) {
-        const [kind, key] = m[1] ? [m[1], m[2]] : [m[3], m[4]]
+        const [kind, key] = m[1] ? [m[1], m[2]] : m[3] ? [m[3], m[4]] : ['menu', m[5]]
         const id = `${path.relative(SRC, file)} ${kind} ${key}`
         found.set(id, (found.get(id) ?? 0) + 1)
       }
@@ -96,8 +97,11 @@ describe('feature and flag checks, per file', () => {
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_ig',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_school',
       'components/dashboard/DashboardHeader.tsx useFlag cart',
+      // flags PR 5: the results menu entry follows the exams key
+      'components/dashboard/DashboardSidebar.tsx menu exams',
       'components/dashboard/PurchasePanel.tsx useFlag cart',
       // ui_v2 top bar: the same cart check as DashboardHeader (added with the redesign foundation)
+      'components/dashboard/v2/SideNavV2.tsx menu exams',
       'components/dashboard/v2/TopBarV2.tsx useFlag cart',
       'pages/auth/Login.tsx useFlag parent_dashboard',
       // ui_v2 auth screens: the same parent-portal check as Login and the same three track checks as
@@ -120,6 +124,8 @@ describe('feature and flag checks, per file', () => {
       // ui_v2 checkout: the same cart check as CheckoutPage (added with the shop redesign)
       'pages/dashboard/v2/shop/CheckoutPageV2.tsx useFlag cart',
       'pages/landing/LandingPage.tsx useFlag landing_new_year_promo',
+      // flags PR 5: /results and the assessment page
+      'router/index.tsx FeatureRoute exams ×2',
       'router/index.tsx FlagRoute cart',
       'router/index.tsx FlagRoute parent_dashboard',
     ])

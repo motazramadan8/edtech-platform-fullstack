@@ -34,3 +34,11 @@ export function useFeatureState(key: FeatureKey): FeatureState {
 export function useFeature(key: FeatureKey): boolean {
   return useFeatureState(key) === "on";
 }
+
+/** For menus: `isOff(key)` is true only once the server answered without `key` (a menu entry never flickers out and
+ *  back while the list loads). Entries with no key are core: never off. */
+export function useFeatureOff(): (key?: FeatureKey) => boolean {
+  const { data, isLoading } = useFeaturesQuery();
+  const on = enabledFeatures(data);
+  return (key) => !!key && !isLoading && !on.has(key);
+}

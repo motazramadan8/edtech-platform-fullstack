@@ -35,12 +35,12 @@ describe("staff routes and guards (router/index.tsx)", () => {
       'courses/:courseId/legacy: RequireArea area="courses" > CourseEditorPage',
       'library: RequireArea area="library" > LibraryPage',
       "studio/lectures/:lectureId: StudioRoute",
-      'question-bank: RequireArea area="questionBank" > QuestionBankPage',
-      'assessments/:assessmentId: RequireArea area="library" > AssessmentEditorPage',
-      'exams: RequireArea area="exams" > ExamsHome',
-      'exams/review: RequireArea area="examReview" > ExamReviewStudentsPage',
-      'exams/review/:userId: RequireArea area="examReview" > StudentExamReviewPage',
-      'exams/manage: RequireArea area="examManage" > ExamsPage',
+      'question-bank: FeatureRoute feature="exams" > RequireArea area="questionBank" > QuestionBankPage',
+      'assessments/:assessmentId: FeatureRoute feature="exams" > RequireArea area="library" > AssessmentEditorPage',
+      'exams: FeatureRoute feature="exams" > RequireArea area="exams" > ExamsHome',
+      'exams/review: FeatureRoute feature="exams" > RequireArea area="examReview" > ExamReviewStudentsPage',
+      'exams/review/:userId: FeatureRoute feature="exams" > RequireArea area="examReview" > StudentExamReviewPage',
+      'exams/manage: FeatureRoute feature="exams" > RequireArea area="examManage" > ExamsPage',
       'students: RequireArea area="students" > StudentsPage',
       'students/:userId/profile: RequireArea area="studentProfile" > StudentProfilePage',
       'orders: RequireArea area="orders" > OrdersPage',
@@ -66,13 +66,14 @@ describe("staff routes and guards (router/index.tsx)", () => {
 });
 
 describe("feature, flag and area checks, per file", () => {
-  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled|useCanOpenStudio)\(\s*(?:['"]([a-z_0-9]+)['"])?|<(FeatureGate|FeatureRoute|FlagRoute|RequireArea)\s+(?:feature|flag|area)=["']([A-Za-z_0-9]+)["']/g;
+  // menu entries count too: `feature: "key"` in a nav list (flags PR 5)
+  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled|useCanOpenStudio)\(\s*(?:['"]([a-z_0-9]+)['"])?|<(FeatureGate|FeatureRoute|FlagRoute|RequireArea)\s+(?:feature|flag|area)=["']([A-Za-z_0-9]+)["']|\bfeature:\s*['"]([a-z_0-9]+)['"]/g;
 
   it('every check keeps its key, its place and its count (" ×N" when a file has it N > 1 times)', () => {
     const found = new Map<string, number>();
     for (const [file, code] of Object.entries(SOURCES)) {
       for (const m of stripComments(code).matchAll(CHECK)) {
-        const [kind, key] = m[1] ? [m[1], m[2] ?? "-"] : [m[3], m[4]];
+        const [kind, key] = m[1] ? [m[1], m[2] ?? "-"] : m[3] ? [m[3], m[4]] : ["menu", m[5]];
         const id = `${file} ${kind} ${key}`;
         found.set(id, (found.get(id) ?? 0) + 1);
       }
@@ -81,6 +82,9 @@ describe("feature, flag and area checks, per file", () => {
       "components/FeatureGate.tsx useFeature -",
       "components/FeatureRoute.tsx useFeatureState -",
       "components/FlagRoute.tsx useFlag -",
+      // flags PR 5: the question bank and exams menu entries follow the exams key
+      "components/layout/Sidebar.tsx menu exams ×2",
+      "components/layout/v2/nav.ts menu exams ×2",
       "lib/features.ts useFeature -",
       "lib/features.ts useFeatureState - ×2",
       "lib/flags.ts useFlag -",
@@ -100,6 +104,8 @@ describe("feature, flag and area checks, per file", () => {
       "pages/studio/access.ts useFeature lecture_studio ×2",
       "pages/studio/v2/LectureStudioV2.tsx useFeature interactive_questions",
       "pages/studio/v2/LectureStudioV2.tsx useFeature lecture_chapters",
+      // flags PR 5: question bank, assessment editor and the four exams pages
+      "router/index.tsx FeatureRoute exams ×6",
       "router/index.tsx FlagRoute behavior_tracking",
       "router/index.tsx RequireArea behavior",
       "router/index.tsx RequireArea courses ×3",

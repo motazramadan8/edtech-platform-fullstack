@@ -29,6 +29,7 @@ from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 from accounts.access import student_profile
 from accounts.parent_views import learning_analytics
 from core.permissions import NO_ROLE_DENIAL, StaffPermission, has_dashboard_access
+from core.feature_entitlements import is_feature_enabled
 from courses.grading import apply_review, attempt_grade, effective_records, summarize
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt, AssessmentStart, Question
@@ -317,7 +318,10 @@ class StudentProfileView(APIView):
         profile = student_profile(student)
         track = _track_of(profile)
         can_contact = _can_see_contacts(viewer, track)
-        can_exams = _can(viewer, VIEW_ATTEMPTS)
+        may_see_attempts = _can(viewer, VIEW_ATTEMPTS)
+        # The exams section only while the exams module is ON (all-modules-behind-flags.md §3.1); the permission
+        # still opens course progress, which is core.
+        can_exams = may_see_attempts and is_feature_enabled('exams')
         can_activity = _can(viewer, VIEW_ACTIVITY)
         can_notes = _can(viewer, VIEW_NOTES)
 
@@ -357,7 +361,7 @@ class StudentProfileView(APIView):
                 for link in profile.parent_links.select_related('parent')
             ]
 
-        analytics = learning_analytics(student, attempts_limit=0) if (can_activity or can_exams) else None
+        analytics = learning_analytics(student, attempts_limit=0) if (can_activity or may_see_attempts) else None
         if analytics is not None:
             # Course progress is academic information: available with exams or activity access.
             data['progress'] = {

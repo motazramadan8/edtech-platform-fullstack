@@ -3,18 +3,19 @@ import {
 } from "lucide-react";
 import { t } from "@/i18n";
 import type { Area } from "@/lib/access";
+import type { FeatureKey } from "@/lib/features";
 import type { FlagName } from "@/lib/flags";
 import { usePermissions } from "@/lib/permissions";
 import { useGetOverviewQuery, type OverviewData } from "@/services/reportsApi";
 
 /** The current Sidebar's items (components/layout/Sidebar.tsx, unchanged), in its order, with the same area and
  *  flag per item; the redesigned side nav filters them the same way. */
-export const NAV_ITEMS: { to: string; icon: typeof LayoutDashboard; label: () => string; area: Area; flag?: FlagName }[] = [
+export const NAV_ITEMS: { to: string; icon: typeof LayoutDashboard; label: () => string; area: Area; flag?: FlagName; feature?: FeatureKey }[] = [
   { to: "/", icon: LayoutDashboard, label: () => t("sidebar.overview"), area: "overview" },
   { to: "/courses", icon: BookOpen, label: () => t("sidebar.courses"), area: "courses" },
   { to: "/library", icon: Library, label: () => t("sidebar.contentLibrary"), area: "library" },
-  { to: "/question-bank", icon: ListChecks, label: () => t("sidebar.questionBank"), area: "questionBank" },
-  { to: "/exams", icon: FileText, label: () => t("sidebar.examsQuizzes"), area: "exams" },
+  { to: "/question-bank", icon: ListChecks, label: () => t("sidebar.questionBank"), area: "questionBank", feature: "exams" },
+  { to: "/exams", icon: FileText, label: () => t("sidebar.examsQuizzes"), area: "exams", feature: "exams" },
   { to: "/students", icon: GraduationCap, label: () => t("sidebar.students"), area: "students" },
   { to: "/orders", icon: Receipt, label: () => t("sidebar.ordersSales"), area: "orders" },
   { to: "/staff", icon: Users, label: () => t("sidebar.staffPermissions"), area: "staff" },

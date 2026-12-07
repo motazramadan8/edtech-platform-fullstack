@@ -12,6 +12,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.feature_entitlements import module_fields
 from courses.grading import attempt_grade, family_attempt_summary, family_records, summarize
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt
@@ -129,8 +130,13 @@ class MyOverviewView(APIView):
                        .annotate(day=TruncDate('started_at')).values_list('day').annotate(n=Count('id')))
         week = lambda start: [per_day.get(start + timedelta(days=i), 0) for i in range(7)]  # noqa: E731
 
-        latest = list(AssessmentAttempt.objects.filter(user=user).select_related('assessment', 'course', 'reviewed_by')
-                      .prefetch_related('answer_reviews').order_by('-submitted_at')[:3])
+        exams = module_fields(  # left out while the exams module is OFF
+            'exams',
+            pending_reviews=lambda: AssessmentAttempt.objects.filter(
+                user=user, review_status=AssessmentAttempt.REVIEW_PENDING).count(),
+            latest_results=lambda: [family_attempt_summary(a) for a in (
+                AssessmentAttempt.objects.filter(user=user).select_related('assessment', 'course', 'reviewed_by')
+                .prefetch_related('answer_reviews').order_by('-submitted_at')[:3])])
         return Response({
             'courses_current': len(courses),
             'courses_completed': sum(1 for c in courses if c['total_lectures'] and c['completion_pct'] >= 100),
@@ -140,8 +146,6 @@ class MyOverviewView(APIView):
             'this_week': week(monday),
             'last_week': week(monday - timedelta(days=7)),
             'courses': courses,
-            'pending_reviews': AssessmentAttempt.objects.filter(
-                user=user, review_status=AssessmentAttempt.REVIEW_PENDING).count(),
-            'latest_results': [family_attempt_summary(a) for a in latest],
+            **exams,
             'shared_notes': StudentNote.objects.filter(student=user, visible_to_family=True).count(),
         })

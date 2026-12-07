@@ -41,7 +41,7 @@ class _Base(BaseAPITest):
 
 
 # ── NOTE 1 / NOTE 2: legacy deletes are all-or-nothing ───────────────────────
-@features(*ALL)
+@features(*ALL, 'exams')   # exams: question bank and exam routes are gated by it
 class LegacyDeleteTests(_Base):
     def test_note1_answered_lecture_keeps_its_placement(self):
         self.answered(self.checkpoint())
@@ -77,7 +77,7 @@ class LegacyDeleteTests(_Base):
 
 
 # ── NOTE 3: an exam question is never an in-video question ───────────────────
-@features(*ALL)
+@features(*ALL, 'exams')   # exams: question bank and exam routes are gated by it
 class ExamQuestionTests(_Base):
     def post(self, **body):
         return self.as_(self.owner).post(f'{self.url}/checkpoints/', body, format='json')

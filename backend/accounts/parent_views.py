@@ -18,6 +18,7 @@ from rest_framework.views import APIView
 from accounts.access import IsParent
 from core.feature_flags import requires_flag
 from courses import tree
+from core.feature_entitlements import is_feature_enabled
 from courses.grading import attempt_grade, family_attempt_summary, family_records
 from courses.models import AssessmentAttempt, Course
 from tracking.models import BehaviorEvent, BehaviorSession
@@ -41,10 +42,11 @@ class ParentDashboardView(APIView):
         from students.family_views import note_payload, results_overview
         from students.models import StudentNote
         data = learning_analytics(student.user)
-        overview = results_overview(student.user)
-        data['results_overview'] = {k: overview[k] for k in (
-            'total_attempts', 'avg_pct', 'best_pct', 'pending_reviews', 'graded_by_teacher', 'trend',
-            'strengths', 'weaknesses', 'mistakes')}
+        if is_feature_enabled('exams'):
+            overview = results_overview(student.user)
+            data['results_overview'] = {k: overview[k] for k in (
+                'total_attempts', 'avg_pct', 'best_pct', 'pending_reviews', 'graded_by_teacher', 'trend',
+                'strengths', 'weaknesses', 'mistakes')}
         data['teacher_notes'] = [note_payload(n) for n in StudentNote.objects.filter(
             student=student.user, visible_to_family=True).select_related('author', 'category')
             .order_by('-created_at')[:30]]
@@ -141,9 +143,12 @@ def learning_analytics(user, attempts_limit=30):
         })
     course_progress.sort(key=lambda x: x['last_accessed'] or now.replace(year=2000), reverse=True)
 
+    # Exam data only while the exams module is ON (docs/design/all-modules-behind-flags.md §3.1): the key
+    # `assessment_scores` is left out of the answer otherwise, and nothing of the module is read.
+    exams_on = is_feature_enabled('exams')
     attempts = (AssessmentAttempt.objects.filter(user=user).select_related('assessment', 'course', 'reviewed_by')
                 .prefetch_related('answer_reviews')
-                .order_by('-submitted_at')[:attempts_limit])
+                .order_by('-submitted_at')[:attempts_limit]) if exams_on else []
     # Same fields as the student's "My results" (teacher grade, comments, review status), plus the
     # legacy keys the parent app already used. Correct answers respect the exam's reveal setting.
     assessment_scores = [{
@@ -178,7 +183,7 @@ def learning_analytics(user, attempts_limit=30):
         'lectures_not_watched': max(0, total_lectures - len(all_watched)),
         'courses_count': len(courses),
         'course_progress': course_progress,
-        'assessment_scores': assessment_scores,
+        **({'assessment_scores': assessment_scores} if exams_on else {}),
         'weekly_activity': weekly_activity,
         'activity_by_hour': [{'hour': h, 'event_count': hour_counts.get(h, 0)} for h in range(24)],
         'most_active_hour': max(hour_counts, key=hour_counts.get) if hour_counts else None,

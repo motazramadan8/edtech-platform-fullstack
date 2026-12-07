@@ -77,7 +77,7 @@ export function ParentDashboardV2() {
 function StudentView({ student }: { student: StudentAnalytics }) {
   const { t } = useTranslation()
   const icon = 'h-[22px] w-[22px]'
-  const noActivity = student.total_sessions === 0 && student.courses_count === 0 && student.assessment_scores.length === 0
+  const noActivity = student.total_sessions === 0 && student.courses_count === 0 && !student.assessment_scores?.length
   return (
     <>
       <StudentCard info={student.student} />
@@ -126,10 +126,12 @@ function StudentView({ student }: { student: StudentAnalytics }) {
         <TeacherNotesV2 notes={student.teacher_notes ?? []} emptyText={t('parent.noTeacherNotes')} />
       </section>
 
-      <section aria-labelledby="parent-results" className="flex flex-col gap-4">
-        <SectionTitle id="parent-results">{t('parent.results')}</SectionTitle>
-        <Assessments scores={student.assessment_scores} />
-      </section>
+      {student.assessment_scores && (
+        <section aria-labelledby="parent-results" className="flex flex-col gap-4">
+          <SectionTitle id="parent-results">{t('parent.results')}</SectionTitle>
+          <Assessments scores={student.assessment_scores} />
+        </section>
+      )}
 
       {noActivity && (
         <EmptyState icon={<BarChart2 className="h-7 w-7" />} title={t('parent.noActivity')}

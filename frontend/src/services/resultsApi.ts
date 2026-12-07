@@ -10,8 +10,9 @@ export interface StudentHomeOverview {
   this_week: number[]
   last_week: number[]
   courses: ParentCourseProgress[]
-  pending_reviews: number
-  latest_results: FamilyAttempt[]
+  /** Absent while the exams module is off for this client. */
+  pending_reviews?: number
+  latest_results?: FamilyAttempt[]
   shared_notes: number
 }
 

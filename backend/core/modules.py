@@ -31,14 +31,17 @@ MODULES: dict[str, Module] = {
     'exams': Module(
         routes=(
             'my-results', 'my-result-detail', 'question-types', 'module-assessment-list',
-            'module-assessment-detail', 'course-assessment-detail', 'course-assessment-submit',
+            'module-assessment-detail', 'course-assessment-detail', 'course-assessment-start',
+            'course-assessment-submit',
             'lib-assessment', 'lib-assessment-question', 'lib-question', 'lib-topic', 'dash-assessment',
             'dash-question', 'dash-choice', 'dash-exam-review-attempt', 'dashboard-exam-review-students',
             'dash-question-topic',
         ),
-        admin_models=('courses.Assessment', 'courses.Question', 'courses.QuestionTopic', 'courses.AssessmentAttempt'),
+        admin_models=('courses.Assessment', 'courses.Question', 'courses.QuestionTopic', 'courses.AssessmentAttempt',
+                      'courses.AssessmentStart'),
         models=('courses.Assessment', 'courses.Question', 'courses.QuestionChoice', 'courses.QuestionTopic',
-                'courses.AssessmentQuestion', 'courses.AssessmentAttempt', 'courses.AnswerReview'),
+                'courses.AssessmentQuestion', 'courses.AssessmentAttempt', 'courses.AnswerReview',
+                'courses.AssessmentStart'),
     ),
     'online_sales': Module(
         routes=('cart', 'cart-add', 'cart-remove', 'cart-clear', 'checkout', 'order-list', 'order-detail',

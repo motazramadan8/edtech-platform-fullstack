@@ -50,8 +50,10 @@ _FEATURES = (
                               'chapter and in-video question editors.', released=True),
     # Platform modules (docs/design/all-modules-behind-flags.md). Released so `--all` names them, and nothing reads
     # them yet (gated_since is empty): until a release gates a module, it stays available on every server.
+    # gated_since = the first release that ships the gate (flags PR 5). It must equal that release's version:
+    # QUESTIONS §19 (Captain needs file version 2 with --all installed before that release deploys).
     Feature('exams', 'Exams and quizzes: assessments, question bank, topics, attempts, grading and exam results.',
-            released=True),
+            released=True, gated_since='v1.3.0'),
     Feature('online_sales', 'Online sales: cart, checkout, orders, payment proofs and the staff Orders page.',
             released=True),
     Feature('parent_portal', 'Parent portal: parent sign-in and the parent dashboard.', released=True),

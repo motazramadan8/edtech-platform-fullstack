@@ -11,14 +11,15 @@ import { usePermissions } from "@/lib/permissions";
 import type { Area } from "@/lib/access";
 import { useClientConfigQuery } from "@/services/configApi";
 import { isFlagOn, type FlagName } from "@/lib/flags";
+import { useFeatureOff, type FeatureKey } from "@/lib/features";
 import { t } from "@/i18n";
 
-const nav: { to: string; icon: typeof LayoutDashboard; label: string; area: Area; flag?: FlagName }[] = [
+const nav: { to: string; icon: typeof LayoutDashboard; label: string; area: Area; flag?: FlagName; feature?: FeatureKey }[] = [
   { to: "/",          icon: LayoutDashboard, label: t("sidebar.overview"),            area: "overview"     },
   { to: "/courses",   icon: BookOpen,         label: t("sidebar.courses"),             area: "courses"      },
   { to: "/library",   icon: Library,          label: t("sidebar.contentLibrary"),     area: "library"      },
-  { to: "/question-bank", icon: ListChecks,   label: t("sidebar.questionBank"),       area: "questionBank" },
-  { to: "/exams",     icon: FileText,         label: t("sidebar.examsQuizzes"),     area: "exams"        },
+  { to: "/question-bank", icon: ListChecks,   label: t("sidebar.questionBank"),       area: "questionBank", feature: "exams" },
+  { to: "/exams",     icon: FileText,         label: t("sidebar.examsQuizzes"),     area: "exams", feature: "exams" },
   { to: "/students",  icon: GraduationCap,    label: t("sidebar.students"),            area: "students"     },
   { to: "/orders",    icon: Receipt,          label: t("sidebar.ordersSales"),      area: "orders"       },
   { to: "/staff",     icon: Users,            label: t("sidebar.staffPermissions"), area: "staff"        },
@@ -30,6 +31,7 @@ const nav: { to: string; icon: typeof LayoutDashboard; label: string; area: Area
 export function Sidebar() {
   const dispatch = useAppDispatch();
   const { canArea, me } = usePermissions();
+  const isOff = useFeatureOff();
   const { data: clientConfig } = useClientConfigQuery();
   const { user, refreshToken } = useAppSelector((s) => s.auth);
 
@@ -98,7 +100,7 @@ export function Sidebar() {
         <div style={{ fontSize: 10, fontWeight: 600, color: "#2E5080", letterSpacing: 1, padding: "6px 10px 8px", textTransform: "uppercase" }}>
           {t("sidebar.navigation")}
         </div>
-        {nav.filter((item) => canArea(item.area) && (!item.flag || isFlagOn(clientConfig?.flags, item.flag))).map(({ to, icon: Icon, label }) => (
+        {nav.filter((item) => canArea(item.area) && (!item.flag || isFlagOn(clientConfig?.flags, item.flag)) && !isOff(item.feature)).map(({ to, icon: Icon, label }) => (
           <NavLink
             key={to}
             to={to}

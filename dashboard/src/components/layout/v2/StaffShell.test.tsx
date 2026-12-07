@@ -16,6 +16,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const ALL_AREAS: Area[] = ["overview", "courses", "library", "questionBank", "exams", "students", "orders", "staff", "reports", "behavior", "settings"];
 const h = vi.hoisted(() => ({
+  features: ["exams"] as string[],
   flags: {} as Record<string, boolean>,
   areas: [] as string[],
   overview: undefined as unknown,
@@ -23,6 +24,7 @@ const h = vi.hoisted(() => ({
   endSession: vi.fn(async () => {}),
 }));
 vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }));
+vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }));
 vi.mock("@/lib/permissions", () => ({
   usePermissions: () => ({ canArea: (a: string) => h.areas.includes(a), me: { full_name: "Staff", roles: ["Teacher"], is_superuser: false } }),
 }));
@@ -106,6 +108,25 @@ describe("the same items, areas and flag as the current Sidebar", () => {
     cleanup();
     render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
     expect(hrefs(screen.getByRole("navigation"))).toEqual(expected);
+  });
+});
+
+describe("module keys", () => {
+  it("exams off: no question bank and no exams item, in both navs", () => {
+    h.areas = ALL_AREAS;
+    h.flags = { behavior_tracking: true };
+    h.features = [];
+    const old = render(<Provider store={store()}><MemoryRouter><Sidebar /></MemoryRouter></Provider>);
+    const oldHrefs = hrefs(old.container.querySelector("nav") as Element);
+    cleanup();
+    render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
+    const newHrefs = hrefs(screen.getByRole("navigation"));
+    h.features = ["exams"];
+    for (const list of [oldHrefs, newHrefs]) {
+      expect(list).not.toContain("/exams");
+      expect(list).not.toContain("/question-bank");
+      expect(list).toContain("/courses");
+    }
   });
 });
 

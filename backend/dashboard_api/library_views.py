@@ -1,12 +1,14 @@
 """Staff API: content library, question bank, assessment questions, placements, course tree."""
 from django.db import transaction
 from django.db.models import Count, ProtectedError, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from core.feature_entitlements import is_feature_enabled
 from core.permissions import ContentOwnershipPermission, StaffPermission, can_manage_object
 from courses import tree
 from courses.models import (
@@ -290,6 +292,9 @@ class PlacementViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = ContentPlacement.objects.select_related('module', 'lecture', 'document', 'assessment')
+        if not is_feature_enabled('exams'):
+            # Assessment placements stay in the database but are not listed, moved or removed while exams is OFF.
+            qs = qs.filter(assessment__isnull=True)
         p = self.request.query_params
         if p.get('course'):
             qs = qs.filter(course_id=p['course'])
@@ -301,6 +306,8 @@ class PlacementViewSet(viewsets.ModelViewSet):
         return data.get('course') or None, data.get('parent_module') or None
 
     def create(self, request, *args, **kwargs):
+        if request.data.get('kind') == 'assessment' and not is_feature_enabled('exams'):
+            raise Http404  # the module is not sold here: no assessment can be placed
         course_id, module_id = self._container(request.data)
         _check_container_permission(request, course_id=course_id, parent_module_id=module_id)
         placement = tree.add_existing(kind=request.data.get('kind'), target_id=request.data.get('target_id'),
@@ -335,6 +342,12 @@ class PlacementViewSet(viewsets.ModelViewSet):
     def reorder(self, request):
         course_id, module_id = self._container(request.data)
         _check_container_permission(request, course_id=course_id, parent_module_id=module_id)
-        tree.reorder(ordered_ids=request.data.get('ordered_ids', []), course_id=course_id,
-                     parent_module_id=module_id)
+        ordered_ids = list(request.data.get('ordered_ids', []) or [])
+        if not is_feature_enabled('exams') and (course_id or module_id):
+            # The staff app cannot see assessment placements while exams is OFF: they keep their place after the
+            # visible ones, so a reorder never needs (or loses) them.
+            container = {'course_id': course_id} if course_id else {'parent_module_id': module_id}
+            ordered_ids += list(ContentPlacement.objects.filter(**container, assessment__isnull=False)
+                                .order_by('order', 'id').values_list('id', flat=True))
+        tree.reorder(ordered_ids=ordered_ids, course_id=course_id, parent_module_id=module_id)
         return Response({'status': 'ok'})

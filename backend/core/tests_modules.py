@@ -269,11 +269,21 @@ class WalkersReportTests(SimpleTestCase):
     def test_celery_walker(self):
         _report('celery tasks', module_walkers.task_findings())
 
-    def test_nothing_in_the_platform_is_gated_yet(self):
-        # This change adds the plumbing only: no platform route, admin model or task uses it.
-        gated = [r.name or r.path for r in module_walkers.routes() if r.gate]
-        self.assertEqual(gated, [])
-        self.assertFalse([m for m, a in admin.site._registry.items() if isinstance(a, fe.GatedAdminMixin)])
+    def test_only_gated_modules_are_gated(self):
+        # Every gated route and admin model belongs to a module whose gating PR has landed (gated_since set), and
+        # carries that module's key.
+        gated_keys = {k for k, f in CATALOG.items() if f.gated_since}
+        wrong = [(r.name or r.path, r.gate) for r in module_walkers.routes()
+                 if r.gate and (r.gate not in gated_keys
+                                or (r.namespace != 'admin' and modules.owner_of_route(r.name) != r.gate
+                                    # a route wholly about another module's data (READS) is gated by that module
+                                    and r.gate not in modules.READS.get(r.name, ())))]
+        self.assertEqual(wrong, [])
+        self.assertTrue(any(r.gate == 'exams' for r in module_walkers.routes()))
+        admins = {f'{m._meta.app_label}.{m.__name__}': a.feature_key for m, a in admin.site._registry.items()
+                  if isinstance(a, fe.GatedAdminMixin)}
+        self.assertTrue(admins)
+        self.assertEqual({label: key for label, key in admins.items() if key not in gated_keys}, {})
         from project.celery import app
         app.loader.import_default_modules()
         self.assertFalse([n for n, t in app.tasks.items()
@@ -351,9 +361,9 @@ class ReadsRuntimeReportTests(_FeaturesBase, BaseAPITest):
 
 
 class ExistingInstallsUnchangedTests(_FeaturesBase, BaseAPITest):
-    """Nothing is gated yet, so the platform GET routes (one URL per name, as a superuser) answer with the same
-    status whatever the flags file:
-    the --all file, no file, and an invalid file (§5.4: an existing install stays identical)."""
+    """The platform GET routes (one URL per name, as a superuser) that no release gates yet answer with the same
+    status whatever the flags file: the --all file, no file, and an invalid file (§5.4: an existing install stays
+    identical). The routes of a gated module (gated_since set) answer 404 without a valid file that enables it."""
 
     def statuses(self, user, ids):
         self.client.force_authenticate(user=user)
@@ -382,5 +392,13 @@ class ExistingInstallsUnchangedTests(_FeaturesBase, BaseAPITest):
         self.tick()
         invalid = self.statuses(user, ids)
         self.assertGreater(len(with_all), 20)
-        self.assertEqual(with_all, without)
-        self.assertEqual(with_all, invalid)
+        gated_names = {r.name for r in module_walkers.routes() if r.gate and r.name}
+        is_gated = lambda name: name in gated_names   # noqa: E731
+        # the --all file opens them (some still 404 here only because the fixtures hold no such object)
+        self.assertTrue([n for n, code in with_all.items() if is_gated(n) and code != 404])
+        for name in with_all:
+            if is_gated(name):
+                self.assertEqual((without[name], invalid[name]), (404, 404), name)
+        core = lambda d: {n: c for n, c in d.items() if not is_gated(n)}   # noqa: E731
+        self.assertEqual(core(with_all), core(without))
+        self.assertEqual(core(with_all), core(invalid))

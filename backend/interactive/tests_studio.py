@@ -276,7 +276,7 @@ class ResultsTests(_Studio):
         self.assertEqual(staff['lectures'][0]['items'][0]['attempts'][0]['selected_choice_ids'], [1])
 
 
-@features(*ALL)
+@features(*ALL, 'exams')   # exams: question bank and exam routes are gated by it
 class LibraryDeleteTests(_Studio):
     """Q12: a lecture (or bank question) used by in-video questions: deleting it never loses an answer."""
 
