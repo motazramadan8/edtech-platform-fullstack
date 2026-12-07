@@ -47,7 +47,7 @@ export const router = createBrowserRouter([
       { path: "courses/:courseId/legacy", element: <RequireArea area="courses"><CourseEditorPage /></RequireArea> },
       { path: "library", element: <RequireArea area="library"><LibraryPage /></RequireArea> },
       { path: "studio/lectures/:lectureId", element: <StudioRoute /> },
-      { path: "question-bank", element: <FeatureRoute feature="exams"><RequireArea area="questionBank"><QuestionBankPage /></RequireArea></FeatureRoute> },
+      { path: "question-bank", element: <RequireArea area="questionBank"><QuestionBankPage /></RequireArea> },
       { path: "assessments/:assessmentId", element: <FeatureRoute feature="exams"><RequireArea area="library"><AssessmentEditorPage /></RequireArea></FeatureRoute> },
       { path: "exams", element: <FeatureRoute feature="exams"><RequireArea area="exams"><ExamsHome /></RequireArea></FeatureRoute> },
       { path: "exams/review", element: <FeatureRoute feature="exams"><RequireArea area="examReview"><ExamReviewStudentsPage /></RequireArea></FeatureRoute> },

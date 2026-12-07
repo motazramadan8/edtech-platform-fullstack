@@ -112,7 +112,7 @@ describe("the same items, areas and flag as the current Sidebar", () => {
 });
 
 describe("module keys", () => {
-  it("exams off: no question bank and no exams item, in both navs", () => {
+  it("exams off: no exams item; the question bank stays (core), in both navs", () => {
     h.areas = ALL_AREAS;
     h.flags = { behavior_tracking: true };
     h.features = [];
@@ -124,7 +124,7 @@ describe("module keys", () => {
     h.features = ["exams"];
     for (const list of [oldHrefs, newHrefs]) {
       expect(list).not.toContain("/exams");
-      expect(list).not.toContain("/question-bank");
+      expect(list).toContain("/question-bank");
       expect(list).toContain("/courses");
     }
   });

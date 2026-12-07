@@ -35,7 +35,7 @@ describe("staff routes and guards (router/index.tsx)", () => {
       'courses/:courseId/legacy: RequireArea area="courses" > CourseEditorPage',
       'library: RequireArea area="library" > LibraryPage',
       "studio/lectures/:lectureId: StudioRoute",
-      'question-bank: FeatureRoute feature="exams" > RequireArea area="questionBank" > QuestionBankPage',
+      'question-bank: RequireArea area="questionBank" > QuestionBankPage',
       'assessments/:assessmentId: FeatureRoute feature="exams" > RequireArea area="library" > AssessmentEditorPage',
       'exams: FeatureRoute feature="exams" > RequireArea area="exams" > ExamsHome',
       'exams/review: FeatureRoute feature="exams" > RequireArea area="examReview" > ExamReviewStudentsPage',
@@ -83,8 +83,8 @@ describe("feature, flag and area checks, per file", () => {
       "components/FeatureRoute.tsx useFeatureState -",
       "components/FlagRoute.tsx useFlag -",
       // flags PR 5: the question bank and exams menu entries follow the exams key
-      "components/layout/Sidebar.tsx menu exams ×2",
-      "components/layout/v2/nav.ts menu exams ×2",
+      "components/layout/Sidebar.tsx menu exams",
+      "components/layout/v2/nav.ts menu exams",
       "lib/features.ts useFeature -",
       "lib/features.ts useFeatureState - ×2",
       "lib/flags.ts useFlag -",
@@ -105,7 +105,7 @@ describe("feature, flag and area checks, per file", () => {
       "pages/studio/v2/LectureStudioV2.tsx useFeature interactive_questions",
       "pages/studio/v2/LectureStudioV2.tsx useFeature lecture_chapters",
       // flags PR 5: question bank, assessment editor and the four exams pages
-      "router/index.tsx FeatureRoute exams ×6",
+      "router/index.tsx FeatureRoute exams ×5",
       "router/index.tsx FlagRoute behavior_tracking",
       "router/index.tsx RequireArea behavior",
       "router/index.tsx RequireArea courses ×3",
