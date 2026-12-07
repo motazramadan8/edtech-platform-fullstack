@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { watermarkText } from "@/lib/watermark";
 import { useParams, Link } from "react-router-dom";
 import {
@@ -37,7 +37,32 @@ interface Answer {
 
 // ── Timer ─────────────────────────────────────────────────────────────────────
 
-function useTimer(seconds: number | null, active: boolean) {
+/**
+ * SEC-3b: the server's clock for the running attempt, from the start response. `remaining` = seconds left at
+ * `anchor` (a performance.now() reading taken when the response arrived), computed from the server's own times
+ * (started_at + time_limit − server_now), so neither a reload nor a wrong device clock changes it. The deadline's
+ * grace is not counted: it stays a network cushion, so the auto-submit at zero is not marked late.
+ */
+type ServerClock = { remaining: number; anchor: number };
+
+function serverClockFrom(
+  res: { started_at: string; deadline: string | null; time_limit: number | null; server_now?: string } | undefined,
+  anchor: number,
+): ServerClock | null {
+  if (!res || res.deadline === null || !res.time_limit) return null;   // no server deadline: today's behaviour
+  const started = Date.parse(res.started_at);
+  const now = res.server_now ? Date.parse(res.server_now) : NaN;
+  // Without the server's "now", anchor on the response's arrival (a full time limit from then).
+  const remaining = Number.isFinite(started) && Number.isFinite(now)
+    ? (started + res.time_limit * 60_000 - now) / 1000
+    : res.time_limit * 60;
+  return { remaining, anchor };
+}
+
+const leftOn = (clock: ServerClock) =>
+  Math.max(0, Math.ceil(clock.remaining - (performance.now() - clock.anchor) / 1000));
+
+function useTimer(seconds: number | null, active: boolean, clock: ServerClock | null = null) {
   const [left, setLeft] = useState<number | null>(seconds);
   // A new duration resets the countdown (adjusted while rendering, not in an effect).
   const [prevSeconds, setPrevSeconds] = useState(seconds);
@@ -45,12 +70,21 @@ function useTimer(seconds: number | null, active: boolean) {
     setPrevSeconds(seconds);
     if (seconds !== null) setLeft(seconds);
   }
+  // The server's clock, once the start response arrives, replaces the local countdown (it was anchored just now).
+  const [prevClock, setPrevClock] = useState(clock);
+  if (clock !== prevClock) {
+    setPrevClock(clock);
+    if (clock && seconds !== null) setLeft(Math.max(0, Math.ceil(clock.remaining)));
+  }
 
   useEffect(() => {
     if (!active || left === null || left <= 0) return;
-    const id = setInterval(() => setLeft((v) => (v !== null ? v - 1 : null)), 1000);
+    const id = setInterval(() => setLeft((v) => {
+      if (clock) return leftOn(clock);   // measured, not counted: a throttled tab or a clock change cannot stretch it
+      return v !== null ? v - 1 : null;
+    }), 1000);
     return () => clearInterval(id);
-  }, [active, left]);
+  }, [active, left, clock]);
 
   const fmt =
     left !== null
@@ -580,9 +614,12 @@ export default function AssessmentPage() {
   // version is held while the exam is open (lib/uiVersion.ts), so the screens never swap mid-exam.
   const v2 = useUiVersion() === "v2";
   const timeLimitSeconds = assessment?.time_limit ? assessment.time_limit * 60 : null;
+  const [serverClock, setServerClock] = useState<ServerClock | null>(null);
+  const startToken = useRef(0);
   const { left: timeLeft, fmt: timerFmt, expired } = useTimer(
     phase === "active" ? timeLimitSeconds : null,
     phase === "active" && configReady,
+    phase === "active" ? serverClock : null,
   );
 
   const handleSubmit = useCallback(async () => {
@@ -626,7 +663,15 @@ export default function AssessmentPage() {
     // Server start record (the server enforces the time limit from it). Fire-and-forget: the page does not wait
     // for it and a failure changes nothing on screen (the server then keeps the pre-start-record behaviour).
     // Every exam screen (v1 here, and any v2 one) must make this call when the student starts.
-    void startAssessment({ courseId: cId, assessmentId: aId });
+    // SEC-3b: once it answers, the visible clock counts down to the server's started_at + time limit (a reload
+    // resumes the same start, so the clock resumes too). No answer / no deadline: the local countdown stays.
+    const token = ++startToken.current;
+    setServerClock(null);
+    void Promise.resolve(startAssessment({ courseId: cId, assessmentId: aId })).then((res) => {
+      if (token !== startToken.current) return;   // a newer start (or retry) owns the clock
+      const data = res && typeof res === "object" && "data" in res ? res.data : undefined;
+      setServerClock(serverClockFrom(data, performance.now()));
+    });
   }
 
   function handleRetry() {
