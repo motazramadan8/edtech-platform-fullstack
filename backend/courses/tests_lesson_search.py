@@ -58,6 +58,8 @@ class LessonSearchTests(BaseAPITest):
         from courses.lesson_search import _find
         self.assertIsNone(_find('', '\u064b\u064b'))
         self.assertIsNone(_find('نص', '\u064b'))
+
+    def test_access(self):
         outside = Factory.lecture(title='elsewhere')
         r = self.client.get(f'/api/courses/{self.course.pk}/lectures/{outside.pk}/search/', {'q': 'el'})
         self.assertEqual(r.status_code, 404)
