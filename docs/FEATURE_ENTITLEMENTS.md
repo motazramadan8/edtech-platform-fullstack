@@ -36,7 +36,7 @@ add one: add it there, run `python3 scripts/flags.py gen` (writes
 | `ai_speaking` | AI review of a student's recorded speaking answer (requires `exams`) |
 | `payment_gateway` | online card / wallet payment at checkout (requires `online_sales`) |
 | `exams` | platform module: exams and quizzes (released; nothing gated yet) |
-| `online_sales` | platform module: cart, checkout, orders, payment proofs (released; nothing gated yet) |
+| `online_sales` | platform module: cart, checkout, orders, payment proofs, the staff Orders page (released; gated since v1.3.0: OFF without it; enrollments stay core) |
 | `parent_portal` | platform module: parent sign-in and dashboard (released; nothing gated yet) |
 | `student_tracking` | platform module: behaviour sessions and events (released; nothing gated yet) |
 | `student_notes` | platform module: staff notes on students (released; nothing gated yet) |
