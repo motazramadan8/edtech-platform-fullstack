@@ -108,6 +108,17 @@ class OnTests(_Base):
         r = self.client.post(REFRESH, {}, format='json', HTTP_ORIGIN=WEB, **STUDENT)
         self.assertEqual(r.status_code, 200)
 
+    def test_change_password_puts_the_new_token_in_the_cookie(self):
+        self.login(**STUDENT)
+        self.client.force_authenticate(user=self.user)
+        r = self.client.post('/api/auth/change-password/', {
+            'current_password': STRONG_PASSWORD, 'new_password': 'N3w-Passw0rd!', 'confirm_password': 'N3w-Passw0rd!',
+        }, format='json', **STUDENT)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertNotIn('refresh', r.data)
+        self.assertTrue(r.data['refresh_in_cookie'])
+        self.assertTrue(r.cookies['edtech_rt_student'].value)
+
     def test_client_config_tells_the_apps_before_login(self):
         self.assertIs(self.client.get('/api/client-config/').data['auth_refresh_cookie'], True)
 

@@ -235,5 +235,5 @@ class ChangePasswordView(APIView):
         revoke_user_tokens(user)
         refresh = CustomTokenObtainPairSerializer.get_token(user)  # same claims as a login
         log_event('password_changed', request, user=user)
-        return Response({'detail': 'تم تغيير كلمة المرور بنجاح.', 'access': str(refresh.access_token),
-                         'refresh': str(refresh)})
+        return refresh_cookie.move_to_cookie(request, Response({
+            'detail': 'تم تغيير كلمة المرور بنجاح.', 'access': str(refresh.access_token), 'refresh': str(refresh)}))
