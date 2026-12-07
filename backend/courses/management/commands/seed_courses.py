@@ -74,14 +74,14 @@ def module(course, title, description='', order=1, parent=None):
 # ── question banks ─────────────────────────────────────────────────────────────
 
 PRESENT_SIMPLE_Q = [
-    {'text': 'She _____ to school every day. (go)', 'type': 'CHOICES', 'choices': [
+    {'text': 'She _____ to school every day. (go)', 'type': 'MCQ', 'choices': [
         ('go', False), ('goes', True), ('going', False), ('is go', False)]},
     {'text': 'We use Present Simple for habits and routines.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'He _____ not like coffee. (do)', 'type': 'CHOICES', 'choices': [
+    {'text': 'He _____ not like coffee. (do)', 'type': 'MCQ', 'choices': [
         ('do', False), ('does', True), ('is', False), ('are', False)]},
-    {'text': 'Rewrite using Present Simple: "She is a student who study hard every night."', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Which sentences use Present Simple correctly? (choose all)', 'type': 'MULTI_CHOICES', 'max_selections': 2, 'choices': [
+    {'text': 'Rewrite using Present Simple: "She is a student who study hard every night."', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Which sentences use Present Simple correctly? (choose all)', 'type': 'MULTI_SELECT', 'max_selections': 2, 'choices': [
         ('The sun rises in the east.', True),
         ('I am go to the gym now.', False),
         ('Water boils at 100°C.', True),
@@ -89,12 +89,12 @@ PRESENT_SIMPLE_Q = [
 ]
 
 PRESENT_CONT_Q = [
-    {'text': 'They _____ football right now. (play)', 'type': 'CHOICES', 'choices': [
+    {'text': 'They _____ football right now. (play)', 'type': 'MCQ', 'choices': [
         ('play', False), ('plays', False), ('are playing', True), ('were playing', False)]},
     {'text': 'Present Continuous can describe future arrangements.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Rewrite: "She studies at the moment." → use Present Continuous', 'type': 'REWRITE', 'choices': []},
-    {'text': 'I _____ (not/watch) TV right now, I _____ (read).', 'type': 'CHOICES', 'choices': [
+    {'text': 'Rewrite: "She studies at the moment." → use Present Continuous', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'I _____ (not/watch) TV right now, I _____ (read).', 'type': 'MCQ', 'choices': [
         ("am not watching / am reading", True),
         ("don't watch / read", False),
         ("didn't watch / read", False),
@@ -102,73 +102,73 @@ PRESENT_CONT_Q = [
 ]
 
 PRESENT_PERFECT_Q = [
-    {'text': 'I _____ never _____ sushi. (eat)', 'type': 'CHOICES', 'choices': [
+    {'text': 'I _____ never _____ sushi. (eat)', 'type': 'MCQ', 'choices': [
         ('have / eaten', True), ('has / eat', False), ('had / eaten', False), ('have / eat', False)]},
     {'text': '"Just", "already", "yet", "ever" and "never" are signals for Present Perfect.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Rewrite using Present Perfect: "She finished her homework an hour ago."', 'type': 'REWRITE', 'choices': []},
-    {'text': 'They _____ in Cairo since 2015. (live)', 'type': 'CHOICES', 'choices': [
+    {'text': 'Rewrite using Present Perfect: "She finished her homework an hour ago."', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'They _____ in Cairo since 2015. (live)', 'type': 'MCQ', 'choices': [
         ('live', False), ('lived', False), ('have lived', True), ('had lived', False)]},
-    {'text': 'Which words are used with Present Perfect? (choose all)', 'type': 'MULTI_CHOICES', 'max_selections': 3, 'choices': [
+    {'text': 'Which words are used with Present Perfect? (choose all)', 'type': 'MULTI_SELECT', 'max_selections': 3, 'choices': [
         ('already', True), ('yesterday', False), ('just', True), ('last week', False), ('ever', True)]},
 ]
 
 PAST_SIMPLE_Q = [
-    {'text': 'She _____ to Paris last summer. (go)', 'type': 'CHOICES', 'choices': [
+    {'text': 'She _____ to Paris last summer. (go)', 'type': 'MCQ', 'choices': [
         ('goes', False), ('went', True), ('has gone', False), ('go', False)]},
     {'text': 'Past Simple is used for completed actions in the past.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Rewrite using Past Simple: "I eat breakfast at 7 am today."', 'type': 'REWRITE', 'choices': []},
-    {'text': 'The irregular past of "buy" is:', 'type': 'CHOICES', 'choices': [
+    {'text': 'Rewrite using Past Simple: "I eat breakfast at 7 am today."', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'The irregular past of "buy" is:', 'type': 'MCQ', 'choices': [
         ('buyed', False), ('buys', False), ('bought', True), ('buyed', False)]},
-    {'text': 'Choose the irregular verbs: (choose all)', 'type': 'MULTI_CHOICES', 'max_selections': 3, 'choices': [
+    {'text': 'Choose the irregular verbs: (choose all)', 'type': 'MULTI_SELECT', 'max_selections': 3, 'choices': [
         ('go → went', True), ('play → played', False), ('write → wrote', True), ('walk → walked', False), ('see → saw', True)]},
 ]
 
 PAST_CONT_Q = [
-    {'text': 'She _____ TV when I called. (watch)', 'type': 'CHOICES', 'choices': [
+    {'text': 'She _____ TV when I called. (watch)', 'type': 'MCQ', 'choices': [
         ('watched', False), ('was watching', True), ('is watching', False), ('watches', False)]},
     {'text': 'Past Continuous is used for an action that interrupted another action.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'While he _____ (study), his phone _____ (ring).', 'type': 'CHOICES', 'choices': [
+    {'text': 'While he _____ (study), his phone _____ (ring).', 'type': 'MCQ', 'choices': [
         ('was studying / rang', True), ('studied / was ringing', False), ('was studying / was ring', False), ('study / rang', False)]},
-    {'text': 'Rewrite: "It rained when I walked home." → use Past Continuous for the longer action.', 'type': 'REWRITE', 'choices': []},
+    {'text': 'Rewrite: "It rained when I walked home." → use Past Continuous for the longer action.', 'type': 'SHORT_ANSWER', 'choices': []},
 ]
 
 PAST_PERFECT_Q = [
-    {'text': 'She _____ already _____ dinner before he arrived. (cook)', 'type': 'CHOICES', 'choices': [
+    {'text': 'She _____ already _____ dinner before he arrived. (cook)', 'type': 'MCQ', 'choices': [
         ('had / cooked', True), ('has / cooked', False), ('have / cook', False), ('was / cooking', False)]},
     {'text': 'Past Perfect describes an action that happened BEFORE another past action.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Rewrite: "He left before she arrived." → use Past Perfect.', 'type': 'REWRITE', 'choices': []},
-    {'text': 'By the time we reached the station, the train _____ (leave).', 'type': 'CHOICES', 'choices': [
+    {'text': 'Rewrite: "He left before she arrived." → use Past Perfect.', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'By the time we reached the station, the train _____ (leave).', 'type': 'MCQ', 'choices': [
         ('left', False), ('has left', False), ('had left', True), ('was leaving', False)]},
 ]
 
 FUTURE_Q = [
-    {'text': 'I think it _____ rain tomorrow.', 'type': 'CHOICES', 'choices': [
+    {'text': 'I think it _____ rain tomorrow.', 'type': 'MCQ', 'choices': [
         ('is going to', False), ('will', True), ('would', False), ('going to', False)]},
     {'text': '"Going to" is used for planned decisions made before speaking.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Look at those clouds! It _____ rain. (going to)', 'type': 'CHOICES', 'choices': [
+    {'text': 'Look at those clouds! It _____ rain. (going to)', 'type': 'MCQ', 'choices': [
         ("will", False), ("is going to", True), ("rains", False), ("rained", False)]},
-    {'text': 'Rewrite: "I decided yesterday to visit my grandma tomorrow." → use "going to"', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Which sentences use the future correctly? (choose all)', 'type': 'MULTI_CHOICES', 'max_selections': 2, 'choices': [
+    {'text': 'Rewrite: "I decided yesterday to visit my grandma tomorrow." → use "going to"', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Which sentences use the future correctly? (choose all)', 'type': 'MULTI_SELECT', 'max_selections': 2, 'choices': [
         ('I will help you.', True), ('She going to travel.', False), ('They are going to win.', True), ('He will to come.', False)]},
 ]
 
 PASSIVE_SIMPLE_Q = [
-    {'text': 'Change to passive: "They build the bridge."', 'type': 'CHOICES', 'choices': [
+    {'text': 'Change to passive: "They build the bridge."', 'type': 'MCQ', 'choices': [
         ('The bridge builds by them.', False),
         ('The bridge is built by them.', True),
         ('The bridge was built by them.', False),
         ('The bridge built by them.', False)]},
     {'text': 'In passive voice, the object of active voice becomes the subject.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Passive voice = "to be" + _____.', 'type': 'CHOICES', 'choices': [
+    {'text': 'Passive voice = "to be" + _____.', 'type': 'MCQ', 'choices': [
         ('infinitive', False), ('past participle', True), ('present participle', False), ('base form', False)]},
-    {'text': 'Rewrite in passive: "The teacher corrects the papers."', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Which sentences are correct passive? (choose all)', 'type': 'MULTI_CHOICES', 'max_selections': 2, 'choices': [
+    {'text': 'Rewrite in passive: "The teacher corrects the papers."', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Which sentences are correct passive? (choose all)', 'type': 'MULTI_SELECT', 'max_selections': 2, 'choices': [
         ('The cake was eaten by Sara.', True),
         ('The door is opens by him.', False),
         ('The letter is written by Ahmed.', True),
@@ -176,51 +176,51 @@ PASSIVE_SIMPLE_Q = [
 ]
 
 PASSIVE_PERFECT_Q = [
-    {'text': 'Change to passive: "They have repaired the car."', 'type': 'CHOICES', 'choices': [
+    {'text': 'Change to passive: "They have repaired the car."', 'type': 'MCQ', 'choices': [
         ('The car has been repaired.', True),
         ('The car was repaired.', False),
         ('The car is repaired.', False),
         ('The car had been repaired.', False)]},
     {'text': 'Present Perfect Passive = has/have + been + past participle.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Rewrite in Past Perfect Passive: "Someone had stolen the car."', 'type': 'REWRITE', 'choices': []},
-    {'text': 'By the time the police arrived, the thief _____ (catch) already.', 'type': 'CHOICES', 'choices': [
+    {'text': 'Rewrite in Past Perfect Passive: "Someone had stolen the car."', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'By the time the police arrived, the thief _____ (catch) already.', 'type': 'MCQ', 'choices': [
         ('has been caught', False), ('had been caught', True), ('was caught', False), ('caught', False)]},
 ]
 
 REPORTED_STATEMENTS_Q = [
-    {'text': 'He said: "I am happy." → He said that he _____ happy.', 'type': 'CHOICES', 'choices': [
+    {'text': 'He said: "I am happy." → He said that he _____ happy.', 'type': 'MCQ', 'choices': [
         ('is', False), ('was', True), ('were', False), ('be', False)]},
     {'text': 'In reported speech, "will" changes to "would".', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'She said: "I can swim." → She said that she _____ swim.', 'type': 'CHOICES', 'choices': [
+    {'text': 'She said: "I can swim." → She said that she _____ swim.', 'type': 'MCQ', 'choices': [
         ('could', True), ('can', False), ('would', False), ('should', False)]},
-    {'text': 'Rewrite: He said, "I have finished the report." → Reported speech', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Which backshifts are correct? (choose all)', 'type': 'MULTI_CHOICES', 'max_selections': 3, 'choices': [
+    {'text': 'Rewrite: He said, "I have finished the report." → Reported speech', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Which backshifts are correct? (choose all)', 'type': 'MULTI_SELECT', 'max_selections': 3, 'choices': [
         ('is → was', True), ('can → could', True), ('go → goes', False), ('will → would', True), ('play → plays', False)]},
 ]
 
 REPORTED_QUESTIONS_Q = [
-    {'text': 'He asked: "Where do you live?" → He asked where I _____.', 'type': 'CHOICES', 'choices': [
+    {'text': 'He asked: "Where do you live?" → He asked where I _____.', 'type': 'MCQ', 'choices': [
         ('live', False), ('lived', True), ('do live', False), ('did live', False)]},
     {'text': 'When reporting Yes/No questions, we use "if" or "whether".', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Rewrite: She asked, "Are you coming?" → Reported speech', 'type': 'REWRITE', 'choices': []},
-    {'text': 'He ordered: "Sit down!" → He told me _____ down.', 'type': 'CHOICES', 'choices': [
+    {'text': 'Rewrite: She asked, "Are you coming?" → Reported speech', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'He ordered: "Sit down!" → He told me _____ down.', 'type': 'MCQ', 'choices': [
         ('sit', False), ('to sit', True), ('sitting', False), ('that sit', False)]},
 ]
 
 CONDITIONALS_Q = [
-    {'text': 'If I _____ (be) you, I would study harder. (Type 2)', 'type': 'CHOICES', 'choices': [
+    {'text': 'If I _____ (be) you, I would study harder. (Type 2)', 'type': 'MCQ', 'choices': [
         ('am', False), ('was', False), ('were', True), ('be', False)]},
     {'text': 'Type 1 conditional describes real/possible situations.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'If she had studied, she _____ (pass) the exam. (Type 3)', 'type': 'CHOICES', 'choices': [
+    {'text': 'If she had studied, she _____ (pass) the exam. (Type 3)', 'type': 'MCQ', 'choices': [
         ('would pass', False), ('would have passed', True), ('had passed', False), ('would passed', False)]},
-    {'text': 'Rewrite using Type 2: "I don\'t have money, so I can\'t buy it."', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Which conditional type uses "If + Past Simple, would + base verb"?', 'type': 'CHOICES', 'choices': [
+    {'text': 'Rewrite using Type 2: "I don\'t have money, so I can\'t buy it."', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Which conditional type uses "If + Past Simple, would + base verb"?', 'type': 'MCQ', 'choices': [
         ('Type 0', False), ('Type 1', False), ('Type 2', True), ('Type 3', False)]},
-    {'text': 'Match the correct type: (choose all Type 1 examples)', 'type': 'MULTI_CHOICES', 'max_selections': 2, 'choices': [
+    {'text': 'Match the correct type: (choose all Type 1 examples)', 'type': 'MULTI_SELECT', 'max_selections': 2, 'choices': [
         ('If it rains, we will stay home.', True),
         ('If I were rich, I would travel.', False),
         ('If you heat water, it boils.', False),
@@ -228,145 +228,145 @@ CONDITIONALS_Q = [
 ]
 
 MODALS_Q = [
-    {'text': '"Must" expresses:', 'type': 'CHOICES', 'choices': [
+    {'text': '"Must" expresses:', 'type': 'MCQ', 'choices': [
         ('ability', False), ('permission', False), ('obligation', True), ('possibility', False)]},
     {'text': '"Should" is used for advice.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'You _____ smoke in the hospital. (prohibition)', 'type': 'CHOICES', 'choices': [
+    {'text': 'You _____ smoke in the hospital. (prohibition)', 'type': 'MCQ', 'choices': [
         ('mustn\'t', True), ('don\'t have to', False), ('couldn\'t', False), ('shouldn\'t', False)]},
-    {'text': 'Rewrite using "should": "It is advisable to drink 8 glasses of water daily."', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Which modals express ABILITY? (choose all)', 'type': 'MULTI_CHOICES', 'max_selections': 2, 'choices': [
+    {'text': 'Rewrite using "should": "It is advisable to drink 8 glasses of water daily."', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Which modals express ABILITY? (choose all)', 'type': 'MULTI_SELECT', 'max_selections': 2, 'choices': [
         ('can', True), ('must', False), ('could', True), ('should', False), ('would', False)]},
 ]
 
 READING_STRATEGIES_Q = [
     {'text': 'Skimming means reading for general overview.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Which strategy helps you find a specific phone number quickly?', 'type': 'CHOICES', 'choices': [
+    {'text': 'Which strategy helps you find a specific phone number quickly?', 'type': 'MCQ', 'choices': [
         ('Skimming', False), ('Scanning', True), ('Inferring', False), ('Summarizing', False)]},
-    {'text': 'Rewrite as a definition: "Context clues help readers understand unknown words."', 'type': 'REWRITE', 'choices': []},
-    {'text': 'The main idea is usually found in:', 'type': 'CHOICES', 'choices': [
+    {'text': 'Rewrite as a definition: "Context clues help readers understand unknown words."', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'The main idea is usually found in:', 'type': 'MCQ', 'choices': [
         ('the last sentence', False), ('the middle', False), ('the topic sentence', True), ('a footnote', False)]},
-    {'text': 'Select ALL correct reading strategies:', 'type': 'MULTI_CHOICES', 'max_selections': 3, 'choices': [
+    {'text': 'Select ALL correct reading strategies:', 'type': 'MULTI_SELECT', 'max_selections': 3, 'choices': [
         ('Predict from title', True), ('Read every word equally', False),
         ('Use context clues', True), ('Ignore unknown words always', False),
         ('Identify topic sentence', True)]},
 ]
 
 VOCABULARY_Q = [
-    {'text': '"Enormous" means:', 'type': 'CHOICES', 'choices': [
+    {'text': '"Enormous" means:', 'type': 'MCQ', 'choices': [
         ('tiny', False), ('very large', True), ('beautiful', False), ('important', False)]},
-    {'text': 'A synonym of "happy" is:', 'type': 'CHOICES', 'choices': [
+    {'text': 'A synonym of "happy" is:', 'type': 'MCQ', 'choices': [
         ('sad', False), ('angry', False), ('joyful', True), ('tired', False)]},
-    {'text': 'Rewrite replacing the underlined word: "The result was "significant" → use a synonym.', 'type': 'REWRITE', 'choices': []},
+    {'text': 'Rewrite replacing the underlined word: "The result was "significant" → use a synonym.', 'type': 'SHORT_ANSWER', 'choices': []},
     {'text': '"Reluctant" means willing and eager.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', False), ('False', True)]},
-    {'text': 'Choose words that collocate with "make": (choose all)', 'type': 'MULTI_CHOICES', 'max_selections': 3, 'choices': [
+    {'text': 'Choose words that collocate with "make": (choose all)', 'type': 'MULTI_SELECT', 'max_selections': 3, 'choices': [
         ('a decision', True), ('a mistake', True), ('a travel', False), ('progress', True), ('a journey', False)]},
 ]
 
 FORMAL_EMAIL_Q = [
     {'text': 'A formal email should start with "Dear Mr./Ms. [Name]".', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Which is the correct closing for a formal email to someone you know by name?', 'type': 'CHOICES', 'choices': [
+    {'text': 'Which is the correct closing for a formal email to someone you know by name?', 'type': 'MCQ', 'choices': [
         ('Yours faithfully,', False), ('Yours sincerely,', True), ('Cheers!', False), ('See ya,', False)]},
-    {'text': 'Rewrite informally: "I am writing to inquire about the position advertised."', 'type': 'REWRITE', 'choices': []},
+    {'text': 'Rewrite informally: "I am writing to inquire about the position advertised."', 'type': 'SHORT_ANSWER', 'choices': []},
     {'text': '"Yours faithfully" is used when you DO NOT know the recipient\'s name.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Select ALL parts of a formal email:', 'type': 'MULTI_CHOICES', 'max_selections': 4, 'choices': [
+    {'text': 'Select ALL parts of a formal email:', 'type': 'MULTI_SELECT', 'max_selections': 4, 'choices': [
         ('Subject line', True), ('Greeting', True), ('Body paragraphs', True), ('Emojis', False), ('Closing', True)]},
 ]
 
 ESSAY_WRITING_Q = [
-    {'text': 'The introduction of a persuasive essay should contain:', 'type': 'CHOICES', 'choices': [
+    {'text': 'The introduction of a persuasive essay should contain:', 'type': 'MCQ', 'choices': [
         ('the conclusion', False), ('the thesis statement', True), ('all evidence', False), ('quotations only', False)]},
     {'text': '"However" shows contrast between ideas.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Choose the correct linking word: "I love sports. _____, I am very busy." (contrast)', 'type': 'CHOICES', 'choices': [
+    {'text': 'Choose the correct linking word: "I love sports. _____, I am very busy." (contrast)', 'type': 'MCQ', 'choices': [
         ('Furthermore', False), ('Therefore', False), ('However', True), ('In addition', False)]},
-    {'text': 'Rewrite using a linking word: "She worked hard. She passed the exam."', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Select ALL addition linking words:', 'type': 'MULTI_CHOICES', 'max_selections': 3, 'choices': [
+    {'text': 'Rewrite using a linking word: "She worked hard. She passed the exam."', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Select ALL addition linking words:', 'type': 'MULTI_SELECT', 'max_selections': 3, 'choices': [
         ('Furthermore', True), ('However', False), ('Moreover', True), ('Although', False), ('In addition', True)]},
 ]
 
 IELTS_READING_Q = [
-    {'text': 'IELTS Reading has ___ sections.', 'type': 'CHOICES', 'choices': [
+    {'text': 'IELTS Reading has ___ sections.', 'type': 'MCQ', 'choices': [
         ('2', False), ('3', True), ('4', False), ('5', False)]},
     {'text': '"True/False/Not Given" questions test if statements match the text.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Rewrite: "The paragraph implies that technology improves education." → What does "implies" mean here?', 'type': 'REWRITE', 'choices': []},
-    {'text': 'In IELTS, "Not Given" means:', 'type': 'CHOICES', 'choices': [
+    {'text': 'Rewrite: "The paragraph implies that technology improves education." → What does "implies" mean here?', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'In IELTS, "Not Given" means:', 'type': 'MCQ', 'choices': [
         ('the statement is false', False), ('the information is not in the text', True),
         ('the statement is true', False), ('it contradicts the text', False)]},
 ]
 
 IELTS_WRITING_Q = [
-    {'text': 'Task 1 Academic requires you to describe a graph or diagram in at least ___ words.', 'type': 'CHOICES', 'choices': [
+    {'text': 'Task 1 Academic requires you to describe a graph or diagram in at least ___ words.', 'type': 'MCQ', 'choices': [
         ('100', False), ('150', True), ('200', False), ('250', False)]},
     {'text': 'Task 2 is worth more marks than Task 1.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Rewrite the informal phrase formally: "I think people should use cars less."', 'type': 'REWRITE', 'choices': []},
-    {'text': 'In Task 2, you should write at least ___ words.', 'type': 'CHOICES', 'choices': [
+    {'text': 'Rewrite the informal phrase formally: "I think people should use cars less."', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'In Task 2, you should write at least ___ words.', 'type': 'MCQ', 'choices': [
         ('150', False), ('200', False), ('250', True), ('300', False)]},
-    {'text': 'Select ALL elements of a good Task 2 essay:', 'type': 'MULTI_CHOICES', 'max_selections': 4, 'choices': [
+    {'text': 'Select ALL elements of a good Task 2 essay:', 'type': 'MULTI_SELECT', 'max_selections': 4, 'choices': [
         ('Clear thesis in introduction', True), ('Bullet points throughout', False),
         ('Body paragraphs with examples', True), ('Conclusion restating position', True),
         ('Topic sentences in each paragraph', True)]},
 ]
 
 CONVERSATION_Q = [
-    {'text': '"How are you?" is answered with:', 'type': 'CHOICES', 'choices': [
+    {'text': '"How are you?" is answered with:', 'type': 'MCQ', 'choices': [
         ('Yes, please.', False), ('I\'m fine, thank you.', True), ('Good morning.', False), ('See you later.', False)]},
     {'text': '"Excuse me" is used to get someone\'s attention politely.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Rewrite formally: "Hey! Can ya help me?"', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Which phrase is used to apologize?', 'type': 'CHOICES', 'choices': [
+    {'text': 'Rewrite formally: "Hey! Can ya help me?"', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Which phrase is used to apologize?', 'type': 'MCQ', 'choices': [
         ('Never mind.', False), ('I\'m so sorry.', True), ('Of course!', False), ('No way!', False)]},
 ]
 
 PRONUNCIATION_Q = [
-    {'text': 'The word "photography" is stressed on:', 'type': 'CHOICES', 'choices': [
+    {'text': 'The word "photography" is stressed on:', 'type': 'MCQ', 'choices': [
         ('1st syllable', False), ('2nd syllable', True), ('3rd syllable', False), ('4th syllable', False)]},
     {'text': 'Minimal pairs differ by only one sound.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Write the IPA symbol for the "th" sound in "think":', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Which word has a silent letter?', 'type': 'CHOICES', 'choices': [
+    {'text': 'Write the IPA symbol for the "th" sound in "think":', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Which word has a silent letter?', 'type': 'MCQ', 'choices': [
         ('cat', False), ('knife', True), ('dog', False), ('run', False)]},
 ]
 
 THANAWY_EXAM_FINAL_Q = [
-    {'text': 'Change to passive: "They built the Pyramids."', 'type': 'CHOICES', 'choices': [
+    {'text': 'Change to passive: "They built the Pyramids."', 'type': 'MCQ', 'choices': [
         ('The Pyramids are built.', False),
         ('The Pyramids were built by them.', True),
         ('The Pyramids had been built.', False),
         ('The Pyramids built by them.', False)]},
-    {'text': 'He said: "I will come tomorrow." → Reported: He said he _____ come the _____ day.', 'type': 'CHOICES', 'choices': [
+    {'text': 'He said: "I will come tomorrow." → Reported: He said he _____ come the _____ day.', 'type': 'MCQ', 'choices': [
         ('would / next', True), ('will / next', False), ('would / following', False), ('will / following', False)]},
-    {'text': 'If she _____ (study) harder, she _____ (pass) the exam. (Type 2)', 'type': 'CHOICES', 'choices': [
+    {'text': 'If she _____ (study) harder, she _____ (pass) the exam. (Type 2)', 'type': 'MCQ', 'choices': [
         ('studied / would pass', True),
         ('had studied / would have passed', False),
         ('studies / will pass', False),
         ('studied / will pass', False)]},
     {'text': '"Despite" is followed by a noun/gerund, not a clause.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', True), ('False', False)]},
-    {'text': 'Rewrite: "It is necessary that you study." using "must"', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Rewrite in passive: "Someone has stolen my bag."', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Select ALL correct uses of Present Perfect:', 'type': 'MULTI_CHOICES', 'max_selections': 3, 'choices': [
+    {'text': 'Rewrite: "It is necessary that you study." using "must"', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Rewrite in passive: "Someone has stolen my bag."', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Select ALL correct uses of Present Perfect:', 'type': 'MULTI_SELECT', 'max_selections': 3, 'choices': [
         ('I have just finished.', True), ('She went there yesterday.', False),
         ('They have already left.', True), ('We are going now.', False), ('He has never tried sushi.', True)]},
-    {'text': 'The conditional sentence: "If it rains, we will cancel the trip." is Type:', 'type': 'CHOICES', 'choices': [
+    {'text': 'The conditional sentence: "If it rains, we will cancel the trip." is Type:', 'type': 'MCQ', 'choices': [
         ('0', False), ('1', True), ('2', False), ('3', False)]},
 ]
 
 ADVANCED_GRAMMAR_Q = [
-    {'text': 'Choose the correct relative pronoun: "The book _____ I borrowed was excellent."', 'type': 'CHOICES', 'choices': [
+    {'text': 'Choose the correct relative pronoun: "The book _____ I borrowed was excellent."', 'type': 'MCQ', 'choices': [
         ('who', False), ('which', True), ('whom', False), ('whose', False)]},
     {'text': 'A defining relative clause can be removed without changing the core meaning.', 'type': 'TRUE_FALSE', 'choices': [
         ('True', False), ('False', True)]},
-    {'text': '"Having finished the work, he went home." Rewrite without a participle clause.', 'type': 'REWRITE', 'choices': []},
-    {'text': 'Inversion after "Not only": "Not only _____ he smart, but he is also kind."', 'type': 'CHOICES', 'choices': [
+    {'text': '"Having finished the work, he went home." Rewrite without a participle clause.', 'type': 'SHORT_ANSWER', 'choices': []},
+    {'text': 'Inversion after "Not only": "Not only _____ he smart, but he is also kind."', 'type': 'MCQ', 'choices': [
         ('he is', False), ('is he', True), ('was he', False), ('does he', False)]},
-    {'text': 'Select ALL examples of cleft sentences:', 'type': 'MULTI_CHOICES', 'max_selections': 2, 'choices': [
+    {'text': 'Select ALL examples of cleft sentences:', 'type': 'MULTI_SELECT', 'max_selections': 2, 'choices': [
         ('It was Ahmed who broke the window.', True),
         ('She is a doctor.', False),
         ('What he needs is rest.', True),
@@ -483,9 +483,9 @@ class Command(BaseCommand):
         lec(m_fut_cont, 'Future Perfect – سأكون قد أنهيت', 13, 2)
         doc(m_fut_cont, 'ملخص Future Tenses PDF', 1)
         quiz(m_fut_cont, 'اختبار Future Continuous & Perfect', [
-            {'text': 'This time tomorrow, I _____ (fly) to London.', 'type': 'CHOICES', 'choices': [
+            {'text': 'This time tomorrow, I _____ (fly) to London.', 'type': 'MCQ', 'choices': [
                 ('will fly', False), ('will be flying', True), ('am flying', False), ('flew', False)]},
-            {'text': 'By next year, she _____ (finish) her degree.', 'type': 'CHOICES', 'choices': [
+            {'text': 'By next year, she _____ (finish) her degree.', 'type': 'MCQ', 'choices': [
                 ('will finish', False), ('will have finished', True), ('is finishing', False), ('finishes', False)]},
             {'text': 'Future Perfect describes an action completed before a future point.', 'type': 'TRUE_FALSE', 'choices': [
                 ('True', True), ('False', False)]},
@@ -512,9 +512,9 @@ class Command(BaseCommand):
         lec(m_pass_modal, 'Passive Infinitive & Gerund', 13, 2)
         doc(m_pass_modal, 'Passive Modals – أمثلة وتدريبات PDF', 1)
         quiz(m_pass_modal, 'اختبار Passive Modals', [
-            {'text': 'The work must _____ finished by Monday.', 'type': 'CHOICES', 'choices': [
+            {'text': 'The work must _____ finished by Monday.', 'type': 'MCQ', 'choices': [
                 ('be', True), ('is', False), ('been', False), ('being', False)]},
-            {'text': 'She avoided _____ photographed. (passive gerund)', 'type': 'CHOICES', 'choices': [
+            {'text': 'She avoided _____ photographed. (passive gerund)', 'type': 'MCQ', 'choices': [
                 ('being', True), ('be', False), ('been', False), ('to be', False)]},
             {'text': 'Passive infinitive: "I want to be promoted."', 'type': 'TRUE_FALSE', 'choices': [
                 ('True', True), ('False', False)]},
@@ -597,11 +597,11 @@ class Command(BaseCommand):
         lec(m_comprehension, 'نص 3: Health & Medicine – حل مفصل', 20, 3)
         doc(m_comprehension, 'مجموعة نصوص قراءة مع الإجابات PDF', 1)
         exam(m_comprehension, 'امتحان Reading Comprehension', [
-            {'text': 'What is the main purpose of the first paragraph in a text?', 'type': 'CHOICES', 'choices': [
+            {'text': 'What is the main purpose of the first paragraph in a text?', 'type': 'MCQ', 'choices': [
                 ('Provide evidence', False), ('Introduce the topic', True), ('Summarize the text', False), ('Give examples', False)]},
             {'text': 'Context clues can help you understand unfamiliar words.', 'type': 'TRUE_FALSE', 'choices': [
                 ('True', True), ('False', False)]},
-            {'text': 'Rewrite: Summarize this idea in one sentence: "Technology has changed the way we communicate, work and learn in the 21st century."', 'type': 'REWRITE', 'choices': []},
+            {'text': 'Rewrite: Summarize this idea in one sentence: "Technology has changed the way we communicate, work and learn in the 21st century."', 'type': 'SHORT_ANSWER', 'choices': []},
         ], time_limit=30)
 
         # Vocabulary
@@ -620,11 +620,11 @@ class Command(BaseCommand):
         doc(m_collocations, 'قائمة Collocations مصنفة PDF', 1)
         doc(m_collocations, 'قائمة Phrasal Verbs مع الأمثلة PDF', 2)
         quiz(m_collocations, 'اختبار Collocations', [
-            {'text': 'She _____ a decision to study abroad.', 'type': 'CHOICES', 'choices': [
+            {'text': 'She _____ a decision to study abroad.', 'type': 'MCQ', 'choices': [
                 ('did', False), ('made', True), ('took', False), ('had', False)]},
             {'text': '"Look up" means to search for information.', 'type': 'TRUE_FALSE', 'choices': [
                 ('True', True), ('False', False)]},
-            {'text': 'Choose correct collocations with "do": (choose all)', 'type': 'MULTI_CHOICES', 'max_selections': 3, 'choices': [
+            {'text': 'Choose correct collocations with "do": (choose all)', 'type': 'MULTI_SELECT', 'max_selections': 3, 'choices': [
                 ('do homework', True), ('do a mistake', False), ('do exercise', True), ('do a decision', False), ('do research', True)]},
         ], time_limit=15)
 
@@ -667,7 +667,7 @@ class Command(BaseCommand):
         quiz(m_descriptive, 'اختبار المقال الوصفي', [
             {'text': 'A descriptive essay creates a vivid picture using sensory details.', 'type': 'TRUE_FALSE', 'choices': [
                 ('True', True), ('False', False)]},
-            {'text': 'The most specific detail goes in:', 'type': 'CHOICES', 'choices': [
+            {'text': 'The most specific detail goes in:', 'type': 'MCQ', 'choices': [
                 ('introduction', False), ('body paragraphs', True), ('conclusion', False), ('title', False)]},
         ], time_limit=10)
 
@@ -777,9 +777,9 @@ class Command(BaseCommand):
         lec(m_nums, 'التواريخ والأيام والأشهر', 14, 2)
         doc(m_nums, 'جدول الأرقام والتواريخ PDF', 1)
         quiz(m_nums, 'اختبار الأرقام', [
-            {'text': 'How do you say 15?', 'type': 'CHOICES', 'choices': [
+            {'text': 'How do you say 15?', 'type': 'MCQ', 'choices': [
                 ('Fifty', False), ('Fifteen', True), ('Five', False), ('Fourteen', False)]},
-            {'text': 'How do you say the date: 1/1/2024?', 'type': 'CHOICES', 'choices': [
+            {'text': 'How do you say the date: 1/1/2024?', 'type': 'MCQ', 'choices': [
                 ('One one twenty twenty-four', False), ('The first of January, twenty twenty-four', True),
                 ('January one twenty twenty-four', False), ('First January two thousand twenty-four', False)]},
         ], time_limit=8)
@@ -789,9 +789,9 @@ class Command(BaseCommand):
         lec(m_colors, 'أكثر 50 صفة شيوعاً', 14, 2)
         doc(m_colors, 'قاموس الألوان والصفات PDF', 1)
         quiz(m_colors, 'اختبار الألوان والصفات', [
-            {'text': 'What color is the sky?', 'type': 'CHOICES', 'choices': [
+            {'text': 'What color is the sky?', 'type': 'MCQ', 'choices': [
                 ('Red', False), ('Blue', True), ('Green', False), ('Yellow', False)]},
-            {'text': 'The opposite of "happy" is:', 'type': 'CHOICES', 'choices': [
+            {'text': 'The opposite of "happy" is:', 'type': 'MCQ', 'choices': [
                 ('joyful', False), ('sad', True), ('excited', False), ('calm', False)]},
         ], time_limit=8)
 
@@ -960,7 +960,7 @@ class Command(BaseCommand):
         quiz(m_academic, 'اختبار Academic Style', [
             {'text': '"It could be argued that..." is an example of hedging.', 'type': 'TRUE_FALSE', 'choices': [
                 ('True', True), ('False', False)]},
-            {'text': 'Nominalization of "decide" is:', 'type': 'CHOICES', 'choices': [
+            {'text': 'Nominalization of "decide" is:', 'type': 'MCQ', 'choices': [
                 ('decided', False), ('decisive', False), ('decision', True), ('decisively', False)]},
             {'text': 'Academic writing avoids contractions.', 'type': 'TRUE_FALSE', 'choices': [
                 ('True', True), ('False', False)]},
@@ -973,11 +973,11 @@ class Command(BaseCommand):
         doc(m_vocab_adv, 'Academic Word List PDF', 1)
         doc(m_vocab_adv, 'Common Idioms & Their Meanings PDF', 2)
         quiz(m_vocab_adv, 'اختبار Advanced Vocabulary', [
-            {'text': '"Ubiquitous" means:', 'type': 'CHOICES', 'choices': [
+            {'text': '"Ubiquitous" means:', 'type': 'MCQ', 'choices': [
                 ('rare', False), ('present everywhere', True), ('beautiful', False), ('dangerous', False)]},
             {'text': '"Break a leg" literally means to injure your leg.', 'type': 'TRUE_FALSE', 'choices': [
                 ('True', False), ('False', True)]},
-            {'text': 'The word "notorious" has a _____ connotation.', 'type': 'CHOICES', 'choices': [
+            {'text': 'The word "notorious" has a _____ connotation.', 'type': 'MCQ', 'choices': [
                 ('positive', False), ('neutral', False), ('negative', True), ('formal', False)]},
         ], time_limit=15)
 
