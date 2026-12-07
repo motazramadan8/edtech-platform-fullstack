@@ -577,7 +577,11 @@
     "passMark": "درجة النجاح",
     "closesToday": "ينتهي اليوم الساعة {{time}}",
     "closesOn": "ينتهي {{date}} الساعة {{time}}",
-    "closedOn": "انتهى {{date}} الساعة {{time}}"
+    "closedOn": "انتهى {{date}} الساعة {{time}}",
+    "blocked": {
+      "closed": "انتهى موعد هذا الامتحان، لا يمكن البدء.",
+      "attemptsUsedUp": "استخدمت كل المحاولات المتاحة لهذا الامتحان."
+    }
   },
   "register": {
     "docs": {

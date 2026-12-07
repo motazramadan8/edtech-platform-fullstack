@@ -67,7 +67,7 @@ function Tile({ value, label, name }: { value: ReactNode; label: string; name: s
   );
 }
 
-export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, onStart }: {
+export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, blockedReason, onStart }: {
   title: string;
   /** the unit that holds it (Exam board: "امتحان · الوحدة الأولى"); absent at the course root or without the tree */
   unit?: string | null;
@@ -79,6 +79,8 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
   maxAttempts?: number | null;
   passMarkPct?: number | null;
   closesAt?: string | null;
+  /** the server's availability for this student (PR 105): when set, Start is disabled and the reason shown */
+  blockedReason?: "closed" | "attempts_used_up" | null;
   onStart: () => void;
 }) {
   const { t } = useTranslation();
@@ -113,7 +115,12 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
         ))}
       </ul>
 
-      <Button onClick={onStart} className="w-full rounded-[18px] py-4 text-[17px]">
+      {blockedReason && (
+        <p data-blocked={blockedReason} role="status" className="m-0 w-full rounded-[14px] bg-ui-bad-bg px-4 py-3 text-center text-[14px] font-semibold text-ui-bad">
+          {t(blockedReason === "closed" ? "quiz.blocked.closed" : "quiz.blocked.attemptsUsedUp")}
+        </p>
+      )}
+      <Button onClick={onStart} disabled={!!blockedReason} className="w-full rounded-[18px] py-4 text-[17px]">
         {isExam ? t("quiz.startExam") : t("quiz.start")}
         <ChevronLeft aria-hidden="true" className="h-5 w-5 ltr:rotate-180" />
       </Button>

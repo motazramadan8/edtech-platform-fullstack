@@ -313,6 +313,24 @@ describe("ui_v2 exam start: the assessment's rules (#105), each only when set", 
     expect(container.querySelector('[data-tile="attempts"]')).toHaveTextContent("2");
     expect(container.querySelector("[data-closes]")).toHaveAttribute("data-closes", "quiz.closesOn");
   });
+  it("the server says it cannot start: Start disabled, the reason shown, nothing sent", () => {
+    for (const reason of ["closed", "attempts_used_up"] as const) {
+      rules = { max_attempts: 1, availability: { can_start: false, blocked_reason: reason } };
+      const { container, unmount } = render(quiz());
+      expect(container.querySelector("[data-blocked]")).toHaveAttribute("data-blocked", reason);
+      const button = screen.getByRole("button", { name: "quiz.start" });
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+      expect(startCalls).toHaveLength(0);
+      unmount();
+    }
+  });
+  it("can start (or no availability from the server): Start enabled, no reason", () => {
+    rules = { availability: { can_start: true, blocked_reason: null } };
+    const { container } = render(quiz());
+    expect(container.querySelector("[data-blocked]")).toBeNull();
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeEnabled();
+  });
   it("no rules: the questions and duration tiles only, no closing line (as before)", () => {
     timeLimit = 30;
     const { container } = render(quiz());

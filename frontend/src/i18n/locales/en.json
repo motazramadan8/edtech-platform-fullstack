@@ -577,7 +577,11 @@
     "passMark": "Pass mark",
     "closesToday": "Closes today at {{time}}",
     "closesOn": "Closes {{date}} at {{time}}",
-    "closedOn": "Closed {{date}} at {{time}}"
+    "closedOn": "Closed {{date}} at {{time}}",
+    "blocked": {
+      "closed": "This exam has closed; it can't be started.",
+      "attemptsUsedUp": "You have used all the attempts for this exam."
+    }
   },
   "register": {
     "docs": {
