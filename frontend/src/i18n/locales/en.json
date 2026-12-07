@@ -272,7 +272,8 @@
     "minutes_other": "{{count}} minutes",
     "minutes_two": "2 minutes",
     "minutes_zero": "{{count}} minutes",
-    "notFound": "Lecture not found"
+    "notFound": "Lecture not found",
+    "length": "Length"
   },
   "lectureV2": {
     "about": "About this lesson"
