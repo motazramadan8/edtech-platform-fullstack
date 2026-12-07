@@ -10,6 +10,11 @@ class Command(BaseCommand):
     help = ('Fill Document size/type, queue video metadata extraction for uploads whose length is unknown, and make '
             'every lecture\'s minutes match its real length in seconds (idempotent).')
 
+    def add_arguments(self, parser):
+        parser.add_argument('--reprobe', action='store_true',
+                            help='queue every upload again, even one with a known length (e.g. a length written by a '
+                                 'seed script or an older probe)')
+
     def handle(self, *args, **options):
         docs = 0
         for doc in Document.objects.filter(file_size__isnull=True).exclude(file=''):
@@ -20,9 +25,10 @@ class Command(BaseCommand):
                 self.stderr.write(f'document {doc.pk}: {exc}')
         lectures = 0
         # not probed yet, or probed while ffprobe was missing (READY without a length)
-        for lec_id in Lecture.objects.filter(video_source='UPLOAD') \
-                .filter(~Q(metadata_status='READY') | Q(duration_seconds__isnull=True)).exclude(video_file='') \
-                .values_list('id', flat=True):
+        uploads = Lecture.objects.filter(video_source='UPLOAD').exclude(video_file='')
+        if not options.get('reprobe'):
+            uploads = uploads.filter(~Q(metadata_status='READY') | Q(duration_seconds__isnull=True))
+        for lec_id in uploads.values_list('id', flat=True):
             extract_video_metadata.delay(lec_id)
             lectures += 1
         # a hand-typed estimate never overrides a known real length (design audit finding #1)

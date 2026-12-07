@@ -72,3 +72,12 @@ class BackfillTests(BaseAPITest):
         with mock.patch('courses.management.commands.backfill_media_metadata.extract_video_metadata'):
             call_command('backfill_media_metadata', stdout=(again := StringIO()))
         self.assertIn('lecture minutes corrected=0', again.getvalue())
+
+    def test_reprobe_queues_every_upload(self):
+        a = _upload(duration=32)
+        Lecture.objects.filter(pk=a.pk).update(duration_seconds=1920, metadata_status='READY')  # a seeded length
+        b = _upload()
+        Factory.lecture()  # external: never probed
+        with mock.patch('courses.management.commands.backfill_media_metadata.extract_video_metadata') as task:
+            call_command('backfill_media_metadata', '--reprobe', stdout=StringIO())
+        self.assertEqual(sorted(c.args[0] for c in task.delay.call_args_list), sorted([a.pk, b.pk]))
