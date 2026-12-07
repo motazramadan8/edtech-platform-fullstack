@@ -43,6 +43,9 @@ class OffTests(_Base):
                 self.assertIn('refresh', again.data)
                 self.assertEqual(dict(again.cookies), {})
 
+    def test_client_config_does_not_mention_it(self):
+        self.assertNotIn('auth_refresh_cookie', self.client.get('/api/client-config/').data)
+
     def test_a_cookie_is_never_read(self):
         token = self.login().data['refresh']
         self.client.cookies['edtech_rt_student'] = token
@@ -104,6 +107,9 @@ class OnTests(_Base):
         self.assertEqual(r.status_code, 403)
         r = self.client.post(REFRESH, {}, format='json', HTTP_ORIGIN=WEB, **STUDENT)
         self.assertEqual(r.status_code, 200)
+
+    def test_client_config_tells_the_apps_before_login(self):
+        self.assertIs(self.client.get('/api/client-config/').data['auth_refresh_cookie'], True)
 
     def test_an_unknown_app_name_is_treated_as_no_header(self):
         r = self.login(HTTP_X_AUTH_APP='other')

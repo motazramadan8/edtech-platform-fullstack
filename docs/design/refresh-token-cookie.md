@@ -53,6 +53,11 @@ today). On:
 - `CORS_ALLOW_CREDENTIALS = True` (needed for `credentials: 'include'`), only with an explicit
   `CORS_ALLOWED_ORIGINS` (never with `CORS_ALLOW_ALL_ORIGINS`); the settings refuse the combination.
 
+Before login an app must know whether to send `credentials: 'include'`: a credentialed cross-origin request to a
+server that does not allow credentials fails in the browser. So `GET /api/client-config/` (already read by the
+login pages for their flags) carries `"auth_refresh_cookie": true` **only while the switch is on**; off, the key is
+absent and the response is exactly as before.
+
 The frontends (phase 2) follow the server's answer: `refresh_in_cookie` → keep no refresh token, remember only the
 non-secret marker `authSession=cookie` in `localStorage` (the "signed in" hint the guards read today from the
 presence of `refreshToken`), and send `credentials: 'include'` + `X-Auth-App` to `/api/auth/*`. Without it they

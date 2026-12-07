@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 
 from core.feature_entitlements import enabled_features, file_state
 from core.feature_flags import public_flags
+from accounts import refresh_cookie
 from core.permissions import DashboardAccess
 
 
@@ -22,6 +23,9 @@ def client_config(request):
         'currency': c['CURRENCY'], 'phone_country': c['PHONE_COUNTRY'],
         # Every flag a frontend reads (core/flags.py apps "student"/"dashboard"); the frontends' useFlag() hook.
         'flags': public_flags(),
+        # SEC-6: only while the refresh-token cookie is on, so the apps know before login to send credentials
+        # (docs/design/refresh-token-cookie.md §2.3). Off: the key is absent and the response is as before.
+        **({'auth_refresh_cookie': True} if refresh_cookie.enabled() else {}),
     })
 
 
