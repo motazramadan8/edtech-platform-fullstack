@@ -332,6 +332,7 @@ def apply_review(attempt, reviewer, data):
             raise ValidationError({'detail': f'لا يمكن اعتماد الدرجة: {summary["pending_count"]} '
                                              'سؤال/أسئلة بدون درجة.'})
         attempt.teacher_feedback = feedback
+        first_final = finalize and attempt.review_status != AssessmentAttempt.REVIEW_REVIEWED
         if finalize or attempt.review_status == AssessmentAttempt.REVIEW_REVIEWED:
             attempt.review_status = AssessmentAttempt.REVIEW_REVIEWED
             attempt.final_marks = Decimal(summary['marks_awarded'])
@@ -340,6 +341,9 @@ def apply_review(attempt, reviewer, data):
             attempt.reviewed_at = timezone.now()
         attempt.save(update_fields=['teacher_feedback', 'review_status', 'final_marks', 'final_pct',
                                     'reviewed_by', 'reviewed_at'])
+        if first_final:
+            from notifications.services import exam_graded
+            exam_graded(attempt)  # sent after commit; once per attempt
     return attempt, records, summary
 
 

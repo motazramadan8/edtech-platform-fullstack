@@ -109,6 +109,8 @@ CORE_ROUTES: dict[str, str] = {
                                                'dash-contact-slot', 'dash-eng-level')},
     **{n: 'overview and stats (sections hide per module)' for n in ('dashboard-stats', 'dashboard-overview',
                                                                      'my-overview')},
+    **{n: 'in-app notifications (each kind follows its producer module)' for n in (
+        'notification-list', 'notification-read', 'notification-read-all')},
     'protection-status': 'content protection (a core server flag, not sold)',
     'media-signed-file': 'private media: signed links',
     'serve': 'public media in local debug mode',
