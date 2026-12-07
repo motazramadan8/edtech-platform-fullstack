@@ -167,6 +167,14 @@ class OverviewPageTests(ReportsBase):
         self.assertNotIn('revenue_month', data.get('kpis', {}))
         self.assertNotIn('active_students', data.get('kpis', {}))
 
+    def test_lecture_views_need_the_event_permission_itself(self):
+        from django.contrib.auth.models import Permission
+        user = Factory.staff(roles=[ROLE_TEACHER])
+        user.user_permissions.add(Permission.objects.get(codename='view_behaviorsession'))
+        user = type(user).objects.get(pk=user.pk)   # fresh permission cache
+        self.assertFalse(user.has_perm('tracking.view_behaviorevent'))   # the case under test
+        self.assertNotIn('lecture_views', self.auth(user).get('/api/dashboard/overview/').data)
+
     def test_blocks_follow_roles(self):
         data = self.auth(Factory.staff(roles=[ROLE_TEACHER])).get('/api/dashboard/overview/').data
         self.assertIn('pending_grading', data['attention'])

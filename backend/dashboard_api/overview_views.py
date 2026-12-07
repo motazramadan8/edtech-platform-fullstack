@@ -102,7 +102,7 @@ def _home_kpis(today, start_today, *, see_students, see_orders, see_activity, se
         }
     if kpis:
         out['kpis'] = kpis
-    if see_events or see_activity:
+    if see_events:   # built from BehaviorEvent rows: needs view_behaviorevent itself, not only sessions
         views = defaultdict(int)
         for page, ts in (BehaviorEvent.objects.filter(event_type='page_view', timestamp__gte=since,
                                                       page__contains='/lectures/')
