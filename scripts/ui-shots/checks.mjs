@@ -4,8 +4,14 @@
  * aria-hidden, dir="ltr", pointer-events-none and z-30 and holds the tiled copy.
  */
 
-/** Source of a function evaluated in the page: returns { failures: string[] }. */
-export const WATERMARK_CHECK = String.raw`(kind) => {
+/**
+ * Source of a function evaluated in the page: returns { failures: string[] }. `layering` is the screen set:
+ * 'v2' (default) checks the redesign's layering (§4.1: the exam layer at the top level of the page above every
+ * page layer, the lecture layer above every player layer); 'v1' (the flags-off run) checks that the current
+ * screens keep the layering they always had: z-30, the exam layer inside the page, the lecture layer a child of
+ * the player wrapper. Both check the count, visibility, tile density and coverage.
+ */
+export const WATERMARK_CHECK = String.raw`(kind, layering = 'v2') => {
   const failures = []
   const layers = [...document.querySelectorAll('div[aria-hidden][dir="ltr"]')].filter((el) =>
     el.className.includes('pointer-events-none') && el.querySelector('.grid-cols-3'))
@@ -25,18 +31,30 @@ export const WATERMARK_CHECK = String.raw`(kind) => {
     const r = el.getBoundingClientRect()
     return r.width > 0 && r.height > 0 && r.left < rect.right && r.right > rect.left && r.top < rect.bottom && r.bottom > rect.top
   })
+  if (layering === 'v1') {
+    if (z !== 30) failures.push('flags-off layer z-index ' + z + ' (expected 30, the current layering)')
+    if (kind === 'exam' && wm.parentElement === document.body) failures.push('flags-off exam layer moved to BODY (the redesign layering)')
+  }
   if (kind === 'exam') {
     if (tiles !== 36) failures.push('exam tiles: ' + tiles + ' (expected 36)')
-    if (wm.parentElement !== document.body) failures.push('exam layer parent is ' + wm.parentElement?.tagName + ', expected BODY')
-    if (!covers({ left: 0, top: 0, right: innerWidth, bottom: innerHeight })) failures.push('exam layer does not cover the viewport')
-    for (const el of overlapping) if ((Number(getComputedStyle(el).zIndex) || 0) >= z) failures.push('above the exam layer: ' + el.tagName + '.' + el.className)
+    // v1: the visible part of the screen (a current screen that is wider than a phone widens the layout viewport,
+    // innerWidth, past what the phone shows); v2: the layout viewport, as always
+    const vv = window.visualViewport
+    const view = layering === 'v1' && vv
+      ? { left: vv.offsetLeft, top: vv.offsetTop, right: vv.offsetLeft + vv.width, bottom: vv.offsetTop + vv.height }
+      : { left: 0, top: 0, right: innerWidth, bottom: innerHeight }
+    if (!covers(view)) failures.push('exam layer does not cover the viewport: ' + [rect.left, rect.top, rect.right, rect.bottom].map(Math.round).join(',') + ' in ' + [view.left, view.top, view.right, view.bottom].map(Math.round).join(','))
+    if (layering !== 'v1') {
+      if (wm.parentElement !== document.body) failures.push('exam layer parent is ' + wm.parentElement?.tagName + ', expected BODY')
+      for (const el of overlapping) if ((Number(getComputedStyle(el).zIndex) || 0) >= z) failures.push('above the exam layer: ' + el.tagName + '.' + el.className)
+    }
   } else {
     if (tiles !== 24) failures.push('lecture tiles: ' + tiles + ' (expected 24)')
     const player = wm.parentElement
     if (!player || !player.querySelector('video, iframe')) failures.push('lecture layer is not inside the player wrapper')
     else {
       if (!covers(player.getBoundingClientRect())) failures.push('lecture layer does not cover the player')
-      for (const el of player.children) {
+      if (layering !== 'v1') for (const el of player.children) {
         if (el === wm) continue
         const ez = Number(getComputedStyle(el).zIndex) || 0
         if (ez >= z) failures.push('player layer above the watermark: z=' + ez + ' ' + el.className.slice(0, 60))

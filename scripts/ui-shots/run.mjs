@@ -8,6 +8,10 @@
  * --build     builds the app first into <out>/dist-<pair> (VITE_CLIENT=_template, the API pointing at this script)
  * --dist DIR  use an existing build instead (must have been built with VITE_API_URL=http://127.0.0.1:<port>)
  * --port N    local port (default 4791); the build's VITE_API_URL must match it
+ * --ui v1|v2  v2 (default): the redesign, `ui_v2` and `staff_ui_v2` on, the screens of SCREENS. v1: the flags OFF,
+ *             as every existing client runs today: the current screens of SCREENS_V1, one colour pair (the
+ *             template's), the clock pinned to the fixtures' date so two runs on different days match
+ *             (README.md, "Flags-off shots").
  *
  * Matrix per screen: light/dark × Arabic RTL/English LTR × phone 390 px/desktop 1440 px (staff: tablet 1024 px)
  * × two colour pairs that belong to no client: the template's own colours, and a "stress" pair (a very light
@@ -24,7 +28,6 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { brandColorVars, deriveColors } from '../../clients/brand-colors.ts'
 import { FULLSCREEN_MODES, TAMPER_CHECK, WATERMARK_CHECK } from './checks.mjs'
-import { DASHBOARD, MEDIA, SCREENS, SESSION, STUDENT } from './fixtures.mjs'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const args = Object.fromEntries(
@@ -35,15 +38,28 @@ const args = Object.fromEntries(
 )
 const app = args.app ?? 'student'
 if (!['student', 'dashboard'].includes(app)) throw new Error('--app student|dashboard')
+const ui = String(args.ui ?? 'v2')
+if (!['v1', 'v2'].includes(ui)) throw new Error('--ui v1|v2')
+// v1: one clock for the fixtures (read when fixtures.mjs loads) and the page (bootScript), pinned to the fixtures' NOW
+if (ui === 'v1') process.env.UI_SHOTS_PIN_CLOCK = '1'
+const { PINNED_NOW, DASHBOARD, FLAGS_V1, MEDIA, SCREENS, SCREENS_V1, SESSION, STUDENT, clientConfigWith } = await import('./fixtures.mjs')
 const out = path.resolve(args.out ?? path.join(os.tmpdir(), 'ui-shots'))
 const port = Number(args.port ?? 4791)
-const screens = Object.entries(SCREENS[app]).filter(([name]) => !args.screens || String(args.screens).split(',').includes(name))
-const fixtures = app === 'student' ? STUDENT : DASHBOARD
+const screens = Object.entries((ui === 'v1' ? SCREENS_V1 : SCREENS)[app])
+  .filter(([name]) => !args.screens || String(args.screens).split(',').includes(name))
+// v1: the same fixtures, with the client config answering the two redesign flags OFF (first match wins)
+const fixtures = [
+  ...(ui === 'v1' ? [['GET', /^\/api\/client-config\/$/, clientConfigWith(FLAGS_V1)]] : []),
+  ...(app === 'student' ? STUDENT : DASHBOARD),
+]
 const appDir = path.join(ROOT, app === 'student' ? 'frontend' : 'dashboard')
 
 // Test pairs only (never a client's colours): "template" is the build's own; "stress" is injected.
 const STRESS = deriveColors('#f4d35e', '#1b2a41')
-const MODES = ['light', 'dark']
+// v1 (flags off): the template pair only, the colours existing clients' screens are built on; the stress pair
+// exercises the redesign's contrast fallback. The current staff app has one theme (staffTheme is v2 only).
+const PAIRS = ui === 'v1' ? ['template'] : ['template', 'stress']
+const MODES = ui === 'v1' && app === 'dashboard' ? ['light'] : ['light', 'dark']
 const LANGS = ['ar', 'en']
 const WIDTHS = app === 'student' ? [390, 1440] : [1024, 1440]
 
@@ -186,9 +202,14 @@ async function openTab(browser = chrome) {
 const evaluate = async (tab, expression, userGesture = false) =>
   (await tab.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture })).result.value
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-async function waitFor(tab, selector) {
+/** `selector` is present and, when `text` is given, the page shows that text (a v1 screen's fixture data loaded). */
+async function waitFor(tab, selector, text, config = false) {
+  // v1: also wait until the client config (the flags) has answered, so the shot and the redesign-markup check see
+  // the screen the flags chose, not the one shown while the config loads
+  const configured = config ? ` && performance.getEntriesByType('resource').some((e) => e.name.endsWith('/api/client-config/') && e.responseEnd > 0)` : ''
+  const probe = `!!document.querySelector(${JSON.stringify(selector)})${text ? ` && document.body.innerText.includes(${JSON.stringify(text)})` : ''}${configured}`
   for (let i = 0; i < 80; i++) {
-    if (await evaluate(tab, `!!document.querySelector(${JSON.stringify(selector)})`).catch(() => false)) return true
+    if (await evaluate(tab, probe).catch(() => false)) return true
     await sleep(250)
   }
   return false
@@ -198,6 +219,13 @@ const TAMPER_TEXTS = app === 'student'
   ? ['ar', 'en'].map((l) => JSON.parse(readFileSync(path.join(appDir, 'src/i18n/locales', `${l}.json`), 'utf8')).player.tampered)
   : []
 
+/**
+ * v1 only: the watermark's moving copy jumps to a random place every few seconds, so two runs would never match
+ * on the lecture and exam screens. For the shots it is held at its starting place (12 %, 14 %), still shown; the
+ * layer, the tiled copy, the tamper check and the position checks are untouched.
+ */
+const PIN_WATERMARK = 'div[aria-hidden][dir="ltr"].pointer-events-none > div:not(.grid-cols-3){left:12%!important;top:14%!important;transition:none!important}'
+
 function bootScript({ mode, lang, pair, signedOut = false, storage: extra = {} }) {
   const storage = { ...(signedOut ? {} : SESSION[app]), ...extra, theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode, dashboard_lang: lang } : {}) }
   const stress = pair === 'stress'
@@ -205,10 +233,18 @@ function bootScript({ mode, lang, pair, signedOut = false, storage: extra = {} }
       ...brandColorVars(STRESS), '--color-atlantic': STRESS.primary, '--color-gold': STRESS.accent,
     }).map(([k, v]) => `${k}:${v};`).join('')
     : ''
+  // v1: the page's clock starts at the fixtures' pinned NOW when the page loads, then runs: dates and "x ago" texts
+  // read the same on every run. Date only (timers keep real time); new Date(x) and Date.parse are unchanged.
+  const clock = ui === 'v1' && PINNED_NOW ? `const D = Date, s = ${PINNED_NOW} - D.now();
+    function P(...a) { if (!new.target) return new D(D.now() + s).toString(); return a.length ? new D(...a) : new D(D.now() + s) }
+    P.prototype = D.prototype; P.now = () => D.now() + s; P.UTC = D.UTC; P.parse = D.parse; globalThis.Date = P;` : ''
   return `(() => {
+    ${clock}
     try { localStorage.clear(); ${Object.entries(storage).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join(' ')} } catch {}
     ${stress ? `const add = () => { const s = document.createElement('style'); s.id = 'ui-shots-stress'; s.textContent = 'html:root{${stress}}'; document.head.appendChild(s) };
     if (document.head) add(); else document.addEventListener('DOMContentLoaded', add);` : ''}
+    ${ui === 'v1' ? `const pin = () => { const s = document.createElement('style'); s.id = 'ui-shots-pin'; s.textContent = ${JSON.stringify(PIN_WATERMARK)}; document.head.appendChild(s) };
+    if (document.head) pin(); else document.addEventListener('DOMContentLoaded', pin);` : ''}
   })()`
 }
 
@@ -220,21 +256,32 @@ async function openScreen(browser, screen, { pair, mode, lang, width, height }) 
   await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 })
   await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript({ mode, lang, pair, signedOut: screen.signedOut === true, storage: screen.storage }) })
   await tab.send('Page.navigate', { url: `http://127.0.0.1:${port}${screen.path}` })
-  let readySelector = screen.ready
-  let ready = await waitFor(tab, readySelector)
+  let [readySelector, readyText] = [screen.ready, screen.text]
+  // v1: wait for the flags too, unless the screen never asks for them (`config: false`)
+  const config = ui === 'v1' && screen.config !== false
+  let ready = await waitFor(tab, readySelector, readyText, config)
   if (ready && screen.before) {
     await evaluate(tab, `(${screen.before.script})()`, true)
-    readySelector = screen.before.ready
-    ready = await waitFor(tab, readySelector)
+    ;[readySelector, readyText] = [screen.before.ready, screen.before.text]
+    ready = await waitFor(tab, readySelector, readyText, config)
   }
+  if (!ready && readyText) readySelector += ` with the text "${readyText}"`
   if (ready && screen.click) {
     const clicked = await evaluate(tab, `(() => { const el = document.querySelector(${JSON.stringify(screen.click)}); el?.click(); return !!el })()`).catch(() => false)
     if (!clicked) tab.errors.push(`click target not found: ${screen.click}`)
   }
   await evaluate(tab, 'document.fonts.ready.then(() => true)').catch(() => {})
   await sleep(600)
+  // v1: endless animations (spinners, pulses) held at their first frame, so two runs match; finite ones (a
+  // screen fading in) are left to finish
+  if (ui === 'v1') {
+    await evaluate(tab, `(() => { for (const a of document.getAnimations()) if (a.effect?.getTiming?.().iterations === Infinity) { a.pause(); a.currentTime = 0 } return true })()`).catch(() => {})
+  }
   return { tab, ready, readySelector }
 }
+
+// the roots the redesign draws (student shell and screens, staff surfaces); never present with the flags off
+const V2_MARKUP = '[data-ui="v2"], [data-staff-ui="v2"], [data-screen$="-v2"]'
 
 const FIND_WM = `[...document.querySelectorAll('div[aria-hidden][dir="ltr"]')].find((el) => el.querySelector('.grid-cols-3'))`
 
@@ -257,7 +304,7 @@ async function fullscreenChecks(tab, fs, shotFile) {
   await sleep(500)
   if (entered !== true) failures.push(`${fs.name}: ${entered || 'did not enter'}`)
   else {
-    const fr = await evaluate(tab, `(${WATERMARK_CHECK})('lecture')`)
+    const fr = await evaluate(tab, `(${WATERMARK_CHECK})('lecture', '${ui}')`)
     for (const f of fr?.failures ?? ['the check did not run']) failures.push(`${fs.name}: ${f}`)
     const shot = await tab.send('Page.captureScreenshot', { format: 'png' })
     writeFileSync(shotFile, Buffer.from(shot.data, 'base64'))
@@ -279,12 +326,17 @@ let failed = false
 try {
   for (const [name, screen] of screens) {
     screenFixtures = screen.fixtures ?? []
-    for (const pair of ['template', 'stress']) for (const mode of MODES) for (const lang of LANGS) for (const width of WIDTHS) {
+    for (const pair of PAIRS) for (const mode of MODES) for (const lang of LANGS) for (const width of WIDTHS) {
       const combo = { pair, mode, lang, width, height: width < 600 ? 844 : 900 }
       const { height } = combo
       const { tab, ready, readySelector } = await openScreen(chrome, screen, combo)
       const file = `${name}__${pair}__${mode}__${lang}__${width}.png`
       const row = { screen: name, pair, mode, lang, width, file, ready, errors: [...tab.errors], failures: [] }
+      if (ready && ui === 'v1') {
+        // flags off must draw the current screens: any redesign root in the page is a failure
+        const v2 = await evaluate(tab, `(() => { const el = document.querySelector(${JSON.stringify(V2_MARKUP)}); return el ? el.outerHTML.slice(0, 80) : '' })()`)
+        if (v2) row.failures.push(`redesign markup with the flags off: ${v2}`)
+      }
       if (ready) {
         const { contentSize } = await tab.send('Page.getLayoutMetrics')
         const full = Math.min(Math.ceil(contentSize.height), 6000)
@@ -294,8 +346,8 @@ try {
         writeFileSync(path.join(out, file), Buffer.from(shot.data, 'base64'))
         if (screen.watermark) {
           await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 })
-          const r = await evaluate(tab, `(${WATERMARK_CHECK})(${JSON.stringify(screen.watermark)})`)
-          row.failures = r?.failures ?? ['the check did not run']
+          const r = await evaluate(tab, `(${WATERMARK_CHECK})(${JSON.stringify(screen.watermark)}, '${ui}')`)
+          row.failures.push(...(r?.failures ?? ['the check did not run']))
           if (screen.watermark === 'lecture') {
             // §4.1: native fullscreen, the older Safari path (emulated) and pseudo-fullscreen. A native path gets a
             // Chrome of its own (headless Chrome allows one element fullscreen per process).
@@ -316,7 +368,7 @@ try {
           }
         }
       } else {
-        row.failures = [`not ready: ${readySelector} never appeared`]
+        row.failures.push(`not ready: ${readySelector} never appeared`)
       }
       if (row.failures.length || row.errors.length) failed = true
       results.push(row)
@@ -329,7 +381,7 @@ try {
   server.close()
 }
 
-writeFileSync(path.join(out, 'report.json'), JSON.stringify({ app, screens: screens.map(([n]) => n), missingFixtures: [...missing], results }, null, 2))
+writeFileSync(path.join(out, 'report.json'), JSON.stringify({ app, ui, screens: screens.map(([n]) => n), missingFixtures: [...missing], results }, null, 2))
 if (missing.size) console.log(`API paths with no fixture (answered 404):\n  ${[...missing].join('\n  ')}`)
 console.log(`${results.length} screenshots in ${out}`)
 process.exit(failed ? 1 : 0)
