@@ -183,10 +183,16 @@ def submit_attempt(*, user, assessment, course, data):
         now = timezone.now()
         # Lock the current start so two simultaneous submits cannot both claim it.
         start = _open_starts(user, assessment, course).select_for_update().first()
+        from .assessment_rules import ATTEMPTS_USED_UP, attempts_used, start_refusal
+        if assessment.max_attempts:
+            # Serialise this student's submits so two tabs (or an old expired start reused after a newer one)
+            # cannot both pass the count; the row lock is held until this transaction ends.
+            type(user).objects.select_for_update().filter(pk=user.pk).first()
+            if attempts_used(user, assessment, course) >= assessment.max_attempts:
+                raise StartRefused(ATTEMPTS_USED_UP)
         if start is None:
             # No server start (old client or a direct call): the rules a start would have checked apply here.
-            # A submit that belongs to an allowed start is never refused (its answers must not be lost).
-            from .assessment_rules import start_refusal
+            # A submit that belongs to an allowed start is never refused for the close date.
             refusal = start_refusal(user, assessment, course, now)
             if refusal is not None:
                 raise StartRefused(refusal)

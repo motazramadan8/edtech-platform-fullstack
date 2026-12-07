@@ -2,7 +2,8 @@
 
 * closes_at: no NEW start after this moment. A student whose start began before it submits normally (the time
   limit and its grace still apply); answers are never refused for a start that was allowed.
-* max_attempts: counted per student, assessment and course (submitted attempts). No new start once used up.
+* max_attempts: counted per student, assessment and course (submitted attempts). No new start once used up, and a
+  submit is refused once used up (serialised per student), so an old expired start or a second tab cannot exceed it.
 * pass_mark_pct: `passed` = the attempt's percentage (teacher-final when reviewed) >= the mark. Display only.
 """
 from django.utils import timezone

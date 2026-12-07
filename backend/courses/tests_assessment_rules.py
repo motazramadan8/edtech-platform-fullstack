@@ -77,6 +77,17 @@ class AssessmentRulesTests(BaseAPITest):
         self.assertEqual(self.submit().status_code, 403)
         self.assertEqual(AssessmentAttempt.objects.count(), 2)
 
+    def test_an_expired_start_cannot_add_an_attempt_past_the_limit(self):
+        self.set(max_attempts=1, time_limit=10)
+        self.assertEqual(self.start().status_code, 201)
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(hours=2))  # expired, never submitted
+        self.assertEqual(self.start().status_code, 201)  # a new start replaces it
+        self.assertEqual(self.submit().status_code, 201)  # claims the newest start
+        resp = self.submit()  # would claim the old expired start
+        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(resp.data['code'], 'attempts_used_up')
+        self.assertEqual(AssessmentAttempt.objects.count(), 1)
+
     def test_attempts_are_counted_per_course(self):
         self.set(max_attempts=1)
         self.start(); self.submit()
