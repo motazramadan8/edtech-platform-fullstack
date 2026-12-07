@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearExamDrafts, examDraftKey, loadExamDraft, pruneExamDrafts, saveExamDraft } from './examDraft'
-import { clearLocalSession } from './session'
+import { clearLocalSession, logout } from './session'
 
 const scope = { userId: 1, courseId: 3, assessmentId: 10 }
 
@@ -34,12 +34,24 @@ describe('exam drafts (answers that survive a reload)', () => {
     expect(Object.keys(localStorage).sort()).toEqual([cur, other, 'theme'].sort())
   })
 
-  it('logout (clearLocalSession) removes every copy and keeps UI prefs', () => {
+  it('a forced sign-out (clearLocalSession) keeps the saved answers; the session keys go', () => {
+    const k = examDraftKey(scope, 'A')
+    saveExamDraft(k, { answers: { 5: { selectedIds: [7], text: '' } }, marked: {} })
+    localStorage.setItem('refreshToken', 'r')
+    localStorage.setItem('theme', 'dark')
+    clearLocalSession()
+    expect(Object.keys(localStorage).sort()).toEqual([k, 'theme'].sort())
+    expect(loadExamDraft(k)?.answers[5].selectedIds).toEqual([7])
+  })
+
+  it('an explicit logout removes every copy and keeps UI prefs', async () => {
     saveExamDraft(examDraftKey(scope, 'A'), { answers: {}, marked: {} })
     saveExamDraft(examDraftKey({ ...scope, userId: 2 }, 'A'), { answers: {}, marked: {} })
     localStorage.setItem('theme', 'dark')
-    clearLocalSession()
+    const redirect = vi.fn()
+    await logout(null, redirect) // no refresh token: no server call
     expect(Object.keys(localStorage)).toEqual(['theme'])
+    expect(redirect).toHaveBeenCalledOnce()
     clearExamDrafts() // nothing left: still fine
   })
 })
