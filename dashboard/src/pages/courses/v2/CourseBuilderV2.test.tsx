@@ -19,8 +19,8 @@ const h = vi.hoisted(() => {
       useGetCourseTreeQuery: {
         items: [
           { placement_id: 21, kind: "module", order: 0, item: { id: 5, title: "Fixture unit one", is_active: true }, children: [
-            { placement_id: 11, kind: "lecture", order: 0, children: [], item: { id: 7, title: "Fixture lecture A", is_active: true, duration: 12, video_source: "UPLOAD" } },
-            { placement_id: 12, kind: "document", order: 1, children: [], item: { id: 8, title: "Fixture file", is_active: true, content_type: "application/pdf" } },
+            { placement_id: 11, kind: "lecture", order: 0, children: [], item: { id: 7, title: "Fixture lecture A", is_active: true, duration: 12, duration_seconds: 725, checkpoint_count: 3, video_source: "UPLOAD" } },
+            { placement_id: 12, kind: "document", order: 1, children: [], item: { id: 8, title: "Fixture file", is_active: true, content_type: "application/pdf", file_size: 2_400_000 } },
             { placement_id: 13, kind: "assessment", order: 2, children: [], item: { id: 9, title: "Fixture exam", is_active: false, question_count: 4, total_marks: "20.00", assessment_type: "EXAM" } },
           ] },
           { placement_id: 22, kind: "module", order: 1, item: { id: 6, title: "Fixture unit two", is_active: true }, children: [] },
@@ -104,6 +104,15 @@ describe("course builder v2", () => {
     for (const title of ["Fixture lecture A", "Fixture file", "Fixture exam"]) expect(screen.getByText(title)).toBeInTheDocument();
     expect(screen.getByText("4 questions")).toBeInTheDocument();
     expect(within(inspector()).getByText(/Select a unit or an item/)).toBeInTheDocument();
+  });
+
+  it("rows name the kind as the board does and show the real length, in-video questions and file size", () => {
+    renderBuilder();
+    const kinds = [...document.querySelectorAll("[data-row-kind]")].map((x) => x.textContent);
+    expect(kinds).toEqual(["Video", "PDF file", "Exam"]);
+    const extras = [...document.querySelectorAll("[data-row-extra]")].map((x) => x.textContent);
+    expect(extras.slice(0, 2)).toEqual(["12:05", "2.3 MB"]);
+    expect(document.querySelector("[data-in-video]")).toHaveTextContent("3 in-video questions");
   });
 
   it("publishes with the same course update as the current builder", () => {
