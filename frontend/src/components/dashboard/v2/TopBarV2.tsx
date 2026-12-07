@@ -7,6 +7,7 @@ import { LanguageToggle } from '@/components/LanguageToggle'
 import { iconButtonClass } from '@/components/kit'
 import { selectCurrentUser } from '@/features/auth/authSlice'
 import { useFlag } from '@/lib/flags'
+import { useFeature } from '@/lib/features'
 import { useMeQuery } from '@/services/authApi'
 import { useGetCartQuery } from '@/services/paymentsApi'
 
@@ -29,7 +30,9 @@ export function TopBarV2({ onMenu }: { onMenu: () => void }) {
   const stored = useSelector(selectCurrentUser)
   const user = me ?? stored
   const isParent = localStorage.getItem('userType') === 'PARENT'
-  const cartOn = useFlag('cart')
+  // `cart` is a sub-switch of the online_sales module: the icon needs both (all-modules-behind-flags.md §2.3)
+  const salesOn = useFeature('online_sales')
+  const cartOn = useFlag('cart') && salesOn
   const { data: cart } = useGetCartQuery(undefined, { skip: isParent || !cartOn })
   const cartCount = cart?.item_count ?? 0
   const phone = user?.phone_number ?? ''

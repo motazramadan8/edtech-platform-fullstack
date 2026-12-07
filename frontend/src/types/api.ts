@@ -226,7 +226,8 @@ export interface CourseList {
   is_free: boolean
   has_access: boolean
   is_enrolled: boolean
-  in_cart: boolean
+  /** Absent while the online_sales module is off for this client. */
+  in_cart?: boolean
   is_for_all_systems: boolean
   education_systems: EducationSystemRef[]
   english_level: number | null

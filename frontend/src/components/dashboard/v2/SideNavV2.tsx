@@ -9,17 +9,20 @@ import { useTheme } from '@/context/ThemeContext'
 import { clearCredentials, selectCurrentToken } from '@/features/auth/authSlice'
 import { logout } from '@/lib/session'
 import { cn } from '@/lib/utils'
+import { useFeatureOff, type FeatureKey } from '@/lib/features'
 import type { AppDispatch } from '@/store'
 
 // The same destinations as the current sidebar (DashboardSidebar.tsx): the redesign changes the look only.
-const STUDENT_NAV = [
+type NavItem = { icon: typeof Receipt; key: string; to: string; feature?: FeatureKey }
+
+const STUDENT_NAV: NavItem[] = [
   { icon: LayoutGrid, key: 'nav.home', to: '/dashboard' },
   { icon: BookOpen, key: 'nav.courses', to: '/courses' },
   { icon: ClipboardCheck, key: 'nav.results', to: '/results' },
-  { icon: Receipt, key: 'nav.orders', to: '/orders' },
+  { icon: Receipt, key: 'nav.orders', to: '/orders', feature: 'online_sales' },
   { icon: User, key: 'nav.account', to: '/account' },
 ]
-const PARENT_NAV = [
+const PARENT_NAV: NavItem[] = [
   { icon: LineChart, key: 'nav.parent', to: '/parent-dashboard' },
   { icon: User, key: 'nav.account', to: '/account' },
 ]
@@ -34,7 +37,9 @@ export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
   const token = useSelector(selectCurrentToken)
   const [loggingOut, setLoggingOut] = useState(false)
   const isParent = localStorage.getItem('userType') === 'PARENT'
-  const nav = isParent ? PARENT_NAV : STUDENT_NAV
+  const isOff = useFeatureOff()
+  const nav = (isParent ? PARENT_NAV : STUDENT_NAV)
+    .filter((n) => !isOff(n.feature))
   const supportUrl = SITE_CONFIG.supportUrl ?? SITE_CONFIG.whatsappUrl
 
   const isActive = (to: string) => (to === '/dashboard' ? pathname === '/dashboard' : pathname.startsWith(to))

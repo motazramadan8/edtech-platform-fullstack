@@ -48,7 +48,7 @@ router.register(r'questions', gated_viewset('exams', DashboardQuestionViewSet), 
 router.register(r'choices', gated_viewset('exams', DashboardChoiceViewSet), basename='dash-choice')
 # Students / orders / behavior / staff / settings
 router.register(r'students', DashboardStudentViewSet, basename='dash-student')
-router.register(r'orders', DashboardOrderViewSet, basename='dash-order')
+router.register(r'orders', gated_viewset('online_sales', DashboardOrderViewSet), basename='dash-order')
 router.register(r'enrollments', DashboardEnrollmentViewSet, basename='dash-enrollment')
 router.register(r'behavior/sessions', BehaviorSessionViewSet, basename='dash-behavior-session')
 router.register(r'behavior/events', BehaviorEventViewSet, basename='dash-behavior-event')

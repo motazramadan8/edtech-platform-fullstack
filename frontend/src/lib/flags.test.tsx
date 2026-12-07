@@ -23,6 +23,7 @@ const h = vi.hoisted(() => ({
   protectionQuery: vi.fn(() => ({ data: undefined, refetch: vi.fn(), isFetching: false })),
 }))
 
+vi.mock('@/services/featuresApi', () => ({ useFeaturesQuery: () => ({ data: ['exams', 'online_sales'], isLoading: false }) }))
 vi.mock('@/services/configApi', () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }))
 vi.mock('@/services/authApi', () => ({ useMeQuery: () => ({ data: { id: 1, user_type: 'STUDENT' } }) }))
 vi.mock('@/services/paymentsApi', () => ({ useAddToCartMutation: () => [vi.fn(), { isLoading: false }] }))

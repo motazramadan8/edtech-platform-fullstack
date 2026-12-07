@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
+from core.feature_entitlements import is_feature_enabled
 from core.permissions import DashboardAccess, StaffPermission
 from project.pagination import OptionalPagination, paginate_rows
 from courses import tree
@@ -637,7 +638,7 @@ class DashboardStatsView(APIView):
             out['total_sessions_today'] = sessions_today.count()
             # seconds; previously (incorrectly) averaged idle time
             out['avg_session_duration'] = int(durations.total_seconds()) if durations else 0
-        if can('payments.view_order'):
+        if can('payments.view_order') and is_feature_enabled('online_sales'):   # left out while online_sales is OFF
             paid_orders = Order.objects.filter(status=ORDER_STATUS_PAID)
             out['pending_orders'] = Order.objects.filter(status=ORDER_STATUS_PENDING).count()
             out['total_revenue'] = float(paid_orders.aggregate(s=Sum('total_amount'))['s'] or 0)

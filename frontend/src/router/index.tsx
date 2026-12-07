@@ -130,7 +130,9 @@ export default function Router() {
           element={
             <FlagRoute flag="cart">
               <AuthGuard>
-                <CartPage />
+                <FeatureRoute feature="online_sales">
+                  <CartPage />
+                </FeatureRoute>
               </AuthGuard>
             </FlagRoute>
           }
@@ -139,7 +141,9 @@ export default function Router() {
           path="/checkout"
           element={
             <AuthGuard>
-              <CheckoutPage />
+              <FeatureRoute feature="online_sales">
+                <CheckoutPage />
+              </FeatureRoute>
             </AuthGuard>
           }
         />
@@ -147,7 +151,9 @@ export default function Router() {
           path="/orders"
           element={
             <AuthGuard>
-              <OrdersPage />
+              <FeatureRoute feature="online_sales">
+                <OrdersPage />
+              </FeatureRoute>
             </AuthGuard>
           }
         />

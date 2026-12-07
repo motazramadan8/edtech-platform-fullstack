@@ -1,5 +1,5 @@
 """The deploy features gate and the deploy-tagged system check (docs/design/all-modules-behind-flags.md §5.2,
-§7 PR 4). Read-only by design. The tests set gated_since per key; `exams=None` is a release that gates nothing."""
+§7 PR 4). Read-only by design. The tests set gated_since per key; `**NONE` is a release that gates nothing."""
 import io
 from unittest import mock
 
@@ -17,6 +17,7 @@ from core.tests_features import NOW, SLUG, _FeaturesBase
 
 DAY = 86400
 KEY = 'exams'   # the first gated module (flags PR 5); its catalog entry is patched per test
+NONE = {'exams': None, 'online_sales': None}   # a release that gates nothing (flags PR 5 and 6 gate these two)
 
 
 def _catalog_with(**gated):
@@ -55,7 +56,7 @@ class FeaturesGateCommandTests(_GateBase):
         for setup in (lambda: None, lambda: self.write(b'garbage'), self.all_file):
             with self.subTest(setup):
                 setup()
-                code, out = self.gate('v1.1.0', exams=None)
+                code, out = self.gate('v1.1.0', **NONE)
                 self.assertEqual(code, 0, out)
                 self.assertIn('gates no key newly', out)
                 self.assertNotIn('features_floor=', out)
@@ -131,11 +132,11 @@ class FeaturesGateCommandTests(_GateBase):
         self.assertEqual(code, 2, out)
 
     def test_floor_is_the_first_gating_release(self):
-        with mock.patch.object(cmd, 'CATALOG', _catalog_with(exams='v1.10.0', reports='v1.9.0')):
+        with mock.patch.object(cmd, 'CATALOG', _catalog_with(exams='v1.10.0', reports='v1.9.0', online_sales='v1.11.0')):
             self.assertEqual(cmd.features_floor(), 'v1.9.0')
-        with mock.patch.object(cmd, 'CATALOG', _catalog_with(exams=None)):
+        with mock.patch.object(cmd, 'CATALOG', _catalog_with(**NONE)):
             self.assertEqual(cmd.features_floor(), '')   # a release that gates nothing
-        self.assertEqual(cmd.features_floor(), 'v1.3.0')   # this release: exams (QUESTIONS §19)
+        self.assertEqual(cmd.features_floor(), 'v1.3.0')   # this release: exams and online_sales (QUESTIONS §19)
 
 
 class DeploySystemCheckTests(_GateBase):
@@ -146,7 +147,7 @@ class DeploySystemCheckTests(_GateBase):
 
     def test_nothing_gated_never_errors(self):
         self.exam_data()
-        self.assertEqual(self.errors('v1.3.0', exams=None), [])
+        self.assertEqual(self.errors('v1.3.0', **NONE), [])
 
     def test_own_gating_release_with_data_and_no_file_errors(self):
         self.exam_data()
@@ -181,7 +182,7 @@ class ModuleHasDataTests(_GateBase):
 
 
 class ReleaseGatesTests(_GateBase):
-    def test_this_release_gates_exams_only(self):
-        # Flags PR 5 gates exams; the gate itself shipped in an earlier release (§5.1 step 1).
+    def test_this_release_gates_exams_and_online_sales_only(self):
+        # Flags PR 5 gates exams, PR 6 online_sales; the gate itself shipped in an earlier release (§5.1 step 1).
         self.assertEqual({k: f.gated_since for k, f in features.CATALOG.items() if f.gated_since},
-                         {'exams': 'v1.3.0'})
+                         {'exams': 'v1.3.0', 'online_sales': 'v1.3.0'})

@@ -154,14 +154,14 @@ CORE_TASKS: dict[str, str] = {
 # Every route (module or core) that reads another module's data: those modules' fields and items are left out
 # while they are OFF (module_fields()); the route's own key still decides whether it answers at all.
 READS: dict[str, tuple[str, ...]] = {
-    'course': ('exams',),                       # the student course tree: assessments
+    'course': ('exams', 'online_sales'),       # the student course tree: assessments; `in_cart` (§8.1 row 3)
     'course-module-list': ('exams',),
     'course-module-detail': ('exams',),
     'dash-course': ('exams',),                  # the staff course tree: assessment placements
     'placement': ('exams',),
     'dashboard-student-profile': ('exams', 'student_notes', 'student_tracking'),
     'dashboard-stats': ('exams', 'online_sales', 'student_tracking'),
-    'dashboard-overview': ('exams', 'student_tracking'),
+    'dashboard-overview': ('exams', 'online_sales', 'student_tracking'),   # order figures (§8.1 row 4)
     'my-overview': ('exams',),
     'parent-dashboard': ('exams', 'student_notes', 'student_tracking'),
     'report-overview': ('exams', 'student_tracking'),

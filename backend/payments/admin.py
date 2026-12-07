@@ -1,5 +1,7 @@
 from django.contrib import admin, messages
 
+from core.feature_entitlements import GatedAdminMixin
+
 from .models import Enrollment, Cart, CartItem, Order, OrderItem
 from .choices import ORDER_STATUS_PAID
 
@@ -25,7 +27,8 @@ class OrderItemInline(admin.TabularInline):
 
 
 @admin.register(Order)
-class OrderAdmin(admin.ModelAdmin):
+class OrderAdmin(GatedAdminMixin, admin.ModelAdmin):
+    feature_key = 'online_sales'
     list_display = ('reference', 'user', 'status', 'payment_method', 'total_amount', 'created_at', 'paid_at')
     list_filter = ('status', 'payment_method', 'created_at')
     search_fields = ('reference', 'user__phone_number')
@@ -57,7 +60,8 @@ class CartItemInline(admin.TabularInline):
 
 
 @admin.register(Cart)
-class CartAdmin(admin.ModelAdmin):
+class CartAdmin(GatedAdminMixin, admin.ModelAdmin):
+    feature_key = 'online_sales'
     list_display = ('user', 'updated_at')
     search_fields = ('user__phone_number',)
     inlines = [CartItemInline]

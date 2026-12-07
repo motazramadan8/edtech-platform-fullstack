@@ -5,8 +5,10 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const flags = vi.hoisted(() => ({ cart: true }))
+const features = vi.hoisted(() => ({ list: ['exams', 'online_sales'] as string[] }))
 const cartQuery = vi.hoisted(() => vi.fn(() => ({ data: { item_count: 2 } })))
 vi.mock('@/lib/flags', () => ({ useFlag: (name: 'cart') => flags[name] }))
+vi.mock('@/services/featuresApi', () => ({ useFeaturesQuery: () => ({ data: features.list, isLoading: false }) }))
 vi.mock('@/services/paymentsApi', () => ({ useGetCartQuery: cartQuery }))
 vi.mock('@/lib/session', () => ({ logout: vi.fn() }))
 vi.mock('@/services/authApi', () => ({ useMeQuery: () => ({ data: { id: 1, display_name: 'Test Student', phone_number: '01000000000' } }) }))
@@ -33,6 +35,7 @@ function renderShell(path = '/dashboard') {
 
 beforeEach(() => {
   flags.cart = true
+  features.list = ['exams', 'online_sales']
   cartQuery.mockClear()
   localStorage.setItem('userType', 'STUDENT')
 })
@@ -70,6 +73,15 @@ describe('ShellV2', () => {
   it('no cart when the flag is off (and the query is skipped)', () => {
     flags.cart = false
     renderShell()
+    expect(screen.queryByRole('link', { name: i18n.t('header.cart') })).toBeNull()
+    expect(cartQuery).toHaveBeenCalledWith(undefined, { skip: true })
+  })
+
+  it('online_sales off (flags PR 6): no Orders item and no cart icon even with the cart flag on; no cart call', () => {
+    features.list = ['exams']
+    renderShell('/results')
+    const hrefs = within(screen.getAllByRole('navigation')[0]).getAllByRole('link').map((a) => a.getAttribute('href'))
+    expect(hrefs).toEqual(['/dashboard', '/courses', '/results', '/account'])
     expect(screen.queryByRole('link', { name: i18n.t('header.cart') })).toBeNull()
     expect(cartQuery).toHaveBeenCalledWith(undefined, { skip: true })
   })
