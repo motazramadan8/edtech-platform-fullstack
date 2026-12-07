@@ -9,8 +9,8 @@
 import { useState } from "react";
 import { CheckCircle2, GraduationCap, Inbox, XCircle } from "lucide-react";
 import { StaffSurface } from "@/components/StaffSurface";
-import { Alert, Btn, Chip, StaffTopBar, Table, Tabs, type Column } from "@/components/kit/ui";
-import { EmptyState, PageNav, SearchField } from "@/components/kit/list";
+import { Alert, Btn, Chip, SearchInput, StaffTopBar, Table, TablePager, Tabs, type Column } from "@/components/kit/ui";
+import { EmptyState } from "@/components/kit/list";
 import { t } from "@/i18n";
 import { useConfirm } from "@/lib/confirm";
 import { usePage } from "@/lib/pagination";
@@ -71,7 +71,7 @@ function OtherTracksQueue() {
       <Table caption={t("students.igAndAdultLearnerRegistrations")} columns={columns} rows={isLoading ? [] : rows}
         rowKey={(r) => `${r.track}-${r.id}`} stickyHeader
         empty={isLoading ? t("students.loading") : <EmptyState icon={<Inbox size={20} />} title={t("students.noPendingIgOrAdult")} />} />
-      {data && <PageNav page={data.page ?? page} total={data.count} onChange={setPage} />}
+      {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} />}
     </div>
   );
 }
@@ -187,7 +187,7 @@ export function StudentsV2() {
           <div className="flex flex-wrap items-center gap-3">
             <Tabs label={t("studentsV2.filterByStatus")} tabs={tabs} value={tab} onChange={(k) => { setTab(k); setPage(1); }} />
             {tab !== "other" && (
-              <SearchField value={search} onChange={(v) => { setSearch(v); setPage(1); }} label={t("students.searchByNameOrPhone")} />
+              <SearchInput label={t("students.searchByNameOrPhone")} className="w-full max-w-80" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
             )}
             {tab !== "other" && data && (
               <span className="ms-auto text-[13px] tabular-nums text-ui-ink-muted" aria-live="polite">
@@ -203,7 +203,7 @@ export function StudentsV2() {
               <Table caption={t("students.students")} columns={columns} rows={isLoading ? [] : data?.results ?? []}
                 rowKey={(s) => s.id} onRowClick={setSelected} selectedKey={selected?.id ?? null} rowLabel={(s) => s.full_name}
                 stickyHeader empty={empty} />
-              {data && <PageNav page={page} total={data.count} onChange={setPage} />}
+              {data && <TablePager page={page} total={data.count} onChange={setPage} />}
             </>
           )}
         </div>

@@ -4,33 +4,14 @@ import {
   Trash2, X,
 } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
-import { ErrorBox } from "@/components/lib/ui";
+import { Empty, ErrorBox } from "@/components/lib/ui";
 import { Pager } from "@/components/lib/Pagination";
-import { usePage } from "@/lib/pagination";
-import { useConfirm } from "@/lib/confirm";
 import { usePermissions } from "@/lib/permissions";
-import { apiErrorMessage } from "@/services/academicApi";
-import {
-  useCreateLookupMutation, useDeleteLookupMutation, useGetLookupPageQuery, useUpdateLookupMutation,
-  type LookupResource, type SettingItem,
-} from "@/services/settingsApi";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { type LookupResource } from "@/services/settingsApi";
 import { t } from "@/i18n";
-
-type FieldKey = "name" | "name_ar" | "name_en" | "label_ar" | "label_en";
-interface FieldDef { key: FieldKey; label: () => string; required: boolean; dir: "rtl" | "ltr" }
-
-interface TabDef {
-  key: LookupResource;
-  /** "app.model" — the Django model behind the tab (permission checks; the server enforces them too) */
-  perm: string;
-  label: () => string;
-  hint?: () => string;
-  icon: React.ElementType;
-  color: string;
-  fields: [FieldDef, FieldDef];
-  /** label of the usage column ("questions", "notes"); omitted when the table has no usage count */
-  usage?: () => string;
-}
+import { permOf, useLookupTable, type Draft, type FieldDef, type TabDef } from "./useLookupTable";
+import { SettingsV2 } from "./v2/SettingsV2";
 
 const AR: FieldDef = { key: "name_ar", label: () => t("settings.arabic"), required: true, dir: "rtl" };
 const EN: FieldDef = { key: "name_en", label: () => t("settings.english"), required: true, dir: "ltr" };
@@ -52,69 +33,13 @@ const TABS: TabDef[] = [
   { key: "english-levels", perm: "settings_app.englishlevel", label: () => t("settings.englishLevels"), icon: Brain, color: "#F59E0B", fields: [AR, EN] },
 ];
 
-const permOf = (tab: TabDef, action: "view" | "add" | "change" | "delete") => {
-  const [app, model] = tab.perm.split(".");
-  return `${app}.${action}_${model}`;
-};
-
-type Draft = Partial<Record<FieldKey, string>>;
-
 function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; change: boolean; delete: boolean } }) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = usePage(search);
-  const { data, isLoading, isFetching } = useGetLookupPageQuery({ resource: tab.key, page, search: search.trim() || undefined });
-  const [createItem, { isLoading: creating }] = useCreateLookupMutation();
-  const [updateItem] = useUpdateLookupMutation();
-  const [deleteItem] = useDeleteLookupMutation();
-  const confirm = useConfirm();
-  const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState<Draft>({});
-  const [editing, setEditing] = useState<number | null>(null);
-  const [editDraft, setEditDraft] = useState<Draft>({});
-  const [error, setError] = useState<string | null>(null);
+  const {
+    search, setSearch, page, setPage, data, isLoading, isFetching, creating, adding, setAdding, draft, setDraft,
+    editing, setEditing, editDraft, setEditDraft, error, add, save, toggle, remove, startEdit, startAdd,
+  } = useLookupTable(tab);
   const [f1, f2] = tab.fields;
   const cols = `minmax(0,1fr) minmax(0,1fr)${tab.usage ? " 90px" : ""} 64px 80px`;
-
-  const missing = (d: Draft) => tab.fields.some((f) => f.required && !(d[f.key] ?? "").trim());
-  const clean = (d: Draft) => Object.fromEntries(tab.fields.map((f) => [f.key, (d[f.key] ?? "").trim()]));
-
-  async function run(action: () => Promise<unknown>, fallback: string) {
-    setError(null);
-    try { await action(); return true; } catch (err) { setError(apiErrorMessage(err, fallback)); return false; }
-  }
-
-  async function add() {
-    if (missing(draft)) { setError(t("settings.fillRequired")); return; }
-    const ok = await run(() => createItem({ resource: tab.key, body: { ...clean(draft), is_active: true, order: data?.count ?? 0 } }).unwrap(),
-      t("settings.saveFailed"));
-    if (ok) { setDraft({}); setAdding(false); }
-  }
-
-  async function save(item: SettingItem) {
-    if (missing(editDraft)) { setError(t("settings.fillRequired")); return; }
-    if (await run(() => updateItem({ resource: tab.key, id: item.id, body: clean(editDraft) }).unwrap(), t("settings.saveFailed"))) {
-      setEditing(null);
-    }
-  }
-
-  async function toggle(item: SettingItem) {
-    await run(() => updateItem({ resource: tab.key, id: item.id, body: { is_active: !item.is_active } }).unwrap(), t("settings.saveFailed"));
-  }
-
-  async function remove(item: SettingItem) {
-    const name = item[f1.key] ?? "";
-    const used = item.usage_count ?? 0;
-    if (used > 0) {
-      // In use: deleting is refused by the server — offer the safe alternative right away.
-      if (item.is_active && await confirm({
-        title: t("settings.inUseTitle", { name }), message: t("settings.inUseBody", { count: used, what: (tab.usage?.() ?? "").toLowerCase() }),
-        confirmLabel: t("settings.deactivate"),
-      })) await toggle(item);
-      return;
-    }
-    if (!(await confirm({ title: t("settings.deleteTitle", { name }), message: t("settings.itWillNoLongerBe"), tone: "danger", confirmLabel: t("settings.delete") }))) return;
-    await run(() => deleteItem({ resource: tab.key, id: item.id }).unwrap(), t("settings.deleteFailed"));
-  }
 
   const input = (d: Draft, set: (d: Draft) => void, f: FieldDef, onEnter: () => void, autoFocus = false) => (
     <input className="ce-input" autoFocus={autoFocus} dir={f.dir} value={d[f.key] ?? ""} aria-label={f.label()}
@@ -133,7 +58,7 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
             placeholder={t("settings.search")} aria-label={t("settings.search")} />
         </div>
         {allowed.add && !adding && (
-          <button className="btn-primary" style={{ fontSize: 12 }} onClick={() => { setAdding(true); setDraft({}); setError(null); }}>
+          <button className="btn-primary" style={{ fontSize: 12 }} onClick={startAdd}>
             <Plus size={13} /> {t("settings.addItem")}
           </button>
         )}
@@ -198,7 +123,7 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
             <div style={{ display: "flex", gap: 4 }}>
               {allowed.change && (
                 <button className="ce-icon-btn" aria-label={t("settings.edit")}
-                  onClick={() => { setEditing(item.id); setError(null); setEditDraft(Object.fromEntries(tab.fields.map((f) => [f.key, item[f.key] ?? ""]))); }}>
+                  onClick={() => startEdit(item)}>
                   <Pencil size={12} />
                 </button>
               )}
@@ -219,6 +144,13 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
 }
 
 export function SettingsPage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("settings.loading")}</Empty></div>;
+  if (version === "v2") return <SettingsV2 tabs={TABS} />;
+  return <SettingsV1 />;
+}
+
+function SettingsV1() {
   const { can } = usePermissions();
   const tabs = TABS.filter((tab) => can(permOf(tab, "view")));
   const [active, setActive] = useState<LookupResource | undefined>(tabs[0]?.key);
