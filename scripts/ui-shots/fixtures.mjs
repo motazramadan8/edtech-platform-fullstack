@@ -8,6 +8,14 @@
  */
 const NOW = '2026-01-15T09:00:00Z'
 
+/**
+ * The fixtures' clock. Unpinned (the redesign run): real time. Pinned (`run.mjs --ui v1` sets UI_SHOTS_PIN_CLOCK
+ * before loading this file): real time shifted so the run starts at NOW; run.mjs shifts the page's Date by the
+ * same CLOCK_SHIFT, so "x minutes ago", day labels and exam deadlines read the same on every run.
+ */
+export const CLOCK_SHIFT = process.env.UI_SHOTS_PIN_CLOCK ? Date.parse(NOW) - Date.now() : 0
+const clockNow = () => Date.now() + CLOCK_SHIFT
+
 const me = {
   id: 1, phone_number: '01000000001', display_name: 'Fixture Student', user_type: 'STUDENT', student_type: 'SCHOOL',
   is_active: true, date_joined: NOW, is_approved: true,
@@ -68,6 +76,9 @@ export const FLAGS = {
   content_protection: true, block_devtools: false, landing_new_year_promo: false,
   registration_track_school: true, registration_track_ig: true, registration_track_adult: true,
 }
+
+/** Flags off (`run.mjs --ui v1`): the redesign as every existing client runs today, everything else as above. */
+export const FLAGS_V1 = { ...FLAGS, ui_v2: false, staff_ui_v2: false }
 
 /** A course with its units (course detail: lecture and exam pages read it for the breadcrumb and side list). */
 const courseDetail = (id) => ({
@@ -172,9 +183,11 @@ const registrationChoices = {
   weekdays: [{ key: 'sat', value: 'sat' }, { key: 'sun', value: 'sun' }],
 }
 
-const clientConfig = {
-  slug: 'fixture', brand_name: 'Fixture Brand', legal_name: 'Fixture Brand', currency: 'EGP', phone_country: 'EG', flags: FLAGS,
-}
+/** The client config answer with the given flags (run.mjs answers it with FLAGS_V1 in the flags-off run). */
+export const clientConfigWith = (flags) => ({
+  slug: 'fixture', brand_name: 'Fixture Brand', legal_name: 'Fixture Brand', currency: 'EGP', phone_country: 'EG', flags,
+})
+const clientConfig = clientConfigWith(FLAGS)
 
 export const STUDENT = [
   ['GET', /^\/api\/auth\/profile\/$/, accountProfile],
@@ -218,7 +231,7 @@ export const STUDENT = [
   // 60 s grace, as courses/grading.py deadline()) and the time limit; 201 on a first start
   ['POST', /^\/api\/courses\/\d+\/assessments\/(\d+)\/start\/$/, (m) => {
     const time_limit = assessment(Number(m[1])).time_limit
-    const started = new Date()
+    const started = new Date(clockNow())
     const deadline = time_limit ? new Date(started.getTime() + (time_limit * 60 + 60) * 1000).toISOString() : null
     return { started_at: started.toISOString(), deadline, time_limit }
   }, 201],
@@ -332,8 +345,8 @@ const courseTree = {
 
 // Staff home (the overview endpoint): what it answers an owner, every block. Times are relative to the run so
 // the feed reads "minutes ago"; the trend is the 14 completed days before the run.
-const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString()
-const day = (back) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10)
+const ago = (minutes) => new Date(clockNow() - minutes * 60_000).toISOString()
+const day = (back) => new Date(clockNow() - back * 86_400_000).toISOString().slice(0, 10)
 const staffOverview = {
   attention: {
     pending_students: {
@@ -1137,4 +1150,99 @@ export const SCREENS = {
 export const SESSION = {
   student: { refreshToken: 'fixture-refresh', userType: 'STUDENT', sessionUserId: '1' },
   dashboard: { dashboard_access: 'fixture-access', dashboard_refresh: 'fixture-refresh' },
+}
+
+/** A unit opened from the course page (the current screen only): its lectures, a document and a quiz. */
+const unitDetail = unit(11, 'Fixture unit 1', {
+  description: 'Fixture unit description.', lecture_count: 2, document_count: 1, assessment_count: 1,
+  children: [unit(111, 'Fixture lesson group')],
+  lectures: [lecture(7), lecture(8)],
+  documents: [{ id: 22, title: 'Fixture document', description: 'Fixture document description.', file: '/fixture-media/document.svg', file_size: 2048, content_type: 'image/svg+xml', order: 1 }],
+  assessments: [{ id: 9, title: 'Fixture unit 1 exam', description: '', assessment_type: 'EXAM', time_limit: 30, order: 1, question_count: 5, total_marks: '5.00' }],
+})
+
+/** The staff Courses page asks for a page (?page=); its course picker asks for the plain list. */
+const staffCoursesPaged = ['GET', /^\/api\/dashboard\/courses\/$/, (_m, url) => {
+  const list = [staffCourse, { ...staffCourse, id: 4, title: 'Fixture Course B', is_active: false, enrollment_count: 0 }]
+  return url.searchParams.has('page') ? paged(list, { active: 1 }) : list
+}]
+const asOwner = [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]]
+
+/**
+ * Flags-off screens (`run.mjs --ui v1`): the CURRENT screens every existing client sees (ui_v2 and staff_ui_v2
+ * off). They have no data-screen attributes, so `ready` is a structural selector and `text` (optional) a fixture
+ * string that must be on the page: the data has loaded, in either language. The run fails if a redesign root is
+ * on the page. Lecture and exam screens run the watermark checks with the current layering (checks.mjs, 'v1').
+ * A PR that changes a current screen on purpose updates its entry here; the shots are the release proof
+ * (README.md, docs/RELEASES.md).
+ */
+export const SCREENS_V1 = {
+  student: {
+    home: { path: '/dashboard', ready: 'main a[href="/courses/1"]', text: 'Fixture Quiz 1' },
+    courses: { path: '/courses', ready: 'main a[href="/courses/3"]', text: 'Fixture Course B' },
+    course: { path: '/courses/1', ready: 'main a[href="/courses/1/modules/11"]', text: 'Fixture Course A' },
+    'course-locked': { path: '/courses/3', ready: 'main h1', text: 'Fixture Course C' },
+    module: {
+      path: '/courses/1/modules/11', ready: 'main a[href="/courses/1/lectures/7"]', text: 'Fixture lesson group',
+      fixtures: [['GET', /^\/api\/courses\/1\/modules\/11\/$/, unitDetail]],
+    },
+    lecture: { path: '/courses/1/lectures/7', ready: 'main video', text: 'Fixture lesson 7', watermark: 'lecture' },
+    // a document with no file: the page's own frame and notice. A file opens in the browser's viewer (an iframe),
+    // which made headless Chrome's screenshot hang now and then: not part of the app's screen.
+    document: {
+      path: '/courses/1/documents/22', ready: 'main h1', text: 'Fixture document description.',
+      fixtures: [['GET', /^\/api\/courses\/1\/documents\/22\/$/, { ...unitDetail.documents[0], file: null, file_size: null }]],
+    },
+    'exam-start': { path: '/courses/1/assessments/9', ready: 'main h1', text: 'Fixture exam description.', watermark: 'exam' },
+    // in the exam: press the start button (the last button of the start card)
+    exam: {
+      path: '/courses/1/assessments/9', ready: 'main h1', text: 'Fixture exam description.', watermark: 'exam',
+      before: {
+        script: `() => { const b = [...document.querySelectorAll('main button')].at(-1); b && b.click() }`,
+        ready: 'main', text: 'Fixture question 1',
+      },
+    },
+    results: { path: '/results', ready: 'main h1', text: 'Fixture teacher feedback' },
+    cart: { path: '/cart', ready: 'main a[href="/courses/3"]', text: 'Fixture Course D', fixtures: [['GET', /^\/api\/payments\/cart\/$/, cartWith(2)]] },
+    'cart-empty': { path: '/cart', ready: 'main a[href="/courses"]' },
+    checkout: { path: '/checkout', ready: 'main a[href="/cart"]', text: 'Fixture Course D', fixtures: [['GET', /^\/api\/payments\/cart\/$/, cartWith(2)]] },
+    orders: {
+      path: '/orders', ready: 'main h1', text: 'Fixture instructions',
+      fixtures: [['GET', /^\/api\/payments\/orders\/$/, [
+        order(1, 'PENDING', 'NONE'), order(2, 'PENDING', 'SUBMITTED'), order(3, 'PENDING', 'REJECTED'),
+        order(4, 'PAID', 'ACCEPTED', { paid_at: NOW }), order(5, 'CANCELLED', 'NONE'),
+      ]]],
+    },
+    account: { path: '/account', ready: 'main h1', text: 'Fixture School' },
+    parent: {
+      path: '/parent-dashboard', ready: 'main h1', text: 'Fixture Child One', storage: { userType: 'PARENT' },
+      fixtures: [['GET', /^\/api\/auth\/me\/$/, parentMe]],
+    },
+    login: { path: '/login', ready: 'form input[type="tel"]', signedOut: true },
+    register: { path: '/register', ready: 'form button[type="button"]', signedOut: true },
+    pending: { path: '/pending-approval', ready: 'h2' },
+    terms: { path: '/terms', ready: 'h1 ~ * h2', signedOut: true },
+    'return-policy': { path: '/return-policy', ready: 'h1 ~ * h2', signedOut: true },
+    'not-found': { path: '/fixture-missing-page', ready: 'h1' },
+  },
+  dashboard: {
+    overview: { path: '/', ready: 'main a[href="/exams/review/51?attempt=71"]' },
+    courses: { path: '/courses', ready: 'main h1', text: 'Fixture Course B', fixtures: [staffCoursesPaged] },
+    courseBuilder: { path: '/courses/3', ready: 'main [role="tree"] [role="treeitem"]' },
+    library: { path: '/library', ready: 'main a[href="/studio/lectures/1"]' },
+    studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-timeline"]', text: 'Fixture lecture 4' },
+    questionBank: { path: '/question-bank', ready: 'main h1', text: 'Fixture question: choose the correct form of the verb.' },
+    assessmentEditor: { path: '/assessments/9', ready: 'main h1', text: 'Fixture question: choose the correct form of the verb.' },
+    examReview: { path: '/exams/review', ready: 'main h1', text: 'Fixture Student 1', fixtures: asOwner },
+    examGrading: { path: '/exams/review/51?attempt=71', ready: 'main h1', text: 'Fixture Student 1', fixtures: asOwner },
+    examsManage: { path: '/exams/manage', ready: 'main h1', text: 'Fixture unit 1 exam', fixtures: asOwner },
+    students: { path: '/students', ready: 'main h1', text: 'Fixture Student 3', fixtures: studentFixtures },
+    studentProfile: { path: '/students/53/profile', ready: 'main [role="tablist"]', text: 'Fixture Student 3', fixtures: studentFixtures },
+    orders: { path: '/orders', ready: 'main h1', text: 'Fixture Buyer 1', fixtures: asOwner },
+    staff: { path: '/staff', ready: 'main [role="tablist"]', text: 'Fixture Owner', fixtures: staffFixtures },
+    reports: { path: '/reports', ready: 'main [role="tablist"]', text: 'Fixture Course A', fixtures: asOwner },
+    behavior: { path: '/behavior', ready: 'main a[href="/students/41/profile"]', fixtures: asOwner },
+    settings: { path: '/settings', ready: 'main [role="tablist"]', text: 'Fixture grammar', fixtures: settingsFixtures },
+    login: { path: '/login', ready: 'form input', signedOut: true },
+  },
 }

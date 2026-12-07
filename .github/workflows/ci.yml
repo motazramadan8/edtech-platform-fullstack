@@ -149,14 +149,22 @@ jobs:
     # non-client colour pairs. Blocking: a screen that never renders, a page error or a failed watermark position
     # check fails the job. The images are attached to the run as the "ui-shots-<app>" artifact: this is where PR
     # screenshots come from (not local runs).
-    name: ui screenshots (${{ matrix.app }})
+    # Flags off (ui: v1): the current screens, as every existing client runs them (ui_v2 and staff_ui_v2 off),
+    # in one colour pair (the template's), both languages and widths, light/dark for the student app. Attached as
+    # "ui-shots-<app>-v1" and kept 90 days: the proof a release compares with the previous release's
+    # (scripts/ui-shots/compare.mjs, docs/RELEASES.md). Runs on PRs, main and release tags (release.yml calls
+    # this whole workflow).
+    name: ui screenshots (${{ matrix.app }}${{ matrix.ui == 'v1' && ', flags off' || '' }})
     runs-on: ubuntu-latest
+    timeout-minutes: 45 # a stuck headless Chrome fails the job instead of holding a runner for hours
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { app: student, dir: frontend }
-          - { app: dashboard, dir: dashboard }
+          - { app: student, dir: frontend, ui: v2, artifact: ui-shots-student, retention: 14 }
+          - { app: dashboard, dir: dashboard, ui: v2, artifact: ui-shots-dashboard, retention: 14 }
+          - { app: student, dir: frontend, ui: v1, artifact: ui-shots-student-v1, retention: 90 }
+          - { app: dashboard, dir: dashboard, ui: v1, artifact: ui-shots-dashboard-v1, retention: 90 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -166,16 +174,16 @@ jobs:
           cache-dependency-path: ${{ matrix.dir }}/package-lock.json
       - run: npm ci
         working-directory: ${{ matrix.dir }}
-      - run: node scripts/ui-shots/run.mjs --app ${{ matrix.app }} --build --out ui-shots/${{ matrix.app }}
+      - run: node scripts/ui-shots/run.mjs --app ${{ matrix.app }} --ui ${{ matrix.ui }} --build --out ui-shots/${{ matrix.artifact }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ui-shots-${{ matrix.app }}
+          name: ${{ matrix.artifact }}
           path: |
-            ui-shots/${{ matrix.app }}/*.png
-            ui-shots/${{ matrix.app }}/report.json
+            ui-shots/${{ matrix.artifact }}/*.png
+            ui-shots/${{ matrix.artifact }}/report.json
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: ${{ matrix.retention }}
 
   web:
     name: ${{ matrix.app }}
