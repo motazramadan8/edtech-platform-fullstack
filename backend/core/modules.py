@@ -111,6 +111,8 @@ CORE_ROUTES: dict[str, str] = {
                                                                      'my-overview')},
     **{n: 'in-app notifications (each kind follows its producer module)' for n in (
         'notification-list', 'notification-read', 'notification-read-all')},
+    **{n: 'courses and content: lesson progress and study goal' for n in ('course-lecture-progress',
+                                                                          'course-lecture-complete', 'my-goal')},
     'protection-status': 'content protection (a core server flag, not sold)',
     'media-signed-file': 'private media: signed links',
     'serve': 'public media in local debug mode',

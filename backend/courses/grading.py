@@ -159,7 +159,19 @@ def start_attempt(*, user, assessment, course):
         end = deadline(current, assessment)
         if end is None or now <= end:
             return current, False
+    from .assessment_rules import start_refusal
+    refusal = start_refusal(user, assessment, course, now)
+    if refusal is not None:
+        raise StartRefused(refusal)
     return AssessmentStart.objects.create(user=user, assessment=assessment, course=course, started_at=now), True
+
+
+class StartRefused(Exception):
+    """A new start is not allowed by the assessment's rules (courses.assessment_rules); `code` says why."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
 
 
 def submit_attempt(*, user, assessment, course, data):
@@ -171,6 +183,25 @@ def submit_attempt(*, user, assessment, course, data):
         now = timezone.now()
         # Lock the current start so two simultaneous submits cannot both claim it.
         start = _open_starts(user, assessment, course).select_for_update().first()
+        from .assessment_rules import ATTEMPTS_USED_UP, attempts_used, start_refusal
+        if assessment.max_attempts:
+            # Serialise this student's submits so two tabs (or an old expired start reused after a newer one)
+            # cannot both pass the count; the row lock is held until this transaction ends.
+            type(user).objects.select_for_update().filter(pk=user.pk).first()
+            if attempts_used(user, assessment, course) >= assessment.max_attempts:
+                newest = (AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course)
+                          .order_by('-submitted_at').values_list('submitted_at', flat=True).first())
+                # Refuse only a start that predates the latest submission (an old expired start reused after a
+                # newer one). A start made after it was allowed when it began, e.g. the limit was lowered while
+                # the student was answering: its answers are kept.
+                if start is None or (newest is not None and start.started_at <= newest):
+                    raise StartRefused(ATTEMPTS_USED_UP)
+        if start is None:
+            # No server start (old client or a direct call): the rules a start would have checked apply here.
+            # A submit that belongs to an allowed start is never refused for the close date.
+            refusal = start_refusal(user, assessment, course, now)
+            if refusal is not None:
+                raise StartRefused(refusal)
         late = False
         if start is not None and assessment.time_limit:
             duration = max(0, min(int((now - start.started_at).total_seconds()), MAX_DURATION_SECONDS))
