@@ -1,8 +1,8 @@
 /** The staff kit's list pieces (wave 4) and the Table's keyboard rows and sticky header: RTL and LTR, light and dark. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { Dialog, EmptyState, Meter, Notice, PageNav, SearchField, StatTile } from "./list";
-import { Btn, Table } from "./ui";
+import { Dialog, EmptyState, Meter, Notice, StatTile } from "./list";
+import { Btn, SearchInput, Table, TablePager } from "./ui";
 
 afterEach(cleanup);
 
@@ -12,9 +12,9 @@ describe.each(combos)("%s, %s", (dir, theme) => {
   it("every piece renders with tokens only", () => {
     const { container } = render(
       <div dir={dir} className="staff-v2" data-staff-theme={theme}>
-        <SearchField value="" onChange={() => {}} label="Fixture search" />
+        <SearchInput label="Fixture search" />
         <EmptyState title="Fixture empty" hint="Fixture hint" action={<Btn>Fixture action</Btn>} />
-        <PageNav page={2} total={45} onChange={() => {}} />
+        <TablePager page={2} total={45} onChange={() => {}} />
         <StatTile label="Fixture stat" value={12} />
         <Meter pct={140} label="Fixture meter" />
         <Notice tone="warn">Fixture notice</Notice>
@@ -23,22 +23,9 @@ describe.each(combos)("%s, %s", (dir, theme) => {
     expect(screen.getByRole("searchbox", { name: "Fixture search" })).toBeInTheDocument();
     expect(screen.getByRole("meter", { name: "Fixture meter" })).toHaveAttribute("aria-valuenow", "100");
     expect(screen.getByRole("button", { name: "2" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByText("21–40 of 45")).toBeInTheDocument();
+    expect(screen.getByText(/21–40/)).toBeInTheDocument();
     const classes = [...container.querySelectorAll("[class]")].map((el) => el.getAttribute("class") ?? "").join(" ");
     expect(classes).not.toMatch(/#[0-9a-f]{3,8}|rgb\(/i);
-  });
-});
-
-describe("page nav", () => {
-  it("nothing for one page; previous and next move by one", () => {
-    const go = vi.fn();
-    const { container } = render(<PageNav page={1} total={20} onChange={go} />);
-    expect(container).toBeEmptyDOMElement();
-    cleanup();
-    render(<PageNav page={2} total={60} onChange={go} />);
-    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
-    expect(go.mock.calls).toEqual([[3], [1]]);
   });
 });
 

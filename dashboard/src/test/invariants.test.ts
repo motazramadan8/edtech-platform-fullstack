@@ -197,6 +197,100 @@ describe("feature, flag and area checks, per file", () => {
     expect(v2).toMatch(/import \{ EditDialog \} from "\.\.\/LibraryPage"/);
   });
 
+  it("the redesigned staff & permissions screen keeps the same guards, bodies and calls as the current one (StaffPage.tsx)", () => {
+    const hooks = (code: string) => [...new Set([...code.matchAll(/\buse[A-Z]\w*(?:Query|Mutation)\b/g)].map((m) => m[0]))].sort();
+    const shared = stripComments(read("pages/staff/useStaffPage.tsx"));
+    const v1 = stripComments(read("pages/staff/StaffPage.tsx"));
+    const v2 = Object.entries(SOURCES).filter(([f]) => f.startsWith("pages/staff/v2/") && !f.endsWith(".test.tsx"))
+      .map(([, c]) => stripComments(c)).join("\n");
+    // every call lives in the shared hooks; both screens read only "me" themselves
+    expect(hooks(shared)).toEqual(["useCreateRoleMutation", "useCreateStaffMutation", "useDeleteRoleMutation", "useDeleteStaffMutation",
+      "useDuplicateRoleMutation", "useListRolesPageQuery", "useListRolesQuery", "useListStaffQuery", "useLogoutStaffMutation",
+      "usePermissionCatalogQuery", "useStaffMeQuery", "useUpdateRoleMutation", "useUpdateStaffMutation"]);
+    expect(hooks(v1)).toEqual(["useStaffMeQuery"]);
+    expect(hooks(v2)).toEqual(["useStaffMeQuery"]);
+    for (const hook of ["useStaffUsers()", "useStaffEditor({ member, isSelf, onSaved })", "useResetPassword({ member, onDone })", "useRolesList()", "useRoleEditor({"]) {
+      expect(v1).toContain(hook);
+      expect(v2).toContain(hook);
+    }
+    // who may edit whom, superuser-only parts, what a save sends, what may be granted (moved unchanged from StaffPage.tsx)
+    for (const rule of [
+      "const canManage = !!me?.can_manage_staff;",
+      "const manageable = (s: StaffMember) => canManage && s.id !== me?.id && (me?.is_superuser || !s.is_superuser);",
+      "const grantable = (codes: string[]) => me?.is_superuser || codes.every((c) => me?.permissions.includes(c));",
+      "if (!isSelf) {",
+      "body.roles = superuser ? [] : [...selectedRoles];",
+      "body.permissions = superuser ? [] : [...extra].filter((p) => !viaRoles.has(p));",
+      "if (me?.is_superuser) body.is_superuser = superuser;",
+      "if (!member) body.password = password;",
+      "if (!grantable(added)) { setMessage(t(\"staff.youCanTGrantPermissions\")); return; }",
+      "await update({ id: member.id, password: pw }).unwrap();",
+      "run(update({ id: s.id, is_active: !s.is_active }).unwrap());",
+      "const readOnly = !canEdit || !!role?.is_builtin;",
+      "const isSuper = !!me?.is_superuser;",
+    ]) expect(shared).toContain(rule);
+    // the same guards in both screens
+    for (const guard of [
+      "me && !me.can_manage_staff",
+      "manageable(s) && (",
+      "s.id === me?.id && me?.is_superuser && (",
+      "canManage && ",
+      "me?.is_superuser && (",
+      "const allowed = on || grantable(r.permissions);",
+      "disabled={!allowed}",
+      "isSelf ? (",
+      "!superuser && (",
+      "!member && (",
+      "isSuper ? ",
+      "canEdit={isSuper}",
+      "role && canEdit && ",
+      "role && canEdit && !role.is_builtin && ",
+      "!readOnly && ",
+      "onChange={readOnly ? undefined : setPerms} readOnly={readOnly}",
+      "onChange={changeExtra} inherited={viaRoles}",
+      'isSelf={editing !== "new" && editing.id === me?.id}',
+    ]) {
+      expect([guard, v1.includes(guard)]).toEqual([guard, true]);
+      expect([guard, v2.includes(guard)]).toEqual([guard, true]);
+    }
+    // the password: the one field when creating and the new-password dialog, as now; never stored or logged
+    expect(v2.match(/type=\{show(?:Pw)? \? "text" : "password"\}/g)).toHaveLength(2);
+    expect(v1.match(/type=\{show(?:Pw)? \? "text" : "password"\}/g)).toHaveLength(2);
+    for (const code of [v2, shared]) expect(code).not.toMatch(/console\.|localStorage|sessionStorage/);
+    // the permission grid: one rule set for both grids
+    expect(stripComments(read("components/staff/PermissionMatrix.tsx"))).toContain("usePermissionMatrix(props)");
+    expect(stripComments(read("pages/staff/v2/PermissionGrid.tsx"))).toContain("usePermissionMatrix(props)");
+  });
+
+  it("the redesigned settings screen shows the same tables under the same permissions as the current one (SettingsPage.tsx)", () => {
+    const v1 = stripComments(read("pages/settings/SettingsPage.tsx"));
+    const v2 = stripComments(read("pages/settings/v2/SettingsV2.tsx"));
+    const shared = stripComments(read("pages/settings/useLookupTable.ts"));
+    // the tables and the Django model behind each (its view / add / change / delete permissions)
+    expect([...v1.matchAll(/perm: "([a-z_]+\.[a-z]+)"/g)].map((m) => m[1])).toEqual([
+      "courses.questiontopic", "settings_app.notecategory", "settings_app.nationality", "settings_app.governorate",
+      "settings_app.educationsystem", "settings_app.contacttimeslot", "settings_app.englishlevel"]);
+    expect(v1).toContain("<SettingsV2 tabs={TABS} />");
+    expect(v2).not.toMatch(/perm:|\bcan\(\s*["'`]/);
+    expect(shared).toContain("return `${app}.${action}_${model}`;");
+    for (const check of [
+      'filter((tab) => can(permOf(tab, "view")))',
+      'allowed={{ add: can(permOf(tab, "add")), change: can(permOf(tab, "change")), delete: can(permOf(tab, "delete")) }}',
+      "allowed.add && !adding && (",
+      "allowed.change && ",
+      "allowed.delete && ",
+      "disabled={!allowed.change}",
+      "useLookupTable(tab)",
+    ]) {
+      expect([check, v1.includes(check)]).toEqual([check, true]);
+      expect([check, v2.includes(check)]).toEqual([check, true]);
+    }
+    const hooks = (code: string) => [...new Set([...code.matchAll(/\buse[A-Z]\w*(?:Query|Mutation)\b/g)].map((m) => m[0]))].sort();
+    expect(hooks(shared)).toEqual(["useCreateLookupMutation", "useDeleteLookupMutation", "useGetLookupPageQuery", "useUpdateLookupMutation"]);
+    expect(hooks(v1)).toEqual([]);
+    expect(hooks(v2)).toEqual([]);
+  });
+
   // Wave 4: each redesigned exams / question-bank screen against the screen it replaces. `v1` is the current
   // screen's file; `v2` the redesigned screen's own files (shared pieces it reuses are listed in both).
   const SAME_AS: { name: string; v1: string[]; v2: string[] }[] = [
