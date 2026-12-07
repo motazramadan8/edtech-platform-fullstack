@@ -3,7 +3,8 @@
  * picks it). Presentation only, with the current page's rules and requests:
  * - the same summary and list calls, filters and review-queue default (useOrdersList, shared);
  * - approve, cancel and reject-proof only with `payments.change_order`, approve / cancel only while the order is
- *   pending, reject only for a pending order whose proof is waiting, through the same mutations;
+ *   pending, reject only for a pending order whose proof is waiting, through the same mutations (cancel asks for
+ *   confirmation first: owner decision, redesign §10);
  * - the proof block hidden for a cancelled order with no proof, as ProofPanel does.
  * Self-contained: no online-sales gating here (docs/design/all-modules-behind-flags.md §8.1 is a later change).
  */
@@ -19,6 +20,7 @@ import {
   Alert, Btn, Card, Chip, Field, InspectorPanel, Muted, StaffTopBar, Table, TablePager, Tabs, Textarea, type ChipTone, type Column,
 } from "@/components/kit/ui";
 import { t, uiLocale } from "@/i18n";
+import { useConfirm } from "@/lib/confirm";
 import { usePermissions } from "@/lib/permissions";
 import { apiErrorMessage } from "@/services/academicApi";
 import { useApproveOrderMutation, useCancelOrderMutation, useRejectProofMutation } from "@/services/ordersApi";
@@ -160,6 +162,17 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
   }, []);
   const [approve, { isLoading: approving }] = useApproveOrderMutation();
   const [cancel, { isLoading: cancelling }] = useCancelOrderMutation();
+  const confirm = useConfirm();
+  // Cancelling asks first (owner decision, redesign §10), then sends the same request; approving does not ask.
+  async function onCancel() {
+    if (await confirm({
+      title: t("ordersV2.cancelTitle", { reference: order.reference }),
+      message: t("ordersV2.cancelBody"),
+      confirmLabel: t("ordersV2.cancelConfirm"),
+      cancelLabel: t("ordersV2.cancelKeep"),
+      tone: "danger",
+    })) cancel(order.id);
+  }
   const showProof = !(order.status === "CANCELLED" && order.proof_status === "NONE");
   return (
     <InspectorPanel title={<span dir="ltr" className="font-mono">#{order.reference}</span>} onClose={onClose} className="xl:sticky xl:top-20">
@@ -194,7 +207,7 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
             <Btn tone="primary" disabled={approving || cancelling} onClick={() => approve(order.id)}>
               {approving ? <Loader2 size={15} className="animate-spin" /> : <BadgeCheck size={15} />}{t("orders.approveGrantLicense")}
             </Btn>
-            <Btn disabled={approving || cancelling} onClick={() => cancel(order.id)}><Ban size={15} /> {t("orders.cancel")}</Btn>
+            <Btn disabled={approving || cancelling} onClick={onCancel}><Ban size={15} /> {t("orders.cancel")}</Btn>
           </div>
         )}
       </div>

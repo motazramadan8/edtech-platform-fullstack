@@ -1645,7 +1645,11 @@
     "details": "Order details",
     "pickOne": "Choose an order to see its details and proof.",
     "moreItems": "+{{count}} more",
-    "table": "Orders"
+    "table": "Orders",
+    "cancelTitle": "Cancel order #{{reference}}?",
+    "cancelBody": "The order is cancelled and no course is granted. This can't be undone here.",
+    "cancelConfirm": "Cancel order",
+    "cancelKeep": "Keep the order"
   },
   "behaviorV2": {
     "page": "Page and details",

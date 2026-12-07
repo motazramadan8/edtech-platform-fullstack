@@ -16,7 +16,9 @@ const h = vi.hoisted(() => ({
   approve: vi.fn(),
   cancel: vi.fn(),
   reject: vi.fn(),
+  confirm: vi.fn<(options: unknown) => Promise<boolean>>(async () => true),
 }));
+vi.mock("@/lib/confirm", () => ({ useConfirm: () => h.confirm }));
 vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
 vi.mock("@/services/ordersApi", async (orig) => ({
   ...(await orig()),
@@ -45,7 +47,7 @@ const order = (id: number, extra: Partial<Order> = {}): Order => ({
 const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Sales"], permissions });
 const SUMMARY = { total: 9, by_status: { PENDING: 4, PAID: 3, CANCELLED: 2 }, revenue: 900, proofs_to_review: 2 };
 
-afterEach(() => { cleanup(); h.listCalls = []; h.approve.mockReset(); h.cancel.mockReset(); h.reject.mockReset(); });
+afterEach(() => { cleanup(); h.listCalls = []; h.approve.mockReset(); h.cancel.mockReset(); h.reject.mockReset(); h.confirm.mockReset(); h.confirm.mockImplementation(async () => true); });
 
 function renderOrders({ version = "v2", permissions = ["payments.view_order", "payments.change_order"], orders = [order(1), order(2, { status: "PAID", status_display: "Paid", proof_status: "ACCEPTED" })], summary = SUMMARY }:
   { version?: UiVersion; permissions?: string[]; orders?: Order[]; summary?: unknown } = {}) {
@@ -104,8 +106,10 @@ describe("orders v2", () => {
     const panel = inspector();
     fireEvent.click(within(panel).getByRole("button", { name: /Approve & grant license/ }));
     expect(h.approve).toHaveBeenCalledWith(1);
+    expect(h.confirm).not.toHaveBeenCalled(); // approving does not ask
     fireEvent.click(within(panel).getByRole("button", { name: /^Cancel$/ }));
-    expect(h.cancel).toHaveBeenCalledWith(1);
+    await vi.waitFor(() => expect(h.cancel).toHaveBeenCalledWith(1));
+    expect(h.confirm).toHaveBeenCalledTimes(1);
     fireEvent.click(within(panel).getByRole("button", { name: /Reject proof/ }));
     const form = panel.querySelector("[data-reject-form]") as HTMLElement;
     const submit = within(form).getByRole("button", { name: /Reject proof/ });
@@ -113,6 +117,20 @@ describe("orders v2", () => {
     fireEvent.change(within(form).getByRole("textbox"), { target: { value: "  Wrong amount  " } });
     fireEvent.click(submit);
     await vi.waitFor(() => expect(h.reject).toHaveBeenCalledWith({ id: 1, reason: "Wrong amount" }));
+  });
+
+  it("cancel asks first (owner decision §10): declining sends nothing, confirming sends the same request", async () => {
+    renderOrders();
+    open("FIX-1");
+    h.confirm.mockImplementation(async () => false);
+    fireEvent.click(within(inspector()).getByRole("button", { name: /^Cancel$/ }));
+    await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1));
+    expect(h.confirm.mock.calls[0][0]).toMatchObject({ title: "Cancel order #FIX-1?", tone: "danger" });
+    expect(h.cancel).not.toHaveBeenCalled();
+    h.confirm.mockImplementation(async () => true);
+    fireEvent.click(within(inspector()).getByRole("button", { name: /^Cancel$/ }));
+    await vi.waitFor(() => expect(h.cancel).toHaveBeenCalledWith(1));
+    expect(h.approve).not.toHaveBeenCalled();
   });
 
   it("without payments.change_order: the proof is shown, no decision buttons", () => {
