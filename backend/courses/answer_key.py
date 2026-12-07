@@ -49,15 +49,14 @@ def key_changes(question, incoming):
         return False
     rows = dict(question.choices.values_list('pk', 'is_correct'))
     before = {pk for pk, correct in rows.items() if correct}
-    after = set()
+    final = {}   # existing id -> its correctness after the write; a repeated id ends as its LAST copy, as written
     for item in incoming:
         cid = item.get('id')
         if cid in rows:
-            if item.get('is_correct', rows[cid]):
-                after.add(cid)
+            final[cid] = bool(item.get('is_correct', final.get(cid, rows[cid])))
         elif item.get('is_correct'):
             return True   # a new correct choice
-    return after != before
+    return {cid for cid, correct in final.items() if correct} != before
 
 
 def ensure_key_unchanged(question, incoming):

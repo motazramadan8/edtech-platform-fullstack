@@ -82,6 +82,15 @@ class BankPatchTests(_Base):
         self.assertLocked(self.patch(self.body(correct=(1,), drop=(0,))))
         self.assertTrue(QuestionChoice.objects.filter(pk=self.c0.pk).exists())
 
+    def test_repeated_choice_id_cannot_slip_past_the_lock(self):
+        self.take_exam()
+        body = {'choices': [{'id': self.c0.id, 'text': 'c0', 'is_correct': True},
+                            {'id': self.c0.id, 'text': 'c0', 'is_correct': False},
+                            {'id': self.c1.id, 'text': 'c1', 'is_correct': False},
+                            {'id': self.c2.id, 'text': 'c2', 'is_correct': False}]}
+        self.assertLocked(self.patch(body))
+        self.assertEqual(self.correct_ids(), {self.c0.id})
+
     def test_wording_allowed_after_attempts(self):
         self.take_exam()
         self.answer_checkpoint()
