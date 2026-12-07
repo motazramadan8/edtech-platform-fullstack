@@ -12,6 +12,7 @@ vi.mock('@/lib/session', () => ({ logout: vi.fn() }))
 vi.mock('@/services/authApi', () => ({ useMeQuery: () => ({ data: { id: 1, display_name: 'Test Student', phone_number: '01000000000' } }) }))
 
 import i18n from '@/i18n'
+import { BRAND } from '@client/brand'
 import { ShellV2 } from './ShellV2'
 
 const store = configureStore({
@@ -46,6 +47,14 @@ describe('ShellV2', () => {
     const hrefs = within(nav).getAllByRole('link').map((a) => a.getAttribute('href'))
     expect(hrefs).toEqual(['/dashboard', '/courses', '/results', '/orders', '/account'])
     expect(within(nav).getByRole('link', { current: 'page' })).toHaveAttribute('href', '/results')
+  })
+
+  it("the nav shows the client's whole square icon mark, not a crop of the wide logo (finding #11)", () => {
+    renderShell()
+    const mark = screen.getAllByRole('navigation')[0].querySelector('img[data-brand-mark]') as HTMLImageElement
+    expect(mark.getAttribute('src')).toBe(BRAND.assets.iconmark)
+    expect(mark).toHaveClass('object-contain')
+    expect(mark.getAttribute('style')).toBeNull()
   })
 
   it('shows the signed-in user from the query AuthGuard already holds', () => {

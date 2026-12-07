@@ -49,9 +49,8 @@ export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <nav aria-label={t('shell.mainNav')} className="flex h-full flex-col gap-7 rounded-[28px] bg-ui-card px-4 py-6">
       <div className="flex items-center gap-3 px-2">
-        <span className="h-12 w-12 flex-none overflow-hidden rounded-[14px] bg-ui-primary">
-          <img src={BRAND.assets.logoDark} alt="" className="h-full w-full object-cover" style={{ objectPosition: '50% 30%' }} />
-        </span>
+        {/* the client's square icon mark, whole (a wide logo cropped into the square lost most of it) */}
+        <img src={BRAND.assets.iconmark} alt="" data-brand-mark className="h-12 w-12 flex-none rounded-[14px] object-contain" />
         <span className="flex min-w-0 flex-col font-ui-display text-[17px] font-bold leading-tight">
           <span className="truncate text-ui-ink">{BRAND.name.primary}</span>
           <span className="truncate text-ui-accent-ink">{BRAND.name.accent}</span>
