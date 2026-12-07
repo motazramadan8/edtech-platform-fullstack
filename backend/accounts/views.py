@@ -9,6 +9,7 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
+from . import refresh_cookie
 from .security_log import log_event
 from .serializers import CustomTokenObtainPairSerializer, UserSerializer
 from .throttling import LoginFailureGuard, LoginIPThrottle, PasswordChangeThrottle, TokenRefreshThrottle
@@ -46,7 +47,7 @@ class LoginView(TokenObtainPairView):
             from django.contrib.auth import get_user_model
             user = get_user_model().objects.filter(phone_number=guard.phone).first()
             log_event('login_success', request, user=user)
-        return response
+        return refresh_cookie.move_to_cookie(request, response)
 
     def handle_exception(self, exc):
         response = super().handle_exception(exc)
@@ -68,6 +69,24 @@ class LoginView(TokenObtainPairView):
 
 class ThrottledTokenRefreshView(TokenRefreshView):
     throttle_classes = [TokenRefreshThrottle]
+
+    def get_serializer(self, *args, **kwargs):
+        # Cookie mode (SEC-6): an app that names itself and sends no body token refreshes with its cookie.
+        data = kwargs.get('data')
+        if not (isinstance(data, dict) and data.get('refresh')):
+            token = refresh_cookie.token_from_cookie(self.request)
+            if token:
+                kwargs['data'] = {'refresh': token}
+        return super().get_serializer(*args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        return refresh_cookie.move_to_cookie(request, super().post(request, *args, **kwargs))
+
+    def handle_exception(self, exc):
+        response = super().handle_exception(exc)
+        if response.status_code == 401:   # expired or revoked: drop the app's cookie with it
+            refresh_cookie.clear(self.request, response)
+        return response
 
 
 class MeView(APIView):
@@ -101,7 +120,7 @@ class LogoutView(APIView):
     authentication_classes = [_OptionalJWTAuthentication]  # no session auth / CSRF; bad access token ≠ 401
 
     def post(self, request):
-        refresh_token = request.data.get('refresh')
+        refresh_token = request.data.get('refresh') or refresh_cookie.token_from_cookie(request)
         owner_id = None
         if refresh_token:
             try:
@@ -116,7 +135,7 @@ class LogoutView(APIView):
             User.objects.filter(pk=owner_id).first() if owner_id else None)
         if user is not None:
             log_event('logout', request, user=user)
-        return Response({'detail': 'تم تسجيل الخروج بنجاح'}, status=status.HTTP_200_OK)
+        return refresh_cookie.clear(request, Response({'detail': 'تم تسجيل الخروج بنجاح'}, status=status.HTTP_200_OK))
 
 
 # ─── My account ─────────────────────────────────────────────────────────────

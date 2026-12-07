@@ -233,6 +233,17 @@ CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='', cast=Csv())
 CORS_ALLOW_ALL_ORIGINS = DEBUG and not CORS_ALLOWED_ORIGINS
 CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())
 
+# Refresh token in an httpOnly cookie (SEC-6, docs/design/refresh-token-cookie.md, accounts/refresh_cookie.py).
+# Off (the default): nothing changes. On: apps that send X-Auth-App get their refresh token in a cookie on the API
+# host instead of the body; credentials are then allowed cross-origin, so the origins must be an explicit list.
+AUTH_REFRESH_COOKIE = config('AUTH_REFRESH_COOKIE', default=False, cast=bool)
+if AUTH_REFRESH_COOKIE:
+    if not CORS_ALLOWED_ORIGINS:
+        raise ImproperlyConfigured('AUTH_REFRESH_COOKIE needs an explicit CORS_ALLOWED_ORIGINS list.')
+    from corsheaders.defaults import default_headers
+    CORS_ALLOW_CREDENTIALS = True
+    CORS_ALLOW_HEADERS = (*default_headers, 'x-auth-app')
+
 # ── HTTPS hardening (production behind a TLS-terminating proxy) ─────────────
 if not DEBUG:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
