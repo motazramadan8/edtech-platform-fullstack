@@ -360,6 +360,30 @@ describe("feature, flag and area checks, per file", () => {
     }
   });
 
+  it("the redesigned behaviour screen reads the same checks, area and calls, and shows the same fields (BehaviorPage.tsx)", () => {
+    const sets = (files: string[]) => {
+      const code = files.map((f) => stripComments(read(f))).join("\n");
+      const all = (re: RegExp) => [...new Set([...code.matchAll(re)].map((m) => m[1] ?? m[0]))].sort();
+      return {
+        checks: [...code.matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)).sort(),
+        perms: all(/\bcan(?:Any)?\(\s*["'`]([a-z_]+\.[a-z_]+)["'`]/g),
+        areas: all(/\bcanArea\(\s*["']([A-Za-z]+)["']\s*\)/g),
+        hooks: all(/\buse[A-Z]\w*(?:Query|Mutation)\b|\buseBehavior\b/g),
+        // behaviour data concerns minors: the session / event fields each screen reads
+        fields: all(/\b(?:s|ev)\.([a-z_]+)\b/g),
+      };
+    };
+    const v1 = sets(["pages/behavior/BehaviorPage.tsx"]);
+    const v2 = sets(["pages/behavior/v2/BehaviorV2.tsx"]);
+    expect(v2).toEqual(v1);
+    expect(v1.areas).toEqual(["studentProfile"]);
+    expect(v1.hooks).toEqual(["useBehavior"]);
+    expect(v1.fields).toEqual(["ended_at", "event_type", "id", "page", "page_views", "started_at", "timestamp", "total_idle_seconds",
+      "user", "user_name", "user_phone"]);
+    // the route keeps its flag and area (snapshot above); the event summary is the shared one
+    expect(stripComments(read("pages/behavior/v2/BehaviorV2.tsx"))).toMatch(/describe\(ev\)/);
+  });
+
   it("staff_ui_v2 is read in exactly one place (the switch above the shell)", () => {
     const readers = Object.entries(SOURCES)
       .filter(([, code]) => /['"]staff_ui_v2['"]/.test(stripComments(code)))

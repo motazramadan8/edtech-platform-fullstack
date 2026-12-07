@@ -578,6 +578,26 @@ const libraryAssessment = {
 }
 const bankPage = (results) => ({ count: results.length, next: null, previous: null, results })
 
+/** Student follow-up (made up): sessions and events, the fields the screen shows. */
+const behaviorPage = (results) => ({ count: results.length, next: null, previous: null, page: 1, results })
+const behaviorSessions = [
+  { id: 1, user: 41, session_id: 'fx-1', started_at: NOW, ended_at: null, total_idle_seconds: 35, page_views: 14, user_name: 'Fixture Student One', user_phone: '01000000041' },
+  { id: 2, user: 42, session_id: 'fx-2', started_at: NOW, ended_at: NOW, total_idle_seconds: 240, page_views: 6, user_name: 'طالب تجريبي', user_phone: '01000000042' },
+  { id: 3, user: 43, session_id: 'fx-3', started_at: NOW, ended_at: NOW, total_idle_seconds: 900, page_views: 3, user_name: null, user_phone: '01000000043' },
+]
+const behaviorEvent = (id, user, name, type, page, metadata = {}) => ({
+  id, user, user_name: name, user_phone: `010000000${user}`, session_key: `fx-${user}`, event_type: type, page, metadata, timestamp: NOW,
+})
+const behaviorEvents = [
+  behaviorEvent(1, 41, 'Fixture Student One', 'video_play', '/courses/3/lectures/1', { lecture_id: 1, position: 0 }),
+  behaviorEvent(2, 41, 'Fixture Student One', 'video_seek', '/courses/3/lectures/1', { lecture_id: 1, position: 312, from: 120, to: 312 }),
+  behaviorEvent(3, 42, 'طالب تجريبي', 'copy_text', '/courses/3/lectures/2', { lecture_id: 2, selected: 'Fixture selected sentence' }),
+  behaviorEvent(4, 42, 'طالب تجريبي', 'tab_blur', '/courses/3/lectures/2', { lecture_id: 2 }),
+  behaviorEvent(5, 43, null, 'quiz_submit', '/courses/3/quiz/10'),
+  behaviorEvent(6, 41, 'Fixture Student One', 'idle_end', '/courses/3', { idle_duration: 185 }),
+  behaviorEvent(7, 43, null, 'devtools_open', '/courses/4/lectures/7', { lecture_id: 7 }),
+]
+
 /** Staff reports (made up): every report tab, with values that show each chart and table. */
 const reportDays = Array.from({ length: 30 }, (_, i) => {
   const d = new Date(Date.UTC(2026, 0, 15 - 29 + i)).toISOString().slice(0, 10)
@@ -729,6 +749,8 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/settings\/(education-systems|english-levels)\/$/, []],
   ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 0, next: null, previous: null, page: 1, results: [] }],
   ['GET', /^\/api\/dashboard\/overview\/$/, staffOverview],
+  ['GET', /^\/api\/dashboard\/behavior\/sessions\/$/, behaviorPage(behaviorSessions)],
+  ['GET', /^\/api\/dashboard\/behavior\/events\/$/, behaviorPage(behaviorEvents)],
   ['GET', /^\/api\/dashboard\/reports\/overview\/$/, reportOverview],
   ['GET', /^\/api\/dashboard\/reports\/at-risk\/$/, reportAtRisk],
   ['GET', /^\/api\/dashboard\/reports\/courses\/$/, reportCourses],
@@ -906,6 +928,21 @@ export const SCREENS = {
     'not-found': { path: '/fixture-missing-page', ready: '[data-screen="not-found-v2"] h1' },
   },
   dashboard: {
+    // student follow-up, owner: the events view (every field the current screen shows, nothing else)
+    behavior: { path: '/behavior', ready: '[data-screen="behavior-v2"] table tbody tr', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    // the sessions view
+    behaviorSessions: {
+      path: '/behavior', ready: '[data-screen="behavior-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelectorAll('[data-screen="behavior-v2"] [role="tab"]')[1].click()`, ready: '[data-screen="behavior-v2"][data-view="sessions"] table tbody tr' },
+    },
+    // nothing recorded yet
+    behaviorEmpty: {
+      path: '/behavior', ready: '[data-screen="behavior-v2"] table',
+      fixtures: [
+        ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+        ['GET', /^\/api\/dashboard\/behavior\/events\/$/, behaviorPage([])],
+      ],
+    },
     // reports, owner: every tab; the overview (KPIs, trends, the study-time heatmap)
     reports: { path: '/reports', ready: '[data-screen="reports-v2"] [data-report="overview"] [data-kpi]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
     reportsAtRisk: {
