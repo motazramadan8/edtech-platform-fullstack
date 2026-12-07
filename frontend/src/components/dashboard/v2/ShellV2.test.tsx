@@ -9,8 +9,6 @@ const cartQuery = vi.hoisted(() => vi.fn(() => ({ data: { item_count: 2 } })))
 vi.mock('@/lib/flags', () => ({ useFlag: (name: 'cart') => flags[name] }))
 vi.mock('@/services/paymentsApi', () => ({ useGetCartQuery: cartQuery }))
 vi.mock('@/lib/session', () => ({ logout: vi.fn() }))
-const featureList = vi.hoisted(() => ({ value: ['exams'] as string[] | undefined, loading: false }))
-vi.mock('@/services/featuresApi', () => ({ useFeaturesQuery: () => ({ data: featureList.value, isLoading: featureList.loading }) }))
 vi.mock('@/services/authApi', () => ({ useMeQuery: () => ({ data: { id: 1, display_name: 'Test Student', phone_number: '01000000000' } }) }))
 
 import i18n from '@/i18n'
@@ -48,20 +46,6 @@ describe('ShellV2', () => {
     const hrefs = within(nav).getAllByRole('link').map((a) => a.getAttribute('href'))
     expect(hrefs).toEqual(['/dashboard', '/courses', '/results', '/orders', '/account'])
     expect(within(nav).getByRole('link', { current: 'page' })).toHaveAttribute('href', '/results')
-  })
-
-  it('no results link once the server says exams is off; kept while the list loads', () => {
-    featureList.value = []
-    renderShell()
-    let hrefs = within(screen.getAllByRole('navigation')[0]).getAllByRole('link').map((a) => a.getAttribute('href'))
-    expect(hrefs).toEqual(['/dashboard', '/courses', '/orders', '/account'])
-    cleanup()
-    featureList.loading = true
-    renderShell()
-    hrefs = within(screen.getAllByRole('navigation')[0]).getAllByRole('link').map((a) => a.getAttribute('href'))
-    expect(hrefs).toContain('/results')
-    featureList.value = ['exams']
-    featureList.loading = false
   })
 
   it('shows the signed-in user from the query AuthGuard already holds', () => {

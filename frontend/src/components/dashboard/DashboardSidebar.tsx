@@ -4,19 +4,16 @@ import { LayoutGrid, BookOpen, User, LineChart, Receipt, ChevronLeft, ChevronRig
 import { SITE_CONFIG } from '@/constants/siteConfig'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
-import { useFeatureOff, type FeatureKey } from '@/lib/features'
 
-type NavItem = { icon: typeof LayoutGrid; key: string; to: string; feature?: FeatureKey }
-
-const STUDENT_NAV: NavItem[] = [
+const STUDENT_NAV = [
   { icon: LayoutGrid, key: 'nav.home', to: '/dashboard' },
   { icon: BookOpen, key: 'nav.courses', to: '/courses' },
-  { icon: ClipboardCheck, key: 'nav.results', to: '/results', feature: 'exams' },
+  { icon: ClipboardCheck, key: 'nav.results', to: '/results' },
   { icon: Receipt, key: 'nav.orders', to: '/orders' },
   { icon: User, key: 'nav.account', to: '/account' },
 ]
 
-const PARENT_NAV: NavItem[] = [
+const PARENT_NAV = [
   { icon: LineChart, key: 'nav.parent', to: '/parent-dashboard' },
   { icon: User, key: 'nav.account', to: '/account' },
 ]
@@ -27,9 +24,7 @@ export function DashboardSidebar() {
   const location = useLocation()
   const [collapsed, setCollapsed] = useState(false)
   const isParent = localStorage.getItem('userType') === 'PARENT'
-  const isOff = useFeatureOff()
-  const NAV = (isParent ? PARENT_NAV : STUDENT_NAV).filter((n) => !isOff(n.feature))
-    .map((n) => ({ ...n, label: t(n.key) }))
+  const NAV = (isParent ? PARENT_NAV : STUDENT_NAV).map((n) => ({ ...n, label: t(n.key) }))
 
   function isActive(to: string) {
     if (to === '/dashboard') return location.pathname === '/dashboard'

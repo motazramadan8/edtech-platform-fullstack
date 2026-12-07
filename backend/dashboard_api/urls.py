@@ -36,8 +36,8 @@ router.register(r'library/lectures', LibraryLectureViewSet, basename='lib-lectur
 router.register(r'library/documents', LibraryDocumentViewSet, basename='lib-document')
 router.register(r'library/assessments', gated_viewset('exams', LibraryAssessmentViewSet), basename='lib-assessment')
 router.register(r'library/assessment-questions', gated_viewset('exams', AssessmentQuestionViewSet), basename='lib-assessment-question')
-router.register(r'library/questions', gated_viewset('exams', QuestionBankViewSet), basename='lib-question')
-router.register(r'library/topics', gated_viewset('exams', QuestionTopicViewSet), basename='lib-topic')
+router.register(r'library/questions', QuestionBankViewSet, basename='lib-question')
+router.register(r'library/topics', QuestionTopicViewSet, basename='lib-topic')
 router.register(r'placements', PlacementViewSet, basename='placement')
 # Legacy module-centric editor endpoints (compatibility)
 router.register(r'modules', DashboardModuleViewSet, basename='dash-module')
@@ -62,7 +62,7 @@ router.register(r'settings/education-systems', EducationSystemViewSet, basename=
 router.register(r'settings/contact-slots', ContactTimeSlotViewSet, basename='dash-contact-slot')
 router.register(r'settings/english-levels', EnglishLevelViewSet, basename='dash-eng-level')
 router.register(r'settings/note-categories', NoteCategoryViewSet, basename='dash-note-category')
-router.register(r'settings/question-topics', gated_viewset('exams', QuestionTopicSettingsViewSet), basename='dash-question-topic')
+router.register(r'settings/question-topics', QuestionTopicSettingsViewSet, basename='dash-question-topic')
 
 urlpatterns = router.urls + [
     path('stats/', DashboardStatsView.as_view(), name='dashboard-stats'),

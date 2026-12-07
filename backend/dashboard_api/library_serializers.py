@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import Sum
 from rest_framework import serializers
 
+from core.feature_entitlements import is_feature_enabled
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture,
     Question, QuestionChoice, QuestionTopic,
@@ -274,6 +275,8 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
         data = super().to_representation(instance)
         if data.get('question_type'):
             data['question_type'] = normalize_question_type(data['question_type'])
+        if not is_feature_enabled('exams'):   # left out, never a 0 that would read as "in no assessment"
+            data.pop('usage_count', None)
         return data
 
     def get_issues(self, obj):

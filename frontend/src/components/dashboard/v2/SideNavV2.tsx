@@ -2,7 +2,6 @@ import { Link, useLocation } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useFeatureOff, type FeatureKey } from '@/lib/features'
 import { BookOpen, ClipboardCheck, LayoutGrid, LifeBuoy, LineChart, LogOut, Moon, Receipt, Sun, User } from 'lucide-react'
 import { BRAND } from '@client/brand'
 import { SITE_CONFIG } from '@/constants/siteConfig'
@@ -13,16 +12,14 @@ import { cn } from '@/lib/utils'
 import type { AppDispatch } from '@/store'
 
 // The same destinations as the current sidebar (DashboardSidebar.tsx): the redesign changes the look only.
-type NavItem = { icon: typeof LayoutGrid; key: string; to: string; feature?: FeatureKey }
-
-const STUDENT_NAV: NavItem[] = [
+const STUDENT_NAV = [
   { icon: LayoutGrid, key: 'nav.home', to: '/dashboard' },
   { icon: BookOpen, key: 'nav.courses', to: '/courses' },
-  { icon: ClipboardCheck, key: 'nav.results', to: '/results', feature: 'exams' },
+  { icon: ClipboardCheck, key: 'nav.results', to: '/results' },
   { icon: Receipt, key: 'nav.orders', to: '/orders' },
   { icon: User, key: 'nav.account', to: '/account' },
 ]
-const PARENT_NAV: NavItem[] = [
+const PARENT_NAV = [
   { icon: LineChart, key: 'nav.parent', to: '/parent-dashboard' },
   { icon: User, key: 'nav.account', to: '/account' },
 ]
@@ -37,8 +34,7 @@ export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
   const token = useSelector(selectCurrentToken)
   const [loggingOut, setLoggingOut] = useState(false)
   const isParent = localStorage.getItem('userType') === 'PARENT'
-  const isOff = useFeatureOff()
-  const nav = (isParent ? PARENT_NAV : STUDENT_NAV).filter((n) => !isOff(n.feature))
+  const nav = isParent ? PARENT_NAV : STUDENT_NAV
   const supportUrl = SITE_CONFIG.supportUrl ?? SITE_CONFIG.whatsappUrl
 
   const isActive = (to: string) => (to === '/dashboard' ? pathname === '/dashboard' : pathname.startsWith(to))

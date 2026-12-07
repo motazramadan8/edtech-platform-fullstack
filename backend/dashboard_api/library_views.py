@@ -246,8 +246,9 @@ class QuestionBankViewSet(viewsets.ModelViewSet):
     pagination_class = StandardResultsSetPagination
 
     def get_queryset(self):
-        qs = (Question.objects.select_related('topic', 'created_by').prefetch_related('choices')
-              .annotate(usage_count=Count('assessment_links', distinct=True)))
+        qs = Question.objects.select_related('topic', 'created_by').prefetch_related('choices')
+        if is_feature_enabled('exams'):   # the bank is core; how many assessments use a question is exam data
+            qs = qs.annotate(usage_count=Count('assessment_links', distinct=True))
         p = self.request.query_params
         if p.get('search'):
             qs = qs.filter(text__icontains=p['search'])
@@ -267,6 +268,8 @@ class QuestionBankViewSet(viewsets.ModelViewSet):
         question = self.get_object()
         used = list(question.assessment_links.select_related('assessment')
                     .values_list('assessment_id', 'assessment__title'))
+        if used and not is_feature_enabled('exams'):   # still protected, without naming exam data
+            return conflict('لا يمكن حذف السؤال لأنه مستخدم في تقييمات. عطّله بدلاً من حذفه.')
         if used:
             names = '، '.join(f'«{title}»' for _, title in used)
             return conflict(f'لا يمكن حذف السؤال لأنه مستخدم في التقييمات: {names}. أزله منها أولاً أو عطّله.',

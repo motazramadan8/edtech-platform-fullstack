@@ -125,8 +125,7 @@ class QuestionAdminForm(forms.ModelForm):
 
 
 @admin.register(Question)
-class QuestionAdmin(GatedAdminMixin, admin.ModelAdmin):
-    feature_key = 'exams'
+class QuestionAdmin(admin.ModelAdmin):
     form = QuestionAdminForm
     list_display = ('__str__', 'question_type', 'difficulty', 'default_marks', 'topic', 'is_active')
     list_filter = ('question_type', 'difficulty', 'topic', 'is_active')
@@ -135,9 +134,7 @@ class QuestionAdmin(GatedAdminMixin, admin.ModelAdmin):
     inlines = [QuestionChoiceInline]
 
 
-@admin.register(QuestionTopic)
-class QuestionTopicAdmin(GatedAdminMixin, admin.ModelAdmin):
-    feature_key = 'exams'
+admin.site.register(QuestionTopic)
 
 
 @admin.register(AssessmentAttempt)

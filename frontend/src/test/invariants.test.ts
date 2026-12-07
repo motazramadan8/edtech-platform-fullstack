@@ -47,7 +47,7 @@ describe('routes and guards (router/index.tsx)', () => {
       '/terms: TermsAndConditions',
       '/return-policy: ReturnPolicy',
       '/dashboard: AuthGuard > Dashboard',
-      '/results: AuthGuard > FeatureRoute feature="exams" > ResultsPage',
+      '/results: AuthGuard > ResultsPage',
       '/courses: AuthGuard > CoursesPage',
       '/courses/:courseId: AuthGuard > CourseDetail',
       '/courses/:courseId/modules/:moduleId: AuthGuard > ModuleDetail',
@@ -97,11 +97,8 @@ describe('feature and flag checks, per file', () => {
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_ig',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_school',
       'components/dashboard/DashboardHeader.tsx useFlag cart',
-      // flags PR 5: the results menu entry follows the exams key
-      'components/dashboard/DashboardSidebar.tsx menu exams',
       'components/dashboard/PurchasePanel.tsx useFlag cart',
       // ui_v2 top bar: the same cart check as DashboardHeader (added with the redesign foundation)
-      'components/dashboard/v2/SideNavV2.tsx menu exams',
       'components/dashboard/v2/TopBarV2.tsx useFlag cart',
       'pages/auth/Login.tsx useFlag parent_dashboard',
       // ui_v2 auth screens: the same parent-portal check as Login and the same three track checks as
@@ -114,6 +111,8 @@ describe('feature and flag checks, per file', () => {
       'pages/dashboard/LecturePage.tsx useFeature interactive_questions',
       'pages/dashboard/LecturePage.tsx useFeature lecture_chapters',
       'pages/dashboard/ResultsPage.tsx FeatureGate interactive_questions',
+      // flags PR 5: only the exam part of /results follows the exams key
+      'pages/dashboard/ResultsPage.tsx useFeatureState exams',
       // ui_v2 lecture page: the same two feature checks as LecturePage (added with the lecture redesign)
       'pages/dashboard/v2/LecturePageV2.tsx useFeature interactive_questions',
       'pages/dashboard/v2/LecturePageV2.tsx useFeature lecture_chapters',
@@ -121,11 +120,12 @@ describe('feature and flag checks, per file', () => {
       'pages/dashboard/v2/PurchasePanelV2.tsx useFlag cart',
       // ui_v2 results page: the same interactive-questions gate as ResultsPage (added with the results redesign)
       'pages/dashboard/v2/ResultsPageV2.tsx FeatureGate interactive_questions',
+      'pages/dashboard/v2/ResultsPageV2.tsx useFeatureState exams',
       // ui_v2 checkout: the same cart check as CheckoutPage (added with the shop redesign)
       'pages/dashboard/v2/shop/CheckoutPageV2.tsx useFlag cart',
       'pages/landing/LandingPage.tsx useFlag landing_new_year_promo',
-      // flags PR 5: /results and the assessment page
-      'router/index.tsx FeatureRoute exams ×2',
+      // flags PR 5: the assessment page
+      'router/index.tsx FeatureRoute exams',
       'router/index.tsx FlagRoute cart',
       'router/index.tsx FlagRoute parent_dashboard',
     ])
@@ -151,7 +151,7 @@ describe('feature and flag checks, per file', () => {
       rels.flatMap((rel) => [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`)).sort()
     expect(keys('pages/dashboard/v2/ResultsPageV2.tsx', 'pages/dashboard/v2/ResultsPartsV2.tsx', 'pages/dashboard/v2/InteractiveResultsV2.tsx'))
       .toEqual(keys('pages/dashboard/ResultsPage.tsx', 'components/results/ResultsShared.tsx', 'components/interactive/InteractiveResultsSection.tsx'))
-    expect(keys('pages/dashboard/v2/ResultsPageV2.tsx')).toEqual(['FeatureGate interactive_questions'])
+    expect(keys('pages/dashboard/v2/ResultsPageV2.tsx')).toEqual(['FeatureGate interactive_questions', 'useFeatureState exams'])
   })
 
   it('the redesigned account and parent home read exactly the same feature and flag keys as the current ones (none)', () => {

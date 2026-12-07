@@ -33,15 +33,15 @@ MODULES: dict[str, Module] = {
             'my-results', 'my-result-detail', 'question-types', 'module-assessment-list',
             'module-assessment-detail', 'course-assessment-detail', 'course-assessment-start',
             'course-assessment-submit',
-            'lib-assessment', 'lib-assessment-question', 'lib-question', 'lib-topic', 'dash-assessment',
+            'lib-assessment', 'lib-assessment-question', 'dash-assessment',
             'dash-question', 'dash-choice', 'dash-exam-review-attempt', 'dashboard-exam-review-students',
-            'dash-question-topic',
         ),
-        admin_models=('courses.Assessment', 'courses.Question', 'courses.QuestionTopic', 'courses.AssessmentAttempt',
-                      'courses.AssessmentStart'),
-        models=('courses.Assessment', 'courses.Question', 'courses.QuestionChoice', 'courses.QuestionTopic',
-                'courses.AssessmentQuestion', 'courses.AssessmentAttempt', 'courses.AnswerReview',
-                'courses.AssessmentStart'),
+        admin_models=('courses.Assessment', 'courses.AssessmentAttempt', 'courses.AssessmentStart'),
+        # The question bank (Question, QuestionChoice, QuestionTopic; library/questions, library/topics, settings/
+        # question-topics) is core (design §2.1, §8.1): interactive lecture questions read and edit it with exams OFF.
+        # Only the assessment-scoped editor endpoints (dash-question, dash-choice) belong to exams.
+        models=('courses.Assessment', 'courses.AssessmentQuestion', 'courses.AssessmentAttempt',
+                'courses.AnswerReview', 'courses.AssessmentStart'),
     ),
     'online_sales': Module(
         routes=('cart', 'cart-add', 'cart-remove', 'cart-clear', 'checkout', 'order-list', 'order-detail',

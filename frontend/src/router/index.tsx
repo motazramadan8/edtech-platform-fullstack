@@ -70,9 +70,7 @@ export default function Router() {
           path="/results"
           element={
             <AuthGuard>
-              <FeatureRoute feature="exams">
-                <ResultsPage />
-              </FeatureRoute>
+              <ResultsPage />
             </AuthGuard>
           }
         />

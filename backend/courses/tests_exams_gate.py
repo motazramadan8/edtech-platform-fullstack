@@ -38,7 +38,7 @@ class ExamRoutesTests(_Exams):
         a, c, m = self.quiz.pk, self.course.pk, self.unit.pk
         return [
             f'/api/courses/{c}/modules/{m}/assessments/', f'/api/courses/{c}/modules/{m}/assessments/{a}/',
-            '/api/students/me/results/', '/api/dashboard/library/questions/', '/api/dashboard/library/assessments/',
+            '/api/students/me/results/', '/api/dashboard/library/assessments/',
             '/api/dashboard/exam-review/students/', '/api/dashboard/reports/exams/',
             '/api/dashboard/reports/exam-time/',
         ]
@@ -60,13 +60,38 @@ class ExamRoutesTests(_Exams):
 
     def test_off_admin_pages_of_exam_models_are_404(self):
         self.client.force_login(self.admin)
-        for name in ('admin:courses_assessment_changelist', 'admin:courses_question_changelist',
-                     'admin:courses_assessmentattempt_changelist'):
+        for name in ('admin:courses_assessment_changelist', 'admin:courses_assessmentattempt_changelist'):
             with self.subTest(name=name):
                 with OFF:
                     self.assertEqual(self.client.get(reverse(name)).status_code, 404)
                 with ON:
                     self.assertEqual(self.client.get(reverse(name)).status_code, 200)
+
+
+class QuestionBankIsCoreTests(_Exams):
+    """Design §2.1/§8.1: the bank is core; interactive lecture questions read and edit it with exams OFF."""
+
+    def test_off_the_bank_and_topics_still_answer_without_exam_data(self):
+        c = self.auth(self.admin)
+        with OFF:
+            rows = c.get('/api/dashboard/library/questions/').data['results']
+            self.assertTrue(rows)
+            self.assertNotIn('usage_count', rows[0])
+            self.assertEqual(c.get('/api/dashboard/library/topics/').status_code, 200)
+            self.assertEqual(c.get('/api/dashboard/settings/question-topics/').status_code, 200)
+            self.client.force_login(self.admin)
+            self.assertEqual(self.client.get(reverse('admin:courses_question_changelist')).status_code, 200)
+        with ON:
+            self.assertEqual(c.get('/api/dashboard/library/questions/').data['results'][0]['usage_count'], 1)
+
+    def test_off_deleting_a_question_used_in_an_assessment_is_refused_without_naming_it(self):
+        c = self.auth(self.admin)
+        q = self.quiz.assessment_questions.first().question
+        with OFF:
+            r = c.delete(f'/api/dashboard/library/questions/{q.pk}/')
+        self.assertEqual(r.status_code, 409)
+        self.assertNotIn(self.quiz.title, str(r.data))
+        self.assertNotIn('assessments', r.data)
 
 
 class CourseTreeTests(_Exams):
