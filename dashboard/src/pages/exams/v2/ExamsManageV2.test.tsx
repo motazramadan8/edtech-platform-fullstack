@@ -15,9 +15,13 @@ const h = vi.hoisted(() => {
     listArgs: [] as unknown[],
     assessments: [] as unknown[],
     questions: [] as unknown[],
+    fail: null as unknown,
     mutation: (name: string) => () => [(arg: unknown) => {
       calls.push([name, arg]);
-      return Promise.resolve({ data: {} });
+      const failure = h.fail;
+      return Object.assign(Promise.resolve({ data: {} }), {
+        unwrap: () => (failure ? Promise.reject(failure) : Promise.resolve({})),
+      });
     }],
   };
 });
@@ -54,7 +58,7 @@ const assessment = (id: number, extra: Record<string, unknown> = {}) => ({
 });
 const question = (id: number, type: string, choices: unknown[] = []) => ({ id, assessment: 9, question_type: type, text: `Fixture q ${id}`, image: null, order: id, max_selections: null, choices });
 
-afterEach(() => { cleanup(); Object.assign(h, { me: undefined, listArgs: [], assessments: [], questions: [] }); h.calls.length = 0; });
+afterEach(() => { cleanup(); Object.assign(h, { me: undefined, listArgs: [], assessments: [], questions: [], fail: null }); h.calls.length = 0; });
 
 function renderPage(version: UiVersion = "v2", me: StaffMe = ALL, path = "/exams/manage") {
   h.me = me;
@@ -135,6 +139,18 @@ describe("the redesigned exam management", () => {
     h.assessments = [assessment(1), assessment(2)];
     renderPage("v2", ALL, "/exams/manage?highlight=2");
     expect(screen.getByRole("complementary", { name: "Fixture assessment 2" })).toBeInTheDocument();
+  });
+
+  it.each(["v1", "v2"] as const)("%s shows the server's message when a choice change is refused (answer-key lock)", async (version) => {
+    h.assessments = [assessment(9)];
+    h.questions = [question(1, "MCQ", [{ id: 5, question: 1, text: "Fixture A", is_correct: true, order: 0 }, { id: 6, question: 1, text: "Fixture B", is_correct: false, order: 1 }])];
+    h.fail = { status: 400, data: { detail: "Fixture: the answer key is locked." } };
+    renderPage(version);
+    fireEvent.click(screen.getByRole("button", { name: /Questions/ }));
+    fireEvent.click(await screen.findByText("Fixture q 1"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Mark as correct" })[0]);
+    expect(await screen.findByText("Fixture: the answer key is locked.")).toBeInTheDocument();
+    expect(calls()).toEqual([["updateChoice", { id: 6, is_correct: true }]]);
   });
 
   it("questions and choices: the same mutations and arguments as today", async () => {
