@@ -7,9 +7,11 @@
  * until a reload. Every session end now does a full-page navigation to /login so the store,
  * the API cache and every mounted page start from scratch.
  */
+import { COOKIE_INIT, hasSession, inCookieMode, MARKER_KEY, REFRESH_KEY } from "@/lib/authSession";
+
 const LOGIN_URL = `${import.meta.env.BASE_URL}login`;
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
-const SESSION_KEYS = ["dashboard_access", "dashboard_refresh"] as const;
+const SESSION_KEYS = ["dashboard_access", REFRESH_KEY, MARKER_KEY] as const;
 
 export function clearStoredSession() {
   for (const key of SESSION_KEYS) {
@@ -22,15 +24,18 @@ export function hardRedirectToLogin() {
   window.location.replace(LOGIN_URL);
 }
 
-/** Revoke the refresh token (best effort), clear the stored session and reload into /login. */
+/** Revoke the refresh token (best effort), clear the stored session and reload into /login. In SEC-6 cookie mode
+ *  there is no token here: the API revokes the one in the staff app's httpOnly cookie and clears it. */
 export async function endSession(refreshToken: string | null) {
-  if (refreshToken) {
+  const cookie = inCookieMode();
+  if (refreshToken || cookie) {
     try {
       await fetch(`${API_URL}/api/auth/logout/`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refresh: refreshToken }),
+        headers: { "Content-Type": "application/json", ...(cookie ? COOKIE_INIT.headers : {}) },
+        body: JSON.stringify(refreshToken ? { refresh: refreshToken } : {}),
         keepalive: true,
+        ...(cookie ? { credentials: COOKIE_INIT.credentials } : {}),
       });
     } catch { /* offline — still clear locally */ }
   }
@@ -42,11 +47,11 @@ export async function endSession(refreshToken: string | null) {
 export function watchSessionAcrossTabs(): () => void {
   function onStorage(e: StorageEvent) {
     if (e.key === null) {
-      if (!localStorage.getItem("dashboard_refresh")) hardRedirectToLogin();
+      if (!hasSession()) hardRedirectToLogin();
       return;
     }
-    if (e.key !== "dashboard_refresh") return;
-    if (e.oldValue && !e.newValue) hardRedirectToLogin();
+    if (e.key !== REFRESH_KEY && e.key !== MARKER_KEY) return;
+    if (e.oldValue && !e.newValue) { if (!hasSession()) hardRedirectToLogin(); }
     // A login from a logged-out state: pick up the new session.
     else if (!e.oldValue && e.newValue) window.location.reload();
   }
