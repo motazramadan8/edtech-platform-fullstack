@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
 from core.phone import is_valid_phone, normalize_phone
+from courses.answer_key import ensure_shape_unchanged
 from courses.models import CourseModule, Document, Lecture, Question, QuestionChoice, Assessment
 from courses.question_types import normalize_question_type
 from media_access.signing import public_url, signed_url
@@ -153,6 +154,11 @@ class DashQuestionSerializer(serializers.ModelSerializer):
             data = data.copy()
             data['question_type'] = normalize_question_type(data['question_type'])  # accept legacy values
         return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        if self.instance is not None:
+            ensure_shape_unchanged(self.instance, attrs)   # answered questions keep type + limit (400)
+        return attrs
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

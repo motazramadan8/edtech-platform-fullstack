@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   saves: [] as unknown[],
   topicsCreated: [] as unknown[],
   deletes: [] as unknown[],
+  saveFail: null as unknown,
 }));
 vi.mock("@/services/libraryApi", async (orig) => ({
   ...(await orig()),
@@ -26,7 +27,8 @@ vi.mock("@/services/libraryApi", async (orig) => ({
   useListTopicsQuery: () => ({ data: [{ id: 5, name: "Fixture topic", name_ar: "موضوع تجريبي", is_active: true }] }),
   useSaveQuestionMutation: () => [(arg: unknown) => {
     h.saves.push(arg);
-    return { unwrap: async () => ({ id: 99 }) };
+    const failure = h.saveFail;
+    return { unwrap: async () => { if (failure) throw failure; return { id: 99 }; } };
   }, { isLoading: false }],
   useCreateTopicMutation: () => [(name: string) => {
     h.topicsCreated.push(name);
@@ -54,7 +56,7 @@ const ALL: StaffMe = {
 };
 const VIEW_ONLY: StaffMe = { ...ALL, permissions: ["courses.view_question"] };
 
-afterEach(() => { cleanup(); h.me = undefined; h.rows = []; h.listCalls = []; h.saves = []; h.topicsCreated = []; h.deletes = []; });
+afterEach(() => { cleanup(); h.me = undefined; h.rows = []; h.listCalls = []; h.saves = []; h.topicsCreated = []; h.deletes = []; h.saveFail = null; });
 
 function renderBank(version: UiVersion = "v2", me: StaffMe = ALL) {
   h.me = me;
@@ -200,5 +202,24 @@ describe("the redesigned editor saves exactly like the current one", () => {
       return saves;
     };
     expect(await pick("v2")).toEqual(await pick("v1"));
+  });
+});
+
+describe("a save the server refuses", () => {
+  it("shows the server's message in both editors and keeps the editor open (e.g. the question-shape lock)", async () => {
+    const refusal = "Fixture refusal: the type of an answered question is locked";
+    for (const kind of ["v1", "v2"] as const) {
+      h.me = ALL;
+      h.saveFail = { status: 400, data: { detail: refusal } };
+      const onClose = vi.fn();
+      render(<MemoryRouter>{kind === "v1" ? <QuestionEditor question={q(3)} onClose={onClose} /> : <QuestionForm question={q(3)} onClose={onClose} />}</MemoryRouter>);
+      fireEvent.change(screen.getAllByRole("combobox")[0], { target: { value: "MULTI_SELECT" } });
+      fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(refusal);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(h.saves).toEqual([expect.objectContaining({ id: 3, body: expect.objectContaining({ question_type: "MULTI_SELECT" }) })]);
+      cleanup();
+      h.saves = [];
+    }
   });
 });
