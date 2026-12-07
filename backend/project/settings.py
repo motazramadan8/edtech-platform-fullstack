@@ -8,6 +8,7 @@ Production safety rules:
   * CORS / CSRF origins are explicit lists in production.
 See docs/TESTING_AND_DEPLOYMENT_GUIDE.md for the full variable reference.
 """
+import re
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -65,6 +66,7 @@ INSTALLED_APPS = [
     'payments',
     'tracking',
     'dashboard_api',
+    'notifications',
     # No models: never last here (accounts/apps.py applies roles on the LAST app's post_migrate, which an app
     # without models never sends).
     'observability',
@@ -218,6 +220,17 @@ if HEALTH_TOKEN and len(HEALTH_TOKEN) < 32:
 INTERNAL_STATS_SECRET = config('INTERNAL_STATS_SECRET', default='')
 if INTERNAL_STATS_SECRET and len(INTERNAL_STATS_SECRET) < 32:
     raise ImproperlyConfigured('INTERNAL_STATS_SECRET must be at least 32 characters (or empty to disable).')
+
+# Backup sessions are not load (control-plane PHASES.md O2b, owner's decision 2026-12-07): sessions of this
+# DEDICATED database role (the nightly pg_dump) are left out of idle_in_tx, long_queries and oldest_tx_s, but only
+# while younger than BACKUP_EXCLUSION_MAX_S, so a hung dump becomes visible again. Empty, or the same role as the
+# app's own database user = no exclusion at all (it would hide every app session); the stats then say so.
+BACKUP_DB_ROLE = config('BACKUP_DB_ROLE', default='')
+if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,62}|', BACKUP_DB_ROLE):
+    raise ImproperlyConfigured('BACKUP_DB_ROLE must be a plain PostgreSQL role name (or empty).')
+BACKUP_EXCLUSION_MAX_S = config('BACKUP_EXCLUSION_MAX_S', default=6 * 3600, cast=int)
+if not 600 <= BACKUP_EXCLUSION_MAX_S <= 24 * 3600:
+    raise ImproperlyConfigured('BACKUP_EXCLUSION_MAX_S must be between 600 and 86400 seconds.')
 
 # ── CORS / CSRF ─────────────────────────────────────────────────────────────
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='', cast=Csv())

@@ -109,6 +109,10 @@ CORE_ROUTES: dict[str, str] = {
                                                'dash-contact-slot', 'dash-eng-level')},
     **{n: 'overview and stats (sections hide per module)' for n in ('dashboard-stats', 'dashboard-overview',
                                                                      'my-overview')},
+    **{n: 'in-app notifications (each kind follows its producer module)' for n in (
+        'notification-list', 'notification-read', 'notification-read-all')},
+    **{n: 'courses and content: lesson progress and study goal' for n in ('course-lecture-progress',
+                                                                          'course-lecture-complete', 'my-goal')},
     'protection-status': 'content protection (a core server flag, not sold)',
     'media-signed-file': 'private media: signed links',
     'serve': 'public media in local debug mode',
@@ -159,6 +163,10 @@ READS: dict[str, tuple[str, ...]] = {
     'dashboard-overview': ('exams', 'student_tracking'),
     'my-overview': ('exams',),
     'parent-dashboard': ('exams', 'student_notes', 'student_tracking'),
+    # The bell lists note_shared items (no note text); flags PR 9 hides them while student_notes is OFF.
+    'notification-list': ('student_notes',),
+    'notification-read': ('student_notes',),
+    'notification-read-all': ('student_notes',),
     'report-overview': ('exams', 'student_tracking'),
     'report-at-risk': ('exams', 'student_tracking'),
     'report-courses': ('exams', 'student_tracking'),
