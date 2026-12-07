@@ -276,7 +276,23 @@
     "length": "المدة"
   },
   "lectureV2": {
-    "about": "عن الدرس"
+    "about": "عن الدرس",
+    "courseProgress": "تقدمك في الكورس",
+    "nextUp": "بعد الدرس ده",
+    "files": "ملفات الدرس",
+    "openedOf": "{{opened}} من {{total}}",
+    "current": "الدرس الحالي",
+    "opened": "فتحته",
+    "minutes": "{{count}} د",
+    "questions_zero": "بدون أسئلة",
+    "questions_one": "سؤال واحد",
+    "questions_two": "سؤالان",
+    "questions_few": "{{count}} أسئلة",
+    "questions_many": "{{count}} سؤالاً",
+    "questions_other": "{{count}} سؤال",
+    "kind_lecture": "درس",
+    "kind_document": "ملف",
+    "kind_assessment": "امتحان"
   },
   "legal": {
     "lastUpdated": "آخر تحديث: {{date}}"
