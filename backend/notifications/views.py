@@ -9,19 +9,13 @@ from rest_framework.views import APIView
 
 from project.pagination import OptionalPagination
 
-from core.feature_entitlements import enabled_features
-
 from .models import Notification
-
-# A kind whose producer module is switched off is not shown (and not counted) while it is off.
-KIND_MODULE = {Notification.KIND_NOTE_SHARED: 'student_notes'}
 
 
 def visible(user):
-    qs = Notification.objects.filter(user=user)
-    on = enabled_features()
-    off = [kind for kind, module in KIND_MODULE.items() if module not in on]
-    return qs.exclude(kind__in=off) if off else qs
+    # Module keys are not read before their gating PR (docs/design/all-modules-behind-flags.md §7): when PR 9 gates
+    # student_notes, it also hides note_shared items here while the key is OFF (READS lists it already).
+    return Notification.objects.filter(user=user)
 
 
 def payload(n):
