@@ -24,7 +24,7 @@ import {
   apiErrorMessage, useGetAttemptQuery, useGetStudentAttemptsQuery, useGradeAttemptMutation,
   type AnswerRecord, type AttemptDetail, type AttemptSummary,
 } from "@/services/academicApi";
-import { PctChip, ReviewStatusChip } from "./chips";
+import { LateChip, PctChip, ReviewStatusChip } from "./chips";
 
 const TYPE_LABEL: Record<string, () => string> = {
   MCQ: () => t("exams.multipleChoiceMcq"),
@@ -75,6 +75,7 @@ function AttemptList({ userId, selected, onSelect, onLoaded }: {
                   </span>
                   <span className="flex flex-wrap items-center gap-2">
                     <ReviewStatusChip status={a.review_status} />
+                    <LateChip late={a.submitted_late} />
                     <span className="text-xs text-ui-ink-muted">{formatDate(a.submitted_at)}</span>
                   </span>
                 </button>
@@ -221,6 +222,7 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
           <h2 dir="auto" className="m-0 font-ui-display text-lg font-bold text-ui-ink">{attempt.assessment_title}</h2>
           <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-ui-ink-muted">
             <ReviewStatusChip status={attempt.review_status} />
+            <LateChip late={attempt.submitted_late} />
             {attempt.course_title && <span dir="auto">{attempt.course_title}</span>}
             <span>{formatDate(attempt.submitted_at)}</span>
             <span className="inline-flex items-center gap-1"><Clock size={13} aria-hidden="true" /> {Math.round(attempt.duration_seconds / 60)} {t("examReview.minutes")}</span>

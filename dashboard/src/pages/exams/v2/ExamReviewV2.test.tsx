@@ -169,6 +169,15 @@ describe("grading screen (/exams/review/:userId)", () => {
     expect(screen.getAllByRole("spinbutton")[1]).toHaveAttribute("aria-invalid", "true");
   });
 
+  it.each(["v1", "v2"] as const)("%s marks a submission the server flagged late (list and grader), and only that one", (version) => {
+    h.attempts = [{ ...summary(71, "PENDING"), submitted_late: true }, { ...summary(70, "REVIEWED"), submitted_late: false }];
+    h.attempt = { ...ATTEMPT, submitted_late: true };
+    renderAt("/exams/review/51?attempt=71", version);
+    const late = screen.getAllByTitle("Submitted after the time limit");
+    expect(late).toHaveLength(2); // the late row + the grader header; the on-time row has none
+    for (const el of late) expect(el).toHaveTextContent("Late");
+  });
+
   it("read-only when the server says the role cannot grade", () => {
     h.attempt = { ...ATTEMPT, can_grade: false };
     renderAt("/exams/review/51?attempt=71");

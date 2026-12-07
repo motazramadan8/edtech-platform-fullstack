@@ -611,10 +611,10 @@ const attemptSummary = (id, title, status, pct, extra = {}) => ({
   id, user: 51, assessment: 9, assessment_title: title, assessment_type: 'EXAM', course: 3, course_title: 'Fixture Course A',
   score: 3, total_scoreable: 4, score_pct: 75, marks_awarded: '6', gradable_marks: '8', total_marks: '10', final_marks: null,
   final_pct: null, grade_pct: pct, review_status: status, pending_count: status === 'PENDING' ? 1 : 0, duration_seconds: 1520,
-  submitted_at: ago(40 + id), reviewed_at: null, reviewed_by_name: null, ...extra,
+  submitted_at: ago(40 + id), reviewed_at: null, reviewed_by_name: null, submitted_late: false, ...extra,
 })
 const attemptSummaries = [
-  attemptSummary(71, 'Fixture unit 1 exam', 'PENDING', 60),
+  attemptSummary(71, 'Fixture unit 1 exam', 'PENDING', 60, { submitted_late: true }),
   attemptSummary(70, 'Fixture Quiz 1', 'REVIEWED', 90, { reviewed_at: ago(600), reviewed_by_name: 'Fixture Teacher' }),
   attemptSummary(69, 'Fixture Quiz 2', 'AUTO', 45),
 ]
@@ -624,7 +624,7 @@ const reviewAnswer = (id, type, text, extra = {}) => ({
 })
 const fixtureChoices = (base) => [0, 1, 2, 3].map((i) => ({ id: base + i, text: `Fixture choice ${i + 1}` }))
 const attemptDetail = {
-  ...attemptSummary(71, 'Fixture unit 1 exam', 'PENDING', 60),
+  ...attemptSummary(71, 'Fixture unit 1 exam', 'PENDING', 60, { submitted_late: true }),
   student: { user_id: 51, name: 'Fixture Student 1', track: 'SCHOOL', phone: '01000000001' },
   teacher_feedback: '',
   summary: { marks_awarded: '6', total_marks: '10', pending_count: 1, pct: 60 },
