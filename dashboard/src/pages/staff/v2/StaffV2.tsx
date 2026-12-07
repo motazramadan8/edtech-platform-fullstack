@@ -141,7 +141,7 @@ function RolesPanel() {
   const { page, setPage, rolesPage, isLoading, roles, catalog, selectedId, setSelectedId, isSuper, selected } = useRolesList();
 
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(240px,300px)_1fr]">
+    <div className="grid items-start gap-4 xl:grid-cols-[minmax(240px,300px)_1fr]">
       <Card className="flex flex-col gap-3 p-4">
         <CardTitle actions={isSuper ? <Btn size="sm" tone="primary" onClick={() => setSelectedId("new")} data-action="new-role"><Plus size={14} aria-hidden="true" /> {t("staff.newRole")}</Btn> : undefined}>
           {t("staff.roles")}

@@ -79,7 +79,7 @@ export function PermissionGrid(props: PermissionMatrixProps) {
                       return (
                         <tr key={m.model} className="border-t border-ui-line">
                           <td className="px-3 py-2">
-                            <bdi>{m.label}</bdi><span dir="ltr" className="ms-1.5 text-xs text-ui-ink-muted">{m.label_en}</span>
+                            <bdi>{m.label}</bdi>{" "}<bdi dir="ltr" className="text-xs text-ui-ink-muted">{m.label_en}</bdi>
                           </td>
                           {ACTIONS.map((a) => <Fragment key={a}>{cell(by(a), m.label)}</Fragment>)}
                           <td className="px-3 py-2">
