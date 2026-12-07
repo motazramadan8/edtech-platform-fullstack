@@ -129,7 +129,7 @@ describe('home (/dashboard)', () => {
     const { container } = renderAt('/dashboard', <Dashboard />)
     expect(container.querySelector('[data-screen="home-v2"]')).not.toBeNull()
     expect(queries.courses).toHaveBeenCalled()
-    expect(queries.overview).toHaveBeenCalled()
+    expect(queries.overview).toHaveBeenCalledWith({ v: 2 })   // only the v2 home asks for the extra keys
     // continue: course 2 has the latest last_accessed
     expect(screen.getByRole('link', { name: i18n.t('home.continue') })).toHaveAttribute('href', '/courses/2')
     // the student's own courses, each card opening its course; "view all" and results keep their targets

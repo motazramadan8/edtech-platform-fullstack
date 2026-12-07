@@ -5,6 +5,7 @@ from courses.grading import apply_review, submit_attempt
 from students.models import ParentStudentLink, StudentNote
 
 R = '/api/students/me/results/'
+V2 = '/api/students/me/overview/?v=2'   # the redesigned home's call (only it gets the home extras)
 
 
 class FamilyViewTests(BaseAPITest):
@@ -110,7 +111,7 @@ class FamilyViewTests(BaseAPITest):
         BehaviorSession.objects.filter(pk=session.pk).update(started_at=start,
                                                              ended_at=start + timezone.timedelta(minutes=30))
 
-        data = self.auth(self.student).get('/api/students/me/overview/').data
+        data = self.auth(self.student).get(V2).data
         self.assertEqual(data['first_name'], 'Ali')
         self.assertEqual(data['continue_lecture'], {'course_id': course.pk, 'course_title': 'Fixture course',
                                                     'lecture_id': second.pk, 'title': 'Lesson two'})
@@ -126,8 +127,32 @@ class FamilyViewTests(BaseAPITest):
         Factory.place(lec, course=course)
         Factory.place(Factory.assessment([(self.mcq, 1)], title='Locked quiz'), course=course)
         LectureProgress.record_open(self.student, course.pk, lec.pk)  # opened, but no licence (any more)
-        data = self.auth(self.student).get('/api/students/me/overview/').data
+        data = self.auth(self.student).get(V2).data
         self.assertIsNone(data['continue_lecture'])
         self.assertEqual(data['todo'], [])
-        fresh = self.auth(self.other).get('/api/students/me/overview/').data
+        fresh = self.auth(self.other).get(V2).data
         self.assertEqual((fresh['avg_pct'], fresh['study_minutes_week'], fresh['todo']), (None, 0, []))
+
+    def test_a_v1_request_gets_no_home_extras_and_runs_no_extra_query(self):
+        """Supervisor 21:40: the v1 home must run zero extra queries. home_extras is never called for it (so it
+        runs exactly the queries it ran before #118); the v2 request is the only one that pays for them."""
+        from unittest import mock
+
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from payments.models import Enrollment
+        course = Factory.course()
+        lec = Factory.lecture()
+        Factory.place(lec, course=course)
+        Factory.place(Factory.assessment([(self.mcq, 1)], title='Fixture quiz'), course=course)
+        Enrollment.objects.create(user=self.student, course=course)
+        c = self.auth(self.student)
+        c.get(V2)   # warm per-process caches so both counts below measure the view alone
+        with mock.patch('students.family_views.home_extras', side_effect=AssertionError('v1 must not compute')), \
+                CaptureQueriesContext(connection) as v1:
+            data = c.get('/api/students/me/overview/').data
+        with CaptureQueriesContext(connection) as v2:
+            c.get(V2)
+        for key in ('first_name', 'continue_lecture', 'todo', 'avg_pct', 'study_minutes_week'):
+            self.assertNotIn(key, data)
+        self.assertGreater(len(v2.captured_queries), len(v1.captured_queries))

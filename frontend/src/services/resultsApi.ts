@@ -44,8 +44,9 @@ export const resultsApi = baseApi
         query: (id) => `/api/students/me/results/${id}/`,
         providesTags: ['MyResults'],
       }),
-      getMyOverview: build.query<StudentHomeOverview, void>({
-        query: () => '/api/students/me/overview/',
+      // `{ v: 2 }`: the redesigned home asks for its extra keys; the v1 call (no argument) is unchanged.
+      getMyOverview: build.query<StudentHomeOverview, { v: 2 } | void>({
+        query: (arg) => (arg && arg.v === 2 ? '/api/students/me/overview/?v=2' : '/api/students/me/overview/'),
         providesTags: ['MyResults'],
       }),
       getMyNotes: build.query<PaginatedResponse<FamilyNote>, { page: number }>({

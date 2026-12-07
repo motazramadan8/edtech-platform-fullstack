@@ -23,7 +23,7 @@ import { ReviewChip } from './shared'
 export function DashboardV2() {
   const { t } = useTranslation()
   const { data, isLoading, isError } = useGetCoursesQuery()
-  const { data: me } = useGetMyOverviewQuery()
+  const { data: me } = useGetMyOverviewQuery({ v: 2 })
 
   const courses = data?.results ?? []
   const progressById = new Map((me?.courses ?? []).map((p) => [p.course_id, p]))

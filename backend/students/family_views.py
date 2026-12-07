@@ -202,7 +202,8 @@ class MyOverviewView(APIView):
 
         latest = list(AssessmentAttempt.objects.filter(user=user).select_related('assessment', 'course', 'reviewed_by')
                       .prefetch_related('answer_reviews').order_by('-submitted_at')[:3])
-        home = home_extras(user, courses, monday)
+        # Only the redesigned home asks for these (?v=2): a v1 client runs exactly the queries it ran before.
+        home = home_extras(user, courses, monday) if request.query_params.get('v') == '2' else {}
         return Response({
             **home,
             'courses_current': len(courses),
