@@ -1,14 +1,13 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Search } from "lucide-react";
 import { EmptyChart } from "@/components/charts/charts";
 import { fmt } from "@/components/charts/chartTheme";
 import { Pager } from "@/components/lib/Pagination";
 import { ErrorBox } from "@/components/lib/ui";
-import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { formatDate, pctBadge } from "@/lib/academic";
-import { useGetAtRiskReportQuery, type RiskReason } from "@/services/analyticsApi";
+import type { RiskReason } from "@/services/analyticsApi";
+import { useAtRiskReport } from "./useReports";
 import { t } from "@/i18n";
 
 const REASONS: { key: RiskReason; cls: string }[] = [
@@ -20,13 +19,8 @@ const REASONS: { key: RiskReason; cls: string }[] = [
 const COLS = "minmax(180px, 1.6fr) minmax(170px, 1.4fr) 110px 90px 100px 80px";
 
 export function AtRiskTab({ course }: { course?: number }) {
-  const [reason, setReason] = useState<RiskReason | "">("");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = usePage(`${reason}|${search}|${course}`);
+  const { reason, setReason, search, setSearch, page, setPage, data, isLoading, isError, isFetching } = useAtRiskReport(course);
   const { canArea } = usePermissions();
-  const { data, isLoading, isError, isFetching } = useGetAtRiskReportQuery({
-    page, reason: reason || undefined, search: search.trim() || undefined, course,
-  });
   if (isError) return <ErrorBox message={t("analytics.loadError")} />;
   const th = data?.thresholds;
 

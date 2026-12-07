@@ -3,7 +3,7 @@ import { SERIES } from "@/components/charts/chartTheme";
 import { ErrorBox } from "@/components/lib/ui";
 import { useGetOverviewReportQuery, type KpiKey } from "@/services/analyticsApi";
 import { t } from "@/i18n";
-import type { Filters } from "./ReportsPage";
+import type { Filters } from "./useReports";
 
 const KPIS: { key: KpiKey; suffix?: string; invert?: boolean }[] = [
   { key: "active_students" }, { key: "new_students" }, { key: "lectures_started" }, { key: "watch_hours" },
