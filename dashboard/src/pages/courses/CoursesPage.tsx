@@ -22,6 +22,7 @@ import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { t } from "@/i18n";
+import { LegacySurface } from "@/components/LegacySurface";
 
 /** Explains why a course with enrolled students can't be deleted (server returns 409 with the count). */
 function blockedMessage(count: number) {
@@ -251,7 +252,12 @@ function CourseCard({ course }: { course: Course }) {
   );
 }
 
+/** Not redesigned yet: inside the v2 shell it keeps its dark page (LegacySurface); unchanged with staff_ui_v2 off. */
 export function CoursesPage() {
+  return <LegacySurface><CoursesPageBody /></LegacySurface>;
+}
+
+function CoursesPageBody() {
   const [showCreate, setShowCreate] = useState(false);
   const [search, setSearch] = useState("");
   const canAdd = usePermissions().can("courses.add_course");
