@@ -56,6 +56,7 @@ fi
 
 # The new file: every line but the token's, then the token line. printf is a builtin (no argv in ps).
 tmp=$(mktemp "$env_dir/.agent.env.XXXXXX") || out failed none 5
+trap 'rm -f "$tmp"' EXIT HUP INT TERM   # a dropped session never leaves a copy of the token behind
 {
   if [ -f "$ENV_FILE" ]; then grep -v -E '^EDTECH_REPORT_TOKEN=' "$ENV_FILE" || true; fi
   printf 'EDTECH_REPORT_TOKEN=%s\n' "$token"
