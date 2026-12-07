@@ -435,3 +435,24 @@ class LegacyDataMigrationTests(TestCase):
         self.assertEqual((q1.question_type, q2.question_type), ('MCQ', 'SHORT_ANSWER'))
         self.assertEqual(list(a.assessment_questions.values_list('marks', flat=True)), [Decimal('1'), Decimal('1')])
         self.assertEqual((lec.video_source, lec.video_provider), ('EXTERNAL', 'YOUTUBE'))
+
+
+class LegacyQuestionTypeNormalisationTests(TestCase):
+    """QUESTIONS §16: legacy type values are stored and shown as the canonical type."""
+
+    def test_save_stores_canonical_type(self):
+        from courses.models import Question
+        for legacy, canonical in (('MULTI_CHOICES', 'MULTI_SELECT'), ('CHOICES', 'MCQ'), ('REWRITE', 'SHORT_ANSWER')):
+            q = Question.objects.create(question_type=legacy, text=f'q {legacy}', max_selections=2)
+            q.refresh_from_db()
+            self.assertEqual(q.question_type, canonical)
+
+    def test_bank_output_shows_canonical_type_for_a_legacy_row(self):
+        from courses.models import Question
+        from dashboard_api.library_serializers import BankQuestionSerializer
+        q = Question.objects.create(question_type='MCQ', text='legacy row', max_selections=2)
+        Question.objects.filter(pk=q.pk).update(question_type='MULTI_CHOICES')  # a row seeded before the fix
+        q.refresh_from_db()
+        data = BankQuestionSerializer(q, context={}).data
+        self.assertEqual(data['question_type'], 'MULTI_SELECT')
+        self.assertEqual(data['max_selections'], 2)
