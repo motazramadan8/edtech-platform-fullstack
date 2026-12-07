@@ -1,6 +1,7 @@
 """Student-facing course API (URLs unchanged from the pre-library API, plus /tree/ and /question-types/)."""
 from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import NotFound, PermissionDenied
@@ -226,6 +227,8 @@ class StartAssessmentView(APIView):
             'started_at': start.started_at,
             'deadline': deadline(start, assessment),
             'time_limit': assessment.time_limit,
+            # SEC-3b: the server's clock, so the page counts down from the server's times, not the device's.
+            'server_now': timezone.now(),
         }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
