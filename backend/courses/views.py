@@ -13,6 +13,7 @@ from accounts.access import IsApprovedStudentOrStaff
 from core.permissions import is_content_staff
 from payments.access import HasCourseAccess, has_course_access
 from . import tree
+from . import progress
 from .grading import deadline, fmt, review_payload, start_attempt, submit_attempt
 from .models import (
     Assessment, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture, LectureProgress,
@@ -148,9 +149,12 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
         self.course()
         self.require_in_course('lecture', pk)
         lecture = get_object_or_404(Lecture, pk=pk)
+        data = LectureSerializer(lecture, context={'request': request, 'course_id': course_pk}).data
         if request.user.user_type == 'STUDENT' and not request.user.is_staff:
             LectureProgress.record_open(request.user, int(course_pk), lecture.pk)
-        return Response(LectureSerializer(lecture, context={'request': request, 'course_id': course_pk}).data)
+            row = LectureProgress.objects.filter(user=request.user, course_id=course_pk, lecture=lecture).first()
+            data['progress'] = progress.progress_payload(row, lecture)  # additive key (v2 lecture page)
+        return Response(data)
 
     def playback(self, request, course_pk=None, pk=None):
         """GET .../lectures/<pk>/playback/: fresh signed video URLs for a lecture that is already open.
@@ -165,6 +169,31 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
         response = Response({'video': video})
         response['Cache-Control'] = 'no-store, private'
         return response
+
+    def progress(self, request, course_pk=None, pk=None):
+        """POST .../lectures/<pk>/progress/ {"position": seconds}: the player's heartbeat (courses.progress)."""
+        lecture = self._student_lecture(course_pk, pk)
+        try:
+            position = float(request.data.get('position'))
+        except (TypeError, ValueError):
+            return Response({'position': 'رقم بالثواني مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)
+        if position != position or position < 0:  # NaN or negative
+            return Response({'position': 'رقم بالثواني مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)
+        row = progress.heartbeat(request.user, int(course_pk), lecture, position)
+        return Response(progress.progress_payload(row, lecture))
+
+    def complete(self, request, course_pk=None, pk=None):
+        """POST .../lectures/<pk>/complete/: the student marks the lesson done."""
+        lecture = self._student_lecture(course_pk, pk)
+        row = progress.mark_complete(request.user, int(course_pk), lecture.pk)
+        return Response(progress.progress_payload(row, lecture))
+
+    def _student_lecture(self, course_pk, pk):
+        self.course()
+        self.require_in_course('lecture', pk)
+        if self.request.user.user_type != 'STUDENT' or self.request.user.is_staff:
+            raise PermissionDenied('التقدم يُسجَّل للطلاب فقط.')
+        return get_object_or_404(Lecture, pk=pk)
 
     def get_throttles(self):
         return [PlaybackRenewThrottle()] if self.action == 'playback' else super().get_throttles()
