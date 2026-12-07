@@ -6,7 +6,8 @@
 #
 # The agent runs from the backend image as uid 1000 with no Docker socket, a read-only root filesystem, no Linux
 # capabilities and no privilege gain. What it can read:
-#   /proc, /sys        the host's, read-only (host metrics: CPU, memory, load, disk and network counters, uptime)
+#   /host/proc/...     seven single host files, read-only (CPU, load, memory, uptime, disk and network counters,
+#                      kernel release); /host/sys/block lists the whole disks. Never the whole /proc.
 #   /host/os-release   the host's OS name
 #   /checker           the root-run checker's directory, read-only (snapshot.json, A2; its state/ subdirectory is
 #                      root 0700 and stays unreadable). It lies on the host's root filesystem, so it also gives
@@ -52,8 +53,16 @@ services:
       EDTECH_AGENT_STATE: /var/lib/edtech-agent
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
-      - /proc:/host/proc:ro
-      - /sys:/host/sys:ro
+      # Only the host files the agent reads, never the whole /proc (which would show other processes'
+      # environment and command lines to uid 1000):
+      - /proc/stat:/host/proc/stat:ro
+      - /proc/loadavg:/host/proc/loadavg:ro
+      - /proc/meminfo:/host/proc/meminfo:ro
+      - /proc/uptime:/host/proc/uptime:ro
+      - /proc/diskstats:/host/proc/diskstats:ro
+      - /proc/sys/kernel/osrelease:/host/proc/sys/kernel/osrelease:ro
+      - /proc/1/net/dev:/host/proc/1/net/dev:ro
+      - /sys/block:/host/sys/block:ro
       - /etc/os-release:/host/os-release:ro
       - /var/lib/edtech/checker:/checker:ro
       - agent_state:/var/lib/edtech-agent
