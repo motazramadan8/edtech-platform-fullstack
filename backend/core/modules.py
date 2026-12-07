@@ -161,6 +161,10 @@ READS: dict[str, tuple[str, ...]] = {
     'dashboard-overview': ('exams', 'student_tracking'),
     'my-overview': ('exams',),
     'parent-dashboard': ('exams', 'student_notes', 'student_tracking'),
+    # The bell hides (and does not count) note notifications while student_notes is off (notifications/views.py).
+    'notification-list': ('student_notes',),
+    'notification-read': ('student_notes',),
+    'notification-read-all': ('student_notes',),
     'report-overview': ('exams', 'student_tracking'),
     'report-at-risk': ('exams', 'student_tracking'),
     'report-courses': ('exams', 'student_tracking'),

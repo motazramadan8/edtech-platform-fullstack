@@ -31,6 +31,12 @@ def exam_graded(attempt):
 
 
 def note_shared(note):
-    """A staff note became visible to the student (and family)."""
+    """A staff note became visible to the student. The note's text is never copied: the bell only says a note
+    exists, and withdraw_note() removes it again when the note is hidden or deleted."""
     notify(note.student_id, Notification.KIND_NOTE_SHARED, 'ملاحظة جديدة من المعلم',
-           body=(note.body or '')[:120], link='/account', source=f'note:{note.pk}')
+           link='/account', source=f'note:{note.pk}')
+
+
+def withdraw_note(note_id):
+    """The note was hidden from the family or deleted: its notification goes too."""
+    Notification.objects.filter(kind=Notification.KIND_NOTE_SHARED, source=f'note:{note_id}').delete()

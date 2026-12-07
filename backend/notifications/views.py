@@ -9,7 +9,19 @@ from rest_framework.views import APIView
 
 from project.pagination import OptionalPagination
 
+from core.feature_entitlements import enabled_features
+
 from .models import Notification
+
+# A kind whose producer module is switched off is not shown (and not counted) while it is off.
+KIND_MODULE = {Notification.KIND_NOTE_SHARED: 'student_notes'}
+
+
+def visible(user):
+    qs = Notification.objects.filter(user=user)
+    on = enabled_features()
+    off = [kind for kind, module in KIND_MODULE.items() if module not in on]
+    return qs.exclude(kind__in=off) if off else qs
 
 
 def payload(n):
@@ -21,10 +33,10 @@ class NotificationListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        qs = Notification.objects.filter(user=request.user)
+        qs = visible(request.user)
+        unread = qs.filter(read_at__isnull=True).count()
         if request.query_params.get('unread') == '1':
             qs = qs.filter(read_at__isnull=True)
-        unread = Notification.objects.filter(user=request.user, read_at__isnull=True).count()
         paginator = OptionalPagination()
         page = paginator.paginate_queryset(qs, request, view=self)
         if page is None:
@@ -38,7 +50,7 @@ class NotificationReadView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        n = get_object_or_404(Notification, pk=pk, user=request.user)  # another user's id: 404
+        n = get_object_or_404(visible(request.user), pk=pk)  # another user's id: 404
         if n.read_at is None:
             n.read_at = timezone.now()
             n.save(update_fields=['read_at'])
@@ -49,5 +61,5 @@ class NotificationReadAllView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        marked = Notification.objects.filter(user=request.user, read_at__isnull=True).update(read_at=timezone.now())
+        marked = visible(request.user).filter(read_at__isnull=True).update(read_at=timezone.now())
         return Response({'marked': marked, 'unread_count': 0})

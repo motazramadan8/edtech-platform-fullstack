@@ -15,7 +15,7 @@ class NotificationApiTests(BaseAPITest):
     def make(self, user, n=1, source=''):
         with self.captureOnCommitCallbacks(execute=True):
             for i in range(n):
-                notify(user.pk, Notification.KIND_NOTE_SHARED, f't{i}', source=source and f'{source}{i}')
+                notify(user.pk, Notification.KIND_EXAM_GRADED, f't{i}', source=source and f'{source}{i}')
 
     def test_list_unread_and_read(self):
         self.make(self.student, 3)
@@ -66,6 +66,42 @@ class ProducerTests(BaseAPITest):
                                             'finalize': True})  # re-grade: no second notification
         n = Notification.objects.get()
         self.assertEqual((n.user_id, n.kind, n.link), (student.pk, 'exam_graded', f'/results/{attempt.pk}'))
+
+    def test_note_text_is_never_copied_and_hiding_or_deleting_withdraws_it(self):
+        from students.models import StudentNote
+        student = Factory.school_student()
+        teacher = Factory.staff(superuser=True)
+        api = self.auth(teacher)
+        with self.captureOnCommitCallbacks(execute=True):
+            r = api.post('/api/dashboard/student-notes/', {'student': student.pk, 'body': 'سري جدا: مشكلة عائلية',
+                                                           'visible_to_family': True}, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        n = Notification.objects.get(user=student)
+        self.assertNotIn('سري', n.title + n.body)
+        note_id = r.data['id']
+        with self.captureOnCommitCallbacks(execute=True):
+            api.patch(f'/api/dashboard/student-notes/{note_id}/', {'visible_to_family': False}, format='json')
+        self.assertFalse(Notification.objects.filter(user=student).exists())
+        with self.captureOnCommitCallbacks(execute=True):
+            api.patch(f'/api/dashboard/student-notes/{note_id}/', {'visible_to_family': True}, format='json')
+        self.assertEqual(Notification.objects.filter(user=student).count(), 1)
+        with self.captureOnCommitCallbacks(execute=True):
+            api.delete(f'/api/dashboard/student-notes/{note_id}/')
+        self.assertFalse(Notification.objects.filter(user=student).exists())
+        self.assertFalse(StudentNote.objects.filter(pk=note_id).exists())
+
+    def test_note_kind_hidden_while_the_module_is_off(self):
+        from unittest import mock
+        student = Factory.school_student()
+        with self.captureOnCommitCallbacks(execute=True):
+            notify(student.pk, Notification.KIND_NOTE_SHARED, 'n', source='note:1')
+            notify(student.pk, Notification.KIND_EXAM_GRADED, 'e', source='attempt:1')
+        api = self.auth(student)
+        with mock.patch('notifications.views.enabled_features', return_value=frozenset()):
+            r = api.get('/api/notifications/')
+            self.assertEqual(([x['kind'] for x in r.data['results']], r.data['unread_count']), (['exam_graded'], 1))
+            nid = Notification.objects.get(kind='note_shared').pk
+            self.assertEqual(api.post(f'/api/notifications/{nid}/read/').status_code, 404)
 
     def test_a_failing_notification_never_breaks_the_producer(self):
         from unittest import mock

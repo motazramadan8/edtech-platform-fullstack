@@ -621,10 +621,15 @@ class StudentNoteViewSet(ModelViewSet):
         self._check_owner(serializer.instance)
         was_shared = serializer.instance.visible_to_family
         note = serializer.save()
+        from notifications.services import note_shared, withdraw_note
         if note.visible_to_family and not was_shared:
-            from notifications.services import note_shared
-            note_shared(note)  # once per note (source key), even if shared, hidden and shared again
+            note_shared(note)
+        elif was_shared and not note.visible_to_family:
+            withdraw_note(note.pk)  # hidden again: the student's bell no longer shows it
 
     def perform_destroy(self, instance):
         self._check_owner(instance)
+        from notifications.services import withdraw_note
+        note_id = instance.pk
         instance.delete()
+        withdraw_note(note_id)
