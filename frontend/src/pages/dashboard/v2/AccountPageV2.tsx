@@ -6,7 +6,7 @@ import { Button, Card, Chip, EmptyState, IconBox, PageHeader, Skeleton } from '@
 import { useChangePasswordForm, type PwErrors } from '@/hooks/useChangePasswordForm'
 import { uiLocale } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useProfileQuery } from '@/services/authApi'
+import { useMeQuery, useProfileQuery } from '@/services/authApi'
 
 /**
  * /account in the redesign (ui_v2). The same call as the current AccountPage (the profile query), the same
@@ -16,6 +16,9 @@ import { useProfileQuery } from '@/services/authApi'
 export function AccountPageV2() {
   const { t } = useTranslation()
   const { data: profile, isLoading, isError, refetch } = useProfileQuery()
+  const { data: me } = useMeQuery()
+  // the profile's name, else the account's own name (a parent, or a profile with no names), else the phone
+  const name = (profile?.full_name || me?.display_name || '').trim()
   const isParent = profile?.user_type === 'PARENT'
 
   return (
@@ -41,12 +44,12 @@ export function AccountPageV2() {
             <Section className="h-full" icon={<UserRound className="h-5 w-5" />} title={t('register.sections.personal')}>
               <div className="mb-4 flex items-center gap-3">
                 <span aria-hidden="true" className="flex h-14 w-14 flex-none items-center justify-center rounded-2xl bg-ui-tint-accent font-ui-display text-xl font-bold text-ui-ink">
-                  {(profile.full_name || profile.phone_number).trim().charAt(0)}
+                  {(name || profile.phone_number).trim().charAt(0)}
                 </span>
                 <div className="flex min-w-0 flex-col gap-1">
                   {/* no name anywhere: the phone (the account's username), never the role word (audit #6) */}
-                  {profile.full_name
-                    ? <p data-account-name className="m-0 truncate text-[17px] font-bold text-ui-ink">{profile.full_name}</p>
+                  {name
+                    ? <p data-account-name className="m-0 truncate text-[17px] font-bold text-ui-ink">{name}</p>
                     : <p data-account-name className="m-0 truncate text-[17px] font-bold text-ui-ink tabular-nums" dir="ltr">{profile.phone_number}</p>}
                   {profile.is_approved !== null && (
                     profile.is_approved

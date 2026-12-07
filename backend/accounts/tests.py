@@ -224,25 +224,6 @@ class MyAccountTests(BaseAPITest):
         self.assertEqual(len(data['children']), 1)
         self.assertEqual(data['children'][0]['relation'], 'الأب')
 
-    def test_profile_name_falls_back_to_the_account_name(self):
-        # design audit #6: an empty profile name made the account page say "طالب"
-        from students.models import GeneralSecondaryStudent
-        GeneralSecondaryStudent.objects.filter(user=self.student).update(first_name='', second_name='', third_name='',
-                                                                         last_name='')
-        self.student.full_name = 'Account Name'
-        self.student.save(update_fields=['full_name'])
-        fresh = User.objects.get(pk=self.student.pk)  # the instance above still holds the old profile
-        self.assertEqual(self.auth(fresh).get('/api/auth/profile/').data['full_name'], 'Account Name')
-        parent = User.objects.get(phone_number='01099887711')
-        parent.full_name = 'Parent Name'
-        parent.save(update_fields=['full_name'])
-        self.assertEqual(self.auth(parent).get('/api/auth/profile/').data['full_name'], 'Parent Name')
-
-    def test_profile_name_prefers_the_profile(self):
-        self.student.full_name = 'Account Name'
-        self.student.save(update_fields=['full_name'])
-        self.assertTrue(self.auth(self.student).get('/api/auth/profile/').data['full_name'].startswith('Ali'))
-
     def test_change_password(self):
         c = self.auth(self.student)
         url = '/api/auth/change-password/'

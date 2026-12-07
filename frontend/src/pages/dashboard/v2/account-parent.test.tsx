@@ -10,6 +10,7 @@ import type { AccountProfile, ParentAssessmentScore, StudentAnalytics } from '@/
 const state = vi.hoisted(() => ({
   version: 'v2' as 'loading' | 'v1' | 'v2',
   profile: undefined as unknown,
+  me: undefined as unknown,
   parent: undefined as unknown,
 }))
 const pw = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ vi.mock('@/components/dashboard/DashboardLayout', () => ({
   DashboardLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }))
 vi.mock('@/services/authApi', () => ({
+  useMeQuery: () => ({ data: state.me }),
   useProfileQuery: (...a: unknown[]) => { queries.profile(...a); return { data: state.profile, isLoading: false, isError: false, refetch: vi.fn() } },
 }))
 vi.mock('@/services/parentApi', () => ({
@@ -117,6 +119,11 @@ describe('account (v2)', () => {
     expect(name).toHaveTextContent('01000000001')
     expect(name).toHaveAttribute('dir', 'ltr')
     expect(screen.queryByText(i18n.t('auth.student'))).toBeNull()
+    cleanup()
+    state.me = { display_name: 'Account Name' }   // the account's own name (e.g. a parent) comes from /me
+    at(<AccountPage />)
+    expect(document.querySelector('[data-account-name]')).toHaveTextContent('Account Name')
+    state.me = undefined
   })
 
   it('the two cards stretch to the same height on wide screens', () => {
