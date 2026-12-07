@@ -3,10 +3,12 @@
 All environment-specific values come from environment variables (python-decouple).
 Production safety rules:
   * DEBUG defaults to False.
-  * SECRET_KEY is mandatory when DEBUG is False (no insecure fallback in production).
+  * SECRET_KEY is mandatory when DEBUG is False (no insecure fallback in production) and must
+    pass Django's W009 strength criteria (project/secret_key.py).
   * CORS / CSRF origins are explicit lists in production.
 See docs/TESTING_AND_DEPLOYMENT_GUIDE.md for the full variable reference.
 """
+import re
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -17,6 +19,7 @@ from django.core.exceptions import ImproperlyConfigured
 from core.error_tracking import init_error_tracking, parse_rate
 
 from project.release import read_release_version
+from project.secret_key import insecure_secret_key_reason
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
@@ -30,6 +33,13 @@ if not SECRET_KEY:
         SECRET_KEY = _DEV_SECRET
     else:
         raise ImproperlyConfigured('SECRET_KEY must be set when DEBUG=False.')
+elif not DEBUG and not TESTING:
+    # SEC-1: Django's W009 criteria, refused instead of only warned. The message never contains the key.
+    _secret_key_problem = insecure_secret_key_reason(SECRET_KEY)
+    if _secret_key_problem:
+        raise ImproperlyConfigured(
+            _secret_key_problem + ' Generate one with: python -c "from django.core.management.utils '
+            'import get_random_secret_key; print(get_random_secret_key())"')
 
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='localhost,127.0.0.1', cast=Csv())
 
@@ -56,6 +66,7 @@ INSTALLED_APPS = [
     'payments',
     'tracking',
     'dashboard_api',
+    'notifications',
     # No models: never last here (accounts/apps.py applies roles on the LAST app's post_migrate, which an app
     # without models never sends).
     'observability',
@@ -206,6 +217,17 @@ if HEALTH_TOKEN and len(HEALTH_TOKEN) < 32:
 INTERNAL_STATS_SECRET = config('INTERNAL_STATS_SECRET', default='')
 if INTERNAL_STATS_SECRET and len(INTERNAL_STATS_SECRET) < 32:
     raise ImproperlyConfigured('INTERNAL_STATS_SECRET must be at least 32 characters (or empty to disable).')
+
+# Backup sessions are not load (control-plane PHASES.md O2b, owner's decision 2026-12-07): sessions of this
+# DEDICATED database role (the nightly pg_dump) are left out of idle_in_tx, long_queries and oldest_tx_s, but only
+# while younger than BACKUP_EXCLUSION_MAX_S, so a hung dump becomes visible again. Empty, or the same role as the
+# app's own database user = no exclusion at all (it would hide every app session); the stats then say so.
+BACKUP_DB_ROLE = config('BACKUP_DB_ROLE', default='')
+if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,62}|', BACKUP_DB_ROLE):
+    raise ImproperlyConfigured('BACKUP_DB_ROLE must be a plain PostgreSQL role name (or empty).')
+BACKUP_EXCLUSION_MAX_S = config('BACKUP_EXCLUSION_MAX_S', default=6 * 3600, cast=int)
+if not 600 <= BACKUP_EXCLUSION_MAX_S <= 24 * 3600:
+    raise ImproperlyConfigured('BACKUP_EXCLUSION_MAX_S must be between 600 and 86400 seconds.')
 
 # ── CORS / CSRF ─────────────────────────────────────────────────────────────
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='', cast=Csv())

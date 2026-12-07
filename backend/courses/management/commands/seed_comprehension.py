@@ -196,7 +196,7 @@ def q(text, qtype, choices=None, max_sel=None, img_bytes=None, img_name=None):
 def mc(text, options, correct_idx):
     """Single-correct multiple choice helper."""
     choices = [(opt, i == correct_idx) for i, opt in enumerate(options)]
-    return q(text, 'CHOICES', choices)
+    return q(text, 'MCQ', choices)
 
 
 def tf(text, is_true: bool):
@@ -204,12 +204,12 @@ def tf(text, is_true: bool):
 
 
 def rw(text):
-    return q(text, 'REWRITE')
+    return q(text, 'SHORT_ANSWER')
 
 
 def multi(text, options, correct_indices, max_sel=None):
     choices = [(opt, i in correct_indices) for i, opt in enumerate(options)]
-    return q(text, 'MULTI_CHOICES', choices, max_sel=max_sel or len(correct_indices))
+    return q(text, 'MULTI_SELECT', choices, max_sel=max_sel or len(correct_indices))
 
 
 # ── Questions for Technology passage ─────────────────────────────────────────
@@ -217,7 +217,7 @@ def multi(text, options, correct_indices, max_sel=None):
 def tech_questions(img_bytes, img_name):
     return [
         q('Read the passage above carefully, then answer the questions below.',
-          'CHOICES',
+          'MCQ',
           [('I will read it', True), ('Skip', False)],
           img_bytes=img_bytes, img_name=img_name),
 
@@ -300,7 +300,7 @@ def tech_questions(img_bytes, img_name):
 def env_questions(img_bytes, img_name):
     return [
         q('Read the passage about climate change carefully.',
-          'CHOICES',
+          'MCQ',
           [('Ready to answer', True), ('Not ready', False)],
           img_bytes=img_bytes, img_name=img_name),
 
@@ -381,7 +381,7 @@ def env_questions(img_bytes, img_name):
 def health_questions(img_bytes, img_name):
     return [
         q('Study the passage about sleep and academic performance.',
-          'CHOICES',
+          'MCQ',
           [('I have read it', True), ('I need more time', False)],
           img_bytes=img_bytes, img_name=img_name),
 
