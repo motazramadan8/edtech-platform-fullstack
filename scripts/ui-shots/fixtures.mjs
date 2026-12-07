@@ -117,6 +117,11 @@ function silenceWav(seconds = 1080, rate = 8000) {
 /** Non-API files the fixture server answers (path → [content type, () => Buffer]). */
 export const MEDIA = {
   '/fixture-media/silence.wav': ['audio/wav', silenceWav],
+  // a stand-in scan for the staff Students screens' document thumbnails (no real document)
+  '/fixture-media/document.svg': ['image/svg+xml', () => Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#e9edf2"/>' +
+    '<rect x="24" y="28" width="150" height="14" rx="4" fill="#b8c2cf"/><rect x="24" y="56" width="272" height="10" rx="4" fill="#cdd5df"/>' +
+    '<rect x="24" y="76" width="240" height="10" rx="4" fill="#cdd5df"/><rect x="24" y="96" width="256" height="10" rx="4" fill="#cdd5df"/></svg>')],
 }
 
 /** Account page profile (made up). */
@@ -358,6 +363,89 @@ const staffOverview = {
 // An owner account for the staff home (every area); the default staff fixture is a teacher.
 const staffOwner = { ...staffMe, id: 3, full_name: 'Fixture Owner', is_superuser: true, can_manage_staff: true, roles: ['Owner'] }
 
+// Staff Students screens (wave 4 G1): a list in every status, the IG / adult queue, one student's profile.
+const fixtureStudent = (id, status, over = {}) => ({
+  id, user: 50 + id, full_name: `Fixture Student ${id}`, first_name: 'Fixture', second_name: 'Second', third_name: 'Third', last_name: `Student ${id}`,
+  age: 16, gender: id % 2 ? 'M' : 'F', phone_number: `010000000${String(id).padStart(2, '0')}`, personal_phone: `010000000${String(id).padStart(2, '0')}`,
+  father_phone: '01000000091', mother_phone: '01000000092', email: null, guardian_occupation: 'Fixture occupation', academic_grade: String((id % 3) + 1),
+  school_name: 'Fixture School', education_system: 1, education_system_name: 'Fixture system', nationality: 1, nationality_name: 'Fixture nationality',
+  governorate: 1, governorate_name: 'Fixture governorate', preferred_contact_day: 'sun', preferred_contact_time: 1, contact_time_label: 'Fixture evening',
+  birth_certificate: '/fixture-media/document.svg', national_id_card: '/fixture-media/document.svg', residence_permit: null, original_nationality_doc: null,
+  passport_copy: null, is_approved: status === 'approved', approved_at: status === 'approved' ? ago(9000) : null, created_at: ago(1440 * id),
+  is_active: true, is_suspended: status === 'suspended', suspended_at: status === 'suspended' ? ago(2000) : null,
+  suspension_reason: status === 'suspended' ? 'Fixture reason' : '', status, ...over,
+})
+const fixtureStudents = [
+  fixtureStudent(1, 'pending'), fixtureStudent(2, 'pending'), fixtureStudent(3, 'approved'), fixtureStudent(4, 'approved'),
+  fixtureStudent(5, 'approved', { full_name: 'Fixture Student 5 with a much longer name than the others' }), fixtureStudent(6, 'suspended'),
+  fixtureStudent(7, 'approved'), fixtureStudent(8, 'pending'),
+]
+// the list answers the status filter it is asked for, like the server
+const staffStudentsList = (_m, url) => {
+  const status = url.searchParams.get('status')
+  const results = fixtureStudents.filter((s) => !status || s.status === status)
+  return { count: results.length, next: null, previous: null, page: 1, results }
+}
+const staffPendingTracks = { count: 2, next: null, previous: null, page: 1, results: [
+  { track: 'IG', id: 31, name: 'Fixture IG Applicant', phone: '01000000031', created_at: ago(600) },
+  { track: 'ADULT', id: 32, name: 'Fixture Adult Applicant', phone: '01000000032', created_at: ago(1600) },
+] }
+const fixtureProfile = {
+  user_id: 53, status: 'approved', suspension_reason: '', profile_id: 3, track: 'SCHOOL', name: 'Fixture Student 3',
+  actions: { approve: false, reject: false, suspend: true, unsuspend: false, reset_password: true, logout_all: true, grant_course: true, revoke_course: true },
+  grantable_courses: [{ id: 4, title: 'Fixture Course B', price: '200.00' }],
+  account: { phone_number: '01000000003', is_active: true, is_suspended: false, date_joined: ago(1440 * 90), last_login: ago(180) },
+  personal: { full_name: 'Fixture Student 3', age: 16, gender: 'Male', nationality: 'Fixture nationality', governorate: 'Fixture governorate',
+    academic_grade: '2nd secondary', school_name: 'Fixture School', education_system: 'Fixture system', is_approved: true,
+    approved_at: ago(1440 * 88), registered_at: ago(1440 * 90) },
+  contact: { personal_phone: '01000000003', father_phone: '01000000091', mother_phone: '01000000092', email: 'fixture@example.test',
+    guardian_occupation: 'Fixture occupation', preferred_contact_day: 'Sunday', preferred_contact_time: 'Fixture evening' },
+  parents: [{ relation: 'Father', phone: '01000000091', last_login: ago(4000) }],
+  enrollments: [{ course_id: 3, title: 'Fixture Course A', source: 'PURCHASE', since: ago(1440 * 60) }],
+  permissions: { contact: true, exams: true, activity: true, notes: true, add_note: true, grade: true, manage_all_notes: true },
+  progress: { courses: [{ course_id: 3, title: 'Fixture Course A', lectures_watched: 14, total_lectures: 22, completion_pct: 64 }],
+    lectures_watched: 14, lectures_total: 22, total_watch_time_minutes: 412 },
+  activity: {
+    last_login: ago(180), total_sessions: 46, avg_session_duration_minutes: 27,
+    weekly_activity: [6, 5, 4, 3, 2, 1, 0].map((back, i) => ({ date: day(back), sessions: [2, 0, 3, 1, 4, 2, 1][i], page_views: [14, 0, 21, 6, 30, 12, 8][i] })),
+    activity_by_hour: [], most_active_hour: 19, active_days_30: 18,
+    recent_sessions: [
+      { started_at: ago(180), ended_at: ago(140), page_views: 12, total_idle_seconds: 240, duration_minutes: 40 },
+      { started_at: ago(1600), ended_at: ago(1580), page_views: 6, total_idle_seconds: 60, duration_minutes: 20 },
+    ],
+  },
+  exams: {
+    history: [
+      { id: 81, assessment_title: 'Fixture Quiz 1', submitted_at: ago(1440 * 20), score: 7, total_scoreable: 10, total_marks: null, marks_awarded: null, final_marks: null, grade_pct: 70, review_status: 'AUTO' },
+      { id: 82, assessment_title: 'Fixture unit 1 exam', submitted_at: ago(1440 * 9), score: 0, total_scoreable: 0, total_marks: '20.00', marks_awarded: '17.00', final_marks: '17.00', grade_pct: 85, review_status: 'REVIEWED' },
+      { id: 83, assessment_title: 'Fixture unit 2 exam', submitted_at: ago(1440 * 2), score: 0, total_scoreable: 0, total_marks: '20.00', marks_awarded: '9.00', final_marks: null, grade_pct: 45, review_status: 'PENDING' },
+    ],
+    total_attempts: 3, pending_reviews: 1, avg_pct: 66.7, best_pct: 85, worst_pct: 45,
+    trend: [[81, 'Fixture Quiz 1', 20, 70], [82, 'Fixture unit 1 exam', 9, 85], [83, 'Fixture unit 2 exam', 2, 45]]
+      .map(([attempt_id, title, back, pct]) => ({ attempt_id, title, submitted_at: ago(1440 * back), pct })),
+    by_topic: [{ topic: 'Fixture grammar', pct: 82, questions: 11 }, { topic: 'Fixture vocabulary', pct: 48, questions: 9 }],
+    by_question_type: [{ type: 'MCQ', pct: 76, questions: 16 }, { type: 'SHORT_ANSWER', pct: 40, questions: 4 }],
+    by_assessment_type: [],
+    weaknesses: [{ topic: 'Fixture vocabulary', pct: 48, questions: 9 }],
+    strengths: [{ topic: 'Fixture grammar', pct: 82, questions: 11 }],
+    mistakes: [{ attempt_id: 83, assessment_title: 'Fixture unit 2 exam', submitted_at: ago(1440 * 2), question_id: 5, question: 'Fixture question: choose the right form.',
+      type: 'MCQ', topic: 'Fixture vocabulary', student_answer: 'Fixture answer B', correct_answer: 'Fixture answer A', marks: '2', marks_awarded: '0', outcome: 'wrong', feedback: 'Fixture teacher comment.' }],
+  },
+  notes_count: 2,
+  note_categories: [{ id: 1, name_ar: 'عام', name_en: 'General' }, { id: 2, name_ar: 'سلوك', name_en: 'Behaviour' }],
+  overview: { courses: 1, completion_pct: 64, avg_exam_pct: 66.7, exams_taken: 3, pending_reviews: 1, active_days_30: 18, last_login: ago(180) },
+}
+const studentFixtures = [
+  ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+  ['GET', /^\/api\/dashboard\/students\/$/, staffStudentsList],
+  ['GET', /^\/api\/dashboard\/pending-students\/$/, staffPendingTracks],
+  ['GET', /^\/api\/dashboard\/student-profiles\/\d+\/$/, fixtureProfile],
+  ['GET', /^\/api\/dashboard\/student-notes\/$/, { count: 2, next: null, previous: null, page: 1, results: [
+    { id: 1, student: 53, category: 1, category_name_ar: 'عام', category_name_en: 'General', body: 'Fixture note: doing well, keep the pace.', visible_to_family: true, author: 3, author_name: 'Fixture Owner', created_at: ago(3000), updated_at: ago(3000), can_edit: true },
+    { id: 2, student: 53, category: 2, category_name_ar: 'سلوك', category_name_en: 'Behaviour', body: 'Fixture note for staff only.', visible_to_family: false, author: 2, author_name: 'Fixture Teacher', created_at: ago(9000), updated_at: ago(8000), can_edit: false },
+  ] }],
+]
+
 /** Staff orders (made up): a review queue, paid and cancelled orders, and the summary. */
 const PROOF_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="420"><rect width="300" height="420" fill="#eeeeee"/>'
@@ -447,6 +535,135 @@ const behaviorEvents = [
   behaviorEvent(7, 43, null, 'devtools_open', '/courses/4/lectures/7', { lecture_id: 7 }),
 ]
 
+/** Staff reports (made up): every report tab, with values that show each chart and table. */
+const reportDays = Array.from({ length: 30 }, (_, i) => {
+  const d = new Date(Date.UTC(2026, 0, 15 - 29 + i)).toISOString().slice(0, 10)
+  const wave = Math.round(6 * Math.sin(i / 3))
+  return { date: d, active_students: 30 + wave + (i % 5), lectures_started: 18 + wave + (i % 4), watch_minutes: 420 + wave * 20 + i * 3, exam_submissions: 4 + (i % 6) }
+})
+const reportKpi = (value, previous) => ({ value, previous, change_pct: previous ? Math.round(((value - previous) / previous) * 1000) / 10 : null })
+const reportOverview = {
+  days: 30, course: null, series: reportDays,
+  kpis: {
+    active_students: reportKpi(41, 35), new_students: reportKpi(9, 12), lectures_started: reportKpi(612, 540), watch_hours: reportKpi(233.5, 210),
+    exam_submissions: reportKpi(148, 150), avg_grade: reportKpi(71.4, 68.9), pending_grading: reportKpi(6, 4), violations: reportKpi(12, 18),
+  },
+  heatmap: [1, 2, 3, 4, 5, 6, 7].flatMap((weekday) => Array.from({ length: 24 }, (_, hour) => ({
+    weekday, hour, count: hour < 8 ? 0 : Math.max(0, Math.round(10 * Math.sin(((hour - 8) / 15) * Math.PI)) + (weekday % 3)),
+  }))),
+}
+const reportAtRisk = {
+  count: 4, next: null, previous: null, page: 1,
+  summary: { inactive: 3, low_grade: 2, low_completion: 2, violations: 1 },
+  thresholds: { inactive_days: 7, low_grade: 50, low_completion: 30, completion_grace_days: 14, violations: 3 },
+  results: [
+    { user_id: 31, name: 'Fixture Student One', phone: '01000000031', reasons: ['inactive', 'low_completion'], last_active: NOW, days_inactive: 12, avg_grade: 58, exams: 3, completion_pct: 18.5, courses: 1, violations: 0, download_attempts: 0 },
+    { user_id: 32, name: 'Fixture Student Two', phone: '01000000032', reasons: ['low_grade'], last_active: NOW, days_inactive: 0, avg_grade: 41, exams: 5, completion_pct: 64, courses: 2, violations: 0, download_attempts: 0 },
+    { user_id: 33, name: 'طالب تجريبي', phone: '01000000033', reasons: ['inactive', 'low_grade', 'violations'], last_active: null, days_inactive: null, avg_grade: 35, exams: 1, completion_pct: null, courses: 1, violations: 4, download_attempts: 2 },
+    { user_id: 34, name: 'Fixture Student Four', phone: null, reasons: ['inactive', 'low_completion'], last_active: NOW, days_inactive: 9, avg_grade: null, exams: 0, completion_pct: 5, courses: 1, violations: 0, download_attempts: 0 },
+  ],
+}
+const reportCourses = { days: 30, results: [
+  { course_id: 3, title: 'Fixture course: grammar', is_active: true, lectures: 12, enrolled: 48, active_learners: 31, avg_completion: 57.3, finished: 9, lectures_started: 402, watch_hours: 151.2, exam_submissions: 96, avg_grade: 72.1 },
+  { course_id: 4, title: 'Fixture course: vocabulary', is_active: true, lectures: 8, enrolled: 22, active_learners: 12, avg_completion: 38.9, finished: 2, lectures_started: 150, watch_hours: 61.4, exam_submissions: 40, avg_grade: 64.5 },
+  { course_id: 5, title: 'Fixture course: archived', is_active: false, lectures: 4, enrolled: 5, active_learners: 0, avg_completion: null, finished: 0, lectures_started: 0, watch_hours: 0, exam_submissions: 0, avg_grade: null },
+] }
+const reportLectures = (id) => ({
+  course_id: id, title: reportCourses.results.find((c) => c.course_id === id)?.title ?? 'Fixture course', enrolled: 48,
+  results: [46, 41, 38, 30, 29, 27, 19, 17, 15, 14, 12, 10].map((students, i) => ({
+    position: i + 1, lecture_id: 100 + i, title: `Fixture lesson ${i + 1}`, module: i < 6 ? 'Fixture unit 1' : 'Fixture unit 2', students,
+    reach_pct: Math.round((students / 48) * 1000) / 10, opens: students + 5, opened_in_period: students - 2, completed_video: Math.max(0, students - 6),
+    avg_watch_minutes: 12 + (i % 4),
+  })),
+})
+const reportExams = {
+  days: 30, assessment: null, pass_mark: 50, totals: { attempts: 148, students: 39, avg_grade: 71.4, pending: 6 },
+  results: [
+    { assessment_id: 9, title: 'Fixture unit 1 exam', type: 'EXAM', attempts: 61, students: 35, avg_grade: 68.2, pass_rate: 82.0, avg_minutes: 24.5, pending: 4 },
+    { assessment_id: 10, title: 'Fixture Quiz 1', type: 'QUIZ', attempts: 87, students: 39, avg_grade: 76.9, pass_rate: 91.5, avg_minutes: 8.2, pending: 0 },
+  ],
+  distribution: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90].map((from, i) => ({ range: `${from}–${from + 9}`, from, count: [1, 2, 3, 6, 9, 17, 26, 34, 29, 21][i] })),
+  hardest_questions: [
+    { question_id: 1, text: 'Fixture question: choose the correct form of the verb.', type: 'MCQ', topic: 'Fixture topic 1', answered: 61, correct_pct: 34, score_pct: 34 },
+    { question_id: 2, text: 'Fixture question: select every sentence in the past tense.', type: 'MULTI_SELECT', topic: null, answered: 58, correct_pct: 41, score_pct: 47.5 },
+    { question_id: 4, text: 'Fixture question: write two sentences about your weekend.', type: 'SHORT_ANSWER', topic: 'Fixture topic 2', answered: 40, correct_pct: 50, score_pct: 55 },
+  ],
+}
+const reportTypes = ['copy_text', 'right_click', 'devtools_open', 'download_tool_detected', 'screenshot_attempt', 'adblock_detected']
+const reportIntegrity = {
+  count: 3, next: null, previous: null, page: 1, days: 30, types: reportTypes,
+  by_type: { copy_text: 14, right_click: 9, devtools_open: 3, download_tool_detected: 2, screenshot_attempt: 4, adblock_detected: 1 },
+  daily: reportDays.map((d, i) => ({ date: d.date, ...Object.fromEntries(reportTypes.map((k, j) => [k, (i + j) % 7 === 0 ? 2 : (i * (j + 1)) % 9 === 0 ? 1 : 0])) })),
+  results: [
+    { user_id: 33, name: 'طالب تجريبي', phone: '01000000033', total: 11, by_type: { copy_text: 6, right_click: 3, download_tool_detected: 2 }, last_at: NOW },
+    { user_id: 35, name: 'Fixture Student Five', phone: '01000000035', total: 6, by_type: { screenshot_attempt: 4, devtools_open: 2 }, last_at: NOW },
+    { user_id: 36, name: 'Fixture Student Six', phone: null, total: 3, by_type: { copy_text: 2, adblock_detected: 1 }, last_at: NOW },
+  ],
+}
+
+// Exams, grading and exam management (wave 4): made-up students, attempts and assessments only.
+const reviewStudent = (n, pending, avg) => ({
+  user_id: 50 + n, name: `Fixture Student ${n}`, phone: `0100000000${n}`, track: 'SCHOOL', grade: String((n % 3) + 1),
+  attempts_count: 2 + n, pending_count: pending, last_submitted_at: ago(60 * n), avg_pct: avg,
+})
+const reviewStudents = [reviewStudent(1, 2, 85), reviewStudent(2, 1, 64.5), reviewStudent(3, 0, 42), reviewStudent(4, 0, null)]
+const attemptSummary = (id, title, status, pct, extra = {}) => ({
+  id, user: 51, assessment: 9, assessment_title: title, assessment_type: 'EXAM', course: 3, course_title: 'Fixture Course A',
+  score: 3, total_scoreable: 4, score_pct: 75, marks_awarded: '6', gradable_marks: '8', total_marks: '10', final_marks: null,
+  final_pct: null, grade_pct: pct, review_status: status, pending_count: status === 'PENDING' ? 1 : 0, duration_seconds: 1520,
+  submitted_at: ago(40 + id), reviewed_at: null, reviewed_by_name: null, ...extra,
+})
+const attemptSummaries = [
+  attemptSummary(71, 'Fixture unit 1 exam', 'PENDING', 60),
+  attemptSummary(70, 'Fixture Quiz 1', 'REVIEWED', 90, { reviewed_at: ago(600), reviewed_by_name: 'Fixture Teacher' }),
+  attemptSummary(69, 'Fixture Quiz 2', 'AUTO', 45),
+]
+const reviewAnswer = (id, type, text, extra = {}) => ({
+  id, text, type, marks: '2', marks_awarded: '2', auto_marks_awarded: '2', teacher_marks: null, selected_ids: [], correct_ids: [],
+  text_answer: '', is_correct: true, choices: [], feedback: '', needs_review: false, outcome: 'correct', ...extra,
+})
+const fixtureChoices = (base) => [0, 1, 2, 3].map((i) => ({ id: base + i, text: `Fixture choice ${i + 1}` }))
+const attemptDetail = {
+  ...attemptSummary(71, 'Fixture unit 1 exam', 'PENDING', 60),
+  student: { user_id: 51, name: 'Fixture Student 1', track: 'SCHOOL', phone: '01000000001' },
+  teacher_feedback: '',
+  summary: { marks_awarded: '6', total_marks: '10', pending_count: 1, pct: 60 },
+  can_grade: true,
+  records: [
+    reviewAnswer(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { choices: fixtureChoices(10), selected_ids: [11], correct_ids: [11] }),
+    reviewAnswer(2, 'MULTI_SELECT', 'Fixture question: select every sentence in the past tense.', {
+      choices: fixtureChoices(20), selected_ids: [20, 22], correct_ids: [20, 21], marks_awarded: '1', auto_marks_awarded: '1', is_correct: false, outcome: 'partial',
+    }),
+    reviewAnswer(3, 'TRUE_FALSE', 'Fixture question: the sentence is correct.', {
+      choices: [{ id: 30, text: 'صح' }, { id: 31, text: 'خطأ' }], selected_ids: [30], correct_ids: [31], marks_awarded: '0', auto_marks_awarded: '0', is_correct: false, outcome: 'wrong',
+      teacher_marks: '0', feedback: 'Fixture comment: read the sentence again.',
+    }),
+    reviewAnswer(4, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', {
+      marks: '4', marks_awarded: '0', auto_marks_awarded: null, is_correct: null, needs_review: true, outcome: 'pending',
+      text_answer: 'Fixture answer: I visited my family. We had lunch together and played in the garden.',
+    }),
+  ],
+}
+const staffAssessment = (id, title, type, extra = {}) => ({
+  id, module: 11, module_title: 'Fixture unit 1', course_title: 'Fixture Course A', title, description: '', assessment_type: type,
+  time_limit: type === 'EXAM' ? 30 : null, order: 0, is_active: true, question_count: 4, ...extra,
+})
+const staffAssessments = [
+  staffAssessment(9, 'Fixture unit 1 exam', 'EXAM'),
+  staffAssessment(10, 'Fixture Quiz 1', 'QUIZ', { question_count: 6 }),
+  staffAssessment(11, 'Fixture Quiz 2', 'QUIZ', { is_active: false, question_count: 0 }),
+  staffAssessment(12, 'Fixture final exam with a longer title that wraps in the table', 'EXAM', { time_limit: 90, question_count: 25, course_title: 'Fixture Course B', module_title: 'Fixture unit 3' }),
+]
+const staffQuestion = (id, type, text, choices) => ({
+  id, assessment: 9, question_type: type, text, image: null, order: id, max_selections: null,
+  choices: choices.map((c, i) => ({ id: id * 10 + i, question: id, text: c, is_correct: i === 1, order: i })),
+})
+const staffQuestions = [
+  staffQuestion(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', ['Fixture choice 1', 'Fixture choice 2', 'Fixture choice 3']),
+  staffQuestion(2, 'TRUE_FALSE', 'Fixture question: the sentence is correct.', []),
+  staffQuestion(3, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', []),
+]
+
 export const DASHBOARD = [
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, staffUser],
@@ -471,6 +688,12 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/overview\/$/, staffOverview],
   ['GET', /^\/api\/dashboard\/behavior\/sessions\/$/, behaviorPage(behaviorSessions)],
   ['GET', /^\/api\/dashboard\/behavior\/events\/$/, behaviorPage(behaviorEvents)],
+  ['GET', /^\/api\/dashboard\/reports\/overview\/$/, reportOverview],
+  ['GET', /^\/api\/dashboard\/reports\/at-risk\/$/, reportAtRisk],
+  ['GET', /^\/api\/dashboard\/reports\/courses\/$/, reportCourses],
+  ['GET', /^\/api\/dashboard\/reports\/courses\/(\d+)\/lectures\/$/, (m) => reportLectures(Number(m[1]))],
+  ['GET', /^\/api\/dashboard\/reports\/exams\/$/, reportExams],
+  ['GET', /^\/api\/dashboard\/reports\/integrity\/$/, reportIntegrity],
   ['GET', /^\/api\/dashboard\/orders\/summary\/$/, ordersSummary],
   ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => ordersPage(url.searchParams.get('proof') === 'SUBMITTED' ? ordersQueue
     : ordersAll.filter((o) => !url.searchParams.get('status') || o.status === url.searchParams.get('status')))],
@@ -481,6 +704,13 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage(bankQuestions)],
   ['GET', /^\/api\/dashboard\/library\/topics\/$/, bankTopics],
   ['GET', /^\/api\/dashboard\/library\/assessments\/9\/$/, libraryAssessment],
+  ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage(reviewStudents), page: 1 }],
+  ['GET', /^\/api\/dashboard\/exam-review\/attempts\/$/, { ...bankPage(attemptSummaries), page: 1 }],
+  ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, attemptDetail],
+  ['GET', /^\/api\/dashboard\/courses\/$/, [staffCourse, { ...staffCourse, id: 4, title: 'Fixture Course B' }]],
+  ['GET', /^\/api\/dashboard\/modules\/$/, [{ id: 11, title: 'Fixture unit 1', parent: null }]],
+  ['GET', /^\/api\/dashboard\/assessments\/$/, { ...bankPage(staffAssessments), page: 1 }],
+  ['GET', /^\/api\/dashboard\/questions\/$/, staffQuestions],
 ]
 
 /**
@@ -650,6 +880,26 @@ export const SCREENS = {
         ['GET', /^\/api\/dashboard\/behavior\/events\/$/, behaviorPage([])],
       ],
     },
+    // reports, owner: every tab; the overview (KPIs, trends, the study-time heatmap)
+    reports: { path: '/reports', ready: '[data-screen="reports-v2"] [data-report="overview"] [data-kpi]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    reportsAtRisk: {
+      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[1].click()`, ready: '[data-report="atRisk"] table tbody tr' },
+    },
+    reportsCourses: {
+      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[2].click()`, ready: '[data-report="courses"] [data-funnel] table' },
+    },
+    reportsExams: {
+      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[3].click()`, ready: '[data-report="exams"] table tbody tr' },
+    },
+    reportsIntegrity: {
+      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[4].click()`, ready: '[data-report="integrity"] table tbody tr' },
+    },
+    // a teacher: the tabs their permissions allow
+    reportsTeacher: { path: '/reports', ready: '[data-screen="reports-v2"] [data-report="overview"] [data-kpi]' },
     // staff orders, owner: the review queue (proofs waiting), with the first order open in the inspector
     orders: {
       path: '/orders', ready: '[data-screen="orders-v2"] table tbody tr',
@@ -704,6 +954,21 @@ export const SCREENS = {
       path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
       click: '[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button',
     },
+    // staff Students (wave 4 G1): the list, the approval queue, one student's side panel with documents, the profile
+    students: { path: '/students', ready: '[data-screen="students-v2"] tbody tr[tabindex]', fixtures: studentFixtures },
+    studentsQueue: {
+      path: '/students', ready: '[data-screen="students-v2"] tbody tr[tabindex]', fixtures: studentFixtures,
+      click: '[data-screen="students-v2"] [role="tab"]:nth-child(2)',
+    },
+    studentsPanel: {
+      path: '/students', ready: '[data-screen="students-v2"] tbody tr[tabindex]', fixtures: studentFixtures,
+      click: '[data-screen="students-v2"] tbody tr[tabindex]:nth-child(3)',
+    },
+    studentProfile: { path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [role="tablist"]', fixtures: studentFixtures },
+    studentProfileExams: {
+      path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [role="tablist"]', fixtures: studentFixtures,
+      click: '[data-screen="student-profile-v2"] [role="tab"]:nth-child(2)',
+    },
     // the v2 staff shell (plan PR 15): side nav with the owner's items and badges from the overview counts,
     // open and collapsed (every shot runs light / dark, ar / en)
     shell: {
@@ -749,6 +1014,27 @@ export const SCREENS = {
     assessmentEditorPicker: {
       path: '/assessments/9', ready: '[data-screen="assessment-editor-v2"] [data-assessment-summary]',
       click: '[data-screen="assessment-editor-v2"] [data-action="add-from-bank"]',
+    },
+    // exams (wave 4), for an owner (grading and management): the grading list, a submission being graded,
+    // a read-only one, and exam management with an assessment's questions open
+    examReview: { path: '/exams/review', ready: '[data-screen="exam-review-v2"] [data-student-link]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    examReviewEmpty: {
+      path: '/exams/review', ready: '[data-screen="exam-review-v2"] table',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage([]), page: 1 }]],
+    },
+    examGrading: { path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"] [data-grader]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    examGradingReadOnly: {
+      path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"] [data-grader]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, { ...attemptDetail, can_grade: false }]],
+    },
+    examsManage: { path: '/exams/manage', ready: '[data-screen="exams-manage-v2"] [data-assessment-title]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    examsManageQuestions: {
+      path: '/exams/manage?highlight=9', ready: '[data-screen="exams-manage-v2"] [data-question]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="exams-manage-v2"] [data-question] button[aria-expanded]',
+    },
+    examsManageCreate: {
+      path: '/exams/manage', ready: '[data-screen="exams-manage-v2"] [data-assessment-title]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="exams-manage-v2"] [data-action="new-assessment"]',
     },
   },
 }

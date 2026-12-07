@@ -91,6 +91,7 @@ describe("feature, flag and area checks, per file", () => {
       // staff_ui_v2 library: the same studio gates as LibraryPage (added with the library redesign)
       "pages/library/v2/LibraryV2.tsx FeatureGate lecture_studio ×2",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
+      "pages/students/v2/StudentProfileV2.tsx useFeature interactive_questions",
       "pages/studio/LazyLectureStudio.tsx FeatureRoute lecture_studio",
       "pages/studio/LazyLectureStudio.tsx RequireArea library",
       "pages/studio/LectureStudioPage.tsx useFeature interactive_questions",
@@ -134,6 +135,28 @@ describe("feature, flag and area checks, per file", () => {
     expect([...areas(v2)].sort()).toEqual([...areas(v1)].sort());
     expect([...hooks(v2)].sort()).toEqual(["useGetOverviewQuery"]);
     expect([...hooks(v1)].sort()).toEqual(["useGetOverviewQuery"]);
+  });
+
+  it("the redesigned Students screens read the same checks, areas, permissions and API hooks as the current ones", () => {
+    const code = (files: string[]) => files.map((f) => stripComments(read(f))).join("\n");
+    const v1 = code(["pages/students/StudentsPage.tsx", "pages/students/StudentProfilePage.tsx", "pages/students/StudentActions.tsx", "pages/students/InteractiveResultsTab.tsx"]);
+    const v2 = Object.entries(SOURCES).filter(([f]) => f.startsWith("pages/students/v2/")).map(([, c]) => stripComments(c)).join("\n");
+    const sets = {
+      checks: (c: string) => [...c.matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)),
+      areas: (c: string) => [...c.matchAll(/\bcanArea\(\s*["']([A-Za-z]+)["']\s*\)/g)].map((m) => m[1]),
+      perms: (c: string) => [...c.matchAll(/["']((?:students|courses|payments)\.(?:view|change|add|delete)_[a-z_]+)["']/g)].map((m) => m[1]),
+      // the profile's server-sent switches (actions.*, permissions.*) as well
+      profile: (c: string) => [...c.matchAll(/\b(?:a|p\.actions|p\.permissions)\.([a-z_]+)\b/g)].map((m) => m[1]),
+      hooks: (c: string) => [...c.matchAll(/\buse[A-Z]\w*(?:Query|Mutation)\b/g)].map((m) => m[0]),
+    };
+    for (const [name, get] of Object.entries(sets)) {
+      const uniq = (c: string) => [...new Set(get(c))].sort();
+      expect([name, uniq(v2)]).toEqual([name, uniq(v1)]);
+      expect([name, uniq(v1).length > 0]).toEqual([name, true]);
+    }
+    expect([...new Set(sets.hooks(v1))].length).toBeGreaterThanOrEqual(15);
+    expect(new Set(sets.perms(v1))).toEqual(new Set(["students.change_generalsecondarystudent", "students.change_igstudent",
+      "students.change_adultlearner", "courses.view_assessmentattempt"]));
   });
 
   it("the redesigned orders screen reads the same checks, permission and calls as the current one (OrdersPage.tsx, ProofPanel.tsx)", () => {
@@ -180,6 +203,10 @@ describe("feature, flag and area checks, per file", () => {
     { name: "question bank", v1: ["pages/questions/QuestionBankPage.tsx"],
       v2: ["pages/questions/v2/QuestionBankV2.tsx", "pages/questions/v2/QuestionForm.tsx"] },
     { name: "assessment editor", v1: ["pages/assessments/AssessmentEditorPage.tsx"], v2: ["pages/assessments/v2/AssessmentEditorV2.tsx"] },
+    { name: "grading list", v1: ["pages/exams/ExamReviewStudentsPage.tsx"],
+      v2: ["pages/exams/v2/ExamReviewStudentsV2.tsx", "pages/exams/v2/ExamsTabsV2.tsx"] },
+    { name: "grading screen", v1: ["pages/exams/StudentExamReviewPage.tsx"], v2: ["pages/exams/v2/StudentExamReviewV2.tsx"] },
+    { name: "exam management", v1: ["pages/exams/ExamsPage.tsx"], v2: ["pages/exams/v2/ExamsManageV2.tsx"] },
   ];
   it.each(SAME_AS)("the redesigned $name reads the same checks, permissions, areas and API hooks as the current one", ({ v1, v2 }) => {
     const sets = (files: string[]) => {
@@ -201,6 +228,42 @@ describe("feature, flag and area checks, per file", () => {
     const files = Object.keys(SOURCES).filter((f) => f.startsWith("pages/questions/"));
     expect(files.length).toBeGreaterThan(2);
     for (const f of files) expect(stripComments(read(f))).not.toMatch(/from ["'](?:@\/pages\/(?:exams|assessments)|\.\.\/(?:\.\.\/)?(?:exams|assessments))/);
+  });
+
+  it("the redesigned reports read the same checks, areas and report calls as the current ones (ReportsPage.tsx and its tabs)", () => {
+    const sets = (files: string[]) => {
+      const code = files.map((f) => stripComments(read(f))).join("\n");
+      const all = (re: RegExp) => [...new Set([...code.matchAll(re)].map((m) => m[1] ?? m[0]))].sort();
+      return {
+        checks: [...code.matchAll(CHECK)].map((m) => (m[1] ? `${m[1]} ${m[2] ?? "-"}` : `${m[3]} ${m[4]}`)).sort(),
+        perms: all(/\bcan(?:Any)?\(\s*["'`]([a-z_]+\.[a-z_]+)["'`]/g),
+        areas: all(/\bcanArea\(\s*["']([A-Za-z]+)["']\s*\)/g),
+        hooks: all(/\buse[A-Z]\w*(?:Query|Mutation)\b|\buse(?:ReportsFilters|AtRiskReport|CoursesReport|LectureFunnel|ExamsReport|IntegrityReport)\b/g),
+      };
+    };
+    const v1 = sets(["pages/reports/ReportsPage.tsx", "pages/reports/OverviewTab.tsx", "pages/reports/AtRiskTab.tsx",
+      "pages/reports/CoursesTab.tsx", "pages/reports/ExamsTab.tsx", "pages/reports/IntegrityTab.tsx"]);
+    const v2 = sets(["pages/reports/v2/ReportsV2.tsx", "pages/reports/v2/ReportTabsV2.tsx"]);
+    expect(v2).toEqual(v1);
+    expect(v1.areas).toEqual(["examReview", "studentProfile"]);
+    expect(v1.hooks).toEqual(["useAtRiskReport", "useCoursesReport", "useExamsReport", "useGetOverviewReportQuery",
+      "useIntegrityReport", "useLectureFunnel", "useReportsFilters"]);
+    // the tab rules both screens share (moved unchanged from ReportsPage.tsx)
+    const shared = stripComments(read("pages/reports/useReports.ts"));
+    for (const rule of [
+      '{ key: "overview", icon: BarChart3, show: true }',
+      '{ key: "atRisk", icon: AlertTriangle, show: canAny(...STUDENT_VIEW, "courses.view_assessmentattempt") }',
+      '{ key: "courses", icon: BookOpen, show: canAny("courses.view_course") }',
+      '{ key: "exams", icon: ClipboardCheck, show: canAny("courses.view_assessmentattempt") }',
+      '{ key: "integrity", icon: ShieldAlert, show: canAny("tracking.view_behaviorevent") }',
+      'useGetCoursesQuery(undefined, { skip: !canAny("courses.view_course") })',
+    ]) expect(shared).toContain(rule);
+    // the redesigned charts read the scoped redesign variables: the --color-ui-* aliases are empty inside .staff-v2
+    expect(stripComments(read("components/charts/ChartsV2.tsx"))).not.toMatch(/--color-ui-/);
+    // the report links keep their area checks
+    for (const [file, n] of [["pages/reports/v2/ReportTabsV2.tsx", 3]] as const) {
+      expect(stripComments(read(file)).match(/canArea\(/g)).toHaveLength(n);
+    }
   });
 
   it("the redesigned behaviour screen reads the same checks, area and calls, and shows the same fields (BehaviorPage.tsx)", () => {

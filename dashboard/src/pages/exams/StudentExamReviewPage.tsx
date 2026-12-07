@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Check, CheckCircle2, Clock, MessageSquare, User, X } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { Pager } from "@/components/lib/Pagination";
-import { ErrorBox } from "@/components/lib/ui";
+import { Empty, ErrorBox } from "@/components/lib/ui";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import {
@@ -12,6 +12,8 @@ import {
 } from "@/services/academicApi";
 import { formatDate, pctBadge, reviewStatusBadge } from "@/lib/academic";
 import { t } from "@/i18n";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { StudentExamReviewV2 } from "./v2/StudentExamReviewV2";
 
 const TYPE_LABEL: Record<string, () => string> = {
   MCQ: () => t("exams.multipleChoiceMcq"),
@@ -330,7 +332,18 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
 }
 
 /* ── Page ───────────────────────────────────────────────────────────── */
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned screen for 'v2', the current one
+ * otherwise. Until the server config answers, a loading line: never the current screen first and then the new one.
+ */
 export function StudentExamReviewPage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("examReview.loading")}</Empty></div>;
+  if (version === "v2") return <StudentExamReviewV2 />;
+  return <StudentExamReviewV1 />;
+}
+
+function StudentExamReviewV1() {
   const userId = Number(useParams().userId);
   const [params, setParams] = useSearchParams();
   const selected = params.get("attempt") ? Number(params.get("attempt")) : null;

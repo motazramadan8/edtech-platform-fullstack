@@ -1,0 +1,180 @@
+/* The redesigned student profile (staff_ui_v2): the same request, the same tabs under the same feature and permission,
+   the same actions from the server's `actions`, notes only with `permissions.notes`, and the parent accounts in their
+   own section. Made-up fixture data only. */
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { configureStore } from "@reduxjs/toolkit";
+import { Provider } from "react-redux";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { StaffMe } from "@/lib/access";
+import { ConfirmContext } from "@/lib/confirm";
+import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
+import type { StudentProfile } from "@/services/academicApi";
+import { StudentProfilePage } from "../StudentProfilePage";
+
+vi.setConfig({ testTimeout: 30_000 });
+
+const NONE = { approve: false, reject: false, suspend: false, unsuspend: false, reset_password: false, logout_all: false, grant_course: false, revoke_course: false };
+const profile = (over: Partial<StudentProfile> = {}): StudentProfile => ({
+  user_id: 42, status: "approved", suspension_reason: "", actions: { ...NONE } as StudentProfile["actions"], profile_id: 5, track: "SCHOOL",
+  name: "Fixture Learner", account: { phone_number: "01000000042", is_active: true, is_suspended: false, date_joined: "2026-01-01T00:00:00Z", last_login: null },
+  personal: { full_name: "Fixture Learner", age: 16, academic_grade: "2", is_approved: true, approved_at: "2026-01-02T00:00:00Z", registered_at: "2026-01-01T00:00:00Z" },
+  contact: { personal_phone: "01000000042", father_phone: "01000000043", mother_phone: null, email: null },
+  parents: [{ relation: "Father", phone: "01000000043", last_login: null }],
+  enrollments: [{ course_id: 3, title: "Fixture course", source: "ADMIN", since: "2026-01-03T00:00:00Z" }],
+  permissions: { contact: true, exams: false, activity: false, notes: true, add_note: true, grade: false, manage_all_notes: false },
+  notes_count: 1,
+  note_categories: [{ id: 1, name_ar: "عام", name_en: "General" }],
+  overview: { courses: 1, completion_pct: 40, avg_exam_pct: null, exams_taken: null, pending_reviews: 2, active_days_30: null, last_login: null },
+  ...over,
+});
+
+const h = vi.hoisted(() => {
+  const done = (value: unknown = {}) => vi.fn(() => ({ unwrap: async () => value }));
+  return {
+    me: undefined as unknown,
+    features: [] as string[],
+    profile: undefined as unknown,
+    profileArgs: [] as unknown[][],
+    notesArgs: [] as unknown[][],
+    m: {} as Record<string, ReturnType<typeof vi.fn>>,
+    done,
+  };
+});
+vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
+vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }));
+vi.mock("@/services/studioApi", async (orig) => (await import("@/test/apiStubs")).stubHooks(await orig(), {
+  useGetStudentInteractiveResultsQuery: { summary: { checkpoints: 1, completed: 1, first_try_correct: 1, attempts: 1, pending_review: 0 }, lectures: [] },
+}));
+vi.mock("@/services/academicApi", async (orig) => {
+  const stubbed = (await import("@/test/apiStubs")).stubHooks(await orig(), {}, h.m);
+  return {
+    ...stubbed,
+    useGetStudentProfileQuery: (...args: unknown[]) => { h.profileArgs.push(args); return { data: h.profile, isLoading: false, isError: false }; },
+    useGetStudentNotesQuery: (...args: unknown[]) => {
+      h.notesArgs.push(args);
+      return { data: { count: 1, page: 1, results: [{ id: 9, student: 42, category: 1, category_name_ar: "عام", category_name_en: "General", body: "Fixture note", visible_to_family: false, author: 1, author_name: "Fixture Teacher", created_at: "2026-02-01T00:00:00Z", updated_at: "2026-02-01T00:00:00Z", can_edit: true }] }, isLoading: false };
+    },
+  };
+});
+vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
+
+const staff = (permissions: string[]): StaffMe => ({ id: 1, is_superuser: false, can_manage_staff: false, roles: ["Fixture"], permissions });
+const VIEW = ["students.view_generalsecondarystudent"];
+
+beforeEach(() => {
+  for (const n of ["useStudentActionMutation", "useCreateStudentNoteMutation", "useUpdateStudentNoteMutation", "useDeleteStudentNoteMutation"]) h.m[n] = h.done();
+  h.profile = profile();
+  h.profileArgs = [];
+  h.notesArgs = [];
+  h.features = [];
+});
+afterEach(() => { cleanup(); h.me = undefined; });
+
+function open({ version = "v2", perms = VIEW }: { version?: UiVersion; perms?: string[] } = {}) {
+  h.me = staff(perms);
+  const store = configureStore({ reducer: { none: () => 0 } });
+  return render(
+    <Provider store={store}>
+      <ConfirmContext.Provider value={() => Promise.resolve(true)}>
+        <StaffUiContext.Provider value={{ version, theme: "dark", toggleTheme: () => {} }}>
+          <MemoryRouter initialEntries={["/students/42/profile"]}>
+            <Routes><Route path="/students/:userId/profile" element={<StudentProfilePage />} /></Routes>
+          </MemoryRouter>
+        </StaffUiContext.Provider>
+      </ConfirmContext.Provider>
+    </Provider>,
+  );
+}
+const tabNames = () => screen.getAllByRole("tab").map((x) => x.textContent?.replace(/\d+$/, ""));
+
+describe("profile: the staff_ui_v2 switch", () => {
+  it("v1 draws the current profile, v2 the redesigned one (same request)", () => {
+    const v1 = open({ version: "v1" });
+    expect(v1.container.querySelector('[data-screen="student-profile-v2"]')).toBeNull();
+    cleanup();
+    const v2 = open();
+    expect(v2.container.querySelector('[data-screen="student-profile-v2"]')?.closest(".staff-v2")).toHaveAttribute("data-staff-theme", "dark");
+    expect(h.profileArgs.at(-1)).toEqual([42]);
+  });
+});
+
+describe("tabs and links keep their checks", () => {
+  it("the interactive tab needs the feature and courses.view_assessmentattempt", () => {
+    open();
+    expect(tabNames()).toEqual(["Overview", "Exams & mistakes", "Attendance & activity", "Notes"]);
+    cleanup();
+    h.features = ["interactive_questions"];
+    open();
+    expect(tabNames()).not.toContain("Interactive questions");
+    cleanup();
+    open({ perms: [...VIEW, "courses.view_assessmentattempt"] });
+    expect(screen.getAllByRole("tab")).toHaveLength(5);
+  });
+
+  it("back to students needs the students area; exam review links need the examReview area", () => {
+    open({ perms: ["students.view_studentnote"] });
+    expect(screen.queryByRole("link", { name: "Students" })).toBeNull();
+    expect(screen.queryByRole("link", { name: /review exams/i })).toBeNull();
+    cleanup();
+    open();
+    expect(screen.getByRole("link", { name: "Students" })).toHaveAttribute("href", "/students");
+  });
+
+  it("sections the server leaves out say so, as today", () => {
+    open();
+    fireEvent.click(screen.getByRole("tab", { name: /Exams/ }));
+    expect(screen.getByText(/can.t view/i)).toBeInTheDocument();
+  });
+});
+
+describe("parent accounts: their own section", () => {
+  it("shown with contact and a parent; hidden without contact permission", () => {
+    const { container } = open();
+    expect(container.querySelector('[data-section="parents"]')).toHaveTextContent("01000000043");
+    cleanup();
+    h.profile = profile({ permissions: { ...profile().permissions, contact: false } });
+    const again = open();
+    expect(again.container.querySelector('[data-section="parents"]')).toBeNull();
+  });
+});
+
+describe("actions come from the server's `actions`", () => {
+  it("none allowed: only add note", () => {
+    open();
+    const panel = screen.getByRole("region", { name: /actions/i });
+    expect(within(panel).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(["Add note"]);
+  });
+
+  it("approve and suspend send the same action requests", async () => {
+    h.profile = profile({ status: "pending", actions: { ...NONE, approve: true, suspend: true } as StudentProfile["actions"] });
+    open();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Approve/ }));
+    await waitFor(() => expect(h.m.useStudentActionMutation).toHaveBeenCalledWith({ userId: 42, action: "approve" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Suspend/ }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Fixture reason" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Suspend/ }));
+    await waitFor(() => expect(h.m.useStudentActionMutation).toHaveBeenCalledWith({ userId: 42, action: "suspend", reason: "Fixture reason" }));
+  });
+});
+
+describe("notes", () => {
+  it("lists and adds notes with the same requests; locked without the permission", async () => {
+    open();
+    fireEvent.click(screen.getByRole("tab", { name: /Notes/ }));
+    expect(h.notesArgs.at(-1)).toEqual([{ student: 42, page: 1 }, { skip: false }]);
+    expect(screen.getByText("Fixture note")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Add note" }), { target: { value: "Fixture new note" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Add note" }).at(-1) as HTMLElement);
+    await waitFor(() => expect(h.m.useCreateStudentNoteMutation).toHaveBeenCalledWith({ student: 42, category: 1, body: "Fixture new note", visible_to_family: true }));
+    cleanup();
+
+    h.profile = profile({ permissions: { ...profile().permissions, notes: false, add_note: false } });
+    open();
+    fireEvent.click(screen.getByRole("tab", { name: /Notes/ }));
+    expect(h.notesArgs.at(-1)?.[1]).toEqual({ skip: true });
+    expect(screen.queryByText("Fixture note")).toBeNull();
+  });
+});

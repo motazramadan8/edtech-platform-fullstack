@@ -1,35 +1,30 @@
-import { useState } from "react";
-import { AlertTriangle, BarChart3, BookOpen, ClipboardCheck, ShieldAlert } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
-import { usePermissions } from "@/lib/permissions";
-import { useGetCoursesQuery } from "@/services/coursesApi";
+import { EmptyChart } from "@/components/charts/charts";
+import { useStaffUiVersion } from "@/lib/uiVersion";
 import { t } from "@/i18n";
 import { OverviewTab } from "./OverviewTab";
 import { AtRiskTab } from "./AtRiskTab";
 import { CoursesTab } from "./CoursesTab";
 import { ExamsTab } from "./ExamsTab";
 import { IntegrityTab } from "./IntegrityTab";
+import { PERIODS, useReportsFilters } from "./useReports";
+import { ReportsV2 } from "./v2/ReportsV2";
 
-const STUDENT_VIEW = ["students.view_generalsecondarystudent", "students.view_igstudent", "students.view_adultlearner"];
-type Tab = "overview" | "atRisk" | "courses" | "exams" | "integrity";
-export interface Filters { days: number; course?: number }
+export type { Filters } from "./useReports";
 
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned reports for 'v2', the current ones
+ * otherwise. Until the server config answers, a loading line (AppLayout already waits for it, so this is a guard).
+ */
 export function ReportsPage() {
-  const { canAny } = usePermissions();
-  const tabs = ([
-    { key: "overview", icon: BarChart3, show: true },
-    { key: "atRisk", icon: AlertTriangle, show: canAny(...STUDENT_VIEW, "courses.view_assessmentattempt") },
-    { key: "courses", icon: BookOpen, show: canAny("courses.view_course") },
-    { key: "exams", icon: ClipboardCheck, show: canAny("courses.view_assessmentattempt") },
-    { key: "integrity", icon: ShieldAlert, show: canAny("tracking.view_behaviorevent") },
-  ] as const).filter((x) => x.show);
-  const [tab, setTab] = useState<Tab>("overview");
-  const [days, setDays] = useState(30);
-  const [course, setCourse] = useState<number | undefined>(undefined);
-  const { data: courses = [] } = useGetCoursesQuery(undefined, { skip: !canAny("courses.view_course") });
-  const filters: Filters = { days, course };
-  const usesCourse = tab === "overview" || tab === "exams" || tab === "atRisk";
-  const usesDays = tab !== "atRisk";
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><EmptyChart>{t("analytics.loading")}</EmptyChart></div>;
+  if (version === "v2") return <ReportsV2 />;
+  return <ReportsV1 />;
+}
+
+function ReportsV1() {
+  const { tabs, tab, setTab, days, setDays, course, setCourse, courses, filters, usesCourse, usesDays } = useReportsFilters();
 
   return (
     <div>
@@ -51,7 +46,7 @@ export function ReportsPage() {
           </div>
           {usesDays && (
             <div role="group" aria-label={t("analytics.period")} style={{ display: "flex", borderRadius: 10, border: "1px solid var(--border-dim)", overflow: "hidden" }}>
-              {[7, 30, 90, 365].map((d) => (
+              {PERIODS.map((d) => (
                 <button key={d} aria-pressed={days === d} onClick={() => setDays(d)} style={{
                   padding: "7px 12px", fontSize: 12, fontWeight: 600, border: "none", cursor: "pointer", fontFamily: "inherit",
                   background: days === d ? "linear-gradient(135deg, #1A5FA0, #0E3D75)" : "transparent",
