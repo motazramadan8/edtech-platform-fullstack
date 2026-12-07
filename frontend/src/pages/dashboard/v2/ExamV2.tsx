@@ -75,7 +75,7 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
   isExam: boolean;
   questionCount: number;
   timeLimit: number | null;
-  /** optional rules (#105); each tile or line shows only when the assessment has that rule */
+  /** optional rules (PR 105); each tile or line shows only when the assessment has that rule */
   maxAttempts?: number | null;
   passMarkPct?: number | null;
   closesAt?: string | null;
