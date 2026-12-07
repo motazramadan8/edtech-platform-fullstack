@@ -299,7 +299,8 @@
     "home": "Home",
     "orders": "My orders",
     "parent": "Student progress",
-    "results": "My results"
+    "results": "My results",
+    "exams": "Exams"
   },
   "notFound": {
     "body": "The page you're looking for isn't available or has moved.",

@@ -55,6 +55,8 @@ export interface CurrentUser {
   is_active: boolean
   date_joined: string
   is_approved: boolean | null
+  /** the school student's grade as shown to them ('' when none): the v2 header's identity card */
+  grade_label?: string
 }
 
 export interface AccountProfile {
