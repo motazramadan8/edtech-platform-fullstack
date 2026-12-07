@@ -26,6 +26,8 @@ from django.utils import timezone
 from media_access.storage import public_storage
 from settings_app.models import EducationSystem, EnglishLevel
 from students.choices import ACADEMIC_GRADE_CHOICES
+
+from .question_types import normalize_question_type
 from .choices import (
     ASSESSMENT_TYPE_CHOICES, DIFFICULTY_CHOICES, METADATA_STATUS_CHOICES, QUESTION_TYPE_CHOICES,
     REVEAL_ANSWERS_CHOICES, VIDEO_PROVIDER_CHOICES, VIDEO_SOURCE_CHOICES,
@@ -293,6 +295,12 @@ class Question(LibraryEntityMixin):
 
     def __str__(self):
         return self.text[:60]
+
+    def save(self, *args, **kwargs):
+        # Legacy type values (CHOICES / MULTI_CHOICES / REWRITE, pre-0007 seed data) are stored as the canonical
+        # type, so every reader (bank editors, grading, exports) sees one value (QUESTIONS §16).
+        self.question_type = normalize_question_type(self.question_type)
+        super().save(*args, **kwargs)
 
 
 class QuestionChoice(models.Model):
