@@ -354,6 +354,57 @@ class PublishTests(_Studio):
         self.assertIn(self.lecture.pk, reachable(course).ids('lecture'))
 
 
+@features(*ALL)
+class CreateVisibilityTests(_Studio):
+    """POST studio/lectures/ with the optional is_active: absent keeps today's default (shown), so the current
+    studio and any other caller are unchanged; false (the redesigned studio) starts the lecture hidden."""
+    URL = '/api/dashboard/studio/lectures/'
+
+    def create(self, body, user=None):
+        return self.as_(user or self.owner).post(self.URL, body, format='json')
+
+    def test_without_is_active_the_default_is_unchanged(self):
+        for body in ({'title': 'Plain'}, {'title': 'With text', 'description': 'd'}):
+            with self.subTest(body=body):
+                r = self.create(body)
+                self.assertEqual(r.status_code, 201, r.content)
+                self.assertTrue(r.json()['published'])
+                self.assertTrue(Lecture.objects.get(pk=r.json()['id']).is_active)
+
+    def test_form_encoded_create_is_unchanged(self):
+        r = self.as_(self.owner).post(self.URL, {'title': 'Form'})
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertTrue(Lecture.objects.get(pk=r.json()['id']).is_active)
+
+    def test_false_starts_hidden_and_publish_shows_it(self):
+        r = self.create({'title': 'Hidden', 'is_active': False})
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertFalse(r.json()['published'])
+        lecture = Lecture.objects.get(pk=r.json()['id'])
+        self.assertFalse(lecture.is_active)
+        r = self.as_(self.owner).post(f'/api/dashboard/studio/lectures/{lecture.pk}/publish/', {'published': True}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        lecture.refresh_from_db()
+        self.assertTrue(lecture.is_active)
+
+    def test_true_is_shown(self):
+        r = self.create({'title': 'Shown', 'is_active': True})
+        self.assertEqual(r.status_code, 201, r.content)
+        self.assertTrue(Lecture.objects.get(pk=r.json()['id']).is_active)
+
+    def test_only_a_boolean(self):
+        before = Lecture.objects.count()
+        for value in ('false', 0, 1, None, 'no'):
+            with self.subTest(value=value):
+                self.assertEqual(self.create({'title': 'Bad', 'is_active': value}).status_code, 400)
+        self.assertEqual(Lecture.objects.count(), before)
+
+    def test_permission_is_unchanged(self):
+        before = Lecture.objects.count()
+        self.assertEqual(self.create({'title': 'x', 'is_active': False}, user=self.sales).status_code, 403)
+        self.assertEqual(Lecture.objects.count(), before)
+
+
 class PublishFlagOffTests(_Studio):
     def test_404_while_the_studio_is_off(self):
         with features('interactive_questions', 'lecture_chapters'):

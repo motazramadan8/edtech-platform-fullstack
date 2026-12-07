@@ -102,15 +102,24 @@ def studio_payload(lecture, request):
 
 
 class StudioLectureCreateView(_Studio):
-    """POST /api/dashboard/studio/lectures/ {title, description}: a draft lecture to upload into."""
+    """POST /api/dashboard/studio/lectures/ {title, description, is_active?}: a draft lecture to upload into.
+
+    `is_active` is optional (the redesigned studio sends false so a new lecture starts hidden until published).
+    Absent, the lecture gets the model default exactly as before; present, it must be a JSON boolean."""
     write_permission = 'courses.add_lecture'
 
     def post(self, request):
         title = (request.data.get('title') or '').strip()
         if not title or len(title) > 200:
             raise ValidationError({'title': 'العنوان مطلوب (حتى 200 حرف).'})
+        extra = {}
+        if 'is_active' in request.data:
+            is_active = request.data.get('is_active')
+            if type(is_active) is not bool:
+                raise ValidationError({'is_active': 'قيمة غير صالحة.'})
+            extra['is_active'] = is_active
         lecture = Lecture.objects.create(title=title, description=str(request.data.get('description') or ''),
-                                         video_source='NONE', created_by=request.user)
+                                         video_source='NONE', created_by=request.user, **extra)
         return Response(studio_payload(lecture, request), status=status.HTTP_201_CREATED)
 
 

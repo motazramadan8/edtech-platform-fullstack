@@ -74,7 +74,7 @@ export const studioApi = baseApi
   .enhanceEndpoints({ addTagTypes: ["Studio", "StudioChapters", "StudioCheckpoints"] })
   .injectEndpoints({
     endpoints: (build) => ({
-      createStudioLecture: build.mutation<StudioLecture, { title: string; description?: string }>({
+      createStudioLecture: build.mutation<StudioLecture, { title: string; description?: string; is_active?: boolean }>({
         query: (body) => ({ url: "dashboard/studio/lectures/", method: "POST", body }),
         invalidatesTags: ["Library"],
       }),
