@@ -14,7 +14,8 @@ from core.permissions import is_content_staff
 from payments.access import HasCourseAccess, has_course_access
 from . import tree
 from . import progress
-from .grading import deadline, fmt, review_payload, start_attempt, submit_attempt
+from .assessment_rules import passed as rule_passed
+from .grading import StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt
 from .models import (
     Assessment, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture, LectureProgress,
 )
@@ -218,13 +219,15 @@ class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
         qs = Assessment.objects.filter(pk__in=list(ids))
         if not is_content_staff(request.user):
             qs = qs.filter(is_active=True)
-        return Response(StudentAssessmentSerializer(qs, many=True, context={'request': request}).data)
+        return Response(StudentAssessmentSerializer(qs, many=True, context={
+            'request': request, 'course_id': self.kwargs['course_pk']}).data)
 
     def retrieve(self, request, course_pk=None, pk=None, module_pk=None):
         self.course()
         self.require_in_course('assessment', pk)
         assessment = get_object_or_404(Assessment, pk=pk)
-        return Response(StudentAssessmentSerializer(assessment, context={'request': request}).data)
+        return Response(StudentAssessmentSerializer(assessment, context={
+            'request': request, 'course_id': course_pk}).data)
 
 
 # Kept name for URL compatibility (/modules/<module_pk>/assessments/...)
@@ -241,6 +244,17 @@ def _submittable(request, course_pk, pk):
     return course, get_object_or_404(Assessment, pk=pk), None
 
 
+_REFUSAL_TEXT = {
+    'closed': 'انتهى موعد هذا الاختبار.',
+    'attempts_used_up': 'استنفدت عدد المحاولات المسموح بها لهذا الاختبار.',
+}
+
+
+def _refused(refused):
+    return Response({'detail': _REFUSAL_TEXT.get(refused.code, 'غير مسموح.'), 'code': refused.code},
+                    status=status.HTTP_403_FORBIDDEN)
+
+
 class StartAssessmentView(APIView):
     """POST /api/courses/{course_pk}/assessments/{pk}/start/  — record when the student starts (SEC-3).
 
@@ -251,7 +265,10 @@ class StartAssessmentView(APIView):
         course, assessment, error = _submittable(request, course_pk, pk)
         if error is not None:
             return error
-        start, created = start_attempt(user=request.user, assessment=assessment, course=course)
+        try:
+            start, created = start_attempt(user=request.user, assessment=assessment, course=course)
+        except StartRefused as refused:
+            return _refused(refused)
         return Response({
             'started_at': start.started_at,
             'deadline': deadline(start, assessment),
@@ -269,7 +286,11 @@ class SubmitAssessmentView(APIView):
         course, assessment, error = _submittable(request, course_pk, pk)
         if error is not None:
             return error
-        attempt, result = submit_attempt(user=request.user, assessment=assessment, course=course, data=request.data)
+        try:
+            attempt, result = submit_attempt(user=request.user, assessment=assessment, course=course,
+                                             data=request.data)
+        except StartRefused as refused:
+            return _refused(refused)
         return Response({
             'id': attempt.id,
             'score': result['score'],
@@ -280,6 +301,8 @@ class SubmitAssessmentView(APIView):
             'total_marks': fmt(result['total_marks']),
             'submitted_at': attempt.submitted_at,
             'late': result['late'],
+            'passed': rule_passed(assessment, result['score_pct']),
+            'pass_mark_pct': assessment.pass_mark_pct,
             'review': review_payload(assessment, result['records']),
         }, status=status.HTTP_201_CREATED)
 
