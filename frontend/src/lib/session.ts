@@ -10,6 +10,7 @@
  * Other open tabs follow along through the `storage` event (see `watchSessionAcrossTabs`).
  */
 import { getTracker } from '@/lib/tracker'
+import { clearExamDrafts } from '@/lib/examDraft'
 
 /** localStorage keys that belong to the signed-in user (theme and other UI prefs are kept). */
 export const SESSION_KEYS = ['refreshToken', 'pendingApproval', 'userType', 'sessionUserId'] as const
@@ -21,6 +22,7 @@ export function clearLocalSession() {
   for (const key of SESSION_KEYS) {
     try { localStorage.removeItem(key) } catch { /* storage unavailable */ }
   }
+  clearExamDrafts() // the saved answers of any open exam (lib/examDraft.ts) belong to this user too
   try { sessionStorage.clear() } catch { /* storage unavailable */ }
 }
 
