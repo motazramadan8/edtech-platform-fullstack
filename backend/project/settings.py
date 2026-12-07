@@ -117,6 +117,9 @@ DATABASES = {
         'HOST': config('DB_HOST', default=''),
         'PORT': config('DB_PORT', default=''),
         'CONN_MAX_AGE': config('DB_CONN_MAX_AGE', default=60, cast=int),
+        # Kept-open connections are checked before reuse, so a restarted database or a dropped connection costs
+        # one reconnect instead of a 500 (docs/GO_LIVE_CHECKLIST.md "Capacity").
+        'CONN_HEALTH_CHECKS': config('DB_CONN_HEALTH_CHECKS', default=True, cast=bool),
     }
 }
 if 'postgresql' in DATABASES['default']['ENGINE']:

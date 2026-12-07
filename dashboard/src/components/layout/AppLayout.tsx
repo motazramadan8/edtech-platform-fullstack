@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Outlet } from "react-router-dom";
 import { Sidebar } from "./Sidebar";
 import { StaffShell } from "./v2/StaffShell";
-import { useStaffUiVersion } from "@/lib/uiVersion";
+import { lastVersion, useStaffTheme, useStaffUiVersion } from "@/lib/uiVersion";
 import { useGetStaffMeQuery } from "@/services/authApi";
 import { useAppSelector } from "@/store/hooks";
 import { endSession } from "@/lib/session";
@@ -16,6 +16,7 @@ export function AppLayout() {
   const { data: me, error, refetch } = useGetStaffMeQuery(undefined, { refetchOnFocus: true });
   const noRole = isNoRoleError(error);
   const version = useStaffUiVersion();
+  const { theme } = useStaffTheme();
 
   useEffect(() => {
     if (!noRole) return;
@@ -28,14 +29,25 @@ export function AppLayout() {
   // the shell follows staff_ui_v2 (chosen once, above the shell): until the config answers, the loading state
   // below, never the current shell first and then the new one (docs/design/redesign.md §6.2)
   if (!me || version === "loading") {
+    const body = error && !noRole ? (
+      <div style={{ textAlign: "center" }}>
+        <p>{t("appLayout.couldnTLoadYourAccount")}</p>
+        <button className="btn-secondary" style={{ marginTop: 12 }} onClick={() => refetch()}>{t("appLayout.retry")}</button>
+      </div>
+    ) : "Loading…";
+    // on the redesign (now, or last time on this browser) the loading line uses its page colour in the staff
+    // member's theme, so a load never flashes dark in light mode; otherwise exactly the current loading line
+    if (version === "v2" || (version === "loading" && lastVersion() === "v2")) {
+      return (
+        <div className="staff-v2 flex h-screen items-center justify-center bg-ui-page text-ui-ink-muted" data-staff-theme={theme}
+          data-loading-surface="v2" style={{ fontSize: 13 }}>
+          {body}
+        </div>
+      );
+    }
     return (
       <div className="flex h-screen items-center justify-center" style={{ background: "#060C18", color: "#4A6480", fontSize: 13 }}>
-        {error && !noRole ? (
-          <div style={{ textAlign: "center" }}>
-            <p>{t("appLayout.couldnTLoadYourAccount")}</p>
-            <button className="btn-secondary" style={{ marginTop: 12 }} onClick={() => refetch()}>{t("appLayout.retry")}</button>
-          </div>
-        ) : "Loading…"}
+        {body}
       </div>
     );
   }
