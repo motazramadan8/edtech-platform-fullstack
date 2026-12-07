@@ -1,9 +1,14 @@
-# Content-Security-Policy (report-only)
+# Content-Security-Policy (enforcing)
 
-Status: **report-only**. The host nginx templates (`deploy/nginx/frontend.conf`, `dashboard.conf`, `api.conf`) send
-`Content-Security-Policy-Report-Only`. A browser checks every load against the policy and prints a
-`[Report Only]` message in the console for each violation, but **blocks nothing**. Nothing sends the enforcing
-`Content-Security-Policy` header yet. CI fails if anything does (`scripts/check-nginx-csp.py`).
+Status: **enforcing in the templates**. The host nginx templates (`deploy/nginx/frontend.conf`, `dashboard.conf`,
+`api.conf`) send the enforcing `Content-Security-Policy` header: a browser **blocks** every load the policy does not
+allow. No template sends `Content-Security-Policy-Report-Only` any more; CI fails if one does, or if a site server
+block or a location with its own `add_header` lacks the enforcing header (`scripts/check-nginx-csp.py`,
+`scripts/check-nginx-templates.sh`).
+
+The templates are bootstrap-only (SERVER_CONTRACT.md §8.1): a live site keeps whatever its site file sends until a
+human changes it. A live site goes to the enforcing header **only after** it ran the same policy as
+`-Report-Only` with a clean console (Rolling it out, below). A missed source breaks that part of the page.
 
 There is no `report-uri`/`report-to` endpoint on purpose. A report carries the blocked URL, and for media that URL
 can be a signed link with its token. Server logs must not collect those. Read violations in the browser (below).
@@ -66,7 +71,9 @@ Per runbook §3.2 (TESTING_AND_DEPLOYMENT_GUIDE.md), for each of the three sites
 3. Diff against the live file, copy back, then run the host nginx reload check.
 4. Check: `curl -sI https://<domain>/ | grep -i content-security-policy` shows only the `-Report-Only` header.
 
-Nothing a user sees changes. Report-only cannot block a load.
+Nothing a user sees changes. Report-only cannot block a load. For this step, take the template's policy value and
+write the header name as `Content-Security-Policy-Report-Only`; the templates themselves now send the enforcing
+name (Moving to enforcing, below).
 
 ## Reading violations
 
@@ -91,8 +98,8 @@ Chrome, Safari and Firefox, on phone and desktop, as student, parent and staff, 
 1. Keep the exact report-only policy and add the same value as `Content-Security-Policy` next to it on **one**
    site, the dashboard first (staff only). Watch for a week.
 2. Then the API, then the student site last, outside exam periods.
-3. Change `scripts/check-nginx-csp.py` in the same PR. It currently fails on any enforcing header on purpose, so
-   that switch is a deliberate, reviewed change.
+3. The templates and `scripts/check-nginx-csp.py` already enforce (SEC-5). A server **bootstrapped** from them
+   starts enforcing at once, so check a new server's pages before handing it over.
 
 Rollback: delete the enforcing line and reload nginx. The report-only line stays.
 

@@ -4,11 +4,12 @@
     python3 scripts/check-nginx-csp.py
 
 Run by scripts/check-nginx-templates.sh (CI job "nginx templates"). Checks, for deploy/nginx/{frontend,dashboard,api}.conf:
-  * every server block sends `add_header Content-Security-Policy-Report-Only "..." always;` at server level;
+  * every server block sends `add_header Content-Security-Policy "..." always;` (enforcing) at server level;
   * every location that has its own add_header repeats it (nginx does not inherit add_header into a location that
     has any add_header of its own);
-  * nothing anywhere sends the ENFORCING header (Content-Security-Policy): the policy stays report-only until the
-    owner switches it after a clean report period;
+  * no template still sends Content-Security-Policy-Report-Only (one policy per response, the enforcing one;
+    a live site runs the report-only form only during its rollout, docs/CONTENT_SECURITY_POLICY.md);
+  * the SPA images' own nginx (docker/*/nginx.spa.conf) sends no CSP: the host site does;
   * no policy allows 'unsafe-eval';
   * the 'sha256-...' sources of the student/staff policy are exactly the hashes of the inline <script> blocks of
     frontend/index.html / dashboard/index.html (Vite copies them byte for byte into the build).
@@ -26,7 +27,8 @@ SITES = {"frontend.conf": ROOT / "frontend" / "index.html",
          "dashboard.conf": ROOT / "dashboard" / "index.html",
          "api.conf": None}
 SPA_CONFS = [ROOT / "docker" / "frontend" / "nginx.spa.conf", ROOT / "docker" / "dashboard" / "nginx.spa.conf"]
-RO = "Content-Security-Policy-Report-Only"
+RO = "Content-Security-Policy"   # the enforcing header
+REPORT_ONLY = "Content-Security-Policy-Report-Only"
 
 errors: list[str] = []
 
@@ -107,8 +109,8 @@ def walk_locations(children, where):
 
 
 def check_header(where, name, values):
-    if name.lower() == "content-security-policy":
-        errors.append(f"{where}: sends the ENFORCING Content-Security-Policy header; it must stay {RO}")
+    if name.lower() == REPORT_ONLY.lower():
+        errors.append(f"{where}: still sends {REPORT_ONLY}; the templates enforce ({RO})")
     if name == RO:
         policy = values[0] if values else ""
         if "always" not in values[1:]:
@@ -145,12 +147,15 @@ for conf, html in SITES.items():
             for h in sorted(have - want):
                 errors.append(f"{where}: stale hash {h} (no such inline script in {html.relative_to(ROOT)})")
 
-for path in [*NGINX.glob("*.conf"), *SPA_CONFS]:
-    if re.search(r"add_header\s+[\"']?Content-Security-Policy[\"']?\s", path.read_text(encoding="utf-8"), re.I):
-        errors.append(f"{path.relative_to(ROOT)}: sends the ENFORCING Content-Security-Policy header")
+for path in SPA_CONFS:
+    if re.search(r"add_header\s+[\"']?Content-Security-Policy", path.read_text(encoding="utf-8"), re.I):
+        errors.append(f"{path.relative_to(ROOT)}: the image's nginx sends a CSP (the host site sends the one policy)")
+for path in NGINX.glob("*.conf"):
+    if re.search(r"add_header\s+[\"']?Content-Security-Policy-Report-Only", path.read_text(encoding="utf-8"), re.I):
+        errors.append(f"{path.relative_to(ROOT)}: still sends {REPORT_ONLY}")
 
 if errors:
     for e in errors:
         print("FAIL ", e)
     sys.exit(1)
-print(f"nginx CSP: ok ({RO} in every server block of {', '.join(SITES)}; nothing enforcing)")
+print(f"nginx CSP: ok ({RO} (enforcing) in every server block of {', '.join(SITES)}; no report-only left)")
