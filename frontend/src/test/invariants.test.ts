@@ -75,7 +75,7 @@ describe('routes and guards (router/index.tsx)', () => {
 })
 
 describe('feature and flag checks, per file', () => {
-  // menu entries count too: `feature: 'key'` in a nav list (flags PR 5)
+  // menu entries count too: a nav item's feature field (flags PR 5)
   const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']|\bfeature:\s*['"]([a-z_0-9]+)['"]/g
 
   it('every check keeps its key, its place and its count (" ×N" when a file has it N > 1 times)', () => {
