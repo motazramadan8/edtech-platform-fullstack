@@ -88,6 +88,14 @@ class AssessmentRulesTests(BaseAPITest):
         self.assertEqual(resp.data['code'], 'attempts_used_up')
         self.assertEqual(AssessmentAttempt.objects.count(), 1)
 
+    def test_lowering_the_limit_mid_exam_keeps_the_answers(self):
+        self.set(max_attempts=3)
+        self.start(); self.submit()
+        self.assertEqual(self.start().status_code, 201)
+        self.set(max_attempts=1)  # the teacher lowers it while the student is answering
+        self.assertEqual(self.submit().status_code, 201)
+        self.assertEqual(self.start().status_code, 403)
+
     def test_attempts_are_counted_per_course(self):
         self.set(max_attempts=1)
         self.start(); self.submit()

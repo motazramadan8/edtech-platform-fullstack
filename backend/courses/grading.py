@@ -189,7 +189,13 @@ def submit_attempt(*, user, assessment, course, data):
             # cannot both pass the count; the row lock is held until this transaction ends.
             type(user).objects.select_for_update().filter(pk=user.pk).first()
             if attempts_used(user, assessment, course) >= assessment.max_attempts:
-                raise StartRefused(ATTEMPTS_USED_UP)
+                newest = (AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course)
+                          .order_by('-submitted_at').values_list('submitted_at', flat=True).first())
+                # Refuse only a start that predates the latest submission (an old expired start reused after a
+                # newer one). A start made after it was allowed when it began, e.g. the limit was lowered while
+                # the student was answering: its answers are kept.
+                if start is None or (newest is not None and start.started_at <= newest):
+                    raise StartRefused(ATTEMPTS_USED_UP)
         if start is None:
             # No server start (old client or a direct call): the rules a start would have checked apply here.
             # A submit that belongs to an allowed start is never refused for the close date.
