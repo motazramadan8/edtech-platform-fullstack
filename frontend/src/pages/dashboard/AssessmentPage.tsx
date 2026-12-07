@@ -13,6 +13,7 @@ import { useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult } from "@/types/api";
 import type { Question } from "@/types/api";
 import { isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
+import { examDraftKey, loadExamDraft, pruneExamDrafts, removeExamDraft, saveExamDraft } from "@/lib/examDraft";
 import { useTranslation } from "react-i18next";
 import { EmptyState, Skeleton, buttonClass } from "@/components/kit";
 import { ExamActiveV2, ExamCrumbsV2, ExamResultV2, ExamStartV2, QuestionCardV2 } from "./v2/ExamV2";
@@ -92,6 +93,11 @@ function useTimer(seconds: number | null, active: boolean, clock: ServerClock | 
       : null;
 
   return { left, fmt, expired: left !== null && left <= 0 };
+}
+
+/** The signed-in user's id as saved at login, when the profile has not loaded yet (keys the saved answers). */
+function storedUserId(): string | null {
+  try { return localStorage.getItem("sessionUserId") || null; } catch { return null; }
 }
 
 // ── Question Grid Sidebar ─────────────────────────────────────────────────────
@@ -616,6 +622,8 @@ export default function AssessmentPage() {
   const timeLimitSeconds = assessment?.time_limit ? assessment.time_limit * 60 : null;
   const [serverClock, setServerClock] = useState<ServerClock | null>(null);
   const startToken = useRef(0);
+  // The saved copy of this start's answers (lib/examDraft.ts): known once the server start answers.
+  const [draftKey, setDraftKey] = useState<string | null>(null);
   const { left: timeLeft, fmt: timerFmt, expired } = useTimer(
     phase === "active" ? timeLimitSeconds : null,
     phase === "active" && configReady,
@@ -635,6 +643,8 @@ export default function AssessmentPage() {
     try {
       // The server grades and returns the review; nothing is graded in the browser.
       const res = await submitAssessment({ courseId: cId, assessmentId: aId, duration_seconds: duration, answers: payload }).unwrap();
+      if (draftKey) removeExamDraft(draftKey);   // submitted: the saved copy is not needed any more
+      setDraftKey(null);
       setResult(res);
       setPhase("submitted");
     } catch {
@@ -642,7 +652,14 @@ export default function AssessmentPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, startTime, answers, submitAssessment, cId, aId, t]);
+  }, [submitting, startTime, answers, draftKey, submitAssessment, cId, aId, t]);
+
+  // Autosave: every change to the answers (and review marks) of the open start is kept in this browser, so a
+  // reload or a return restores them (lib/examDraft.ts). Nothing is saved before the server start answers.
+  useEffect(() => {
+    if (phase !== "active" || !draftKey) return;
+    saveExamDraft(draftKey, { answers, marked });
+  }, [phase, draftKey, answers, marked]);
 
   // Timer expiry force-submits regardless of completion. The submit runs as a timer callback (next tick), not
   // synchronously inside the effect; handleSubmit's own `submitting` guard prevents a double submit.
@@ -665,16 +682,35 @@ export default function AssessmentPage() {
     // Every exam screen (v1 here, and any v2 one) must make this call when the student starts.
     // SEC-3b: once it answers, the visible clock counts down to the server's started_at + time limit (a reload
     // resumes the same start, so the clock resumes too). No answer / no deadline: the local countdown stays.
+    // Answers survive a reload: the server returns the same start while it is open, so its started_at keys the
+    // saved answers. They are restored here, in the same update as the clock, so an auto-submit that follows at
+    // once (a reload inside the grace, 0 s left) sends the restored answers, never an empty attempt. A new start
+    // has a new started_at: nothing old is restored into it, and older saved copies are dropped.
     const token = ++startToken.current;
     setServerClock(null);
+    setDraftKey(null);
+    const userId = me?.id ?? storedUserId();
     void Promise.resolve(startAssessment({ courseId: cId, assessmentId: aId })).then((res) => {
       if (token !== startToken.current) return;   // a newer start (or retry) owns the clock
       const data = res && typeof res === "object" && "data" in res ? res.data : undefined;
+      if (data && typeof data.started_at === "string" && data.started_at && userId != null) {
+        const scope = { userId, courseId: cId, assessmentId: aId };
+        const key = examDraftKey(scope, data.started_at);
+        pruneExamDrafts(scope, key);
+        const saved = loadExamDraft(key);
+        if (saved) {
+          // Anything answered on this page before the start answered wins over the saved copy.
+          setAnswers((prev) => ({ ...saved.answers, ...prev }));
+          setMarked((prev) => ({ ...saved.marked, ...prev }));
+        }
+        setDraftKey(key);
+      }
       setServerClock(serverClockFrom(data, performance.now()));
     });
   }
 
   function handleRetry() {
+    setDraftKey(null);
     setResult(null);
     setPhase("start");
     setAnswers({});
