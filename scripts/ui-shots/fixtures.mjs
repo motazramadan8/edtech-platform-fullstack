@@ -446,6 +446,69 @@ const studentFixtures = [
   ] }],
 ]
 
+/** Staff & permissions and settings (wave 4 G5, made up): staff users, roles, the permission catalog, lookup rows. */
+const staffMember = (id, name, over = {}) => ({
+  id, full_name: name, phone_number: `010000001${String(id).padStart(2, '0')}`, is_staff: true, is_superuser: false, is_active: true,
+  date_joined: ago(1440 * 200), last_login: ago(60 * id), roles: ['Teacher'], direct_permissions: [], effective_permission_count: null, ...over,
+})
+const staffMembers = [
+  staffMember(3, 'Fixture Owner', { is_superuser: true, roles: [], last_login: ago(5) }),
+  staffMember(4, 'Fixture Teacher A', { direct_permissions: ['payments.view_order'] }),
+  staffMember(5, 'Fixture Teacher B', { roles: ['Teacher', 'Fixture Reviewers'] }),
+  staffMember(6, 'Fixture Sales', { roles: ['Sales'], last_login: null }),
+  staffMember(7, 'Fixture Affairs', { roles: ['Student Affairs'], is_active: false }),
+  staffMember(8, '', { roles: [] }),
+]
+const perm = (app, model, action, name) => ({ code: `${app}.${action}_${model}`, action, name })
+const model = (app, key, label, label_en, extra = []) => ({
+  model: key, label, label_en,
+  permissions: [...['view', 'add', 'change', 'delete'].map((a) => perm(app, key, a, `Can ${a} ${label_en.toLowerCase()}`)), ...extra],
+})
+const permissionCatalog = [
+  { app: 'courses', label: 'Fixture courses', models: [
+    model('courses', 'course', 'Fixture course', 'Course', [{ code: 'courses.publish_course', action: 'custom', name: 'Can publish course' }]),
+    model('courses', 'lecture', 'Fixture lecture', 'Lecture'),
+    model('courses', 'question', 'Fixture question', 'Question'),
+  ] },
+  { app: 'payments', label: 'Fixture payments', models: [model('payments', 'order', 'Fixture order', 'Order')] },
+  { app: 'students', label: 'Fixture students', models: [model('students', 'generalsecondarystudent', 'Fixture student', 'Student')] },
+]
+const fixtureRole = (id, name, permissions, over = {}) => ({ id, name, permissions, is_builtin: true, user_count: 0, users: [], ...over })
+const staffRoles = [
+  fixtureRole(1, 'Administrator', permissionCatalog.flatMap((a) => a.models.flatMap((m) => m.permissions.map((p) => p.code)))),
+  fixtureRole(2, 'Teacher', ['courses.view_course', 'courses.view_lecture', 'courses.change_lecture', 'courses.view_question'], {
+    user_count: 2, users: [{ id: 4, phone_number: '01000000104', full_name: 'Fixture Teacher A' }, { id: 5, phone_number: '01000000105', full_name: 'Fixture Teacher B' }],
+  }),
+  fixtureRole(3, 'Sales', ['payments.view_order', 'payments.change_order'], { user_count: 1, users: [{ id: 6, phone_number: '01000000106', full_name: 'Fixture Sales' }] }),
+  fixtureRole(4, 'Student Affairs', ['students.view_generalsecondarystudent', 'students.change_generalsecondarystudent'], {
+    user_count: 1, users: [{ id: 7, phone_number: '01000000107', full_name: 'Fixture Affairs' }],
+  }),
+  fixtureRole(5, 'Fixture Reviewers', ['courses.view_question', 'courses.change_question', 'courses.view_course'], {
+    is_builtin: false, user_count: 1, users: [{ id: 5, phone_number: '01000000105', full_name: 'Fixture Teacher B' }],
+  }),
+]
+const paged = (results, extra = {}) => ({ count: results.length, next: null, previous: null, page: 1, results, ...extra })
+const staffFixtures = [
+  ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+  ['GET', /^\/api\/dashboard\/staff\/$/, paged(staffMembers, { superusers: 1 })],
+  ['GET', /^\/api\/dashboard\/roles\/$/, (_m, url) => (url.searchParams.get('page') ? paged(staffRoles) : staffRoles)],
+  ['GET', /^\/api\/dashboard\/permissions\/$/, permissionCatalog],
+]
+const lookupRow = (id, ar, en, over = {}) => ({ id, name_ar: ar, name_en: en, is_active: true, order: id, ...over })
+const settingsFixtures = [
+  ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+  ['GET', /^\/api\/dashboard\/settings\/question-topics\/$/, paged([
+    { id: 1, name: 'Fixture grammar', name_ar: 'قواعد', is_active: true, order: 1, usage_count: 42 },
+    { id: 2, name: 'Fixture vocabulary', name_ar: 'مفردات', is_active: true, order: 2, usage_count: 17 },
+    { id: 3, name: 'Fixture reading', name_ar: 'قراءة', is_active: true, order: 3, usage_count: 0 },
+    { id: 4, name: 'Fixture old topic', name_ar: '', is_active: false, order: 4, usage_count: 3 },
+  ])],
+  ['GET', /^\/api\/dashboard\/settings\/governorates\/$/, paged([
+    lookupRow(1, 'محافظة تجريبية ١', 'Fixture governorate 1'), lookupRow(2, 'محافظة تجريبية ٢', 'Fixture governorate 2'),
+    lookupRow(3, 'محافظة تجريبية ٣', 'Fixture governorate 3', { is_active: false }),
+  ])],
+]
+
 /** Staff orders (made up): a review queue, paid and cancelled orders, and the summary. */
 const PROOF_IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="420"><rect width="300" height="420" fill="#eeeeee"/>'
@@ -1014,6 +1077,37 @@ export const SCREENS = {
     assessmentEditorPicker: {
       path: '/assessments/9', ready: '[data-screen="assessment-editor-v2"] [data-assessment-summary]',
       click: '[data-screen="assessment-editor-v2"] [data-action="add-from-bank"]',
+    },
+    // Staff & permissions (wave 4 G5) for an owner: the staff users, the add-staff dialog, a custom role's permissions
+    staff: { path: '/staff', ready: '[data-screen="staff-v2"] tbody tr td:nth-child(5)', fixtures: staffFixtures },
+    staffAdd: {
+      path: '/staff', ready: '[data-screen="staff-v2"] [data-action="add-staff"]', fixtures: staffFixtures,
+      before: {
+        script: `() => document.querySelector('[data-screen="staff-v2"] [data-action="add-staff"]')?.click()`,
+        ready: '[role="dialog"] [data-role-option]',
+      },
+    },
+    staffRoles: {
+      path: '/staff', ready: '[data-screen="staff-v2"] [role="tab"]', fixtures: staffFixtures,
+      before: {
+        script: `() => document.querySelectorAll('[data-screen="staff-v2"] [role="tab"]')[1]?.click()`,
+        ready: '[data-screen="staff-v2"] [data-role="5"]',
+      },
+      click: '[data-screen="staff-v2"] [data-role="5"]',
+    },
+    // settings: the question topics (usage counts) and one row being edited in place
+    settings: { path: '/settings', ready: '[data-screen="settings-v2"] tbody tr [aria-pressed]', fixtures: settingsFixtures },
+    settingsEdit: {
+      path: '/settings', ready: '[data-screen="settings-v2"] tbody tr [data-action="edit"]', fixtures: settingsFixtures,
+      click: '[data-screen="settings-v2"] tbody tr [data-action="edit"]',
+    },
+    // the governorates table (Arabic and English names, one inactive)
+    settingsGovernorates: {
+      path: '/settings', ready: '[data-screen="settings-v2"] [role="tab"]', fixtures: settingsFixtures,
+      before: {
+        script: `() => document.querySelectorAll('[data-screen="settings-v2"] [role="tab"]')[3]?.click()`,
+        ready: '[data-screen="settings-v2"] [data-lookup="governorates"] tbody tr [aria-pressed]',
+      },
     },
     // exams (wave 4), for an owner (grading and management): the grading list, a submission being graded,
     // a read-only one, and exam management with an assessment's questions open
