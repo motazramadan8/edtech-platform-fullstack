@@ -107,6 +107,20 @@ class ExamTimeLimitTests(BaseAPITest):
         self.assertEqual(again.data['started_at'], start.started_at)
         self.assertEqual(again.data['deadline'], start.started_at + timedelta(seconds=10 * 60 + 60))
 
+    def test_start_returns_the_server_clock_for_the_page_countdown(self):
+        # SEC-3b: the page counts down to started_at + time_limit using these server times (not the device clock).
+        before = timezone.now()
+        first = self.start()
+        start = AssessmentStart.objects.get()
+        self.age_start(start, 4 * 60)
+        start.refresh_from_db()
+        again = self.start()
+        self.assertEqual(set(again.data), {'started_at', 'deadline', 'time_limit', 'server_now'})
+        self.assertGreaterEqual(first.data['server_now'], before)
+        self.assertEqual(again.data['time_limit'], 10)
+        remaining = start.started_at + timedelta(minutes=10) - again.data['server_now']
+        self.assertTrue(timedelta(minutes=5, seconds=50) < remaining <= timedelta(minutes=6), remaining)
+
     def test_start_after_submit_opens_a_new_attempt_clock(self):
         self.start()
         self.submit()

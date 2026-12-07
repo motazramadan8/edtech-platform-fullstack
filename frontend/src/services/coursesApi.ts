@@ -71,7 +71,7 @@ export const coursesApi = baseApi.injectEndpoints({
     }),
     // Server record of when the student starts (the server enforces the time limit from it). Idempotent.
     startAssessment: builder.mutation<
-      { started_at: string; deadline: string | null; time_limit: number | null },
+      { started_at: string; deadline: string | null; time_limit: number | null; server_now?: string },
       { courseId: number; assessmentId: number }
     >({
       query: ({ courseId, assessmentId }) => ({
