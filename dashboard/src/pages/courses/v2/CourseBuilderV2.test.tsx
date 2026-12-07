@@ -182,7 +182,7 @@ describe("course builder v2", () => {
   it("shows Open in studio only when useCanOpenStudio allows it, with the studio's target", () => {
     renderBuilder();
     select("Fixture lecture A");
-    expect(within(inspector()).getByRole("link", { name: "Open in studio" })).toHaveAttribute("href", "/studio/lectures/7");
+    expect(within(inspector()).getByRole("link", { name: "Open in studio" })).toHaveAttribute("href", "/studio/lectures/7?course=3"); // the course travels along for the studio breadcrumb (PR 15)
     cleanup();
 
     renderBuilder({ features: ["lecture_chapters", "interactive_questions"] }); // lecture_studio off

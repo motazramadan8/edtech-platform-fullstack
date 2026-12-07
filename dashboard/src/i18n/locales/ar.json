@@ -1670,7 +1670,8 @@
       "saveQuestion": "حفظ السؤال",
       "resetQuestion": "تراجع عن التعديلات",
       "bankNote": "التعديل هيغيّر السؤال في بنك الأسئلة، في كل مكان مستخدم فيه.",
-      "seekValue": "{{current}} من {{total}}"
+      "seekValue": "{{current}} من {{total}}",
+      "backToCourse": "العودة إلى الكورس"
     }
   },
   "topBar": {
