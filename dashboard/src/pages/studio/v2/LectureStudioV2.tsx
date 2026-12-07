@@ -124,7 +124,8 @@ function NewLectureV2() {
   async function submit() {
     setError(null);
     try {
-      const l = await create({ title: title.trim() }).unwrap();
+      // a lecture made here starts hidden from students until published (owner decision, redesign §6.2)
+      const l = await create({ title: title.trim(), is_active: false }).unwrap();
       navigate(`/studio/lectures/${l.id}`, { replace: true });
     } catch (e) { setError(studioErrorMessage(e, t("studio.saveFailed"))); }
   }

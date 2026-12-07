@@ -103,12 +103,24 @@ describe("the switch", () => {
     expect(screen.queryByText("Fixture lecture")).toBeNull();
   });
 
-  it("v2 /studio/lectures/new creates the lecture with the same call", async () => {
+  it("v2 /studio/lectures/new creates the lecture hidden (owner decision §6.2) and the header says so", async () => {
     h.createLecture.mockImplementation(() => ({ unwrap: async () => ({ id: 9 }) }));
+    h.data.useGetStudioLectureQuery = { ...LECTURE, id: 9, title: "Fixture new", published: false };
     open("v2", ALL, "/studio/lectures/new");
     fireEvent.change(screen.getByRole("textbox", { name: "Lecture title" }), { target: { value: " Fixture new " } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create and continue to upload" })); });
-    expect(h.createLecture).toHaveBeenCalledWith({ title: "Fixture new" });
+    expect(h.createLecture).toHaveBeenCalledTimes(1);
+    expect(h.createLecture).toHaveBeenCalledWith({ title: "Fixture new", is_active: false });
+    expect(await screen.findByTestId("studio-v2-publish-state")).toHaveTextContent("Hidden from students");
+  });
+
+  it("v1 /studio/lectures/new sends the same body as before (no is_active)", async () => {
+    h.createLecture.mockImplementation(() => ({ unwrap: async () => ({ id: 9 }) }));
+    open("v1", ALL, "/studio/lectures/new");
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: " Fixture new " } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Create and continue to upload" })); });
+    expect(h.createLecture).toHaveBeenCalledTimes(1);
+    expect(h.createLecture.mock.calls[0][0]).toStrictEqual({ title: "Fixture new" });
   });
 
   it("reads exactly the feature keys of the screen it replaces", () => {
