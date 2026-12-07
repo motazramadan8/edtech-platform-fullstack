@@ -693,6 +693,26 @@
     "trueFalse": "صح / خطأ",
     "type": "النوع"
   },
+  "examsV2": {
+    "sections": "أقسام الاختبارات",
+    "markCorrect": "تحديد كإجابة صحيحة",
+    "markWrong": "تحديد كإجابة خاطئة",
+    "choiceText": "نص الاختيار",
+    "save": "حفظ",
+    "editChoice": "تعديل الاختيار",
+    "deleteChoice": "حذف الاختيار",
+    "editQuestion": "تعديل السؤال",
+    "courseFirst": "اختر كورسًا أولًا",
+    "noModules": "لا توجد وحدات",
+    "selectModule": "اختر الوحدة",
+    "status": "الحالة",
+    "active": "ظاهر",
+    "hidden": "مخفي",
+    "actions": "إجراءات",
+    "hide": "إخفاء عن الطلاب",
+    "show": "إظهار للطلاب",
+    "deleteAssessment": "حذف «{{title}}»؟"
+  },
   "library": {
     "activeVisibleToStudentsWhere": "نشط (ظاهر للطلاب حيث وُضع)",
     "afterSubmit": "بعد التسليم",

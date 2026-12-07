@@ -578,6 +578,69 @@ const libraryAssessment = {
 }
 const bankPage = (results) => ({ count: results.length, next: null, previous: null, results })
 
+// Exams, grading and exam management (wave 4): made-up students, attempts and assessments only.
+const reviewStudent = (n, pending, avg) => ({
+  user_id: 50 + n, name: `Fixture Student ${n}`, phone: `0100000000${n}`, track: 'SCHOOL', grade: String((n % 3) + 1),
+  attempts_count: 2 + n, pending_count: pending, last_submitted_at: ago(60 * n), avg_pct: avg,
+})
+const reviewStudents = [reviewStudent(1, 2, 85), reviewStudent(2, 1, 64.5), reviewStudent(3, 0, 42), reviewStudent(4, 0, null)]
+const attemptSummary = (id, title, status, pct, extra = {}) => ({
+  id, user: 51, assessment: 9, assessment_title: title, assessment_type: 'EXAM', course: 3, course_title: 'Fixture Course A',
+  score: 3, total_scoreable: 4, score_pct: 75, marks_awarded: '6', gradable_marks: '8', total_marks: '10', final_marks: null,
+  final_pct: null, grade_pct: pct, review_status: status, pending_count: status === 'PENDING' ? 1 : 0, duration_seconds: 1520,
+  submitted_at: ago(40 + id), reviewed_at: null, reviewed_by_name: null, ...extra,
+})
+const attemptSummaries = [
+  attemptSummary(71, 'Fixture unit 1 exam', 'PENDING', 60),
+  attemptSummary(70, 'Fixture Quiz 1', 'REVIEWED', 90, { reviewed_at: ago(600), reviewed_by_name: 'Fixture Teacher' }),
+  attemptSummary(69, 'Fixture Quiz 2', 'AUTO', 45),
+]
+const reviewAnswer = (id, type, text, extra = {}) => ({
+  id, text, type, marks: '2', marks_awarded: '2', auto_marks_awarded: '2', teacher_marks: null, selected_ids: [], correct_ids: [],
+  text_answer: '', is_correct: true, choices: [], feedback: '', needs_review: false, outcome: 'correct', ...extra,
+})
+const fixtureChoices = (base) => [0, 1, 2, 3].map((i) => ({ id: base + i, text: `Fixture choice ${i + 1}` }))
+const attemptDetail = {
+  ...attemptSummary(71, 'Fixture unit 1 exam', 'PENDING', 60),
+  student: { user_id: 51, name: 'Fixture Student 1', track: 'SCHOOL', phone: '01000000001' },
+  teacher_feedback: '',
+  summary: { marks_awarded: '6', total_marks: '10', pending_count: 1, pct: 60 },
+  can_grade: true,
+  records: [
+    reviewAnswer(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { choices: fixtureChoices(10), selected_ids: [11], correct_ids: [11] }),
+    reviewAnswer(2, 'MULTI_SELECT', 'Fixture question: select every sentence in the past tense.', {
+      choices: fixtureChoices(20), selected_ids: [20, 22], correct_ids: [20, 21], marks_awarded: '1', auto_marks_awarded: '1', is_correct: false, outcome: 'partial',
+    }),
+    reviewAnswer(3, 'TRUE_FALSE', 'Fixture question: the sentence is correct.', {
+      choices: [{ id: 30, text: 'صح' }, { id: 31, text: 'خطأ' }], selected_ids: [30], correct_ids: [31], marks_awarded: '0', auto_marks_awarded: '0', is_correct: false, outcome: 'wrong',
+      teacher_marks: '0', feedback: 'Fixture comment: read the sentence again.',
+    }),
+    reviewAnswer(4, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', {
+      marks: '4', marks_awarded: '0', auto_marks_awarded: null, is_correct: null, needs_review: true, outcome: 'pending',
+      text_answer: 'Fixture answer: I visited my family. We had lunch together and played in the garden.',
+    }),
+  ],
+}
+const staffAssessment = (id, title, type, extra = {}) => ({
+  id, module: 11, module_title: 'Fixture unit 1', course_title: 'Fixture Course A', title, description: '', assessment_type: type,
+  time_limit: type === 'EXAM' ? 30 : null, order: 0, is_active: true, question_count: 4, ...extra,
+})
+const staffAssessments = [
+  staffAssessment(9, 'Fixture unit 1 exam', 'EXAM'),
+  staffAssessment(10, 'Fixture Quiz 1', 'QUIZ', { question_count: 6 }),
+  staffAssessment(11, 'Fixture Quiz 2', 'QUIZ', { is_active: false, question_count: 0 }),
+  staffAssessment(12, 'Fixture final exam with a longer title that wraps in the table', 'EXAM', { time_limit: 90, question_count: 25, course_title: 'Fixture Course B', module_title: 'Fixture unit 3' }),
+]
+const staffQuestion = (id, type, text, choices) => ({
+  id, assessment: 9, question_type: type, text, image: null, order: id, max_selections: null,
+  choices: choices.map((c, i) => ({ id: id * 10 + i, question: id, text: c, is_correct: i === 1, order: i })),
+})
+const staffQuestions = [
+  staffQuestion(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', ['Fixture choice 1', 'Fixture choice 2', 'Fixture choice 3']),
+  staffQuestion(2, 'TRUE_FALSE', 'Fixture question: the sentence is correct.', []),
+  staffQuestion(3, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', []),
+]
+
 export const DASHBOARD = [
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, staffUser],
@@ -610,6 +673,13 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage(bankQuestions)],
   ['GET', /^\/api\/dashboard\/library\/topics\/$/, bankTopics],
   ['GET', /^\/api\/dashboard\/library\/assessments\/9\/$/, libraryAssessment],
+  ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage(reviewStudents), page: 1 }],
+  ['GET', /^\/api\/dashboard\/exam-review\/attempts\/$/, { ...bankPage(attemptSummaries), page: 1 }],
+  ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, attemptDetail],
+  ['GET', /^\/api\/dashboard\/courses\/$/, [staffCourse, { ...staffCourse, id: 4, title: 'Fixture Course B' }]],
+  ['GET', /^\/api\/dashboard\/modules\/$/, [{ id: 11, title: 'Fixture unit 1', parent: null }]],
+  ['GET', /^\/api\/dashboard\/assessments\/$/, { ...bankPage(staffAssessments), page: 1 }],
+  ['GET', /^\/api\/dashboard\/questions\/$/, staffQuestions],
 ]
 
 /**
@@ -880,7 +950,7 @@ export const SCREENS = {
       click: '[data-screen="assessment-editor-v2"] [data-action="add-from-bank"]',
     },
     // Staff & permissions (wave 4 G5) for an owner: the staff users, the add-staff dialog, a custom role's permissions
-    staff: { path: '/staff', ready: '[data-screen="staff-v2"] tbody tr', fixtures: staffFixtures },
+    staff: { path: '/staff', ready: '[data-screen="staff-v2"] tbody tr td:nth-child(5)', fixtures: staffFixtures },
     staffAdd: {
       path: '/staff', ready: '[data-screen="staff-v2"] [data-action="add-staff"]', fixtures: staffFixtures,
       before: {
@@ -909,6 +979,27 @@ export const SCREENS = {
         script: `() => document.querySelectorAll('[data-screen="settings-v2"] [role="tab"]')[3]?.click()`,
         ready: '[data-screen="settings-v2"] [data-lookup="governorates"] tbody tr [aria-pressed]',
       },
+    },
+    // exams (wave 4), for an owner (grading and management): the grading list, a submission being graded,
+    // a read-only one, and exam management with an assessment's questions open
+    examReview: { path: '/exams/review', ready: '[data-screen="exam-review-v2"] [data-student-link]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    examReviewEmpty: {
+      path: '/exams/review', ready: '[data-screen="exam-review-v2"] table',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage([]), page: 1 }]],
+    },
+    examGrading: { path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"] [data-grader]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    examGradingReadOnly: {
+      path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"] [data-grader]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, { ...attemptDetail, can_grade: false }]],
+    },
+    examsManage: { path: '/exams/manage', ready: '[data-screen="exams-manage-v2"] [data-assessment-title]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    examsManageQuestions: {
+      path: '/exams/manage?highlight=9', ready: '[data-screen="exams-manage-v2"] [data-question]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="exams-manage-v2"] [data-question] button[aria-expanded]',
+    },
+    examsManageCreate: {
+      path: '/exams/manage', ready: '[data-screen="exams-manage-v2"] [data-assessment-title]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="exams-manage-v2"] [data-action="new-assessment"]',
     },
   },
 }
