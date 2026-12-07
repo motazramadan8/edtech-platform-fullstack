@@ -200,6 +200,22 @@ describe.each(["v1", "v2"] as const)("staff users (%s)", (version) => {
     });
   });
 
+  it("a manager can't tick an extra permission they don't hold; one they hold is sent", async () => {
+    open(version, MANAGER);
+    fireEvent.click(screen.getByRole("button", { name: /Add staff user/ }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Customize permissions" }));
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Fixture course: Can change course" }));
+    expect(await within(dialog).findByText("You can't grant permissions you don't have yourself.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("checkbox", { name: "Fixture course: Can change course" })).not.toBeChecked();
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "Fixture course: Can view course" }));
+    fireEvent.change(within(dialog).getByPlaceholderText("01XXXXXXXXX"), { target: { value: "01000000067" } });
+    fireEvent.change(within(dialog).getByPlaceholderText("Min 8 chars, not only digits"), { target: { value: "fixture-Pass-89" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Create staff user/ }));
+    await waitFor(() => expect(calls("useCreateStaffMutation")).toHaveLength(1));
+    expect(calls("useCreateStaffMutation")[0]).toMatchObject({ roles: [], permissions: ["courses.view_course"] });
+  });
+
   it("the local checks stop a bad save; editing has no password field", async () => {
     open(version, OWNER);
     fireEvent.click(screen.getByRole("button", { name: /Add staff user/ }));
@@ -286,5 +302,28 @@ describe.each(["v1", "v2"] as const)("roles (%s)", (version) => {
     fireEvent.change(screen.getByPlaceholderText("e.g. Moderator"), { target: { value: " Fixture Role C " } });
     fireEvent.click(screen.getByRole("button", { name: /Create role/ }));
     await waitFor(() => expect(calls("useCreateRoleMutation")).toEqual([{ name: "Fixture Role C", permissions: [] }]));
+  });
+});
+
+describe("staff v2 only", () => {
+  it("counts read in the singular for one; Escape in the permission filter clears it and keeps the editor open", () => {
+    h.rows = [member(2)];
+    h.roles = [role(10, "Fixture Role A", ["courses.view_course"], { user_count: 1 })];
+    open("v2", OWNER);
+    expect(screen.getByText(/1 staff · 1 superuser$/)).toBeInTheDocument();
+    fireEvent.click(within(row("Fixture Staff 2")).getByRole("button", { name: "Edit" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Customize permissions" }));
+    const filter = within(dialog).getByRole("searchbox", { name: "Filter permissions" });
+    fireEvent.change(filter, { target: { value: "fixture" } });
+    fireEvent.keyDown(filter, { key: "Escape" });
+    expect(filter).toHaveValue("");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent.keyDown(filter, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    cleanup();
+    open("v2", OWNER);
+    fireEvent.click(screen.getByRole("tab", { name: /Roles & permissions/ }));
+    expect(screen.getByText("1 permissions · 1 user")).toBeInTheDocument();
   });
 });

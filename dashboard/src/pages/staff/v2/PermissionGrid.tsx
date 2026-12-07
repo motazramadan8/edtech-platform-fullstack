@@ -37,7 +37,9 @@ export function PermissionGrid(props: PermissionMatrixProps) {
   return (
     <div data-permission-grid className="flex flex-col gap-3">
       <SearchInput label={t("permissionMatrix.filterPermissions")} placeholder={t("permissionMatrix.filterPermissionsEGCourses")}
-        value={query} onChange={(e) => setQuery(e.target.value)} />
+        value={query} onChange={(e) => setQuery(e.target.value)}
+        // Escape in a non-empty filter clears it and stays in the dialog (the editor would otherwise close and lose its form)
+        onKeyDown={(e) => { if (e.key === "Escape" && query) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }} />
       {filtered.length === 0 && <p className="m-0 p-3 text-[13px] text-ui-ink-muted">{t("staffV2.noPermissionMatch", { query })}</p>}
       {filtered.map((app) => {
         const appCodes = app.models.flatMap((m) => m.permissions.map((p) => p.code));

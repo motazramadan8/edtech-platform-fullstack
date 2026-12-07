@@ -109,7 +109,7 @@ function UsersPanel() {
       <div className="flex flex-wrap items-center gap-3">
         <SearchInput label={t("staff.searchNamePhoneOrRole")} className="w-full max-w-80" value={search} onChange={(e) => setSearch(e.target.value)} />
         <span className="text-[13px] tabular-nums text-ui-ink-muted" aria-live="polite">
-          {t("staffV2.counts", { count: data?.count ?? 0, superusers: data?.superusers ?? 0 })}
+          {t("staffV2.counts", { count: data?.count ?? 0, superusers: t("staffV2.superusers", { count: data?.superusers ?? 0 }) })}
         </span>
         {canManage && (
           <Btn tone="primary" className="ms-auto" onClick={() => setEditing("new")} data-action="add-staff">
@@ -158,7 +158,7 @@ function RolesPanel() {
                   <Chip tone={r.is_builtin ? "neutral" : "primary"}>{r.is_builtin ? t("staffV2.builtIn") : t("staffV2.custom")}</Chip>
                 </span>
                 <span className="text-xs tabular-nums text-ui-ink-muted">
-                  {t("staffV2.roleMeta", { perms: r.permissions.length, users: r.user_count })}
+                  {t("staffV2.roleMeta", { perms: r.permissions.length, users: t("staffV2.roleUsers", { count: r.user_count }) })}
                 </span>
               </button>
             </li>
