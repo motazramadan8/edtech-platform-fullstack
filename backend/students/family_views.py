@@ -105,6 +105,48 @@ class MyNotesView(APIView):
         return paginator.get_paginated_response([note_payload(n) for n in page])
 
 
+def next_lesson(user, course_progress):
+    """The first lecture, in course order, that the student has not completed: in the course used most recently
+    first, then the other courses in course_progress order. None when everything is done."""
+    from courses import tree
+    from courses.models import Course, LectureProgress
+    rows = list(LectureProgress.objects.filter(user=user))
+    done = {(r.course_id, r.lecture_id) for r in rows if r.completed_at}
+    last_used = {}
+    for r in rows:
+        if r.course_id not in last_used or r.last_opened_at > last_used[r.course_id]:
+            last_used[r.course_id] = r.last_opened_at
+    from courses.views import visible_courses
+    from payments.access import has_course_access
+    ids = [c['course_id'] for c in course_progress if c.get('course_id') is not None]
+    allowed = {c.pk: c for c in visible_courses(user).filter(pk__in=ids)}
+    ids = [i for i in ids if i in allowed and has_course_access(user, allowed[i])]  # only courses they can open
+    recent = sorted((i for i in ids if i in last_used), key=lambda i: last_used[i], reverse=True)
+    ordered = recent + [i for i in ids if i not in last_used]
+    courses = Course.objects.in_bulk(ordered)
+
+    def first_open(nodes, course_id):
+        for node in nodes:
+            if node['kind'] == 'lecture' and (course_id, node['obj'].pk) not in done:
+                return node['obj']
+            found = first_open(node['children'], course_id)
+            if found is not None:
+                return found
+        return None
+
+    for course_id in ordered:
+        course = courses.get(course_id)
+        if course is None:
+            continue
+        lecture = first_open(tree.load_tree(course=course), course.pk)
+        if lecture is not None:
+            row = next((r for r in rows if r.course_id == course.pk and r.lecture_id == lecture.pk), None)
+            return {'course_id': course.pk, 'course_title': course.title, 'lecture_id': lecture.pk,
+                    'lecture_title': lecture.title, 'duration_seconds': lecture.duration_seconds,
+                    'last_position_seconds': row.last_position_seconds if row else 0}
+    return None
+
+
 class MyOverviewView(APIView):
     """Student home page: real progress, this/last-week activity and the latest results + feedback."""
     permission_classes = [IsStudent]
@@ -131,6 +173,12 @@ class MyOverviewView(APIView):
 
         latest = list(AssessmentAttempt.objects.filter(user=user).select_related('assessment', 'course', 'reviewed_by')
                       .prefetch_related('answer_reviews').order_by('-submitted_at')[:3])
+        from courses.progress import study_minutes, week_bounds
+        from courses.models import LectureProgress, StudyGoal
+        week_start, week_end = week_bounds(today)
+        minutes_this_week = study_minutes(user, week_start, week_end)
+        goal = StudyGoal.objects.filter(user=user).first()
+        grades = [attempt_grade(a) for a in AssessmentAttempt.objects.filter(user=user).order_by('-submitted_at')[:200]]
         return Response({
             'courses_current': len(courses),
             'courses_completed': sum(1 for c in courses if c['total_lectures'] and c['completion_pct'] >= 100),
@@ -144,4 +192,47 @@ class MyOverviewView(APIView):
                 user=user, review_status=AssessmentAttempt.REVIEW_PENDING).count(),
             'latest_results': [family_attempt_summary(a) for a in latest],
             'shared_notes': StudentNote.objects.filter(student=user, visible_to_family=True).count(),
+            # v2 home (additive keys)
+            'avg_pct': round(sum(grades) / len(grades), 1) if grades else None,
+            'lessons_completed': LectureProgress.objects.filter(user=user, completed_at__isnull=False).count(),
+            'study_minutes_this_week': minutes_this_week,
+            'study_minutes_last_week': study_minutes(user, week_start - timedelta(days=7),
+                                                     week_start - timedelta(days=1)),
+            'weekly_goal': ({'weekly_minutes': goal.weekly_minutes, 'minutes_this_week': minutes_this_week,
+                             'pct': min(100, round(minutes_this_week / goal.weekly_minutes * 100))}
+                            if goal else None),
+            'next_lesson': next_lesson(user, courses),
         })
+
+
+class MyStudyGoalView(APIView):
+    """GET/PUT/DELETE /api/students/me/goal/  — the student's weekly study goal (minutes of watched lectures)."""
+    permission_classes = [IsStudent]
+
+    def _payload(self, user):
+        from courses.models import StudyGoal
+        from courses.progress import study_minutes, week_bounds
+        goal = StudyGoal.objects.filter(user=user).first()
+        start, end = week_bounds()
+        minutes = study_minutes(user, start, end)
+        return {'weekly_minutes': goal.weekly_minutes if goal else None, 'minutes_this_week': minutes,
+                'pct': min(100, round(minutes / goal.weekly_minutes * 100)) if goal else None}
+
+    def get(self, request):
+        return Response(self._payload(request.user))
+
+    def put(self, request):
+        from courses.models import StudyGoal
+        try:
+            minutes = int(request.data.get('weekly_minutes'))
+        except (TypeError, ValueError):
+            minutes = 0
+        if not 1 <= minutes <= 10080:
+            return Response({'weekly_minutes': 'من 1 إلى 10080 دقيقة.'}, status=400)
+        StudyGoal.objects.update_or_create(user=request.user, defaults={'weekly_minutes': minutes})
+        return Response(self._payload(request.user))
+
+    def delete(self, request):
+        from courses.models import StudyGoal
+        StudyGoal.objects.filter(user=request.user).delete()
+        return Response(self._payload(request.user))
