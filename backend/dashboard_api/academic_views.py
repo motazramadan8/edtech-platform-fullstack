@@ -31,7 +31,7 @@ from accounts.parent_views import learning_analytics
 from core.permissions import NO_ROLE_DENIAL, StaffPermission, has_dashboard_access
 from courses.grading import apply_review, attempt_grade, effective_records, summarize
 from courses.insights import exam_insights
-from courses.models import AssessmentAttempt, Question
+from courses.models import AssessmentAttempt, AssessmentStart, Question
 from payments.models import Enrollment
 from project.pagination import OptionalPagination, paginate_rows
 from students.models import StudentNote
@@ -161,17 +161,25 @@ class AttemptListSerializer(serializers.ModelSerializer):
     reviewed_by_name = serializers.SerializerMethodField()
     grade_pct = serializers.SerializerMethodField()
     pending_count = serializers.SerializerMethodField()
+    # SEC-3 §12: the server marked the submission late (after the time limit + grace). Read-only, staff only.
+    submitted_late = serializers.SerializerMethodField()
 
     class Meta:
         model = AssessmentAttempt
         fields = ['id', 'user', 'assessment', 'assessment_title', 'assessment_type', 'course', 'course_title',
                   'score', 'total_scoreable', 'score_pct', 'marks_awarded', 'gradable_marks', 'total_marks',
                   'final_marks', 'final_pct', 'grade_pct', 'review_status', 'pending_count',
-                  'duration_seconds', 'submitted_at', 'reviewed_at', 'reviewed_by_name']
+                  'duration_seconds', 'submitted_at', 'reviewed_at', 'reviewed_by_name', 'submitted_late']
 
     def get_reviewed_by_name(self, obj):
         u = obj.reviewed_by
         return ((getattr(u, 'full_name', '') or u.phone_number) if u else None)
+
+    def get_submitted_late(self, obj):
+        try:
+            return bool(obj.start.submitted_late)
+        except AssessmentStart.DoesNotExist:   # submitted without a start record (before SEC-3, or no time limit)
+            return False
 
     def get_grade_pct(self, obj):
         return attempt_grade(obj)
@@ -191,7 +199,7 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
     action_permissions = {'grade': GRADE_ATTEMPTS}
 
     def get_queryset(self):
-        qs = (AssessmentAttempt.objects.select_related('assessment', 'course', 'reviewed_by', 'user')
+        qs = (AssessmentAttempt.objects.select_related('assessment', 'course', 'reviewed_by', 'user', 'start')
               .prefetch_related('answer_reviews').order_by('-submitted_at', '-id'))
         params = self.request.query_params
         if params.get('user', '').isdigit():
@@ -376,7 +384,7 @@ class StudentProfileView(APIView):
             }
         if can_exams:
             attempts = list(AssessmentAttempt.objects.filter(user=student)
-                            .select_related('assessment', 'course', 'reviewed_by')
+                            .select_related('assessment', 'course', 'reviewed_by', 'start')
                             .prefetch_related('answer_reviews').order_by('-submitted_at')[:200])
             grades = [attempt_grade(a) for a in attempts]
             data['exams'] = {

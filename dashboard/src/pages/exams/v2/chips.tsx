@@ -16,6 +16,12 @@ const STATUS: Record<ReviewStatus, { tone: ChipTone; label: () => string }> = {
   AUTO: { tone: "primary", label: () => t("examReview.statusAuto") },
 };
 
+/** §12: the server marked the submission late (SEC-3: after the time limit + grace). */
+export function LateChip({ late }: { late?: boolean }) {
+  if (!late) return null;
+  return <span data-late title={t("examReview.lateHint")}><Chip tone="bad">{t("examReview.late")}</Chip></span>;
+}
+
 export function ReviewStatusChip({ status }: { status: ReviewStatus }) {
   const s = STATUS[status] ?? STATUS.AUTO;
   return <Chip tone={s.tone} dot>{s.label()}</Chip>;
