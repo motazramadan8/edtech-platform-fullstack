@@ -47,7 +47,7 @@ export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
   }
 
   return (
-    <nav aria-label={t('shell.mainNav')} className="flex h-full flex-col gap-7 rounded-[28px] bg-ui-card px-4 py-6">
+    <nav aria-label={t('shell.mainNav')} className="flex h-full flex-col gap-7 rounded-[28px] bg-ui-card shadow-ui-card px-4 py-6">
       <div className="flex items-center gap-3 px-2">
         <span className="h-12 w-12 flex-none overflow-hidden rounded-[14px] bg-ui-primary">
           <img src={BRAND.assets.logoDark} alt="" className="h-full w-full object-cover" style={{ objectPosition: '50% 30%' }} />

@@ -58,7 +58,7 @@ export function ParentDashboardV2() {
                   <button key={s.student.id} type="button" onClick={() => setSelectedIdx(i)} aria-pressed={i === selectedIdx}
                     className={cn(
                       'min-h-11 cursor-pointer rounded-2xl px-4 text-sm font-semibold transition-colors',
-                      i === selectedIdx ? 'bg-ui-primary text-ui-on-primary' : 'bg-ui-card text-ui-ink-soft hover:bg-ui-tint-primary hover:text-ui-primary-ink',
+                      i === selectedIdx ? 'bg-ui-primary text-ui-on-primary' : 'bg-ui-card shadow-ui-card text-ui-ink-soft hover:bg-ui-tint-primary hover:text-ui-primary-ink',
                     )}>
                     {s.student.name.split(' ').slice(0, 2).join(' ')}
                   </button>
@@ -150,7 +150,7 @@ function StudentCard({ info }: { info: StudentAnalytics['student'] }) {
   ]
   return (
     <Card variant="hero" className="flex flex-wrap items-center gap-5 p-6" data-student={info.id}>
-      <span aria-hidden="true" className="flex h-16 w-16 flex-none items-center justify-center rounded-3xl bg-ui-card text-ui-primary-ink">
+      <span aria-hidden="true" className="flex h-16 w-16 flex-none items-center justify-center rounded-3xl bg-ui-card shadow-ui-card text-ui-primary-ink">
         <User className="h-8 w-8" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -306,7 +306,7 @@ function Assessments({ scores }: { scores: ParentAssessmentScore[] }) {
           {examCount > 0 && <Chip tone="accent">{t('parent.examsLabel')} <b>{examCount}</b></Chip>}
           {quizCount > 0 && <Chip tone="primary">{t('parent.quizzesLabel')} <b>{quizCount}</b></Chip>}
           {avgPct !== null && <Chip tone={gradeKitTone(avgPct)}>{t('parent.avgScore')} <b dir="ltr">{avgPct}%</b></Chip>}
-          <div className="ms-auto flex gap-1 rounded-2xl bg-ui-card p-1" role="group" aria-label={t('parent.results')}>
+          <div className="ms-auto flex gap-1 rounded-2xl bg-ui-card shadow-ui-card p-1" role="group" aria-label={t('parent.results')}>
             {(['ALL', 'EXAM', 'QUIZ'] as const).map((f) => (
               <button key={f} type="button" onClick={() => setFilter(f)} aria-pressed={filter === f}
                 className={cn(
