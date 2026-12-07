@@ -45,13 +45,14 @@ def normalize_question_type(value: str) -> str:
 def question_issues(question_type, choices):
     """Return a list of human-readable configuration problems (empty = valid).
 
-    `choices` is an iterable of objects/dicts with `is_correct`.
+    `choices` is an iterable of objects/dicts with `is_correct` (a dict without it counts as not correct;
+    callers resolve an omitted value first, see BankQuestionSerializer._effective_choices).
     """
     rules = TYPE_RULES.get(question_type)
     if rules is None:
         return [f'Unsupported question type: {question_type}']
     choices = list(choices)
-    correct = sum(1 for c in choices if (c['is_correct'] if isinstance(c, dict) else c.is_correct))
+    correct = sum(1 for c in choices if (c.get('is_correct', False) if isinstance(c, dict) else c.is_correct))
     issues = []
     if rules['uses_choices']:
         if len(choices) < rules['min_choices']:

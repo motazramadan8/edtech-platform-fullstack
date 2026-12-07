@@ -1,8 +1,11 @@
+from django import forms
 from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.forms.models import BaseInlineFormSet
 
-from .answer_key import LOCKED_MESSAGE, key_changes, question_has_attempts
+from .answer_key import (
+    LOCKED_MESSAGE, SHAPE_LOCKED_MESSAGE, key_changes, question_has_attempts, shape_changes,
+)
 from .models import (
     Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseAudience,
     CourseModule, Document, Lecture, Question, QuestionChoice, QuestionTopic,
@@ -96,8 +99,21 @@ class QuestionChoiceInline(admin.TabularInline):
     extra = 0
 
 
+class QuestionAdminForm(forms.ModelForm):
+    """Answered questions keep their type and multi-select limit here too (courses.answer_key)."""
+
+    def clean(self):
+        cleaned = super().clean()
+        shape = {k: cleaned[k] for k in ('question_type', 'max_selections') if k in cleaned}
+        # self.instance still holds the saved values here (the form copies cleaned_data onto it only after clean)
+        if shape_changes(self.instance, shape) and question_has_attempts(self.instance.pk):
+            raise ValidationError(str(SHAPE_LOCKED_MESSAGE))
+        return cleaned
+
+
 @admin.register(Question)
 class QuestionAdmin(admin.ModelAdmin):
+    form = QuestionAdminForm
     list_display = ('__str__', 'question_type', 'difficulty', 'default_marks', 'topic', 'is_active')
     list_filter = ('question_type', 'difficulty', 'topic', 'is_active')
     search_fields = ('text',)
