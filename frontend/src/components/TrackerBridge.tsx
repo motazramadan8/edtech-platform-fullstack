@@ -3,6 +3,7 @@ import { useMeQuery } from '@/services/authApi'
 import { store } from '@/store'
 import { initTracker, stopTracker } from '@/lib/tracker'
 import { useFlag } from '@/lib/flags'
+import { hasSession as signedIn } from '@/lib/authSession'
 
 /**
  * Starts the behaviour tracker (lib/tracker.ts) while a STUDENT is signed in and the server's behavior_tracking
@@ -13,7 +14,7 @@ import { useFlag } from '@/lib/flags'
 export function TrackerBridge() {
   let hasSession = false
   try {
-    hasSession = !!localStorage.getItem('refreshToken')
+    hasSession = signedIn()
   } catch {
     /* storage blocked */
   }

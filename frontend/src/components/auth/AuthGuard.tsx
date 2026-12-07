@@ -1,6 +1,7 @@
 import { Navigate } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { useMeQuery } from '@/services/authApi'
+import { hasSession as signedIn } from '@/lib/authSession'
 
 /**
  * Student/parent area guard. The decision comes from the SERVER (/api/auth/me), never
@@ -8,7 +9,7 @@ import { useMeQuery } from '@/services/authApi'
  * (Content endpoints also enforce approval server-side; this keeps the UI consistent.)
  */
 export function AuthGuard({ children }: { children: React.ReactNode }) {
-  const hasSession = !!localStorage.getItem('refreshToken')
+  const hasSession = signedIn()
   const { data: user, isLoading, isError } = useMeQuery(undefined, { skip: !hasSession })
 
   if (!hasSession) return <Navigate to="/login" replace />

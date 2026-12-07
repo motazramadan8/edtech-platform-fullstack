@@ -9,6 +9,7 @@ import { baseApi } from '@/services/baseApi'
 import i18n from '@/i18n'
 import { normalizePhone } from '@/lib/registerValidation'
 import { retryAfterOf, useLoginLock } from '@/lib/loginLock'
+import { storeRefresh } from '@/lib/authSession'
 
 export function useLoginForm() {
   const dispatch = useAppDispatch()
@@ -33,8 +34,8 @@ export function useLoginForm() {
       // Drop anything cached for a previous session before loading the new user's data.
       dispatch(baseApi.util.resetApiState())
 
-      // Persist refresh token, keep access in memory only
-      localStorage.setItem('refreshToken', tokens.refresh)
+      // Persist the refresh token (or only the cookie-mode marker, SEC-6); keep access in memory only
+      storeRefresh(tokens)
       dispatch(setCredentials({ token: tokens.access }))
 
       // Fetch user profile to get is_approved + student_type

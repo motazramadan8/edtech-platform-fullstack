@@ -8,6 +8,7 @@ import { useMeQuery } from '@/services/authApi'
 import { useGetProtectionStatusQuery } from '@/services/protectionApi'
 import { detectAdBlock, installBlurShield, type BlurShield, type ShieldReason } from '@/lib/contentProtection'
 import { getTracker } from '@/lib/tracker'
+import { hasSession as signedIn } from '@/lib/authSession'
 
 /** Routes outside the signed-in student area: never guarded. */
 const PUBLIC = new Set(['/', '/login', '/register', '/pending-approval', '/terms', '/return-policy'])
@@ -26,7 +27,7 @@ export function ContentProtectionGuard() {
   const { pathname } = useLocation()
   let hasSession = false
   try {
-    hasSession = !!localStorage.getItem('refreshToken')
+    hasSession = signedIn()
   } catch {
     /* storage blocked */
   }
