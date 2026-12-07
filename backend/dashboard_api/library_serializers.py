@@ -9,6 +9,7 @@ from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture,
     Question, QuestionChoice, QuestionTopic,
 )
+from courses.answer_key import ensure_key_unchanged
 from courses.question_types import TYPE_RULES, normalize_question_type, question_issues
 from courses.tasks import clear_hls, schedule_video_metadata
 from courses.video import apply_video_source, validate_video_source
@@ -288,6 +289,8 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
             raise serializers.ValidationError({'choices': 'سؤال صح/خطأ يجب أن يحتوي على خيارين فقط.'})
         if not TYPE_RULES[qtype]['uses_choices']:
             attrs['max_selections'] = None
+        if self.instance is not None and choices is not None:
+            ensure_key_unchanged(self.instance, choices)   # answered questions keep their answer key (400)
         return attrs
 
     def _write_choices(self, question, choices):

@@ -19,7 +19,8 @@ import { usePermissions } from "@/lib/permissions";
 import { t } from "@/i18n";
 import { ExamsTabs } from "./ExamReviewStudentsPage";
 import { useStaffUiVersion } from "@/lib/uiVersion";
-import { Empty } from "@/components/lib/ui";
+import { Empty, ErrorBox } from "@/components/lib/ui";
+import { apiErrorMessage } from "@/services/libraryApi";
 import { ExamsManageV2 } from "./v2/ExamsManageV2";
 
 const Q_TYPES: { value: Question["question_type"]; label: string }[] = [
@@ -122,6 +123,10 @@ function QuestionBlock({
   const [updateChoice] = useUpdateChoiceMutation();
   const [deleteChoice] = useDeleteChoiceMutation();
   const confirm = useConfirm();
+  // A refused choice change (e.g. the server's answer-key lock once students answered) shows the server's message.
+  const [choiceError, setChoiceError] = useState<string | null>(null);
+  const runChoice = (req: { unwrap: () => Promise<unknown> }) =>
+    req.unwrap().then(() => setChoiceError(null), (e) => setChoiceError(apiErrorMessage(e)));
 
   const hasChoices = question.question_type !== "SHORT_ANSWER";
 
@@ -132,13 +137,13 @@ function QuestionBlock({
 
   async function addChoice() {
     if (!addChoiceText.trim()) return;
-    await createChoice({ question: question.id, text: addChoiceText, is_correct: false, order: (question.choices?.length ?? 0) });
+    await runChoice(createChoice({ question: question.id, text: addChoiceText, is_correct: false, order: (question.choices?.length ?? 0) }));
     setAddChoiceText("");
   }
 
   async function addTrueFalse() {
-    await createChoice({ question: question.id, text: t("exams.true"), is_correct: true, order: 0 });
-    await createChoice({ question: question.id, text: t("exams.false"), is_correct: false, order: 1 });
+    await runChoice(createChoice({ question: question.id, text: t("exams.true"), is_correct: true, order: 0 }));
+    await runChoice(createChoice({ question: question.id, text: t("exams.false"), is_correct: false, order: 1 }));
   }
 
   const qTypeBadge = ({
@@ -226,10 +231,11 @@ function QuestionBlock({
             <ChoiceRow
               key={c.id}
               choice={c}
-              onUpdate={(data) => updateChoice(data)}
-              onDelete={(id) => deleteChoice(id)}
+              onUpdate={(data) => runChoice(updateChoice(data))}
+              onDelete={(id) => runChoice(deleteChoice(id))}
             />
           ))}
+          <ErrorBox message={choiceError} />
 
           {question.question_type === "TRUE_FALSE" && (question.choices?.length ?? 0) === 0 ? (
             <button
