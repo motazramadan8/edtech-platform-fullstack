@@ -4,7 +4,7 @@ from rest_framework.routers import DefaultRouter
 from . import hls_views
 from .views import (
     CourseAssessmentViewSet, CourseModuleViewSet, CourseViewSet, DocumentDetailViewSet, LectureDetailViewSet,
-    SubmitAssessmentView, question_types,
+    StartAssessmentView, SubmitAssessmentView, question_types,
 )
 
 router = DefaultRouter()
@@ -26,10 +26,14 @@ urlpatterns = [
          CourseAssessmentViewSet.as_view({'get': 'retrieve'}), name='module-assessment-detail'),
     path('<int:course_pk>/lectures/<int:pk>/', LectureDetailViewSet.as_view({'get': 'retrieve'}),
          name='course-lecture-detail'),
+    path('<int:course_pk>/lectures/<int:pk>/playback/', LectureDetailViewSet.as_view({'get': 'playback'}),
+         name='course-lecture-playback'),
     path('<int:course_pk>/documents/<int:pk>/', DocumentDetailViewSet.as_view({'get': 'retrieve'}),
          name='course-document-detail'),
     path('<int:course_pk>/assessments/<int:pk>/', CourseAssessmentViewSet.as_view({'get': 'retrieve'}),
          name='course-assessment-detail'),
+    path('<int:course_pk>/assessments/<int:pk>/start/', StartAssessmentView.as_view(),
+         name='course-assessment-start'),
     path('<int:course_pk>/assessments/<int:pk>/submit/', SubmitAssessmentView.as_view(),
          name='course-assessment-submit'),
 ]

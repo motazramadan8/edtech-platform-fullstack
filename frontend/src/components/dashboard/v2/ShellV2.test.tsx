@@ -1,7 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit'
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { Provider } from 'react-redux'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const flags = vi.hoisted(() => ({ cart: true }))
@@ -18,10 +18,15 @@ const store = configureStore({
   reducer: { auth: () => ({ token: 't', user: { id: 1, display_name: 'Test Student', phone_number: '01000000000' } }) },
 })
 
+function Where() {
+  const { pathname, search } = useLocation()
+  return <output data-testid="where">{pathname + search}</output>
+}
+
 function renderShell(path = '/dashboard') {
   return render(
     <Provider store={store}>
-      <MemoryRouter initialEntries={[path]}><ShellV2><p>page body</p></ShellV2></MemoryRouter>
+      <MemoryRouter initialEntries={[path]}><ShellV2><p>page body</p><Where /></ShellV2></MemoryRouter>
     </Provider>,
   )
 }
@@ -79,5 +84,47 @@ describe('ShellV2', () => {
     fireEvent.click(screen.getByRole('button', { name: i18n.t('shell.openMenu') }))
     const drawer = screen.getByRole('dialog')
     expect(drawer.className).toContain('z-20')
+  })
+
+  it('search sits in the top bar and opens the courses page with the text, adding no request', () => {
+    renderShell()
+    const header = screen.getByRole('banner')
+    const box = within(header).getByRole('searchbox', { name: i18n.t('courses.search') })
+    fireEvent.change(box, { target: { value: ' fixture a ' } })
+    fireEvent.submit(within(header).getByRole('search'))
+    expect(screen.getByTestId('where')).toHaveTextContent('/courses?search=fixture%20a')
+  })
+
+  it('an empty search opens the courses page itself', () => {
+    renderShell()
+    fireEvent.submit(screen.getByRole('search'))
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/courses$/)
+  })
+
+  it('on /courses the field is the page search: it shows ?search= and edits it as you type', () => {
+    renderShell('/courses?search=grammar')
+    const box = screen.getByRole('searchbox')
+    expect(box).toHaveValue('grammar')
+    fireEvent.change(box, { target: { value: 'vocab' } })
+    expect(screen.getByTestId('where')).toHaveTextContent('/courses?search=vocab')
+    expect(box).toHaveValue('vocab')
+    fireEvent.change(box, { target: { value: '' } })
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/courses$/)
+    fireEvent.submit(screen.getByRole('search'))
+    expect(screen.getByTestId('where')).toHaveTextContent(/^\/courses$/)
+  })
+
+  it('a search from another page clears the field once it has opened /courses', () => {
+    renderShell('/results')
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'b' } })
+    fireEvent.submit(screen.getByRole('search'))
+    expect(screen.getByTestId('where')).toHaveTextContent('/courses?search=b')
+    expect(screen.getByRole('searchbox')).toHaveValue('b') // now the page's own ?search=
+  })
+
+  it('parents have no courses page, so no search', () => {
+    localStorage.setItem('userType', 'PARENT')
+    renderShell('/parent-dashboard')
+    expect(screen.queryByRole('search')).toBeNull()
   })
 })

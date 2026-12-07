@@ -1,17 +1,19 @@
 """Student-facing course API (URLs unchanged from the pre-library API, plus /tree/ and /question-types/)."""
 from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.access import IsApprovedStudentOrStaff
 from core.permissions import is_content_staff
 from payments.access import HasCourseAccess, has_course_access
 from . import tree
-from .grading import fmt, review_payload, submit_attempt
+from .grading import deadline, fmt, review_payload, start_attempt, submit_attempt
 from .models import (
     Assessment, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture, LectureProgress,
 )
@@ -136,6 +138,11 @@ class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
         return Response(serialize_legacy_module(node, {'request': request}))
 
 
+class PlaybackRenewThrottle(UserRateThrottle):
+    """Per viewer; the player asks about once every 50 minutes (rate shared with media signing, THROTTLE_MEDIA)."""
+    scope = 'media_sign'
+
+
 class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
     def retrieve(self, request, course_pk=None, pk=None):
         self.course()
@@ -144,6 +151,23 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
         if request.user.user_type == 'STUDENT' and not request.user.is_staff:
             LectureProgress.record_open(request.user, int(course_pk), lecture.pk)
         return Response(LectureSerializer(lecture, context={'request': request, 'course_id': course_pk}).data)
+
+    def playback(self, request, course_pk=None, pk=None):
+        """GET .../lectures/<pk>/playback/: fresh signed video URLs for a lecture that is already open.
+
+        The player calls it before its URLs expire (MEDIA_VIDEO_SIGNED_URL_TTL) so a long lecture keeps playing.
+        The same checks as `retrieve` (approved student or staff, course licence, course visible, lecture in the
+        course) and the same `video` object; nothing else is returned and no lecture open is recorded."""
+        self.course()
+        self.require_in_course('lecture', pk)
+        lecture = get_object_or_404(Lecture, pk=pk)
+        video = LectureSerializer(lecture, context={'request': request, 'course_id': course_pk}).data['video']
+        response = Response({'video': video})
+        response['Cache-Control'] = 'no-store, private'
+        return response
+
+    def get_throttles(self):
+        return [PlaybackRenewThrottle()] if self.action == 'playback' else super().get_throttles()
 
 
 class DocumentDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
@@ -178,17 +202,44 @@ class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
 AssessmentDetailViewSet = CourseAssessmentViewSet
 
 
+def _submittable(request, course_pk, pk):
+    """The course and assessment a student may start/submit, or an error Response (same checks for both)."""
+    course = get_object_or_404(Course, pk=course_pk)
+    if not has_course_access(request.user, course):
+        raise PermissionDenied('يجب شراء هذا الكورس لتقديم هذا الاختبار.')
+    if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
+        return None, None, Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
+    return course, get_object_or_404(Assessment, pk=pk), None
+
+
+class StartAssessmentView(APIView):
+    """POST /api/courses/{course_pk}/assessments/{pk}/start/  — record when the student starts (SEC-3).
+
+    Idempotent while the current start is running: the clock is never reset by starting again."""
+    permission_classes = STUDENT_PERMS
+
+    def post(self, request, course_pk, pk):
+        course, assessment, error = _submittable(request, course_pk, pk)
+        if error is not None:
+            return error
+        start, created = start_attempt(user=request.user, assessment=assessment, course=course)
+        return Response({
+            'started_at': start.started_at,
+            'deadline': deadline(start, assessment),
+            'time_limit': assessment.time_limit,
+            # SEC-3b: the server's clock, so the page counts down from the server's times, not the device's.
+            'server_now': timezone.now(),
+        }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
 class SubmitAssessmentView(APIView):
     """POST /api/courses/{course_pk}/assessments/{pk}/submit/  — server-side grading only."""
     permission_classes = STUDENT_PERMS
 
     def post(self, request, course_pk, pk):
-        course = get_object_or_404(Course, pk=course_pk)
-        if not has_course_access(request.user, course):
-            raise PermissionDenied('يجب شراء هذا الكورس لتقديم هذا الاختبار.')
-        if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
-            return Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
-        assessment = get_object_or_404(Assessment, pk=pk)
+        course, assessment, error = _submittable(request, course_pk, pk)
+        if error is not None:
+            return error
         attempt, result = submit_attempt(user=request.user, assessment=assessment, course=course, data=request.data)
         return Response({
             'id': attempt.id,
@@ -199,6 +250,7 @@ class SubmitAssessmentView(APIView):
             'gradable_marks': fmt(result['gradable_marks']),
             'total_marks': fmt(result['total_marks']),
             'submitted_at': attempt.submitted_at,
+            'late': result['late'],
             'review': review_payload(assessment, result['records']),
         }, status=status.HTTP_201_CREATED)
 

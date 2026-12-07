@@ -1,49 +1,13 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment } from "react";
 import { ChevronDown, ChevronRight, Lock, Search } from "lucide-react";
-import type { CatalogApp, CatalogPermission } from "@/services/staffApi";
+import type { CatalogPermission } from "@/services/staffApi";
 import { t } from "@/i18n";
-
-const ACTIONS = ["view", "add", "change", "delete"] as const;
-const ACTION_LABEL: Record<(typeof ACTIONS)[number], string> = { view: "View", add: "Add", change: "Edit", delete: "Delete" };
-
-interface Props {
-  catalog: CatalogApp[];
-  value: Set<string>;
-  onChange?: (next: Set<string>) => void;
-  /** permissions already granted another way (e.g. through roles): shown checked + locked */
-  inherited?: Set<string>;
-  inheritedLabel?: string;
-  readOnly?: boolean;
-}
+import { ACTIONS, ACTION_LABEL, usePermissionMatrix, type PermissionMatrixProps } from "./usePermissionMatrix";
 
 /** Grouped app → resource permission grid (View / Add / Edit / Delete + special permissions). */
-export function PermissionMatrix({ catalog, value, onChange, inherited = new Set(), inheritedLabel = "via role", readOnly }: Props) {
-  const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return catalog;
-    return catalog
-      .map((a) => ({
-        ...a,
-        models: a.models.filter((m) =>
-          [a.label, m.label, m.label_en, ...m.permissions.map((p) => p.name)].some((s) => s.toLowerCase().includes(q))),
-      }))
-      .filter((a) => a.models.length);
-  }, [catalog, query]);
-
-  const has = (code: string) => value.has(code) || inherited.has(code);
-  const editable = (code: string) => !readOnly && !inherited.has(code);
-
-  function set(codes: string[], on: boolean) {
-    if (!onChange) return;
-    const next = new Set(value);
-    codes.filter(editable).forEach((c) => (on ? next.add(c) : next.delete(c)));
-    onChange(next);
-  }
-  const toggle = (p: CatalogPermission) => set([p.code], !value.has(p.code));
-  const allOn = (codes: string[]) => codes.length > 0 && codes.every(has);
+export function PermissionMatrix(props: PermissionMatrixProps) {
+  const { readOnly, inheritedLabel = "via role" } = props;
+  const { query, setQuery, collapsed, toggleCollapsed, filtered, has, editable, set, toggle, allOn, inherited } = usePermissionMatrix(props);
 
   const cell = (p: CatalogPermission | undefined, label?: string) => {
     if (!p) return <td style={td} />;
@@ -75,7 +39,7 @@ export function PermissionMatrix({ catalog, value, onChange, inherited = new Set
           return (
             <div key={app.app} style={{ border: "1px solid var(--border-dim)", borderRadius: 10, overflow: "hidden" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 12px", background: "rgba(255,255,255,0.02)" }}>
-                <button type="button" onClick={() => setCollapsed((c) => { const n = new Set(c); if (n.has(app.app)) n.delete(app.app); else n.add(app.app); return n; })}
+                <button type="button" onClick={() => toggleCollapsed(app.app)}
                   aria-expanded={!isCollapsed} style={{ background: "none", border: "none", color: "var(--text-100)", cursor: "pointer", display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, padding: 0 }}>
                   {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />} {app.label}
                 </button>

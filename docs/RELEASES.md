@@ -116,6 +116,40 @@ gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId -
 gh release view v1.1.0                                           # exists only when everything passed
 ```
 
+### Screenshot proof for existing clients (flags off)
+
+Existing clients run with `ui_v2` and `staff_ui_v2` off. Every CI run (PRs, main, release tags) attaches the
+current screens shot with both flags off as the `ui-shots-student-v1` and `ui-shots-dashboard-v1` artifacts,
+kept 90 days (`scripts/ui-shots/README.md`, "Flags-off shots"). Before merging the release PR, compare them with
+the previous release's and attach the result to the release PR:
+
+```bash
+PREV=v1.0.0                                                       # the previous release tag
+OLD=$(gh run list --workflow release.yml --branch "$PREV" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+NEW=$(gh run list --workflow ci.yml --branch release/v1.1.0 --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+D=$(mktemp -d)
+for app in student dashboard; do
+  gh run download "$OLD" -n "ui-shots-$app-v1" -D "$D/old/$app"
+  gh run download "$NEW" -n "ui-shots-$app-v1" -D "$D/new/$app"
+done
+node scripts/ui-shots/compare.mjs "$D/old" "$D/new" --out "$D/compare.md" --diff "$D/diff"
+gh pr comment <n> --body-file "$D/compare.md"                     # the release PR
+```
+
+Then look at every changed shot (`$D/diff` marks the changed pixels in red; the pairs are in `$D/old` and
+`$D/new`) and say in the release PR which change is intended (with the PR that made it). Any change to a current
+screen that no PR in the changelog explains blocks the release. "Added" and "removed" list screens added to or
+removed from `SCREENS_V1`, not app changes.
+
+- `$NEW` must be the CI run on the release PR's head (`gh pr checks <n>` green): the tag is cut from that
+  content.
+- If the previous release's artifacts have expired (more than 90 days, GitHub's maximum for a public repository)
+  or that tag predates this job, shoot it again on the tag: `gh workflow run ci.yml --ref "$PREV"` (only for a tag
+  whose `ci.yml` has the flags-off job), then use that run as `$OLD`. The runner pins the clock and the fixtures,
+  so a later run of the same tag gives the same shots.
+- The result is only as good as the fixtures: a fixture or runner change between the two releases (in
+  `scripts/ui-shots/`) also shows as changed screens; say so in the PR when it is the reason.
+
 `release.yml` fails if a stable tag has no `## vX.Y.Z (` section in `CHANGELOG.md`. The changelog section in the
 release notes and `release.json` is regenerated from the tags themselves, so it also covers the release PR.
 

@@ -97,19 +97,29 @@ def studio_payload(lecture, request):
             'video_source': lecture.video_source, 'video_provider': lecture.video_provider,
             'has_video': bool(lecture.video_file) or bool(lecture.video_url),
             **status_payload(lecture), 'preview': _preview(lecture, request),
-            'can_edit': can_manage_object(request.user, lecture), 'out_of_range': out_of_range(lecture)}
+            'can_edit': can_manage_object(request.user, lecture), 'out_of_range': out_of_range(lecture),
+            'published': lecture.is_active}
 
 
 class StudioLectureCreateView(_Studio):
-    """POST /api/dashboard/studio/lectures/ {title, description}: a draft lecture to upload into."""
+    """POST /api/dashboard/studio/lectures/ {title, description, is_active?}: a draft lecture to upload into.
+
+    `is_active` is optional (the redesigned studio sends false so a new lecture starts hidden until published).
+    Absent, the lecture gets the model default exactly as before; present, it must be a JSON boolean."""
     write_permission = 'courses.add_lecture'
 
     def post(self, request):
         title = (request.data.get('title') or '').strip()
         if not title or len(title) > 200:
             raise ValidationError({'title': 'العنوان مطلوب (حتى 200 حرف).'})
+        extra = {}
+        if 'is_active' in request.data:
+            is_active = request.data.get('is_active')
+            if type(is_active) is not bool:
+                raise ValidationError({'is_active': 'قيمة غير صالحة.'})
+            extra['is_active'] = is_active
         lecture = Lecture.objects.create(title=title, description=str(request.data.get('description') or ''),
-                                         video_source='NONE', created_by=request.user)
+                                         video_source='NONE', created_by=request.user, **extra)
         return Response(studio_payload(lecture, request), status=status.HTTP_201_CREATED)
 
 
@@ -129,6 +139,25 @@ class StudioLectureView(_Studio):
         if 'description' in request.data:
             lecture.description = str(request.data.get('description') or '')
         lecture.save(update_fields=['title', 'description', 'updated_at'])
+        return Response(studio_payload(lecture, request))
+
+
+class StudioPublishView(_Studio):
+    """POST /api/dashboard/studio/lectures/<pk>/publish/ {published: bool}: show the lecture to students or hide it.
+
+    Publishing is the lecture's existing `is_active` (an inactive lecture is left out of every course tree for
+    students, courses.tree.reachable_many); no new field. The same rule as the other studio writes:
+    courses.change_lecture and may-edit-this-lecture."""
+    parser_classes = [JSONParser]
+
+    def post(self, request, pk):
+        lecture = self.lecture(edit=True)
+        published = request.data.get('published') if isinstance(request.data, dict) else None
+        if type(published) is not bool:
+            raise ValidationError({'published': 'قيمة غير صالحة.'})
+        if lecture.is_active != published:
+            lecture.is_active = published
+            lecture.save(update_fields=['is_active', 'updated_at'])
         return Response(studio_payload(lecture, request))
 
 

@@ -117,9 +117,8 @@ jobs:
         run: python manage.py makemigrations --check --dry-run
       - name: Deploy checks
         run: python manage.py check --deploy --fail-level ERROR
-      - name: Dependency audit (non-blocking)
-        continue-on-error: true
-        run: pip install pip-audit && pip-audit -r requirements.txt
+      - name: Dependency audit (blocking; what the release image installs, requirements-prod.txt includes requirements.txt)
+        run: pip install pip-audit && pip-audit -r requirements-prod.txt
 
   color-check:
     # Blocking: every student-app colour must come from a brand-overridable variable.
@@ -145,30 +144,46 @@ jobs:
       - run: python3 scripts/flags.py check
 
   ui-shots:
-    # Redesign review (docs/design/redesign.md §6.1): the student app built for the neutral template client with
-    # made-up fixture data, shot in light/dark x RTL/LTR x phone/desktop x two non-client colour pairs. Blocking:
-    # a screen that never renders, a page error or a failed watermark position check fails the job. The images
-    # are attached to the run as the "ui-shots" artifact.
-    name: ui screenshots (student)
+    # Redesign review (docs/design/redesign.md §6.1): the student and staff apps built for the neutral template
+    # client with made-up fixture data, shot in light/dark x RTL/LTR x phone/desktop (staff: 1024/1440) x two
+    # non-client colour pairs. Blocking: a screen that never renders, a page error or a failed watermark position
+    # check fails the job. The images are attached to the run as the "ui-shots-<app>" artifact: this is where PR
+    # screenshots come from (not local runs).
+    # Flags off (ui: v1): the current screens, as every existing client runs them (ui_v2 and staff_ui_v2 off),
+    # in one colour pair (the template's), both languages and widths, light/dark for the student app. Attached as
+    # "ui-shots-<app>-v1" and kept 90 days: the proof a release compares with the previous release's
+    # (scripts/ui-shots/compare.mjs, docs/RELEASES.md). Runs on PRs, main and release tags (release.yml calls
+    # this whole workflow).
+    name: ui screenshots (${{ matrix.app }}${{ matrix.ui == 'v1' && ', flags off' || '' }})
     runs-on: ubuntu-latest
+    timeout-minutes: 45 # a stuck headless Chrome fails the job instead of holding a runner for hours
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: student, dir: frontend, ui: v2, artifact: ui-shots-student, retention: 14 }
+          - { app: dashboard, dir: dashboard, ui: v2, artifact: ui-shots-dashboard, retention: 14 }
+          - { app: student, dir: frontend, ui: v1, artifact: ui-shots-student-v1, retention: 90 }
+          - { app: dashboard, dir: dashboard, ui: v1, artifact: ui-shots-dashboard-v1, retention: 90 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: ${{ matrix.dir }}/package-lock.json
       - run: npm ci
-        working-directory: frontend
-      - run: node scripts/ui-shots/run.mjs --app student --build --out ui-shots/student
+        working-directory: ${{ matrix.dir }}
+      - run: node scripts/ui-shots/run.mjs --app ${{ matrix.app }} --ui ${{ matrix.ui }} --build --out ui-shots/${{ matrix.artifact }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ui-shots
+          name: ${{ matrix.artifact }}
           path: |
-            ui-shots/student/*.png
-            ui-shots/student/report.json
-          retention-days: 14
+            ui-shots/${{ matrix.artifact }}/*.png
+            ui-shots/${{ matrix.artifact }}/report.json
+          if-no-files-found: ignore
+          retention-days: ${{ matrix.retention }}
 
   web:
     name: ${{ matrix.app }}
@@ -217,6 +232,8 @@ jobs:
       - name: Lint, legacy landing visual effects (non-blocking report)
         continue-on-error: true
         run: npm run lint
-      - name: Dependency audit (non-blocking)
+      - name: Dependency audit, shipped dependencies (blocking)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Dependency audit, including dev tooling (non-blocking report)
         continue-on-error: true
         run: npm audit --audit-level=high

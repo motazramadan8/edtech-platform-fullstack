@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useVideoTracking } from './useVideoTracking'
 import { useTranslation } from 'react-i18next'
 import {
@@ -9,6 +9,7 @@ import {
   INITIAL_STATE, html5Engine, vimeoEngine, youtubeEngine, type Engine, type EngineState,
 } from './engines'
 import type { LectureVideo } from '@/types/api'
+import { PlaybackRenewalContext, createSourceRenewal } from './sourceRenewal'
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
 
@@ -61,8 +62,17 @@ function engineKind(video: LectureVideo): Kind | null {
  *   (we fullscreen the wrapper, never the bare <video>/<iframe>);
  * - removing the watermark pauses playback.
  * Quality: Auto + every available rendition (360p–1080p) for uploads, Vimeo when allowed.
+ *
+ * `raisedWatermark` (ui_v2 lecture page only, docs/design/redesign.md §4.1): the watermark stays this wrapper's
+ * child, with its z-index raised above the controls bar and the error overlay; the wrapper isolates its own
+ * stacking so the raised layer never rises over the page around the player. Without it, nothing changes.
  */
-export function ProtectedPlayer({ video, watermark, interactive }: { video: LectureVideo; watermark: string; interactive?: PlayerInteractive }) {
+export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark = false }: {
+  video: LectureVideo
+  watermark: string
+  interactive?: PlayerInteractive
+  raisedWatermark?: boolean
+}) {
   const { t } = useTranslation()
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -76,6 +86,9 @@ export function ProtectedPlayer({ video, watermark, interactive }: { video: Lect
   const [tampered, setTampered] = useState(false)
   const hideTimer = useRef<number | undefined>(undefined)
   const kind = engineKind(video)
+  // signed upload URLs expire after an hour: renewed in place when the page provides PlaybackRenewal (SEC-7)
+  const fetchFresh = useContext(PlaybackRenewalContext)
+  const renewable = video.source === 'UPLOAD' && fetchFresh !== null
 
   const emit = useCallback((patch: Partial<EngineState>) => setState((s) => ({ ...s, ...patch })), [])
   useVideoTracking(state) // play / pause / seek / complete → behaviour tracker, for every engine
@@ -83,7 +96,14 @@ export function ProtectedPlayer({ video, watermark, interactive }: { video: Lect
   // (state starts fresh per video: the page keys this component by lecture id)
   useEffect(() => {
     let engine: Engine | null = null
-    if (kind === 'html5' && videoRef.current) {
+    let stopRenewal = () => {}
+    if (kind === 'html5' && videoRef.current && renewable && fetchFresh) {
+      const renewal = createSourceRenewal({ fetchSource: fetchFresh, apply: (src) => engine?.swapSource?.(src) ?? false })
+      engine = html5Engine(videoRef.current, { hls: video.hls, url: video.url }, emit,
+        { onExpired: () => renewal.onFailure(), onRecovered: () => renewal.recovered() })
+      renewal.start()
+      stopRenewal = () => renewal.stop()
+    } else if (kind === 'html5' && videoRef.current) {
       engine = html5Engine(videoRef.current, { hls: video.hls, url: video.url }, emit)
     } else if (kind === 'youtube' && hostRef.current) {
       engine = youtubeEngine(hostRef.current, video.external_id, emit)
@@ -91,8 +111,8 @@ export function ProtectedPlayer({ video, watermark, interactive }: { video: Lect
       engine = vimeoEngine(hostRef.current, video.external_id, emit)
     }
     engineRef.current = engine
-    return () => { engine?.destroy(); engineRef.current = null }
-  }, [kind, video.hls, video.url, video.external_id, emit])
+    return () => { stopRenewal(); engine?.destroy(); engineRef.current = null }
+  }, [kind, video.hls, video.url, video.external_id, emit, renewable, fetchFresh])
 
   // fullscreen bookkeeping (the wrapper is fullscreened so the watermark stays on top)
   useEffect(() => {
@@ -183,7 +203,7 @@ export function ProtectedPlayer({ video, watermark, interactive }: { video: Lect
       className={`group w-full overflow-hidden bg-black shadow-lg outline-none select-none focus-visible:ring-2 focus-visible:ring-gold ${
         // exactly one position utility: `relative` would otherwise beat `fixed` in the generated CSS
         pseudoFull ? 'fixed left-0 top-0 z-[100] h-[100dvh] w-screen rounded-none' : fullscreen ? 'relative' : 'relative aspect-video rounded-2xl'
-      } ${fullscreen || pseudoFull ? 'flex items-center' : ''}`}
+      } ${fullscreen || pseudoFull ? 'flex items-center' : ''}${raisedWatermark ? ' isolate' : ''}`}
     >
       {kind === 'html5' ? (
         <video
@@ -205,7 +225,9 @@ export function ProtectedPlayer({ video, watermark, interactive }: { video: Lect
       {/* click shield over embeds (no access to YouTube/Vimeo UI) and play/pause on click */}
       {kind !== 'html5' && <button type="button" aria-label={state.playing ? t('player.pause') : t('player.play')} className="absolute inset-0 z-10 cursor-pointer" onClick={togglePlay} />}
 
-      <MovingWatermark text={watermark} onTamper={onTamper} />
+      {raisedWatermark
+        ? <MovingWatermark raised text={watermark} onTamper={onTamper} />
+        : <MovingWatermark text={watermark} onTamper={onTamper} />}
 
       {blocked && (
         <div className="absolute inset-0 z-[25] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-[2px] sm:p-6">

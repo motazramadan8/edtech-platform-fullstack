@@ -37,7 +37,7 @@ that has no key and is not listed as core.
 | **Accounts and sign-in** | `accounts`: `User` | `/api/auth/` login, token/refresh, me, logout, profile, change-password (`accounts/urls.py`) | admin: `accounts/admin.py` | `/login`, `/account` | `/login` |
 | **Students: registration and approval** | `students`: `GeneralSecondaryStudent`, `IGStudent`, `AdultLearner` | `/api/students/{general,ig,adult}/` (`students/urls.py`); `/api/dashboard/students/`, `pending-students/`, `student-profiles/<id>/`, `…/actions/` (`dashboard_api/urls.py`, `academic_views.py`) | admin: `students/admin.py` | `/register`, `/pending-approval` | `/students`, `/students/:userId/profile` |
 | **Courses and content** (courses, modules, lectures and videos, documents, the library and placements, enrollments) | `courses`: `Course`, `CourseAudience`, `CourseModule`, `Lecture`, `Document`, `ContentPlacement`, `LectureProgress`; `payments`: `Enrollment` | `/api/courses/` (`courses/urls.py`: list, detail, modules, lectures, documents, HLS master/variant/key); `/api/dashboard/` courses, modules, lectures, documents, `library/{modules,lectures,documents}`, `placements`, `enrollments` (`dashboard_api/urls.py`, `library_views.py`); `/api/payments/enrollments/` | Celery: `courses/tasks.py` `extract_video_metadata`, `transcode_lecture_hls` (queued on lecture save; commands `transcode_lectures`, `backfill_media_metadata`). Admin: `courses/admin.py` | `/dashboard`, `/courses`, `/courses/:courseId`, `…/modules/:moduleId`, `…/lectures/:lectureId`, `…/documents/:documentId` | `/courses`, `/courses/:courseId`, `/courses/:courseId/legacy`, `/library` |
-| **Exams and quizzes** (assessments, question bank, topics, attempts, grading) | `courses`: `Assessment` (`EXAM`/`QUIZ`), `Question`, `QuestionChoice`, `QuestionTopic`, `AssessmentQuestion`, `AssessmentAttempt`, `AnswerReview` | `/api/courses/` `question-types/`, `…/modules/<m>/assessments/`, `…/assessments/<id>/`, `…/submit/`; `/api/students/me/results/`, `me/results/<id>/`; `/api/dashboard/` `library/assessments`, `library/assessment-questions`, `library/questions`, `library/topics`, `assessments`, `questions`, `choices`, `exam-review/attempts`, `exam-review/students/`, `settings/question-topics` | admin: `courses/admin.py` | `/courses/:courseId/assessments/:assessmentId`, `/results` (exam part) | `/question-bank`, `/assessments/:assessmentId`, `/exams`, `/exams/review`, `/exams/review/:userId`, `/exams/manage` |
+| **Exams and quizzes** (assessments, question bank, topics, attempts, grading; the question bank itself is core, §8.1) | `courses`: `Assessment` (`EXAM`/`QUIZ`), `Question`, `QuestionChoice`, `QuestionTopic`, `AssessmentQuestion`, `AssessmentAttempt`, `AnswerReview` | `/api/courses/` `question-types/`, `…/modules/<m>/assessments/`, `…/assessments/<id>/`, `…/start/`, `…/submit/`; `/api/students/me/results/`, `me/results/<id>/`; `/api/dashboard/` `library/assessments`, `library/assessment-questions`, `library/questions`, `library/topics`, `assessments`, `questions`, `choices`, `exam-review/attempts`, `exam-review/students/`, `settings/question-topics` | admin: `courses/admin.py` | `/courses/:courseId/assessments/:assessmentId`, `/results` (exam part) | `/question-bank`, `/assessments/:assessmentId`, `/exams`, `/exams/review`, `/exams/review/:userId`, `/exams/manage` |
 | **Interactive lectures** (already signed) | `interactive`: `LectureChapter`, `LectureCheckpoint`, `CheckpointAttempt` | `/api/courses/…/chapters/`, `…/checkpoints/`, `…/answer/` (`interactive/course_urls.py`); `/api/dashboard/studio/…`, `/api/dashboard/interactive/…`, `/api/interactive/me/results/` (`interactive/urls.py`) | — | lecture page chapters and questions, `/results` (interactive part) | `/studio/lectures/:lectureId` |
 | **Online sales: cart, checkout, orders** | `payments`: `Cart`, `CartItem`, `Order`, `OrderItem` | `/api/payments/` cart, cart/items, cart/clear, checkout, orders, orders/<id>, orders/<id>/proof (`payments/urls.py`); `/api/dashboard/orders` | admin: `payments/admin.py` | `/cart`, `/checkout`, `/orders`; "Buy" buttons on course pages | `/orders` |
 | **Parent portal** | `students`: `ParentStudentLink` | `/api/parent/dashboard/` (`accounts/parent_urls.py`, `accounts/parent_views.py`) | — | `/parent-dashboard`, parent tab on `/login` | — |
@@ -69,6 +69,8 @@ walker test in §4.3 would have caught it; PR 7 (§7) fixes it.
 | Accounts and sign-in, staff and roles | Nobody could sign in or manage who can; the owner must always be able to reach the dashboard, also to act on a suspension |
 | Students: registration, approval, student profile | Every package has students. (Which *tracks* are open stays a server flag) |
 | **Courses and content**, including lectures and videos, documents, the library, placements, enrollments and their Celery tasks | It is the smallest package that is sold ("courses only"). Keeping it core also means an **expired or missing file never blanks a paying client's courses**: students keep their lessons whatever happens to the file |
+| **The question bank** (`Question`, `QuestionChoice`; owner decision §8.1) | Interactive lecture questions read it; they keep working with `exams` OFF |
+| **Content protection and its own events** (owner decision §8.1) | Protects every lecture and exam; keeps working with `student_tracking` OFF |
 | Settings lookups, overview and stats (sections inside them hide per module, §3.1) | Registration and every page need them |
 | Private media, client-config, `/api/features/`, health, `/admin/` | Plumbing: the frontends read features from `/api/features/`, the deploy reads health |
 
@@ -84,7 +86,7 @@ All are `released=True` from the PR that adds them (so `--all` includes them, §
 
 | Key | Module | Requires | Absorbs today's |
 |---|---|---|---|
-| `exams` | Exams and quizzes: assessments, question bank, topics, attempts, grading, exam results | — | — |
+| `exams` | Exams and quizzes: assessments, topics, attempts, grading, exam results (the question bank is core, §8.1) | — | — |
 | `online_sales` | Cart, checkout, orders, payment proofs, the staff Orders page | — | server flag `cart` stays as a sub-switch (§2.3) |
 | `parent_portal` | Parent sign-in and the parent dashboard | — | server flag `parent_dashboard` stays as a sub-switch |
 | `student_tracking` | Behaviour sessions and events, the staff Behaviour page | — | server flag `behavior_tracking` stays as a sub-switch |
@@ -386,6 +388,19 @@ PRs 5 to 10 each set `gated_since` for their own key only and can be reviewed on
 Principle: **platform keys stay small and independent; packages live in the panel** (top of this document).
 
 No open questions remain for this design.
+
+### 8.1 Cross-module reads (owner, 2026-12-06)
+
+The report-only run of the gate plumbing (#66) found five routes that read another module's data without
+declaring it. Decisions, each applied in the gating PR for that key (and tested there, with the key OFF):
+
+| # | Read | Decision |
+|---|---|---|
+| 1 | Lecture checkpoints, studio checkpoints and interactive results read the question bank (`courses_question`, `exams`) | **The question bank is shared core.** Interactive questions keep working with `exams` OFF; only the exam screens and routes are gated by `exams`. |
+| 2 | `protection-status` reads tracking events (`student_tracking`) | **Content protection and its own events are core.** They keep working with `student_tracking` OFF |
+| 3 | The course tree reads the cart (`online_sales`) | With `online_sales` OFF the **course stays visible**; purchase and cart elements are hidden (no cart read) |
+| 4 | Staff overview reads orders (`online_sales`) | With `online_sales` OFF the **order figures are hidden** (no order read) |
+| 5 | Staff student profile reads parent links (`parent_portal`) | With `parent_portal` OFF the **parent section is hidden** (no parent-link read) |
 
 ## 9. Follow-ups
 

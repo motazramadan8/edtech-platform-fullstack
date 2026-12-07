@@ -1,11 +1,11 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { watermarkText } from "@/lib/watermark";
 import { useParams, Link } from "react-router-dom";
 import {
   ArrowRight, Clock, ClipboardList, CheckCircle, XCircle,
   ChevronLeft, ChevronRight, AlertCircle, BookOpen, Bookmark, BookmarkCheck,
 } from "lucide-react";
-import { useGetAssessmentDirectQuery, useGetCourseQuery, useSubmitAssessmentMutation } from "@/services/coursesApi";
+import { useGetAssessmentDirectQuery, useGetCourseQuery, useStartAssessmentMutation, useSubmitAssessmentMutation } from "@/services/coursesApi";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
@@ -13,7 +13,10 @@ import { useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult } from "@/types/api";
 import type { Question } from "@/types/api";
 import { isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
+import { examDraftKey, loadExamDraft, pruneExamDrafts, removeExamDraft, saveExamDraft } from "@/lib/examDraft";
 import { useTranslation } from "react-i18next";
+import { EmptyState, Skeleton, buttonClass } from "@/components/kit";
+import { ExamActiveV2, ExamCrumbsV2, ExamResultV2, ExamStartV2, QuestionCardV2 } from "./v2/ExamV2";
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
@@ -35,7 +38,32 @@ interface Answer {
 
 // ── Timer ─────────────────────────────────────────────────────────────────────
 
-function useTimer(seconds: number | null, active: boolean) {
+/**
+ * SEC-3b: the server's clock for the running attempt, from the start response. `remaining` = seconds left at
+ * `anchor` (a performance.now() reading taken when the response arrived), computed from the server's own times
+ * (started_at + time_limit − server_now), so neither a reload nor a wrong device clock changes it. The deadline's
+ * grace is not counted: it stays a network cushion, so the auto-submit at zero is not marked late.
+ */
+type ServerClock = { remaining: number; anchor: number };
+
+function serverClockFrom(
+  res: { started_at: string; deadline: string | null; time_limit: number | null; server_now?: string } | undefined,
+  anchor: number,
+): ServerClock | null {
+  if (!res || res.deadline === null || !res.time_limit) return null;   // no server deadline: today's behaviour
+  const started = Date.parse(res.started_at);
+  const now = res.server_now ? Date.parse(res.server_now) : NaN;
+  // Without the server's "now", anchor on the response's arrival (a full time limit from then).
+  const remaining = Number.isFinite(started) && Number.isFinite(now)
+    ? (started + res.time_limit * 60_000 - now) / 1000
+    : res.time_limit * 60;
+  return { remaining, anchor };
+}
+
+const leftOn = (clock: ServerClock) =>
+  Math.max(0, Math.ceil(clock.remaining - (performance.now() - clock.anchor) / 1000));
+
+function useTimer(seconds: number | null, active: boolean, clock: ServerClock | null = null) {
   const [left, setLeft] = useState<number | null>(seconds);
   // A new duration resets the countdown (adjusted while rendering, not in an effect).
   const [prevSeconds, setPrevSeconds] = useState(seconds);
@@ -43,12 +71,21 @@ function useTimer(seconds: number | null, active: boolean) {
     setPrevSeconds(seconds);
     if (seconds !== null) setLeft(seconds);
   }
+  // The server's clock, once the start response arrives, replaces the local countdown (it was anchored just now).
+  const [prevClock, setPrevClock] = useState(clock);
+  if (clock !== prevClock) {
+    setPrevClock(clock);
+    if (clock && seconds !== null) setLeft(Math.max(0, Math.ceil(clock.remaining)));
+  }
 
   useEffect(() => {
     if (!active || left === null || left <= 0) return;
-    const id = setInterval(() => setLeft((v) => (v !== null ? v - 1 : null)), 1000);
+    const id = setInterval(() => setLeft((v) => {
+      if (clock) return leftOn(clock);   // measured, not counted: a throttled tab or a clock change cannot stretch it
+      return v !== null ? v - 1 : null;
+    }), 1000);
     return () => clearInterval(id);
-  }, [active, left]);
+  }, [active, left, clock]);
 
   const fmt =
     left !== null
@@ -56,6 +93,11 @@ function useTimer(seconds: number | null, active: boolean) {
       : null;
 
   return { left, fmt, expired: left !== null && left <= 0 };
+}
+
+/** The signed-in user's id as saved at login, when the profile has not loaded yet (keys the saved answers). */
+function storedUserId(): string | null {
+  try { return localStorage.getItem("sessionUserId") || null; } catch { return null; }
 }
 
 // ── Question Grid Sidebar ─────────────────────────────────────────────────────
@@ -559,6 +601,7 @@ export default function AssessmentPage() {
   const { t } = useTranslation();
   const { data: assessment, isLoading, isError } = useGetAssessmentDirectQuery({ courseId: cId, assessmentId: aId });
   const [submitAssessment] = useSubmitAssessmentMutation();
+  const [startAssessment] = useStartAssessmentMutation();
 
   const [phase, setPhase] = useState<Phase>("start");
   const [answers, setAnswers] = useState<Record<number, Answer>>({});
@@ -573,10 +616,18 @@ export default function AssessmentPage() {
   // Nothing about an attempt starts until the server config has answered (the ui_v2 choice is made then):
   // the start does nothing and no timer runs while it is loading (docs/design/redesign.md §6.2).
   const configReady = useUiVersion() !== "loading";
+  // The redesigned screens (ui_v2): the same state, timer, submit and review below, drawn by ExamV2. The
+  // version is held while the exam is open (lib/uiVersion.ts), so the screens never swap mid-exam.
+  const v2 = useUiVersion() === "v2";
   const timeLimitSeconds = assessment?.time_limit ? assessment.time_limit * 60 : null;
+  const [serverClock, setServerClock] = useState<ServerClock | null>(null);
+  const startToken = useRef(0);
+  // The saved copy of this start's answers (lib/examDraft.ts): known once the server start answers.
+  const [draftKey, setDraftKey] = useState<string | null>(null);
   const { left: timeLeft, fmt: timerFmt, expired } = useTimer(
     phase === "active" ? timeLimitSeconds : null,
     phase === "active" && configReady,
+    phase === "active" ? serverClock : null,
   );
 
   const handleSubmit = useCallback(async () => {
@@ -592,6 +643,8 @@ export default function AssessmentPage() {
     try {
       // The server grades and returns the review; nothing is graded in the browser.
       const res = await submitAssessment({ courseId: cId, assessmentId: aId, duration_seconds: duration, answers: payload }).unwrap();
+      if (draftKey) removeExamDraft(draftKey);   // submitted: the saved copy is not needed any more
+      setDraftKey(null);
       setResult(res);
       setPhase("submitted");
     } catch {
@@ -599,7 +652,14 @@ export default function AssessmentPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, startTime, answers, submitAssessment, cId, aId, t]);
+  }, [submitting, startTime, answers, draftKey, submitAssessment, cId, aId, t]);
+
+  // Autosave: every change to the answers (and review marks) of the open start is kept in this browser, so a
+  // reload or a return restores them (lib/examDraft.ts). Nothing is saved before the server start answers.
+  useEffect(() => {
+    if (phase !== "active" || !draftKey) return;
+    saveExamDraft(draftKey, { answers, marked });
+  }, [phase, draftKey, answers, marked]);
 
   // Timer expiry force-submits regardless of completion. The submit runs as a timer callback (next tick), not
   // synchronously inside the effect; handleSubmit's own `submitting` guard prevents a double submit.
@@ -617,9 +677,40 @@ export default function AssessmentPage() {
     setMarked({});
     setSubmitError(null);
     setStartTime(Date.now());
+    // Server start record (the server enforces the time limit from it). Fire-and-forget: the page does not wait
+    // for it and a failure changes nothing on screen (the server then keeps the pre-start-record behaviour).
+    // Every exam screen (v1 here, and any v2 one) must make this call when the student starts.
+    // SEC-3b: once it answers, the visible clock counts down to the server's started_at + time limit (a reload
+    // resumes the same start, so the clock resumes too). No answer / no deadline: the local countdown stays.
+    // Answers survive a reload: the server returns the same start while it is open, so its started_at keys the
+    // saved answers. They are restored here, in the same update as the clock, so an auto-submit that follows at
+    // once (a reload inside the grace, 0 s left) sends the restored answers, never an empty attempt. A new start
+    // has a new started_at: nothing old is restored into it, and older saved copies are dropped.
+    const token = ++startToken.current;
+    setServerClock(null);
+    setDraftKey(null);
+    const userId = me?.id ?? storedUserId();
+    void Promise.resolve(startAssessment({ courseId: cId, assessmentId: aId })).then((res) => {
+      if (token !== startToken.current) return;   // a newer start (or retry) owns the clock
+      const data = res && typeof res === "object" && "data" in res ? res.data : undefined;
+      if (data && typeof data.started_at === "string" && data.started_at && userId != null) {
+        const scope = { userId, courseId: cId, assessmentId: aId };
+        const key = examDraftKey(scope, data.started_at);
+        pruneExamDrafts(scope, key);
+        const saved = loadExamDraft(key);
+        if (saved) {
+          // Anything answered on this page before the start answered wins over the saved copy.
+          setAnswers((prev) => ({ ...saved.answers, ...prev }));
+          setMarked((prev) => ({ ...saved.marked, ...prev }));
+        }
+        setDraftKey(key);
+      }
+      setServerClock(serverClockFrom(data, performance.now()));
+    });
   }
 
   function handleRetry() {
+    setDraftKey(null);
     setResult(null);
     setPhase("start");
     setAnswers({});
@@ -653,6 +744,17 @@ export default function AssessmentPage() {
     handleSubmit();
   }
 
+  if (isLoading && v2) {
+    return (
+      <DashboardLayout>
+        <div className="flex flex-col gap-5" aria-busy="true">
+          <Skeleton className="h-10 w-1/2" />
+          <Skeleton className="mx-auto h-[420px] w-full max-w-[760px] rounded-[32px]" />
+        </div>
+      </DashboardLayout>
+    );
+  }
+
   if (isLoading) {
     return (
       <DashboardLayout>
@@ -660,6 +762,18 @@ export default function AssessmentPage() {
           <div className="h-8 w-1/2 bg-accent rounded-xl" />
           {[1, 2, 3].map((i) => <div key={i} className="h-32 bg-accent rounded-2xl" />)}
         </div>
+      </DashboardLayout>
+    );
+  }
+
+  if ((isError || !assessment) && v2) {
+    return (
+      <DashboardLayout>
+        <EmptyState
+          icon={<BookOpen className="h-7 w-7" />}
+          title={t('quiz.notFound')}
+          action={<Link to={`/courses/${cId}`} className={buttonClass("outline")}>{t('lecture.backToCourse')}</Link>}
+        />
       </DashboardLayout>
     );
   }
@@ -685,6 +799,95 @@ export default function AssessmentPage() {
   const answeredCount = questions.filter((q) => isQuestionAnswered(q, answers[q.id])).length;
   const isExam = assessment.assessment_type === "EXAM";
   const currentQuestion = questions[currentIdx];
+
+  if (v2) {
+    return (
+      <DashboardLayout>
+        {/* Identity watermark over the whole exam (start, questions and results), rendered at the top level of
+            the page through a portal into document.body (docs/design/redesign.md §4.1). */}
+        <MovingWatermark fixed raised text={watermarkText(me)} intervalMs={4500} />
+        <div className="flex flex-col gap-6">
+          <ExamCrumbsV2
+            back={`/courses/${cId}`}
+            crumbs={[
+              { label: t('nav.courses'), to: "/courses" },
+              { label: course?.title ?? "…", to: `/courses/${cId}` },
+              { label: assessment.title },
+            ]}
+          />
+
+          {phase === "start" && (
+            <ExamStartV2
+              title={assessment.title}
+              description={assessment.description || undefined}
+              isExam={isExam}
+              questionCount={questions.length}
+              timeLimit={assessment.time_limit}
+              onStart={handleStart}
+            />
+          )}
+
+          {phase === "active" && (
+            <ExamActiveV2
+              title={assessment.title}
+              isExam={isExam}
+              questions={questions}
+              answers={answers}
+              marked={marked}
+              currentIdx={currentIdx}
+              onNavigate={setCurrentIdx}
+              onAnswer={handleAnswerChange}
+              onMark={handleToggleMark}
+              onTrySubmit={handleTrySubmit}
+              submitError={submitError}
+              serverError={serverError}
+              submitting={submitting}
+              timerFmt={timerFmt}
+              timeLeft={timeLeft}
+            />
+          )}
+
+          {phase === "submitted" && (
+            <>
+              <ExamResultV2
+                title={assessment.title}
+                correct={correct}
+                total={total}
+                rewriteCount={rewriteCount}
+                courseId={cId}
+                onRetry={handleRetry}
+                scoreLine={result && (
+                  <p className="m-0 text-[15px] font-bold text-ui-ink">
+                    {t('quiz.score', { awarded: Number(result.marks_awarded), total: Number(result.gradable_marks) })}
+                    {Number(result.total_marks) !== Number(result.gradable_marks) && (
+                      <span className="font-normal text-ui-ink-muted">{t('quiz.scoreNote', { total: Number(result.total_marks) })}</span>
+                    )}
+                  </p>
+                )}
+              />
+              <section className="mx-auto flex w-full max-w-3xl flex-col gap-4" aria-labelledby="exam-review">
+                <h2 id="exam-review" className="m-0 flex items-center gap-2 font-ui-display text-[18px] font-bold text-ui-ink">
+                  <ClipboardList className="h-5 w-5 text-ui-accent-ink" /> {t('quiz.reviewAnswers')}
+                </h2>
+                {questions.map((q, i) => (
+                  <QuestionCardV2
+                    key={q.id}
+                    question={q}
+                    index={i}
+                    answer={answers[q.id]}
+                    submitted={true}
+                    marked={false}
+                    onChange={() => {}}
+                    onMark={() => {}}
+                  />
+                ))}
+              </section>
+            </>
+          )}
+        </div>
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout>

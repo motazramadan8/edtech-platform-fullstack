@@ -57,7 +57,7 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `UPLOAD_MAX_IMAGE_MB` / `UPLOAD_MAX_DOCUMENT_MB` / `UPLOAD_MAX_VIDEO_MB` | `8` / `50` / `2048` | optional | `settings.py:202-206` | Keep Nginx `client_max_body_size` in sync (`deploy/nginx/api.conf:8`). | V |
 | `MEDIA_BACKEND` | `local` | optional | `settings.py:210` | `local` or `s3`. | V |
 | `MEDIA_SIGNED_URL_TTL` | `900` s | optional | `settings.py:211` | | V |
-| `MEDIA_VIDEO_SIGNED_URL_TTL` | `14400` s | optional | `settings.py:212` | also HLS token TTL (`courses/hls.py:127`) | V |
+| `MEDIA_VIDEO_SIGNED_URL_TTL` | `3600` s | optional | `settings.py:239` | also HLS token and segment URL TTL (`courses/hls.py`). The lecture players renew it while a student watches (`/api/courses/<c>/lectures/<l>/playback/`, ~50 min, or once on a failed media request), so keep it above 10 min. | V |
 | `MEDIA_USE_X_ACCEL` | `not DEBUG` | optional | `settings.py:214` | | V |
 | `MEDIA_X_ACCEL_PREFIX` | `/protected-media/` | optional | `settings.py:215` | must match Nginx `internal` location | V |
 | `AWS_PRIVATE_BUCKET` | — | **Yes if `MEDIA_BACKEND=s3`** | `settings.py:218` | | V |
@@ -83,6 +83,7 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.1` | optional | `settings.py` → `core/error_tracking.parse_rate` | share of requests traced for performance (0–1; outside that range Django refuses to start). Errors are always sent at 100 % | V |
 | `APP_VERSION` | `unknown` | optional | `settings.py` (Health endpoint) | Shown in detailed `/api/health/` and passed to Sentry as `release` when enabled. Release images bake the version into `/app/RELEASE_VERSION`, which wins over this variable (docs/RELEASES.md); the variable only matters for non-release builds. | V |
 | `HEALTH_TOKEN` | `''` | optional, secret | `settings.py` (Health endpoint) | ≥ 32 chars or startup error. Header `X-Health-Token` → detailed `/api/health/`. | V |
+| `INTERNAL_STATS_SECRET` | `''` | optional, secret | `settings.py` → `observability/views.py` | ≥ 32 chars or startup error. Empty = `GET /internal/stats/` disabled (404). Set: the reporting agent sends it in header `X-Internal-Stats-Secret` (constant-time compare); a missing or wrong value, or a request that came through the host Nginx, gets 404. The host Nginx never proxies `/internal` (`deploy/nginx/api.conf`); the agent reaches Django over the `internal_stats` network of `docker-compose.prod.yml`. | V |
 | `DB_CONNECT_TIMEOUT` | `5` | optional | `settings.py` (`DATABASES` OPTIONS, PostgreSQL only) | Seconds before an unreachable DB fails (health check and requests). | V |
 | `LOCAL_NATIONALITY_NAME` | `'مصرية'` via `getattr` | not an env var | `settings_app/models.py:22`, migrations 0002/0003 | Not defined in settings.py; would need a code change to set. | V |
 | `SEED_ADMIN_PHONE` / `SEED_ADMIN_PASSWORD` | — | for `seed_admin` only | `accounts/management/commands/seed_admin.py:13-14` | secret | V |
@@ -157,4 +158,5 @@ Public, bundled into JS. Field → actually consumed?
 | JWT signing | derived from `SECRET_KEY` (no separate `SIGNING_KEY` in `SIMPLE_JWT`, `settings.py:166-175`) | — | V |
 | `SENTRY_DSN` | `backend/.env.prod` | optional | V |
 | `HEALTH_TOKEN` | `backend/.env.prod` | optional (only for detailed `/api/health/` from outside) | V |
+| `INTERNAL_STATS_SECRET` | `backend/.env.prod` (and the agent's env, platform PR A3/A4) | optional (only for the reporting agent's `/internal/stats/`); random, ≥ 32 chars, generated on the server, root 0600 | V |
 | GitHub deploy credential | none on the server today (per deploy guide §3.3) | per server | V (doc) / U (live) |

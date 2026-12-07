@@ -26,6 +26,8 @@ export interface StudioLecture extends StudioStatus {
   can_edit: boolean;
   /** chapters / active questions at or after the end of the current video (it was replaced by a shorter one) */
   out_of_range: { chapters: number; checkpoints: number };
+  /** shown to students (the lecture's is_active); optional for payloads from before the field */
+  published?: boolean;
 }
 
 export interface UploadTicket { mode: "proxy"; method: "POST"; url: string; field: string }
@@ -72,13 +74,18 @@ export const studioApi = baseApi
   .enhanceEndpoints({ addTagTypes: ["Studio", "StudioChapters", "StudioCheckpoints"] })
   .injectEndpoints({
     endpoints: (build) => ({
-      createStudioLecture: build.mutation<StudioLecture, { title: string; description?: string }>({
+      createStudioLecture: build.mutation<StudioLecture, { title: string; description?: string; is_active?: boolean }>({
         query: (body) => ({ url: "dashboard/studio/lectures/", method: "POST", body }),
         invalidatesTags: ["Library"],
       }),
       getStudioLecture: build.query<StudioLecture, number>({
         query: (id) => L(id),
         providesTags: (_r, _e, id) => [{ type: "Studio", id }],
+      }),
+      // The same lecture, uncached: the preview player renews its signed URL with it (the page's data stays as is).
+      renewStudioPreview: build.query<StudioLecture, number>({
+        query: (id) => L(id),
+        keepUnusedDataFor: 0,
       }),
       updateStudioLecture: build.mutation<StudioLecture, { id: number; title?: string; description?: string }>({
         query: ({ id, ...body }) => ({ url: L(id), method: "PATCH", body }),
@@ -89,6 +96,11 @@ export const studioApi = baseApi
       }),
       getStudioStatus: build.query<StudioStatus, number>({
         query: (id) => `${L(id)}status/`,
+      }),
+      /** show the lecture to students or hide it (POST <lecture>/publish/ {published}) */
+      publishStudioLecture: build.mutation<StudioLecture, { id: number; published: boolean }>({
+        query: ({ id, published }) => ({ url: `${L(id)}publish/`, method: "POST", body: { published } }),
+        invalidatesTags: (_r, _e, { id }) => [{ type: "Studio", id }, "Library", "Tree"],
       }),
       recordDuration: build.mutation<StudioStatus, { id: number; duration_seconds: number }>({
         query: ({ id, ...body }) => ({ url: `${L(id)}duration/`, method: "POST", body }),
@@ -125,10 +137,10 @@ export const studioApi = baseApi
   });
 
 export const {
-  useCreateStudioLectureMutation, useGetStudioLectureQuery, useUpdateStudioLectureMutation, useGetUploadTicketMutation,
+  useCreateStudioLectureMutation, useGetStudioLectureQuery, useLazyRenewStudioPreviewQuery, useUpdateStudioLectureMutation, useGetUploadTicketMutation,
   useGetStudioStatusQuery, useRecordDurationMutation, useGetStudioChaptersQuery, useSaveStudioChaptersMutation,
   useGetStudioCheckpointsQuery, useCreateStudioCheckpointMutation, useUpdateStudioCheckpointMutation,
-  useDeleteStudioCheckpointMutation, useGetStudentInteractiveResultsQuery,
+  useDeleteStudioCheckpointMutation, useGetStudentInteractiveResultsQuery, usePublishStudioLectureMutation,
 } = studioApi;
 
 /** A readable message from a studio error, including nested field errors ({"chapters": {"2": "..."}}). */

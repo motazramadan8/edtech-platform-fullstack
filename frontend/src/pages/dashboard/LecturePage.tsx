@@ -5,11 +5,19 @@ import { useGetLectureQuery, useGetCourseQuery } from '@/services/coursesApi'
 import { useMeQuery } from '@/services/authApi'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { ProtectedPlayer } from '@/components/video/ProtectedPlayer'
+import { PlaybackRenewal } from '@/components/video/PlaybackRenewal'
 import { watermarkText } from '@/lib/watermark'
 import { useFeature } from '@/lib/features'
 import { InteractiveLecturePlayer } from '@/components/interactive/InteractiveLecturePlayer'
+import { useUiVersion } from '@/lib/uiVersion'
+import LecturePageV2 from './v2/LecturePageV2'
 
+/** The redesigned lecture (ui_v2) or the current one; the version is held while a lecture is open. */
 export default function LecturePage() {
+  return useUiVersion() === 'v2' ? <LecturePageV2 /> : <LecturePageV1 />
+}
+
+function LecturePageV1() {
   const { t } = useTranslation()
   const { courseId, lectureId } = useParams<{ courseId: string; lectureId: string }>()
   const cId = Number(courseId)
@@ -57,19 +65,21 @@ export default function LecturePage() {
 
       {lecture && (
         <div className="space-y-6">
-          {chaptersOn || questionsOn ? (
-            <InteractiveLecturePlayer
-              key={lecture.id}
-              courseId={cId}
-              lectureId={lecture.id}
-              video={lecture.video}
-              watermark={watermarkText(me)}
-              chaptersOn={chaptersOn}
-              questionsOn={questionsOn}
-            />
-          ) : (
-            <ProtectedPlayer key={lecture.id} video={lecture.video} watermark={watermarkText(me)} />
-          )}
+          <PlaybackRenewal courseId={cId} lectureId={lecture.id}>
+            {chaptersOn || questionsOn ? (
+              <InteractiveLecturePlayer
+                key={lecture.id}
+                courseId={cId}
+                lectureId={lecture.id}
+                video={lecture.video}
+                watermark={watermarkText(me)}
+                chaptersOn={chaptersOn}
+                questionsOn={questionsOn}
+              />
+            ) : (
+              <ProtectedPlayer key={lecture.id} video={lecture.video} watermark={watermarkText(me)} />
+            )}
+          </PlaybackRenewal>
 
           {/* Info card */}
           <div className="rounded-2xl border border-border bg-card p-5 space-y-4">

@@ -29,6 +29,8 @@ import type { CourseModule, Lecture, Document, Assessment, Question, QuestionCho
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/lib/confirm";
 import { t } from "@/i18n";
+import { ErrorBox } from "@/components/lib/ui";
+import { apiErrorMessage } from "@/services/libraryApi";
 
 /* ─── Helpers ──────────────────────────────────────────────────────────── */
 
@@ -509,11 +511,11 @@ const Q_TYPE_META: Record<string, { label: string; color: string }> = {
   SHORT_ANSWER: { label: t("courseEditor.short"), color: "#C99020" },
 };
 
-function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, onMoveDown }: {
+export function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, onMoveDown }: {
   question: Question;
   index: number;
   total: number;
-  onUpdate: (data: Partial<Question>) => void;
+  onUpdate: (data: Partial<Question>) => { unwrap: () => Promise<unknown> };
   onDelete: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
@@ -525,14 +527,18 @@ function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, on
   const [updateChoice] = useUpdateChoiceMutation();
   const [deleteChoice] = useDeleteChoiceMutation();
   const [uploadImage] = useUploadQuestionImageMutation();
+  // A refused change (e.g. the server's answer-key lock once students answered) shows the server's message,
+  // the same way the exams page does; the next successful change clears it.
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const run = (req: { unwrap: () => Promise<unknown> }) =>
+    req.unwrap().then(() => { setSaveError(null); return true; }, (e) => { setSaveError(apiErrorMessage(e)); return false; });
 
   const meta = Q_TYPE_META[question.question_type] ?? { label: question.question_type, color: "#8FA8CC" };
   const hasChoices = question.question_type !== "SHORT_ANSWER";
 
   async function addChoice() {
     if (!addText.trim()) return;
-    await createChoice({ question: question.id, text: addText, is_correct: false, order: question.choices?.length ?? 0 });
-    setAddText("");
+    if (await run(createChoice({ question: question.id, text: addText, is_correct: false, order: question.choices?.length ?? 0 }))) setAddText("");
   }
 
   async function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -600,7 +606,7 @@ function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, on
             </button>
             {question.image && (
               <button
-                onClick={() => onUpdate({ image: null })}
+                onClick={() => run(onUpdate({ image: null }))}
                 className="text-[10px] text-red-400/60 hover:text-red-400 transition-colors"
               >
                 {t("courseEditor.remove")}
@@ -617,7 +623,7 @@ function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, on
                 type="number"
                 min="2"
                 value={question.max_selections ?? ""}
-                onChange={(e) => onUpdate({ max_selections: e.target.value ? parseInt(e.target.value) : null })}
+                onChange={(e) => run(onUpdate({ max_selections: e.target.value ? parseInt(e.target.value) : null }))}
                 placeholder={t("courseEditor.noLimit")}
                 className="w-20 rounded bg-[#111F38] border border-[#1C2E4A] px-2 py-0.5 text-xs text-[#E8EEF8] focus:outline-none focus:border-[#2270CC]"
               />
@@ -631,14 +637,14 @@ function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, on
                 <ChoiceItem
                   key={c.id}
                   choice={c}
-                  onUpdate={(data) => updateChoice({ id: c.id, ...data })}
-                  onDelete={() => deleteChoice(c.id)}
+                  onUpdate={(data) => run(updateChoice({ id: c.id, ...data }))}
+                  onDelete={() => run(deleteChoice(c.id))}
                 />
               ))}
               {question.question_type === "TRUE_FALSE" && (question.choices?.length ?? 0) === 0 ? (
                 <Button size="sm" variant="ghost" className="text-xs h-7 mt-1" onClick={async () => {
-                  await createChoice({ question: question.id, text: t("courseEditor.true"), is_correct: true, order: 0 });
-                  await createChoice({ question: question.id, text: t("courseEditor.false"), is_correct: false, order: 1 });
+                  if (await run(createChoice({ question: question.id, text: t("courseEditor.true"), is_correct: true, order: 0 })))
+                    await run(createChoice({ question: question.id, text: t("courseEditor.false"), is_correct: false, order: 1 }));
                 }}>
                   <Plus className="w-3 h-3" /> {t("courseEditor.autoAddTrueFalse")}
                 </Button>
@@ -661,6 +667,7 @@ function QuestionItem({ question, index, total, onUpdate, onDelete, onMoveUp, on
           {!hasChoices && (
             <p className="text-xs text-[#445A7A]">{t("courseEditor.studentsTypeAFreeText")}</p>
           )}
+          <ErrorBox message={saveError} />
         </div>
       )}
     </div>

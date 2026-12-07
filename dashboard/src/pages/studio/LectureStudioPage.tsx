@@ -3,26 +3,24 @@
  * `interactive_questions`). Loaded lazily, so hls.js and this page never reach the dashboard's main bundle.
  * The Library's existing lecture form is unchanged; this is a separate route.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, Eye, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { ErrorBox, Field, Panel } from "@/components/lib/ui";
 import { useFeature } from "@/lib/features";
-import { clampSeek, completeGate, driftTarget, dueGate, type Gate } from "@/lib/interactive/machine";
-import {
-  useCreateStudioLectureMutation, useDeleteStudioCheckpointMutation, useGetStudioChaptersQuery, useGetStudioCheckpointsQuery,
-  useGetStudioLectureQuery, useGetStudioStatusQuery, useRecordDurationMutation, studioErrorMessage,
-  type ProcessingStatus, type StudioCheckpoint,
-} from "@/services/studioApi";
+import { useCreateStudioLectureMutation, studioErrorMessage, type ProcessingStatus } from "@/services/studioApi";
+import { useStaffUiVersion } from "@/lib/uiVersion";
 import { t } from "@/i18n";
 import { ChapterEditor } from "./ChapterEditor";
 import { PreviewQuestion } from "./PreviewQuestion";
 import { QuestionEditor } from "./QuestionEditor";
-import { StudioPlayer, type StudioControl, type StudioTime } from "./StudioPlayer";
+import { StudioPlayer } from "./StudioPlayer";
 import { Timeline } from "./Timeline";
 import { UploadPanel } from "./UploadPanel";
 import { fmtTime } from "./time";
+import { useStudioSession } from "./useStudioSession";
+import LectureStudioV2 from "./v2/LectureStudioV2";
 
 const STATUS_BADGE: Record<ProcessingStatus, string> = {
   NA: "badge-dim", NONE: "badge-dim", PENDING: "badge-amber", PROCESSING: "badge-blue", READY: "badge-green", FAILED: "badge-red",
@@ -61,62 +59,10 @@ function NewLecture() {
 function Studio({ lectureId }: { lectureId: number }) {
   const chaptersOn = useFeature("lecture_chapters");
   const questionsOn = useFeature("interactive_questions");
-  const { data: lecture, isLoading, isError, refetch } = useGetStudioLectureQuery(lectureId);
-  const processing = !!lecture && lecture.video_source === "UPLOAD" && (lecture.hls_status === "PENDING" || lecture.hls_status === "PROCESSING" || lecture.metadata_status === "PENDING");
-  const { data: status } = useGetStudioStatusQuery(lectureId, { pollingInterval: processing ? 3000 : 0, skip: !processing });
-  const { data: chapters = [] } = useGetStudioChaptersQuery(lectureId, { skip: !chaptersOn });
-  const { data: checkpoints = [] } = useGetStudioCheckpointsQuery(lectureId, { skip: !questionsOn });
-  const [deleteCheckpoint] = useDeleteStudioCheckpointMutation();
-  const [recordDuration] = useRecordDurationMutation();
-
-  const [time, setTime] = useState<StudioTime>({ current: 0, duration: 0, playing: false });
-  const controlRef = useRef<StudioControl | null>(null);
-  const [editing, setEditing] = useState<StudioCheckpoint | "new" | null>(null);
-  const [studentView, setStudentView] = useState(false);
-  const [previewDone, setPreviewDone] = useState<ReadonlySet<number>>(() => new Set());
-  const [asking, setAsking] = useState<number | null>(null);
-  const recorded = useRef(false);
-
-  // processing finished while we were polling: reload the lecture (preview URL, duration)
-  useEffect(() => {
-    if (processing && status && status.hls_status !== lecture?.hls_status && (status.hls_status === "READY" || status.hls_status === "FAILED")) refetch();
-  }, [processing, status, lecture?.hls_status, refetch]);
-
-  const duration = lecture?.duration_seconds ?? (time.duration ? Math.floor(time.duration) : 0);
-  // External video: the server cannot measure it, so record what the player reports, once (design Q5).
-  useEffect(() => {
-    if (!lecture || recorded.current || lecture.video_source !== "EXTERNAL" || lecture.duration_seconds || !lecture.can_edit) return;
-    if (time.duration > 0) {
-      recorded.current = true;
-      void recordDuration({ id: lectureId, duration_seconds: Math.round(time.duration) });
-    }
-  }, [lecture, time.duration, recordDuration, lectureId]);
-
-  const gates = useMemo<Gate[]>(() => {
-    // like the student payload (backend services.effective_at): a question past the end is asked just before it
-    const end = lecture?.duration_seconds ?? 0;
-    const base = checkpoints.map((c) => ({ id: c.id, at: end && c.at_seconds >= end ? Math.max(end - 1, 0) : c.at_seconds, completed: false }));
-    return [...previewDone].reduce((g, id) => completeGate(g, id), base);
-  }, [checkpoints, previewDone, lecture?.duration_seconds]);
-
-  const onTime = useCallback((next: StudioTime) => {
-    setTime(next);
-    if (!studentView || asking !== null) return;
-    const back = driftTarget(gates, next.current);
-    if (back !== null) { controlRef.current?.seek(back); return; }
-    const gate = dueGate(gates, next.current);
-    if (gate) { controlRef.current?.pause(); setAsking(gate.id); }
-  }, [studentView, asking, gates]);
-  const onControl = useCallback((c: StudioControl) => { controlRef.current = c; }, []);
-  const guard = useCallback((from: number, to: number) => clampSeek(gates, from, to), [gates]);
-
-  function toggleStudentView() {
-    setStudentView((v) => !v);
-    setPreviewDone(new Set());
-    setAsking(null);
-    controlRef.current?.pause();
-    controlRef.current?.seek(0);
-  }
+  const {
+    lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
+    time, controlRef, editing, setEditing, studentView, asking, duration, onTime, onControl, guard, toggleStudentView, finishAsked, renewPreview,
+  } = useStudioSession(lectureId, chaptersOn, questionsOn);
 
   if (isLoading) return <div><TopBar title={t("studio.title")} /><div style={{ padding: 28, color: "var(--text-500)" }}>{t("studio.loading")}</div></div>;
   if (isError || !lecture) return <div><TopBar title={t("studio.title")} /><div style={{ padding: 28 }}><ErrorBox message={t("studio.loadFailed")} /></div></div>;
@@ -153,10 +99,8 @@ function Studio({ lectureId }: { lectureId: number }) {
             <Panel title={studentView ? t("studio.studentViewTitle") : t("studio.preview")}>
               {studentView && <p role="note" style={{ fontSize: 12, color: "var(--gold-500)", marginBottom: 10 }}>{t("studio.studentViewNote")}</p>}
               {lecture.preview ? (
-                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined}
-                  overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => {
-                    setPreviewDone((d) => new Set(d).add(asked.id)); setAsking(null); controlRef.current?.play();
-                  }} /> : null} />
+                <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview}
+                  overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} /> : null} />
               ) : (
                 <div style={{ aspectRatio: "16 / 9", borderRadius: 12, border: "1px dashed var(--border-dim)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-500)", fontSize: 13, gap: 8 }}>
                   {processing ? <><Loader2 size={16} className="spin" /> {t("studio.processing")}</> : t("studio.noVideoYet")}
@@ -235,8 +179,17 @@ function Studio({ lectureId }: { lectureId: number }) {
   );
 }
 
+/** Shown while the staff screen set (staff_ui_v2) is not known yet: the studio's own loading state. */
+function StudioLoading() {
+  return <div><TopBar title={t("studio.title")} /><div style={{ padding: 28, color: "var(--text-500)" }}>{t("studio.loading")}</div></div>;
+}
+
 export default function LectureStudioPage() {
+  const version = useStaffUiVersion();
   const { lectureId } = useParams();
+  // the redesigned studio (docs/design/redesign.md §3.2) only under staff_ui_v2; never the old one first, then a swap
+  if (version === "loading") return <StudioLoading />;
+  if (version === "v2") return <LectureStudioV2 lectureId={lectureId} />;
   if (lectureId === "new") return <NewLecture />;
   const id = Number(lectureId);
   if (!Number.isInteger(id) || id <= 0) return <div style={{ padding: 28 }}><ErrorBox message={t("studio.loadFailed")} /></div>;

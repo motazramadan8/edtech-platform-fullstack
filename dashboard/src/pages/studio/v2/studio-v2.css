@@ -1,0 +1,67 @@
+/*
+ * The redesigned Lecture Studio (staff_ui_v2) reuses the studio's own editors (ChapterEditor, QuestionEditor,
+ * UploadPanel, PreviewQuestion, StudioPlayer), so every save, validation and upload rule stays in one place. This
+ * file re-skins their shared classes with the redesign tokens, only inside `.studio-v2-legacy` (rendered by the v2
+ * studio alone, so the current screens never see it). Colours come from the tokens only.
+ */
+.studio-v2-legacy {
+  --navy-950: var(--ui-surface-page);
+  --navy-800: var(--ui-surface-sunken);
+  --navy-700: var(--ui-surface-card);
+  --navy-600: var(--ui-surface-sunken);
+  --border-dim: var(--ui-line);
+  --border-medium: var(--ui-line-strong);
+  --border-bright: var(--ui-line-strong);
+  --text-100: var(--ui-ink);
+  --text-300: var(--ui-ink-soft);
+  --text-500: var(--ui-ink-muted);
+  --blue-600: var(--ui-brand-primary);
+  --blue-500: var(--ui-brand-primary);
+  --blue-400: var(--ui-primary-ink);
+  --gold-600: var(--ui-accent-ink);
+  --gold-500: var(--ui-accent-ink);
+  --gold-muted: var(--ui-tint-accent);
+  --green: var(--ui-good);
+  --amber: var(--ui-warn);
+  --red: var(--ui-bad);
+}
+
+.studio-v2-legacy .ce-card { background: var(--ui-surface-sunken); border-color: var(--ui-line); }
+.studio-v2-legacy .ce-card-raised { background: var(--ui-surface-card); border-color: var(--ui-line-strong); box-shadow: var(--ui-shadow); }
+
+.studio-v2-legacy .ce-input {
+  background: var(--ui-surface-card); border-color: var(--ui-line-strong); color: var(--ui-ink); font-family: inherit;
+}
+.studio-v2-legacy .ce-input:focus {
+  border-color: var(--ui-brand-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-brand-primary) 22%, transparent);
+}
+.studio-v2-legacy .ce-input:disabled { background: var(--ui-surface-sunken); color: var(--ui-ink-soft); }
+
+.studio-v2-legacy .btn-primary,
+.studio-v2-legacy .btn-secondary,
+.studio-v2-legacy .btn-gold,
+.studio-v2-legacy .btn-danger { font-family: inherit; box-shadow: none; }
+.studio-v2-legacy .btn-primary { background: var(--ui-brand-primary); color: var(--ui-on-primary); }
+.studio-v2-legacy .btn-primary:hover { background: color-mix(in srgb, var(--ui-brand-primary) 88%, var(--ui-ink)); box-shadow: none; }
+.studio-v2-legacy .btn-secondary { background: var(--ui-surface-card); color: var(--ui-ink-soft); border-color: var(--ui-line-strong); }
+.studio-v2-legacy .btn-secondary:hover { background: var(--ui-surface-sunken); color: var(--ui-ink); }
+.studio-v2-legacy .btn-gold { background: var(--ui-brand-accent); color: var(--ui-on-accent); }
+.studio-v2-legacy .btn-gold:hover { box-shadow: none; }
+.studio-v2-legacy .btn-danger { background: var(--ui-bad-bg); color: var(--ui-bad); border-color: transparent; }
+.studio-v2-legacy .btn-danger:hover { background: color-mix(in srgb, var(--ui-bad) 18%, var(--ui-surface-card)); }
+
+.studio-v2-legacy .badge-dim { background: var(--ui-surface-sunken); color: var(--ui-ink-soft); border-color: var(--ui-line); }
+.studio-v2-legacy .badge-gold { background: var(--ui-tint-accent); color: var(--ui-accent-ink); border-color: transparent; }
+.studio-v2-legacy .badge-amber { background: var(--ui-warn-bg); color: var(--ui-warn); border-color: transparent; }
+.studio-v2-legacy .badge-green { background: var(--ui-good-bg); color: var(--ui-good); border-color: transparent; }
+.studio-v2-legacy .badge-red { background: var(--ui-bad-bg); color: var(--ui-bad); border-color: transparent; }
+.studio-v2-legacy .badge-blue { background: var(--ui-tint-primary); color: var(--ui-primary-ink); border-color: transparent; }
+
+/* ErrorBox (and the player's error layer) carry their colours inline */
+.studio-v2-legacy [role="alert"] {
+  background: var(--ui-bad-bg) !important; color: var(--ui-bad) !important; border-color: transparent !important;
+}
+
+.studio-v2-legacy .dropzone { background: var(--ui-surface-sunken) !important; border-color: var(--ui-line-strong) !important; }
+

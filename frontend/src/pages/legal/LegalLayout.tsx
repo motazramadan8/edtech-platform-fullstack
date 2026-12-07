@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTheme } from "@/hooks/useTheme";
 import { useTranslation } from "react-i18next";
+import { usePublicUiV2 } from "@/lib/publicUiVersion";
+import { LegalLayoutV2 } from "./v2/LegalLayoutV2";
 
 interface LegalLayoutProps {
   title: string;
@@ -9,7 +11,7 @@ interface LegalLayoutProps {
   children: ReactNode;
 }
 
-export default function LegalLayout({ title, updatedAt, children }: LegalLayoutProps) {
+function LegalLayoutV1({ title, updatedAt, children }: LegalLayoutProps) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
 
@@ -47,4 +49,9 @@ export default function LegalLayout({ title, updatedAt, children }: LegalLayoutP
       </div>
     </div>
   );
+}
+
+/** ui_v2 picks the redesigned frame (docs/design/redesign.md §6.2); otherwise the current one, unchanged. */
+export default function LegalLayout(props: LegalLayoutProps) {
+  return usePublicUiV2() ? <LegalLayoutV2 {...props} /> : <LegalLayoutV1 {...props} />;
 }

@@ -100,10 +100,25 @@ describe('feature and flag checks, per file', () => {
       // ui_v2 top bar: the same cart check as DashboardHeader (added with the redesign foundation)
       'components/dashboard/v2/TopBarV2.tsx useFlag cart',
       'pages/auth/Login.tsx useFlag parent_dashboard',
+      // ui_v2 auth screens: the same parent-portal check as Login and the same three track checks as
+      // EducationTypeStep (added with the auth redesign)
+      'pages/auth/v2/EducationTypeStepV2.tsx useFlag registration_track_adult',
+      'pages/auth/v2/EducationTypeStepV2.tsx useFlag registration_track_ig',
+      'pages/auth/v2/EducationTypeStepV2.tsx useFlag registration_track_school',
+      'pages/auth/v2/LoginV2.tsx useFlag parent_dashboard',
       'pages/dashboard/CheckoutPage.tsx useFlag cart',
       'pages/dashboard/LecturePage.tsx useFeature interactive_questions',
       'pages/dashboard/LecturePage.tsx useFeature lecture_chapters',
       'pages/dashboard/ResultsPage.tsx FeatureGate interactive_questions',
+      // ui_v2 lecture page: the same two feature checks as LecturePage (added with the lecture redesign)
+      'pages/dashboard/v2/LecturePageV2.tsx useFeature interactive_questions',
+      'pages/dashboard/v2/LecturePageV2.tsx useFeature lecture_chapters',
+      // ui_v2 course page: the same cart check as PurchasePanel (added with the redesigned course page)
+      'pages/dashboard/v2/PurchasePanelV2.tsx useFlag cart',
+      // ui_v2 results page: the same interactive-questions gate as ResultsPage (added with the results redesign)
+      'pages/dashboard/v2/ResultsPageV2.tsx FeatureGate interactive_questions',
+      // ui_v2 checkout: the same cart check as CheckoutPage (added with the shop redesign)
+      'pages/dashboard/v2/shop/CheckoutPageV2.tsx useFlag cart',
       'pages/landing/LandingPage.tsx useFlag landing_new_year_promo',
       'router/index.tsx FlagRoute cart',
       'router/index.tsx FlagRoute parent_dashboard',
@@ -116,6 +131,68 @@ describe('feature and flag checks, per file', () => {
       .filter((f) => /['"]ui_v2['"]/.test(stripComments(readFileSync(f, 'utf8'))))
       .map((f) => path.relative(SRC, f))
     expect(readers).toEqual(['lib/uiVersion.ts'])
+  })
+
+  it('the redesigned lecture page reads exactly the same feature and flag keys as the current one', () => {
+    const keys = (rel: string) =>
+      [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`).sort()
+    expect(keys('pages/dashboard/v2/LecturePageV2.tsx')).toEqual(keys('pages/dashboard/LecturePage.tsx'))
+    expect(keys('pages/dashboard/v2/LecturePageV2.tsx')).toEqual(['useFeature interactive_questions', 'useFeature lecture_chapters'])
+  })
+
+  it('the redesigned results page reads exactly the same feature and flag keys as the current one', () => {
+    const keys = (...rels: string[]) =>
+      rels.flatMap((rel) => [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`)).sort()
+    expect(keys('pages/dashboard/v2/ResultsPageV2.tsx', 'pages/dashboard/v2/ResultsPartsV2.tsx', 'pages/dashboard/v2/InteractiveResultsV2.tsx'))
+      .toEqual(keys('pages/dashboard/ResultsPage.tsx', 'components/results/ResultsShared.tsx', 'components/interactive/InteractiveResultsSection.tsx'))
+    expect(keys('pages/dashboard/v2/ResultsPageV2.tsx')).toEqual(['FeatureGate interactive_questions'])
+  })
+
+  it('the redesigned account and parent home read exactly the same feature and flag keys as the current ones (none)', () => {
+    const keys = (...rels: string[]) =>
+      rels.flatMap((rel) => [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`)).sort()
+    expect(keys('pages/dashboard/v2/AccountPageV2.tsx', 'hooks/useChangePasswordForm.ts')).toEqual(keys('pages/dashboard/AccountPage.tsx'))
+    expect(keys('pages/dashboard/v2/ParentDashboardV2.tsx', 'pages/dashboard/v2/ResultsPartsV2.tsx'))
+      .toEqual(keys('pages/dashboard/ParentDashboard.tsx', 'components/results/ResultsShared.tsx'))
+    expect(keys('pages/dashboard/v2/ParentDashboardV2.tsx')).toEqual([])
+  })
+
+  it('the redesigned cart, checkout and orders read exactly the same feature and flag keys as the current ones', () => {
+    const keys = (rel: string) =>
+      [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`).sort()
+    for (const [v2, v1] of [
+      ['pages/dashboard/v2/shop/CartPageV2.tsx', 'pages/dashboard/CartPage.tsx'],
+      ['pages/dashboard/v2/shop/CheckoutPageV2.tsx', 'pages/dashboard/CheckoutPage.tsx'],
+      ['pages/dashboard/v2/shop/OrdersPageV2.tsx', 'pages/dashboard/OrdersPage.tsx'],
+      ['pages/dashboard/v2/shop/PaymentProofV2.tsx', 'components/orders/PaymentProof.tsx'],
+    ]) expect(keys(v2)).toEqual(keys(v1))
+    expect(keys('pages/dashboard/v2/shop/CheckoutPageV2.tsx')).toEqual(['useFlag cart'])
+  })
+})
+
+describe('ui_v2 screens outside the signed-in shell read the same keys as the screens they replace', () => {
+  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']/g
+  const keys = (...rels: string[]) =>
+    rels.flatMap((rel) => [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`)).sort()
+
+  it('sign-in: the parent-portal flag', () => {
+    expect(keys('pages/auth/v2/LoginV2.tsx', 'pages/auth/v2/AuthFrameV2.tsx')).toEqual(keys('pages/auth/Login.tsx'))
+    expect(keys('pages/auth/v2/LoginV2.tsx')).toEqual(['useFlag parent_dashboard'])
+  })
+
+  it('register: the three registration tracks, and every form step is the current component', () => {
+    expect(keys('pages/auth/v2/RegisterV2.tsx', 'pages/auth/v2/EducationTypeStepV2.tsx'))
+      .toEqual(keys('pages/auth/Register.tsx', 'components/auth/steps/EducationTypeStep.tsx'))
+    expect(keys('pages/auth/v2/EducationTypeStepV2.tsx'))
+      .toEqual(['useFlag registration_track_adult', 'useFlag registration_track_ig', 'useFlag registration_track_school'])
+    const steps = (rel: string) => [...read(rel).matchAll(/<([A-Z]\w*Step)\b/g)].map((m) => m[1]).filter((s) => s !== 'EducationTypeStep')
+    expect(steps('pages/auth/v2/RegisterV2.tsx').filter((s) => s !== 'EducationTypeStepV2')).toEqual(steps('pages/auth/Register.tsx'))
+  })
+
+  it('pending approval, 404 and the legal pages: no checks, as today', () => {
+    expect(keys('pages/auth/v2/PendingApprovalV2.tsx', 'hooks/usePendingApproval.ts')).toEqual(keys('pages/auth/PendingApproval.tsx'))
+    expect(keys('pages/layout/v2/PageNotFoundV2.tsx')).toEqual(keys('pages/layout/PageNotFound.tsx'))
+    expect(keys('pages/legal/v2/LegalLayoutV2.tsx')).toEqual(keys('pages/legal/LegalLayout.tsx'))
   })
 })
 
@@ -131,7 +208,14 @@ describe('watermark (docs/design/redesign.md §4.1)', () => {
     for (const s of [
       'intervalMs = 3500',
       'Array.from({ length: fixed ? 36 : 24 })',
-      "className={`${fixed ? 'fixed' : 'absolute'} inset-0 z-30 overflow-hidden pointer-events-none select-none`}",
+      // the current layer (ui_v2 off): the same class string as before; only its `className={` prefix moved,
+      // because the ui_v2 variant now sits beside it
+      ": `${fixed ? 'fixed' : 'absolute'} inset-0 z-30 overflow-hidden pointer-events-none select-none`}",
+      // the ui_v2 layering (§4.1): the same layer, only the z-index differs; the exam layer goes into body
+      "? `${fixed ? 'fixed' : 'absolute'} inset-0 ${fixed ? RAISED_EXAM_Z : RAISED_LECTURE_Z} overflow-hidden pointer-events-none select-none`",
+      "const RAISED_LECTURE_Z = 'z-50'",
+      "const RAISED_EXAM_Z = 'z-[9000]'",
+      'return raised && fixed ? createPortal(layer, document.body) : layer',
       'dir="ltr"',
       'aria-hidden',
       'onCopy={(e) => e.preventDefault()}',
@@ -174,5 +258,21 @@ describe('watermark (docs/design/redesign.md §4.1)', () => {
   it('exams: fixed over the viewport, 4.5 s interval', () => {
     const exam = stripComments(read('pages/dashboard/AssessmentPage.tsx'))
     expect(exam).toContain('<MovingWatermark fixed text={watermarkText(me)} intervalMs={4500} />')
+    // ui_v2: the same layer, rendered at the top level of the page (§4.1)
+    expect(exam).toContain('<MovingWatermark fixed raised text={watermarkText(me)} intervalMs={4500} />')
+  })
+
+  it('ui_v2 lectures: the redesigned page plays only through ProtectedPlayer, watermark raised inside the player', () => {
+    const page = stripComments(read('pages/dashboard/v2/LecturePageV2.tsx'))
+    expect(page).toContain("import { ProtectedPlayer } from '@/components/video/ProtectedPlayer'")
+    expect(page).toContain('<ProtectedPlayer key={lecture.id} video={lecture.video} watermark={watermarkText(me)} raisedWatermark />')
+    expect(page).toMatch(/<InteractiveLecturePlayer[^>]*watermark=\{watermarkText\(me\)\}[^>]*\bv2\s*\/>/)
+    expect(page).not.toMatch(/<(video|iframe)\b/)
+    const player = stripComments(read('components/video/ProtectedPlayer.tsx'))
+    expect(player).toContain('<MovingWatermark raised text={watermark} onTamper={onTamper} />')
+    expect(stripComments(read('components/interactive/InteractiveLecturePlayer.tsx'))).toContain('raisedWatermark={v2}')
+    // the switch: the current page for v1 and while loading, the redesign only for v2
+    expect(stripComments(read('pages/dashboard/LecturePage.tsx')))
+      .toContain("return useUiVersion() === 'v2' ? <LecturePageV2 /> : <LecturePageV1 />")
   })
 })

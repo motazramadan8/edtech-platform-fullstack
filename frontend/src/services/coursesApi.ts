@@ -5,6 +5,7 @@ import type {
   CourseModule,
   CourseTree,
   Lecture,
+  LectureVideo,
   Document,
   Assessment,
   AssessmentAttemptResult,
@@ -48,6 +49,12 @@ export const coursesApi = baseApi.injectEndpoints({
           `/api/courses/${courseId}/lectures/${lectureId}/`,
       },
     ),
+    // Fresh signed video URLs for an open lecture (the player renews them before they expire; nothing cached).
+    getLecturePlayback: builder.query<{ video: LectureVideo }, { courseId: number; lectureId: number }>({
+      query: ({ courseId, lectureId }) =>
+        `/api/courses/${courseId}/lectures/${lectureId}/playback/`,
+      keepUnusedDataFor: 0,
+    }),
     getAssessmentDirect: builder.query<
       Assessment,
       { courseId: number; assessmentId: number }
@@ -61,6 +68,16 @@ export const coursesApi = baseApi.injectEndpoints({
     >({
       query: ({ courseId, moduleId, assessmentId }) =>
         `/api/courses/${courseId}/modules/${moduleId}/assessments/${assessmentId}/`,
+    }),
+    // Server record of when the student starts (the server enforces the time limit from it). Idempotent.
+    startAssessment: builder.mutation<
+      { started_at: string; deadline: string | null; time_limit: number | null; server_now?: string },
+      { courseId: number; assessmentId: number }
+    >({
+      query: ({ courseId, assessmentId }) => ({
+        url: `/api/courses/${courseId}/assessments/${assessmentId}/start/`,
+        method: 'POST',
+      }),
     }),
     submitAssessment: builder.mutation<
       AssessmentAttemptResult,
@@ -88,7 +105,9 @@ export const {
   useGetCourseModuleQuery,
   useGetDocumentQuery,
   useGetLectureQuery,
+  useLazyGetLecturePlaybackQuery,
   useGetAssessmentDirectQuery,
   useGetAssessmentQuery,
+  useStartAssessmentMutation,
   useSubmitAssessmentMutation,
 } = coursesApi;

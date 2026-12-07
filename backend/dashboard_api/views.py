@@ -20,6 +20,7 @@ from rest_framework.viewsets import ModelViewSet
 from core.permissions import DashboardAccess, StaffPermission
 from project.pagination import OptionalPagination, paginate_rows
 from courses import tree
+from courses.answer_key import ensure_choice_write_allowed
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
     QuestionChoice, QuestionTopic,
@@ -347,6 +348,22 @@ class DashboardChoiceViewSet(NoPagination, StaffModelViewSet):
         if question_pk:
             qs = qs.filter(question_id=question_pk)
         return qs.order_by('order')
+
+    # Answered questions keep their answer key (courses.answer_key): 400 on any change to which choice is correct.
+    def perform_create(self, serializer):
+        vd = serializer.validated_data
+        ensure_choice_write_allowed(None, (vd['question'].pk, bool(vd.get('is_correct', False))))
+        serializer.save()
+
+    def perform_update(self, serializer):
+        choice, vd = serializer.instance, serializer.validated_data
+        after = (vd['question'].pk if 'question' in vd else choice.question_id, vd.get('is_correct', choice.is_correct))
+        ensure_choice_write_allowed((choice.question_id, choice.is_correct), after)
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        ensure_choice_write_allowed((instance.question_id, instance.is_correct), None)
+        instance.delete()
 
 
 # ─── Student management ─────────────────────────────────────────────────────

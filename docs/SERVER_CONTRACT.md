@@ -228,7 +228,7 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `GUNICORN_WORKERS` | web workers | `9` on 4 vCPU (measured), default `3` | no | SHOULD |
 | `JWT_ACCESS_MINUTES`, `JWT_REFRESH_DAYS` | token lifetimes | `30`, `30` | no | optional |
 | `MEDIA_BACKEND` | `local` or `s3` | `local` | no | optional (default `local`) |
-| `MEDIA_SIGNED_URL_TTL`, `MEDIA_VIDEO_SIGNED_URL_TTL`, `MEDIA_USE_X_ACCEL`, `MEDIA_X_ACCEL_PREFIX` | signed media | `900`, `14400` | no | optional |
+| `MEDIA_SIGNED_URL_TTL`, `MEDIA_VIDEO_SIGNED_URL_TTL`, `MEDIA_USE_X_ACCEL`, `MEDIA_X_ACCEL_PREFIX` | signed media | `900`, `3600` | no | optional |
 | `UPLOAD_MAX_IMAGE_MB`, `UPLOAD_MAX_DOCUMENT_MB`, `UPLOAD_MAX_VIDEO_MB` | upload limits (keep nginx `client_max_body_size` in sync) | `8`, `50`, `2048` | no | optional |
 | `THROTTLE_*` | rate overrides | `10/min` | no | optional |
 | `DB_CONNECT_TIMEOUT`, `DB_CONN_MAX_AGE` | DB tuning | `5`, `60` | no | optional |
@@ -330,7 +330,7 @@ real run repeats the gate right before migrating (DEPLOY_SCRIPT.md).
 
 | Situation | What happens | Who acts |
 | --- | --- | --- |
-| failure before the switch (exit 2–14) | nothing switched; the previous release keeps serving. After 14 some compatible migrations may be applied, which the previous release tolerates (MIGRATION_POLICY.md) | control plane reports; nobody needs to roll back |
+| failure before the switch (exit 2–15) | nothing switched; the previous release keeps serving. Exit 15 (the features gate) comes before migrate, so nothing is migrated; after 14 some compatible migrations may be applied, which the previous release tolerates (MIGRATION_POLICY.md) | control plane reports; nobody needs to roll back |
 | failure after the switch, previous version recorded | **automatic image rollback** to `.deploy/previous_version`, verified healthy: exit 20 | control plane reports; humans investigate |
 | failure after the switch, **no previous version** (the first image-based deploy of a server) or the rollback itself failed | exit 21, running state unknown | **a human, manually**: in the root shell, check container state and logs with `docker ps` and `docker logs`; for a first deploy on a server that ran build-on-server before, follow runbook §5 (saved image tags, previous compose and env, `up -d --no-build`). Those are Captain-only commands: on another server `B`, the old commit and the anchor tags come from that server's own pre-deploy record. A server that had no pre-image stack has no first-deploy rollback: stop, keep the data volumes untouched and ask the owner; no database restore without the owner's approval. The runbook block runs its commands in a subshell that first checks the backup folder and the timestamp, and runs nothing if they are not filled in |
 | the deploy is interrupted after the switch (lost SSH session, signal, power loss) | a lost session does not stop `deploy.sh`: it finishes and writes the result to `.deploy/deploy-log.jsonl` on the server. If it is killed anyway, `.deploy/in_progress` stays and the next run first verifies that switch or rolls it back (DEPLOY_SCRIPT.md "Interruptions"); same exit codes | control plane (it can only run `deploy vX.Y.Z [--dry-run]`, never read files): after exit 130, or when the output has no `result` line (the session was lost), re-run `deploy <target>` and read its JSON output and exit code. Exit 3 means the earlier run is still finishing (it holds the lock): wait and re-run. If the earlier run had already finished with a rollback, the re-run is a new attempt at the target (another switch, normally ending the same way); `deploy <target> --dry-run` first shows `unchanged` when the target is already running and `recover` when a switch is unfinished, without changing anything. A human on the server may also read `.deploy/deploy-log.jsonl`, `current_version` and `history.jsonl` |
@@ -349,6 +349,9 @@ plans that deploy and its rollback.
 | `/etc/nginx/sites-available/<domain>`, `dashboard.<domain>`, `api.<domain>` (server) | **live, managed by certbot** after §3 | never overwritten by a template again (that drops the TLS block). A later template change is applied to a staged copy of the live file, diffed and copied back (runbook §3.2) |
 | `deploy/nginx/rate-limit.conf` (repo) → `/etc/nginx/conf.d/lms-rate-limit.conf` | **verbatim copy** (no placeholders) | replaced as a whole when the repo file changes |
 | `deploy/nginx/00-default-deny.conf` (repo) → `/etc/nginx/sites-available/00-default-deny` | **verbatim copy** (no placeholders), content below; checked in CI (`scripts/check-nginx-templates.sh`) | installed at bootstrap (§8.2), enabled by symlink; replaced as a whole when the repo file changes |
+
+The three site templates send a **report-only** Content-Security-Policy (per-server `$csp_api` / `$csp_media`
+values, how to roll it out to a live site and when to enforce: [CONTENT_SECURITY_POLICY.md](CONTENT_SECURITY_POLICY.md)).
 
 ### 8.2 The catch-all (`00-default-deny`)
 

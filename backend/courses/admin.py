@@ -1,8 +1,14 @@
+from django import forms
 from django.contrib import admin
+from django.core.exceptions import ValidationError
+from django.forms.models import BaseInlineFormSet
 
+from .answer_key import (
+    LOCKED_MESSAGE, SHAPE_LOCKED_MESSAGE, key_changes, question_has_attempts, shape_changes,
+)
 from .models import (
-    Assessment, AssessmentAttempt, AssessmentQuestion, ContentPlacement, Course, CourseAudience, CourseModule,
-    Document, Lecture, Question, QuestionChoice, QuestionTopic,
+    Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseAudience,
+    CourseModule, Document, Lecture, Question, QuestionChoice, QuestionTopic,
 )
 
 
@@ -72,13 +78,42 @@ class AssessmentAdmin(admin.ModelAdmin):
     inlines = [AssessmentQuestionInline]
 
 
+class QuestionChoiceFormSet(BaseInlineFormSet):
+    """Answered questions keep their answer key here too (courses.answer_key)."""
+
+    def clean(self):
+        super().clean()
+        incoming = []
+        for form in self.forms:
+            data = getattr(form, 'cleaned_data', None)
+            if not data or data.get('DELETE'):
+                continue
+            incoming.append({'id': form.instance.pk, 'is_correct': bool(data.get('is_correct'))})
+        if key_changes(self.instance, incoming) and question_has_attempts(self.instance.pk):
+            raise ValidationError(str(LOCKED_MESSAGE))
+
+
 class QuestionChoiceInline(admin.TabularInline):
     model = QuestionChoice
+    formset = QuestionChoiceFormSet
     extra = 0
+
+
+class QuestionAdminForm(forms.ModelForm):
+    """Answered questions keep their type and multi-select limit here too (courses.answer_key)."""
+
+    def clean(self):
+        cleaned = super().clean()
+        shape = {k: cleaned[k] for k in ('question_type', 'max_selections') if k in cleaned}
+        # self.instance still holds the saved values here (the form copies cleaned_data onto it only after clean)
+        if shape_changes(self.instance, shape) and question_has_attempts(self.instance.pk):
+            raise ValidationError(str(SHAPE_LOCKED_MESSAGE))
+        return cleaned
 
 
 @admin.register(Question)
 class QuestionAdmin(admin.ModelAdmin):
+    form = QuestionAdminForm
     list_display = ('__str__', 'question_type', 'difficulty', 'default_marks', 'topic', 'is_active')
     list_filter = ('question_type', 'difficulty', 'topic', 'is_active')
     search_fields = ('text',)
@@ -99,3 +134,17 @@ class AssessmentAttemptAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False  # historical records are immutable
+
+
+@admin.register(AssessmentStart)
+class AssessmentStartAdmin(admin.ModelAdmin):
+    """Read-only: written by the start/submit API only (SEC-3)."""
+    list_display = ('user', 'assessment', 'course', 'started_at', 'attempt', 'submitted_late')
+    list_filter = ('submitted_late',)
+    readonly_fields = [f.name for f in AssessmentStart._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False

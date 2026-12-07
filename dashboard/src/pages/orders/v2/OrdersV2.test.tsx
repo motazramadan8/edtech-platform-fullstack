@@ -1,0 +1,168 @@
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { StaffMe } from "@/lib/access";
+import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
+import type { Order } from "@/types";
+
+/* The redesigned staff orders screen (staff_ui_v2): the same summary and list calls, filters and review-queue
+   default; approve / cancel / reject proof only with payments.change_order and in the same order states, through
+   the same requests. Made-up fixture data only. */
+const h = vi.hoisted(() => ({
+  me: undefined as unknown,
+  summary: undefined as unknown,
+  orders: [] as unknown[],
+  listCalls: [] as unknown[],
+  approve: vi.fn(),
+  cancel: vi.fn(),
+  reject: vi.fn(),
+  confirm: vi.fn<(options: unknown) => Promise<boolean>>(async () => true),
+}));
+vi.mock("@/lib/confirm", () => ({ useConfirm: () => h.confirm }));
+vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
+vi.mock("@/services/ordersApi", async (orig) => ({
+  ...(await orig()),
+  useGetOrdersSummaryQuery: () => ({ data: h.summary }),
+  useGetOrdersQuery: (arg: unknown) => {
+    h.listCalls.push(arg);
+    return { data: { count: h.orders.length, next: null, previous: null, page: 1, results: h.orders }, isLoading: false };
+  },
+  useApproveOrderMutation: () => [h.approve, { isLoading: false }],
+  useCancelOrderMutation: () => [h.cancel, { isLoading: false }],
+  useRejectProofMutation: () => [(a: unknown) => ({ unwrap: () => { h.reject(a); return Promise.resolve(); } }), { isLoading: false }],
+}));
+vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
+
+import { OrdersPage } from "../OrdersPage";
+
+const order = (id: number, extra: Partial<Order> = {}): Order => ({
+  id, reference: `FIX-${id}`, user: 100 + id, user_phone: "01000000000", user_name: `Fixture Buyer ${id}`,
+  status: "PENDING", status_display: "Pending", payment_method: "INSTAPAY", payment_method_display: "InstaPay",
+  total_amount: "300.00", created_at: "2026-01-15T09:00:00Z", paid_at: null,
+  items: [{ id: id * 10, course: 3, title: "Fixture course", price: "300.00" }] as Order["items"],
+  proof_status: "SUBMITTED", proof_url: "/media/fixture-proof.png", proof_is_pdf: false, proof_uploaded_at: "2026-01-15T10:00:00Z",
+  payment_reference: "TX-1", proof_note: "", proof_rejection_reason: "", reviewed_by_name: null, reviewed_at: null, ...extra,
+});
+
+const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Sales"], permissions });
+const SUMMARY = { total: 9, by_status: { PENDING: 4, PAID: 3, CANCELLED: 2 }, revenue: 900, proofs_to_review: 2 };
+
+afterEach(() => { cleanup(); h.listCalls = []; h.approve.mockReset(); h.cancel.mockReset(); h.reject.mockReset(); h.confirm.mockReset(); h.confirm.mockImplementation(async () => true); });
+
+function renderOrders({ version = "v2", permissions = ["payments.view_order", "payments.change_order"], orders = [order(1), order(2, { status: "PAID", status_display: "Paid", proof_status: "ACCEPTED" })], summary = SUMMARY }:
+  { version?: UiVersion; permissions?: string[]; orders?: Order[]; summary?: unknown } = {}) {
+  h.me = me(permissions);
+  h.orders = orders;
+  h.summary = summary;
+  return render(
+    <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
+      <MemoryRouter><OrdersPage /></MemoryRouter>
+    </StaffUiContext.Provider>,
+  );
+}
+
+const open = (ref: string) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`#${ref}$`) }));
+const inspector = () => document.querySelector("[data-inspector]") as HTMLElement;
+
+describe("orders: the staff_ui_v2 switch", () => {
+  it("v1 draws the current page, v2 the redesigned one, with the same first list call", () => {
+    const v1 = renderOrders({ version: "v1" });
+    expect(v1.container.querySelector(".staff-v2")).toBeNull();
+    const first = h.listCalls[0];
+    cleanup(); h.listCalls = [];
+    const v2 = renderOrders();
+    expect(v2.container.querySelector(".staff-v2 [data-screen='orders-v2']")).not.toBeNull();
+    expect(h.listCalls[0]).toEqual(first);
+    // proofs are waiting, so both open on the review queue
+    expect(h.listCalls[0]).toEqual({ status: "PENDING", proof: "SUBMITTED", page: 1 });
+  });
+
+  it("loading: neither screen and no list call", () => {
+    const { container } = renderOrders({ version: "loading" });
+    expect(container.querySelector("[aria-busy='true']")).not.toBeNull();
+    expect(h.listCalls).toHaveLength(0);
+  });
+});
+
+describe("orders v2", () => {
+  it("filter tabs carry the summary counts and drive the same list call", () => {
+    renderOrders();
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((x) => x.textContent)).toEqual(["Proof to review2", "All9", "Pending4", "Approved3", "Cancelled2"]);
+    fireEvent.click(screen.getByRole("tab", { name: /^All/ }));
+    expect(h.listCalls.at(-1)).toEqual({ status: undefined, page: 1 });
+    fireEvent.click(screen.getByRole("tab", { name: /^Cancelled/ }));
+    expect(h.listCalls.at(-1)).toEqual({ status: "CANCELLED", page: 1 });
+  });
+
+  it("with nothing to review it opens on All", () => {
+    renderOrders({ summary: { ...SUMMARY, proofs_to_review: 0 } });
+    expect(h.listCalls[0]).toEqual({ status: undefined, page: 1 });
+  });
+
+  it("a pending order: approve, cancel and reject proof with payments.change_order, through the same requests", async () => {
+    renderOrders();
+    open("FIX-1");
+    const panel = inspector();
+    fireEvent.click(within(panel).getByRole("button", { name: /Approve & grant license/ }));
+    expect(h.approve).toHaveBeenCalledWith(1);
+    expect(h.confirm).not.toHaveBeenCalled(); // approving does not ask
+    fireEvent.click(within(panel).getByRole("button", { name: /^Cancel$/ }));
+    await vi.waitFor(() => expect(h.cancel).toHaveBeenCalledWith(1));
+    expect(h.confirm).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(panel).getByRole("button", { name: /Reject proof/ }));
+    const form = panel.querySelector("[data-reject-form]") as HTMLElement;
+    const submit = within(form).getByRole("button", { name: /Reject proof/ });
+    expect(submit).toBeDisabled();
+    fireEvent.change(within(form).getByRole("textbox"), { target: { value: "  Wrong amount  " } });
+    fireEvent.click(submit);
+    await vi.waitFor(() => expect(h.reject).toHaveBeenCalledWith({ id: 1, reason: "Wrong amount" }));
+  });
+
+  it("cancel asks first (owner decision §10): declining sends nothing, confirming sends the same request", async () => {
+    renderOrders();
+    open("FIX-1");
+    h.confirm.mockImplementation(async () => false);
+    fireEvent.click(within(inspector()).getByRole("button", { name: /^Cancel$/ }));
+    await vi.waitFor(() => expect(h.confirm).toHaveBeenCalledTimes(1));
+    expect(h.confirm.mock.calls[0][0]).toMatchObject({ title: "Cancel order #FIX-1?", tone: "danger" });
+    expect(h.cancel).not.toHaveBeenCalled();
+    h.confirm.mockImplementation(async () => true);
+    fireEvent.click(within(inspector()).getByRole("button", { name: /^Cancel$/ }));
+    await vi.waitFor(() => expect(h.cancel).toHaveBeenCalledWith(1));
+    expect(h.approve).not.toHaveBeenCalled();
+  });
+
+  it("without payments.change_order: the proof is shown, no decision buttons", () => {
+    renderOrders({ permissions: ["payments.view_order"] });
+    open("FIX-1");
+    const panel = inspector();
+    expect(within(panel).getByRole("img", { name: "Payment proof" })).toBeInTheDocument();
+    expect(within(panel).queryByRole("button", { name: /Approve|Reject proof|^Cancel$/ })).toBeNull();
+  });
+
+  it("a paid order: no approve / cancel / reject", () => {
+    renderOrders();
+    open("FIX-2");
+    expect(within(inspector()).queryByRole("button", { name: /Approve|Reject proof|^Cancel$/ })).toBeNull();
+  });
+
+  it("a cancelled order with no proof has no proof block", () => {
+    renderOrders({ orders: [order(3, { status: "CANCELLED", status_display: "Cancelled", proof_status: "NONE", proof_url: null })] });
+    open("FIX-3");
+    expect(within(inspector()).queryByText("Payment proof")).toBeNull();
+  });
+
+  it("keyboard: opening moves focus into the panel, closing returns it to the order's button", async () => {
+    renderOrders();
+    open("FIX-1");
+    expect(document.activeElement).toBe(inspector());
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: /#FIX-1$/ })));
+  });
+
+  it("an empty view says so inside the table", () => {
+    renderOrders({ orders: [] });
+    expect(screen.getByRole("table")).toHaveTextContent("No orders in this view");
+  });
+});

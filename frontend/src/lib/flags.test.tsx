@@ -11,6 +11,10 @@ import i18n from '@/i18n'
 import { FLAG_DEFAULTS, type FlagName } from './flags.gen'
 import { isFlagOn } from './flags'
 
+// These tests render the whole router: fast alone, but over 5 s when the machine runs several test suites
+// at once. A longer limit for this file only; what the tests check is unchanged.
+vi.setConfig({ testTimeout: 30_000 })
+
 const h = vi.hoisted(() => ({
   flags: {} as Record<string, boolean>,
   initTracker: vi.fn(),

@@ -10,12 +10,13 @@ GitHub Actions never touches a server; Claude Code stops at merged + tagged.
 ```
 ssh edtech-ops@<server> deploy vX.Y.Z [--dry-run]     # the control plane; stdin = registry token (one line)
 sudo /usr/local/lib/edtech/deploy.sh vX.Y.Z [--dry-run]   # what the edtech-ops dispatcher runs
+/usr/local/lib/edtech/deploy.sh vX.Y.Z --below-features-floor   # ROOT SHELL ONLY: the owner overrides the floor
 ```
 
 | Input | Contract |
 | --- | --- |
 | argument 1 | the version, `^v[0-9]+\.[0-9]+\.[0-9]+$` (no leading zeros, at most 32 chars). Pre-release tags are refused. |
-| argument 2 | optional, exactly `--dry-run`. Any other or extra argument: exit 2. |
+| arguments 2–3 | optional, each at most once, in any order: `--dry-run`; `--below-features-floor` (**root shell only**: refused with exit 2 when run through sudo by `edtech-ops`, and the dispatcher never passes it, so the control plane cannot use it; see "Features gate and floor"). Any other or extra argument: exit 2. |
 | stdin | the registry pull token, one line, read **only** if one of the 3 images is missing locally (30 s timeout). Never echoed, logged, written to disk, put in argv or env. |
 | `/etc/edtech/deploy.conf` | root-owned, written by the setup script: `APP_DIR`, `BACKUP_DIR` (set by setup’s `--backup-dir` to `/opt/edtech/<slug>/backups` on new servers, also set as the cron `BACKUP_DIR`; Captain keeps the script fallback `/root/backups`), `HEALTH_TIMEOUT` (seconds, default 300). Parsed, never sourced. |
 | `$APP_DIR/.env` | compose variables; deploy.sh reads `CLIENT_SLUG`, `REGISTRY_HOST`, `REGISTRY_USER` (default the slug), `PUBLIC_API_URL`, `DB_USER`, `DB_NAME`. Parsed, never sourced. |
@@ -38,11 +39,12 @@ removed. The last line is always the result:
 ```
 
 A dry-run's result line also has `"gate"`: `passed`, `blocked`, `error`, `not run: images not local` or
-`not run: database not running` (see below).
+`not run: database not running` (see below), and `"features_gate"`: `passed`, `refused`, `error`, `skipped: target
+image has no features gate`, `not run: images not local` or `not run: database not running`.
 
 | # | Step | What it does | On failure |
 | --- | --- | --- | --- |
-| 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, **Docker Compose ≥ 2.17.0** (`docker compose version --short`; `up --wait-timeout` needs it), **no `PLATFORM_VERSION` line in `.env`** (also `export PLATFORM_VERSION=`), `compose config` for the target, state file | exit 4 |
+| 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, **Docker Compose ≥ 2.17.0** (`docker compose version --short`; `up --wait-timeout` needs it), **no `PLATFORM_VERSION` line in `.env`** (also `export PLATFORM_VERSION=`), `compose config` for the target, state files, **the requested target not below `.deploy/features_floor`** (unless `--below-features-floor` from the root shell) | exit 4 |
 | — | lock | `flock` on `$APP_DIR/.deploy/deploy.lock`, non-blocking | exit 3 |
 | 2 | `backup` | `predeploy-<stamp>` in `BACKUP_DIR` (700, files 600): `db.dump` (pg_dump custom format) **verified with `pg_restore --list`**, `media.tgz` (verified readable), `.env`, `.env.prod`, `client-config.json`, the compose file, `previous_version`, `target_version`; `LATEST` points to it. Same folder pattern as the runbook, so `deploy/backup.sh` keeps the newest 3 (the nightly `deploy/backup.sh` reads the running version from `.deploy/current_version`, SERVER_CONTRACT §9.2). | exit 10 |
 | 3 | `images` | the 3 images (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` at the version) present locally → no login. Else: token from stdin, `docker login --password-stdin` into a throwaway `DOCKER_CONFIG` in RAM (`/dev/shm`), pull, `docker logout`, directory removed. The EXIT trap logs out again whatever happens. | exit 11 |
@@ -50,10 +52,11 @@ A dry-run's result line also has `"gate"`: `passed`, `blocked`, `error`, `not ru
 | 5 | `dependencies` | `up -d --wait pgdb redis` (no-op when already running unchanged) | exit 12 |
 | 6 | `check_deploy` | one-off container of the NEW backend image: `manage.py check --deploy --fail-level ERROR` | exit 12 |
 | 7 | `migration_gate` | one-off NEW image: `manage.py release_gate`, expand/contract policy on the pending migrations (docs/MIGRATION_POLICY.md). Blocked → **abort before the switch** | exit 13 |
+| 7b | `features_gate` | only when the NEW backend image has the label `io.edtech.features-gate=1` (else a `skipped` line): one-off NEW image, `manage.py features_gate --current <running version>`, read-only. Refuses when this release **newly** gates a module that has data on this server and the signed flags file does not cover it (see "Features gate and floor") | exit 15 |
 | 8 | `migrate` | one-off NEW image: `manage.py migrate --noinput` (the previous release keeps serving: the migrations are compatible with it) | exit 14 |
 | 9 | `switch` | writes `.deploy/in_progress` (see "Interruptions"), then `docker compose up -d` with `PLATFORM_VERSION=<target>` (pgdb/redis not recreated) | rollback |
 | 10 | `verify` | every container running and healthy on the target images, and the detailed `/api/health/` (from inside the container) says `"status": "ok"` and `"version": "<target>"`, within `HEALTH_TIMEOUT` | rollback |
-| 11 | state | `.deploy/current_version` = target, `.deploy/previous_version` = the one before, a line in `.deploy/history.jsonl`; `.deploy/in_progress` removed | |
+| 11 | state | `.deploy/current_version` = target, `.deploy/previous_version` = the one before, a line in `.deploy/history.jsonl`; `.deploy/in_progress` removed; `.deploy/features_floor` raised when the target gates modules (see below) | |
 | 12 | `prune` | **last, only after a healthy deploy**: for the 3 repositories (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` under `REGISTRY_HOST`), every tag other than `current_version` and `previous_version` is removed with `docker image rm <repo>:<tag>`. No global `docker image prune`: other images (postgres, redis, …) are never listed, so never touched | **never fatal**: status `warning`, exit code stays 0, no rollback; the result says `warning: image prune failed, see step prune` |
 | R | `rollback`, `rollback_verify` | `up -d` with the previous version, then the same verification for it. **Never a database restore.** | exit 20 if healthy, else 21 |
 
@@ -78,6 +81,36 @@ A dry-run **keeps nothing**: no directory, backup, log line, state change, pull,
 gate's one-off container is removed). It is not a guarantee: the real run repeats every check, the gate
 included, right before migrating.
 
+## Features gate and floor
+
+From the release that ships it, the backend image carries the label `io.edtech.features-gate=1` and the command
+`manage.py features_gate` (docs/design/all-modules-behind-flags.md §5.2). It reads, never writes: the live flags file
+(`/run/edtech/features/features.json`, verified as the running app does), the accepted version in the database, and
+whether each module's own tables (`backend/core/modules.py`) hold a row.
+
+- **When it refuses (exit 15, nothing changed):** only for a key the target image **newly** gates (its catalog's
+  `gated_since` is later than the running version) whose module already has data on this server, when the file is
+  missing, invalid (signature, client, version, format, expired or in its grace period), does not enable the key, or
+  expires in under 10 days. The output names each key and the reason.
+- **When it passes:** a first install (no running version), a release that gates nothing new (a hotfix), a newly
+  gated key with no data here (the module simply starts OFF), keys gated in an earlier release, or a file that
+  covers every newly gated key with data. It prints the file's state either way.
+- **Dry-run:** runs it under the same conditions as the migration gate (images local and database running); a refusal
+  ends the dry-run with exit 15.
+- **Older targets** (no label, e.g. a rollback to a release before the gate) skip it, so rollback stays possible.
+- **The image guards itself too:** `check --deploy` (step 6, exit 12) errors (`features.E001`) when a key's
+  `gated_since` is the image's own version, its module has data, and the file does not cover it. So a forgotten
+  install of this `deploy.sh` cannot break a server; re-deploying that release later is refused the same way until a
+  valid file is installed (the server stays on its current release).
+
+**Features floor.** After a healthy deploy of a release whose catalog gates any key, `.deploy/features_floor`
+records the first release that gates one (it only ever rises). From then on, a run whose **requested** target is
+below it is refused in preflight (exit 4): an older release would run every module without a signed key. The
+floor never applies to `deploy.sh`'s own automatic rollback or to the recovery of an interrupted run. The owner may
+override it only from the root shell: `/usr/local/lib/edtech/deploy.sh vX.Y.Z --below-features-floor` (a warning
+line in `preflight`; the floor stays). The control plane cannot: its dispatcher accepts only
+`deploy vX.Y.Z [--dry-run]`, and `deploy.sh` refuses the flag when run through `edtech-ops`' sudo rule.
+
 ## Exit codes
 
 | Code | Meaning | Running version afterwards |
@@ -85,12 +118,13 @@ included, right before migrating.
 | 0 | deployed, or already running and healthy (`unchanged`), or dry-run ok (gate passed or not run) | target (or unchanged) |
 | 2 | bad arguments | unchanged |
 | 3 | another deploy is running | unchanged |
-| 4 | preflight failed (config, files, docker, compose, Compose older than 2.17.0, `PLATFORM_VERSION` in `.env`) | unchanged |
+| 4 | preflight failed (config, files, docker, compose, Compose older than 2.17.0, `PLATFORM_VERSION` in `.env`, requested target below `.deploy/features_floor`) | unchanged |
 | 10 | backup failed | unchanged |
 | 11 | images missing/unpullable, no or wrong token, or wrong labels | unchanged |
 | 12 | database/Redis not healthy, `check --deploy` failed, or the gate errored (also in a dry-run) | unchanged |
 | 13 | migration gate: a pending migration is `incompatible` or `unreviewed` (a dry-run reports the same when its gate ran) | unchanged, nothing migrated |
 | 14 | `migrate` failed | unchanged images; some compatible migrations may be applied |
+| 15 | features gate: this release newly gates a module that has data here and the signed flags file does not cover it (a dry-run reports the same when its features gate ran) | unchanged, nothing migrated |
 | 20 | failed after the switch; rolled back to the previous version, which is healthy | previous |
 | 21 | failed after the switch; rollback failed or there was no previous version: **a human decides** | unknown, check |
 | 130 | interrupted by SIGINT/SIGTERM (or SIGHUP before the switch). If it happened after the switch, `.deploy/in_progress` is left and the next run finishes it first | unchanged before the switch; after it, see "Interruptions" |
@@ -138,7 +172,7 @@ From the switch until the verification or the rollback has a result, the script 
 | --- | --- | --- |
 | `/usr/local/lib/edtech/deploy.sh` | root 0755 | this script (sudoers pins its sha256) |
 | `/etc/edtech/deploy.conf` | root 0600 | `APP_DIR`, `BACKUP_DIR`, `HEALTH_TIMEOUT` |
-| `$APP_DIR/.deploy/` | root 0700 | `current_version`, `previous_version`, `history.jsonl`, `deploy-log.jsonl`, `deploy.lock`; `in_progress` only while a switch is unfinished |
+| `$APP_DIR/.deploy/` | root 0700 | `current_version`, `previous_version`, `history.jsonl`, `deploy-log.jsonl`, `deploy.lock`; `in_progress` only while a switch is unfinished; `features_floor` once a release that gates modules has been deployed |
 | `$BACKUP_DIR/predeploy-<stamp>/` | root 0700 | the verified backup of each deploy |
 
 Running compose by hand on such a server:
@@ -153,4 +187,10 @@ arguments rejected (over SSH and directly), dry-run keeps nothing (gate run with
 fallback with no token, logout on every failure, and the token never appearing in the process list, process
 environments, any file, image history, container config or deploy output. Interruptions: a dropped SSH session
 during migrate, right after `up -d`, during the health wait and during the rollback; SIGHUP after `up -d`; SIGTERM
-during the health wait and SIGKILL after `up -d` and during the rollback, each followed by a re-run that recovers. It also tests the edtech-ops user (docs/EDTECH_OPS.md).
+during the health wait and SIGKILL after `up -d` and during the rollback, each followed by a re-run that recovers. Features (test
+images whose catalog gates `exams`, no flags file signed): the gate passes a release that gates nothing (dry-run
+included); with exam data and no file, an image gating since its own version is refused at `check_deploy` (12) and
+one gating since an earlier version at `features_gate` (15, also as a dry-run and with an invalid file), nothing
+switched; with no exam data a gating release deploys and records the floor; a lower target is then refused (4, also
+as a dry-run), the flag is refused over SSH (126) and through edtech-ops' sudo (2), and a root-shell override
+deploys while the floor stays. It also tests the edtech-ops user (docs/EDTECH_OPS.md).

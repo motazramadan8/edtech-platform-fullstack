@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Search } from "lucide-react";
 import { ChartCard, EmptyChart, KpiTile, StackedDaily } from "@/components/charts/charts";
@@ -6,16 +5,13 @@ import { SERIES, fmt } from "@/components/charts/chartTheme";
 import { Pager } from "@/components/lib/Pagination";
 import { ErrorBox } from "@/components/lib/ui";
 import { formatDate } from "@/lib/academic";
-import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
-import { useGetIntegrityReportQuery } from "@/services/analyticsApi";
+import { useIntegrityReport } from "./useReports";
 import { t } from "@/i18n";
 
 export function IntegrityTab({ days }: { days: number }) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = usePage(`${days}|${search}`);
+  const { search, setSearch, page, setPage, data, isLoading, isError } = useIntegrityReport(days);
   const { canArea } = usePermissions();
-  const { data, isLoading, isError } = useGetIntegrityReportQuery({ days, page, search: search.trim() || undefined });
   if (isLoading) return <EmptyChart>{t("analytics.loading")}</EmptyChart>;
   if (isError || !data) return <ErrorBox message={t("analytics.loadError")} />;
   const labels = Object.fromEntries(data.types.map((k) => [k, t(`analytics.v_${k}`)]));

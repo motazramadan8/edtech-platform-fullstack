@@ -168,6 +168,8 @@
     "moreUnits_zero": "+ {{count}} more units",
     "noUnits": "This course doesn't have any units yet",
     "notFound": "Course not found",
+    "notStarted": "Not started yet",
+    "openedOf": "{{watched}} of {{total}} lessons opened",
     "questions_few": "{{count}} questions",
     "questions_many": "{{count}} questions",
     "questions_one": "1 question",
@@ -199,6 +201,7 @@
     "available_zero": "No courses available",
     "clearSearch": "Clear search",
     "loadError": "Couldn't load the courses",
+    "more": "More courses",
     "noResults": "No matching courses",
     "none": "No courses are available right now",
     "search": "Search courses..."
@@ -236,7 +239,9 @@
     "activityEmpty": "Start your first course so we can show you accurate activity data",
     "activityHint": "Sessions per day — hover a day for details",
     "allResults": "All results",
+    "browse": "Browse courses",
     "completed": "Completed courses",
+    "continue": "Continue the course",
     "current": "Your current courses",
     "dayTooltip": "{{day}}: {{thisWeek}} this week · {{lastWeek}} last week",
     "followUs": "Follow us to hear about new courses",
@@ -244,13 +249,18 @@
     "latestResults": "Latest results & teacher feedback",
     "lecturesOf": "{{watched}} of {{total}} lectures opened in your courses",
     "lecturesWatched": "Lectures watched",
+    "lessonsOpened": "Lessons opened",
     "loadError": "Couldn't load the courses. Please try again.",
+    "myCourses": "My courses",
     "pendingGrading": "Written answers waiting for your teacher's grading: {{count}}",
+    "pickUp": "Pick up where you left off",
     "progress": "Your progress",
     "progressHint": "How many lessons you have completed in your current courses",
     "saved": "Saved videos",
+    "stats": "Your stats",
     "suggested": "Suggested courses",
-    "thisWeek": "This week"
+    "thisWeek": "This week",
+    "welcome": "Welcome! Start learning"
   },
   "lecture": {
     "backToCourse": "Back to the course",
@@ -263,6 +273,9 @@
     "minutes_two": "2 minutes",
     "minutes_zero": "{{count}} minutes",
     "notFound": "Lecture not found"
+  },
+  "lectureV2": {
+    "about": "About this lesson"
   },
   "legal": {
     "lastUpdated": "Last updated: {{date}}"

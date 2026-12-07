@@ -6,7 +6,8 @@
 # Loads the catch-all, the rate-limit zone and the three site templates together into nginx 1.24 (the version of
 # Ubuntu 24.04's package on the servers) and runs `nginx -t`. Then starts it and checks behaviour through real
 # requests: an unknown Host on port 80 gets the connection closed without a response (444), an unknown SNI on 443
-# is refused in the TLS handshake, and a known site name still reaches its own server block. Touches no server.
+# is refused in the TLS handshake, and a known site name still reaches its own server block; every site sends the
+# report-only Content-Security-Policy (scripts/check-nginx-csp.py for the static rules). Touches no server.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -18,6 +19,9 @@ trap 'docker rm -f "$name" > /dev/null 2>&1 || true; rm -rf -- "$conf"' EXIT
 cp "$root/deploy/nginx/00-default-deny.conf" "$root/deploy/nginx/rate-limit.conf" \
    "$root/deploy/nginx/api.conf" "$root/deploy/nginx/frontend.conf" "$root/deploy/nginx/dashboard.conf" "$conf/"
 chmod 755 "$conf"; chmod 644 "$conf"/*.conf
+
+echo "== Content-Security-Policy (static: every site server block, report-only only, inline-script hashes)"
+python3 "$root/scripts/check-nginx-csp.py"
 
 echo "== nginx -t ($image): catch-all + rate-limit zone + api/frontend/dashboard templates"
 docker run --rm -v "$conf:/etc/nginx/conf.d:ro" "$image" nginx -t
@@ -38,7 +42,30 @@ check "unknown SNI on :443 -> TLS handshake refused (alert 112), no certificate 
   'out=$(echo | openssl s_client -connect 127.0.0.1:443 -servername unknown.example 2>&1); echo "$out" | grep -q "^CONNECTED" && echo "$out" | grep -q "unrecognized name" && ! echo "$out" | grep -q "BEGIN CERTIFICATE"'
 check "known site (api.example.com) still reaches its server block (proxied: 502 without a backend)" \
   '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Host: api.example.com" http://127.0.0.1/api/health/)" = 502 ]'
+# /internal/ (the agent's stats endpoint, backend/observability/views.py) is never proxied to Django: nginx answers
+# 404 itself (a proxied request would be 502 here, as there is no backend), whatever the spelling of the path.
+for p in /internal/stats/ /internal/ /internal //internal/stats/ /%69nternal/stats/ /api/../internal/stats/ \
+         /./internal/stats/ '/internal/stats/?x=1'; do
+  check "api site: $p -> 404 from nginx, never proxied" \
+    "[ \"\$(curl -s --path-as-is -o /dev/null -w '%{http_code}' -H 'Host: api.example.com' 'http://127.0.0.1$p')\" = 404 ]"
+done
+check "api site: /internal/stats/ with a secret header -> still 404 from nginx" \
+  '[ "$(curl -s -o /dev/null -w "%{http_code}" -H "Host: api.example.com" -H "X-Internal-Stats-Secret: x" http://127.0.0.1/internal/stats/)" = 404 ]'
+for site in example.com dashboard.example.com; do
+  check "$site never proxies /internal/ to Django (its SPA container port, not :8000)" \
+    "! grep -Eq 'proxy_pass[[:space:]]+http://127\\.0\\.0\\.1:8000' /etc/nginx/conf.d/$([ $site = example.com ] && echo frontend || echo dashboard).conf"
+done
 check "known site (example.com) still reaches its server block (not closed)" \
   'code=$(curl -s -o /dev/null -w "%{http_code}" -H "Host: example.com" http://127.0.0.1/); [ "$code" != 000 ]'
+# Content-Security-Policy (docs/CONTENT_SECURITY_POLICY.md): every site sends the REPORT-ONLY header (with the
+# per-server variables expanded), even on an error response (502 here: no backend), and never the enforcing one.
+for host in example.com www.example.com dashboard.example.com api.example.com; do
+  check "$host sends Content-Security-Policy-Report-Only and no enforcing Content-Security-Policy" \
+    "h=\$(curl -s -D - -o /dev/null -H 'Host: $host' http://127.0.0.1/); echo \"\$h\" | grep -qi '^content-security-policy-report-only: .*frame-ancestors' && ! echo \"\$h\" | grep -qi '^content-security-policy:'"
+done
+for host in example.com dashboard.example.com; do
+  check "$host policy names the API origin (\$csp_api expanded)" \
+    "curl -s -D - -o /dev/null -H 'Host: $host' http://127.0.0.1/ | grep -i '^content-security-policy-report-only:' | grep -q \"connect-src 'self' https://api.example.com \""
+done
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed" >&2; exit 1; }
 echo "nginx templates: ok"

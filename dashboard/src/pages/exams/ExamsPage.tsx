@@ -18,6 +18,10 @@ import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { t } from "@/i18n";
 import { ExamsTabs } from "./ExamReviewStudentsPage";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { Empty, ErrorBox } from "@/components/lib/ui";
+import { apiErrorMessage } from "@/services/libraryApi";
+import { ExamsManageV2 } from "./v2/ExamsManageV2";
 
 const Q_TYPES: { value: Question["question_type"]; label: string }[] = [
   { value: "MCQ", label: t("exams.multipleChoiceMcq") },
@@ -119,6 +123,10 @@ function QuestionBlock({
   const [updateChoice] = useUpdateChoiceMutation();
   const [deleteChoice] = useDeleteChoiceMutation();
   const confirm = useConfirm();
+  // A refused choice change (e.g. the server's answer-key lock once students answered) shows the server's message.
+  const [choiceError, setChoiceError] = useState<string | null>(null);
+  const runChoice = (req: { unwrap: () => Promise<unknown> }) =>
+    req.unwrap().then(() => setChoiceError(null), (e) => setChoiceError(apiErrorMessage(e)));
 
   const hasChoices = question.question_type !== "SHORT_ANSWER";
 
@@ -129,13 +137,13 @@ function QuestionBlock({
 
   async function addChoice() {
     if (!addChoiceText.trim()) return;
-    await createChoice({ question: question.id, text: addChoiceText, is_correct: false, order: (question.choices?.length ?? 0) });
+    await runChoice(createChoice({ question: question.id, text: addChoiceText, is_correct: false, order: (question.choices?.length ?? 0) }));
     setAddChoiceText("");
   }
 
   async function addTrueFalse() {
-    await createChoice({ question: question.id, text: t("exams.true"), is_correct: true, order: 0 });
-    await createChoice({ question: question.id, text: t("exams.false"), is_correct: false, order: 1 });
+    await runChoice(createChoice({ question: question.id, text: t("exams.true"), is_correct: true, order: 0 }));
+    await runChoice(createChoice({ question: question.id, text: t("exams.false"), is_correct: false, order: 1 }));
   }
 
   const qTypeBadge = ({
@@ -223,10 +231,11 @@ function QuestionBlock({
             <ChoiceRow
               key={c.id}
               choice={c}
-              onUpdate={(data) => updateChoice(data)}
-              onDelete={(id) => deleteChoice(id)}
+              onUpdate={(data) => runChoice(updateChoice(data))}
+              onDelete={(id) => runChoice(deleteChoice(id))}
             />
           ))}
+          <ErrorBox message={choiceError} />
 
           {question.question_type === "TRUE_FALSE" && (question.choices?.length ?? 0) === 0 ? (
             <button
@@ -512,7 +521,18 @@ function CreateAssessmentForm({ onClose }: { onClose: () => void }) {
 }
 
 /* ── Main page ───────────────────────────────────────────── */
+/**
+ * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned screen for 'v2', the current one
+ * otherwise. Until the server config answers, a loading line: never the current screen first and then the new one.
+ */
 export function ExamsPage() {
+  const version = useStaffUiVersion();
+  if (version === "loading") return <div aria-busy="true"><Empty>{t("exams.loadingAssessments")}</Empty></div>;
+  if (version === "v2") return <ExamsManageV2 />;
+  return <ExamsV1 />;
+}
+
+function ExamsV1() {
   const [searchParams] = useSearchParams();
   const highlightId = searchParams.get("highlight") ? parseInt(searchParams.get("highlight")!) : null;
 

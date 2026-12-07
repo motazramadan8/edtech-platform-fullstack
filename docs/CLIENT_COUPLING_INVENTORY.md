@@ -103,8 +103,8 @@ Proposed homes:
 |---|---|---|---|---|---|
 | S1 | Course content seeds for client #1 | `backend/courses/management/commands/seed_courses.py`, `seed_comprehension.py` | shared repo | `clients/captain-english/seed/` or delete | V |
 | S2 | Demo academy with `@demo.captain-english.test` emails | `backend/core/management/commands/seed_demo.py:421,433` | shared | core (domain from `CLIENT_SLUG`) | V |
-| S3 | Test users with fixed phones and phone passwords | `backend/students/management/commands/createtestdata.py` | shared | dev only; guard with `DEBUG` | V (per audit §5) |
-| S4 | Behaviour seed | `backend/tracking/management/commands/seed_behavior.py` | shared | dev only | V |
+| S3 | Test users with fixed phones and phone passwords | `backend/students/management/commands/createtestdata.py` | shared | dev only; guarded: refuses with DEBUG=False unless `--allow-production` (SEC-2) | V (per audit §5) |
+| S4 | Behaviour seed | `backend/tracking/management/commands/seed_behavior.py` | shared | dev only; guarded: refuses with DEBUG=False unless `--allow-production` (SEC-2) | V |
 | S5 | **Client #1 sample media tracked in Git** (brand-identity PDF, module images, a lecture MP4, sample identity documents) | `backend/media/**` (22 files) | tracked | remove from Git (see PLATFORM_DISCOVERY §9) | V |
 | S6 | Sample identity document fixture | `backend/test_fixtures/sample_doc.jpg` | tracked (despite `.gitignore`) | keep a synthetic fixture under `backend/*/tests/fixtures/` | V |
 

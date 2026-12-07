@@ -9,6 +9,7 @@ from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture,
     Question, QuestionChoice, QuestionTopic,
 )
+from courses.answer_key import ensure_key_unchanged, ensure_shape_unchanged
 from courses.question_types import TYPE_RULES, normalize_question_type, question_issues
 from courses.tasks import clear_hls, schedule_video_metadata
 from courses.video import apply_video_source, validate_video_source
@@ -281,14 +282,26 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
         qtype = attrs.get('question_type') or (self.instance and self.instance.question_type)
         choices = attrs.get('choices')
         if choices is not None:
-            issues = question_issues(qtype, choices)
+            issues = question_issues(qtype, self._effective_choices(choices))
             if issues:
                 raise serializers.ValidationError({'choices': issues})
         if qtype == 'TRUE_FALSE' and choices is not None and len(choices) != 2:
             raise serializers.ValidationError({'choices': 'سؤال صح/خطأ يجب أن يحتوي على خيارين فقط.'})
         if not TYPE_RULES[qtype]['uses_choices']:
             attrs['max_selections'] = None
+        if self.instance is not None:
+            ensure_shape_unchanged(self.instance, attrs)   # ... and their type and multi-select limit (400)
+        if self.instance is not None and choices is not None:
+            ensure_key_unchanged(self.instance, choices)   # answered questions keep their answer key (400)
         return attrs
+
+    def _effective_choices(self, choices):
+        """Each incoming choice's correctness as it will be saved: a choice that omits `is_correct` keeps its
+        current value if it is an existing choice of this question (as `_write_choices` leaves it untouched),
+        and is False if it is new (the model default), like any other omitted field on a partial update."""
+        rows = dict(self.instance.choices.values_list('pk', 'is_correct')) if self.instance is not None else {}
+        return [{'is_correct': bool(c['is_correct']) if 'is_correct' in c else rows.get(c.get('id'), False)}
+                for c in choices]
 
     def _write_choices(self, question, choices):
         if choices is None:

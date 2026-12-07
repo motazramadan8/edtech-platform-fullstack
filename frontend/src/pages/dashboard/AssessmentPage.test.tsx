@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
    server answer we release by hand (so a request can be "in flight" while the user clicks again). */
 
 const submitCalls: unknown[] = [];
+const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
 let timeLimit: number | null = null;
+let startResult: unknown = {}; // what the start request resolves with (RTK shape: { data } or { error })
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
 vi.mock("@/components/dashboard/DashboardLayout", () => ({ DashboardLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
@@ -26,6 +28,7 @@ vi.mock("@/services/coursesApi", () => ({
         expected_time_seconds: null, choices: [{ id: 11, text: "A", order: 1 }, { id: 12, text: "B", order: 2 }] }],
     },
   }),
+  useStartAssessmentMutation: () => [(args: unknown) => { startCalls.push(args); return Promise.resolve(startResult); }],
   useSubmitAssessmentMutation: () => [
     (args: unknown) => {
       submitCalls.push(args);
@@ -58,7 +61,7 @@ const start = () => fireEvent.click(screen.getByRole("button", { name: "quiz.sta
 const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ }));
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 
-beforeEach(() => { submitCalls.length = 0; timeLimit = null; });
+beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("the exam waits for the server config", () => {
@@ -76,6 +79,19 @@ describe("the exam waits for the server config", () => {
     start();
     expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
     expect(screen.getByText("01:00")).toBeInTheDocument();
+  });
+});
+
+describe("server start record (SEC-3)", () => {
+  it("start tells the server once per start, never while the config loads; the screen does not wait for it", () => {
+    timeLimit = 1;
+    const view = renderQuiz("loading");
+    start();
+    expect(startCalls).toHaveLength(0);
+    view.rerender(quiz("v1"));
+    start();
+    expect(startCalls).toEqual([{ courseId: 3, assessmentId: 10 }]);
+    expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument(); // active at once
   });
 });
 
@@ -124,5 +140,206 @@ describe("quiz submission", () => {
     first.unmount(); // a reload throws away the page state
     renderQuiz();
     expect(screen.getByRole("button", { name: "quiz.start" })).toBeInTheDocument();
+  });
+});
+
+/* SEC-3b: the visible clock counts down to the server's started_at + time limit (from the start response, measured
+   against the server's own "now"), so a reload resumes it and a wrong device clock does not change it. */
+describe("the exam clock follows the server's start", () => {
+  const T0 = Date.parse("2026-03-01T10:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const serverStart = (minutesLimit: number | null, serverNowMs: number, deadline = minutesLimit !== null) => ({
+    data: {
+      started_at: iso(T0), time_limit: minutesLimit, server_now: iso(serverNowMs),
+      deadline: deadline && minutesLimit !== null ? iso(T0 + minutesLimit * 60_000 + 60_000) : null,
+    },
+  });
+  const fake = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
+  const flush = () => act(async () => { await Promise.resolve(); });
+
+  it("a reload mid-exam resumes the remaining time from the server's start", async () => {
+    fake();
+    timeLimit = 10;
+    startResult = serverStart(10, T0 + 4 * 60_000); // the start was 4 minutes ago (the endpoint returns the same start)
+    renderQuiz(); start();
+    await flush();
+    expect(screen.getByText("06:00")).toBeInTheDocument();
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    expect(screen.getByText("05:00")).toBeInTheDocument();
+  });
+
+  it("a device clock that is hours off does not change the remaining time", async () => {
+    fake();
+    vi.setSystemTime(T0 + 7 * 3600_000); // the device thinks it is 7 hours later
+    timeLimit = 10;
+    startResult = serverStart(10, T0 + 4 * 60_000);
+    renderQuiz(); start();
+    await flush();
+    expect(screen.getByText("06:00")).toBeInTheDocument();
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    expect(screen.getByText("05:30")).toBeInTheDocument();
+  });
+
+  it("a time limit already used up shows time up and auto-submits once, as today", async () => {
+    fake();
+    timeLimit = 10;
+    startResult = serverStart(10, T0 + 10 * 60_000 + 30_000); // inside the grace: the server returns the same start
+    renderQuiz(); start(); answer();
+    await flush();
+    await act(async () => { vi.advanceTimersByTime(10); });
+    expect(submitCalls).toHaveLength(1);
+    await act(async () => { vi.advanceTimersByTime(5_000); });
+    expect(submitCalls).toHaveLength(1);
+  });
+
+  it("no server deadline keeps today's countdown from the page's start", async () => {
+    fake();
+    timeLimit = 1;
+    startResult = serverStart(1, T0 + 50_000, false); // deadline null
+    renderQuiz(); start();
+    await flush();
+    expect(screen.getByText("01:00")).toBeInTheDocument();
+    await act(async () => { vi.advanceTimersByTime(1_000); });
+    expect(screen.getByText("00:59")).toBeInTheDocument();
+  });
+
+  it("no time limit: no clock, as today", async () => {
+    fake();
+    startResult = serverStart(null, T0);
+    renderQuiz(); start();
+    await flush();
+    expect(screen.queryByText(/^\d\d:\d\d$/)).toBeNull();
+  });
+});
+
+/* Answers survive a reload (owner decision): the page keeps the answers of the open server start in this browser
+   (lib/examDraft.ts) and restores them when the server returns the same start again. */
+describe("exam answers survive a reload", () => {
+  const T0 = Date.parse("2026-03-01T10:00:00Z");
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const serverStart = (minutesLimit: number | null, serverNowMs: number, startedAtMs = T0) => ({
+    data: {
+      started_at: iso(startedAtMs), time_limit: minutesLimit, server_now: iso(serverNowMs),
+      deadline: minutesLimit !== null ? iso(startedAtMs + minutesLimit * 60_000 + 60_000) : null,
+    },
+  });
+  const fake = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
+  const flush = () => act(async () => { await Promise.resolve(); });
+  const drafts = () => Object.keys(localStorage).filter((k) => k.startsWith("examDraft:"));
+  const sentAnswers = (i = 0) => (submitCalls[i] as { answers: unknown }).answers;
+  const answerA = { 1: { selected_choice_ids: [11], text_answer: "" } };
+
+  beforeEach(() => { localStorage.clear(); });
+
+  /** First visit: start, answer A, then the page is thrown away (a reload or leaving the page). */
+  async function answerThenReload() {
+    const first = renderQuiz(); start();
+    await flush();
+    answer();
+    expect(drafts()).toEqual([`examDraft:1:3:10:${iso(T0)}`]);
+    first.unmount();
+  }
+
+  it("a reload mid-exam restores the answers and the time left continues", async () => {
+    fake();
+    timeLimit = 10;
+    startResult = serverStart(10, T0 + 2 * 60_000);
+    await answerThenReload();
+    startResult = serverStart(10, T0 + 4 * 60_000); // the same open start, 2 minutes later
+    renderQuiz(); start();
+    await flush();
+    expect(screen.getByText("06:00")).toBeInTheDocument();
+    fireEvent.click(submitButton()); // the restored answer counts: the submit is not blocked as unanswered
+    expect(submitCalls).toHaveLength(1);
+    expect(sentAnswers()).toEqual(answerA);
+  });
+
+  it("a reload inside the grace window auto-submits the restored answers, not an empty attempt", async () => {
+    fake();
+    timeLimit = 10;
+    startResult = serverStart(10, T0 + 9 * 60_000);
+    await answerThenReload();
+    startResult = serverStart(10, T0 + 10 * 60_000 + 30_000); // time is up, still inside the 60 s grace
+    renderQuiz(); start();
+    await flush();
+    await act(async () => { vi.advanceTimersByTime(10); });
+    expect(submitCalls).toHaveLength(1);
+    expect(sentAnswers()).toEqual(answerA);
+    await act(async () => { releaseSubmit(); });
+    expect(drafts()).toEqual([]);
+  });
+
+  it("the timer reaching zero after a reload auto-submits the saved answers", async () => {
+    fake();
+    timeLimit = 1;
+    startResult = serverStart(1, T0 + 10_000);
+    await answerThenReload();
+    startResult = serverStart(1, T0 + 30_000);
+    renderQuiz(); start();
+    await flush();
+    await act(async () => { vi.advanceTimersByTime(30_000); });
+    await act(async () => { vi.advanceTimersByTime(10); });
+    expect(submitCalls).toHaveLength(1);
+    expect(sentAnswers()).toEqual(answerA);
+  });
+
+  it("a new start (after the grace) does not restore old answers, and drops them", async () => {
+    fake();
+    timeLimit = 10;
+    startResult = serverStart(10, T0 + 60_000);
+    await answerThenReload();
+    const T1 = T0 + 20 * 60_000; // the old start is over: the server made a new one
+    startResult = serverStart(10, T1, T1);
+    renderQuiz(); start();
+    await flush();
+    expect(screen.getByText("10:00")).toBeInTheDocument();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(0); // nothing is answered in this start
+    expect(drafts()).toEqual([`examDraft:1:3:10:${iso(T1)}`]);
+  });
+
+  it("a successful submit clears the saved answers", async () => {
+    startResult = serverStart(null, T0);
+    renderQuiz(); start();
+    await flush();
+    answer();
+    expect(drafts()).toHaveLength(1);
+    fireEvent.click(submitButton());
+    await act(async () => { releaseSubmit(); });
+    expect(drafts()).toEqual([]);
+  });
+
+  it("logout clears the saved answers", async () => {
+    const { clearLocalSession } = await import("@/lib/session");
+    startResult = serverStart(null, T0);
+    renderQuiz(); start();
+    await flush();
+    answer();
+    expect(drafts()).toHaveLength(1);
+    clearLocalSession();
+    expect(drafts()).toEqual([]);
+  });
+
+  it("no time limit: no clock, and the answers are restored too", async () => {
+    fake();
+    startResult = serverStart(null, T0);
+    await answerThenReload();
+    startResult = serverStart(null, T0 + 3600_000); // an open start without a limit stays the same start
+    renderQuiz(); start();
+    await flush();
+    expect(screen.queryByText(/^\d\d:\d\d$/)).toBeNull();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    expect(sentAnswers()).toEqual(answerA);
+  });
+
+  it("without a server start (the request failed) nothing is saved, and the exam works as before", async () => {
+    startResult = { error: { status: 500 } };
+    renderQuiz(); start();
+    await flush();
+    answer();
+    expect(drafts()).toEqual([]);
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
   });
 });

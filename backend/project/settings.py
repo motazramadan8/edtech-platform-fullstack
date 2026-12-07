@@ -65,10 +65,15 @@ INSTALLED_APPS = [
     'payments',
     'tracking',
     'dashboard_api',
+    # No models: never last here (accounts/apps.py applies roles on the LAST app's post_migrate, which an app
+    # without models never sends).
+    'observability',
     'media_access',
 ]
 
 MIDDLEWARE = [
+    # First: times the whole stack; aggregates only, never changes a response (observability/metrics.py).
+    'observability.middleware.RequestMetricsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'corsheaders.middleware.CorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -203,6 +208,14 @@ HEALTH_TOKEN = config('HEALTH_TOKEN', default='')
 if HEALTH_TOKEN and len(HEALTH_TOKEN) < 32:
     raise ImproperlyConfigured('HEALTH_TOKEN must be at least 32 characters (or empty to disable).')
 
+# ── Internal stats endpoint (observability/views.py) ────────────────────────
+# GET /internal/stats/ for the server's reporting agent only: never proxied by the host Nginx, reached over the
+# internal Docker network `internal_stats`, and only with header X-Internal-Stats-Secret equal to this value
+# (constant-time compare). Empty (the default) = the endpoint is disabled (404).
+INTERNAL_STATS_SECRET = config('INTERNAL_STATS_SECRET', default='')
+if INTERNAL_STATS_SECRET and len(INTERNAL_STATS_SECRET) < 32:
+    raise ImproperlyConfigured('INTERNAL_STATS_SECRET must be at least 32 characters (or empty to disable).')
+
 # ── CORS / CSRF ─────────────────────────────────────────────────────────────
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='', cast=Csv())
 CORS_ALLOW_ALL_ORIGINS = DEBUG and not CORS_ALLOWED_ORIGINS
@@ -232,6 +245,10 @@ if not DEBUG:
 NUM_PROXIES = config('NUM_PROXIES', default=0 if DEBUG else 1, cast=int)
 REST_FRAMEWORK['NUM_PROXIES'] = NUM_PROXIES
 
+# ── Exams ───────────────────────────────────────────────────────────────────
+# Seconds after an assessment's time limit before a submission is marked late (courses.grading, SEC-3).
+EXAM_SUBMIT_GRACE_SECONDS = config('EXAM_SUBMIT_GRACE_SECONDS', default=60, cast=int)
+
 # ── Uploads ─────────────────────────────────────────────────────────────────
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
@@ -245,7 +262,7 @@ UPLOAD_LIMITS_MB = {
 # See docs/MEDIA_STORAGE_ARCHITECTURE.md
 MEDIA_BACKEND = config('MEDIA_BACKEND', default='local')  # 'local' | 's3'
 MEDIA_SIGNED_URL_TTL = config('MEDIA_SIGNED_URL_TTL', default=900, cast=int)          # documents/images
-MEDIA_VIDEO_SIGNED_URL_TTL = config('MEDIA_VIDEO_SIGNED_URL_TTL', default=14400, cast=int)  # video playback
+MEDIA_VIDEO_SIGNED_URL_TTL = config('MEDIA_VIDEO_SIGNED_URL_TTL', default=3600, cast=int)  # video playback (players renew it)
 # Local backend: in production Nginx serves files through an `internal` location.
 MEDIA_USE_X_ACCEL = config('MEDIA_USE_X_ACCEL', default=not DEBUG, cast=bool)
 MEDIA_X_ACCEL_PREFIX = config('MEDIA_X_ACCEL_PREFIX', default='/protected-media/')
