@@ -24,8 +24,9 @@ export function clearLocalSession() {
   }
   // Saved exam answers (lib/examDraft.ts) are NOT cleared here: this also runs on a forced sign-out (a failed token
   // refresh, e.g. a network blip mid-exam), and the student must get the answers back after signing in again.
-  // Only an explicit logout clears them (owner decision, QUESTIONS §15). They are keyed by user, so another
-  // account on this browser never sees them.
+  // Only an explicit logout clears them (owner decision, QUESTIONS §15). They are keyed by user, so the app never
+  // restores them for another account; they do stay in this browser's storage (ids and typed text only) until that
+  // user starts the exam again or anyone logs out explicitly.
   try { sessionStorage.clear() } catch { /* storage unavailable */ }
 }
 
