@@ -102,8 +102,11 @@ class CourseViewSet(viewsets.ModelViewSet):
         course = self.get_object()
         nodes = tree.load_tree(course=course, active_only=not is_content_staff(request.user))
         ctx = dict(self.get_serializer_context(), include_content=has_course_access(request.user, course))
+        # the lectures this student has opened in this course (their "done" marks on the v2 lecture page; additive)
+        opened = sorted(LectureProgress.objects.filter(user=request.user, course=course)
+                        .values_list('lecture_id', flat=True)) if request.user.is_authenticated else []
         return Response({'course_id': course.pk, 'has_access': ctx['include_content'],
-                         'items': [serialize_node(n, ctx) for n in nodes]})
+                         'items': [serialize_node(n, ctx) for n in nodes], 'opened_lecture_ids': opened})
 
 
 class _CourseContentMixin:
