@@ -10,6 +10,10 @@ import { configureStore } from "@reduxjs/toolkit";
 import { StaffSideNav } from "./StaffSideNav";
 
 vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: {} } }) }));
+// the nav reads the installed modules (flags PR 5): every gated module ON, as on an --all install
+vi.mock("@/services/featuresApi", () => ({
+  useFeaturesQuery: () => ({ data: ["exams", "online_sales", "student_tracking"], isLoading: false }),
+}));
 vi.mock("@/lib/permissions", () => ({ usePermissions: () => ({ canArea: () => true, me: { full_name: "Staff", roles: ["Teacher"], is_superuser: false } }) }));
 vi.mock("@/services/reportsApi", async (orig) => ({ ...(await orig()), useGetOverviewQuery: () => ({ data: undefined }) }));
 afterEach(() => cleanup());
