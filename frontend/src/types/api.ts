@@ -55,6 +55,8 @@ export interface CurrentUser {
   is_active: boolean
   date_joined: string
   is_approved: boolean | null
+  /** the school student's grade as shown to them ('' when none): the v2 header's identity card */
+  grade_label?: string
 }
 
 export interface AccountProfile {
@@ -127,11 +129,25 @@ export interface AssessmentList {
   order: number
   question_count: number
   total_marks: string
+  /** optional rules (courses.assessment_rules); null or absent = no rule */
+  closes_at?: string | null
+  max_attempts?: number | null
+  pass_mark_pct?: number | null
+}
+
+export interface AssessmentAvailability {
+  is_closed: boolean
+  attempts_used: number | null
+  attempts_left: number | null
+  can_start: boolean
+  blocked_reason: 'closed' | 'attempts_used_up' | null
 }
 
 export interface Assessment extends AssessmentList {
   description: string
   questions: Question[]
+  /** this student's view of the rules in this course; null without a course */
+  availability?: AssessmentAvailability | null
 }
 
 export type VideoSource = 'NONE' | 'UPLOAD' | 'EXTERNAL'
@@ -204,6 +220,8 @@ export interface CourseTree {
   course_id: number
   has_access: boolean
   items: TreeNode[]
+  /** lectures the signed-in student opened in this course (newer API; absent before) */
+  opened_lecture_ids?: number[]
 }
 
 export interface CourseModuleSummary {

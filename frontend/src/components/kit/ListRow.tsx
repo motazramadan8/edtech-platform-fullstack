@@ -32,7 +32,7 @@ export function ListRow({ icon, tone = 'primary', title, subtitle, trailing, to,
     </>
   )
   const cls = cn(
-    'flex items-center gap-3.5 rounded-[20px] bg-ui-card p-3.5',
+    'flex items-center gap-3.5 rounded-[20px] bg-ui-card shadow-ui-card p-3.5',
     current && 'bg-ui-tint-primary',
     to && 'transition-shadow hover:shadow-ui focus-visible:outline-2 focus-visible:outline-ui-primary-ink',
     className,

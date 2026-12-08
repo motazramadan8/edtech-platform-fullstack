@@ -5,28 +5,32 @@
  * Presentation only: the same overview call as the current page (same polling), the same area checks for its
  * links, and nothing the endpoint does not return. Every block shows only when its key is in the answer, and
  * the server includes a key only for a role that may see it (backend/dashboard_api/overview_views.py), exactly as
- * on the current page. Mockup elements with no data (week-over-week changes, lecture views per day, completion
- * per course) are left out until data PR D7.
+ * on the current page. With the newer overview (design fix plan PR 13: kpis, lecture_views, completion) the page
+ * shows the StaffHome board's KPI tiles with their change and 14-day sparkline, the lecture views per day and the
+ * completion per course; with an older answer it shows today's numbers and the active-students trend as before.
+ * Digits are Latin on this page (owner's decision, 2026-12-07), in Arabic too.
  *
- * Order figures (revenue, paid orders, orders to activate) live in one block, SalesBlock, so that it can be
- * hidden as a whole when the online-sales module is off (docs/design/all-modules-behind-flags.md §8.1).
+ * Order figures (revenue, paid orders, orders to activate) live in SalesBlock; with the newer overview the revenue
+ * and paid-order figures move to the KPI row (one place each, never twice). Both come from the server's single
+ * order-permission check (overview_views.py `see_orders`), where the online-sales module will hide them
+ * (docs/design/all-modules-behind-flags.md §3.1).
  */
 import type { ElementType, ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity, AlertTriangle, BookOpen, CheckCircle2, ChevronLeft, ClipboardCheck, Download, FileText, GraduationCap, Moon,
-  PlayCircle, Receipt, ShieldAlert, Sun, UserPlus, Users, Wallet, Wifi,
+  ArrowDown, ArrowUp, PlayCircle, Plus, Receipt, ShieldAlert, Sun, UserPlus, Users, Wallet, Wifi,
 } from "lucide-react";
-import { fmt, shortDate } from "@/components/charts/chartTheme";
 import { StaffSurface } from "@/components/StaffSurface";
 import { currentLanguage, t, uiLocale } from "@/i18n";
 import { usePermissions } from "@/lib/permissions";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
-import { useGetOverviewQuery, type OverviewData } from "@/services/reportsApi";
+import { useGetOverviewQuery, type Kpi, type OverviewData } from "@/services/reportsApi";
 import { btnClass, FOCUS } from "@/components/kit/styles";
 import { Alert, Btn, Card, CardTitle, Chip, Muted } from "@/components/kit/ui";
 import { groupFeed, relTime } from "../feed";
+import { HeaderSearch } from "./HeaderSearch";
 
 type Tone = "primary" | "accent" | "good" | "warn" | "bad" | "neutral";
 const ICON_TONE: Record<Tone, string> = {
@@ -49,6 +53,16 @@ function IconBox({ icon: Icon, tone, size = "md" }: { icon: ElementType; tone: T
 
 const NUM = "font-ui-display font-bold tabular-nums text-ui-ink";
 
+/* Latin digits on the staff home (owner's decision): the UI language's formats with the Latin numbering system. */
+const LATN = () => `${uiLocale()}-u-nu-latn`;
+function num(n: number | null | undefined, digits = 0): string {
+  if (n === null || n === undefined) return "—";
+  return n.toLocaleString(LATN(), { maximumFractionDigits: digits });
+}
+function day(iso: string): string {
+  return new Date(`${iso}T00:00:00`).toLocaleDateString(LATN(), { day: "numeric", month: "short" });
+}
+
 /* ── Today's numbers: one tile per key the server sent ─────────────────── */
 function TodayNumbers({ today }: { today: OverviewData["today"] }) {
   const tiles: { key: string; icon: ElementType; tone: Tone; label: string; value?: number }[] = [
@@ -68,7 +82,7 @@ function TodayNumbers({ today }: { today: OverviewData["today"] }) {
           <IconBox icon={x.icon} tone={x.tone} />
           <div className="min-w-0">
             <p className="m-0 text-[13px] leading-snug text-ui-ink-muted">{x.label}</p>
-            <p className={cn("m-0 mt-1 text-[26px] leading-none", NUM)}>{fmt(x.value)}</p>
+            <p className={cn("m-0 mt-1 text-[26px] leading-none", NUM)}>{num(x.value)}</p>
           </div>
         </div>
       ))}
@@ -76,10 +90,133 @@ function TodayNumbers({ today }: { today: OverviewData["today"] }) {
   );
 }
 
+/* ── KPI tiles (board): this period, change vs the one before, 14-day sparkline ─────────── */
+function Sparkline({ series, tone }: { series: number[]; tone: "primary" | "accent" | "bad" }) {
+  const max = Math.max(...series, 1);
+  const pts = series.map((v, i) => `${(i / Math.max(series.length - 1, 1)) * 100},${28 - (v / max) * 24}`).join(" ");
+  const stroke = { primary: "var(--ui-primary-ink)", accent: "var(--ui-accent-ink)", bad: "var(--ui-bad)" }[tone];
+  return (
+    <svg aria-hidden="true" viewBox="0 0 100 30" preserveAspectRatio="none" className="mt-3 h-8 w-full">
+      <polyline points={pts} fill="none" stroke={stroke} strokeWidth={2} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function Change({ kpi, versus }: { kpi: Kpi; versus: string }) {
+  if (!kpi.previous) {
+    return kpi.value ? <p className="m-0 mt-1.5 text-xs font-semibold text-ui-good">{t("staffHomeV2.newVsNone")}</p> : null;
+  }
+  const pct = Math.round(((kpi.value - kpi.previous) / kpi.previous) * 100);
+  if (pct === 0) return <p className="m-0 mt-1.5 text-xs text-ui-ink-muted">{t("staffHomeV2.noChange")}</p>;
+  const up = pct > 0;
+  return (
+    <p data-change={up ? "up" : "down"} className={cn("m-0 mt-1.5 flex items-center gap-1 text-xs font-semibold", up ? "text-ui-good" : "text-ui-bad")}>
+      {up ? <ArrowUp size={13} aria-hidden="true" /> : <ArrowDown size={13} aria-hidden="true" />}
+      <span className="tabular-nums" dir="ltr">{num(Math.abs(pct))}%</span>
+      <span className="font-normal text-ui-ink-muted">{versus}</span>
+    </p>
+  );
+}
+
+function KpiTiles({ kpis }: { kpis: NonNullable<OverviewData["kpis"]> }) {
+  const tiles = [
+    { key: "active_students" as const, label: t("staffHomeV2.kpiActive"), versus: t("staffHomeV2.vsPrevWeek"), tone: "primary" as const },
+    { key: "new_students" as const, label: t("staffHomeV2.kpiNew"), versus: t("staffHomeV2.vsPrevWeek"), tone: "accent" as const },
+    { key: "paid_orders_month" as const, label: t("staffHomeV2.kpiOrders"), versus: t("staffHomeV2.vsPrevMonth"), tone: "primary" as const },
+    { key: "revenue_month" as const, label: t("staffHomeV2.kpiRevenue"), versus: t("staffHomeV2.vsPrevMonth"), tone: "bad" as const },
+  ].filter((x) => kpis[x.key]);
+  if (!tiles.length) return null;
+  return (
+    <section aria-label={t("staffHomeV2.todayNumbers")} data-block="kpis" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {tiles.map((x) => {
+        const k = kpis[x.key]!;
+        const down = k.previous > 0 && k.value < k.previous;
+        return (
+          <div key={x.key} data-tile={x.key} className="rounded-2xl border border-ui-line bg-ui-card px-5 py-4">
+            <p className="m-0 text-[13px] text-ui-ink-muted">{x.label}</p>
+            <p className={cn("m-0 mt-2 text-[28px] leading-none", NUM)}>{num(k.value)}</p>
+            <Change kpi={k} versus={x.versus} />
+            <Sparkline series={k.series} tone={down ? "bad" : x.tone === "bad" ? "primary" : x.tone} />
+            <span className="sr-only">{t("staffHomeV2.sparkAria", { first: num(k.series[0]), last: num(k.series[k.series.length - 1]) })}</span>
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+/* ── Lecture views per day (board): the last 14 days, today the last (accent) bar ─────────── */
+function LectureViewsBlock({ days }: { days: NonNullable<OverviewData["lecture_views"]> }) {
+  const max = Math.max(...days.map((d) => d.views), 1);
+  const total = days.reduce((n, d) => n + d.views, 0);
+  const label = t("staffHomeV2.lectureViews");
+  return (
+    <Card className="overflow-hidden">
+      <div data-block="lecture-views">
+        <CardTitle actions={<span className="rounded-lg border border-ui-line px-2.5 py-1 text-xs text-ui-ink-muted">{t("staffHomeV2.last14")}</span>}>
+          {label}
+        </CardTitle>
+        <div className="px-5 pb-4 pt-5">
+          {!total ? (
+            <Muted className="py-10 text-center">{t("analytics.noData")}</Muted>
+          ) : (
+            <>
+              {/* time runs left to right as on the board and in the sparklines, in Arabic too */}
+              <div role="img" dir="ltr" aria-label={t("analytics.trendAria", { label, total: num(total) })} className="flex h-44 items-end gap-1.5">
+                {days.map((d, i) => (
+                  <div key={d.date} title={`${day(d.date)}: ${num(d.views)}`} className="flex h-full min-w-0 flex-1 flex-col justify-end">
+                    <div className={cn("rounded-t-md", i === days.length - 1 ? "bg-ui-accent" : "bg-ui-primary-ink")}
+                      style={{ height: `${Math.max(2, Math.round((d.views / max) * 100))}%` }} />
+                  </div>
+                ))}
+              </div>
+              <div aria-hidden="true" dir="ltr" className="mt-2 flex justify-between text-[11px] text-ui-ink-muted">
+                <span>{day(days[0].date)}</span>
+                <span>{day(days[days.length - 1].date)}</span>
+              </div>
+            </>
+          )}
+          <p className="m-0 mt-3 text-xs text-ui-ink-muted">{t("staffHomeV2.lectureViewsHint")}</p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+/* ── Course completion (board) ─────────────────────────────────────────── */
+function CompletionBlock({ rows }: { rows: NonNullable<OverviewData["completion"]> }) {
+  if (!rows.length) return null;
+  return (
+    <Card className="overflow-hidden">
+      <div data-block="completion">
+        <CardTitle>{t("staffHomeV2.completion")}</CardTitle>
+        <ul className="m-0 flex list-none flex-col gap-4 px-5 py-4">
+          {rows.map((r) => (
+            <li key={r.course_id} className="flex flex-col gap-1.5">
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <bdi className="min-w-0 truncate font-semibold text-ui-ink">{r.title}</bdi>
+                <span className={cn("flex-none", NUM)} dir="ltr">{num(r.completion_pct)}%</span>
+              </div>
+              <div role="progressbar" aria-label={r.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(r.completion_pct)}
+                className="h-2 overflow-hidden rounded-full bg-ui-sunken">
+                <div className={cn("h-full rounded-full", r.completion_pct < 30 ? "bg-ui-accent" : "bg-ui-primary-ink")} style={{ width: `${Math.min(100, r.completion_pct)}%` }} />
+              </div>
+              <span className="text-xs text-ui-ink-muted">{t("staffHomeV2.studentsCount", { count: r.students })}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="m-0 px-5 pb-4 text-xs text-ui-ink-muted">{t("staffHomeV2.completionHint")}</p>
+      </div>
+    </Card>
+  );
+}
+
 /* ── Sales: every order figure in one block (hidden as a whole later, with online sales off) ─────── */
-function SalesBlock({ today, pending }: { today: OverviewData["today"]; pending: OverviewData["attention"]["pending_orders"] }) {
-  const revenue = today.revenue_month;
-  const paid = today.paid_orders_month;
+function SalesBlock({ today, pending, inKpis }: {
+  today: OverviewData["today"]; pending: OverviewData["attention"]["pending_orders"]; inKpis: boolean;
+}) {
+  const revenue = inKpis ? undefined : today.revenue_month;
+  const paid = inKpis ? undefined : today.paid_orders_month;
   if (revenue === undefined && paid === undefined && !pending) return null;
   return (
     <Card className="overflow-hidden">
@@ -91,7 +228,7 @@ function SalesBlock({ today, pending }: { today: OverviewData["today"]; pending:
               <IconBox icon={Wallet} tone="good" />
               <div className="min-w-0">
                 <p className="m-0 text-[13px] text-ui-ink-muted">{t("overview.revenueMonth")}</p>
-                <p className={cn("m-0 mt-1 text-[26px] leading-none", NUM)}>{fmt(revenue)}</p>
+                <p className={cn("m-0 mt-1 text-[26px] leading-none", NUM)}>{num(revenue)}</p>
                 {paid !== undefined && <p className="m-0 mt-1.5 text-[13px] text-ui-ink-soft">{t("overview.paidOrdersMonth", { count: paid })}</p>}
               </div>
             </div>
@@ -105,11 +242,11 @@ function SalesBlock({ today, pending }: { today: OverviewData["today"]; pending:
                 {pending.count > 0 && (
                   <p className="m-0 mt-0.5 text-xs text-ui-ink-muted">
                     {[pending.with_proof ? t("overview.proofsWaiting", { count: pending.with_proof }) : null,
-                      t("overview.ordersAmount", { amount: fmt(pending.amount) })].filter(Boolean).join(" · ")}
+                      t("overview.ordersAmount", { amount: num(pending.amount) })].filter(Boolean).join(" · ")}
                   </p>
                 )}
               </div>
-              <span className={cn("text-xl", NUM)}>{fmt(pending.count)}</span>
+              <span className={cn("text-xl", NUM)}>{num(pending.count)}</span>
               {pending.count > 0 && (
                 <Link to="/orders" className={btnClass("tint", "sm")} aria-label={`${t("overview.activate")}: ${t("overview.ordersToActivate")}`}>
                   {t("overview.activate")}
@@ -156,7 +293,7 @@ function NeedsAction({ rows }: { rows: ActionRow[] }) {
                   <IconBox icon={r.icon} tone={r.tone} />
                   <div className="min-w-[180px] flex-1">
                     <p className="m-0 text-sm font-semibold text-ui-ink">
-                      <span className={cn("me-1.5", NUM)}>{fmt(r.count)}</span>{r.title}
+                      <span className={cn("me-1.5", NUM)}>{num(r.count)}</span>{r.title}
                     </p>
                     {r.context && <p className="m-0 mt-0.5 text-xs text-ui-ink-muted">{r.context}</p>}
                     {shown.length > 0 && (
@@ -168,7 +305,7 @@ function NeedsAction({ rows }: { rows: ActionRow[] }) {
                         ) : (
                           <span key={p.key} className="rounded-lg border border-ui-line-strong px-2 py-0.5 text-xs text-ui-ink-soft"><bdi>{p.name ?? "—"}</bdi></span>
                         ))}
-                        {more > 0 && <span className="px-1 py-0.5 text-xs text-ui-ink-muted">+{fmt(more)}</span>}
+                        {more > 0 && <span className="px-1 py-0.5 text-xs text-ui-ink-muted">+{num(more)}</span>}
                       </div>
                     )}
                   </div>
@@ -208,17 +345,17 @@ function TrendBlock({ trend, canOpenReports }: { trend: NonNullable<OverviewData
             <Muted className="py-10 text-center">{t("analytics.noData")}</Muted>
           ) : (
             <>
-              <div role="img" aria-label={t("analytics.trendAria", { label, total: fmt(total) })} className="flex h-44 items-end gap-1.5">
+              <div role="img" aria-label={t("analytics.trendAria", { label, total: num(total) })} className="flex h-44 items-end gap-1.5">
                 {trend.map((d) => (
-                  <div key={d.date} title={`${shortDate(d.date)}: ${fmt(d.active_students)}`} className="flex h-full min-w-0 flex-1 flex-col justify-end">
+                  <div key={d.date} title={`${day(d.date)}: ${num(d.active_students)}`} className="flex h-full min-w-0 flex-1 flex-col justify-end">
                     <div className="rounded-t-md bg-ui-primary opacity-85"
                       style={{ height: `${Math.max(2, Math.round(((d.active_students || 0) / max) * 100))}%` }} />
                   </div>
                 ))}
               </div>
               <div aria-hidden="true" className="mt-2 flex justify-between text-[11px] text-ui-ink-muted">
-                <span>{shortDate(trend[0].date)}</span>
-                <span>{shortDate(trend[trend.length - 1].date)}</span>
+                <span>{day(trend[0].date)}</span>
+                <span>{day(trend[trend.length - 1].date)}</span>
               </div>
             </>
           )}
@@ -267,13 +404,13 @@ function FeedBlock({ items, profileLinks, canOpenBehavior }: { items: OverviewDa
                       {f.repeat > 1 && <Chip tone="bad">×{f.repeat}</Chip>}
                     </div>
                     <div className="text-ui-ink-muted">
-                      {t(`overview.feedAction_${f.type}`, { amount: f.amount !== undefined ? fmt(f.amount) : "", defaultValue: f.type })}
+                      {t(`overview.feedAction_${f.type}`, { amount: f.amount !== undefined ? num(f.amount) : "", defaultValue: f.type })}
                       {f.title && <>{" "}<bdi className="text-ui-ink-soft">{f.title}</bdi></>}
                       {f.pct !== undefined && <>{" · "}<span className="tabular-nums text-ui-ink-soft">{Math.round(f.pct)}%</span></>}
                       {f.type === "exam_submitted" && f.pending && <span className="ms-1.5 inline-block"><Chip tone="warn">{t("overview.needsGrading")}</Chip></span>}
                     </div>
                   </div>
-                  <time dateTime={f.at} title={new Date(f.at).toLocaleString(uiLocale())} className="whitespace-nowrap text-xs text-ui-ink-muted">{relTime(f.at)}</time>
+                  <time dateTime={f.at} title={new Date(f.at).toLocaleString(LATN())} className="whitespace-nowrap text-xs text-ui-ink-muted">{relTime(f.at, LATN())}</time>
                 </li>
               );
             })}
@@ -290,13 +427,13 @@ function Section({ children }: { children: ReactNode }) {
 
 /* ── Page ─────────────────────────────────────────────────────────────── */
 export function StaffHomeV2() {
-  const { data, isLoading, isError } = useGetOverviewQuery(undefined, { pollingInterval: 120_000 });
+  const { data, isLoading, isError, fulfilledTimeStamp } = useGetOverviewQuery(undefined, { pollingInterval: 120_000 });
   const { canArea, me } = usePermissions();
   const { theme, toggleTheme } = useStaffTheme();
   const name = (me?.full_name || "").trim();
   const hour = new Date().getHours();
   const greeting = hour < 12 ? t("overview.goodMorning") : hour < 18 ? t("overview.goodAfternoon") : t("overview.goodEvening");
-  const dateLine = new Date().toLocaleDateString(uiLocale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const dateLine = new Date().toLocaleDateString(LATN(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const profileLinks = canArea("studentProfile");
   const a = data?.attention ?? {};
   const toProfile = (id: number) => (profileLinks ? `/students/${id}/profile` : undefined);
@@ -339,12 +476,17 @@ export function StaffHomeV2() {
       <div data-staff-ui="v2" data-screen="staff-home-v2" className="flex flex-1 flex-col gap-6 px-7 py-6">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
-            <p className="m-0 text-[13px] text-ui-ink-muted">{dateLine}</p>
+            <p className="m-0 text-[13px] text-ui-ink-muted">
+              {dateLine}
+              {fulfilledTimeStamp ? <span data-updated> · {t("staffHomeV2.updated", { when: relTime(new Date(fulfilledTimeStamp).toISOString(), LATN()) })}</span> : null}
+            </p>
             <h1 className="m-0 mt-1 font-ui-display text-[26px] font-bold text-ui-ink">
               {greeting}{name ? <>{currentLanguage() === "ar" ? "، " : ", "}<bdi>{name}</bdi></> : null}
             </h1>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {/* the board's header search (§23a): the server decides which sections the viewer gets */}
+            <HeaderSearch />
             {shortcuts.length > 0 && (
               <nav aria-label={t("overview.shortcuts")} className="flex flex-wrap gap-2">
                 {shortcuts.map((s) => (
@@ -353,6 +495,12 @@ export function StaffHomeV2() {
                   </Link>
                 ))}
               </nav>
+            )}
+            {canArea("courses") && (
+              // the course list holds the create dialog (one place to create a course)
+              <Link to="/courses" data-new-course className={btnClass("primary", "sm")}>
+                <Plus size={15} aria-hidden="true" /> {t("staffHomeV2.newCourse")}
+              </Link>
             )}
             <Btn size="icon" onClick={toggleTheme} aria-label={theme === "dark" ? t("staffHomeV2.lightMode") : t("staffHomeV2.darkMode")}>
               {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}
@@ -363,16 +511,19 @@ export function StaffHomeV2() {
         {isError && <Alert message={t("overview.loadError")} />}
         {isLoading && <Muted>{t("overview.loading")}</Muted>}
 
-        {data && <TodayNumbers today={data.today} />}
+        {data && (data.kpis ? <KpiTiles kpis={data.kpis} /> : <TodayNumbers today={data.today} />)}
 
         {data && (
           <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
             <Section>
               {rows.length > 0 && <NeedsAction rows={rows} />}
-              {data.trend && <TrendBlock trend={data.trend} canOpenReports={canArea("reports")} />}
+              {data.lecture_views
+                ? <LectureViewsBlock days={data.lecture_views} />
+                : data.trend && <TrendBlock trend={data.trend} canOpenReports={canArea("reports")} />}
+              {data.completion && <CompletionBlock rows={data.completion} />}
             </Section>
             <Section>
-              <SalesBlock today={data.today} pending={a.pending_orders} />
+              <SalesBlock today={data.today} pending={a.pending_orders} inKpis={!!data.kpis?.revenue_month} />
               <FeedBlock items={data.feed} profileLinks={profileLinks} canOpenBehavior={canArea("behavior")} />
             </Section>
           </div>

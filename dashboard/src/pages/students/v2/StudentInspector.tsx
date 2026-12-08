@@ -132,7 +132,7 @@ export function StudentInspector({ student, onClose, actions, onEdit }: {
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end">
-      <div className="flex-1 bg-ui-ink/40" onClick={onClose} aria-hidden="true" />
+      <div className="flex-1 bg-black/45" onClick={onClose} aria-hidden="true" />
       <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" data-drawer aria-label={student.full_name}
         data-testid="students-v2-inspector"
         className="h-full w-full max-w-[520px] overflow-y-auto bg-ui-page p-3 outline-none">

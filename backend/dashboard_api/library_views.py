@@ -19,7 +19,7 @@ from project.pagination import StandardResultsSetPagination
 from .library_serializers import (
     AssessmentQuestionSerializer, BankQuestionSerializer, LibraryAssessmentDetailSerializer,
     LibraryAssessmentSerializer, LibraryDocumentSerializer, LibraryLectureSerializer, LibraryModuleSerializer,
-    PlacementSerializer, QuestionTopicSerializer, serialize_staff_node,
+    PlacementSerializer, QuestionTopicSerializer, serialize_staff_node, staff_tree_ctx,
 )
 
 KIND_BY_MODEL = {CourseModule: 'module', Lecture: 'lecture', Document: 'document', Assessment: 'assessment'}
@@ -141,7 +141,8 @@ class LibraryModuleViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
     def tree(self, request, pk=None):
         module = self.get_object()
         nodes = tree.load_tree(module=module, active_only=False)
-        return Response({'module_id': module.pk, 'items': [serialize_staff_node(n, {}) for n in nodes]})
+        ctx = staff_tree_ctx(nodes)
+        return Response({'module_id': module.pk, 'items': [serialize_staff_node(n, ctx) for n in nodes]})
 
 
 class LibraryLectureViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
