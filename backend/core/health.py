@@ -13,6 +13,10 @@ Who sees what:
     port, so every public request arrives from the Docker gateway (a private 172.x address). Trusting the
     Docker network would show details to the internet. Loopback inside the container is only reachable from
     the container itself.
+
+The detailed answer also carries `features` (core.feature_entitlements.health_block, control-plane phase-3 §3.6 (2)):
+{valid, version, expires_at, suspended, trusted_fingerprint}. It is how the control plane confirms a delivered flags
+file. It is not a check: it never changes the status code. The public answer never has it.
 """
 import hmac
 import ipaddress

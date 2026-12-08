@@ -160,3 +160,11 @@ def sign(private_key: Ed25519PrivateKey, *, client: str, version: int, issued_at
 def public_key_text(public_key: Ed25519PublicKey) -> str:
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
     return b64url_encode(public_key.public_bytes(Encoding.Raw, PublicFormat.Raw))
+
+
+def fingerprint(public_key: Ed25519PublicKey) -> str:
+    """The key's fingerprint, the one form used everywhere (health, features_status, the control plane's
+    SigningKey.fingerprint; owner decision Q2): "sha256:" + lowercase hex of SHA-256 over the 32 raw key bytes."""
+    import hashlib
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    return 'sha256:' + hashlib.sha256(public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)).hexdigest()

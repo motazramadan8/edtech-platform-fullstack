@@ -131,8 +131,9 @@ verdict on demand (read-only).
 
 Each process caches its verdict for 2 s. After that it `stat()`s the file and rereads it only when its inode,
 size, mtime or ctime changed (ctime cannot be set back by `touch`). Expiry is checked on every call, so a file
-turns OFF exactly when it expires. Write the file **atomically** (write a temp file in the same directory, then
-`rename`), and mount the **directory** into the containers, not the single file: a single-file bind mount keeps
+turns OFF exactly when it expires. On a server, the file is installed only by `features install`
+([FEATURES_INSTALL.md](FEATURES_INSTALL.md)), which verifies it first and keeps a version floor. Write the file
+**atomically** (write a temp file in the same directory, then `rename`), and mount the **directory** into the containers, not the single file: a single-file bind mount keeps
 the old inode and does not see a renamed replacement (see Follow-ups).
 
 ## Using a feature

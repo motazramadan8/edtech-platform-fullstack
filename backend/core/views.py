@@ -61,5 +61,6 @@ def health(request):
     ok = all(c['ok'] for c in checks.values())
     body = {'status': 'ok' if ok else 'error'}
     if h.is_internal(request) or h.token_ok(request):
-        body.update(version=settings.APP_VERSION, checks=checks)
+        from core.feature_entitlements import health_block
+        body.update(version=settings.APP_VERSION, checks=checks, features=health_block())
     return JsonResponse(body, status=200 if ok else 503)

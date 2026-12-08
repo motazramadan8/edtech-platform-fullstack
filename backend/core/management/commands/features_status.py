@@ -62,6 +62,11 @@ class Command(BaseCommand):
         now = int(time.time())
         self.line('server', server)
         self.line('public key', 'set' if key_text.strip() else 'not set')
+        if key_text.strip():
+            try:   # the same fingerprint the detailed health answer reports (core.feature_file.fingerprint)
+                self.line('key fp', feature_file.fingerprint(feature_file.load_public_key(key_text)))
+            except feature_file.FeatureFileError:
+                pass   # reported as invalid below, where the signature would be checked
 
         def verdict(code: int, text: str) -> int:
             self.line('verdict', text)

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/server (deploy.sh, edtech-ops-setup.sh, edtech-ops-dispatch, report-token-install.sh) in
+# Tests for scripts/server (deploy.sh, edtech-ops-setup.sh, edtech-ops-dispatch, report-token-install.sh,
+# features-install.sh) in
 # throwaway containers.
 #
 #   scripts/server/tests/run.sh            needs Docker (privileged containers); about 35 minutes
@@ -152,7 +153,9 @@ sleep 1
 expect "user: no password (shadow '*'), login shell is the dispatcher" sx "[ \"\$(getent shadow edtech-ops | cut -d: -f2)\" = '*' ] && [ \"\$(getent passwd edtech-ops | cut -d: -f7)\" = /usr/local/lib/edtech/edtech-ops-dispatch ]"
 expect "user: in no group but its own (not docker, not sudo)" sx "[ \"\$(id -Gn edtech-ops)\" = edtech-ops ]"
 expect "authorized_keys: root-owned, restrict + forced command" sx "stat -c '%U %a' /var/lib/edtech-ops/.ssh/authorized_keys | grep -qx 'root 644' && grep -q '^restrict,command=\"/usr/local/lib/edtech/edtech-ops-dispatch\" ssh-ed25519 ' /var/lib/edtech-ops/.ssh/authorized_keys"
-expect "sudo: edtech-ops may run only deploy.sh and report-token-install.sh (each pinned by sha256)" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 2 ]"
+expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh and features-install.sh (each pinned by sha256)" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 3 ]"
+expect "sudo: features-install.sh with any argument (--init-floor) is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh --init-floor' < /dev/null > /dev/null 2>&1"
+expect "setup: features floor written once at install: version 0, root:root 0600 in a root 0700 folder" sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 0 ] && [ \"\$(stat -c '%U:%G %a' /var/lib/edtech/features/floor)\" = 'root:root 600' ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
 expect "sudo: report-token-install.sh with any argument is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/report-token-install.sh x' < /dev/null > /dev/null 2>&1"
 expect "sudo: any other command is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /bin/id' 2>/dev/null"
 expect "sudo: a modified deploy.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/deploy.sh /tmp/d.bak && echo '# tampered' >> /usr/local/lib/edtech/deploy.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/deploy.sh v1.0.0 --dry-run' > /dev/null 2>&1; rc=\$?; cp -a /tmp/d.bak /usr/local/lib/edtech/deploy.sh; exit \$rc"
@@ -168,7 +171,9 @@ for cmd in "" "id" "bash -i" "deploy v1.0.0; id" "deploy v1.0.0 && id" 'deploy $
   if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out" && ! grep -q 'APP_DIR' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
 done
 for cmd in "report-token" "report-token install x" "report-token  install" "report-token install; id" \
-           "report-token install --force" "report-token uninstall" "sudo -n /usr/local/lib/edtech/report-token-install.sh"; do
+           "report-token install --force" "report-token uninstall" "sudo -n /usr/local/lib/edtech/report-token-install.sh" \
+           "features" "features install x" "features  install" "features install; id" "features install --init-floor" \
+           "features rotate" "features uninstall" "features status" "sudo -n /usr/local/lib/edtech/features-install.sh"; do
   out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
   if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
 done
@@ -562,6 +567,116 @@ expect "edtech-ops' sudo rule with --below-features-floor: deploy.sh exit 2 (roo
 expect "after the refusals: v1.0.7 still serving and recorded" sx "[ \"\$(cat $APP/.deploy/current_version)\" = v1.0.7 ]"
 expect "root shell: deploy.sh v1.0.1 --below-features-floor deploys it (exit 0, warning printed)" sx "/usr/local/lib/edtech/deploy.sh v1.0.1 --below-features-floor < /dev/null > /tmp/fl-root.out 2>&1; rc=\$?; grep -q 'below the features floor v1.0.7 (--below-features-floor' /tmp/fl-root.out && [ \$rc = 0 ] && [ \"\$(cat $APP/.deploy/current_version)\" = v1.0.1 ]"
 expect "the floor stays v1.0.7 after the override (it only ever rises)" sx "[ \"\$(cat $APP/.deploy/features_floor)\" = v1.0.7 ]"
+
+# ── features install (control-plane phase-3 §3.6; docs/FEATURES_INSTALL.md) ─────────────────────────────────
+# A throwaway Ed25519 key made here, inside the server, for this run only; files signed by the running backend
+# image's own core/feature_file.py. Every install goes through SSH as edtech-ops, the file on stdin.
+say "features install: the verifying installer (verification inside the deployed backend image)"
+FT=/root/ftest
+CUR=$(docker exec "$SRV" cat "$APP/.deploy/current_version")
+docker exec -i "$SRV" bash -c "mkdir -p $FT && chmod 700 $FT && cat > $FT/sign.py" <<'PY'
+import sys, time
+sys.path.insert(0, '/app')
+from cryptography.hazmat.primitives import serialization as s
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from core import feature_file
+cmd = sys.argv[1]
+if cmd == 'keygen':                     # keygen <name>: a private key file, prints the public key text
+    k = Ed25519PrivateKey.generate()
+    open(f'/t/{sys.argv[2]}.pem', 'wb').write(k.private_bytes(s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption()))
+    print(feature_file.public_key_text(k.public_key()))
+else:                                   # sign <out> <version> <client> <issued offset s> <expires offset s> <keys,...> [key]
+    out, version, client, iss, exp, keys = sys.argv[2:8]
+    key = s.load_pem_private_key(open(f'/t/{sys.argv[8] if len(sys.argv) > 8 else "key"}.pem', 'rb').read(), None)
+    now = int(time.time())
+    open(f'/t/{out}', 'wb').write(feature_file.sign(key, client=client, version=int(version), issued_at=now + int(iss),
+                                                    expires_at=now + int(exp), enabled=[k for k in keys.split(',') if k]))
+PY
+fpy() { sx "docker run --rm --user 0 --network none -v $FT:/t --entrypoint python $REG/edtech-backend:$CUR /t/sign.py $*"; }
+fsign() { fpy sign "$@" > /dev/null || fail "test signing failed: $*"; }
+finstall() {  # finstall <file in $FT or - for empty> : prints "<rc> <json line>"
+  local rc out
+  if [ "$1" = - ]; then out=$(ops "features install" < /dev/null 2>&1); rc=$?
+  else out=$(docker exec "$SRV" cat "$FT/$1" | ops "features install" 2>&1); rc=$?; fi
+  echo "--- features install $1 rc=$rc: $out" >> "$LOG"
+  printf '%s %s' "$rc" "$out"
+}
+frefused() {  # frefused <label> <file> <reason> <exit code> : refused, features.json and the floor unchanged
+  local res before after
+  before=$(sx "sha256sum /etc/edtech/features/features.json 2>/dev/null; cat /var/lib/edtech/features/floor 2>/dev/null")
+  res=$(finstall "$2")
+  after=$(sx "sha256sum /etc/edtech/features/features.json 2>/dev/null; cat /var/lib/edtech/features/floor 2>/dev/null")
+  if [ "${res%% *}" = "$4" ] && grep -q "\"status\":\"refused\".*\"reason\":\"$3\"" <<< "$res" && [ "$before" = "$after" ]; then
+    pass "features install refused: $1 ($3, exit $4, nothing changed)"
+  else fail "features install refused: $1 (want $3/exit $4; got: $res)"; fi
+}
+PUB=$(fpy keygen key)
+fpy keygen other > /dev/null
+sx "sed -i '/^FEATURES_PUBLIC_KEY=/d' $APP/backend/.env.prod && echo FEATURES_PUBLIC_KEY=$PUB >> $APP/backend/.env.prod && rm -f /etc/edtech/features/features.json"
+expect "features: the deployed backend image carries io.edtech.features-verify=1" sx "[ \"\$(docker image inspect -f '{{ index .Config.Labels \"io.edtech.features-verify\" }}' $REG/edtech-backend:$CUR)\" = 1 ]"
+expect "features: the floor is still 0 from setup (fresh bootstrap)" sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 0 ]"
+
+sx "printf 'not a signed file' > $FT/junk.json && head -c 70000 /dev/zero | tr '\\0' ' ' > $FT/big.json"
+fsign wrongslug.json 100 "not-$C" -60 2592000 exams
+fsign expired.json 100 "$C" -9000 -60 exams
+fsign future.json 100 "$C" 600 2592000 exams
+fsign otherkey.json 100 "$C" -60 2592000 exams other
+fsign v100.json 100 "$C" -60 2592000 exams
+fsign v100b.json 100 "$C" -60 2592000 exams,online_sales
+fsign v50.json 50 "$C" -60 2592000 exams
+fsign v101.json 101 "$C" -60 2592000 exams
+fsign v150.json 150 "$C" -60 2592000 exams
+frefused "junk" junk.json bad_json 11
+frefused "70 000 bytes" big.json too_large 10
+frefused "empty stdin" - no_input 8
+frefused "another client's slug" wrongslug.json wrong_client 17
+frefused "expired" expired.json expired 19
+frefused "issued 600 s in the future" future.json not_yet_valid 18
+frefused "signed by another key" otherkey.json bad_signature 15
+
+res=$(finstall v100.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":100,' <<< "$res"; then pass "features install: first install after a fresh bootstrap accepted (version 100)"; else fail "features install: first install ($res)"; fi
+expect "features install: features.json is the file sent, root:root 0644, no temp file left" sx "cmp -s $FT/v100.json /etc/edtech/features/features.json && [ \"\$(stat -c '%U:%G %a' /etc/edtech/features/features.json)\" = 'root:root 644' ] && [ -z \"\$(ls -A /etc/edtech/features | grep -v '^features.json$')\" ]"
+expect "features install: the floor rose 0 -> 100 (root:root 0600)" sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 100 ] && [ \"\$(stat -c '%U:%G %a' /var/lib/edtech/features/floor)\" = 'root:root 600' ]"
+expect "features install: django sees the file through its read-only mount" sx "cd $APP && [ \"\$(PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django sha256sum /run/edtech/features/features.json | cut -c1-64)\" = \"\$(sha256sum < $FT/v100.json | cut -c1-64)\" ]"
+res=$(finstall v100.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"unchanged","version":100,' <<< "$res"; then pass "features install: the same file again is unchanged (exit 0)"; else fail "features install: unchanged ($res)"; fi
+frefused "equal version with other bytes" v100b.json equal_version_differs 21
+frefused "older version" v50.json older_version 20
+
+sx "echo victim > /root/victim && cp -a /etc/edtech/features/features.json /root/features.keep && ln -sf /root/victim /etc/edtech/features/features.json"
+frefused "features.json is a symlink" v101.json unsafe_path 33
+expect "features install: the symlink target was not touched" sx "[ \"\$(cat /root/victim)\" = victim ] && [ -L /etc/edtech/features/features.json ]"
+sx "rm -f /etc/edtech/features/features.json && cp -a /root/features.keep /etc/edtech/features/features.json"
+
+sx "echo 200 > /etc/edtech/features/suspended"
+frefused "below the suspended marker's version" v150.json older_version 20
+sx "echo yes > /etc/edtech/features/suspended"
+frefused "an unreadable suspended marker" v150.json marker_unreadable 32
+sx "rm -f /etc/edtech/features/suspended"
+
+sx "mv /var/lib/edtech/features/floor /root/floor.keep"
+res=$(finstall v101.json)
+if [ "${res%% *}" = 30 ] && grep -q '"reason":"floor_missing"' <<< "$res" && grep -q 'at least 100' <<< "$res" && sx "cmp -s $FT/v100.json /etc/edtech/features/features.json"; then
+  pass "features install: floor file removed -> refused (floor_missing, exit 30, names 100), even with a valid installed file"
+else fail "features install: floor removed ($res)"; fi
+expect "features install: --init-floor never recreates a removed floor (exit 30)" sx "/usr/local/lib/edtech/features-install.sh --init-floor > /tmp/if.out; rc=\$?; [ \$rc = 30 ] && [ ! -e /var/lib/edtech/features/floor ]"
+expect "setup re-run with the floor removed: fails loudly, the floor stays absent" sx "! /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-floor.out 2>&1 && grep -q 'FAILED: the features floor' /tmp/setup-floor.out && [ ! -e /var/lib/edtech/features/floor ]"
+sx "echo not-a-number > /var/lib/edtech/features/floor && chmod 600 /var/lib/edtech/features/floor"
+frefused "floor file junk" v101.json floor_unreadable 31
+sx "rm -f /var/lib/edtech/features/floor && mkdir /var/lib/edtech/features/floor"
+frefused "floor file replaced by a folder" v101.json floor_unreadable 31
+sx "rmdir /var/lib/edtech/features/floor && mv /root/floor.keep /var/lib/edtech/features/floor"
+res=$(finstall v101.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":101,' <<< "$res" && sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 101 ]"; then pass "features install: floor restored by hand -> version 101 installed, floor 101"; else fail "features install: after restore ($res)"; fi
+
+sx "rm -rf /var/lib/edtech/features"
+expect "a server set up before the installer: --init-floor sets the floor from the verified installed file (101)" sx "/usr/local/lib/edtech/features-install.sh --init-floor | grep -q '\"status\":\"created\",\"floor\":101' && [ \"\$(cat /var/lib/edtech/features/floor)\" = 101 ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
+expect "setup re-run with the floor in place: changes nothing" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
+expect "sudo: a modified features-install.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/features-install.sh /tmp/fi.bak && echo '# tampered' >> /usr/local/lib/edtech/features-install.sh && ! (cat $FT/v101.json | su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh' > /dev/null 2>&1); rc=\$?; cp -a /tmp/fi.bak /usr/local/lib/edtech/features-install.sh; exit \$rc"
+expect "features install: no temp folder left behind" sx "! ls -d /run/edtech-features.* > /dev/null 2>&1"
+expect "features install: accepted and refused installs are logged to syslog" sx "grep -q 'features install: installed' /var/log/auth.log && grep -q 'features install: refused (floor_missing)' /var/log/auth.log"
+sx "rm -rf $FT /root/victim /root/features.keep"
 
 rm -f "$WORK/sampling"; wait $SAMPLER 2>/dev/null
 say "the token never appears anywhere on the server"

@@ -314,6 +314,41 @@ def file_state() -> dict:
     return {'state': state, 'days_left': int(left // DAY)}
 
 
+def health_block() -> dict:
+    """The `features` block of the detailed health answer (core/health.py; control-plane phase-3 §3.6 (2)): how
+    the control plane confirms a delivered file and reads days left. Only verified values, never the file or a key:
+        valid                the runtime accepts the file now and it is not past expires_at (False in the grace
+                             period, for no file, and for any invalid file)
+        version, expires_at  the accepted file's version and expiry (Unix seconds), also in the grace period;
+                             None when no file is accepted
+        suspended            the accepted file enables suspended_mode (the latch and the host marker of phase-3
+                             §4.3 do not exist yet; when they do, this reports the effective state)
+        trusted_fingerprint  core.feature_file.fingerprint of the key the runtime verifies with (today
+                             FEATURES_PUBLIC_KEY); None when it is unset or not a valid key
+    Never raises."""
+    block = {'valid': False, 'version': None, 'expires_at': None, 'suspended': False, 'trusted_fingerprint': None}
+    try:
+        key_text = (getattr(settings, 'FEATURES_PUBLIC_KEY', '') or '').strip()
+        if key_text:
+            try:
+                block['trusted_fingerprint'] = feature_file.fingerprint(feature_file.load_public_key(key_text))
+            except feature_file.FeatureFileError:
+                pass
+        enabled_features()   # refresh the verdict first (never raises)
+        with _lock:
+            v = _verdict
+        now = _now()
+        if v is None or v.state != 'valid' or v.expires_at is None or v.version is None:
+            return block
+        if now >= v.expires_at + GRACE_SECONDS:
+            return block
+        block.update(valid=now < v.expires_at, version=v.version, expires_at=int(v.expires_at),
+                     suspended='suspended_mode' in v.enabled)
+    except Exception:   # noqa: BLE001 — the health answer must never fail because of this block
+        logger.exception('features: the health block could not be computed')
+    return block
+
+
 def reset_cache() -> None:
     """Forget the cached verdict and the log de-duplication (tests, and settings changes)."""
     global _verdict, _last_logged, _grace_alerted_at
