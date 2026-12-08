@@ -9,8 +9,9 @@
  * and are dropped.
  *
  * Only the student's own choices are kept (question ids, choice ids, typed text). Nothing secret: no token, no
- * correct answer, no question text. The copy is removed after a successful submit and on logout
- * (`clearExamDrafts`, called from `clearLocalSession`).
+ * correct answer, no question text. The copy is removed after a successful submit and on an explicit logout
+ * (`clearExamDrafts`, called from `logout` in lib/session.ts). A forced sign-out (failed token refresh) keeps it,
+ * so the answers come back after the student signs in again (owner decision, QUESTIONS §15).
  */
 
 export interface DraftAnswer {
@@ -102,7 +103,7 @@ export function pruneExamDrafts(scope: DraftScope, keepKey: string): void {
   }
 }
 
-/** Remove every saved exam draft in this browser (logout). */
+/** Remove every saved exam draft in this browser (explicit logout only). */
 export function clearExamDrafts(): void {
   for (const k of storageKeys()) {
     if (k.startsWith(PREFIX)) removeExamDraft(k)

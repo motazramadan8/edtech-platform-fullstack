@@ -37,3 +37,12 @@ export function localName(item: { name_ar?: string; name_en?: string; label_ar?:
 export function uiLocale(): string {
   return currentLanguage() === 'ar' ? 'ar-EG' : 'en-GB'
 }
+
+/** A length in seconds as the video player shows it: m:ss, or h:mm:ss from one hour (Latin digits, always LTR). */
+export function formatClock(seconds: number): string {
+  const total = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : 0
+  const s = total % 60
+  const m = Math.floor(total / 60) % 60
+  const h = Math.floor(total / 3600)
+  return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(s).padStart(2, '0')}`
+}
