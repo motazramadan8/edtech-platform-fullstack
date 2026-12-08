@@ -565,7 +565,24 @@
     "typeQuizShort": "اختبار قصير",
     "unansweredList": "الأسئلة غير المجاب عليها: {{list}}",
     "unansweredTitle": "أسئلة لم تتم الإجابة عنها",
-    "unmark": "إلغاء التأشير"
+    "unmark": "إلغاء التأشير",
+    "startExam": "ابدأ الامتحان",
+    "duration": "المدة",
+    "minutesShort": "{{count}} د",
+    "attemptsUnit_zero": "محاولة",
+    "attemptsUnit_one": "محاولة",
+    "attemptsUnit_two": "محاولات",
+    "attemptsUnit_few": "محاولات",
+    "attemptsUnit_many": "محاولة",
+    "attemptsUnit_other": "محاولة",
+    "passMark": "درجة النجاح",
+    "closesToday": "ينتهي اليوم الساعة {{time}}",
+    "closesOn": "ينتهي {{date}} الساعة {{time}}",
+    "closedOn": "انتهى {{date}} الساعة {{time}}",
+    "blocked": {
+      "closed": "انتهى موعد هذا الامتحان، لا يمكن البدء.",
+      "attemptsUsedUp": "استخدمت كل المحاولات المتاحة لهذا الامتحان."
+    }
   },
   "register": {
     "docs": {
