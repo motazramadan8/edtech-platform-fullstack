@@ -1069,15 +1069,19 @@ export const SCREENS = {
         ['GET', /^\/api\/dashboard\/orders\/$/, ordersPage([])],
       ],
     },
-    // demo feedback A: the payment-proof viewer open over /orders (the dialog in the theme, above the sticky page
-    // header and table header row), phone and desktop
+    // demo feedback A (cases 1 and 10): the order inspector open beside the table and the payment-proof viewer
+    // opened from it, the page back at its normal scroll position so the sticky page header and table header row
+    // are in view behind the dialog: the dialog and its backdrop must cover both, in the theme. Phone and desktop.
     ordersProof: {
       path: '/orders', ready: '[data-screen="orders-v2"] table tbody tr', widths: [390, 1440],
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       before: {
         script: `() => {
           document.querySelector('[data-screen="orders-v2"] table tbody tr:first-child button').click()
-          setTimeout(() => document.querySelector('[data-proof-thumb]')?.click(), 400)
+          setTimeout(() => {
+            document.querySelector('main').scrollTop = 0
+            document.querySelector('[data-proof-thumb]')?.click()
+          }, 400)
         }`,
         ready: '[data-overlay-layer] [data-proof-full]',
       },
@@ -1104,6 +1108,15 @@ export const SCREENS = {
       path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-screen="library-v2"] [role="tab"]:nth-child(4)',
+    },
+    // demo feedback A (case 9): "New" on the lectures tab opens the reused EditDialog, now in the theme
+    libraryNewLecture: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr', widths: [390, 1440],
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => document.querySelector('[data-screen="library-v2"] [data-library-new]').click()`,
+        ready: '[data-overlay-layer] [role="dialog"] input',
+      },
     },
     // a teacher (views every kind, may change lectures only): no New, no duplicate or delete
     libraryTeacher: { path: '/library', ready: '[data-screen="library-v2"] table tbody tr' },

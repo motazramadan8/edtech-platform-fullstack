@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StaffMe } from "@/lib/access";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
@@ -32,8 +32,11 @@ vi.mock("@/services/ordersApi", async (orig) => ({
   useRejectProofMutation: () => [(a: unknown) => ({ unwrap: () => { h.reject(a); return Promise.resolve(); } }), { isLoading: false }],
 }));
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
+vi.mock("@/components/layout/v2/StaffSideNav", () => ({ StaffSideNav: () => <nav data-testid="staff-side-nav" /> }));
 
 import { OrdersPage } from "../OrdersPage";
+import { StaffShell } from "@/components/layout/v2/StaffShell";
+import { Z, zIndexOf, type Layer } from "@/lib/layers";
 
 const order = (id: number, extra: Partial<Order> = {}): Order => ({
   id, reference: `FIX-${id}`, user: 100 + id, user_phone: "01000000000", user_name: `Fixture Buyer ${id}`,
@@ -231,4 +234,42 @@ it("orders v2: a new proof link (re-upload, refreshed signed URL) is tried again
   rerender(tree());
   expect(inspector().querySelector("[data-proof-thumb] img")).toHaveAttribute("src", "/media/fixture-proof-2.png");
   expect(inspector().querySelector("[data-proof-missing]")).toBeNull();
+});
+
+describe("orders v2 in the v2 shell: the proof viewer over the page header and the sticky table head (demo case 10)", () => {
+  it.each(["light", "dark"] as const)("%s: the backdrop is in the overlay layer, after <main> and the top bar, on a layer above both", (theme) => {
+    h.me = me(["payments.view_order", "payments.change_order"]);
+    h.summary = SUMMARY;
+    h.orders = [order(1), order(2)];
+    render(
+      <StaffUiContext.Provider value={{ version: "v2", theme, toggleTheme: () => {} }}>
+        <MemoryRouter><Routes><Route element={<StaffShell />}><Route index element={<OrdersPage />} /></Route></Routes></MemoryRouter>
+      </StaffUiContext.Provider>,
+    );
+    // the composition of the demo: inspector open beside the table, the viewer opened from its thumbnail
+    open("FIX-1");
+    fireEvent.click(inspector().querySelector("[data-proof-thumb]") as HTMLElement);
+    const dialog = screen.getByRole("dialog", { name: /Payment proof — #FIX-1/ });
+    const backdrop = dialog.parentElement as HTMLElement;
+    const layer = document.querySelector("[data-overlay-layer]") as HTMLElement;
+    const main = document.querySelector("main") as HTMLElement;
+    const topBar = main.querySelector("header") as HTMLElement;
+    const th = main.querySelector("thead th") as HTMLElement;
+
+    // drawn in the layer, not inside the sticky inspector or anywhere in the page
+    expect(layer.contains(backdrop)).toBe(true);
+    expect(main.contains(backdrop)).toBe(false);
+    expect(backdrop.closest("[data-inspector]")).toBeNull();
+    // the layer comes after the page (and its top bar) in the shell, inside the same .staff-v2 scope and theme
+    expect(main.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(topBar.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(layer.closest(".staff-v2")).toHaveAttribute("data-staff-theme", theme);
+    // z-index from the one scale: the backdrop above the page header and the sticky table head
+    const layerOf = (el: HTMLElement) => (Object.keys(Z) as Layer[]).find((k) => el.classList.contains(Z[k]));
+    expect(layerOf(topBar)).toBe("header");
+    expect(layerOf(th)).toBe("tableHead");
+    expect(layerOf(backdrop)).toBe("modal");
+    expect(zIndexOf("modal")).toBeGreaterThan(zIndexOf("header"));
+    expect(zIndexOf("modal")).toBeGreaterThan(zIndexOf("tableHead"));
+  });
 });
