@@ -15,14 +15,13 @@ from core.permissions import DashboardAccess
 from courses.models import AssessmentAttempt, LectureProgress
 from payments.choices import ORDER_STATUS_PAID, ORDER_STATUS_PENDING
 from payments.models import Order
-from students.models import AdultLearner, GeneralSecondaryStudent, IGStudent
+from students.track_access import visible_tracks
 from tracking.models import BehaviorEvent, BehaviorSession
 from tracking.naming import GROUPS
 
 from .reports_views import STUDENT_VIEW, _student_names, at_risk_rows
 
 User = get_user_model()
-TRACKS = ((GeneralSecondaryStudent, 'SCHOOL'), (IGStudent, 'IG'), (AdultLearner, 'ADULT'))
 
 
 def _can(user, *perms):
@@ -157,13 +156,14 @@ class OverviewView(APIView):
         # ── needs attention ──────────────────────────────────────────────
         if see_students:
             pending = []
-            for model, track in TRACKS:
+            tracks = visible_tracks(u)  # each track only with its own view permission (as pending-students)
+            for track, model in tracks:
                 for p in (model.objects.filter(is_approved=False, user__is_active=True, user__is_suspended=False)
                           .order_by('created_at').values('user_id', 'first_name', 'last_name', 'created_at')[:5]):
                     pending.append({'user_id': p['user_id'], 'name': f"{p['first_name']} {p['last_name']}",
                                     'track': track, 'since': p['created_at']})
             count = sum(model.objects.filter(is_approved=False, user__is_active=True, user__is_suspended=False).count()
-                        for model, _ in TRACKS)
+                        for _track, model in tracks)
             out['attention']['pending_students'] = {'count': count,
                                                     'items': sorted(pending, key=lambda x: x['since'])[:5]}
         if see_exams:
