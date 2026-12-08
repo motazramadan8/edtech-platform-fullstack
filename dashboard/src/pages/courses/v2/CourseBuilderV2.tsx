@@ -6,6 +6,8 @@
  * Presentation only: the same queries, mutations and arguments as the current builder, the same permission
  * checks (courses.change_course for the course, courses.change_contentplacement for the content,
  * payments.view_enrollment for the students), and "Open in studio" behind useCanOpenStudio with the same target.
+ * The publish / hide button also needs courses.publish_course, which the server asks for any is_active change
+ * (the current builder shows it with courses.change_course alone, and the server then refuses it).
  */
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -33,6 +35,8 @@ type Tab = "content" | "details" | "price" | "students";
 export function CourseBuilderV2() {
   const { can, canArea } = usePermissions();
   const canEditCourse = can("courses.change_course");
+  // Publishing / hiding the course is its own permission on the server (library_serializers.py, validate).
+  const canPublish = canEditCourse && can("courses.publish_course");
   const canEditContent = can("courses.change_contentplacement");
   const canSeeStudents = can("payments.view_enrollment");
   const courseId = Number(useParams().courseId);
@@ -70,6 +74,14 @@ export function CourseBuilderV2() {
     } catch (e) {
       setError((e as Error).message);
     }
+  }
+
+  // A message belongs to the action that raised it: switching tabs clears it, so a failed header action is never
+  // read as an error of the tab opened next (the owner's demo: "is_active: …" on the students tab).
+  function openTab(id: Tab) {
+    setTab(id);
+    setError(null);
+    setSaved(false);
   }
 
   const tabs: { id: Tab; label: string }[] = [
@@ -117,7 +129,7 @@ export function CourseBuilderV2() {
             {course && canEditCourse && (
               <Btn disabled={!d.dirty || d.saving} onClick={saveDetails}>{d.saving ? t("courseBuilderV2.saving") : t("courseBuilderV2.save")}</Btn>
             )}
-            {course && canEditCourse && (
+            {course && canPublish && (
               <Btn tone={course.is_active ? "quiet" : "primary"} onClick={() => run(updateCourse({ id: courseId, is_active: !course.is_active } as never))}>
                 {course.is_active
                   ? <><EyeOff size={16} aria-hidden="true" /> {t("courseBuilder.hideFromStudents")}</>
@@ -130,7 +142,7 @@ export function CourseBuilderV2() {
         <div role="tablist" aria-label={t("courseBuilderV2.sections")} className="flex gap-1 overflow-x-auto border-b border-ui-line bg-ui-card px-7">
           {tabs.map((x) => (
             <button key={x.id} type="button" role="tab" id={`cb-tab-${x.id}`} aria-controls={`cb-panel-${x.id}`} aria-selected={tab === x.id}
-              onClick={() => setTab(x.id)}
+              onClick={() => openTab(x.id)}
               className={cn("-mb-px cursor-pointer whitespace-nowrap border-b-[2.5px] px-3.5 py-3.5 text-[14.5px]", FOCUS,
                 tab === x.id ? "border-ui-primary-ink font-semibold text-ui-primary-ink" : "border-transparent text-ui-ink-muted hover:text-ui-ink")}>
               {x.label}

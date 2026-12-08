@@ -324,7 +324,7 @@ const checkpoint = (id, at, text, choices, extra = {}) => ({
 const staffMe = {
   id: 2, full_name: 'Fixture Teacher', is_superuser: false, can_manage_staff: false, roles: ['Teacher'],
   permissions: [
-    'courses.view_course', 'courses.change_course', 'courses.view_contentplacement', 'courses.change_contentplacement',
+    'courses.view_course', 'courses.change_course', 'courses.publish_course', 'courses.view_contentplacement', 'courses.change_contentplacement',
     'courses.view_coursemodule', 'courses.view_lecture', 'courses.change_lecture', 'courses.view_document',
     'courses.view_assessment', 'courses.view_question', 'courses.change_question', 'payments.view_enrollment', 'payments.add_enrollment',
     'payments.delete_enrollment',
@@ -1094,6 +1094,20 @@ export const SCREENS = {
     courseBuilderItem: {
       path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
       click: '[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button',
+    },
+    // the course's students tab: per-student grant and the enrolled list, and no error banner on opening it
+    courseBuilderStudents: {
+      path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
+      fixtures: [
+        ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 2, next: null, previous: null, page: 1, results: [
+          { id: 1, student_name: 'Fixture Student One', user_phone: '01000000031', source: 'PURCHASE', source_display: 'Purchase', order: 7, created_at: NOW },
+          { id: 2, student_name: 'طالب تجريبي', user_phone: '01000000033', source: 'ADMIN', source_display: 'Admin grant', order: null, created_at: NOW },
+        ] }],
+      ],
+      before: {
+        script: `() => document.querySelector('[data-staff-ui="v2"] #cb-tab-students')?.click()`,
+        ready: '[data-staff-ui="v2"] #cb-panel-students li',
+      },
     },
     // staff Students (wave 4 G1): the list, the approval queue, one student's side panel with documents, the profile
     students: { path: '/students', ready: '[data-screen="students-v2"] tbody tr[tabindex]', fixtures: studentFixtures },
