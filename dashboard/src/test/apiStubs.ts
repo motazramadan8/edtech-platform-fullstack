@@ -13,7 +13,7 @@ export function stubHooks(
   const done = () => ({ unwrap: async () => ({}) });
   return Object.fromEntries(Object.entries(real).map(([name, value]) => {
     if (!/^use[A-Z]\w*(Query|Mutation)$/.test(name)) return [name, value];
-    if (name.endsWith("Mutation")) return [name, () => [mutations[name] ?? vi.fn(done), { isLoading: false }]];
+    if (name.endsWith("Mutation")) return [name, () => [mutations[name] ?? vi.fn(done), { isLoading: false, reset: () => {} }]];
     if (name.startsWith("useLazy")) return [name, () => [vi.fn(done), {}]];
     return [name, () => ({ data: data[name], isLoading: false, isFetching: false, isError: false })];
   }));

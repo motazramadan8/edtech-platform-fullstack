@@ -27,6 +27,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
     suspension_reason = models.TextField(blank=True, default='', verbose_name='سبب الإيقاف')
 
+    # Set when staff reset the password (students.services.reset_student_password): the student app keeps the user
+    # on the change-password screen until they choose their own; accounts.views.ChangePasswordView clears it.
+    must_change_password = models.BooleanField(default=False, db_default=False, verbose_name='يجب تغيير كلمة المرور')
+
     objects = UserManager()
 
     USERNAME_FIELD = 'phone_number'

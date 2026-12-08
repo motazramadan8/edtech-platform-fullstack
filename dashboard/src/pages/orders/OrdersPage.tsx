@@ -6,7 +6,8 @@ import { TopBar } from "@/components/layout/TopBar";
 import { useApproveOrderMutation, useCancelOrderMutation } from "@/services/ordersApi";
 import { ProofPanel } from "./ProofPanel";
 import type { Order, OrderStatus } from "@/types";
-import { FILTERS, fmtDate, money, useOrdersList } from "./useOrdersList";
+import { FILTERS, fmtDate, useOrdersList } from "./useOrdersList";
+import { formatMoney } from "@/lib/money";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { OrdersV2 } from "./v2/OrdersV2";
 import { Empty } from "@/components/lib/ui";
@@ -87,14 +88,14 @@ function OrderRow({ order }: { order: Order }) {
           {order.items.map((it) => (
             <div key={it.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12, color: "#C9D6EA", padding: "2px 0" }}>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.title}</span>
-              <span style={{ color: "#7A90B5", whiteSpace: "nowrap" }}>{money(it.price)}</span>
+              <span style={{ color: "#7A90B5", whiteSpace: "nowrap" }}>{formatMoney(it.price)}</span>
             </div>
           ))}
         </div>
 
         {/* Right: total + meta */}
         <div style={{ textAlign: "end", minWidth: 120 }}>
-          <div style={{ fontSize: 16, fontWeight: 800, color: "#C99020" }}>{money(order.total_amount)}</div>
+          <div style={{ fontSize: 16, fontWeight: 800, color: "#C99020" }}>{formatMoney(order.total_amount)}</div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 5, fontSize: 11, color: "#4A6480", marginTop: 3 }}>
             <PaymentIcon method={order.payment_method} />
             {order.payment_method_display}
@@ -164,7 +165,7 @@ function OrdersV1() {
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 22 }}>
           <StatCard label={t("orders.pendingRequests")} value={String(pendingCount)} icon={Clock} accent="#E0A82E" />
           <StatCard label={t("orders.approvedOrders")} value={String(paidCount)} icon={CheckCircle2} accent="#3FB77E" />
-          <StatCard label={t("orders.totalRevenue")} value={money(revenue)} icon={Wallet} accent="#C99020" />
+          <StatCard label={t("orders.totalRevenue")} value={formatMoney(revenue)} icon={Wallet} accent="#C99020" />
         </div>
 
         {/* Filters */}

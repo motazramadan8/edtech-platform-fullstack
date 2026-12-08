@@ -212,7 +212,8 @@ class ChangePasswordView(APIView):
             raise ValidationError({'new_password': list(exc.messages)})
 
         user.set_password(new)
-        user.save(update_fields=['password'])
+        user.must_change_password = False  # the student chose their own after a staff reset
+        user.save(update_fields=['password', 'must_change_password'])
         revoke_user_tokens(user)
         refresh = CustomTokenObtainPairSerializer.get_token(user)  # same claims as a login
         log_event('password_changed', request, user=user)

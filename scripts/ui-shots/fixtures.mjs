@@ -174,15 +174,19 @@ export const MEDIA = {
     '<rect x="24" y="76" width="240" height="10" rx="4" fill="#cdd5df"/><rect x="24" y="96" width="256" height="10" rx="4" fill="#cdd5df"/></svg>')],
 }
 
-/** Account page profile (made up). */
+/**
+ * Account page profile (made up). The keys and labels are the ones the server sends (backend accounts/views.py,
+ * PROFILE_FIELDS; the label is the model's Arabic verbose_name in every language): the screen labels known keys
+ * in the UI language (frontend pages/dashboard/accountDetails.ts).
+ */
 const accountProfile = {
   phone_number: '01000000001', user_type: 'STUDENT', student_type: 'SCHOOL', date_joined: NOW, full_name: 'Fixture Student',
   is_approved: true, children: [], details: [
-    { key: 'first_name', label: 'First name', value: 'Fixture' },
-    { key: 'grade', label: 'Grade', value: 'Fixture grade 3' },
-    { key: 'school', label: 'School', value: 'Fixture School' },
-    { key: 'governorate', label: 'Governorate', value: 'Fixture governorate' },
-    { key: 'parent_phone', label: 'Parent phone', value: '01000000002' },
+    { key: 'first_name', label: 'الاسم الأول', value: 'Fixture' },
+    { key: 'academic_grade', label: 'الصف الدراسي', value: 'Fixture grade 3' },
+    { key: 'school_name', label: 'اسم المدرسة', value: 'Fixture School' },
+    { key: 'governorate', label: 'المحافظة', value: 'Fixture governorate' },
+    { key: 'father_phone', label: 'رقم هاتف الأب', value: '01000000002' },
   ],
 }
 const parentMe = { ...me, id: 5, phone_number: '01000000002', display_name: 'Fixture Parent', user_type: 'PARENT', student_type: null, is_approved: null }
@@ -396,7 +400,8 @@ const staffOverview = {
       count: 4, oldest_days: 2,
       items: [1, 2].map((n) => ({ attempt_id: 70 + n, user_id: 50 + n, title: 'Fixture unit 1 exam', name: `Fixture Student ${n}`, since: ago(3000 - n) })),
     },
-    pending_orders: { count: 3, amount: 450, oldest: ago(1500), with_proof: 3 },
+    // the same two sets as the orders summary below: 9 awaiting activation, 3 of them proofs to review (the badge)
+    pending_orders: { count: 9, amount: 3150, oldest: ago(1500), with_proof: 3 },
     at_risk: { count: 27, items: [1, 2, 3].map((n) => ({ user_id: 60 + n, name: `Fixture Learner ${n}`, reasons: ['inactive'] })) },
     violations: { count: 0, download_attempts: 0, students: 0 },
   },
@@ -862,8 +867,11 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/reports\/exams\/$/, reportExams],
   ['GET', /^\/api\/dashboard\/reports\/integrity\/$/, reportIntegrity],
   ['GET', /^\/api\/dashboard\/orders\/summary\/$/, ordersSummary],
-  ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => ordersPage(url.searchParams.get('proof') === 'SUBMITTED' ? ordersQueue
-    : ordersAll.filter((o) => !url.searchParams.get('status') || o.status === url.searchParams.get('status')))],
+  // `queue` (backend payments/queries.py): to_review = pending with a submitted proof; awaiting_activation = pending
+  ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => ordersPage(
+    url.searchParams.get('queue') === 'to_review' || url.searchParams.get('proof') === 'SUBMITTED' ? ordersQueue
+      : url.searchParams.get('queue') === 'awaiting_activation' ? ordersAll.filter((o) => o.status === 'PENDING')
+        : ordersAll.filter((o) => !url.searchParams.get('status') || o.status === url.searchParams.get('status')))],
   ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/$/, (m) => {
     const results = libraryLists[m[1]]
     return { count: results.length, next: null, previous: null, results }
@@ -1302,6 +1310,30 @@ export const SCREENS = {
     studentProfileExams: {
       path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [role="tablist"]', fixtures: studentFixtures,
       click: '[data-screen="student-profile-v2"] [role="tab"]:nth-child(2)',
+    },
+    // reset a student's password: the dialog open on its choice (generate / type), and the password shown once
+    studentProfileReset: {
+      path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [data-action="reset-password"]', fixtures: studentFixtures,
+      before: {
+        script: `() => document.querySelector('[data-screen="student-profile-v2"] [data-action="reset-password"]')?.click()`,
+        ready: '[role="dialog"] [data-reset-password-dialog][data-step="choose"] [data-reset-mode]',
+      },
+    },
+    studentProfileResetShown: {
+      path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [data-action="reset-password"]',
+      fixtures: [...studentFixtures, ['POST', /^\/api\/dashboard\/students\/53\/reset-password\/$/, { temporary_password: 'fixtr-pass7' }]],
+      before: {
+        script: `async () => {
+          const tick = () => new Promise((r) => setTimeout(r, 120))
+          document.querySelector('[data-screen="student-profile-v2"] [data-action="reset-password"]').click()
+          await tick()
+          document.querySelector('[role="dialog"] [data-action="continue"]').click()
+          await tick()
+          document.querySelector('[role="dialog"] [data-action="confirm-reset"]').click()
+          return true
+        }`,
+        ready: '[role="dialog"] [data-reset-password-dialog][data-step="shown"] [data-temporary-password]',
+      },
     },
     // the v2 staff shell (plan PR 15): side nav with the owner's items and badges from the overview counts,
     // open and collapsed (every shot runs light / dark, ar / en)
