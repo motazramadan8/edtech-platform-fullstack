@@ -8,7 +8,7 @@
  * --build     builds the app first into <out>/dist-<pair> (VITE_CLIENT=_template, the API pointing at this script)
  * --dist DIR  use an existing build instead (must have been built with VITE_API_URL=http://127.0.0.1:<port>)
  * --port N    local port (default 4791); the build's VITE_API_URL must match it
- * --widths  comma-separated widths instead of the app's defaults (e.g. 390,1440)
+ * --widths  comma-separated widths instead of the app's defaults (e.g. 390,1440) and of a screen's own `widths`
  * --ui v1|v2  v2 (default): the redesign, `ui_v2` and `staff_ui_v2` on, the screens of SCREENS. v1: the flags OFF,
  *             as every existing client runs today: the current screens of SCREENS_V1, one colour pair (the
  *             template's), the clock pinned to the fixtures' date so two runs on different days match
@@ -43,7 +43,7 @@ const ui = String(args.ui ?? 'v2')
 if (!['v1', 'v2'].includes(ui)) throw new Error('--ui v1|v2')
 // v1: one clock for the fixtures (read when fixtures.mjs loads) and the page (bootScript), pinned to the fixtures' NOW
 if (ui === 'v1') process.env.UI_SHOTS_PIN_CLOCK = '1'
-const { PINNED_NOW, DASHBOARD, FLAGS_V1, MEDIA, SCREENS, SCREENS_V1, SESSION, STUDENT, clientConfigWith } = await import('./fixtures.mjs')
+const { PINNED_NOW, DASHBOARD, FLAGS_V1, MEDIA, SCREENS, SCREENS_V1, SESSION, STUDENT, clientConfigWith, themeStorage } = await import('./fixtures.mjs')
 const out = path.resolve(args.out ?? path.join(os.tmpdir(), 'ui-shots'))
 const port = Number(args.port ?? 4791)
 const screens = Object.entries((ui === 'v1' ? SCREENS_V1 : SCREENS)[app])
@@ -230,7 +230,7 @@ const TAMPER_TEXTS = app === 'student'
 const PIN_WATERMARK = 'div[aria-hidden][dir="ltr"].pointer-events-none > div:not(.grid-cols-3){left:12%!important;top:14%!important;transition:none!important}'
 
 function bootScript({ mode, lang, pair, signedOut = false, storage: extra = {} }) {
-  const storage = { ...(signedOut ? {} : SESSION[app]), ...extra, theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode, dashboard_lang: lang } : {}) }
+  const storage = { ...(signedOut ? {} : SESSION[app]), ...extra, ...themeStorage(app, mode, lang) }
   const stress = pair === 'stress'
     ? Object.entries({
       ...brandColorVars(STRESS), '--color-atlantic': STRESS.primary, '--color-gold': STRESS.accent,
@@ -331,9 +331,8 @@ let failed = false
 try {
   for (const [name, screen] of screens) {
     screenFixtures = screen.fixtures ?? []
-    // a screen may ask for more widths than the app's defaults (`widths` in fixtures.mjs, e.g. the staff home's
-    // phone layout); --widths on the command line still wins
-    const widths = asked.length ? asked : screen.widths ?? WIDTHS
+    // a screen may ask for its own widths (`widths`, e.g. a staff dialog at phone and desktop); --widths wins
+    const widths = asked.length ? WIDTHS : screen.widths ?? WIDTHS
     for (const pair of PAIRS) for (const mode of MODES) for (const lang of LANGS) for (const width of widths) {
       const combo = { pair, mode, lang, width, height: width < 600 ? 844 : 900 }
       const { height } = combo
