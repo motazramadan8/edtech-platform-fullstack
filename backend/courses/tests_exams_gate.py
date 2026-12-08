@@ -128,6 +128,19 @@ class CrossModuleReadsTests(_Exams):
             self.assertNotIn('pending_reviews', data)
             self.assertIn('courses', data)
 
+    def test_v2_home_todo_only_while_on(self):
+        """The v2 home's to-do lists exams and quizzes not attempted yet: exam data, so it is left out while OFF;
+        the rest of the v2 extras stay."""
+        c = self.auth(self.student)
+        with ON:
+            self.assertIn('todo', c.get('/api/students/me/overview/?v=2').data)
+        with OFF:
+            data = c.get('/api/students/me/overview/?v=2').data
+            self.assertNotIn('todo', data)
+            self.assertNotIn('avg_pct', data)
+            self.assertIn('continue_lecture', data)
+            self.assertIn('study_minutes_week', data)
+
     def test_parent_dashboard(self):
         parent = User.objects.create_user(phone_number=Factory.phone(), password='Str0ng!Passw0rd#',
                                           user_type='PARENT')

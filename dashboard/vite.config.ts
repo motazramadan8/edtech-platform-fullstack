@@ -2,7 +2,7 @@ import path from "path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
-import { brandHtml, clientPublicDir } from "../clients/vite-brand-plugin";
+import { brandHtml, brandIconmark, clientPublicDir } from "../clients/vite-brand-plugin";
 
 // White-label: choose the client at build time (default keeps Captain English).
 const CLIENT = process.env.VITE_CLIENT || "captain-english";
@@ -12,7 +12,7 @@ const { BRAND } = await import(path.join(clientDir, "brand.ts"));
 export default defineConfig({
   // Only the selected client's public files (clients/<slug>/public/dashboard/), in dev and build.
   publicDir: clientPublicDir(clientDir, BRAND, "dashboard"),
-  plugins: [react(), tailwindcss(), brandHtml(BRAND, "admin")],
+  plugins: [react(), tailwindcss(), brandHtml(BRAND, "admin"), brandIconmark(clientDir, BRAND)],
   server: {
     port: 5174,
     host: true, // listen on 0.0.0.0 so the dev server is reachable from outside the container

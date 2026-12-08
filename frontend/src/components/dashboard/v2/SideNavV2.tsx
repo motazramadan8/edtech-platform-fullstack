@@ -2,7 +2,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BookOpen, ClipboardCheck, LayoutGrid, LifeBuoy, LineChart, LogOut, Moon, Receipt, Sun, User } from 'lucide-react'
+import { BookOpen, ClipboardCheck, FileText, LayoutGrid, LifeBuoy, LineChart, LogOut, Moon, Receipt, Sun, User } from 'lucide-react'
 import { BRAND } from '@client/brand'
 import { SITE_CONFIG } from '@/constants/siteConfig'
 import { useTheme } from '@/context/ThemeContext'
@@ -12,12 +12,18 @@ import { cn } from '@/lib/utils'
 import { useFeatureOff, type FeatureKey } from '@/lib/features'
 import type { AppDispatch } from '@/store'
 
-// The same destinations as the current sidebar (DashboardSidebar.tsx): the redesign changes the look only.
+// The same destinations as the current sidebar (DashboardSidebar.tsx), plus the exams entry of the board (it opens a
+// part of /results, an existing route). The redesign changes the look only.
 type NavItem = { icon: typeof Receipt; key: string; to: string; feature?: FeatureKey }
+
+const EXAMS_HASH = '#results-all'
 
 const STUDENT_NAV: NavItem[] = [
   { icon: LayoutGrid, key: 'nav.home', to: '/dashboard' },
   { icon: BookOpen, key: 'nav.courses', to: '/courses' },
+  // There is no exams list page: the exams entry opens the results page at its list of every exam taken
+  // (owner's decision, 2026-12-07; ResultsPageV2 scrolls to #results-all).
+  { icon: FileText, key: 'nav.exams', to: `/results${EXAMS_HASH}`, feature: 'exams' },
   { icon: ClipboardCheck, key: 'nav.results', to: '/results' },
   { icon: Receipt, key: 'nav.orders', to: '/orders', feature: 'online_sales' },
   { icon: User, key: 'nav.account', to: '/account' },
@@ -31,7 +37,7 @@ const rowClass = 'flex min-h-11 items-center gap-3.5 rounded-2xl px-4 py-3 text-
 
 export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation()
-  const { pathname } = useLocation()
+  const { pathname, hash } = useLocation()
   const { theme, toggleTheme } = useTheme()
   const dispatch = useDispatch<AppDispatch>()
   const token = useSelector(selectCurrentToken)
@@ -42,7 +48,12 @@ export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
     .filter((n) => !isOff(n.feature))
   const supportUrl = SITE_CONFIG.supportUrl ?? SITE_CONFIG.whatsappUrl
 
-  const isActive = (to: string) => (to === '/dashboard' ? pathname === '/dashboard' : pathname.startsWith(to))
+  // the exams entry and the results entry share /results: the hash tells them apart
+  const isActive = (to: string) => {
+    if (to === '/dashboard') return pathname === '/dashboard'
+    if (to.includes('#')) return pathname === to.split('#')[0] && hash === EXAMS_HASH
+    return pathname.startsWith(to) && !(to === '/results' && hash === EXAMS_HASH)
+  }
 
   async function handleLogout() {
     if (loggingOut) return
@@ -52,11 +63,10 @@ export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
   }
 
   return (
-    <nav aria-label={t('shell.mainNav')} className="flex h-full flex-col gap-7 rounded-[28px] bg-ui-card px-4 py-6">
+    <nav aria-label={t('shell.mainNav')} className="flex h-full flex-col gap-7 rounded-[28px] bg-ui-card shadow-ui-card px-4 py-6">
       <div className="flex items-center gap-3 px-2">
-        <span className="h-12 w-12 flex-none overflow-hidden rounded-[14px] bg-ui-primary">
-          <img src={BRAND.assets.logoDark} alt="" className="h-full w-full object-cover" style={{ objectPosition: '50% 30%' }} />
-        </span>
+        {/* the client's square icon mark, whole (a wide logo cropped into the square lost most of it) */}
+        <img src={BRAND.assets.iconmark} alt="" data-brand-mark className="h-12 w-12 flex-none rounded-[14px] object-contain" />
         <span className="flex min-w-0 flex-col font-ui-display text-[17px] font-bold leading-tight">
           <span className="truncate text-ui-ink">{BRAND.name.primary}</span>
           <span className="truncate text-ui-accent-ink">{BRAND.name.accent}</span>
