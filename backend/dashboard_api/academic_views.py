@@ -35,6 +35,7 @@ from courses.models import AssessmentAttempt, AssessmentStart, Question
 from payments.models import Enrollment
 from project.pagination import OptionalPagination, paginate_rows
 from students.models import StudentNote
+from students.track_access import can_decide_track
 
 User = get_user_model()
 
@@ -453,11 +454,12 @@ def student_action_permissions(viewer, student, profile, track):
     """Which actions the viewer may run on this student (the UI shows only these; the server
     re-checks every one)."""
     manage = bool(track) and _can(viewer, TRACK_CHANGE_PERM[track])
+    decide = bool(track) and can_decide_track(viewer, track)  # approve / reject: the track's view + change
     pending = profile is not None and not profile.is_approved
     suspended = student.is_suspended
     return {
-        'approve': manage and pending and not suspended,
-        'reject': manage and pending and student.is_active,
+        'approve': decide and pending and not suspended,
+        'reject': decide and pending and student.is_active,
         'suspend': manage and not suspended and not student.is_staff,
         'unsuspend': manage and suspended,
         'reset_password': manage and not suspended,

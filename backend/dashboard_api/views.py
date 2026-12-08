@@ -13,11 +13,12 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
-from core.permissions import DashboardAccess, StaffPermission
+from core.permissions import NO_ROLE_DENIAL, DashboardAccess, StaffPermission, has_dashboard_access
 from project.pagination import OptionalPagination, paginate_rows
 from courses import tree
 from courses.answer_key import ensure_choice_write_allowed
@@ -28,8 +29,9 @@ from courses.models import (
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
 from payments.models import Enrollment, Order
 from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
-from students.models import AdultLearner, GeneralSecondaryStudent, IGStudent
+from students.models import GeneralSecondaryStudent
 from students.services import approve_student, reject_student, suspend_student, unsuspend_student
+from students.track_access import TRACK_MODELS, can_decide_track, visible_tracks
 from tracking.models import BehaviorEvent, BehaviorSession
 from .library_serializers import DashCourseSerializer, serialize_staff_node, staff_tree_ctx
 from .serializers import (
@@ -378,8 +380,9 @@ class DashboardStudentViewSet(StaffModelViewSet):
         from rest_framework.exceptions import MethodNotAllowed
         raise MethodNotAllowed('POST')
     action_permissions = {
-        'approve': 'students.change_generalsecondarystudent',
-        'reject': 'students.change_generalsecondarystudent',
+        # Deciding on a student needs the track's view permission too (never act on what you can't see).
+        'approve': ['students.view_generalsecondarystudent', 'students.change_generalsecondarystudent'],
+        'reject': ['students.view_generalsecondarystudent', 'students.change_generalsecondarystudent'],
         'suspend': 'students.change_generalsecondarystudent',
         'unsuspend': 'students.change_generalsecondarystudent',
     }
@@ -430,17 +433,30 @@ class DashboardStudentViewSet(StaffModelViewSet):
         return Response(self.get_serializer(self.get_object()).data)
 
 
+class PendingStudentsAccess(BasePermission):
+    """Dashboard user holding the view permission of at least one student track (superusers: all).
+    Which tracks are listed / may be decided is enforced per track inside PendingStudentsView."""
+    message = 'ليس لديك صلاحية لتنفيذ هذا الإجراء.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not has_dashboard_access(user):
+            self.message = NO_ROLE_DENIAL
+            return False
+        return bool(visible_tracks(user))
+
+
 class PendingStudentsView(APIView):
-    """All tracks (school / IG / adult) awaiting approval — previously only school students were visible."""
-    permission_classes = [StaffPermission]
-    perm_model = GeneralSecondaryStudent
+    """Students awaiting approval, per track (school / IG / adult). Each track is listed only when the
+    viewer holds that track's own view permission; approve / reject needs that track's view + change."""
+    permission_classes = [PendingStudentsAccess]
 
     def get(self, request):
         # ?tracks=IG,ADULT limits the tracks (so the server can page exactly what the UI shows).
         wanted = {t.strip().upper() for t in request.query_params.get('tracks', '').split(',') if t.strip()}
         paged = 'page' in request.query_params
         out = []
-        for model, track in ((GeneralSecondaryStudent, 'SCHOOL'), (IGStudent, 'IG'), (AdultLearner, 'ADULT')):
+        for track, model in visible_tracks(request.user):
             if wanted and track not in wanted:
                 continue
             qs = model.objects.filter(is_approved=False).values(
@@ -452,12 +468,11 @@ class PendingStudentsView(APIView):
         return paginate_rows(request, out, self) or Response(out)
 
     def post(self, request):
-        models = {'SCHOOL': GeneralSecondaryStudent, 'IG': IGStudent, 'ADULT': AdultLearner}
-        model = models.get(request.data.get('track'))
+        track = request.data.get('track')
+        model = TRACK_MODELS.get(track) if isinstance(track, str) else None
         if model is None:
             return Response({'detail': 'track غير صالح'}, status=status.HTTP_400_BAD_REQUEST)
-        if not (request.user.is_superuser or request.user.has_perm(
-                f'students.change_{model._meta.model_name}')):
+        if not can_decide_track(request.user, track):
             return Response(status=status.HTTP_403_FORBIDDEN)
         profile = get_object_or_404(model, pk=request.data.get('id'))
         if request.data.get('decision') == 'reject':
@@ -621,12 +636,10 @@ class DashboardStatsView(APIView):
         user = request.user
         can = user.has_perm  # superusers have every permission
         out = {}
-        if can('students.view_generalsecondarystudent'):
-            out['total_students'] = (GeneralSecondaryStudent.objects.count() + IGStudent.objects.count()
-                                     + AdultLearner.objects.count())
-            out['pending_students'] = (GeneralSecondaryStudent.objects.filter(is_approved=False).count()
-                                       + IGStudent.objects.filter(is_approved=False).count()
-                                       + AdultLearner.objects.filter(is_approved=False).count())
+        tracks = visible_tracks(user)  # only the tracks this user may list (same rule as pending-students)
+        if tracks:
+            out['total_students'] = sum(model.objects.count() for _track, model in tracks)
+            out['pending_students'] = sum(model.objects.filter(is_approved=False).count() for _track, model in tracks)
         if can('courses.view_course'):
             out['total_courses'] = Course.objects.count()
             out['active_courses'] = Course.objects.filter(is_active=True).count()

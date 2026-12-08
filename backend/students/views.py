@@ -1,5 +1,6 @@
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -45,7 +46,11 @@ class _StudentTrackViewSet(DynamicFormOptionsMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=['patch'])
     def approve(self, request, pk=None):
-        approve_student(self.get_object(), request.user)
+        profile = self.get_object()
+        if not request.user.is_superuser and not request.user.has_perm(
+                f'students.view_{profile._meta.model_name}'):
+            raise PermissionDenied()  # deciding on a student needs that track's view permission too
+        approve_student(profile, request.user)
         return Response({'status': 'approved'})
 
 
