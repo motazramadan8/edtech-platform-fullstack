@@ -309,14 +309,16 @@ describe("exam answers survive a reload", () => {
     expect(drafts()).toEqual([]);
   });
 
-  it("logout clears the saved answers", async () => {
-    const { clearLocalSession } = await import("@/lib/session");
+  it("a forced sign-out keeps the saved answers; an explicit logout clears them", async () => {
+    const { clearLocalSession, logout } = await import("@/lib/session");
     startResult = serverStart(null, T0);
     renderQuiz(); start();
     await flush();
     answer();
     expect(drafts()).toHaveLength(1);
-    clearLocalSession();
+    clearLocalSession(); // what a failed token refresh does
+    expect(drafts()).toHaveLength(1);
+    await logout(null, () => {});
     expect(drafts()).toEqual([]);
   });
 
