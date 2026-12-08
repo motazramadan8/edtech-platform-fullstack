@@ -352,7 +352,10 @@ class FeaturesStatusTests(_TmpDir, TestCase):
         out = io.StringIO()
         with override_settings(FEATURES_FILE_PATH=str(self.path) if path is None else path,
                                FEATURES_PUBLIC_KEY=self.public if public is None else public,
-                               CLIENT={**settings.CLIENT, 'SLUG': slug or self.slug}):
+                               CLIENT={**settings.CLIENT, 'SLUG': slug or self.slug}), \
+                mock.patch('core.management.commands.features_status.time.time', return_value=self.now):
+            # the command's clock is self.now, so "in N days" and the exact warn/critical boundaries are exact
+            # (a slow runner once printed "in 199 days" for self.now + 200 days)
             try:
                 call_command('features_status', *args, stdout=out)
                 code = 0

@@ -55,7 +55,9 @@ Changing the storage backend alone never authorizes anything: authorization happ
 `Lecture.video_source ∈ {NONE, UPLOAD, EXTERNAL}`; exactly one source is used
 (`courses/video.py`). External URLs must be `https://`; provider (`YOUTUBE`, `VIMEO`, `OTHER`) and id are
 derived server-side. Switching source clears the other one. New providers: add a regex to `PROVIDERS`
-and a renderer in the frontend player.
+and a renderer in the frontend player. Vimeo is no longer a lecture video source (YouTube + upload):
+`VIMEO` stays a valid stored provider for existing rows, but a new or changed Vimeo link is refused
+(`RETIRED_PROVIDERS`).
 
 Uploaded videos: `ffprobe` metadata (duration, resolution, size) is extracted by the Celery task
 `courses.tasks.extract_video_metadata`, queued on commit — never in `save()` or the request. Without a
