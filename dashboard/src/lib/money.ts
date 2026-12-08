@@ -36,3 +36,9 @@ export function formatAmount(amount: string | number | null | undefined): string
 export function formatMoney(amount: string | number | null | undefined): string {
   return t("common.money", { amount: formatAmount(amount), currency: currencyLabel() });
 }
+
+/** Wraps text in a Unicode first-strong isolate (FSI … PDI) so it keeps its own direction inside mixed text: e.g. an
+ *  Arabic amount after a Latin course title in a plain <option>, where no element can carry dir="auto". */
+export function isolate(text: string): string {
+  return `\u2068${text}\u2069`;
+}

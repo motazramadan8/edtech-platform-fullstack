@@ -8,7 +8,7 @@ import { BRAND } from "@client/brand";
 import i18n from "@/i18n";
 import en from "@/i18n/locales/en.json";
 import ar from "@/i18n/locales/ar.json";
-import { currencyLabel, formatAmount, formatMoney } from "./money";
+import { currencyLabel, formatAmount, formatMoney, isolate } from "./money";
 
 const { code, symbolAr } = BRAND.currency;
 
@@ -110,5 +110,12 @@ describe("no money text outside lib/money.ts", () => {
     expect(ar.common.money).toBe("{{amount}} {{currency}}");
     expect(en.common.priceLabel).toContain("{{currency}}");
     expect(ar.common.priceLabel).toContain("{{currency}}");
+  });
+});
+
+describe("isolate", () => {
+  it("wraps text in a first-strong isolate so an amount keeps its direction next to a Latin title", () => {
+    expect(isolate("450")).toBe("⁨450⁩");
+    expect(isolate("")).toBe("⁨⁩");
   });
 });
