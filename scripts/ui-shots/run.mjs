@@ -264,7 +264,9 @@ async function openScreen(browser, screen, { pair, mode, lang, width, height }) 
   const config = ui === 'v1' && screen.config !== false
   let ready = await waitFor(tab, readySelector, readyText, config)
   if (ready && screen.before) {
-    await evaluate(tab, `(${screen.before.script})()`, true)
+    // a script that throws (its target not on the page yet) is reported as such, not as "never appeared" 20 s later
+    const r = await tab.send('Runtime.evaluate', { expression: `(${screen.before.script})()`, returnByValue: true, awaitPromise: true, userGesture: true })
+    if (r.exceptionDetails) tab.errors.push(`before script threw: ${r.exceptionDetails.exception?.description?.split('\n')[0] ?? r.exceptionDetails.text}`)
     ;[readySelector, readyText] = [screen.before.ready, screen.before.text]
     ready = await waitFor(tab, readySelector, readyText, config)
   }

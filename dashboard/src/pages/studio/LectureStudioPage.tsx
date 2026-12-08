@@ -129,6 +129,7 @@ function Studio({ lectureId }: { lectureId: number }) {
             {canEdit && (
               <Panel title={lecture.has_video ? t("studio.replaceVideoTitle") : t("studio.uploadTitle")}>
                 {lecture.video_source === "EXTERNAL" && <p style={{ fontSize: 12, color: "var(--text-500)", marginBottom: 10 }}>{t("studio.externalNote")}</p>}
+                {lecture.preview?.kind === "vimeo" && <p role="note" data-testid="studio-vimeo-retired" style={{ fontSize: 12, color: "var(--gold-500)", marginBottom: 10 }}>{t("studio.vimeoRetiredNote")}</p>}
                 <UploadPanel lectureId={lectureId} replacing={lecture.has_video} onUploaded={() => refetch()} />
               </Panel>
             )}

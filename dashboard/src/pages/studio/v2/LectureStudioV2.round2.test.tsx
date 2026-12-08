@@ -131,6 +131,18 @@ describe("the selected question's card over the video", () => {
     fireEvent.click(within(outline()).getByText("Fixture question one"));
     expect(card()).toHaveTextContent("Fixture question one");
   });
+
+  it("an existing Vimeo lecture still previews, and the Video tab tells staff to replace it (Vimeo is retired)", () => {
+    h.data.useGetStudioLectureQuery = { ...LECTURE, video_source: "EXTERNAL", preview: { kind: "vimeo", src: "123" } };
+    open();
+    fireEvent.click(screen.getByRole("tab", { name: "Video settings" }));
+    expect(screen.getByTestId("studio-vimeo-retired")).toHaveTextContent(/replace it with a YouTube link or an upload/);
+    cleanup();
+    h.data.useGetStudioLectureQuery = { ...LECTURE, video_source: "EXTERNAL", preview: { kind: "youtube", src: "dQw4w9WgXcQ" } };
+    open();
+    fireEvent.click(screen.getByRole("tab", { name: "Video settings" }));
+    expect(screen.queryByTestId("studio-vimeo-retired")).toBeNull();
+  });
 });
 
 describe("publishing", () => {

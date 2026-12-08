@@ -17,6 +17,7 @@ import { useDispatch } from "react-redux";
 import { Pager } from "@/components/lib/Pagination";
 import { usePermissions } from "@/lib/permissions";
 import { useCanOpenStudio } from "@/pages/studio/access";
+import { isRetiredVideoLink } from "@/lib/videoLink";
 import { t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { useLibraryActions } from "./useLibraryActions";
@@ -135,6 +136,9 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
     if (kind === "assessment") {
       fd.append("assessment_type", assessmentType); fd.append("reveal_answers", reveal);
       if (timeLimit) fd.append("time_limit", timeLimit);
+    }
+    if (kind === "lecture" && source === "EXTERNAL" && isRetiredVideoLink(videoUrl, lecture?.video_url)) {
+      setError(t("videoLink.vimeoRetired")); return;
     }
     if (kind === "lecture" && source === "UPLOAD" && !file && !lecture?.video_file_url) {
       setError(t("library.dropAVideoFileTo")); return;

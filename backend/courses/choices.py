@@ -25,7 +25,7 @@ VIDEO_SOURCE_CHOICES = [
 VIDEO_PROVIDER_CHOICES = [
     ('', '—'),
     ('YOUTUBE', 'YouTube'),
-    ('VIMEO', 'Vimeo'),
+    ('VIMEO', 'Vimeo'),  # retired: kept valid for existing rows, refused for new links (courses/video.py)
     ('OTHER', 'Other URL'),
 ]
 
