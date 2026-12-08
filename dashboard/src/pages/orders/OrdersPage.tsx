@@ -6,7 +6,7 @@ import { TopBar } from "@/components/layout/TopBar";
 import { useApproveOrderMutation, useCancelOrderMutation } from "@/services/ordersApi";
 import { ProofPanel } from "./ProofPanel";
 import type { Order, OrderStatus } from "@/types";
-import { FILTERS, fmtDate, useOrdersList } from "./useOrdersList";
+import { FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "./useOrdersList";
 import { formatMoney } from "@/lib/money";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { OrdersV2 } from "./v2/OrdersV2";
@@ -74,7 +74,7 @@ function OrderRow({ order }: { order: Order }) {
               fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 20,
               color: meta.color, background: meta.bg,
             }}>
-              <StatusIcon size={11} /> {order.status_display}
+              <StatusIcon size={11} /> {orderStatusLabel(order)}
             </span>
           </div>
           <div style={{ fontSize: 12, color: "#7A90B5", marginTop: 4 }}>
