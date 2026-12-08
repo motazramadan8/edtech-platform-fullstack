@@ -19,9 +19,15 @@ export interface Totals { module: number; lecture: number; document: number; ass
 export function totals(nodes: StaffTreeNode[], acc: Totals = { module: 0, lecture: 0, document: 0, assessment: 0, minutes: 0 }): Totals {
   for (const n of nodes) {
     acc[n.kind] += 1;
-    if (n.kind === "lecture" && typeof n.item.duration === "number") acc.minutes += n.item.duration;
+    // the real length when the server knows it (design fix plan PR 14), else the typed minutes
+    if (n.kind === "lecture") {
+      const secs = n.item.duration_seconds;
+      if (typeof secs === "number" && secs > 0) acc.minutes += secs / 60;
+      else if (typeof n.item.duration === "number") acc.minutes += n.item.duration;
+    }
     if (n.kind === "module") totals(n.children, acc);
   }
+  acc.minutes = Math.round(acc.minutes);
   return acc;
 }
 

@@ -153,6 +153,6 @@ class FamilyViewTests(BaseAPITest):
             data = c.get('/api/students/me/overview/').data
         with CaptureQueriesContext(connection) as v2:
             c.get(V2)
-        for key in ('first_name', 'continue_lecture', 'todo', 'avg_pct', 'study_minutes_week'):
+        for key in ('first_name', 'continue_lecture', 'todo', 'study_minutes_week'):  # avg_pct: every answer (main)
             self.assertNotIn(key, data)
         self.assertGreater(len(v2.captured_queries), len(v1.captured_queries))

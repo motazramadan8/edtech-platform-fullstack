@@ -98,6 +98,15 @@ def database_stats():
     return out
 
 
+def _backup_role(cursor):
+    """(role or None, dedicated). A role equal to the app's own database user is never excluded."""
+    role = getattr(settings, 'BACKUP_DB_ROLE', '') or ''
+    if not role:
+        return None, None
+    current = _scalar(cursor, 'SELECT current_user')
+    return (role, True) if role != current else (None, False)
+
+
 def _postgres(cursor):
     out = {'connections_max': int(_scalar(cursor, 'SHOW max_connections'))}
     cursor.execute("SELECT state, count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' "
@@ -106,10 +115,21 @@ def _postgres(cursor):
     out['connections_used'] = sum(states.values())
     out['active'] = states.get('active', 0)
     out['idle'] = states.get('idle', 0)
-    out['idle_in_tx'] = states.get('idle in transaction', 0) + states.get('idle in transaction (aborted)', 0)
+
+    # Backup sessions are not load: a dedicated backup role's sessions are left out of the next three numbers
+    # while younger than the ceiling (matched on usename only; application_name is settable by anyone).
+    role, dedicated = _backup_role(cursor)
+    ceiling = int(getattr(settings, 'BACKUP_EXCLUSION_MAX_S', 6 * 3600))
+    not_backup, params = '', []
+    if role:
+        not_backup = ' AND NOT (usename = %s AND now() - backend_start < make_interval(secs => %s))'
+        params = [role, ceiling]
+    out['idle_in_tx'] = _scalar(
+        cursor, "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' "
+                "AND state IN ('idle in transaction', 'idle in transaction (aborted)')" + not_backup, params)
     out['long_queries'] = _scalar(
         cursor, "SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND pid <> pg_backend_pid() "
-                "AND now() - query_start > make_interval(secs => %s)", [LONG_QUERY_S])
+                "AND now() - query_start > make_interval(secs => %s)" + not_backup, [LONG_QUERY_S, *params])
     hit, read, deadlocks = None, None, None
     cursor.execute('SELECT blks_hit, blks_read, deadlocks FROM pg_stat_database WHERE datname = current_database()')
     row = cursor.fetchone()
@@ -120,9 +140,19 @@ def _postgres(cursor):
     out['size'] = _scalar(cursor, 'SELECT pg_database_size(current_database())')
     oldest = _scalar(cursor, "SELECT extract(epoch FROM max(now() - xact_start)) FROM pg_stat_activity "
                              "WHERE xact_start IS NOT NULL AND pid <> pg_backend_pid() "
-                             "AND backend_type = 'client backend'")
+                             "AND backend_type = 'client backend'" + not_backup, params)
     out['oldest_tx_s'] = int(oldest) if oldest is not None else 0
     out['locks_waiting'] = _scalar(cursor, 'SELECT count(*) FROM pg_locks WHERE NOT granted')
+
+    # Internal only (not in the panel's edtech-report/1 yet): is the exclusion on, and how long the oldest backup
+    # session has run (None = no backup session); past the ceiling it counts in the numbers above again.
+    out['backup_role_dedicated'] = dedicated
+    running = None
+    if role:
+        running = _scalar(cursor, "SELECT extract(epoch FROM max(now() - backend_start)) FROM pg_stat_activity "
+                                  "WHERE backend_type = 'client backend' AND usename = %s", [role])
+    out['backup_session_s'] = int(running) if running is not None else None
+    out['backup_overdue'] = bool(running is not None and running >= ceiling) if role else None
     return out
 
 

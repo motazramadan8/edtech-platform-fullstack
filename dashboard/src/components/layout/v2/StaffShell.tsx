@@ -1,4 +1,4 @@
-import { Outlet } from "react-router-dom";
+import { Outlet, useMatch } from "react-router-dom";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { StaffSideNav } from "./StaffSideNav";
 
@@ -12,11 +12,16 @@ import { StaffSideNav } from "./StaffSideNav";
  */
 export function StaffShell() {
   const { theme } = useStaffTheme();
+  // the lecture studio is a full-screen editor (design fix plan PR 15): no side nav; its header leads back
+  const fullScreen = !!useMatch("/studio/lectures/:lectureId");
   return (
-    <div className="staff-v2 flex h-screen overflow-hidden bg-ui-page" data-staff-shell="v2" data-staff-theme={theme}>
-      <div className="h-full font-ui-body">
-        <StaffSideNav />
-      </div>
+    <div className="staff-v2 flex h-screen overflow-hidden bg-ui-page" data-staff-shell="v2" data-staff-theme={theme}
+      data-full-screen={fullScreen || undefined}>
+      {!fullScreen && (
+        <div className="h-full font-ui-body">
+          <StaffSideNav />
+        </div>
+      )}
       <main className="flex min-w-0 flex-1 flex-col overflow-auto">
         <Outlet />
       </main>

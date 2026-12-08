@@ -287,10 +287,27 @@
     "minutes_other": "{{count}} دقيقة",
     "minutes_two": "دقيقتان",
     "minutes_zero": "{{count}} دقيقة",
-    "notFound": "المحاضرة غير موجودة"
+    "notFound": "المحاضرة غير موجودة",
+    "length": "المدة"
   },
   "lectureV2": {
-    "about": "عن الدرس"
+    "about": "عن الدرس",
+    "courseProgress": "تقدمك في الكورس",
+    "nextUp": "بعد الدرس ده",
+    "files": "ملفات الدرس",
+    "openedOf": "{{opened}} من {{total}}",
+    "current": "الدرس الحالي",
+    "opened": "فتحته",
+    "minutes": "{{count}} د",
+    "questions_zero": "بدون أسئلة",
+    "questions_one": "سؤال واحد",
+    "questions_two": "سؤالان",
+    "questions_few": "{{count}} أسئلة",
+    "questions_many": "{{count}} سؤالاً",
+    "questions_other": "{{count}} سؤال",
+    "kind_lecture": "درس",
+    "kind_document": "ملف",
+    "kind_assessment": "امتحان"
   },
   "legal": {
     "lastUpdated": "آخر تحديث: {{date}}"
@@ -314,7 +331,8 @@
     "home": "الرئيسية",
     "orders": "طلباتي",
     "parent": "متابعة الطالب",
-    "results": "نتائجي"
+    "results": "نتائجي",
+    "exams": "الامتحانات"
   },
   "notFound": {
     "body": "الصفحة التي تبحث عنها غير متاحة أو تم نقلها.",
