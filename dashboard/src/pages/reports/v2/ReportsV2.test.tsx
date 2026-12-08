@@ -7,7 +7,7 @@ import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 /* The redesigned reports (staff_ui_v2): the same tabs for the same permissions, the same filters and report calls,
    links only behind the same area checks, and only what each endpoint returns. Made-up fixture data only. */
 const { h, call, NOW, DAILY } = vi.hoisted(() => {
-  const h = { me: undefined as unknown, calls: {} as Record<string, unknown[]>, features: ["student_tracking"] as string[],
+  const h = { me: undefined as unknown, calls: {} as Record<string, unknown[]>, features: ["exams", "student_tracking"] as string[],
     atRisk: undefined as unknown };
   const call = (name: string, data: unknown) => (arg: unknown) => {
     (h.calls[name] ??= []).push(arg);
@@ -70,7 +70,7 @@ import { ReportsPage } from "../ReportsPage";
 const ALL = ["students.view_generalsecondarystudent", "courses.view_assessmentattempt", "courses.view_course", "tracking.view_behaviorevent"];
 const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Teacher"], permissions });
 
-afterEach(() => { cleanup(); h.calls = {}; h.features = ["student_tracking"]; h.atRisk = undefined; });
+afterEach(() => { cleanup(); h.calls = {}; h.features = ["exams", "student_tracking"]; h.atRisk = undefined; });
 
 function renderReports({ version = "v2", permissions = ALL }: { version?: UiVersion; permissions?: string[] } = {}) {
   h.me = me(permissions);
@@ -104,6 +104,21 @@ describe("reports: the staff_ui_v2 switch", () => {
 });
 
 describe("reports v2", () => {
+  it("the exams tab follows the exams module (its report is wholly exam data), in v1 and v2", () => {
+    for (const version of ["v1", "v2"] as const) {
+      h.features = ["student_tracking"];
+      renderReports({ version });
+      expect(screen.queryByRole("tab", { name: /exams/i })).toBeNull();
+      expect(screen.getAllByRole("tab")).toHaveLength(4);
+      cleanup();
+      h.features = ["exams", "student_tracking"];
+      renderReports({ version });
+      expect(screen.getByRole("tab", { name: /exams/i })).toBeInTheDocument();
+      cleanup();
+    }
+    expect(h.calls.exams).toBeUndefined();
+  });
+
   it("shows a tab only for the same permissions", () => {
     renderReports();
     expect(screen.getAllByRole("tab").map((x) => x.textContent)).toHaveLength(5);
@@ -119,12 +134,12 @@ describe("reports v2", () => {
 
   it("the integrity tab follows the student_tracking module (its report is wholly behaviour data), in v1 and v2", () => {
     for (const version of ["v1", "v2"] as const) {
-      h.features = [];
+      h.features = ["exams"];
       renderReports({ version });
       expect(screen.queryByRole("tab", { name: /integrity/i })).toBeNull();
       expect(screen.getAllByRole("tab")).toHaveLength(4);
       cleanup();
-      h.features = ["student_tracking"];
+      h.features = ["exams", "student_tracking"];
       renderReports({ version });
       expect(screen.getByRole("tab", { name: /integrity/i })).toBeInTheDocument();
       cleanup();

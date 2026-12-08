@@ -100,6 +100,7 @@ describe("feature, flag and area checks, per file", () => {
       "pages/library/LibraryPage.tsx useCanOpenStudio -",
       // staff_ui_v2 library: the same studio gates as LibraryPage (added with the library redesign)
       "pages/library/v2/LibraryV2.tsx FeatureGate lecture_studio ×2",
+      "pages/reports/useReports.ts useFeature exams",
       // flags PR 7: the integrity report tab and the profile's activity tab follow the student_tracking key
       "pages/reports/useReports.ts useFeature student_tracking",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
@@ -368,7 +369,7 @@ describe("feature, flag and area checks, per file", () => {
       '{ key: "overview", icon: BarChart3, show: true }',
       '{ key: "atRisk", icon: AlertTriangle, show: canAny(...STUDENT_VIEW, "courses.view_assessmentattempt") }',
       '{ key: "courses", icon: BookOpen, show: canAny("courses.view_course") }',
-      '{ key: "exams", icon: ClipboardCheck, show: canAny("courses.view_assessmentattempt") }',
+      '{ key: "exams", icon: ClipboardCheck, show: exams && canAny("courses.view_assessmentattempt") }',
       // flags PR 7: the integrity tab also needs the student_tracking key
       '{ key: "integrity", icon: ShieldAlert, show: tracking && canAny("tracking.view_behaviorevent") }',
       'useGetCoursesQuery(undefined, { skip: !canAny("courses.view_course") })',
