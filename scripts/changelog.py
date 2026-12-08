@@ -10,6 +10,9 @@
 Changes: the first-parent history of <ref> (on main: one line per merged pull request, its title).
 Migrations: project migration files (backend/<app>/migrations/NNNN_*.py) ADDED between the two refs, in
 dependency-friendly order, each classified by the expand/contract policy (backend/core/migration_policy.py).
+Newly gated modules: catalog keys (backend/core/features.py) with `gated_since` set at <ref> but not at the
+previous ref. Listed only when there are some: each needs a flags file that enables it on every server that uses
+the module before this release deploys (docs/design/all-modules-behind-flags.md §5).
 Re-running with the same arguments gives the same output; --write replaces an existing section for the version.
 """
 from __future__ import annotations
@@ -65,7 +68,35 @@ def migrations(previous: str | None, end: str) -> list[dict]:
     return found
 
 
-def markdown(version: str, previous: str | None, end: str, chg: list[dict], mig: list[dict]) -> str:
+FEATURES_PATH = 'backend/core/features.py'
+GATED_SINCE_RE = re.compile(r"gated_since\s*=\s*'(v[0-9][0-9.]*)'")
+
+
+def gated_keys(ref: str | None) -> dict[str, str]:
+    """{key: gated_since} in the catalog at `ref` ({} without a ref or a catalog there)."""
+    if not ref:
+        return {}
+    try:
+        text = subprocess.check_output(['git', 'show', f'{ref}:{FEATURES_PATH}'], cwd=ROOT, text=True,
+                                       stderr=subprocess.DEVNULL)
+    except subprocess.CalledProcessError:
+        return {}
+    out = {}
+    for chunk in text.split('Feature(')[1:]:
+        key = re.match(r"\s*'([a-z_0-9]+)'", chunk)
+        since = GATED_SINCE_RE.search(chunk)
+        if key and since:
+            out[key.group(1)] = since.group(1)
+    return out
+
+
+def newly_gated(previous: str | None, end: str) -> list[dict]:
+    before, after = gated_keys(previous), gated_keys(end)
+    return [{'key': k, 'gated_since': v} for k, v in sorted(after.items()) if k not in before]
+
+
+def markdown(version: str, previous: str | None, end: str, chg: list[dict], mig: list[dict],
+             gated: list[dict] = ()) -> str:
     date = git('show', '-s', '--format=%cs', end)
     lines = [f'## {version} ({date})', '',
              f'Commit `{git("rev-parse", end)[:12]}`; previous release: {previous or "none (first release)"}.', '',
@@ -84,6 +115,12 @@ def markdown(version: str, previous: str | None, end: str, chg: list[dict], mig:
         note = f': {m["reason"]}' if m['policy'] in {'compatible', 'incompatible'} else ''
         ops = f' [{", ".join(m["operations"])}]' if m['operations'] else ''
         lines.append(f'- `{m["name"]}`: {m["policy"]}{ops}{note}')
+    if gated:
+        lines += ['', f'### Newly gated modules ({len(gated)})', '',
+                  'Each answers 404 on a server whose flags file does not enable it. Before deploying, install a',
+                  'signed flags file that enables every one the server uses (`deploy.sh` refuses otherwise:',
+                  '`features_gate`).', '']
+        lines += [f'- `{g["key"]}` (gated_since {g["gated_since"]})' for g in gated]
     return '\n'.join(lines) + '\n'
 
 
@@ -126,13 +163,13 @@ def main(argv=None):
     end = git('rev-parse', '--verify', a.ref + '^{commit}')
     if previous and subprocess.run(['git', 'merge-base', '--is-ancestor', previous, end], cwd=ROOT).returncode:
         sys.exit(f'changelog.py: {previous} is not an ancestor of {a.ref}')
-    chg, mig = changes(previous, end), migrations(previous, end)
-    section = markdown(a.version, previous, end, chg, mig)
+    chg, mig, gated = changes(previous, end), migrations(previous, end), newly_gated(previous, end)
+    section = markdown(a.version, previous, end, chg, mig, gated)
     if a.write:
         write(a.write, a.version, section)
     elif a.json:
         print(json.dumps({'version': a.version, 'previous': previous, 'markdown': section,
-                          'changes': chg, 'migrations': mig}, indent=2, ensure_ascii=False))
+                          'changes': chg, 'migrations': mig, 'newly_gated': gated}, indent=2, ensure_ascii=False))
     else:
         print(section, end='')
 

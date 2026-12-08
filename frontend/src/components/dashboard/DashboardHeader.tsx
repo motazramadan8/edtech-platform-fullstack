@@ -8,6 +8,7 @@ import { ThemeToggle } from '@/components/ThemeToggle'
 import { LanguageToggle } from '@/components/LanguageToggle'
 import { useGetCartQuery } from '@/services/paymentsApi'
 import { useFlag } from '@/lib/flags'
+import { useFeature } from '@/lib/features'
 import type { AppDispatch } from '@/store'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
@@ -17,7 +18,9 @@ export function DashboardHeader() {
   const dispatch = useDispatch<AppDispatch>()
   const user = useSelector(selectCurrentUser)
   const isParent = localStorage.getItem('userType') === 'PARENT'
-  const cartOn = useFlag('cart')
+  // `cart` is a sub-switch of the online_sales module: the icon needs both (all-modules-behind-flags.md §2.3)
+  const salesOn = useFeature('online_sales')
+  const cartOn = useFlag('cart') && salesOn
   const { data: cart } = useGetCartQuery(undefined, { skip: isParent || !cartOn })
   const cartCount = cart?.item_count ?? 0
 

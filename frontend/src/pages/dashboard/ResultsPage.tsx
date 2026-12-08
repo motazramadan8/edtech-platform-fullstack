@@ -10,6 +10,7 @@ import { useGetMyNotesQuery, useGetMyResultQuery, useGetMyResultsQuery } from '@
 import { uiLocale } from '@/lib/format'
 import type { FamilyAttempt } from '@/types/api'
 import { FeatureGate } from '@/components/FeatureGate'
+import { useFeatureState } from '@/lib/features'
 import { InteractiveResultsSection } from '@/components/interactive/InteractiveResultsSection'
 import { useUiVersion } from '@/lib/uiVersion'
 import { ResultsPageV2 } from './v2/ResultsPageV2'
@@ -78,9 +79,13 @@ function AttemptRow({ a }: { a: FamilyAttempt }) {
 function ResultsPageV1() {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
-  const { data, isLoading, isError } = useGetMyResultsQuery({ page })
+  // The exam part needs `exams`; interactive results and teacher notes are not exam data and always show.
+  const examsState = useFeatureState('exams')
+  const exams = examsState === 'on'
+  const { data, isLoading: examsLoading, isError } = useGetMyResultsQuery({ page }, { skip: !exams })
+  const isLoading = examsLoading || examsState === 'loading'
   const { data: notes } = useGetMyNotesQuery({ page: 1 })
-  const { data: first } = useGetMyResultsQuery({ page: 1 }) // the overview comes with page 1 (cached)
+  const { data: first } = useGetMyResultsQuery({ page: 1 }, { skip: !exams }) // the overview comes with page 1 (cached)
   const overview = first?.overview
   const totalPages = data?.total_pages ?? 1
 
@@ -98,6 +103,7 @@ function ResultsPageV1() {
           <p className="text-sm text-red-500">{t('results.loadError')}</p>
         ) : (
           <>
+            {exams && <>
             {overview && (
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <Stat label={t('results.examsTaken')} value={overview.total_attempts} />
@@ -129,6 +135,7 @@ function ResultsPageV1() {
                 </div>
               )}
             </section>
+            </>}
 
             <FeatureGate feature="interactive_questions"><InteractiveResultsSection /></FeatureGate>
 

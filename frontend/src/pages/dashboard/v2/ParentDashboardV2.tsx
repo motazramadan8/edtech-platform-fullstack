@@ -77,7 +77,7 @@ export function ParentDashboardV2() {
 function StudentView({ student }: { student: StudentAnalytics }) {
   const { t } = useTranslation()
   const icon = 'h-[22px] w-[22px]'
-  const noActivity = student.total_sessions === 0 && student.courses_count === 0 && student.assessment_scores.length === 0
+  const noActivity = !student.total_sessions && student.courses_count === 0 && !student.assessment_scores?.length
   return (
     <>
       <StudentCard info={student.student} />
@@ -86,14 +86,20 @@ function StudentView({ student }: { student: StudentAnalytics }) {
         <h2 id="parent-stats" className="sr-only">{t('parent.title')}</h2>
         <StatTile icon={<Clock className={icon} />} label={t('parent.lastLogin')}
           value={student.last_login ? formatRelativeTime(student.last_login) : t('parent.never')} />
-        <StatTile icon={<BarChart2 className={icon} />} label={t('parent.stat.sessions')} value={student.total_sessions} />
+        {student.total_sessions !== undefined && (
+          <StatTile icon={<BarChart2 className={icon} />} label={t('parent.stat.sessions')} value={student.total_sessions} />
+        )}
         <StatTile tone="accent" icon={<BookOpen className={icon} />} label={t('parent.stat.courses')} value={student.courses_count} />
-        <StatTile tone="accent" icon={<Timer className={icon} />} label={t('parent.stat.watch')} value={formatWatchTime(student.total_watch_time_minutes)} />
+        {student.total_watch_time_minutes !== undefined && (
+          <StatTile tone="accent" icon={<Timer className={icon} />} label={t('parent.stat.watch')} value={formatWatchTime(student.total_watch_time_minutes)} />
+        )}
         <StatTile tone="good" icon={<CheckCircle2 className={icon} />} label={t('parent.stat.watched')} value={student.lectures_watched} />
         <StatTile tone="warn" icon={<XCircle className={icon} />} label={t('parent.stat.unwatched')} value={student.lectures_not_watched} />
         <StatTile icon={<Play className={icon} />} label={t('parent.stat.totalLectures')} value={student.lectures_total} />
-        <StatTile icon={<Timer className={icon} />} label={t('parent.stat.avgSession')}
-          value={student.avg_session_duration_minutes > 0 ? t('common.minAbbr', { n: student.avg_session_duration_minutes }) : null} />
+        {student.avg_session_duration_minutes !== undefined && (
+          <StatTile icon={<Timer className={icon} />} label={t('parent.stat.avgSession')}
+            value={student.avg_session_duration_minutes > 0 ? t('common.minAbbr', { n: student.avg_session_duration_minutes }) : null} />
+        )}
       </section>
 
       {student.lectures_total > 0 && (
@@ -109,10 +115,12 @@ function StudentView({ student }: { student: StudentAnalytics }) {
         </section>
       )}
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-        <Weekly data={student.weekly_activity} />
-        {student.activity_by_hour.some((d) => d.event_count > 0) && <Hourly data={student.activity_by_hour} />}
-      </div>
+      {student.weekly_activity && (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <Weekly data={student.weekly_activity} />
+          {student.activity_by_hour?.some((d) => d.event_count > 0) && <Hourly data={student.activity_by_hour} />}
+        </div>
+      )}
 
       {student.results_overview && (student.results_overview.strengths.length > 0 || student.results_overview.weaknesses.length > 0) && (
         <section aria-labelledby="parent-topics" className="flex flex-col gap-4">
@@ -126,10 +134,12 @@ function StudentView({ student }: { student: StudentAnalytics }) {
         <TeacherNotesV2 notes={student.teacher_notes ?? []} emptyText={t('parent.noTeacherNotes')} />
       </section>
 
-      <section aria-labelledby="parent-results" className="flex flex-col gap-4">
-        <SectionTitle id="parent-results">{t('parent.results')}</SectionTitle>
-        <Assessments scores={student.assessment_scores} />
-      </section>
+      {student.assessment_scores && (
+        <section aria-labelledby="parent-results" className="flex flex-col gap-4">
+          <SectionTitle id="parent-results">{t('parent.results')}</SectionTitle>
+          <Assessments scores={student.assessment_scores} />
+        </section>
+      )}
 
       {noActivity && (
         <EmptyState icon={<BarChart2 className="h-7 w-7" />} title={t('parent.noActivity')}
@@ -207,9 +217,10 @@ function CourseProgress({ course }: { course: ParentCourseProgress }) {
         <span className="font-ui-display text-lg font-bold tabular-nums text-ui-primary-ink" dir="ltr">{pct}%</span>
       </div>
       <ProgressBar value={course.completion_pct} label={t('parent.courseProgress')} />
-      <dl className="m-0 grid grid-cols-3 gap-2 text-center">
+      <dl className={cn('m-0 grid gap-2 text-center', course.visit_count !== undefined ? 'grid-cols-3' : 'grid-cols-2')}>
         {[
-          [t('parent.watchedShort'), course.lectures_watched], [t('parent.totalShort'), course.total_lectures], [t('parent.visits'), course.visit_count],
+          [t('parent.watchedShort'), course.lectures_watched], [t('parent.totalShort'), course.total_lectures],
+          ...(course.visit_count !== undefined ? [[t('parent.visits'), course.visit_count]] : []),
         ].map(([label, value]) => (
           <div key={String(label)} className="rounded-2xl bg-ui-sunken px-2 py-2.5">
             <dd className="m-0 text-base font-bold tabular-nums text-ui-ink">{value}</dd>
@@ -217,7 +228,7 @@ function CourseProgress({ course }: { course: ParentCourseProgress }) {
           </div>
         ))}
       </dl>
-      {course.watch_time_minutes > 0 && (
+      {course.watch_time_minutes !== undefined && course.watch_time_minutes > 0 && (
         <p className="m-0 flex items-center gap-1.5 text-[13px] text-ui-ink-soft">
           <Timer aria-hidden="true" className="h-3.5 w-3.5" />{t('parent.watchTime', { time: formatWatchTime(course.watch_time_minutes) })}
         </p>

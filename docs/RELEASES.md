@@ -116,6 +116,10 @@ gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId -
 gh release view v1.1.0                                           # exists only when everything passed
 ```
 
+When the section has **Newly gated modules**, the release switches those modules off on every server whose
+flags file does not enable them. Before deploying it to a server that uses one, install a signed flags file that
+enables it (`deploy.sh` refuses the release otherwise: `features_gate`, docs/FEATURE_ENTITLEMENTS.md).
+
 ### Screenshot proof for existing clients (flags off)
 
 Existing clients run with `ui_v2` and `staff_ui_v2` off. Every CI run (PRs, main, release tags) attaches the

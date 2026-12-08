@@ -53,10 +53,10 @@ describe('routes and guards (router/index.tsx)', () => {
       '/courses/:courseId/modules/:moduleId: AuthGuard > ModuleDetail',
       '/courses/:courseId/lectures/:lectureId: AuthGuard > LecturePage',
       '/courses/:courseId/documents/:documentId: AuthGuard > DocumentPage',
-      '/courses/:courseId/assessments/:assessmentId: AuthGuard > AssessmentPage',
-      '/cart: FlagRoute flag="cart" > AuthGuard > CartPage',
-      '/checkout: AuthGuard > CheckoutPage',
-      '/orders: AuthGuard > OrdersPage',
+      '/courses/:courseId/assessments/:assessmentId: AuthGuard > FeatureRoute feature="exams" > AssessmentPage',
+      '/cart: FlagRoute flag="cart" > AuthGuard > FeatureRoute feature="online_sales" > CartPage',
+      '/checkout: AuthGuard > FeatureRoute feature="online_sales" > CheckoutPage',
+      '/orders: AuthGuard > FeatureRoute feature="online_sales" > OrdersPage',
       '/account: AuthGuard > AccountPage',
       '/parent-dashboard: FlagRoute flag="parent_dashboard" > ParentGuard > ParentDashboard',
       '*: PageNotFound',
@@ -75,7 +75,8 @@ describe('routes and guards (router/index.tsx)', () => {
 })
 
 describe('feature and flag checks, per file', () => {
-  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']/g
+  // menu entries count too: a nav item's feature field (flags PR 5)
+  const CHECK = /\b(useFlag|useFeature|useFeatureState|useModuleState|useModuleOn|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']|\bfeature:\s*['"]([a-z_0-9]+)['"]/g
 
   it('every check keeps its key, its place and its count (" ×N" when a file has it N > 1 times)', () => {
     const found = new Map<string, number>()
@@ -83,7 +84,7 @@ describe('feature and flag checks, per file', () => {
       if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file) || /\.gen\.ts$/.test(file)) continue
       const code = stripComments(readFileSync(file, 'utf8'))
       for (const m of code.matchAll(CHECK)) {
-        const [kind, key] = m[1] ? [m[1], m[2]] : [m[3], m[4]]
+        const [kind, key] = m[1] ? [m[1], m[2]] : m[3] ? [m[3], m[4]] : ['menu', m[5]]
         const id = `${path.relative(SRC, file)} ${kind} ${key}`
         found.set(id, (found.get(id) ?? 0) + 1)
       }
@@ -91,12 +92,24 @@ describe('feature and flag checks, per file', () => {
     expect([...found].map(([id, n]) => (n > 1 ? `${id} ×${n}` : id)).sort()).toEqual([
       'components/ContentProtectionGuard.tsx useFlag content_protection',
       'components/DevtoolsGuard.tsx useFlag block_devtools',
-      'components/TrackerBridge.tsx useFlag behavior_tracking',
+      // flags PR 7: the tracker starts only with the student_tracking module: its key and its behavior_tracking
+      // sub-switch flag (§2.3, useModuleOn)
+      'components/TrackerBridge.tsx useModuleOn student_tracking',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_adult',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_ig',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_school',
+      // flags PR 6: buying (course card, purchase panel), the header cart icon and the Orders menu entry follow
+      // online_sales; the `cart` flag stays a sub-switch beside it
+      'components/dashboard/CourseCard.tsx useFeature online_sales',
+      'components/dashboard/DashboardHeader.tsx useFeature online_sales',
       'components/dashboard/DashboardHeader.tsx useFlag cart',
+      'components/dashboard/DashboardSidebar.tsx menu online_sales',
+      'components/dashboard/PurchasePanel.tsx useFeature online_sales',
       'components/dashboard/PurchasePanel.tsx useFlag cart',
+      // flags PR 5 + the board's exams entry (main, #113): it opens the exam list of /results, hidden while exams is OFF
+      'components/dashboard/v2/SideNavV2.tsx menu exams',
+      'components/dashboard/v2/SideNavV2.tsx menu online_sales',
+      'components/dashboard/v2/TopBarV2.tsx useFeature online_sales',
       // ui_v2 top bar: the same cart check as DashboardHeader (added with the redesign foundation)
       'components/dashboard/v2/TopBarV2.tsx useFlag cart',
       'pages/auth/Login.tsx useFlag parent_dashboard',
@@ -110,16 +123,25 @@ describe('feature and flag checks, per file', () => {
       'pages/dashboard/LecturePage.tsx useFeature interactive_questions',
       'pages/dashboard/LecturePage.tsx useFeature lecture_chapters',
       'pages/dashboard/ResultsPage.tsx FeatureGate interactive_questions',
+      // flags PR 5: only the exam part of /results follows the exams key
+      'pages/dashboard/ResultsPage.tsx useFeatureState exams',
+      'pages/dashboard/v2/CourseCardV2.tsx useFeature online_sales',
       // ui_v2 lecture page: the same two feature checks as LecturePage (added with the lecture redesign)
       'pages/dashboard/v2/LecturePageV2.tsx useFeature interactive_questions',
       'pages/dashboard/v2/LecturePageV2.tsx useFeature lecture_chapters',
       // ui_v2 course page: the same cart check as PurchasePanel (added with the redesigned course page)
+      'pages/dashboard/v2/PurchasePanelV2.tsx useFeature online_sales',
       'pages/dashboard/v2/PurchasePanelV2.tsx useFlag cart',
       // ui_v2 results page: the same interactive-questions gate as ResultsPage (added with the results redesign)
       'pages/dashboard/v2/ResultsPageV2.tsx FeatureGate interactive_questions',
+      'pages/dashboard/v2/ResultsPageV2.tsx useFeatureState exams',
       // ui_v2 checkout: the same cart check as CheckoutPage (added with the shop redesign)
       'pages/dashboard/v2/shop/CheckoutPageV2.tsx useFlag cart',
       'pages/landing/LandingPage.tsx useFlag landing_new_year_promo',
+      // flags PR 5: the assessment page
+      'router/index.tsx FeatureRoute exams',
+      // flags PR 6: /cart, /checkout and /orders
+      'router/index.tsx FeatureRoute online_sales ×3',
       'router/index.tsx FlagRoute cart',
       'router/index.tsx FlagRoute parent_dashboard',
     ])
@@ -145,7 +167,7 @@ describe('feature and flag checks, per file', () => {
       rels.flatMap((rel) => [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`)).sort()
     expect(keys('pages/dashboard/v2/ResultsPageV2.tsx', 'pages/dashboard/v2/ResultsPartsV2.tsx', 'pages/dashboard/v2/InteractiveResultsV2.tsx'))
       .toEqual(keys('pages/dashboard/ResultsPage.tsx', 'components/results/ResultsShared.tsx', 'components/interactive/InteractiveResultsSection.tsx'))
-    expect(keys('pages/dashboard/v2/ResultsPageV2.tsx')).toEqual(['FeatureGate interactive_questions'])
+    expect(keys('pages/dashboard/v2/ResultsPageV2.tsx')).toEqual(['FeatureGate interactive_questions', 'useFeatureState exams'])
   })
 
   it('the redesigned account and parent home read exactly the same feature and flag keys as the current ones (none)', () => {

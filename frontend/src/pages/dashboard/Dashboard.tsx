@@ -182,9 +182,12 @@ function DashboardV1() {
       {/* Progress + Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-8" style={{ minHeight: 220 }}>
         <ProgressWidget pct={me?.completion_pct ?? 0} watched={me?.lectures_watched ?? 0} total={me?.lectures_total ?? 0} />
-        <div className="lg:col-span-2">
-          <ActivityChart thisWeek={me?.this_week ?? [0, 0, 0, 0, 0, 0, 0]} lastWeek={me?.last_week ?? [0, 0, 0, 0, 0, 0, 0]} />
-        </div>
+        {/* absent while the student_tracking module is off: no chart of zeros then */}
+        {(!me || me.this_week) && (
+          <div className="lg:col-span-2">
+            <ActivityChart thisWeek={me?.this_week ?? [0, 0, 0, 0, 0, 0, 0]} lastWeek={me?.last_week ?? [0, 0, 0, 0, 0, 0, 0]} />
+          </div>
+        )}
       </div>
 
       <LatestResults results={me?.latest_results ?? []} pending={me?.pending_reviews ?? 0} />

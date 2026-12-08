@@ -23,6 +23,10 @@ const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").re
 
 const h = vi.hoisted(() => ({ me: { id: 1, roles: ["Teacher"], permissions: [], is_superuser: false } as unknown }));
 vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: {} } }) }));
+// the sidebar reads the installed modules (flags PR 5): every gated module ON, as on an --all install
+vi.mock("@/services/featuresApi", () => ({
+  useFeaturesQuery: () => ({ data: ["exams", "online_sales", "student_tracking"], isLoading: false }),
+}));
 vi.mock("@/lib/permissions", () => ({
   usePermissions: () => ({ canArea: () => true, me: { full_name: "Staff", roles: ["Teacher"], is_superuser: false } }),
 }));

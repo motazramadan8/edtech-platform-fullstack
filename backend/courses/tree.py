@@ -54,12 +54,22 @@ class Reach:
         return getattr(self, f'{kind}s')
 
 
-def reachable_many(course_ids, *, active_only=True):
+def _assessments_shown(include_assessments):
+    """None = follow the `exams` module key: while it is OFF every reader leaves assessments out (the placements
+    stay in the database; docs/design/all-modules-behind-flags.md §3.1). Integrity code passes True."""
+    if include_assessments is None:
+        from core.feature_entitlements import is_feature_enabled
+        return is_feature_enabled('exams')
+    return include_assessments
+
+
+def reachable_many(course_ids, *, active_only=True, include_assessments=None):
     """Return {course_id: Reach} computed with one query per tree level (shared across courses).
 
     With active_only, inactive modules hide their whole subtree and inactive
-    leaves are excluded.
+    leaves are excluded. Assessments are left out while `exams` is OFF (include_assessments=None).
     """
+    show_assessments = _assessments_shown(include_assessments)
     course_ids = list(course_ids)
     result = {cid: Reach() for cid in course_ids}
     if not course_ids:
@@ -82,7 +92,7 @@ def reachable_many(course_ids, *, active_only=True):
                 continue
             result[cid].modules.add(oid)
             frontier[oid].add(cid)
-        elif oid not in inactive[kind]:
+        elif oid not in inactive[kind] and (kind != 'assessment' or show_assessments):
             result[cid].ids(kind).add(oid)
 
     depth = 0
@@ -97,15 +107,15 @@ def reachable_many(course_ids, *, active_only=True):
                         continue
                     result[cid].modules.add(oid)
                     next_frontier[oid].add(cid)
-                elif oid not in inactive[kind]:
+                elif oid not in inactive[kind] and (kind != 'assessment' or show_assessments):
                     result[cid].ids(kind).add(oid)
         frontier = next_frontier
     return result
 
 
-def reachable(course, *, active_only=True):
+def reachable(course, *, active_only=True, include_assessments=None):
     cid = course.pk if isinstance(course, Course) else int(course)
-    return reachable_many([cid], active_only=active_only)[cid]
+    return reachable_many([cid], active_only=active_only, include_assessments=include_assessments)[cid]
 
 
 def course_contains(course, kind, obj_id, *, active_only=True):
@@ -125,12 +135,14 @@ def module_descendant_ids(module_id):
     return seen
 
 
-def load_tree(*, course=None, module=None, active_only=True):
+def load_tree(*, course=None, module=None, active_only=True, include_assessments=None):
     """Build an ordered nested tree (list of node dicts) below a course root or a module.
 
     Each node: {'placement': ContentPlacement, 'kind': str, 'obj': entity, 'children': [...]}
     Queries: one per depth level for placements + one per entity kind.
+    Assessment nodes are left out while `exams` is OFF (include_assessments=None).
     """
+    show_assessments = _assessments_shown(include_assessments)
     assert (course is None) != (module is None)
     root_filter = {'course': course} if course is not None else {'parent_module': module}
     levels = []
@@ -167,6 +179,8 @@ def load_tree(*, course=None, module=None, active_only=True):
     def build(placements, ancestors):
         nodes = []
         for p in placements:
+            if p.kind == 'assessment' and not show_assessments:
+                continue
             obj = objects[p.kind].get(p.target_id)
             if obj is None or (active_only and not obj.is_active):
                 continue
@@ -298,7 +312,7 @@ def references(kind, obj_id):
     placements = list(ContentPlacement.objects.filter(**{f'{kind}_id': obj_id})
                       .select_related('course', 'parent_module'))
     course_ids = set(Course.objects.values_list('id', flat=True))
-    reach = reachable_many(course_ids, active_only=False)
+    reach = reachable_many(course_ids, active_only=False, include_assessments=True)  # integrity: every placement
     courses = [cid for cid, r in reach.items() if int(obj_id) in r.ids(kind)]
     return placements, sorted(courses)
 

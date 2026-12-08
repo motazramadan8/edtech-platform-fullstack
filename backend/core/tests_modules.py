@@ -140,6 +140,11 @@ class GatedRouteTests(_FeaturesBase, BaseAPITest):
             fe.feature_task('no_such_feature')  # flag-check: ignore
         with self.assertRaises(TypeError):
             fe.gated(KEY, 'not a view')
+        # sub_switch only for a module with a READS_SUB_SWITCH flag (core/modules.py)
+        with self.assertRaises(ValueError):
+            fe.gated(KEY, _plain_view, sub_switch=True)
+        with self.assertRaises(ValueError):
+            fe.gated_viewset(KEY, _ThingViewSet, sub_switch=True)
 
     def test_admin_model_hidden_and_404_while_off(self):
         self.client.force_login(self.superuser)
@@ -169,6 +174,39 @@ class ModuleFieldsTests(_FeaturesBase):
         self.assertEqual(fe.module_fields(KEY, results=expensive, count=3), {'results': [1, 2], 'count': 3})
         self.assertEqual(fe.module_items(KEY, [1, 2]), [1, 2])
         self.assertIs(fe.module_items(KEY, qs), qs)
+
+    def test_a_read_sub_switch_flag_turns_the_module_off_for_reads(self):
+        # §2.3 (owner decision 2026-12-08, QUESTIONS flags PR 7 #2): student_tracking counts as ON for the
+        # cross-module reads only with its key AND the behavior_tracking flag; cart does not switch online_sales off
+        # (cart OFF = buy one course at a time), and a module without a read sub-switch ignores every flag.
+        from core.feature_flags import flags
+        self.write(self.signed(enabled=['student_tracking', 'online_sales', 'exams']))
+        self.tick()
+        qs = Group.objects.all()
+        self.assertTrue(fe.module_on('student_tracking'))
+        self.assertEqual(fe.module_fields('student_tracking', a=1), {'a': 1})   # both ON: unchanged
+        self.assertIs(fe.module_items('student_tracking', qs), qs)
+        with flags(behavior_tracking=False):
+            self.assertTrue(fe.is_feature_enabled('student_tracking'))   # the key itself (route gating) is untouched
+            self.assertFalse(fe.module_on('student_tracking'))
+            self.assertEqual(fe.module_fields('student_tracking', a=1), {})
+            self.assertEqual(fe.module_items('student_tracking', qs).count(), 0)
+        with flags(cart=False, behavior_tracking=False, parent_dashboard=False):
+            self.assertTrue(fe.module_on('online_sales'))
+            self.assertTrue(fe.module_on('exams'))
+        self.write(self.signed(enabled=['online_sales']))
+        self.tick()
+        with flags(behavior_tracking=True):
+            self.assertFalse(fe.module_on('student_tracking'))   # a flag never grants a module the file does not name
+
+    def test_tracking_reads_go_through_module_on(self):
+        # The one place of the §2.3 rule for reads: no code outside tests checks the student_tracking key directly.
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        direct = "is_feature_enabled('student_tracking')"
+        hits = [str(p.relative_to(root)) for p in root.rglob('*.py')
+                if 'tests' not in p.name and 'venv' not in p.parts and direct in p.read_text(encoding='utf-8')]
+        self.assertEqual(hits, [])
 
 
 class FeatureTaskTests(_FeaturesBase):
@@ -243,6 +281,37 @@ class OwnershipTableTests(SimpleTestCase):
                 self.assertIn(key, modules.MODULES, f'{name} reads unknown module {key}')
                 self.assertNotEqual(modules.owner_of_route(name), key, f'{name} lists its own module')
 
+    def test_core_reads(self):
+        # A core route that reads a module's table on purpose while that module is OFF (QUESTIONS flags PR 7 #3).
+        self.assertEqual(set(modules.CORE_READS), {'protection-status'})
+        for name, (key, reason) in modules.CORE_READS.items():
+            self.assertEqual(modules.owner_of_route(name), 'core', name)
+            self.assertIn(key, modules.MODULES, name)
+            self.assertNotIn(name, modules.READS, f'{name}: a read is either left out while OFF (READS) or core')
+            self.assertTrue(reason.strip(), name)
+
+    def test_core_rows(self):
+        from django.apps import apps
+        from tracking.protection import DOWNLOAD_TOOL
+        self.assertEqual(modules.CORE_ROWS['tracking.BehaviorEvent'][:2], ('event_type', (DOWNLOAD_TOOL,)))
+        for label, (field, values, reason) in modules.CORE_ROWS.items():
+            self.assertIsNotNone(modules.owner_of_model(label), label)
+            apps.get_model(label)._meta.get_field(field)
+            self.assertTrue(values and reason.strip(), label)
+
+    def test_reads_check_accepts_core_reads_only_where_listed(self):
+        from tracking.models import BehaviorEvent
+        table = {BehaviorEvent._meta.db_table}
+        self.assertEqual(module_walkers.reads_findings('protection-status', table), [])
+        self.assertEqual(len(module_walkers.reads_findings('health', table)), 1)   # any other core route: listed
+
+    def test_read_sub_switches(self):
+        from core.flags import REGISTRY
+        for key, flag in modules.READS_SUB_SWITCH.items():
+            self.assertIn(key, modules.MODULES, key)
+            self.assertIn(flag, REGISTRY, flag)
+        self.assertEqual(modules.READS_SUB_SWITCH, {'student_tracking': 'behavior_tracking'})
+
     def test_core_tasks_have_reasons(self):
         for name, reason in modules.CORE_TASKS.items():
             self.assertTrue(reason.strip(), name)
@@ -269,11 +338,21 @@ class WalkersReportTests(SimpleTestCase):
     def test_celery_walker(self):
         _report('celery tasks', module_walkers.task_findings())
 
-    def test_nothing_in_the_platform_is_gated_yet(self):
-        # This change adds the plumbing only: no platform route, admin model or task uses it.
-        gated = [r.name or r.path for r in module_walkers.routes() if r.gate]
-        self.assertEqual(gated, [])
-        self.assertFalse([m for m, a in admin.site._registry.items() if isinstance(a, fe.GatedAdminMixin)])
+    def test_only_gated_modules_are_gated(self):
+        # Every gated route and admin model belongs to a module whose gating PR has landed (gated_since set), and
+        # carries that module's key.
+        gated_keys = {k for k, f in CATALOG.items() if f.gated_since}
+        wrong = [(r.name or r.path, r.gate) for r in module_walkers.routes()
+                 if r.gate and (r.gate not in gated_keys
+                                or (r.namespace != 'admin' and modules.owner_of_route(r.name) != r.gate
+                                    # a route wholly about another module's data (READS) is gated by that module
+                                    and r.gate not in modules.READS.get(r.name, ())))]
+        self.assertEqual(wrong, [])
+        self.assertTrue(any(r.gate == 'exams' for r in module_walkers.routes()))
+        admins = {f'{m._meta.app_label}.{m.__name__}': a.feature_key for m, a in admin.site._registry.items()
+                  if isinstance(a, fe.GatedAdminMixin)}
+        self.assertTrue(admins)
+        self.assertEqual({label: key for label, key in admins.items() if key not in gated_keys}, {})
         from project.celery import app
         app.loader.import_default_modules()
         self.assertFalse([n for n, t in app.tasks.items()
@@ -351,9 +430,9 @@ class ReadsRuntimeReportTests(_FeaturesBase, BaseAPITest):
 
 
 class ExistingInstallsUnchangedTests(_FeaturesBase, BaseAPITest):
-    """Nothing is gated yet, so the platform GET routes (one URL per name, as a superuser) answer with the same
-    status whatever the flags file:
-    the --all file, no file, and an invalid file (§5.4: an existing install stays identical)."""
+    """The platform GET routes (one URL per name, as a superuser) that no release gates yet answer with the same
+    status whatever the flags file: the --all file, no file, and an invalid file (§5.4: an existing install stays
+    identical). The routes of a gated module (gated_since set) answer 404 without a valid file that enables it."""
 
     def statuses(self, user, ids):
         self.client.force_authenticate(user=user)
@@ -382,5 +461,13 @@ class ExistingInstallsUnchangedTests(_FeaturesBase, BaseAPITest):
         self.tick()
         invalid = self.statuses(user, ids)
         self.assertGreater(len(with_all), 20)
-        self.assertEqual(with_all, without)
-        self.assertEqual(with_all, invalid)
+        gated_names = {r.name for r in module_walkers.routes() if r.gate and r.name}
+        is_gated = lambda name: name in gated_names   # noqa: E731
+        # the --all file opens them (some still 404 here only because the fixtures hold no such object)
+        self.assertTrue([n for n, code in with_all.items() if is_gated(n) and code != 404])
+        for name in with_all:
+            if is_gated(name):
+                self.assertEqual((without[name], invalid[name]), (404, 404), name)
+        core = lambda d: {n: c for n, c in d.items() if not is_gated(n)}   # noqa: E731
+        self.assertEqual(core(with_all), core(without))
+        self.assertEqual(core(with_all), core(invalid))

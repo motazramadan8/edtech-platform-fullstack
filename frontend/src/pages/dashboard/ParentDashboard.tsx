@@ -175,7 +175,7 @@ function CourseProgressCard({ course }: { course: ParentCourseProgress }) {
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-border">
+      <div className={`grid ${course.visit_count !== undefined ? 'grid-cols-3' : 'grid-cols-2'} gap-2 pt-2 border-t border-border`}>
         <div className="text-center">
           <p className="text-base font-bold text-gold-light">{course.lectures_watched}</p>
           <p className="text-[10px] text-muted-foreground leading-tight">{t('parent.watchedShort')}</p>
@@ -184,13 +184,15 @@ function CourseProgressCard({ course }: { course: ParentCourseProgress }) {
           <p className="text-base font-bold text-concrete-white/70">{course.total_lectures}</p>
           <p className="text-[10px] text-muted-foreground leading-tight">{t('parent.totalShort')}</p>
         </div>
-        <div className="text-center">
-          <p className="text-base font-bold text-astral">{course.visit_count}</p>
-          <p className="text-[10px] text-muted-foreground leading-tight">{t('parent.visits')}</p>
-        </div>
+        {course.visit_count !== undefined && (
+          <div className="text-center">
+            <p className="text-base font-bold text-astral">{course.visit_count}</p>
+            <p className="text-[10px] text-muted-foreground leading-tight">{t('parent.visits')}</p>
+          </div>
+        )}
       </div>
 
-      {course.watch_time_minutes > 0 && (
+      {course.watch_time_minutes !== undefined && course.watch_time_minutes > 0 && (
         <p className="text-xs text-muted-foreground flex items-center gap-1">
           <Timer className="w-3 h-3 text-astral" />
           {t('parent.watchTime', { time: formatWatchTime(course.watch_time_minutes) })}
@@ -650,24 +652,28 @@ function ParentDashboardV1() {
                     ? new Date(student.last_login).toLocaleDateString(uiLocale())
                     : undefined}
                 />
-                <StatCard
-                  icon={BarChart2}
-                  label={t('parent.stat.sessions')}
-                  value={student.total_sessions}
-                  sub={t('parent.stat.sessionsSub')}
-                />
+                {student.total_sessions !== undefined && (
+                  <StatCard
+                    icon={BarChart2}
+                    label={t('parent.stat.sessions')}
+                    value={student.total_sessions}
+                    sub={t('parent.stat.sessionsSub')}
+                  />
+                )}
                 <StatCard
                   icon={BookOpen}
                   label={t('parent.stat.courses')}
                   value={student.courses_count}
                   sub={t('parent.stat.coursesSub')}
                 />
-                <StatCard
-                  icon={Timer}
-                  label={t('parent.stat.watch')}
-                  value={formatWatchTime(student.total_watch_time_minutes)}
-                  sub={t('parent.totalShort')}
-                />
+                {student.total_watch_time_minutes !== undefined && (
+                  <StatCard
+                    icon={Timer}
+                    label={t('parent.stat.watch')}
+                    value={formatWatchTime(student.total_watch_time_minutes)}
+                    sub={t('parent.totalShort')}
+                  />
+                )}
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
@@ -690,14 +696,16 @@ function ParentDashboardV1() {
                   value={student.lectures_total}
                   sub={t('parent.stat.inVisited')}
                 />
-                <StatCard
-                  icon={Timer}
-                  label={t('parent.stat.avgSession')}
-                  value={student.avg_session_duration_minutes > 0
-                    ? t('common.minAbbr', { n: student.avg_session_duration_minutes })
-                    : '—'}
-                  sub={t('parent.stat.perSession')}
-                />
+                {student.avg_session_duration_minutes !== undefined && (
+                  <StatCard
+                    icon={Timer}
+                    label={t('parent.stat.avgSession')}
+                    value={student.avg_session_duration_minutes > 0
+                      ? t('common.minAbbr', { n: student.avg_session_duration_minutes })
+                      : '—'}
+                    sub={t('parent.stat.perSession')}
+                  />
+                )}
               </div>
 
               {/* Lecture progress bar */}
@@ -724,12 +732,14 @@ function ParentDashboardV1() {
               )}
 
               {/* Weekly chart */}
-              <div className="mb-6">
-                <WeeklyActivityChart data={student.weekly_activity} />
-              </div>
+              {student.weekly_activity && (
+                <div className="mb-6">
+                  <WeeklyActivityChart data={student.weekly_activity} />
+                </div>
+              )}
 
               {/* Hourly heatmap */}
-              {student.activity_by_hour.some(d => d.event_count > 0) && (
+              {student.activity_by_hour?.some(d => d.event_count > 0) && (
                 <div className="mb-6">
                   <HourlyActivity data={student.activity_by_hour} />
                 </div>
@@ -754,15 +764,17 @@ function ParentDashboardV1() {
               </section>
 
               {/* Assessment results — full-width, prominent */}
+              {student.assessment_scores && (
               <section>
                 <h2 className="text-sm font-bold text-foreground flex items-center gap-2 mb-4">
                   <FileText className="w-4 h-4 text-gold" /> {t('parent.results')}
                 </h2>
                 <AssessmentPanel scores={student.assessment_scores} />
               </section>
+              )}
 
               {/* All zeroes empty state */}
-              {student.total_sessions === 0 && student.courses_count === 0 && student.assessment_scores.length === 0 && (
+              {!student.total_sessions && student.courses_count === 0 && !student.assessment_scores?.length && (
                 <div className="rounded-2xl border border-dashed border-border p-10 text-center text-muted-foreground">
                   <BarChart2 className="w-10 h-10 mx-auto mb-3 opacity-30" />
                   <p className="font-medium">{t('parent.noActivity')}</p>

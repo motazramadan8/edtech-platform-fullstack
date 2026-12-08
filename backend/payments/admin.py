@@ -1,5 +1,7 @@
 from django.contrib import admin, messages
 
+from core.feature_entitlements import GatedAdminMixin, is_feature_enabled
+
 from .models import Enrollment, Cart, CartItem, Order, OrderItem
 from .choices import ORDER_STATUS_PAID
 
@@ -11,6 +13,15 @@ class EnrollmentAdmin(admin.ModelAdmin):
     search_fields = ('user__phone_number', 'course__title')
     raw_id_fields = ('user', 'course', 'order')
     date_hierarchy = 'created_at'
+
+    # Enrollment is core; the order it came from belongs to online_sales and is left out while that is OFF
+    def get_list_display(self, request):
+        shown = super().get_list_display(request)
+        return shown if is_feature_enabled('online_sales') else tuple(f for f in shown if f != 'order')
+
+    def get_exclude(self, request, obj=None):
+        exclude = tuple(super().get_exclude(request, obj) or ())
+        return exclude if is_feature_enabled('online_sales') else (*exclude, 'order')
 
 
 class OrderItemInline(admin.TabularInline):
@@ -25,7 +36,8 @@ class OrderItemInline(admin.TabularInline):
 
 
 @admin.register(Order)
-class OrderAdmin(admin.ModelAdmin):
+class OrderAdmin(GatedAdminMixin, admin.ModelAdmin):
+    feature_key = 'online_sales'
     list_display = ('reference', 'user', 'status', 'payment_method', 'total_amount', 'created_at', 'paid_at')
     list_filter = ('status', 'payment_method', 'created_at')
     search_fields = ('reference', 'user__phone_number')
@@ -57,7 +69,8 @@ class CartItemInline(admin.TabularInline):
 
 
 @admin.register(Cart)
-class CartAdmin(admin.ModelAdmin):
+class CartAdmin(GatedAdminMixin, admin.ModelAdmin):
+    feature_key = 'online_sales'
     list_display = ('user', 'updated_at')
     search_fields = ('user__phone_number',)
     inlines = [CartItemInline]
