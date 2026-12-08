@@ -44,7 +44,7 @@ vi.mock("@/services/settingsApi", async (orig) => (await import("@/test/apiStubs
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
 
 const ALL_FLAGS = ["lecture_studio", "lecture_chapters", "interactive_questions"];
-const EDITOR = ["courses.view_course", "courses.change_course", "courses.change_contentplacement", "courses.change_lecture", "courses.view_lecture", "payments.view_enrollment"];
+const EDITOR = ["courses.view_course", "courses.change_course", "courses.publish_course", "courses.change_contentplacement", "courses.change_lecture", "courses.view_lecture", "payments.view_enrollment"];
 const staff = (permissions: string[]): StaffMe => ({ id: 1, is_superuser: false, can_manage_staff: false, roles: ["Teacher"], permissions });
 
 beforeEach(() => {
@@ -119,6 +119,34 @@ describe("course builder v2", () => {
     renderBuilder();
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     expect(h.m.useUpdateCourseMutation).toHaveBeenCalledWith({ id: 3, is_active: true });
+  });
+
+  it("offers Publish / Hide only with courses.publish_course, which the server asks for any is_active change", () => {
+    renderBuilder({ perms: EDITOR.filter((p) => p !== "courses.publish_course") });
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Hide from students/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument(); // details stay editable
+  });
+
+  it("opening the students tab sends no mutation: only its enrollment list is read", () => {
+    renderBuilder();
+    fireEvent.click(screen.getByRole("tab", { name: "Students" }));
+    expect(screen.getByText("Fixture Student")).toBeInTheDocument();
+    for (const [name, fn] of Object.entries(h.m)) expect(fn, name).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a refused publish does not follow the staff member to the students tab (owner's demo)", async () => {
+    h.m.useUpdateCourseMutation = vi.fn(() => ({
+      unwrap: async () => { throw { status: 400, data: { is_active: ["Fixture refusal"] } }; },
+    }));
+    renderBuilder();
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    expect(await screen.findByText(/Fixture refusal/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Students" }));
+    expect(screen.queryByText(/Fixture refusal/)).toBeNull();
+    expect(screen.getByText("Fixture Student")).toBeInTheDocument();
+    expect(h.m.useUpdateCourseMutation).toHaveBeenCalledTimes(1); // the press, nothing on opening the tab
   });
 
   it("saves details and price with the same PATCH as “Save details”", async () => {
