@@ -77,11 +77,12 @@ class ResetBase(BaseAPITest):
 
 
 class PermissionPerTrackTests(ResetBase):
-    def test_administrator_role_has_it_and_other_built_in_roles_do_not(self):
+    def test_administrator_and_student_affairs_have_it_and_teacher_does_not(self):
+        # owner's decision: Student Affairs keep it (students call them); per track like every other student action
         self.assertEqual(self.reset(self.admin, self.student).status_code, 200)
-        for role in (ROLE_STUDENT_AFFAIRS, ROLE_TEACHER):
-            resp = self.reset(Factory.staff(roles=[role]), self.student)
-            self.assertEqual(resp.status_code, 403, role)
+        self.assertEqual(self.reset(Factory.staff(roles=[ROLE_STUDENT_AFFAIRS]), Factory.school_student()).status_code,
+                         200)
+        self.assertEqual(self.reset(Factory.staff(roles=[ROLE_TEACHER]), self.student).status_code, 403)
         self.assertEqual(self.reset(Factory.staff(superuser=True), self.student).status_code, 200)
 
     def test_the_permission_works_only_on_tracks_the_staff_member_may_view_and_change(self):
@@ -111,7 +112,8 @@ class PermissionPerTrackTests(ResetBase):
         self.assertTrue(shown(self.admin))
         self.assertTrue(shown(staff_with(*SCHOOL_PERMS, RESET)))
         self.assertFalse(shown(staff_with(*SCHOOL_PERMS)))
-        self.assertFalse(shown(Factory.staff(roles=[ROLE_STUDENT_AFFAIRS])))
+        self.assertTrue(shown(Factory.staff(roles=[ROLE_STUDENT_AFFAIRS])))
+        self.assertFalse(shown(Factory.staff(roles=[ROLE_TEACHER])))
 
     def test_anonymous_and_students_are_refused(self):
         self.assertEqual(APIClient().post(url(self.student.pk), {'generate': True}, format='json').status_code, 401)
@@ -271,6 +273,16 @@ class RateLimitTests(ResetBase):
             self.assertEqual(self.reset(self.admin, students[1]).status_code, 200)
             self.assertEqual(self.reset(self.admin, students[2]).status_code, 429)
             self.assertEqual(self.reset(Factory.staff(roles=[ROLE_ADMINISTRATOR]), students[2]).status_code, 200)
+
+    def test_a_password_the_validators_reject_uses_no_reset(self):
+        # owner's decision: a typo in a typed password must not cost the student (or the staff member) a reset
+        with mock.patch.object(StudentPasswordResetStaffThrottle, 'THROTTLE_RATES',
+                               {'student_password_reset_staff': '2/hour'}):
+            for _ in range(8):
+                resp = self.reset(self.admin, self.student, {'password': '123'})
+                self.assertEqual(resp.status_code, 400)
+            for _ in range(2):
+                self.assertEqual(self.reset(self.admin, self.student).status_code, 200)
 
     def test_refused_attempts_do_not_use_up_a_students_budget(self):
         teacher = Factory.staff(roles=[ROLE_TEACHER])

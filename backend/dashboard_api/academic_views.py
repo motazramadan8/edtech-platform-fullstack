@@ -592,10 +592,6 @@ class StudentPasswordResetView(APIView):
             raise PermissionDenied('ليس لديك صلاحية إعادة تعيين كلمة مرور هذا الطالب.')
         if student.is_suspended:
             raise PermissionDenied('الحساب موقوف: أعد تفعيله أولاً.')
-        for throttle in (cls() for cls in self.throttle_scopes):
-            if not throttle.allow_request(request, self):
-                self.throttled(request, throttle.wait())
-
         data = request.data if isinstance(request.data, dict) else {}
         typed = data.get('password')
         generate = data.get('generate')
@@ -616,6 +612,11 @@ class StudentPasswordResetView(APIView):
         else:
             raise ValidationError({'detail': 'أرسل generate=true أو كلمة مرور.'})
 
+        # Throttled only once the request is valid: a refused permission or a password the validators reject uses
+        # none of the staff member's or the student's resets (owner's decision); every actual reset counts.
+        for throttle in (cls() for cls in self.throttle_scopes):
+            if not throttle.allow_request(request, self):
+                self.throttled(request, throttle.wait())
         reset_student_password(student, request.user, password, request=request, mode=mode)
         response = Response({'temporary_password': password})
         response['Cache-Control'] = 'no-store'
