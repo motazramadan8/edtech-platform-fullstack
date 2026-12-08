@@ -7,7 +7,8 @@ import type { Tone } from './styles'
 
 /**
  * One row type for every list (§2.2): lessons, "next up", results. `done` shows the done style (green check,
- * muted title; no strike-through: it reads as cancelled, owner review of #148) once lesson-done marks exist (data PR D4); until then no caller sets it.
+ * muted title; no strike-through, which read as cancelled in the owner's review of PR 148). The module page sets
+ * it from the lesson-done marks.
  */
 export function ListRow({ icon, tone = 'primary', title, subtitle, trailing, to, done = false, current = false, className }: {
   icon?: ReactNode
