@@ -607,7 +607,10 @@ class StudentNoteViewSet(ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
-        serializer.save(author=self.request.user)
+        note = serializer.save(author=self.request.user)
+        if note.visible_to_family:
+            from notifications.services import note_shared
+            note_shared(note)
 
     def _check_owner(self, note):
         user = self.request.user
@@ -616,8 +619,17 @@ class StudentNoteViewSet(ModelViewSet):
 
     def perform_update(self, serializer):
         self._check_owner(serializer.instance)
-        serializer.save()
+        was_shared = serializer.instance.visible_to_family
+        note = serializer.save()
+        from notifications.services import note_shared, withdraw_note
+        if note.visible_to_family and not was_shared:
+            note_shared(note)
+        elif was_shared and not note.visible_to_family:
+            withdraw_note(note.pk)  # hidden again: the student's bell no longer shows it
 
     def perform_destroy(self, instance):
         self._check_owner(instance)
+        from notifications.services import withdraw_note
+        note_id = instance.pk
         instance.delete()
+        withdraw_note(note_id)
