@@ -78,7 +78,9 @@ class LookupViewSet(NoPagination, StaffModelViewSet):
                 q |= Q(**{f'{f}__icontains': term})
             qs = qs.filter(q)
         if self.usage_relation:
-            qs = qs.annotate(usage_count=Count(self.usage_relation, distinct=True))
+            # an aggregate drops Meta.ordering: keep it, or pages would repeat or skip rows
+            qs = qs.annotate(usage_count=Count(self.usage_relation, distinct=True)) \
+                .order_by(*(qs.model._meta.ordering or ()), 'pk')
         return qs
 
     def destroy(self, request, *args, **kwargs):

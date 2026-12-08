@@ -5,8 +5,8 @@ export interface OrdersSummary { total: number; by_status: Partial<Record<OrderS
 
 export const ordersApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
-    getOrders: build.query<PaginatedResponse<Order>, { status?: OrderStatus; proof?: string; page: number }>({
-      query: ({ status, proof, page }) => ({ url: "dashboard/orders/", params: { status, proof, page } }),
+    getOrders: build.query<PaginatedResponse<Order>, { status?: OrderStatus; proof?: string; page: number; page_size?: number }>({
+      query: ({ status, proof, page, page_size }) => ({ url: "dashboard/orders/", params: { status, proof, page, page_size } }),
       providesTags: ["Order"],
     }),
     getOrdersSummary: build.query<OrdersSummary, void>({

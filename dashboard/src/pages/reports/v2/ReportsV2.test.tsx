@@ -8,10 +8,13 @@ import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
    links only behind the same area checks, and only what each endpoint returns. Made-up fixture data only. */
 const { h, call, NOW, DAILY } = vi.hoisted(() => {
   const h = { me: undefined as unknown, calls: {} as Record<string, unknown[]>, features: ["exams", "student_tracking"] as string[],
-    atRisk: undefined as unknown, flags: {} as Record<string, boolean> };
+    atRisk: undefined as unknown, flags: {} as Record<string, boolean>, total: {} as Record<string, number> };
   const call = (name: string, data: unknown) => (arg: unknown) => {
     (h.calls[name] ??= []).push(arg);
-    return { data, isLoading: false, isError: false, isFetching: false };
+    // h.total[name]: the table has that many rows on the server (the page asked for comes back)
+    const total = h.total[name];
+    const paged = total === undefined ? data : { ...(data as object), count: total, page: (arg as { page?: number }).page ?? 1 };
+    return { data: paged, isLoading: false, isError: false, isFetching: false };
   };
   const NOW = "2026-01-15T09:00:00Z";
   const DAILY = [{ date: "2026-01-14", active_students: 4, lectures_started: 2 }, { date: "2026-01-15", active_students: 6, lectures_started: 3 }];
@@ -67,17 +70,18 @@ vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: stri
 vi.mock("recharts", async (orig) => ({ ...(await orig()), ResponsiveContainer: () => <div data-testid="chart" /> }));
 
 import { ReportsPage } from "../ReportsPage";
+import { currentSearch, LocationProbe, nextPage, pageOf, pager } from "@/test/pager";
 
 const ALL = ["students.view_generalsecondarystudent", "courses.view_assessmentattempt", "courses.view_course", "tracking.view_behaviorevent"];
 const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Teacher"], permissions });
 
-afterEach(() => { cleanup(); h.calls = {}; h.features = ["exams", "student_tracking"]; h.atRisk = undefined; h.flags = {}; });
+afterEach(() => { cleanup(); h.calls = {}; h.features = ["exams", "student_tracking"]; h.atRisk = undefined; h.flags = {}; h.total = {}; });
 
 function renderReports({ version = "v2", permissions = ALL }: { version?: UiVersion; permissions?: string[] } = {}) {
   h.me = me(permissions);
   return render(
     <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
-      <MemoryRouter><ReportsPage /></MemoryRouter>
+      <MemoryRouter><ReportsPage /><LocationProbe /></MemoryRouter>
     </StaffUiContext.Provider>,
   );
 }
@@ -245,7 +249,7 @@ describe("reports v2", () => {
   it("courses: the lecture drop-off of the first course, then of the picked one", () => {
     renderReports();
     tab(/courses/i);
-    expect(h.calls.courses.at(-1)).toEqual({ days: 30 });
+    expect(h.calls.courses.at(-1)).toEqual({ days: 30, page: 1 });   // v2 pages the table on the server
     expect(h.calls.lectures.at(-1)).toEqual({ course: 3, days: 30 });
     expect(report("courses")).toHaveTextContent(/5/);
     fireEvent.click(screen.getByRole("button", { name: /Fixture course two/ }));
@@ -255,10 +259,10 @@ describe("reports v2", () => {
   it("exams: picking an exam narrows the same call; the pending link only with the exam-review area", () => {
     renderReports();
     tab(/exams/i);
-    expect(h.calls.exams.at(-1)).toEqual({ days: 30, course: undefined, assessment: undefined });
+    expect(h.calls.exams.at(-1)).toEqual({ days: 30, course: undefined, assessment: undefined, page: 1 });
     expect(screen.getByRole("link", { name: "2" })).toHaveAttribute("href", "/exams/review");
     fireEvent.click(screen.getByRole("button", { name: "Fixture exam" }));
-    expect(h.calls.exams.at(-1)).toEqual({ days: 30, course: undefined, assessment: 9 });
+    expect(h.calls.exams.at(-1)).toEqual({ days: 30, course: undefined, assessment: 9, page: 1 });
   });
 
   it("integrity: the search drives the same call", () => {
@@ -266,5 +270,66 @@ describe("reports v2", () => {
     tab(/integrity/i);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "off" } });
     expect(h.calls.integrity.at(-1)).toEqual({ days: 30, page: 1, search: "off" });
+  });
+});
+
+describe("reports v2: server pagination (demo feedback G)", () => {
+  it("at risk: the pager asks for page 2 (kept in the URL); a reason or a search goes back to page 1", () => {
+    h.total = { atRisk: 45 };
+    renderReports();
+    tab(/at risk/i);
+    expect(pager()).toHaveTextContent("Page 1 of 3");
+    nextPage();
+    expect(pageOf(h.calls.atRisk.at(-1))).toBe(2);
+    expect(currentSearch().get("page")).toBe("2");
+    fireEvent.click(within(report("atRisk")).getAllByRole("button", { pressed: false })[0]);
+    expect(pageOf(h.calls.atRisk.at(-1))).toBe(1);
+    nextPage();
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "fix" } });
+    expect(pageOf(h.calls.atRisk.at(-1))).toBe(1);
+  });
+
+  it("integrity: page 2, then a search or another period goes back to page 1", () => {
+    h.total = { integrity: 45 };
+    renderReports();
+    tab(/integrity/i);
+    nextPage();
+    expect(h.calls.integrity.at(-1)).toEqual({ days: 30, page: 2, search: undefined });
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "off" } });
+    expect(h.calls.integrity.at(-1)).toEqual({ days: 30, page: 1, search: "off" });
+    nextPage();
+    fireEvent.click(screen.getByRole("button", { name: /^7/ }));
+    expect(h.calls.integrity.at(-1)).toEqual({ days: 7, page: 1, search: "off" });
+  });
+
+  it("courses: the course table pages; another period goes back to page 1", () => {
+    h.total = { courses: 45 };
+    renderReports();
+    tab(/courses/i);
+    nextPage();
+    expect(h.calls.courses.at(-1)).toEqual({ days: 30, page: 2 });
+    fireEvent.click(screen.getByRole("button", { name: /^7/ }));
+    expect(h.calls.courses.at(-1)).toEqual({ days: 7, page: 1 });
+  });
+
+  it("exams: the results table pages (totals and charts stay whole); another course goes back to page 1", () => {
+    h.total = { exams: 45 };
+    renderReports();
+    tab(/exams/i);
+    nextPage();
+    expect(h.calls.exams.at(-1)).toEqual({ days: 30, course: undefined, assessment: undefined, page: 2 });
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "3" } });
+    expect(h.calls.exams.at(-1)).toEqual({ days: 30, course: 3, assessment: undefined, page: 1 });
+  });
+
+  it("another report tab opens on its first page", () => {
+    h.total = { atRisk: 45, integrity: 45 };
+    renderReports();
+    tab(/at risk/i);
+    nextPage();
+    expect(currentSearch().get("page")).toBe("2");
+    tab(/integrity/i);
+    expect(h.calls.integrity.at(-1)).toEqual({ days: 30, page: 1, search: undefined });
+    expect(currentSearch().get("page")).toBeNull();
   });
 });

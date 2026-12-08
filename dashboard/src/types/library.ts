@@ -35,7 +35,7 @@ export interface LibraryAssessment extends LibraryBase {
 }
 export type LibraryItem = LibraryModule | LibraryLecture | LibraryDocument | LibraryAssessment;
 
-export interface Paginated<T> { count: number; next: string | null; previous: string | null; results: T[] }
+export interface Paginated<T> { count: number; next: string | null; previous: string | null; results: T[]; page?: number; total_pages?: number }
 
 export interface StaffTreeNode {
   placement_id: number;

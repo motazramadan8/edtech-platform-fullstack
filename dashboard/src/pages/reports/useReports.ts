@@ -33,7 +33,10 @@ export function useReportsFilters() {
     { key: "exams", icon: ClipboardCheck, show: exams && canAny("courses.view_assessmentattempt") },
     { key: "integrity", icon: ShieldAlert, show: tracking && canAny("tracking.view_behaviorevent") },
   ] as const).filter((x) => x.show);
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, pickTab] = useState<Tab>("overview");
+  // Each tab's table keeps its page in ?page=: another tab opens on its first page.
+  const [, setPage] = usePage();
+  const setTab = (next: Tab) => { pickTab(next); setPage(1, true); };
   const [days, setDays] = useState(30);
   const [course, setCourse] = useState<number | undefined>(undefined);
   const { data: courses = [] } = useGetCoursesQuery(undefined, { skip: !canAny("courses.view_course") });
@@ -54,12 +57,14 @@ export function useAtRiskReport(course?: number) {
   return { reason, setReason, search, setSearch, page, setPage, data, isLoading, isError, isFetching };
 }
 
-/** Courses: the report and the course whose lecture drop-off is shown (the first one until one is picked). */
-export function useCoursesReport(days: number) {
-  const { data, isLoading, isError } = useGetCoursesReportQuery({ days });
+/** Courses: the report and the course whose lecture drop-off is shown (the first one until one is picked).
+ *  `paged` (v2): the table pages on the server, the page in the URL. */
+export function useCoursesReport(days: number, paged = false) {
+  const [page, setPage] = usePage(days);
+  const { data, isLoading, isError, isFetching } = useGetCoursesReportQuery(paged ? { days, page } : { days });
   const [selected, setSelected] = useState<number | null>(null);
   const current = selected ?? data?.results[0]?.course_id ?? null;
-  return { data, isLoading, isError, current, setSelected };
+  return { data, isLoading, isError, isFetching, current, setSelected, page, setPage };
 }
 
 /** One course's lecture drop-off. */
@@ -77,11 +82,13 @@ export function biggestDrop(rows: Pick<LectureFunnelRow, "position" | "students"
   return drop;
 }
 
-/** Exams: the report, narrowed to one assessment once picked. */
-export function useExamsReport(filters: Filters) {
+/** Exams: the report, narrowed to one assessment once picked. `paged` (v2): the table pages on the server. */
+export function useExamsReport(filters: Filters, paged = false) {
   const [assessment, setAssessment] = useState<number | undefined>(undefined);
-  const { data, isLoading, isError } = useGetExamsReportQuery({ ...filters, assessment });
-  return { assessment, setAssessment, data, isLoading, isError };
+  const [page, setPage] = usePage(`${filters.days}|${filters.course}`);
+  const { data, isLoading, isError, isFetching } = useGetExamsReportQuery(
+    paged ? { ...filters, assessment, page } : { ...filters, assessment });
+  return { assessment, setAssessment, data, isLoading, isError, isFetching, page, setPage };
 }
 
 /** Integrity: the search and the page of students with the most violations. */

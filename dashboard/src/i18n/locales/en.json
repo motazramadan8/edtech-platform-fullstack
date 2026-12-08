@@ -1063,8 +1063,10 @@
     "nextPage": "Next page",
     "of": "of",
     "page": "· Page",
+    "pageOf": "Page {{page}} of {{pages}}",
     "pagination": "Pagination",
     "previousPage": "Previous page",
+    "perPage": "Rows per page",
     "showing": "Showing"
   },
   "permissionMatrix": {

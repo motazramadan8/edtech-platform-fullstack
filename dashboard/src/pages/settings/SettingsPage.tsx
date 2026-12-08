@@ -6,6 +6,7 @@ import {
 import { TopBar } from "@/components/layout/TopBar";
 import { Empty, ErrorBox } from "@/components/lib/ui";
 import { Pager } from "@/components/lib/Pagination";
+import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { type LookupResource } from "@/services/settingsApi";
@@ -153,7 +154,9 @@ export function SettingsPage() {
 function SettingsV1() {
   const { can } = usePermissions();
   const tabs = TABS.filter((tab) => can(permOf(tab, "view")));
-  const [active, setActive] = useState<LookupResource | undefined>(tabs[0]?.key);
+  const [active, pickActive] = useState<LookupResource | undefined>(tabs[0]?.key);
+  const [, setPage] = usePage();   // the page is in ?page=: another table opens on its first page
+  const setActive = (key: LookupResource) => { pickActive(key); setPage(1, true); };
   const tab = tabs.find((x) => x.key === active) ?? tabs[0];
 
   return (

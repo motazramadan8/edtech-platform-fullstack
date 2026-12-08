@@ -3,6 +3,7 @@
  * ExamsTab, IntegrityTab) from the same request, under the same area checks for its links; only the look changes
  * (kit tables, token-coloured charts).
  */
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Alert, Btn, Card, Chip, SearchInput, Table, TablePager, type ChipTone, type Column } from "@/components/kit/ui";
 import { FOCUS } from "@/components/kit/styles";
@@ -184,7 +185,7 @@ export function AtRiskV2({ course }: { course?: number }) {
 
 /* ── Courses ──────────────────────────────────────────────────────────── */
 export function CoursesV2({ days }: { days: number }) {
-  const { data, isLoading, isError, current, setSelected } = useCoursesReport(days);
+  const { data, isLoading, isError, isFetching, current, setSelected, page, setPage } = useCoursesReport(days, true);
   const exams = useFeatureState("exams") !== "off";   // the exam columns only while that module is on
   const tracking = useModuleState("student_tracking") !== "off";   // watch hours only while student_tracking is on
   if (isLoading) return <Loading />;
@@ -236,6 +237,7 @@ export function CoursesV2({ days }: { days: number }) {
       <ChartCardV2 title={t("analytics.courseTable")} hint={t("analytics.courseTableHint", { days })}>
         <Table stickyHeader caption={t("analytics.courseTable")} columns={columns} rows={rows} rowKey={(r) => r.course_id}
           empty={t("analytics.noCourses")} onRowClick={(r) => setSelected(r.course_id)} selectedKey={current} />
+        {data.count !== undefined && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} busy={isFetching} />}
       </ChartCardV2>
 
       {current !== null && <LectureFunnelV2 course={current} days={days} />}
@@ -279,11 +281,14 @@ function LectureFunnelV2({ course, days }: { course: number; days: number }) {
 /* ── Exams ────────────────────────────────────────────────────────────── */
 
 export function ExamsV2({ filters }: { filters: Filters }) {
-  const { assessment, setAssessment, data, isLoading, isError } = useExamsReport(filters);
+  const { assessment, setAssessment: pickAssessment, data, isLoading, isError, isFetching, page, setPage } = useExamsReport(filters, true);
   const { canArea } = usePermissions();
+  // the picked exam's title stays known when the table turns to a page without its row
+  const [pickedTitle, setPickedTitle] = useState("");
+  const setAssessment = (row?: ExamRow) => { pickAssessment(row?.assessment_id); setPickedTitle(row?.title ?? ""); };
   if (isLoading) return <Loading />;
   if (isError || !data) return <LoadError />;
-  const scope = assessment ? data.results.find((r) => r.assessment_id === assessment)?.title : t("analytics.allExams");
+  const scope = assessment ? pickedTitle : t("analytics.allExams");
   const reviewLinks = canArea("examReview");
 
   const columns: Column<ExamRow>[] = [
@@ -291,7 +296,7 @@ export function ExamsV2({ filters }: { filters: Filters }) {
       key: "exam", header: t("analytics.exam"),
       cell: (r) => (
         <span className="flex flex-wrap items-center gap-1.5">
-          <PickButton label={r.title} picked={assessment === r.assessment_id} onPick={() => setAssessment(r.assessment_id)}><bdi>{r.title}</bdi></PickButton>
+          <PickButton label={r.title} picked={assessment === r.assessment_id} onPick={() => setAssessment(r)}><bdi>{r.title}</bdi></PickButton>
           <Chip>{r.type}</Chip>
         </span>
       ),
@@ -320,7 +325,7 @@ export function ExamsV2({ filters }: { filters: Filters }) {
 
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
         <ChartCardV2 title={t("analytics.gradeDistribution")} hint={t("analytics.gradeDistributionHint", { scope, pass: data.pass_mark })}
-          actions={assessment ? <Btn size="sm" onClick={() => setAssessment(undefined)}>{t("analytics.showAll")}</Btn> : undefined}>
+          actions={assessment ? <Btn size="sm" onClick={() => setAssessment()}>{t("analytics.showAll")}</Btn> : undefined}>
           <BarsV2 data={data.distribution} x="range" y="count" label={t("analytics.attemptsLabel")} height={220}
             refLine={{ x: `${data.pass_mark}–${data.pass_mark + 9}`, label: t("analytics.passMark") }} />
         </ChartCardV2>
@@ -334,7 +339,8 @@ export function ExamsV2({ filters }: { filters: Filters }) {
 
       <ChartCardV2 title={t("analytics.examResults")} hint={t("analytics.examResultsHint")}>
         <Table stickyHeader caption={t("analytics.examResults")} columns={columns} rows={data.results} rowKey={(r) => r.assessment_id}
-          empty={t("analytics.noExams")} onRowClick={(r) => setAssessment(r.assessment_id)} selectedKey={assessment ?? null} />
+          empty={t("analytics.noExams")} onRowClick={(r) => setAssessment(r)} selectedKey={assessment ?? null} />
+        {data.count !== undefined && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} busy={isFetching} />}
       </ChartCardV2>
     </div>
   );

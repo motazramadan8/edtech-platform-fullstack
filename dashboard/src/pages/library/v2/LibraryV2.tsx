@@ -16,6 +16,7 @@ import { StaffSurface } from "@/components/StaffSurface";
 import { btnClass } from "@/components/kit/styles";
 import { Alert, Btn, Chip, SearchInput, StaffTopBar, Table, TablePager, Tabs, type Column } from "@/components/kit/ui";
 import { t } from "@/i18n";
+import { pageSizeParam, usePage, usePageSize } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { useListLibraryQuery } from "@/services/libraryApi";
 import type { Kind, LibraryAssessment, LibraryItem, LibraryLecture } from "@/types/library";
@@ -36,9 +37,10 @@ export function LibraryV2() {
   const [kind, setKind] = useState<Kind>(() => (tabs.find((tab) => tab.kind === "lecture") ?? tabs[0])?.kind ?? "lecture");
   const perm = (action: "add" | "change" | "delete") => can(`courses.${action}_${KIND_MODEL[kind]}`);
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize();
+  const [page, setPage] = usePage(`${kind}|${search}|${pageSize}`);
   const [editing, setEditing] = useState<LibraryItem | "new" | null>(null);
-  const { data, isLoading, isError } = useListLibraryQuery({ kind, search, page });
+  const { data, isLoading, isFetching, isError } = useListLibraryQuery({ kind, search, page, page_size: pageSizeParam(pageSize) });
   const { error, onDelete, onDuplicate } = useLibraryActions(kind);
 
   const columns: Column<LibraryItem>[] = [
@@ -118,11 +120,11 @@ export function LibraryV2() {
             {tabs.length > 0 && (
               <Tabs label={t("library.contentLibrary")} value={kind}
                 tabs={tabs.map((tab) => ({ id: tab.kind, label: tab.label() }))}
-                onChange={(k) => { setKind(k); setPage(1); }} />
+                onChange={setKind} />
             )}
             <Link to="/question-bank" className={btnClass("quiet", "sm")}><Library size={14} /> {t("library.questionBank")}</Link>
             <SearchInput label={t("library.search")} className="ms-auto w-full sm:w-72" value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+              onChange={(e) => setSearch(e.target.value)} />
           </div>
 
           <Alert message={error} />
@@ -137,7 +139,8 @@ export function LibraryV2() {
               rowKey={(item) => item.id} empty={t("library.nothingHereYet")} />
           )}
 
-          {data && <TablePager page={page} total={data.count} onChange={setPage} />}
+          {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} busy={isFetching}
+            pageSize={pageSize} onPageSizeChange={setPageSize} />}
         </div>
       </div>
       {editing && <EditDialog kind={kind} item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}

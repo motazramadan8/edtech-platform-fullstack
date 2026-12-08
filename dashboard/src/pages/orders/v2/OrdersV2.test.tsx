@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   me: undefined as unknown,
   summary: undefined as unknown,
   orders: [] as unknown[],
+  total: undefined as number | undefined,
   listCalls: [] as unknown[],
   approve: vi.fn(),
   cancel: vi.fn(),
@@ -25,7 +26,7 @@ vi.mock("@/services/ordersApi", async (orig) => ({
   useGetOrdersSummaryQuery: () => ({ data: h.summary }),
   useGetOrdersQuery: (arg: unknown) => {
     h.listCalls.push(arg);
-    return { data: { count: h.orders.length, next: null, previous: null, page: 1, results: h.orders }, isLoading: false };
+    return { data: { count: h.total ?? h.orders.length, next: null, previous: null, page: (arg as { page: number }).page, results: h.orders }, isLoading: false };
   },
   useApproveOrderMutation: () => [h.approve, { isLoading: false }],
   useCancelOrderMutation: () => [h.cancel, { isLoading: false }],
@@ -35,6 +36,7 @@ vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: stri
 vi.mock("@/components/layout/v2/StaffSideNav", () => ({ StaffSideNav: () => <nav data-testid="staff-side-nav" /> }));
 
 import { OrdersPage } from "../OrdersPage";
+import { currentSearch, LocationProbe, nextPage, pager } from "@/test/pager";
 import { StaffShell } from "@/components/layout/v2/StaffShell";
 import { Z, zIndexOf, type Layer } from "@/lib/layers";
 
@@ -50,16 +52,16 @@ const order = (id: number, extra: Partial<Order> = {}): Order => ({
 const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Sales"], permissions });
 const SUMMARY = { total: 9, by_status: { PENDING: 4, PAID: 3, CANCELLED: 2 }, revenue: 900, proofs_to_review: 2 };
 
-afterEach(() => { cleanup(); h.listCalls = []; h.approve.mockReset(); h.cancel.mockReset(); h.reject.mockReset(); h.confirm.mockReset(); h.confirm.mockImplementation(async () => true); });
+afterEach(() => { cleanup(); h.listCalls = []; h.total = undefined; h.approve.mockReset(); h.cancel.mockReset(); h.reject.mockReset(); h.confirm.mockReset(); h.confirm.mockImplementation(async () => true); });
 
-function renderOrders({ version = "v2", permissions = ["payments.view_order", "payments.change_order"], orders = [order(1), order(2, { status: "PAID", status_display: "Paid", proof_status: "ACCEPTED" })], summary = SUMMARY }:
-  { version?: UiVersion; permissions?: string[]; orders?: Order[]; summary?: unknown } = {}) {
+function renderOrders({ version = "v2", permissions = ["payments.view_order", "payments.change_order"], orders = [order(1), order(2, { status: "PAID", status_display: "Paid", proof_status: "ACCEPTED" })], summary = SUMMARY, url = "/" }:
+  { version?: UiVersion; permissions?: string[]; orders?: Order[]; summary?: unknown; url?: string } = {}) {
   h.me = me(permissions);
   h.orders = orders;
   h.summary = summary;
   return render(
     <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
-      <MemoryRouter><OrdersPage /></MemoryRouter>
+      <MemoryRouter initialEntries={[url]}><OrdersPage /><LocationProbe /></MemoryRouter>
     </StaffUiContext.Provider>,
   );
 }
@@ -271,5 +273,32 @@ describe("orders v2 in the v2 shell: the proof viewer over the page header and t
     expect(layerOf(backdrop)).toBe("modal");
     expect(zIndexOf("modal")).toBeGreaterThan(zIndexOf("header"));
     expect(zIndexOf("modal")).toBeGreaterThan(zIndexOf("tableHead"));
+  });
+});
+
+describe("orders v2: server pagination (demo feedback G)", () => {
+  it("the pager asks for page 2 (kept in the URL); another filter tab goes back to page 1", () => {
+    h.total = 45;
+    renderOrders();
+    expect(pager()).toHaveTextContent("Page 1 of 3");
+    nextPage();
+    expect(h.listCalls.at(-1)).toEqual({ status: "PENDING", proof: "SUBMITTED", page: 2 });
+    expect(currentSearch().get("page")).toBe("2");
+    fireEvent.click(screen.getByRole("tab", { name: /^All/ }));
+    expect(h.listCalls.at(-1)).toEqual({ status: undefined, page: 1 });
+    expect(currentSearch().get("page")).toBeNull();
+  });
+
+  it("a reload on ?page=2 stays on page 2 while the review-queue default settles", () => {
+    h.total = 45;
+    const view = renderOrders({ summary: null, url: "/?page=2" });
+    expect(h.listCalls.at(-1)).toEqual({ status: undefined, page: 2 });
+    h.summary = SUMMARY;
+    view.rerender(
+      <StaffUiContext.Provider value={{ version: "v2", theme: "light", toggleTheme: () => {} }}>
+        <MemoryRouter initialEntries={["/?page=2"]}><OrdersPage /><LocationProbe /></MemoryRouter>
+      </StaffUiContext.Provider>,
+    );
+    expect(h.listCalls.at(-1)).toEqual({ status: "PENDING", proof: "SUBMITTED", page: 2 });
   });
 });

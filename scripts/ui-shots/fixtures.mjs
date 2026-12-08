@@ -448,11 +448,22 @@ const fixtureStudents = [
   fixtureStudent(5, 'approved', { full_name: 'Fixture Student 5 with a much longer name than the others' }), fixtureStudent(6, 'suspended'),
   fixtureStudent(7, 'approved'), fixtureStudent(8, 'pending'),
 ]
-// the list answers the status filter it is asked for, like the server
+/**
+ * One page of a staff table that holds `total` rows on the server (demo feedback G): the page asked for, the made-up
+ * rows as its rows, and a count past one page so the screenshots show the pager ("page 1 of 3").
+ */
+const serverPage = (results, url, total = results.length) => {
+  const count = Math.max(total, results.length)
+  const page = Number(url?.searchParams.get('page')) || 1
+  return { count, next: count > page * 20 ? `?page=${page + 1}` : null, previous: page > 1 ? `?page=${page - 1}` : null,
+    page, total_pages: Math.max(1, Math.ceil(count / 20)), results }
+}
+
+// the list answers the status filter it is asked for, like the server; unfiltered it is three pages long
 const staffStudentsList = (_m, url) => {
   const status = url.searchParams.get('status')
   const results = fixtureStudents.filter((s) => !status || s.status === status)
-  return { count: results.length, next: null, previous: null, page: 1, results }
+  return serverPage(results, url, status ? results.length : 47)
 }
 const staffPendingTracks = { count: 2, next: null, previous: null, page: 1, results: [
   { track: 'IG', id: 31, name: 'Fixture IG Applicant', phone: '01000000031', created_at: ago(600) },
@@ -827,13 +838,13 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/reports\/exams\/$/, reportExams],
   ['GET', /^\/api\/dashboard\/reports\/integrity\/$/, reportIntegrity],
   ['GET', /^\/api\/dashboard\/orders\/summary\/$/, ordersSummary],
-  ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => ordersPage(url.searchParams.get('proof') === 'SUBMITTED' ? ordersQueue
-    : ordersAll.filter((o) => !url.searchParams.get('status') || o.status === url.searchParams.get('status')))],
-  ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/$/, (m) => {
-    const results = libraryLists[m[1]]
-    return { count: results.length, next: null, previous: null, results }
-  }],
-  ['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage(bankQuestions)],
+  // the review queue and the unfiltered list are longer than a page on the server: the screens show the pager
+  ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => (url.searchParams.get('proof') === 'SUBMITTED' ? serverPage(ordersQueue, url, 46)
+    : url.searchParams.get('status') ? ordersPage(ordersAll.filter((o) => o.status === url.searchParams.get('status')))
+      : serverPage(ordersAll, url, 63))],
+  ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/$/, (m, url) =>
+    serverPage(libraryLists[m[1]], url, m[1] === 'lectures' ? 58 : 0)],
+  ['GET', /^\/api\/dashboard\/library\/questions\/$/, (_m, url) => serverPage(bankQuestions, url, 52)],
   ['GET', /^\/api\/dashboard\/library\/topics\/$/, bankTopics],
   ['GET', /^\/api\/dashboard\/library\/assessments\/9\/$/, libraryAssessment],
   ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage(reviewStudents), page: 1 }],

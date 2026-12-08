@@ -94,6 +94,9 @@ export interface ExamsReport {
   pass_mark: number;
   totals: { attempts: number; students: number; avg_grade: number | null; pending: number };
   results: ExamRow[];
+  /** with `?page=` only: the table is that page of `count` rows (totals and charts still cover every row) */
+  count?: number;
+  page?: number;
   distribution: { range: string; from: number; count: number }[];
   hardest_questions: { question_id: number; text: string; type: string; topic: string | null; answered: number; correct_pct: number; score_pct: number }[];
 }
@@ -127,7 +130,8 @@ export const analyticsApi = baseApi
         query: (params) => ({ url: "dashboard/reports/at-risk/", params }),
         providesTags: ["Analytics"],
       }),
-      getCoursesReport: build.query<{ days: number; results: CourseRow[] }, Window>({
+      /** `page` (v2): the table pages on the server; without it every row, as the current page reads it. */
+      getCoursesReport: build.query<{ days: number; results: CourseRow[]; count?: number; page?: number }, Window & { page?: number }>({
         query: (params) => ({ url: "dashboard/reports/courses/", params }),
         providesTags: ["Analytics"],
       }),
@@ -135,7 +139,7 @@ export const analyticsApi = baseApi
         query: ({ course, days }) => ({ url: `dashboard/reports/courses/${course}/lectures/`, params: { days } }),
         providesTags: ["Analytics"],
       }),
-      getExamsReport: build.query<ExamsReport, Window & { assessment?: number }>({
+      getExamsReport: build.query<ExamsReport, Window & { assessment?: number; page?: number }>({
         query: (params) => ({ url: "dashboard/reports/exams/", params }),
         providesTags: ["Analytics"],
       }),
