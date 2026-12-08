@@ -227,6 +227,38 @@ describe("staff home header search: keyboard", () => {
     expect(box()).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("a real mouse sequence (mousedown, the box's blur, then click) still opens the row's path", () => {
+    h.answers.fix = ALL;
+    renderHome();
+    type("fix");
+    const row = within(popup()).getAllByRole("option")[2];
+    const down = fireEvent.mouseDown(row);
+    expect(down).toBe(false); // default prevented: the box keeps focus
+    fireEvent.mouseDown(popup()); // a mousedown on the popup itself (padding, header, scrollbar) keeps it open too
+    expect(popup()).toBeVisible();
+    fireEvent.click(row);
+    expect(screen.getByTestId("where")).toHaveTextContent("/courses/5");
+  });
+
+  it("a row whose path is not an in-app path is never shown", () => {
+    h.answers.fix = { ...ALL, courses: { count: 2, items: [
+      { ...ALL.courses!.items[0], id: 91, path: "//evil.example/x" },
+      { ...ALL.courses!.items[0], id: 92, path: "https://evil.example/x" },
+    ] } };
+    renderHome();
+    type("fix");
+    expect(within(popup()).queryAllByRole("option").map((o) => o.getAttribute("href"))).not.toContain("//evil.example/x");
+    expect(popup().querySelectorAll('[data-search-item="courses"]')).toHaveLength(0);
+  });
+
+  it("unmounting during the pause sends nothing", () => {
+    const { unmount } = renderHome();
+    fireEvent.change(box(), { target: { value: "fixture" } });
+    unmount();
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(sentTerms()).not.toContain("fixture");
+  });
+
   it("a click on a row opens its path", () => {
     h.answers.fix = ALL;
     renderHome();

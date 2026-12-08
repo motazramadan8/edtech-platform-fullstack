@@ -63,7 +63,8 @@ const PAIRS = ui === 'v1' ? ['template'] : ['template', 'stress']
 const MODES = ui === 'v1' && app === 'dashboard' ? ['light'] : ['light', 'dark']
 const LANGS = ['ar', 'en']
 // --widths 390,1440 overrides the app's default widths (a staff screen's phone layout, for example)
-const WIDTHS = args.widths ? String(args.widths).split(',').map(Number) : app === 'student' ? [390, 1440] : [1024, 1440]
+const asked = args.widths ? String(args.widths).split(',').map(Number).filter((w) => Number.isInteger(w) && w > 0) : []
+const WIDTHS = asked.length ? asked : app === 'student' ? [390, 1440] : [1024, 1440]
 
 mkdirSync(out, { recursive: true })
 

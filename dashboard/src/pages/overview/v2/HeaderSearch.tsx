@@ -48,6 +48,11 @@ function secondLine(section: SectionKey, item: AnyItem): string | null {
   return null;
 }
 
+/** Only an in-app path ("/…", never "//host…") is ever linked to (review of #132: the server builds them, keep it so). */
+function isInternalPath(path: unknown): path is string {
+  return typeof path === "string" && path.startsWith("/") && !path.startsWith("//");
+}
+
 export function HeaderSearch() {
   const navigate = useNavigate();
   const base = useId();
@@ -69,8 +74,9 @@ export function HeaderSearch() {
   const data: DashboardSearchResult | undefined = ready && term === typed ? currentData : undefined;
 
   const sections = data ? SECTIONS.filter((s) => data[s.key]) : [];
+  const rowsOf = (key: SectionKey) => (data![key]!.items as AnyItem[]).filter((item) => isInternalPath(item.path));
   const options: Option[] = sections.flatMap((s) =>
-    (data![s.key]!.items as AnyItem[]).map((item) => ({ section: s.key, item, id: `${base}-${s.key}-${item.id}` })));
+    rowsOf(s.key).map((item) => ({ section: s.key, item, id: `${base}-${s.key}-${item.id}` })));
   const active = nav.term === term && nav.index < options.length ? nav.index : -1;
   const activeId = active >= 0 ? options[active].id : undefined;
 
@@ -137,6 +143,9 @@ export function HeaderSearch() {
         aria-label={t("staffSearch.label")}
         aria-busy={loading || undefined}
         hidden={!expanded}
+        // keep focus in the box: a mousedown on a row, a header or the scrollbar must not blur and close the popup
+        // before the click lands (review of #132; Safari does not focus links on mousedown)
+        onMouseDown={(e) => e.preventDefault()}
         data-search-popup
         className={cn(
           "absolute inset-x-0 top-full z-30 mt-2 max-h-[min(70vh,32rem)] overflow-y-auto rounded-2xl border border-ui-line",
@@ -161,7 +170,7 @@ export function HeaderSearch() {
                 <span className="flex items-center gap-1.5"><s.icon size={13} aria-hidden="true" /> {s.label()}</span>
                 <span data-search-count className="font-normal tabular-nums">{t("staffSearch.results", { count: section.count })}</span>
               </div>
-              {(section.items as AnyItem[]).map((item) => {
+              {rowsOf(s.key).map((item) => {
                 const index = options.findIndex((x) => x.section === s.key && x.item === item);
                 const o = options[index];
                 const isActive = index === active;
