@@ -365,6 +365,34 @@ describe('course (/courses/:courseId)', () => {
     expect(addToCart).not.toHaveBeenCalled()
   })
 
+  // a unit's subtitle counts its sub-units with the module page's words (module.subUnits, PR 148), Arabic plurals
+  // included; it said "N lessons" (course.lessons) before
+  it.each([
+    ['ar', 1, 'وحدة فرعية واحدة'], ['ar', 2, 'وحدتان فرعيتان'], ['ar', 3, '3 وحدات فرعية'],
+    ['ar', 11, '11 وحدة فرعية'], ['ar', 100, '100 وحدة فرعية'], ['en', 1, '1 sub-unit'], ['en', 2, '2 sub-units'],
+  ] as const)('v2 unit row (%s): %i sub-units read "%s"', async (lang, n, text) => {
+    const bare = { lecture_count: 0, assessment_count: 0 }
+    state.modules = [mod(51, 'Unit one', { ...bare, children: Array.from({ length: n }, (_, i) => mod(600 + i, `Part ${i}`, bare)) })]
+    await i18n.changeLanguage(lang)
+    try {
+      at()
+      const row = screen.getByRole('link', { name: /Unit one/ })
+      expect(within(row).getByText(text)).toBeInTheDocument()
+      expect(within(row).queryByText(i18n.t('course.lessons', { count: n }))).toBeNull()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+
+  it('v2 unit row: videos, exercises and sub-units together, in that order', () => {
+    state.modules = [mod(51, 'Unit one', { lecture_count: 2, assessment_count: 1, children: [mod(511, 'Part', { lecture_count: 1, assessment_count: 0 })] })]
+    at()
+    const row = screen.getByRole('link', { name: /Unit one/ })
+    expect(within(row).getByText(
+      [i18n.t('course.videos', { count: 3 }), i18n.t('course.exercises', { count: 1 }), '1 sub-unit'].join(' · '),
+    )).toBeInTheDocument()
+  })
+
   it('ui_v2 off renders the current course page', () => {
     const { container } = at('v1')
     expect(container.querySelector('[data-screen]')).toBeNull()

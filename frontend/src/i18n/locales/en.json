@@ -336,6 +336,7 @@
     "notFound": "Unit not found",
     "unavailable": "Unavailable",
     "view": "View",
+    "subUnits_zero": "No sub-units",
     "subUnits_one": "1 sub-unit",
     "subUnits_two": "{{count}} sub-units",
     "subUnits_few": "{{count}} sub-units",
