@@ -128,4 +128,21 @@ describe('mark lesson done (§24)', () => {
     expect(tree()?.completed_lecture_ids).toEqual([3])
     unsubscribe()
   })
+
+  it('a refused undo (409: watching completed it meanwhile) reloads the lecture and the tree: no stale undo', async () => {
+    const { unsubscribe } = await setup(progress({ completed: true, completed_at: '2026-12-08T08:00:00Z', completed_by: 'student', can_unmark: true }))
+    const lectureGets = () => calls.filter((c) => c.method === 'GET' && c.url === '/api/courses/1/lectures/7/').length
+    const treeGets = () => calls.filter((c) => c.method === 'GET' && c.url === '/api/courses/1/tree/').length
+    const [lecturesBefore, treesBefore] = [lectureGets(), treeGets()]
+    // the server now has a watch completion, which cannot be undone
+    LECTURE.progress = progress({ completed: true, completed_at: '2026-12-08T08:00:00Z', completed_by: 'watch', can_unmark: false })
+    answer = { status: 409, body: { detail: 'completed by watching' } }
+    const undo = () => document.querySelector('[data-mark-done-button="undo"]')
+    expect(undo()).not.toBeNull()
+    await act(async () => { fireEvent.click(undo()!) })
+    await waitFor(() => expect(lectureGets()).toBe(lecturesBefore + 1))
+    await waitFor(() => expect(treeGets()).toBe(treesBefore + 1))
+    await waitFor(() => expect(undo()).toBeNull())   // completed by watching: no undo any more
+    unsubscribe()
+  })
 })

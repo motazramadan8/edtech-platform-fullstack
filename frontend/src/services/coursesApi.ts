@@ -60,7 +60,13 @@ export const coursesApi = baseApi.injectEndpoints({
       }),
       async onQueryStarted({ courseId, lectureId }, { dispatch, queryFulfilled }) {
         const { data } = await queryFulfilled.catch(() => ({ data: null }));
-        if (!data) return;
+        if (!data) {
+          // refused or failed (e.g. 409: watching completed the lesson meanwhile, so it can no longer be undone):
+          // reload the lecture and the course tree so the card shows the server's state, not the stale one
+          dispatch(coursesApi.endpoints.getLecture.initiate({ courseId, lectureId }, { forceRefetch: true, subscribe: false }));
+          dispatch(coursesApi.endpoints.getCourseTree.initiate(courseId, { forceRefetch: true, subscribe: false }));
+          return;
+        }
         dispatch(coursesApi.util.updateQueryData("getLecture", { courseId, lectureId }, (draft) => {
           draft.progress = data;
         }));
