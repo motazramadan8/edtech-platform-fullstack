@@ -48,7 +48,7 @@ function StatusChip({ order }: { order: Order }) {
 }
 
 export function OrdersV2() {
-  const { summary, filter, setFilter, page, setPage, data, isLoading, countOf } = useOrdersList();
+  const { summary, filter, setFilter, page, setPage, pageSize, setPageSize, data, isLoading, isFetching, countOf } = useOrdersList();
   const canDecide = usePermissions().can("payments.change_order");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const rows = data?.results ?? [];
@@ -120,7 +120,8 @@ export function OrdersV2() {
                 <Table stickyHeader caption={t("ordersV2.table")} columns={columns} rows={rows} rowKey={(o) => o.id}
                   empty={t("orders.noOrdersInThisView")} onRowClick={(o) => setSelectedId(o.id)} selectedKey={selected?.id ?? null} />
               )}
-              {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} />}
+              {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} busy={isFetching}
+                pageSize={pageSize} onPageSizeChange={setPageSize} />}
             </div>
 
             {selected ? (

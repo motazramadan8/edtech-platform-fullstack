@@ -53,7 +53,7 @@ export interface ItemUsage {
 }
 export interface ItemUsages { id: number; kind: Kind; title: string; is_active: boolean; count: number; results: ItemUsage[] }
 
-export interface Paginated<T> { count: number; next: string | null; previous: string | null; results: T[] }
+export interface Paginated<T> { count: number; next: string | null; previous: string | null; results: T[]; page?: number; total_pages?: number }
 
 export interface StaffTreeNode {
   placement_id: number;

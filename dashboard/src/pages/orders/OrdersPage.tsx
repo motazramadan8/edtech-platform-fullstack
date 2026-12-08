@@ -149,7 +149,7 @@ export function OrdersPage() {
 }
 
 function OrdersV1() {
-  const { summary, filter, setFilter, page, setPage, data, isLoading, countOf } = useOrdersList();
+  const { summary, filter, setFilter, page, setPage, pageSize, data, isLoading, countOf } = useOrdersList();
 
   const shown = data?.results ?? [];
   const pendingCount = summary?.by_status.PENDING ?? 0;
@@ -206,7 +206,7 @@ function OrdersV1() {
             {shown.map((order) => <OrderRow key={order.id} order={order} />)}
             {data && (
               <div className="ce-card" style={{ overflow: "hidden" }}>
-                <Pager page={data.page ?? page} total={data.count} onChange={setPage} label={t("orders.orders")} />
+                <Pager page={data.page ?? page} total={data.count} onChange={setPage} pageSize={pageSize} label={t("orders.orders")} />
               </div>
             )}
           </>

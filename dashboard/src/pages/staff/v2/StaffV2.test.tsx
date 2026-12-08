@@ -7,6 +7,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { currentSearch, LocationProbe, nextPage, pageOf, pager } from "@/test/pager";
 import { ConfirmContext } from "@/lib/confirm";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 import type { CatalogApp, Role, StaffMe, StaffMember } from "@/services/staffApi";
@@ -32,6 +33,8 @@ const h = vi.hoisted(() => {
     me: undefined as unknown,
     rows: [] as unknown[],
     roles: [] as unknown[],
+    total: undefined as number | undefined,
+    rolesTotal: undefined as number | undefined,
     staffArgs: [] as unknown[][],
     rolesPageArgs: [] as unknown[][],
     m: {} as Record<string, ReturnType<typeof vi.fn>>,
@@ -46,12 +49,12 @@ vi.mock("@/services/staffApi", async (orig) => {
     useStaffMeQuery: () => ({ data: h.me, isLoading: false }),
     useListStaffQuery: (...args: unknown[]) => {
       h.staffArgs.push(args);
-      return { data: { count: h.rows.length, page: 1, superusers: 1, results: h.rows }, isLoading: false };
+      return { data: { count: h.total ?? h.rows.length, page: (args[0] as { page: number }).page, superusers: 1, results: h.rows }, isLoading: false };
     },
     useListRolesQuery: () => ({ data: h.roles, isLoading: false }),
     useListRolesPageQuery: (...args: unknown[]) => {
       h.rolesPageArgs.push(args);
-      return { data: { count: h.roles.length, page: 1, results: h.roles }, isLoading: false };
+      return { data: { count: h.rolesTotal ?? h.roles.length, page: (args[0] as { page: number }).page, results: h.roles }, isLoading: false };
     },
     usePermissionCatalogQuery: () => ({ data: CATALOG, isLoading: false }),
   };
@@ -76,7 +79,7 @@ beforeEach(() => {
   h.staffArgs = [];
   h.rolesPageArgs = [];
 });
-afterEach(() => { cleanup(); h.me = undefined; vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); h.me = undefined; h.total = undefined; h.rolesTotal = undefined; vi.restoreAllMocks(); });
 
 function open(version: UiVersion, me: StaffMe, confirm = true) {
   h.me = me;
@@ -85,7 +88,7 @@ function open(version: UiVersion, me: StaffMe, confirm = true) {
     <Provider store={store}>
       <ConfirmContext.Provider value={() => Promise.resolve(confirm)}>
         <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
-          <MemoryRouter><StaffPage /></MemoryRouter>
+          <MemoryRouter><StaffPage /><LocationProbe /></MemoryRouter>
         </StaffUiContext.Provider>
       </ConfirmContext.Provider>
     </Provider>,
@@ -325,5 +328,29 @@ describe("staff v2 only", () => {
     open("v2", OWNER);
     fireEvent.click(screen.getByRole("tab", { name: /Roles & permissions/ }));
     expect(screen.getByText("1 permissions · 1 user")).toBeInTheDocument();
+  });
+});
+
+describe("staff v2: server pagination (demo feedback G)", () => {
+  it("staff users: the pager asks for page 2 (kept in the URL); a search goes back to page 1", () => {
+    h.total = 45;
+    open("v2", OWNER);
+    expect(pager()).toHaveTextContent("Page 1 of 3");
+    nextPage();
+    expect(pageOf(h.staffArgs.at(-1))).toBe(2);
+    expect(currentSearch().get("page")).toBe("2");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "0100" } });
+    expect(pageOf(h.staffArgs.at(-1))).toBe(1);
+    expect(currentSearch().get("page")).toBeNull();
+  });
+
+  it("roles: their own page in the URL (?roles_page=), apart from the staff list's", () => {
+    h.rolesTotal = 45;
+    open("v2", OWNER);
+    fireEvent.click(screen.getByRole("tab", { name: /Roles & permissions/ }));
+    nextPage();
+    expect(pageOf(h.rolesPageArgs.at(-1))).toBe(2);
+    expect(currentSearch().get("roles_page")).toBe("2");
+    expect(currentSearch().get("page")).toBeNull();
   });
 });

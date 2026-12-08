@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useGetOrdersQuery, useGetOrdersSummaryQuery } from "@/services/ordersApi";
 import type { OrderStatus } from "@/types";
-import { usePage } from "@/lib/pagination";
+import { pageSizeParam, usePage, usePageSize } from "@/lib/pagination";
 import { t } from "@/i18n";
 
 export type Filter = OrderStatus | "ALL" | "PROOF";
@@ -26,15 +26,19 @@ export function useOrdersList() {
   // Open on the review queue when proofs are waiting (the most common job on this page).
   const [picked, setFilter] = useState<Filter | null>(null);
   const filter: Filter = picked ?? ((summary?.proofs_to_review ?? 0) > 0 ? "PROOF" : "ALL");
-  const [page, setPage] = usePage(filter);
+  // Reset on the user's pick only: the review-queue default settling once the summary loads must not throw a
+  // reloaded ?page= away.
+  const [pageSize, setPageSize] = usePageSize();
+  const [page, setPage] = usePage(`${picked ?? ""}|${pageSize}`);
   // A counted tab sends its queue (backend payments/queries.py), so the list is the very set its count counts.
-  const { data, isLoading } = useGetOrdersQuery(filter === "PROOF" ? { queue: "to_review", page }
-    : filter === "PENDING" ? { queue: "awaiting_activation", page }
-    : { status: filter === "ALL" ? undefined : filter, page });
+  const page_size = pageSizeParam(pageSize);
+  const { data, isLoading, isFetching } = useGetOrdersQuery(filter === "PROOF" ? { queue: "to_review", page, page_size }
+    : filter === "PENDING" ? { queue: "awaiting_activation", page, page_size }
+    : { status: filter === "ALL" ? undefined : filter, page, page_size });
 
   // PROOF = proofs to review (what staff must act on, the nav badge); PENDING = awaiting activation (every unpaid order)
   const countOf = (f: Filter) => (f === "ALL" ? (summary?.total ?? 0)
     : f === "PROOF" ? (summary?.proofs_to_review ?? 0) : (summary?.by_status[f] ?? 0));
 
-  return { summary, filter, setFilter, page, setPage, data, isLoading, countOf };
+  return { summary, filter, setFilter, page, setPage, pageSize, setPageSize, data, isLoading, isFetching, countOf };
 }

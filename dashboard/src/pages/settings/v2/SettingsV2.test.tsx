@@ -11,6 +11,7 @@ import { ConfirmContext } from "@/lib/confirm";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 import type { SettingItem } from "@/services/settingsApi";
 import { SettingsPage } from "../SettingsPage";
+import { currentSearch, LocationProbe, nextPage, pageOf, pager } from "@/test/pager";
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -23,6 +24,7 @@ const h = vi.hoisted(() => {
   return {
     me: undefined as unknown,
     rows: [] as unknown[],
+    total: undefined as number | undefined,
     pageArgs: [] as unknown[][],
     confirms: [] as { title: string }[],
     m: {} as Record<string, ReturnType<typeof vi.fn>>,
@@ -36,7 +38,7 @@ vi.mock("@/services/settingsApi", async (orig) => {
     ...stubbed,
     useGetLookupPageQuery: (...args: unknown[]) => {
       h.pageArgs.push(args);
-      return { data: { count: h.rows.length, page: 1, results: h.rows }, isLoading: false, isFetching: false };
+      return { data: { count: h.total ?? h.rows.length, page: (args[0] as { page: number }).page, results: h.rows }, isLoading: false, isFetching: false };
     },
   };
 });
@@ -52,7 +54,7 @@ beforeEach(() => {
   h.pageArgs = [];
   h.confirms = [];
 });
-afterEach(() => { cleanup(); h.me = undefined; });
+afterEach(() => { cleanup(); h.me = undefined; h.total = undefined; });
 
 function open(version: UiVersion, me: StaffMe, confirm = true) {
   h.me = me;
@@ -62,7 +64,7 @@ function open(version: UiVersion, me: StaffMe, confirm = true) {
     <Provider store={store}>
       <ConfirmContext.Provider value={ask as never}>
         <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
-          <MemoryRouter><SettingsPage /></MemoryRouter>
+          <MemoryRouter><SettingsPage /><LocationProbe /></MemoryRouter>
         </StaffUiContext.Provider>
       </ConfirmContext.Provider>
     </Provider>,
@@ -153,5 +155,24 @@ describe.each(["v1", "v2"] as const)("settings lookups (%s)", (version) => {
     fireEvent.click(within(row("Fixture AR 1")).getByRole("button", { name: "Delete" }));
     await new Promise((r) => setTimeout(r, 20));
     expect(calls("useDeleteLookupMutation")).toEqual([]);
+  });
+});
+
+describe("settings v2: server pagination (demo feedback G)", () => {
+  it("page 2 in the URL; a search goes back to page 1; another table opens on its first page", () => {
+    h.total = 45;
+    open("v2", OWNER);
+    expect(pager()).toHaveTextContent("Page 1 of 3");
+    nextPage();
+    expect(pageOf(h.pageArgs.at(-1))).toBe(2);
+    expect(currentSearch().get("question-topics_page")).toBe("2");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "fix" } });
+    expect(pageOf(h.pageArgs.at(-1))).toBe(1);
+    nextPage();
+    h.pageArgs = [];
+    openTab("Nationalities");
+    // the new table's requests: page 1 only, never the other table's page 2
+    expect(h.pageArgs.map((a) => a[0])).toEqual(h.pageArgs.map(() => expect.objectContaining({ resource: "nationalities", page: 1 })));
+    expect(h.pageArgs.length).toBeGreaterThan(0);
   });
 });

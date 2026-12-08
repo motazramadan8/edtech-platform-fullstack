@@ -13,7 +13,7 @@
  * graded / all (server-side, the list is paginated; "graded" is the server's status=GRADED), starting on needs
  * grading when anything waits, else all; the score reads "x of y · n questions not graded yet", provisional until done.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, Check, Clock, User, X } from "lucide-react";
 import { t } from "@/i18n";
@@ -64,7 +64,8 @@ function AttemptList({ userId, studentName, selected, onSelect, onLoaded }: {
   const probe = useGetStudentAttemptsQuery({ user: userId, page: 1, status: FILTER_STATUS.pending });
   const pendingCount = probe.data?.count;
   const filter: AttemptFilter | null = chosen ?? (pendingCount === undefined ? null : pendingCount > 0 ? "pending" : "all");
-  const [page, setPage] = usePage(filter ?? "");
+  // keyed on the teacher's own pick: resolving the default filter on load must not drop a linked ?page=
+  const [page, setPage] = usePage(chosen ?? "");
   const { data, isLoading } = useGetStudentAttemptsQuery(
     { user: userId, page, status: filter ? FILTER_STATUS[filter] : undefined }, { skip: filter === null });
   useEffect(() => { if (data && filter) onLoaded(data.results); }, [data, filter, onLoaded]);
@@ -305,14 +306,18 @@ export function StudentExamReviewV2() {
   const [params, setParams] = useSearchParams();
   const selected = params.get("attempt") ? Number(params.get("attempt")) : null;
   const { canArea } = usePermissions();
-  const select = (id: number) => setParams({ attempt: String(id) }, { replace: true });
+  const select = useCallback((id: number) => setParams((prev) => {   // keep ?page= of the attempts list
+    const next = new URLSearchParams(prev);
+    next.set("attempt", String(id));
+    return next;
+  }, { replace: true }), [setParams]);
 
   // Default selection: the first attempt still waiting for a grade, else the most recent one.
   const onLoaded = useMemo(() => (rows: AttemptSummary[]) => {
     if (selected || !rows.length) return;
     const first = rows.find((r) => r.review_status === "PENDING") ?? rows[0];
-    setParams({ attempt: String(first.id) }, { replace: true });
-  }, [selected, setParams]);
+    select(first.id);
+  }, [selected, select]);
 
   const { data: attempt, isFetching, isError, error } = useGetAttemptQuery(selected!, { skip: !selected });
 

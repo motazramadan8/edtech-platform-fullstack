@@ -234,7 +234,7 @@ export function useResetPassword({ member, onDone }: { member: StaffMember; onDo
 /* ═══ Roles ═══════════════════════════════════════════════════════════════ */
 export function useRolesList() {
   const { data: me } = useStaffMeQuery();
-  const [page, setPage] = usePage();
+  const [page, setPage] = usePage(null, "roles_page");
   const { data: rolesPage, isLoading } = useListRolesPageQuery({ page });
   const roles = rolesPage?.results ?? [];
   const { data: catalog = [] } = usePermissionCatalogQuery();
