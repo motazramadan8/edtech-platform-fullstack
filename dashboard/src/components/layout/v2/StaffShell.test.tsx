@@ -71,13 +71,13 @@ describe("the shell follows staff_ui_v2", () => {
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
-  it("v2: the redesigned side nav and the page; the page area is outside the redesign tokens", () => {
+  it("v2: the redesigned side nav and the page, in one redesign scope (StaffSurfaces.test.tsx)", () => {
     const { container } = shell("v2");
     const nav = screen.getByTestId("staff-side-nav");
     expect(container.querySelector(".nav-item")).toBeNull();
     expect(nav.closest(".staff-v2")).toHaveAttribute("data-staff-theme", "light");
     const main = screen.getByText("page body").closest("main") as HTMLElement;
-    expect(main.closest(".staff-v2")).toBeNull();
+    expect(main.closest(".staff-v2")).toBe(nav.closest(".staff-v2"));
   });
 
   it("dark is the staff member's choice", () => {
@@ -220,5 +220,34 @@ describe("the nav's own controls", () => {
     expect(toggleTheme).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(h.endSession).toHaveBeenCalledWith("r");
+  });
+});
+
+describe("the lecture studio is full screen in the redesign (design fix plan PR 15)", () => {
+  function at(version: UiVersion, path: string) {
+    return render(
+      <Provider store={store()}>
+        <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
+          <MemoryRouter initialEntries={[path]}>
+            <Routes><Route element={<AppLayout />}>
+              <Route path="studio/lectures/:lectureId" element={<p>studio body</p>} />
+              <Route path="library" element={<p>library body</p>} />
+            </Route></Routes>
+          </MemoryRouter>
+        </StaffUiContext.Provider>
+      </Provider>,
+    );
+  }
+  it("v2: no side nav on the studio; other pages keep it", () => {
+    at("v2", "/studio/lectures/4?course=3");
+    expect(screen.getByText("studio body")).toBeInTheDocument();
+    expect(screen.queryByTestId("staff-side-nav")).toBeNull();
+    cleanup();
+    at("v2", "/library");
+    expect(screen.getByTestId("staff-side-nav")).toBeInTheDocument();
+  });
+  it("v1: the current Sidebar stays on the studio, as today", () => {
+    const { container } = at("v1", "/studio/lectures/4");
+    expect(container.querySelector(".nav-item")).not.toBeNull();
   });
 });

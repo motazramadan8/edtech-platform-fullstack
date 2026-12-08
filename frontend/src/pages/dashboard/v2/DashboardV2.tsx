@@ -1,27 +1,29 @@
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { BookOpen, CheckCircle2, ClipboardCheck, Play, PlayCircle, Zap } from 'lucide-react'
+import { BookOpen, ChevronLeft, ClipboardCheck, Clock, FileCheck2, Play, PlayCircle, TrendingUp } from 'lucide-react'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { Card, Chip, EmptyState, ProgressBar, Skeleton, StatTile, buttonClass } from '@/components/kit'
 import { uiLocale } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useGetCoursesQuery } from '@/services/coursesApi'
-import { useGetMyOverviewQuery } from '@/services/resultsApi'
+import { useGetMyOverviewQuery, type HomeTodo, type StudentHomeOverview } from '@/services/resultsApi'
 import type { FamilyAttempt, ParentCourseProgress } from '@/types/api'
 import { CourseCardV2, CourseGrid } from './CourseCardV2'
+import { marks, studyTime } from './homeFormat'
 import { gradeKitTone } from './grade'
 import { ReviewChip } from './shared'
 
 /**
  * Student home of the redesign (ui_v2, docs/design/redesign.md §3.1, mockup "Main"). The same two calls as the
- * current home (Dashboard.tsx): /api/courses/ and /api/students/me/overview/. Mockup parts that need data the
- * API does not return yet stay out (§5): weekly goal (D2), "required from you" and a lecture-level continue
- * (D3), average grade (D3), study time (needs the tracking module). Search lives in the top bar (ShellV2).
+ * current home (Dashboard.tsx): /api/courses/ and /api/students/me/overview/. The overview's home fields (design
+ * fix plan PR 8: first name, the lecture to continue, "المطلوب منك", average, study time this week) are drawn when
+ * the API returns them; still out (§5): the weekly goal, and due dates in the to-do list (assessment rules, PR 7).
+ * Search lives in the top bar (ShellV2).
  */
 export function DashboardV2() {
   const { t } = useTranslation()
   const { data, isLoading, isError } = useGetCoursesQuery()
-  const { data: me } = useGetMyOverviewQuery()
+  const { data: me } = useGetMyOverviewQuery({ v: 2 })
 
   const courses = data?.results ?? []
   const progressById = new Map((me?.courses ?? []).map((p) => [p.course_id, p]))
@@ -38,14 +40,15 @@ export function DashboardV2() {
   // this_week / last_week are absent while the student_tracking module is off: no activity card then
   const week = me?.this_week && me.last_week ? { thisWeek: me.this_week, lastWeek: me.last_week } : null
   const hasActivity = !!week && [...week.thisWeek, ...week.lastWeek].some((n) => n > 0)
-  const hasSide = hasProgress || hasResults || hasActivity
+  const todo = me?.todo ?? []
+  const hasSide = hasProgress || hasResults || hasActivity || todo.length > 0
 
   return (
     <DashboardLayout>
       <div data-screen="home-v2" data-side={hasSide ? 'on' : 'off'}
         className={cn('grid gap-7', hasSide && 'xl:grid-cols-[minmax(0,1fr)_340px]')}>
         <div className="flex min-w-0 flex-col gap-8">
-          <Hero last={last} />
+          <Hero last={last} me={me} />
 
           <section aria-labelledby="home-courses" className="flex flex-col gap-4">
             <div className="flex items-baseline justify-between gap-3">
@@ -75,15 +78,22 @@ export function DashboardV2() {
           {me && (
             <section aria-labelledby="home-stats" className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <h2 id="home-stats" className="sr-only">{t('home.stats')}</h2>
+              {/* the board's row: lessons, study time, average (a stat the API leaves out is hidden, §5) */}
               <StatTile icon={<PlayCircle className="h-[22px] w-[22px]" />} value={me.lectures_watched} label={t('home.lessonsOpened')} />
-              <StatTile tone="accent" icon={<Zap className="h-[22px] w-[22px]" />} value={me.courses_current} label={t('home.current')} />
-              <StatTile tone="good" icon={<CheckCircle2 className="h-[22px] w-[22px]" />} value={me.courses_completed} label={t('home.completed')} />
+              {me.study_minutes_week !== undefined && (
+                <StatTile tone="accent" icon={<Clock className="h-[22px] w-[22px]" />} value={(({ key, count }) => t(key, { count }))(studyTime(me.study_minutes_week))} label={t('home.studyTime')} />
+              )}
+              {me.avg_pct !== undefined && me.avg_pct !== null && (
+                <StatTile tone="good" icon={<TrendingUp className="h-[22px] w-[22px]" />} value={<span dir="ltr">{Math.round(me.avg_pct)}%</span>} label={t('home.average')} />
+              )}
             </section>
           )}
         </div>
 
         {me && hasSide && (
           <aside className="flex min-w-0 flex-col gap-7">
+            {todo.length > 0 && <Todo items={todo} />}
+            {hasResults && <LatestResults results={me.latest_results ?? []} pending={me.pending_reviews ?? 0} />}
             {hasProgress && (
               <Card className="flex flex-col gap-3 p-[22px]">
                 <h2 className="m-0 font-ui-display text-[19px] font-bold">{t('home.progress')}</h2>
@@ -96,7 +106,6 @@ export function DashboardV2() {
                 <ProgressBar value={me.completion_pct} label={t('home.lessonsOpened')} />
               </Card>
             )}
-            {hasResults && <LatestResults results={me.latest_results ?? []} pending={me.pending_reviews ?? 0} />}
             {hasActivity && week && <Activity thisWeek={week.thisWeek} lastWeek={week.lastWeek} />}
           </aside>
         )}
@@ -105,8 +114,10 @@ export function DashboardV2() {
   )
 }
 
-function Hero({ last }: { last?: ParentCourseProgress }) {
+function Hero({ last, me }: { last?: ParentCourseProgress; me?: StudentHomeOverview }) {
   const { t } = useTranslation()
+  const name = me?.first_name?.trim()
+  const lecture = me?.continue_lecture ?? null
   const today = new Date().toLocaleDateString(uiLocale(), { weekday: 'long', day: 'numeric', month: 'long' })
   const pct = last && last.total_lectures > 0 ? Math.round(last.completion_pct) : null
   return (
@@ -115,7 +126,7 @@ function Hero({ last }: { last?: ParentCourseProgress }) {
       <span aria-hidden="true" className="pointer-events-none absolute -bottom-16 end-44 h-36 w-36 rounded-full border-[22px] border-ui-on-primary/10" />
       <span className="relative text-sm opacity-80">{today}</span>
       <h1 className="relative m-0 font-ui-display text-[26px] font-bold leading-snug md:text-[32px]">
-        {last ? t('home.pickUp') : t('home.welcome')}
+        {name ? t(last || lecture ? 'home.hello' : 'home.helloNew', { name }) : last || lecture ? t('home.pickUp') : t('home.welcome')}
       </h1>
       {last && (
         <div className="relative flex max-w-[360px] flex-col gap-2">
@@ -130,12 +141,16 @@ function Hero({ last }: { last?: ParentCourseProgress }) {
           )}
         </div>
       )}
+      {/* the lecture opened last, when the API names one; else its course; else the catalogue */}
       <Link
-        to={last ? `/courses/${last.course_id}` : '/courses'}
-        className={buttonClass('accent', 'relative mt-2 self-start')}
+        data-continue={lecture ? 'lecture' : last ? 'course' : 'browse'}
+        to={lecture ? `/courses/${lecture.course_id}/lectures/${lecture.lecture_id}` : last ? `/courses/${last.course_id}` : '/courses'}
+        className={buttonClass('accent', 'relative mt-2 max-w-full self-start')}
       >
-        {last ? <Play aria-hidden="true" className="h-4 w-4 fill-current" /> : <BookOpen aria-hidden="true" className="h-4 w-4" />}
-        {last ? t('home.continue') : t('home.browse')}
+        {lecture || last ? <Play aria-hidden="true" className="h-4 w-4 flex-none fill-current" /> : <BookOpen aria-hidden="true" className="h-4 w-4" />}
+        <span className="truncate" dir="auto">
+          {lecture ? t('home.continueLesson', { title: lecture.title }) : last ? t('home.continue') : t('home.browse')}
+        </span>
       </Link>
     </Card>
   )
@@ -160,7 +175,7 @@ function LatestResults({ results, pending }: { results: FamilyAttempt[]; pending
                 {r.teacher_feedback && <span className="line-clamp-1 text-[12.5px] text-ui-ink-muted" dir="auto">{r.teacher_feedback}</span>}
               </span>
               <Chip tone={gradeKitTone(r.grade_pct)} className="flex-none text-sm tabular-nums">
-                <span dir="ltr">{Math.round(r.grade_pct)}%</span>
+                <span dir="ltr">{marks(r)}</span>
               </Chip>
             </Link>
           </li>
@@ -170,6 +185,38 @@ function LatestResults({ results, pending }: { results: FamilyAttempt[]; pending
         {t('home.allResults')}
       </Link>
     </Card>
+  )
+}
+
+/** "المطلوب منك": exams and quizzes of open courses not attempted yet (due dates arrive with plan PR 7). */
+function Todo({ items }: { items: HomeTodo[] }) {
+  const { t } = useTranslation()
+  return (
+    <section aria-labelledby="home-todo" data-home-todo className="flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id="home-todo" className="m-0 font-ui-display text-[22px] font-bold text-ui-ink">{t('home.todo')}</h2>
+        <Link to="/results#results-all" className="text-sm font-semibold text-ui-primary-ink hover:underline">{t('home.todoAll')}</Link>
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        {items.map((a) => (
+          <li key={a.assessment_id}>
+            <Link to={`/courses/${a.course_id}/assessments/${a.assessment_id}`}
+              className="flex items-center gap-3 rounded-[22px] bg-ui-card p-4 shadow-ui-card transition-colors hover:bg-ui-sunken">
+              <span aria-hidden="true" className="flex h-12 w-12 flex-none items-center justify-center rounded-2xl bg-ui-tint-primary text-ui-primary-ink">
+                <FileCheck2 className="h-5 w-5" />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate text-[15px] font-semibold text-ui-ink" dir="auto">{a.title}</span>
+                <span className="truncate text-[13px] text-ui-ink-muted">
+                  {t(`assessment.type.${a.type}`)} · {t('home.todoQuestions', { count: a.questions })}
+                </span>
+              </span>
+              <ChevronLeft aria-hidden="true" className="h-4 w-4 flex-none text-ui-ink-muted ltr:rotate-180" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 

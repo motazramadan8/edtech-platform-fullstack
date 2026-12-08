@@ -375,6 +375,27 @@ const staffOverview = {
 }
 // An owner account for the staff home (every area); the default staff fixture is a teacher.
 const staffOwner = { ...staffMe, id: 3, full_name: 'Fixture Owner', is_superuser: true, can_manage_staff: true, roles: ['Owner'] }
+// GET /api/dashboard/search/ (§23a): every section, as for an owner; a term under 2 characters → empty sections
+const dashboardSearch = (url) => {
+  const q = (url.searchParams.get('q') ?? '').trim()
+  if (q.length < 2) return { q, students: { count: 0, items: [] }, courses: { count: 0, items: [] }, orders: { count: 0, items: [] } }
+  return {
+    q,
+    students: { count: 12, items: [
+      { id: 21, profile_id: 201, track: 'SCHOOL', title: 'Fixture Student One', subtitle: '01000000011', path: '/students/21/profile' },
+      { id: 22, profile_id: 202, track: 'IG', title: 'Fixture Student Two', subtitle: '01000000012', path: '/students/22/profile' },
+      { id: 23, profile_id: 203, track: 'ADULT', title: 'Fixture Student Three', subtitle: '01000000013', path: '/students/23/profile' },
+    ] },
+    courses: { count: 2, items: [
+      { id: 3, title: 'Fixture Course A', subtitle: null, is_active: true, enrollment_count: 40, path: '/courses/3' },
+      { id: 4, title: 'Fixture Course B', subtitle: null, is_active: false, enrollment_count: 9, path: '/courses/4' },
+    ] },
+    orders: { count: 1, items: [
+      { id: 7, title: 'FIX-0007', subtitle: 'Fixture Buyer · 01000000014', status: 'PENDING', status_display: 'Fixture pending',
+        total_amount: 450, created_at: NOW, path: '/orders' },
+    ] },
+  }
+}
 
 // Staff Students screens (wave 4 G1): a list in every status, the IG / adult queue, one student's profile.
 const fixtureStudent = (id, status, over = {}) => ({
@@ -762,6 +783,7 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/settings\/(education-systems|english-levels)\/$/, []],
   ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 0, next: null, previous: null, page: 1, results: [] }],
   ['GET', /^\/api\/dashboard\/overview\/$/, staffOverview],
+  ['GET', /^\/api\/dashboard\/search\/$/, (_m, url) => dashboardSearch(url)],
   ['GET', /^\/api\/dashboard\/behavior\/sessions\/$/, behaviorPage(behaviorSessions)],
   ['GET', /^\/api\/dashboard\/behavior\/events\/$/, behaviorPage(behaviorEvents)],
   ['GET', /^\/api\/dashboard\/reports\/overview\/$/, reportOverview],
@@ -1060,6 +1082,21 @@ export const SCREENS = {
     staffHome: {
       path: '/', ready: '[data-screen="staff-home-v2"] [data-block="feed"]',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    // the header search open (§23a): a term typed, the popup with all three sections, the first row active
+    'staffHome-search': {
+      path: '/', ready: '[data-screen="staff-home-v2"] [data-header-search] input',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => {
+          const input = document.querySelector('[data-screen="staff-home-v2"] [data-header-search] input')
+          input.focus()
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Fixture')
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+          setTimeout(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })), 900)
+        }`,
+        ready: '[data-header-search] [data-search-section="orders"] [aria-selected="true"], [data-header-search] [data-search-section="students"] [aria-selected="true"]',
+      },
     },
     // the same screen for a teacher: the endpoint leaves out the blocks the role may not see (no sales, no
     // trend, no student approvals), so the page shows fewer blocks

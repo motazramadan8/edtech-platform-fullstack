@@ -342,6 +342,18 @@ class CrossModuleReadsTests(_Tracking):
             self.assertEqual(data['lectures_watched'], 1)   # core
             self.assertNotIn('watch_time_minutes', data['courses'][0])
 
+    def test_student_home_v2_study_minutes(self):
+        """The v2 home's study_minutes_week sums behaviour sessions: tracking data, left out while OFF; the
+        watch-based study minutes (courses.progress, core) stay."""
+        c = self.auth(self.student)
+        with ON:
+            self.assertIn('study_minutes_week', c.get('/api/students/me/overview/?v=2').data)
+        with self.OFF():
+            data = c.get('/api/students/me/overview/?v=2').data
+            self.assertNotIn('study_minutes_week', data)
+            self.assertIn('study_minutes_this_week', data)
+            self.assertIn('continue_lecture', data)
+
     def test_reports(self):
         admin = Factory.staff(roles=[ROLE_ADMINISTRATOR])
         c = self.auth(admin)

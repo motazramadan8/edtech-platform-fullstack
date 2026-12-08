@@ -41,6 +41,26 @@ export function nextHeld(held: UiVersion, live: UiVersion, pathname: string): Ui
 
 export const THEME_KEY = 'staffTheme'
 
+/**
+ * The last settled screen set on this browser, used only to colour the loading line before the config answers: a
+ * staff member on the redesign sees their own page colour instead of a dark flash. With staff_ui_v2 off it stays
+ * 'v1' (or unset) and the loading line is exactly the current one.
+ */
+export const LAST_VERSION_KEY = 'staffUiLast'
+
+export function lastVersion(): 'v1' | 'v2' {
+  try {
+    return localStorage.getItem(LAST_VERSION_KEY) === 'v2' ? 'v2' : 'v1'
+  } catch {
+    return 'v1'
+  }
+}
+
+export function rememberVersion(version: UiVersion): void {
+  if (version === 'loading') return
+  try { localStorage.setItem(LAST_VERSION_KEY, version) } catch { /* storage unavailable */ }
+}
+
 export function savedTheme(): StaffTheme {
   try {
     return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'

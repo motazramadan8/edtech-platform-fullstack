@@ -10,6 +10,7 @@ import type { AccountProfile, ParentAssessmentScore, StudentAnalytics } from '@/
 const state = vi.hoisted(() => ({
   version: 'v2' as 'loading' | 'v1' | 'v2',
   profile: undefined as unknown,
+  me: undefined as unknown,
   parent: undefined as unknown,
 }))
 const pw = vi.hoisted(() => ({
@@ -24,6 +25,7 @@ vi.mock('@/components/dashboard/DashboardLayout', () => ({
   DashboardLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }))
 vi.mock('@/services/authApi', () => ({
+  useMeQuery: () => ({ data: state.me }),
   useProfileQuery: (...a: unknown[]) => { queries.profile(...a); return { data: state.profile, isLoading: false, isError: false, refetch: vi.fn() } },
 }))
 vi.mock('@/services/parentApi', () => ({
@@ -105,6 +107,32 @@ describe('account (v2)', () => {
     at(<AccountPage />)
     expect(screen.getByText('Fixture Child (Son)')).toBeInTheDocument()
     expect(screen.queryByText(i18n.t('account.editHint'))).toBeNull()
+  })
+
+  it('the name heads the card; with no name the phone does, never the role word (audit #6)', () => {
+    at(<AccountPage />)
+    expect(document.querySelector('[data-account-name]')).toHaveTextContent('Fixture Student')
+    cleanup()
+    state.profile = profile({ full_name: '' })
+    at(<AccountPage />)
+    const name = document.querySelector('[data-account-name]')!
+    expect(name).toHaveTextContent('01000000001')
+    expect(name).toHaveAttribute('dir', 'ltr')
+    expect(screen.queryByText(i18n.t('auth.student'))).toBeNull()
+    cleanup()
+    state.me = { display_name: 'Account Name' }   // the account's own name (e.g. a parent) comes from /me
+    at(<AccountPage />)
+    expect(document.querySelector('[data-account-name]')).toHaveTextContent('Account Name')
+    state.me = undefined
+  })
+
+  it('the two cards stretch to the same height on wide screens', () => {
+    at(<AccountPage />)
+    const grid = document.querySelector('[data-account-grid]')!
+    expect(grid.className).not.toMatch(/items-start/)
+    const [details, password] = Array.from(document.querySelectorAll('[data-account-card]'))
+    expect(details.className).toMatch(/\bh-full\b/)
+    expect(password.className).toMatch(/\bflex-1\b/)
   })
 
   it('the change-password form runs through the shared hook and shows its errors and message', () => {

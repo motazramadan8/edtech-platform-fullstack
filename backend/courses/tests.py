@@ -367,6 +367,15 @@ class ContentAccessTests(BaseAPITest):
         modules = c.get(f'/api/courses/{self.paid.pk}/modules/').data
         self.assertEqual(modules[0]['children'][0]['lectures'][0]['id'], self.lec.pk)
 
+    def test_tree_lists_the_lectures_this_student_opened(self):
+        Enrollment.objects.create(user=self.student, course=self.paid)
+        c = self.auth(self.student)
+        self.assertEqual(c.get(f'/api/courses/{self.paid.pk}/tree/').data['opened_lecture_ids'], [])
+        c.get(f'/api/courses/{self.paid.pk}/lectures/{self.lec.pk}/')  # opening records the progress
+        self.assertEqual(c.get(f'/api/courses/{self.paid.pk}/tree/').data['opened_lecture_ids'], [self.lec.pk])
+        other = self.auth(Factory.school_student()).get(f'/api/courses/{self.paid.pk}/tree/').data
+        self.assertEqual(other['opened_lecture_ids'], [])  # never another student's
+
     def test_item_from_another_course_is_404(self):
         free = Factory.course()
         c = self.auth(self.student)

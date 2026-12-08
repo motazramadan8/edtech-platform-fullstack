@@ -101,7 +101,7 @@ export function PaymentMethodsV2({ method, onChange }: { method: string; onChang
         const active = method === code
         return (
           <label key={code} data-method={code}
-            className={cn('flex cursor-pointer items-center gap-3.5 rounded-[22px] bg-ui-card p-4 transition-shadow has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ui-primary-ink',
+            className={cn('flex cursor-pointer items-center gap-3.5 rounded-[22px] bg-ui-card shadow-ui-card p-4 transition-shadow has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ui-primary-ink',
               active ? 'outline-[2.5px] outline -outline-offset-[2.5px] outline-ui-primary' : 'hover:shadow-ui')}>
             <input type="radio" name="payment" value={code} checked={active} onChange={() => onChange(code)} className="sr-only" />
             <IconBox tone={active ? 'primary' : 'neutral'}><Icon className="h-5 w-5" /></IconBox>
