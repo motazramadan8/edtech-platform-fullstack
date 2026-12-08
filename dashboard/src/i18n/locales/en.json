@@ -334,7 +334,7 @@
     "type": "Type",
     "unsupportedFileTypeUseJpg": "Unsupported file type. Use JPG, PNG, WEBP or GIF.",
     "usedIn": "used in",
-    "videoLinkYoutubeVimeoHttps": "Video link (YouTube / Vimeo / https)",
+    "videoLinkYoutubeHttps": "Video link (YouTube / https)",
     "videoSource": "Video source",
     "visibleToEveryStudentAll": "Visible to every student (all systems and tracks)"
   },
@@ -1738,7 +1738,8 @@
       "bankNote": "This changes the question in the question bank, everywhere it is used.",
       "seekValue": "{{current}} of {{total}}",
       "backToCourse": "Back to the course"
-    }
+    },
+    "vimeoRetiredNote": "This lecture uses a Vimeo video. Vimeo is no longer a lecture video source and may stop playing for students: replace it with a YouTube link or an upload."
   },
   "topBar": {
     "quickSearch": "Quick search..."
@@ -1807,5 +1808,8 @@
     "close": "Close",
     "coursesLabel": "Course list",
     "blockedBody": "{{count}} students are enrolled in this course. Deleting it would remove content they have access to (and paid for), so it is blocked. Hide the course instead to stop new sign-ups, or revoke the enrollments from the course's Students tab first."
+  },
+  "videoLink": {
+    "vimeoRetired": "Vimeo is no longer a lecture video source. Use a YouTube link or upload the video."
   }
 }
