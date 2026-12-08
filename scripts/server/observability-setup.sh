@@ -52,10 +52,10 @@ compose_agent() {  # the stack's compose project with the agent's override file
   PLATFORM_VERSION=$VERSION docker compose --project-directory "$APP_DIR" -f "$APP_DIR/docker-compose.prod.yml" \
     -f "$APP_DIR/docker-compose.agent.yml" "$@"
 }
-agent_state() {
+agent_state() {  # absent | error (compose could not list it) | the container's status
   local id
   [ -f "$APP_DIR/docker-compose.agent.yml" ] && [ -n "$VERSION" ] || { echo absent; return; }
-  id=$(compose_agent ps -a -q agent 2>/dev/null)
+  id=$(compose_agent ps -a -q agent 2>/dev/null) || { echo error; return; }
   [ -n "$id" ] || { echo absent; return; }
   docker inspect -f '{{ .State.Status }}' "$id" 2>/dev/null || echo unknown
 }
@@ -82,7 +82,9 @@ set_switch() {  # set_switch on|off : replace (or add) the REPORTING_AGENT line,
 }
 
 if [ "$MODE" = off ]; then
-  if [ "$(agent_state)" != absent ]; then
+  STATE=$(agent_state)
+  [ "$STATE" != error ] || fail 5 "could not read the agent container's state (compose ps failed; switch unchanged)"
+  if [ "$STATE" != absent ]; then
     compose_agent rm -s -f agent > /dev/null 2>&1 || fail 5 "could not remove the agent container (switch unchanged)"
     echo "agent container removed"
   fi
@@ -103,6 +105,9 @@ for f in "$HERE/edtech-checker.sh" "$HERE/systemd/edtech-checker.service" "$HERE
 done
 [ -f "$APP_DIR/docker-compose.prod.yml" ] || fail 4 "missing $APP_DIR/docker-compose.prod.yml"
 [ -n "$VERSION" ] || fail 4 "no running version in $STATE_DIR/current_version: deploy first"
+# An unfinished switch (deploy.sh's in_progress marker): current_version may not be what runs. Let the next deploy
+# (or its recovery) finish first, so the agent never starts at a version the stack is not on.
+[ ! -e "$STATE_DIR/in_progress" ] || fail 4 "an unfinished deploy ($STATE_DIR/in_progress): run deploy.sh to recover first"
 [ -f "$AGENT_ENV" ] && [ ! -L "$AGENT_ENV" ] && [ "$(stat -c '%u %a' "$AGENT_ENV")" = "0 600" ] \
   || fail 4 "$AGENT_ENV missing or not root 0600"
 for key in EDTECH_REPORT_URL EDTECH_SERVER_ID INTERNAL_STATS_SECRET EDTECH_STATS_HOST; do
@@ -110,6 +115,10 @@ for key in EDTECH_REPORT_URL EDTECH_SERVER_ID INTERNAL_STATS_SECRET EDTECH_STATS
 done
 grep -Eq "$TOKEN_RE" "$AGENT_ENV" || fail 4 "no report token in $AGENT_ENV: run report-token install first"
 command -v systemctl > /dev/null || fail 4 "systemctl not available"
+# The stack's compose file with this checkout's agent file must be valid before anything is installed.
+PLATFORM_VERSION=$VERSION docker compose --project-directory "$APP_DIR" -f "$APP_DIR/docker-compose.prod.yml" \
+  -f "$REPO/docker-compose.agent.yml" config --quiet > /dev/null 2>&1 \
+  || fail 4 "compose config invalid with $REPO/docker-compose.agent.yml (nothing changed)"
 
 install -d -o root -g root -m 0755 "$LIB" /var/lib/edtech "$CHECKER_DIR" || fail 5 "could not create directories"
 install -o root -g root -m 0755 "$HERE/edtech-checker.sh" "$LIB/edtech-checker.sh" || fail 5 "could not install the checker"

@@ -39,6 +39,8 @@ echo "${PLATFORM_VERSION:-}|$*" >> /tmp/docker.log
 case "$*" in
   "compose version --short") echo 2.29.0 ;;
   "compose version") echo "Docker Compose version v2.29.0" ;;
+  *" ps -a -q agent") [ -e /tmp/ps-fails ] && exit 1 ;;
+  *" config --quiet") [ -e /tmp/config-fails ] && exit 1 ;;
   *"image inspect"*|*"manifest"*) exit 1 ;;
 esac
 exit 0
@@ -101,6 +103,16 @@ check "setup on without a token: exit 4" [ $rc = 4 ]
 check "setup on without a token: deploy.conf unchanged" [ "$(md5sum /etc/edtech/deploy.conf)" = "$before" ]
 check "setup on without a token: nothing installed" bash -c '[ ! -e /usr/local/lib/edtech/edtech-checker.sh ] && [ ! -e /opt/app/docker-compose.agent.yml ]'
 echo "EDTECH_REPORT_TOKEN=abcdefghijkl.$(printf 'A%.0s' $(seq 43))" >> /etc/edtech/agent.env
+touch /opt/app/.deploy/in_progress
+bash $R/scripts/server/observability-setup.sh on > /tmp/setup.out 2>&1; rc=$?
+check "setup on during an unfinished deploy: exit 4, nothing changed" bash -c \
+  "[ $rc = 4 ] && [ \"\$(md5sum /etc/edtech/deploy.conf)\" = '$before' ] && [ ! -e /usr/local/lib/edtech/edtech-checker.sh ]"
+rm /opt/app/.deploy/in_progress
+touch /tmp/config-fails
+bash $R/scripts/server/observability-setup.sh on > /tmp/setup.out 2>&1; rc=$?
+check "setup on with an invalid compose config: exit 4, nothing installed" bash -c \
+  "[ $rc = 4 ] && [ ! -e /usr/local/lib/edtech/edtech-checker.sh ] && [ ! -e /opt/app/docker-compose.agent.yml ]"
+rm /tmp/config-fails
 rm -f /tmp/docker.log
 bash $R/scripts/server/observability-setup.sh on > /tmp/setup.out 2>&1; rc=$?
 cat /tmp/setup.out
@@ -112,6 +124,11 @@ check "setup on: checker installed root 0755, timer enabled" bash -c \
 check "setup on: agent started at the running version" grep -q '^v1.0.0|compose .*docker-compose.agent.yml up -d --no-deps --no-build --pull never agent' /tmp/docker.log
 bash $R/scripts/server/observability-setup.sh on > /dev/null 2>&1
 check "setup on twice: one switch line" [ "$(grep -c '^REPORTING_AGENT=' /etc/edtech/deploy.conf)" = 1 ]
+touch /tmp/ps-fails
+bash $R/scripts/server/observability-setup.sh off > /tmp/setup.out 2>&1; rc=$?
+check "setup off when compose cannot list the agent: exit 5, switch still on" bash -c \
+  "[ $rc = 5 ] && grep -qx REPORTING_AGENT=on /etc/edtech/deploy.conf"
+rm /tmp/ps-fails
 bash $R/scripts/server/observability-setup.sh off > /tmp/setup.out 2>&1; rc=$?
 cat /tmp/setup.out
 check "setup off: exit 0, switch off, timer disabled" bash -c \

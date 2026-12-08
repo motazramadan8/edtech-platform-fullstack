@@ -577,6 +577,14 @@ Off by default on every server; nothing changes until a human turns it on.
   the agent's override file, sets the switch and starts the agent at the running version, under `deploy.sh`'s lock.
 - `observability-setup.sh off` removes the agent container, sets `off` and disables the checker timer; the files
   stay, inert. `observability-setup.sh status` prints the switch, timer and agent state.
-- The control plane never runs it (the `edtech-ops` dispatcher does not know it). Turn it on on a staging server
-  first (QUESTIONS §21).
+- `on` refuses (exit 4, nothing changed) during an unfinished deploy (`.deploy/in_progress`: run `deploy.sh` to
+  recover first) and when the stack's compose config is invalid with the agent file. `off` refuses (exit 5, switch
+  unchanged) when compose cannot list the agent container.
+- The override file is installed once, from the checkout `on` runs in. When a release changes
+  `docker-compose.agent.yml`, run `observability-setup.sh on` again from that release's checkout after deploying it.
+- Turn it `off` before deploying or rolling back to a release older than the agent (A3, v1.3.0): such an image has
+  no `reporting_agent`, the agent would crash-loop and fail the deploy's verify.
+- The control plane never runs it (the `edtech-ops` dispatcher does not know it). Rollout (owner decision
+  2026-12-08): default off on every server; a server is turned on by its owner, after `report-token install`
+  (the v1.3.0 deploy notes say which servers). There is no separate staging step.
 
