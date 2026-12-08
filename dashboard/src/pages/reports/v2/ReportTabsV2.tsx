@@ -125,7 +125,7 @@ export function AtRiskV2({ course }: { course?: number }) {
       cell: (r) => (
         <span className="flex flex-wrap gap-1">
           {r.reasons.map((k) => <Chip key={k} tone={REASONS.find((x) => x.key === k)?.tone ?? "neutral"}>{t(`analytics.reason_${k}`)}</Chip>)}
-          {r.download_attempts > 0 && <Chip tone="bad">IDM ×{r.download_attempts}</Chip>}
+          {(r.download_attempts ?? 0) > 0 && <Chip tone="bad">IDM ×{r.download_attempts}</Chip>}
         </span>
       ),
     },
@@ -150,7 +150,7 @@ export function AtRiskV2({ course }: { course?: number }) {
     <div data-report="atRisk" className="grid gap-4">
       {/* reason summary = filters */}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
-        {REASONS.map(({ key, tone }) => (
+        {REASONS.filter(({ key }) => !data || key in data.summary).map(({ key, tone }) => (
           <button key={key} type="button" aria-pressed={reason === key} onClick={() => setReason(reason === key ? "" : key)}
             className={cn("rounded-2xl border bg-ui-card p-4 text-start", FOCUS,
               reason === key ? "border-ui-primary ring-1 ring-ui-primary" : "border-ui-line hover:border-ui-line-strong")}>
@@ -250,7 +250,7 @@ function LectureFunnelV2({ course, days }: { course: number; days: number }) {
     { key: "students", header: t("analytics.studentsOpened"), align: "end", cell: (r) => fmt(r.students) },
     { key: "reach", header: t("analytics.reachPct"), align: "end", cell: (r) => (r.reach_pct === null ? "—" : `${fmt(r.reach_pct, 1)}%`) },
     { key: "completed", header: t("analytics.videoCompleted"), align: "end", cell: (r) => fmt(r.completed_video) },
-    { key: "watch", header: t("analytics.avgWatch"), align: "end", cell: (r) => (r.avg_watch_minutes === null ? "—" : `${fmt(r.avg_watch_minutes, 1)} ${t("analytics.min")}`) },
+    { key: "watch", header: t("analytics.avgWatch"), align: "end", cell: (r) => (r.avg_watch_minutes == null ? "—" : `${fmt(r.avg_watch_minutes, 1)} ${t("analytics.min")}`) },
   ];
   return (
     <ChartCardV2 title={t("analytics.lectureDropOffFor", { title: data.title })} hint={t("analytics.lectureDropOffHint", { enrolled: data.enrolled })}>

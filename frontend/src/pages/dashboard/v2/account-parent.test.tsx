@@ -152,6 +152,29 @@ describe('parent home (v2)', () => {
     expect(container.querySelector('[data-student="2"]')).not.toBeNull()
   })
 
+  it('student_tracking off: the server leaves the behaviour keys out, so their tiles, charts and visits are not drawn (v1 and v2)', () => {
+    const omit = <T extends object>(o: T, keys: string[]) =>
+      Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) as T
+    const full = analytics(1)
+    state.parent = { students: [{
+      ...omit(full, ['total_sessions', 'avg_session_duration_minutes', 'total_watch_time_minutes', 'weekly_activity',
+        'activity_by_hour', 'most_active_hour']),
+      course_progress: full.course_progress.map((c) => omit(c, ['visit_count', 'watch_time_minutes'])),
+    }] }
+    for (const version of ['v1', 'v2'] as const) {
+      state.version = version
+      const { container } = at(<ParentDashboard />)
+      expect(screen.queryByText(i18n.t('parent.stat.sessions'))).toBeNull()
+      expect(screen.queryByText(i18n.t('parent.stat.watch'))).toBeNull()
+      expect(screen.queryByText(i18n.t('parent.visits'))).toBeNull()
+      expect(container.querySelector('[data-block="weekly"]')).toBeNull()
+      // course progress is core: still drawn
+      expect(screen.getByText(i18n.t('parent.stat.watched'))).toBeInTheDocument()
+      expect(container.textContent).toContain('Fixture Course A')
+      cleanup()
+    }
+  })
+
   it('no linked students: the same empty message', () => {
     state.parent = { students: [] }
     at(<ParentDashboard />)

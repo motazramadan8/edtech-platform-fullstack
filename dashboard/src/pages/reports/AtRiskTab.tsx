@@ -28,7 +28,7 @@ export function AtRiskTab({ course }: { course?: number }) {
     <div style={{ display: "grid", gap: 16 }}>
       {/* reason summary = filters */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
-        {REASONS.map(({ key, cls }) => (
+        {REASONS.filter(({ key }) => !data || key in data.summary).map(({ key, cls }) => (
           <button key={key} className="ce-card" aria-pressed={reason === key} onClick={() => setReason(reason === key ? "" : key)}
             style={{
               padding: "14px 16px", textAlign: "start", cursor: "pointer", fontFamily: "inherit",
@@ -81,7 +81,7 @@ export function AtRiskTab({ course }: { course?: number }) {
                         const cls = REASONS.find((x) => x.key === k)?.cls ?? "badge-dim";
                         return <span key={k} className={`badge ${cls}`} style={{ fontSize: 10 }}>{t(`analytics.reason_${k}`)}</span>;
                       })}
-                      {r.download_attempts > 0 && <span className="badge badge-red" style={{ fontSize: 10 }}>IDM ×{r.download_attempts}</span>}
+                      {(r.download_attempts ?? 0) > 0 && <span className="badge badge-red" style={{ fontSize: 10 }}>IDM ×{r.download_attempts}</span>}
                     </div>
                     <div style={{ fontSize: 12, color: "var(--text-300)" }}>
                       {!r.last_active ? t("analytics.never") : r.days_inactive ? t("analytics.daysAgo", { count: r.days_inactive }) : t("analytics.today")}

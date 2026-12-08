@@ -188,6 +188,17 @@ describe('home (/dashboard)', () => {
     expect(within(side).queryByText(i18n.t('home.progress'))).toBeNull()
   })
 
+  it('student_tracking off: no week activity in the answer, so no activity card (v2) or chart (v1); the rest stays', () => {
+    state.overview = Object.fromEntries(Object.entries(OVERVIEW).filter(([k]) => k !== 'this_week' && k !== 'last_week'))
+    renderAt('/dashboard', <Dashboard />)
+    expect(screen.queryByText(i18n.t('home.activity'))).toBeNull()
+    expect(screen.getByText(i18n.t('home.progress'))).toBeInTheDocument()
+    cleanup()
+    renderAt('/dashboard', <Dashboard />, 'v1')
+    expect(screen.queryByText(i18n.t('home.activity'))).toBeNull()
+    expect(screen.getByText(i18n.t('home.suggested'))).toBeInTheDocument()
+  })
+
   it('ui_v2 off renders the current home', () => {
     const { container } = renderAt('/dashboard', <Dashboard />, 'v1')
     expect(container.querySelector('[data-screen]')).toBeNull()

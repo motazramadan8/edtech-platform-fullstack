@@ -101,15 +101,32 @@ describe("profile: the staff_ui_v2 switch", () => {
 
 describe("tabs and links keep their checks", () => {
   it("the interactive tab needs the feature and courses.view_assessmentattempt", () => {
+    h.features = ["student_tracking"];
     open();
     expect(tabNames()).toEqual(["Overview", "Exams & mistakes", "Attendance & activity", "Notes"]);
     cleanup();
-    h.features = ["interactive_questions"];
+    h.features = ["interactive_questions", "student_tracking"];
     open();
     expect(tabNames()).not.toContain("Interactive questions");
     cleanup();
     open({ perms: [...VIEW, "courses.view_assessmentattempt"] });
     expect(screen.getAllByRole("tab")).toHaveLength(5);
+  });
+
+  it("the activity tab follows the student_tracking module, in v1 and v2", () => {
+    for (const version of ["v1", "v2"] as const) {
+      h.features = [];
+      open({ version });
+      const names = () => tabNames().map((n) => n?.trim());
+      expect(names()).not.toContain("Attendance & activity");
+      expect(names()).toHaveLength(3);   // overview, exams, notes
+      cleanup();
+      h.features = ["student_tracking"];
+      open({ version });
+      expect(names()).toContain("Attendance & activity");
+      expect(names()).toHaveLength(4);
+      cleanup();
+    }
   });
 
   it("back to students needs the students area; exam review links need the examReview area", () => {

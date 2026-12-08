@@ -17,7 +17,8 @@ from core.tests_features import NOW, SLUG, _FeaturesBase
 
 DAY = 86400
 KEY = 'exams'   # the first gated module (flags PR 5); its catalog entry is patched per test
-NONE = {'exams': None, 'online_sales': None}   # a release that gates nothing (flags PR 5 and 6 gate these two)
+# a release that gates nothing (flags PR 5, 6 and 7 gate these three)
+NONE = {'exams': None, 'online_sales': None, 'student_tracking': None}
 
 
 def _catalog_with(**gated):
@@ -132,11 +133,12 @@ class FeaturesGateCommandTests(_GateBase):
         self.assertEqual(code, 2, out)
 
     def test_floor_is_the_first_gating_release(self):
-        with mock.patch.object(cmd, 'CATALOG', _catalog_with(exams='v1.10.0', reports='v1.9.0', online_sales='v1.11.0')):
+        with mock.patch.object(cmd, 'CATALOG', _catalog_with(exams='v1.10.0', reports='v1.9.0', online_sales='v1.11.0',
+                                                          student_tracking='v1.12.0')):
             self.assertEqual(cmd.features_floor(), 'v1.9.0')
         with mock.patch.object(cmd, 'CATALOG', _catalog_with(**NONE)):
             self.assertEqual(cmd.features_floor(), '')   # a release that gates nothing
-        self.assertEqual(cmd.features_floor(), 'v1.3.0')   # this release: exams and online_sales (QUESTIONS §19)
+        self.assertEqual(cmd.features_floor(), 'v1.3.0')   # this release: exams, online_sales, student_tracking (§19)
 
 
 class DeploySystemCheckTests(_GateBase):
@@ -182,7 +184,8 @@ class ModuleHasDataTests(_GateBase):
 
 
 class ReleaseGatesTests(_GateBase):
-    def test_this_release_gates_exams_and_online_sales_only(self):
-        # Flags PR 5 gates exams, PR 6 online_sales; the gate itself shipped in an earlier release (§5.1 step 1).
+    def test_this_release_gates_exams_online_sales_and_student_tracking_only(self):
+        # Flags PR 5 gates exams, PR 6 online_sales, PR 7 student_tracking; the gate itself shipped in an earlier
+        # release (§5.1 step 1).
         self.assertEqual({k: f.gated_since for k, f in features.CATALOG.items() if f.gated_since},
-                         {'exams': 'v1.3.0', 'online_sales': 'v1.3.0'})
+                         {'exams': 'v1.3.0', 'online_sales': 'v1.3.0', 'student_tracking': 'v1.3.0'})

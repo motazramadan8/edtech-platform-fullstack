@@ -92,6 +92,8 @@ describe('feature and flag checks, per file', () => {
     expect([...found].map(([id, n]) => (n > 1 ? `${id} ×${n}` : id)).sort()).toEqual([
       'components/ContentProtectionGuard.tsx useFlag content_protection',
       'components/DevtoolsGuard.tsx useFlag block_devtools',
+      // flags PR 7: the tracker starts only with the student_tracking key (behavior_tracking stays its sub-switch)
+      'components/TrackerBridge.tsx useFeature student_tracking',
       'components/TrackerBridge.tsx useFlag behavior_tracking',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_adult',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_ig',

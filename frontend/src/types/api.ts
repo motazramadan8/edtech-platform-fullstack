@@ -334,8 +334,9 @@ export interface ParentCourseProgress {
   lectures_watched: number
   total_lectures: number
   completion_pct: number
-  visit_count: number
-  watch_time_minutes: number
+  /** Both absent while the student_tracking module is off for this client. */
+  visit_count?: number
+  watch_time_minutes?: number
   last_accessed: string | null
 }
 
@@ -471,9 +472,11 @@ export interface HourActivity {
 export interface StudentAnalytics {
   student: ParentStudentInfo
   last_login: string | null
-  total_sessions: number
-  avg_session_duration_minutes: number
-  total_watch_time_minutes: number
+  /** The behaviour keys (these three, weekly_activity, activity_by_hour, most_active_hour) are absent while the
+   *  student_tracking module is off for this client. */
+  total_sessions?: number
+  avg_session_duration_minutes?: number
+  total_watch_time_minutes?: number
   lectures_watched: number
   lectures_total: number
   lectures_not_watched: number
@@ -481,9 +484,9 @@ export interface StudentAnalytics {
   course_progress: ParentCourseProgress[]
   /** Absent while the exams module is off for this client. */
   assessment_scores?: ParentAssessmentScore[]
-  weekly_activity: WeeklyActivity[]
-  activity_by_hour: HourActivity[]
-  most_active_hour: number | null
+  weekly_activity?: WeeklyActivity[]
+  activity_by_hour?: HourActivity[]
+  most_active_hour?: number | null
   results_overview?: ResultsOverview
   teacher_notes?: FamilyNote[]
 }

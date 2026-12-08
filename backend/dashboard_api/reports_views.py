@@ -60,6 +60,16 @@ def _attempts():
     return module_items('exams', AssessmentAttempt.objects.all())
 
 
+def _sessions():
+    """Behaviour sessions while the student_tracking module is ON; an empty queryset while it is OFF (§3.1)."""
+    return module_items('student_tracking', BehaviorSession.objects.all())
+
+
+def _events():
+    """Behaviour events while the student_tracking module is ON; an empty queryset while it is OFF (§3.1)."""
+    return module_items('student_tracking', BehaviorEvent.objects.all())
+
+
 def _can(user, *perms):
     return user.is_superuser or any(user.has_perm(p) for p in perms)
 
@@ -130,12 +140,15 @@ class OverviewReportView(ReportView):
         see_exams = _can(u, VIEW_ATTEMPTS) and is_feature_enabled('exams')
         see_courses = _can(u, VIEW_COURSES)
         see_students = _can(u, *STUDENT_VIEW)
-        see_events = _can(u, VIEW_EVENTS)
+        # Behaviour figures (watch time, violations, the heatmap) only while student_tracking is ON; active students
+        # stay, counted without sessions while it is OFF (as without exam attempts while exams is OFF).
+        see_watch = see_activity and is_feature_enabled('student_tracking')
+        see_events = _can(u, VIEW_EVENTS) and is_feature_enabled('student_tracking')
 
         def period(start, end):
             progress = LectureProgress.objects.filter(user__is_staff=False)
             attempts = _attempts().filter(user__is_staff=False, submitted_at__gte=start, submitted_at__lt=end)
-            videos = BehaviorEvent.objects.filter(event_type__in=WATCH_EVENTS, timestamp__gte=start, timestamp__lt=end)
+            videos = _events().filter(event_type__in=WATCH_EVENTS, timestamp__gte=start, timestamp__lt=end)
             if course:
                 progress = progress.filter(course_id=course)
                 attempts = attempts.filter(course_id=course)
@@ -146,10 +159,11 @@ class OverviewReportView(ReportView):
                              .values_list('user_id', flat=True))
                 active |= set(attempts.values_list('user_id', flat=True))
                 if not course:
-                    active |= set(BehaviorSession.objects.filter(started_at__gte=start, started_at__lt=end,
-                                                                 user__user_type='STUDENT')
+                    active |= set(_sessions().filter(started_at__gte=start, started_at__lt=end,
+                                                     user__user_type='STUDENT')
                                   .values_list('user_id', flat=True))
                 k['active_students'] = len(active)
+            if see_watch:
                 k['watch_hours'] = round(_watch_seconds(videos) / 3600, 1)
             if see_courses:
                 k['lectures_started'] = progress.filter(first_opened_at__gte=start, first_opened_at__lt=end).count()
@@ -177,7 +191,7 @@ class OverviewReportView(ReportView):
         # daily series (local dates)
         dates = [(timezone.localtime(now) - timedelta(days=i)).date() for i in range(days - 1, -1, -1)]
         # every visible metric gets an explicit 0 on quiet days (a missing value would break the line)
-        visible = ([('active_students', see_activity), ('watch_minutes', see_activity),
+        visible = ([('active_students', see_activity), ('watch_minutes', see_watch),
                     ('lectures_started', see_courses), ('exam_submissions', see_exams)])
         series = {d: {'date': str(d), **{k: 0 for k, ok in visible if ok}} for d in dates}
 
@@ -197,11 +211,12 @@ class OverviewReportView(ReportView):
                              .values_list('day', 'user_id'))
             pairs |= set(attempts.annotate(day=TruncDate('submitted_at')).values_list('day', 'user_id'))
             if not course:
-                pairs |= set(BehaviorSession.objects.filter(started_at__gte=since, user__user_type='STUDENT')
+                pairs |= set(_sessions().filter(started_at__gte=since, user__user_type='STUDENT')
                              .annotate(day=TruncDate('started_at')).values_list('day', 'user_id'))
             per_day = Counter(day for day, _ in pairs)
             for d in dates:
                 series[d]['active_students'] = per_day.get(d, 0)
+        if see_watch:
             videos = BehaviorEvent.objects.filter(event_type__in=WATCH_EVENTS, timestamp__gte=since)
             if course:
                 videos = videos.filter(metadata__course_id=course)
@@ -250,6 +265,7 @@ def at_risk_rows(*, course=None, search=None):
     """Approved students needing follow-up, with reasons (shared by the report and the Overview page)."""
     now = timezone.now()
     exams_on = is_feature_enabled('exams')
+    tracking_on = is_feature_enabled('student_tracking')   # violations: left out while OFF (§3.1)
     students = User.objects.filter(user_type='STUDENT', is_active=True, is_suspended=False).filter(
         Q(student_profile__is_approved=True) | Q(ig_student_profile__is_approved=True)
         | Q(adult_learner_profile__is_approved=True))
@@ -264,7 +280,7 @@ def at_risk_rows(*, course=None, search=None):
         for uid, ts in rows:
             if ts and (last[uid] is None or ts > last[uid]):
                 last[uid] = ts
-    bump(BehaviorSession.objects.filter(user_id__in=ids).values('user_id').annotate(m=Max('started_at'))
+    bump(_sessions().filter(user_id__in=ids).values('user_id').annotate(m=Max('started_at'))
          .values_list('user_id', 'm'))
     bump(LectureProgress.objects.filter(user_id__in=ids).values('user_id').annotate(m=Max('last_opened_at'))
          .values_list('user_id', 'm'))
@@ -290,8 +306,8 @@ def at_risk_rows(*, course=None, search=None):
 
     month_ago = now - timedelta(days=30)
     violations = defaultdict(Counter)
-    for uid, et in BehaviorEvent.objects.filter(user_id__in=ids, timestamp__gte=month_ago,
-                                                event_type__in=GROUPS['violations']) \
+    for uid, et in _events().filter(user_id__in=ids, timestamp__gte=month_ago,
+                                    event_type__in=GROUPS['violations']) \
             .values_list('user_id', 'event_type'):
         violations[uid][et] += 1
 
@@ -319,7 +335,7 @@ def at_risk_rows(*, course=None, search=None):
             reasons.append('low_completion')
         v = violations.get(uid, Counter())
         v_total = sum(v.values())
-        if v_total >= RISK_VIOLATIONS or v.get('download_tool_detected'):
+        if tracking_on and (v_total >= RISK_VIOLATIONS or v.get('download_tool_detected')):
             reasons.append('violations')
         if not reasons:
             continue
@@ -327,8 +343,8 @@ def at_risk_rows(*, course=None, search=None):
             'user_id': uid, 'reasons': reasons, 'last_active': last_active,
             'days_inactive': (now - last_active).days if last_active else None,
             **({'avg_grade': avg, 'exams': g['n'] if g else 0} if exams_on else {}), 'completion_pct': completion,
-            'courses': len(enrollments.get(uid, [])), 'violations': v_total,
-            'download_attempts': v.get('download_tool_detected', 0),
+            'courses': len(enrollments.get(uid, [])),
+            **({'violations': v_total, 'download_attempts': v.get('download_tool_detected', 0)} if tracking_on else {}),
         })
     return rows
 
@@ -346,7 +362,7 @@ class AtRiskReportView(ReportView):
         summary = Counter(r for row in rows for r in row['reasons'])
         if reason:
             rows = [r for r in rows if reason in r['reasons']]
-        rows.sort(key=lambda r: (-(r['download_attempts'] > 0), -len(r['reasons']),
+        rows.sort(key=lambda r: (-(r.get('download_attempts', 0) > 0), -len(r['reasons']),
                                  -(r['days_inactive'] or 0), r.get('avg_grade') if r.get('avg_grade') is not None else 101))
 
         show_phone = _can(request.user, *STUDENT_VIEW)
@@ -356,12 +372,13 @@ class AtRiskReportView(ReportView):
             info = names.get(r['user_id'], {})
             r['name'] = info.get('user_name') or info.get('phone_number')
             r['phone'] = info.get('phone_number') if show_phone else None
-        response.data['summary'] = {k: summary.get(k, 0) for k in ('inactive', 'low_grade', 'low_completion',
-                                                                    'violations')}
+        tracking_on = is_feature_enabled('student_tracking')   # the violations reason: left out while OFF
+        reasons = ('inactive', 'low_grade', 'low_completion') + (('violations',) if tracking_on else ())
+        response.data['summary'] = {k: summary.get(k, 0) for k in reasons}
         response.data['thresholds'] = {
             'inactive_days': RISK_INACTIVE_DAYS, 'low_grade': RISK_LOW_GRADE,
             'low_completion': RISK_LOW_COMPLETION, 'completion_grace_days': RISK_COMPLETION_GRACE_DAYS,
-            'violations': RISK_VIOLATIONS,
+            **({'violations': RISK_VIOLATIONS} if tracking_on else {}),
         }
         return response
 
@@ -374,6 +391,7 @@ class CoursesReportView(ReportView):
     def get(self, request):
         days, since, _prev, now, _course = self.window()
         exams_on = is_feature_enabled('exams')
+        tracking_on = is_feature_enabled('student_tracking')   # watch hours: left out while OFF (§3.1)
         courses = list(Course.objects.all().values('id', 'title', 'is_active'))
         ids = [c['id'] for c in courses]
         reach = tree.reachable_many(ids)
@@ -397,7 +415,7 @@ class CoursesReportView(ReportView):
                                                          course__isnull=False).values_list('user_id', 'course_id'):
             active[cid].add(uid)
         watch = defaultdict(int)
-        for r in (BehaviorEvent.objects.filter(event_type__in=WATCH_EVENTS, timestamp__gte=since)
+        for r in (_events().filter(event_type__in=WATCH_EVENTS, timestamp__gte=since)
                   .annotate(c=KeyTextTransform('course_id', 'metadata'),
                             d=Cast(KeyTextTransform('duration', 'metadata'), IntegerField()))
                   .filter(d__gt=0, d__lt=6 * 3600).values('c').annotate(s=Sum('d'))):
@@ -419,7 +437,8 @@ class CoursesReportView(ReportView):
                 'lectures': len(lectures), 'enrolled': len(learners), 'active_learners': len(active[cid]),
                 'avg_completion': round(sum(completions) / len(completions), 1) if completions else None,
                 'finished': sum(1 for x in completions if x >= 100),
-                'lectures_started': started[cid], 'watch_hours': round(watch[cid] / 3600, 1),
+                'lectures_started': started[cid],
+                **({'watch_hours': round(watch[cid] / 3600, 1)} if tracking_on else {}),
                 **({'exam_submissions': g['n'] if g else 0,
                     'avg_grade': round(g['avg'], 1) if g and g['avg'] is not None else None} if exams_on else {}),
             })
@@ -450,7 +469,8 @@ class CourseLecturesReportView(ReportView):
                                                 recent=Count('id', filter=Q(last_opened_at__gte=since)))}
         completes = Counter()
         watch = defaultdict(int)
-        for r in (BehaviorEvent.objects.filter(event_type__in=WATCH_EVENTS, metadata__course_id=course.pk)
+        tracking_on = is_feature_enabled('student_tracking')   # video completions and watch time: left out while OFF
+        for r in (_events().filter(event_type__in=WATCH_EVENTS, metadata__course_id=course.pk)
                   .annotate(l=KeyTextTransform('lecture_id', 'metadata'),
                             d=Cast(KeyTextTransform('duration', 'metadata'), IntegerField()))
                   .values('l', 'event_type', 'user_id').annotate(s=Sum('d'))):
@@ -469,8 +489,9 @@ class CourseLecturesReportView(ReportView):
                 'position': i, 'lecture_id': lecture.pk, 'title': lecture.title, 'module': module_path or None,
                 'students': students, 'reach_pct': round(students / enrolled * 100, 1) if enrolled else None,
                 'opens': s.get('opens', 0) or 0, 'opened_in_period': s.get('recent', 0),
-                'completed_video': completes[lecture.pk],
-                'avg_watch_minutes': round(watch[lecture.pk] / students / 60, 1) if students else None,
+                **({'completed_video': completes[lecture.pk],
+                    'avg_watch_minutes': round(watch[lecture.pk] / students / 60, 1) if students else None}
+                   if tracking_on else {}),
             })
         return Response({'course_id': course.pk, 'title': course.title, 'enrolled': enrolled, 'days': days,
                          'results': rows})

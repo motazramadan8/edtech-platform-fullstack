@@ -50,8 +50,10 @@ router.register(r'choices', gated_viewset('exams', DashboardChoiceViewSet), base
 router.register(r'students', DashboardStudentViewSet, basename='dash-student')
 router.register(r'orders', gated_viewset('online_sales', DashboardOrderViewSet), basename='dash-order')
 router.register(r'enrollments', DashboardEnrollmentViewSet, basename='dash-enrollment')
-router.register(r'behavior/sessions', BehaviorSessionViewSet, basename='dash-behavior-session')
-router.register(r'behavior/events', BehaviorEventViewSet, basename='dash-behavior-event')
+router.register(r'behavior/sessions', gated_viewset('student_tracking', BehaviorSessionViewSet),
+                basename='dash-behavior-session')
+router.register(r'behavior/events', gated_viewset('student_tracking', BehaviorEventViewSet),
+                basename='dash-behavior-event')
 router.register(r'exam-review/attempts', gated_viewset('exams', ExamReviewAttemptViewSet), basename='dash-exam-review-attempt')
 router.register(r'student-notes', StudentNoteViewSet, basename='dash-student-note')
 router.register(r'staff', StaffUserViewSet, basename='dash-staff')
@@ -78,8 +80,8 @@ urlpatterns = router.urls + [
     path('reports/courses/', CoursesReportView.as_view(), name='report-courses'),
     path('reports/courses/<int:course_id>/lectures/', CourseLecturesReportView.as_view(), name='report-course-lectures'),
     path('reports/exams/', gated('exams', ExamsReportView.as_view()), name='report-exams'),
-    path('reports/integrity/', IntegrityReportView.as_view(), name='report-integrity'),
-    path('reports/idle/', IdleReportView.as_view(), name='report-idle'),
+    path('reports/integrity/', gated('student_tracking', IntegrityReportView.as_view()), name='report-integrity'),
+    path('reports/idle/', gated('student_tracking', IdleReportView.as_view()), name='report-idle'),
     path('reports/exam-time/', gated('exams', AvgExamTimeView.as_view()), name='report-exam-time'),
-    path('reports/watch-time/', WatchTimeReportView.as_view(), name='report-watch-time'),
+    path('reports/watch-time/', gated('student_tracking', WatchTimeReportView.as_view()), name='report-watch-time'),
 ]

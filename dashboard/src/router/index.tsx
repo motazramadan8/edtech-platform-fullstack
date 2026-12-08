@@ -58,7 +58,7 @@ export const router = createBrowserRouter([
       { path: "orders", element: <FeatureRoute feature="online_sales"><RequireArea area="orders"><OrdersPage /></RequireArea></FeatureRoute> },
       { path: "staff", element: <RequireArea area="staff"><StaffPage /></RequireArea> },
       { path: "reports", element: <RequireArea area="reports"><ReportsPage /></RequireArea> },
-      { path: "behavior", element: <FlagRoute flag="behavior_tracking"><RequireArea area="behavior"><BehaviorPage /></RequireArea></FlagRoute> },
+      { path: "behavior", element: <FeatureRoute feature="student_tracking"><FlagRoute flag="behavior_tracking"><RequireArea area="behavior"><BehaviorPage /></RequireArea></FlagRoute></FeatureRoute> },
       { path: "settings", element: <RequireArea area="settings"><SettingsPage /></RequireArea> },
     ],
   },

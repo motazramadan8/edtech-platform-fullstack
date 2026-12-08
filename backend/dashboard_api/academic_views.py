@@ -322,7 +322,11 @@ class StudentProfileView(APIView):
         # The exams section only while the exams module is ON (all-modules-behind-flags.md §3.1); the permission
         # still opens course progress, which is core.
         can_exams = may_see_attempts and is_feature_enabled('exams')
-        can_activity = _can(viewer, VIEW_ACTIVITY)
+        may_see_activity = _can(viewer, VIEW_ACTIVITY)
+        # The activity section (sessions, attendance, watch time) only while the student_tracking module is ON
+        # (all-modules-behind-flags.md §3.1); the permission still opens course progress, which is core.
+        tracking_on = is_feature_enabled('student_tracking')
+        can_activity = may_see_activity and tracking_on
         can_notes = _can(viewer, VIEW_NOTES)
 
         personal, contact = _profile_personal(profile, track, can_contact)
@@ -361,13 +365,15 @@ class StudentProfileView(APIView):
                 for link in profile.parent_links.select_related('parent')
             ]
 
-        analytics = learning_analytics(student, attempts_limit=0) if (can_activity or may_see_attempts) else None
+        analytics = (learning_analytics(student, attempts_limit=0) if (may_see_activity or may_see_attempts)
+                     else None)
         if analytics is not None:
-            # Course progress is academic information: available with exams or activity access.
+            # Course progress is academic information: available with exams or activity access. Watch time is
+            # tracking data: left out while student_tracking is OFF (learning_analytics leaves it out).
             data['progress'] = {
                 'courses': analytics['course_progress'],
                 'lectures_watched': analytics['lectures_watched'], 'lectures_total': analytics['lectures_total'],
-                'total_watch_time_minutes': analytics['total_watch_time_minutes'],
+                **{k: analytics[k] for k in ('total_watch_time_minutes',) if k in analytics},
             }
         if can_activity:
             from tracking.models import BehaviorSession

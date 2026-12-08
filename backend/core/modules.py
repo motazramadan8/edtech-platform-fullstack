@@ -60,7 +60,10 @@ MODULES: dict[str, Module] = {
                 'dash-behavior-event'),
         admin_models=('tracking.BehaviorSession', 'tracking.BehaviorEvent'),
         models=('tracking.BehaviorSession', 'tracking.BehaviorEvent'),
-        note='server flag `behavior_tracking` stays a sub-switch; /api/tracking/protection/ is core',
+        # Content protection and its own events are core (§8.1 row 2): /api/tracking/protection/, the HLS
+        # download-tool refusal and its BehaviorEvent row keep working with student_tracking OFF.
+        note='server flag `behavior_tracking` stays a sub-switch (on /api/tracking/ and /api/dashboard/behavior/ '
+             'alike); /api/tracking/protection/ is core',
     ),
     'student_notes': Module(
         routes=('my-notes', 'dash-student-note', 'dash-note-category'),
@@ -162,7 +165,7 @@ READS: dict[str, tuple[str, ...]] = {
     'dashboard-student-profile': ('exams', 'student_notes', 'student_tracking'),
     'dashboard-stats': ('exams', 'online_sales', 'student_tracking'),
     'dashboard-overview': ('exams', 'online_sales', 'student_tracking'),   # order figures (§8.1 row 4)
-    'my-overview': ('exams',),
+    'my-overview': ('exams', 'student_tracking'),   # the student home: results; this/last week's sessions
     'parent-dashboard': ('exams', 'student_notes', 'student_tracking'),
     'report-overview': ('exams', 'student_tracking'),
     'report-at-risk': ('exams', 'student_tracking'),

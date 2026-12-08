@@ -35,7 +35,9 @@ export function DashboardV2() {
   // activity once there was any. With none of them the main column takes the full width (no empty half-page).
   const hasProgress = !!me && me.lectures_total > 0
   const hasResults = !!me?.latest_results?.length
-  const hasActivity = !!me && [...me.this_week, ...me.last_week].some((n) => n > 0)
+  // this_week / last_week are absent while the student_tracking module is off: no activity card then
+  const week = me?.this_week && me.last_week ? { thisWeek: me.this_week, lastWeek: me.last_week } : null
+  const hasActivity = !!week && [...week.thisWeek, ...week.lastWeek].some((n) => n > 0)
   const hasSide = hasProgress || hasResults || hasActivity
 
   return (
@@ -95,7 +97,7 @@ export function DashboardV2() {
               </Card>
             )}
             {hasResults && <LatestResults results={me.latest_results ?? []} pending={me.pending_reviews ?? 0} />}
-            {hasActivity && <Activity thisWeek={me.this_week} lastWeek={me.last_week} />}
+            {hasActivity && week && <Activity thisWeek={week.thisWeek} lastWeek={week.lastWeek} />}
           </aside>
         )}
       </div>

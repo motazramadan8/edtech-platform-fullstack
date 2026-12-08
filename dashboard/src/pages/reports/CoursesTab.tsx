@@ -100,7 +100,7 @@ function LectureFunnel({ course, days }: { course: number; days: number }) {
                 <td style={{ padding: 8 }}>{fmt(r.students)}</td>
                 <td style={{ padding: 8 }}>{r.reach_pct === null ? "—" : `${fmt(r.reach_pct, 1)}%`}</td>
                 <td style={{ padding: 8 }}>{fmt(r.completed_video)}</td>
-                <td style={{ padding: 8 }}>{r.avg_watch_minutes === null ? "—" : `${fmt(r.avg_watch_minutes, 1)} ${t("analytics.min")}`}</td>
+                <td style={{ padding: 8 }}>{r.avg_watch_minutes == null ? "—" : `${fmt(r.avg_watch_minutes, 1)} ${t("analytics.min")}`}</td>
               </tr>
             ))}
           </tbody>

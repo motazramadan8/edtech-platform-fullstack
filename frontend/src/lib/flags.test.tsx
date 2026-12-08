@@ -17,13 +17,14 @@ vi.setConfig({ testTimeout: 30_000 })
 
 const h = vi.hoisted(() => ({
   flags: {} as Record<string, boolean>,
+  features: ['exams', 'online_sales', 'student_tracking'] as string[],
   initTracker: vi.fn(),
   installDevtoolsGuard: vi.fn(() => () => {}),
   installBlurShield: vi.fn(() => ({ uninstall: () => {}, acknowledge: () => {} })),
   protectionQuery: vi.fn(() => ({ data: undefined, refetch: vi.fn(), isFetching: false })),
 }))
 
-vi.mock('@/services/featuresApi', () => ({ useFeaturesQuery: () => ({ data: ['exams', 'online_sales'], isLoading: false }) }))
+vi.mock('@/services/featuresApi', () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }))
 vi.mock('@/services/configApi', () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }))
 vi.mock('@/services/authApi', () => ({ useMeQuery: () => ({ data: { id: 1, user_type: 'STUDENT' } }) }))
 vi.mock('@/services/paymentsApi', () => ({ useAddToCartMutation: () => [vi.fn(), { isLoading: false }] }))
@@ -56,6 +57,7 @@ const at = (path: string, ui: React.ReactElement) =>
 
 beforeEach(async () => {
   h.flags = {}
+  h.features = ['exams', 'online_sales', 'student_tracking']
   vi.clearAllMocks()
   localStorage.clear()
   await i18n.changeLanguage('en')
@@ -116,6 +118,15 @@ describe.each([true, false])('flags = %s', (on) => {
     const { TrackerBridge } = await import('@/components/TrackerBridge')
     render(<TrackerBridge />)
     expect(h.initTracker).toHaveBeenCalledTimes(on ? 1 : 0)
+  })
+
+  it('behavior_tracking is a sub-switch of the student_tracking module: without the key the tracker never starts', async () => {
+    setFlags({ behavior_tracking: on })
+    h.features = ['exams', 'online_sales']
+    localStorage.setItem('refreshToken', 'r')
+    const { TrackerBridge } = await import('@/components/TrackerBridge')
+    render(<TrackerBridge />)
+    expect(h.initTracker).not.toHaveBeenCalled()
   })
 
   it('block_devtools: the guard installs only when on (production build)', async () => {

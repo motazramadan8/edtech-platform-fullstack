@@ -46,7 +46,7 @@ describe("staff routes and guards (router/index.tsx)", () => {
       'orders: FeatureRoute feature="online_sales" > RequireArea area="orders" > OrdersPage',
       'staff: RequireArea area="staff" > StaffPage',
       'reports: RequireArea area="reports" > ReportsPage',
-      'behavior: FlagRoute flag="behavior_tracking" > RequireArea area="behavior" > BehaviorPage',
+      'behavior: FeatureRoute feature="student_tracking" > FlagRoute flag="behavior_tracking" > RequireArea area="behavior" > BehaviorPage',
       'settings: RequireArea area="settings" > SettingsPage',
       '*: Navigate to="/" replace',
     ]);
@@ -86,8 +86,11 @@ describe("feature, flag and area checks, per file", () => {
       "components/layout/Sidebar.tsx menu exams",
       // flags PR 6: the Orders menu entry follows the online_sales key
       "components/layout/Sidebar.tsx menu online_sales",
+      // flags PR 7: the Behaviour menu entry follows the student_tracking key (and keeps its behavior_tracking flag)
+      "components/layout/Sidebar.tsx menu student_tracking",
       "components/layout/v2/nav.ts menu exams",
       "components/layout/v2/nav.ts menu online_sales",
+      "components/layout/v2/nav.ts menu student_tracking",
       "lib/features.ts useFeature -",
       "lib/features.ts useFeatureState - ×2",
       "lib/flags.ts useFlag -",
@@ -97,8 +100,12 @@ describe("feature, flag and area checks, per file", () => {
       "pages/library/LibraryPage.tsx useCanOpenStudio -",
       // staff_ui_v2 library: the same studio gates as LibraryPage (added with the library redesign)
       "pages/library/v2/LibraryV2.tsx FeatureGate lecture_studio ×2",
+      // flags PR 7: the integrity report tab and the profile's activity tab follow the student_tracking key
+      "pages/reports/useReports.ts useFeature student_tracking",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
+      "pages/students/StudentProfilePage.tsx useFeatureState student_tracking",
       "pages/students/v2/StudentProfileV2.tsx useFeature interactive_questions",
+      "pages/students/v2/StudentProfileV2.tsx useFeatureState student_tracking",
       "pages/studio/LazyLectureStudio.tsx FeatureRoute lecture_studio",
       "pages/studio/LazyLectureStudio.tsx RequireArea library",
       "pages/studio/LectureStudioPage.tsx useFeature interactive_questions",
@@ -111,6 +118,8 @@ describe("feature, flag and area checks, per file", () => {
       "router/index.tsx FeatureRoute exams ×5",
       // flags PR 6: the Orders page
       "router/index.tsx FeatureRoute online_sales",
+      // flags PR 7: the Behaviour page
+      "router/index.tsx FeatureRoute student_tracking",
       "router/index.tsx FlagRoute behavior_tracking",
       "router/index.tsx RequireArea behavior",
       "router/index.tsx RequireArea courses ×3",
@@ -360,7 +369,8 @@ describe("feature, flag and area checks, per file", () => {
       '{ key: "atRisk", icon: AlertTriangle, show: canAny(...STUDENT_VIEW, "courses.view_assessmentattempt") }',
       '{ key: "courses", icon: BookOpen, show: canAny("courses.view_course") }',
       '{ key: "exams", icon: ClipboardCheck, show: canAny("courses.view_assessmentattempt") }',
-      '{ key: "integrity", icon: ShieldAlert, show: canAny("tracking.view_behaviorevent") }',
+      // flags PR 7: the integrity tab also needs the student_tracking key
+      '{ key: "integrity", icon: ShieldAlert, show: tracking && canAny("tracking.view_behaviorevent") }',
       'useGetCoursesQuery(undefined, { skip: !canAny("courses.view_course") })',
     ]) expect(shared).toContain(rule);
     // the redesigned charts read the scoped redesign variables: the --color-ui-* aliases are empty inside .staff-v2
