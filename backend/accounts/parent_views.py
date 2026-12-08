@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 from accounts.access import IsParent
 from core.feature_flags import requires_flag
 from courses import tree
-from core.feature_entitlements import is_feature_enabled
+from core.feature_entitlements import is_feature_enabled, module_items, module_on
 from courses.grading import attempt_grade, family_attempt_summary, family_records
 from courses.models import AssessmentAttempt, Course
 from tracking.models import BehaviorEvent, BehaviorSession
@@ -70,14 +70,18 @@ def learning_analytics(user, attempts_limit=30):
     since = now - timedelta(days=WINDOW_DAYS)
     thirty_days_ago = now - timedelta(days=30)
 
-    sessions = list(BehaviorSession.objects.filter(user=user, started_at__gte=since)
+    # Behaviour data only while the student_tracking module is ON (all-modules-behind-flags.md §3.1): its keys
+    # (sessions, watch time, weekly and hourly activity, per-course visits and watch time) are left out otherwise,
+    # and no session or event is read. Course progress stays: lecture opens are recorded by the server (core).
+    tracking_on = module_on('student_tracking')
+    sessions = list(module_items('student_tracking', BehaviorSession.objects.filter(user=user, started_at__gte=since))
                     .values('started_at', 'ended_at').order_by('-started_at'))
     last_login = user.last_login or (sessions[0]['started_at'] if sessions else None)
     durations = [(s['ended_at'] - s['started_at']).total_seconds() for s in sessions if s['ended_at']]
     avg_session_minutes = round(sum(durations) / len(durations) / 60, 1) if durations else 0
 
-    events = list(BehaviorEvent.objects.filter(
-        user=user, timestamp__gte=since, event_type__in=('page_view', 'video_pause', 'video_complete'))
+    events = list(module_items('student_tracking', BehaviorEvent.objects.filter(
+        user=user, timestamp__gte=since, event_type__in=('page_view', 'video_pause', 'video_complete')))
         .values('event_type', 'page', 'metadata', 'timestamp'))
     page_views = [e for e in events if e['event_type'] == 'page_view']
     video_events = [e for e in events if e['event_type'] != 'page_view']
@@ -112,9 +116,13 @@ def learning_analytics(user, attempts_limit=30):
     # the lecture API itself, so ad blockers / a tracker that never started can't lose them. Tracker
     # page views are merged in for history recorded before LectureProgress existed.
     from courses.models import LectureProgress
-    for row in LectureProgress.objects.filter(user=user).values('course_id', 'lecture_id', 'last_opened_at'):
+    lecture_done = defaultdict(set)  # completed lectures (watched or marked done by the student, §24)
+    for row in LectureProgress.objects.filter(user=user).values('course_id', 'lecture_id', 'last_opened_at',
+                                                               'completed_at'):
         cid = row['course_id']
         lecture_visits[cid].add(row['lecture_id'])
+        if row['completed_at']:
+            lecture_done[cid].add(row['lecture_id'])
         course_visits[cid] = max(course_visits[cid], 1)
         if cid not in latest_access or row['last_opened_at'] > latest_access[cid]:
             latest_access[cid] = row['last_opened_at']
@@ -125,10 +133,13 @@ def learning_analytics(user, attempts_limit=30):
     course_progress = []
     total_lectures = 0
     all_watched = set()
+    all_done = 0
     for cid, course in courses.items():
         lectures = reach[cid].lectures
         watched = lecture_visits.get(cid, set()) & lectures
+        done = lecture_done.get(cid, set()) & lectures
         all_watched |= watched
+        all_done += len(done)
         total_lectures += len(lectures)
         course_progress.append({
             'course_id': cid,
@@ -137,8 +148,9 @@ def learning_analytics(user, attempts_limit=30):
             'lectures_watched': len(watched),
             'total_lectures': len(lectures),
             'completion_pct': round(len(watched) / len(lectures) * 100, 1) if lectures else 0,
-            'visit_count': course_visits.get(cid, 0),
-            'watch_time_minutes': round(watch_by_course.get(cid, 0) / 60, 1),
+            'lessons_completed': len(done),  # additive (§24)
+            **({'visit_count': course_visits.get(cid, 0),
+                'watch_time_minutes': round(watch_by_course.get(cid, 0) / 60, 1)} if tracking_on else {}),
             'last_accessed': latest_access.get(cid),
         })
     course_progress.sort(key=lambda x: x['last_accessed'] or now.replace(year=2000), reverse=True)
@@ -173,20 +185,26 @@ def learning_analytics(user, attempts_limit=30):
         if ev['timestamp'] >= thirty_days_ago:
             hour_counts[timezone.localtime(ev['timestamp']).hour] += 1
 
-    return {
-        'last_login': last_login,
+    tracking = {
         'total_sessions': len(sessions),
         'avg_session_duration_minutes': avg_session_minutes,
         'total_watch_time_minutes': round(total_watch_seconds / 60, 1),
+    } if tracking_on else {}
+    return {
+        'last_login': last_login,
+        **tracking,
         'lectures_watched': len(all_watched),
         'lectures_total': total_lectures,
         'lectures_not_watched': max(0, total_lectures - len(all_watched)),
+        'lessons_completed': all_done,  # additive (§24): lectures of these courses completed (watched or marked done)
         'courses_count': len(courses),
         'course_progress': course_progress,
         **({'assessment_scores': assessment_scores} if exams_on else {}),
-        'weekly_activity': weekly_activity,
-        'activity_by_hour': [{'hour': h, 'event_count': hour_counts.get(h, 0)} for h in range(24)],
-        'most_active_hour': max(hour_counts, key=hour_counts.get) if hour_counts else None,
+        **({
+            'weekly_activity': weekly_activity,
+            'activity_by_hour': [{'hour': h, 'event_count': hour_counts.get(h, 0)} for h in range(24)],
+            'most_active_hour': max(hour_counts, key=hour_counts.get) if hour_counts else None,
+        } if tracking_on else {}),
     }
 
 

@@ -193,6 +193,16 @@ def load_tree(*, course=None, module=None, active_only=True, include_assessments
     return build(levels[0] if levels else [], {module.pk} if module is not None else set())
 
 
+def lecture_ids(nodes):
+    """Ids of every lecture in a load_tree() result (any depth)."""
+    out = set()
+    for node in nodes:
+        if node['kind'] == 'lecture':
+            out.add(node['obj'].pk)
+        out |= lecture_ids(node['children'])
+    return out
+
+
 def count_kind(nodes, kind):
     total = 0
     for node in nodes:

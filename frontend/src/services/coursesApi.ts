@@ -1,10 +1,12 @@
 import { baseApi } from "./baseApi";
+import { resultsApi } from "./resultsApi";
 import type {
   Course,
   CourseList,
   CourseModule,
   CourseTree,
   Lecture,
+  LectureProgressState,
   LectureVideo,
   Document,
   Assessment,
@@ -49,6 +51,37 @@ export const coursesApi = baseApi.injectEndpoints({
           `/api/courses/${courseId}/lectures/${lectureId}/`,
       },
     ),
+    // "خلّصت الدرس" (§24): POST marks the lesson done, DELETE undoes the student's own mark. The answer updates the
+    // open lecture and the course tree in place; the home overview (lessons, progress) is refetched.
+    setLectureDone: builder.mutation<LectureProgressState, { courseId: number; lectureId: number; done: boolean }>({
+      query: ({ courseId, lectureId, done }) => ({
+        url: `/api/courses/${courseId}/lectures/${lectureId}/complete/`,
+        method: done ? "POST" : "DELETE",
+      }),
+      async onQueryStarted({ courseId, lectureId }, { dispatch, queryFulfilled }) {
+        const { data } = await queryFulfilled.catch(() => ({ data: null }));
+        if (!data) {
+          // refused or failed (e.g. 409: watching completed the lesson meanwhile, so it can no longer be undone):
+          // reload the lecture and the course tree so the card shows the server's state, not the stale one
+          dispatch(coursesApi.endpoints.getLecture.initiate({ courseId, lectureId }, { forceRefetch: true, subscribe: false }));
+          dispatch(coursesApi.endpoints.getCourseTree.initiate(courseId, { forceRefetch: true, subscribe: false }));
+          return;
+        }
+        dispatch(coursesApi.util.updateQueryData("getLecture", { courseId, lectureId }, (draft) => {
+          draft.progress = data;
+        }));
+        dispatch(coursesApi.util.updateQueryData("getCourseTree", courseId, (draft) => {
+          const done = new Set(draft.completed_lecture_ids ?? []);
+          if (data.completed) done.add(lectureId);
+          else done.delete(lectureId);
+          draft.completed_lecture_ids = [...done].sort((a, b) => a - b);
+          if (draft.opened_lecture_ids && !draft.opened_lecture_ids.includes(lectureId)) {
+            draft.opened_lecture_ids = [...draft.opened_lecture_ids, lectureId].sort((a, b) => a - b);
+          }
+        }));
+        dispatch(resultsApi.util.invalidateTags(["MyResults"]));
+      },
+    }),
     // Fresh signed video URLs for an open lecture (the player renews them before they expire; nothing cached).
     getLecturePlayback: builder.query<{ video: LectureVideo }, { courseId: number; lectureId: number }>({
       query: ({ courseId, lectureId }) =>
@@ -106,6 +139,7 @@ export const {
   useGetDocumentQuery,
   useGetLectureQuery,
   useLazyGetLecturePlaybackQuery,
+  useSetLectureDoneMutation,
   useGetAssessmentDirectQuery,
   useGetAssessmentQuery,
   useStartAssessmentMutation,

@@ -31,7 +31,7 @@ const course = (id, title, extra = {}) => ({
 const progress = (id, title, watched, total) => ({
   course_id: id, title, thumbnail: null, lectures_watched: watched, total_lectures: total,
   completion_pct: Math.round((watched / total) * 100), visit_count: watched * 2, watch_time_minutes: watched * 14,
-  last_accessed: NOW,
+  last_accessed: NOW, lessons_completed: Math.floor(watched * 0.6), // done: watched or marked (§24)
 })
 
 const unit = (id, title, extra = {}) => ({
@@ -95,7 +95,25 @@ const lecture = (id) => ({
   description: 'Fixture lecture description. When to use the tense, how to build it, and how it differs from the past.',
   duration: 18, duration_seconds: 1080, order: id,
   video: { source: 'EXTERNAL', provider: 'OTHER', external_id: '', url: '/fixture-media/silence.wav' },
+  progress: lectureProgress(),
 })
+/** The student's progress on a lecture (courses/progress.py progress_payload; §24 completed_by / can_unmark). */
+const lectureProgress = (extra = {}) => ({
+  watched_seconds: 240, watched_pct: 22.2, last_position_seconds: 240, completed: false, completed_at: null,
+  completed_by: null, can_unmark: false, ...extra,
+})
+/** Course 1's tree around lecture 7 (mark lesson done, §24): lesson 5 done, lesson 6 opened, lecture 7 current. */
+const doneTree = (completed = [5]) => ({ course_id: 1, has_access: true, opened_lecture_ids: [5, 6, 7], completed_lecture_ids: completed, items: [
+  { ...treeItem(1, 'module', 11, 'Fixture unit 1'), children: [
+    { ...treeItem(11, 'lecture', 5, 'Fixture lesson 5: the past simple'), item: { id: 5, title: 'Fixture lesson 5: the past simple', duration_seconds: 840 } },
+    { ...treeItem(12, 'lecture', 6, 'Fixture lesson 6: irregular verbs'), item: { id: 6, title: 'Fixture lesson 6: irregular verbs', duration_seconds: 960 } },
+    { ...treeItem(13, 'lecture', 7, 'Fixture lesson 7: the present perfect'), item: { id: 7, title: 'Fixture lesson 7: the present perfect', duration_seconds: 1080 } },
+    { ...treeItem(14, 'lecture', 8, 'Fixture lesson 8: since and for'), item: { id: 8, title: 'Fixture lesson 8: since and for', duration_seconds: 720 } },
+    treeItem(15, 'document', 22, 'Fixture worksheet'),
+    { ...treeItem(16, 'assessment', 23, 'Fixture unit 1 quiz'), item: { id: 23, title: 'Fixture unit 1 quiz', question_count: 10 } },
+  ] },
+  { ...treeItem(2, 'module', 12, 'Fixture unit 2'), children: [treeItem(21, 'lecture', 9, 'Fixture lesson 9')] },
+] })
 
 const choice = (id, text) => ({ id, text, order: id })
 /** An exam as the student sees it before submitting: no correct answers (the backend never sends them). */
@@ -161,7 +179,7 @@ const parentAttempt = (id, type, pct, extra = {}) => ({
 const childAnalytics = (id, name) => ({
   student: { id, name, phone: `0100000000${id}`, grade: 'Fixture grade 3', school: 'Fixture School', governorate: 'Fixture governorate', is_approved: true },
   last_login: NOW, total_sessions: 24, avg_session_duration_minutes: 18, total_watch_time_minutes: 340, lectures_watched: 14,
-  lectures_total: 22, lectures_not_watched: 8, courses_count: 2,
+  lectures_total: 22, lectures_not_watched: 8, lessons_completed: 8, courses_count: 2,
   course_progress: [progress(1, 'Fixture Course A', 9, 12), progress(2, 'Fixture Course B', 5, 10)],
   assessment_scores: [parentAttempt(71, 'EXAM', 85), parentAttempt(72, 'QUIZ', 64, { review_status: 'PENDING', pending_count: 1 }), parentAttempt(73, 'QUIZ', 40)],
   weekly_activity: ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((d, i) => ({ date: `2026-01-${String(9 + i).padStart(2, '0')}`, day_ar: d, sessions: [2, 0, 3, 1, 4, 2, 1][i], page_views: [6, 0, 9, 3, 12, 5, 2][i] })),
@@ -196,7 +214,7 @@ export const STUDENT = [
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, me],
   ['GET', /^\/api\/client-config\/$/, clientConfig],
-  ['GET', /^\/api\/features\/$/, ['exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio']],
+  ['GET', /^\/api\/features\/$/, ['exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales', 'student_tracking']],
   ['GET', /^\/api\/tracking\/protection\/$/, { enabled: true, download_tool: false, detected_at: null }],
   ['GET', /^\/api\/payments\/cart\/$/, { id: 1, items: [], total: '0.00', item_count: 0, updated_at: NOW }],
   ['GET', /^\/api\/courses\/$/, { count: 3, next: null, previous: null, results: [
@@ -240,7 +258,7 @@ export const STUDENT = [
     this_week: [1, 0, 2, 1, 0, 0, 0], last_week: [0, 1, 1, 0, 2, 0, 1],
     courses: [progress(1, 'Fixture Course A', 7, 12), progress(2, 'Fixture Course B', 2, 12)],
     pending_reviews: 1, latest_results: [result(1, 'Fixture Quiz 1', 85, 'REVIEWED'), result(2, 'Fixture Quiz 2', 55, 'PENDING')],
-    shared_notes: 0,
+    shared_notes: 0, lessons_completed: 5,
   }],
   // results page: page 1 carries the overview; one attempt's detail; the shared notes; interactive questions
   ['GET', /^\/api\/students\/me\/results\/$/, {
@@ -766,7 +784,7 @@ export const DASHBOARD = [
   ['GET', /^\/api\/auth\/me\/$/, staffUser],
   ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffMe],
   ['GET', /^\/api\/client-config\/$/, clientConfig],
-  ['GET', /^\/api\/features\/$/, ['exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio']],
+  ['GET', /^\/api\/features\/$/, ['exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales', 'student_tracking']],
   ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/$/, studioLecture],
   ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/chapters\/$/, [
     { id: 1, title: 'Fixture chapter 1', start_seconds: 0 },
@@ -896,6 +914,31 @@ export const SCREENS = {
     course: { path: '/courses/1', ready: '[data-screen="course-v2"] h1' },
     'course-locked': { path: '/courses/3', ready: '[data-purchase-panel]' },
     lecture: { path: '/courses/1/lectures/7', ready: '[data-ui="v2"] main video', watermark: 'lecture' },
+    // mark lesson done (§24): before (the button), after a click (the answer: done by the student, with undo; the
+    // outline and the course progress move in place), and a lesson completed by watching (no undo)
+    'lecture-done-before': {
+      path: '/courses/1/lectures/7', ready: '[data-ui="v2"] main video',
+      fixtures: [['GET', /^\/api\/courses\/1\/tree\/$/, doneTree()]],
+      before: { script: '() => true', ready: '[data-mark-done="todo"] [data-mark-done-button="mark"]' },
+    },
+    'lecture-done-after': {
+      path: '/courses/1/lectures/7', ready: '[data-mark-done="todo"] [data-mark-done-button="mark"]',
+      fixtures: [
+        ['GET', /^\/api\/courses\/1\/tree\/$/, doneTree()],
+        ['POST', /^\/api\/courses\/1\/lectures\/7\/complete\/$/, lectureProgress({ completed: true, completed_at: NOW, completed_by: 'student', can_unmark: true })],
+      ],
+      before: {
+        script: `() => document.querySelector('[data-mark-done-button="mark"]')?.click()`,
+        ready: '[data-mark-done="done"] [data-mark-done-button="undo"]',
+      },
+    },
+    'lecture-done-watched': {
+      path: '/courses/1/lectures/7', ready: '[data-mark-done="done"]',
+      fixtures: [
+        ['GET', /^\/api\/courses\/1\/tree\/$/, doneTree([5, 7])],
+        ['GET', /^\/api\/courses\/1\/lectures\/7\/$/, { ...lecture(7), progress: lectureProgress({ watched_seconds: 1000, watched_pct: 92.6, completed: true, completed_at: NOW, completed_by: 'watch' }) }],
+      ],
+    },
     'exam-start': { path: '/courses/1/assessments/9', ready: '[data-ui="v2"] main h1', watermark: 'exam' },
     exam: {
       path: '/courses/1/assessments/9',

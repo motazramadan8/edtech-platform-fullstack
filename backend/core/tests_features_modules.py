@@ -58,7 +58,8 @@ class ModuleKeysTests(SimpleTestCase):
 
     def test_gated_modules(self):
         # One entry per gating PR (docs/design/all-modules-behind-flags.md §8); the release value is QUESTIONS §19.
-        self.assertEqual({k: f.gated_since for k, f in CATALOG.items() if f.gated_since}, {'exams': 'v1.3.0'})
+        self.assertEqual({k: f.gated_since for k, f in CATALOG.items() if f.gated_since},
+                         {'exams': 'v1.3.0', 'online_sales': 'v1.3.0', 'student_tracking': 'v1.3.0'})
 
     def test_missing_requirements(self):
         self.assertEqual(missing_requirements([]), {})
@@ -136,8 +137,9 @@ class VersionOneFileUnchangedTests(_FeaturesBase, BaseAPITest):
         self.assertEqual(r.json(), sorted(V1_FILE_KEYS))
 
     def test_every_module_key_is_off_and_the_three_are_on(self):
-        # Exams included: a server keeping the version-1 file past the exams gate loses exams (QUESTIONS §19 — the
-        # deploy's features_gate refuses that release until a version-2 --all file is installed).
+        # Exams, online_sales and student_tracking included: a server keeping the version-1 file past their gate
+        # loses them (QUESTIONS §19 — the deploy's features_gate refuses that release until a version-2 --all file
+        # is installed).
         self.assertEqual(fe.enabled_features(), frozenset(V1_FILE_KEYS))
         for key in MODULE_KEYS:
             self.assertFalse(fe.is_feature_enabled(key), key)

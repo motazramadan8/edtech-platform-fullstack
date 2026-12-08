@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { BookOpen, ChevronLeft, ClipboardCheck, Clock, FileCheck2, Play, PlayCircle, TrendingUp } from 'lucide-react'
+import { BookOpen, CheckCircle2, ChevronLeft, ClipboardCheck, Clock, FileCheck2, Play, PlayCircle, TrendingUp } from 'lucide-react'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { Card, Chip, EmptyState, ProgressBar, Skeleton, StatTile, buttonClass } from '@/components/kit'
 import { uiLocale } from '@/lib/format'
@@ -37,7 +37,9 @@ export function DashboardV2() {
   // activity once there was any. With none of them the main column takes the full width (no empty half-page).
   const hasProgress = !!me && me.lectures_total > 0
   const hasResults = !!me?.latest_results?.length
-  const hasActivity = !!me && [...me.this_week, ...me.last_week].some((n) => n > 0)
+  // this_week / last_week are absent while the student_tracking module is off: no activity card then
+  const week = me?.this_week && me.last_week ? { thisWeek: me.this_week, lastWeek: me.last_week } : null
+  const hasActivity = !!week && [...week.thisWeek, ...week.lastWeek].some((n) => n > 0)
   const todo = me?.todo ?? []
   const hasSide = hasProgress || hasResults || hasActivity || todo.length > 0
 
@@ -102,9 +104,16 @@ export function DashboardV2() {
                   <b className="font-ui-display text-[22px] tabular-nums">{Math.round(me.completion_pct)}%</b>
                 </div>
                 <ProgressBar value={me.completion_pct} label={t('home.lessonsOpened')} />
+                {/* lessons done: watched or marked "خلّصت الدرس" (§24); an older API leaves the count out */}
+                {me.lessons_completed !== undefined && (
+                  <span data-lessons-done className="flex items-center gap-1.5 text-[13px] text-ui-ink-soft">
+                    <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-ui-good" />
+                    {t('home.lessonsDone', { count: me.lessons_completed })}
+                  </span>
+                )}
               </Card>
             )}
-            {hasActivity && <Activity thisWeek={me.this_week} lastWeek={me.last_week} />}
+            {hasActivity && week && <Activity thisWeek={week.thisWeek} lastWeek={week.lastWeek} />}
           </aside>
         )}
       </div>

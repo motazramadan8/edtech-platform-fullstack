@@ -18,7 +18,7 @@ import { EmptyState, Meter, StatTile } from "@/components/kit/list";
 import { currentLanguage, t } from "@/i18n";
 import { formatDate } from "@/lib/academic";
 import { useConfirm } from "@/lib/confirm";
-import { useFeature, useFeatureState } from "@/lib/features";
+import { useFeature, useFeatureState, useModuleState } from "@/lib/features";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -483,6 +483,9 @@ export function StudentProfileV2() {
   // Exam results are exams data: no tab, tiles, card or review link once the server says that module is off
   // (a "no permission" note stays only for a viewer without the permission while the module is on).
   const exams = useFeatureState("exams") !== "off";
+  // Attendance and sessions are student_tracking data: no tab once the server says that module is off (its key, or
+  // its behavior_tracking sub-switch flag: §2.3).
+  const activityTab = useModuleState("student_tracking") !== "off";
 
   const back = canArea("students") ? (
     <Link to="/students" aria-label={t("studentProfile.backToStudents")} title={t("studentProfile.backToStudents")} className={btnClass("quiet", "icon")}>
@@ -507,7 +510,7 @@ export function StudentProfileV2() {
     { id: "overview" as const, label: t("studentProfile.tabOverview") },
     ...(exams ? [{ id: "exams" as const, label: t("studentProfile.tabExams"), count: o.pending_reviews || undefined }] : []),
     ...(interactiveTab ? [{ id: "interactive" as const, label: t("studio.tabInteractive") }] : []),
-    { id: "activity" as const, label: t("studentProfile.tabActivity") },
+    ...(activityTab ? [{ id: "activity" as const, label: t("studentProfile.tabActivity") }] : []),
     { id: "notes" as const, label: t("studentProfile.tabNotes"), count: p.notes_count || undefined },
   ];
   const pct = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${Math.round(v)}%`);
@@ -560,7 +563,7 @@ export function StudentProfileV2() {
             {tab === "overview" && <OverviewTab p={p} exams={exams} />}
             {tab === "exams" && exams && <ExamsTab p={p} />}
             {tab === "interactive" && interactiveTab && <InteractiveResults userId={p.user_id} />}
-            {tab === "activity" && <ActivityTab p={p} />}
+            {tab === "activity" && activityTab && <ActivityTab p={p} />}
             {tab === "notes" && <NotesTab p={p} />}
           </div>
         </div>

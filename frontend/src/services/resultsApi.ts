@@ -7,8 +7,9 @@ export interface StudentHomeOverview {
   lectures_watched: number
   lectures_total: number
   completion_pct: number
-  this_week: number[]
-  last_week: number[]
+  /** Sessions per weekday; both absent while the student_tracking module is off for this client. */
+  this_week?: number[]
+  last_week?: number[]
   courses: ParentCourseProgress[]
   /** Absent while the exams module is off for this client. */
   pending_reviews?: number
@@ -20,6 +21,8 @@ export interface StudentHomeOverview {
   todo?: HomeTodo[]
   avg_pct?: number | null
   study_minutes_week?: number
+  /** lessons completed: watched or marked done (§24) */
+  lessons_completed?: number
 }
 
 /** An exam / quiz of an open course the student has not attempted yet ("المطلوب منك"). */

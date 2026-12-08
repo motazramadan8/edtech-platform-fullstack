@@ -6,6 +6,7 @@ import {
 import type { CourseList } from '@/types/api'
 import { mediaUrl, formatPrice, uiLocale } from '@/lib/format'
 import { useAddToCartMutation } from '@/services/paymentsApi'
+import { useFeature } from '@/lib/features'
 import { useTranslation } from 'react-i18next'
 
 interface Props {
@@ -24,6 +25,7 @@ export function CourseCard({ course }: Props) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [addToCart, { isLoading }] = useAddToCartMutation()
+  const salesOn = useFeature('online_sales') // no subscribe button while online sales is off
 
   const thumbnailSrc = mediaUrl(course.thumbnail)
   const owned = course.is_enrolled
@@ -158,7 +160,7 @@ export function CourseCard({ course }: Props) {
             <Check className="w-4 h-4" />
             {t('course.enrolled')}
           </div>
-        ) : locked ? (
+        ) : locked && salesOn ? (
           <button
             onClick={handleSubscribe}
             disabled={isLoading}

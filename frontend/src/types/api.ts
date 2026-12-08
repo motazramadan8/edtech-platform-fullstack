@@ -177,6 +177,21 @@ export interface Lecture {
   duration: number | null
   duration_seconds: number | null
   order: number
+  /** the signed-in student's progress on this lecture (newer API, students only; absent for staff) */
+  progress?: LectureProgressState
+}
+
+/** Watch progress and completion of one lecture (courses/progress.py progress_payload). */
+export interface LectureProgressState {
+  watched_seconds: number
+  watched_pct: number | null
+  last_position_seconds: number
+  completed: boolean
+  completed_at: string | null
+  /** how it was completed (§24): the watching or the student's "mark as done"; absent from an older API */
+  completed_by?: 'watch' | 'student' | null
+  /** the student may undo it: their own mark, not a completion by watching */
+  can_unmark?: boolean
 }
 
 export interface Document {
@@ -222,6 +237,8 @@ export interface CourseTree {
   items: TreeNode[]
   /** lectures the signed-in student opened in this course (newer API; absent before) */
   opened_lecture_ids?: number[]
+  /** lectures the signed-in student completed: watched or marked done (newer API, §24; absent before) */
+  completed_lecture_ids?: number[]
 }
 
 export interface CourseModuleSummary {
@@ -244,7 +261,8 @@ export interface CourseList {
   is_free: boolean
   has_access: boolean
   is_enrolled: boolean
-  in_cart: boolean
+  /** Absent while the online_sales module is off for this client. */
+  in_cart?: boolean
   is_for_all_systems: boolean
   education_systems: EducationSystemRef[]
   english_level: number | null
@@ -351,8 +369,11 @@ export interface ParentCourseProgress {
   lectures_watched: number
   total_lectures: number
   completion_pct: number
-  visit_count: number
-  watch_time_minutes: number
+  /** lectures of the course completed: watched or marked done (newer API, §24) */
+  lessons_completed?: number
+  /** Both absent while the student_tracking module is off for this client. */
+  visit_count?: number
+  watch_time_minutes?: number
   last_accessed: string | null
 }
 
@@ -488,19 +509,23 @@ export interface HourActivity {
 export interface StudentAnalytics {
   student: ParentStudentInfo
   last_login: string | null
-  total_sessions: number
-  avg_session_duration_minutes: number
-  total_watch_time_minutes: number
+  /** The behaviour keys (these three, weekly_activity, activity_by_hour, most_active_hour) are absent while the
+   *  student_tracking module is off for this client. */
+  total_sessions?: number
+  avg_session_duration_minutes?: number
+  total_watch_time_minutes?: number
   lectures_watched: number
   lectures_total: number
   lectures_not_watched: number
+  /** lectures completed: watched or marked done (newer API, §24) */
+  lessons_completed?: number
   courses_count: number
   course_progress: ParentCourseProgress[]
   /** Absent while the exams module is off for this client. */
   assessment_scores?: ParentAssessmentScore[]
-  weekly_activity: WeeklyActivity[]
-  activity_by_hour: HourActivity[]
-  most_active_hour: number | null
+  weekly_activity?: WeeklyActivity[]
+  activity_by_hour?: HourActivity[]
+  most_active_hour?: number | null
   results_overview?: ResultsOverview
   teacher_notes?: FamilyNote[]
 }

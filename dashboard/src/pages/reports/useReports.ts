@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { AlertTriangle, BarChart3, BookOpen, ClipboardCheck, ShieldAlert } from "lucide-react";
 import { usePage } from "@/lib/pagination";
-import { useFeature } from "@/lib/features";
+import { useFeature, useModuleOn } from "@/lib/features";
 import { usePermissions } from "@/lib/permissions";
 import {
   useGetAtRiskReportQuery, useGetCourseLecturesReportQuery, useGetCoursesReportQuery, useGetExamsReportQuery,
@@ -22,14 +22,16 @@ export const PERIODS = [7, 30, 90, 365];
 /** The page: the tabs this staff member may open, the period and course filters, and which filters a tab uses. */
 export function useReportsFilters() {
   const { canAny } = usePermissions();
-  // The exams report is wholly exams data: no tab while that module is off (its API answers 404).
+  // The exams report is wholly exams data, the integrity report wholly student_tracking data: no tab while that
+  // module is off (its API answers 404).
   const exams = useFeature("exams");
+  const tracking = useModuleOn("student_tracking");   // the key and its behavior_tracking flag (§2.3)
   const tabs = ([
     { key: "overview", icon: BarChart3, show: true },
     { key: "atRisk", icon: AlertTriangle, show: canAny(...STUDENT_VIEW, "courses.view_assessmentattempt") },
     { key: "courses", icon: BookOpen, show: canAny("courses.view_course") },
     { key: "exams", icon: ClipboardCheck, show: exams && canAny("courses.view_assessmentattempt") },
-    { key: "integrity", icon: ShieldAlert, show: canAny("tracking.view_behaviorevent") },
+    { key: "integrity", icon: ShieldAlert, show: tracking && canAny("tracking.view_behaviorevent") },
   ] as const).filter((x) => x.show);
   const [tab, setTab] = useState<Tab>("overview");
   const [days, setDays] = useState(30);
