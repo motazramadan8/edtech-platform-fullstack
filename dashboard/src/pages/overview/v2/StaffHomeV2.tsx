@@ -30,6 +30,7 @@ import { useGetOverviewQuery, type Kpi, type OverviewData } from "@/services/rep
 import { btnClass, FOCUS } from "@/components/kit/styles";
 import { Alert, Btn, Card, CardTitle, Chip, Muted } from "@/components/kit/ui";
 import { groupFeed, relTime } from "../feed";
+import { HeaderSearch } from "./HeaderSearch";
 
 type Tone = "primary" | "accent" | "good" | "warn" | "bad" | "neutral";
 const ICON_TONE: Record<Tone, string> = {
@@ -483,7 +484,9 @@ export function StaffHomeV2() {
               {greeting}{name ? <>{currentLanguage() === "ar" ? "، " : ", "}<bdi>{name}</bdi></> : null}
             </h1>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {/* the board's header search (§23a): the server decides which sections the viewer gets */}
+            <HeaderSearch />
             {shortcuts.length > 0 && (
               <nav aria-label={t("overview.shortcuts")} className="flex flex-wrap gap-2">
                 {shortcuts.map((s) => (

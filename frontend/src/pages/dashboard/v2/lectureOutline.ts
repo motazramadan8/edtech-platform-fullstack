@@ -13,9 +13,15 @@ export function leaves(nodes: TreeNode[]): Leaf[] {
 
 const isLecture = (n: TreeNode, id: number) => n.kind === 'lecture' && n.item.id === id
 
+/** The top-level entry that holds a leaf (a unit, or the leaf itself at the course root); null if absent. */
+export function unitOfLeaf(tree: CourseTree, kind: Leaf['kind'], id: number): TreeNode | null {
+  const is = (n: TreeNode) => n.kind === kind && n.item.id === id
+  return tree.items.find((n) => is(n) || leaves(n.children).some(is)) ?? null
+}
+
 /** The top-level entry that holds the lecture (a unit, or the lecture itself at the course root); null if absent. */
 export function unitOf(tree: CourseTree, lectureId: number): TreeNode | null {
-  return tree.items.find((n) => isLecture(n, lectureId) || leaves(n.children).some((l) => isLecture(l, lectureId))) ?? null
+  return unitOfLeaf(tree, 'lecture', lectureId)
 }
 
 /** The item after the lecture in course order (lecture, file or exam), or null at the end. */

@@ -6,14 +6,18 @@
 #   * the forced command of the control plane's key in authorized_keys (command="...",restrict);
 #   * the ForceCommand of the sshd `Match User edtech-ops` block;
 #   * the user's login shell (sshd and su run "<shell> -c <command>"; the arguments are ignored).
-# It reads SSH_ORIGINAL_COMMAND and accepts exactly:  deploy <vX.Y.Z> [--dry-run]
-# and then runs the root-owned deploy.sh through sudo (a sudoers rule allows that one file and nothing else).
-# stdin (the registry token, when deploy.sh needs one) is passed straight through, never read here.
+# It reads SSH_ORIGINAL_COMMAND and accepts exactly one of:
+#   deploy <vX.Y.Z> [--dry-run]   runs the root-owned deploy.sh through sudo
+#   report-token install          runs the root-owned report-token-install.sh through sudo (observability A4)
+# (a sudoers rule allows those two files, each pinned by sha256, and nothing else).
+# stdin (the registry token for deploy.sh, the reporting token for report-token-install.sh) is passed straight
+# through, never read here.
 # Everything else (a shell, scp/sftp, other commands, `deploy v1.0.0; id`, extra spaces) is rejected with
 # exit 126 and logged to syslog (tag edtech-ops) with the request's length and a sanitized prefix.
 set -u
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 readonly DEPLOY=/usr/local/lib/edtech/deploy.sh
+readonly TOKEN_INSTALL=/usr/local/lib/edtech/report-token-install.sh
 readonly RE='^deploy (v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))( --dry-run)?$'
 
 request=${SSH_ORIGINAL_COMMAND-}
@@ -29,13 +33,18 @@ if [[ $request =~ $RE ]] && [ ${#request} -le 64 ]; then
   exec sudo -n "$DEPLOY" "$version"
 fi
 
+if [ "$request" = "report-token install" ]; then
+  logger -t edtech-ops -p auth.notice -- "accepted: report-token install from ${client:-local}"
+  exec sudo -n "$TOKEN_INSTALL"
+fi
+
 # Log what was refused without echoing it raw: printable ASCII only, first 80 characters.
 shown=$(printf '%s' "$request" | tr -c '[:alnum:] ._/:=-' '?' | cut -c1-80)
 if [ -z "${SSH_ORIGINAL_COMMAND+x}" ]; then
   why="interactive session or subsystem without a command"
 else
-  why="not 'deploy <vX.Y.Z> [--dry-run]'"
+  why="not 'deploy <vX.Y.Z> [--dry-run]' or 'report-token install'"
 fi
 logger -t edtech-ops -p auth.warning -- "rejected from ${client:-local}: $why (length ${#request}): $shown"
-printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run]"}\n'
+printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run] | report-token install"}\n'
 exit 126

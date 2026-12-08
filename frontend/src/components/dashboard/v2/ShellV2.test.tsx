@@ -13,6 +13,7 @@ const me = vi.hoisted(() => ({ grade_label: '' }))
 vi.mock('@/services/authApi', () => ({ useMeQuery: () => ({ data: { id: 1, display_name: 'Test Student', phone_number: '01000000000', grade_label: me.grade_label } }) }))
 
 import i18n from '@/i18n'
+import { BRAND } from '@client/brand'
 import { ShellV2 } from './ShellV2'
 
 const store = configureStore({
@@ -48,6 +49,14 @@ describe('ShellV2', () => {
     // the exams entry opens the existing /results page at its exam list (no exams list page exists)
     expect(hrefs).toEqual(['/dashboard', '/courses', '/results#results-all', '/results', '/orders', '/account'])
     expect(within(nav).getByRole('link', { current: 'page' })).toHaveAttribute('href', '/results')
+  })
+
+  it("the nav shows the client's whole square icon mark, not a crop of the wide logo (finding #11)", () => {
+    renderShell()
+    const mark = screen.getAllByRole('navigation')[0].querySelector('img[data-brand-mark]') as HTMLImageElement
+    expect(mark.getAttribute('src')).toBe(BRAND.assets.iconmark)
+    expect(mark).toHaveClass('object-contain')
+    expect(mark.getAttribute('style')).toBeNull()
   })
 
   it('the exams entry is the active one on /results#results-all', () => {
