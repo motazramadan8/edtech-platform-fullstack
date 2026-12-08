@@ -456,6 +456,19 @@
     "updated": "آخر تحديث {{when}}",
     "sparkAria": "آخر 14 يوم: من {{first}} إلى {{last}}"
   },
+  "staffSearch": {
+    "label": "ابحث عن طالب أو كورس أو طلب",
+    "placeholder": "طالب، كورس، طلب…",
+    "students": "الطلاب",
+    "courses": "الكورسات",
+    "orders": "الطلبات",
+    "results": "{{count}} نتيجة",
+    "empty": "لا نتائج",
+    "loading": "جاري البحث…",
+    "error": "تعذّر البحث، حاول تاني.",
+    "courseActive": "نشط",
+    "courseHidden": "مخفي"
+  },
   "courseEditor": {
     "add": "إضافة",
     "addAssessment": "إضافة تقييم",

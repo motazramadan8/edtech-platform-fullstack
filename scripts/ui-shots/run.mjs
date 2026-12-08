@@ -8,6 +8,7 @@
  * --build     builds the app first into <out>/dist-<pair> (VITE_CLIENT=_template, the API pointing at this script)
  * --dist DIR  use an existing build instead (must have been built with VITE_API_URL=http://127.0.0.1:<port>)
  * --port N    local port (default 4791); the build's VITE_API_URL must match it
+ * --widths  comma-separated widths instead of the app's defaults (e.g. 390,1440)
  * --ui v1|v2  v2 (default): the redesign, `ui_v2` and `staff_ui_v2` on, the screens of SCREENS. v1: the flags OFF,
  *             as every existing client runs today: the current screens of SCREENS_V1, one colour pair (the
  *             template's), the clock pinned to the fixtures' date so two runs on different days match
@@ -61,7 +62,8 @@ const STRESS = deriveColors('#f4d35e', '#1b2a41')
 const PAIRS = ui === 'v1' ? ['template'] : ['template', 'stress']
 const MODES = ui === 'v1' && app === 'dashboard' ? ['light'] : ['light', 'dark']
 const LANGS = ['ar', 'en']
-const WIDTHS = app === 'student' ? [390, 1440] : [1024, 1440]
+// --widths 390,1440 overrides the app's default widths (a staff screen's phone layout, for example)
+const WIDTHS = args.widths ? String(args.widths).split(',').map(Number) : app === 'student' ? [390, 1440] : [1024, 1440]
 
 mkdirSync(out, { recursive: true })
 
