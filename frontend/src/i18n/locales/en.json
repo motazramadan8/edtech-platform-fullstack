@@ -580,7 +580,24 @@
     "typeQuizShort": "Short quiz",
     "unansweredList": "Unanswered questions: {{list}}",
     "unansweredTitle": "Unanswered questions",
-    "unmark": "Remove review mark"
+    "unmark": "Remove review mark",
+    "startExam": "Start the exam",
+    "duration": "Duration",
+    "minutesShort": "{{count}} min",
+    "attemptsUnit_zero": "attempts",
+    "attemptsUnit_one": "attempt",
+    "attemptsUnit_two": "attempts",
+    "attemptsUnit_few": "attempts",
+    "attemptsUnit_many": "attempts",
+    "attemptsUnit_other": "attempts",
+    "passMark": "Pass mark",
+    "closesToday": "Closes today at {{time}}",
+    "closesOn": "Closes {{date}} at {{time}}",
+    "closedOn": "Closed {{date}} at {{time}}",
+    "blocked": {
+      "closed": "This exam has closed; it can't be started.",
+      "attemptsUsedUp": "You have used all the attempts for this exam."
+    }
   },
   "register": {
     "docs": {
