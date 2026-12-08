@@ -380,7 +380,7 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
   return (
     <Modal title={`Add to ${container.label}`} onClose={onClose}>
       {container.parent_module && (
-        <p style={{ fontSize: 12, color: "#FCD34D", marginBottom: 12 }}>
+        <p style={{ fontSize: 12, color: "var(--legacy-warn-ink, #FCD34D)", marginBottom: 12 }}>
           {t("courseBuilder.thisModuleIsSharedAnything")}
         </p>
       )}

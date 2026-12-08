@@ -166,3 +166,50 @@ describe("orders v2", () => {
     expect(screen.getByRole("table")).toHaveTextContent("No orders in this view");
   });
 });
+
+describe("orders v2: the payment-proof image (demo feedback A)", () => {
+  it("image: the thumbnail shows the uploaded file, and the viewer opens it in a theme dialog", () => {
+    renderOrders();
+    open("FIX-1");
+    const thumb = inspector().querySelector("[data-proof-thumb]") as HTMLElement;
+    expect(thumb.querySelector("img")).toHaveAttribute("src", "/media/fixture-proof.png");
+    expect(inspector().querySelector("[data-proof-missing]")).toBeNull();
+    fireEvent.click(thumb);
+    const dialog = screen.getByRole("dialog", { name: /Payment proof — #FIX-1/ });
+    const full = dialog.querySelector("[data-proof-full]") as HTMLImageElement;
+    expect(full).toHaveAttribute("src", "/media/fixture-proof.png");
+    // the redesign dialog on the tokens, not the current navy Modal
+    expect(dialog).toHaveClass("bg-ui-card");
+    expect(full.getAttribute("style") ?? "").not.toMatch(/navy/);
+  });
+
+  it("no image: a file that does not load shows the clear 'no image' state, in the panel and in the viewer", () => {
+    renderOrders();
+    open("FIX-1");
+    fireEvent.click(inspector().querySelector("[data-proof-thumb]") as HTMLElement);
+    fireEvent.error(screen.getByRole("dialog").querySelector("[data-proof-full]") as HTMLElement);
+    expect(within(screen.getByRole("dialog")).getByRole("img", { name: "No image to show" })).toBeInTheDocument();
+    expect(inspector().querySelector("[data-proof-thumb]")).toBeNull();
+    // (no shell in this test, so the dialog renders in place, inside the panel)
+    const inPanel = [...inspector().querySelectorAll("[data-proof-missing]")].filter((el) => !el.closest('[role="dialog"]'));
+    expect(inPanel).toHaveLength(1);
+    expect(inPanel[0]).toHaveTextContent(/missing or could not be loaded/);
+  });
+
+  it("no image: a thumbnail whose file fails to load turns into the 'no image' state", () => {
+    renderOrders();
+    open("FIX-1");
+    fireEvent.error(inspector().querySelector("[data-proof-thumb] img") as HTMLElement);
+    expect(inspector().querySelector("[data-proof-thumb]")).toBeNull();
+    expect(inspector().querySelector("[data-proof-missing]")).not.toBeNull();
+  });
+
+  it("no image: a proof marked sent with no file says so; an order with no proof shows nothing", () => {
+    renderOrders({ orders: [order(1, { proof_url: null }), order(2, { proof_status: "NONE", proof_url: null, proof_uploaded_at: null })] });
+    open("FIX-1");
+    expect(within(inspector()).getByRole("img", { name: "No image to show" })).toBeInTheDocument();
+    open("FIX-2");
+    expect(inspector().querySelector("[data-proof-missing]")).toBeNull();
+    expect(inspector().querySelector("[data-proof-thumb]")).toBeNull();
+  });
+});

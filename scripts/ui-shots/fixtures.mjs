@@ -1062,6 +1062,31 @@ export const SCREENS = {
         ['GET', /^\/api\/dashboard\/orders\/$/, ordersPage([])],
       ],
     },
+    // demo feedback A: the payment-proof viewer open over /orders (the dialog in the theme, above the sticky page
+    // header and table header row), phone and desktop
+    ordersProof: {
+      path: '/orders', ready: '[data-screen="orders-v2"] table tbody tr', widths: [390, 1440],
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => {
+          document.querySelector('[data-screen="orders-v2"] table tbody tr:first-child button').click()
+          setTimeout(() => document.querySelector('[data-proof-thumb]')?.click(), 400)
+        }`,
+        ready: '[data-overlay-layer] [data-proof-full]',
+      },
+    },
+    // a proof whose file cannot be loaded: the "no image" state in the panel instead of an empty box
+    ordersProofMissing: {
+      path: '/orders', ready: '[data-screen="orders-v2"] table tbody tr', widths: [390, 1440],
+      fixtures: [
+        ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+        ['GET', /^\/api\/dashboard\/orders\/$/, ordersPage([staffOrder(1, { proof_url: '/fixture-media/missing-proof.png' }), ...ordersQueue.slice(1)])],
+      ],
+      before: {
+        script: `() => document.querySelector('[data-screen="orders-v2"] table tbody tr:first-child button').click()`,
+        ready: '[data-inspector] [data-proof-missing]',
+      },
+    },
     // the content library for an owner: every action, the studio entry points (lecture_studio on)
     library: {
       path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
@@ -1094,6 +1119,30 @@ export const SCREENS = {
     courseBuilderItem: {
       path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
       click: '[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button',
+    },
+    // demo feedback A: the course builder's "Add to" dialog (the current dialog, now on the theme tokens)
+    courseBuilderAdd: {
+      path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]', widths: [390, 1440],
+      before: {
+        script: `() => document.querySelector('[data-add-to-course]').click()`,
+        ready: '[data-overlay-layer] [role="dialog"] input',
+      },
+    },
+    // the "Edit lecture" dialog of a selected lesson (the library item it loads: a shared, uploaded lecture)
+    courseBuilderEditLecture: {
+      path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]', widths: [390, 1440],
+      fixtures: [['GET', /^\/api\/dashboard\/library\/lectures\/(\d+)\/$/, (m) => libBase(Number(m[1]), 'Fixture lesson 3', {
+        description: 'Fixture lecture description.', video_source: 'UPLOAD', video_provider: 'LOCAL', video_url: '',
+        video_file_url: '/fixture-media/silence.wav', thumbnail_url: null, duration: 18, duration_seconds: 1080,
+        metadata_status: 'DONE', usage_count: 2,
+      })]],
+      before: {
+        script: `() => {
+          document.querySelector('[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button').click()
+          setTimeout(() => document.querySelector('[data-edit-item]')?.click(), 400)
+        }`,
+        ready: '[data-overlay-layer] [role="dialog"] textarea',
+      },
     },
     // staff Students (wave 4 G1): the list, the approval queue, one student's side panel with documents, the profile
     students: { path: '/students', ready: '[data-screen="students-v2"] tbody tr[tabindex]', fixtures: studentFixtures },

@@ -156,7 +156,7 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
   return (
     <Modal title={item ? `Edit ${kind}` : `New ${kind}`} onClose={onClose}>
       {item && item.usage_count > 1 && (
-        <p style={{ fontSize: 12, color: "#FCD34D", marginBottom: 12 }}>
+        <p style={{ fontSize: 12, color: "var(--legacy-warn-ink, #FCD34D)", marginBottom: 12 }}>
           {t("library.sharedContentChangesApplyImmediately")}{" "}{item.usage_count} {t("library.placesWhereItIsUsed")}
         </p>
       )}

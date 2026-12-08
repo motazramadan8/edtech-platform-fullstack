@@ -1,5 +1,8 @@
+import { useState } from "react";
 import { Outlet, useMatch } from "react-router-dom";
 import { useStaffTheme } from "@/lib/uiVersion";
+import { OverlayLayerHost } from "@/components/OverlayLayer";
+import { OverlayLayerProvider } from "@/lib/overlayLayer";
 import { StaffSideNav } from "./StaffSideNav";
 
 /**
@@ -9,22 +12,29 @@ import { StaffSideNav } from "./StaffSideNav";
  * The whole shell is one `.staff-v2` scope in the staff member's light or dark choice, and paints the redesign page
  * colour, so the nav, the page and the space below a short page are always one theme. A redesigned screen paints its
  * own surface (StaffSurface, full height); a screen not yet redesigned keeps its dark page inside LegacySurface.
+ *
+ * Dialogs, drawers and the confirmation prompt are drawn in the overlay layer at the end of the scope
+ * (components/OverlayLayer.tsx): same theme as the page, above the sticky header and table rows (lib/layers.ts).
  */
 export function StaffShell() {
   const { theme } = useStaffTheme();
+  const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   // the lecture studio is a full-screen editor (design fix plan PR 15): no side nav; its header leads back
   const fullScreen = !!useMatch("/studio/lectures/:lectureId");
   return (
     <div className="staff-v2 flex h-screen overflow-hidden bg-ui-page" data-staff-shell="v2" data-staff-theme={theme}
       data-full-screen={fullScreen || undefined}>
-      {!fullScreen && (
-        <div className="h-full font-ui-body">
-          <StaffSideNav />
-        </div>
-      )}
-      <main className="flex min-w-0 flex-1 flex-col overflow-auto">
-        <Outlet />
-      </main>
+      <OverlayLayerProvider value={layer}>
+        {!fullScreen && (
+          <div className="h-full font-ui-body">
+            <StaffSideNav />
+          </div>
+        )}
+        <main className="flex min-w-0 flex-1 flex-col overflow-auto">
+          <Outlet />
+        </main>
+      </OverlayLayerProvider>
+      <OverlayLayerHost hostRef={setLayer} />
     </div>
   );
 }
