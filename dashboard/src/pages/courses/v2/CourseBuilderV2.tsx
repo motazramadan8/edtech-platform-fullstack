@@ -10,7 +10,7 @@
  * (the current builder shows it with courses.change_course alone, and the server then refuses it).
  */
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, BookOpen, Eye, EyeOff, Moon, Plus, Sun } from "lucide-react";
 import { t } from "@/i18n";
 import { usePermissions } from "@/lib/permissions";
@@ -45,7 +45,15 @@ export function CourseBuilderV2() {
   const [updateCourse] = useUpdateCourseMutation();
   const { theme, toggleTheme } = useStaffTheme();
   const [tab, setTab] = useState<Tab>("content");
-  const [selected, setSelected] = useState<number | null>(null);
+  // `?item=<placement id>` opens the builder at that item (the library's "used in" links)
+  const [params] = useSearchParams();
+  const linked = Number(params.get("item")) || null;
+  const [selected, setSelected] = useState<number | null>(linked);
+  const [seenLink, setSeenLink] = useState(linked);
+  if (linked !== seenLink) {   // a new link while open (the inspector's own "used in" list): select it too
+    setSeenLink(linked);
+    if (linked) setSelected(linked);
+  }
   const [addTo, setAddTo] = useState<Container | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);

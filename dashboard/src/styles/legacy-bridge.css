@@ -37,6 +37,8 @@
   --legacy-bad-ink: var(--ui-bad);
   --legacy-warn-ink: var(--ui-warn);
   --legacy-good-ink: var(--ui-good);
+  /* ErrorBox's tint (its inline rgba is the fallback outside the bridge, so the current screens look the same) */
+  --legacy-bad-tint: var(--ui-bad-bg);
   color: var(--ui-ink);
   font-family: var(--ui-font-body);
 }

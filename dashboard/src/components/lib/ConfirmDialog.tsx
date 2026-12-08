@@ -55,7 +55,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 }
 
 function ConfirmModal({ options, onClose }: { options: ConfirmOptions; onClose: (ok: boolean) => void }) {
-  const { title, message, confirmLabel = "Confirm", cancelLabel = "Cancel", tone = "primary", details, blockedReason, layer } = options;
+  const { title, message, confirmLabel = t("confirmDialog.confirm"), cancelLabel = t("confirmDialog.cancel"), tone = "primary", details, blockedReason, layer } = options;
   const [extra, setExtra] = useState<ReactNode>(null);
   const [loading, setLoading] = useState(!!details);
   const confirmRef = useRef<HTMLButtonElement>(null);

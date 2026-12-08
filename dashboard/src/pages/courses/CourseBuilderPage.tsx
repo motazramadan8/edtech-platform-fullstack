@@ -394,7 +394,7 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
       </div>
       <div style={{ display: "flex", gap: 6, marginBottom: 16 }}>
         <button className={mode === "new" ? "btn-gold" : "btn-secondary"} onClick={() => setMode("new")}>{t("courseBuilder.createNew")}</button>
-        <button className={mode === "existing" ? "btn-gold" : "btn-secondary"} onClick={() => setMode("existing")}>{t("courseBuilder.addExistingReuse")}</button>
+        <button className={mode === "existing" ? "btn-gold" : "btn-secondary"} data-add-existing="" onClick={() => setMode("existing")}>{t("courseBuilder.addExistingReuse")}</button>
       </div>
       <ErrorBox message={error} />
       {mode === "existing" ? (
@@ -403,8 +403,10 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
           {isFetching && <Empty>{t("courseBuilder.searching")}</Empty>}
           {list?.results.length === 0 && <Empty>{t("courseBuilder.noMatchingItems")}</Empty>}
           {list?.results.map((item) => (
-            <div key={item.id} className="ce-row" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 4px" }}>
-              <span style={{ flex: 1, fontSize: 13 }}>{item.title}</span>
+            <div key={item.id} className="ce-row" data-library-pick="" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 4px" }}>
+              {/* the title's own ink, never an inherited one: the dialog may be drawn where the page's ink is meant
+                  for another surface (demo feedback, 16.png) */}
+              <span style={{ flex: 1, fontSize: 13, color: "var(--text-100)" }}>{item.title}</span>
               <span className="badge badge-dim">{t("courseBuilder.usedIn")}{" "}{item.usage_count}</span>
               <button className="btn-primary" onClick={() => addExisting(item.id)}>{t("courseBuilder.add")}</button>
             </div>
@@ -653,7 +655,7 @@ function CourseDetailsEditor({ course }: { course: Course }) {
               onChange={(e) => setPrice(e.target.value)} aria-invalid={!!priceError}
               style={priceError ? { borderColor: "rgba(239,68,68,0.7)" } : undefined} />
             <span style={{ display: "block", fontSize: 11, marginTop: 4, color: priceError ? "var(--legacy-bad-ink, #FCA5A5)" : "var(--text-500)" }}>
-              {priceError ?? (priceNum > 0 ? `Students buy it for ${formatPrice(priceNum)}.` : "0 = free and open to every approved student in the audience.")}
+              {priceError ?? (priceNum > 0 ? t("courseBuilderV2.priceHintPaid", { price: formatPrice(priceNum) }) : t("courseBuilderV2.priceHintFree"))}
             </span>
           </Field>
           <Field label={t("courseBuilder.englishLevelOptional")}>

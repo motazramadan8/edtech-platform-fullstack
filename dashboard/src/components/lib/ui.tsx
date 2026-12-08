@@ -63,7 +63,7 @@ export function Modal({ title, onClose, children, width = 640 }: { title: string
 export function ErrorBox({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <div role="alert" style={{ padding: "10px 12px", borderRadius: 10, marginBottom: 12, fontSize: 12, background: "rgba(239,68,68,0.12)", color: "var(--legacy-bad-ink, #FCA5A5)", border: "1px solid rgba(239,68,68,0.25)" }}>
+    <div role="alert" style={{ padding: "10px 12px", borderRadius: 10, marginBottom: 12, fontSize: 12, background: "var(--legacy-bad-tint, rgba(239,68,68,0.12))", color: "var(--legacy-bad-ink, #FCA5A5)", border: "1px solid rgba(239,68,68,0.25)" }}>
       {message}
     </div>
   );
