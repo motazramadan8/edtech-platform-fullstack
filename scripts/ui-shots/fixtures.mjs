@@ -115,6 +115,27 @@ const doneTree = (completed = [5]) => ({ course_id: 1, has_access: true, opened_
   { ...treeItem(2, 'module', 12, 'Fixture unit 2'), children: [treeItem(21, 'lecture', 9, 'Fixture lesson 9')] },
 ] })
 
+/**
+ * Unit 11 of course 1 as the v2 unit page reads it (the ordered `items`, §18: a hidden item is never in the answer):
+ * four lessons, a worksheet, a document with no file, the unit exam and a sub-unit with one lesson.
+ */
+const unitItemsDetail = () => unit(11, 'Fixture unit 1', {
+  description: 'Fixture unit description: the perfect tenses, with practice and a short exam.',
+  lecture_count: 4, document_count: 2, assessment_count: 1,
+  items: [
+    { ...treeItem(11, 'lecture', 5, ''), item: { id: 5, title: 'Fixture lesson 5: the past simple', duration_seconds: 840, duration: 14 } },
+    { ...treeItem(12, 'lecture', 6, ''), item: { id: 6, title: 'Fixture lesson 6: irregular verbs', duration_seconds: 960, duration: 16 } },
+    { ...treeItem(13, 'lecture', 7, ''), item: { id: 7, title: 'Fixture lesson 7: the present perfect', duration_seconds: 1080, duration: 18 } },
+    { ...treeItem(14, 'lecture', 8, ''), item: { id: 8, title: 'Fixture lesson 8: since and for', duration_seconds: 720, duration: 12 } },
+    { ...treeItem(15, 'document', 22, ''), item: { id: 22, title: 'Fixture worksheet', file: '/fixture-media/document.svg' } },
+    { ...treeItem(16, 'document', 24, ''), item: { id: 24, title: 'Fixture answer key', file: null } },
+    { ...treeItem(17, 'assessment', 9, ''), item: { id: 9, title: 'Fixture unit 1 exam', assessment_type: 'EXAM', time_limit: 30, question_count: 5 } },
+    { ...treeItem(18, 'module', 111, 'Fixture lesson group'), children: [
+      { ...treeItem(181, 'lecture', 10, ''), item: { id: 10, title: 'Fixture lesson 10: practice', duration_seconds: 600, duration: 10 } },
+    ] },
+  ],
+})
+
 const choice = (id, text) => ({ id, text, order: id })
 /** An exam as the student sees it before submitting: no correct answers (the backend never sends them). */
 const assessment = (id) => ({
@@ -945,6 +966,19 @@ export const SCREENS = {
         ['GET', /^\/api\/courses\/1\/tree\/$/, doneTree([5, 7])],
         ['GET', /^\/api\/courses\/1\/lectures\/7\/$/, { ...lecture(7), progress: lectureProgress({ watched_seconds: 1000, watched_pct: 92.6, completed: true, completed_at: NOW, completed_by: 'watch' }) }],
       ],
+    },
+    // the unit page: items in order, lessons 5 and 6 done (§24), a document with no file, a sub-unit
+    module: {
+      path: '/courses/1/modules/11', ready: '[data-screen="module-v2"] [data-item="lecture"]',
+      fixtures: [
+        ['GET', /^\/api\/courses\/1\/modules\/11\/$/, unitItemsDetail()],
+        ['GET', /^\/api\/courses\/1\/tree\/$/, doneTree([5, 6])],
+      ],
+    },
+    // a unit of a course the student has no licence for: the server answers 403, the locked state
+    'module-locked': {
+      path: '/courses/3/modules/31', ready: '[data-screen="module-v2"] [data-module-locked]',
+      fixtures: [['GET', /^\/api\/courses\/3\/modules\/31\/$/, { detail: 'Fixture: buy the course first.' }, 403]],
     },
     'exam-start': { path: '/courses/1/assessments/9', ready: '[data-ui="v2"] main h1', watermark: 'exam' },
     exam: {
