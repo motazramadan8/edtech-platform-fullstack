@@ -1303,6 +1303,30 @@ export const SCREENS = {
       path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [role="tablist"]', fixtures: studentFixtures,
       click: '[data-screen="student-profile-v2"] [role="tab"]:nth-child(2)',
     },
+    // reset a student's password: the dialog open on its choice (generate / type), and the password shown once
+    studentProfileReset: {
+      path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [data-action="reset-password"]', fixtures: studentFixtures,
+      before: {
+        script: `() => document.querySelector('[data-screen="student-profile-v2"] [data-action="reset-password"]')?.click()`,
+        ready: '[role="dialog"] [data-reset-password-dialog][data-step="choose"] [data-reset-mode]',
+      },
+    },
+    studentProfileResetShown: {
+      path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [data-action="reset-password"]',
+      fixtures: [...studentFixtures, ['POST', /^\/api\/dashboard\/students\/53\/reset-password\/$/, { temporary_password: 'fixtr-pass7' }]],
+      before: {
+        script: `async () => {
+          const tick = () => new Promise((r) => setTimeout(r, 120))
+          document.querySelector('[data-screen="student-profile-v2"] [data-action="reset-password"]').click()
+          await tick()
+          document.querySelector('[role="dialog"] [data-action="continue"]').click()
+          await tick()
+          document.querySelector('[role="dialog"] [data-action="confirm-reset"]').click()
+          return true
+        }`,
+        ready: '[role="dialog"] [data-reset-password-dialog][data-step="shown"] [data-temporary-password]',
+      },
+    },
     // the v2 staff shell (plan PR 15): side nav with the owner's items and badges from the overview counts,
     // open and collapsed (every shot runs light / dark, ar / en)
     shell: {

@@ -56,6 +56,9 @@ class GeneralSecondaryStudent(models.Model):
         verbose_name = 'طالب ثانوية عامة'
         verbose_name_plural = 'طلاب الثانوية العامة'
         ordering = ['-created_at']
+        # Track-independent on purpose: students.track_access.can_reset_password also needs the student's track
+        # view + change permission, so it is applied per track like every other student permission.
+        permissions = [('reset_password', "Can reset a student's password (tracks the user may manage)")]
 
     def __str__(self):
         return f'{self.first_name} {self.last_name} - {self.personal_phone}'
