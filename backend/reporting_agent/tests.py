@@ -190,13 +190,12 @@ class BuildReportTests(unittest.TestCase):
         self.assertNotIn('updates', report['security'])
         self.assertEqual(report['host']['reboot_required'], False)
 
-    def test_without_any_source_the_report_is_valid_but_for_the_unknown_ports(self):
+    def test_without_any_source_the_report_is_valid(self):
         report = self.build(snapshot=None, stats=None, version=None)
         self.assertIsNone(report['security']['public_ports'])
         self.assertEqual(report['containers'], [])
         self.assertIsNone(report['database']['connected'])
-        report['security']['public_ports'] = []  # only to prove nothing else breaks the schema
-        rs.parse(ag.to_wire(report, now=T0, captured=T0, late=False))
+        rs.parse(ag.to_wire(report, now=T0, captured=T0, late=False))  # /2 accepts the unknown (null) ports
 
     def test_unknown_ports_are_null_not_empty(self):
         report = self.build(snapshot=snapshot(ports=None))
@@ -207,8 +206,10 @@ class BuildReportTests(unittest.TestCase):
 
     def test_backup_values_unknown_are_null(self):
         stats = dict(STATS, database={k: v for k, v in STATS['database'].items() if not k.startswith('backup_')})
-        db = self.build(stats=stats)['database']
+        report = self.build(stats=stats)
+        db = report['database']
         self.assertEqual((db['backup_role_dedicated'], db['backup_session_s'], db['backup_overdue']), (None, None, None))
+        rs.parse(ag.to_wire(report, now=T0, captured=T0, late=False))
 
     def test_stale_snapshot_is_ignored(self):
         with tempfile.TemporaryDirectory() as d:
