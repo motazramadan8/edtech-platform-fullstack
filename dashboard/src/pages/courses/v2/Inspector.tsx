@@ -165,7 +165,7 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
       )}
 
       {node.kind === "lecture" && canOpenStudio && (
-        <Link to={`/studio/lectures/${node.item.id}`} aria-label={t("studio.openInStudio")} title={t("studio.openInStudioHint")}
+        <Link to={`/studio/lectures/${node.item.id}?course=${courseId}`} aria-label={t("studio.openInStudio")} title={t("studio.openInStudioHint")}
           className={cn(btnClass("tint"), "h-12 text-[14.5px] font-semibold")}>
           <Clapperboard size={18} aria-hidden="true" /> {t("courseBuilderV2.openInStudio")}
         </Link>

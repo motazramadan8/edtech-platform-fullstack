@@ -1717,7 +1717,8 @@
       "saveQuestion": "Save question",
       "resetQuestion": "Undo changes",
       "bankNote": "This changes the question in the question bank, everywhere it is used.",
-      "seekValue": "{{current}} of {{total}}"
+      "seekValue": "{{current}} of {{total}}",
+      "backToCourse": "Back to the course"
     }
   },
   "topBar": {
