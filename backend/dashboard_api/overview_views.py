@@ -257,7 +257,7 @@ class OverviewView(APIView):
         # ── KPI tiles with change and 14-day series, lecture views, completion (design fix plan PR 13) ──
         out.update(_home_kpis(today, start_today, see_students=see_students, see_orders=see_orders,
                               see_activity=see_activity, see_events=see_events, see_courses=see_courses,
-                              sessions=BehaviorSession.objects.all(), attempts=attempts))
+                              sessions=sessions, attempts=attempts))
 
         # ── recent activity feed ─────────────────────────────────────────
         feed = []

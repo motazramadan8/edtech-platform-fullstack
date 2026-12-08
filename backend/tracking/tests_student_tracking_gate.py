@@ -272,6 +272,7 @@ class CrossModuleReadsTests(_Tracking):
             self.assertEqual(data['attention']['violations']['download_attempts'], 1)
             self.assertTrue([f for f in data['feed'] if f['type'] == 'download_tool_detected'])
             self.assertEqual(data['today']['active_students'], 1)
+            self.assertEqual(data['kpis']['active_students']['value'], 1)
         with self.OFF():
             data = c.get('/api/dashboard/overview/').data
             self.assertNotIn('online_now', data['today'])
@@ -282,6 +283,8 @@ class CrossModuleReadsTests(_Tracking):
                 self.assertNotIn('violations', row['reasons'])
             # active students stay: the lecture open is core
             self.assertEqual(data['today']['active_students'], 1)
+            # the home KPI never counts behaviour sessions while OFF (the student only had a session there)
+            self.assertEqual(data['kpis']['active_students']['value'], 0)
 
     def test_staff_student_profile(self):
         c = self.auth(self.admin)
