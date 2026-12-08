@@ -204,6 +204,8 @@ export interface CourseTree {
   course_id: number
   has_access: boolean
   items: TreeNode[]
+  /** lectures the signed-in student opened in this course (newer API; absent before) */
+  opened_lecture_ids?: number[]
 }
 
 export interface CourseModuleSummary {
