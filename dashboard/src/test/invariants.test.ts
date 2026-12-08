@@ -137,6 +137,16 @@ describe("feature, flag and area checks, per file", () => {
     expect([...hooks(v1)].sort()).toEqual(["useGetOverviewQuery"]);
   });
 
+  it("the v2 staff home header search (§23a) adds one call and no check of its own, and only the v2 home draws it", () => {
+    const code = stripComments(read("pages/overview/v2/HeaderSearch.tsx"));
+    expect([...new Set([...code.matchAll(/\buse[A-Z]\w*(?:Query|Mutation)\b/g)].map((m) => m[0]))]).toEqual(["useDashboardSearchQuery"]);
+    expect([...code.matchAll(CHECK)]).toEqual([]);
+    expect(code).not.toMatch(/\bcanArea\(|\bcan\(/); // the server decides the sections (absent key = no access)
+    const users = Object.entries(SOURCES).filter(([f, c]) => f !== "pages/overview/v2/HeaderSearch.tsx" && /\bHeaderSearch\b/.test(stripComments(c))).map(([f]) => f);
+    expect(users).toEqual(["pages/overview/v2/StaffHomeV2.tsx"]);
+    expect(stripComments(read("pages/overview/OverviewPage.tsx"))).not.toMatch(/HeaderSearch|useDashboardSearchQuery/);
+  });
+
   it("the redesigned Students screens read the same checks, areas, permissions and API hooks as the current ones", () => {
     const code = (files: string[]) => files.map((f) => stripComments(read(f))).join("\n");
     const v1 = code(["pages/students/StudentsPage.tsx", "pages/students/StudentProfilePage.tsx", "pages/students/StudentActions.tsx", "pages/students/InteractiveResultsTab.tsx"]);

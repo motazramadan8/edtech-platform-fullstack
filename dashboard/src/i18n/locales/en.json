@@ -484,6 +484,20 @@
     "updated": "Updated {{when}}",
     "sparkAria": "Last 14 days: from {{first}} to {{last}}"
   },
+  "staffSearch": {
+    "label": "Search students, courses and orders",
+    "placeholder": "Student, course, order…",
+    "students": "Students",
+    "courses": "Courses",
+    "orders": "Orders",
+    "results_one": "{{count}} result",
+    "results_other": "{{count}} results",
+    "empty": "No results",
+    "loading": "Searching…",
+    "error": "Search failed. Try again.",
+    "courseActive": "Active",
+    "courseHidden": "Hidden"
+  },
   "courseEditor": {
     "add": "Add",
     "addAssessment": "Add Assessment",

@@ -21,6 +21,8 @@ vi.mock("@/services/reportsApi", async (orig) => ({
     return { data: h.overview, isLoading: false, isError: false };
   },
 }));
+// the header search (HeaderSearch.test.tsx) asks nothing here: no text typed
+vi.mock("@/services/searchApi", async (orig) => ({ ...(await orig()), useDashboardSearchQuery: () => ({ currentData: undefined }) }));
 vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
 vi.mock("@/components/charts/charts", async (orig) => ({ ...(await orig()), TrendChart: () => <div data-testid="v1-trend" /> }));
