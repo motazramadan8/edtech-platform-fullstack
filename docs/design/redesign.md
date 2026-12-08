@@ -239,6 +239,17 @@ it, and nothing from a module that is off:
 Three mockup elements have no data today and stay hidden until data PR **D7**: the week-over-week changes
 (arrows and %), the lecture views per day chart, and the completion % per course.
 
+**Dialogs and layers** (demo feedback A, 2026-12-08):
+- Every dialog, drawer and confirmation of the v2 shell is drawn in its **overlay layer**
+  (`dashboard/src/components/OverlayLayer.tsx`), an element at the end of the shell's `.staff-v2` scope: same
+  theme as the page, and never inside a sticky box of the page. A current (v1) dialog reused by a v2 screen
+  (`Modal`, the confirmation prompt, the course builder's "Add to" and "Edit lecture") reads the redesign tokens
+  there through `.staff-legacy-bridge` (`dashboard/src/styles/legacy-bridge.css`). With `staff_ui_v2` off, and on a
+  screen kept in `LegacySurface`, dialogs render in place as before.
+- **One layer order** (`dashboard/src/lib/layers.ts`), the only z-index source for v2 screens: table head < page
+  header < drawer < modal < confirm < popover < toast. The table head sits under the page header because it
+  sticks inside the table's own scroll box and must pass under the header when the page scrolls.
+
 ## 4. Must NOT change
 
 Each redesign PR keeps these exactly, and its tests prove it.

@@ -21,11 +21,19 @@ const PARENT_NAV: NavItem[] = [
   { icon: User, key: 'nav.account', to: '/account' },
 ]
 
-export function DashboardSidebar() {
+interface Props {
+  /** The phone drawer (DashboardLayout, below md): full height, never collapsed, no collapse toggle; a link
+   *  closes the drawer (onClose). */
+  drawer?: boolean
+  onClose?: () => void
+}
+
+export function DashboardSidebar({ drawer = false, onClose }: Props = {}) {
   const { t } = useTranslation()
   const supportUrl = SITE_CONFIG.supportUrl ?? SITE_CONFIG.whatsappUrl
   const location = useLocation()
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsedState, setCollapsed] = useState(false)
+  const collapsed = !drawer && collapsedState
   const isParent = localStorage.getItem('userType') === 'PARENT'
   const isOff = useFeatureOff()
   const NAV = (isParent ? PARENT_NAV : STUDENT_NAV)
@@ -39,7 +47,7 @@ export function DashboardSidebar() {
   return (
     <aside
       className={`
-        relative flex-shrink-0 flex flex-col
+        relative flex-shrink-0 flex flex-col ${drawer ? 'h-full overflow-y-auto' : ''}
         bg-sidebar border-e border-white/5
         transition-[width] duration-300 ease-in-out overflow-hidden
         ${collapsed ? 'w-[72px]' : 'w-60'}
@@ -49,7 +57,7 @@ export function DashboardSidebar() {
       <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-gold/40 to-transparent" />
 
       {/* Collapse toggle */}
-      <button
+      {!drawer && <button
         onClick={() => setCollapsed((v) => !v)}
         aria-label={collapsed ? t('nav.expand') : t('nav.collapse')}
         className="absolute -end-3 top-6 z-20 w-6 h-6 rounded-full border border-white/10 bg-atlantic flex items-center justify-center shadow-lg hover:bg-astral/50 transition-colors duration-200 cursor-pointer"
@@ -58,7 +66,7 @@ export function DashboardSidebar() {
           ? <ChevronLeft className="w-3 h-3 text-concrete-white/60 ltr:rotate-180" />
           : <ChevronRight className="w-3 h-3 text-concrete-white/60 ltr:rotate-180" />
         }
-      </button>
+      </button>}
 
       {/* Logo area */}
       <div
@@ -101,6 +109,7 @@ export function DashboardSidebar() {
             <Link
               key={to}
               to={to}
+              onClick={drawer ? onClose : undefined}
               title={collapsed ? label : undefined}
               className={`
                 flex items-center gap-3 rounded-xl text-sm font-medium
