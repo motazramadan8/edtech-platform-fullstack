@@ -119,7 +119,7 @@ class PendingTracksTests(BaseAPITest):
         # the student-profile action and the legacy track endpoint follow the same rule
         resp = self.client_for(blind).post(f'/api/dashboard/student-profiles/{self.ig.user_id}/actions/',
                                            {'action': 'approve'}, format='json')
-        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(resp.status_code, 404)  # the IG profile itself is out of reach (track view needed)
         resp = self.client_for(_staff_with('students.change_igstudent', name='Blind IG 2')).patch(
             f'/api/students/ig/{self.ig.pk}/approve/')
         self.assertEqual(resp.status_code, 403)

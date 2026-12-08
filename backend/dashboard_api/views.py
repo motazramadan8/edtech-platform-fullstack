@@ -31,7 +31,7 @@ from payments.models import Enrollment, Order
 from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
 from students.models import GeneralSecondaryStudent
 from students.services import approve_student, reject_student, suspend_student, unsuspend_student
-from students.track_access import TRACK_MODELS, can_decide_track, visible_tracks
+from students.track_access import TRACK_MODELS, can_decide_track, pending_profiles, visible_tracks
 from tracking.models import BehaviorEvent, BehaviorSession
 from .library_serializers import DashCourseSerializer, serialize_staff_node, staff_tree_ctx
 from .serializers import (
@@ -459,7 +459,7 @@ class PendingStudentsView(APIView):
         for track, model in visible_tracks(request.user):
             if wanted and track not in wanted:
                 continue
-            qs = model.objects.filter(is_approved=False).values(
+            qs = pending_profiles(model).values(  # same definition as the overview / stats counts
                 'pk', 'first_name', 'last_name', 'user__phone_number', 'created_at').order_by('-created_at')
             for s in (qs if paged else qs[:200]):
                 out.append({'track': track, 'id': s['pk'], 'name': f"{s['first_name']} {s['last_name']}",
@@ -639,7 +639,7 @@ class DashboardStatsView(APIView):
         tracks = visible_tracks(user)  # only the tracks this user may list (same rule as pending-students)
         if tracks:
             out['total_students'] = sum(model.objects.count() for _track, model in tracks)
-            out['pending_students'] = sum(model.objects.filter(is_approved=False).count() for _track, model in tracks)
+            out['pending_students'] = sum(pending_profiles(model).count() for _track, model in tracks)
         if can('courses.view_course'):
             out['total_courses'] = Course.objects.count()
             out['active_courses'] = Course.objects.filter(is_active=True).count()
