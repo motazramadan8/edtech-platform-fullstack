@@ -193,7 +193,8 @@ class Lecture(LibraryEntityMixin):
 
     def clean(self):
         from .video import validate_video_source
-        validate_video_source(self)
+        previous = Lecture.objects.filter(pk=self.pk).values_list('video_url', flat=True).first() if self.pk else None
+        validate_video_source(self, previous_url=previous)
 
 
 class Document(LibraryEntityMixin):
