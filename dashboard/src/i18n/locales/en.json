@@ -1748,6 +1748,8 @@
     "close": "Close"
   },
   "ordersV2": {
+    "proofNoImage": "No image to show",
+    "proofNoImageHint": "The uploaded file is missing or could not be loaded.",
     "order": "Order",
     "student": "Student",
     "items": "Items",

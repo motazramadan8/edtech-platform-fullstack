@@ -123,7 +123,7 @@ export function QuestionEditor({ question, onClose, onSaved }: { question: BankQ
 
   return (
     <Modal title={question ? "Edit question" : "New question"} onClose={onClose}>
-      {question && question.usage_count > 1 && <p style={{ fontSize: 12, color: "#FCD34D", marginBottom: 12 }}>{t("questionBank.usedIn")}{" "}{question.usage_count} {t("questionBank.assessmentsEditsApplyToAll")}</p>}
+      {question && question.usage_count > 1 && <p style={{ fontSize: 12, color: "var(--legacy-warn-ink, #FCD34D)", marginBottom: 12 }}>{t("questionBank.usedIn")}{" "}{question.usage_count} {t("questionBank.assessmentsEditsApplyToAll")}</p>}
       <ErrorBox message={error} />
       <div style={{ display: "grid", gap: 12 }}>
         <Field label={t("questionBank.type")}><select className="ce-input" value={type} onChange={(e) => changeType(e.target.value as QuestionType)}>{QUESTION_TYPES.map((qt) => <option key={qt.value} value={qt.value}>{qt.label}</option>)}</select></Field>
