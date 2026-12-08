@@ -430,7 +430,19 @@
     "noStudents": "لا يوجد طلاب مشتركون بعد.",
     "prevPage": "الصفحة السابقة",
     "nextPage": "الصفحة التالية",
-    "pageOf": "صفحة {{page}} من {{pages}}"
+    "pageOf": "صفحة {{page}} من {{pages}}",
+    "kindVideo": "فيديو",
+    "kindQuiz": "كويز",
+    "kindExam": "امتحان",
+    "kindPdf": "ملف PDF",
+    "inVideo_zero": "بدون أسئلة تفاعلية",
+    "inVideo_one": "سؤال تفاعلي",
+    "inVideo_two": "سؤالان تفاعليان",
+    "inVideo_few": "{{count}} أسئلة تفاعلية",
+    "inVideo_many": "{{count}} سؤالاً تفاعلياً",
+    "inVideo_other": "{{count}} سؤال تفاعلي",
+    "inVideoLabel": "أسئلة داخل الفيديو",
+    "fileSize": "الحجم"
   },
   "staffHomeV2": {
     "todayNumbers": "أرقام اليوم",
