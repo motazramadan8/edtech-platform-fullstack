@@ -700,7 +700,7 @@ PREV=$(docker exec "$SRV" cat "$APP/.deploy/previous_version")
 sx "docker tag $REG/edtech-backend:$PREV $REG/edtech-backend:$CUR"
 frefused "the running django is on another image than current_version's" v102.json no_verifier_image 40
 sx "docker tag $ORIG_ID $REG/edtech-backend:$CUR"
-sx "cid=\$(docker create $REG/edtech-backend:$CUR) && docker commit -q --change 'LABEL io.edtech.features-verify=0' \$cid $REG/edtech-backend:$CUR > /dev/null && docker rm \$cid > /dev/null"
+sx "cid=\$(docker create $REG/edtech-backend:$CUR) && docker commit --change 'LABEL io.edtech.features-verify=0' \$cid $REG/edtech-backend:$CUR > /dev/null && docker rm \$cid > /dev/null"
 frefused "the deployed image has no verifier label" v102.json verifier_unavailable 41
 sx "docker tag $ORIG_ID $REG/edtech-backend:$CUR"
 expect "features: the current_version tag points at the running image again" sx "[ \"\$(docker image inspect -f '{{.Id}}' $REG/edtech-backend:$CUR)\" = $ORIG_ID ]"
