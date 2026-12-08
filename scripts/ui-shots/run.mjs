@@ -43,7 +43,7 @@ const ui = String(args.ui ?? 'v2')
 if (!['v1', 'v2'].includes(ui)) throw new Error('--ui v1|v2')
 // v1: one clock for the fixtures (read when fixtures.mjs loads) and the page (bootScript), pinned to the fixtures' NOW
 if (ui === 'v1') process.env.UI_SHOTS_PIN_CLOCK = '1'
-const { PINNED_NOW, DASHBOARD, FLAGS_V1, MEDIA, SCREENS, SCREENS_V1, SESSION, STUDENT, clientConfigWith } = await import('./fixtures.mjs')
+const { PINNED_NOW, DASHBOARD, FLAGS_V1, MEDIA, SCREENS, SCREENS_V1, SESSION, STUDENT, clientConfigWith, themeStorage } = await import('./fixtures.mjs')
 const out = path.resolve(args.out ?? path.join(os.tmpdir(), 'ui-shots'))
 const port = Number(args.port ?? 4791)
 const screens = Object.entries((ui === 'v1' ? SCREENS_V1 : SCREENS)[app])
@@ -230,7 +230,7 @@ const TAMPER_TEXTS = app === 'student'
 const PIN_WATERMARK = 'div[aria-hidden][dir="ltr"].pointer-events-none > div:not(.grid-cols-3){left:12%!important;top:14%!important;transition:none!important}'
 
 function bootScript({ mode, lang, pair, signedOut = false, storage: extra = {} }) {
-  const storage = { ...(signedOut ? {} : SESSION[app]), ...extra, theme: mode, lang, ...(app === 'dashboard' ? { staffTheme: mode, dashboard_lang: lang } : {}) }
+  const storage = { ...(signedOut ? {} : SESSION[app]), ...extra, ...themeStorage(app, mode, lang) }
   const stress = pair === 'stress'
     ? Object.entries({
       ...brandColorVars(STRESS), '--color-atlantic': STRESS.primary, '--color-gold': STRESS.accent,
