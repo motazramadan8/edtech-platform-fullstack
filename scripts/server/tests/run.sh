@@ -85,6 +85,12 @@ for app in frontend dashboard; do
   build_image "$app" -f "$ROOT/docker/$app/Dockerfile.prod" --build-arg PLATFORM_VERSION=v1.0.0 --build-arg GIT_SHA="$SHA" \
     --build-arg VITE_CLIENT="$C" --build-arg VITE_API_URL="$API" -t "$REG/edtech-$app-$C:v1.0.0" "$ROOT" || exit 1
 done
+# The test releases v1.0.x model releases from before any module was gated: the checkout's catalog gates modules
+# from v1.3.0 (flags PRs 5-7), which would record features_floor v1.3.0 after the first deploy and refuse every
+# later v1.0.x. Clear gated_since in the base image; v1.0.5-v1.0.7 gate exams themselves (gate_exams below).
+UNGATE="echo 'import dataclasses as _dc; CATALOG.update({_k: _dc.replace(_f, gated_since=\"\") for _k, _f in CATALOG.items()})' >> /app/core/features.py"
+printf 'FROM %s\nUSER root\nRUN %s\nUSER app\n' "$REG/edtech-backend:v1.0.0" "$UNGATE" \
+  | build_image backend-v1.0.0-ungated -t "$REG/edtech-backend:v1.0.0" - || exit 1
 MIGRATION=$(printf '%s\n' 'from django.db import migrations' '' 'class Migration(migrations.Migration):' \
   "    dependencies = [('core', '0001_demorecord')]" "    operations = [migrations.RunSQL('SELECT 1', migrations.RunSQL.noop)]" | base64 | tr -d '\n')
 derive() {  # derive <version> <extra backend RUN, may be empty>
