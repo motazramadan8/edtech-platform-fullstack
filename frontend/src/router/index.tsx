@@ -1,4 +1,5 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { FeatureRoute } from "@/components/FeatureRoute";
 import LandingPage from "@client/Landing"; // client-specific marketing page (white-label)
 import Login from "@/pages/auth/Login";
 import Register from "@/pages/auth/Register";
@@ -117,7 +118,9 @@ export default function Router() {
           path="/courses/:courseId/assessments/:assessmentId"
           element={
             <AuthGuard>
-              <AssessmentPage />
+              <FeatureRoute feature="exams">
+                <AssessmentPage />
+              </FeatureRoute>
             </AuthGuard>
           }
         />
@@ -127,7 +130,9 @@ export default function Router() {
           element={
             <FlagRoute flag="cart">
               <AuthGuard>
-                <CartPage />
+                <FeatureRoute feature="online_sales">
+                  <CartPage />
+                </FeatureRoute>
               </AuthGuard>
             </FlagRoute>
           }
@@ -136,7 +141,9 @@ export default function Router() {
           path="/checkout"
           element={
             <AuthGuard>
-              <CheckoutPage />
+              <FeatureRoute feature="online_sales">
+                <CheckoutPage />
+              </FeatureRoute>
             </AuthGuard>
           }
         />
@@ -144,7 +151,9 @@ export default function Router() {
           path="/orders"
           element={
             <AuthGuard>
-              <OrdersPage />
+              <FeatureRoute feature="online_sales">
+                <OrdersPage />
+              </FeatureRoute>
             </AuthGuard>
           }
         />

@@ -21,21 +21,21 @@ the other placeholders (`example.com`). The repo never names a client.
 | Variable | Value |
 | --- | --- |
 | `$csp_api` | the API origin, `https://api.<domain>` (same as `PUBLIC_API_URL` and the web images' `io.edtech.api-origin` label) |
-| `$csp_media` | extra media origins, space-separated. **Empty** with `MEDIA_BACKEND=local` (media come through the API host). With `MEDIA_BACKEND=s3`: the https origin of the private bucket or CloudFront (`AWS_CLOUDFRONT_DOMAIN`) and of the public bucket |
+| `$csp_media` | extra media origins, space-separated. **Empty** with `MEDIA_BACKEND=local` (media come through the API host). With `MEDIA_BACKEND=s3`: the https origin of the private bucket or CloudFront (`AWS_CLOUDFRONT_DOMAIN`) and of the public bucket. Cloudflare R2 (S3-compatible, also `MEDIA_BACKEND=s3`) fits the same slot: its public/custom domain or `https://<account>.r2.cloudflarestorage.com`, one origin per entry, no path |
 
 ### Student site (`frontend.conf`)
 
 | Directive | Sources | Why |
 | --- | --- | --- |
 | `default-src` | `'self'` | fallback for everything not listed |
-| `script-src` | `'self'`, `'sha256-…'`, `https://www.youtube.com`, `https://s.ytimg.com`, `https://player.vimeo.com` | the bundle; the inline theme script in `frontend/index.html` (by hash, never `'unsafe-inline'`); the YouTube iframe API and the Vimeo player API (lecture players, `components/video/engines.ts`). No `'unsafe-eval'` |
+| `script-src` | `'self'`, `'sha256-…'`, `https://www.youtube.com`, `https://s.ytimg.com` | the bundle; the inline theme script in `frontend/index.html` (by hash, never `'unsafe-inline'`); the YouTube iframe API (lecture player, `components/video/engines.ts`). Lecture video sources are YouTube and upload only; Vimeo is not allowed. No `'unsafe-eval'` |
 | `style-src` | `'self'`, `'unsafe-inline'`, `https://fonts.googleapis.com` | the build injects `<style id="brand-tokens">`/`brand-theme`; React `style={…}`, GSAP and motion write inline styles; Google Fonts CSS (`brand.fonts.googleFontsHref` is limited to that host by `clients/vite-brand-plugin.ts`) |
 | `font-src` | `'self'`, `data:`, `https://fonts.gstatic.com` | Google Fonts files, bundled fonts |
 | `img-src` | `'self'`, `data:`, `blob:`, `https://placehold.co`, `$csp_api`, `$csp_media` | landing images, placeholder images on the default landing sections, course thumbnails and branding (API `/media/` or the public bucket), payment-proof preview (`blob:`), WebGL textures (`data:`) |
 | `media-src` | `'self'`, `blob:`, `$csp_api`, `$csp_media` | hls.js plays through MediaSource (`blob:`); MP4 and signed media from the API or the bucket |
-| `connect-src` | `'self'`, `$csp_api`, `$csp_media`, `https://pagead2.googlesyndication.com` | the API (auth, `/api/client-config/`, tracking, HLS playlists, keys and segments); signed segments from the bucket; the ad-blocker probe (`lib/contentProtection.ts`). **The probe must stay allowed when enforcing**: a blocked probe would report every student as using an ad blocker |
+| `connect-src` | `'self'`, `$csp_api`, `$csp_media`, `https://pagead2.googlesyndication.com` | the API (auth, `/api/client-config/`, tracking, HLS playlists, keys and segments); signed segments from the bucket; the ad-blocker probe (`lib/contentProtection.ts`, `adScriptBlocked`: a no-cors HEAD to the AdSense script; a failed request means an ad blocker; nothing else requests this host). **The probe must stay allowed when enforcing**: a blocked probe would report every student as using an ad blocker |
 | `worker-src` | `'self'`, `blob:` | hls.js starts its worker from a `blob:` URL |
-| `frame-src` | `'self'`, `https://www.youtube-nocookie.com`, `https://www.youtube.com`, `https://player.vimeo.com`, `$csp_api`, `$csp_media` | YouTube/Vimeo lectures; signed PDFs shown in an `<iframe>` (`pages/dashboard/DocumentPage.tsx`) |
+| `frame-src` | `'self'`, `https://www.youtube-nocookie.com`, `https://www.youtube.com`, `$csp_api`, `$csp_media` | YouTube lectures; signed PDFs shown in an `<iframe>` (`pages/dashboard/DocumentPage.tsx`) |
 | `object-src` | `'none'` | no plugins |
 | `base-uri` | `'self'` | no `<base>` hijack |
 | `form-action` | `'self'` | forms post through JavaScript to the API |
@@ -44,7 +44,7 @@ the other placeholders (`example.com`). The repo never names a client.
 ### Staff dashboard (`dashboard.conf`)
 
 Same shape, smaller: no inline script (no hash); `script-src` adds only the YouTube iframe API, and `frame-src` allows
-`https://www.youtube.com` and `https://player.vimeo.com` (lecture studio preview, `pages/studio/StudioPlayer.tsx`).
+`https://www.youtube.com` (lecture studio preview, `pages/studio/StudioPlayer.tsx`).
 No ad probe and no placeholder images. `connect-src` includes `$csp_media` for uploads straight to storage.
 
 ### API (`api.conf`)
@@ -77,8 +77,8 @@ name (Moving to enforcing, below).
 
 ## Reading violations
 
-Open the browser DevTools console on the student site, the dashboard and the admin. Use a lecture (HLS, YouTube,
-Vimeo), a PDF, the landing page, cart/checkout and payment proof. Each violation is one line:
+Open the browser DevTools console on the student site, the dashboard and the admin. Use a lecture (HLS, YouTube),
+a PDF, the landing page, cart/checkout and payment proof. Each violation is one line:
 `[Report Only] Refused to load … because it violates the following Content Security Policy directive: "…"`.
 The Issues tab groups them. To collect them on a page, paste this in the console first:
 
@@ -105,7 +105,7 @@ Rollback: delete the enforcing line and reload nginx. The report-only line stays
 
 Things to re-check before enforcing:
 
-- The inline theme script hash. CI already ties it to `frontend/index.html`.
+- The inline theme script hash. CI already ties it to `frontend/index.html`: `scripts/check-nginx-csp.py` (job "nginx templates") and `scripts/tests/test_nginx_csp.py` (job "release guards") recompute the sha256 of every inline `<script>` in both `index.html` files and fail unless each policy lists exactly those hashes.
 - `'unsafe-inline'` in `style-src` stays. Inline styles are everywhere (brand tokens, React, animation libraries).
   Removing it would need nonces in the build.
 - The ad-blocker probe origin in `connect-src`.

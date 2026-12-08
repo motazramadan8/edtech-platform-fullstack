@@ -119,43 +119,66 @@ def check_header(where, name, values):
             errors.append(f"{where}: policy allows 'unsafe-eval'")
 
 
+# Any <script ...>…</script> (attributes or not, any case). One with a src attribute is external, not inline: the
+# browser runs its file, never the (empty) body, so it needs no hash.
+SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.S | re.I)
+SRC_RE = re.compile(r"(?:^|\s)src\s*=", re.I)
+
+
+def inline_scripts(text: str) -> list[str]:
+    """Bodies of the inline <script> elements of an HTML text, byte for byte (what the browser hashes)."""
+    return [m.group(2) for m in SCRIPT_RE.finditer(text) if not SRC_RE.search(m.group(1))]
+
+
+def csp_hash(body: str) -> str:
+    return "'sha256-" + base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode() + "'"
+
+
 def inline_script_hashes(html: Path) -> set[str]:
-    text = html.read_text(encoding="utf-8")
-    return {"'sha256-" + base64.b64encode(hashlib.sha256(m.group(1).encode()).digest()).decode() + "'"
-            for m in re.finditer(r"<script>(.*?)</script>", text, re.S)}
+    return {csp_hash(b) for b in inline_scripts(html.read_text(encoding="utf-8"))}
 
 
-for conf, html in SITES.items():
-    tree = parse((NGINX / conf).read_text(encoding="utf-8"))
-    servers = [c for n, a, c in tree if n == "server" and c is not None]
-    if not servers:
-        errors.append(f"{conf}: no server block")
-    for i, srv in enumerate(servers, 1):
-        where = f"{conf} server #{i}"
-        hs = headers(srv)
-        ro = [v for h, v in hs if h == RO]
-        if len(ro) != 1:
-            errors.append(f"{where}: expected exactly one server-level add_header {RO}, found {len(ro)}")
-        for h, v in hs:
-            check_header(where, h, v)
-        walk_locations(srv, where)
-        if html is not None and ro:
-            have = set(re.findall(r"'sha256-[A-Za-z0-9+/=]+'", ro[0][0]))
-            want = inline_script_hashes(html)
-            for h in sorted(want - have):
-                errors.append(f"{where}: inline script of {html.relative_to(ROOT)} not allowed ({h} missing)")
-            for h in sorted(have - want):
-                errors.append(f"{where}: stale hash {h} (no such inline script in {html.relative_to(ROOT)})")
+def main() -> int:
+    check_sites()
+    if errors:
+        for e in errors:
+            print("FAIL ", e)
+        return 1
+    print(f"nginx CSP: ok ({RO} (enforcing) in every server block of {', '.join(SITES)}; inline-script hashes "
+          "match frontend/index.html and dashboard/index.html; no report-only left)")
+    return 0
 
-for path in SPA_CONFS:
-    if re.search(r"add_header\s+[\"']?Content-Security-Policy", path.read_text(encoding="utf-8"), re.I):
-        errors.append(f"{path.relative_to(ROOT)}: the image's nginx sends a CSP (the host site sends the one policy)")
-for path in NGINX.glob("*.conf"):
-    if re.search(r"add_header\s+[\"']?Content-Security-Policy-Report-Only", path.read_text(encoding="utf-8"), re.I):
-        errors.append(f"{path.relative_to(ROOT)}: still sends {REPORT_ONLY}")
 
-if errors:
-    for e in errors:
-        print("FAIL ", e)
-    sys.exit(1)
-print(f"nginx CSP: ok ({RO} (enforcing) in every server block of {', '.join(SITES)}; no report-only left)")
+def check_sites() -> None:
+    for conf, html in SITES.items():
+        tree = parse((NGINX / conf).read_text(encoding="utf-8"))
+        servers = [c for n, a, c in tree if n == "server" and c is not None]
+        if not servers:
+            errors.append(f"{conf}: no server block")
+        for i, srv in enumerate(servers, 1):
+            where = f"{conf} server #{i}"
+            hs = headers(srv)
+            ro = [v for h, v in hs if h == RO]
+            if len(ro) != 1:
+                errors.append(f"{where}: expected exactly one server-level add_header {RO}, found {len(ro)}")
+            for h, v in hs:
+                check_header(where, h, v)
+            walk_locations(srv, where)
+            if html is not None and ro:
+                have = set(re.findall(r"'sha256-[A-Za-z0-9+/=]+'", ro[0][0]))
+                want = inline_script_hashes(html)
+                for h in sorted(want - have):
+                    errors.append(f"{where}: inline script of {html.relative_to(ROOT)} not allowed ({h} missing)")
+                for h in sorted(have - want):
+                    errors.append(f"{where}: stale hash {h} (no such inline script in {html.relative_to(ROOT)})")
+
+    for path in SPA_CONFS:
+        if re.search(r"add_header\s+[\"']?Content-Security-Policy", path.read_text(encoding="utf-8"), re.I):
+            errors.append(f"{path.relative_to(ROOT)}: the image's nginx sends a CSP (the host site sends the one policy)")
+    for path in NGINX.glob("*.conf"):
+        if re.search(r"add_header\s+[\"']?Content-Security-Policy-Report-Only", path.read_text(encoding="utf-8"), re.I):
+            errors.append(f"{path.relative_to(ROOT)}: still sends {REPORT_ONLY}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

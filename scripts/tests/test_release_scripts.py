@@ -9,6 +9,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPTS))
@@ -163,6 +164,49 @@ class CheckImageTests(unittest.TestCase):
         self.assertEqual(code, 0)
         code, _ = self.run_check(layers=[{'usr/share/nginx/html/assets/a.js': FAKE_KEY.encode()}])
         self.assertEqual(code, 1)
+
+
+class NewlyGatedTests(unittest.TestCase):
+    CATALOG_BEFORE = """CATALOG = (
+    Feature('exams', 'Exams.', released=True),
+    Feature('reports', 'Reports.', released=True),
+)"""
+    CATALOG_AFTER = """CATALOG = (
+    # a comment
+    Feature('exams', 'Exams and quizzes: assessments, attempts.',
+            released=True, gated_since='v1.3.0'),
+    Feature('reports', 'Reports.', released=True),
+    Feature('online_sales', 'Sales.', released=True, gated_since='v1.1.0'),
+)"""
+
+    def fake_show(self, mapping):
+        def show(args, **kwargs):
+            ref = args[2].split(':')[0]
+            if ref not in mapping:
+                raise subprocess.CalledProcessError(128, args)
+            return mapping[ref]
+        return mock.patch.object(changelog.subprocess, 'check_output', side_effect=show)
+
+    def test_keys_gated_at_end_but_not_before(self):
+        before = self.CATALOG_BEFORE.replace(
+            "    Feature('reports'", "    Feature('online_sales', 'Sales.', released=True, gated_since='v1.1.0'),\n"
+                                    "    Feature('reports'")
+        with self.fake_show({'v1.2.0': before, 'HEAD': self.CATALOG_AFTER}):
+            self.assertEqual(changelog.newly_gated('v1.2.0', 'HEAD'), [{'key': 'exams', 'gated_since': 'v1.3.0'}])
+
+    def test_no_catalog_at_the_previous_ref(self):
+        with self.fake_show({'HEAD': self.CATALOG_AFTER}):
+            self.assertEqual([g['key'] for g in changelog.newly_gated('v0.9.0', 'HEAD')], ['exams', 'online_sales'])
+        self.assertEqual(changelog.gated_keys(None), {})
+
+    def test_markdown_lists_them_only_when_there_are_some(self):
+        with mock.patch.object(changelog, 'git', side_effect=lambda *a: '2026-12-08' if a[0] == 'show' else 'abc'):
+            plain = changelog.markdown('v1.3.0', 'v1.2.0', 'HEAD', [], [])
+            gated = changelog.markdown('v1.3.0', 'v1.2.0', 'HEAD', [], [],
+                                       [{'key': 'exams', 'gated_since': 'v1.3.0'}])
+        self.assertNotIn('Newly gated', plain)
+        self.assertIn('### Newly gated modules (1)', gated)
+        self.assertIn('- `exams` (gated_since v1.3.0)', gated)
 
 
 class ChangelogTests(unittest.TestCase):

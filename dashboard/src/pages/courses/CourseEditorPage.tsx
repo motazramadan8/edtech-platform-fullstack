@@ -31,6 +31,7 @@ import { useConfirm } from "@/lib/confirm";
 import { t } from "@/i18n";
 import { ErrorBox } from "@/components/lib/ui";
 import { apiErrorMessage } from "@/services/libraryApi";
+import { LegacySurface } from "@/components/LegacySurface";
 
 /* ─── Helpers ──────────────────────────────────────────────────────────── */
 
@@ -1438,7 +1439,12 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
 
 /* ─── Main page ─────────────────────────────────────────────────────────── */
 
+/** Not redesigned yet: inside the v2 shell it keeps its dark page (LegacySurface); unchanged with staff_ui_v2 off. */
 export function CourseEditorPage() {
+  return <LegacySurface><CourseEditorPageBody /></LegacySurface>;
+}
+
+function CourseEditorPageBody() {
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
   const numId = courseId ? parseInt(courseId) : undefined;

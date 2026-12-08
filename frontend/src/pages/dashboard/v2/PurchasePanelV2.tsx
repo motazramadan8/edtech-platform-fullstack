@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Check, Loader2, Lock, ShoppingCart, Zap } from 'lucide-react'
 import { Button, Card, Chip } from '@/components/kit'
 import { useFlag } from '@/lib/flags'
+import { useFeature } from '@/lib/features'
 import { formatPrice } from '@/lib/format'
 import { useAddToCartMutation } from '@/services/paymentsApi'
 import type { Course } from '@/types/api'
@@ -10,13 +11,15 @@ import type { Course } from '@/types/api'
 /**
  * The purchase call-to-action of a locked course, redesigned. Behaviour is the current PurchasePanel's, line for
  * line: the same `cart` flag check (add-to-cart only when it is on), the same add-to-cart call, "in cart" goes
- * to /cart, and "buy now" adds the course unless it is already in the cart, then goes to /checkout.
+ * to /cart, and "buy now" adds the course unless it is already in the cart, then goes to /checkout. Nothing while
+ * the online_sales module is off, as the current panel.
  */
 export function PurchasePanelV2({ course }: { course: Course }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [addToCart, { isLoading }] = useAddToCartMutation()
   const cartOn = useFlag('cart')
+  const salesOn = useFeature('online_sales')
 
   async function handleAdd() {
     if (course.in_cart) {
@@ -38,6 +41,8 @@ export function PurchasePanelV2({ course }: { course: Course }) {
     }
     navigate('/checkout')
   }
+
+  if (!salesOn) return null
 
   return (
     <Card variant="active" className="flex flex-col gap-4 p-6" data-purchase-panel="">

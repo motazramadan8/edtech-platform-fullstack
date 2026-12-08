@@ -228,6 +228,15 @@ class CourseAccessMixin(serializers.Serializer):
     def get_in_cart(self, obj):
         return obj.pk in self._flags().get('cart', set())
 
+    def get_fields(self):
+        # `in_cart` is online-sales data: left out while that module is OFF (all-modules-behind-flags.md §8.1 row 3;
+        # the course itself, its price and access flags are core).
+        fields = super().get_fields()
+        from core.feature_entitlements import is_feature_enabled
+        if not is_feature_enabled('online_sales'):
+            fields.pop('in_cart', None)
+        return fields
+
 
 class CourseBaseSerializer(CourseAccessMixin, serializers.ModelSerializer):
     thumbnail = serializers.SerializerMethodField()

@@ -33,7 +33,7 @@ export function BrandMarkV2() {
   return (
     <Link to="/" className="flex min-w-0 items-center gap-3 rounded-2xl focus-visible:outline-2 focus-visible:outline-ui-primary-ink">
       <img src={BRAND.assets.iconmark} alt={`${BRAND.name.primary} ${BRAND.name.accent}`}
-        className="h-11 w-11 flex-none rounded-xl bg-ui-card object-contain p-1" />
+        className="h-11 w-11 flex-none rounded-xl bg-ui-card shadow-ui-card object-contain p-1" />
       <span className="truncate font-ui-display text-lg font-bold text-ui-ink">
         {BRAND.name.primary} <span className="text-ui-accent-ink">{BRAND.name.accent}</span>
       </span>

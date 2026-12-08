@@ -67,5 +67,40 @@ for host in example.com dashboard.example.com; do
   check "$host policy names the API origin (\$csp_api expanded)" \
     "curl -s -D - -o /dev/null -H 'Host: $host' http://127.0.0.1/ | grep -i '^content-security-policy:' | grep -q \"connect-src 'self' https://api.example.com \""
 done
+
+# ── the web images' own nginx (docker/{frontend,dashboard}/nginx.spa.conf, behind the host nginx) ─────────
+# Same file in both images (checked here). gzip for text assets, never for already-compressed media; hashed
+# /assets/ cached for a year; index.html and the SPA fallback never cached.
+cmp -s "$root/docker/frontend/nginx.spa.conf" "$root/docker/dashboard/nginx.spa.conf" \
+  && echo "ok    frontend and dashboard images use the same nginx.spa.conf" \
+  || { echo "FAIL  frontend and dashboard nginx.spa.conf differ"; fails=$((fails + 1)); }
+spa=edtech-nginx-spa-check-$$
+site=$(mktemp -d)
+trap 'docker rm -f "$name" "$spa" > /dev/null 2>&1 || true; rm -rf -- "$conf" "$site"' EXIT
+mkdir -p "$site/html/assets" "$site/conf"
+cp "$root/docker/frontend/nginx.spa.conf" "$site/conf/default.conf"
+printf '<!doctype html><title>t</title>%.0s' $(seq 1 100) > "$site/html/index.html"
+printf 'console.log("x");%.0s' $(seq 1 400) > "$site/html/assets/index-abc123.js"
+head -c 4096 /dev/urandom > "$site/html/assets/clip-abc123.mp4"
+chmod -R a+rX "$site"
+docker run -d --name "$spa" -v "$site/html:/usr/share/nginx/html:ro" -v "$site/conf:/etc/nginx/conf.d:ro" "$image" > /dev/null
+for _ in $(seq 1 20); do docker exec "$spa" sh -c 'nc -z 127.0.0.1 80' 2> /dev/null && break; sleep 0.5; done
+docker exec "$spa" sh -c 'apk add -q --no-cache curl > /dev/null'
+spa_check() {
+  if docker exec "$spa" sh -c "$2" > /dev/null 2>&1; then echo "ok    $1"; else echo "FAIL  $1"; fails=$((fails + 1)); fi
+}
+spa_check "spa: hashed JS is gzipped for a client that accepts it" \
+  'curl -s -D - -o /dev/null -H "Accept-Encoding: gzip" http://127.0.0.1/assets/index-abc123.js | grep -qi "^content-encoding: gzip"'
+spa_check "spa: not gzipped for a client that does not accept it" \
+  '! curl -s -D - -o /dev/null http://127.0.0.1/assets/index-abc123.js | grep -qi "^content-encoding:"'
+spa_check "spa: video is never gzipped" \
+  '! curl -s -D - -o /dev/null -H "Accept-Encoding: gzip" http://127.0.0.1/assets/clip-abc123.mp4 | grep -qi "^content-encoding:"'
+spa_check "spa: /assets/ cached for a year, immutable" \
+  'curl -s -D - -o /dev/null http://127.0.0.1/assets/index-abc123.js | grep -qi "^cache-control: public, max-age=31536000, immutable"'
+spa_check "spa: a missing asset is 404 (never index.html)" \
+  '[ "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1/assets/missing-000.js)" = 404 ]'
+spa_check "spa: a deep link falls back to index.html, not cached" \
+  'h=$(curl -s -D - -o /dev/null http://127.0.0.1/courses/12/lectures/3); echo "$h" | grep -q " 200 " && echo "$h" | grep -qi "^cache-control: no-cache"'
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed" >&2; exit 1; }
 echo "nginx templates: ok"

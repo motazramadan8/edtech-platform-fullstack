@@ -23,6 +23,8 @@ from project.secret_key import insecure_secret_key_reason
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
+# Tests run as a server with the --all flags file (core/test_runner.py; all-modules-behind-flags.md §5.4).
+TEST_RUNNER = 'core.test_runner.Runner'
 
 DEBUG = config('DEBUG', default=False, cast=bool)
 
@@ -66,6 +68,7 @@ INSTALLED_APPS = [
     'payments',
     'tracking',
     'dashboard_api',
+    'notifications',
     # No models: never last here (accounts/apps.py applies roles on the LAST app's post_migrate, which an app
     # without models never sends).
     'observability',
@@ -116,6 +119,9 @@ DATABASES = {
         'HOST': config('DB_HOST', default=''),
         'PORT': config('DB_PORT', default=''),
         'CONN_MAX_AGE': config('DB_CONN_MAX_AGE', default=60, cast=int),
+        # Kept-open connections are checked before reuse, so a restarted database or a dropped connection costs
+        # one reconnect instead of a 500 (docs/GO_LIVE_CHECKLIST.md "Capacity").
+        'CONN_HEALTH_CHECKS': config('DB_CONN_HEALTH_CHECKS', default=True, cast=bool),
     }
 }
 if 'postgresql' in DATABASES['default']['ENGINE']:
