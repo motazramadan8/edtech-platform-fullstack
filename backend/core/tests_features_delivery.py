@@ -365,10 +365,12 @@ class FeaturesStatusTests(_TmpDir, TestCase):
     def write(self, *, version=3, days=200, client=None, enabled=('lecture_chapters',), key=None, issued_days_ago=0):
         self.path.write_bytes(feature_file.sign(key or self.key, client=client or self.slug, version=version,
                                                 issued_at=self.now - 60 - issued_days_ago * DAY,
-                                                expires_at=self.now + days * DAY, enabled=list(enabled)))
+                                                expires_at=self.now + int(days * DAY), enabled=list(enabled)))
 
     def test_valid_file(self):
-        self.write(enabled=('lecture_chapters', 'interactive_questions', 'unknown_key'))
+        # half a day of slack: the command reads the clock after self.now, and "in N days" rounds down (a slow
+        # CI runner printed "in 199 days" for an expiry of exactly self.now + 200 days)
+        self.write(days=200.5, enabled=('lecture_chapters', 'interactive_questions', 'unknown_key'))
         code, text = self.status()
         self.assertEqual(code, 0, text)
         for expected in ('present', 'signature:  valid', f"client:     '{self.slug}'", 'version:    3',
