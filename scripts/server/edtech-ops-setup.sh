@@ -9,13 +9,15 @@
 # Result:
 #   /usr/local/lib/edtech/deploy.sh               root:root 0755  (copied from this folder)
 #   /usr/local/lib/edtech/edtech-ops-dispatch     root:root 0755  (forced command AND login shell)
+#   /usr/local/lib/edtech/report-token-install.sh root:root 0755  (copied from this folder; observability A4)
 #   /etc/edtech/deploy.conf                       root:root 0600  APP_DIR / BACKUP_DIR / HEALTH_TIMEOUT
 #   user edtech-ops: system user, no password ('*': none can match), login shell = the dispatcher,
 #                    in no extra group (never "docker", never "sudo")
 #   /var/lib/edtech-ops/.ssh/authorized_keys      root:root 0644, ONE line:
 #                    restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cidr>"] <key>
 #   /etc/sudoers.d/60-edtech-ops                  root:root 0440: edtech-ops may run exactly
-#                    /usr/local/lib/edtech/deploy.sh, pinned by its sha256, as root, without a password
+#                    /usr/local/lib/edtech/deploy.sh and /usr/local/lib/edtech/report-token-install.sh, each
+#                    pinned by its sha256, as root, without a password
 #   /etc/ssh/sshd_config.d/60-edtech-ops.conf     Match User edtech-ops: publickey only, no tty, no forwarding of
 #                    any kind, ForceCommand = the dispatcher. Checked with `sshd -t` and `sshd -T` (the
 #                    `deploy` user and root must be unaffected) before sshd is reloaded.
@@ -28,6 +30,7 @@ USER_NAME=edtech-ops
 LIB=/usr/local/lib/edtech
 DISPATCH=$LIB/edtech-ops-dispatch
 DEPLOY=$LIB/deploy.sh
+TOKEN_INSTALL=$LIB/report-token-install.sh
 HOME_DIR=/var/lib/edtech-ops
 SUDOERS=/etc/sudoers.d/60-edtech-ops
 SSHD_DROPIN=/etc/ssh/sshd_config.d/60-edtech-ops.conf
@@ -51,7 +54,8 @@ die() { echo "edtech-ops-setup: $*" >&2; exit 1; }
 [[ $BACKUP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $BACKUP_DIR != *..* ]] || die "--backup-dir must be an absolute path"
 [ -z "$FROM" ] || [[ $FROM =~ ^[0-9a-fA-F.:/,]+$ ]] || die "--from must be IP addresses / CIDRs"
 for tool in sshd sudo visudo ssh-keygen flock docker logger; do command -v "$tool" > /dev/null || die "missing $tool"; done
-[ -f "$SRC/deploy.sh" ] && [ -f "$SRC/edtech-ops-dispatch" ] || die "deploy.sh and edtech-ops-dispatch must be next to this script"
+[ -f "$SRC/deploy.sh" ] && [ -f "$SRC/edtech-ops-dispatch" ] && [ -f "$SRC/report-token-install.sh" ] \
+  || die "deploy.sh, edtech-ops-dispatch and report-token-install.sh must be next to this script"
 
 changed=()
 put() {  # put <dest> <mode> <owner:group> : stdin -> dest, only when the content or mode differs
@@ -70,6 +74,7 @@ put() {  # put <dest> <mode> <owner:group> : stdin -> dest, only when the conten
 install -d -o root -g root -m 0755 "$LIB" /etc/edtech
 put "$DEPLOY" 0755 root:root < "$SRC/deploy.sh"
 put "$DISPATCH" 0755 root:root < "$SRC/edtech-ops-dispatch"
+put "$TOKEN_INSTALL" 0755 root:root < "$SRC/report-token-install.sh"
 printf 'APP_DIR=%s\nBACKUP_DIR=%s\nHEALTH_TIMEOUT=300\n' "$APP_DIR" "$BACKUP_DIR" | put /etc/edtech/deploy.conf 0600 root:root
 
 # 2. The user: no password, the dispatcher as its shell, no extra groups.
@@ -95,15 +100,18 @@ opts="restrict,command=\"$DISPATCH\""
 install -d -o root -g root -m 0755 "$HOME_DIR" "$HOME_DIR/.ssh"
 printf '%s %s\n' "$opts" "$key" | put "$HOME_DIR/.ssh/authorized_keys" 0644 root:root
 
-# 4. sudoers: exactly deploy.sh, pinned by digest, no password, no other command.
+# 4. sudoers: exactly deploy.sh and report-token-install.sh, each pinned by digest, no password, no other command.
 digest=$(sha256sum "$DEPLOY" | cut -d' ' -f1)
+token_digest=$(sha256sum "$TOKEN_INSTALL" | cut -d' ' -f1)
 sudo_tmp=$(mktemp)
 cat > "$sudo_tmp" <<EOF
 # Managed by scripts/server/edtech-ops-setup.sh (docs/EDTECH_OPS.md). Do not edit by hand.
-# edtech-ops may run exactly the root-owned deploy script (this content, by sha256) and nothing else.
-# deploy.sh itself accepts only "vX.Y.Z [--dry-run]". No password is involved anywhere.
+# edtech-ops may run exactly the root-owned deploy script and the reporting-token installer (this content, by
+# sha256) and nothing else. deploy.sh accepts only "vX.Y.Z [--dry-run]"; report-token-install.sh takes no
+# arguments (the token comes on stdin). No password is involved anywhere.
 Defaults:$USER_NAME !requiretty, env_reset, !lecture
 $USER_NAME ALL=(root) NOPASSWD: sha256:$digest $DEPLOY
+$USER_NAME ALL=(root) NOPASSWD: sha256:$token_digest $TOKEN_INSTALL ""
 EOF
 visudo -cqf "$sudo_tmp" || { rm -f "$sudo_tmp"; die "generated sudoers file is invalid"; }
 put "$SUDOERS" 0440 root:root < "$sudo_tmp"; rm -f "$sudo_tmp"

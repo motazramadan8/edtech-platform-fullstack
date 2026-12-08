@@ -129,7 +129,7 @@ describe('home (/dashboard)', () => {
     const { container } = renderAt('/dashboard', <Dashboard />)
     expect(container.querySelector('[data-screen="home-v2"]')).not.toBeNull()
     expect(queries.courses).toHaveBeenCalled()
-    expect(queries.overview).toHaveBeenCalled()
+    expect(queries.overview).toHaveBeenCalledWith({ v: 2 })   // only the v2 home asks for the extra keys
     // continue: course 2 has the latest last_accessed
     expect(screen.getByRole('link', { name: i18n.t('home.continue') })).toHaveAttribute('href', '/courses/2')
     // the student's own courses, each card opening its course; "view all" and results keep their targets
@@ -174,7 +174,7 @@ describe('home (/dashboard)', () => {
     expect(screen.queryByText(i18n.t('home.activity'))).toBeNull()
     // the main column still shows the courses and the stats
     expect(hrefs()).toEqual(expect.arrayContaining(['/courses/1', '/courses/2']))
-    expect(screen.getByText(i18n.t('home.current'))).toBeInTheDocument()
+    expect(screen.getAllByText(i18n.t('home.lessonsOpened')).length).toBeGreaterThan(0)
   })
 
   it('results alone are enough for the side column', () => {
@@ -183,6 +183,39 @@ describe('home (/dashboard)', () => {
     const side = screen.getByRole('complementary')
     expect(within(side).getByText('Quiz seven')).toBeInTheDocument()
     expect(within(side).queryByText(i18n.t('home.progress'))).toBeNull()
+  })
+
+  it('home fields (plan PR 8): greeting by name, continue a lecture, to-do, average, study time, marks', () => {
+    state.overview = {
+      ...OVERVIEW, first_name: 'Fixture', avg_pct: 86.4, study_minutes_week: 570,
+      continue_lecture: { course_id: 2, course_title: 'Course B', lecture_id: 31, title: 'Lesson four' },
+      todo: [{ assessment_id: 41, course_id: 2, course_title: 'Course B', title: 'Unit exam', type: 'EXAM', questions: 20 }],
+      latest_results: [{ ...result(7, 'Quiz seven', 90), marks_awarded: '18', total_marks: '20' },
+        { ...result(8, 'Quiz eight', 75), marks_awarded: '3', total_marks: '10', review_status: 'PENDING', pending_count: 1 }],
+    }
+    const { container } = renderAt('/dashboard', <Dashboard />)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(i18n.t('home.hello', { name: 'Fixture' }))
+    const cta = container.querySelector('[data-continue]')!
+    expect(cta).toHaveAttribute('data-continue', 'lecture')
+    expect(cta).toHaveAttribute('href', '/courses/2/lectures/31')
+    expect(cta).toHaveTextContent(i18n.t('home.continueLesson', { title: 'Lesson four' }))
+    const todo = container.querySelector('[data-home-todo]') as HTMLElement
+    expect(within(todo).getByRole('link', { name: /Unit exam/ })).toHaveAttribute('href', '/courses/2/assessments/41')
+    expect(within(todo).getByText(new RegExp(i18n.t('home.todoQuestions', { count: 20 })))).toBeInTheDocument()
+    expect(screen.getByText('86%')).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('home.hours', { count: 9.5 }))).toBeInTheDocument()
+    expect(screen.getByText('18 / 20')).toBeInTheDocument() // graded: marks, like the board
+    expect(screen.getByText('75%')).toBeInTheDocument() // awaiting the teacher: the percentage, never "3 / 10"
+    expect(screen.queryByText(i18n.t('home.current'))).toBeNull()
+  })
+
+  it('an older API without the home fields: the home shows less, nothing made up', () => {
+    const { container } = renderAt('/dashboard', <Dashboard />)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(i18n.t('home.pickUp'))
+    expect(container.querySelector('[data-continue]')).toHaveAttribute('data-continue', 'course')
+    expect(container.querySelector('[data-home-todo]')).toBeNull()
+    expect(screen.queryByText(i18n.t('home.studyTime'))).toBeNull()
+    expect(screen.queryByText(i18n.t('home.average'))).toBeNull()
   })
 
   it('ui_v2 off renders the current home', () => {

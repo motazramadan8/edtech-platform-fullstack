@@ -22,8 +22,8 @@ Set the nightly cron’s `BACKUP_DIR` to the same directory. Captain keeps `/roo
 | login shell | `/usr/local/lib/edtech/edtech-ops-dispatch` | even `su edtech-ops` or a session without a command only reaches the dispatcher |
 | `~edtech-ops/.ssh/authorized_keys` | root-owned 0644, one line: `restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cp-ip>"] <key>` | `restrict` = no pty, no port/agent/X11 forwarding, no `~/.ssh/rc`; the key can only start the dispatcher; the user cannot edit the file |
 | `/etc/ssh/sshd_config.d/60-edtech-ops.conf` | `Match User edtech-ops`: publickey only, `PermitTTY no`, no TCP/stream/agent/X11 forwarding, no tunnel, `ForceCommand` = the dispatcher | the same limits again at the sshd level, independent of the key line; also covers sftp/scp subsystems |
-| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh` | the one privileged action, see below |
-| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch` | edtech-ops cannot change what it runs |
+| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh` and `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments) | the two privileged actions, see below |
+| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh` | edtech-ops cannot change what it runs |
 | `/etc/edtech/deploy.conf` | root 0600 | deploy.sh's server-specific values, not caller input |
 
 Before reloading sshd the script checks `sshd -t` and the effective settings (`sshd -T -C user=...`). edtech-ops
@@ -39,6 +39,14 @@ passes straight through. Anything else exits 126 and is logged to syslog (`auth`
 the length and a sanitized 80-character prefix. Refused examples: a shell, `id`, `deploy v1.0.0; id`,
 `deploy $(id)`, `deploy  v1.0.0` (two spaces), `deploy v1.0.0-test.1`, `deploy v1.0.0 --force`,
 `deploy v1.0.0 --below-features-floor`, scp, sftp. deploy.sh validates its arguments again (second line of defence).
+
+**`report-token install`** (exactly; observability A4) is the only other command. The dispatcher `exec`s
+`sudo -n /usr/local/lib/edtech/report-token-install.sh` with no arguments (the sudoers rule's `""` refuses any), and
+stdin carries the server's reporting token, `<key_id>.<secret>`, one line. The script checks the token's shape, writes
+`/etc/edtech/agent.env` (root 0600) atomically with only its `EDTECH_REPORT_TOKEN` line replaced, under the same lock
+as deploy.sh, and recreates the reporting agent if this server runs it (the baseline, A5); it prints one JSON line
+(`status` installed/refused/busy/failed, `agent` restarted/not_enabled/restart_failed) and never echoes or logs the
+token. The bootstrap installs the first token the same way. Refused: any other spelling, extra arguments, a second line.
 
 **Argument contract: `--below-features-floor` is root-shell only.** `deploy.sh` also accepts it, to deploy a release
 below `.deploy/features_floor` (docs/DEPLOY_SCRIPT.md "Features gate and floor"). The dispatcher never passes it,
@@ -72,7 +80,10 @@ over real SSH:
   malformed versions, extra arguments, `sudo ...`, `cat /etc/edtech/deploy.conf`;
 - also refused: a pty request, scp (both protocols), sftp, local and remote port forwarding;
 - rejections are logged;
-- sudo allows only the pinned deploy.sh, refuses other commands and refuses a modified deploy.sh;
+- sudo allows only the pinned deploy.sh and report-token-install.sh (the latter without arguments), refuses other
+  commands and refuses a modified copy of either;
+- `report-token install` writes the token (root 0600, other lines kept, not echoed, in no log); bad tokens, two
+  lines and every other spelling are refused and change nothing;
 - `deploy` keeps password login and no forced command;
 - `deploy vX.Y.Z` and `--dry-run` work and run deploy.sh;
 - `deploy vX.Y.Z --below-features-floor` is refused over SSH (126) and through the sudo rule (deploy.sh exit 2).
