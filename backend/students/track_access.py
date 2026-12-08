@@ -35,3 +35,15 @@ def can_decide_track(user, track):
 def visible_tracks(user):
     """[(track, model), ...] the user may list, in the fixed SCHOOL, IG, ADULT order."""
     return [(code, model) for code, model, view, _change in STUDENT_TRACKS if _has(user, view)]
+
+
+def pending_profiles(model):
+    """The one definition of "awaiting approval", shared by the pending list and every pending count:
+    not approved yet, and the account is neither rejected (inactive) nor suspended."""
+    return model.objects.filter(is_approved=False, user__is_active=True, user__is_suspended=False)
+
+
+def is_pending(profile):
+    """Same rule as pending_profiles(), for one profile."""
+    user = profile.user
+    return not profile.is_approved and user.is_active and not user.is_suspended

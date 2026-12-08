@@ -17,6 +17,7 @@ from collections import defaultdict
 
 from django.contrib.auth import get_user_model
 from django.db.models import Count, Max, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.decorators import action
@@ -35,7 +36,7 @@ from courses.models import AssessmentAttempt, AssessmentStart, Question
 from payments.models import Enrollment
 from project.pagination import OptionalPagination, paginate_rows
 from students.models import StudentNote
-from students.track_access import can_decide_track
+from students.track_access import can_decide_track, can_view_track
 
 User = get_user_model()
 
@@ -257,6 +258,21 @@ class StudentProfileAccess(BasePermission):
         return any(_can(user, p) for p in STUDENT_VIEW_PERMS + (VIEW_ATTEMPTS, VIEW_NOTES))
 
 
+def ensure_student_visible(viewer, track):
+    """Opening one student by id: the viewer needs THAT student's track view permission (superusers: all).
+
+    Exam reviewers and note keepers (courses.view_assessmentattempt / students.view_studentnote — the
+    Teacher and Content Manager roles) reach students of every track through their own duties (the
+    exam-review list already names them), so they keep opening any profile; what they see inside it
+    stays gated per section. A forbidden track answers 404, exactly like an unknown id, so ids of other
+    tracks do not leak."""
+    if track is None or viewer.is_superuser or can_view_track(viewer, track):
+        return
+    if _can(viewer, VIEW_ATTEMPTS) or _can(viewer, VIEW_NOTES):
+        return
+    raise Http404(f'No {User._meta.object_name} matches the given query.')  # same body as get_object_or_404
+
+
 def _profile_personal(profile, track, include_contact):
     if profile is None:
         return {}, None
@@ -317,6 +333,7 @@ class StudentProfileView(APIView):
         viewer = request.user
         profile = student_profile(student)
         track = _track_of(profile)
+        ensure_student_visible(viewer, track)
         can_contact = _can_see_contacts(viewer, track)
         can_exams = _can(viewer, VIEW_ATTEMPTS)
         can_activity = _can(viewer, VIEW_ACTIVITY)
@@ -493,6 +510,7 @@ class StudentActionView(APIView):
         student = get_object_or_404(User, pk=user_id, user_type='STUDENT')
         profile = student_profile(student)
         track = _track_of(profile)
+        ensure_student_visible(request.user, track)  # before anything else: no action on an unseen track
         allowed = student_action_permissions(request.user, student, profile, track)
         action = request.data.get('action') if isinstance(request.data, dict) else None
         if action not in allowed:
