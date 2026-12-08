@@ -35,11 +35,18 @@ const lecture = (id: number, extra: Partial<LibraryItem> = {}) => ({
 
 const OLD_GREY = /\b(?:text|placeholder:text)-(?:gray|slate|zinc|neutral|stone|white|black)(?:-\d{2,3})?\b|\btext-muted-foreground\b|\btext-\[#|(?<![:\w-])opacity-\d/;
 
-/** Every element of the open dialog: no old grey class; every text colour a bridged palette variable. */
+/** Every element of the open dialog: no old grey class, no inline fade outside a disabled or busy control, every text
+ *  colour a bridged palette variable. */
 function expectTokenInks(dialog: HTMLElement) {
   const els = [dialog, ...dialog.querySelectorAll<HTMLElement>("*")];
   const classes = els.map((el) => el.getAttribute("class") ?? "").filter((c) => OLD_GREY.test(c));
   expect(classes).toEqual([]);
+  // an inline opacity fades the text drawn in it: allowed only on a disabled or busy control (WCAG 1.4.3 exempts those)
+  const faded = els.filter((el) => {
+    const m = /(?:^|;)\s*opacity:\s*([\d.]+)/.exec(el.getAttribute("style") ?? "");
+    return m && Number(m[1]) < 1 && !el.closest(':disabled, [aria-disabled="true"], [aria-busy="true"]');
+  }).map((el) => el.outerHTML.slice(0, 120));
+  expect(faded).toEqual([]);
   const inks = els.flatMap((el) => [...(el.getAttribute("style") ?? "").matchAll(/(?:^|;)\s*color:\s*([^;]+)/g)].map(([, v]) => v.trim()));
   expect(inks.length).toBeGreaterThan(3);
   for (const ink of inks) {
