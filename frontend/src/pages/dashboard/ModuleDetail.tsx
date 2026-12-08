@@ -15,6 +15,8 @@ function mediaUrl(path: string | null | undefined): string | null {
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import type { CourseModule } from '@/types/api'
 import { useTranslation } from 'react-i18next'
+import { useUiVersion } from '@/lib/uiVersion'
+import { ModuleDetailV2 } from './v2/ModuleDetailV2'
 
 const ASSESSMENT_COLOR: Record<string, string> = {
   EXAM: 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-400',
@@ -232,7 +234,7 @@ function SubModuleNode({ module, depth = 0, courseId }: {
 
 // ── Page ────────────────────────────────────────────────────────────────────
 
-export default function ModuleDetail() {
+function ModuleDetailV1() {
   const { t } = useTranslation()
   const { courseId, moduleId } = useParams<{ courseId: string; moduleId: string }>()
   const cId = Number(courseId)
@@ -452,4 +454,9 @@ export default function ModuleDetail() {
       )}
     </DashboardLayout>
   )
+}
+
+/** ui_v2 = 'v2': the redesigned unit page (v2/ModuleDetailV2); otherwise the current page, unchanged. */
+export default function ModuleDetail() {
+  return useUiVersion() === 'v2' ? <ModuleDetailV2 /> : <ModuleDetailV1 />
 }
