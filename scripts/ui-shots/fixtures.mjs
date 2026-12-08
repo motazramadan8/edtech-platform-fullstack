@@ -1234,9 +1234,19 @@ export const SCREENS = {
     studioQuestionDialog: {
       path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]', widths: [390, 1440],
       before: {
-        script: `() => {
-          document.querySelector('[data-testid="studio-v2-question-track"] > button:nth-child(2)').click()
-          setTimeout(() => document.querySelector('[data-edit-question]')?.click(), 400)
+        // waits for each element instead of a fixed delay: the track can be ready before its buttons render
+        // (CI flake: "Cannot read properties of null (reading 'click')")
+        script: `async () => {
+          const until = async (sel) => {
+            for (let i = 0; i < 100; i++) {
+              const el = document.querySelector(sel)
+              if (el) return el
+              await new Promise((r) => setTimeout(r, 100))
+            }
+            throw new Error('never appeared: ' + sel)
+          }
+          ;(await until('[data-testid="studio-v2-question-track"] > button:nth-child(2)')).click()
+          ;(await until('[data-edit-question]')).click()
         }`,
         ready: '[data-overlay-layer] [data-overlay-scope] [role="dialog"] input',
       },
