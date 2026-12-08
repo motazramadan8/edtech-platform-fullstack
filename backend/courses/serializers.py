@@ -50,7 +50,7 @@ class AssessmentListSerializer(serializers.ModelSerializer):
     class Meta:
         model = Assessment
         fields = ('id', 'title', 'description', 'assessment_type', 'time_limit', 'order', 'question_count',
-                  'total_marks')
+                  'total_marks', 'closes_at', 'max_attempts', 'pass_mark_pct')
 
     def get_question_count(self, obj):
         cached = getattr(obj, '_question_count', None)
@@ -71,9 +71,19 @@ class AssessmentListSerializer(serializers.ModelSerializer):
 class StudentAssessmentSerializer(AssessmentListSerializer):
     """Assessment with questions for taking it. No answer keys."""
     questions = serializers.SerializerMethodField()
+    availability = serializers.SerializerMethodField()
 
     class Meta(AssessmentListSerializer.Meta):
-        fields = AssessmentListSerializer.Meta.fields + ('questions', 'reveal_answers')
+        fields = AssessmentListSerializer.Meta.fields + ('questions', 'reveal_answers', 'availability')
+
+    def get_availability(self, obj):
+        """This student's view of the rules in this course (courses.assessment_rules); None without a course."""
+        request, course_id = self.context.get('request'), self.context.get('course_id')
+        if request is None or course_id is None or not request.user.is_authenticated:
+            return None
+        from .assessment_rules import availability
+        from .models import Course
+        return availability(request.user, obj, Course(pk=int(course_id)))
 
     def get_questions(self, obj):
         links = (obj.assessment_questions.select_related('question')
@@ -217,6 +227,15 @@ class CourseAccessMixin(serializers.Serializer):
 
     def get_in_cart(self, obj):
         return obj.pk in self._flags().get('cart', set())
+
+    def get_fields(self):
+        # `in_cart` is online-sales data: left out while that module is OFF (all-modules-behind-flags.md §8.1 row 3;
+        # the course itself, its price and access flags are core).
+        fields = super().get_fields()
+        from core.feature_entitlements import is_feature_enabled
+        if not is_feature_enabled('online_sales'):
+            fields.pop('in_cart', None)
+        return fields
 
 
 class CourseBaseSerializer(CourseAccessMixin, serializers.ModelSerializer):

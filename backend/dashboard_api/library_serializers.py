@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import Sum
 from rest_framework import serializers
 
+from core.feature_entitlements import is_feature_enabled
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture,
     Question, QuestionChoice, QuestionTopic,
@@ -105,7 +106,7 @@ class LibraryLectureSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
             attrs['video_url'], attrs['video_file'] = '', None
             probe.video_url, probe.video_file = '', None
         try:
-            validate_video_source(probe)
+            validate_video_source(probe, previous_url=self.instance.video_url if self.instance else None)
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.message_dict if hasattr(exc, 'message_dict') else exc.messages)
         return attrs
@@ -209,6 +210,7 @@ class LibraryAssessmentSerializer(OwnerFieldsMixin, serializers.ModelSerializer)
     class Meta:
         model = Assessment
         fields = ('id', 'title', 'description', 'assessment_type', 'time_limit', 'reveal_answers', 'is_active',
+                  'closes_at', 'max_attempts', 'pass_mark_pct',
                   'question_count', 'total_marks', 'usage_count', 'attempt_count', 'created_by',
                   'created_by_phone', 'can_edit', 'created_at', 'updated_at')
         read_only_fields = ('created_by', 'created_at', 'updated_at')
@@ -273,6 +275,8 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
         data = super().to_representation(instance)
         if data.get('question_type'):
             data['question_type'] = normalize_question_type(data['question_type'])
+        if not is_feature_enabled('exams'):   # left out, never a 0 that would read as "in no assessment"
+            data.pop('usage_count', None)
         return data
 
     def get_issues(self, obj):
@@ -359,16 +363,35 @@ class PlacementSerializer(serializers.ModelSerializer):
         return getattr(target, 'title', None)
 
 
+def staff_tree_ctx(nodes):
+    """One query for the whole tree: the in-video question count of every lecture in it (course builder rows)."""
+    from django.db.models import Count
+
+    from interactive.models import LectureCheckpoint
+    ids, stack = set(), list(nodes)
+    while stack:
+        n = stack.pop()
+        if n['kind'] == 'lecture':
+            ids.add(n['obj'].id)
+        stack.extend(n['children'])
+    counts = dict(LectureCheckpoint.objects.filter(lecture_id__in=ids).values('lecture_id')
+                  .annotate(n=Count('id')).values_list('lecture_id', 'n')) if ids else {}
+    return {'checkpoints': counts}
+
+
 def serialize_staff_node(node, ctx):
     obj, kind = node['obj'], node['kind']
     item = {'id': obj.id, 'title': obj.title, 'is_active': obj.is_active}
     if kind == 'lecture':
-        item.update(video_source=obj.video_source, video_provider=obj.video_provider, duration=obj.duration)
+        # additive (design fix plan PR 14): the real length and the in-video question count
+        item.update(video_source=obj.video_source, video_provider=obj.video_provider, duration=obj.duration,
+                    duration_seconds=obj.duration_seconds,
+                    checkpoint_count=ctx.get('checkpoints', {}).get(obj.id, 0) if 'checkpoints' in ctx else None)
     elif kind == 'assessment':
         item.update(assessment_type=obj.assessment_type, question_count=getattr(obj, '_question_count', None),
                     total_marks=f"{getattr(obj, '_total_marks', None) or 0:.2f}")
     elif kind == 'document':
-        item.update(content_type=obj.content_type)
+        item.update(content_type=obj.content_type, file_size=obj.file_size)
     return {
         'placement_id': node['placement'].pk, 'kind': kind, 'order': node['placement'].order, 'item': item,
         'children': [serialize_staff_node(c, ctx) for c in node['children']],

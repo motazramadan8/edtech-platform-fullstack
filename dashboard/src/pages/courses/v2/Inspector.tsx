@@ -20,7 +20,7 @@ import {
 import type { Kind } from "@/types/library";
 import { TreeItemEditor, type Container } from "../CourseBuilderPage";
 import { moved, totals, type Entry } from "./tree";
-import { btnClass, INPUT, KIND_ICON, kindLabel } from "./styles";
+import { btnClass, clock, fileSize, INPUT, KIND_ICON, kindLabel } from "./styles";
 import { Btn, Chip, Muted, Status } from "./ui";
 
 type Run = (p: Promise<unknown>) => Promise<void>;
@@ -68,7 +68,8 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
   const kind = kindLabel(node.kind);
   const item = node.item as typeof node.item & {
     duration?: number | null; video_source?: string; assessment_type?: string; question_count?: number | null;
-    total_marks?: string; content_type?: string;
+    total_marks?: string; content_type?: string; duration_seconds?: number | null; checkpoint_count?: number | null;
+    file_size?: number | null;
   };
   const Icon = KIND_ICON[node.kind];
 
@@ -118,7 +119,9 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
 
   const facts: [string, React.ReactNode][] = [[t("courseBuilder.type"), kind]];
   if (node.kind === "lecture") {
-    if (typeof item.duration === "number") facts.push([t("courseBuilderV2.length"), <span dir="ltr">{t("courseBuilderV2.minutes", { count: item.duration })}</span>]);
+    if (typeof item.duration_seconds === "number" && item.duration_seconds > 0) facts.push([t("courseBuilderV2.length"), <span dir="ltr" className="tabular-nums">{clock(item.duration_seconds)}</span>]);
+    else if (typeof item.duration === "number") facts.push([t("courseBuilderV2.length"), <span dir="ltr">{t("courseBuilderV2.minutes", { count: item.duration })}</span>]);
+    if (typeof item.checkpoint_count === "number") facts.push([t("courseBuilderV2.inVideoLabel"), item.checkpoint_count]);
     if (item.video_source) facts.push([t("courseBuilderV2.video"), t(`courseBuilderV2.videoSource.${item.video_source}`, { defaultValue: item.video_source })]);
   } else if (node.kind === "assessment") {
     if (item.assessment_type) facts.push([t("courseBuilderV2.assessmentType"), item.assessment_type === "EXAM" ? t("courseBuilder.exam") : t("courseBuilder.quiz")]);
@@ -126,6 +129,7 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
     if (item.total_marks) facts.push([t("courseBuilderV2.totalMarks"), Number(item.total_marks)]);
   } else if (node.kind === "document") {
     if (item.content_type) facts.push([t("courseBuilderV2.fileType"), <span dir="ltr">{item.content_type}</span>]);
+    if (typeof item.file_size === "number" && item.file_size > 0) facts.push([t("courseBuilderV2.fileSize"), <span dir="ltr">{fileSize(item.file_size)}</span>]);
   } else {
     const sum = totals(node.children);
     facts.push([t("courseBuilderV2.contents"), t("courseBuilderV2.itemCount", { count: node.children.length })]);
@@ -161,7 +165,7 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
       )}
 
       {node.kind === "lecture" && canOpenStudio && (
-        <Link to={`/studio/lectures/${node.item.id}`} aria-label={t("studio.openInStudio")} title={t("studio.openInStudioHint")}
+        <Link to={`/studio/lectures/${node.item.id}?course=${courseId}`} aria-label={t("studio.openInStudio")} title={t("studio.openInStudioHint")}
           className={cn(btnClass("tint"), "h-12 text-[14.5px] font-semibold")}>
           <Clapperboard size={18} aria-hidden="true" /> {t("courseBuilderV2.openInStudio")}
         </Link>
@@ -175,7 +179,7 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
       {/* Native disabled fieldset: read-only for a role without courses.change_contentplacement, as today. */}
       <fieldset disabled={!canEditContent} className="m-0 flex min-w-0 flex-col gap-3 border-0 border-t border-ui-line p-0 pt-4">
         <legend className="sr-only">{t("courseBuilderV2.actions")}</legend>
-        <Btn onClick={() => setEditing(true)} aria-label={t("courseBuilder.edit")} className="w-full">
+        <Btn onClick={() => setEditing(true)} aria-label={t("courseBuilder.edit")} data-edit-item className="w-full">
           <Pencil size={15} aria-hidden="true" /> {node.kind === "lecture" ? t("courseBuilderV2.editLecture") : t("courseBuilderV2.editItem")}
         </Btn>
         {node.kind === "module" && (

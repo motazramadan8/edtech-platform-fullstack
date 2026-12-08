@@ -7,7 +7,8 @@ import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 /* The redesigned reports (staff_ui_v2): the same tabs for the same permissions, the same filters and report calls,
    links only behind the same area checks, and only what each endpoint returns. Made-up fixture data only. */
 const { h, call, NOW, DAILY } = vi.hoisted(() => {
-  const h = { me: undefined as unknown, calls: {} as Record<string, unknown[]> };
+  const h = { me: undefined as unknown, calls: {} as Record<string, unknown[]>, features: ["exams", "student_tracking"] as string[],
+    atRisk: undefined as unknown, flags: {} as Record<string, boolean> };
   const call = (name: string, data: unknown) => (arg: unknown) => {
     (h.calls[name] ??= []).push(arg);
     return { data, isLoading: false, isError: false, isFetching: false };
@@ -16,6 +17,8 @@ const { h, call, NOW, DAILY } = vi.hoisted(() => {
   const DAILY = [{ date: "2026-01-14", active_students: 4, lectures_started: 2 }, { date: "2026-01-15", active_students: 6, lectures_started: 3 }];
   return { h, call, NOW, DAILY };
 });
+vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }));
+vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }));
 vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
 vi.mock("@/services/coursesApi", async (orig) => ({
   ...(await orig()),
@@ -30,7 +33,8 @@ vi.mock("@/services/analyticsApi", async (orig) => ({
     days: 30, course: null, series: DAILY, heatmap: null,
     kpis: { active_students: { value: 41, previous: 30, change_pct: 36.7 }, violations: { value: 2, previous: 1, change_pct: 100 } },
   }),
-  useGetAtRiskReportQuery: call("atRisk", {
+  // h.atRisk replaces the answer for one test
+  useGetAtRiskReportQuery: ((data: unknown) => (arg: unknown) => call("atRisk", h.atRisk ?? data)(arg))({
     count: 1, next: null, previous: null, page: 1,
     summary: { inactive: 1, low_grade: 0, low_completion: 0, violations: 0 },
     thresholds: { inactive_days: 7, low_grade: 50, low_completion: 30, completion_grace_days: 14, violations: 3 },
@@ -67,7 +71,7 @@ import { ReportsPage } from "../ReportsPage";
 const ALL = ["students.view_generalsecondarystudent", "courses.view_assessmentattempt", "courses.view_course", "tracking.view_behaviorevent"];
 const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Teacher"], permissions });
 
-afterEach(() => { cleanup(); h.calls = {}; });
+afterEach(() => { cleanup(); h.calls = {}; h.features = ["exams", "student_tracking"]; h.atRisk = undefined; h.flags = {}; });
 
 function renderReports({ version = "v2", permissions = ALL }: { version?: UiVersion; permissions?: string[] } = {}) {
   h.me = me(permissions);
@@ -101,6 +105,62 @@ describe("reports: the staff_ui_v2 switch", () => {
 });
 
 describe("reports v2", () => {
+  it("the exams tab follows the exams module (its report is wholly exam data), in v1 and v2", () => {
+    for (const version of ["v1", "v2"] as const) {
+      h.features = ["student_tracking"];
+      renderReports({ version });
+      expect(screen.queryByRole("tab", { name: /exams/i })).toBeNull();
+      expect(screen.getAllByRole("tab")).toHaveLength(4);
+      cleanup();
+      h.features = ["exams", "student_tracking"];
+      renderReports({ version });
+      expect(screen.getByRole("tab", { name: /exams/i })).toBeInTheDocument();
+      cleanup();
+    }
+    expect(h.calls.exams).toBeUndefined();
+  });
+
+  it("exams OFF: the at-risk grade column and the courses exam columns are gone (no empty placeholders), in v1 and v2", () => {
+    for (const version of ["v1", "v2"] as const) {
+      for (const on of [false, true]) {
+        h.features = on ? ["exams"] : [];
+        renderReports({ version });
+        tab(/at risk/i);
+        expect(within(report("atRisk") ?? document.body).queryAllByText("Avg grade")).toHaveLength(on ? 1 : 0);
+        cleanup();
+        renderReports({ version });
+        tab(/^courses$/i);
+        expect(screen.queryAllByRole("columnheader", { name: "Avg grade" })).toHaveLength(on ? 1 : 0);
+        expect(screen.queryAllByRole("columnheader", { name: "Exams" })).toHaveLength(on ? 1 : 0);
+        cleanup();
+      }
+    }
+  });
+
+  it("student_tracking OFF (key, or its behavior_tracking flag): no violations, watch-hour or video columns, in v1 and v2", () => {
+    for (const version of ["v1", "v2"] as const) {
+      const counts: Record<string, number[]> = {};
+      for (const state of ["on", "keyOff", "flagOff"] as const) {
+        h.features = state === "keyOff" ? ["exams"] : ["exams", "student_tracking"];
+        h.flags = state === "flagOff" ? { behavior_tracking: false } : {};
+        renderReports({ version });
+        tab(/at risk/i);
+        (counts.violations ??= []).push(screen.queryAllByText("Violations").length);
+        cleanup();
+        renderReports({ version });
+        tab(/^courses$/i);
+        for (const name of ["Watch hours", "Watched to the end", "Avg watch / student"]) {
+          (counts[name] ??= []).push(screen.queryAllByRole("columnheader", { name }).length);
+        }
+        cleanup();
+      }
+      expect(counts.violations[1]).toBe(counts.violations[0] - 1);   // the column header (the card follows the data)
+      expect(counts.violations[2]).toBe(counts.violations[0] - 1);
+      for (const name of ["Watch hours", "Watched to the end", "Avg watch / student"]) expect(counts[name]).toEqual([1, 0, 0]);
+    }
+    h.flags = {};
+  });
+
   it("shows a tab only for the same permissions", () => {
     renderReports();
     expect(screen.getAllByRole("tab").map((x) => x.textContent)).toHaveLength(5);
@@ -112,6 +172,48 @@ describe("reports v2", () => {
     renderReports({ permissions: ["tracking.view_behaviorevent"] });
     expect(screen.getAllByRole("tab")).toHaveLength(2);
     expect(h.calls.courses.at(-1)).toEqual([undefined, { skip: true }]);
+  });
+
+  it("the integrity tab follows the student_tracking module (its report is wholly behaviour data), in v1 and v2", () => {
+    for (const version of ["v1", "v2"] as const) {
+      h.features = ["exams"];
+      renderReports({ version });
+      expect(screen.queryByRole("tab", { name: /integrity/i })).toBeNull();
+      expect(screen.getAllByRole("tab")).toHaveLength(4);
+      cleanup();
+      h.features = ["exams", "student_tracking"];
+      renderReports({ version });
+      expect(screen.getByRole("tab", { name: /integrity/i })).toBeInTheDocument();
+      cleanup();
+      // §2.3: the key ON with its behavior_tracking sub-switch flag OFF counts as OFF
+      h.flags = { behavior_tracking: false };
+      renderReports({ version });
+      expect(screen.queryByRole("tab", { name: /integrity/i })).toBeNull();
+      cleanup();
+      h.flags = {};
+    }
+    expect(h.calls.integrity).toBeUndefined();
+  });
+
+  it("at risk: a reason the server leaves out (violations while student_tracking is off) has no card", () => {
+    renderReports();
+    tab(/at risk/i);
+    expect(within(report("atRisk")).getAllByRole("button", { pressed: false })).toHaveLength(4);
+    cleanup();
+    h.atRisk = {
+      count: 1, next: null, previous: null, page: 1,
+      summary: { inactive: 1, low_grade: 0, low_completion: 0 },
+      thresholds: { inactive_days: 7, low_grade: 50, low_completion: 30, completion_grace_days: 14 },
+      results: [{ user_id: 21, name: "Fixture Student", phone: null, reasons: ["inactive"], last_active: null, days_inactive: null,
+        avg_grade: null, exams: 0, completion_pct: null, courses: 1 }],
+    };
+    for (const version of ["v1", "v2"] as const) {
+      renderReports({ version });
+      tab(/at risk/i);
+      expect(document.querySelectorAll("button[aria-pressed]")).toHaveLength(3);   // inactive, low grade, low completion
+      expect(screen.getByText("Fixture Student")).toBeInTheDocument();
+      cleanup();
+    }
   });
 
   it("the period and course filters drive the same overview call", () => {

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for scripts/server (deploy.sh, edtech-ops-setup.sh, edtech-ops-dispatch) in throwaway containers.
+# Tests for scripts/server (deploy.sh, edtech-ops-setup.sh, edtech-ops-dispatch, report-token-install.sh) in
+# throwaway containers.
 #
 #   scripts/server/tests/run.sh            needs Docker (privileged containers); about 35 minutes
 #
@@ -84,6 +85,12 @@ for app in frontend dashboard; do
   build_image "$app" -f "$ROOT/docker/$app/Dockerfile.prod" --build-arg PLATFORM_VERSION=v1.0.0 --build-arg GIT_SHA="$SHA" \
     --build-arg VITE_CLIENT="$C" --build-arg VITE_API_URL="$API" -t "$REG/edtech-$app-$C:v1.0.0" "$ROOT" || exit 1
 done
+# The test releases v1.0.x model releases from before any module was gated: the checkout's catalog gates modules
+# from v1.3.0 (flags PRs 5-7), which would record features_floor v1.3.0 after the first deploy and refuse every
+# later v1.0.x. Clear gated_since in the base image; v1.0.5-v1.0.7 gate exams themselves (gate_exams below).
+UNGATE="echo 'import dataclasses as _dc; CATALOG.update({_k: _dc.replace(_f, gated_since=\"\") for _k, _f in CATALOG.items()})' >> /app/core/features.py"
+printf 'FROM %s\nUSER root\nRUN %s\nUSER app\n' "$REG/edtech-backend:v1.0.0" "$UNGATE" \
+  | build_image backend-v1.0.0-ungated -t "$REG/edtech-backend:v1.0.0" - || exit 1
 MIGRATION=$(printf '%s\n' 'from django.db import migrations' '' 'class Migration(migrations.Migration):' \
   "    dependencies = [('core', '0001_demorecord')]" "    operations = [migrations.RunSQL('SELECT 1', migrations.RunSQL.noop)]" | base64 | tr -d '\n')
 derive() {  # derive <version> <extra backend RUN, may be empty>
@@ -145,7 +152,8 @@ sleep 1
 expect "user: no password (shadow '*'), login shell is the dispatcher" sx "[ \"\$(getent shadow edtech-ops | cut -d: -f2)\" = '*' ] && [ \"\$(getent passwd edtech-ops | cut -d: -f7)\" = /usr/local/lib/edtech/edtech-ops-dispatch ]"
 expect "user: in no group but its own (not docker, not sudo)" sx "[ \"\$(id -Gn edtech-ops)\" = edtech-ops ]"
 expect "authorized_keys: root-owned, restrict + forced command" sx "stat -c '%U %a' /var/lib/edtech-ops/.ssh/authorized_keys | grep -qx 'root 644' && grep -q '^restrict,command=\"/usr/local/lib/edtech/edtech-ops-dispatch\" ssh-ed25519 ' /var/lib/edtech-ops/.ssh/authorized_keys"
-expect "sudo: edtech-ops may run only deploy.sh (pinned by sha256)" sx "sudo -l -U edtech-ops | grep -E '^\s+\(root\) NOPASSWD:' | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 1 ]"
+expect "sudo: edtech-ops may run only deploy.sh and report-token-install.sh (each pinned by sha256)" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 2 ]"
+expect "sudo: report-token-install.sh with any argument is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/report-token-install.sh x' < /dev/null > /dev/null 2>&1"
 expect "sudo: any other command is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /bin/id' 2>/dev/null"
 expect "sudo: a modified deploy.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/deploy.sh /tmp/d.bak && echo '# tampered' >> /usr/local/lib/edtech/deploy.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/deploy.sh v1.0.0 --dry-run' > /dev/null 2>&1; rc=\$?; cp -a /tmp/d.bak /usr/local/lib/edtech/deploy.sh; exit \$rc"
 expect "sshd: deploy user unaffected (no forced command, password still allowed)" sx "sshd -T -C user=deploy,host=x,addr=192.0.2.1 | grep -qix 'passwordauthentication yes' && sshd -T -C user=deploy,host=x,addr=192.0.2.1 | grep -qix 'forcecommand none'"
@@ -159,6 +167,27 @@ for cmd in "" "id" "bash -i" "deploy v1.0.0; id" "deploy v1.0.0 && id" 'deploy $
   out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
   if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out" && ! grep -q 'APP_DIR' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
 done
+for cmd in "report-token" "report-token install x" "report-token  install" "report-token install; id" \
+           "report-token install --force" "report-token uninstall" "sudo -n /usr/local/lib/edtech/report-token-install.sh"; do
+  out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
+  if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
+done
+
+say "report-token install over SSH (observability A4): token on stdin only"
+RTOKEN="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 12).$(LC_ALL=C tr -dc 'A-Za-z0-9_-' < /dev/urandom | head -c 43)"
+sx "printf '%s\n' EDTECH_REPORT_URL=https://hooks.test.example/hooks/report/ EDTECH_REPORT_TOKEN=abcdefghijkl.old-old-old-old-old-old-old-old-old-old-old-x EDTECH_SERVER_ID=00000000-0000-4000-8000-000000000001 > /etc/edtech/agent.env && chmod 644 /etc/edtech/agent.env"
+out=$(printf '%s\n' "$RTOKEN" | ops "report-token install" 2>&1); rc=$?
+if [ $rc -eq 0 ] && grep -q '"status":"installed","agent":"not_enabled"' <<< "$out" && ! grep -qF "$RTOKEN" <<< "$out"; then pass "report-token install: installed, agent not enabled yet, token not echoed"; else fail "report-token install (rc=$rc: $out)"; fi
+expect "report-token: env file root 0600, one token line = the new token, other lines kept" sx "[ \"\$(stat -c '%U %a' /etc/edtech/agent.env)\" = 'root 600' ] && [ \$(grep -c '^EDTECH_REPORT_TOKEN=' /etc/edtech/agent.env) = 1 ] && grep -qx 'EDTECH_REPORT_TOKEN=$RTOKEN' /etc/edtech/agent.env && grep -qx 'EDTECH_REPORT_URL=https://hooks.test.example/hooks/report/' /etc/edtech/agent.env && grep -qx 'EDTECH_SERVER_ID=00000000-0000-4000-8000-000000000001' /etc/edtech/agent.env"
+sx "cp -a /etc/edtech/agent.env /tmp/agent.env.before"
+for bad in "" "short.token" "abcdefghijkl.has space in it xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" "abcdefghijkl.\$(id)xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"; do
+  out=$(printf '%s\n' "$bad" | ops "report-token install" 2>&1); rc=$?
+  if [ $rc -eq 2 ] && sx "cmp -s /etc/edtech/agent.env /tmp/agent.env.before"; then pass "report-token: bad token refused, file unchanged ('${bad:0:20}')"; else fail "report-token: bad token '${bad:0:20}' (rc=$rc: $out)"; fi
+done
+out=$(printf '%s\n%s\n' "$RTOKEN" "$RTOKEN" | ops "report-token install" 2>&1); rc=$?
+if [ $rc -eq 2 ] && sx "cmp -s /etc/edtech/agent.env /tmp/agent.env.before"; then pass "report-token: two lines refused, file unchanged"; else fail "report-token: two lines (rc=$rc: $out)"; fi
+expect "report-token: the token is in no log" sx "! grep -rqF '${RTOKEN#*.}' /var/log/ 2>/dev/null"
+expect "sudo: a modified report-token-install.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/report-token-install.sh /tmp/t.bak && echo '# tampered' >> /usr/local/lib/edtech/report-token-install.sh && ! (printf '%s\n' '$RTOKEN' | su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/report-token-install.sh' > /dev/null 2>&1); rc=\$?; cp -a /tmp/t.bak /usr/local/lib/edtech/report-token-install.sh; exit \$rc"
 expect "rejected requests are logged to syslog" sx "grep -c 'edtech-ops.*rejected' /var/log/auth.log | grep -qv '^0$'"
 out=$(ssh "${SSH_OPTS[@]}" -tt edtech-ops@127.0.0.1 'deploy v1.0.0 --dry-run' < /dev/null 2>&1)
 if grep -q 'PTY allocation request failed' <<< "$out"; then pass "pty request refused"; else fail "pty request refused ($out)"; fi

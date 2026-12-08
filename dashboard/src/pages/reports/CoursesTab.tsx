@@ -2,11 +2,14 @@ import { BarList, Bars, ChartCard, EmptyChart } from "@/components/charts/charts
 import { fmt } from "@/components/charts/chartTheme";
 import { ErrorBox } from "@/components/lib/ui";
 import { pctBadge } from "@/lib/academic";
+import { useFeatureState, useModuleState } from "@/lib/features";
 import { biggestDrop, useCoursesReport, useLectureFunnel } from "./useReports";
 import { t } from "@/i18n";
 
 export function CoursesTab({ days }: { days: number }) {
   const { data, isLoading, isError, current, setSelected } = useCoursesReport(days);
+  const exams = useFeatureState("exams") !== "off";   // the exam columns only while that module is on
+  const tracking = useModuleState("student_tracking") !== "off";   // watch hours only while student_tracking is on
   if (isLoading) return <EmptyChart>{t("analytics.loading")}</EmptyChart>;
   if (isError || !data) return <ErrorBox message={t("analytics.loadError")} />;
   const rows = data.results;
@@ -35,7 +38,7 @@ export function CoursesTab({ days }: { days: number }) {
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, minWidth: 760 }}>
               <thead>
                 <tr>
-                  {["course", "lecturesCol", "enrolled", "activeLearners", "avgCompletion", "lecturesStarted", "watchHours", "examSubmissions", "avgGrade"].map((h) => (
+                  {["course", "lecturesCol", "enrolled", "activeLearners", "avgCompletion", "lecturesStarted", ...(tracking ? ["watchHours"] : []), ...(exams ? ["examSubmissions", "avgGrade"] : [])].map((h) => (
                     <th key={h} style={{ textAlign: "start", padding: "8px 10px", fontSize: 10, color: "var(--text-500)", textTransform: "uppercase", borderBottom: "1px solid var(--border-dim)", whiteSpace: "nowrap" }}>{t(`analytics.${h}`)}</th>
                   ))}
                 </tr>
@@ -52,9 +55,9 @@ export function CoursesTab({ days }: { days: number }) {
                     <td style={{ padding: 10 }}>{fmt(r.active_learners)}</td>
                     <td style={{ padding: 10 }}>{r.avg_completion === null ? "—" : `${fmt(r.avg_completion, 1)}%`}</td>
                     <td style={{ padding: 10 }}>{fmt(r.lectures_started)}</td>
-                    <td style={{ padding: 10 }}>{fmt(r.watch_hours, 1)}</td>
-                    <td style={{ padding: 10 }}>{fmt(r.exam_submissions)}</td>
-                    <td style={{ padding: 10 }}>{pctBadge(r.avg_grade)}</td>
+                    {tracking && <td style={{ padding: 10 }}>{fmt(r.watch_hours ?? 0, 1)}</td>}
+                    {exams && <td style={{ padding: 10 }}>{fmt(r.exam_submissions ?? 0)}</td>}
+                    {exams && <td style={{ padding: 10 }}>{pctBadge(r.avg_grade ?? null)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -70,6 +73,7 @@ export function CoursesTab({ days }: { days: number }) {
 
 function LectureFunnel({ course, days }: { course: number; days: number }) {
   const { data, isLoading } = useLectureFunnel(course, days);
+  const tracking = useModuleState("student_tracking") !== "off";   // video completions and watch time only while student_tracking is on
   if (isLoading || !data) return <ChartCard title={t("analytics.lectureDropOff")}><EmptyChart>{t("analytics.loading")}</EmptyChart></ChartCard>;
   const rows = data.results.map((r) => ({ ...r, label: `#${r.position}`, reach: r.reach_pct ?? 0 }));
   const drop = biggestDrop(rows);
@@ -87,7 +91,7 @@ function LectureFunnel({ course, days }: { course: number; days: number }) {
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, minWidth: 640 }}>
           <thead>
             <tr>
-              {["#", t("analytics.lecture"), t("analytics.studentsOpened"), t("analytics.reachPct"), t("analytics.videoCompleted"), t("analytics.avgWatch")].map((h) => (
+              {["#", t("analytics.lecture"), t("analytics.studentsOpened"), t("analytics.reachPct"), ...(tracking ? [t("analytics.videoCompleted"), t("analytics.avgWatch")] : [])].map((h) => (
                 <th key={h} style={{ textAlign: "start", padding: "6px 10px", fontSize: 10, color: "var(--text-500)", textTransform: "uppercase", borderBottom: "1px solid var(--border-dim)" }}>{h}</th>
               ))}
             </tr>
@@ -99,8 +103,8 @@ function LectureFunnel({ course, days }: { course: number; days: number }) {
                 <td style={{ padding: 8, color: "var(--text-100)" }}><bdi>{r.title}</bdi>{r.module && <div style={{ fontSize: 10, color: "var(--text-500)" }}><bdi>{r.module}</bdi></div>}</td>
                 <td style={{ padding: 8 }}>{fmt(r.students)}</td>
                 <td style={{ padding: 8 }}>{r.reach_pct === null ? "—" : `${fmt(r.reach_pct, 1)}%`}</td>
-                <td style={{ padding: 8 }}>{fmt(r.completed_video)}</td>
-                <td style={{ padding: 8 }}>{r.avg_watch_minutes === null ? "—" : `${fmt(r.avg_watch_minutes, 1)} ${t("analytics.min")}`}</td>
+                {tracking && <td style={{ padding: 8 }}>{fmt(r.completed_video ?? 0)}</td>}
+                {tracking && <td style={{ padding: 8 }}>{r.avg_watch_minutes == null ? "—" : `${fmt(r.avg_watch_minutes, 1)} ${t("analytics.min")}`}</td>}
               </tr>
             ))}
           </tbody>

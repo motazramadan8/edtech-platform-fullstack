@@ -17,6 +17,7 @@ from collections import defaultdict
 
 from django.contrib.auth import get_user_model
 from django.db.models import Count, Max, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.decorators import action
@@ -29,12 +30,14 @@ from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 from accounts.access import student_profile
 from accounts.parent_views import learning_analytics
 from core.permissions import NO_ROLE_DENIAL, StaffPermission, has_dashboard_access
+from core.feature_entitlements import is_feature_enabled, module_on
 from courses.grading import apply_review, attempt_grade, effective_records, summarize
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt, AssessmentStart, Question
 from payments.models import Enrollment
 from project.pagination import OptionalPagination, paginate_rows
 from students.models import StudentNote
+from students.track_access import can_decide_track, can_view_track
 
 User = get_user_model()
 
@@ -256,6 +259,21 @@ class StudentProfileAccess(BasePermission):
         return any(_can(user, p) for p in STUDENT_VIEW_PERMS + (VIEW_ATTEMPTS, VIEW_NOTES))
 
 
+def ensure_student_visible(viewer, track):
+    """Opening one student by id: the viewer needs THAT student's track view permission (superusers: all).
+
+    Exam reviewers and note keepers (courses.view_assessmentattempt / students.view_studentnote — the
+    Teacher and Content Manager roles) reach students of every track through their own duties (the
+    exam-review list already names them), so they keep opening any profile; what they see inside it
+    stays gated per section. A forbidden track answers 404, exactly like an unknown id, so ids of other
+    tracks do not leak."""
+    if track is None or viewer.is_superuser or can_view_track(viewer, track):
+        return
+    if _can(viewer, VIEW_ATTEMPTS) or _can(viewer, VIEW_NOTES):
+        return
+    raise Http404(f'No {User._meta.object_name} matches the given query.')  # same body as get_object_or_404
+
+
 def _profile_personal(profile, track, include_contact):
     if profile is None:
         return {}, None
@@ -316,9 +334,17 @@ class StudentProfileView(APIView):
         viewer = request.user
         profile = student_profile(student)
         track = _track_of(profile)
+        ensure_student_visible(viewer, track)
         can_contact = _can_see_contacts(viewer, track)
-        can_exams = _can(viewer, VIEW_ATTEMPTS)
-        can_activity = _can(viewer, VIEW_ACTIVITY)
+        may_see_attempts = _can(viewer, VIEW_ATTEMPTS)
+        # The exams section only while the exams module is ON (all-modules-behind-flags.md §3.1); the permission
+        # still opens course progress, which is core.
+        can_exams = may_see_attempts and is_feature_enabled('exams')
+        may_see_activity = _can(viewer, VIEW_ACTIVITY)
+        # The activity section (sessions, attendance, watch time) only while the student_tracking module is ON
+        # (all-modules-behind-flags.md §3.1); the permission still opens course progress, which is core.
+        tracking_on = module_on('student_tracking')
+        can_activity = may_see_activity and tracking_on
         can_notes = _can(viewer, VIEW_NOTES)
 
         personal, contact = _profile_personal(profile, track, can_contact)
@@ -357,13 +383,15 @@ class StudentProfileView(APIView):
                 for link in profile.parent_links.select_related('parent')
             ]
 
-        analytics = learning_analytics(student, attempts_limit=0) if (can_activity or can_exams) else None
+        analytics = (learning_analytics(student, attempts_limit=0) if (may_see_activity or may_see_attempts)
+                     else None)
         if analytics is not None:
-            # Course progress is academic information: available with exams or activity access.
+            # Course progress is academic information: available with exams or activity access. Watch time is
+            # tracking data: left out while student_tracking is OFF (learning_analytics leaves it out).
             data['progress'] = {
                 'courses': analytics['course_progress'],
                 'lectures_watched': analytics['lectures_watched'], 'lectures_total': analytics['lectures_total'],
-                'total_watch_time_minutes': analytics['total_watch_time_minutes'],
+                **{k: analytics[k] for k in ('total_watch_time_minutes',) if k in analytics},
             }
         if can_activity:
             from tracking.models import BehaviorSession
@@ -453,11 +481,12 @@ def student_action_permissions(viewer, student, profile, track):
     """Which actions the viewer may run on this student (the UI shows only these; the server
     re-checks every one)."""
     manage = bool(track) and _can(viewer, TRACK_CHANGE_PERM[track])
+    decide = bool(track) and can_decide_track(viewer, track)  # approve / reject: the track's view + change
     pending = profile is not None and not profile.is_approved
     suspended = student.is_suspended
     return {
-        'approve': manage and pending and not suspended,
-        'reject': manage and pending and student.is_active,
+        'approve': decide and pending and not suspended,
+        'reject': decide and pending and student.is_active,
         'suspend': manage and not suspended and not student.is_staff,
         'unsuspend': manage and suspended,
         'reset_password': manage and not suspended,
@@ -491,6 +520,7 @@ class StudentActionView(APIView):
         student = get_object_or_404(User, pk=user_id, user_type='STUDENT')
         profile = student_profile(student)
         track = _track_of(profile)
+        ensure_student_visible(request.user, track)  # before anything else: no action on an unseen track
         allowed = student_action_permissions(request.user, student, profile, track)
         action = request.data.get('action') if isinstance(request.data, dict) else None
         if action not in allowed:
@@ -607,7 +637,10 @@ class StudentNoteViewSet(ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
-        serializer.save(author=self.request.user)
+        note = serializer.save(author=self.request.user)
+        if note.visible_to_family:
+            from notifications.services import note_shared
+            note_shared(note)
 
     def _check_owner(self, note):
         user = self.request.user
@@ -616,8 +649,17 @@ class StudentNoteViewSet(ModelViewSet):
 
     def perform_update(self, serializer):
         self._check_owner(serializer.instance)
-        serializer.save()
+        was_shared = serializer.instance.visible_to_family
+        note = serializer.save()
+        from notifications.services import note_shared, withdraw_note
+        if note.visible_to_family and not was_shared:
+            note_shared(note)
+        elif was_shared and not note.visible_to_family:
+            withdraw_note(note.pk)  # hidden again: the student's bell no longer shows it
 
     def perform_destroy(self, instance):
         self._check_owner(instance)
+        from notifications.services import withdraw_note
+        note_id = instance.pk
         instance.delete()
+        withdraw_note(note_id)

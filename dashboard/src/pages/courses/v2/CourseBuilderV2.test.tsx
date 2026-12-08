@@ -19,8 +19,8 @@ const h = vi.hoisted(() => {
       useGetCourseTreeQuery: {
         items: [
           { placement_id: 21, kind: "module", order: 0, item: { id: 5, title: "Fixture unit one", is_active: true }, children: [
-            { placement_id: 11, kind: "lecture", order: 0, children: [], item: { id: 7, title: "Fixture lecture A", is_active: true, duration: 12, video_source: "UPLOAD" } },
-            { placement_id: 12, kind: "document", order: 1, children: [], item: { id: 8, title: "Fixture file", is_active: true, content_type: "application/pdf" } },
+            { placement_id: 11, kind: "lecture", order: 0, children: [], item: { id: 7, title: "Fixture lecture A", is_active: true, duration: 12, duration_seconds: 725, checkpoint_count: 3, video_source: "UPLOAD" } },
+            { placement_id: 12, kind: "document", order: 1, children: [], item: { id: 8, title: "Fixture file", is_active: true, content_type: "application/pdf", file_size: 2_400_000 } },
             { placement_id: 13, kind: "assessment", order: 2, children: [], item: { id: 9, title: "Fixture exam", is_active: false, question_count: 4, total_marks: "20.00", assessment_type: "EXAM" } },
           ] },
           { placement_id: 22, kind: "module", order: 1, item: { id: 6, title: "Fixture unit two", is_active: true }, children: [] },
@@ -44,7 +44,7 @@ vi.mock("@/services/settingsApi", async (orig) => (await import("@/test/apiStubs
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
 
 const ALL_FLAGS = ["lecture_studio", "lecture_chapters", "interactive_questions"];
-const EDITOR = ["courses.view_course", "courses.change_course", "courses.change_contentplacement", "courses.change_lecture", "courses.view_lecture", "payments.view_enrollment"];
+const EDITOR = ["courses.view_course", "courses.change_course", "courses.publish_course", "courses.change_contentplacement", "courses.change_lecture", "courses.view_lecture", "payments.view_enrollment"];
 const staff = (permissions: string[]): StaffMe => ({ id: 1, is_superuser: false, can_manage_staff: false, roles: ["Teacher"], permissions });
 
 beforeEach(() => {
@@ -97,7 +97,7 @@ describe("course builder: the staff_ui_v2 switch", () => {
 describe("course builder v2", () => {
   it("renders the course, its status and totals, and the curriculum from the fixture", () => {
     renderBuilder();
-    expect(screen.getByText("Hidden from students")).toBeInTheDocument();
+    expect(within(screen.getByRole("heading", { level: 1 }).parentElement!).getByText("Hidden from students")).toBeInTheDocument();
     expect(screen.getByText("2 units · 1 lecture · 1 file · 1 exam · 12 min")).toBeInTheDocument();
     expect(screen.getByText("1. Fixture unit one")).toBeInTheDocument();
     expect(screen.getByText("2. Fixture unit two")).toBeInTheDocument();
@@ -106,10 +106,47 @@ describe("course builder v2", () => {
     expect(within(inspector()).getByText(/Select a unit or an item/)).toBeInTheDocument();
   });
 
+  it("rows name the kind as the board does and show the real length, in-video questions and file size", () => {
+    renderBuilder();
+    const kinds = [...document.querySelectorAll("[data-row-kind]")].map((x) => x.textContent);
+    expect(kinds).toEqual(["Video", "PDF file", "Exam"]);
+    const extras = [...document.querySelectorAll("[data-row-extra]")].map((x) => x.textContent);
+    expect(extras.slice(0, 2)).toEqual(["12:05", "2.3 MB"]);
+    expect(document.querySelector("[data-in-video]")).toHaveTextContent("3 in-video questions");
+  });
+
   it("publishes with the same course update as the current builder", () => {
     renderBuilder();
     fireEvent.click(screen.getByRole("button", { name: "Publish" }));
     expect(h.m.useUpdateCourseMutation).toHaveBeenCalledWith({ id: 3, is_active: true });
+  });
+
+  it("offers Publish / Hide only with courses.publish_course, which the server asks for any is_active change", () => {
+    renderBuilder({ perms: EDITOR.filter((p) => p !== "courses.publish_course") });
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Hide from students/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument(); // details stay editable
+  });
+
+  it("opening the students tab sends no mutation: only its enrollment list is read", () => {
+    renderBuilder();
+    fireEvent.click(screen.getByRole("tab", { name: "Students" }));
+    expect(screen.getByText("Fixture Student")).toBeInTheDocument();
+    for (const [name, fn] of Object.entries(h.m)) expect(fn, name).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("a refused publish does not follow the staff member to the students tab (owner's demo)", async () => {
+    h.m.useUpdateCourseMutation = vi.fn(() => ({
+      unwrap: async () => { throw { status: 400, data: { is_active: ["Fixture refusal"] } }; },
+    }));
+    renderBuilder();
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    expect(await screen.findByText(/Fixture refusal/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Students" }));
+    expect(screen.queryByText(/Fixture refusal/)).toBeNull();
+    expect(screen.getByText("Fixture Student")).toBeInTheDocument();
+    expect(h.m.useUpdateCourseMutation).toHaveBeenCalledTimes(1); // the press, nothing on opening the tab
   });
 
   it("saves details and price with the same PATCH as “Save details”", async () => {
@@ -173,7 +210,7 @@ describe("course builder v2", () => {
   it("shows Open in studio only when useCanOpenStudio allows it, with the studio's target", () => {
     renderBuilder();
     select("Fixture lecture A");
-    expect(within(inspector()).getByRole("link", { name: "Open in studio" })).toHaveAttribute("href", "/studio/lectures/7");
+    expect(within(inspector()).getByRole("link", { name: "Open in studio" })).toHaveAttribute("href", "/studio/lectures/7?course=3"); // the course travels along for the studio breadcrumb (PR 15)
     cleanup();
 
     renderBuilder({ features: ["lecture_chapters", "interactive_questions"] }); // lecture_studio off
@@ -205,6 +242,36 @@ describe("course builder v2", () => {
     }
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.getByRole("textbox", { name: "Title" })).toBeDisabled();
+  });
+
+  it("every unit and row has a visible-to-students switch; a hidden item carries the badge (§18)", () => {
+    renderBuilder();
+    const row = (title: string) => screen.getByText(title).closest("[role='treeitem']") as HTMLElement;
+    // the hidden exam: badge on its row, its switch offers "Show"
+    expect(within(row("Fixture exam")).getByText("Hidden from students")).toBeInTheDocument();
+    const show = within(row("Fixture exam")).getByRole("button", { name: "Show “Fixture exam” to students" });
+    expect(show).toHaveAttribute("data-visibility", "hidden");
+    expect(show).toHaveAttribute("title", "Hidden from students · applies in every course that uses it");
+    // a visible lecture: no badge, its switch offers "Hide"
+    expect(within(row("Fixture lecture A")).queryByText("Hidden from students")).toBeNull();
+    const hideLecture = within(row("Fixture lecture A")).getByRole("button", { name: "Hide “Fixture lecture A” from students" });
+    expect(hideLecture).toHaveAttribute("data-visibility", "visible");
+    // the same library PATCH of is_active as the inspector's Hide / Show
+    fireEvent.click(show);
+    expect(h.m.useUpdateLibraryItemMutation).toHaveBeenLastCalledWith({ kind: "assessment", id: 9, body: { is_active: true } });
+    fireEvent.click(hideLecture);
+    expect(h.m.useUpdateLibraryItemMutation).toHaveBeenLastCalledWith({ kind: "lecture", id: 7, body: { is_active: false } });
+    fireEvent.click(screen.getByRole("button", { name: "Hide “Fixture unit one” from students" }));
+    expect(h.m.useUpdateLibraryItemMutation).toHaveBeenLastCalledWith({ kind: "module", id: 5, body: { is_active: false } });
+    // the switch does not select the row
+    expect(within(inspector()).getByText(/Select a unit or an item/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /from students$|to students$/ })).toHaveLength(5);
+  });
+
+  it("offers no visibility switch without the content edit permission, but still shows the badge", () => {
+    renderBuilder({ perms: ["courses.view_course"] });
+    expect(screen.queryAllByRole("button", { name: /from students$|to students$/ })).toHaveLength(0);
+    expect(screen.getAllByText("Hidden from students").length).toBeGreaterThanOrEqual(2); // the course chip and the exam row
   });
 
   it("shows the students tab only with payments.view_enrollment", () => {
