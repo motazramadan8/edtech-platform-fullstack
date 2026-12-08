@@ -36,7 +36,7 @@ export function DashboardV2() {
   // The side column shows only real content: progress once there are lectures, results once there are some,
   // activity once there was any. With none of them the main column takes the full width (no empty half-page).
   const hasProgress = !!me && me.lectures_total > 0
-  const hasResults = !!me && me.latest_results.length > 0
+  const hasResults = !!me?.latest_results?.length
   const hasActivity = !!me && [...me.this_week, ...me.last_week].some((n) => n > 0)
   const todo = me?.todo ?? []
   const hasSide = hasProgress || hasResults || hasActivity || todo.length > 0
@@ -91,7 +91,7 @@ export function DashboardV2() {
         {me && hasSide && (
           <aside className="flex min-w-0 flex-col gap-7">
             {todo.length > 0 && <Todo items={todo} />}
-            {hasResults && <LatestResults results={me.latest_results} pending={me.pending_reviews} />}
+            {hasResults && <LatestResults results={me.latest_results ?? []} pending={me.pending_reviews ?? 0} />}
             {hasProgress && (
               <Card className="flex flex-col gap-3 p-[22px]">
                 <h2 className="m-0 font-ui-display text-[19px] font-bold">{t('home.progress')}</h2>

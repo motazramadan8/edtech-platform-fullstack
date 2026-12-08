@@ -53,7 +53,7 @@ describe('routes and guards (router/index.tsx)', () => {
       '/courses/:courseId/modules/:moduleId: AuthGuard > ModuleDetail',
       '/courses/:courseId/lectures/:lectureId: AuthGuard > LecturePage',
       '/courses/:courseId/documents/:documentId: AuthGuard > DocumentPage',
-      '/courses/:courseId/assessments/:assessmentId: AuthGuard > AssessmentPage',
+      '/courses/:courseId/assessments/:assessmentId: AuthGuard > FeatureRoute feature="exams" > AssessmentPage',
       '/cart: FlagRoute flag="cart" > AuthGuard > CartPage',
       '/checkout: AuthGuard > CheckoutPage',
       '/orders: AuthGuard > OrdersPage',
@@ -75,7 +75,8 @@ describe('routes and guards (router/index.tsx)', () => {
 })
 
 describe('feature and flag checks, per file', () => {
-  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']/g
+  // menu entries count too: a nav item's feature field (flags PR 5)
+  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']|\bfeature:\s*['"]([a-z_0-9]+)['"]/g
 
   it('every check keeps its key, its place and its count (" ×N" when a file has it N > 1 times)', () => {
     const found = new Map<string, number>()
@@ -83,7 +84,7 @@ describe('feature and flag checks, per file', () => {
       if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file) || /\.gen\.ts$/.test(file)) continue
       const code = stripComments(readFileSync(file, 'utf8'))
       for (const m of code.matchAll(CHECK)) {
-        const [kind, key] = m[1] ? [m[1], m[2]] : [m[3], m[4]]
+        const [kind, key] = m[1] ? [m[1], m[2]] : m[3] ? [m[3], m[4]] : ['menu', m[5]]
         const id = `${path.relative(SRC, file)} ${kind} ${key}`
         found.set(id, (found.get(id) ?? 0) + 1)
       }
@@ -110,6 +111,8 @@ describe('feature and flag checks, per file', () => {
       'pages/dashboard/LecturePage.tsx useFeature interactive_questions',
       'pages/dashboard/LecturePage.tsx useFeature lecture_chapters',
       'pages/dashboard/ResultsPage.tsx FeatureGate interactive_questions',
+      // flags PR 5: only the exam part of /results follows the exams key
+      'pages/dashboard/ResultsPage.tsx useFeatureState exams',
       // ui_v2 lecture page: the same two feature checks as LecturePage (added with the lecture redesign)
       'pages/dashboard/v2/LecturePageV2.tsx useFeature interactive_questions',
       'pages/dashboard/v2/LecturePageV2.tsx useFeature lecture_chapters',
@@ -117,9 +120,12 @@ describe('feature and flag checks, per file', () => {
       'pages/dashboard/v2/PurchasePanelV2.tsx useFlag cart',
       // ui_v2 results page: the same interactive-questions gate as ResultsPage (added with the results redesign)
       'pages/dashboard/v2/ResultsPageV2.tsx FeatureGate interactive_questions',
+      'pages/dashboard/v2/ResultsPageV2.tsx useFeatureState exams',
       // ui_v2 checkout: the same cart check as CheckoutPage (added with the shop redesign)
       'pages/dashboard/v2/shop/CheckoutPageV2.tsx useFlag cart',
       'pages/landing/LandingPage.tsx useFlag landing_new_year_promo',
+      // flags PR 5: the assessment page
+      'router/index.tsx FeatureRoute exams',
       'router/index.tsx FlagRoute cart',
       'router/index.tsx FlagRoute parent_dashboard',
     ])
@@ -145,7 +151,7 @@ describe('feature and flag checks, per file', () => {
       rels.flatMap((rel) => [...stripComments(read(rel)).matchAll(CHECK)].map((m) => `${m[1] ?? m[3]} ${m[2] ?? m[4]}`)).sort()
     expect(keys('pages/dashboard/v2/ResultsPageV2.tsx', 'pages/dashboard/v2/ResultsPartsV2.tsx', 'pages/dashboard/v2/InteractiveResultsV2.tsx'))
       .toEqual(keys('pages/dashboard/ResultsPage.tsx', 'components/results/ResultsShared.tsx', 'components/interactive/InteractiveResultsSection.tsx'))
-    expect(keys('pages/dashboard/v2/ResultsPageV2.tsx')).toEqual(['FeatureGate interactive_questions'])
+    expect(keys('pages/dashboard/v2/ResultsPageV2.tsx')).toEqual(['FeatureGate interactive_questions', 'useFeatureState exams'])
   })
 
   it('the redesigned account and parent home read exactly the same feature and flag keys as the current ones (none)', () => {

@@ -754,15 +754,17 @@ function ParentDashboardV1() {
               </section>
 
               {/* Assessment results — full-width, prominent */}
+              {student.assessment_scores && (
               <section>
                 <h2 className="text-sm font-bold text-foreground flex items-center gap-2 mb-4">
                   <FileText className="w-4 h-4 text-gold" /> {t('parent.results')}
                 </h2>
                 <AssessmentPanel scores={student.assessment_scores} />
               </section>
+              )}
 
               {/* All zeroes empty state */}
-              {student.total_sessions === 0 && student.courses_count === 0 && student.assessment_scores.length === 0 && (
+              {student.total_sessions === 0 && student.courses_count === 0 && !student.assessment_scores?.length && (
                 <div className="rounded-2xl border border-dashed border-border p-10 text-center text-muted-foreground">
                   <BarChart2 className="w-10 h-10 mx-auto mb-3 opacity-30" />
                   <p className="font-medium">{t('parent.noActivity')}</p>

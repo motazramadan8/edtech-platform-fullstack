@@ -496,7 +496,8 @@ export interface StudentAnalytics {
   lectures_not_watched: number
   courses_count: number
   course_progress: ParentCourseProgress[]
-  assessment_scores: ParentAssessmentScore[]
+  /** Absent while the exams module is off for this client. */
+  assessment_scores?: ParentAssessmentScore[]
   weekly_activity: WeeklyActivity[]
   activity_by_hour: HourActivity[]
   most_active_hour: number | null

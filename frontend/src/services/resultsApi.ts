@@ -10,8 +10,9 @@ export interface StudentHomeOverview {
   this_week: number[]
   last_week: number[]
   courses: ParentCourseProgress[]
-  pending_reviews: number
-  latest_results: FamilyAttempt[]
+  /** Absent while the exams module is off for this client. */
+  pending_reviews?: number
+  latest_results?: FamilyAttempt[]
   shared_notes: number
   // The redesigned home (design fix plan PR 8). Optional: an older API leaves them out and the home shows less.
   first_name?: string

@@ -12,6 +12,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.feature_entitlements import module_fields
 from courses.grading import attempt_grade, family_attempt_summary, family_records, summarize
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt
@@ -145,21 +146,23 @@ def home_extras(user, courses, monday):
                                 'lecture_id': row.lecture_id, 'title': row.lecture.title}
             break
 
-    attempted = set(AssessmentAttempt.objects.filter(user=user).values_list('assessment_id', flat=True))
-    todo = []
-    for cid in open_ids:
-        ids = sorted(reach[cid].assessments - attempted)
-        if not ids:
-            continue
-        rows = (Assessment.objects.filter(pk__in=ids).annotate(n=Count('assessment_questions'))
-                .values('id', 'title', 'assessment_type', 'n'))
-        for a in rows:
-            todo.append({'assessment_id': a['id'], 'course_id': cid, 'course_title': titles.get(cid, ''),
-                         'title': a['title'], 'type': a['assessment_type'], 'questions': a['n']})
+    def todo_items():
+        attempted = set(AssessmentAttempt.objects.filter(user=user).values_list('assessment_id', flat=True))
+        todo = []
+        for cid in open_ids:
+            ids = sorted(reach[cid].assessments - attempted)
+            if not ids:
+                continue
+            rows = (Assessment.objects.filter(pk__in=ids).annotate(n=Count('assessment_questions'))
+                    .values('id', 'title', 'assessment_type', 'n'))
+            for a in rows:
+                todo.append({'assessment_id': a['id'], 'course_id': cid, 'course_title': titles.get(cid, ''),
+                             'title': a['title'], 'type': a['assessment_type'], 'questions': a['n']})
+                if len(todo) >= TODO_LIMIT:
+                    break
             if len(todo) >= TODO_LIMIT:
                 break
-        if len(todo) >= TODO_LIMIT:
-            break
+        return todo
 
     week_start = timezone.make_aware(datetime.combine(monday, time.min))
     seconds = sum((s['ended_at'] - s['started_at']).total_seconds() for s in
@@ -168,7 +171,7 @@ def home_extras(user, courses, monday):
     return {
         'first_name': first_name,
         'continue_lecture': continue_lecture,
-        'todo': todo,
+        **module_fields('exams', todo=todo_items),  # exams and quizzes: left out while the exams module is OFF
         'study_minutes_week': round(max(seconds, 0) / 60),
     }
 
@@ -215,6 +218,10 @@ def next_lesson(user, course_progress):
     return None
 
 
+def _avg(grades):
+    return round(sum(grades) / len(grades), 1) if grades else None
+
+
 class MyOverviewView(APIView):
     """Student home page: real progress, this/last-week activity and the latest results + feedback."""
     permission_classes = [IsStudent]
@@ -239,18 +246,22 @@ class MyOverviewView(APIView):
                        .annotate(day=TruncDate('started_at')).values_list('day').annotate(n=Count('id')))
         week = lambda start: [per_day.get(start + timedelta(days=i), 0) for i in range(7)]  # noqa: E731
 
-        latest = list(AssessmentAttempt.objects.filter(user=user).select_related('assessment', 'course', 'reviewed_by')
-                      .prefetch_related('answer_reviews').order_by('-submitted_at')[:3])
+        exams = module_fields(  # left out while the exams module is OFF
+            'exams',
+            pending_reviews=lambda: AssessmentAttempt.objects.filter(
+                user=user, review_status=AssessmentAttempt.REVIEW_PENDING).count(),
+            latest_results=lambda: [family_attempt_summary(a) for a in (
+                AssessmentAttempt.objects.filter(user=user).select_related('assessment', 'course', 'reviewed_by')
+                .prefetch_related('answer_reviews').order_by('-submitted_at')[:3])],
+            avg_pct=lambda: _avg([attempt_grade(a) for a in
+                                  AssessmentAttempt.objects.filter(user=user).order_by('-submitted_at')[:200]]))
         # Only the redesigned home asks for these (?v=2): a v1 client runs exactly the queries it ran before.
         home = home_extras(user, courses, monday) if request.query_params.get('v') == '2' else {}
-
-
         from courses.progress import study_minutes, week_bounds
         from courses.models import LectureProgress, StudyGoal
         week_start, week_end = week_bounds(today)
         minutes_this_week = study_minutes(user, week_start, week_end)
         goal = StudyGoal.objects.filter(user=user).first()
-        grades = [attempt_grade(a) for a in AssessmentAttempt.objects.filter(user=user).order_by('-submitted_at')[:200]]
         return Response({
             **home,
             'courses_current': len(courses),
@@ -261,12 +272,9 @@ class MyOverviewView(APIView):
             'this_week': week(monday),
             'last_week': week(monday - timedelta(days=7)),
             'courses': courses,
-            'pending_reviews': AssessmentAttempt.objects.filter(
-                user=user, review_status=AssessmentAttempt.REVIEW_PENDING).count(),
-            'latest_results': [family_attempt_summary(a) for a in latest],
+            **exams,
             'shared_notes': StudentNote.objects.filter(student=user, visible_to_family=True).count(),
-            # v2 home (additive keys)
-            'avg_pct': round(sum(grades) / len(grades), 1) if grades else None,
+            # v2 home (additive keys; avg_pct is with the exams fields above)
             'lessons_completed': LectureProgress.objects.filter(user=user, completed_at__isnull=False).count(),
             'study_minutes_this_week': minutes_this_week,
             'study_minutes_last_week': study_minutes(user, week_start - timedelta(days=7),

@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.permissions import DashboardAccess
+from core.feature_entitlements import is_feature_enabled, module_items
 from courses.models import AssessmentAttempt, LectureProgress
 from payments.choices import ORDER_STATUS_PAID, ORDER_STATUS_PENDING
 from payments.models import Order
@@ -44,13 +45,17 @@ def _per_day(qs, field, value=None):
     return {r['d']: float(r['n'] or 0) if value else r['n'] for r in rows}
 
 
-def _home_kpis(today, start_today, *, see_students, see_orders, see_activity, see_events, see_courses):
+def _home_kpis(today, start_today, *, see_students, see_orders, see_activity, see_events, see_courses,
+               sessions, attempts):
     """Additive blocks of the staff home (each only for a role that may see its data; absent key = hidden):
 
     - kpis: {key: {value, previous, series}} — active students and new students over the last 7 days vs the 7 before;
       paid orders and revenue this month vs the same days of last month; series = the last 14 days, one per day.
     - lecture_views: lecture page views per day, the last 14 days (tracker page views).
     - completion: the courses with the most enrolments, average share of their lectures opened per enrolled student.
+
+    `sessions` / `attempts` are the caller's module-gated querysets (empty while their module is OFF), so active
+    students never count data of an OFF module.
     """
     from collections import defaultdict
 
@@ -65,9 +70,9 @@ def _home_kpis(today, start_today, *, see_students, see_orders, see_activity, se
     week = start_today - timedelta(days=6)
     week_before = week - timedelta(days=7)
     if see_activity:
-        pairs = set(BehaviorSession.objects.filter(started_at__gte=week_before, user__user_type='STUDENT')
+        pairs = set(sessions.filter(started_at__gte=week_before, user__user_type='STUDENT')
                     .annotate(d=TruncDate('started_at')).values_list('d', 'user_id'))
-        pairs |= set(AssessmentAttempt.objects.filter(submitted_at__gte=week_before, user__is_staff=False)
+        pairs |= set(attempts.filter(submitted_at__gte=week_before, user__is_staff=False)
                      .annotate(d=TruncDate('submitted_at')).values_list('d', 'user_id'))
         per_day = defaultdict(int)
         for d, _ in pairs:
@@ -145,7 +150,8 @@ class OverviewView(APIView):
         today = timezone.localdate()
         start_today = timezone.make_aware(timezone.datetime.combine(today, timezone.datetime.min.time()))
         see_students = _can(u, *STUDENT_VIEW)
-        see_exams = _can(u, 'courses.view_assessmentattempt')
+        see_exams = _can(u, 'courses.view_assessmentattempt') and is_feature_enabled('exams')
+        attempts = module_items('exams', AssessmentAttempt.objects.all())  # none while exams is OFF
         see_orders = _can(u, 'payments.view_order')
         see_activity = _can(u, 'tracking.view_behaviorsession')
         see_events = _can(u, 'tracking.view_behaviorevent')
@@ -166,7 +172,7 @@ class OverviewView(APIView):
             out['attention']['pending_students'] = {'count': count,
                                                     'items': sorted(pending, key=lambda x: x['since'])[:5]}
         if see_exams:
-            waiting = (AssessmentAttempt.objects.filter(review_status=AssessmentAttempt.REVIEW_PENDING)
+            waiting = (attempts.filter(review_status=AssessmentAttempt.REVIEW_PENDING)
                        .select_related('assessment').order_by('submitted_at'))
             items = list(waiting[:5])
             names = _student_names([a.user_id for a in items])
@@ -207,7 +213,7 @@ class OverviewView(APIView):
             active = set(BehaviorSession.objects.filter(started_at__gte=start_today, user__user_type='STUDENT')
                          .values_list('user_id', flat=True))
             active |= set(LectureProgress.objects.filter(last_opened_at__gte=start_today).values_list('user_id', flat=True))
-            active |= set(AssessmentAttempt.objects.filter(submitted_at__gte=start_today, user__is_staff=False)
+            active |= set(attempts.filter(submitted_at__gte=start_today, user__is_staff=False)
                           .values_list('user_id', flat=True))
             out['today']['active_students'] = len(active)
             out['today']['online_now'] = (BehaviorSession.objects.filter(
@@ -216,7 +222,7 @@ class OverviewView(APIView):
         if see_courses:
             out['today']['lectures_started'] = LectureProgress.objects.filter(first_opened_at__gte=start_today).count()
         if see_exams:
-            out['today']['exam_submissions'] = AssessmentAttempt.objects.filter(
+            out['today']['exam_submissions'] = attempts.filter(
                 submitted_at__gte=start_today, user__is_staff=False).count()
         if see_students:
             out['today']['new_students'] = User.objects.filter(user_type='STUDENT', date_joined__gte=start_today).count()
@@ -231,7 +237,7 @@ class OverviewView(APIView):
             since = start_today - timedelta(days=14)
             pairs = set(BehaviorSession.objects.filter(started_at__gte=since, user__user_type='STUDENT')
                         .annotate(d=TruncDate('started_at')).values_list('d', 'user_id'))
-            pairs |= set(AssessmentAttempt.objects.filter(submitted_at__gte=since, user__is_staff=False)
+            pairs |= set(attempts.filter(submitted_at__gte=since, user__is_staff=False)
                          .annotate(d=TruncDate('submitted_at')).values_list('d', 'user_id'))
             per_day = {}
             for d, _ in pairs:
@@ -242,12 +248,13 @@ class OverviewView(APIView):
 
         # ── KPI tiles with change and 14-day series, lecture views, completion (design fix plan PR 13) ──
         out.update(_home_kpis(today, start_today, see_students=see_students, see_orders=see_orders,
-                              see_activity=see_activity, see_events=see_events, see_courses=see_courses))
+                              see_activity=see_activity, see_events=see_events, see_courses=see_courses,
+                              sessions=BehaviorSession.objects.all(), attempts=attempts))
 
         # ── recent activity feed ─────────────────────────────────────────
         feed = []
         if see_exams:
-            for a in (AssessmentAttempt.objects.filter(user__is_staff=False).select_related('assessment')
+            for a in (attempts.filter(user__is_staff=False).select_related('assessment')
                       .order_by('-submitted_at')[:12]):
                 feed.append({'type': 'exam_submitted', 'at': a.submitted_at, 'user_id': a.user_id,
                              'title': a.assessment.title, 'pct': a.score_pct, 'attempt_id': a.id,
