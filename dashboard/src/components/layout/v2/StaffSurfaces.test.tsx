@@ -144,8 +144,8 @@ describe("every routed screen has a surface under staff_ui_v2", () => {
   // the studio route resolves to its lazy page
   const fileOf = (name: string) => name === "StudioRoute" ? "pages/studio/LectureStudioPage.tsx" : `${imports[name]}.tsx`;
 
-  // Documented: screens with no redesigned version yet. Shrinks as they get one (the course list: fix plan PR 4).
-  const LEGACY = ["CourseEditorPage", "CoursesPage"];
+  // Documented: screens with no redesigned version yet. Shrinks as they get one (the course list got one in fix plan PR 4).
+  const LEGACY = ["CourseEditorPage"];
 
   it("finds every child route", () => {
     expect(screens.length).toBeGreaterThanOrEqual(19);

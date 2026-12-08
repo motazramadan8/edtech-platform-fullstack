@@ -42,7 +42,7 @@ export function Dialog({ title, onClose, children, footer, width = 560 }: {
     return () => { document.removeEventListener("keydown", onKey); before?.focus?.(); };
   }, []);
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ui-ink/50 px-4 py-[6vh]" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 px-4 py-[6vh]" onClick={onClose}>
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} onClick={(e) => e.stopPropagation()}
         style={{ maxWidth: width }} className="flex w-full flex-col gap-4 rounded-2xl border border-ui-line bg-ui-card p-5 text-ui-ink shadow-ui outline-none">
         <div className="flex items-center justify-between gap-3">

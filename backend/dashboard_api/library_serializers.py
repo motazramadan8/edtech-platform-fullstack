@@ -174,7 +174,7 @@ class LibraryDocumentSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
 
 class AssessmentQuestionSerializer(serializers.ModelSerializer):
     question_text = serializers.CharField(source='question.text', read_only=True)
-    question_type = serializers.CharField(source='question.question_type', read_only=True)
+    question_type = serializers.SerializerMethodField()
     default_marks = serializers.DecimalField(source='question.default_marks', max_digits=6, decimal_places=2,
                                              read_only=True)
     issues = serializers.SerializerMethodField()
@@ -185,6 +185,9 @@ class AssessmentQuestionSerializer(serializers.ModelSerializer):
                   'order', 'issues')
         read_only_fields = ('assessment',)
         extra_kwargs = {'marks': {'required': False}, 'order': {'required': False}}
+
+    def get_question_type(self, obj):
+        return normalize_question_type(obj.question.question_type)
 
     def get_issues(self, obj):
         return question_issues(normalize_question_type(obj.question.question_type), obj.question.choices.all())
@@ -206,6 +209,7 @@ class LibraryAssessmentSerializer(OwnerFieldsMixin, serializers.ModelSerializer)
     class Meta:
         model = Assessment
         fields = ('id', 'title', 'description', 'assessment_type', 'time_limit', 'reveal_answers', 'is_active',
+                  'closes_at', 'max_attempts', 'pass_mark_pct',
                   'question_count', 'total_marks', 'usage_count', 'attempt_count', 'created_by',
                   'created_by_phone', 'can_edit', 'created_at', 'updated_at')
         read_only_fields = ('created_by', 'created_at', 'updated_at')
@@ -263,6 +267,14 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
 
     def get_image_url(self, obj):
         return signed_url(obj.image, _req(self.context))
+
+    def to_representation(self, instance):
+        # A row still holding a legacy type (seeded before Question.save normalised it) is shown as its canonical
+        # type, so the bank editors recognise MULTI_SELECT and keep its limit on a wording-only save (QUESTIONS §16).
+        data = super().to_representation(instance)
+        if data.get('question_type'):
+            data['question_type'] = normalize_question_type(data['question_type'])
+        return data
 
     def get_issues(self, obj):
         return question_issues(normalize_question_type(obj.question_type), obj.choices.all())

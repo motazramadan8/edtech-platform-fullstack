@@ -242,8 +242,8 @@ describe("ui_v2 exam: answers survive a reload", () => {
     expect(drafts()).toEqual([`examDraft:1:3:10:${iso(T1)}`]);
   });
 
-  it("a successful submit clears the saved answers; so does logout", async () => {
-    const { clearLocalSession } = await import("@/lib/session");
+  it("a successful submit clears the saved answers; so does an explicit logout, not a forced sign-out", async () => {
+    const { clearLocalSession, logout } = await import("@/lib/session");
     startResult = serverStart(null, T0);
     render(quiz()); start();
     await flush();
@@ -258,7 +258,9 @@ describe("ui_v2 exam: answers survive a reload", () => {
     await flush();
     answer();
     expect(drafts()).toHaveLength(1);
-    clearLocalSession();
+    clearLocalSession(); // what a failed token refresh does
+    expect(drafts()).toHaveLength(1);
+    await logout(null, () => {});
     expect(drafts()).toEqual([]);
   });
 

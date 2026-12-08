@@ -10,9 +10,16 @@ from celery import shared_task
 logger = logging.getLogger(__name__)
 
 
+def minutes_for(seconds):
+    """The lecture's whole minutes (Lecture.duration) for a real length in seconds: rounded, at least 1."""
+    return max(1, int(round(float(seconds) / 60)))
+
+
 def _probe(path):
     ffprobe = shutil.which('ffprobe')
     if not ffprobe:
+        logger.warning('ffprobe not installed: video length unknown for %s (install ffmpeg on the worker, then run '
+                       'manage.py backfill_media_metadata)', path)
         return None
     out = subprocess.run(
         [ffprobe, '-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path],
@@ -42,8 +49,9 @@ def extract_video_metadata(self, lecture_id):
             video = next((s for s in info.get('streams', []) if s.get('codec_type') == 'video'), {})
             fields.update(duration_seconds=int(round(duration)) or None,
                           video_width=video.get('width'), video_height=video.get('height'))
-            if duration and not lecture.duration:
-                fields['duration'] = max(1, int(round(duration / 60)))
+            if duration:
+                # the real length always wins over a hand-typed estimate (design audit finding #1)
+                fields['duration'] = minutes_for(duration)
         Lecture.objects.filter(pk=lecture_id).update(**fields)
     except Exception as exc:  # pragma: no cover - depends on ffprobe/storage
         logger.warning('video metadata extraction failed for lecture %s: %s', lecture_id, exc)
