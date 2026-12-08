@@ -30,6 +30,7 @@ vi.mock("@/services/studioApi", async (orig) => (await import("@/test/apiStubs")
   useDeleteStudioCheckpointMutation: h.deleteCheckpoint, useSaveStudioChaptersMutation: h.saveChapters,
   useCreateStudioLectureMutation: h.createLecture, useGetUploadTicketMutation: h.getTicket,
 }));
+vi.mock("@/services/coursesApi", async (orig) => ({ ...(await orig()), useGetCourseQuery: (id: number) => ({ data: { id, title: "Fixture course" } }) }));
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1 data-testid="old-topbar">{title}</h1> }));
 // the real player needs a media stack jsdom lacks; this one hands the page the same control surface
 vi.mock("../StudioPlayer", () => ({
@@ -236,5 +237,17 @@ describe("v2: features off hide the same parts", () => {
     expect(screen.queryByRole("region", { name: "Timeline" })).toBeNull();
     expect(screen.getByTestId("player")).toBeInTheDocument();
     expect(within(inspector()).getByText("Replace video")).toBeInTheDocument();
+  });
+});
+
+describe("opened from a course (design fix plan PR 15)", () => {
+  it("names the course after the studio title and leads back to it; without one, back to the library as before", () => {
+    open("v2", ALL, "/studio/lectures/4?course=3");
+    expect(document.querySelector("[data-studio-course]")).toHaveTextContent("Fixture course");
+    expect(document.querySelector("[data-studio-back]")).toHaveAttribute("href", "/courses/3");
+    cleanup();
+    open("v2", ALL, "/studio/lectures/4");
+    expect(document.querySelector("[data-studio-course]")).toBeNull();
+    expect(document.querySelector("[data-studio-back]")).toHaveAttribute("href", "/library");
   });
 });

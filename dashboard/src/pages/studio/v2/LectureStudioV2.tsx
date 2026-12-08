@@ -6,12 +6,13 @@
  * are the same. Chapters stay behind lecture_chapters, questions behind interactive_questions, as in the old page.
  */
 import { useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, Check, EyeOff, Eye, Loader2, Moon, Pause, Play, RotateCcw, RotateCw, Sun } from "lucide-react";
 import { StaffSurface } from "@/components/StaffSurface";
 import { ErrorBox } from "@/components/lib/ui";
 import { useFeature } from "@/lib/features";
 import { useStaffTheme } from "@/lib/uiVersion";
+import { useGetCourseQuery } from "@/services/coursesApi";
 import { cn } from "@/lib/utils";
 import {
   useCreateStudioLectureMutation, usePublishStudioLectureMutation, studioErrorMessage, type StudioCheckpoint, type StudioLecture,
@@ -100,15 +101,30 @@ function ThemeToggle() {
   );
 }
 
+/** The course the studio was opened from (`?course=<id>`, set by the course builder), else none (design fix plan PR 15). */
+function useFromCourse(): number | null {
+  const [params] = useSearchParams();
+  const id = Number(params.get("course"));
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/** "استوديو المحاضرات · <course>": mounted only when the studio was opened from a course. */
+function CourseCrumb({ courseId }: { courseId: number }) {
+  const { data } = useGetCourseQuery(courseId);
+  return data?.title ? <> · <bdi data-studio-course>{data.title}</bdi></> : null;
+}
+
 function Header({ title, eyebrow, children }: { title: string; eyebrow: string; children?: ReactNode }) {
+  const courseId = useFromCourse();
+  const back = courseId ? { to: `/courses/${courseId}`, label: t("studio.v2.backToCourse") } : { to: "/library", label: t("studio.backToLibrary") };
   return (
     <header className="flex flex-wrap items-center gap-3.5 border-b border-ui-line bg-ui-card px-[18px] py-2.5">
-      <Link to="/library" aria-label={t("studio.backToLibrary")} title={t("studio.backToLibrary")}
+      <Link to={back.to} aria-label={back.label} title={back.label} data-studio-back
         className="grid size-[38px] shrink-0 place-items-center rounded-xl border border-ui-line-strong text-ui-ink-soft hover:bg-ui-sunken">
         <ArrowLeft size={18} className="flip-rtl" />
       </Link>
       <div className="flex min-w-0 flex-col">
-        <span className="text-xs text-ui-ink-muted">{eyebrow}</span>
+        <span className="text-xs text-ui-ink-muted">{eyebrow}{courseId && <CourseCrumb courseId={courseId} />}</span>
         <h1 dir="auto" className="truncate font-ui-display text-[17px] font-bold">{title}</h1>
       </div>
       {children}

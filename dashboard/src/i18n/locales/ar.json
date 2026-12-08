@@ -430,14 +430,43 @@
     "noStudents": "لا يوجد طلاب مشتركون بعد.",
     "prevPage": "الصفحة السابقة",
     "nextPage": "الصفحة التالية",
-    "pageOf": "صفحة {{page}} من {{pages}}"
+    "pageOf": "صفحة {{page}} من {{pages}}",
+    "kindVideo": "فيديو",
+    "kindQuiz": "كويز",
+    "kindExam": "امتحان",
+    "kindPdf": "ملف PDF",
+    "inVideo_zero": "بدون أسئلة تفاعلية",
+    "inVideo_one": "سؤال تفاعلي",
+    "inVideo_two": "سؤالان تفاعليان",
+    "inVideo_few": "{{count}} أسئلة تفاعلية",
+    "inVideo_many": "{{count}} سؤالاً تفاعلياً",
+    "inVideo_other": "{{count}} سؤال تفاعلي",
+    "inVideoLabel": "أسئلة داخل الفيديو",
+    "fileSize": "الحجم"
   },
   "staffHomeV2": {
     "todayNumbers": "أرقام اليوم",
     "sales": "المبيعات هذا الشهر",
     "needsAction": "يحتاج إجراء منك",
     "lightMode": "الوضع الفاتح",
-    "darkMode": "الوضع الداكن"
+    "darkMode": "الوضع الداكن",
+    "kpiActive": "طلاب نشطين (7 أيام)",
+    "kpiNew": "تسجيلات جديدة (7 أيام)",
+    "kpiOrders": "طلبات الشراء (الشهر)",
+    "kpiRevenue": "إيراد الشهر",
+    "vsPrevWeek": "عن الأسبوع اللي فات",
+    "vsPrevMonth": "عن نفس الفترة الشهر اللي فات",
+    "noChange": "زي الفترة اللي فاتت",
+    "newVsNone": "جديد",
+    "lectureViews": "مشاهدات المحاضرات",
+    "last14": "آخر 14 يوم",
+    "lectureViewsHint": "فتح صفحة المحاضرة، حسب اليوم — اليوم آخر عمود (لسه شغال)",
+    "completion": "الكورسات (نسبة الإكمال)",
+    "completionHint": "متوسط المحاضرات اللي فتحها كل طالب مشترك",
+    "studentsCount": "{{count}} طالب",
+    "newCourse": "كورس جديد",
+    "updated": "آخر تحديث {{when}}",
+    "sparkAria": "آخر 14 يوم: من {{first}} إلى {{last}}"
   },
   "courseEditor": {
     "add": "إضافة",
@@ -1658,7 +1687,8 @@
       "saveQuestion": "حفظ السؤال",
       "resetQuestion": "تراجع عن التعديلات",
       "bankNote": "التعديل هيغيّر السؤال في بنك الأسئلة، في كل مكان مستخدم فيه.",
-      "seekValue": "{{current}} من {{total}}"
+      "seekValue": "{{current}} من {{total}}",
+      "backToCourse": "العودة إلى الكورس"
     }
   },
   "topBar": {
