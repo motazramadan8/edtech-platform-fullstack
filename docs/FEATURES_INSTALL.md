@@ -92,11 +92,13 @@ The floor is the highest of:
   It holds one whole number;
 - the installed `features.json`'s version, **if its signature verifies for this client**, even when it is expired.
   A junk, unsigned, wrongly signed or other-client file counts as 0. It never lowers the floor;
-- the suspended marker `/etc/edtech/features/suspended` (phase-3 §4.3), which holds a version.
-  **Nothing writes the marker yet**: the suspension PR adds it. Absent means 0. A marker that is present but is not
-  a root-owned regular file with a whole number refuses (`marker_unreadable`).
+- the suspended marker `/etc/edtech/features/suspended` (phase-3 §4.3), which holds a version. This installer
+  writes and removes it (below). Absent means 0. A marker that is present but is not a root-owned regular file
+  with a whole number refuses (`marker_unreadable`).
 
-**The floor file always exists on a server that can receive a file.** `edtech-ops-setup.sh` runs
+**The floor file always exists on a server that can receive a file.** The phase-3 design says `bootstrap.sh` writes
+it; this repository has no `bootstrap.sh`. **The root setup step writes it instead** (Supervisor 22:35, Q3):
+`edtech-ops-setup.sh`, which the control plane's bootstrap runs as root. Specifically, `edtech-ops-setup.sh` runs
 `features-install.sh --init-floor` (root shell only) as its last step:
 
 - **First time on the server** (`/var/lib/edtech/features` does not exist): it writes the floor.
@@ -137,6 +139,29 @@ chown root:root /var/lib/edtech/features/floor.new && mv /var/lib/edtech/feature
 `0600`, fsync, rename, then the folder is fsynced. If that write fails, the result is `installed` with exit 7. The
 new version still counts through the installed file.
 
+### The suspended marker (phase-3 §4.3 item 2)
+
+§4.3 item 2 says: "The root installer (§3.6) writes `/etc/edtech/features/suspended` (root:root 0644, holding the
+version) when it installs a file with `suspended_mode`, and removes it only when it installs a valid,
+higher-version file without it." This installer follows that exactly (Supervisor 22:35, Q4):
+
+- **A file whose signed `enabled` names `suspended_mode`.** The marker is written first, holding the file's
+  version: temp file, `root:root 0644`, fsync, rename, then the folder is fsynced. Only then is `features.json`
+  renamed into place. A crash can therefore leave a marker without its suspended file, which fails closed, but
+  never a suspended file without its marker. If the rename of `features.json` fails, the marker is put back as it
+  was, and the result is `install_failed` with nothing changed.
+- **A valid file without `suspended_mode`.** The marker is removed only **after** the new file is in place and the
+  floor is raised. Such a file is always of a higher version than the marker, because the marker is part of the
+  floor and an equal version is accepted only as the identical installed file. If the removal fails, the result is
+  `installed` with exit 9 (`marker_update_failed`) and the server stays suspended.
+- **The identical suspended file sent again (`unchanged`).** The installer puts the marker back if root had removed
+  it. It never removes a marker on `unchanged`.
+- **The marker only ever raises the floor.** An older file, a junk file, an expired file or a deleted file never
+  removes it.
+- **Not built here:** the backend latch (§4.3 item 1) and the runtime's suspended pages and gates (§4.3 items 3
+  and 4). The detailed health answer already reports `suspended: true` while the marker exists.
+
+
 ## Result line and exit codes
 
 One JSON line on stdout:
@@ -149,7 +174,9 @@ One JSON line on stdout:
 - `version` is the candidate's version once it verified, otherwise `null`.
 - `sha256` is the candidate's sha256 (`null` before it was read).
 - An optional `detail` field is fixed text, with no input echoed.
-- `--init-floor` prints `{"step":"features-floor","status":"created"|"exists"|"refused","floor":N,...}`.
+- `--init-floor` prints `{"step":"features-floor","status":"created"|"exists"|"refused","floor":N,...}`. When the
+  floor is missing or unreadable, its `detail` names the restore value: the highest of the verified installed file
+  and the marker (Supervisor 22:35, Q8). Setup then exits 1 and prints that line.
 
 | Exit | `reason` | Meaning |
 | --- | --- | --- |
@@ -161,6 +188,7 @@ One JSON line on stdout:
 | 6 | `install_failed` | the file (or, with `--init-floor`, the floor) could not be written; nothing changed |
 | 7 | `floor_update_failed` | the file is installed (or unchanged) but the floor file could not be raised (`status` says which) |
 | 8 | `no_input` | nothing on stdin |
+| 9 | `marker_update_failed` | the file is installed (or `unchanged`), but the suspended marker could not be removed (the server stays suspended) or put back |
 | 10 | `too_large` | more than 65 536 bytes |
 | 11 | `bad_json` | not UTF-8 JSON |
 | 12 | `bad_format` | not an `edtech-features/1` envelope |
@@ -185,20 +213,42 @@ The dispatcher itself answers 126 for any other request (EDTECH_OPS.md).
 
 ## Order on a new server
 
-Phase-3 §3.8 item 6 orders a new server as: bootstrap, `features install`, then the first deploy. **This installer
-needs a deployed backend image**, so on a server with no release yet it refuses with `no_verifier_image` (exit 40).
-This is an open question for the owner; until it is answered, the installer fails closed.
+**Order (Supervisor 22:35, Q1 = c): bootstrap, then the first deploy, then `features install`.** The installer
+verifies inside the deployed backend image, so on a server with no release yet it refuses with `no_verifier_image`
+(exit 40). There is no root override. The first deploy relies on the deploy guards: a release that gates modules
+needs a valid file only where the module already has data, and a new server has none.
+
+Phase-3 §3.8 item 6 still reads "bootstrap, `features install`, then the first deploy". That is the panel's
+document, and its update belongs to the panel.
+
+## Rollout to existing servers (Supervisor 22:35, Q2)
+
+Servers running a release built before this installer answer `verifier_unavailable` (exit 41): their image has no
+`io.edtech.features-verify=1` label. The rollout goes one server at a time:
+
+1. Deploy a release that carries the label (one with this change).
+2. Re-run that release's `edtech-ops-setup.sh` as root. It installs the installer, pins it in sudoers, and writes
+   the floor. On a server that already has a `features.json`, the floor needs the new image to verify that file.
+3. Only then deliver with `features install`.
+
+Before step 1, `--init-floor` on a server with an installed file also answers 41, and setup exits 1 at the end;
+every other setup step is done.
 
 ## Tests
 
-- `backend/core/tests_feature_verify.py`: the verifier's decision for every case, its command line, the exit-code
-  table above against the script, the fingerprint, and the health block.
+- `backend/core/tests_feature_verify.py`: the verifier's decision for every case (including `suspended_mode`), its
+  command line (a key starting with `-`, `--opt=value` only), the exit-code table above against the script,
+  duplicate JSON keys, the fingerprint, and the health block (envelope only behind the token, the marker).
 - `scripts/server/tests/run.sh`, section "features install", in the throwaway server:
   - refused: junk, oversize, empty stdin, wrong slug, expired, a future `issued_at`, another key, an equal version
     with other bytes, an older version, a symlinked `features.json` (its target untouched), below the suspended
-    marker, an unreadable marker, a missing floor (even with a valid installed file), a junk floor, a floor that is
-    a folder;
-  - accepted: the first install after a fresh setup (floor 0 → 100), the same file again (`unchanged`);
+    marker, an unreadable or symlinked marker, a missing floor (even with a valid installed file), a junk floor, a
+    floor that is a folder or a symlink (file or folder), a malformed key (5), `.deploy/in_progress` and a django on
+    another image (40), an image without the label (41), a held deploy lock (3);
+  - accepted: the first install after a fresh setup (floor 0 → 100), the same file again (`unchanged`), a higher
+    file over a junk installed file; the test key always starts with `-`;
+  - the marker: a suspended file writes it (version, root 0644, no later than the file by mtime, seen by django);
+    a lower version is refused; a higher unsuspension file removes it;
   - `--init-floor`: never recreates the floor; it sets the floor from the installed file on a server set up before
     the installer;
   - the sudoers pin, and the dispatcher refusing every other `features …` request.

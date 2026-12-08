@@ -9,17 +9,19 @@ is unit-tested in core/tests_feature_verify.py.
 
 Modes:
 
-    installed --client <slug> --public-key <key>
+    installed --client=<slug> --public-key=<key>
         stdin: the currently installed features.json. Prints `version <N>`: its version when its signature verifies
         and it names this client, EVEN WHEN IT IS EXPIRED (it still counts toward the floor); `version 0` for a junk,
         unsigned, wrongly signed or other-client file (it never lowers the floor and never raises it).
         `refused bad_public_key` when the key cannot be loaded.
 
-    check --client <slug> --public-key <key> --floor <N|missing|unreadable> --marker <N|absent|unreadable>
-          --installed-version <N> --installed-sha256 <hex|->
+    check --client=<slug> --public-key=<key> --floor=<N|missing|unreadable> --marker=<N|absent|unreadable>
+          --installed-version=<N> --installed-sha256=<hex|->
         stdin: the candidate file. Prints one line:
-            <install|unchanged|refused> <reason|-> <version|-> <sha256 of stdin> <highest of the other sources|->
-        and exits 0. The host script turns it into the JSON result line and the exit code.
+            <install|unchanged|refused> <reason|-> <version|-> <sha256 of stdin> <highest of the other sources|-> <0|1>
+        The last field is 1 when the verified candidate's `enabled` names suspended_mode (the installer then writes the
+        suspended marker, phase-3 §4.3), 0 otherwise (always 0 when refused). Options are passed as --opt=value
+        (a key may start with "-"). It exits 0. The host script turns it into the JSON result line and the exit code.
 
 Exit 2 (argparse) on bad arguments; anything but one well-formed line is a failure for the host script.
 """
@@ -33,6 +35,7 @@ from dataclasses import dataclass
 from core import feature_file
 from core.feature_file import MAX_INT, FeatureFileError
 
+SUSPENDED_KEY = 'suspended_mode'
 _DIGITS = re.compile(r'^[0-9]{1,19}$')
 _SHA256 = re.compile(r'^[0-9a-f]{64}$')
 
@@ -51,10 +54,12 @@ class Decision:
     version: int | None = None     # the candidate's version, only once its signature and payload verified
     sha256: str = ''
     others: int | None = None      # floor_missing / floor_unreadable: the highest of the other two floor sources
+    suspended: bool = False        # install / unchanged: the verified payload enables suspended_mode
 
     def line(self) -> str:
         dash = lambda v: '-' if v in (None, '') else str(v)   # noqa: E731
-        return f'{self.decision} {dash(self.reason)} {dash(self.version)} {self.sha256} {dash(self.others)}'
+        return (f'{self.decision} {dash(self.reason)} {dash(self.version)} {self.sha256} {dash(self.others)} '
+                f'{int(self.suspended)}')
 
 
 def parse_count(text: str) -> int | None:
@@ -103,15 +108,17 @@ def decide(raw: bytes, public_key, *, client: str, now: float, floor: str, marke
     except FeatureFileError as exc:
         return Decision('refused', exc.reason, sha256=sha)
 
+    # The control switch as signed (not after requirements): the marker follows exactly what the file says.
+    suspended = SUSPENDED_KEY in payload.enabled
     effective = max(floor_v, others)
     if payload.version < effective:
         return Decision('refused', 'older_version', payload.version, sha)
     if payload.version == effective:
         # A retry after a lost result: the very file that is installed (same version, same bytes) is a no-op.
         if installed_version == payload.version and installed_sha256 == sha:
-            return Decision('unchanged', '', payload.version, sha)
+            return Decision('unchanged', '', payload.version, sha, suspended=suspended)
         return Decision('refused', 'equal_version_differs', payload.version, sha)
-    return Decision('install', '', payload.version, sha)
+    return Decision('install', '', payload.version, sha, suspended=suspended)
 
 
 def _read_stdin() -> bytes:

@@ -19,16 +19,19 @@
 # installed file (then "unchanged", nothing written).
 # The floor: the highest of /var/lib/edtech/features/floor (root 0600), the installed file's version when its
 # signature verifies for this client (even expired), and the suspended marker /etc/edtech/features/suspended
-# (phase-3 §4.3; nothing writes it yet, so today it is absent). A missing or unreadable floor file refuses.
+# (phase-3 §4.3), which this installer writes. A missing or unreadable floor file refuses.
 #
 # Writes: /etc/edtech/features/features.json (root:root 0644) through a temp file in that folder and rename, never
 # following a symlink; then the floor file, atomically. Under $APP_DIR/.deploy/deploy.lock, like deploy.sh.
+# The suspended marker /etc/edtech/features/suspended (root:root 0644, the version; phase-3 §4.3 item 2): written
+# before a file with suspended_mode is renamed into place; removed after a (necessarily higher) file without it is.
 # Output: one JSON line {"step":"features","status":"installed"|"unchanged"|"refused","version":N|null,
 #   "sha256":"<hex>"|null,"reason":"<code>"|null,"exit_code":N[,"detail":"..."]}
 # Exit codes (docs/FEATURES_INSTALL.md):
 #   0 installed or unchanged
 #   2 usage  3 busy  4 config  5 bad_public_key  6 install_failed  7 floor_update_failed (installed; floor not raised)
-#   8 no_input  10 too_large  11 bad_json  12 bad_format  13 unsigned  14 bad_encoding  15 bad_signature
+#   8 no_input  9 marker_update_failed (installed or unchanged; the suspended marker could not be removed / written)
+#   10 too_large  11 bad_json  12 bad_format  13 unsigned  14 bad_encoding  15 bad_signature
 #   16 bad_payload  17 wrong_client  18 not_yet_valid  19 expired  20 older_version  21 equal_version_differs
 #   30 floor_missing  31 floor_unreadable  32 marker_unreadable  33 unsafe_path
 #   40 no_verifier_image  41 verifier_unavailable  42 verifier_failed
@@ -53,7 +56,7 @@ readonly MAX_INT=9223372036854775807   # 2^63-1: a floor or marker above it is u
 code_for() {
   case $1 in
     usage) echo 2 ;; busy) echo 3 ;; config) echo 4 ;; bad_public_key) echo 5 ;; install_failed) echo 6 ;;
-    floor_update_failed) echo 7 ;; no_input) echo 8 ;;
+    floor_update_failed) echo 7 ;; no_input) echo 8 ;; marker_update_failed) echo 9 ;;
     too_large) echo 10 ;; bad_json) echo 11 ;; bad_format) echo 12 ;; unsigned) echo 13 ;; bad_encoding) echo 14 ;;
     bad_signature) echo 15 ;; bad_payload) echo 16 ;; wrong_client) echo 17 ;; not_yet_valid) echo 18 ;;
     expired) echo 19 ;; older_version) echo 20 ;; equal_version_differs) echo 21 ;;
@@ -65,7 +68,9 @@ code_for() {
 MODE=install
 STEP=features
 OUT_VERSION=""; OUT_SHA=""
+QUIET=0   # 1 in a subshell that only computes a value: out() then exits without printing or logging
 out() {  # out <status> <reason or ""> <exit> [detail: fixed text and numbers only, never input]
+  [ "$QUIET" = 0 ] || exit "$3"
   local v=null s=null r=null d=""
   [ -n "$OUT_VERSION" ] && v=$OUT_VERSION
   [ -n "$OUT_SHA" ] && s="\"$OUT_SHA\""
@@ -73,7 +78,8 @@ out() {  # out <status> <reason or ""> <exit> [detail: fixed text and numbers on
   [ -n "${4:-}" ] && d=",\"detail\":\"$4\""
   # The audit line first: a client that already hung up must not cost the log line (SIGPIPE is ignored too).
   local prio=auth.notice; [ "$1" = refused ] && prio=auth.warning
-  [ "$2" = floor_missing ] || [ "$2" = floor_unreadable ] || [ "$2" = floor_update_failed ] && prio=auth.crit
+  [ "$2" = floor_missing ] || [ "$2" = floor_unreadable ] || [ "$2" = floor_update_failed ] \
+    || [ "$2" = marker_update_failed ] && prio=auth.crit
   logger -t edtech-ops -p "$prio" -- "features ${MODE}: $1${2:+ ($2)} version=${OUT_VERSION:-none} sha256=${OUT_SHA:-none}" 2>/dev/null || true
   {
     if [ "$MODE" = init ]; then
@@ -235,6 +241,18 @@ write_floor() {  # write_floor <version> : temp file in the same folder, fsync, 
   fi
   rm -f -- "$tmp"; return 1
 }
+write_marker() {  # write_marker <version> : /etc/edtech/features/suspended, root:root 0644, temp + fsync + rename
+  local tmp
+  tmp=$(mktemp "$FEATURES_DIR/.suspended.XXXXXX") || return 1
+  TMPS+=("$tmp")
+  if printf '%s\n' "$1" > "$tmp" && chown root:root "$tmp" && chmod 0644 "$tmp" && sync "$tmp" \
+     && [ ! -L "$MARKER_FILE" ] && mv -f -T -- "$tmp" "$MARKER_FILE"; then
+    sync "$FEATURES_DIR" 2>/dev/null || true
+    return 0
+  fi
+  rm -f -- "$tmp"; return 1
+}
+remove_marker() { [ ! -L "$MARKER_FILE" ] && rm -f -- "$MARKER_FILE" && sync "$FEATURES_DIR" 2>/dev/null; [ ! -e "$MARKER_FILE" ]; }
 max() { local m=0 x; for x in "$@"; do [[ $x =~ $DIGITS_RE ]] && [ "$x" -gt "$m" ] && m=$x; done; echo "$m"; }
 
 # ── --init-floor (root shell; edtech-ops-setup.sh) ───────────────────────────────────────────────────────────
@@ -243,10 +261,16 @@ if [ "$MODE" = init ]; then
     unsafe) refuse floor_unreadable "/var/lib/edtech/features is not a root 0700 directory" ;;
     ok)
       f=$(read_count "$FLOOR_FILE" missing)
-      case $f in
-        missing) refuse floor_missing "the floor file was removed: it is never recreated; restore it by hand (docs/FEATURES_INSTALL.md)" ;;
-        unreadable) refuse floor_unreadable "the floor file is not a root-owned whole number; restore it by hand (docs/FEATURES_INSTALL.md)" ;;
-      esac
+      if [ "$f" = missing ] || [ "$f" = unreadable ]; then
+        # The restore value: the highest of the verified installed file and the marker (computed quietly; if it
+        # cannot be computed, the message says how to find it).
+        others=$(QUIET=1; m=$(read_count "$MARKER_FILE" absent); [ "$m" != unreadable ] || exit 1
+                 if [ -e "$FEATURES_FILE" ] || [ -L "$FEATURES_FILE" ]; then load_config; lock_and_resolve; check_features_dir; read_installed; fi
+                 max "$INSTALLED_VERSION" "${m/absent/0}") || others=""
+        restore="restore it by hand (docs/FEATURES_INSTALL.md) to at least ${others:-the version of the installed features.json and of the suspended marker (they could not be read now)}"
+        [ "$f" = missing ] && refuse floor_missing "the floor file was removed: it is never recreated; $restore"
+        refuse floor_unreadable "the floor file is not a root-owned whole number; $restore"
+      fi
       OUT_VERSION=$f; out exists "" 0 ;;
   esac
   # First time on this server: the highest of the verified installed file and the suspended marker, or 0.
@@ -286,9 +310,10 @@ esac
 line=$(verifier check --client="$CLIENT_SLUG" --public-key="$PUBKEY" --floor="$floor" --marker="$marker" \
        --installed-version="$INSTALLED_VERSION" --installed-sha256="$INSTALLED_SHA" < "$WORK/candidate") \
   || refuse verifier_failed
-[[ $line =~ ^(install|unchanged|refused)\ ([a-z_]+|-)\ ([0-9]{1,19}|-)\ ([0-9a-f]{64})\ ([0-9]{1,19}|-)$ ]] \
+[[ $line =~ ^(install|unchanged|refused)\ ([a-z_]+|-)\ ([0-9]{1,19}|-)\ ([0-9a-f]{64})\ ([0-9]{1,19}|-)\ ([01])$ ]] \
   || refuse verifier_failed
 decision=${BASH_REMATCH[1]}; reason=${BASH_REMATCH[2]}; version=${BASH_REMATCH[3]}; others=${BASH_REMATCH[5]}
+suspended=${BASH_REMATCH[6]}
 [ "${BASH_REMATCH[4]}" = "$OUT_SHA" ] || refuse verifier_failed
 [ "$version" = - ] || OUT_VERSION=$version
 
@@ -302,8 +327,12 @@ case $decision in
       *) refuse "$reason" ;;
     esac ;;
   unchanged)
-    # The very file that is installed: nothing is written, except raising a floor file that is behind it.
+    # The very file that is installed: nothing is written, except raising a floor file that is behind it and
+    # restoring the suspended marker of a suspended file (fail closed: it never removes one here).
     if [ "$floor" -lt "$version" ] 2>/dev/null; then write_floor "$version" || out unchanged floor_update_failed 7; fi
+    if [ "$suspended" = 1 ] && { [ "$marker" = absent ] || [ "$marker" -lt "$version" ]; }; then
+      write_marker "$version" || out unchanged marker_update_failed 9 "the suspended marker could not be written"
+    fi
     out unchanged "" 0 ;;
   install) ;;
   *) refuse verifier_failed ;;
@@ -311,15 +340,30 @@ esac
 
 # Install: a temp file in the same folder (mktemp creates it exclusively), root:root 0644, fsync, rename over
 # features.json (rename replaces a path, it never writes through a link), fsync the folder.
+# The suspended marker (phase-3 §4.3 item 2): for a file with suspended_mode it is written BEFORE the file is
+# renamed into place, so no crash can leave a suspended file installed without its marker; if the rename then
+# fails, the marker is put back as it was. For a file without suspended_mode (always a higher version than the
+# marker: the marker is part of the floor) it is removed only AFTER the new file is in place.
 install -d -o root -g root -m 0755 "$FEATURES_DIR" || refuse install_failed
 check_features_dir
+if [ "$suspended" = 1 ]; then
+  write_marker "$version" || refuse install_failed "the suspended marker could not be written; nothing installed"
+fi
+restore_marker() {
+  [ "$suspended" = 1 ] || return 0
+  if [ "$marker" = absent ]; then remove_marker; else write_marker "$marker"; fi
+}
 tmp=$(mktemp "$FEATURES_DIR/.features.json.XXXXXX") || refuse install_failed
 TMPS+=("$tmp")
 if ! { cat -- "$WORK/candidate" > "$tmp" && chown root:root "$tmp" && chmod 0644 "$tmp" && sync "$tmp" \
        && cmp -s -- "$WORK/candidate" "$tmp" && mv -f -T -- "$tmp" "$FEATURES_FILE"; }; then
   rm -f -- "$tmp"
+  restore_marker || refuse install_failed "the file could not be written and the suspended marker could not be put back"
   refuse install_failed "the file could not be written; nothing changed"
 fi
 sync "$FEATURES_DIR" 2>/dev/null || true
 write_floor "$version" || out installed floor_update_failed 7 "installed, but the floor file was not raised; it still counts through the installed file"
+if [ "$suspended" = 0 ] && [ "$marker" != absent ]; then
+  remove_marker || out installed marker_update_failed 9 "installed, but the suspended marker could not be removed: the server stays suspended"
+fi
 out installed "" 0

@@ -57,7 +57,7 @@ class DecideTests(SimpleTestCase):
         raw = sign(self.key, version=7)
         d = self.decide(raw)
         self.assertEqual((d.decision, d.version, d.sha256), ('install', 7, hashlib.sha256(raw).hexdigest()))
-        self.assertEqual(d.line(), f'install - 7 {d.sha256} -')
+        self.assertEqual(d.line(), f'install - 7 {d.sha256} - 0')
 
     def test_higher_than_every_floor_source(self):
         d = self.decide(sign(self.key, version=10), floor='8', marker='9', installed_version=8, installed_sha256='a' * 64)
@@ -72,6 +72,17 @@ class DecideTests(SimpleTestCase):
         raw = sign(self.key, version=7)
         d = self.decide(raw, floor='3', installed_version=7, installed_sha256=hashlib.sha256(raw).hexdigest())
         self.assertEqual(d.decision, 'unchanged')
+
+    def test_suspended_mode_is_reported(self):
+        raw = sign(self.key, version=7, enabled=('exams', 'suspended_mode'))
+        d = self.decide(raw)
+        self.assertEqual((d.decision, d.suspended), ('install', True))
+        self.assertTrue(d.line().endswith(' 1'))
+        d = self.decide(raw, floor='7', installed_version=7, installed_sha256=hashlib.sha256(raw).hexdigest())
+        self.assertEqual((d.decision, d.suspended), ('unchanged', True))
+        self.assertFalse(self.decide(sign(self.key, version=8)).suspended)
+        refused = self.decide(raw, floor='9')
+        self.assertEqual((refused.decision, refused.suspended), ('refused', False))
 
     # ── the floor ──────────────────────────────────────────────────────────
     def test_older_than_the_floor_file(self):
@@ -102,7 +113,7 @@ class DecideTests(SimpleTestCase):
         self.assertRefused(d, 'floor_missing')
         self.assertEqual(d.others, 8)
         self.assertIsNone(d.version)
-        self.assertTrue(d.line().endswith(' 8'))
+        self.assertTrue(d.line().endswith(' 8 0'))
 
     def test_floor_missing_with_no_other_source_names_zero(self):
         d = self.decide(sign(self.key, version=99), floor='missing')
@@ -233,10 +244,10 @@ class CommandLineTests(SimpleTestCase):
         raw = sign(self.key, version=3)
         rc, out = self.run_main(self.check_argv(), raw)
         self.assertEqual(rc, 0)
-        self.assertEqual(out, f'install - 3 {hashlib.sha256(raw).hexdigest()} -\n')
+        self.assertEqual(out, f'install - 3 {hashlib.sha256(raw).hexdigest()} - 0\n')
         # The exact pattern the host script accepts (scripts/server/features-install.sh).
         self.assertRegex(out.strip(), r'^(install|unchanged|refused) ([a-z_]+|-) ([0-9]{1,19}|-) ([0-9a-f]{64}) '
-                                      r'([0-9]{1,19}|-)$')
+                                      r'([0-9]{1,19}|-) ([01])$')
 
     def test_installed_mode(self):
         rc, out = self.run_main(['installed', '--client', SLUG, '--public-key', self.pub], sign(self.key, version=4))
@@ -319,6 +330,17 @@ class HealthFeaturesBlockTests(_FeaturesBase):
     def test_suspended_file(self):
         self.write(self.signed(version=4, enabled=['suspended_mode']))
         self.assertIs(self.detailed()['suspended'], True)
+
+    def test_the_host_marker_reports_suspended_even_without_a_valid_file(self):
+        marker = self.path.with_name('suspended')
+        marker.write_text('7\n')
+        self.assertIs(self.detailed()['suspended'], True)
+        self.write(self.signed(version=8))
+        self.tick()
+        block = self.detailed()
+        self.assertEqual((block['valid'], block['suspended']), (True, True))
+        marker.unlink()
+        self.assertIs(self.detailed()['suspended'], False)
 
     def test_no_file(self):
         self.assertEqual(self.detailed(), {'valid': False, 'version': None, 'expires_at': None, 'suspended': False,

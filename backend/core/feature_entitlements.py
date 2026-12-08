@@ -331,6 +331,15 @@ def installed_envelope() -> str | None:
         return None
 
 
+def suspended_marker_present() -> bool:
+    """The host suspension marker (phase-3 §4.3 item 2), next to the flags file in the read-only mount. Any entry by
+    that name counts (even a symlink or a folder): fail closed, the marker only ever means "suspended"."""
+    path = getattr(settings, 'FEATURES_FILE_PATH', '') or ''
+    if not path:
+        return False
+    return os.path.lexists(os.path.join(os.path.dirname(path), 'suspended'))
+
+
 def health_block(include_envelope: bool = False) -> dict:
     """The `features` block of the detailed health answer (core/health.py; control-plane phase-3 §3.6 (2)): how
     the control plane confirms a delivered file and reads days left. Only verified values, never the file or a key:
@@ -338,8 +347,10 @@ def health_block(include_envelope: bool = False) -> dict:
                              period, for no file, and for any invalid file)
         version, expires_at  the accepted file's version and expiry (Unix seconds), also in the grace period;
                              None when no file is accepted
-        suspended            the accepted file enables suspended_mode (the latch and the host marker of phase-3
-                             §4.3 do not exist yet; when they do, this reports the effective state)
+        suspended            the accepted file enables suspended_mode, OR the host marker exists (phase-3 §4.3: the
+                             root installer writes <features folder>/suspended; a marker present wins over "no valid
+                             file", and an unreadable or symlinked marker counts as present). The backend latch of
+                             §4.3 item 1 does not exist yet; when it does, it joins this OR
         trusted_fingerprint  core.feature_file.fingerprint of the key the runtime verifies with (today
                              FEATURES_PUBLIC_KEY); None when it is unset or not a valid key
         envelope             only with include_envelope (a request carrying a valid X-Health-Token): the installed
@@ -349,6 +360,7 @@ def health_block(include_envelope: bool = False) -> dict:
     if include_envelope:
         block['envelope'] = installed_envelope()
     try:
+        block['suspended'] = suspended_marker_present()
         key_text = (getattr(settings, 'FEATURES_PUBLIC_KEY', '') or '').strip()
         if key_text:
             try:
@@ -364,7 +376,7 @@ def health_block(include_envelope: bool = False) -> dict:
         if now >= v.expires_at + GRACE_SECONDS:
             return block
         block.update(valid=now < v.expires_at, version=v.version, expires_at=int(v.expires_at),
-                     suspended='suspended_mode' in v.enabled)
+                     suspended=block['suspended'] or 'suspended_mode' in v.enabled)
     except Exception:   # noqa: BLE001 — the health answer must never fail because of this block
         logger.exception('features: the health block could not be computed')
     return block

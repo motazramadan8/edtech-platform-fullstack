@@ -136,6 +136,7 @@ expect "registry refuses anonymous pulls" sx "! docker pull -q $REG/edtech-backe
 say "app directory like a client server"
 sx "mkdir -p $APP/backend/media/lectures $APP/backend/staticfiles && echo test-media > $APP/backend/media/lectures/a.txt && chown -R 1000:1000 $APP/backend/media $APP/backend/staticfiles"
 docker cp "$ROOT/docker-compose.prod.yml" "$SRV:$APP/docker-compose.prod.yml"
+sx "chown root:root $APP/docker-compose.prod.yml"   # docker cp keeps the host uid; on a server it is root 0644 (contract §4)
 sx "printf '%s\n' DB_NAME=lms DB_USER=lms DB_PASSWORD=test-only-db-password CLIENT_SLUG=$C REGISTRY_HOST=$REG PUBLIC_API_URL=$API > $APP/.env"
 sx "printf '%s\n' DEBUG=False SECRET_KEY=test-only-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMN ALLOWED_HOSTS=api.test.example CORS_ALLOWED_ORIGINS=https://test.example CSRF_TRUSTED_ORIGINS=https://test.example > $APP/backend/.env.prod && echo '{\"flags\": {}}' > $APP/client-config.json && chmod 600 $APP/.env $APP/backend/.env.prod"
 
@@ -631,6 +632,9 @@ fsign v50.json 50 "$C" -60 2592000 exams
 fsign v101.json 101 "$C" -60 2592000 exams
 fsign v150.json 150 "$C" -60 2592000 exams
 fsign v102.json 102 "$C" -60 2592000 exams
+fsign s103.json 103 "$C" -60 2592000 exams,suspended_mode
+fsign v103.json 103 "$C" -60 2592000 exams
+fsign v104.json 104 "$C" -60 2592000 exams
 frefused "junk" junk.json bad_json 11
 frefused "70 000 bytes" big.json too_large 10
 frefused "empty stdin" - no_input 8
@@ -666,7 +670,7 @@ if [ "${res%% *}" = 30 ] && grep -q '"reason":"floor_missing"' <<< "$res" && gre
   pass "features install: floor file removed -> refused (floor_missing, exit 30, names 100), even with a valid installed file"
 else fail "features install: floor removed ($res)"; fi
 expect "features install: --init-floor never recreates a removed floor (exit 30)" sx "/usr/local/lib/edtech/features-install.sh --init-floor > /tmp/if.out; rc=\$?; [ \$rc = 30 ] && [ ! -e /var/lib/edtech/features/floor ]"
-expect "setup re-run with the floor removed: fails loudly, the floor stays absent" sx "! /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-floor.out 2>&1 && grep -q 'FAILED: the features floor' /tmp/setup-floor.out && [ ! -e /var/lib/edtech/features/floor ]"
+expect "setup re-run with the floor removed: fails loudly naming the restore value (100), the floor stays absent" sx "! /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-floor.out 2>&1 && grep -q 'FAILED: the features floor' /tmp/setup-floor.out && grep -q 'to at least 100' /tmp/setup-floor.out && [ ! -e /var/lib/edtech/features/floor ]"
 sx "echo not-a-number > /var/lib/edtech/features/floor && chmod 600 /var/lib/edtech/features/floor"
 frefused "floor file junk" v101.json floor_unreadable 31
 sx "rm -f /var/lib/edtech/features/floor && mkdir /var/lib/edtech/features/floor"
@@ -711,8 +715,27 @@ if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":102,' <<< "$r
 else fail "features install: over a junk installed file ($res)"; fi
 sx "rm -f /root/features.keep"
 
+# The suspended marker (phase-3 §4.3 item 2): written with a suspended file, before it is renamed into place.
+res=$(finstall s103.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":103,' <<< "$res" \
+   && sx "[ \"\$(cat /etc/edtech/features/suspended)\" = 103 ] && [ \"\$(stat -c '%U:%G %a' /etc/edtech/features/suspended)\" = 'root:root 644' ]"; then
+  pass "features install: a suspended file (103) writes the marker /etc/edtech/features/suspended = 103 (root 0644)"
+else fail "features install: suspended file ($res)"; fi
+expect "features install: the marker was in place no later than the suspended file (crash ordering, by mtime)" sx "[ \$(date -r /etc/edtech/features/suspended +%s%N) -le \$(date -r /etc/edtech/features/features.json +%s%N) ]"
+expect "features install: django sees the marker through its read-only mount" sx "cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django cat /run/edtech/features/suspended | grep -qx 103"
+frefused "an unsuspension file at the marker's version (103)" v103.json equal_version_differs 21
+expect "features install: the marker is still 103 after the refusal" sx "[ \"\$(cat /etc/edtech/features/suspended)\" = 103 ]"
+frefused "a lower version after the suspension (102)" v102.json older_version 20
+sx "rm -f /etc/edtech/features/suspended && ln -s /root/nowhere /etc/edtech/features/suspended"
+frefused "the suspended marker is a symlink (after a suspension)" v104.json marker_unreadable 32
+sx "rm -f /etc/edtech/features/suspended && echo 103 > /etc/edtech/features/suspended"
+res=$(finstall v104.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":104,' <<< "$res" && sx "[ ! -e /etc/edtech/features/suspended ] && [ \"\$(cat /var/lib/edtech/features/floor)\" = 104 ]"; then
+  pass "features install: a higher unsuspension file (104) removes the marker, floor 104"
+else fail "features install: unsuspension ($res)"; fi
+
 sx "rm -rf /var/lib/edtech/features"
-expect "a server set up before the installer: --init-floor sets the floor from the verified installed file (102)" sx "/usr/local/lib/edtech/features-install.sh --init-floor | grep -q '\"status\":\"created\",\"floor\":102' && [ \"\$(cat /var/lib/edtech/features/floor)\" = 102 ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
+expect "a server set up before the installer: --init-floor sets the floor from the verified installed file (104)" sx "/usr/local/lib/edtech/features-install.sh --init-floor | grep -q '\"status\":\"created\",\"floor\":104' && [ \"\$(cat /var/lib/edtech/features/floor)\" = 104 ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
 expect "setup re-run with the floor in place: changes nothing" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
 expect "sudo: a modified features-install.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/features-install.sh /tmp/fi.bak && echo '# tampered' >> /usr/local/lib/edtech/features-install.sh && ! (cat $FT/v101.json | su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh' > /dev/null 2>&1); rc=\$?; cp -a /tmp/fi.bak /usr/local/lib/edtech/features-install.sh; exit \$rc"
 expect "features install: no temp folder left behind" sx "! ls -d /run/edtech-features.* > /dev/null 2>&1"
