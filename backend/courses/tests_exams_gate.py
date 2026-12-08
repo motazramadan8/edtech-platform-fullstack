@@ -171,6 +171,21 @@ class CrossModuleReadsTests(_Exams):
                 self.assertNotIn('avg_grade', row)
                 self.assertNotIn('exam_submissions', row)
 
+    def test_at_risk_low_grade_reason_only_while_on(self):
+        # Aligned with "OFF modules leave no trace" (QUESTIONS flags PR 7 #5): no low-grade card while OFF.
+        c = self.auth(self.admin)
+        with ON:
+            data = c.get('/api/dashboard/reports/at-risk/').data
+            self.assertIn('low_grade', data['summary'])
+            self.assertIn('low_grade', data['thresholds'])
+        with OFF:
+            data = c.get('/api/dashboard/reports/at-risk/').data
+            self.assertEqual(set(data['summary']), {'inactive', 'low_completion', 'violations'})
+            self.assertNotIn('low_grade', data['thresholds'])
+            for row in data['results']:
+                self.assertNotIn('avg_grade', row)
+                self.assertNotIn('exams', row)
+
 
 class PlacementTests(_Exams):
     def test_off_assessment_placements_are_hidden_and_cannot_be_added(self):

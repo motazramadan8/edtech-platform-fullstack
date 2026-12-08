@@ -30,8 +30,9 @@ export interface AtRiskRow {
   reasons: RiskReason[];
   last_active: string | null;
   days_inactive: number | null;
-  avg_grade: number | null;
-  exams: number;
+  /** Both absent while the exams module is off for this client (as the low-grade reason). */
+  avg_grade?: number | null;
+  exams?: number;
   completion_pct: number | null;
   courses: number;
   /** Absent while the student_tracking module is off for this client (as the violations reason). */
@@ -39,9 +40,10 @@ export interface AtRiskRow {
   download_attempts?: number;
 }
 export interface AtRiskReport extends PaginatedResponse<AtRiskRow> {
-  /** One count per reason the server can report (no `violations` while student_tracking is off). */
+  /** One count per reason the server can report (no `low_grade` while exams is off, no `violations` while
+   *  student_tracking is off). */
   summary: Partial<Record<RiskReason, number>>;
-  thresholds: { inactive_days: number; low_grade: number; low_completion: number; completion_grace_days: number; violations?: number };
+  thresholds: { inactive_days: number; low_grade?: number; low_completion: number; completion_grace_days: number; violations?: number };
 }
 
 export interface CourseRow {
@@ -56,8 +58,9 @@ export interface CourseRow {
   lectures_started: number;
   /** Absent while the student_tracking module is off for this client. */
   watch_hours?: number;
-  exam_submissions: number;
-  avg_grade: number | null;
+  /** Both absent while the exams module is off for this client. */
+  exam_submissions?: number;
+  avg_grade?: number | null;
 }
 
 export interface LectureFunnelRow {

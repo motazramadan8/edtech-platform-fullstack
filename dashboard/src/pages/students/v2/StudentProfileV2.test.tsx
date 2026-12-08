@@ -69,7 +69,7 @@ beforeEach(() => {
   h.profile = profile();
   h.profileArgs = [];
   h.notesArgs = [];
-  h.features = [];
+  h.features = ["exams"];
   h.flags = {};
 });
 afterEach(() => { cleanup(); h.me = undefined; });
@@ -104,11 +104,11 @@ describe("profile: the staff_ui_v2 switch", () => {
 
 describe("tabs and links keep their checks", () => {
   it("the interactive tab needs the feature and courses.view_assessmentattempt", () => {
-    h.features = ["student_tracking"];
+    h.features = ["exams", "student_tracking"];
     open();
     expect(tabNames()).toEqual(["Overview", "Exams & mistakes", "Attendance & activity", "Notes"]);
     cleanup();
-    h.features = ["interactive_questions", "student_tracking"];
+    h.features = ["exams", "interactive_questions", "student_tracking"];
     open();
     expect(tabNames()).not.toContain("Interactive questions");
     cleanup();
@@ -118,13 +118,13 @@ describe("tabs and links keep their checks", () => {
 
   it("the activity tab follows the student_tracking module, in v1 and v2", () => {
     for (const version of ["v1", "v2"] as const) {
-      h.features = [];
+      h.features = ["exams"];
       open({ version });
       const names = () => tabNames().map((n) => n?.trim());
       expect(names()).not.toContain("Attendance & activity");
       expect(names()).toHaveLength(3);   // overview, exams, notes
       cleanup();
-      h.features = ["student_tracking"];
+      h.features = ["exams", "student_tracking"];
       open({ version });
       expect(names()).toContain("Attendance & activity");
       expect(names()).toHaveLength(4);
@@ -156,6 +156,28 @@ describe("tabs and links keep their checks", () => {
     open();
     fireEvent.click(screen.getByRole("tab", { name: /Exams/ }));
     expect(screen.getByText(/can.t view/i)).toBeInTheDocument();
+  });
+
+  it("exams OFF: no exams tab, exam tiles, performance card or review link (no 'locked' trace), in v1 and v2", () => {
+    const perms = [...VIEW, "courses.view_assessmentattempt"];
+    for (const version of ["v1", "v2"] as const) {
+      h.features = [];
+      h.me = undefined;
+      open({ version, perms });
+      const names = () => tabNames().map((n) => n?.trim());
+      expect(names()).not.toContain("Exams & mistakes");
+      expect(screen.queryByText(/can.t view/i)).toBeNull();          // the overview's performance card is gone too
+      expect(screen.queryByText("Average exam grade")).toBeNull();
+      expect(screen.queryByText("Exams taken")).toBeNull();
+      expect(screen.queryByText("Waiting for grading")).toBeNull();
+      expect(screen.queryByRole("link", { name: /review exams/i })).toBeNull();
+      cleanup();
+      h.features = ["exams"];
+      open({ version, perms });
+      expect(names()).toContain("Exams & mistakes");
+      expect(screen.getByText("Exams taken")).toBeInTheDocument();
+      cleanup();
+    }
   });
 });
 

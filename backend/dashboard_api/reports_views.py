@@ -372,11 +372,13 @@ class AtRiskReportView(ReportView):
             info = names.get(r['user_id'], {})
             r['name'] = info.get('user_name') or info.get('phone_number')
             r['phone'] = info.get('phone_number') if show_phone else None
+        exams_on = is_feature_enabled('exams')   # the low-grade reason: left out while OFF (no card for it)
         tracking_on = module_on('student_tracking')   # the violations reason: left out while OFF
-        reasons = ('inactive', 'low_grade', 'low_completion') + (('violations',) if tracking_on else ())
+        reasons = (('inactive',) + (('low_grade',) if exams_on else ()) + ('low_completion',)
+                   + (('violations',) if tracking_on else ()))
         response.data['summary'] = {k: summary.get(k, 0) for k in reasons}
         response.data['thresholds'] = {
-            'inactive_days': RISK_INACTIVE_DAYS, 'low_grade': RISK_LOW_GRADE,
+            'inactive_days': RISK_INACTIVE_DAYS, **({'low_grade': RISK_LOW_GRADE} if exams_on else {}),
             'low_completion': RISK_LOW_COMPLETION, 'completion_grace_days': RISK_COMPLETION_GRACE_DAYS,
             **({'violations': RISK_VIOLATIONS} if tracking_on else {}),
         }

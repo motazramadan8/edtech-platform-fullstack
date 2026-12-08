@@ -20,7 +20,7 @@ import { formatDate, pctBadge, reviewStatusBadge } from "@/lib/academic";
 import { currentLanguage, t } from "@/i18n";
 import { RevokeCourseButton, StudentActions } from "./StudentActions";
 import { InteractiveResultsTab } from "./InteractiveResultsTab";
-import { useFeature, useModuleState } from "@/lib/features";
+import { useFeature, useFeatureState, useModuleState } from "@/lib/features";
 
 type Tab = "overview" | "exams" | "interactive" | "activity" | "notes";
 
@@ -135,7 +135,7 @@ const TRACK_LABEL: Record<string, () => string> = {
   SCHOOL: () => t("studentProfile.trackSchool"), IG: () => t("studentProfile.trackIG"), ADULT: () => t("studentProfile.trackAdult"),
 };
 
-function OverviewTab({ p }: { p: StudentProfile }) {
+function OverviewTab({ p, exams }: { p: StudentProfile; exams: boolean }) {
   const per = p.personal;
   const c = p.contact;
   return (
@@ -218,7 +218,7 @@ function OverviewTab({ p }: { p: StudentProfile }) {
       </div>
 
       <div>
-        <Section title={t("studentProfile.performance")} icon={<TrendingUp size={15} color="var(--blue-400)" />}>
+        {exams && <Section title={t("studentProfile.performance")} icon={<TrendingUp size={15} color="var(--blue-400)" />}>
           {!p.exams ? <Locked what={t("studentProfile.examResults")} /> : (
             <>
               <TrendChart points={p.exams.trend} />
@@ -232,7 +232,7 @@ function OverviewTab({ p }: { p: StudentProfile }) {
               </div>
             </>
           )}
-        </Section>
+        </Section>}
 
         {p.exams && (
           <Section title={t("studentProfile.strengthsWeaknesses")}>
@@ -544,6 +544,9 @@ function StudentProfileV1() {
   const { data: p, isLoading, isError, error } = useGetStudentProfileQuery(userId);
   const { canArea, can } = usePermissions();
   const interactiveTab = useFeature("interactive_questions") && can("courses.view_assessmentattempt");
+  // Exam results are exams data: no tab, tiles, card or review link once the server says that module is off
+  // (a "no permission" note stays only for a viewer without the permission while the module is on).
+  const exams = useFeatureState("exams") !== "off";
   // Attendance and sessions are student_tracking data: no tab once the server says that module is off (its key, or
   // its behavior_tracking sub-switch flag: §2.3).
   const activityTab = useModuleState("student_tracking") !== "off";
@@ -561,7 +564,7 @@ function StudentProfileV1() {
   const o = p.overview;
   const tabs: { key: Tab; label: string; badge?: number | null }[] = [
     { key: "overview", label: t("studentProfile.tabOverview") },
-    { key: "exams", label: t("studentProfile.tabExams"), badge: o.pending_reviews || null },
+    ...(exams ? [{ key: "exams" as const, label: t("studentProfile.tabExams"), badge: o.pending_reviews || null }] : []),
     ...(interactiveTab ? [{ key: "interactive" as const, label: t("studio.tabInteractive") }] : []),
     ...(activityTab ? [{ key: "activity" as const, label: t("studentProfile.tabActivity") }] : []),
     { key: "notes", label: t("studentProfile.tabNotes"), badge: p.notes_count || null },
@@ -577,7 +580,7 @@ function StudentProfileV1() {
               <ArrowLeft size={13} className="flip-rtl" /> {t("studentProfile.backToStudents")}
             </Link>
           )}
-          {canArea("examReview") && (
+          {exams && canArea("examReview") && (
             <Link to={`/exams/review/${p.user_id}`} className="btn-secondary" style={{ display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none" }}>
               <ClipboardCheck size={13} /> {t("studentProfile.reviewExams")}
             </Link>
@@ -613,9 +616,11 @@ function StudentProfileV1() {
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 12, marginBottom: 20 }}>
           <Stat label={t("studentProfile.enrolledCourses")} value={o.courses} />
           <Stat label={t("studentProfile.courseCompletion")} value={o.completion_pct === null ? "—" : `${Math.round(o.completion_pct)}%`} />
-          <Stat label={t("studentProfile.avgExamGrade")} value={o.avg_exam_pct === null || o.avg_exam_pct === undefined ? "—" : `${Math.round(o.avg_exam_pct)}%`} />
-          <Stat label={t("studentProfile.examsTaken")} value={o.exams_taken ?? "—"} />
-          <Stat label={t("studentProfile.pendingReviews")} value={o.pending_reviews ?? "—"} />
+          {exams && <>
+            <Stat label={t("studentProfile.avgExamGrade")} value={o.avg_exam_pct === null || o.avg_exam_pct === undefined ? "—" : `${Math.round(o.avg_exam_pct)}%`} />
+            <Stat label={t("studentProfile.examsTaken")} value={o.exams_taken ?? "—"} />
+            <Stat label={t("studentProfile.pendingReviews")} value={o.pending_reviews ?? "—"} />
+          </>}
           <Stat label={t("studentProfile.activeDays30")} value={o.active_days_30 === null || o.active_days_30 === undefined ? "—" : `${o.active_days_30}/30`} />
         </div>
 
@@ -638,8 +643,8 @@ function StudentProfileV1() {
           ))}
         </div>
 
-        {tab === "overview" && <OverviewTab p={p} />}
-        {tab === "exams" && <ExamsTab p={p} />}
+        {tab === "overview" && <OverviewTab p={p} exams={exams} />}
+        {tab === "exams" && exams && <ExamsTab p={p} />}
         {tab === "interactive" && interactiveTab && <InteractiveResultsTab userId={p.user_id} />}
         {tab === "activity" && activityTab && <ActivityTab p={p} />}
         {tab === "notes" && <NotesTab p={p} />}

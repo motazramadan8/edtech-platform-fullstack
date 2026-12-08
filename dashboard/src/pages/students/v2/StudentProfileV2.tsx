@@ -3,7 +3,8 @@
  * StudentProfilePage. The same requests, tabs and rules as the current profile (StudentProfilePage.tsx): the profile
  * itself, the notes (only with `permissions.notes`), the interactive tab only with the interactive_questions feature
  * and `courses.view_assessmentattempt`, exam review links only with the examReview area, "back to students" only
- * with the students area. Every section the server leaves out (contact, exams, activity) says so, as today.
+ * with the students area. A section the viewer may not see (contact, exams, activity) says so, as today; a module
+ * that is OFF for this client leaves no trace: no tab, no tiles, no card, no link (flags PR 5, all-modules §3.1).
  */
 import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -17,7 +18,7 @@ import { EmptyState, Meter, StatTile } from "@/components/kit/list";
 import { currentLanguage, t } from "@/i18n";
 import { formatDate } from "@/lib/academic";
 import { useConfirm } from "@/lib/confirm";
-import { useFeature, useModuleState } from "@/lib/features";
+import { useFeature, useFeatureState, useModuleState } from "@/lib/features";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -131,7 +132,7 @@ const TRACK: Record<string, () => string> = {
 };
 
 /* ── Tabs ─────────────────────────────────────────────────────────────── */
-function OverviewTab({ p }: { p: StudentProfile }) {
+function OverviewTab({ p, exams }: { p: StudentProfile; exams: boolean }) {
   const per = p.personal;
   const c = p.contact;
   return (
@@ -202,7 +203,7 @@ function OverviewTab({ p }: { p: StudentProfile }) {
       </div>
 
       <div className="flex flex-col gap-4">
-        <Section title={t("studentProfile.performance")} icon={<TrendingUp size={16} className="text-ui-primary-ink" aria-hidden="true" />}>
+        {exams && <Section title={t("studentProfile.performance")} icon={<TrendingUp size={16} className="text-ui-primary-ink" aria-hidden="true" />}>
           {!p.exams ? <Locked what={t("studentProfile.examResults")} /> : (
             <>
               <TrendChart points={p.exams.trend} />
@@ -216,7 +217,7 @@ function OverviewTab({ p }: { p: StudentProfile }) {
               </div>
             </>
           )}
-        </Section>
+        </Section>}
 
         {p.exams && (
           <Section title={t("studentProfile.strengthsWeaknesses")}>
@@ -479,6 +480,9 @@ export function StudentProfileV2() {
   const { data: p, isLoading, isError, error } = useGetStudentProfileQuery(userId);
   const { canArea, can } = usePermissions();
   const interactiveTab = useFeature("interactive_questions") && can("courses.view_assessmentattempt");
+  // Exam results are exams data: no tab, tiles, card or review link once the server says that module is off
+  // (a "no permission" note stays only for a viewer without the permission while the module is on).
+  const exams = useFeatureState("exams") !== "off";
   // Attendance and sessions are student_tracking data: no tab once the server says that module is off (its key, or
   // its behavior_tracking sub-switch flag: §2.3).
   const activityTab = useModuleState("student_tracking") !== "off";
@@ -504,7 +508,7 @@ export function StudentProfileV2() {
   const status = STATUS[p.status] ?? STATUS.pending;
   const tabs = [
     { id: "overview" as const, label: t("studentProfile.tabOverview") },
-    { id: "exams" as const, label: t("studentProfile.tabExams"), count: o.pending_reviews || undefined },
+    ...(exams ? [{ id: "exams" as const, label: t("studentProfile.tabExams"), count: o.pending_reviews || undefined }] : []),
     ...(interactiveTab ? [{ id: "interactive" as const, label: t("studio.tabInteractive") }] : []),
     ...(activityTab ? [{ id: "activity" as const, label: t("studentProfile.tabActivity") }] : []),
     { id: "notes" as const, label: t("studentProfile.tabNotes"), count: p.notes_count || undefined },
@@ -515,7 +519,7 @@ export function StudentProfileV2() {
     <StaffSurface className="flex flex-1 flex-col">
       <div data-screen="student-profile-v2" className="flex flex-1 flex-col">
         <StaffTopBar title={p.name} eyebrow={t("studentProfile.subtitle")} back={back}
-          actions={canArea("examReview") ? (
+          actions={exams && canArea("examReview") ? (
             <Link to={`/exams/review/${p.user_id}`} className={btnClass("quiet", "sm")}>
               <ClipboardCheck size={14} aria-hidden="true" /> {t("studentProfile.reviewExams")}
             </Link>
@@ -545,17 +549,19 @@ export function StudentProfileV2() {
           <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
             <StatTile label={t("studentProfile.enrolledCourses")} value={o.courses} />
             <StatTile label={t("studentProfile.courseCompletion")} value={pct(o.completion_pct)} />
-            <StatTile label={t("studentProfile.avgExamGrade")} value={pct(o.avg_exam_pct)} />
-            <StatTile label={t("studentProfile.examsTaken")} value={o.exams_taken ?? "—"} />
-            <StatTile label={t("studentProfile.pendingReviews")} value={o.pending_reviews ?? "—"} />
+            {exams && <>
+              <StatTile label={t("studentProfile.avgExamGrade")} value={pct(o.avg_exam_pct)} />
+              <StatTile label={t("studentProfile.examsTaken")} value={o.exams_taken ?? "—"} />
+              <StatTile label={t("studentProfile.pendingReviews")} value={o.pending_reviews ?? "—"} />
+            </>}
             <StatTile label={t("studentProfile.activeDays30")} value={o.active_days_30 === null || o.active_days_30 === undefined ? "—" : `${o.active_days_30}/30`} />
           </div>
 
           <Tabs label={t("studentProfile.title")} tabs={tabs} value={tab} onChange={setTab} className="self-start" />
 
           <div role="tabpanel" aria-label={tabs.find((x) => x.id === tab)?.label}>
-            {tab === "overview" && <OverviewTab p={p} />}
-            {tab === "exams" && <ExamsTab p={p} />}
+            {tab === "overview" && <OverviewTab p={p} exams={exams} />}
+            {tab === "exams" && exams && <ExamsTab p={p} />}
             {tab === "interactive" && interactiveTab && <InteractiveResults userId={p.user_id} />}
             {tab === "activity" && activityTab && <ActivityTab p={p} />}
             {tab === "notes" && <NotesTab p={p} />}

@@ -120,6 +120,47 @@ describe("reports v2", () => {
     expect(h.calls.exams).toBeUndefined();
   });
 
+  it("exams OFF: the at-risk grade column and the courses exam columns are gone (no empty placeholders), in v1 and v2", () => {
+    for (const version of ["v1", "v2"] as const) {
+      for (const on of [false, true]) {
+        h.features = on ? ["exams"] : [];
+        renderReports({ version });
+        tab(/at risk/i);
+        expect(within(report("atRisk") ?? document.body).queryAllByText("Avg grade")).toHaveLength(on ? 1 : 0);
+        cleanup();
+        renderReports({ version });
+        tab(/^courses$/i);
+        expect(screen.queryAllByRole("columnheader", { name: "Avg grade" })).toHaveLength(on ? 1 : 0);
+        expect(screen.queryAllByRole("columnheader", { name: "Exams" })).toHaveLength(on ? 1 : 0);
+        cleanup();
+      }
+    }
+  });
+
+  it("student_tracking OFF (key, or its behavior_tracking flag): no violations, watch-hour or video columns, in v1 and v2", () => {
+    for (const version of ["v1", "v2"] as const) {
+      const counts: Record<string, number[]> = {};
+      for (const state of ["on", "keyOff", "flagOff"] as const) {
+        h.features = state === "keyOff" ? ["exams"] : ["exams", "student_tracking"];
+        h.flags = state === "flagOff" ? { behavior_tracking: false } : {};
+        renderReports({ version });
+        tab(/at risk/i);
+        (counts.violations ??= []).push(screen.queryAllByText("Violations").length);
+        cleanup();
+        renderReports({ version });
+        tab(/^courses$/i);
+        for (const name of ["Watch hours", "Watched to the end", "Avg watch / student"]) {
+          (counts[name] ??= []).push(screen.queryAllByRole("columnheader", { name }).length);
+        }
+        cleanup();
+      }
+      expect(counts.violations[1]).toBe(counts.violations[0] - 1);   // the column header (the card follows the data)
+      expect(counts.violations[2]).toBe(counts.violations[0] - 1);
+      for (const name of ["Watch hours", "Watched to the end", "Avg watch / student"]) expect(counts[name]).toEqual([1, 0, 0]);
+    }
+    h.flags = {};
+  });
+
   it("shows a tab only for the same permissions", () => {
     renderReports();
     expect(screen.getAllByRole("tab").map((x) => x.textContent)).toHaveLength(5);
