@@ -110,6 +110,7 @@ CORE_ROUTES: dict[str, str] = {
     **{n: 'overview and stats (sections hide per module)' for n in ('dashboard-stats', 'dashboard-overview',
                                                                      'my-overview')},
     'course-lecture-search': 'courses and content: in-lesson search',
+    'dashboard-search': 'staff search (sections hide per permission; orders follow online_sales)',
     **{n: 'in-app notifications (each kind follows its producer module)' for n in (
         'notification-list', 'notification-read', 'notification-read-all')},
     **{n: 'courses and content: lesson progress and study goal' for n in ('course-lecture-progress',
@@ -162,6 +163,7 @@ READS: dict[str, tuple[str, ...]] = {
     'dashboard-student-profile': ('exams', 'student_notes', 'student_tracking'),
     'dashboard-stats': ('exams', 'online_sales', 'student_tracking'),
     'dashboard-overview': ('exams', 'student_tracking'),
+    'dashboard-search': ('online_sales',),      # the orders section
     'my-overview': ('exams',),
     'course-lecture-search': ('lecture_chapters',),  # chapter titles only while lecture_chapters is ON
     'parent-dashboard': ('exams', 'student_notes', 'student_tracking'),

@@ -5,6 +5,7 @@ from .academic_views import (
     ExamReviewAttemptViewSet, ExamReviewStudentsView, StudentActionView, StudentNoteViewSet, StudentProfileView,
 )
 from .overview_views import OverviewView
+from .search_views import DashboardSearchView
 from .reports_views import (
     AtRiskReportView, CourseLecturesReportView, CoursesReportView, ExamsReportView, IntegrityReportView,
     OverviewReportView,
@@ -65,6 +66,7 @@ router.register(r'settings/question-topics', QuestionTopicSettingsViewSet, basen
 urlpatterns = router.urls + [
     path('stats/', DashboardStatsView.as_view(), name='dashboard-stats'),
     path('overview/', OverviewView.as_view(), name='dashboard-overview'),
+    path('search/', DashboardSearchView.as_view(), name='dashboard-search'),
     path('exam-review/students/', ExamReviewStudentsView.as_view(), name='dashboard-exam-review-students'),
     path('student-profiles/<int:user_id>/', StudentProfileView.as_view(), name='dashboard-student-profile'),
     path('student-profiles/<int:user_id>/actions/', StudentActionView.as_view(), name='dashboard-student-actions'),
