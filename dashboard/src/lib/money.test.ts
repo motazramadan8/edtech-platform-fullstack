@@ -77,7 +77,7 @@ const CURRENCY_WORDS = [...new Set(Object.values(CLIENT_BRANDS).flatMap((m) => [
 
 const SOURCES = Object.entries(import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../test/**"], {
   query: "?raw", import: "default", eager: true,
-}) as Record<string, string>).filter(([file]) => !file.endsWith("lib/money.ts"));
+}) as Record<string, string>).filter(([file]) => !/(^\.\/|\/lib\/)money\.ts$/.test(file)); // Vite keys this file "./money.ts"
 
 function strings(o: unknown, path = ""): [string, string][] {
   if (typeof o === "string") return [[path, o]];
