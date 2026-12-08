@@ -17,6 +17,16 @@ export const FILTERS: { value: Filter; label: string }[] = [
   { value: "CANCELLED", label: t("orders.cancelled") },
 ];
 
+/** An order's status in the UI language, from its status code (the server's status_display is one fixed language). */
+export function orderStatusLabel(order: { status: string; status_display?: string }): string {
+  switch (order.status) {
+    case "PENDING": return t("orders.pending");
+    case "PAID": return t("orders.approved");
+    case "CANCELLED": return t("orders.cancelled");
+    default: return order.status_display ?? order.status;
+  }
+}
+
 export function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }

@@ -26,7 +26,7 @@ import { usePermissions } from "@/lib/permissions";
 import { apiErrorMessage } from "@/services/academicApi";
 import { useApproveOrderMutation, useCancelOrderMutation, useRejectProofMutation } from "@/services/ordersApi";
 import type { Order, OrderStatus } from "@/types";
-import { FILTERS, fmtDate, useOrdersList } from "../useOrdersList";
+import { FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "../useOrdersList";
 
 const STATUS_TONE: Record<OrderStatus, { tone: ChipTone; icon: typeof Clock }> = {
   PENDING: { tone: "warn", icon: Clock },
@@ -44,7 +44,7 @@ const PROOF: Record<Order["proof_status"], { tone: ChipTone; label: () => string
 function StatusChip({ order }: { order: Order }) {
   const meta = STATUS_TONE[order.status] ?? STATUS_TONE.PENDING;
   const Icon = meta.icon;
-  return <Chip tone={meta.tone}><Icon size={12} aria-hidden="true" /> {order.status_display}</Chip>;
+  return <Chip tone={meta.tone}><Icon size={12} aria-hidden="true" /> {orderStatusLabel(order)}</Chip>;
 }
 
 export function OrdersV2() {
