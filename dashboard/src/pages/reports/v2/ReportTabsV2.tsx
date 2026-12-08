@@ -4,6 +4,7 @@
  * (kit tables, token-coloured charts).
  */
 import { useState } from "react";
+import { PAGE_SIZE } from "@/lib/pagination";
 import { Link } from "react-router-dom";
 import { Alert, Btn, Card, Chip, SearchInput, Table, TablePager, type ChipTone, type Column } from "@/components/kit/ui";
 import { FOCUS } from "@/components/kit/styles";
@@ -185,12 +186,16 @@ export function AtRiskV2({ course }: { course?: number }) {
 
 /* ── Courses ──────────────────────────────────────────────────────────── */
 export function CoursesV2({ days }: { days: number }) {
-  const { data, isLoading, isError, isFetching, current, setSelected, page, setPage } = useCoursesReport(days, true);
+  // One request for every course: the charts and the drop-off default cover them all; only the table is paged.
+  const { data, isLoading, isError, current, setSelected, page, setPage } = useCoursesReport(days);
   const exams = useFeatureState("exams") !== "off";   // the exam columns only while that module is on
   const tracking = useModuleState("student_tracking") !== "off";   // watch hours only while student_tracking is on
   if (isLoading) return <Loading />;
   if (isError || !data) return <LoadError />;
   const rows = data.results;
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const tablePage = Math.min(page, pages);
+  const tableRows = rows.slice((tablePage - 1) * PAGE_SIZE, tablePage * PAGE_SIZE);
 
   const columns: Column<CourseRow>[] = [
     {
@@ -235,9 +240,9 @@ export function CoursesV2({ days }: { days: number }) {
       </div>
 
       <ChartCardV2 title={t("analytics.courseTable")} hint={t("analytics.courseTableHint", { days })}>
-        <Table stickyHeader caption={t("analytics.courseTable")} columns={columns} rows={rows} rowKey={(r) => r.course_id}
+        <Table stickyHeader caption={t("analytics.courseTable")} columns={columns} rows={tableRows} rowKey={(r) => r.course_id}
           empty={t("analytics.noCourses")} onRowClick={(r) => setSelected(r.course_id)} selectedKey={current} />
-        {data.count !== undefined && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} busy={isFetching} />}
+        <TablePager page={tablePage} total={rows.length} onChange={setPage} />
       </ChartCardV2>
 
       {current !== null && <LectureFunnelV2 course={current} days={days} />}

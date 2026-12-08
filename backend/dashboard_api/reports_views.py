@@ -445,7 +445,7 @@ class CoursesReportView(ReportView):
                 **({'exam_submissions': g['n'] if g else 0,
                     'avg_grade': round(g['avg'], 1) if g and g['avg'] is not None else None} if exams_on else {}),
             })
-        rows.sort(key=lambda r: (-r['active_learners'], -r['enrolled']))
+        rows.sort(key=lambda r: (-r['active_learners'], -r['enrolled'], r['course_id']))  # stable across pages
         return Response(paginate_report_rows(request, {'days': days, 'results': rows}))
 
 

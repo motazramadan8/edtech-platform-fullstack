@@ -11,7 +11,6 @@ import { EmptyState } from "@/components/kit/list";
 import { Alert, Btn, Card, Chip, Input, Muted, SearchInput, StaffTopBar, Table, TablePager, Tabs, type Column } from "@/components/kit/ui";
 import { FOCUS } from "@/components/kit/styles";
 import { t } from "@/i18n";
-import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import type { LookupResource, SettingItem } from "@/services/settingsApi";
@@ -20,10 +19,7 @@ import { permOf, useLookupTable, type Draft, type FieldDef, type TabDef } from "
 export function SettingsV2({ tabs: all }: { tabs: TabDef[] }) {
   const { can } = usePermissions();
   const tabs = all.filter((tab) => can(permOf(tab, "view")));
-  const [active, pickActive] = useState<LookupResource | undefined>(tabs[0]?.key);
-  // Each table keeps its page in ?page=: another table opens on its first page.
-  const [, setPage] = usePage();
-  const setActive = (key: LookupResource) => { pickActive(key); setPage(1, true); };
+  const [active, setActive] = useState<LookupResource | undefined>(tabs[0]?.key);
   const tab = tabs.find((x) => x.key === active) ?? tabs[0];
 
   return (

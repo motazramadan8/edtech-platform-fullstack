@@ -130,8 +130,7 @@ export const analyticsApi = baseApi
         query: (params) => ({ url: "dashboard/reports/at-risk/", params }),
         providesTags: ["Analytics"],
       }),
-      /** `page` (v2): the table pages on the server; without it every row, as the current page reads it. */
-      getCoursesReport: build.query<{ days: number; results: CourseRow[]; count?: number; page?: number }, Window & { page?: number }>({
+      getCoursesReport: build.query<{ days: number; results: CourseRow[] }, Window>({
         query: (params) => ({ url: "dashboard/reports/courses/", params }),
         providesTags: ["Analytics"],
       }),

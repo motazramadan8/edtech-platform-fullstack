@@ -165,12 +165,14 @@ describe("settings v2: server pagination (demo feedback G)", () => {
     expect(pager()).toHaveTextContent("Page 1 of 3");
     nextPage();
     expect(pageOf(h.pageArgs.at(-1))).toBe(2);
-    expect(currentSearch().get("page")).toBe("2");
+    expect(currentSearch().get("question-topics_page")).toBe("2");
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "fix" } });
     expect(pageOf(h.pageArgs.at(-1))).toBe(1);
     nextPage();
+    h.pageArgs = [];
     openTab("Nationalities");
-    expect(h.pageArgs.at(-1)?.[0]).toMatchObject({ resource: "nationalities", page: 1 });
-    expect(currentSearch().get("page")).toBeNull();
+    // the new table's requests: page 1 only, never the other table's page 2
+    expect(h.pageArgs.map((a) => a[0])).toEqual(h.pageArgs.map(() => expect.objectContaining({ resource: "nationalities", page: 1 })));
+    expect(h.pageArgs.length).toBeGreaterThan(0);
   });
 });
