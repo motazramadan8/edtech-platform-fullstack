@@ -1,4 +1,5 @@
 import { useStaffUiVersion } from '@/lib/uiVersion'
+import { SURFACE_FLEX } from '@/lib/surface'
 
 /**
  * A staff screen that has no redesigned version yet, drawn inside the v2 shell (staff_ui_v2 on). The v2 shell paints
@@ -10,7 +11,8 @@ export function LegacySurface({ children }: { children: React.ReactNode }) {
   const version = useStaffUiVersion()
   if (version !== 'v2') return <>{children}</>
   return (
-    <div data-legacy-surface className="flex min-h-full flex-1 flex-col" style={{ background: 'var(--navy-950)', color: 'var(--text-100)' }}>
+    <div data-legacy-surface className="flex min-h-full flex-col"
+      style={{ flex: SURFACE_FLEX, background: 'var(--navy-950)', color: 'var(--text-100)' }}>
       {children}
     </div>
   )
