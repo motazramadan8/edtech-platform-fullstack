@@ -124,6 +124,40 @@ class EnrollmentsAreCoreTests(_Sales):
             self.assertTrue(detail['has_access'])
 
 
+class EnrollmentOrderLinkTests(_Sales):
+    """Owner decision 2026-12-08 (#129 question 1): the order an enrollment came from is online_sales data; the
+    staff enrollment API and the Enrollment admin leave it out while the module is OFF. The enrollment stays."""
+
+    def setUp(self):
+        super().setUp()
+        self.enrollment = Enrollment.objects.create(user=self.student, course=self.course, source='PURCHASE',
+                                                    order=self.order)
+
+    def rows(self):
+        data = self.auth(self.admin).get('/api/dashboard/enrollments/').data
+        return data['results'] if isinstance(data, dict) else data
+
+    def test_staff_api_leaves_the_order_out_while_off(self):
+        with OFF:
+            row = self.rows()[0]
+            self.assertEqual(row['id'], self.enrollment.pk)
+            self.assertNotIn('order', row)
+        with ON:
+            self.assertEqual(self.rows()[0]['order'], self.order.pk)
+
+    def test_admin_leaves_the_order_out_while_off(self):
+        self.client.force_login(self.admin)
+        change = reverse('admin:payments_enrollment_change', args=(self.enrollment.pk,))
+        with OFF:
+            self.assertNotContains(self.client.get(reverse('admin:payments_enrollment_changelist')), 'column-order')
+            page = self.client.get(change)
+            self.assertEqual(page.status_code, 200)
+            self.assertNotContains(page, 'name="order"')
+        with ON:
+            self.assertContains(self.client.get(reverse('admin:payments_enrollment_changelist')), 'column-order')
+            self.assertContains(self.client.get(change), 'name="order"')
+
+
 class CrossModuleReadsTests(_Sales):
     def test_course_list_and_detail_leave_in_cart_out(self):
         c = self.auth(self.student)
