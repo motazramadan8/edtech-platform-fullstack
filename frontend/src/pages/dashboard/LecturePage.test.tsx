@@ -14,6 +14,8 @@ const lengths = { duration: 18 as number | null, duration_seconds: null as numbe
 // the course tree (v2 outline): undefined = an older API / not loaded, the page falls back to the unit list
 let tree: unknown = undefined;
 const treeCalls: unknown[] = [];
+// the student's progress on the lecture (§24 mark lesson done); undefined = staff or an older API
+let lectureProgress: unknown = undefined;
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
 vi.mock("@/components/dashboard/DashboardLayout", () => ({ DashboardLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
@@ -31,8 +33,9 @@ vi.mock("@/services/coursesApi", () => ({
   useGetLectureQuery: () => ({
     isLoading: false, isError: false,
     data: { id: 7, title: "Fixture lecture", description: "Fixture description", ...lengths,
-      video: { source: "EXTERNAL", provider: "OTHER", external_id: "", url: "data:," } },
+      video: { source: "EXTERNAL", provider: "OTHER", external_id: "", url: "data:," }, progress: lectureProgress },
   }),
+  useSetLectureDoneMutation: () => [vi.fn(), { isLoading: false, isError: false }],
   useGetCourseTreeQuery: (...a: unknown[]) => { treeCalls.push(a); return { data: tree }; },
   // signed-URL renewal (SEC-7): the page provides it to the player, which only uses it for uploads
   useLazyGetLecturePlaybackQuery: () => [vi.fn()],
@@ -51,7 +54,7 @@ function renderLecture(version: "loading" | "v1" | "v2") {
   );
 }
 
-beforeEach(() => { players.length = 0; interactive.length = 0; features = []; lengths.duration = 18; lengths.duration_seconds = null; tree = undefined; treeCalls.length = 0; });
+beforeEach(() => { players.length = 0; interactive.length = 0; features = []; lengths.duration = 18; lengths.duration_seconds = null; tree = undefined; treeCalls.length = 0; lectureProgress = undefined; });
 afterEach(cleanup);
 
 describe("lecture page switch", () => {
@@ -177,3 +180,42 @@ describe("v2 lecture page: Course board layout", () => {
   });
 });
 
+
+// ── v2 mark lesson done (§24) ─────────────────────────────────────────────────────────────────────────────
+describe("v2 lecture page: mark lesson done", () => {
+  const notDone = { watched_seconds: 0, watched_pct: 0, last_position_seconds: 0, completed: false, completed_at: null, completed_by: null, can_unmark: false };
+
+  it("the button under the player for a student; the outline and the course progress count lessons done", () => {
+    tree = { ...TREE(), completed_lecture_ids: [5] };
+    lectureProgress = notDone;
+    const { container } = renderLecture("v2");
+    expect(container.querySelector("[data-mark-done]")).toHaveAttribute("data-mark-done", "todo");
+    expect(screen.getByRole("button", { name: "lectureV2.markDone" })).toBeInTheDocument();
+    expect(container.querySelector("[data-course-progress]")).toHaveTextContent("25%"); // 1 of 4 lectures done
+    const rows = Array.from(container.querySelectorAll('[data-outline-row="lecture"]'));
+    expect(rows.map((r) => r.getAttribute("data-state"))).toEqual(["done", "current", "todo"]);
+    expect(screen.getByRole("button", { name: /Fixture unit/ })).toHaveTextContent("lectureV2.doneOf");
+    expect(players.at(-1)).toMatchObject({ watermark: "Fixture Student · 01000000001", raisedWatermark: true });
+  });
+
+  it("an opened lecture not done keeps its own mark; an older tree (no completed list) keeps the opened marks", () => {
+    tree = { ...TREE(), completed_lecture_ids: [] };
+    const { container, unmount } = renderLecture("v2");
+    expect(Array.from(container.querySelectorAll('[data-outline-row="lecture"]')).map((r) => r.getAttribute("data-state")))
+      .toEqual(["opened", "current", "todo"]);
+    expect(container.querySelector("[data-course-progress]")).toHaveTextContent("0%"); // opened is not done
+    unmount();
+    tree = TREE();
+    const again = renderLecture("v2");
+    expect(again.container.querySelector("[data-course-progress]")).toHaveTextContent("50%");
+  });
+
+  it("no progress in the answer (staff, older API): no button; v1 never shows it", () => {
+    tree = TREE();
+    const { container, unmount } = renderLecture("v2");
+    expect(container.querySelector("[data-mark-done]")).toBeNull();
+    unmount();
+    lectureProgress = notDone;
+    expect(renderLecture("v1").container.querySelector("[data-mark-done]")).toBeNull();
+  });
+});

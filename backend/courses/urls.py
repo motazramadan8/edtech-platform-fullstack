@@ -34,7 +34,7 @@ urlpatterns = [
          name='course-lecture-search'),
     path('<int:course_pk>/lectures/<int:pk>/progress/', LectureDetailViewSet.as_view({'post': 'progress'}),
          name='course-lecture-progress'),
-    path('<int:course_pk>/lectures/<int:pk>/complete/', LectureDetailViewSet.as_view({'post': 'complete'}),
+    path('<int:course_pk>/lectures/<int:pk>/complete/', LectureDetailViewSet.as_view({'post': 'complete', 'delete': 'complete'}),
          name='course-lecture-complete'),
     path('<int:course_pk>/documents/<int:pk>/', DocumentDetailViewSet.as_view({'get': 'retrieve'}),
          name='course-document-detail'),

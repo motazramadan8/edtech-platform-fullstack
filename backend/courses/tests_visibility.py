@@ -120,6 +120,15 @@ class HiddenLectureTests(VisibilityFixture):
         hide(self.b)
         self.assertNotIn(self.b.pk, self.tree()['opened_lecture_ids'])
 
+    def test_completed_ids_do_not_name_a_hidden_lecture(self):
+        """§18 × §24: the tree's completed_lecture_ids follows the same rule as opened_lecture_ids."""
+        c = self.as_student()
+        self.assertEqual(c.post(self.lecture_url(self.b, 'complete/')).status_code, 200)
+        self.assertIn(self.b.pk, self.tree()['completed_lecture_ids'])
+        hide(self.b)
+        self.assertNotIn(self.b.pk, self.tree()['completed_lecture_ids'])
+        self.assertNotIn(self.b.pk, self.tree()['opened_lecture_ids'])
+
     def test_showing_it_again_restores_access(self):
         hide(self.b)
         self.assertEqual(self.as_student().get(self.lecture_url(self.b)).status_code, 404)
@@ -293,7 +302,7 @@ class StudentShapeTests(VisibilityFixture):
     def test_v1_shapes_unchanged(self):
         """The student API does not add any visibility key: hidden items are simply absent."""
         data = self.tree()
-        self.assertEqual(set(data), {'course_id', 'has_access', 'items', 'opened_lecture_ids'})
+        self.assertEqual(set(data), {'course_id', 'has_access', 'items', 'opened_lecture_ids', 'completed_lecture_ids'})
         node = data['items'][0]
         self.assertEqual(set(node), {'placement_id', 'kind', 'order', 'item', 'children'})
         self.assertNotIn('is_active', node['item'])
