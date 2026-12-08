@@ -12,6 +12,7 @@ import { btnClass, FOCUS } from "@/components/kit/styles";
 import { Alert, Btn, Card, Field, Muted, Select, Status, Textarea } from "@/components/kit/ui";
 import { Dialog, Notice } from "@/components/kit/list";
 import { t } from "@/i18n";
+import { formatMoney, isolate } from "@/lib/money";
 import { useConfirm } from "@/lib/confirm";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -161,7 +162,7 @@ export function ProfileActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
             <Field label={t("studentActions.course")}>
               <Select value={course} onChange={(e) => setCourse(e.target.value ? Number(e.target.value) : "")}>
                 <option value="">{t("studentActions.chooseCourse")}</option>
-                {p.grantable_courses.map((x) => <option key={x.id} value={x.id}>{x.title}{Number(x.price) > 0 ? ` — ${x.price}` : ""}</option>)}
+                {p.grantable_courses.map((x) => <option key={x.id} value={x.id}>{isolate(x.title)}{Number(x.price) > 0 ? ` — ${isolate(formatMoney(x.price))}` : ""}</option>)}
               </Select>
             </Field>
           ) : <Muted>{t("studentActions.noCoursesToGrant")}</Muted>}

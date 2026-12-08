@@ -7,6 +7,7 @@ import { useChangePasswordForm, type PwErrors } from '@/hooks/useChangePasswordF
 import { uiLocale } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useMeQuery, useProfileQuery } from '@/services/authApi'
+import { NAME_KEYS, detailLabel } from '../accountDetails'
 
 /**
  * /account in the redesign (ui_v2). The same call as the current AccountPage (the profile query), the same
@@ -62,9 +63,9 @@ export function AccountPageV2() {
                 <Row label={t('account.phoneUsername')} value={profile.phone_number} ltr />
                 <Row label={t('account.joined')} value={new Date(profile.date_joined).toLocaleDateString(uiLocale(), { year: 'numeric', month: 'long', day: 'numeric' })} />
                 {profile.details
-                  .filter((d) => !['first_name', 'second_name', 'third_name', 'last_name'].includes(d.key))
+                  .filter((d) => !NAME_KEYS.includes(d.key))
                   .map((d) => (
-                    <Row key={d.key} label={d.label} value={d.value} ltr={d.key.endsWith('phone') || d.key.endsWith('number') || d.key === 'email'} />
+                    <Row key={d.key} label={detailLabel(t, d)} value={d.value} ltr={d.key.endsWith('phone') || d.key.endsWith('number') || d.key === 'email'} />
                   ))}
               </dl>
               {!isParent && <Hint icon={<Phone className="h-3.5 w-3.5" />}>{t('account.editHint')}</Hint>}

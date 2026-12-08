@@ -34,6 +34,7 @@ import { GRADES } from "@/types/library";
 import { collectModules, descendantModuleIds } from "@/lib/tree";
 import { EditDialog } from "@/pages/library/LibraryPage";
 import { useConfirm } from "@/lib/confirm";
+import { currencyLabel, formatMoney } from "@/lib/money";
 import { UsageList } from "@/components/lib/ConfirmDialog";
 import { Dropzone } from "@/components/lib/Dropzone";
 import { uploadWithProgress } from "@/lib/upload";
@@ -603,10 +604,9 @@ export function TreeItemEditor({ kind, id, onClose }: { kind: Kind; id: number; 
 }
 
 /* ── Course details (title, description, price, level, order) ─────────────── */
-function formatPrice(price: string | number | null | undefined) {
-  const n = Number(price ?? 0);
-  return n > 0 ? `${n.toLocaleString("en-EG", { maximumFractionDigits: 2 })} EGP` : t("courseBuilder.free");
-}
+// every price in the client's currency, as the rest of the staff dashboard shows it (lib/money.ts); both uses are
+// for a price above zero
+const formatPrice = formatMoney;
 
 function CourseDetailsEditor({ course }: { course: Course }) {
   const { data: levels = [] } = useGetEnglishLevelsQuery();
@@ -650,7 +650,7 @@ function CourseDetailsEditor({ course }: { course: Course }) {
         <Field label={t("courseBuilder.title")}><input className="ce-input" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
         <Field label={t("courseBuilder.description")}><textarea className="ce-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
-          <Field label={t("courseBuilder.priceEgp")}>
+          <Field label={t("common.priceLabel", { currency: currencyLabel() })}>
             <input className="ce-input" type="number" min={0} step="0.01" inputMode="decimal" value={price}
               onChange={(e) => setPrice(e.target.value)} aria-invalid={!!priceError}
               style={priceError ? { borderColor: "rgba(239,68,68,0.7)" } : undefined} />

@@ -21,11 +21,12 @@ import {
 } from "@/components/kit/ui";
 import { t, uiLocale } from "@/i18n";
 import { useConfirm } from "@/lib/confirm";
+import { formatMoney } from "@/lib/money";
 import { usePermissions } from "@/lib/permissions";
 import { apiErrorMessage } from "@/services/academicApi";
 import { useApproveOrderMutation, useCancelOrderMutation, useRejectProofMutation } from "@/services/ordersApi";
 import type { Order, OrderStatus } from "@/types";
-import { FILTERS, fmtDate, money, useOrdersList } from "../useOrdersList";
+import { FILTERS, fmtDate, useOrdersList } from "../useOrdersList";
 
 const STATUS_TONE: Record<OrderStatus, { tone: ChipTone; icon: typeof Clock }> = {
   PENDING: { tone: "warn", icon: Clock },
@@ -85,7 +86,7 @@ export function OrdersV2() {
         </span>
       ),
     },
-    { key: "total", header: t("ordersV2.total"), align: "end", cell: (o) => <span className="font-semibold">{money(o.total_amount)}</span> },
+    { key: "total", header: t("ordersV2.total"), align: "end", cell: (o) => <span className="font-semibold">{formatMoney(o.total_amount)}</span> },
     {
       key: "proof", header: t("ordersV2.proof"),
       cell: (o) => (o.status === "CANCELLED" && o.proof_status === "NONE" ? <span className="text-ui-ink-muted">—</span>
@@ -103,7 +104,7 @@ export function OrdersV2() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Stat icon={Clock} tone="warn" label={t("orders.pendingRequests")} value={String(summary?.by_status.PENDING ?? 0)} />
             <Stat icon={CheckCircle2} tone="good" label={t("orders.approvedOrders")} value={String(summary?.by_status.PAID ?? 0)} />
-            <Stat icon={Wallet} tone="accent" label={t("orders.totalRevenue")} value={money(summary?.revenue ?? 0)} />
+            <Stat icon={Wallet} tone="accent" label={t("orders.totalRevenue")} value={formatMoney(summary?.revenue ?? 0)} />
           </div>
 
           <Tabs label={t("ordersV2.table")} value={filter} onChange={(f) => { setFilter(f); setSelectedId(null); }}
@@ -187,11 +188,11 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
           {order.items.map((it) => (
             <li key={it.id} className="flex justify-between gap-3">
               <bdi className="min-w-0 truncate">{it.title}</bdi>
-              <span className="whitespace-nowrap text-ui-ink-soft">{money(it.price)}</span>
+              <span className="whitespace-nowrap text-ui-ink-soft">{formatMoney(it.price)}</span>
             </li>
           ))}
           <li className="mt-1 flex justify-between gap-3 border-t border-ui-line pt-2 font-semibold">
-            <span>{t("ordersV2.total")}</span><span>{money(order.total_amount)}</span>
+            <span>{t("ordersV2.total")}</span><span>{formatMoney(order.total_amount)}</span>
           </li>
         </ul>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ui-ink-muted">
@@ -288,7 +289,7 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
           <Muted>{t("orders.rejectProofBody")}</Muted>
           <Field label={t("orders.rejectReason")}>
             <Textarea rows={3} value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)}
-              placeholder={t("orders.rejectReasonPlaceholder")} dir="auto" />
+              placeholder={t("orders.rejectReasonPlaceholder", { paid: formatMoney(150), total: formatMoney(300) })} dir="auto" />
           </Field>
           <Alert message={error} />
           <div className="flex justify-end gap-2">
