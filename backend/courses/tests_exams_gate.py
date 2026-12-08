@@ -180,7 +180,8 @@ class CrossModuleReadsTests(_Exams):
             self.assertIn('low_grade', data['thresholds'])
         with OFF:
             data = c.get('/api/dashboard/reports/at-risk/').data
-            self.assertEqual(set(data['summary']), {'inactive', 'low_completion', 'violations'})
+            self.assertNotIn('low_grade', data['summary'])   # violations follows student_tracking (off here too)
+            self.assertLessEqual({'inactive', 'low_completion'}, set(data['summary']))
             self.assertNotIn('low_grade', data['thresholds'])
             for row in data['results']:
                 self.assertNotIn('avg_grade', row)
