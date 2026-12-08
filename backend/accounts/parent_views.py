@@ -110,9 +110,13 @@ def learning_analytics(user, attempts_limit=30):
     # the lecture API itself, so ad blockers / a tracker that never started can't lose them. Tracker
     # page views are merged in for history recorded before LectureProgress existed.
     from courses.models import LectureProgress
-    for row in LectureProgress.objects.filter(user=user).values('course_id', 'lecture_id', 'last_opened_at'):
+    lecture_done = defaultdict(set)  # completed lectures (watched or marked done by the student, §24)
+    for row in LectureProgress.objects.filter(user=user).values('course_id', 'lecture_id', 'last_opened_at',
+                                                               'completed_at'):
         cid = row['course_id']
         lecture_visits[cid].add(row['lecture_id'])
+        if row['completed_at']:
+            lecture_done[cid].add(row['lecture_id'])
         course_visits[cid] = max(course_visits[cid], 1)
         if cid not in latest_access or row['last_opened_at'] > latest_access[cid]:
             latest_access[cid] = row['last_opened_at']
@@ -123,10 +127,13 @@ def learning_analytics(user, attempts_limit=30):
     course_progress = []
     total_lectures = 0
     all_watched = set()
+    all_done = 0
     for cid, course in courses.items():
         lectures = reach[cid].lectures
         watched = lecture_visits.get(cid, set()) & lectures
+        done = lecture_done.get(cid, set()) & lectures
         all_watched |= watched
+        all_done += len(done)
         total_lectures += len(lectures)
         course_progress.append({
             'course_id': cid,
@@ -135,6 +142,7 @@ def learning_analytics(user, attempts_limit=30):
             'lectures_watched': len(watched),
             'total_lectures': len(lectures),
             'completion_pct': round(len(watched) / len(lectures) * 100, 1) if lectures else 0,
+            'lessons_completed': len(done),  # additive (§24)
             'visit_count': course_visits.get(cid, 0),
             'watch_time_minutes': round(watch_by_course.get(cid, 0) / 60, 1),
             'last_accessed': latest_access.get(cid),
@@ -176,6 +184,7 @@ def learning_analytics(user, attempts_limit=30):
         'lectures_watched': len(all_watched),
         'lectures_total': total_lectures,
         'lectures_not_watched': max(0, total_lectures - len(all_watched)),
+        'lessons_completed': all_done,  # additive (§24): lectures of these courses completed (watched or marked done)
         'courses_count': len(courses),
         'course_progress': course_progress,
         'assessment_scores': assessment_scores,

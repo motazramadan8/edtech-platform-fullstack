@@ -207,9 +207,12 @@ function CourseProgress({ course }: { course: ParentCourseProgress }) {
         <span className="font-ui-display text-lg font-bold tabular-nums text-ui-primary-ink" dir="ltr">{pct}%</span>
       </div>
       <ProgressBar value={course.completion_pct} label={t('parent.courseProgress')} />
-      <dl className="m-0 grid grid-cols-3 gap-2 text-center">
+      {/* lessons done (watched or marked by the student, §24) when the API sends the count */}
+      <dl className={cn('m-0 grid gap-2 text-center', course.lessons_completed !== undefined ? 'grid-cols-4' : 'grid-cols-3')}>
         {[
-          [t('parent.watchedShort'), course.lectures_watched], [t('parent.totalShort'), course.total_lectures], [t('parent.visits'), course.visit_count],
+          [t('parent.watchedShort'), course.lectures_watched],
+          ...(course.lessons_completed !== undefined ? [[t('parent.doneShort'), course.lessons_completed]] : []),
+          [t('parent.totalShort'), course.total_lectures], [t('parent.visits'), course.visit_count],
         ].map(([label, value]) => (
           <div key={String(label)} className="rounded-2xl bg-ui-sunken px-2 py-2.5">
             <dd className="m-0 text-base font-bold tabular-nums text-ui-ink">{value}</dd>

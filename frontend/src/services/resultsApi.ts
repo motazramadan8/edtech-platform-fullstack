@@ -19,6 +19,8 @@ export interface StudentHomeOverview {
   todo?: HomeTodo[]
   avg_pct?: number | null
   study_minutes_week?: number
+  /** lessons completed: watched or marked done (§24) */
+  lessons_completed?: number
 }
 
 /** An exam / quiz of an open course the student has not attempted yet ("المطلوب منك"). */
