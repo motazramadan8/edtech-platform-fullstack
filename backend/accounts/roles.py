@@ -25,6 +25,9 @@ ROLES = {
         + _perms('students', ['generalsecondarystudent', 'igstudent', 'adultlearner', 'parentstudentlink',
                               'studentnote'])
         + ['students.manage_all_studentnotes']
+        # Staff resetting a student's password: Administrator only by default (owner's decision); give it to another
+        # role from the dashboard's roles screen. Still per track: students.track_access.can_reset_password.
+        + ['students.reset_password']
         + _perms('payments', ['order', 'orderitem', 'enrollment', 'cart', 'cartitem'])
         + _perms('settings_app', ['nationality', 'governorate', 'educationsystem', 'contacttimeslot', 'englishlevel',
                                   'notecategory'])

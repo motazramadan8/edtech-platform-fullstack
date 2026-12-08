@@ -87,6 +87,35 @@ def revoke_user_tokens(user):
         BlacklistedToken.objects.get_or_create(token=token)
 
 
+# Readable: no 0/O, 1/l/I. Two groups of five, e.g. "k7mqz-4hp2w" (11 characters, about 56 bits).
+_TEMP_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
+_TEMP_DIGITS = '23456789'
+
+
+def generate_temporary_password():
+    """A readable random password from `secrets`, with at least one letter and one digit."""
+    import secrets
+    while True:
+        chars = [secrets.choice(_TEMP_ALPHABET) for _ in range(10)]
+        if any(c in _TEMP_DIGITS for c in chars) and any(c not in _TEMP_DIGITS for c in chars):
+            return f"{''.join(chars[:5])}-{''.join(chars[5:])}"
+
+
+@transaction.atomic
+def reset_student_password(student, reset_by, password, request=None, mode='generated'):
+    """Staff reset a student's password (dashboard_api StudentPasswordResetView, the only caller).
+
+    Sets the new password (hashed), flags the account so the student must choose their own at the next login,
+    ends every other session (all outstanding refresh tokens blacklisted) and writes an audit entry with ids only.
+    The plain password is the caller's to show once; it is never logged or stored here.
+    """
+    student.set_password(password)
+    student.must_change_password = True
+    student.save(update_fields=['password', 'must_change_password'])
+    revoke_user_tokens(student)
+    log_event('student_password_reset', request, user=student, by=getattr(reset_by, 'pk', None), mode=mode)
+
+
 @transaction.atomic
 def suspend_student(profile, suspended_by, reason=''):
     """Suspend a student (approved or not). Approval data on the profile is kept untouched."""
