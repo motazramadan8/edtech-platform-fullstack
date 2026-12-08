@@ -653,7 +653,7 @@ function CourseDetailsEditor({ course }: { course: Course }) {
               onChange={(e) => setPrice(e.target.value)} aria-invalid={!!priceError}
               style={priceError ? { borderColor: "rgba(239,68,68,0.7)" } : undefined} />
             <span style={{ display: "block", fontSize: 11, marginTop: 4, color: priceError ? "var(--legacy-bad-ink, #FCA5A5)" : "var(--text-500)" }}>
-              {priceError ?? (priceNum > 0 ? `Students buy it for ${formatPrice(priceNum)}.` : "0 = free and open to every approved student in the audience.")}
+              {priceError ?? (priceNum > 0 ? t("courseBuilderV2.priceHintPaid", { price: formatPrice(priceNum) }) : t("courseBuilderV2.priceHintFree"))}
             </span>
           </Field>
           <Field label={t("courseBuilder.englishLevelOptional")}>
