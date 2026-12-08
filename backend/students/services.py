@@ -79,15 +79,18 @@ def reject_student(profile):
 def revoke_user_tokens(user):
     """Blacklist every outstanding refresh token so no new access tokens can be minted.
 
-    Already-issued access tokens are also rejected immediately, because simplejwt's
-    JWTAuthentication refuses users with is_active=False.
+    Already-issued access tokens die at once only when the account is also deactivated (simplejwt's
+    JWTAuthentication refuses is_active=False). After a password reset the account stays active, so an access
+    token already issued keeps working until it expires (SIMPLE_JWT ACCESS_TOKEN_LIFETIME, 30 minutes).
     """
     from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
     for token in OutstandingToken.objects.filter(user=user).exclude(blacklistedtoken__isnull=False):
         BlacklistedToken.objects.get_or_create(token=token)
 
 
-# Readable: no 0/O, 1/l/I. Two groups of five, e.g. "k7mqz-4hp2w" (11 characters, about 56 bits).
+# Readable: no 0/O, 1/l/I. Two groups of five, e.g. "k7mqz-4hp2w" (11 characters; 10 random from a 31-symbol
+# lowercase+digit alphabet with at least one letter and one digit: about 49.5 bits, ample for a must-change password
+# behind the login failure guard).
 _TEMP_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'
 _TEMP_DIGITS = '23456789'
 
