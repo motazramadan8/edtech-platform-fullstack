@@ -64,7 +64,7 @@ export function TopBarV2({ onMenu }: { onMenu: () => void }) {
         <div className="flex-1" />
       ) : (
         <form role="search" onSubmit={submit} className="flex min-w-0 flex-1">
-          <label className="flex h-12 w-full min-w-0 items-center gap-2.5 rounded-full bg-ui-card px-4 text-ui-ink-muted focus-within:outline-2 focus-within:outline-ui-primary-ink md:max-w-[420px] md:px-5">
+          <label className="flex h-12 w-full min-w-0 items-center gap-2.5 rounded-full bg-ui-card shadow-ui-card px-4 text-ui-ink-muted focus-within:outline-2 focus-within:outline-ui-primary-ink md:max-w-[420px] md:px-5">
             <Search aria-hidden="true" className="h-5 w-5 flex-none" />
             <input
               type="search"
@@ -89,7 +89,7 @@ export function TopBarV2({ onMenu }: { onMenu: () => void }) {
           </Link>
         )}
         <LanguageToggle className="h-12 rounded-2xl border-0 bg-ui-card px-3 text-ui-ink-soft hover:bg-ui-tint-primary" />
-        <div className="flex items-center gap-3 rounded-[18px] bg-ui-card p-1 sm:py-1.5 sm:ps-1.5 sm:pe-4">
+        <div className="flex items-center gap-3 rounded-[18px] bg-ui-card shadow-ui-card p-1 sm:py-1.5 sm:ps-1.5 sm:pe-4">
           <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-xl bg-ui-tint-accent font-semibold text-ui-ink">
             {initial || <UserRound className="h-4 w-4" />}
           </span>

@@ -63,7 +63,7 @@ export function AnswerReviewV2({ records }: { records: AttemptAnswerRecord[] }) 
                   const correct = qa.correct_ids.includes(choice.id)
                   const cls = correct ? 'bg-ui-good-bg text-ui-good'
                     : selected ? (qa.answers_hidden ? 'bg-ui-tint-primary text-ui-ink' : 'bg-ui-bad-bg text-ui-bad')
-                      : 'bg-ui-card text-ui-ink-soft'
+                      : 'bg-ui-card shadow-ui-card text-ui-ink-soft'
                   return (
                     <div key={choice.id} className={cn('flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] font-medium', cls)}>
                       <span dir="auto">{choice.text}</span>
@@ -79,7 +79,7 @@ export function AnswerReviewV2({ records }: { records: AttemptAnswerRecord[] }) 
             {manual && (
               <div className="ps-9">
                 <p className="m-0 mb-1 text-[11px] text-ui-ink-muted">{t('results.writtenAnswer')}</p>
-                <p className="m-0 whitespace-pre-wrap rounded-xl bg-ui-card px-3 py-2 text-sm text-ui-ink" dir="auto">
+                <p className="m-0 whitespace-pre-wrap rounded-xl bg-ui-card shadow-ui-card px-3 py-2 text-sm text-ui-ink" dir="auto">
                   {qa.text_answer || <span className="italic text-ui-ink-muted">{t('results.noAnswer')}</span>}
                 </p>
                 {qa.needs_review && <p className="m-0 mt-2 text-xs text-ui-warn">{t('results.notGradedYet')}</p>}

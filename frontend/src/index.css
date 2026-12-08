@@ -29,6 +29,7 @@
   --font-ui-display: var(--ui-font-display);
   --font-ui-body: var(--ui-font-body);
   --shadow-ui: var(--ui-shadow);
+  --shadow-ui-card: var(--ui-card-ring);
 }
 
 /* ── Class-based dark mode ── */
