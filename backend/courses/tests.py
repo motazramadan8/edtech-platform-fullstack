@@ -326,6 +326,15 @@ class VimeoRetiredTests(BaseAPITest):
             self.assertEqual(resp.status_code, 400, resp.content)
         self.assertFalse(Lecture.objects.filter(video_provider='VIMEO').exists())
 
+    def test_vimeo_is_recognised_by_host(self):
+        """Any vimeo.com link (any case, any path) is refused; a link that only mentions vimeo.com elsewhere is not."""
+        for url in ('https://VIMEO.com/1', 'https://vimeo.com/channels/staffpicks/1', 'https://vimeo.com/showcase/9'):
+            resp = self.c.post(self.URL, {'title': 't', 'video_source': 'EXTERNAL', 'video_url': url}, format='json')
+            self.assertEqual(resp.status_code, 400, (url, resp.content))
+        for url in ('https://example.com/vimeo.com/1', 'https://notvimeo.com/1'):
+            resp = self.c.post(self.URL, {'title': 't', 'video_source': 'EXTERNAL', 'video_url': url}, format='json')
+            self.assertEqual(resp.status_code, 201, (url, resp.content))
+
     def test_update_to_vimeo_refused(self):
         lec = self.c.post(self.URL, {'title': 't', 'video_source': 'EXTERNAL',
                                      'video_url': 'https://youtu.be/dQw4w9WgXcQ'}, format='json').data

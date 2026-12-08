@@ -9,6 +9,15 @@ describe("lecture video links", () => {
     expect(isVimeoLink("")).toBe(false);
   });
 
+  it("recognises Vimeo by host, like the server: any case or path; not a mere mention", () => {
+    expect(isVimeoLink("https://VIMEO.com/1")).toBe(true);
+    expect(isVimeoLink("https://vimeo.com/channels/staffpicks/1")).toBe(true);
+    expect(isVimeoLink("https://vimeo.com/showcase/9")).toBe(true);
+    expect(isVimeoLink("https://example.com/vimeo.com/1")).toBe(false);
+    expect(isVimeoLink("https://notvimeo.com/1")).toBe(false);
+    expect(isVimeoLink("not a url")).toBe(false);
+  });
+
   it("refuses a new or changed Vimeo link, not an existing lecture's own stored one", () => {
     expect(isRetiredVideoLink("https://vimeo.com/1")).toBe(true);
     expect(isRetiredVideoLink("https://vimeo.com/1", "https://youtu.be/dQw4w9WgXcQ")).toBe(true);

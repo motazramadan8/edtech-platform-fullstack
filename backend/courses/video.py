@@ -8,9 +8,10 @@ New providers: add a parser to PROVIDERS and a renderer in the frontend VideoPla
 
 Vimeo is no longer a lecture video source (YouTube + upload). It stays a valid stored provider so an existing Vimeo
 lecture is still read, saved and shown as before, but no lecture can be created with, or changed to, a Vimeo link
-(RETIRED_PROVIDERS, validate_video_source).
+(is_retired_host, validate_video_source).
 """
 import re
+from urllib.parse import urlparse
 
 from django.core.exceptions import ValidationError
 
@@ -21,8 +22,6 @@ PROVIDERS = (
     ('YOUTUBE', YOUTUBE_RE),
     ('VIMEO', VIMEO_RE),  # still parsed: existing rows keep their provider and id
 )
-# Parsed but refused for a new or changed link.
-RETIRED_PROVIDERS = frozenset({'VIMEO'})
 RETIRED_PROVIDER_MESSAGE = 'لم يعد Vimeo مصدرًا لفيديو المحاضرات. استخدم رابط YouTube أو ارفع ملف الفيديو.'
 
 
@@ -36,6 +35,16 @@ def parse_external_url(url):
         if match:
             return provider, match.group(1)
     return 'OTHER', ''
+
+
+def is_retired_host(url):
+    """True for a link on a retired provider's host (vimeo.com or any subdomain), any case or path. By host, not by
+    text: https://example.com/vimeo.com/1 is not Vimeo; https://VIMEO.com/channels/x/1 is."""
+    try:
+        host = (urlparse((url or '').strip()).hostname or '').lower()
+    except ValueError:
+        return False
+    return host == 'vimeo.com' or host.endswith('.vimeo.com')
 
 
 def apply_video_source(lecture):
@@ -59,8 +68,8 @@ def validate_video_source(lecture, previous_url=None):
             raise ValidationError({'video_url': 'رابط الفيديو مطلوب.'})
         if has_file:
             raise ValidationError('لا يمكن تحديد رابط خارجي وملف فيديو في نفس الوقت.')
-        provider, _ = parse_external_url(lecture.video_url)
-        if provider in RETIRED_PROVIDERS and lecture.video_url.strip() != (previous_url or '').strip():
+        parse_external_url(lecture.video_url)  # https:// check
+        if is_retired_host(lecture.video_url) and lecture.video_url.strip() != (previous_url or '').strip():
             raise ValidationError({'video_url': RETIRED_PROVIDER_MESSAGE})
     if source == 'UPLOAD':
         if not has_file:
