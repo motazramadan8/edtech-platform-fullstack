@@ -18,7 +18,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
@@ -227,6 +227,14 @@ class Assessment(LibraryEntityMixin):
                                       verbose_name='إظهار الإجابات الصحيحة')
     order = models.PositiveIntegerField(default=0, verbose_name='الترتيب (قديم)')
     is_active = models.BooleanField(default=True, verbose_name='نشط')
+    # Optional rules (v2 exam screens). Empty = no rule, exactly the behaviour before they existed.
+    closes_at = models.DateTimeField(null=True, blank=True, verbose_name='يغلق في',
+                                     help_text='لا يمكن البدء بعد هذا الوقت (من بدأ قبله يسلّم عادياً).')
+    max_attempts = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MinValueValidator(1)],
+                                                    verbose_name='أقصى عدد للمحاولات')
+    pass_mark_pct = models.PositiveSmallIntegerField(null=True, blank=True,
+                                                     validators=[MinValueValidator(1), MaxValueValidator(100)],
+                                                     verbose_name='درجة النجاح (%)')
     questions = models.ManyToManyField('Question', through='AssessmentQuestion', related_name='assessments',
                                             blank=True)
 
@@ -529,6 +537,17 @@ class LectureProgress(models.Model):
     first_opened_at = models.DateTimeField(auto_now_add=True)
     last_opened_at = models.DateTimeField(default=timezone.now)
     open_count = models.PositiveIntegerField(default=1)
+    # Watch progress from the player's heartbeat (courses.progress). Additive; 0 / empty for older rows.
+    watched_seconds = models.PositiveIntegerField(default=0, db_default=0)
+    last_position_seconds = models.PositiveIntegerField(default=0, db_default=0)
+    max_position_seconds = models.PositiveIntegerField(default=0, db_default=0)
+    last_heartbeat_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    # How completed_at was set (mark lesson done, §24). Additive: '' for rows completed before it existed.
+    COMPLETED_BY_WATCH = 'watch'
+    COMPLETED_BY_STUDENT = 'student'
+    COMPLETED_BY_CHOICES = [(COMPLETED_BY_WATCH, 'مشاهدة'), (COMPLETED_BY_STUDENT, 'الطالب')]
+    completed_by = models.CharField(max_length=8, choices=COMPLETED_BY_CHOICES, blank=True, default='', db_default='')
 
     class Meta:
         verbose_name = 'تقدم محاضرة'
@@ -553,3 +572,32 @@ class LectureProgress(models.Model):
             except IntegrityError:  # concurrent first open
                 cls.objects.filter(user=user, course_id=course_id, lecture_id=lecture_id).update(
                     last_opened_at=now, open_count=F('open_count') + 1)
+
+
+class StudyDay(models.Model):
+    """Seconds of lecture video a student actually watched on one local day (courses.progress heartbeat)."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='study_days')
+    date = models.DateField()
+    seconds = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = 'يوم مذاكرة'
+        verbose_name_plural = 'أيام المذاكرة'
+        constraints = [models.UniqueConstraint(fields=['user', 'date'], name='uniq_study_day')]
+
+    def __str__(self):
+        return f'{self.user_id} {self.date}: {self.seconds}s'
+
+
+class StudyGoal(models.Model):
+    """A student's own weekly study goal, in minutes of watched lectures (Monday to Sunday, local time)."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='study_goal')
+    weekly_minutes = models.PositiveIntegerField(validators=[MinValueValidator(1), MaxValueValidator(10080)])
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'هدف أسبوعي'
+        verbose_name_plural = 'الأهداف الأسبوعية'
+
+    def __str__(self):
+        return f'{self.user_id}: {self.weekly_minutes} min/week'

@@ -22,6 +22,8 @@ import { Pager } from "@/components/lib/Pagination";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { t } from "@/i18n";
+import { useStaffUiVersion } from "@/lib/uiVersion";
+import { CoursesListV2 } from "./v2/CoursesListV2";
 
 /** Explains why a course with enrolled students can't be deleted (server returns 409 with the count). */
 function blockedMessage(count: number) {
@@ -251,7 +253,14 @@ function CourseCard({ course }: { course: Course }) {
   );
 }
 
+/** staff_ui_v2 = 'v2': the redesigned list (v2/CoursesListV2); otherwise the current page, unchanged. */
 export function CoursesPage() {
+  const version = useStaffUiVersion();
+  if (version === "v2") return <CoursesListV2 />;
+  return <CoursesPageBody />;
+}
+
+function CoursesPageBody() {
   const [showCreate, setShowCreate] = useState(false);
   const [search, setSearch] = useState("");
   const canAdd = usePermissions().can("courses.add_course");

@@ -5,15 +5,15 @@
 import { uiLocale } from "@/i18n";
 import type { OverviewData } from "@/services/reportsApi";
 
-export function relTime(iso: string): string {
+export function relTime(iso: string, locale: string = uiLocale()): string {
   const diff = (new Date(iso).getTime() - Date.now()) / 1000; // negative = past
-  const rtf = new Intl.RelativeTimeFormat(uiLocale(), { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   const abs = Math.abs(diff);
   if (abs < 60) return rtf.format(Math.round(diff), "second");
   if (abs < 3600) return rtf.format(Math.round(diff / 60), "minute");
   if (abs < 86400) return rtf.format(Math.round(diff / 3600), "hour");
   if (abs < 86400 * 7) return rtf.format(Math.round(diff / 86400), "day");
-  return new Date(iso).toLocaleDateString(uiLocale(), { day: "numeric", month: "short" });
+  return new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short" });
 }
 
 export type FeedItem = OverviewData["feed"][number] & { repeat: number };

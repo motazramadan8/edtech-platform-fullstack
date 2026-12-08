@@ -9,8 +9,9 @@
  */
 import { useState } from "react";
 import { NavLink } from "react-router-dom";
-import { ChevronsLeft, ChevronsRight, Languages, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, Languages, LogOut, Moon, Sun } from "lucide-react";
 import { BRAND } from "@client/brand";
+import iconmark from "virtual:brand-iconmark";
 import { FOCUS } from "@/components/kit/styles";
 import { currentLanguage, switchLanguage, t } from "@/i18n";
 import { isFlagOn } from "@/lib/flags";
@@ -21,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { logout } from "@/services/authSlice";
 import { useClientConfigQuery } from "@/services/configApi";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useFeatureOff } from "@/lib/features";
 import { NAV_COLLAPSED_KEY, NAV_ITEMS, savedCollapsed, useNavBadges } from "./nav";
 
 export function StaffSideNav() {
@@ -45,7 +47,9 @@ export function StaffSideNav() {
     await endSession(refreshToken);
   }
 
-  const items = NAV_ITEMS.filter((item) => canArea(item.area) && (!item.flag || isFlagOn(clientConfig?.flags, item.flag)));
+  const isOff = useFeatureOff();
+  const items = NAV_ITEMS.filter((item) => canArea(item.area) && (!item.flag || isFlagOn(clientConfig?.flags, item.flag))
+    && !isOff(item.feature));
   const dark = theme === "dark";
   const nextLang = currentLanguage() === "ar" ? "en" : "ar";
   const role = me?.is_superuser ? t("sidebar.superuser") : me?.roles.join(t("common.listSeparator")) || t("sidebar.staff");
@@ -58,9 +62,8 @@ export function StaffSideNav() {
         collapsed ? "w-[76px]" : "w-[248px]")}>
       {/* brand */}
       <div className={cn("flex items-center gap-3 border-b border-ui-line px-4 py-5", collapsed && "justify-center px-0")}>
-        <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl bg-ui-primary text-ui-on-primary">
-          <ShieldCheck size={20} />
-        </span>
+        {/* the client's own icon mark (brand.assets.iconmark, via the brand plugin), never a fixed symbol */}
+        <img src={iconmark} alt="" data-brand-mark className="size-10 shrink-0 rounded-xl object-contain" />
         {!collapsed && (
           <div className="min-w-0">
             <div className="truncate font-ui-display text-sm font-bold leading-tight">{BRAND.name.primary} {BRAND.name.accent}</div>

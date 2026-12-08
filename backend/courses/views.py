@@ -13,7 +13,9 @@ from accounts.access import IsApprovedStudentOrStaff
 from core.permissions import is_content_staff
 from payments.access import HasCourseAccess, has_course_access
 from . import tree
-from .grading import deadline, fmt, review_payload, start_attempt, submit_attempt
+from . import progress
+from .assessment_rules import passed as rule_passed
+from .grading import StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt
 from .models import (
     Assessment, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture, LectureProgress,
 )
@@ -42,11 +44,14 @@ def visible_courses(user):
 
 
 def access_flags(user):
+    from core.feature_entitlements import module_items
     from payments.models import CartItem, Enrollment
     return {
         'is_staff': is_content_staff(user),
         'enrolled': set(Enrollment.objects.filter(user=user).values_list('course_id', flat=True)),
-        'cart': set(CartItem.objects.filter(cart__user=user).values_list('course_id', flat=True)),
+        # the cart is online_sales data: not read while that module is OFF (§8.1 row 3)
+        'cart': set(module_items('online_sales', CartItem.objects.filter(cart__user=user))
+                    .values_list('course_id', flat=True)),
     }
 
 
@@ -100,8 +105,17 @@ class CourseViewSet(viewsets.ModelViewSet):
         course = self.get_object()
         nodes = tree.load_tree(course=course, active_only=not is_content_staff(request.user))
         ctx = dict(self.get_serializer_context(), include_content=has_course_access(request.user, course))
+        # the lectures this student has opened in this course (their "done" marks on the v2 lecture page; additive)
+        rows = (list(LectureProgress.objects.filter(user=request.user, course=course)
+                     .values_list('lecture_id', 'completed_at')) if request.user.is_authenticated else [])
+        if not is_content_staff(request.user):  # a hidden lecture (is_active off) is not named to students either
+            shown = tree.lecture_ids(nodes)
+            rows = [(lid, done) for lid, done in rows if lid in shown]   # opened AND completed (§18 × §24)
+        opened = sorted(lid for lid, _ in rows)
+        completed = sorted(lid for lid, done in rows if done)  # done: the student's mark or watched (§24; additive)
         return Response({'course_id': course.pk, 'has_access': ctx['include_content'],
-                         'items': [serialize_node(n, ctx) for n in nodes]})
+                         'items': [serialize_node(n, ctx) for n in nodes], 'opened_lecture_ids': opened,
+                         'completed_lecture_ids': completed})
 
 
 class _CourseContentMixin:
@@ -148,9 +162,12 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
         self.course()
         self.require_in_course('lecture', pk)
         lecture = get_object_or_404(Lecture, pk=pk)
+        data = LectureSerializer(lecture, context={'request': request, 'course_id': course_pk}).data
         if request.user.user_type == 'STUDENT' and not request.user.is_staff:
             LectureProgress.record_open(request.user, int(course_pk), lecture.pk)
-        return Response(LectureSerializer(lecture, context={'request': request, 'course_id': course_pk}).data)
+            row = LectureProgress.objects.filter(user=request.user, course_id=course_pk, lecture=lecture).first()
+            data['progress'] = progress.progress_payload(row, lecture)  # additive key (v2 lecture page)
+        return Response(data)
 
     def playback(self, request, course_pk=None, pk=None):
         """GET .../lectures/<pk>/playback/: fresh signed video URLs for a lecture that is already open.
@@ -165,6 +182,52 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
         response = Response({'video': video})
         response['Cache-Control'] = 'no-store, private'
         return response
+
+    def search(self, request, course_pk=None, pk=None):
+        """GET .../lectures/<pk>/search/?q=: in-lesson search (courses.lesson_search). Same checks as `retrieve`."""
+        self.course()
+        self.require_in_course('lecture', pk)
+        lecture = get_object_or_404(Lecture, pk=pk)
+        from .lesson_search import fold, search_lesson
+        q = (request.query_params.get('q') or '').strip()
+        # Length of what is actually compared: a query of only tashkeel/tatweel folds to nothing.
+        if not 2 <= len(fold(q).strip()) or len(q) > 100:
+            return Response({'q': 'من 2 إلى 100 حرف.'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'q': q, 'results': search_lesson(int(course_pk), lecture, q,
+                                                          active_only=not is_content_staff(request.user))})
+
+    def progress(self, request, course_pk=None, pk=None):
+        """POST .../lectures/<pk>/progress/ {"position": seconds}: the player's heartbeat (courses.progress)."""
+        lecture = self._student_lecture(course_pk, pk)
+        try:
+            position = float(request.data.get('position'))
+        except (TypeError, ValueError):
+            return Response({'position': 'رقم بالثواني مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)
+        if position != position or position < 0:  # NaN or negative
+            return Response({'position': 'رقم بالثواني مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)
+        row = progress.heartbeat(request.user, int(course_pk), lecture, position)
+        return Response(progress.progress_payload(row, lecture))
+
+    def complete(self, request, course_pk=None, pk=None):
+        """POST .../lectures/<pk>/complete/: the student marks the lesson done ("خلّصت الدرس", idempotent).
+        DELETE: the student undoes their own mark; a lesson completed by watching stays complete (409)."""
+        lecture = self._student_lecture(course_pk, pk)
+        if request.method == 'DELETE':
+            try:
+                row = progress.unmark_complete(request.user, int(course_pk), lecture)
+            except progress.UnmarkRefused:
+                return Response({'detail': 'الدرس اكتمل بالمشاهدة، ولا يمكن إلغاء اكتماله.'},
+                                status=status.HTTP_409_CONFLICT)
+        else:
+            row = progress.mark_complete(request.user, int(course_pk), lecture.pk)
+        return Response(progress.progress_payload(row, lecture))
+
+    def _student_lecture(self, course_pk, pk):
+        self.course()
+        self.require_in_course('lecture', pk)
+        if self.request.user.user_type != 'STUDENT' or self.request.user.is_staff:
+            raise PermissionDenied('التقدم يُسجَّل للطلاب فقط.')
+        return get_object_or_404(Lecture, pk=pk)
 
     def get_throttles(self):
         return [PlaybackRenewThrottle()] if self.action == 'playback' else super().get_throttles()
@@ -189,13 +252,15 @@ class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
         qs = Assessment.objects.filter(pk__in=list(ids))
         if not is_content_staff(request.user):
             qs = qs.filter(is_active=True)
-        return Response(StudentAssessmentSerializer(qs, many=True, context={'request': request}).data)
+        return Response(StudentAssessmentSerializer(qs, many=True, context={
+            'request': request, 'course_id': self.kwargs['course_pk']}).data)
 
     def retrieve(self, request, course_pk=None, pk=None, module_pk=None):
         self.course()
         self.require_in_course('assessment', pk)
         assessment = get_object_or_404(Assessment, pk=pk)
-        return Response(StudentAssessmentSerializer(assessment, context={'request': request}).data)
+        return Response(StudentAssessmentSerializer(assessment, context={
+            'request': request, 'course_id': course_pk}).data)
 
 
 # Kept name for URL compatibility (/modules/<module_pk>/assessments/...)
@@ -212,6 +277,17 @@ def _submittable(request, course_pk, pk):
     return course, get_object_or_404(Assessment, pk=pk), None
 
 
+_REFUSAL_TEXT = {
+    'closed': 'انتهى موعد هذا الاختبار.',
+    'attempts_used_up': 'استنفدت عدد المحاولات المسموح بها لهذا الاختبار.',
+}
+
+
+def _refused(refused):
+    return Response({'detail': _REFUSAL_TEXT.get(refused.code, 'غير مسموح.'), 'code': refused.code},
+                    status=status.HTTP_403_FORBIDDEN)
+
+
 class StartAssessmentView(APIView):
     """POST /api/courses/{course_pk}/assessments/{pk}/start/  — record when the student starts (SEC-3).
 
@@ -222,7 +298,10 @@ class StartAssessmentView(APIView):
         course, assessment, error = _submittable(request, course_pk, pk)
         if error is not None:
             return error
-        start, created = start_attempt(user=request.user, assessment=assessment, course=course)
+        try:
+            start, created = start_attempt(user=request.user, assessment=assessment, course=course)
+        except StartRefused as refused:
+            return _refused(refused)
         return Response({
             'started_at': start.started_at,
             'deadline': deadline(start, assessment),
@@ -240,7 +319,11 @@ class SubmitAssessmentView(APIView):
         course, assessment, error = _submittable(request, course_pk, pk)
         if error is not None:
             return error
-        attempt, result = submit_attempt(user=request.user, assessment=assessment, course=course, data=request.data)
+        try:
+            attempt, result = submit_attempt(user=request.user, assessment=assessment, course=course,
+                                             data=request.data)
+        except StartRefused as refused:
+            return _refused(refused)
         return Response({
             'id': attempt.id,
             'score': result['score'],
@@ -251,6 +334,8 @@ class SubmitAssessmentView(APIView):
             'total_marks': fmt(result['total_marks']),
             'submitted_at': attempt.submitted_at,
             'late': result['late'],
+            'passed': rule_passed(assessment, result['score_pct']),
+            'pass_mark_pct': assessment.pass_mark_pct,
             'review': review_payload(assessment, result['records']),
         }, status=status.HTTP_201_CREATED)
 

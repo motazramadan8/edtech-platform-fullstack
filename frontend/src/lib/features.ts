@@ -10,8 +10,10 @@
  * Fail closed: every feature is OFF until GET /api/features/ answers, if it fails, and if its answer is not a
  * list. Keys not in the catalog are ignored. A key that is not in the catalog does not type-check.
  */
+import { useClientConfigQuery } from '@/services/configApi'
 import { useFeaturesQuery } from '@/services/featuresApi'
 import { FEATURE_KEYS, type FeatureKey } from './features.gen'
+import { isFlagOn, type FlagName } from './flags'
 
 export type { FeatureKey }
 
@@ -33,4 +35,28 @@ export function useFeatureState(key: FeatureKey): FeatureState {
 
 export function useFeature(key: FeatureKey): boolean {
   return useFeatureState(key) === 'on'
+}
+
+/** For menus: `isOff(key)` is true only once the server answered without `key` (a menu entry never flickers out and
+ *  back while the list loads). Entries with no key are core: never off. */
+export function useFeatureOff(): (key?: FeatureKey) => boolean {
+  const { data, isLoading } = useFeaturesQuery()
+  const on = enabledFeatures(data)
+  return (key) => !!key && !isLoading && !on.has(key)
+}
+
+/** §2.3 (docs/design/all-modules-behind-flags.md): a module with a server sub-switch flag counts as ON only when its
+ *  key AND that flag are on. The same pairs as the backend's core/modules.py READS_SUB_SWITCH. */
+const SUB_SWITCH: Partial<Record<FeatureKey, FlagName>> = { student_tracking: 'behavior_tracking' }
+
+/** useFeatureState for a module: "off" also while its sub-switch flag is off. */
+export function useModuleState(key: FeatureKey): FeatureState {
+  const state = useFeatureState(key)
+  const { data } = useClientConfigQuery()
+  const flag = SUB_SWITCH[key]
+  return state === 'on' && flag && !isFlagOn(data?.flags, flag) ? 'off' : state
+}
+
+export function useModuleOn(key: FeatureKey): boolean {
+  return useModuleState(key) === 'on'
 }

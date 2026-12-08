@@ -7,6 +7,7 @@ import { LanguageToggle } from '@/components/LanguageToggle'
 import { iconButtonClass } from '@/components/kit'
 import { selectCurrentUser } from '@/features/auth/authSlice'
 import { useFlag } from '@/lib/flags'
+import { useFeature } from '@/lib/features'
 import { useMeQuery } from '@/services/authApi'
 import { useGetCartQuery } from '@/services/paymentsApi'
 
@@ -29,11 +30,14 @@ export function TopBarV2({ onMenu }: { onMenu: () => void }) {
   const stored = useSelector(selectCurrentUser)
   const user = me ?? stored
   const isParent = localStorage.getItem('userType') === 'PARENT'
-  const cartOn = useFlag('cart')
+  // `cart` is a sub-switch of the online_sales module: the icon needs both (all-modules-behind-flags.md §2.3)
+  const salesOn = useFeature('online_sales')
+  const cartOn = useFlag('cart') && salesOn
   const { data: cart } = useGetCartQuery(undefined, { skip: isParent || !cartOn })
   const cartCount = cart?.item_count ?? 0
   const phone = user?.phone_number ?? ''
   const name = user?.display_name?.trim() ?? ''
+  const grade = me?.grade_label?.trim() ?? ''
   const initial = Array.from(name)[0] ?? (phone ? phone.slice(-2) : '')
   // On /courses the field edits the page's ?search= directly; elsewhere it holds its text until submitted.
   const onCourses = pathname === '/courses'
@@ -64,7 +68,7 @@ export function TopBarV2({ onMenu }: { onMenu: () => void }) {
         <div className="flex-1" />
       ) : (
         <form role="search" onSubmit={submit} className="flex min-w-0 flex-1">
-          <label className="flex h-12 w-full min-w-0 items-center gap-2.5 rounded-full bg-ui-card px-4 text-ui-ink-muted focus-within:outline-2 focus-within:outline-ui-primary-ink md:max-w-[420px] md:px-5">
+          <label className="flex h-12 w-full min-w-0 items-center gap-2.5 rounded-full bg-ui-card shadow-ui-card px-4 text-ui-ink-muted focus-within:outline-2 focus-within:outline-ui-primary-ink md:max-w-[420px] md:px-5">
             <Search aria-hidden="true" className="h-5 w-5 flex-none" />
             <input
               type="search"
@@ -89,13 +93,18 @@ export function TopBarV2({ onMenu }: { onMenu: () => void }) {
           </Link>
         )}
         <LanguageToggle className="h-12 rounded-2xl border-0 bg-ui-card px-3 text-ui-ink-soft hover:bg-ui-tint-primary" />
-        <div className="flex items-center gap-3 rounded-[18px] bg-ui-card p-1 sm:py-1.5 sm:ps-1.5 sm:pe-4">
-          <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-xl bg-ui-tint-accent font-semibold text-ui-ink">
+        {/* identity card (board "Main"): avatar always; name and grade (or the phone when there is no grade) from
+            the small breakpoint up. From the account query AuthGuard holds (/api/auth/me/ grade_label). */}
+        <div data-identity className="flex items-center gap-3 rounded-[18px] bg-ui-card shadow-ui-card p-1 sm:py-1.5 sm:ps-1.5 sm:pe-4"
+          title={[name, grade || phone].filter(Boolean).join(' · ') || undefined}>
+          <span aria-hidden="true" className="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-ui-tint-accent font-semibold text-ui-ink">
             {initial || <UserRound className="h-4 w-4" />}
           </span>
-          <span className="hidden min-w-0 max-w-[180px] flex-col leading-tight md:flex">
+          <span className="hidden min-w-0 max-w-[180px] flex-col leading-tight sm:flex">
             {name && <span className="truncate text-[15px] font-semibold text-ui-ink">{name}</span>}
-            {phone && <span className="text-[13px] text-ui-ink-muted tabular-nums" dir="ltr">{phone}</span>}
+            {grade
+              ? <span className="truncate text-[13px] text-ui-ink-muted">{grade}</span>
+              : phone && <span className="text-[13px] text-ui-ink-muted tabular-nums" dir="ltr">{phone}</span>}
           </span>
         </div>
       </div>
