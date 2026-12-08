@@ -387,3 +387,16 @@ class PendingStudentMeTests(BaseAPITest):
         user = Factory.school_student(approved=False)
         self.assertFalse(self.auth(user).get('/api/auth/me/').data['is_approved'])
         self.assertEqual(self.auth(user).get('/api/courses/').status_code, 403)
+
+
+class MeGradeLabelTests(BaseAPITest):
+    """/api/auth/me/ grade_label (design fix plan PR 9): the school student's grade for the v2 header identity card."""
+
+    def test_school_student_gets_the_grade_shown_to_them(self):
+        user = Factory.school_student(grade='2')
+        self.assertEqual(self.auth(user).get('/api/auth/me/').data['grade_label'], 'الثاني الثانوي')
+
+    def test_other_accounts_get_an_empty_label(self):
+        from accounts.models import User
+        parent = User.objects.create_user(phone_number=Factory.phone(), password='x-Strong-Pass-123', user_type='PARENT')
+        self.assertEqual(self.auth(parent).get('/api/auth/me/').data['grade_label'], '')
