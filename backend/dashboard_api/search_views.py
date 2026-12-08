@@ -24,6 +24,7 @@ from django.http import QueryDict
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.feature_entitlements import is_feature_enabled
 from core.permissions import DashboardAccess
 from core.phone import normalize_phone
 from payments.models import Order
@@ -172,7 +173,7 @@ class DashboardSearchView(APIView):
             sections['students'] = search_students
         if _can(user, VIEW_COURSES):
             sections['courses'] = search_courses
-        if _can(user, VIEW_ORDERS):
+        if _can(user, VIEW_ORDERS) and is_feature_enabled('online_sales'):   # no orders section while OFF
             sections['orders'] = search_orders
         out = {'q': term}
         for name, run in sections.items():

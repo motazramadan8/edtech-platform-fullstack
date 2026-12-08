@@ -174,11 +174,14 @@ class CrossModuleReadsTests(_Exams):
             kpis = c.get('/api/dashboard/reports/overview/').data['kpis']
             self.assertIn('exam_submissions', kpis)
             self.assertIn('exam_submissions', c.get('/api/dashboard/overview/').data['today'])
+            self.assertEqual(c.get('/api/dashboard/overview/').data['kpis']['active_students']['value'], 1)
         with OFF:
             kpis = c.get('/api/dashboard/reports/overview/').data['kpis']
             self.assertNotIn('exam_submissions', kpis)
             self.assertNotIn('pending_grading', kpis)
             self.assertNotIn('exam_submissions', c.get('/api/dashboard/overview/').data['today'])
+            # the staff home's active students never count exam attempts while OFF (the student only submitted)
+            self.assertEqual(c.get('/api/dashboard/overview/').data['kpis']['active_students']['value'], 0)
             for row in c.get('/api/dashboard/reports/courses/').data['results']:
                 self.assertNotIn('avg_grade', row)
                 self.assertNotIn('exam_submissions', row)

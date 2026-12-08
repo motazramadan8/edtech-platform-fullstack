@@ -45,13 +45,17 @@ def _per_day(qs, field, value=None):
     return {r['d']: float(r['n'] or 0) if value else r['n'] for r in rows}
 
 
-def _home_kpis(today, start_today, *, see_students, see_orders, see_activity, see_events, see_courses):
+def _home_kpis(today, start_today, *, see_students, see_orders, see_activity, see_events, see_courses,
+               sessions, attempts):
     """Additive blocks of the staff home (each only for a role that may see its data; absent key = hidden):
 
     - kpis: {key: {value, previous, series}} — active students and new students over the last 7 days vs the 7 before;
       paid orders and revenue this month vs the same days of last month; series = the last 14 days, one per day.
     - lecture_views: lecture page views per day, the last 14 days (tracker page views).
     - completion: the courses with the most enrolments, average share of their lectures opened per enrolled student.
+
+    `sessions` / `attempts` are the caller's module-gated querysets (empty while their module is OFF), so active
+    students never count data of an OFF module.
     """
     from collections import defaultdict
 
@@ -66,9 +70,9 @@ def _home_kpis(today, start_today, *, see_students, see_orders, see_activity, se
     week = start_today - timedelta(days=6)
     week_before = week - timedelta(days=7)
     if see_activity:
-        pairs = set(BehaviorSession.objects.filter(started_at__gte=week_before, user__user_type='STUDENT')
+        pairs = set(sessions.filter(started_at__gte=week_before, user__user_type='STUDENT')
                     .annotate(d=TruncDate('started_at')).values_list('d', 'user_id'))
-        pairs |= set(AssessmentAttempt.objects.filter(submitted_at__gte=week_before, user__is_staff=False)
+        pairs |= set(attempts.filter(submitted_at__gte=week_before, user__is_staff=False)
                      .annotate(d=TruncDate('submitted_at')).values_list('d', 'user_id'))
         per_day = defaultdict(int)
         for d, _ in pairs:
@@ -252,7 +256,8 @@ class OverviewView(APIView):
 
         # ── KPI tiles with change and 14-day series, lecture views, completion (design fix plan PR 13) ──
         out.update(_home_kpis(today, start_today, see_students=see_students, see_orders=see_orders,
-                              see_activity=see_activity, see_events=see_events, see_courses=see_courses))
+                              see_activity=see_activity, see_events=see_events, see_courses=see_courses,
+                              sessions=BehaviorSession.objects.all(), attempts=attempts))
 
         # ── recent activity feed ─────────────────────────────────────────
         feed = []
