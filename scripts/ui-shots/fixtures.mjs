@@ -1232,6 +1232,17 @@ export const SCREENS = {
         ready: '[data-overlay-layer] [role="dialog"] input',
       },
     },
+    // demo feedback (16.png): "Add to" → "Add existing (reuse)", the library list open (titles, "used in", Add)
+    courseBuilderAddExisting: {
+      path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]', widths: [390, 1440],
+      before: {
+        script: `() => {
+          document.querySelector('[data-add-to-course]').click()
+          setTimeout(() => document.querySelector('[data-overlay-layer] [role="dialog"] [data-add-existing]')?.click(), 400)
+        }`,
+        ready: '[data-overlay-layer] [role="dialog"] [data-library-pick]',
+      },
+    },
     // the "Edit lecture" dialog of a selected lesson (the library item it loads: a shared, uploaded lecture)
     courseBuilderEditLecture: {
       path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]', widths: [390, 1440],
