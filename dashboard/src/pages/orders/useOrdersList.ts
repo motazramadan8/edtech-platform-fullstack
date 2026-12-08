@@ -36,10 +36,13 @@ export function useOrdersList() {
   // reloaded ?page= away.
   const [pageSize, setPageSize] = usePageSize();
   const [page, setPage] = usePage(`${picked ?? ""}|${pageSize}`);
-  const { data, isLoading, isFetching } = useGetOrdersQuery(filter === "PROOF"
-    ? { status: "PENDING", proof: "SUBMITTED", page, page_size: pageSizeParam(pageSize) }
-    : { status: filter === "ALL" ? undefined : filter, page, page_size: pageSizeParam(pageSize) });
+  // A counted tab sends its queue (backend payments/queries.py), so the list is the very set its count counts.
+  const page_size = pageSizeParam(pageSize);
+  const { data, isLoading, isFetching } = useGetOrdersQuery(filter === "PROOF" ? { queue: "to_review", page, page_size }
+    : filter === "PENDING" ? { queue: "awaiting_activation", page, page_size }
+    : { status: filter === "ALL" ? undefined : filter, page, page_size });
 
+  // PROOF = proofs to review (what staff must act on, the nav badge); PENDING = awaiting activation (every unpaid order)
   const countOf = (f: Filter) => (f === "ALL" ? (summary?.total ?? 0)
     : f === "PROOF" ? (summary?.proofs_to_review ?? 0) : (summary?.by_status[f] ?? 0));
 

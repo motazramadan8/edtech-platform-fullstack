@@ -30,6 +30,7 @@ from courses.models import (
 )
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
 from payments.models import Enrollment, Order
+from payments.queries import QUEUES, awaiting_activation, to_review
 from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
 from students.models import GeneralSecondaryStudent
 from students.services import approve_student, reject_student, suspend_student, unsuspend_student
@@ -551,6 +552,9 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
         proof = self.request.query_params.get('proof')
         if proof in dict(Order.PROOF_STATUS_CHOICES):
             qs = qs.filter(proof_status=proof)
+        queue = self.request.query_params.get('queue')   # a counted set (payments/queries.py): tab == its count
+        if queue in QUEUES:
+            qs = qs.filter(QUEUES[queue])
         return qs
 
     def create(self, request, *args, **kwargs):
@@ -558,12 +562,13 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
 
     @action(detail=False, methods=['get'])
     def summary(self, request):
-        """Per-status counts + revenue for the stat cards / filter chips (the list itself is paginated)."""
+        """Per-status counts + revenue for the stat cards / filter chips (the list itself is paginated).
+        `by_status.PENDING` is payments/queries.py `awaiting_activation`; `proofs_to_review` is `to_review`."""
         by_status = dict(Order.objects.values_list('status').annotate(n=Count('id')))
+        by_status[ORDER_STATUS_PENDING] = awaiting_activation().count()
         revenue = Order.objects.filter(status=ORDER_STATUS_PAID).aggregate(s=Sum('total_amount'))['s'] or 0
-        to_review = Order.objects.filter(status=ORDER_STATUS_PENDING, proof_status=Order.PROOF_SUBMITTED).count()
         return Response({'total': sum(by_status.values()), 'by_status': by_status, 'revenue': float(revenue),
-                         'proofs_to_review': to_review})
+                         'proofs_to_review': to_review().count()})
 
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
@@ -661,7 +666,7 @@ class DashboardStatsView(APIView):
             out['avg_session_duration'] = int(durations.total_seconds()) if durations else 0
         if can('payments.view_order') and is_feature_enabled('online_sales'):   # left out while online_sales is OFF
             paid_orders = Order.objects.filter(status=ORDER_STATUS_PAID)
-            out['pending_orders'] = Order.objects.filter(status=ORDER_STATUS_PENDING).count()
+            out['pending_orders'] = awaiting_activation().count()   # payments/queries.py
             out['total_revenue'] = float(paid_orders.aggregate(s=Sum('total_amount'))['s'] or 0)
             out['paid_orders'] = paid_orders.count()
         return Response(out)
