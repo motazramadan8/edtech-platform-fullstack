@@ -14,7 +14,7 @@ import { useSearchParams } from "react-router-dom";
 import { Check, ChevronDown, Clock, Eye, EyeOff, HelpCircle, Pencil, Plus, Trash2, X } from "lucide-react";
 import { t } from "@/i18n";
 import { useConfirm } from "@/lib/confirm";
-import { usePage } from "@/lib/pagination";
+import { pageSizeParam, usePage, usePageSize } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { StaffSurface } from "@/components/StaffSurface";
@@ -313,11 +313,13 @@ export function ExamsManageV2() {
   const [selectedAssessment, setSelectedAssessment] = useState<Assessment | null>(null);
   const [showCreate, setShowCreate] = useState(false);
 
-  const [page, setPage] = usePage(`${courseFilter}|${typeFilter}`);
+  const [pageSize, setPageSize] = usePageSize();
+  const [page, setPage] = usePage(`${courseFilter}|${typeFilter}|${pageSize}`);
   const { data, isLoading, isFetching } = useGetAllAssessmentsQuery({
     course: courseFilter || undefined,
     type: typeFilter || undefined,
     page,
+    page_size: pageSizeParam(pageSize),
   });
   const assessments = data?.results ?? [];
 
@@ -410,7 +412,8 @@ export function ExamsManageV2() {
             <div className="flex min-w-0 flex-col gap-3">
               <Table caption={t("exams.examsQuizzes")} columns={columns} rows={assessments} rowKey={(a) => a.id} stickyHeader
                 busy={isFetching && !isLoading} empty={empty} selectedKey={selectedAssessment?.id ?? null} />
-              {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} />}
+              {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} busy={isFetching}
+                pageSize={pageSize} onPageSizeChange={setPageSize} />}
             </div>
             {selectedAssessment && (
               <AssessmentQuestions key={selectedAssessment.id} assessment={selectedAssessment} onClose={() => setSelectedAssessment(null)} />

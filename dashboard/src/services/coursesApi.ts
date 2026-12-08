@@ -107,10 +107,10 @@ export const coursesApi = baseApi.injectEndpoints({
     }),
 
     // ── Assessments ───────────────────────────────────────────────────────
-    getAllAssessments: build.query<PaginatedResponse<Assessment>, { course?: number; type?: string; page: number }>({
-      query: ({ course, type, page }) => ({
+    getAllAssessments: build.query<PaginatedResponse<Assessment>, { course?: number; type?: string; page: number; page_size?: number }>({
+      query: ({ course, type, page, page_size }) => ({
         url: "dashboard/assessments/",
-        params: { course, type, page },
+        params: { course, type, page, page_size },
       }),
       providesTags: ["Module"],
     }),

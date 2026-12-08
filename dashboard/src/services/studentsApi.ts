@@ -3,10 +3,10 @@ import type { PaginatedResponse, PendingStudent, Student, StudentStatus } from "
 
 export const studentsApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
-    getStudents: build.query<PaginatedResponse<Student>, { page?: number; search?: string; status?: StudentStatus }>({
-      query: ({ page = 1, search, status }) => ({
+    getStudents: build.query<PaginatedResponse<Student>, { page?: number; page_size?: number; search?: string; status?: StudentStatus }>({
+      query: ({ page = 1, page_size, search, status }) => ({
         url: "dashboard/students/",
-        params: { page, search, status },
+        params: { page, page_size, search, status },
       }),
       providesTags: ["Student"],
     }),

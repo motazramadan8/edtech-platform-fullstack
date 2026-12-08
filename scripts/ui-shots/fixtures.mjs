@@ -174,15 +174,19 @@ export const MEDIA = {
     '<rect x="24" y="76" width="240" height="10" rx="4" fill="#cdd5df"/><rect x="24" y="96" width="256" height="10" rx="4" fill="#cdd5df"/></svg>')],
 }
 
-/** Account page profile (made up). */
+/**
+ * Account page profile (made up). The keys and labels are the ones the server sends (backend accounts/views.py,
+ * PROFILE_FIELDS; the label is the model's Arabic verbose_name in every language): the screen labels known keys
+ * in the UI language (frontend pages/dashboard/accountDetails.ts).
+ */
 const accountProfile = {
   phone_number: '01000000001', user_type: 'STUDENT', student_type: 'SCHOOL', date_joined: NOW, full_name: 'Fixture Student',
   is_approved: true, children: [], details: [
-    { key: 'first_name', label: 'First name', value: 'Fixture' },
-    { key: 'grade', label: 'Grade', value: 'Fixture grade 3' },
-    { key: 'school', label: 'School', value: 'Fixture School' },
-    { key: 'governorate', label: 'Governorate', value: 'Fixture governorate' },
-    { key: 'parent_phone', label: 'Parent phone', value: '01000000002' },
+    { key: 'first_name', label: 'الاسم الأول', value: 'Fixture' },
+    { key: 'academic_grade', label: 'الصف الدراسي', value: 'Fixture grade 3' },
+    { key: 'school_name', label: 'اسم المدرسة', value: 'Fixture School' },
+    { key: 'governorate', label: 'المحافظة', value: 'Fixture governorate' },
+    { key: 'father_phone', label: 'رقم هاتف الأب', value: '01000000002' },
   ],
 }
 const parentMe = { ...me, id: 5, phone_number: '01000000002', display_name: 'Fixture Parent', user_type: 'PARENT', student_type: null, is_approved: null }
@@ -470,11 +474,22 @@ const fixtureStudents = [
   fixtureStudent(5, 'approved', { full_name: 'Fixture Student 5 with a much longer name than the others' }), fixtureStudent(6, 'suspended'),
   fixtureStudent(7, 'approved'), fixtureStudent(8, 'pending'),
 ]
-// the list answers the status filter it is asked for, like the server
+/**
+ * One page of a staff table that holds `total` rows on the server (demo feedback G): the page asked for, the made-up
+ * rows as its rows, and a count past one page so the screenshots show the pager ("page 1 of 3").
+ */
+const serverPage = (results, url, total = results.length) => {
+  const count = Math.max(total, results.length)
+  const page = Number(url?.searchParams.get('page')) || 1
+  return { count, next: count > page * 20 ? `?page=${page + 1}` : null, previous: page > 1 ? `?page=${page - 1}` : null,
+    page, total_pages: Math.max(1, Math.ceil(count / 20)), results }
+}
+
+// the list answers the status filter it is asked for, like the server; unfiltered it is three pages long
 const staffStudentsList = (_m, url) => {
   const status = url.searchParams.get('status')
   const results = fixtureStudents.filter((s) => !status || s.status === status)
-  return { count: results.length, next: null, previous: null, page: 1, results }
+  return serverPage(results, url, status ? results.length : 47)
 }
 const staffPendingTracks = { count: 2, next: null, previous: null, page: 1, results: [
   { track: 'IG', id: 31, name: 'Fixture IG Applicant', phone: '01000000031', created_at: ago(600) },
@@ -863,17 +878,17 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/reports\/exams\/$/, reportExams],
   ['GET', /^\/api\/dashboard\/reports\/integrity\/$/, reportIntegrity],
   ['GET', /^\/api\/dashboard\/orders\/summary\/$/, ordersSummary],
-  // `queue` (backend payments/queries.py): to_review = pending with a submitted proof; awaiting_activation = pending
-  ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => ordersPage(
-    url.searchParams.get('queue') === 'to_review' || url.searchParams.get('proof') === 'SUBMITTED' ? ordersQueue
-      : url.searchParams.get('queue') === 'awaiting_activation' ? ordersAll.filter((o) => o.status === 'PENDING')
-        : ordersAll.filter((o) => !url.searchParams.get('status') || o.status === url.searchParams.get('status')))],
-  ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/$/, (m) => {
-    const results = libraryLists[m[1]]
-    return { count: results.length, next: null, previous: null, results }
-  }],
+  // `queue` (backend payments/queries.py): to_review = pending with a submitted proof; awaiting_activation = pending.
+  // The review queue and the unfiltered list are longer than a page on the server: the screens show the pager.
+  ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => (
+    url.searchParams.get('queue') === 'to_review' || url.searchParams.get('proof') === 'SUBMITTED' ? serverPage(ordersQueue, url, 46)
+      : url.searchParams.get('queue') === 'awaiting_activation' ? ordersPage(ordersAll.filter((o) => o.status === 'PENDING'))
+        : url.searchParams.get('status') ? ordersPage(ordersAll.filter((o) => o.status === url.searchParams.get('status')))
+          : serverPage(ordersAll, url, 63))],
+  ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/$/, (m, url) =>
+    serverPage(libraryLists[m[1]], url, m[1] === 'lectures' ? 58 : 0)],
   ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/\d+\/usages\/$/, libraryUsages],
-  ['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage(bankQuestions)],
+  ['GET', /^\/api\/dashboard\/library\/questions\/$/, (_m, url) => serverPage(bankQuestions, url, 52)],
   ['GET', /^\/api\/dashboard\/library\/topics\/$/, bankTopics],
   ['GET', /^\/api\/dashboard\/library\/assessments\/9\/$/, libraryAssessment],
   ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage(reviewStudents), page: 1 }],
@@ -1230,9 +1245,19 @@ export const SCREENS = {
     studioQuestionDialog: {
       path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]', widths: [390, 1440],
       before: {
-        script: `() => {
-          document.querySelector('[data-testid="studio-v2-question-track"] > button:nth-child(2)').click()
-          setTimeout(() => document.querySelector('[data-edit-question]')?.click(), 400)
+        // waits for each element instead of a fixed delay: the track can be ready before its buttons render
+        // (CI flake: "Cannot read properties of null (reading 'click')")
+        script: `async () => {
+          const until = async (sel) => {
+            for (let i = 0; i < 100; i++) {
+              const el = document.querySelector(sel)
+              if (el) return el
+              await new Promise((r) => setTimeout(r, 100))
+            }
+            throw new Error('never appeared: ' + sel)
+          }
+          ;(await until('[data-testid="studio-v2-question-track"] > button:nth-child(2)')).click()
+          ;(await until('[data-edit-question]')).click()
         }`,
         ready: '[data-overlay-layer] [data-overlay-scope] [role="dialog"] input',
       },

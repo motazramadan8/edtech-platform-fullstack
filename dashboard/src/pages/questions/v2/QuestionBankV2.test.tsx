@@ -6,12 +6,14 @@ import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 import type { BankQuestion } from "@/types/library";
 import { QuestionBankPage, QuestionEditor } from "../QuestionBankPage";
 import { QuestionForm } from "./QuestionForm";
+import { currentSearch, LocationProbe, nextPage, pageOf, pager } from "@/test/pager";
 
 /* The redesigned question bank (staff_ui_v2): the same list, topic, save and delete calls as the current page, the
    same per-action permissions, and the editor sends the same body as the current one. Made-up fixture data only. */
 const h = vi.hoisted(() => ({
   me: undefined as unknown,
   rows: [] as unknown[],
+  total: undefined as number | undefined,
   listCalls: [] as unknown[],
   saves: [] as unknown[],
   topicsCreated: [] as unknown[],
@@ -22,7 +24,7 @@ vi.mock("@/services/libraryApi", async (orig) => ({
   ...(await orig()),
   useListQuestionsQuery: (args: unknown) => {
     h.listCalls.push(args);
-    return { data: { count: h.rows.length, next: null, previous: null, results: h.rows }, isLoading: false, isFetching: false };
+    return { data: { count: h.total ?? h.rows.length, page: (args as { page?: number }).page, next: null, previous: null, results: h.rows }, isLoading: false, isFetching: false };
   },
   useListTopicsQuery: () => ({ data: [{ id: 5, name: "Fixture topic", name_ar: "موضوع تجريبي", is_active: true }] }),
   useSaveQuestionMutation: () => [(arg: unknown) => {
@@ -56,13 +58,13 @@ const ALL: StaffMe = {
 };
 const VIEW_ONLY: StaffMe = { ...ALL, permissions: ["courses.view_question"] };
 
-afterEach(() => { cleanup(); h.me = undefined; h.rows = []; h.listCalls = []; h.saves = []; h.topicsCreated = []; h.deletes = []; h.saveFail = null; });
+afterEach(() => { cleanup(); h.me = undefined; h.rows = []; h.total = undefined; h.listCalls = []; h.saves = []; h.topicsCreated = []; h.deletes = []; h.saveFail = null; });
 
 function renderBank(version: UiVersion = "v2", me: StaffMe = ALL) {
   h.me = me;
   return render(
     <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
-      <MemoryRouter><QuestionBankPage /></MemoryRouter>
+      <MemoryRouter><QuestionBankPage /><LocationProbe /></MemoryRouter>
     </StaffUiContext.Provider>,
   );
 }
@@ -221,5 +223,24 @@ describe("a save the server refuses", () => {
       cleanup();
       h.saves = [];
     }
+  });
+});
+
+describe("question bank v2: server pagination (demo feedback G)", () => {
+  it("the pager asks for page 2 (kept in the URL); a filter goes back to page 1", () => {
+    h.rows = [q(1), q(2)];
+    h.total = 45;
+    renderBank();
+    expect(pager()).toHaveTextContent("Page 1 of 3");
+    nextPage();
+    expect(h.listCalls.at(-1)).toEqual({ page: 2 });
+    expect(currentSearch().get("page")).toBe("2");
+    fireEvent.change(screen.getByRole("combobox", { name: "Difficulty" }), { target: { value: "HARD" } });
+    expect(h.listCalls.at(-1)).toEqual({ difficulty: "HARD", page: 1 });
+    nextPage();
+    expect(pageOf(h.listCalls.at(-1))).toBe(2);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "verb" } });
+    expect(pageOf(h.listCalls.at(-1))).toBe(1);
+    expect(currentSearch().get("page")).toBeNull();
   });
 });

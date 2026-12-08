@@ -47,7 +47,7 @@ export function useBehavior() {
   const [search, setSearch] = useState("");
   const [showNoise, setShowNoise] = useState(false);
   const term = search.trim() || undefined;
-  const [sessPage, setSessPage] = usePage(term ?? "");
+  const [sessPage, setSessPage] = usePage(term ?? "", "sessions_page");
   const [evPage, setEvPage] = usePage(`${eventType}|${group}|${term}|${showNoise}`);
 
   const { data: sessions } = useGetBehaviorSessionsQuery({ page: sessPage, search: term }, { skip: view !== "sessions" });
