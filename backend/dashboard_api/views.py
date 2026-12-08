@@ -31,7 +31,7 @@ from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, 
 from students.models import AdultLearner, GeneralSecondaryStudent, IGStudent
 from students.services import approve_student, reject_student, suspend_student, unsuspend_student
 from tracking.models import BehaviorEvent, BehaviorSession
-from .library_serializers import DashCourseSerializer, serialize_staff_node
+from .library_serializers import DashCourseSerializer, serialize_staff_node, staff_tree_ctx
 from .serializers import (
     BehaviorEventSerializer, BehaviorSessionSerializer, ContactTimeSlotSerializer, DashAssessmentSerializer,
     DashChoiceSerializer, DashDocumentSerializer, DashEnrollmentSerializer, DashLectureSerializer,
@@ -195,7 +195,8 @@ class DashboardCourseViewSet(NoPagination, StaffModelViewSet):
     def tree(self, request, pk=None):
         course = self.get_object()
         nodes = tree.load_tree(course=course, active_only=False)
-        return Response({'course_id': course.pk, 'items': [serialize_staff_node(n, {}) for n in nodes]})
+        ctx = staff_tree_ctx(nodes)
+        return Response({'course_id': course.pk, 'items': [serialize_staff_node(n, ctx) for n in nodes]})
 
 
 # ── Legacy module-centric endpoints (compatibility layer) ──────────────────

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
    server answer we release by hand (so a request can be "in flight" while the user clicks again). */
 
 const submitCalls: unknown[] = [];
+const treeAsked: boolean[] = [];
 const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
 let timeLimit: number | null = null;
@@ -19,6 +20,8 @@ vi.mock("@/lib/watermark", () => ({ watermarkText: () => "" }));
 vi.mock("@/services/authApi", () => ({ useMeQuery: () => ({ data: { id: 1, phone_number: "01000000000" } }) }));
 vi.mock("@/services/coursesApi", () => ({
   useGetCourseQuery: () => ({ data: { id: 3, title: "Course" } }),
+  // v2 only (skipped in v1): the tree names the exam's unit; v1 must never ask for it
+  useGetCourseTreeQuery: (_id: number, opts: { skip?: boolean }) => { treeAsked.push(!opts?.skip); return { data: undefined }; },
   useGetAssessmentDirectQuery: () => ({
     isLoading: false,
     isError: false,
@@ -343,5 +346,14 @@ describe("exam answers survive a reload", () => {
     expect(drafts()).toEqual([]);
     fireEvent.click(submitButton());
     expect(submitCalls).toHaveLength(1);
+  });
+});
+
+describe("v1 is unchanged by the Exam board work (design fix plan PR 11)", () => {
+  it("never asks for the course tree", () => {
+    treeAsked.length = 0;
+    renderQuiz("v1");
+    expect(treeAsked.length).toBeGreaterThan(0);
+    expect(treeAsked.every((asked) => !asked)).toBe(true);
   });
 });

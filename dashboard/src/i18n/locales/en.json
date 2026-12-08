@@ -446,7 +446,19 @@
     "noStudents": "No students enrolled yet.",
     "prevPage": "Previous page",
     "nextPage": "Next page",
-    "pageOf": "Page {{page}} of {{pages}}"
+    "pageOf": "Page {{page}} of {{pages}}",
+    "kindVideo": "Video",
+    "kindQuiz": "Quiz",
+    "kindExam": "Exam",
+    "kindPdf": "PDF file",
+    "inVideo_zero": "No in-video questions",
+    "inVideo_one": "{{count}} in-video question",
+    "inVideo_two": "{{count}} in-video questions",
+    "inVideo_few": "{{count}} in-video questions",
+    "inVideo_many": "{{count}} in-video questions",
+    "inVideo_other": "{{count}} in-video questions",
+    "inVideoLabel": "In-video questions",
+    "fileSize": "Size"
   },
   "staffHomeV2": {
     "todayNumbers": "Today's numbers",
@@ -1719,7 +1731,8 @@
       "saveQuestion": "Save question",
       "resetQuestion": "Undo changes",
       "bankNote": "This changes the question in the question bank, everywhere it is used.",
-      "seekValue": "{{current}} of {{total}}"
+      "seekValue": "{{current}} of {{total}}",
+      "backToCourse": "Back to the course"
     }
   },
   "topBar": {
