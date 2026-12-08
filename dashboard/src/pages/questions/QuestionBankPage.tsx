@@ -139,7 +139,7 @@ export function QuestionEditor({ question, onClose, onSaved }: { question: BankQ
         </div>
         {type === "MULTI_SELECT" && <Field label={t("questionBank.maxSelectionsOptional")}><input className="ce-input" type="number" min={1} value={maxSel} onChange={(e) => setMaxSel(e.target.value)} /></Field>}
         {type !== "SHORT_ANSWER" ? (
-          <Field label={single ? "Choices — mark the one correct answer" : "Choices — mark every correct answer"}>
+          <Field label={single ? t("questionBank.choicesSingle") : t("questionBank.choicesMulti")}>
             {choices.map((c, i) => (
               <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "center" }}>
                 <input type={single ? "radio" : "checkbox"} checked={c.is_correct} onChange={() => toggleCorrect(i)} aria-label={t("questionBank.correct")} />
@@ -150,7 +150,7 @@ export function QuestionEditor({ question, onClose, onSaved }: { question: BankQ
             {type !== "TRUE_FALSE" && <button className="btn-secondary" onClick={() => setChoices([...choices, { text: "", is_correct: false }])}><Plus size={12} /> {t("questionBank.addChoice")}</button>}
           </Field>
         ) : <p style={{ fontSize: 12, color: "var(--text-500)" }}>{t("questionBank.shortAnswerQuestionsAreNot")}</p>}
-        <div><button className="btn-primary" disabled={isLoading} onClick={submit}>{isLoading ? "Saving…" : "Save question"}</button></div>
+        <div><button className="btn-primary" disabled={isLoading} onClick={submit}>{isLoading ? t("questionBank.saving") : t("questionBank.saveQuestion")}</button></div>
       </div>
     </Modal>
   );

@@ -117,7 +117,13 @@
     "watchMinutesPerDay": "وقت المشاهدة يومياً",
     "whenStudentsStudy": "متى يذاكر الطلاب",
     "whenStudentsStudyHint": "مشاهدات الصفحات وتشغيل الفيديو حسب اليوم والساعة (بتوقيت القاهرة) — مناسب لتحديد مواعيد البث والإعلانات",
-    "why": "السبب"
+    "why": "السبب",
+    "qTypeShort": {
+      "MCQ": "اختيار",
+      "MULTI_SELECT": "متعدد",
+      "TRUE_FALSE": "صح/خطأ",
+      "SHORT_ANSWER": "قصيرة"
+    }
   },
   "appLayout": {
     "couldnTLoadYourAccount": "تعذّر تحميل حسابك.",
@@ -223,7 +229,10 @@
     "switchLanguage": "التبديل إلى الإنجليزية"
   },
   "confirmDialog": {
-    "checkingWhereThisIsUsed": "جارٍ التحقق من أماكن الاستخدام…"
+    "checkingWhereThisIsUsed": "جارٍ التحقق من أماكن الاستخدام…",
+    "confirm": "تأكيد",
+    "cancel": "إلغاء",
+    "close": "إغلاق"
   },
   "courseBuilder": {
     "add": "إضافة",
@@ -327,7 +336,43 @@
     "usedIn": "مستخدم في",
     "videoLinkYoutubeHttps": "رابط الفيديو (YouTube / https)",
     "videoSource": "مصدر الفيديو",
-    "visibleToEveryStudentAll": "ظاهر لكل الطلاب (كل الأنظمة والمسارات)"
+    "visibleToEveryStudentAll": "ظاهر لكل الطلاب (كل الأنظمة والمسارات)",
+    "kindLabel": {
+      "module": "وحدة",
+      "lecture": "محاضرة",
+      "document": "مستند",
+      "assessment": "تقييم"
+    },
+    "kindNoun": {
+      "module": "العنصر",
+      "lecture": "العنصر",
+      "document": "العنصر",
+      "assessment": "العنصر"
+    },
+    "builder": "منشئ الكورس",
+    "builderTitle": "منشئ الكورس — {{title}}",
+    "courseNumber": "كورس رقم {{id}}",
+    "noCourseUsesModule": "لا يستخدم أي كورس هذه الوحدة بعد.",
+    "withAllItsContents": " بكل محتوياته",
+    "coursesUsingThis": "الكورسات التي تستخدم هذا العنصر حاليًا",
+    "collapseNamed": "طيّ {{title}}",
+    "expandNamed": "توسيع {{title}}",
+    "deactivateEverywhere": "إلغاء التفعيل (في كل مكان)",
+    "activateEverywhere": "تفعيل (في كل مكان)",
+    "addToNamed": "إضافة إلى {{name}}",
+    "uploadVideo": "رفع فيديو",
+    "videoLink": "رابط فيديو",
+    "noVideoYet": "بدون فيديو حاليًا",
+    "uploadingProgress": "جارٍ الرفع… {{progress}}%",
+    "saving": "جارٍ الحفظ…",
+    "createAndAdd": "إنشاء وإضافة",
+    "replaceCourseImage": "استبدال صورة الكورس",
+    "uploadCourseImage": "رفع صورة الكورس",
+    "free": "مجاني",
+    "saveDetails": "حفظ التفاصيل",
+    "normallyPrice": "السعر المعتاد {{price}}",
+    "thisCourseIsFree": "هذا الكورس مجاني",
+    "allGrades": "كل الصفوف"
   },
   "courseBuilderV2": {
     "title": "بناء الكورس",
@@ -621,7 +666,13 @@
     "browse": "تصفّح",
     "current": "الحالي:",
     "or": "أو",
-    "removeFile": "إزالة الملف"
+    "removeFile": "إزالة الملف",
+    "dragDropAFile": "اسحب ملفًا وأفلته هنا",
+    "unsupportedType": "«{{name}}» ليس من أنواع الملفات المدعومة.",
+    "tooLarge": "حجم «{{name}}» {{size}}، والحد الأقصى {{limit}}.",
+    "uploadingProgress": " · جارٍ الرفع {{progress}}%",
+    "clickOrDropToReplace": " · انقر أو أفلت ملفًا آخر للاستبدال",
+    "dropToAdd": "أفلت لإضافة الملف"
   },
   "examReview": {
     "all": "الكل",
@@ -813,7 +864,41 @@
     "usedInsideModules": "مستخدم داخل الوحدات",
     "videoMetadataIsBeingExtracted": "جارٍ استخراج بيانات الفيديو في الخلفية.",
     "videoSource": "مصدر الفيديو",
-    "videoUrl": "رابط الفيديو"
+    "videoUrl": "رابط الفيديو",
+    "editTitle": {
+      "module": "تعديل الوحدة",
+      "lecture": "تعديل المحاضرة",
+      "document": "تعديل المستند",
+      "assessment": "تعديل التقييم"
+    },
+    "newTitle": {
+      "module": "وحدة جديدة",
+      "lecture": "محاضرة جديدة",
+      "document": "مستند جديد",
+      "assessment": "تقييم جديد"
+    },
+    "kindNoun": {
+      "module": "الوحدة",
+      "lecture": "المحاضرة",
+      "document": "المستند",
+      "assessment": "التقييم"
+    },
+    "edit": "تعديل",
+    "onlyAuthorCanEdit": "التعديل متاح للمؤلف أو مدير المحتوى فقط",
+    "replaceVideoFile": "استبدال ملف الفيديو (اختياري)",
+    "videoFile": "ملف الفيديو",
+    "uploadedVideoAttached": "فيديو مرفوع مسبقًا",
+    "thumbnailSet": "صورة مصغّرة مضافة مسبقًا",
+    "replaceFile": "استبدال الملف (اختياري)",
+    "file": "الملف",
+    "uploadingProgress": "جارٍ الرفع… {{progress}}%",
+    "saving": "جارٍ الحفظ…",
+    "save": "حفظ",
+    "courseNumber": "كورس رقم {{id}}",
+    "cantDeleteYet": "لا يمكن حذف «{{title}}» بعد",
+    "removeFromPlacesFirst": "أزل هذا العنصر من الأماكن الموضّحة أعلاه أولًا، أو ألغِ تفعيله لإخفائه في كل مكان.",
+    "deletePermanently": "حذف «{{title}}» نهائيًا؟",
+    "duplicateTitle": "نسخ «{{title}}»؟"
   },
   "login": {
     "accessDeniedStaffAccountsOnly": "تم رفض الوصول — لحسابات الموظفين فقط.",
@@ -994,7 +1079,18 @@
     "shortAnswerQuestionsAreNot": "أسئلة الإجابة القصيرة لا تُصحَّح تلقائيًا؛ ودرجاتها مستبعدة من النتيجة التلقائية.",
     "topic": "الموضوع",
     "type": "النوع",
-    "usedIn": "مستخدم في"
+    "usedIn": "مستخدم في",
+    "editQuestion": "تعديل السؤال",
+    "choicesSingle": "الخيارات: حدّد الإجابة الصحيحة الوحيدة",
+    "choicesMulti": "الخيارات: حدّد كل الإجابات الصحيحة",
+    "saving": "جارٍ الحفظ…",
+    "saveQuestion": "حفظ السؤال",
+    "types": {
+      "MCQ": "اختيار من متعدد (إجابة واحدة)",
+      "MULTI_SELECT": "اختيار متعدد الإجابات",
+      "TRUE_FALSE": "صح أو خطأ",
+      "SHORT_ANSWER": "إجابة قصيرة (تصحيح يدوي)"
+    }
   },
   "questionBankV2": {
     "type": {
@@ -1247,7 +1343,29 @@
     "you": "أنت",
     "youCanChangeYourOwn": "يمكنك تعديل اسمك وهاتفك هنا. أدوارك وصلاحياتك وحالتك يعدّلها مدير نظام آخر فقط.",
     "youCanTGrantPermissions": "لا يمكنك منح صلاحيات لا تملكها.",
-    "youCanViewStaffAnd": "يمكنك عرض الموظفين والأدوار. يمكن لمديري النظام فقط (أو من لديه «إدارة حسابات الموظفين») تعديلها."
+    "youCanViewStaffAnd": "يمكنك عرض الموظفين والأدوار. يمكن لمديري النظام فقط (أو من لديه «إدارة حسابات الموظفين») تعديلها.",
+    "roleInfo": {
+      "administrator": "كل شيء ما عدا إدارة حسابات الموظفين.",
+      "contentManager": "كل الكورسات ومحتوى المكتبة وبنك الأسئلة.",
+      "teacher": "يُنشئ محتواه في المكتبة ويعدّله، ويمكنه إعادة استخدام محتوى الآخرين.",
+      "studentAffairs": "الموافقات وبيانات الطلاب ووثائق الهوية.",
+      "sales": "الطلبات والمدفوعات وتراخيص الكورسات."
+    },
+    "fixHighlightedFields": "يُرجى تصحيح الحقول المحدّدة.",
+    "neverLoggedIn": "لم يسجّل الدخول",
+    "disableNamed": "تعطيل {{name}}؟",
+    "enableNamed": "تفعيل {{name}}؟",
+    "disableMessage": "سيُسجَّل خروجه من كل مكان، ولن يتمكن من الدخول حتى يُعاد تفعيله.",
+    "enableMessage": "سيتمكن من تسجيل الدخول مرة أخرى.",
+    "disableAction": "تعطيل",
+    "enableAction": "تفعيل",
+    "signOutNamed": "تسجيل خروج {{name}} من كل الأجهزة؟",
+    "signedOutAll": "تم تسجيل الخروج من كل الأجهزة.",
+    "deleteNamed": "حذف {{name}}؟",
+    "userUpdated": "تم تحديث بيانات الموظف.",
+    "userCreated": "تم إنشاء حساب الموظف. شارك كلمة المرور معه بطريقة آمنة، ويمكنه تغييرها بعد تسجيل الدخول.",
+    "deleteRoleNamed": "حذف الدور «{{name}}»؟",
+    "noUserHasRole": "لا يوجد موظف بهذا الدور."
   },
   "studentActions": {
     "addNote": "إضافة ملاحظة",
@@ -1708,7 +1826,13 @@
       "seekValue": "{{current}} من {{total}}",
       "backToCourse": "العودة إلى الكورس"
     },
-    "vimeoRetiredNote": "هذه المحاضرة تستخدم فيديو من Vimeo. لم يعد Vimeo مصدرًا لفيديو المحاضرات وقد يتوقف تشغيله للطلاب: استبدله برابط YouTube أو برفع الفيديو."
+    "vimeoRetiredNote": "هذه المحاضرة تستخدم فيديو من Vimeo. لم يعد Vimeo مصدرًا لفيديو المحاضرات وقد يتوقف تشغيله للطلاب: استبدله برابط YouTube أو برفع الفيديو.",
+    "qType": {
+      "MCQ": "اختيار من متعدد",
+      "MULTI_SELECT": "اختيار متعدد الإجابات",
+      "TRUE_FALSE": "صح أو خطأ",
+      "SHORT_ANSWER": "إجابة قصيرة"
+    }
   },
   "topBar": {
     "quickSearch": "بحث سريع..."
@@ -1781,5 +1905,13 @@
   },
   "videoLink": {
     "vimeoRetired": "لم يعد Vimeo مصدرًا لفيديو المحاضرات. استخدم رابط YouTube أو ارفع ملف الفيديو."
+  },
+  "upload": {
+    "sessionExpired": "انتهت جلستك. أعد تحميل الصفحة وحاول مرة أخرى.",
+    "tooLarge": "الملف أكبر من الحجم الذي يسمح به الخادم.",
+    "failed": "تعذّر الرفع. تحقّق من اتصالك وحاول مرة أخرى."
+  },
+  "access": {
+    "noRole": "لم يُسنَد إلى حسابك أي دور، لذا لا يمكنه الوصول إلى لوحة الإدارة. اطلب من أحد المسؤولين إسناد دور إليك."
   }
 }
