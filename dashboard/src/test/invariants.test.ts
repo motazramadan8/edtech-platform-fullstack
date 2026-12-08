@@ -97,6 +97,7 @@ describe("feature, flag and area checks, per file", () => {
       "pages/library/LibraryPage.tsx useCanOpenStudio -",
       // staff_ui_v2 library: the same studio gates as LibraryPage (added with the library redesign)
       "pages/library/v2/LibraryV2.tsx FeatureGate lecture_studio ×2",
+      "pages/reports/useReports.ts useFeature exams",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
       "pages/students/v2/StudentProfileV2.tsx useFeature interactive_questions",
       "pages/studio/LazyLectureStudio.tsx FeatureRoute lecture_studio",
@@ -359,7 +360,7 @@ describe("feature, flag and area checks, per file", () => {
       '{ key: "overview", icon: BarChart3, show: true }',
       '{ key: "atRisk", icon: AlertTriangle, show: canAny(...STUDENT_VIEW, "courses.view_assessmentattempt") }',
       '{ key: "courses", icon: BookOpen, show: canAny("courses.view_course") }',
-      '{ key: "exams", icon: ClipboardCheck, show: canAny("courses.view_assessmentattempt") }',
+      '{ key: "exams", icon: ClipboardCheck, show: exams && canAny("courses.view_assessmentattempt") }',
       '{ key: "integrity", icon: ShieldAlert, show: canAny("tracking.view_behaviorevent") }',
       'useGetCoursesQuery(undefined, { skip: !canAny("courses.view_course") })',
     ]) expect(shared).toContain(rule);

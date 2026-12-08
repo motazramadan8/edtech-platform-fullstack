@@ -7,7 +7,7 @@ import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 /* The redesigned reports (staff_ui_v2): the same tabs for the same permissions, the same filters and report calls,
    links only behind the same area checks, and only what each endpoint returns. Made-up fixture data only. */
 const { h, call, NOW, DAILY } = vi.hoisted(() => {
-  const h = { me: undefined as unknown, calls: {} as Record<string, unknown[]> };
+  const h = { me: undefined as unknown, calls: {} as Record<string, unknown[]>, features: ["exams"] as string[] };
   const call = (name: string, data: unknown) => (arg: unknown) => {
     (h.calls[name] ??= []).push(arg);
     return { data, isLoading: false, isError: false, isFetching: false };
@@ -16,6 +16,7 @@ const { h, call, NOW, DAILY } = vi.hoisted(() => {
   const DAILY = [{ date: "2026-01-14", active_students: 4, lectures_started: 2 }, { date: "2026-01-15", active_students: 6, lectures_started: 3 }];
   return { h, call, NOW, DAILY };
 });
+vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }));
 vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
 vi.mock("@/services/coursesApi", async (orig) => ({
   ...(await orig()),
@@ -67,7 +68,7 @@ import { ReportsPage } from "../ReportsPage";
 const ALL = ["students.view_generalsecondarystudent", "courses.view_assessmentattempt", "courses.view_course", "tracking.view_behaviorevent"];
 const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Teacher"], permissions });
 
-afterEach(() => { cleanup(); h.calls = {}; });
+afterEach(() => { cleanup(); h.calls = {}; h.features = ["exams"]; });
 
 function renderReports({ version = "v2", permissions = ALL }: { version?: UiVersion; permissions?: string[] } = {}) {
   h.me = me(permissions);
@@ -101,6 +102,21 @@ describe("reports: the staff_ui_v2 switch", () => {
 });
 
 describe("reports v2", () => {
+  it("the exams tab follows the exams module (its report is wholly exam data), in v1 and v2", () => {
+    for (const version of ["v1", "v2"] as const) {
+      h.features = [];
+      renderReports({ version });
+      expect(screen.queryByRole("tab", { name: /exams/i })).toBeNull();
+      expect(screen.getAllByRole("tab")).toHaveLength(4);
+      cleanup();
+      h.features = ["exams"];
+      renderReports({ version });
+      expect(screen.getByRole("tab", { name: /exams/i })).toBeInTheDocument();
+      cleanup();
+    }
+    expect(h.calls.exams).toBeUndefined();
+  });
+
   it("shows a tab only for the same permissions", () => {
     renderReports();
     expect(screen.getAllByRole("tab").map((x) => x.textContent)).toHaveLength(5);
