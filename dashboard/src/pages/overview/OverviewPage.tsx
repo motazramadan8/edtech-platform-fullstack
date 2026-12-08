@@ -8,6 +8,7 @@ import { TopBar } from "@/components/layout/TopBar";
 import { TrendChart } from "@/components/charts/charts";
 import { fmt } from "@/components/charts/chartTheme";
 import { Empty, ErrorBox } from "@/components/lib/ui";
+import { formatMoney } from "@/lib/money";
 import { usePermissions } from "@/lib/permissions";
 import { useGetOverviewQuery, type OverviewData } from "@/services/reportsApi";
 import { currentLanguage, t, uiLocale } from "@/i18n";
@@ -39,7 +40,7 @@ function TodayStrip({ today }: { today: OverviewData["today"] }) {
   if (today.lectures_started !== undefined) items.push({ key: "l", label: t("overview.lecturesStartedToday"), value: fmt(today.lectures_started) });
   if (today.exam_submissions !== undefined) items.push({ key: "e", label: t("overview.examsSubmittedToday"), value: fmt(today.exam_submissions) });
   if (today.new_students !== undefined) items.push({ key: "n", label: t("overview.newStudentsToday"), value: fmt(today.new_students) });
-  if (today.revenue_month !== undefined) items.push({ key: "r", label: t("overview.revenueMonth"), value: fmt(today.revenue_month) });
+  if (today.revenue_month !== undefined) items.push({ key: "r", label: t("overview.revenueMonth"), value: formatMoney(today.revenue_month) });
   if (!items.length) return null;
   return (
     <Card>
@@ -151,7 +152,7 @@ function FeedList({ items, profileLinks }: { items: OverviewData["feed"]; profil
                 {f.repeat > 1 && <span className="badge badge-red" style={{ fontSize: 9, padding: "1px 6px" }}>×{f.repeat}</span>}
               </div>
               <div style={{ color: "var(--text-500)" }}>
-                {t(`overview.feedAction_${f.type}`, { amount: f.amount !== undefined ? fmt(f.amount) : "", defaultValue: f.type })}
+                {t(`overview.feedAction_${f.type}`, { amount: f.amount !== undefined ? formatMoney(f.amount) : "", defaultValue: f.type })}
                 {f.title && <>{" "}<bdi style={{ color: "var(--text-300)" }}>{f.title}</bdi></>}
                 {f.pct !== undefined && <>{" · "}<span style={{ color: "var(--text-300)", fontVariantNumeric: "tabular-nums" }}>{Math.round(f.pct)}%</span></>}
                 {f.type === "exam_submitted" && f.pending && <span className="badge badge-amber" style={{ marginInlineStart: 6, fontSize: 9, padding: "1px 6px" }}>{t("overview.needsGrading")}</span>}
@@ -210,7 +211,7 @@ function OverviewV1() {
     key: "orders", icon: Receipt, color: "#3A8FE0", title: t("overview.ordersToActivate"), count: a.pending_orders.count,
     context: a.pending_orders.count
       ? [a.pending_orders.with_proof ? t("overview.proofsWaiting", { count: a.pending_orders.with_proof }) : null,
-        t("overview.ordersAmount", { amount: fmt(a.pending_orders.amount) })].filter(Boolean).join(" · ")
+        t("overview.ordersAmount", { amount: formatMoney(a.pending_orders.amount) })].filter(Boolean).join(" · ")
       : undefined,
     to: "/orders", cta: t("overview.activate"),
   });
