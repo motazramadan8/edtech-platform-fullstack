@@ -219,8 +219,10 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
 function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
   const [zoom, setZoom] = useState(false);
   // the image could not be loaded (file missing on the server, link expired): the "no image" state instead of an
-  // empty box
-  const [broken, setBroken] = useState(false);
+  // empty box. Kept per URL, so a new link (a re-upload, a refreshed signed URL) is tried again.
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
+  const broken = !!order.proof_url && brokenUrl === order.proof_url;
+  const onImageError = () => setBrokenUrl(order.proof_url);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -253,7 +255,7 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
         <button type="button" onClick={() => setZoom(true)} aria-label={t("orders.enlarge")} data-proof-thumb
           className="group relative w-fit cursor-zoom-in overflow-hidden rounded-xl border border-ui-line-strong bg-ui-sunken p-0">
           <img src={order.proof_url} alt={t("orders.paymentProof")} className="block h-36 w-36 object-cover"
-            onError={() => setBroken(true)} />
+            onError={onImageError} />
           <span className="absolute bottom-1.5 end-1.5 flex rounded-md bg-ui-card p-1 text-ui-ink"><Maximize2 size={12} /></span>
         </button>
       ) : order.proof_status !== "NONE" && <NoProofImage />}
@@ -300,7 +302,7 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
       {zoom && order.proof_url && (
         <Dialog title={`${t("orders.paymentProof")} — #${order.reference}`} onClose={() => setZoom(false)} width={860}>
           {broken ? <NoProofImage /> : (
-            <img src={order.proof_url} alt={t("orders.paymentProof")} data-proof-full onError={() => setBroken(true)}
+            <img src={order.proof_url} alt={t("orders.paymentProof")} data-proof-full onError={onImageError}
               className="block max-h-[75vh] w-full rounded-xl bg-ui-sunken object-contain" />
           )}
         </Dialog>

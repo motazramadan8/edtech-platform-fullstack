@@ -12,3 +12,22 @@ export const OverlayLayerProvider = OverlayLayerContext.Provider;
 export function useOverlayLayer(): HTMLElement | null {
   return useContext(OverlayLayerContext);
 }
+
+/**
+ * A class a screen gives to the overlays it opens, so its own scoped re-skin still applies once they are drawn in
+ * the layer (the v2 studio's `.studio-v2-legacy` around the reused QuestionEditor dialog). null: none.
+ */
+const OverlayClassContext = createContext<string | null>(null);
+
+export const OverlayClassProvider = OverlayClassContext.Provider;
+
+export function useOverlayClass(): string | null {
+  return useContext(OverlayClassContext);
+}
+
+/**
+ * Sent on `window` (detail: the layer element) when the v2 shell and its overlay layer go away (sign-out, the
+ * shell switching to v1). The confirmation prompt, whose provider lives above the shell, answers a request still
+ * open in that layer with "no" instead of waiting forever in a detached element.
+ */
+export const LAYER_GONE_EVENT = "staff-overlay-layer-gone";

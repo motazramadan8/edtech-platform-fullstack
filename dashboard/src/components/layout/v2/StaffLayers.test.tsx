@@ -21,10 +21,15 @@ import { Modal } from "@/components/lib/ui";
 import { Dialog } from "@/components/kit/list";
 import { StaffTopBar, Table } from "@/components/kit/ui";
 import { LegacySurface } from "@/components/LegacySurface";
+import { OverlayClassProvider } from "@/lib/overlayLayer";
 import { StaffSurface } from "@/components/StaffSurface";
 import { AppLayout } from "../AppLayout";
 import inspectorSrc from "@/pages/students/v2/StudentInspector.tsx?raw";
 import searchSrc from "@/pages/overview/v2/HeaderSearch.tsx?raw";
+import studioSrc from "@/pages/studio/v2/LectureStudioV2.tsx?raw";
+import builderSrc from "@/pages/courses/CourseBuilderPage.tsx?raw";
+import bankSrc from "@/pages/questions/QuestionBankPage.tsx?raw";
+import assessmentSrc from "@/pages/assessments/AssessmentEditorPage.tsx?raw";
 
 vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: {} } }) }));
 vi.mock("@/services/featuresApi", () => ({
@@ -114,6 +119,66 @@ describe("v2: dialogs are drawn in the theme scope, above the page", () => {
   });
 });
 
+describe("review follow-ups", () => {
+  it("a screen's overlay class goes with its dialogs into the layer (the studio's QuestionEditor keeps studio-v2.css)", () => {
+    function Studio() {
+      const [open, setOpen] = useState(false);
+      return (
+        <StaffSurface className="studio-v2-legacy">
+          <OverlayClassProvider value="studio-v2-legacy">
+            <button type="button" onClick={() => setOpen(true)}>open</button>
+            {open && <Modal title="Fixture question" onClose={() => setOpen(false)}>body</Modal>}
+          </OverlayClassProvider>
+        </StaffSurface>
+      );
+    }
+    shell("v2", "light", <Studio />);
+    fireEvent.click(screen.getByText("open"));
+    const backdrop = screen.getByRole("dialog");
+    const scope = backdrop.closest(".studio-v2-legacy") as HTMLElement;
+    expect(scope).toHaveAttribute("data-overlay-scope");
+    expect(scope).toHaveClass("contents");
+    expect(scope.closest("[data-overlay-layer]")).not.toBeNull();
+    expect(backdrop.closest("main")).toBeNull();
+    // the v2 studio gives its editors that class
+    expect(studioSrc).toMatch(/<OverlayClassProvider value="studio-v2-legacy">/);
+  });
+
+  it("the light-on-dark inks of v1 dialogs reused by v2 read the bridge first (v1 keeps the same literal)", () => {
+    for (const [src, ink] of [
+      [bankSrc, 'var(--legacy-warn-ink, #FCD34D)'], [assessmentSrc, 'var(--legacy-warn-ink, #FCD34D)'],
+      [builderSrc, 'var(--legacy-good-ink, #34D399)'], [builderSrc, 'var(--legacy-bad-ink, #FCA5A5)'], [builderSrc, 'var(--legacy-warn-ink, #FCD34D)'],
+    ]) expect(src).toContain(ink);
+    expect(bankSrc).not.toMatch(/color: "#FCD34D"/);
+    expect(assessmentSrc).not.toMatch(/color: "#FCD34D"/);
+  });
+
+  it("a confirmation still open when the v2 shell goes away is answered 'no'", async () => {
+    let answer: boolean | undefined;
+    function Asker() {
+      const confirm = useConfirm();
+      return <StaffSurface><button type="button" onClick={() => { void confirm({ title: "Fixture confirm" }).then((ok) => { answer = ok; }); }}>ask</button></StaffSurface>;
+    }
+    const tree = (version: UiVersion) => (
+      <Provider store={store()}>
+        <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
+          <ConfirmProvider>
+            <MemoryRouter initialEntries={["/"]}>
+              <Routes><Route element={<AppLayout />}><Route index element={<Asker />} /></Route></Routes>
+            </MemoryRouter>
+          </ConfirmProvider>
+        </StaffUiContext.Provider>
+      </Provider>
+    );
+    const { rerender } = render(tree("v2"));
+    await act(async () => { fireEvent.click(screen.getByText("ask")); });
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    await act(async () => { rerender(tree("v1")); });
+    expect(answer).toBe(false);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
 describe("staff_ui_v2 off and legacy screens: unchanged", () => {
   it("v1: the Modal and the prompt render in place, at their old z-index, with no redesign scope or bridge", async () => {
     shell("v1", "light", <V2Page kind="modal" />);
@@ -162,7 +227,7 @@ describe("the bridge stylesheet: the v1 palette reads the redesign tokens", () =
   it.each([
     ["--navy-700", "--ui-surface-card"], ["--navy-800", "--ui-surface-card"], ["--navy-950", "--ui-surface-page"],
     ["--border-medium", "--ui-line-strong"], ["--text-100", "--ui-ink"], ["--text-300", "--ui-ink-soft"], ["--text-500", "--ui-ink-muted"],
-    ["--blue-600", "--ui-brand-primary"], ["--gold-500", "--ui-brand-accent"], ["--legacy-bad-ink", "--ui-bad"], ["--legacy-warn-ink", "--ui-warn"],
+    ["--blue-600", "--ui-brand-primary"], ["--gold-500", "--ui-brand-accent"], ["--legacy-bad-ink", "--ui-bad"], ["--legacy-warn-ink", "--ui-warn"], ["--legacy-good-ink", "--ui-good"],
   ])("%s → %s", (v1, token) => {
     expect(rule).toMatch(new RegExp(`${v1}:\\s*var\\(${token}\\);`));
   });

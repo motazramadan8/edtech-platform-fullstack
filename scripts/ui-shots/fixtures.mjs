@@ -1114,6 +1114,18 @@ export const SCREENS = {
       path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]',
       click: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
     },
+    // demo feedback A follow-up: the studio's question dialog (QuestionEditor) in the overlay layer, with the
+    // studio's own re-skin (studio-v2.css) carried along
+    studioQuestionDialog: {
+      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]', widths: [390, 1440],
+      before: {
+        script: `() => {
+          document.querySelector('[data-testid="studio-v2-question-track"] > button:nth-child(2)').click()
+          setTimeout(() => document.querySelector('[data-edit-question]')?.click(), 400)
+        }`,
+        ready: '[data-overlay-layer] [data-overlay-scope] [role="dialog"] input',
+      },
+    },
     // `click` (optional): a selector clicked once the screen is ready, before the shot.
     courseBuilder: { path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]' },
     courseBuilderItem: {

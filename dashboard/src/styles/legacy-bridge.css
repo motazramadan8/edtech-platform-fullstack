@@ -36,6 +36,7 @@
   /* the fixed light-on-dark inks of the v1 pieces (ErrorBox, warnings, Dropzone errors) read these first */
   --legacy-bad-ink: var(--ui-bad);
   --legacy-warn-ink: var(--ui-warn);
+  --legacy-good-ink: var(--ui-good);
   color: var(--ui-ink);
   font-family: var(--ui-font-body);
 }

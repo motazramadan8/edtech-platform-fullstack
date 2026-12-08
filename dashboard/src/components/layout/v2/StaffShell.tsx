@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet, useMatch } from "react-router-dom";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { OverlayLayerHost } from "@/components/OverlayLayer";
-import { OverlayLayerProvider } from "@/lib/overlayLayer";
+import { LAYER_GONE_EVENT, OverlayLayerProvider } from "@/lib/overlayLayer";
 import { StaffSideNav } from "./StaffSideNav";
 
 /**
@@ -19,6 +19,8 @@ import { StaffSideNav } from "./StaffSideNav";
 export function StaffShell() {
   const { theme } = useStaffTheme();
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  // the layer goes away with the shell: a confirmation still open in it is answered "no" (lib/overlayLayer.ts)
+  useEffect(() => () => { if (layer) window.dispatchEvent(new CustomEvent(LAYER_GONE_EVENT, { detail: layer })); }, [layer]);
   // the lecture studio is a full-screen editor (design fix plan PR 15): no side nav; its header leads back
   const fullScreen = !!useMatch("/studio/lectures/:lectureId");
   return (

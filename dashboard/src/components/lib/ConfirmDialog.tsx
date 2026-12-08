@@ -4,6 +4,7 @@ import { AlertTriangle, HelpCircle, Loader2 } from "lucide-react";
 import { ConfirmContext, type ConfirmOptions } from "@/lib/confirm";
 import { t } from "@/i18n";
 import { Z } from "@/lib/layers";
+import { LAYER_GONE_EVENT } from "@/lib/overlayLayer";
 
 interface Pending extends ConfirmOptions {
   resolve: (ok: boolean) => void;
@@ -19,6 +20,20 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     (options: ConfirmOptions) => new Promise<boolean>((resolve) => setPending({ ...options, resolve, id: ++nextId })),
     [],
   );
+
+  // asked from the v2 shell and the shell went away (its overlay layer with it): the request is answered "no"
+  useEffect(() => {
+    const onGone = (e: Event) => {
+      const gone = (e as CustomEvent<HTMLElement>).detail;
+      setPending((p) => {
+        if (!p || p.layer !== gone) return p;
+        p.resolve(false);
+        return null;
+      });
+    };
+    window.addEventListener(LAYER_GONE_EVENT, onGone);
+    return () => window.removeEventListener(LAYER_GONE_EVENT, onGone);
+  }, []);
 
   function close(ok: boolean) {
     pending?.resolve(ok);

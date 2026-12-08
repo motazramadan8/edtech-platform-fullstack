@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useOverlayLayer } from "@/lib/overlayLayer";
+import { useOverlayClass, useOverlayLayer } from "@/lib/overlayLayer";
 
 /**
  * The overlay layer of the redesigned staff shell (staff_ui_v2): one element at the end of the shell's `.staff-v2`
@@ -17,10 +17,13 @@ import { useOverlayLayer } from "@/lib/overlayLayer";
  * LegacySurface): overlays render where they stand, exactly as before.
  */
 
-/** Draws its children in the v2 overlay layer when there is one, otherwise in place. */
+/** Draws its children in the v2 overlay layer when there is one, otherwise in place. A screen's overlay class
+ *  (OverlayClassProvider) goes with them, on a `display: contents` box, so its scoped rules still apply. */
 export function Overlay({ children }: { children: ReactNode }) {
   const layer = useOverlayLayer();
-  return layer ? createPortal(children, layer) : <>{children}</>;
+  const scope = useOverlayClass();
+  if (!layer) return <>{children}</>;
+  return createPortal(scope ? <div className={`${scope} contents`} data-overlay-scope="">{children}</div> : children, layer);
 }
 
 /** The layer element itself (StaffShell): a `display: contents` box, so it never takes part in the shell layout. */

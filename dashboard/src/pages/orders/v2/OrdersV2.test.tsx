@@ -213,3 +213,22 @@ describe("orders v2: the payment-proof image (demo feedback A)", () => {
     expect(inspector().querySelector("[data-proof-thumb]")).toBeNull();
   });
 });
+
+it("orders v2: a new proof link (re-upload, refreshed signed URL) is tried again after a failed load", () => {
+  h.me = me(["payments.view_order", "payments.change_order"]);
+  h.summary = SUMMARY;
+  h.orders = [order(1)];
+  const tree = () => (
+    <StaffUiContext.Provider value={{ version: "v2", theme: "light", toggleTheme: () => {} }}>
+      <MemoryRouter><OrdersPage /></MemoryRouter>
+    </StaffUiContext.Provider>
+  );
+  const { rerender } = render(tree());
+  open("FIX-1");
+  fireEvent.error(inspector().querySelector("[data-proof-thumb] img") as HTMLElement);
+  expect(inspector().querySelector("[data-proof-missing]")).not.toBeNull();
+  h.orders = [order(1, { proof_url: "/media/fixture-proof-2.png" })];
+  rerender(tree());
+  expect(inspector().querySelector("[data-proof-thumb] img")).toHaveAttribute("src", "/media/fixture-proof-2.png");
+  expect(inspector().querySelector("[data-proof-missing]")).toBeNull();
+});
