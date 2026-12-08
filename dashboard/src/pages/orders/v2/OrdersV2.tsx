@@ -10,11 +10,11 @@
  */
 import { useEffect, useRef, useState } from "react";
 import {
-  BadgeCheck, Ban, CheckCircle2, Clock, CreditCard, FileText, Loader2, Maximize2, ShieldX,
+  BadgeCheck, Ban, CheckCircle2, Clock, CreditCard, FileText, ImageOff, Loader2, Maximize2, ShieldX,
   Wallet, XCircle,
 } from "lucide-react";
 import { StaffSurface } from "@/components/StaffSurface";
-import { Modal } from "@/components/lib/ui";
+import { Dialog } from "@/components/kit/list";
 import { btnClass } from "@/components/kit/styles";
 import {
   Alert, Btn, Card, Chip, Field, InspectorPanel, Muted, StaffTopBar, Table, TablePager, Tabs, Textarea, type ChipTone, type Column,
@@ -218,6 +218,11 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
 /** The payment proof: preview, details and the reject form, with the same request and checks as ProofPanel. */
 function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
   const [zoom, setZoom] = useState(false);
+  // the image could not be loaded (file missing on the server, link expired): the "no image" state instead of an
+  // empty box. Kept per URL, so a new link (a re-upload, a refreshed signed URL) is tried again.
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
+  const broken = !!order.proof_url && brokenUrl === order.proof_url;
+  const onImageError = () => setBrokenUrl(order.proof_url);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -242,17 +247,18 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
         <span className="font-semibold text-ui-ink-soft">{t("orders.paymentProof")}</span>
         <Chip tone={st.tone}>{st.label()}</Chip>
       </div>
-      {order.proof_url && (order.proof_is_pdf ? (
+      {order.proof_url && order.proof_is_pdf ? (
         <a href={order.proof_url} target="_blank" rel="noreferrer" className={btnClass("quiet", "sm")}>
           <FileText size={14} /> {t("orders.openPdf")}
         </a>
-      ) : (
-        <button type="button" onClick={() => setZoom(true)} aria-label={t("orders.enlarge")}
-          className="group relative w-fit cursor-zoom-in overflow-hidden rounded-xl border border-ui-line-strong p-0">
-          <img src={order.proof_url} alt={t("orders.paymentProof")} className="block h-36 w-36 object-cover" />
+      ) : order.proof_url && !broken ? (
+        <button type="button" onClick={() => setZoom(true)} aria-label={t("orders.enlarge")} data-proof-thumb
+          className="group relative w-fit cursor-zoom-in overflow-hidden rounded-xl border border-ui-line-strong bg-ui-sunken p-0">
+          <img src={order.proof_url} alt={t("orders.paymentProof")} className="block h-36 w-36 object-cover"
+            onError={onImageError} />
           <span className="absolute bottom-1.5 end-1.5 flex rounded-md bg-ui-card p-1 text-ui-ink"><Maximize2 size={12} /></span>
         </button>
-      ))}
+      ) : order.proof_status !== "NONE" && <NoProofImage />}
       <dl className="m-0 grid gap-1.5">
         {order.payment_reference && (
           <div className="flex gap-1.5"><dt className="text-ui-ink-muted">{t("orders.transactionNo")}:</dt><dd className="m-0 font-mono" dir="ltr">{order.payment_reference}</dd></div>
@@ -294,10 +300,27 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
       )}
 
       {zoom && order.proof_url && (
-        <Modal title={`${t("orders.paymentProof")} — #${order.reference}`} onClose={() => setZoom(false)} width={860}>
-          <img src={order.proof_url} alt={t("orders.paymentProof")} style={{ width: "100%", maxHeight: "75vh", objectFit: "contain", borderRadius: 10, background: "var(--navy-950)" }} />
-        </Modal>
+        <Dialog title={`${t("orders.paymentProof")} — #${order.reference}`} onClose={() => setZoom(false)} width={860}>
+          {broken ? <NoProofImage /> : (
+            <img src={order.proof_url} alt={t("orders.paymentProof")} data-proof-full onError={onImageError}
+              className="block max-h-[75vh] w-full rounded-xl bg-ui-sunken object-contain" />
+          )}
+        </Dialog>
       )}
     </section>
+  );
+}
+
+/** A proof was sent but there is no image to show: no file on the order, or the file could not be loaded. */
+function NoProofImage() {
+  return (
+    <div role="img" aria-label={t("ordersV2.proofNoImage")} data-proof-missing
+      className="flex w-full max-w-xs items-center gap-3 rounded-xl border border-dashed border-ui-line-strong bg-ui-sunken p-3">
+      <ImageOff size={20} aria-hidden="true" className="shrink-0 text-ui-ink-muted" />
+      <span className="flex flex-col">
+        <b className="text-ui-ink">{t("ordersV2.proofNoImage")}</b>
+        <span className="text-xs text-ui-ink-muted">{t("ordersV2.proofNoImageHint")}</span>
+      </span>
+    </div>
   );
 }

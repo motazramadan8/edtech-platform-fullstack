@@ -10,6 +10,7 @@ import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { t } from "@/i18n";
 import { PAGE_SIZE, pageWindow } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
+import { Z } from "@/lib/layers";
 import { btnClass, FOCUS, INPUT, type Tone } from "./styles";
 
 export function Btn({ tone, size, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: Tone; size?: "md" | "sm" | "icon" }) {
@@ -180,7 +181,7 @@ export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, se
           <tr className="border-b border-ui-line bg-ui-sunken text-xs text-ui-ink-muted">
             {columns.map((c) => (
               <th key={c.key} scope="col" className={cn("px-4 py-2.5 font-semibold", c.align === "end" ? "text-end" : "text-start",
-                stickyHeader && "sticky top-0 z-[1] bg-ui-sunken shadow-[inset_0_-1px_0_var(--ui-line)]", c.className)}>
+                stickyHeader && cn("sticky top-0 bg-ui-sunken shadow-[inset_0_-1px_0_var(--ui-line)]", Z.tableHead), c.className)}>
                 {c.header}
               </th>
             ))}
@@ -251,7 +252,7 @@ export function StaffTopBar({ title, eyebrow, back, actions }: {
   actions?: ReactNode;
 }) {
   return (
-    <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3.5 border-b border-ui-line bg-ui-card px-[18px] py-2.5 text-ui-ink">
+    <header className={cn("sticky top-0 flex flex-wrap items-center gap-3.5 border-b border-ui-line bg-ui-card px-[18px] py-2.5 text-ui-ink", Z.header)}>
       {back}
       <div className="flex min-w-0 flex-col">
         {eyebrow && <span className="text-xs text-ui-ink-muted">{eyebrow}</span>}

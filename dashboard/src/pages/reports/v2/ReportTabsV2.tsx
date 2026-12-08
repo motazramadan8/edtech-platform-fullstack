@@ -277,7 +277,6 @@ function LectureFunnelV2({ course, days }: { course: number; days: number }) {
 }
 
 /* ── Exams ────────────────────────────────────────────────────────────── */
-const Q_TYPE: Record<string, string> = { MCQ: "MCQ", MULTI_SELECT: "Multi", TRUE_FALSE: "T/F", SHORT_ANSWER: "Short" };
 
 export function ExamsV2({ filters }: { filters: Filters }) {
   const { assessment, setAssessment, data, isLoading, isError } = useExamsReport(filters);
@@ -328,7 +327,7 @@ export function ExamsV2({ filters }: { filters: Filters }) {
         <ChartCardV2 title={t("analytics.hardestQuestions")} hint={t("analytics.hardestQuestionsHint")}>
           <BarListV2 empty={t("analytics.notEnoughAnswers")} rows={data.hardest_questions.map((q) => ({
             key: q.question_id, label: q.text, value: q.score_pct,
-            sub: [Q_TYPE[q.type] ?? q.type, q.topic, t("analytics.answersCount", { count: q.answered })].filter(Boolean).join(" · "),
+            sub: [t(`analytics.qTypeShort.${q.type}`, { defaultValue: q.type }), q.topic, t("analytics.answersCount", { count: q.answered })].filter(Boolean).join(" · "),
           }))} />
         </ChartCardV2>
       </div>
