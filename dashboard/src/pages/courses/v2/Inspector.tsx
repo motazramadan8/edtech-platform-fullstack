@@ -192,7 +192,7 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
       {/* Native disabled fieldset: read-only for a role without courses.change_contentplacement, as today. */}
       <fieldset disabled={!canEditContent} className="m-0 flex min-w-0 flex-col gap-3 border-0 border-t border-ui-line p-0 pt-4">
         <legend className="sr-only">{t("courseBuilderV2.actions")}</legend>
-        <Btn onClick={() => setEditing(true)} aria-label={t("courseBuilder.edit")} className="w-full">
+        <Btn onClick={() => setEditing(true)} aria-label={t("courseBuilder.edit")} data-edit-item className="w-full">
           <Pencil size={15} aria-hidden="true" /> {node.kind === "lecture" ? t("courseBuilderV2.editLecture") : t("courseBuilderV2.editItem")}
         </Btn>
         {node.kind === "module" && (
