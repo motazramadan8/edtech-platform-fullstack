@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { UsageList } from "@/components/lib/ConfirmDialog";
 import { UsedInButton } from "@/pages/library/v2/UsedIn";
 import { useCanOpenStudio } from "@/pages/studio/access";
+import { usePermissions } from "@/lib/permissions";
 import {
   useDuplicateLibraryItemMutation, useLazyGetReferencesQuery, useMovePlacementMutation, useRemovePlacementMutation,
   useReorderPlacementsMutation, useUpdateLibraryItemMutation,
@@ -55,6 +56,10 @@ export function Inspector(props: Props) {
 function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Props & { entry: Entry }) {
   const { node, container, siblings, index } = entry;
   const canOpenStudio = useCanOpenStudio();
+  // The used-in list reads the library (courses.view_<kind>); a role that only opens the builder (e.g. Sales,
+  // courses.view_course) would get a 403, so the row is hidden for it.
+  const { can } = usePermissions();
+  const canSeeUsages = can(`courses.view_${node.kind === "module" ? "coursemodule" : node.kind}`);
   const [remove] = useRemovePlacementMutation();
   const [move] = useMovePlacementMutation();
   const [duplicate] = useDuplicateLibraryItemMutation();
@@ -159,10 +164,12 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
         ))}
       </dl>
 
-      <div className="flex items-center justify-between gap-3 text-[13px]">
-        <span className="text-ui-ink-muted">{t("usedIn.inspectorLabel")}</span>
-        <UsedInButton target={{ kind: node.kind, id: node.item.id, title: node.item.title }} />
-      </div>
+      {canSeeUsages && (
+        <div className="flex items-center justify-between gap-3 text-[13px]">
+          <span className="text-ui-ink-muted">{t("usedIn.inspectorLabel")}</span>
+          <UsedInButton target={{ kind: node.kind, id: node.item.id, title: node.item.title }} />
+        </div>
+      )}
 
       {(node.kind === "module" || inShared) && (
         <p className="m-0 rounded-xl bg-ui-tint-primary px-3 py-2.5 text-[13px] text-ui-primary-ink">

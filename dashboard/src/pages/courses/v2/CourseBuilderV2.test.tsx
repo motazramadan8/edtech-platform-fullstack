@@ -260,7 +260,7 @@ describe("course builder v2", () => {
           path: ["Fixture other course"], hidden: false, hidden_by: null, can_remove: false },
       ],
     };
-    renderBuilder();
+    renderBuilder({ perms: [...EDITOR, "courses.view_document"] });
     select("Fixture file");
     fireEvent.click(within(inspector()).getByRole("button", { name: "Used in 2 — show where" }));
     const dialog = screen.getByRole("dialog", { name: "Where “Fixture file” is used" });
@@ -268,6 +268,14 @@ describe("course builder v2", () => {
     expect(within(dialog).getAllByRole("button", { name: /^Remove/ })).toHaveLength(1);   // can_remove only
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove “Fixture file” from Fixture unit one" }));
     await waitFor(() => expect(h.m.useRemovePlacementMutation).toHaveBeenCalledWith(12));
+  });
+
+  it("hides “used in” for a role that cannot view that kind in the library (it would only get a 403)", () => {
+    renderBuilder();   // EDITOR has courses.view_lecture but not courses.view_document
+    select("Fixture file");
+    expect(within(inspector()).queryByRole("button", { name: /^Used in/ })).not.toBeInTheDocument();
+    select("Fixture lecture A");
+    expect(within(inspector()).getByText("Used in")).toBeInTheDocument();
   });
 
   it("shows the students tab only with payments.view_enrollment", () => {
