@@ -193,7 +193,8 @@ class Lecture(LibraryEntityMixin):
 
     def clean(self):
         from .video import validate_video_source
-        validate_video_source(self)
+        previous = Lecture.objects.filter(pk=self.pk).values_list('video_url', flat=True).first() if self.pk else None
+        validate_video_source(self, previous_url=previous)
 
 
 class Document(LibraryEntityMixin):
@@ -543,6 +544,11 @@ class LectureProgress(models.Model):
     max_position_seconds = models.PositiveIntegerField(default=0, db_default=0)
     last_heartbeat_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
+    # How completed_at was set (mark lesson done, §24). Additive: '' for rows completed before it existed.
+    COMPLETED_BY_WATCH = 'watch'
+    COMPLETED_BY_STUDENT = 'student'
+    COMPLETED_BY_CHOICES = [(COMPLETED_BY_WATCH, 'مشاهدة'), (COMPLETED_BY_STUDENT, 'الطالب')]
+    completed_by = models.CharField(max_length=8, choices=COMPLETED_BY_CHOICES, blank=True, default='', db_default='')
 
     class Meta:
         verbose_name = 'تقدم محاضرة'

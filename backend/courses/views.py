@@ -44,11 +44,14 @@ def visible_courses(user):
 
 
 def access_flags(user):
+    from core.feature_entitlements import module_items
     from payments.models import CartItem, Enrollment
     return {
         'is_staff': is_content_staff(user),
         'enrolled': set(Enrollment.objects.filter(user=user).values_list('course_id', flat=True)),
-        'cart': set(CartItem.objects.filter(cart__user=user).values_list('course_id', flat=True)),
+        # the cart is online_sales data: not read while that module is OFF (§8.1 row 3)
+        'cart': set(module_items('online_sales', CartItem.objects.filter(cart__user=user))
+                    .values_list('course_id', flat=True)),
     }
 
 
@@ -103,10 +106,16 @@ class CourseViewSet(viewsets.ModelViewSet):
         nodes = tree.load_tree(course=course, active_only=not is_content_staff(request.user))
         ctx = dict(self.get_serializer_context(), include_content=has_course_access(request.user, course))
         # the lectures this student has opened in this course (their "done" marks on the v2 lecture page; additive)
-        opened = sorted(LectureProgress.objects.filter(user=request.user, course=course)
-                        .values_list('lecture_id', flat=True)) if request.user.is_authenticated else []
+        rows = (list(LectureProgress.objects.filter(user=request.user, course=course)
+                     .values_list('lecture_id', 'completed_at')) if request.user.is_authenticated else [])
+        if not is_content_staff(request.user):  # a hidden lecture (is_active off) is not named to students either
+            shown = tree.lecture_ids(nodes)
+            rows = [(lid, done) for lid, done in rows if lid in shown]   # opened AND completed (§18 × §24)
+        opened = sorted(lid for lid, _ in rows)
+        completed = sorted(lid for lid, done in rows if done)  # done: the student's mark or watched (§24; additive)
         return Response({'course_id': course.pk, 'has_access': ctx['include_content'],
-                         'items': [serialize_node(n, ctx) for n in nodes], 'opened_lecture_ids': opened})
+                         'items': [serialize_node(n, ctx) for n in nodes], 'opened_lecture_ids': opened,
+                         'completed_lecture_ids': completed})
 
 
 class _CourseContentMixin:
@@ -200,9 +209,17 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
         return Response(progress.progress_payload(row, lecture))
 
     def complete(self, request, course_pk=None, pk=None):
-        """POST .../lectures/<pk>/complete/: the student marks the lesson done."""
+        """POST .../lectures/<pk>/complete/: the student marks the lesson done ("خلّصت الدرس", idempotent).
+        DELETE: the student undoes their own mark; a lesson completed by watching stays complete (409)."""
         lecture = self._student_lecture(course_pk, pk)
-        row = progress.mark_complete(request.user, int(course_pk), lecture.pk)
+        if request.method == 'DELETE':
+            try:
+                row = progress.unmark_complete(request.user, int(course_pk), lecture)
+            except progress.UnmarkRefused:
+                return Response({'detail': 'الدرس اكتمل بالمشاهدة، ولا يمكن إلغاء اكتماله.'},
+                                status=status.HTTP_409_CONFLICT)
+        else:
+            row = progress.mark_complete(request.user, int(course_pk), lecture.pk)
         return Response(progress.progress_payload(row, lecture))
 
     def _student_lecture(self, course_pk, pk):

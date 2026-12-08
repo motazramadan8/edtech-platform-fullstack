@@ -23,6 +23,8 @@ from project.secret_key import insecure_secret_key_reason
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 TESTING = len(sys.argv) > 1 and sys.argv[1] == 'test'
+# Tests run as a server with the --all flags file (core/test_runner.py; all-modules-behind-flags.md §5.4).
+TEST_RUNNER = 'core.test_runner.Runner'
 
 DEBUG = config('DEBUG', default=False, cast=bool)
 

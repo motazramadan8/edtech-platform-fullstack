@@ -31,7 +31,7 @@ const course = (id, title, extra = {}) => ({
 const progress = (id, title, watched, total) => ({
   course_id: id, title, thumbnail: null, lectures_watched: watched, total_lectures: total,
   completion_pct: Math.round((watched / total) * 100), visit_count: watched * 2, watch_time_minutes: watched * 14,
-  last_accessed: NOW,
+  last_accessed: NOW, lessons_completed: Math.floor(watched * 0.6), // done: watched or marked (§24)
 })
 
 const unit = (id, title, extra = {}) => ({
@@ -95,7 +95,25 @@ const lecture = (id) => ({
   description: 'Fixture lecture description. When to use the tense, how to build it, and how it differs from the past.',
   duration: 18, duration_seconds: 1080, order: id,
   video: { source: 'EXTERNAL', provider: 'OTHER', external_id: '', url: '/fixture-media/silence.wav' },
+  progress: lectureProgress(),
 })
+/** The student's progress on a lecture (courses/progress.py progress_payload; §24 completed_by / can_unmark). */
+const lectureProgress = (extra = {}) => ({
+  watched_seconds: 240, watched_pct: 22.2, last_position_seconds: 240, completed: false, completed_at: null,
+  completed_by: null, can_unmark: false, ...extra,
+})
+/** Course 1's tree around lecture 7 (mark lesson done, §24): lesson 5 done, lesson 6 opened, lecture 7 current. */
+const doneTree = (completed = [5]) => ({ course_id: 1, has_access: true, opened_lecture_ids: [5, 6, 7], completed_lecture_ids: completed, items: [
+  { ...treeItem(1, 'module', 11, 'Fixture unit 1'), children: [
+    { ...treeItem(11, 'lecture', 5, 'Fixture lesson 5: the past simple'), item: { id: 5, title: 'Fixture lesson 5: the past simple', duration_seconds: 840 } },
+    { ...treeItem(12, 'lecture', 6, 'Fixture lesson 6: irregular verbs'), item: { id: 6, title: 'Fixture lesson 6: irregular verbs', duration_seconds: 960 } },
+    { ...treeItem(13, 'lecture', 7, 'Fixture lesson 7: the present perfect'), item: { id: 7, title: 'Fixture lesson 7: the present perfect', duration_seconds: 1080 } },
+    { ...treeItem(14, 'lecture', 8, 'Fixture lesson 8: since and for'), item: { id: 8, title: 'Fixture lesson 8: since and for', duration_seconds: 720 } },
+    treeItem(15, 'document', 22, 'Fixture worksheet'),
+    { ...treeItem(16, 'assessment', 23, 'Fixture unit 1 quiz'), item: { id: 23, title: 'Fixture unit 1 quiz', question_count: 10 } },
+  ] },
+  { ...treeItem(2, 'module', 12, 'Fixture unit 2'), children: [treeItem(21, 'lecture', 9, 'Fixture lesson 9')] },
+] })
 
 const choice = (id, text) => ({ id, text, order: id })
 /** An exam as the student sees it before submitting: no correct answers (the backend never sends them). */
@@ -161,7 +179,7 @@ const parentAttempt = (id, type, pct, extra = {}) => ({
 const childAnalytics = (id, name) => ({
   student: { id, name, phone: `0100000000${id}`, grade: 'Fixture grade 3', school: 'Fixture School', governorate: 'Fixture governorate', is_approved: true },
   last_login: NOW, total_sessions: 24, avg_session_duration_minutes: 18, total_watch_time_minutes: 340, lectures_watched: 14,
-  lectures_total: 22, lectures_not_watched: 8, courses_count: 2,
+  lectures_total: 22, lectures_not_watched: 8, lessons_completed: 8, courses_count: 2,
   course_progress: [progress(1, 'Fixture Course A', 9, 12), progress(2, 'Fixture Course B', 5, 10)],
   assessment_scores: [parentAttempt(71, 'EXAM', 85), parentAttempt(72, 'QUIZ', 64, { review_status: 'PENDING', pending_count: 1 }), parentAttempt(73, 'QUIZ', 40)],
   weekly_activity: ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((d, i) => ({ date: `2026-01-${String(9 + i).padStart(2, '0')}`, day_ar: d, sessions: [2, 0, 3, 1, 4, 2, 1][i], page_views: [6, 0, 9, 3, 12, 5, 2][i] })),
@@ -196,7 +214,7 @@ export const STUDENT = [
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, me],
   ['GET', /^\/api\/client-config\/$/, clientConfig],
-  ['GET', /^\/api\/features\/$/, ['interactive_questions', 'lecture_chapters', 'lecture_studio']],
+  ['GET', /^\/api\/features\/$/, ['exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales', 'student_tracking']],
   ['GET', /^\/api\/tracking\/protection\/$/, { enabled: true, download_tool: false, detected_at: null }],
   ['GET', /^\/api\/payments\/cart\/$/, { id: 1, items: [], total: '0.00', item_count: 0, updated_at: NOW }],
   ['GET', /^\/api\/courses\/$/, { count: 3, next: null, previous: null, results: [
@@ -240,7 +258,7 @@ export const STUDENT = [
     this_week: [1, 0, 2, 1, 0, 0, 0], last_week: [0, 1, 1, 0, 2, 0, 1],
     courses: [progress(1, 'Fixture Course A', 7, 12), progress(2, 'Fixture Course B', 2, 12)],
     pending_reviews: 1, latest_results: [result(1, 'Fixture Quiz 1', 85, 'REVIEWED'), result(2, 'Fixture Quiz 2', 55, 'PENDING')],
-    shared_notes: 0,
+    shared_notes: 0, lessons_completed: 5,
   }],
   // results page: page 1 carries the overview; one attempt's detail; the shared notes; interactive questions
   ['GET', /^\/api\/students\/me\/results\/$/, {
@@ -766,7 +784,7 @@ export const DASHBOARD = [
   ['GET', /^\/api\/auth\/me\/$/, staffUser],
   ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffMe],
   ['GET', /^\/api\/client-config\/$/, clientConfig],
-  ['GET', /^\/api\/features\/$/, ['interactive_questions', 'lecture_chapters', 'lecture_studio']],
+  ['GET', /^\/api\/features\/$/, ['exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales', 'student_tracking']],
   ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/$/, studioLecture],
   ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/chapters\/$/, [
     { id: 1, title: 'Fixture chapter 1', start_seconds: 0 },
@@ -821,6 +839,13 @@ export const DASHBOARD = [
  * Lecture screens also run the checks in native fullscreen, the older Safari path and pseudo-fullscreen. Screen
  * PRs add their screens here.
  */
+/**
+ * One reports tab by its key (the kit's Tabs give each tab the id `<useId>-<key>`), never by its position: the
+ * exams and integrity tabs appear only once /api/features/ (and, for integrity, the client config's
+ * behavior_tracking flag) has answered (useReportsFilters, fail closed), so while those load the list is shorter
+ * and "the fifth tab" does not exist yet.
+ */
+const reportTab = (key) => `[data-screen="reports-v2"] [role="tab"][id$="-${key}"]`
 export const SCREENS = {
   student: {
     home: { path: '/dashboard', ready: '[data-screen="home-v2"] [data-course-card]' },
@@ -896,6 +921,31 @@ export const SCREENS = {
     course: { path: '/courses/1', ready: '[data-screen="course-v2"] h1' },
     'course-locked': { path: '/courses/3', ready: '[data-purchase-panel]' },
     lecture: { path: '/courses/1/lectures/7', ready: '[data-ui="v2"] main video', watermark: 'lecture' },
+    // mark lesson done (§24): before (the button), after a click (the answer: done by the student, with undo; the
+    // outline and the course progress move in place), and a lesson completed by watching (no undo)
+    'lecture-done-before': {
+      path: '/courses/1/lectures/7', ready: '[data-ui="v2"] main video',
+      fixtures: [['GET', /^\/api\/courses\/1\/tree\/$/, doneTree()]],
+      before: { script: '() => true', ready: '[data-mark-done="todo"] [data-mark-done-button="mark"]' },
+    },
+    'lecture-done-after': {
+      path: '/courses/1/lectures/7', ready: '[data-mark-done="todo"] [data-mark-done-button="mark"]',
+      fixtures: [
+        ['GET', /^\/api\/courses\/1\/tree\/$/, doneTree()],
+        ['POST', /^\/api\/courses\/1\/lectures\/7\/complete\/$/, lectureProgress({ completed: true, completed_at: NOW, completed_by: 'student', can_unmark: true })],
+      ],
+      before: {
+        script: `() => document.querySelector('[data-mark-done-button="mark"]')?.click()`,
+        ready: '[data-mark-done="done"] [data-mark-done-button="undo"]',
+      },
+    },
+    'lecture-done-watched': {
+      path: '/courses/1/lectures/7', ready: '[data-mark-done="done"]',
+      fixtures: [
+        ['GET', /^\/api\/courses\/1\/tree\/$/, doneTree([5, 7])],
+        ['GET', /^\/api\/courses\/1\/lectures\/7\/$/, { ...lecture(7), progress: lectureProgress({ watched_seconds: 1000, watched_pct: 92.6, completed: true, completed_at: NOW, completed_by: 'watch' }) }],
+      ],
+    },
     'exam-start': { path: '/courses/1/assessments/9', ready: '[data-ui="v2"] main h1', watermark: 'exam' },
     exam: {
       path: '/courses/1/assessments/9',
@@ -981,20 +1031,20 @@ export const SCREENS = {
     // reports, owner: every tab; the overview (KPIs, trends, the study-time heatmap)
     reports: { path: '/reports', ready: '[data-screen="reports-v2"] [data-report="overview"] [data-kpi]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
     reportsAtRisk: {
-      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
-      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[1].click()`, ready: '[data-report="atRisk"] table tbody tr' },
+      path: '/reports', ready: reportTab('atRisk'), fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelector('${reportTab('atRisk')}').click()`, ready: '[data-report="atRisk"] table tbody tr' },
     },
     reportsCourses: {
-      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
-      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[2].click()`, ready: '[data-report="courses"] [data-funnel] table' },
+      path: '/reports', ready: reportTab('courses'), fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelector('${reportTab('courses')}').click()`, ready: '[data-report="courses"] [data-funnel] table' },
     },
     reportsExams: {
-      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
-      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[3].click()`, ready: '[data-report="exams"] table tbody tr' },
+      path: '/reports', ready: reportTab('exams'), fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelector('${reportTab('exams')}').click()`, ready: '[data-report="exams"] table tbody tr' },
     },
     reportsIntegrity: {
-      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
-      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[4].click()`, ready: '[data-report="integrity"] table tbody tr' },
+      path: '/reports', ready: reportTab('integrity'), fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelector('${reportTab('integrity')}').click()`, ready: '[data-report="integrity"] table tbody tr' },
     },
     // a teacher: the tabs their permissions allow
     reportsTeacher: { path: '/reports', ready: '[data-screen="reports-v2"] [data-report="overview"] [data-kpi]' },
@@ -1040,10 +1090,13 @@ export const SCREENS = {
         ['GET', /^\/api\/dashboard\/library\/lectures\/$/, { count: 0, next: null, previous: null, results: [] }],
       ],
     },
-    studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]' },
+    // ready once the question markers are on the track: the track is drawn as soon as /api/features/ lists
+    // interactive_questions, the checkpoints request starts only then (useStudioSession), so the track is empty for
+    // one round trip
+    studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"] > button' },
     // a question selected on the timeline: its card over the video and its text / choices in the side panel
     studioQuestion: {
-      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]',
+      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
       click: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
     },
     // `click` (optional): a selector clicked once the screen is ready, before the shot.
@@ -1184,6 +1237,19 @@ export const SCREENS = {
 }
 
 /** localStorage for a signed-in session, per app. */
+/**
+ * The localStorage keys that put a shot in `mode` and `lang`. Student app: the redesign is light unless the student
+ * chose a theme with the toggle (frontend/src/lib/theme.ts, effectiveTheme), so `theme` alone never makes a v2 screen
+ * dark (every v2 "dark" shot used to be the light one); a shot stands for a student who picked `mode` (themeChosen).
+ * The current screens ignore themeChosen (saved theme, dark when none), so v1 shots are unchanged. Locked by
+ * frontend/src/context/ThemeContext.test.tsx.
+ */
+export function themeStorage(app, mode, lang) {
+  return app === 'dashboard'
+    ? { theme: mode, lang, staffTheme: mode, dashboard_lang: lang }
+    : { theme: mode, lang, themeChosen: '1' }
+}
+
 export const SESSION = {
   student: { refreshToken: 'fixture-refresh', userType: 'STUDENT', sessionUserId: '1' },
   dashboard: { dashboard_access: 'fixture-access', dashboard_refresh: 'fixture-refresh' },
@@ -1216,6 +1282,8 @@ const asOwner = [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]]
 export const SCREENS_V1 = {
   student: {
     home: { path: '/dashboard', ready: 'main a[href="/courses/1"]', text: 'Fixture Quiz 1' },
+    // the phone drawer opened from the header's menu button (below md; at 1440 the button and drawer are hidden)
+    menu: { path: '/dashboard', ready: 'main a[href="/courses/1"]', text: 'Fixture Quiz 1', click: 'header [data-shell-menu]' },
     courses: { path: '/courses', ready: 'main a[href="/courses/3"]', text: 'Fixture Course B' },
     course: { path: '/courses/1', ready: 'main a[href="/courses/1/modules/11"]', text: 'Fixture Course A' },
     'course-locked': { path: '/courses/3', ready: 'main h1', text: 'Fixture Course C' },

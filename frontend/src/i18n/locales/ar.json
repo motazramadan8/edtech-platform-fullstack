@@ -275,7 +275,13 @@
     "studyTime": "وقت مذاكرة هذا الأسبوع",
     "average": "متوسط درجاتك",
     "minutes": "{{count}} د",
-    "hours": "{{count}} س"
+    "hours": "{{count}} س",
+    "lessonsDone_zero": "ما خلّصتش أي درس لسه",
+    "lessonsDone_one": "خلّصت درس واحد",
+    "lessonsDone_two": "خلّصت درسين",
+    "lessonsDone_few": "خلّصت {{count}} دروس",
+    "lessonsDone_many": "خلّصت {{count}} درساً",
+    "lessonsDone_other": "خلّصت {{count}} درس"
   },
   "lecture": {
     "backToCourse": "العودة للكورس",
@@ -307,7 +313,15 @@
     "questions_other": "{{count}} سؤال",
     "kind_lecture": "درس",
     "kind_document": "ملف",
-    "kind_assessment": "امتحان"
+    "kind_assessment": "امتحان",
+    "markDone": "خلّصت الدرس",
+    "markDoneHint": "علّم الدرس إنه خلص، وده هيظهر في تقدمك وفي متابعة ولي الأمر",
+    "done": "تم ✓",
+    "undo": "تراجع",
+    "doneByWatch": "اكتمل لما شفت الدرس",
+    "doneByMark": "علّمته إنه خلص",
+    "saveError": "ما قدرناش نحفظ. جرّب تاني.",
+    "doneOf": "خلّصت {{done}} من {{total}}"
   },
   "legal": {
     "lastUpdated": "آخر تحديث: {{date}}"
@@ -426,7 +440,8 @@
     "watchTime": "وقت المشاهدة: {{time}}",
     "watched": "تمت مشاهدتها:",
     "watchedShort": "شاهد",
-    "weekly": "النشاط الأسبوعي"
+    "weekly": "النشاط الأسبوعي",
+    "doneShort": "خلّصها"
   },
   "payment": {
     "accepted": "تم تأكيد الدفع",
@@ -483,7 +498,8 @@
     "speed": "سرعة التشغيل",
     "tampered": "تم إيقاف الفيديو لأن العلامة المائية أُزيلت أو أُخفيت. أعد تحميل الصفحة للمتابعة.",
     "unmute": "تشغيل الصوت",
-    "volume": "مستوى الصوت"
+    "volume": "مستوى الصوت",
+    "sourceRetired": "لم يعد هذا الفيديو متاحًا هنا. سيستبدله المعلّم قريبًا."
   },
   "protection": {
     "adblockBody": "موانع الإعلانات والمحتوى تتعارض مع مشغل المحاضرات وأنظمة حماية المحتوى، لذلك تتوقف المنصة طالما كان أحدها مفعّلاً.",

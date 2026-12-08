@@ -1,5 +1,5 @@
 """The deploy features gate and the deploy-tagged system check (docs/design/all-modules-behind-flags.md §5.2,
-§7 PR 4). Read-only by design; nothing is gated in this release, so both pass on every server today."""
+§7 PR 4). Read-only by design. The tests set gated_since per key; `**NONE` is a release that gates nothing."""
 import io
 from unittest import mock
 
@@ -16,7 +16,9 @@ from core.testing import Factory
 from core.tests_features import NOW, SLUG, _FeaturesBase
 
 DAY = 86400
-KEY = 'exams'   # the first module a later release gates; here only its catalog entry is patched in tests
+KEY = 'exams'   # the first gated module (flags PR 5); its catalog entry is patched per test
+# a release that gates nothing (flags PR 5, 6 and 7 gate these three)
+NONE = {'exams': None, 'online_sales': None, 'student_tracking': None}
 
 
 def _catalog_with(**gated):
@@ -51,11 +53,11 @@ class _GateBase(_FeaturesBase):
 
 class FeaturesGateCommandTests(_GateBase):
     def test_nothing_gated_passes_with_or_without_a_file(self):
-        # This release gates nothing: every server passes, whatever its file says.
+        # A release that gates nothing: every server passes, whatever its file says.
         for setup in (lambda: None, lambda: self.write(b'garbage'), self.all_file):
             with self.subTest(setup):
                 setup()
-                code, out = self.gate('v1.1.0')
+                code, out = self.gate('v1.1.0', **NONE)
                 self.assertEqual(code, 0, out)
                 self.assertIn('gates no key newly', out)
                 self.assertNotIn('features_floor=', out)
@@ -131,9 +133,12 @@ class FeaturesGateCommandTests(_GateBase):
         self.assertEqual(code, 2, out)
 
     def test_floor_is_the_first_gating_release(self):
-        with mock.patch.object(cmd, 'CATALOG', _catalog_with(exams='v1.10.0', reports='v1.9.0')):
+        with mock.patch.object(cmd, 'CATALOG', _catalog_with(exams='v1.10.0', reports='v1.9.0', online_sales='v1.11.0',
+                                                          student_tracking='v1.12.0')):
             self.assertEqual(cmd.features_floor(), 'v1.9.0')
-        self.assertEqual(cmd.features_floor(), '')   # nothing gated in this release
+        with mock.patch.object(cmd, 'CATALOG', _catalog_with(**NONE)):
+            self.assertEqual(cmd.features_floor(), '')   # a release that gates nothing
+        self.assertEqual(cmd.features_floor(), 'v1.3.0')   # this release: exams, online_sales, student_tracking (§19)
 
 
 class DeploySystemCheckTests(_GateBase):
@@ -144,7 +149,7 @@ class DeploySystemCheckTests(_GateBase):
 
     def test_nothing_gated_never_errors(self):
         self.exam_data()
-        self.assertEqual(self.errors('v1.3.0'), [])
+        self.assertEqual(self.errors('v1.3.0', **NONE), [])
 
     def test_own_gating_release_with_data_and_no_file_errors(self):
         self.exam_data()
@@ -177,8 +182,29 @@ class ModuleHasDataTests(_GateBase):
         self.exam_data()
         self.assertTrue(fd.module_has_data('exams'))
 
+    def test_content_protection_events_are_not_student_tracking_data(self):
+        # Owner decision 2026-12-08 (QUESTIONS flags PR 7 #3): the HLS download-tool refusal writes
+        # download_tool_detected rows into BehaviorEvent; content protection is core (§8.1 row 2), so a server that
+        # only protects content has no student_tracking data (modules.CORE_ROWS).
+        from django.utils import timezone
+        from tracking.models import BehaviorEvent
+        from tracking.protection import DOWNLOAD_TOOL
+        student = Factory.school_student()
+        BehaviorEvent.objects.create(user=student, session_key='server', event_type=DOWNLOAD_TOOL,
+                                     timestamp=timezone.now(), metadata={})
+        self.assertFalse(fd.module_has_data('student_tracking'))
+        code, out = self.gate('v1.2.0', **{**NONE, 'student_tracking': 'v1.3.0'})
+        self.assertEqual(code, 0, out)   # no file needed: the gate sees no tracking data here
+        BehaviorEvent.objects.create(user=student, session_key='s1', event_type='page_view', timestamp=timezone.now(),
+                                     metadata={})
+        self.assertTrue(fd.module_has_data('student_tracking'))
+        code, out = self.gate('v1.2.0', **{**NONE, 'student_tracking': 'v1.3.0'})
+        self.assertEqual(code, 3, out)
 
-class ReleaseGatesNothingTests(_GateBase):
-    def test_this_release_gates_no_key(self):
-        # The image of this release carries the gate; it must not gate anything itself (§5.1 step 1).
-        self.assertEqual({k: f.gated_since for k, f in features.CATALOG.items() if f.gated_since}, {})
+
+class ReleaseGatesTests(_GateBase):
+    def test_this_release_gates_exams_online_sales_and_student_tracking_only(self):
+        # Flags PR 5 gates exams, PR 6 online_sales, PR 7 student_tracking; the gate itself shipped in an earlier
+        # release (§5.1 step 1).
+        self.assertEqual({k: f.gated_since for k, f in features.CATALOG.items() if f.gated_since},
+                         {'exams': 'v1.3.0', 'online_sales': 'v1.3.0', 'student_tracking': 'v1.3.0'})

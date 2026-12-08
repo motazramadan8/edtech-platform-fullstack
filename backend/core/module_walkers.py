@@ -113,9 +113,12 @@ def table_to_module() -> dict[str, str]:
 
 
 def reads_findings(route_name: str, tables: set[str]) -> list[str]:
-    """The run-time reads check for one route: every other module's table it read must be in READS."""
+    """The run-time reads check for one route: every other module's table it read must be in READS, or in CORE_READS
+    for a core route that reads it on purpose while that module is OFF (protection-status)."""
     owner = modules.owner_of_route(route_name)
     allowed = set(modules.READS.get(route_name, ()))
+    if route_name in modules.CORE_READS:
+        allowed.add(modules.CORE_READS[route_name][0])
     found = []
     for table, key in sorted(table_to_module().items()):
         if table in tables and key != owner and key not in allowed:

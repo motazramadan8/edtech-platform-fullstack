@@ -9,23 +9,26 @@ import { useTheme } from '@/context/ThemeContext'
 import { clearCredentials, selectCurrentToken } from '@/features/auth/authSlice'
 import { logout } from '@/lib/session'
 import { cn } from '@/lib/utils'
+import { useFeatureOff, type FeatureKey } from '@/lib/features'
 import type { AppDispatch } from '@/store'
 
 // The same destinations as the current sidebar (DashboardSidebar.tsx), plus the exams entry of the board (it opens a
 // part of /results, an existing route). The redesign changes the look only.
+type NavItem = { icon: typeof Receipt; key: string; to: string; feature?: FeatureKey }
+
 const EXAMS_HASH = '#results-all'
 
-const STUDENT_NAV = [
+const STUDENT_NAV: NavItem[] = [
   { icon: LayoutGrid, key: 'nav.home', to: '/dashboard' },
   { icon: BookOpen, key: 'nav.courses', to: '/courses' },
   // There is no exams list page: the exams entry opens the results page at its list of every exam taken
   // (owner's decision, 2026-12-07; ResultsPageV2 scrolls to #results-all).
-  { icon: FileText, key: 'nav.exams', to: `/results${EXAMS_HASH}` },
+  { icon: FileText, key: 'nav.exams', to: `/results${EXAMS_HASH}`, feature: 'exams' },
   { icon: ClipboardCheck, key: 'nav.results', to: '/results' },
-  { icon: Receipt, key: 'nav.orders', to: '/orders' },
+  { icon: Receipt, key: 'nav.orders', to: '/orders', feature: 'online_sales' },
   { icon: User, key: 'nav.account', to: '/account' },
 ]
-const PARENT_NAV = [
+const PARENT_NAV: NavItem[] = [
   { icon: LineChart, key: 'nav.parent', to: '/parent-dashboard' },
   { icon: User, key: 'nav.account', to: '/account' },
 ]
@@ -40,7 +43,9 @@ export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
   const token = useSelector(selectCurrentToken)
   const [loggingOut, setLoggingOut] = useState(false)
   const isParent = localStorage.getItem('userType') === 'PARENT'
-  const nav = isParent ? PARENT_NAV : STUDENT_NAV
+  const isOff = useFeatureOff()
+  const nav = (isParent ? PARENT_NAV : STUDENT_NAV)
+    .filter((n) => !isOff(n.feature))
   const supportUrl = SITE_CONFIG.supportUrl ?? SITE_CONFIG.whatsappUrl
 
   // the exams entry and the results entry share /results: the hash tells them apart

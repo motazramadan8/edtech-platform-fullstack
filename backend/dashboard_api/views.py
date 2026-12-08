@@ -13,11 +13,14 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
-from core.permissions import DashboardAccess, StaffPermission
+from core.feature_entitlements import is_feature_enabled, module_on
+from core.feature_flags import requires_flag
+from core.permissions import NO_ROLE_DENIAL, DashboardAccess, StaffPermission, has_dashboard_access
 from project.pagination import OptionalPagination, paginate_rows
 from courses import tree
 from courses.answer_key import ensure_choice_write_allowed
@@ -28,8 +31,9 @@ from courses.models import (
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
 from payments.models import Enrollment, Order
 from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
-from students.models import AdultLearner, GeneralSecondaryStudent, IGStudent
+from students.models import GeneralSecondaryStudent
 from students.services import approve_student, reject_student, suspend_student, unsuspend_student
+from students.track_access import TRACK_MODELS, can_decide_track, pending_profiles, visible_tracks
 from tracking.models import BehaviorEvent, BehaviorSession
 from .library_serializers import DashCourseSerializer, serialize_staff_node, staff_tree_ctx
 from .serializers import (
@@ -378,8 +382,9 @@ class DashboardStudentViewSet(StaffModelViewSet):
         from rest_framework.exceptions import MethodNotAllowed
         raise MethodNotAllowed('POST')
     action_permissions = {
-        'approve': 'students.change_generalsecondarystudent',
-        'reject': 'students.change_generalsecondarystudent',
+        # Deciding on a student needs the track's view permission too (never act on what you can't see).
+        'approve': ['students.view_generalsecondarystudent', 'students.change_generalsecondarystudent'],
+        'reject': ['students.view_generalsecondarystudent', 'students.change_generalsecondarystudent'],
         'suspend': 'students.change_generalsecondarystudent',
         'unsuspend': 'students.change_generalsecondarystudent',
     }
@@ -430,20 +435,33 @@ class DashboardStudentViewSet(StaffModelViewSet):
         return Response(self.get_serializer(self.get_object()).data)
 
 
+class PendingStudentsAccess(BasePermission):
+    """Dashboard user holding the view permission of at least one student track (superusers: all).
+    Which tracks are listed / may be decided is enforced per track inside PendingStudentsView."""
+    message = 'ليس لديك صلاحية لتنفيذ هذا الإجراء.'
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not has_dashboard_access(user):
+            self.message = NO_ROLE_DENIAL
+            return False
+        return bool(visible_tracks(user))
+
+
 class PendingStudentsView(APIView):
-    """All tracks (school / IG / adult) awaiting approval — previously only school students were visible."""
-    permission_classes = [StaffPermission]
-    perm_model = GeneralSecondaryStudent
+    """Students awaiting approval, per track (school / IG / adult). Each track is listed only when the
+    viewer holds that track's own view permission; approve / reject needs that track's view + change."""
+    permission_classes = [PendingStudentsAccess]
 
     def get(self, request):
         # ?tracks=IG,ADULT limits the tracks (so the server can page exactly what the UI shows).
         wanted = {t.strip().upper() for t in request.query_params.get('tracks', '').split(',') if t.strip()}
         paged = 'page' in request.query_params
         out = []
-        for model, track in ((GeneralSecondaryStudent, 'SCHOOL'), (IGStudent, 'IG'), (AdultLearner, 'ADULT')):
+        for track, model in visible_tracks(request.user):
             if wanted and track not in wanted:
                 continue
-            qs = model.objects.filter(is_approved=False).values(
+            qs = pending_profiles(model).values(  # same definition as the overview / stats counts
                 'pk', 'first_name', 'last_name', 'user__phone_number', 'created_at').order_by('-created_at')
             for s in (qs if paged else qs[:200]):
                 out.append({'track': track, 'id': s['pk'], 'name': f"{s['first_name']} {s['last_name']}",
@@ -452,12 +470,11 @@ class PendingStudentsView(APIView):
         return paginate_rows(request, out, self) or Response(out)
 
     def post(self, request):
-        models = {'SCHOOL': GeneralSecondaryStudent, 'IG': IGStudent, 'ADULT': AdultLearner}
-        model = models.get(request.data.get('track'))
+        track = request.data.get('track')
+        model = TRACK_MODELS.get(track) if isinstance(track, str) else None
         if model is None:
             return Response({'detail': 'track غير صالح'}, status=status.HTTP_400_BAD_REQUEST)
-        if not (request.user.is_superuser or request.user.has_perm(
-                f'students.change_{model._meta.model_name}')):
+        if not can_decide_track(request.user, track):
             return Response(status=status.HTTP_403_FORBIDDEN)
         profile = get_object_or_404(model, pk=request.data.get('id'))
         if request.data.get('decision') == 'reject':
@@ -470,6 +487,9 @@ class PendingStudentsView(APIView):
 # ─── Behavior Tracking ──────────────────────────────────────────────────────
 class BehaviorSessionViewSet(StaffModelViewSet):
     """?user= · ?search= (student name / phone). Rows carry user_name + user_phone."""
+    # The student_tracking key gates the route (dashboard_api/urls.py); the server flag `behavior_tracking` stays
+    # its sub-switch (all-modules-behind-flags.md §1, §2.3): 404 while either is off.
+    permission_classes = [requires_flag('behavior_tracking'), StaffPermission]
     serializer_class = BehaviorSessionSerializer
     http_method_names = ['get', 'head', 'options']
 
@@ -486,6 +506,7 @@ class BehaviorSessionViewSet(StaffModelViewSet):
 class BehaviorEventViewSet(StaffModelViewSet):
     """?user= · ?event_type= · ?group=video|violations|learning|focus · ?search= (name / phone)
     · ?hide_noise=1 (drop scroll / click) · ?session_key= · ?days=N."""
+    permission_classes = [requires_flag('behavior_tracking'), StaffPermission]   # as BehaviorSessionViewSet
     serializer_class = BehaviorEventSerializer
     http_method_names = ['get', 'head', 'options']
 
@@ -621,16 +642,14 @@ class DashboardStatsView(APIView):
         user = request.user
         can = user.has_perm  # superusers have every permission
         out = {}
-        if can('students.view_generalsecondarystudent'):
-            out['total_students'] = (GeneralSecondaryStudent.objects.count() + IGStudent.objects.count()
-                                     + AdultLearner.objects.count())
-            out['pending_students'] = (GeneralSecondaryStudent.objects.filter(is_approved=False).count()
-                                       + IGStudent.objects.filter(is_approved=False).count()
-                                       + AdultLearner.objects.filter(is_approved=False).count())
+        tracks = visible_tracks(user)  # only the tracks this user may list (same rule as pending-students)
+        if tracks:
+            out['total_students'] = sum(model.objects.count() for _track, model in tracks)
+            out['pending_students'] = sum(pending_profiles(model).count() for _track, model in tracks)
         if can('courses.view_course'):
             out['total_courses'] = Course.objects.count()
             out['active_courses'] = Course.objects.filter(is_active=True).count()
-        if can('tracking.view_behaviorsession'):
+        if can('tracking.view_behaviorsession') and module_on('student_tracking'):   # left out while OFF
             today = timezone.localdate()
             sessions_today = BehaviorSession.objects.filter(started_at__date=today)
             durations = sessions_today.filter(ended_at__isnull=False) \
@@ -638,7 +657,7 @@ class DashboardStatsView(APIView):
             out['total_sessions_today'] = sessions_today.count()
             # seconds; previously (incorrectly) averaged idle time
             out['avg_session_duration'] = int(durations.total_seconds()) if durations else 0
-        if can('payments.view_order'):
+        if can('payments.view_order') and is_feature_enabled('online_sales'):   # left out while online_sales is OFF
             paid_orders = Order.objects.filter(status=ORDER_STATUS_PAID)
             out['pending_orders'] = Order.objects.filter(status=ORDER_STATUS_PENDING).count()
             out['total_revenue'] = float(paid_orders.aggregate(s=Sum('total_amount'))['s'] or 0)

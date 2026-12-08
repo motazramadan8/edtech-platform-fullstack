@@ -275,7 +275,13 @@
     "todoQuestions_zero": "No questions",
     "todoQuestions_two": "2 questions",
     "todoQuestions_few": "{{count}} questions",
-    "todoQuestions_many": "{{count}} questions"
+    "todoQuestions_many": "{{count}} questions",
+    "lessonsDone_zero": "No lessons done yet",
+    "lessonsDone_one": "{{count}} lesson done",
+    "lessonsDone_two": "{{count}} lessons done",
+    "lessonsDone_few": "{{count}} lessons done",
+    "lessonsDone_many": "{{count}} lessons done",
+    "lessonsDone_other": "{{count}} lessons done"
   },
   "lecture": {
     "backToCourse": "Back to the course",
@@ -307,7 +313,15 @@
     "questions_other": "{{count}} questions",
     "kind_lecture": "Lesson",
     "kind_document": "File",
-    "kind_assessment": "Exam"
+    "kind_assessment": "Exam",
+    "markDone": "Mark as done",
+    "markDoneHint": "Mark this lesson done: it counts in your progress and in your parent's view",
+    "done": "Done ✓",
+    "undo": "Undo",
+    "doneByWatch": "Completed by watching",
+    "doneByMark": "You marked it done",
+    "saveError": "Could not save. Try again.",
+    "doneOf": "{{done}} of {{total}} done"
   },
   "legal": {
     "lastUpdated": "Last updated: {{date}}"
@@ -426,7 +440,8 @@
     "watchTime": "Watch time: {{time}}",
     "watched": "Watched:",
     "watchedShort": "Watched",
-    "weekly": "Weekly activity"
+    "weekly": "Weekly activity",
+    "doneShort": "Done"
   },
   "payment": {
     "accepted": "Payment confirmed",
@@ -483,7 +498,8 @@
     "speed": "Playback speed",
     "tampered": "Playback stopped because the watermark was removed or hidden. Reload the page to continue.",
     "unmute": "Unmute",
-    "volume": "Volume"
+    "volume": "Volume",
+    "sourceRetired": "This video is no longer available here. Your teacher will replace it soon."
   },
   "protection": {
     "adblockBody": "Ad and content blockers interfere with the lecture player and our content-protection checks, so the platform is paused while one is active.",

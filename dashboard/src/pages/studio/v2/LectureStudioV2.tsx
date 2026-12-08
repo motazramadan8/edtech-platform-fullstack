@@ -238,6 +238,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
     <div className="flex flex-col gap-3">
       <h2 className="font-ui-display text-[15px] font-semibold">{lecture.has_video ? t("studio.replaceVideoTitle") : t("studio.uploadTitle")}</h2>
       {lecture.video_source === "EXTERNAL" && <p className="text-xs text-ui-ink-muted">{t("studio.externalNote")}</p>}
+      {lecture.preview?.kind === "vimeo" && <p role="note" data-testid="studio-vimeo-retired" className="text-xs text-ui-warn">{t("studio.vimeoRetiredNote")}</p>}
       <UploadPanel lectureId={lectureId} replacing={lecture.has_video} onUploaded={() => refetch()} />
     </div>
   ) : activeTab === "content" && selected ? (

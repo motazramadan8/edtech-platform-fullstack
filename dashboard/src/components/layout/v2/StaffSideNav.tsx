@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { logout } from "@/services/authSlice";
 import { useClientConfigQuery } from "@/services/configApi";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
+import { useFeatureOff } from "@/lib/features";
 import { NAV_COLLAPSED_KEY, NAV_ITEMS, savedCollapsed, useNavBadges } from "./nav";
 
 export function StaffSideNav() {
@@ -46,7 +47,9 @@ export function StaffSideNav() {
     await endSession(refreshToken);
   }
 
-  const items = NAV_ITEMS.filter((item) => canArea(item.area) && (!item.flag || isFlagOn(clientConfig?.flags, item.flag)));
+  const isOff = useFeatureOff();
+  const items = NAV_ITEMS.filter((item) => canArea(item.area) && (!item.flag || isFlagOn(clientConfig?.flags, item.flag))
+    && !isOff(item.feature));
   const dark = theme === "dark";
   const nextLang = currentLanguage() === "ar" ? "en" : "ar";
   const role = me?.is_superuser ? t("sidebar.superuser") : me?.roles.join(t("common.listSeparator")) || t("sidebar.staff");

@@ -3,10 +3,15 @@
 A lecture has exactly one source:
   * NONE      – no video
   * UPLOAD    – `video_file` hosted by us (private storage, signed delivery)
-  * EXTERNAL  – `video_url` on a supported provider (YouTube/Vimeo) or any https URL ("OTHER")
+  * EXTERNAL  – `video_url` on a supported provider (YouTube) or any https URL ("OTHER")
 New providers: add a parser to PROVIDERS and a renderer in the frontend VideoPlayer.
+
+Vimeo is no longer a lecture video source (YouTube + upload). It stays a valid stored provider so an existing Vimeo
+lecture is still read, saved and shown as before, but no lecture can be created with, or changed to, a Vimeo link
+(is_retired_host, validate_video_source).
 """
 import re
+from urllib.parse import urlparse
 
 from django.core.exceptions import ValidationError
 
@@ -15,8 +20,9 @@ VIMEO_RE = re.compile(r'vimeo\.com/(?:video/)?(\d+)')
 
 PROVIDERS = (
     ('YOUTUBE', YOUTUBE_RE),
-    ('VIMEO', VIMEO_RE),
+    ('VIMEO', VIMEO_RE),  # still parsed: existing rows keep their provider and id
 )
+RETIRED_PROVIDER_MESSAGE = 'لم يعد Vimeo مصدرًا لفيديو المحاضرات. استخدم رابط YouTube أو ارفع ملف الفيديو.'
 
 
 def parse_external_url(url):
@@ -31,6 +37,16 @@ def parse_external_url(url):
     return 'OTHER', ''
 
 
+def is_retired_host(url):
+    """True for a link on a retired provider's host (vimeo.com or any subdomain), any case or path. By host, not by
+    text: https://example.com/vimeo.com/1 is not Vimeo; https://VIMEO.com/channels/x/1 is."""
+    try:
+        host = (urlparse((url or '').strip()).hostname or '').lower()
+    except ValueError:
+        return False
+    return host == 'vimeo.com' or host.endswith('.vimeo.com')
+
+
 def apply_video_source(lecture):
     """Normalize provider metadata from the chosen source (call before save)."""
     if lecture.video_source == 'EXTERNAL':
@@ -39,7 +55,9 @@ def apply_video_source(lecture):
         lecture.video_provider, lecture.external_video_id = '', ''
 
 
-def validate_video_source(lecture):
+def validate_video_source(lecture, previous_url=None):
+    """`previous_url`: the stored link of the lecture being edited (None for a new one). A link on a retired provider
+    (Vimeo) is refused unless it is exactly the stored one, so editing an existing Vimeo lecture's title still works."""
     has_url = bool((lecture.video_url or '').strip())
     has_file = bool(lecture.video_file)
     source = lecture.video_source
@@ -50,7 +68,9 @@ def validate_video_source(lecture):
             raise ValidationError({'video_url': 'رابط الفيديو مطلوب.'})
         if has_file:
             raise ValidationError('لا يمكن تحديد رابط خارجي وملف فيديو في نفس الوقت.')
-        parse_external_url(lecture.video_url)
+        parse_external_url(lecture.video_url)  # https:// check
+        if is_retired_host(lecture.video_url) and lecture.video_url.strip() != (previous_url or '').strip():
+            raise ValidationError({'video_url': RETIRED_PROVIDER_MESSAGE})
     if source == 'UPLOAD':
         if not has_file:
             raise ValidationError({'video_file': 'ملف الفيديو مطلوب.'})

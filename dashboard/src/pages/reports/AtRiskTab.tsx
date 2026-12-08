@@ -4,6 +4,7 @@ import { EmptyChart } from "@/components/charts/charts";
 import { fmt } from "@/components/charts/chartTheme";
 import { Pager } from "@/components/lib/Pagination";
 import { ErrorBox } from "@/components/lib/ui";
+import { useFeatureState, useModuleState } from "@/lib/features";
 import { usePermissions } from "@/lib/permissions";
 import { formatDate, pctBadge } from "@/lib/academic";
 import type { RiskReason } from "@/services/analyticsApi";
@@ -16,11 +17,16 @@ const REASONS: { key: RiskReason; cls: string }[] = [
   { key: "low_completion", cls: "badge-gold" },
   { key: "violations", cls: "badge-red" },
 ];
-const COLS = "minmax(180px, 1.6fr) minmax(170px, 1.4fr) 110px 90px 100px 80px";
+// the grade column only while the exams module is on, the violations column only while student_tracking is on
+const cols = (exams: boolean, tracking: boolean) =>
+  `minmax(180px, 1.6fr) minmax(170px, 1.4fr) 110px ${exams ? "90px " : ""}100px${tracking ? " 80px" : ""}`;
 
 export function AtRiskTab({ course }: { course?: number }) {
   const { reason, setReason, search, setSearch, page, setPage, data, isLoading, isError, isFetching } = useAtRiskReport(course);
   const { canArea } = usePermissions();
+  const exams = useFeatureState("exams") !== "off";
+  const tracking = useModuleState("student_tracking") !== "off";
+  const COLS = cols(exams, tracking);
   if (isError) return <ErrorBox message={t("analytics.loadError")} />;
   const th = data?.thresholds;
 
@@ -28,7 +34,7 @@ export function AtRiskTab({ course }: { course?: number }) {
     <div style={{ display: "grid", gap: 16 }}>
       {/* reason summary = filters */}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(200px, 1fr))", gap: 12 }}>
-        {REASONS.map(({ key, cls }) => (
+        {REASONS.filter(({ key }) => !data || key in data.summary).map(({ key, cls }) => (
           <button key={key} className="ce-card" aria-pressed={reason === key} onClick={() => setReason(reason === key ? "" : key)}
             style={{
               padding: "14px 16px", textAlign: "start", cursor: "pointer", fontFamily: "inherit",
@@ -64,7 +70,7 @@ export function AtRiskTab({ course }: { course?: number }) {
             <div style={{ display: "grid", gridTemplateColumns: COLS, gap: 12, padding: "10px 16px", borderBottom: "1px solid var(--border-dim)",
               fontSize: 10, fontWeight: 700, color: "var(--border-bright)", textTransform: "uppercase", letterSpacing: 0.8 }}>
               <div>{t("analytics.student")}</div><div>{t("analytics.why")}</div><div>{t("analytics.lastActive")}</div>
-              <div>{t("analytics.avgGrade")}</div><div>{t("analytics.completion")}</div><div>{t("analytics.violationsShort")}</div>
+              {exams && <div>{t("analytics.avgGrade")}</div>}<div>{t("analytics.completion")}</div>{tracking && <div>{t("analytics.violationsShort")}</div>}
             </div>
             {isLoading ? <EmptyChart>{t("analytics.loading")}</EmptyChart>
               : !data?.results.length ? <EmptyChart>{t("analytics.nobodyAtRisk")}</EmptyChart>
@@ -81,15 +87,15 @@ export function AtRiskTab({ course }: { course?: number }) {
                         const cls = REASONS.find((x) => x.key === k)?.cls ?? "badge-dim";
                         return <span key={k} className={`badge ${cls}`} style={{ fontSize: 10 }}>{t(`analytics.reason_${k}`)}</span>;
                       })}
-                      {r.download_attempts > 0 && <span className="badge badge-red" style={{ fontSize: 10 }}>IDM ×{r.download_attempts}</span>}
+                      {(r.download_attempts ?? 0) > 0 && <span className="badge badge-red" style={{ fontSize: 10 }}>IDM ×{r.download_attempts}</span>}
                     </div>
                     <div style={{ fontSize: 12, color: "var(--text-300)" }}>
                       {!r.last_active ? t("analytics.never") : r.days_inactive ? t("analytics.daysAgo", { count: r.days_inactive }) : t("analytics.today")}
                       {r.last_active && <div style={{ fontSize: 10, color: "var(--text-500)" }}>{formatDate(r.last_active, false)}</div>}
                     </div>
-                    <div>{pctBadge(r.avg_grade)}<div style={{ fontSize: 10, color: "var(--text-500)", marginTop: 2 }}>{t("analytics.examsCount", { count: r.exams })}</div></div>
+                    {exams && <div>{pctBadge(r.avg_grade ?? null)}<div style={{ fontSize: 10, color: "var(--text-500)", marginTop: 2 }}>{t("analytics.examsCount", { count: r.exams ?? 0 })}</div></div>}
                     <div style={{ fontSize: 12, color: "var(--text-100)" }}>{r.completion_pct === null ? "—" : `${fmt(r.completion_pct, 1)}%`}</div>
-                    <div style={{ fontSize: 12, color: r.violations ? "#FCA5A5" : "var(--text-500)" }}>{r.violations || "—"}</div>
+                    {tracking && <div style={{ fontSize: 12, color: r.violations ? "#FCA5A5" : "var(--text-500)" }}>{r.violations || "—"}</div>}
                   </div>
                 ))}
           </div>
