@@ -203,3 +203,73 @@ describe("staff home v2: light by default, dark by choice", () => {
     expect(screen.getByRole("button", { name: "Switch to light mode" })).toBeInTheDocument();
   });
 });
+
+/* Design fix plan PR 13: the StaffHome board's KPI tiles, lecture views, completion, "new course", Latin digits. */
+const series = (n: number) => Array.from({ length: 14 }, (_, i) => n + i);
+const BOARD: OverviewData = {
+  ...FULL,
+  kpis: {
+    active_students: { value: 1248, previous: 1155, series: series(60) },
+    new_students: { value: 46, previous: 46, series: series(1) },
+    paid_orders_month: { value: 312, previous: 0, series: series(5) },
+    revenue_month: { value: 15600, previous: 16080, series: series(500) },
+  },
+  lecture_views: Array.from({ length: 14 }, (_, i) => ({ date: `2026-01-${String(i + 1).padStart(2, "0")}`, views: 20 + i })),
+  completion: [{ course_id: 5, title: "Fixture Course A", students: 40, completion_pct: 68 }, { course_id: 6, title: "Fixture Course B", students: 9, completion_pct: 22 }],
+};
+
+describe("staff home v2: board blocks from the newer overview", () => {
+  it("KPI tiles with value, change vs the period before and a sparkline", () => {
+    renderHome({ data: BOARD });
+    const kpis = block("kpis")!;
+    expect([...kpis.querySelectorAll("[data-tile]")].map((x) => x.getAttribute("data-tile")))
+      .toEqual(["active_students", "new_students", "paid_orders_month", "revenue_month"]);
+    const tile = (k: string) => kpis.querySelector(`[data-tile="${k}"]`) as HTMLElement;
+    expect(tile("active_students")).toHaveTextContent("1,248");
+    expect(tile("active_students").querySelector("[data-change]")).toHaveAttribute("data-change", "up");
+    expect(tile("active_students")).toHaveTextContent("8%"); // (1248 - 1155) / 1155
+    expect(tile("revenue_month").querySelector("[data-change]")).toHaveAttribute("data-change", "down");
+    expect(tile("new_students").querySelector("[data-change]")).toBeNull(); // no change
+    expect(tile("paid_orders_month")).toHaveTextContent("new"); // nothing before
+    expect(kpis.querySelectorAll("svg polyline")).toHaveLength(4);
+    expect(block("today")).toBeNull();
+  });
+
+  it("revenue and paid orders are shown once: in the tiles, not again in the sales block", () => {
+    renderHome({ data: BOARD });
+    const sales = block("sales")!;
+    expect(within(sales).queryByText("15,600")).toBeNull();
+    expect(within(sales).getByText("Orders to activate")).toBeInTheDocument();
+  });
+
+  it("lecture views per day instead of the active-students trend, today in the accent colour; completion per course", () => {
+    renderHome({ data: BOARD });
+    expect(block("trend")).toBeNull();
+    const bars = block("lecture-views")!.querySelectorAll('[role="img"] > div > div');
+    expect(bars).toHaveLength(14);
+    expect(bars[13].className).toContain("bg-ui-accent");
+    const completion = block("completion")!;
+    expect(within(completion).getAllByRole("progressbar").map((x) => x.getAttribute("aria-valuenow"))).toEqual(["68", "22"]);
+  });
+
+  it("a 'new course' link to the course list (it holds the create dialog), only with the courses area", () => {
+    renderHome({ data: BOARD });
+    expect(document.querySelector("[data-new-course]")).toHaveAttribute("href", "/courses");
+    cleanup();
+    renderHome({ data: TEACHER, me: { ...TEACHER_ME, permissions: ["courses.view_assessmentattempt"] } });
+    expect(document.querySelector("[data-new-course]")).toBeNull();
+  });
+
+  it("Latin digits on this page in Arabic too", async () => {
+    const { default: i18n } = await import("@/i18n");
+    await i18n.changeLanguage("ar");
+    try {
+      renderHome({ data: BOARD });
+      const text = document.querySelector('[data-screen="staff-home-v2"]')!.textContent ?? "";
+      expect(text).toContain("1,248");
+      expect(text).not.toMatch(/[٠-٩]/);
+    } finally {
+      await i18n.changeLanguage("en");
+    }
+  });
+});

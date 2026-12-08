@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useClientConfigQuery } from '@/services/configApi'
 import { UiVersionContext, liveVersion, nextHeld, type UiVersion } from '@/lib/uiVersion'
+import { useTheme } from '@/context/ThemeContext'
+import { UI_LAST_KEY } from '@/lib/theme'
 
 // Alexandria (headings) + IBM Plex Sans Arabic (text): the platform fonts of the redesign (§1.1).
 const FONTS_HREF =
@@ -19,6 +21,16 @@ function usePlatformFonts(on: boolean) {
   }, [on])
 }
 
+/** The redesign's light default (ThemeContext): told once the version settles, and remembered for index.html. */
+function useRedesignTheme(version: UiVersion) {
+  const { setRedesign } = useTheme()
+  useEffect(() => {
+    if (version === 'loading') return
+    setRedesign(version === 'v2')
+    try { localStorage.setItem(UI_LAST_KEY, version) } catch { /* this visit only */ }
+  }, [version, setRedesign])
+}
+
 export function UiVersionProvider({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation()
   const { data, isError, isSuccess } = useClientConfigQuery()
@@ -27,5 +39,6 @@ export function UiVersionProvider({ children }: { children: React.ReactNode }) {
   const next = nextHeld(held, live, pathname)
   if (next !== held) setHeld(next) // adjust during render: no frame shows the stale value
   usePlatformFonts(next === 'v2')
+  useRedesignTheme(next)
   return <UiVersionContext.Provider value={next}>{children}</UiVersionContext.Provider>
 }

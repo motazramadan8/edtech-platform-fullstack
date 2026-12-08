@@ -12,7 +12,10 @@
   <body>
     <script>
       try {
-        if (localStorage.getItem('theme') !== 'light') {
+        // the same rule as ThemeContext.effectiveTheme: the redesign (last settled on ui_v2) is light unless the
+        // student chose a theme; the current screens are dark unless 'light' was saved
+        var redesignLight = localStorage.getItem('uiLast') === 'v2' && localStorage.getItem('themeChosen') !== '1';
+        if (!redesignLight && localStorage.getItem('theme') !== 'light') {
           document.documentElement.classList.add('dark');
         }
       } catch {}
