@@ -16,7 +16,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import F, Max
 from rest_framework.exceptions import ValidationError
 
 from .models import Assessment, ContentPlacement, Course, CourseModule, Document, Lecture
@@ -315,6 +315,27 @@ def references(kind, obj_id):
     reach = reachable_many(course_ids, active_only=False, include_assessments=True)  # integrity: every placement
     courses = [cid for cid, r in reach.items() if int(obj_id) in r.ids(kind)]
     return placements, sorted(courses)
+
+
+def usages(kind, obj_id):
+    """Every placement of a library entity, with where it shows: [(placement, [course, ...]), ...].
+
+    A placement at a course root shows in that course; a placement inside a unit shows in every course that reaches
+    the unit (none when the unit is only in the library). Hidden items, units and courses are included: this is the
+    staff view (the "used in" list of the library and the course builder). Course roots first, then by id.
+    """
+    placements = list(ContentPlacement.objects.filter(**{f'{kind}_id': obj_id})
+                      .select_related('course', 'parent_module')
+                      .order_by(F('parent_module_id').asc(nulls_first=True), 'id'))
+    unit_ids = {p.parent_module_id for p in placements if p.parent_module_id}
+    in_courses = defaultdict(list)
+    if unit_ids:
+        courses = {c.pk: c for c in Course.objects.only('id', 'title', 'is_active')}
+        reach = reachable_many(courses, active_only=False, include_assessments=True)
+        for cid in sorted(reach):
+            for uid in unit_ids & reach[cid].modules:
+                in_courses[uid].append(courses[cid])
+    return [(p, [p.course] if p.course_id else in_courses.get(p.parent_module_id, [])) for p in placements]
 
 
 # ── Duplication (independent copy) ─────────────────────────────────────────

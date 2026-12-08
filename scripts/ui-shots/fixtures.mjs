@@ -628,10 +628,23 @@ const libBase = (id, title, extra = {}) => ({
   id, title, description: '', is_active: true, usage_count: (id % 4) + 1, can_edit: true, created_by_phone: '01000000002',
   updated_at: NOW, ...extra,
 })
+/** Where the first library lecture is used (the "used in" dialog): a course root, a hidden shared unit in two courses
+ * (one not published), and a unit in no course that this person may not remove it from. */
+const ref = (id, title, is_active = true) => ({ id, title, is_active })
+const libraryUsages = {
+  id: 1, kind: 'lecture', title: 'Fixture lesson 1: the present perfect', is_active: true, count: 3, results: [
+    { placement_id: 101, course: ref(3, 'Fixture Course C'), unit: null, courses: [ref(3, 'Fixture Course C')],
+      path: ['Fixture Course C'], hidden: false, hidden_by: null, can_remove: true },
+    { placement_id: 102, course: null, unit: ref(11, 'Fixture unit 1', false), courses: [ref(3, 'Fixture Course C'), ref(4, 'Fixture Course D', false)],
+      path: ['Fixture Course C', 'Fixture unit 1'], hidden: true, hidden_by: 'unit', can_remove: true },
+    { placement_id: 103, course: null, unit: ref(12, 'Fixture unit 2'), courses: [],
+      path: ['Fixture unit 2'], hidden: false, hidden_by: null, can_remove: false },
+  ],
+}
 const libraryLists = {
   lectures: [1, 2, 3, 4, 5, 6].map((n) => libBase(n, `Fixture lesson ${n}: the present perfect`, {
     video_source: n % 3 === 0 ? 'EXTERNAL' : 'UPLOAD', video_provider: n % 3 === 0 ? 'YOUTUBE' : '', video_url: '', video_file_url: null,
-    duration: 18, duration_seconds: 1080, metadata_status: 'DONE', ...(n === 5 ? { is_active: false } : {}), ...(n === 6 ? { can_edit: false } : {}),
+    duration: 18, duration_seconds: 1080, metadata_status: 'DONE', ...(n === 1 ? { usage_count: 3 } : {}), ...(n === 5 ? { is_active: false } : {}), ...(n === 6 ? { can_edit: false } : {}),
   })),
   modules: [1, 2, 3].map((n) => libBase(10 + n, `Fixture unit ${n}`, { image_url: null, child_count: 4 })),
   documents: [1, 2].map((n) => libBase(20 + n, `Fixture worksheet ${n}`, { file_url: null, file_size: 120000, content_type: 'application/pdf' })),
@@ -854,6 +867,7 @@ export const DASHBOARD = [
     const results = libraryLists[m[1]]
     return { count: results.length, next: null, previous: null, results }
   }],
+  ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/\d+\/usages\/$/, libraryUsages],
   ['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage(bankQuestions)],
   ['GET', /^\/api\/dashboard\/library\/topics\/$/, bankTopics],
   ['GET', /^\/api\/dashboard\/library\/assessments\/9\/$/, libraryAssessment],
@@ -1158,6 +1172,15 @@ export const SCREENS = {
       path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-screen="library-v2"] [role="tab"]:nth-child(4)',
+    },
+    // "used in N" opened on the first lecture: course › unit rows, open links, remove-from-here (owner demo feedback)
+    libraryUsedIn: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr [data-used-in]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => document.querySelector('[data-screen="library-v2"] table tbody tr:first-child [data-used-in]').click()`,
+        ready: '[data-used-in-dialog] [data-placement]',
+      },
     },
     // demo feedback A (case 9): "New" on the lectures tab opens the reused EditDialog, now in the theme
     libraryNewLecture: {
