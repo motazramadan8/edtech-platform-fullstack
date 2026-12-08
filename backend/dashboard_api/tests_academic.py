@@ -53,6 +53,23 @@ class GradingTests(AcademicBase):
         pending = self.client.get(STUDENTS, {'status': 'pending'}).data['results']
         self.assertEqual([r['user_id'] for r in pending], [self.student.id])
 
+    def test_attempts_filter_by_review_state(self):
+        auto, _ = submit_attempt(user=self.student, assessment=Factory.assessment([(self.mcq, 1)]), course=None,
+                                 data={'answers': {}})
+        reviewed, _ = submit_attempt(user=self.student, assessment=Factory.assessment([(self.short, 2)]), course=None,
+                                     data={'answers': {str(self.short.id): {'text_answer': 'x'}}})
+        AssessmentAttempt.objects.filter(pk=reviewed.pk).update(review_status=AssessmentAttempt.REVIEW_REVIEWED)
+        c = self.auth(self.teacher)
+
+        def ids(status=None):
+            params = {'user': self.student.id, 'page': 1, **({'status': status} if status else {})}
+            return {r['id'] for r in c.get(ATTEMPTS, params).data['results']}
+
+        self.assertEqual(ids('PENDING'), {self.attempt.id})
+        self.assertEqual(ids('GRADED'), {auto.id, reviewed.id})
+        self.assertEqual(ids(), {self.attempt.id, auto.id, reviewed.id})
+        self.assertEqual(ids('bogus'), {self.attempt.id, auto.id, reviewed.id})
+
     def test_detail_returns_answers(self):
         data = self.auth(self.teacher).get(f'{ATTEMPTS}{self.attempt.id}/').data
         self.assertEqual(len(data['records']), 2)

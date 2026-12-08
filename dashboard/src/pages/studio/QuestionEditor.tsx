@@ -10,7 +10,9 @@ import { t } from "@/i18n";
 import { useCanCreateBankQuestion } from "./access";
 import { fmtTime, parseTime } from "./time";
 
-const TYPE_LABEL: Record<string, string> = { MCQ: "MCQ", MULTI_SELECT: "Multi-select", TRUE_FALSE: "True / false", SHORT_ANSWER: "Short answer" };
+const TYPE_LABEL: Record<string, string> = {
+  MCQ: t("studio.qType.MCQ"), MULTI_SELECT: t("studio.qType.MULTI_SELECT"), TRUE_FALSE: t("studio.qType.TRUE_FALSE"), SHORT_ANSWER: t("studio.qType.SHORT_ANSWER"),
+};
 
 /** Place a question from the bank at minute:second, with its on-wrong policy and the feedback shown after answering. */
 export function QuestionEditor({ lectureId, at, checkpoint, duration, onClose }: {

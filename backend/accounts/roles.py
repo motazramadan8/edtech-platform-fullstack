@@ -21,7 +21,7 @@ ROLES = {
     # except staff/superuser management which is superuser-only.
     ROLE_ADMINISTRATOR: (
         _perms('courses', CONTENT_MODELS + ['assessmentattempt'])
-        + ['courses.manage_all_content', 'courses.grade_assessmentattempt']
+        + ['courses.manage_all_content', 'courses.grade_assessmentattempt', 'courses.publish_course']
         + _perms('students', ['generalsecondarystudent', 'igstudent', 'adultlearner', 'parentstudentlink',
                               'studentnote'])
         + ['students.manage_all_studentnotes']

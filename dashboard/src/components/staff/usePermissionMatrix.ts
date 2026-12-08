@@ -5,9 +5,12 @@
  */
 import { useMemo, useState } from "react";
 import type { CatalogApp, CatalogPermission } from "@/services/staffApi";
+import { t } from "@/i18n";
 
 export const ACTIONS = ["view", "add", "change", "delete"] as const;
-export const ACTION_LABEL: Record<(typeof ACTIONS)[number], string> = { view: "View", add: "Add", change: "Edit", delete: "Delete" };
+export const ACTION_LABEL: Record<(typeof ACTIONS)[number], string> = {
+  view: t("staffV2.actView"), add: t("staffV2.actAdd"), change: t("staffV2.actChange"), delete: t("staffV2.actDelete"),
+};
 
 export interface PermissionMatrixProps {
   catalog: CatalogApp[];

@@ -195,7 +195,7 @@ class AttemptListSerializer(serializers.ModelSerializer):
 
 
 class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
-    """GET list (?user=&status=&assessment=&page=) · GET detail (answers + teacher reviews)
+    """GET list (?user=&status=PENDING|REVIEWED|AUTO|GRADED&assessment=&page=) · GET detail (answers + teacher reviews)
     · POST {id}/grade/ (teacher marks, comments, overall feedback, optional finalize)."""
     permission_classes = [StaffPermission]
     pagination_class = OptionalPagination
@@ -212,6 +212,8 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
             qs = qs.filter(assessment_id=int(params['assessment']))
         if params.get('status') in dict(AssessmentAttempt.REVIEW_STATUS_CHOICES):
             qs = qs.filter(review_status=params['status'])
+        elif params.get('status') == 'GRADED':  # graded = no longer waiting: auto-graded or reviewed by a teacher
+            qs = qs.exclude(review_status=AssessmentAttempt.REVIEW_PENDING)
         return qs
 
     def _detail(self, attempt, records=None, summary=None):

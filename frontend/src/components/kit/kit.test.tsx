@@ -42,7 +42,9 @@ describe.each(MODES)('kit in %o', (mode) => {
   it('ListRow: a link with a chevron that flips in LTR, and a done state', () => {
     inMode(<><ListRow title="Lesson 1" subtitle="12 min" to="/x" /><ListRow title="Lesson 2" done /></>, mode)
     expect(screen.getByRole('link', { name: /Lesson 1/ })).toHaveAttribute('href', '/x')
-    expect(screen.getByText('Lesson 2').className).toContain('line-through')
+    // done = muted title, never struck through (it read as "cancelled" in the owner's review of #148)
+    expect(screen.getByText('Lesson 2').className).toContain('text-ui-ink-muted')
+    expect(screen.getByText('Lesson 2').className).not.toContain('line-through')
   })
 
   it('PageHeader: back link, breadcrumb with the current page marked, title', () => {

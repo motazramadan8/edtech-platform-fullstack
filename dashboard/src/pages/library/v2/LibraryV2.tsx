@@ -7,6 +7,7 @@
  * - the studio entry points inside the same `FeatureGate feature="lecture_studio"`;
  * - the same list call (kind, search, page), the same delete / duplicate flow (useLibraryActions) and the same
  *   create / edit dialog with its uploads (EditDialog, unchanged), so every request is the current page's.
+ * - "used in N" opens where the item is used, with open and remove-from-here (UsedIn.tsx); v2 only.
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -21,6 +22,7 @@ import { useListLibraryQuery } from "@/services/libraryApi";
 import type { Kind, LibraryAssessment, LibraryItem, LibraryLecture } from "@/types/library";
 import { EditDialog } from "../LibraryPage";
 import { useLibraryActions } from "../useLibraryActions";
+import { UsedInButton } from "./UsedIn";
 
 const TABS: { kind: Kind; label: () => string }[] = [
   { kind: "module", label: () => t("library.modules") }, { kind: "lecture", label: () => t("library.lectures") },
@@ -57,7 +59,7 @@ export function LibraryV2() {
       key: "video", header: t("library.videoSource"),
       cell: (item: LibraryItem) => {
         const l = item as LibraryLecture;
-        return <Chip tone="primary">{l.video_source}{l.video_provider ? ` · ${l.video_provider}` : ""}</Chip>;
+        return <Chip tone="primary">{t(`courseBuilderV2.videoSource.${l.video_source}`, { defaultValue: l.video_source })}{l.video_provider ? ` · ${l.video_provider}` : ""}</Chip>;
       },
     }] : []),
     ...(kind === "assessment" ? [{
@@ -66,7 +68,8 @@ export function LibraryV2() {
     }] : []),
     {
       key: "usage", header: t("library.usedIn"), align: "end",
-      cell: (item) => <span className="text-ui-ink-soft">{item.usage_count}</span>,
+      // a button: where it is used, with open and remove-from-here (UsedIn.tsx)
+      cell: (item) => <UsedInButton target={{ kind, id: item.id, title: item.title }} count={item.usage_count} />,
     },
     {
       key: "actions", header: <span className="sr-only">{t("courseBuilderV2.actions")}</span>, align: "end",
@@ -81,7 +84,7 @@ export function LibraryV2() {
           )}
           {perm("change") && (
             <Btn size="icon" disabled={!item.can_edit} aria-label={t("courseBuilderV2.editItem")}
-              title={item.can_edit ? t("courseBuilderV2.editItem") : "Only the author or a content manager can edit"} onClick={() => setEditing(item)}>
+              title={item.can_edit ? t("courseBuilderV2.editItem") : t("library.onlyAuthorCanEdit")} onClick={() => setEditing(item)}>
               <Pencil size={15} />
             </Btn>
           )}
@@ -105,7 +108,7 @@ export function LibraryV2() {
       <div data-screen="library-v2" className="contents">
         <StaffTopBar title={t("library.contentLibrary")} eyebrow={t("library.createOnceReuseInMany")}
           actions={<>
-            {perm("add") && <Btn tone="primary" onClick={() => setEditing("new")}><Plus size={15} /> {t("library.new")}</Btn>}
+            {perm("add") && <Btn tone="primary" data-library-new onClick={() => setEditing("new")}><Plus size={15} /> {t("library.new")}</Btn>}
             {kind === "lecture" && perm("add") && (
               <FeatureGate feature="lecture_studio">
                 <Link to="/studio/lectures/new" className={btnClass("accent")}><Clapperboard size={15} /> {t("studio.newInStudio")}</Link>

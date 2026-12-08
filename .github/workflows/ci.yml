@@ -54,6 +54,8 @@ jobs:
         run: |
           docker run --rm -v "$PWD/scripts/server:/s:ro" -v "$PWD/deploy:/d:ro" --entrypoint sh koalaman/shellcheck-alpine:v0.10.0 \
             -c 'shellcheck -S warning /s/*.sh /s/edtech-ops-dispatch /s/tests/*.sh /d/backup.sh'
+      - name: Reporting-agent switch (off = the stack as before; scripts/server/tests/agent-switch.sh)
+        run: scripts/server/tests/agent-switch.sh self
       - id: changed
         name: Did this pull request change the server side?
         if: github.event_name == 'pull_request'

@@ -336,7 +336,12 @@
     "lockedTitle": "This content is locked",
     "notFound": "Unit not found",
     "unavailable": "Unavailable",
-    "view": "View"
+    "view": "View",
+    "subUnits_one": "1 sub-unit",
+    "subUnits_two": "{{count}} sub-units",
+    "subUnits_few": "{{count}} sub-units",
+    "subUnits_many": "{{count}} sub-units",
+    "subUnits_other": "{{count}} sub-units"
   },
   "nav": {
     "account": "My account",

@@ -162,7 +162,7 @@ function ChangePasswordFormV2({ phone }: { phone: string }) {
     <PasswordInput label={label} value={value} onChange={(v) => { set(v); clear(key) }} error={errors[key]} />
   )
   return (
-    <form onSubmit={submit} noValidate className="flex max-w-md flex-col gap-4">
+    <form onSubmit={submit} noValidate className="flex w-full flex-col gap-4">
       {field('current_password', t('account.pw.current'), current, setCurrent)}
       {field('new_password', t('account.pw.new'), next, setNext)}
       {field('confirm_password', t('account.pw.confirm'), confirm, setConfirm)}

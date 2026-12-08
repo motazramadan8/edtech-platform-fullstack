@@ -1,0 +1,71 @@
+/*
+ * The redesign tokens for the current (v1) staff pieces drawn in the v2 shell's overlay layer
+ * (components/OverlayLayer.tsx): the generic Modal, the confirmation prompt, the course builder's "Add to" and
+ * "Edit lecture" dialogs, the Dropzone, and the .btn-*, .ce-*, .badge-* classes they use. Those pieces read the dark
+ * navy palette (index.css :root); inside `.staff-legacy-bridge` the same variables point at the redesign tokens of
+ * the `.staff-v2` scope around it, so they follow the staff member's light or dark choice.
+ *
+ * Only the v2 overlay layer carries the class: the current staff screens (staff_ui_v2 off) and the screens kept in
+ * LegacySurface never see it. Tokens only, no colour of its own.
+ */
+.staff-legacy-bridge {
+  --navy-950: var(--ui-surface-page);
+  --navy-900: var(--ui-surface-sunken);
+  --navy-800: var(--ui-surface-card);
+  --navy-700: var(--ui-surface-card);
+  --navy-600: var(--ui-surface-sunken);
+  --navy-500: var(--ui-line-strong);
+  --border-dim: var(--ui-line);
+  --border-medium: var(--ui-line-strong);
+  --border-bright: var(--ui-line-strong);
+  --blue-700: var(--ui-brand-primary);
+  --blue-600: var(--ui-brand-primary);
+  --blue-500: var(--ui-brand-primary);
+  --blue-400: var(--ui-primary-ink);
+  --blue-glow: transparent;
+  --gold-700: var(--ui-accent-ink);
+  --gold-600: var(--ui-brand-accent);
+  --gold-500: var(--ui-brand-accent);
+  --gold-muted: var(--ui-tint-accent);
+  --text-100: var(--ui-ink);
+  --text-300: var(--ui-ink-soft);
+  --text-500: var(--ui-ink-muted);
+  --green: var(--ui-good);
+  --amber: var(--ui-warn);
+  --red: var(--ui-bad);
+  /* the fixed light-on-dark inks of the v1 pieces (ErrorBox, warnings, Dropzone errors) read these first */
+  --legacy-bad-ink: var(--ui-bad);
+  --legacy-warn-ink: var(--ui-warn);
+  --legacy-good-ink: var(--ui-good);
+  /* ErrorBox's tint (its inline rgba is the fallback outside the bridge, so the current screens look the same) */
+  --legacy-bad-tint: var(--ui-bad-bg);
+  color: var(--ui-ink);
+  font-family: var(--ui-font-body);
+}
+
+.staff-legacy-bridge .ce-card,
+.staff-legacy-bridge .ce-card-raised { box-shadow: var(--ui-shadow); }
+.staff-legacy-bridge .btn-primary { color: var(--ui-on-primary); box-shadow: none; }
+.staff-legacy-bridge .btn-primary:hover { background: var(--ui-brand-primary); box-shadow: none; }
+.staff-legacy-bridge .btn-gold { color: var(--ui-on-accent); box-shadow: none; }
+.staff-legacy-bridge .btn-gold:hover { box-shadow: none; }
+.staff-legacy-bridge .btn-danger { background: var(--ui-bad-bg); color: var(--ui-bad); border-color: var(--ui-line-strong); }
+.staff-legacy-bridge .btn-danger:hover { background: var(--ui-bad-bg); }
+.staff-legacy-bridge .ce-input:focus { box-shadow: 0 0 0 3px var(--ui-tint-primary); }
+.staff-legacy-bridge .badge-blue  { background: var(--ui-tint-primary); color: var(--ui-primary-ink); border-color: var(--ui-line); }
+.staff-legacy-bridge .badge-green { background: var(--ui-good-bg); color: var(--ui-good); border-color: var(--ui-line); }
+.staff-legacy-bridge .badge-amber { background: var(--ui-warn-bg); color: var(--ui-warn); border-color: var(--ui-line); }
+.staff-legacy-bridge .badge-red   { background: var(--ui-bad-bg); color: var(--ui-bad); border-color: var(--ui-line); }
+.staff-legacy-bridge .badge-gold  { background: var(--ui-tint-accent); color: var(--ui-accent-ink); border-color: var(--ui-line); }
+.staff-legacy-bridge .badge-dim   { background: var(--ui-surface-sunken); color: var(--ui-ink-soft); }
+
+/*
+ * Scrollbars in the v2 shell: the global thumb is the navy --border-medium, which drew a dark bar at the inline-end
+ * edge of every scrolling box on the light page (the shell's <main>, a sticky-header table, the course builder's
+ * tab strip). In the v2 scope the thumb is the theme's strong line; a screen kept in LegacySurface keeps the
+ * current thumb.
+ */
+.staff-v2::-webkit-scrollbar-thumb,
+.staff-v2 ::-webkit-scrollbar-thumb { background: var(--ui-line-strong); }
+[data-legacy-surface]::-webkit-scrollbar-thumb,
+[data-legacy-surface] ::-webkit-scrollbar-thumb { background: var(--border-medium); }

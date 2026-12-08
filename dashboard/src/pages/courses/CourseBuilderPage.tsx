@@ -53,7 +53,8 @@ export const VIDEO_MAX_MB = 2048;
 export type Container = { course?: number; parent_module?: number; label: string };
 
 const KIND_ICON: Record<Kind, typeof Folder> = { module: Folder, lecture: Video, document: FileText, assessment: ClipboardList };
-const KIND_LABEL: Record<Kind, string> = { module: "Module", lecture: "Lecture", document: "Document", assessment: "Assessment" };
+const KINDS: Kind[] = ["module", "lecture", "document", "assessment"];
+const kindLabel = (kind: Kind) => t(`courseBuilder.kindLabel.${kind}`);
 
 const READONLY_FIELDSET = { border: 0, padding: 0, margin: 0, minWidth: 0 } as const;
 
@@ -92,7 +93,7 @@ function CourseBuilderV1() {
 
   return (
     <div>
-      <TopBar title={course ? `Course builder — ${course.title}` : "Course builder"} subtitle={t("courseBuilder.organiseModulesLecturesDocumentsAnd")} />
+      <TopBar title={course ? t("courseBuilder.builderTitle", { title: course.title }) : t("courseBuilder.builder")} subtitle={t("courseBuilder.organiseModulesLecturesDocumentsAnd")} />
       <div style={{ padding: 28 }}>
         <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
           <Link to="/courses" className="btn-secondary">{t("courseBuilder.courses")}</Link>
@@ -134,7 +135,7 @@ function CourseBuilderV1() {
           {tree && (
             <TreeList
               nodes={tree.items}
-              container={{ course: courseId, label: "course root" }}
+              container={{ course: courseId, label: t("courseBuilder.courseRoot") }}
               depth={0}
               modules={modules}
               courseId={courseId}
@@ -196,20 +197,20 @@ function TreeRow(props: {
 
   async function onRemove() {
     const titles = async (kind: Kind, id: number) =>
-      ((await loadRefs({ kind, id }).unwrap()).courses ?? []).map((c) => c.title ?? `Course #${c.id}`);
+      ((await loadRefs({ kind, id }).unwrap()).courses ?? []).map((c) => c.title ?? t("courseBuilder.courseNumber", { id: c.id }));
     const ok = await confirm(inShared ? {
-      title: `Remove “${node.item.title}” from “${container.label}”?`,
+      title: t("courseBuilderV2.removeFromUnitTitle", { title: node.item.title, unit: container.label }),
       message: <>“{container.label}{t("courseBuilder.isASharedModuleSo")}{" "}{label} {t("courseBuilder.disappearsFrom")}{" "}<b>{t("courseBuilder.everyCourse")}</b> {t("courseBuilder.thatUsesItThe")}{" "}{label} {t("courseBuilder.itselfStaysInTheContent")}</>,
       confirmLabel: t("courseBuilder.removeFromModule"),
       tone: "danger",
-      details: async () => <UsageList label={`Courses using “${container.label}”`} items={await titles("module", container.parent_module!)} empty="No course uses this module yet." />,
+      details: async () => <UsageList label={t("courseBuilderV2.coursesUsingUnit", { unit: container.label })} items={await titles("module", container.parent_module!)} empty={t("courseBuilder.noCourseUsesModule")} />,
     } : {
-      title: `Remove “${node.item.title}” from this course?`,
-      message: <>{t("courseBuilder.onlyThisCourseIsAffected")}{" "}{label} {t("courseBuilder.staysInTheContentLibrary")}{node.kind === "module" ? " with all its contents" : ""}.</>,
+      title: t("courseBuilderV2.removeFromCourseTitle", { title: node.item.title }),
+      message: <>{t("courseBuilder.onlyThisCourseIsAffected")}{" "}{label} {t("courseBuilder.staysInTheContentLibrary")}{node.kind === "module" ? t("courseBuilder.withAllItsContents") : ""}.</>,
       confirmLabel: t("courseBuilder.removeFromCourse"),
       tone: "danger",
       details: async () => {
-        return <UsageList label={`Courses currently using this ${label}`} items={await titles(node.kind, node.item.id)} />;
+        return <UsageList label={t("courseBuilder.coursesUsingThis", { kind: label })} items={await titles(node.kind, node.item.id)} />;
       },
     });
     if (ok) run(remove(node.placement_id));
@@ -225,11 +226,11 @@ function TreeRow(props: {
   const [copied, setCopied] = useState<string | null>(null);
   const confirm = useConfirm();
   const [loadRefs] = useLazyGetReferencesQuery();
-  const label = KIND_LABEL[node.kind].toLowerCase();
+  const label = t(`courseBuilder.kindNoun.${node.kind}`);
 
   async function makeCopy() {
     const ok = await confirm({
-      title: `Copy “${node.item.title}” to the library?`,
+      title: t("courseBuilderV2.copyTitle", { title: node.item.title }),
       message: <>{t("courseBuilder.anIndependentCopyIsCreated")}{" "}{label} {t("courseBuilder.staysHereUnchangedAndEdits")}</>,
       confirmLabel: t("courseBuilder.createCopy"),
     });
@@ -237,7 +238,7 @@ function TreeRow(props: {
     setCopied(null);
     // No placement params: the copy lands in the library only; the original placement is untouched.
     await run(duplicate({ kind: node.kind, id: node.item.id }).unwrap().then((copy) => {
-      setCopied(`Copied to the library as “${copy.title}”.`);
+      setCopied(t("courseBuilderV2.copied", { title: copy.title }));
       setTimeout(() => setCopied(null), 4000);
     }));
   }
@@ -249,7 +250,7 @@ function TreeRow(props: {
           <button
             onClick={() => setOpen(!open)}
             aria-expanded={open}
-            aria-label={`${open ? "Collapse" : "Expand"} ${node.item.title}`}
+            aria-label={t(open ? "courseBuilder.collapseNamed" : "courseBuilder.expandNamed", { title: node.item.title })}
             className="tree-toggle"
             style={{ background: "none", border: "none", padding: "2px 4px", color: "var(--text-300)", cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}
           >
@@ -265,14 +266,14 @@ function TreeRow(props: {
             : node.kind === "module"
               ? <button onClick={() => setOpen(!open)} style={{ background: "none", border: "none", padding: 0, color: "inherit", font: "inherit", cursor: "pointer", textAlign: "start" }}>
                   {node.item.title}
-                  <span style={{ color: "var(--text-500)", fontSize: 11, marginInlineStart: 6 }}>({node.children.length} {t("courseBuilder.item")}{node.children.length === 1 ? "" : "s"})</span>
+                  <span style={{ color: "var(--text-500)", fontSize: 11, marginInlineStart: 6 }}>({t("courseBuilderV2.itemCount", { count: node.children.length })})</span>
                 </button>
               : node.item.title}
           {!node.item.is_active && <span className="badge badge-dim" style={{ marginInlineStart: 8 }}>{t("courseBuilder.inactive")}</span>}
           {node.kind === "assessment" && <span className="badge badge-gold" style={{ marginInlineStart: 8 }}>{String(node.item.total_marks)} {t("courseBuilder.marks")}</span>}
           {node.kind === "module" && <span className="badge badge-blue" style={{ marginInlineStart: 8 }}>{t("courseBuilder.sharedModule")}</span>}
         </span>
-        <span className="badge badge-dim">{KIND_LABEL[node.kind]}</span>
+        <span className="badge badge-dim">{kindLabel(node.kind)}</span>
         <button className="btn-secondary" disabled={!props.canUp} onClick={props.onUp} aria-label={t("courseBuilder.moveUp")}><ArrowUp size={12} /></button>
         <button className="btn-secondary" disabled={!props.canDown} onClick={props.onDown} aria-label={t("courseBuilder.moveDown")}><ArrowDown size={12} /></button>
         <select className="ce-input" style={{ width: 150, padding: "4px 8px" }} value="" onChange={(e) => onMove(e.target.value)} aria-label={t("courseBuilder.moveTo")}>
@@ -282,14 +283,14 @@ function TreeRow(props: {
             <option key={m.id} value={m.id}>{"— ".repeat(m.depth)}{m.title}</option>
           ))}
         </select>
-        <button className="btn-secondary" title={node.item.is_active ? "Deactivate (everywhere)" : "Activate (everywhere)"}
+        <button className="btn-secondary" title={node.item.is_active ? t("courseBuilder.deactivateEverywhere") : t("courseBuilder.activateEverywhere")}
           onClick={() => run(updateItem({ kind: node.kind, id: node.item.id, body: { is_active: !node.item.is_active } }))}>
           {node.item.is_active ? <EyeOff size={12} /> : <Eye size={12} />}
         </button>
         {node.kind === "lecture" && canOpenStudio && (
           <Link to={`/studio/lectures/${node.item.id}`} className="btn-secondary" title={t("studio.openInStudioHint")} aria-label={t("studio.openInStudio")} style={{ textDecoration: "none" }}><Clapperboard size={12} /></Link>
         )}
-        <button className="btn-secondary" title={`Edit ${KIND_LABEL[node.kind].toLowerCase()}`} aria-label={t("courseBuilder.edit")} onClick={() => setEditing(true)}><Pencil size={12} /></button>
+        <button className="btn-secondary" title={t(`library.editTitle.${node.kind}`)} aria-label={t("courseBuilder.edit")} onClick={() => setEditing(true)}><Pencil size={12} /></button>
         <button className="btn-secondary" title={t("courseBuilder.copyToTheLibraryThis")} aria-label={t("courseBuilder.copyToLibrary")} onClick={makeCopy}><Copy size={12} /></button>
         <button className="btn-danger" title={t("courseBuilder.removeFromHereContentStays")} aria-label={t("courseBuilder.remove")}
           onClick={onRemove}><Trash2 size={12} /></button>
@@ -380,20 +381,20 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
   const busy = creating || progress !== null;
 
   return (
-    <Modal title={`Add to ${container.label}`} onClose={onClose}>
+    <Modal title={t("courseBuilder.addToNamed", { name: container.label })} onClose={onClose}>
       {container.parent_module && (
-        <p style={{ fontSize: 12, color: "#FCD34D", marginBottom: 12 }}>
+        <p style={{ fontSize: 12, color: "var(--legacy-warn-ink, #FCD34D)", marginBottom: 12 }}>
           {t("courseBuilder.thisModuleIsSharedAnything")}
         </p>
       )}
       <div style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
-        {(Object.keys(KIND_LABEL) as Kind[]).map((k) => (
-          <button key={k} className={k === kind ? "btn-primary" : "btn-secondary"} disabled={busy} onClick={() => { setKind(k); setFile(null); setError(null); }}>{KIND_LABEL[k]}</button>
+        {KINDS.map((k) => (
+          <button key={k} className={k === kind ? "btn-primary" : "btn-secondary"} disabled={busy} onClick={() => { setKind(k); setFile(null); setError(null); }}>{kindLabel(k)}</button>
         ))}
       </div>
       <div style={{ display: "flex", gap: 6, marginBottom: 16 }}>
         <button className={mode === "new" ? "btn-gold" : "btn-secondary"} onClick={() => setMode("new")}>{t("courseBuilder.createNew")}</button>
-        <button className={mode === "existing" ? "btn-gold" : "btn-secondary"} onClick={() => setMode("existing")}>{t("courseBuilder.addExistingReuse")}</button>
+        <button className={mode === "existing" ? "btn-gold" : "btn-secondary"} data-add-existing="" onClick={() => setMode("existing")}>{t("courseBuilder.addExistingReuse")}</button>
       </div>
       <ErrorBox message={error} />
       {mode === "existing" ? (
@@ -402,8 +403,10 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
           {isFetching && <Empty>{t("courseBuilder.searching")}</Empty>}
           {list?.results.length === 0 && <Empty>{t("courseBuilder.noMatchingItems")}</Empty>}
           {list?.results.map((item) => (
-            <div key={item.id} className="ce-row" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 4px" }}>
-              <span style={{ flex: 1, fontSize: 13 }}>{item.title}</span>
+            <div key={item.id} className="ce-row" data-library-pick="" style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 4px" }}>
+              {/* the title's own ink, never an inherited one: the dialog may be drawn where the page's ink is meant
+                  for another surface (demo feedback, 16.png) */}
+              <span style={{ flex: 1, fontSize: 13, color: "var(--text-100)" }}>{item.title}</span>
               <span className="badge badge-dim">{t("courseBuilder.usedIn")}{" "}{item.usage_count}</span>
               <button className="btn-primary" onClick={() => addExisting(item.id)}>{t("courseBuilder.add")}</button>
             </div>
@@ -415,10 +418,10 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
           {kind === "lecture" && (
             <>
               <div role="tablist" aria-label={t("courseBuilder.videoSource")} style={{ display: "flex", gap: 6 }}>
-                {([["upload", Upload, "Upload video"], ["link", Link2, "Video link"], ["none", Video, "No video yet"]] as const).map(([m, I, t]) => (
+                {([["upload", Upload, t("courseBuilder.uploadVideo")], ["link", Link2, t("courseBuilder.videoLink")], ["none", Video, t("courseBuilder.noVideoYet")]] as const).map(([m, I, text]) => (
                   <button key={m} type="button" role="tab" aria-selected={videoMode === m} disabled={busy}
                     className={videoMode === m ? "btn-primary" : "btn-secondary"} onClick={() => setVideoMode(m)}>
-                    <I size={13} /> {t}
+                    <I size={13} /> {text}
                   </button>
                 ))}
               </div>
@@ -445,7 +448,7 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
               </select>
             </Field>
           )}
-          <div><button className="btn-primary" disabled={busy} onClick={createNew}><Plus size={13} /> {progress !== null ? `Uploading… ${progress}%` : creating ? "Saving…" : "Create & add"}</button></div>
+          <div><button className="btn-primary" disabled={busy} onClick={createNew}><Plus size={13} /> {progress !== null ? t("courseBuilder.uploadingProgress", { progress }) : creating ? t("courseBuilder.saving") : t("courseBuilder.createAndAdd")}</button></div>
         </div>
       )}
     </Modal>
@@ -472,7 +475,7 @@ function AudienceEditor({ courseId, initial, allSystems }: { courseId: number; i
   return (
     <Panel title={t("courseBuilder.audience")} actions={<button className="btn-primary" disabled={isLoading} onClick={save}>{t("courseBuilder.saveAudience")}</button>}>
       <ErrorBox message={error} />
-      {msg && <p style={{ fontSize: 12, color: "#34D399", marginBottom: 8 }}>{msg}</p>}
+      {msg && <p style={{ fontSize: 12, color: "var(--legacy-good-ink, #34D399)", marginBottom: 8 }}>{msg}</p>}
       <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginBottom: 10 }}>
         <input type="checkbox" checked={forAll} onChange={(e) => setForAll(e.target.checked)} /> {t("courseBuilder.visibleToEveryStudentAll")}
       </label>
@@ -529,7 +532,7 @@ function CourseImageEditor({ courseId, thumbnail }: { courseId: number; thumbnai
       return;
     }
     if (file.size > MAX_IMAGE_MB * 1024 * 1024) {
-      setError(`Image is larger than ${MAX_IMAGE_MB} MB.`);
+      setError(t("courseBuilderV2.imageTooLarge", { mb: MAX_IMAGE_MB }));
       return;
     }
     send(file);
@@ -541,7 +544,7 @@ function CourseImageEditor({ courseId, thumbnail }: { courseId: number; thumbnai
       actions={
         <>
           <button className="btn-primary" disabled={isLoading} onClick={() => inputRef.current?.click()}>
-            <Upload size={13} /> {isLoading ? "Uploading…" : thumbnail ? "Replace image" : "Upload image"}
+            <Upload size={13} /> {isLoading ? t("courseBuilderV2.uploading") : thumbnail ? t("courseBuilderV2.replaceImage") : t("courseBuilderV2.uploadImage")}
           </button>
           {thumbnail && (
             <button className="btn-danger" disabled={isLoading} onClick={async () => {
@@ -559,7 +562,7 @@ function CourseImageEditor({ courseId, thumbnail }: { courseId: number; thumbnai
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={isLoading}
-          aria-label={thumbnail ? "Replace course image" : "Upload course image"}
+          aria-label={thumbnail ? t("courseBuilder.replaceCourseImage") : t("courseBuilder.uploadCourseImage")}
           style={{
             width: 224, aspectRatio: "16 / 9", borderRadius: 12, overflow: "hidden", cursor: "pointer", padding: 0,
             border: thumbnail ? "1px solid var(--border-dim)" : "1px dashed var(--border-dim)",
@@ -589,7 +592,7 @@ export function TreeItemEditor({ kind, id, onClose }: { kind: Kind; id: number; 
   const { data: item, isLoading, isError, error } = useGetLibraryItemQuery({ kind, id }, { refetchOnMountOrArgChange: true });
   if (item && item.can_edit) return <EditDialog kind={kind} item={item} onClose={onClose} />;
   return (
-    <Modal title={`Edit ${KIND_LABEL[kind].toLowerCase()}`} onClose={onClose}>
+    <Modal title={t(`library.editTitle.${kind}`)} onClose={onClose}>
       {isLoading && <Empty>{t("courseBuilder.loading")}</Empty>}
       {isError && <ErrorBox message={apiErrorMessage(error)} />}
       {item && !item.can_edit && (
@@ -602,7 +605,7 @@ export function TreeItemEditor({ kind, id, onClose }: { kind: Kind; id: number; 
 /* ── Course details (title, description, price, level, order) ─────────────── */
 function formatPrice(price: string | number | null | undefined) {
   const n = Number(price ?? 0);
-  return n > 0 ? `${n.toLocaleString("en-EG", { maximumFractionDigits: 2 })} EGP` : "Free";
+  return n > 0 ? `${n.toLocaleString("en-EG", { maximumFractionDigits: 2 })} EGP` : t("courseBuilder.free");
 }
 
 function CourseDetailsEditor({ course }: { course: Course }) {
@@ -617,8 +620,8 @@ function CourseDetailsEditor({ course }: { course: Course }) {
   const [saved, setSaved] = useState(false);
 
   const priceNum = Number(price);
-  const priceError = price.trim() === "" || Number.isNaN(priceNum) ? "Enter a number (0 = free)."
-    : priceNum < 0 ? "Price can't be negative." : null;
+  const priceError = price.trim() === "" || Number.isNaN(priceNum) ? t("courseBuilderV2.priceNumber")
+    : priceNum < 0 ? t("courseBuilderV2.priceNegative") : null;
   const dirty = title !== course.title || description !== (course.description ?? "") || priceNum !== Number(course.price ?? 0)
     || level !== (course.english_level ? String(course.english_level) : "") || order !== String(course.order ?? 0);
 
@@ -639,7 +642,7 @@ function CourseDetailsEditor({ course }: { course: Course }) {
   return (
     <Panel
       title={t("courseBuilder.courseDetails")}
-      actions={<button className="btn-primary" disabled={isLoading || !dirty} onClick={save}>{isLoading ? "Saving…" : "Save details"}</button>}
+      actions={<button className="btn-primary" disabled={isLoading || !dirty} onClick={save}>{isLoading ? t("courseBuilder.saving") : t("courseBuilder.saveDetails")}</button>}
     >
       <ErrorBox message={error} />
       {saved && <p role="status" style={{ fontSize: 12, color: "#34D399", marginBottom: 8 }}>{t("courseBuilder.courseDetailsSaved")}</p>}
@@ -651,8 +654,8 @@ function CourseDetailsEditor({ course }: { course: Course }) {
             <input className="ce-input" type="number" min={0} step="0.01" inputMode="decimal" value={price}
               onChange={(e) => setPrice(e.target.value)} aria-invalid={!!priceError}
               style={priceError ? { borderColor: "rgba(239,68,68,0.7)" } : undefined} />
-            <span style={{ display: "block", fontSize: 11, marginTop: 4, color: priceError ? "#FCA5A5" : "var(--text-500)" }}>
-              {priceError ?? (priceNum > 0 ? `Students buy it for ${formatPrice(priceNum)}.` : "0 = free and open to every approved student in the audience.")}
+            <span style={{ display: "block", fontSize: 11, marginTop: 4, color: priceError ? "var(--legacy-bad-ink, #FCA5A5)" : "var(--text-500)" }}>
+              {priceError ?? (priceNum > 0 ? t("courseBuilderV2.priceHintPaid", { price: formatPrice(priceNum) }) : t("courseBuilderV2.priceHintFree"))}
             </span>
           </Field>
           <Field label={t("courseBuilder.englishLevelOptional")}>
@@ -691,14 +694,14 @@ function EnrollmentsPanel({ course }: { course: Course }) {
     try {
       const e = await grant({ course: course.id, phone: phone.trim() }).unwrap();
       setPhone("");
-      setMsg(`${e.student_name || e.user_phone} now has access to “${course.title}”.`);
+      setMsg(t("courseBuilderV2.granted", { name: e.student_name || e.user_phone, course: course.title }));
     } catch (e) { setError(apiErrorMessage(e).replace(/^phone: /, "")); }
   }
 
   async function onRevoke(e: (typeof rows)[number]) {
     const paid = e.source === "PURCHASE";
     const ok = await confirm({
-      title: `Remove ${e.student_name || e.user_phone}'s access?`,
+      title: t("courseBuilderV2.revokeTitle", { name: e.student_name || e.user_phone }),
       message: paid
         ? <>{t("courseBuilder.thisAccessWas")}{" "}<b>{t("courseBuilder.purchased")}</b> {t("courseBuilder.order")}{e.order ?? "—"}{t("courseBuilder.onlyRevokeItForA")}</>
         : <>{t("courseBuilder.theyWillLoseAccessTo")}{course.title}{t("courseBuilder.theirProgressIsKeptIf")}</>,
@@ -709,22 +712,22 @@ function EnrollmentsPanel({ course }: { course: Course }) {
   }
 
   return (
-    <Panel title={`Enrolled students (${data?.count ?? 0})`}>
+    <Panel title={t("courseBuilderV2.enrolled", { count: data?.count ?? 0 })}>
       <ErrorBox message={error} />
       {msg && <p role="status" style={{ fontSize: 12, color: "#34D399", marginBottom: 8 }}>{msg}</p>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         {can("payments.add_enrollment") && <>
           <input className="ce-input" style={{ flex: "1 1 220px" }} dir="ltr" inputMode="tel" placeholder={t("courseBuilder.studentPhoneEG01012345678")}
             value={phone} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onGrant()} aria-label={t("courseBuilder.studentPhone")} />
-          <button className="btn-primary" disabled={granting} onClick={onGrant}><Plus size={13} /> {granting ? "Granting…" : "Grant access"}</button>
+          <button className="btn-primary" disabled={granting} onClick={onGrant}><Plus size={13} /> {granting ? t("courseBuilderV2.granting") : t("courseBuilderV2.grant")}</button>
         </>}
         <input className="ce-input" style={{ flex: "1 1 200px" }} placeholder={t("courseBuilder.searchEnrolled")} value={search} onChange={(e) => setSearch(e.target.value)} aria-label={t("courseBuilder.searchEnrolledStudents")} />
       </div>
       <p style={{ fontSize: 11, color: "var(--text-500)", marginBottom: 10 }}>
-        {t("courseBuilder.grantsGiveFreeAccess")}{course.price && Number(course.price) > 0 ? `normally ${formatPrice(course.price)}` : "this course is free"}{t("courseBuilder.andAreRecordedAsAdmin")}
+        {t("courseBuilder.grantsGiveFreeAccess")}{course.price && Number(course.price) > 0 ? t("courseBuilder.normallyPrice", { price: formatPrice(course.price) }) : t("courseBuilder.thisCourseIsFree")}{t("courseBuilder.andAreRecordedAsAdmin")}
       </p>
       {isLoading && <Empty>{t("courseBuilder.loading")}</Empty>}
-      {!isLoading && rows.length === 0 && <Empty>{search ? "No match." : "No students enrolled yet."}</Empty>}
+      {!isLoading && rows.length === 0 && <Empty>{search ? t("courseBuilderV2.noMatch") : t("courseBuilderV2.noStudents")}</Empty>}
       {rows.map((e) => (
         <div key={e.id} className="ce-row" style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 6px" }}>
           <span style={{ flex: 1, fontSize: 13, color: "var(--text-100)" }}>

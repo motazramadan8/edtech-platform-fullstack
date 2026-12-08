@@ -11,8 +11,6 @@ import { useConfirm } from "@/lib/confirm";
 import { UsageList } from "@/components/lib/ConfirmDialog";
 import { t } from "@/i18n";
 
-const KIND_NOUN: Record<Kind, string> = { module: "module", lecture: "lecture", document: "document", assessment: "assessment" };
-
 export function useLibraryActions(kind: Kind) {
   const [error, setError] = useState<string | null>(null);
   const [del] = useDeleteLibraryItemMutation();
@@ -24,7 +22,7 @@ export function useLibraryActions(kind: Kind) {
     setError(null);
     let refs: { courses: { id: number; title: string }[]; modules?: string[] } = { courses: [], modules: [] };
     try { refs = await loadRefs({ kind, id: item.id }).unwrap(); } catch { /* fall back to the server's 409 */ }
-    const courses = refs.courses.map((c) => c.title ?? `Course #${c.id}`);
+    const courses = refs.courses.map((c) => c.title ?? t("library.courseNumber", { id: c.id }));
     const modules = refs.modules ?? [];
     const used = courses.length + modules.length > 0;
     const usage = (
@@ -34,11 +32,11 @@ export function useLibraryActions(kind: Kind) {
       </div>
     );
     const ok = await confirm(used ? {
-      title: `“${item.title}” can't be deleted yet`,
+      title: t("library.cantDeleteYet", { title: item.title }),
       message: usage,
-      blockedReason: `Remove this ${KIND_NOUN[kind]} from the places above first, or deactivate it to hide it everywhere.`,
+      blockedReason: t("library.removeFromPlacesFirst", { kind: t(`library.kindNoun.${kind}`) }),
     } : {
-      title: `Delete “${item.title}” permanently?`,
+      title: t("library.deletePermanently", { title: item.title }),
       message: t("library.itIsnTUsedIn"),
       confirmLabel: t("library.delete"),
       tone: "danger",
@@ -52,7 +50,7 @@ export function useLibraryActions(kind: Kind) {
   }
 
   async function onDuplicate(item: LibraryItem) {
-    if (await confirm({ title: `Duplicate “${item.title}”?`, message: t("library.anIndependentCopyIsAdded"), confirmLabel: t("library.duplicate") }))
+    if (await confirm({ title: t("library.duplicateTitle", { title: item.title }), message: t("library.anIndependentCopyIsAdded"), confirmLabel: t("library.duplicate") }))
       dup({ kind, id: item.id }).unwrap().catch((e) => setError(apiErrorMessage(e)));
   }
 
