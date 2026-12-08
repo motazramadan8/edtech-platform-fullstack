@@ -235,7 +235,8 @@ export interface Enrollment {
   course_title: string;
   source: "PURCHASE" | "FREE" | "ADMIN";
   source_display: string;
-  order: number | null;
+  /** the order it came from; absent while the online_sales module is OFF */
+  order?: number | null;
   created_at: string;
 }
 

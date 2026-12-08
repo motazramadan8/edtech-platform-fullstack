@@ -261,7 +261,8 @@ export interface CourseList {
   is_free: boolean
   has_access: boolean
   is_enrolled: boolean
-  in_cart: boolean
+  /** Absent while the online_sales module is off for this client. */
+  in_cart?: boolean
   is_for_all_systems: boolean
   education_systems: EducationSystemRef[]
   english_level: number | null
@@ -370,8 +371,9 @@ export interface ParentCourseProgress {
   completion_pct: number
   /** lectures of the course completed: watched or marked done (newer API, §24) */
   lessons_completed?: number
-  visit_count: number
-  watch_time_minutes: number
+  /** Both absent while the student_tracking module is off for this client. */
+  visit_count?: number
+  watch_time_minutes?: number
   last_accessed: string | null
 }
 
@@ -507,9 +509,11 @@ export interface HourActivity {
 export interface StudentAnalytics {
   student: ParentStudentInfo
   last_login: string | null
-  total_sessions: number
-  avg_session_duration_minutes: number
-  total_watch_time_minutes: number
+  /** The behaviour keys (these three, weekly_activity, activity_by_hour, most_active_hour) are absent while the
+   *  student_tracking module is off for this client. */
+  total_sessions?: number
+  avg_session_duration_minutes?: number
+  total_watch_time_minutes?: number
   lectures_watched: number
   lectures_total: number
   lectures_not_watched: number
@@ -517,10 +521,11 @@ export interface StudentAnalytics {
   lessons_completed?: number
   courses_count: number
   course_progress: ParentCourseProgress[]
-  assessment_scores: ParentAssessmentScore[]
-  weekly_activity: WeeklyActivity[]
-  activity_by_hour: HourActivity[]
-  most_active_hour: number | null
+  /** Absent while the exams module is off for this client. */
+  assessment_scores?: ParentAssessmentScore[]
+  weekly_activity?: WeeklyActivity[]
+  activity_by_hour?: HourActivity[]
+  most_active_hour?: number | null
   results_overview?: ResultsOverview
   teacher_notes?: FamilyNote[]
 }

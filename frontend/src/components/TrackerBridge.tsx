@@ -2,11 +2,12 @@ import { useEffect } from 'react'
 import { useMeQuery } from '@/services/authApi'
 import { store } from '@/store'
 import { initTracker, stopTracker } from '@/lib/tracker'
-import { useFlag } from '@/lib/flags'
+import { useModuleOn } from '@/lib/features'
 
 /**
- * Starts the behaviour tracker (lib/tracker.ts) while a STUDENT is signed in and the server's behavior_tracking
- * flag is on, and stops it on logout.
+ * Starts the behaviour tracker (lib/tracker.ts) while a STUDENT is signed in, the student_tracking module is on for
+ * this client and the server's behavior_tracking flag is on (its sub-switch), and stops it on logout.
+ * Content protection does not depend on it (ContentProtectionGuard only reports through it when it runs).
  * Feeds the staff Behaviour page, the student profile's activity / attendance and watch time.
  * (Course completion does NOT depend on it: lecture opens are recorded by the server.)
  */
@@ -18,7 +19,7 @@ export function TrackerBridge() {
     /* storage blocked */
   }
   const { data: me } = useMeQuery(undefined, { skip: !hasSession })
-  const tracking = useFlag('behavior_tracking')
+  const tracking = useModuleOn('student_tracking') // the key and its behavior_tracking sub-switch flag (§2.3)
   const studentId = tracking && hasSession && me?.user_type === 'STUDENT' ? me.id : null
 
   useEffect(() => {

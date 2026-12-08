@@ -12,6 +12,7 @@ import type { Course, CourseList, CourseModule, FamilyAttempt, ParentCourseProgr
 
 const state = vi.hoisted(() => ({
   cart: true,
+  features: ['exams', 'online_sales'] as string[],
   courses: undefined as unknown,
   overview: undefined as unknown,
   course: undefined as unknown,
@@ -23,6 +24,7 @@ const queries = vi.hoisted(() => ({
   courses: vi.fn(), overview: vi.fn(), course: vi.fn(), modules: vi.fn(), tree: vi.fn(),
 }))
 
+vi.mock('@/services/featuresApi', () => ({ useFeaturesQuery: () => ({ data: state.features, isLoading: false }) }))
 vi.mock('@/lib/flags', () => ({ useFlag: (name: string) => (name === 'cart' ? state.cart : false) }))
 vi.mock('@/components/dashboard/DashboardLayout', () => ({
   DashboardLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
@@ -110,6 +112,7 @@ const hrefs = (root: HTMLElement = document.body) => within(root).queryAllByRole
 
 beforeEach(() => {
   state.cart = true
+  state.features = ['exams', 'online_sales']
   state.courses = { count: COURSES.length, next: null, previous: null, results: COURSES }
   state.overview = OVERVIEW
   state.course = detail()
@@ -183,6 +186,17 @@ describe('home (/dashboard)', () => {
     const side = screen.getByRole('complementary')
     expect(within(side).getByText('Quiz seven')).toBeInTheDocument()
     expect(within(side).queryByText(i18n.t('home.progress'))).toBeNull()
+  })
+
+  it('student_tracking off: no week activity in the answer, so no activity card (v2) or chart (v1); the rest stays', () => {
+    state.overview = Object.fromEntries(Object.entries(OVERVIEW).filter(([k]) => k !== 'this_week' && k !== 'last_week'))
+    renderAt('/dashboard', <Dashboard />)
+    expect(screen.queryByText(i18n.t('home.activity'))).toBeNull()
+    expect(screen.getByText(i18n.t('home.progress'))).toBeInTheDocument()
+    cleanup()
+    renderAt('/dashboard', <Dashboard />, 'v1')
+    expect(screen.queryByText(i18n.t('home.activity'))).toBeNull()
+    expect(screen.getByText(i18n.t('home.suggested'))).toBeInTheDocument()
   })
 
   it('home fields (plan PR 8): greeting by name, continue a lecture, to-do, average, study time, marks', () => {
@@ -263,6 +277,17 @@ describe('courses (/courses)', () => {
     expect(addToCart).not.toHaveBeenCalled()
   })
 
+  it('online_sales off (flags PR 6): the cards stay, with no way to buy, in both versions', () => {
+    state.features = ['exams']
+    for (const v of ['v2', 'v1'] as const) {
+      renderAt('/courses', <CoursesPage />, v)
+      expect(screen.queryByRole('button', { name: i18n.t('course.subscribe') })).toBeNull()
+      expect(screen.queryByRole('button', { name: i18n.t('course.inCartCheckout') })).toBeNull()
+      expect(screen.getAllByRole('link').some((a) => a.getAttribute('href') === '/courses/3')).toBe(true)
+      cleanup()
+    }
+  })
+
   it('ui_v2 off renders the current list', () => {
     const { container } = renderAt('/courses', <CoursesPage />, 'v1')
     expect(container.querySelector('[data-screen]')).toBeNull()
@@ -310,6 +335,19 @@ describe('course (/courses/:courseId)', () => {
     fireEvent.click(screen.getByRole('button', { name: i18n.t('purchase.buyNow') }))
     await waitFor(() => expect(screen.getByText('at checkout')).toBeInTheDocument())
     expect(addToCart).toHaveBeenCalledWith(5)
+  })
+
+  it('online_sales off (flags PR 6): the locked course page stays, without the purchase panel, in both versions', () => {
+    state.features = ['exams']
+    state.course = detail({ has_access: false, is_enrolled: false })
+    for (const v of ['v2', 'v1'] as const) {
+      const { container } = at(v)
+      expect(screen.getByText('Unit one')).toBeInTheDocument()
+      expect(container.querySelector('[data-purchase-panel]')).toBeNull()
+      expect(screen.queryByRole('button', { name: i18n.t('purchase.buyNow') })).toBeNull()
+      expect(screen.queryByRole('button', { name: i18n.t('purchase.addToCart') })).toBeNull()
+      cleanup()
+    }
   })
 
   it('add to cart adds and stays; "in cart" goes to /cart without adding', async () => {

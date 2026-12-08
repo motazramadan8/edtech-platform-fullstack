@@ -10,21 +10,26 @@ import type { FamilyAttempt, FamilyAttemptDetail } from '@/types/api'
 
 const state = vi.hoisted(() => ({
   interactive: true,
+  exams: 'on' as 'on' | 'off' | 'loading',
   pages: {} as Record<number, unknown>,
   detail: undefined as unknown,
   notes: undefined as unknown,
   inter: undefined as unknown,
 }))
-const calls = vi.hoisted(() => ({ results: vi.fn(), result: vi.fn(), notes: vi.fn(), inter: vi.fn(), feature: vi.fn() }))
+const calls = vi.hoisted(() => ({ results: vi.fn(), result: vi.fn(), notes: vi.fn(), inter: vi.fn(), feature: vi.fn(), skip: vi.fn() }))
 
 vi.mock('@/lib/features', () => ({
   useFeature: (key: string) => { calls.feature(key); return key === 'interactive_questions' ? state.interactive : false },
+  useFeatureState: (key: string) => (key === 'exams' ? state.exams : 'off'),
 }))
 vi.mock('@/components/dashboard/DashboardLayout', () => ({
   DashboardLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
 }))
 vi.mock('@/services/resultsApi', () => ({
-  useGetMyResultsQuery: (arg: { page: number }) => { calls.results(arg); return { data: state.pages[arg.page], isLoading: false, isError: false } },
+  useGetMyResultsQuery: (arg: { page: number }, opts?: { skip?: boolean }) => {
+    calls.results(arg); calls.skip(!!opts?.skip)
+    return opts?.skip ? { data: undefined, isLoading: false, isError: false } : { data: state.pages[arg.page], isLoading: false, isError: false }
+  },
   useGetMyResultQuery: (id: number) => { calls.result(id); return { data: state.detail, isLoading: false, isError: false } },
   useGetMyNotesQuery: (arg: unknown) => { calls.notes(arg); return { data: state.notes } },
 }))
@@ -78,6 +83,7 @@ const madeCalls = () => ({
 
 beforeEach(() => {
   state.interactive = true
+  state.exams = 'on'
   state.pages = {
     1: page(1, [attempt(11, 'Quiz eleven', 80, { teacher_feedback: 'Well done' }), attempt(12, 'Exam twelve', 40, { type: 'EXAM', review_status: 'PENDING', pending_count: 1 })]),
     2: page(2, [attempt(13, 'Quiz thirteen', 65)]),
@@ -156,6 +162,21 @@ describe('results (/results)', () => {
     renderResults()
     expect(screen.queryByText(i18n.t('interactive.resultsTitle'))).toBeNull()
     expect(calls.inter).not.toHaveBeenCalled()
+  })
+
+  it('exams OFF (flags PR 5): no exam part and no exam call, interactive results and teacher notes stay', () => {
+    for (const v of ['v1', 'v2'] as const) {
+      state.exams = 'off'
+      calls.skip.mockClear()
+      renderResults(v)
+      expect(screen.queryByText(i18n.t('results.examsTaken'))).toBeNull()
+      expect(screen.queryByText(i18n.t('results.allResults'))).toBeNull()
+      expect(screen.queryByText('Quiz eleven')).toBeNull()
+      expect(screen.getByText(i18n.t('results.teacherNotes'))).toBeInTheDocument()
+      expect(screen.getByText(i18n.t('interactive.resultsTitle'))).toBeInTheDocument()
+      expect(calls.skip.mock.calls.every(([skip]) => skip === true)).toBe(true)
+      cleanup()
+    }
   })
 
   it('a missing average or best grade hides its tile instead of showing a placeholder', () => {

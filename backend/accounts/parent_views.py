@@ -18,6 +18,7 @@ from rest_framework.views import APIView
 from accounts.access import IsParent
 from core.feature_flags import requires_flag
 from courses import tree
+from core.feature_entitlements import is_feature_enabled, module_items, module_on
 from courses.grading import attempt_grade, family_attempt_summary, family_records
 from courses.models import AssessmentAttempt, Course
 from tracking.models import BehaviorEvent, BehaviorSession
@@ -41,10 +42,11 @@ class ParentDashboardView(APIView):
         from students.family_views import note_payload, results_overview
         from students.models import StudentNote
         data = learning_analytics(student.user)
-        overview = results_overview(student.user)
-        data['results_overview'] = {k: overview[k] for k in (
-            'total_attempts', 'avg_pct', 'best_pct', 'pending_reviews', 'graded_by_teacher', 'trend',
-            'strengths', 'weaknesses', 'mistakes')}
+        if is_feature_enabled('exams'):
+            overview = results_overview(student.user)
+            data['results_overview'] = {k: overview[k] for k in (
+                'total_attempts', 'avg_pct', 'best_pct', 'pending_reviews', 'graded_by_teacher', 'trend',
+                'strengths', 'weaknesses', 'mistakes')}
         data['teacher_notes'] = [note_payload(n) for n in StudentNote.objects.filter(
             student=student.user, visible_to_family=True).select_related('author', 'category')
             .order_by('-created_at')[:30]]
@@ -68,14 +70,18 @@ def learning_analytics(user, attempts_limit=30):
     since = now - timedelta(days=WINDOW_DAYS)
     thirty_days_ago = now - timedelta(days=30)
 
-    sessions = list(BehaviorSession.objects.filter(user=user, started_at__gte=since)
+    # Behaviour data only while the student_tracking module is ON (all-modules-behind-flags.md §3.1): its keys
+    # (sessions, watch time, weekly and hourly activity, per-course visits and watch time) are left out otherwise,
+    # and no session or event is read. Course progress stays: lecture opens are recorded by the server (core).
+    tracking_on = module_on('student_tracking')
+    sessions = list(module_items('student_tracking', BehaviorSession.objects.filter(user=user, started_at__gte=since))
                     .values('started_at', 'ended_at').order_by('-started_at'))
     last_login = user.last_login or (sessions[0]['started_at'] if sessions else None)
     durations = [(s['ended_at'] - s['started_at']).total_seconds() for s in sessions if s['ended_at']]
     avg_session_minutes = round(sum(durations) / len(durations) / 60, 1) if durations else 0
 
-    events = list(BehaviorEvent.objects.filter(
-        user=user, timestamp__gte=since, event_type__in=('page_view', 'video_pause', 'video_complete'))
+    events = list(module_items('student_tracking', BehaviorEvent.objects.filter(
+        user=user, timestamp__gte=since, event_type__in=('page_view', 'video_pause', 'video_complete')))
         .values('event_type', 'page', 'metadata', 'timestamp'))
     page_views = [e for e in events if e['event_type'] == 'page_view']
     video_events = [e for e in events if e['event_type'] != 'page_view']
@@ -143,15 +149,18 @@ def learning_analytics(user, attempts_limit=30):
             'total_lectures': len(lectures),
             'completion_pct': round(len(watched) / len(lectures) * 100, 1) if lectures else 0,
             'lessons_completed': len(done),  # additive (§24)
-            'visit_count': course_visits.get(cid, 0),
-            'watch_time_minutes': round(watch_by_course.get(cid, 0) / 60, 1),
+            **({'visit_count': course_visits.get(cid, 0),
+                'watch_time_minutes': round(watch_by_course.get(cid, 0) / 60, 1)} if tracking_on else {}),
             'last_accessed': latest_access.get(cid),
         })
     course_progress.sort(key=lambda x: x['last_accessed'] or now.replace(year=2000), reverse=True)
 
+    # Exam data only while the exams module is ON (docs/design/all-modules-behind-flags.md §3.1): the key
+    # `assessment_scores` is left out of the answer otherwise, and nothing of the module is read.
+    exams_on = is_feature_enabled('exams')
     attempts = (AssessmentAttempt.objects.filter(user=user).select_related('assessment', 'course', 'reviewed_by')
                 .prefetch_related('answer_reviews')
-                .order_by('-submitted_at')[:attempts_limit])
+                .order_by('-submitted_at')[:attempts_limit]) if exams_on else []
     # Same fields as the student's "My results" (teacher grade, comments, review status), plus the
     # legacy keys the parent app already used. Correct answers respect the exam's reveal setting.
     assessment_scores = [{
@@ -176,21 +185,26 @@ def learning_analytics(user, attempts_limit=30):
         if ev['timestamp'] >= thirty_days_ago:
             hour_counts[timezone.localtime(ev['timestamp']).hour] += 1
 
-    return {
-        'last_login': last_login,
+    tracking = {
         'total_sessions': len(sessions),
         'avg_session_duration_minutes': avg_session_minutes,
         'total_watch_time_minutes': round(total_watch_seconds / 60, 1),
+    } if tracking_on else {}
+    return {
+        'last_login': last_login,
+        **tracking,
         'lectures_watched': len(all_watched),
         'lectures_total': total_lectures,
         'lectures_not_watched': max(0, total_lectures - len(all_watched)),
         'lessons_completed': all_done,  # additive (§24): lectures of these courses completed (watched or marked done)
         'courses_count': len(courses),
         'course_progress': course_progress,
-        'assessment_scores': assessment_scores,
-        'weekly_activity': weekly_activity,
-        'activity_by_hour': [{'hour': h, 'event_count': hour_counts.get(h, 0)} for h in range(24)],
-        'most_active_hour': max(hour_counts, key=hour_counts.get) if hour_counts else None,
+        **({'assessment_scores': assessment_scores} if exams_on else {}),
+        **({
+            'weekly_activity': weekly_activity,
+            'activity_by_hour': [{'hour': h, 'event_count': hour_counts.get(h, 0)} for h in range(24)],
+            'most_active_hour': max(hour_counts, key=hour_counts.get) if hour_counts else None,
+        } if tracking_on else {}),
     }
 
 

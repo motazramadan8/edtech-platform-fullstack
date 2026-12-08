@@ -365,85 +365,119 @@ def feature_required(key: str):
 # ── Gate plumbing (docs/design/all-modules-behind-flags.md §4.1). Nothing in the platform uses it yet (§7 PR 3):
 # the module PRs wrap their routes, admin models and tasks with it, one module at a time.
 
-def _gate_view(key: str, view):
+def _gate_view(key: str, view, sub_switch: bool = False):
     """`view` behind feature `key`: Http404 BEFORE the view runs (so before DRF authentication and permissions:
-    a bad or expired token also gets 404). Keeps the view's attributes (DRF's cls / initkwargs / actions,
-    csrf_exempt) and marks the result with `gated_feature` for the walkers."""
+    a bad or expired token also gets 404). With `sub_switch`, behind module_on(key) instead: the key AND the
+    module's READS_SUB_SWITCH flag, same 404. Keeps the view's attributes (DRF's cls / initkwargs / actions,
+    csrf_exempt) and marks the result with `gated_feature` (and `gated_sub_switch`) for the walkers."""
+    is_on = module_on if sub_switch else is_feature_enabled
+
     @wraps(view)
     def gated_view(request, *args, **kwargs):
-        if not is_feature_enabled(key):
+        if not is_on(key):
             raise Http404()
         return view(request, *args, **kwargs)
     gated_view.gated_feature = key
+    gated_view.gated_sub_switch = sub_switch
     return gated_view
 
 
-def _gate_patterns(key: str, patterns) -> list:
+def _gate_patterns(key: str, patterns, sub_switch: bool = False) -> list:
     from django.urls import URLPattern, URLResolver
     out = []
     for p in patterns:
         if isinstance(p, URLResolver):
-            out.append(URLResolver(p.pattern, _gate_patterns(key, p.url_patterns), p.default_kwargs, p.app_name,
-                                   p.namespace))
+            out.append(URLResolver(p.pattern, _gate_patterns(key, p.url_patterns, sub_switch), p.default_kwargs,
+                                   p.app_name, p.namespace))
         elif isinstance(p, URLPattern):
-            out.append(URLPattern(p.pattern, _gate_view(key, p.callback), p.default_args, p.name))
+            out.append(URLPattern(p.pattern, _gate_view(key, p.callback, sub_switch), p.default_args, p.name))
         else:
             raise TypeError(f'gated(): cannot gate {p!r}')
     return out
 
 
-def gated(key: str, target):
+def _check_sub_switch(key: str, sub_switch: bool) -> None:
+    if sub_switch:
+        from core.modules import READS_SUB_SWITCH
+        if key not in READS_SUB_SWITCH:
+            raise ValueError(f'sub_switch=True: module {key!r} has no READS_SUB_SWITCH flag (core/modules.py)')
+
+
+def gated(key: str, target, *, sub_switch: bool = False):
     """Gate a route in the URL table: a view callback (`View.as_view()`, a function view) or a whole `include()`
     (every route under it). 404 for everyone while feature `key` is OFF (§3.1).
 
         path('cart/', gated('<key>', CartView.as_view()), name='cart'),
         path('x/', gated('<key>', include('x.urls'))),
 
+    `sub_switch=True` — a staff READ route of a module with a READS_SUB_SWITCH flag (flag OFF = module OFF,
+    2026-12-08): the same 404 while module_on(key) is False, i.e. the key OR the flag is OFF. Never on the
+    module's write/ingest routes (those keep requires_flag) nor on core routes.
+
     An include() may be gated only when every route under it belongs to that module (core/modules.py)."""
     _known(key)
+    _check_sub_switch(key, sub_switch)
     if isinstance(target, tuple) and len(target) == 3:   # include(): (urlconf module or list, app_name, namespace)
         urlconf, app_name, namespace = target
-        return (_gate_patterns(key, getattr(urlconf, 'urlpatterns', urlconf)), app_name, namespace)
+        return (_gate_patterns(key, getattr(urlconf, 'urlpatterns', urlconf), sub_switch), app_name, namespace)
     if callable(target):
-        return _gate_view(key, target)
+        return _gate_view(key, target, sub_switch)
     raise TypeError('gated() takes a view callback or an include()')
 
 
-def gated_viewset(key: str, viewset):
-    """A DRF viewset whose every router route (list, detail, actions) is gated by feature `key`:
+def gated_viewset(key: str, viewset, *, sub_switch: bool = False):
+    """A DRF viewset whose every router route (list, detail, actions) is gated by feature `key` (`sub_switch` as
+    in gated()):
 
         router.register(r'orders', gated_viewset('<key>', DashboardOrderViewSet), basename='dash-order')
     """
     _known(key)
+    _check_sub_switch(key, sub_switch)
 
     class Gated(viewset):
         gated_feature = key
+        gated_sub_switch = sub_switch
 
         @classmethod
         def as_view(cls, actions=None, **initkwargs):
-            return _gate_view(key, super().as_view(actions, **initkwargs))
+            return _gate_view(key, super().as_view(actions, **initkwargs), sub_switch)
 
     Gated.__name__, Gated.__qualname__, Gated.__module__ = viewset.__name__, viewset.__qualname__, viewset.__module__
     Gated.__doc__ = viewset.__doc__
     return Gated
 
 
+def module_on(key: str) -> bool:
+    """Whether module `key` counts as ON for the cross-module reads (§3.1: another module's or core's response that
+    carries this module's data). §2.3: a module is ON only when its signed key is ON **and** its server sub-switch
+    flag, if it has one for reads (core/modules.py READS_SUB_SWITCH), is ON. The one place that rule lives:
+    module_fields(), module_items() and every direct check of a cross-module read call it. Gating a module's own
+    routes: gated() (the key); a staff read route of a module listed in READS_SUB_SWITCH uses gated(..., sub_switch=True),
+    which 404s exactly like key OFF while this returns False; write/ingest routes keep requires_flag()."""
+    if not is_feature_enabled(_known(key)):
+        return False
+    from core.feature_flags import is_enabled
+    from core.modules import READS_SUB_SWITCH
+    flag = READS_SUB_SWITCH.get(key)
+    return flag is None or is_enabled(flag)
+
+
 def module_fields(key: str, **fields) -> dict:
     """The fields of module `key` for a response that also carries other data (§3.1, "any endpoint that reads
-    another module's data"): all of them while `key` is ON, none while it is OFF. A callable value is called only
-    when ON, so nothing of an OFF module is even read:
+    another module's data"): all of them while `key` is ON (module_on), none while it is OFF. A callable value is
+    called only when ON, so nothing of an OFF module is even read:
 
         data.update(module_fields('<key>', results=lambda: results_for(user), attempts=lambda: attempts_for(user)))
     """
-    if not is_feature_enabled(_known(key)):
+    if not module_on(key):
         return {}
     return {name: value() if callable(value) else value for name, value in fields.items()}
 
 
 def module_items(key: str, items):
-    """`items` (a queryset or any iterable) while module `key` is ON; nothing while it is OFF (`.none()` for a
-    queryset, so it can still be filtered and counted)."""
-    if is_feature_enabled(_known(key)):
+    """`items` (a queryset or any iterable) while module `key` is ON (module_on); nothing while it is OFF (`.none()`
+    for a queryset, so it can still be filtered and counted)."""
+    if module_on(key):
         return items
     none = getattr(items, 'none', None)
     return none() if callable(none) else []

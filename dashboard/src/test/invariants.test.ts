@@ -36,17 +36,17 @@ describe("staff routes and guards (router/index.tsx)", () => {
       'library: RequireArea area="library" > LibraryPage',
       "studio/lectures/:lectureId: StudioRoute",
       'question-bank: RequireArea area="questionBank" > QuestionBankPage',
-      'assessments/:assessmentId: RequireArea area="library" > AssessmentEditorPage',
-      'exams: RequireArea area="exams" > ExamsHome',
-      'exams/review: RequireArea area="examReview" > ExamReviewStudentsPage',
-      'exams/review/:userId: RequireArea area="examReview" > StudentExamReviewPage',
-      'exams/manage: RequireArea area="examManage" > ExamsPage',
+      'assessments/:assessmentId: FeatureRoute feature="exams" > RequireArea area="library" > AssessmentEditorPage',
+      'exams: FeatureRoute feature="exams" > RequireArea area="exams" > ExamsHome',
+      'exams/review: FeatureRoute feature="exams" > RequireArea area="examReview" > ExamReviewStudentsPage',
+      'exams/review/:userId: FeatureRoute feature="exams" > RequireArea area="examReview" > StudentExamReviewPage',
+      'exams/manage: FeatureRoute feature="exams" > RequireArea area="examManage" > ExamsPage',
       'students: RequireArea area="students" > StudentsPage',
       'students/:userId/profile: RequireArea area="studentProfile" > StudentProfilePage',
-      'orders: RequireArea area="orders" > OrdersPage',
+      'orders: FeatureRoute feature="online_sales" > RequireArea area="orders" > OrdersPage',
       'staff: RequireArea area="staff" > StaffPage',
       'reports: RequireArea area="reports" > ReportsPage',
-      'behavior: FlagRoute flag="behavior_tracking" > RequireArea area="behavior" > BehaviorPage',
+      'behavior: FeatureRoute feature="student_tracking" > FlagRoute flag="behavior_tracking" > RequireArea area="behavior" > BehaviorPage',
       'settings: RequireArea area="settings" > SettingsPage',
       '*: Navigate to="/" replace',
     ]);
@@ -66,13 +66,14 @@ describe("staff routes and guards (router/index.tsx)", () => {
 });
 
 describe("feature, flag and area checks, per file", () => {
-  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled|useCanOpenStudio)\(\s*(?:['"]([a-z_0-9]+)['"])?|<(FeatureGate|FeatureRoute|FlagRoute|RequireArea)\s+(?:feature|flag|area)=["']([A-Za-z_0-9]+)["']/g;
+  // menu entries count too: a nav item's feature field (flags PR 5)
+  const CHECK = /\b(useFlag|useFeature|useFeatureState|useModuleState|useModuleOn|isFeatureEnabled|useCanOpenStudio)\(\s*(?:['"]([a-z_0-9]+)['"])?|<(FeatureGate|FeatureRoute|FlagRoute|RequireArea)\s+(?:feature|flag|area)=["']([A-Za-z_0-9]+)["']|\bfeature:\s*['"]([a-z_0-9]+)['"]/g;
 
   it('every check keeps its key, its place and its count (" ×N" when a file has it N > 1 times)', () => {
     const found = new Map<string, number>();
     for (const [file, code] of Object.entries(SOURCES)) {
       for (const m of stripComments(code).matchAll(CHECK)) {
-        const [kind, key] = m[1] ? [m[1], m[2] ?? "-"] : [m[3], m[4]];
+        const [kind, key] = m[1] ? [m[1], m[2] ?? "-"] : m[3] ? [m[3], m[4]] : ["menu", m[5]];
         const id = `${file} ${kind} ${key}`;
         found.set(id, (found.get(id) ?? 0) + 1);
       }
@@ -81,8 +82,19 @@ describe("feature, flag and area checks, per file", () => {
       "components/FeatureGate.tsx useFeature -",
       "components/FeatureRoute.tsx useFeatureState -",
       "components/FlagRoute.tsx useFlag -",
+      // flags PR 5: the question bank and exams menu entries follow the exams key
+      "components/layout/Sidebar.tsx menu exams",
+      // flags PR 6: the Orders menu entry follows the online_sales key
+      "components/layout/Sidebar.tsx menu online_sales",
+      // flags PR 7: the Behaviour menu entry follows the student_tracking key (and keeps its behavior_tracking flag)
+      "components/layout/Sidebar.tsx menu student_tracking",
+      "components/layout/v2/nav.ts menu exams",
+      "components/layout/v2/nav.ts menu online_sales",
+      "components/layout/v2/nav.ts menu student_tracking",
       "lib/features.ts useFeature -",
-      "lib/features.ts useFeatureState - ×2",
+      "lib/features.ts useFeatureState - ×3",
+      "lib/features.ts useModuleOn -",
+      "lib/features.ts useModuleState - ×2",
       "lib/flags.ts useFlag -",
       "pages/courses/CourseBuilderPage.tsx useCanOpenStudio -",
       "pages/courses/v2/Inspector.tsx useCanOpenStudio -",
@@ -90,8 +102,25 @@ describe("feature, flag and area checks, per file", () => {
       "pages/library/LibraryPage.tsx useCanOpenStudio -",
       // staff_ui_v2 library: the same studio gates as LibraryPage (added with the library redesign)
       "pages/library/v2/LibraryV2.tsx FeatureGate lecture_studio ×2",
+      // flags PR 5, aligned (QUESTIONS flags PR 7 #5): an OFF module leaves no trace, so the at-risk grade column, the
+      // courses exam columns and the profile's exams tab, tiles, card and review link follow the exams key
+      "pages/reports/AtRiskTab.tsx useFeatureState exams",
+      // flags PR 7, same rule: the violations, watch-hour and video columns follow the student_tracking module
+      "pages/reports/AtRiskTab.tsx useModuleState student_tracking",
+      "pages/reports/CoursesTab.tsx useFeatureState exams",
+      "pages/reports/CoursesTab.tsx useModuleState student_tracking ×2",
+      "pages/reports/useReports.ts useFeature exams",
+      // flags PR 7: the integrity report tab and the profile's activity tab follow the student_tracking module: its
+      // key and its behavior_tracking sub-switch flag (§2.3, useModuleOn / useModuleState)
+      "pages/reports/useReports.ts useModuleOn student_tracking",
+      "pages/reports/v2/ReportTabsV2.tsx useFeatureState exams ×2",
+      "pages/reports/v2/ReportTabsV2.tsx useModuleState student_tracking ×3",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
+      "pages/students/StudentProfilePage.tsx useFeatureState exams",
+      "pages/students/StudentProfilePage.tsx useModuleState student_tracking",
       "pages/students/v2/StudentProfileV2.tsx useFeature interactive_questions",
+      "pages/students/v2/StudentProfileV2.tsx useFeatureState exams",
+      "pages/students/v2/StudentProfileV2.tsx useModuleState student_tracking",
       "pages/studio/LazyLectureStudio.tsx FeatureRoute lecture_studio",
       "pages/studio/LazyLectureStudio.tsx RequireArea library",
       "pages/studio/LectureStudioPage.tsx useFeature interactive_questions",
@@ -100,6 +129,12 @@ describe("feature, flag and area checks, per file", () => {
       "pages/studio/access.ts useFeature lecture_studio ×2",
       "pages/studio/v2/LectureStudioV2.tsx useFeature interactive_questions",
       "pages/studio/v2/LectureStudioV2.tsx useFeature lecture_chapters",
+      // flags PR 5: question bank, assessment editor and the four exams pages
+      "router/index.tsx FeatureRoute exams ×5",
+      // flags PR 6: the Orders page
+      "router/index.tsx FeatureRoute online_sales",
+      // flags PR 7: the Behaviour page
+      "router/index.tsx FeatureRoute student_tracking",
       "router/index.tsx FlagRoute behavior_tracking",
       "router/index.tsx RequireArea behavior",
       "router/index.tsx RequireArea courses ×3",
@@ -358,8 +393,9 @@ describe("feature, flag and area checks, per file", () => {
       '{ key: "overview", icon: BarChart3, show: true }',
       '{ key: "atRisk", icon: AlertTriangle, show: canAny(...STUDENT_VIEW, "courses.view_assessmentattempt") }',
       '{ key: "courses", icon: BookOpen, show: canAny("courses.view_course") }',
-      '{ key: "exams", icon: ClipboardCheck, show: canAny("courses.view_assessmentattempt") }',
-      '{ key: "integrity", icon: ShieldAlert, show: canAny("tracking.view_behaviorevent") }',
+      '{ key: "exams", icon: ClipboardCheck, show: exams && canAny("courses.view_assessmentattempt") }',
+      // flags PR 7: the integrity tab also needs the student_tracking key
+      '{ key: "integrity", icon: ShieldAlert, show: tracking && canAny("tracking.view_behaviorevent") }',
       'useGetCoursesQuery(undefined, { skip: !canAny("courses.view_course") })',
     ]) expect(shared).toContain(rule);
     // the redesigned charts read the scoped redesign variables: the --color-ui-* aliases are empty inside .staff-v2

@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom'
 import { ShoppingCart, Lock, Zap, Check, Loader2 } from 'lucide-react'
 import { useAddToCartMutation } from '@/services/paymentsApi'
 import { useFlag } from '@/lib/flags'
+import { useFeature } from '@/lib/features'
 import { formatPrice } from '@/lib/format'
 import type { Course } from '@/types/api'
 import { useTranslation } from 'react-i18next'
@@ -10,12 +11,14 @@ interface Props {
   course: Course
 }
 
-/** Purchase call-to-action shown on a locked (unpurchased, paid) course. */
+/** Purchase call-to-action shown on a locked (unpurchased, paid) course. Nothing while the online_sales module is
+ *  off: there is no way to buy, the course page itself stays (all-modules-behind-flags.md §8.1 row 3). */
 export function PurchasePanel({ course }: Props) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [addToCart, { isLoading }] = useAddToCartMutation()
   const cartOn = useFlag('cart')
+  const salesOn = useFeature('online_sales')
 
   async function handleAdd() {
     if (course.in_cart) {
@@ -37,6 +40,8 @@ export function PurchasePanel({ course }: Props) {
     }
     navigate('/checkout')
   }
+
+  if (!salesOn) return null
 
   return (
     <div className="rounded-2xl border border-gold/40 bg-gradient-to-br from-card to-gold/5 p-6 shadow-sm">

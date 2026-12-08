@@ -44,11 +44,14 @@ def visible_courses(user):
 
 
 def access_flags(user):
+    from core.feature_entitlements import module_items
     from payments.models import CartItem, Enrollment
     return {
         'is_staff': is_content_staff(user),
         'enrolled': set(Enrollment.objects.filter(user=user).values_list('course_id', flat=True)),
-        'cart': set(CartItem.objects.filter(cart__user=user).values_list('course_id', flat=True)),
+        # the cart is online_sales data: not read while that module is OFF (§8.1 row 3)
+        'cart': set(module_items('online_sales', CartItem.objects.filter(cart__user=user))
+                    .values_list('course_id', flat=True)),
     }
 
 
@@ -105,6 +108,9 @@ class CourseViewSet(viewsets.ModelViewSet):
         # the lectures this student has opened in this course (their "done" marks on the v2 lecture page; additive)
         rows = (list(LectureProgress.objects.filter(user=request.user, course=course)
                      .values_list('lecture_id', 'completed_at')) if request.user.is_authenticated else [])
+        if not is_content_staff(request.user):  # a hidden lecture (is_active off) is not named to students either
+            shown = tree.lecture_ids(nodes)
+            rows = [(lid, done) for lid, done in rows if lid in shown]   # opened AND completed (§18 × §24)
         opened = sorted(lid for lid, _ in rows)
         completed = sorted(lid for lid, done in rows if done)  # done: the student's mark or watched (§24; additive)
         return Response({'course_id': course.pk, 'has_access': ctx['include_content'],

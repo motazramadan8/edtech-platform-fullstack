@@ -86,14 +86,22 @@ def file_report(now: float | None = None) -> FileReport:
 
 def module_has_data(key: str) -> bool:
     """True when at least one of module `key`'s own tables (core/modules.py) holds a row. A table that does not
-    exist yet (a first migrate still to come) holds none. Raises DatabaseError when the database cannot be read."""
+    exist yet (a first migrate still to come) holds none. Rows that are core data (modules.CORE_ROWS: content
+    protection's download_tool_detected events) do not count. Raises DatabaseError when the database cannot be
+    read."""
     labels = modules.MODULES[key].models if key in modules.MODULES else ()
     if not labels:
         return False
     existing = set(connection.introspection.table_names())
     for label in labels:
         model = apps.get_model(label)
-        if model._meta.db_table in existing and model._base_manager.using(connection.alias).exists():
+        if model._meta.db_table not in existing:
+            continue
+        rows = model._base_manager.using(connection.alias).all()
+        if label in modules.CORE_ROWS:
+            field, values, _reason = modules.CORE_ROWS[label]
+            rows = rows.exclude(**{f'{field}__in': values})
+        if rows.exists():
             return True
     return False
 
