@@ -140,6 +140,11 @@ class GatedRouteTests(_FeaturesBase, BaseAPITest):
             fe.feature_task('no_such_feature')  # flag-check: ignore
         with self.assertRaises(TypeError):
             fe.gated(KEY, 'not a view')
+        # sub_switch only for a module with a READS_SUB_SWITCH flag (core/modules.py)
+        with self.assertRaises(ValueError):
+            fe.gated(KEY, _plain_view, sub_switch=True)
+        with self.assertRaises(ValueError):
+            fe.gated_viewset(KEY, _ThingViewSet, sub_switch=True)
 
     def test_admin_model_hidden_and_404_while_off(self):
         self.client.force_login(self.superuser)

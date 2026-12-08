@@ -144,6 +144,70 @@ class BehaviorTrackingFlagIsASubSwitchTests(_Tracking):
                 self.assertEqual(a.get(url).status_code, 404, url)
 
 
+class KeyOnFlagOffStaffReadRoutesTests(_Tracking):
+    """Supervisor decision 2026-12-08 05:35, "flag OFF = module OFF" for routes too: every staff READ route of the
+    module is gated on module_on('student_tracking') (gated(..., sub_switch=True)), so with the key ON and the
+    behavior_tracking flag OFF it answers exactly like a key-OFF route: the same 404 before DRF, the same body, for
+    anyone, a bad token included. The ingest track/ (requires_flag in the view; the student app's TrackerBridge
+    stops posting while the flag is off) and content protection (core, §8.1) are not touched."""
+
+    READ_ROUTES = ('dash-behavior-session', 'dash-behavior-event', 'behavior-session', 'behavior-event',
+                   'report-integrity', 'report-idle', 'report-watch-time')
+
+    def urls(self):
+        s, e = self.session.pk, self.event.pk
+        return ('/api/tracking/sessions/', f'/api/tracking/sessions/{s}/',
+                '/api/tracking/events/', f'/api/tracking/events/{e}/',
+                '/api/dashboard/behavior/sessions/', f'/api/dashboard/behavior/sessions/{s}/',
+                '/api/dashboard/behavior/events/', f'/api/dashboard/behavior/events/{e}/',
+                '/api/dashboard/reports/integrity/', '/api/dashboard/reports/idle/',
+                '/api/dashboard/reports/watch-time/')
+
+    def answers(self, ctx):
+        out = []
+        with ctx:
+            for user in (None, self.student, self.admin, 'bad-token'):
+                self.client.force_authenticate(user=None if user == 'bad-token' else user)
+                extra = {'HTTP_AUTHORIZATION': 'Bearer not-a-token'} if user == 'bad-token' else {}
+                for url in self.urls():
+                    r = self.client.get(url, **extra)
+                    out.append((str(user), url, r.status_code, r.get('Content-Type'), r.content))
+        self.client.force_authenticate(user=None)
+        return out
+
+    def test_exactly_the_staff_read_routes_carry_the_sub_switch(self):
+        from core.module_walkers import routes
+        marked = {r.name for r in routes() if getattr(r.callback, 'gated_sub_switch', False)}
+        self.assertEqual(marked, set(self.READ_ROUTES))
+
+    def test_key_on_flag_off_answers_exactly_like_key_off(self):
+        off, flag_off = self.answers(OFF), self.answers(KeyOnFlagOff())
+        self.assertEqual(flag_off, off)
+        self.assertEqual({row[2] for row in off}, {404})
+
+    def test_key_on_flag_on_is_unchanged(self):
+        a = self.auth(self.admin)
+        with ON, flags(behavior_tracking=True):
+            for url in self.urls():
+                with self.subTest(url=url):
+                    self.assertEqual(a.get(url).status_code, 200)
+            ids = [r['id'] for r in a.get('/api/dashboard/behavior/events/').data['results']]
+            self.assertIn(self.event.pk, ids)
+            self.assertIn('results', a.get('/api/dashboard/reports/integrity/').data)
+
+    def test_ingest_and_protection_keep_their_own_switches(self):
+        # track/: still gated on the key only (a bad token reaches DRF and gets 401), the flag via requires_flag
+        with KeyOnFlagOff():
+            r = self.client.post('/api/tracking/track/', {}, format='json', HTTP_AUTHORIZATION='Bearer not-a-token')
+            self.assertEqual(r.status_code, 401)
+            r = self.auth(self.student).post('/api/tracking/track/', {'session_id': 'x', 'events': []}, format='json')
+            self.assertEqual(r.status_code, 404)
+            self.assertEqual(self.auth(self.student).get('/api/tracking/protection/').status_code, 200)
+        with ON, flags(behavior_tracking=True):
+            r = self.auth(self.student).post('/api/tracking/track/', {'session_id': 'x', 'events': []}, format='json')
+            self.assertEqual(r.status_code, 201)
+
+
 class ContentProtectionIsCoreTests(StreamFixture):
     """Design §8.1 row 2: content protection and its own events keep working with student_tracking OFF."""
 

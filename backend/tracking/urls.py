@@ -6,10 +6,11 @@ from core.feature_entitlements import gated, gated_viewset
 from .views import ProtectionStatusView, TrackEventView, BehaviorSessionViewSet, BehaviorEventViewSet
 
 # Gated per route, never as a whole include (docs/design/all-modules-behind-flags.md §4.1): protection/ is core.
-# The behaviour routes also keep the server flag `behavior_tracking` as a sub-switch (requires_flag in the views).
+# The staff read routes (sessions/, events/) are gated on module_on (sub_switch=True): `behavior_tracking` OFF answers
+# exactly like the key OFF. track/ (the student app's ingest) keeps requires_flag('behavior_tracking') in the view.
 router = DefaultRouter()
-router.register(r"sessions", gated_viewset('student_tracking', BehaviorSessionViewSet), basename="behavior-session")
-router.register(r"events", gated_viewset('student_tracking', BehaviorEventViewSet), basename="behavior-event")
+router.register(r"sessions", gated_viewset('student_tracking', BehaviorSessionViewSet, sub_switch=True), basename="behavior-session")
+router.register(r"events", gated_viewset('student_tracking', BehaviorEventViewSet, sub_switch=True), basename="behavior-event")
 
 urlpatterns = [
     path("track/", gated('student_tracking', TrackEventView.as_view()), name="track-event"),
