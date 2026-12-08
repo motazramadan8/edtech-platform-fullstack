@@ -1137,6 +1137,11 @@ export const SCREENS = {
       path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
       click: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
     },
+    // "Edit chapters" pressed in the outline: the chapter editor in view, its first title focused and highlighted
+    studioEditChapters: {
+      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]',
+      click: '[data-action="edit-chapters"]',
+    },
     // demo feedback A follow-up: the studio's question dialog (QuestionEditor) in the overlay layer, with the
     // studio's own re-skin (studio-v2.css) carried along
     studioQuestionDialog: {
