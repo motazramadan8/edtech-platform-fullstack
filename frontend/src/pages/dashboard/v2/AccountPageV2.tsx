@@ -72,6 +72,11 @@ export function AccountPageV2() {
 
             <div className="flex flex-col gap-4">
               <Section className="flex-1" icon={<KeyRound className="h-5 w-5" />} title={t('account.pw.title')}>
+                {me?.must_change_password && (
+                  <p data-must-change role="alert" className="m-0 mb-4 rounded-2xl bg-ui-warn-bg px-4 py-3 text-sm leading-relaxed text-ui-warn">
+                    {t('account.pw.mustChange')}
+                  </p>
+                )}
                 <ChangePasswordFormV2 phone={profile.phone_number} />
               </Section>
 
@@ -157,7 +162,7 @@ function ChangePasswordFormV2({ phone }: { phone: string }) {
     <PasswordInput label={label} value={value} onChange={(v) => { set(v); clear(key) }} error={errors[key]} />
   )
   return (
-    <form onSubmit={submit} noValidate className="flex max-w-md flex-col gap-4">
+    <form onSubmit={submit} noValidate className="flex w-full flex-col gap-4">
       {field('current_password', t('account.pw.current'), current, setCurrent)}
       {field('new_password', t('account.pw.new'), next, setNext)}
       {field('confirm_password', t('account.pw.confirm'), confirm, setConfirm)}

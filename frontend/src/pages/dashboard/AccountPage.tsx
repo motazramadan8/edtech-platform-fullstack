@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Alert } from '@/components/ui/alert'
 import { PasswordField } from '@/components/auth/PasswordField'
 import { FieldErrorText } from '@/components/auth/RegisterErrors'
-import { useProfileQuery } from '@/services/authApi'
+import { useMeQuery, useProfileQuery } from '@/services/authApi'
 import { useChangePasswordForm } from '@/hooks/useChangePasswordForm'
 import { useUiVersion } from '@/lib/uiVersion'
 import { AccountPageV2 } from './v2/AccountPageV2'
@@ -42,7 +42,7 @@ function ChangePasswordForm({ phone }: { phone: string }) {
     useChangePasswordForm(phone)
 
   return (
-    <form onSubmit={submit} noValidate className="space-y-4 max-w-md">
+    <form onSubmit={submit} noValidate className="w-full space-y-4">
       <div>
         <PasswordField label={t('account.pw.current')} value={current} onChange={(v) => { setCurrent(v); clear('current_password') }} />
         <FieldErrorText message={errors.current_password} />
@@ -73,6 +73,7 @@ function ChangePasswordForm({ phone }: { phone: string }) {
 function AccountPageV1() {
   const { t } = useTranslation()
   const { data: profile, isLoading, isError, refetch } = useProfileQuery()
+  const { data: me } = useMeQuery()
   const isParent = profile?.user_type === 'PARENT'
 
   return (
@@ -130,6 +131,9 @@ function AccountPageV1() {
 
           <div className="space-y-4">
             <Card icon={KeyRound} title={t('account.pw.title')}>
+              {me?.must_change_password && (
+                <Alert data-must-change role="alert" className="mb-4 text-sm">{t('account.pw.mustChange')}</Alert>
+              )}
               <ChangePasswordForm phone={profile.phone_number} />
             </Card>
 

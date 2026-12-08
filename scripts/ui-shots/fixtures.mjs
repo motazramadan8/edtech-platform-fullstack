@@ -115,6 +115,27 @@ const doneTree = (completed = [5]) => ({ course_id: 1, has_access: true, opened_
   { ...treeItem(2, 'module', 12, 'Fixture unit 2'), children: [treeItem(21, 'lecture', 9, 'Fixture lesson 9')] },
 ] })
 
+/**
+ * Unit 11 of course 1 as the v2 unit page reads it (the ordered `items`, §18: a hidden item is never in the answer):
+ * four lessons, a worksheet, a document with no file, the unit exam and a sub-unit with one lesson.
+ */
+const unitItemsDetail = () => unit(11, 'Fixture unit 1', {
+  description: 'Fixture unit description: the perfect tenses, with practice and a short exam.',
+  lecture_count: 4, document_count: 2, assessment_count: 1,
+  items: [
+    { ...treeItem(11, 'lecture', 5, ''), item: { id: 5, title: 'Fixture lesson 5: the past simple', duration_seconds: 840, duration: 14 } },
+    { ...treeItem(12, 'lecture', 6, ''), item: { id: 6, title: 'Fixture lesson 6: irregular verbs', duration_seconds: 960, duration: 16 } },
+    { ...treeItem(13, 'lecture', 7, ''), item: { id: 7, title: 'Fixture lesson 7: the present perfect', duration_seconds: 1080, duration: 18 } },
+    { ...treeItem(14, 'lecture', 8, ''), item: { id: 8, title: 'Fixture lesson 8: since and for', duration_seconds: 720, duration: 12 } },
+    { ...treeItem(15, 'document', 22, ''), item: { id: 22, title: 'Fixture worksheet', file: '/fixture-media/document.svg' } },
+    { ...treeItem(16, 'document', 24, ''), item: { id: 24, title: 'Fixture answer key', file: null } },
+    { ...treeItem(17, 'assessment', 9, ''), item: { id: 9, title: 'Fixture unit 1 exam', assessment_type: 'EXAM', time_limit: 30, question_count: 5 } },
+    { ...treeItem(18, 'module', 111, 'Fixture lesson group'), children: [
+      { ...treeItem(181, 'lecture', 10, ''), item: { id: 10, title: 'Fixture lesson 10: practice', duration_seconds: 600, duration: 10 } },
+    ] },
+  ],
+})
+
 const choice = (id, text) => ({ id, text, order: id })
 /** An exam as the student sees it before submitting: no correct answers (the backend never sends them). */
 const assessment = (id) => ({
@@ -324,7 +345,7 @@ const checkpoint = (id, at, text, choices, extra = {}) => ({
 const staffMe = {
   id: 2, full_name: 'Fixture Teacher', is_superuser: false, can_manage_staff: false, roles: ['Teacher'],
   permissions: [
-    'courses.view_course', 'courses.change_course', 'courses.view_contentplacement', 'courses.change_contentplacement',
+    'courses.view_course', 'courses.change_course', 'courses.publish_course', 'courses.view_contentplacement', 'courses.change_contentplacement',
     'courses.view_coursemodule', 'courses.view_lecture', 'courses.change_lecture', 'courses.view_document',
     'courses.view_assessment', 'courses.view_question', 'courses.change_question', 'payments.view_enrollment', 'payments.add_enrollment',
     'payments.delete_enrollment',
@@ -390,6 +411,22 @@ const staffOverview = {
     { type: 'screenshot_attempt', at: ago(130), user_id: 61, name: 'Fixture Learner 1' },
     { type: 'screenshot_attempt', at: ago(131), user_id: 61, name: 'Fixture Learner 1' },
     { type: 'exam_submitted', at: ago(300), user_id: 54, name: 'Fixture Student 4', title: 'Fixture Quiz 1', pct: 64, attempt_id: 69, pending: false },
+  ],
+}
+// The same answer with the newer blocks (design fix plan PR 13): KPI tiles, lecture views per day, completion.
+const kpiSeries = (from, step) => Array.from({ length: 14 }, (_, i) => from + ((i * step) % 7))
+const staffOverviewBoard = {
+  ...staffOverview,
+  kpis: {
+    active_students: { value: 248, previous: 231, series: kpiSeries(160, 3) },
+    new_students: { value: 41, previous: 36, series: kpiSeries(2, 2) },
+    paid_orders_month: { value: 312, previous: 290, series: kpiSeries(14, 3) },
+    revenue_month: { value: 15600, previous: 16080, series: kpiSeries(600, 5) },
+  },
+  lecture_views: [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((back, i) => ({ date: day(back - 1), views: [42, 51, 38, 60, 64, 57, 33, 49, 70, 72, 61, 80, 74, 39][i] })),
+  completion: [
+    { course_id: 101, title: 'Fixture Course A', students: 140, completion_pct: 68 },
+    { course_id: 102, title: 'Fixture Course B', students: 37, completion_pct: 22 },
   ],
 }
 // An owner account for the staff home (every area); the default staff fixture is a teacher.
@@ -592,10 +629,23 @@ const libBase = (id, title, extra = {}) => ({
   id, title, description: '', is_active: true, usage_count: (id % 4) + 1, can_edit: true, created_by_phone: '01000000002',
   updated_at: NOW, ...extra,
 })
+/** Where the first library lecture is used (the "used in" dialog): a course root, a hidden shared unit in two courses
+ * (one not published), and a unit in no course that this person may not remove it from. */
+const ref = (id, title, is_active = true) => ({ id, title, is_active })
+const libraryUsages = {
+  id: 1, kind: 'lecture', title: 'Fixture lesson 1: the present perfect', is_active: true, count: 3, results: [
+    { placement_id: 101, course: ref(3, 'Fixture Course C'), unit: null, courses: [ref(3, 'Fixture Course C')],
+      path: ['Fixture Course C'], hidden: false, hidden_by: null, can_remove: true },
+    { placement_id: 102, course: null, unit: ref(11, 'Fixture unit 1', false), courses: [ref(3, 'Fixture Course C'), ref(4, 'Fixture Course D', false)],
+      path: ['Fixture Course C', 'Fixture unit 1'], hidden: true, hidden_by: 'unit', can_remove: true },
+    { placement_id: 103, course: null, unit: ref(12, 'Fixture unit 2'), courses: [],
+      path: ['Fixture unit 2'], hidden: false, hidden_by: null, can_remove: false },
+  ],
+}
 const libraryLists = {
   lectures: [1, 2, 3, 4, 5, 6].map((n) => libBase(n, `Fixture lesson ${n}: the present perfect`, {
     video_source: n % 3 === 0 ? 'EXTERNAL' : 'UPLOAD', video_provider: n % 3 === 0 ? 'YOUTUBE' : '', video_url: '', video_file_url: null,
-    duration: 18, duration_seconds: 1080, metadata_status: 'DONE', ...(n === 5 ? { is_active: false } : {}), ...(n === 6 ? { can_edit: false } : {}),
+    duration: 18, duration_seconds: 1080, metadata_status: 'DONE', ...(n === 1 ? { usage_count: 3 } : {}), ...(n === 5 ? { is_active: false } : {}), ...(n === 6 ? { can_edit: false } : {}),
   })),
   modules: [1, 2, 3].map((n) => libBase(10 + n, `Fixture unit ${n}`, { image_url: null, child_count: 4 })),
   documents: [1, 2].map((n) => libBase(20 + n, `Fixture worksheet ${n}`, { file_url: null, file_size: 120000, content_type: 'application/pdf' })),
@@ -730,6 +780,7 @@ const attemptSummary = (id, title, status, pct, extra = {}) => ({
   submitted_at: ago(40 + id), reviewed_at: null, reviewed_by_name: null, submitted_late: false, ...extra,
 })
 const attemptSummaries = [
+  attemptSummary(72, 'Fixture unit 2 quiz', 'PENDING', 50),
   attemptSummary(71, 'Fixture unit 1 exam', 'PENDING', 60, { submitted_late: true }),
   attemptSummary(70, 'Fixture Quiz 1', 'REVIEWED', 90, { reviewed_at: ago(600), reviewed_by_name: 'Fixture Teacher' }),
   attemptSummary(69, 'Fixture Quiz 2', 'AUTO', 45),
@@ -821,11 +872,17 @@ export const DASHBOARD = [
     const results = libraryLists[m[1]]
     return { count: results.length, next: null, previous: null, results }
   }],
+  ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/\d+\/usages\/$/, libraryUsages],
   ['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage(bankQuestions)],
   ['GET', /^\/api\/dashboard\/library\/topics\/$/, bankTopics],
   ['GET', /^\/api\/dashboard\/library\/assessments\/9\/$/, libraryAssessment],
   ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage(reviewStudents), page: 1 }],
-  ['GET', /^\/api\/dashboard\/exam-review\/attempts\/$/, { ...bankPage(attemptSummaries), page: 1 }],
+  // filtered like the server (?status=PENDING|REVIEWED|AUTO|GRADED), so the grading screen's filter tabs show the right rows
+  ['GET', /^\/api\/dashboard\/exam-review\/attempts\/$/, (_m, url) => {
+    const status = url.searchParams.get('status')
+    const rows = attemptSummaries.filter((a) => !status || (status === 'GRADED' ? a.review_status !== 'PENDING' : a.review_status === status))
+    return { ...bankPage(rows), page: 1 }
+  }],
   ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, attemptDetail],
   ['GET', /^\/api\/dashboard\/courses\/$/, [staffCourse, { ...staffCourse, id: 4, title: 'Fixture Course B' }]],
   ['GET', /^\/api\/dashboard\/modules\/$/, [{ id: 11, title: 'Fixture unit 1', parent: null }]],
@@ -950,6 +1007,19 @@ export const SCREENS = {
         ['GET', /^\/api\/courses\/1\/lectures\/7\/$/, { ...lecture(7), progress: lectureProgress({ watched_seconds: 1000, watched_pct: 92.6, completed: true, completed_at: NOW, completed_by: 'watch' }) }],
       ],
     },
+    // the unit page: items in order, lessons 5 and 6 done (§24), a document with no file, a sub-unit
+    module: {
+      path: '/courses/1/modules/11', ready: '[data-screen="module-v2"] [data-item="lecture"]',
+      fixtures: [
+        ['GET', /^\/api\/courses\/1\/modules\/11\/$/, unitItemsDetail()],
+        ['GET', /^\/api\/courses\/1\/tree\/$/, doneTree([5, 6])],
+      ],
+    },
+    // a unit of a course the student has no licence for: the server answers 403, the locked state
+    'module-locked': {
+      path: '/courses/3/modules/31', ready: '[data-screen="module-v2"] [data-module-locked]',
+      fixtures: [['GET', /^\/api\/courses\/3\/modules\/31\/$/, { detail: 'Fixture: buy the course first.' }, 403]],
+    },
     'exam-start': { path: '/courses/1/assessments/9', ready: '[data-ui="v2"] main h1', watermark: 'exam' },
     exam: {
       path: '/courses/1/assessments/9',
@@ -1073,6 +1143,35 @@ export const SCREENS = {
         ['GET', /^\/api\/dashboard\/orders\/$/, ordersPage([])],
       ],
     },
+    // demo feedback A (cases 1 and 10): the order inspector open beside the table and the payment-proof viewer
+    // opened from it, the page back at its normal scroll position so the sticky page header and table header row
+    // are in view behind the dialog: the dialog and its backdrop must cover both, in the theme. Phone and desktop.
+    ordersProof: {
+      path: '/orders', ready: '[data-screen="orders-v2"] table tbody tr', widths: [390, 1440],
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => {
+          document.querySelector('[data-screen="orders-v2"] table tbody tr:first-child button').click()
+          setTimeout(() => {
+            document.querySelector('main').scrollTop = 0
+            document.querySelector('[data-proof-thumb]')?.click()
+          }, 400)
+        }`,
+        ready: '[data-overlay-layer] [data-proof-full]',
+      },
+    },
+    // a proof whose file cannot be loaded: the "no image" state in the panel instead of an empty box
+    ordersProofMissing: {
+      path: '/orders', ready: '[data-screen="orders-v2"] table tbody tr', widths: [390, 1440],
+      fixtures: [
+        ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+        ['GET', /^\/api\/dashboard\/orders\/$/, ordersPage([staffOrder(1, { proof_url: '/fixture-media/missing-proof.png' }), ...ordersQueue.slice(1)])],
+      ],
+      before: {
+        script: `() => document.querySelector('[data-screen="orders-v2"] table tbody tr:first-child button').click()`,
+        ready: '[data-inspector] [data-proof-missing]',
+      },
+    },
     // the content library for an owner: every action, the studio entry points (lecture_studio on)
     library: {
       path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
@@ -1083,6 +1182,24 @@ export const SCREENS = {
       path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-screen="library-v2"] [role="tab"]:nth-child(4)',
+    },
+    // "used in N" opened on the first lecture: course › unit rows, open links, remove-from-here (owner demo feedback)
+    libraryUsedIn: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr [data-used-in]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => document.querySelector('[data-screen="library-v2"] table tbody tr:first-child [data-used-in]').click()`,
+        ready: '[data-used-in-dialog] [data-placement]',
+      },
+    },
+    // demo feedback A (case 9): "New" on the lectures tab opens the reused EditDialog, now in the theme
+    libraryNewLecture: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr', widths: [390, 1440],
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => document.querySelector('[data-screen="library-v2"] [data-library-new]').click()`,
+        ready: '[data-overlay-layer] [role="dialog"] input',
+      },
     },
     // a teacher (views every kind, may change lectures only): no New, no duplicate or delete
     libraryTeacher: { path: '/library', ready: '[data-screen="library-v2"] table tbody tr' },
@@ -1103,11 +1220,77 @@ export const SCREENS = {
       path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
       click: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
     },
+    // "Edit chapters" pressed in the outline: the chapter editor in view, its first title focused and highlighted
+    studioEditChapters: {
+      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]',
+      click: '[data-action="edit-chapters"]',
+    },
+    // demo feedback A follow-up: the studio's question dialog (QuestionEditor) in the overlay layer, with the
+    // studio's own re-skin (studio-v2.css) carried along
+    studioQuestionDialog: {
+      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]', widths: [390, 1440],
+      before: {
+        script: `() => {
+          document.querySelector('[data-testid="studio-v2-question-track"] > button:nth-child(2)').click()
+          setTimeout(() => document.querySelector('[data-edit-question]')?.click(), 400)
+        }`,
+        ready: '[data-overlay-layer] [data-overlay-scope] [role="dialog"] input',
+      },
+    },
     // `click` (optional): a selector clicked once the screen is ready, before the shot.
     courseBuilder: { path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]' },
     courseBuilderItem: {
       path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
       click: '[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button',
+    },
+    // the course's students tab: per-student grant and the enrolled list, and no error banner on opening it
+    courseBuilderStudents: {
+      path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
+      fixtures: [
+        ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 2, next: null, previous: null, page: 1, results: [
+          { id: 1, student_name: 'Fixture Student One', user_phone: '01000000031', source: 'PURCHASE', source_display: 'Purchase', order: 7, created_at: NOW },
+          { id: 2, student_name: 'طالب تجريبي', user_phone: '01000000033', source: 'ADMIN', source_display: 'Admin grant', order: null, created_at: NOW },
+        ] }],
+      ],
+      before: {
+        script: `() => document.querySelector('[data-staff-ui="v2"] #cb-tab-students')?.click()`,
+        ready: '[data-staff-ui="v2"] #cb-panel-students li',
+      },
+    },
+    // demo feedback A: the course builder's "Add to" dialog (the current dialog, now on the theme tokens)
+    courseBuilderAdd: {
+      path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]', widths: [390, 1440],
+      before: {
+        script: `() => document.querySelector('[data-add-to-course]').click()`,
+        ready: '[data-overlay-layer] [role="dialog"] input',
+      },
+    },
+    // demo feedback (16.png): "Add to" → "Add existing (reuse)", the library list open (titles, "used in", Add)
+    courseBuilderAddExisting: {
+      path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]', widths: [390, 1440],
+      before: {
+        script: `() => {
+          document.querySelector('[data-add-to-course]').click()
+          setTimeout(() => document.querySelector('[data-overlay-layer] [role="dialog"] [data-add-existing]')?.click(), 400)
+        }`,
+        ready: '[data-overlay-layer] [role="dialog"] [data-library-pick]',
+      },
+    },
+    // the "Edit lecture" dialog of a selected lesson (the library item it loads: a shared, uploaded lecture)
+    courseBuilderEditLecture: {
+      path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]', widths: [390, 1440],
+      fixtures: [['GET', /^\/api\/dashboard\/library\/lectures\/(\d+)\/$/, (m) => libBase(Number(m[1]), 'Fixture lesson 3', {
+        description: 'Fixture lecture description.', video_source: 'UPLOAD', video_provider: 'LOCAL', video_url: '',
+        video_file_url: '/fixture-media/silence.wav', thumbnail_url: null, duration: 18, duration_seconds: 1080,
+        metadata_status: 'DONE', usage_count: 2,
+      })]],
+      before: {
+        script: `() => {
+          document.querySelector('[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button').click()
+          setTimeout(() => document.querySelector('[data-edit-item]')?.click(), 400)
+        }`,
+        ready: '[data-overlay-layer] [role="dialog"] textarea',
+      },
     },
     // staff Students (wave 4 G1): the list, the approval queue, one student's side panel with documents, the profile
     students: { path: '/students', ready: '[data-screen="students-v2"] tbody tr[tabindex]', fixtures: studentFixtures },
@@ -1124,6 +1307,30 @@ export const SCREENS = {
       path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [role="tablist"]', fixtures: studentFixtures,
       click: '[data-screen="student-profile-v2"] [role="tab"]:nth-child(2)',
     },
+    // reset a student's password: the dialog open on its choice (generate / type), and the password shown once
+    studentProfileReset: {
+      path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [data-action="reset-password"]', fixtures: studentFixtures,
+      before: {
+        script: `() => document.querySelector('[data-screen="student-profile-v2"] [data-action="reset-password"]')?.click()`,
+        ready: '[role="dialog"] [data-reset-password-dialog][data-step="choose"] [data-reset-mode]',
+      },
+    },
+    studentProfileResetShown: {
+      path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [data-action="reset-password"]',
+      fixtures: [...studentFixtures, ['POST', /^\/api\/dashboard\/students\/53\/reset-password\/$/, { temporary_password: 'fixtr-pass7' }]],
+      before: {
+        script: `async () => {
+          const tick = () => new Promise((r) => setTimeout(r, 120))
+          document.querySelector('[data-screen="student-profile-v2"] [data-action="reset-password"]').click()
+          await tick()
+          document.querySelector('[role="dialog"] [data-action="continue"]').click()
+          await tick()
+          document.querySelector('[role="dialog"] [data-action="confirm-reset"]').click()
+          return true
+        }`,
+        ready: '[role="dialog"] [data-reset-password-dialog][data-step="shown"] [data-temporary-password]',
+      },
+    },
     // the v2 staff shell (plan PR 15): side nav with the owner's items and badges from the overview counts,
     // open and collapsed (every shot runs light / dark, ar / en)
     shell: {
@@ -1135,10 +1342,16 @@ export const SCREENS = {
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-testid="staff-side-nav"] button[aria-expanded="true"]',
     },
-    // the staff home for an owner: every block the overview endpoint sends
+    // the staff home for an owner: every block the overview endpoint sends, as it answers today (the KPI row,
+    // lecture views, completion); the sales card leads with the month's paid total in the client's currency
+    // (demo feedback C). Phone, tablet and desktop widths.
     staffHome: {
-      path: '/', ready: '[data-screen="staff-home-v2"] [data-block="feed"]',
-      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      path: '/', ready: '[data-screen="staff-home-v2"] [data-block="sales"] [data-sales="total"] [data-money]',
+      widths: [390, 1024, 1440],
+      fixtures: [
+        ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+        ['GET', /^\/api\/dashboard\/overview\/$/, staffOverviewBoard],
+      ],
     },
     // the header search open (§23a): a term typed, the popup with all three sections, the first row active
     'staffHome-search': {
@@ -1223,7 +1436,16 @@ export const SCREENS = {
       path: '/exams/review', ready: '[data-screen="exam-review-v2"] table',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage([]), page: 1 }]],
     },
-    examGrading: { path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"] [data-grader]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    // the grading screen with mixed submissions: the "needs grading" filter (the default), then "all" (demo feedback F)
+    examGrading: {
+      path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"]:has([data-grader]) [data-attempt-list] [data-attempt]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    examGradingAll: {
+      path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"]:has([data-grader]) [data-attempt-list] [data-attempt]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="student-exam-review-v2"] [data-attempt-list] [role="tab"]:last-child',
+    },
     examGradingReadOnly: {
       path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"] [data-grader]',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, { ...attemptDetail, can_grade: false }]],
@@ -1241,6 +1463,19 @@ export const SCREENS = {
 }
 
 /** localStorage for a signed-in session, per app. */
+/**
+ * The localStorage keys that put a shot in `mode` and `lang`. Student app: the redesign is light unless the student
+ * chose a theme with the toggle (frontend/src/lib/theme.ts, effectiveTheme), so `theme` alone never makes a v2 screen
+ * dark (every v2 "dark" shot used to be the light one); a shot stands for a student who picked `mode` (themeChosen).
+ * The current screens ignore themeChosen (saved theme, dark when none), so v1 shots are unchanged. Locked by
+ * frontend/src/context/ThemeContext.test.tsx.
+ */
+export function themeStorage(app, mode, lang) {
+  return app === 'dashboard'
+    ? { theme: mode, lang, staffTheme: mode, dashboard_lang: lang }
+    : { theme: mode, lang, themeChosen: '1' }
+}
+
 export const SESSION = {
   student: { refreshToken: 'fixture-refresh', userType: 'STUDENT', sessionUserId: '1' },
   dashboard: { dashboard_access: 'fixture-access', dashboard_refresh: 'fixture-refresh' },
@@ -1273,6 +1508,8 @@ const asOwner = [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]]
 export const SCREENS_V1 = {
   student: {
     home: { path: '/dashboard', ready: 'main a[href="/courses/1"]', text: 'Fixture Quiz 1' },
+    // the phone drawer opened from the header's menu button (below md; at 1440 the button and drawer are hidden)
+    menu: { path: '/dashboard', ready: 'main a[href="/courses/1"]', text: 'Fixture Quiz 1', click: 'header [data-shell-menu]' },
     courses: { path: '/courses', ready: 'main a[href="/courses/3"]', text: 'Fixture Course B' },
     course: { path: '/courses/1', ready: 'main a[href="/courses/1/modules/11"]', text: 'Fixture Course A' },
     'course-locked': { path: '/courses/3', ready: 'main h1', text: 'Fixture Course C' },

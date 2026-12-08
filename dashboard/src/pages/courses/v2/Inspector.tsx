@@ -12,7 +12,9 @@ import { useConfirm } from "@/lib/confirm";
 import { descendantModuleIds } from "@/lib/tree";
 import { cn } from "@/lib/utils";
 import { UsageList } from "@/components/lib/ConfirmDialog";
+import { UsedInButton } from "@/pages/library/v2/UsedIn";
 import { useCanOpenStudio } from "@/pages/studio/access";
+import { usePermissions } from "@/lib/permissions";
 import {
   useDuplicateLibraryItemMutation, useLazyGetReferencesQuery, useMovePlacementMutation, useRemovePlacementMutation,
   useReorderPlacementsMutation, useUpdateLibraryItemMutation,
@@ -54,6 +56,10 @@ export function Inspector(props: Props) {
 function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Props & { entry: Entry }) {
   const { node, container, siblings, index } = entry;
   const canOpenStudio = useCanOpenStudio();
+  // The used-in list reads the library (courses.view_<kind>); a role that only opens the builder (e.g. Sales,
+  // courses.view_course) would get a 403, so the row is hidden for it.
+  const { can } = usePermissions();
+  const canSeeUsages = can(`courses.view_${node.kind === "module" ? "coursemodule" : node.kind}`);
   const [remove] = useRemovePlacementMutation();
   const [move] = useMovePlacementMutation();
   const [duplicate] = useDuplicateLibraryItemMutation();
@@ -158,6 +164,13 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
         ))}
       </dl>
 
+      {canSeeUsages && (
+        <div className="flex items-center justify-between gap-3 text-[13px]">
+          <span className="text-ui-ink-muted">{t("usedIn.inspectorLabel")}</span>
+          <UsedInButton target={{ kind: node.kind, id: node.item.id, title: node.item.title }} />
+        </div>
+      )}
+
       {(node.kind === "module" || inShared) && (
         <p className="m-0 rounded-xl bg-ui-tint-primary px-3 py-2.5 text-[13px] text-ui-primary-ink">
           {node.kind === "module" ? t("courseBuilderV2.unitSharedNote") : t("courseBuilderV2.inSharedNote", { unit: container.label })}
@@ -179,7 +192,7 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
       {/* Native disabled fieldset: read-only for a role without courses.change_contentplacement, as today. */}
       <fieldset disabled={!canEditContent} className="m-0 flex min-w-0 flex-col gap-3 border-0 border-t border-ui-line p-0 pt-4">
         <legend className="sr-only">{t("courseBuilderV2.actions")}</legend>
-        <Btn onClick={() => setEditing(true)} aria-label={t("courseBuilder.edit")} className="w-full">
+        <Btn onClick={() => setEditing(true)} aria-label={t("courseBuilder.edit")} data-edit-item className="w-full">
           <Pencil size={15} aria-hidden="true" /> {node.kind === "lecture" ? t("courseBuilderV2.editLecture") : t("courseBuilderV2.editItem")}
         </Btn>
         {node.kind === "module" && (

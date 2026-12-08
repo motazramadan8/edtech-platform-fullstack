@@ -27,7 +27,7 @@ export interface BrandConfig {
   colors: { primary: string; secondary: string; accent: string; theme?: BrandTheme };
   /** `body` / `display` become --font-body / --font-display in the student app; keep an Arabic family in each. googleFontsHref loads the optional Google Fonts stylesheet in the student app (the staff dashboard keeps its own fonts). */
   fonts: { googleFontsHref?: string; body: string; display: string };
-  /** Student prices use symbolAr in Arabic and code otherwise. Staff orders use code. */
+  /** Money shows symbolAr in Arabic and code otherwise: student prices and the v2 staff home (dashboard lib/money.ts). The v1 staff order pages still use code. */
   currency: { code: string; symbolAr: string };
   /* Feature switches are NOT build-time brand data: they are runtime flags of each server
      (backend/core/flags.py, read with useFlag(); docs/FEATURE_FLAGS.md). */

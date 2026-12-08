@@ -88,3 +88,28 @@ describe('index.html pre-paint script: the same rule before React loads', () => 
     expect(effectiveTheme(theme as 'light' | 'dark' | null, chosen === '1', last === 'v2') === 'dark').toBe(want)
   })
 })
+
+// The screenshot harness (scripts/ui-shots) puts each shot in its mode with these keys. Before, a student "dark" shot
+// set only theme=dark, which the redesign ignores (light unless chosen): every v2 dark shot was the light one.
+const { themeStorage } = (await import(
+  // @ts-expect-error plain JS harness module, no types
+  '../../../scripts/ui-shots/fixtures.mjs'
+)) as {
+  themeStorage: (app: string, mode: string, lang: string) => Record<string, string>
+}
+
+describe('ui-shots harness: a student shot is in the mode it is named for', () => {
+  it.each([
+    ['dark', true, true], ['light', true, false], ['dark', false, true], ['light', false, false],
+  ] as const)('%s shot, redesign %s → dark %s (React and the pre-paint script)', (mode, redesign, want) => {
+    for (const [k, v] of Object.entries(themeStorage('student', mode, 'ar'))) localStorage.setItem(k, v)
+    if (redesign) localStorage.setItem(UI_LAST_KEY, 'v2')
+    new Function(PREPAINT)()
+    expect(dark()).toBe(want)
+    document.documentElement.className = ''
+    mount()
+    act(() => box.api.setRedesign(redesign))
+    expect(screen.getByTestId('theme')).toHaveTextContent(mode)
+    expect(dark()).toBe(want)
+  })
+})

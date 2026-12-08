@@ -12,7 +12,6 @@ class CriticalJourneyTest(BaseAPITest):
     def test_full_journey(self):
         lk = Factory.lookups()
         staff = Factory.staff(roles=['Administrator'])
-        # Administrator lacks publish? It has change_course; publish needs publish_course → grant via superuser below.
         root = Factory.staff(superuser=True)
         s = self.auth(staff)
 
@@ -59,11 +58,9 @@ class CriticalJourneyTest(BaseAPITest):
         self.assertEqual(s.patch(f'/api/dashboard/library/assessment-questions/{link.pk}/', {'marks': '0'},
                                  format='json').status_code, 400)
         self.assertEqual(s.get(f'/api/dashboard/library/assessments/{aid}/').data['total_marks'], '10.00')
-        # 9 activation needs publish permission (Administrator lacks it by design) → superuser publishes
+        # 9 activation needs courses.publish_course: the Administrator role has it (owner's decision, demo 2026-12-08)
         self.assertEqual(s.patch(f'/api/dashboard/courses/{cid}/', {'is_active': True}, format='json').status_code,
-                         400)
-        self.assertEqual(self.auth(root).patch(f'/api/dashboard/courses/{cid}/', {'is_active': True},
-                                               format='json').status_code, 200)
+                         200)
         tree = self.auth(root).get(f'/api/dashboard/courses/{cid}/tree/').data
         self.assertEqual(tree['items'][0]['children'][0]['item']['title'], 'Unit 1.1')
 

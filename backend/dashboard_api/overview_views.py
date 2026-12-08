@@ -13,7 +13,7 @@ from rest_framework.views import APIView
 
 from core.permissions import DashboardAccess
 from core.feature_entitlements import is_feature_enabled, module_items, module_on
-from courses.models import AssessmentAttempt, LectureProgress
+from courses.models import AssessmentAttempt, LectureProgress, StudyDay
 from payments.choices import ORDER_STATUS_PAID
 from payments.models import Order
 from payments.queries import awaiting_activation, to_review
@@ -50,7 +50,8 @@ def _home_kpis(today, start_today, *, see_students, see_orders, see_activity, se
                sessions, attempts):
     """Additive blocks of the staff home (each only for a role that may see its data; absent key = hidden):
 
-    - kpis: {key: {value, previous, series}} — active students and new students over the last 7 days vs the 7 before;
+    - kpis: {key: {value, previous, series}} — active students (a session, an exam attempt, a lecture opened or
+      watched) and new students over the last 7 days vs the 7 before;
       paid orders and revenue this month vs the same days of last month; series = the last 14 days, one per day.
     - lecture_views: lecture page views per day, the last 14 days (tracker page views).
     - completion: the courses with the most enrolments, average share of their lectures opened per enrolled student.
@@ -75,6 +76,12 @@ def _home_kpis(today, start_today, *, see_students, see_orders, see_activity, se
                     .annotate(d=TruncDate('started_at')).values_list('d', 'user_id'))
         pairs |= set(attempts.filter(submitted_at__gte=week_before, user__is_staff=False)
                      .annotate(d=TruncDate('submitted_at')).values_list('d', 'user_id'))
+        # lecture activity is core (it counts whatever modules are installed), as in today.active_students:
+        # a day the student watched (StudyDay) or last opened a lecture
+        pairs |= set(StudyDay.objects.filter(date__gte=week_before.date(), seconds__gt=0, user__is_staff=False)
+                     .values_list('date', 'user_id'))
+        pairs |= set(LectureProgress.objects.filter(last_opened_at__gte=week_before, user__is_staff=False)
+                     .annotate(d=TruncDate('last_opened_at')).values_list('d', 'user_id'))
         per_day = defaultdict(int)
         for d, _ in pairs:
             per_day[d] += 1

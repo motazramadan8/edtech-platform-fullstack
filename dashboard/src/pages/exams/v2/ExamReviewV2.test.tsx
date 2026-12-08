@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import i18n from "i18next";
+import { t } from "@/i18n";
 import type { StaffMe } from "@/lib/access";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 import { ExamReviewStudentsPage } from "../ExamReviewStudentsPage";
@@ -23,9 +25,13 @@ vi.mock("@/services/academicApi", async (orig) => ({
     h.studentArgs.push(args);
     return { data: { count: h.students.length, next: null, previous: null, page: 1, results: h.students }, isLoading: false, isFetching: false, isError: false };
   },
-  useGetStudentAttemptsQuery: (args: unknown) => {
+  // Filters like the server: PENDING / REVIEWED / AUTO, GRADED (not pending) or everything.
+  useGetStudentAttemptsQuery: (args: { status?: string }, opts?: { skip?: boolean }) => {
+    if (opts?.skip) return { data: undefined, isLoading: false };
     h.attemptsArgs.push(args);
-    return { data: { count: h.attempts.length, next: null, previous: null, page: 1, results: h.attempts }, isLoading: false };
+    const rows = (h.attempts as { review_status: string }[]).filter((a) => !args.status
+      || (args.status === "GRADED" ? a.review_status !== "PENDING" : a.review_status === args.status));
+    return { data: { count: rows.length, next: null, previous: null, page: 1, results: rows }, isLoading: false };
   },
   useGetAttemptQuery: (id: number, opts: { skip?: boolean }) => ({
     data: opts?.skip ? undefined : h.attempt, isFetching: false, isError: false, error: undefined, id,
@@ -147,13 +153,11 @@ describe("grading list (/exams/review)", () => {
 });
 
 describe("grading screen (/exams/review/:userId)", () => {
-  it("selects the first attempt waiting for a grade, with the same attempts request", async () => {
+  it("selects the first attempt waiting for a grade, from the pending list", async () => {
     h.attempts = [summary(70, "REVIEWED"), summary(71, "PENDING")];
     renderAt("/exams/review/51");
-    expect(h.attemptsArgs.at(-1)).toEqual({ user: 51, page: 1, status: undefined });
-    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/exams/review/51?attempt=71"));
-    fireEvent.change(screen.getByRole("combobox", { name: "Filter" }), { target: { value: "PENDING" } });
     expect(h.attemptsArgs.at(-1)).toEqual({ user: 51, page: 1, status: "PENDING" });
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/exams/review/51?attempt=71"));
   });
 
   it("shows the attempt, its duration, and keeps finalising blocked until every pending answer has a mark", () => {
@@ -217,5 +221,74 @@ describe("grading screen (/exams/review/:userId)", () => {
       expect(v1[0]).toMatchObject({ id: 71, finalize, feedback: "Fixture overall" });
       expect(v2).toEqual(v1);
     }
+  });
+});
+
+/* Demo feedback F: the screen explains itself. */
+describe("grading screen explains itself", () => {
+  const listed = () => [...document.querySelectorAll("[data-attempt-list] [data-attempt]")].map((el) => Number(el.getAttribute("data-attempt")));
+  const MIXED = () => [summary(73, "PENDING"), summary(72, "REVIEWED"), summary(71, "PENDING"), summary(70, "AUTO")];
+
+  it("titles the panel with the student's name and says what it lists", () => {
+    h.attempts = MIXED();
+    h.attempt = ATTEMPT;
+    renderAt("/exams/review/51?attempt=71");
+    const panel = document.querySelector("[data-attempt-list]") as HTMLElement;
+    expect(within(panel).getByRole("heading", { level: 2 })).toHaveTextContent("All submissions by Fixture Student 51");
+    expect(panel).toHaveTextContent("Every exam and quiz this student submitted; pick one to grade");
+  });
+
+  it("defaults to needs grading when something waits, and each filter lists the right attempts", () => {
+    h.attempts = MIXED();
+    h.attempt = ATTEMPT;
+    renderAt("/exams/review/51?attempt=71");
+    const tabs = screen.getByRole("tablist", { name: "Filter" });
+    expect(within(tabs).getByRole("tab", { selected: true })).toHaveTextContent(/^Needs grading2$/);
+    expect(listed()).toEqual([73, 71]);
+    fireEvent.click(within(tabs).getByRole("tab", { name: "Graded" }));
+    expect(h.attemptsArgs.at(-1)).toEqual({ user: 51, page: 1, status: "GRADED" });
+    expect(listed()).toEqual([72, 70]);
+    fireEvent.click(within(tabs).getByRole("tab", { name: "All" }));
+    expect(h.attemptsArgs.at(-1)).toEqual({ user: 51, page: 1, status: undefined });
+    expect(listed()).toEqual([73, 72, 71, 70]);
+    fireEvent.click(within(tabs).getByRole("tab", { name: /Needs grading/ }));
+    expect(listed()).toEqual([73, 71]);
+  });
+
+  it("defaults to all when nothing waits for a grade, and says so on the empty pending filter", async () => {
+    h.attempts = [summary(72, "REVIEWED"), summary(70, "AUTO")];
+    renderAt("/exams/review/51");
+    expect(screen.getByRole("tab", { selected: true })).toHaveTextContent("All");
+    expect(listed()).toEqual([72, 70]);
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/exams/review/51?attempt=72"));
+    fireEvent.click(screen.getByRole("tab", { name: /Needs grading/ }));
+    expect(screen.getByText("No submissions need grading.")).toBeInTheDocument();
+  });
+
+  it("the score reads 'x of y', with the ungraded questions and a provisional note while any remain", () => {
+    h.attempt = ATTEMPT;
+    renderAt("/exams/review/51?attempt=71");
+    const box = document.querySelector("[data-live-score]") as HTMLElement;
+    expect(box.querySelector("[data-score-text]")).toHaveTextContent("2 of 4");
+    expect(box.querySelector("[data-score-line]")).toHaveTextContent("50% · 1 question not graded yet");
+    expect(box.querySelector("[data-score-provisional]")).toHaveTextContent("The score is provisional until every question is graded.");
+    expect(box).toHaveAttribute("title", t("examReview.scoreExplain"));
+    fireEvent.change(screen.getAllByRole("spinbutton")[1], { target: { value: "1" } });
+    expect(box.querySelector("[data-score-text]")).toHaveTextContent("3 of 4");
+    expect(box.querySelector("[data-score-line]")).toHaveTextContent(/^75%$/);
+    expect(box.querySelector("[data-score-provisional]")).toBeNull();
+  });
+
+  it("the ungraded count has every plural form, Arabic and English", () => {
+    const ar = i18n.getFixedT("ar");
+    const en = i18n.getFixedT("en");
+    expect(ar("examReview.scoreOf", { score: 3, max: 10 })).toBe("3 من 10");
+    expect([1, 2, 3, 11, 100].map((count) => ar("examReview.questionsUngraded", { count }))).toEqual([
+      "سؤال واحد لم يُصحَّح بعد", "سؤالان لم يُصحَّحا بعد", "3 أسئلة لم تُصحَّح بعد", "11 سؤالاً لم يُصحَّح بعد", "100 سؤال لم يُصحَّح بعد",
+    ]);
+    expect(en("examReview.scoreOf", { score: 3, max: 10 })).toBe("3 of 10");
+    expect([1, 2].map((count) => en("examReview.questionsUngraded", { count }))).toEqual(["1 question not graded yet", "2 questions not graded yet"]);
+    expect(ar("examReview.allSubmissionsBy", { name: "Fixture" })).toBe("كل تسليمات Fixture");
+    expect(ar("examReview.submissionsHint")).toBe("كل الامتحانات والاختبارات التي سلّمها هذا الطالب؛ اختر واحدة لتصحيحها");
   });
 });

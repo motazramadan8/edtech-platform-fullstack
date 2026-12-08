@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StaffMe } from "@/lib/access";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
@@ -32,8 +32,11 @@ vi.mock("@/services/ordersApi", async (orig) => ({
   useRejectProofMutation: () => [(a: unknown) => ({ unwrap: () => { h.reject(a); return Promise.resolve(); } }), { isLoading: false }],
 }));
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
+vi.mock("@/components/layout/v2/StaffSideNav", () => ({ StaffSideNav: () => <nav data-testid="staff-side-nav" /> }));
 
 import { OrdersPage } from "../OrdersPage";
+import { StaffShell } from "@/components/layout/v2/StaffShell";
+import { Z, zIndexOf, type Layer } from "@/lib/layers";
 
 const order = (id: number, extra: Partial<Order> = {}): Order => ({
   id, reference: `FIX-${id}`, user: 100 + id, user_phone: "01000000000", user_name: `Fixture Buyer ${id}`,
@@ -164,5 +167,109 @@ describe("orders v2", () => {
   it("an empty view says so inside the table", () => {
     renderOrders({ orders: [] });
     expect(screen.getByRole("table")).toHaveTextContent("No orders in this view");
+  });
+});
+
+describe("orders v2: the payment-proof image (demo feedback A)", () => {
+  it("image: the thumbnail shows the uploaded file, and the viewer opens it in a theme dialog", () => {
+    renderOrders();
+    open("FIX-1");
+    const thumb = inspector().querySelector("[data-proof-thumb]") as HTMLElement;
+    expect(thumb.querySelector("img")).toHaveAttribute("src", "/media/fixture-proof.png");
+    expect(inspector().querySelector("[data-proof-missing]")).toBeNull();
+    fireEvent.click(thumb);
+    const dialog = screen.getByRole("dialog", { name: /Payment proof — #FIX-1/ });
+    const full = dialog.querySelector("[data-proof-full]") as HTMLImageElement;
+    expect(full).toHaveAttribute("src", "/media/fixture-proof.png");
+    // the redesign dialog on the tokens, not the current navy Modal
+    expect(dialog).toHaveClass("bg-ui-card");
+    expect(full.getAttribute("style") ?? "").not.toMatch(/navy/);
+  });
+
+  it("no image: a file that does not load shows the clear 'no image' state, in the panel and in the viewer", () => {
+    renderOrders();
+    open("FIX-1");
+    fireEvent.click(inspector().querySelector("[data-proof-thumb]") as HTMLElement);
+    fireEvent.error(screen.getByRole("dialog").querySelector("[data-proof-full]") as HTMLElement);
+    expect(within(screen.getByRole("dialog")).getByRole("img", { name: "No image to show" })).toBeInTheDocument();
+    expect(inspector().querySelector("[data-proof-thumb]")).toBeNull();
+    // (no shell in this test, so the dialog renders in place, inside the panel)
+    const inPanel = [...inspector().querySelectorAll("[data-proof-missing]")].filter((el) => !el.closest('[role="dialog"]'));
+    expect(inPanel).toHaveLength(1);
+    expect(inPanel[0]).toHaveTextContent(/missing or could not be loaded/);
+  });
+
+  it("no image: a thumbnail whose file fails to load turns into the 'no image' state", () => {
+    renderOrders();
+    open("FIX-1");
+    fireEvent.error(inspector().querySelector("[data-proof-thumb] img") as HTMLElement);
+    expect(inspector().querySelector("[data-proof-thumb]")).toBeNull();
+    expect(inspector().querySelector("[data-proof-missing]")).not.toBeNull();
+  });
+
+  it("no image: a proof marked sent with no file says so; an order with no proof shows nothing", () => {
+    renderOrders({ orders: [order(1, { proof_url: null }), order(2, { proof_status: "NONE", proof_url: null, proof_uploaded_at: null })] });
+    open("FIX-1");
+    expect(within(inspector()).getByRole("img", { name: "No image to show" })).toBeInTheDocument();
+    open("FIX-2");
+    expect(inspector().querySelector("[data-proof-missing]")).toBeNull();
+    expect(inspector().querySelector("[data-proof-thumb]")).toBeNull();
+  });
+});
+
+it("orders v2: a new proof link (re-upload, refreshed signed URL) is tried again after a failed load", () => {
+  h.me = me(["payments.view_order", "payments.change_order"]);
+  h.summary = SUMMARY;
+  h.orders = [order(1)];
+  const tree = () => (
+    <StaffUiContext.Provider value={{ version: "v2", theme: "light", toggleTheme: () => {} }}>
+      <MemoryRouter><OrdersPage /></MemoryRouter>
+    </StaffUiContext.Provider>
+  );
+  const { rerender } = render(tree());
+  open("FIX-1");
+  fireEvent.error(inspector().querySelector("[data-proof-thumb] img") as HTMLElement);
+  expect(inspector().querySelector("[data-proof-missing]")).not.toBeNull();
+  h.orders = [order(1, { proof_url: "/media/fixture-proof-2.png" })];
+  rerender(tree());
+  expect(inspector().querySelector("[data-proof-thumb] img")).toHaveAttribute("src", "/media/fixture-proof-2.png");
+  expect(inspector().querySelector("[data-proof-missing]")).toBeNull();
+});
+
+describe("orders v2 in the v2 shell: the proof viewer over the page header and the sticky table head (demo case 10)", () => {
+  it.each(["light", "dark"] as const)("%s: the backdrop is in the overlay layer, after <main> and the top bar, on a layer above both", (theme) => {
+    h.me = me(["payments.view_order", "payments.change_order"]);
+    h.summary = SUMMARY;
+    h.orders = [order(1), order(2)];
+    render(
+      <StaffUiContext.Provider value={{ version: "v2", theme, toggleTheme: () => {} }}>
+        <MemoryRouter><Routes><Route element={<StaffShell />}><Route index element={<OrdersPage />} /></Route></Routes></MemoryRouter>
+      </StaffUiContext.Provider>,
+    );
+    // the composition of the demo: inspector open beside the table, the viewer opened from its thumbnail
+    open("FIX-1");
+    fireEvent.click(inspector().querySelector("[data-proof-thumb]") as HTMLElement);
+    const dialog = screen.getByRole("dialog", { name: /Payment proof — #FIX-1/ });
+    const backdrop = dialog.parentElement as HTMLElement;
+    const layer = document.querySelector("[data-overlay-layer]") as HTMLElement;
+    const main = document.querySelector("main") as HTMLElement;
+    const topBar = main.querySelector("header") as HTMLElement;
+    const th = main.querySelector("thead th") as HTMLElement;
+
+    // drawn in the layer, not inside the sticky inspector or anywhere in the page
+    expect(layer.contains(backdrop)).toBe(true);
+    expect(main.contains(backdrop)).toBe(false);
+    expect(backdrop.closest("[data-inspector]")).toBeNull();
+    // the layer comes after the page (and its top bar) in the shell, inside the same .staff-v2 scope and theme
+    expect(main.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(topBar.compareDocumentPosition(layer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(layer.closest(".staff-v2")).toHaveAttribute("data-staff-theme", theme);
+    // z-index from the one scale: the backdrop above the page header and the sticky table head
+    const layerOf = (el: HTMLElement) => (Object.keys(Z) as Layer[]).find((k) => el.classList.contains(Z[k]));
+    expect(layerOf(topBar)).toBe("header");
+    expect(layerOf(th)).toBe("tableHead");
+    expect(layerOf(backdrop)).toBe("modal");
+    expect(zIndexOf("modal")).toBeGreaterThan(zIndexOf("header"));
+    expect(zIndexOf("modal")).toBeGreaterThan(zIndexOf("tableHead"));
   });
 });

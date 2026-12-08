@@ -29,6 +29,7 @@ from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 
 from accounts.access import student_profile
 from accounts.parent_views import learning_analytics
+from accounts.throttling import StudentPasswordResetStaffThrottle, StudentPasswordResetTargetThrottle
 from core.permissions import NO_ROLE_DENIAL, StaffPermission, has_dashboard_access
 from core.feature_entitlements import is_feature_enabled, module_on
 from courses.grading import apply_review, attempt_grade, effective_records, summarize
@@ -37,7 +38,7 @@ from courses.models import AssessmentAttempt, AssessmentStart, Question
 from payments.models import Enrollment
 from project.pagination import OptionalPagination, paginate_rows
 from students.models import StudentNote
-from students.track_access import can_decide_track, can_view_track
+from students.track_access import can_decide_track, can_reset_password, can_view_track
 
 User = get_user_model()
 
@@ -194,7 +195,7 @@ class AttemptListSerializer(serializers.ModelSerializer):
 
 
 class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
-    """GET list (?user=&status=&assessment=&page=) · GET detail (answers + teacher reviews)
+    """GET list (?user=&status=PENDING|REVIEWED|AUTO|GRADED&assessment=&page=) · GET detail (answers + teacher reviews)
     · POST {id}/grade/ (teacher marks, comments, overall feedback, optional finalize)."""
     permission_classes = [StaffPermission]
     pagination_class = OptionalPagination
@@ -211,6 +212,8 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
             qs = qs.filter(assessment_id=int(params['assessment']))
         if params.get('status') in dict(AssessmentAttempt.REVIEW_STATUS_CHOICES):
             qs = qs.filter(review_status=params['status'])
+        elif params.get('status') == 'GRADED':  # graded = no longer waiting: auto-graded or reviewed by a teacher
+            qs = qs.exclude(review_status=AssessmentAttempt.REVIEW_PENDING)
         return qs
 
     def _detail(self, attempt, records=None, summary=None):
@@ -489,25 +492,23 @@ def student_action_permissions(viewer, student, profile, track):
         'reject': decide and pending and student.is_active,
         'suspend': manage and not suspended and not student.is_staff,
         'unsuspend': manage and suspended,
-        'reset_password': manage and not suspended,
+        # students.reset_password on a track the viewer may view + change; never a staff / superuser account
+        # (StudentPasswordResetView re-checks all of it).
+        'reset_password': (bool(track) and can_reset_password(viewer, track) and not suspended
+                           and not (student.is_staff or student.is_superuser)),
         'logout_all': manage,
         'grant_course': _can(viewer, 'payments.add_enrollment'),
         'revoke_course': _can(viewer, 'payments.delete_enrollment'),
     }
 
 
-def _temp_password():
-    import secrets
-    alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-    return 'Ce-' + ''.join(secrets.choice(alphabet) for _ in range(9))
-
-
 class StudentActionView(APIView):
     """POST /api/dashboard/student-profiles/<user_id>/actions/  {"action": ..., ...}
 
-    approve · reject · suspend {reason} · unsuspend · reset_password · logout_all
-    · grant_course {course} · revoke_course {course}. Every action is permission-checked here and
-    written to the security log.
+    approve · reject · suspend {reason} · unsuspend · logout_all · grant_course {course} · revoke_course {course}.
+    Every action is permission-checked here and written to the security log. A password reset has its own endpoint
+    (StudentPasswordResetView: its own permission, rate limits and no-store response); `actions.reset_password`
+    in the profile only says whether the viewer may use it.
     """
     permission_classes = [StudentProfileAccess]
 
@@ -523,7 +524,7 @@ class StudentActionView(APIView):
         ensure_student_visible(request.user, track)  # before anything else: no action on an unseen track
         allowed = student_action_permissions(request.user, student, profile, track)
         action = request.data.get('action') if isinstance(request.data, dict) else None
-        if action not in allowed:
+        if action not in allowed or action == 'reset_password':
             raise ValidationError({'action': 'إجراء غير معروف.'})
         if not allowed[action]:
             raise PermissionDenied('لا يمكنك تنفيذ هذا الإجراء على هذا الطالب.')
@@ -538,13 +539,6 @@ class StudentActionView(APIView):
             suspend_student(profile, request.user, reason if isinstance(reason, str) else '')
         elif action == 'unsuspend':
             unsuspend_student(profile, request.user)
-        elif action == 'reset_password':
-            password = _temp_password()
-            student.set_password(password)
-            student.save(update_fields=['password'])
-            revoke_user_tokens(student)
-            log_event('student_password_reset', request, user=student, by=request.user.pk)
-            result['temporary_password'] = password  # shown once to the staff member
         elif action == 'logout_all':
             revoke_user_tokens(student)
             log_event('student_logged_out_everywhere', request, user=student, by=request.user.pk)
@@ -565,6 +559,72 @@ class StudentActionView(APIView):
                     raise ValidationError({'course': 'الطالب غير مشترك في هذا الكورس.'})
                 log_event('enrollment_revoked', request, user=student, by=request.user.pk, course=course.pk)
         return Response(result)
+
+
+class StudentPasswordResetView(APIView):
+    """POST /api/dashboard/students/<user_id>/reset-password/  {"generate": true} | {"password": "..."}
+
+    <user_id> is the student's USER id, as on the student profile (student-profiles/<user_id>/), not a profile id.
+
+    * Permission: students.reset_password on a track the staff member may view + change (can_reset_password);
+      an unseen track answers 404 like an unknown id. Only student accounts: never staff or superusers.
+    * Rate limits, counted only once the staff member is allowed AND the request is valid (a password the validators
+      reject uses no reset): per staff member and per student.
+    * A typed password goes through Django's validators; a generated one comes from `secrets`.
+    * The student must change it at the next login (must_change_password) and every other session ends.
+    * Response {"temporary_password": ...} once, with Cache-Control: no-store. The plain password is never logged
+      or stored (security log entry: ids and the mode only).
+    """
+    permission_classes = [StudentProfileAccess]
+    throttle_scopes = (StudentPasswordResetStaffThrottle, StudentPasswordResetTargetThrottle)
+
+    def post(self, request, user_id):
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        from core.phone import normalize_phone
+        from students.services import generate_temporary_password, reset_student_password
+
+        student = get_object_or_404(User, pk=user_id, user_type='STUDENT')
+        profile = student_profile(student)
+        track = _track_of(profile)
+        ensure_student_visible(request.user, track)  # before anything else: nothing on an unseen track
+        if student.is_staff or student.is_superuser:
+            raise PermissionDenied('لا يمكن إعادة تعيين كلمة مرور حساب موظف من هنا.')
+        if not track or not can_reset_password(request.user, track):
+            raise PermissionDenied('ليس لديك صلاحية إعادة تعيين كلمة مرور هذا الطالب.')
+        if student.is_suspended:
+            raise PermissionDenied('الحساب موقوف: أعد تفعيله أولاً.')
+        data = request.data if isinstance(request.data, dict) else {}
+        typed = data.get('password')
+        generate = data.get('generate')
+        if typed not in (None, '') and generate:
+            raise ValidationError({'detail': 'اختر إما كلمة مرور مولّدة أو كلمة مرور مكتوبة، لا الاثنتين.'})
+        if typed not in (None, ''):
+            if not isinstance(typed, str):
+                raise ValidationError({'password': ['كلمة مرور غير صالحة.']})
+            if normalize_phone(typed) == student.phone_number:
+                raise ValidationError({'password': ['لا يمكن استخدام رقم الهاتف ككلمة مرور.']})
+            try:
+                validate_password(typed, user=student)
+            except DjangoValidationError as exc:
+                raise ValidationError({'password': list(exc.messages)}) from None
+            password, mode = typed, 'typed'
+        elif generate is True:
+            password, mode = generate_temporary_password(), 'generated'
+        else:
+            raise ValidationError({'detail': 'أرسل generate=true أو كلمة مرور.'})
+
+        # Throttled only once the request is valid: a refused permission or a password the validators reject uses
+        # none of the staff member's or the student's resets (owner's decision); every actual reset counts.
+        for throttle in (cls() for cls in self.throttle_scopes):
+            if not throttle.allow_request(request, self):
+                self.throttled(request, throttle.wait())
+        reset_student_password(student, request.user, password, request=request, mode=mode)
+        response = Response({'temporary_password': password})
+        response['Cache-Control'] = 'no-store'
+        response['Pragma'] = 'no-cache'
+        return response
 
 
 # ─── Staff notes ─────────────────────────────────────────────────────────────

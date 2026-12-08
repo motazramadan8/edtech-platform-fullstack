@@ -15,6 +15,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { BookOpen, GraduationCap, Loader2, Receipt, Search } from "lucide-react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Z } from "@/lib/layers";
 import {
   SEARCH_MIN_CHARS, useDashboardSearchQuery,
   type CourseSearchItem, type DashboardSearchResult, type OrderSearchItem, type StudentSearchItem,
@@ -148,8 +149,8 @@ export function HeaderSearch() {
         onMouseDown={(e) => e.preventDefault()}
         data-search-popup
         className={cn(
-          "absolute inset-x-0 top-full z-30 mt-2 max-h-[min(70vh,32rem)] overflow-y-auto rounded-2xl border border-ui-line",
-          "bg-ui-card p-1.5 text-start shadow-ui sm:inset-x-auto sm:start-0 sm:w-[26rem]",
+          "absolute inset-x-0 top-full mt-2 max-h-[min(70vh,32rem)] overflow-y-auto rounded-2xl border border-ui-line",
+          "bg-ui-card p-1.5 text-start shadow-ui sm:inset-x-auto sm:start-0 sm:w-[26rem]", Z.popover,
         )}
       >
         {loading && (
