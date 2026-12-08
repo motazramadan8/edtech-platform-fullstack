@@ -260,7 +260,22 @@
     "stats": "Your stats",
     "suggested": "Suggested courses",
     "thisWeek": "This week",
-    "welcome": "Welcome! Start learning"
+    "welcome": "Welcome! Start learning",
+    "hello": "Hi {{name}}, pick up where you left off",
+    "helloNew": "Hi {{name}}, start learning",
+    "continueLesson": "Continue: {{title}}",
+    "todo": "To do",
+    "todoAll": "All",
+    "todoQuestions_one": "{{count}} question",
+    "todoQuestions_other": "{{count}} questions",
+    "studyTime": "Study time this week",
+    "average": "Your average",
+    "minutes": "{{count}} min",
+    "hours": "{{count}} h",
+    "todoQuestions_zero": "No questions",
+    "todoQuestions_two": "2 questions",
+    "todoQuestions_few": "{{count}} questions",
+    "todoQuestions_many": "{{count}} questions"
   },
   "lecture": {
     "backToCourse": "Back to the course",
@@ -276,7 +291,23 @@
     "length": "Length"
   },
   "lectureV2": {
-    "about": "About this lesson"
+    "about": "About this lesson",
+    "courseProgress": "Your course progress",
+    "nextUp": "Up next",
+    "files": "Lesson files",
+    "openedOf": "{{opened}} of {{total}}",
+    "current": "Current lesson",
+    "opened": "Opened",
+    "minutes": "{{count}} min",
+    "questions_zero": "No questions",
+    "questions_one": "{{count}} question",
+    "questions_two": "{{count}} questions",
+    "questions_few": "{{count}} questions",
+    "questions_many": "{{count}} questions",
+    "questions_other": "{{count}} questions",
+    "kind_lecture": "Lesson",
+    "kind_document": "File",
+    "kind_assessment": "Exam"
   },
   "legal": {
     "lastUpdated": "Last updated: {{date}}"
@@ -300,7 +331,8 @@
     "home": "Home",
     "orders": "My orders",
     "parent": "Student progress",
-    "results": "My results"
+    "results": "My results",
+    "exams": "Exams"
   },
   "notFound": {
     "body": "The page you're looking for isn't available or has moved.",
@@ -548,7 +580,24 @@
     "typeQuizShort": "Short quiz",
     "unansweredList": "Unanswered questions: {{list}}",
     "unansweredTitle": "Unanswered questions",
-    "unmark": "Remove review mark"
+    "unmark": "Remove review mark",
+    "startExam": "Start the exam",
+    "duration": "Duration",
+    "minutesShort": "{{count}} min",
+    "attemptsUnit_zero": "attempts",
+    "attemptsUnit_one": "attempt",
+    "attemptsUnit_two": "attempts",
+    "attemptsUnit_few": "attempts",
+    "attemptsUnit_many": "attempts",
+    "attemptsUnit_other": "attempts",
+    "passMark": "Pass mark",
+    "closesToday": "Closes today at {{time}}",
+    "closesOn": "Closes {{date}} at {{time}}",
+    "closedOn": "Closed {{date}} at {{time}}",
+    "blocked": {
+      "closed": "This exam has closed; it can't be started.",
+      "attemptsUsedUp": "You have used all the attempts for this exam."
+    }
   },
   "register": {
     "docs": {

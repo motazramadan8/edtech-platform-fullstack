@@ -4,8 +4,8 @@ import { cn } from '@/lib/utils'
 export type CardVariant = 'plain' | 'active' | 'hero'
 
 const VARIANT: Record<CardVariant, string> = {
-  plain: 'bg-ui-card text-ui-ink',
-  active: 'bg-ui-card text-ui-ink outline-[2.5px] outline -outline-offset-[2.5px] outline-ui-primary',
+  plain: 'bg-ui-card shadow-ui-card text-ui-ink',
+  active: 'bg-ui-card shadow-ui-card text-ui-ink outline-[2.5px] outline -outline-offset-[2.5px] outline-ui-primary',
   hero: 'relative overflow-hidden bg-ui-primary text-ui-on-primary',
 }
 
