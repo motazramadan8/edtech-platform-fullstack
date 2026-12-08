@@ -94,9 +94,16 @@ describe("feature, flag and area checks, per file", () => {
       "pages/library/LibraryPage.tsx useCanOpenStudio -",
       // staff_ui_v2 library: the same studio gates as LibraryPage (added with the library redesign)
       "pages/library/v2/LibraryV2.tsx FeatureGate lecture_studio ×2",
+      // flags PR 5, aligned (QUESTIONS flags PR 7 #5): an OFF module leaves no trace, so the at-risk grade column, the
+      // courses exam columns and the profile's exams tab, tiles, card and review link follow the exams key
+      "pages/reports/AtRiskTab.tsx useFeatureState exams",
+      "pages/reports/CoursesTab.tsx useFeatureState exams",
       "pages/reports/useReports.ts useFeature exams",
+      "pages/reports/v2/ReportTabsV2.tsx useFeatureState exams ×2",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
+      "pages/students/StudentProfilePage.tsx useFeatureState exams",
       "pages/students/v2/StudentProfileV2.tsx useFeature interactive_questions",
+      "pages/students/v2/StudentProfileV2.tsx useFeatureState exams",
       "pages/studio/LazyLectureStudio.tsx FeatureRoute lecture_studio",
       "pages/studio/LazyLectureStudio.tsx RequireArea library",
       "pages/studio/LectureStudioPage.tsx useFeature interactive_questions",
