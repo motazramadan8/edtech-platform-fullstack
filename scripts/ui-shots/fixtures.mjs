@@ -855,6 +855,13 @@ export const DASHBOARD = [
  * Lecture screens also run the checks in native fullscreen, the older Safari path and pseudo-fullscreen. Screen
  * PRs add their screens here.
  */
+/**
+ * One reports tab by its key (the kit's Tabs give each tab the id `<useId>-<key>`), never by its position: the
+ * exams and integrity tabs appear only once /api/features/ (and, for integrity, the client config's
+ * behavior_tracking flag) has answered (useReportsFilters, fail closed), so while those load the list is shorter
+ * and "the fifth tab" does not exist yet.
+ */
+const reportTab = (key) => `[data-screen="reports-v2"] [role="tab"][id$="-${key}"]`
 export const SCREENS = {
   student: {
     home: { path: '/dashboard', ready: '[data-screen="home-v2"] [data-course-card]' },
@@ -1040,20 +1047,20 @@ export const SCREENS = {
     // reports, owner: every tab; the overview (KPIs, trends, the study-time heatmap)
     reports: { path: '/reports', ready: '[data-screen="reports-v2"] [data-report="overview"] [data-kpi]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
     reportsAtRisk: {
-      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
-      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[1].click()`, ready: '[data-report="atRisk"] table tbody tr' },
+      path: '/reports', ready: reportTab('atRisk'), fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelector('${reportTab('atRisk')}').click()`, ready: '[data-report="atRisk"] table tbody tr' },
     },
     reportsCourses: {
-      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
-      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[2].click()`, ready: '[data-report="courses"] [data-funnel] table' },
+      path: '/reports', ready: reportTab('courses'), fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelector('${reportTab('courses')}').click()`, ready: '[data-report="courses"] [data-funnel] table' },
     },
     reportsExams: {
-      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
-      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[3].click()`, ready: '[data-report="exams"] table tbody tr' },
+      path: '/reports', ready: reportTab('exams'), fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelector('${reportTab('exams')}').click()`, ready: '[data-report="exams"] table tbody tr' },
     },
     reportsIntegrity: {
-      path: '/reports', ready: '[data-screen="reports-v2"] [role="tab"]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
-      before: { script: `() => document.querySelectorAll('[data-screen="reports-v2"] [role="tab"]')[4].click()`, ready: '[data-report="integrity"] table tbody tr' },
+      path: '/reports', ready: reportTab('integrity'), fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: { script: `() => document.querySelector('${reportTab('integrity')}').click()`, ready: '[data-report="integrity"] table tbody tr' },
     },
     // a teacher: the tabs their permissions allow
     reportsTeacher: { path: '/reports', ready: '[data-screen="reports-v2"] [data-report="overview"] [data-kpi]' },
@@ -1099,10 +1106,13 @@ export const SCREENS = {
         ['GET', /^\/api\/dashboard\/library\/lectures\/$/, { count: 0, next: null, previous: null, results: [] }],
       ],
     },
-    studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]' },
+    // ready once the question markers are on the track: the track is drawn as soon as /api/features/ lists
+    // interactive_questions, the checkpoints request starts only then (useStudioSession), so the track is empty for
+    // one round trip
+    studio: { path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"] > button' },
     // a question selected on the timeline: its card over the video and its text / choices in the side panel
     studioQuestion: {
-      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]',
+      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
       click: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
     },
     // `click` (optional): a selector clicked once the screen is ready, before the shot.
