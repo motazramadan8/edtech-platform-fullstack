@@ -77,7 +77,7 @@ describe("orders: the staff_ui_v2 switch", () => {
     expect(v2.container.querySelector(".staff-v2 [data-screen='orders-v2']")).not.toBeNull();
     expect(h.listCalls[0]).toEqual(first);
     // proofs are waiting, so both open on the review queue
-    expect(h.listCalls[0]).toEqual({ status: "PENDING", proof: "SUBMITTED", page: 1 });
+    expect(h.listCalls[0]).toEqual({ queue: "to_review", page: 1 });
   });
 
   it("loading: neither screen and no list call", () => {
@@ -91,7 +91,7 @@ describe("orders v2", () => {
   it("filter tabs carry the summary counts and drive the same list call", () => {
     renderOrders();
     const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((x) => x.textContent)).toEqual(["Proof to review2", "All9", "Pending4", "Approved3", "Cancelled2"]);
+    expect(tabs.map((x) => x.textContent)).toEqual(["Proofs to review2", "All9", "To activate4", "Approved3", "Cancelled2"]);
     fireEvent.click(screen.getByRole("tab", { name: /^All/ }));
     expect(h.listCalls.at(-1)).toEqual({ status: undefined, page: 1 });
     fireEvent.click(screen.getByRole("tab", { name: /^Cancelled/ }));

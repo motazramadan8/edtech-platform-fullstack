@@ -981,8 +981,8 @@
     "orders": "طلب",
     "ordersSales": "الطلبات والمبيعات",
     "paymentProof": "إثبات الدفع",
-    "pending": "قيد الانتظار",
-    "pendingRequests": "طلبات قيد الانتظار",
+    "pending": "بانتظار التفعيل",
+    "pendingRequests": "طلبات بانتظار التفعيل",
     "proofAccepted": "مقبول",
     "proofRejected": "مرفوض — بانتظار رفع جديد",
     "proofSubmitted": "بانتظار المراجعة",
@@ -1053,7 +1053,7 @@
     "pendingApprovals": "موافقات معلّقة",
     "pendingOrders": "طلبات قيد الانتظار",
     "platformAtAGlance": "المنصة في لمحة",
-    "proofsWaiting": "{{count}} إثبات دفع بانتظار المراجعة",
+    "proofsWaiting": "منها {{count}} إثبات بانتظار المراجعة",
     "quickActions": "إجراءات سريعة",
     "recentActivity": "آخر النشاطات",
     "revenueMonth": "إيرادات هذا الشهر (ج.م)",
@@ -1250,7 +1250,8 @@
     "darkMode": "الوضع الداكن",
     "collapse": "تصغير القائمة",
     "expand": "توسيع القائمة",
-    "waiting": "{{count}} في الانتظار"
+    "waiting": "{{count}} في الانتظار",
+    "ordersWaiting": "{{count}} إثبات بانتظار المراجعة"
   },
   "staffKit": {
     "empty": "لا يوجد شيء هنا بعد.",

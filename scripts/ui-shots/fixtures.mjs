@@ -396,7 +396,8 @@ const staffOverview = {
       count: 4, oldest_days: 2,
       items: [1, 2].map((n) => ({ attempt_id: 70 + n, user_id: 50 + n, title: 'Fixture unit 1 exam', name: `Fixture Student ${n}`, since: ago(3000 - n) })),
     },
-    pending_orders: { count: 3, amount: 450, oldest: ago(1500), with_proof: 3 },
+    // the same two sets as the orders summary below: 9 awaiting activation, 3 of them proofs to review (the badge)
+    pending_orders: { count: 9, amount: 3150, oldest: ago(1500), with_proof: 3 },
     at_risk: { count: 27, items: [1, 2, 3].map((n) => ({ user_id: 60 + n, name: `Fixture Learner ${n}`, reasons: ['inactive'] })) },
     violations: { count: 0, download_attempts: 0, students: 0 },
   },
@@ -862,8 +863,11 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/reports\/exams\/$/, reportExams],
   ['GET', /^\/api\/dashboard\/reports\/integrity\/$/, reportIntegrity],
   ['GET', /^\/api\/dashboard\/orders\/summary\/$/, ordersSummary],
-  ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => ordersPage(url.searchParams.get('proof') === 'SUBMITTED' ? ordersQueue
-    : ordersAll.filter((o) => !url.searchParams.get('status') || o.status === url.searchParams.get('status')))],
+  // `queue` (backend payments/queries.py): to_review = pending with a submitted proof; awaiting_activation = pending
+  ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => ordersPage(
+    url.searchParams.get('queue') === 'to_review' || url.searchParams.get('proof') === 'SUBMITTED' ? ordersQueue
+      : url.searchParams.get('queue') === 'awaiting_activation' ? ordersAll.filter((o) => o.status === 'PENDING')
+        : ordersAll.filter((o) => !url.searchParams.get('status') || o.status === url.searchParams.get('status')))],
   ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/$/, (m) => {
     const results = libraryLists[m[1]]
     return { count: results.length, next: null, previous: null, results }

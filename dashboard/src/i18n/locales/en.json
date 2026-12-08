@@ -1000,12 +1000,12 @@
     "orders": "orders",
     "ordersSales": "Orders & Sales",
     "paymentProof": "Payment proof",
-    "pending": "Pending",
-    "pendingRequests": "Pending requests",
+    "pending": "To activate",
+    "pendingRequests": "Orders to activate",
     "proofAccepted": "Accepted",
     "proofRejected": "Rejected — waiting for a new upload",
     "proofSubmitted": "Waiting for review",
-    "proofToReview": "Proof to review",
+    "proofToReview": "Proofs to review",
     "rejectProof": "Reject proof",
     "rejectProofBody": "The order stays pending. The student sees your reason and can upload a new proof.",
     "rejectProofTitle": "Reject this payment proof?",
@@ -1279,7 +1279,9 @@
     "darkMode": "Dark mode",
     "collapse": "Collapse the menu",
     "expand": "Expand the menu",
-    "waiting": "{{count}} waiting"
+    "waiting": "{{count}} waiting",
+    "ordersWaiting_one": "{{count}} proof to review",
+    "ordersWaiting_other": "{{count}} proofs to review"
   },
   "staffKit": {
     "empty": "Nothing here yet.",
