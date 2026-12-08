@@ -12,6 +12,7 @@ import { useConfirm } from "@/lib/confirm";
 import { descendantModuleIds } from "@/lib/tree";
 import { cn } from "@/lib/utils";
 import { UsageList } from "@/components/lib/ConfirmDialog";
+import { UsedInButton } from "@/pages/library/v2/UsedIn";
 import { useCanOpenStudio } from "@/pages/studio/access";
 import {
   useDuplicateLibraryItemMutation, useLazyGetReferencesQuery, useMovePlacementMutation, useRemovePlacementMutation,
@@ -157,6 +158,11 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
           </div>
         ))}
       </dl>
+
+      <div className="flex items-center justify-between gap-3 text-[13px]">
+        <span className="text-ui-ink-muted">{t("usedIn.inspectorLabel")}</span>
+        <UsedInButton target={{ kind: node.kind, id: node.item.id, title: node.item.title }} />
+      </div>
 
       {(node.kind === "module" || inShared) && (
         <p className="m-0 rounded-xl bg-ui-tint-primary px-3 py-2.5 text-[13px] text-ui-primary-ink">

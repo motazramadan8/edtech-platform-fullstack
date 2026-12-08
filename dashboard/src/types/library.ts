@@ -33,6 +33,24 @@ export interface LibraryAssessment extends LibraryBase {
 }
 export type LibraryItem = LibraryModule | LibraryLecture | LibraryDocument | LibraryAssessment;
 
+/** GET /dashboard/library/<kind>/<id>/usages/: one row per placement of the item (staff view: hidden ones too). */
+export interface UsageRef { id: number; title: string; is_active: boolean }
+export interface ItemUsage {
+  placement_id: number;
+  /** the course whose root holds it, or null when it sits inside a unit */
+  course: UsageRef | null;
+  /** the unit it sits in, or null at a course root */
+  unit: UsageRef | null;
+  /** the courses where it shows: the course itself, or every course reaching the unit (maybe none) */
+  courses: UsageRef[];
+  path: string[];
+  hidden: boolean;
+  hidden_by: "item" | "unit" | null;
+  /** the removal endpoint's own rules (delete placement + change course / own the unit) */
+  can_remove: boolean;
+}
+export interface ItemUsages { id: number; kind: Kind; title: string; is_active: boolean; count: number; results: ItemUsage[] }
+
 export interface Paginated<T> { count: number; next: string | null; previous: string | null; results: T[] }
 
 export interface StaffTreeNode {

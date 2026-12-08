@@ -1809,5 +1809,32 @@
   },
   "videoLink": {
     "vimeoRetired": "Vimeo is no longer a lecture video source. Use a YouTube link or upload the video."
+  },
+  "usedIn": {
+    "button": "Used in {{count}} — show where",
+    "inspectorLabel": "Used in",
+    "title": "Where “{{title}}” is used",
+    "intro": "Every course and unit this item is placed in. Removing it from a place keeps it in the content library.",
+    "loading": "Loading the places…",
+    "couldNotLoad": "Could not load where this item is used.",
+    "none": "This item is not placed in any course or unit yet.",
+    "libraryOnlyUnit": "not in any course yet",
+    "courseRoot": "Course root",
+    "notPublished": "not published",
+    "hiddenItem": "Hidden from students",
+    "hiddenUnit": "Unit hidden from students",
+    "open": "Open",
+    "openIn": "Open “{{title}}” in the course builder",
+    "remove": "Remove from here",
+    "removeLabel": "Remove “{{title}}” from {{place}}",
+    "removeCourseTitle": "Remove “{{title}}” from “{{course}}”?",
+    "removeCourseMessage": "Only this course is affected. The item stays in the content library.",
+    "removeUnitTitle": "Remove “{{title}}” from the unit “{{unit}}”?",
+    "removeUnitMessage": "“{{unit}}” is a shared unit, so the item disappears from every course that uses it ({{courses}}). The item stays in the content library.",
+    "removeUnitNoCourse": "no course uses this unit yet",
+    "removed": "Removed from {{place}}.",
+    "noRemovePermission": "You can view these places. Removing needs the permission to edit that course or unit.",
+    "alsoIn": "Also in:",
+    "separator": ", "
   }
 }
