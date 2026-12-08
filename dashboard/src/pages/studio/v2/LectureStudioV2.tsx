@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, Check, EyeOff, Eye, Loader2, Moon, Pause, Play, RotateCcw, RotateCw, Sun } from "lucide-react";
+import { OverlayClassProvider } from "@/lib/overlayLayer";
 import { StaffSurface } from "@/components/StaffSurface";
 import { ErrorBox } from "@/components/lib/ui";
 import { useFeature } from "@/lib/features";
@@ -83,7 +84,13 @@ function PublishButton({ lecture }: { lecture: StudioLecture }) {
 }
 
 function Surface({ children }: { children: ReactNode }) {
-  return <StaffSurface className="studio-v2 studio-v2-legacy flex flex-1 flex-col">{children}</StaffSurface>;
+  // the editors' dialogs (QuestionEditor's Modal) are drawn in the shell's overlay layer: the studio's re-skin
+  // (studio-v2.css, `.studio-v2-legacy`) goes with them
+  return (
+    <StaffSurface className="studio-v2 studio-v2-legacy flex flex-1 flex-col">
+      <OverlayClassProvider value="studio-v2-legacy">{children}</OverlayClassProvider>
+    </StaffSurface>
+  );
 }
 
 function Chip({ className, children, ...rest }: { className?: string; children: ReactNode } & React.HTMLAttributes<HTMLSpanElement>) {

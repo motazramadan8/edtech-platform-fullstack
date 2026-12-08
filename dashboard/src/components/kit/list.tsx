@@ -7,6 +7,8 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Z } from "@/lib/layers";
+import { Overlay } from "@/components/OverlayLayer";
 import { FOCUS } from "./styles";
 
 /** What a list shows when it has nothing: an icon, a line, and an optional action. */
@@ -23,7 +25,8 @@ export function EmptyState({ icon, title, hint, action }: { icon?: ReactNode; ti
 
 /**
  * A modal dialog on the redesign tokens: labelled by its title, closes on Escape, the backdrop or its close button,
- * and moves focus into itself when it opens (and back when it closes).
+ * and moves focus into itself when it opens (and back when it closes). Drawn in the shell's overlay layer, on the
+ * modal layer (lib/layers.ts), so no sticky header or table row of the page can paint over it.
  */
 export function Dialog({ title, onClose, children, footer, width = 560 }: {
   title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: number;
@@ -42,20 +45,22 @@ export function Dialog({ title, onClose, children, footer, width = 560 }: {
     return () => { document.removeEventListener("keydown", onKey); before?.focus?.(); };
   }, []);
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/55 px-4 py-[6vh]" onClick={onClose}>
-      <div ref={box} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: width }} className="flex w-full flex-col gap-4 rounded-2xl border border-ui-line bg-ui-card p-5 text-ui-ink shadow-ui outline-none">
-        <div className="flex items-center justify-between gap-3">
-          <h2 id={id} dir="auto" className="m-0 font-ui-display text-base font-semibold">{title}</h2>
-          <button type="button" onClick={onClose} aria-label={t("staffKit.close")}
-            className={cn("grid size-9 place-items-center rounded-lg text-ui-ink-soft hover:bg-ui-sunken", FOCUS)}>
-            <X size={16} aria-hidden="true" />
-          </button>
+    <Overlay>
+      <div className={cn("fixed inset-0 flex items-start justify-center overflow-y-auto bg-black/55 px-4 py-[6vh]", Z.modal)} onClick={onClose}>
+        <div ref={box} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} onClick={(e) => e.stopPropagation()}
+          style={{ maxWidth: width }} className="flex w-full flex-col gap-4 rounded-2xl border border-ui-line bg-ui-card p-5 text-ui-ink shadow-ui outline-none">
+          <div className="flex items-center justify-between gap-3">
+            <h2 id={id} dir="auto" className="m-0 font-ui-display text-base font-semibold">{title}</h2>
+            <button type="button" onClick={onClose} aria-label={t("staffKit.close")}
+              className={cn("grid size-9 place-items-center rounded-lg text-ui-ink-soft hover:bg-ui-sunken", FOCUS)}>
+              <X size={16} aria-hidden="true" />
+            </button>
+          </div>
+          {children}
+          {footer && <div className="flex flex-wrap justify-end gap-2">{footer}</div>}
         </div>
-        {children}
-        {footer && <div className="flex flex-wrap justify-end gap-2">{footer}</div>}
       </div>
-    </div>
+    </Overlay>
   );
 }
 
