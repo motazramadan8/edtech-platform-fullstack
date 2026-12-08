@@ -509,7 +509,12 @@
     "inVideo_many": "{{count}} in-video questions",
     "inVideo_other": "{{count}} in-video questions",
     "inVideoLabel": "In-video questions",
-    "fileSize": "Size"
+    "fileSize": "Size",
+    "enrollmentSource": {
+      "PURCHASE": "Purchase",
+      "FREE": "Free",
+      "ADMIN": "Admin grant"
+    }
   },
   "resetPassword": {
     "action": "Reset password",
@@ -997,6 +1002,11 @@
     "openPdf": "Open PDF receipt",
     "orders": "orders",
     "ordersSales": "Orders & Sales",
+    "paymentMethod": {
+      "DUMMY_CARD": "Bank card",
+      "DUMMY_WALLET": "Mobile wallet",
+      "INSTAPAY": "InstaPay"
+    },
     "paymentProof": "Payment proof",
     "pending": "To activate",
     "pendingRequests": "Orders to activate",

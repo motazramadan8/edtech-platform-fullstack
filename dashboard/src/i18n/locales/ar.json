@@ -493,7 +493,12 @@
     "inVideo_many": "{{count}} سؤالاً تفاعلياً",
     "inVideo_other": "{{count}} سؤال تفاعلي",
     "inVideoLabel": "أسئلة داخل الفيديو",
-    "fileSize": "الحجم"
+    "fileSize": "الحجم",
+    "enrollmentSource": {
+      "PURCHASE": "شراء",
+      "FREE": "مجاني",
+      "ADMIN": "منح إداري"
+    }
   },
   "resetPassword": {
     "action": "إعادة تعيين كلمة المرور",
@@ -978,6 +983,11 @@
     "openPdf": "فتح إيصال PDF",
     "orders": "طلب",
     "ordersSales": "الطلبات والمبيعات",
+    "paymentMethod": {
+      "DUMMY_CARD": "بطاقة بنكية",
+      "DUMMY_WALLET": "محفظة إلكترونية",
+      "INSTAPAY": "انستا باي"
+    },
     "paymentProof": "إثبات الدفع",
     "pending": "بانتظار التفعيل",
     "pendingRequests": "طلبات بانتظار التفعيل",

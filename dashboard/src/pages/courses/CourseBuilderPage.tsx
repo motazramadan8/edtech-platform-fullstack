@@ -9,6 +9,7 @@
  * All rules are enforced server-side; the UI only offers the actions.
  */
 import { useMemo, useRef, useState } from "react";
+import { enrollmentSourceLabel } from "@/lib/displayLabels";
 import { Link, useParams } from "react-router-dom";
 import {
   ArrowDown, ArrowUp, ChevronDown, ChevronLeft, Clapperboard, ClipboardList, Copy, FileText, Folder, FolderOpen, Link2, Plus,
@@ -733,7 +734,7 @@ function EnrollmentsPanel({ course }: { course: Course }) {
           <span style={{ flex: 1, fontSize: 13, color: "var(--text-100)" }}>
             {e.student_name || "—"} <span style={{ color: "var(--text-500)", fontFamily: "monospace", fontSize: 12 }}>{e.user_phone}</span>
           </span>
-          <span className={`badge ${e.source === "PURCHASE" ? "badge-green" : e.source === "ADMIN" ? "badge-gold" : "badge-dim"}`}>{e.source_display}</span>
+          <span className={`badge ${e.source === "PURCHASE" ? "badge-green" : e.source === "ADMIN" ? "badge-gold" : "badge-dim"}`}>{enrollmentSourceLabel(e)}</span>
           <span style={{ fontSize: 11, color: "var(--text-500)" }}>{new Date(e.created_at).toLocaleDateString()}</span>
           {can("payments.delete_enrollment") && <button className="btn-danger" aria-label={t("courseBuilder.revokeAccess")} title={t("courseBuilder.revokeAccess")} onClick={() => onRevoke(e)}><Trash2 size={12} /></button>}
         </div>
