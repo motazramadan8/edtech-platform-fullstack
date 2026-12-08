@@ -16,12 +16,13 @@ import {
 } from "@/services/staffApi";
 import { t } from "@/i18n";
 
+/** Keyed by the seeded role names (server data); the descriptions follow the dashboard language. */
 export const ROLE_INFO: Record<string, string> = {
-  Administrator: "Everything except managing staff accounts.",
-  "Content Manager": "All courses, library content and question bank.",
-  Teacher: "Creates and edits own library content; can reuse others' content.",
-  "Student Affairs": "Approvals, student data and identity documents.",
-  Sales: "Orders, payments and course licenses.",
+  Administrator: t("staff.roleInfo.administrator"),
+  "Content Manager": t("staff.roleInfo.contentManager"),
+  Teacher: t("staff.roleInfo.teacher"),
+  "Student Affairs": t("staff.roleInfo.studentAffairs"),
+  Sales: t("staff.roleInfo.sales"),
 };
 
 export type FieldErrors = Record<string, string>;
@@ -45,9 +46,9 @@ export function generatePassword() {
   return Array.from(bytes, (b) => chars[b % chars.length]).join("");
 }
 
-export const FIX_FIELDS_MSG = "Please fix the highlighted fields.";
+export const FIX_FIELDS_MSG = t("staff.fixHighlightedFields");
 
-export const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "Never");
+export const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : t("staff.neverLoggedIn"));
 
 /* ═══ Users ═══════════════════════════════════════════════════════════════ */
 export function useStaffUsers() {
@@ -76,21 +77,21 @@ export function useStaffUsers() {
   async function toggleActive(s: StaffMember) {
     const disabling = s.is_active;
     if (!(await confirm({
-      title: `${disabling ? "Disable" : "Enable"} ${s.full_name || s.phone_number}?`,
-      message: disabling ? "They are signed out everywhere and can't log in until re-enabled." : "They will be able to log in again.",
-      tone: disabling ? "danger" : "primary", confirmLabel: disabling ? "Disable" : "Enable",
+      title: t(disabling ? "staff.disableNamed" : "staff.enableNamed", { name: s.full_name || s.phone_number }),
+      message: disabling ? t("staff.disableMessage") : t("staff.enableMessage"),
+      tone: disabling ? "danger" : "primary", confirmLabel: disabling ? t("staff.disableAction") : t("staff.enableAction"),
     }))) return;
     run(update({ id: s.id, is_active: !s.is_active }).unwrap());
   }
 
   async function onLogout(s: StaffMember) {
-    if (!(await confirm({ title: `Sign ${s.full_name || s.phone_number} out of every device?`, message: t("staff.theyWillNeedToLog"), confirmLabel: t("staff.signOutEverywhere") }))) return;
-    run(logoutAll(s.id).unwrap(), "Signed out of all devices.");
+    if (!(await confirm({ title: t("staff.signOutNamed", { name: s.full_name || s.phone_number }), message: t("staff.theyWillNeedToLog"), confirmLabel: t("staff.signOutEverywhere") }))) return;
+    run(logoutAll(s.id).unwrap(), t("staff.signedOutAll"));
   }
 
   async function onDelete(s: StaffMember) {
     if (!(await confirm({
-      title: `Delete ${s.full_name || s.phone_number}?`,
+      title: t("staff.deleteNamed", { name: s.full_name || s.phone_number }),
       message: t("staff.theAccountIsRemovedPermanently"),
       tone: "danger", confirmLabel: t("staff.deleteAccount"),
     }))) return;
@@ -188,7 +189,7 @@ export function useStaffEditor({ member, isSelf, onSaved }: { member: StaffMembe
     try {
       if (member) await update({ id: member.id, ...body }).unwrap();
       else await create(body).unwrap();
-      onSaved(member ? "Staff user updated." : "Staff user created. Share the password with them securely — they can change it after logging in.");
+      onSaved(member ? t("staff.userUpdated") : t("staff.userCreated"));
     } catch (e) {
       const { fields, message: m } = fieldErrors(e);
       setErrors(fields); setMessage(m);
@@ -280,8 +281,8 @@ export function useRoleEditor({ role, canEdit, onSelect, usersList }: {
   async function onDelete() {
     if (!role) return;
     const ok = await confirm({
-      title: `Delete the role “${role.name}”?`,
-      message: role.user_count ? <>{t("staff.theseStaffUsersLoseThe")}{usersList(role.users)}</> : "No staff user has this role.",
+      title: t("staff.deleteRoleNamed", { name: role.name }),
+      message: role.user_count ? <>{t("staff.theseStaffUsersLoseThe")}{usersList(role.users)}</> : t("staff.noUserHasRole"),
       tone: "danger", confirmLabel: t("staff.deleteRole"),
     });
     if (!ok) return;

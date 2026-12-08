@@ -3,6 +3,8 @@
  * (core.permissions.StaffPermission). An area is visible when the user holds ANY of its
  * permissions; `manageStaff` areas need `can_manage_staff`.
  */
+import { t } from "@/i18n";
+
 export interface StaffMe {
   id: number;
   full_name?: string;
@@ -67,8 +69,7 @@ export function isNoRoleError(err: unknown): boolean {
   return e?.status === 403 && e.data?.code === "no_role";
 }
 
-export const NO_ROLE_NOTICE =
-  "Your account has no role assigned, so it can't access the dashboard. Ask an administrator to assign you a role.";
+export const NO_ROLE_NOTICE = t("access.noRole");
 
 /** One-shot message shown on the login page after we sign the user out (survives the reload). */
 export const LOGIN_NOTICE_KEY = "dashboard_login_notice";

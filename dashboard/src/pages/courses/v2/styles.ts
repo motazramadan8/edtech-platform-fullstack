@@ -43,5 +43,5 @@ export const MAX_IMAGE_MB = 8; // backend UPLOAD_MAX_IMAGE_MB default
 
 export function formatPrice(price: string | number | null | undefined) {
   const n = Number(price ?? 0);
-  return n > 0 ? `${n.toLocaleString("en-EG", { maximumFractionDigits: 2 })} EGP` : "Free";
+  return n > 0 ? `${n.toLocaleString("en-EG", { maximumFractionDigits: 2 })} EGP` : t("courseBuilder.free");
 }
