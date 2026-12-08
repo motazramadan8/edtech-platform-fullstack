@@ -211,6 +211,14 @@ export const academicApi = baseApi
         query: ({ userId, ...body }) => ({ url: `dashboard/student-profiles/${userId}/actions/`, method: "POST", body }),
         invalidatesTags: ["StudentProfile", "ExamReview", "Student"],
       }),
+      /** Staff reset a student's password (students.reset_password on the student's track). The answer carries the
+       *  password ONCE: read it, then reset() the mutation so neither the answer nor a typed password stays in the
+       *  store. <userId> is the student's user id, as in getStudentProfile. */
+      resetStudentPassword: build.mutation<{ temporary_password: string },
+        { userId: number } & ({ generate: true } | { password: string })>({
+        query: ({ userId, ...body }) => ({ url: `dashboard/students/${userId}/reset-password/`, method: "POST", body }),
+        invalidatesTags: (_r, _e, { userId }) => [{ type: "StudentProfile", id: userId }],
+      }),
       getStudentNotes: build.query<PaginatedResponse<StudentNote>, { student: number; page: number }>({
         query: (params) => ({ url: "dashboard/student-notes/", params }),
         providesTags: ["StudentNote"],
@@ -237,6 +245,7 @@ export const {
   useGradeAttemptMutation,
   useGetStudentProfileQuery,
   useStudentActionMutation,
+  useResetStudentPasswordMutation,
   useGetStudentNotesQuery,
   useCreateStudentNoteMutation,
   useUpdateStudentNoteMutation,

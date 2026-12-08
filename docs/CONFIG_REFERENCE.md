@@ -43,6 +43,8 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `THROTTLE_REGISTER` | `10/hour` | optional | `settings.py:158` | | V |
 | `THROTTLE_TOKEN_REFRESH` | `60/min` | optional | `settings.py:159` | | V |
 | `THROTTLE_PASSWORD_CHANGE` | `10/hour` | optional | `settings.py:160` | | V |
+| `THROTTLE_STUDENT_PASSWORD_RESET_STAFF` | `30/hour` | optional | `settings.py` | staff resetting students' passwords, per staff member | V |
+| `THROTTLE_STUDENT_PASSWORD_RESET_STUDENT` | `5/hour` | optional | `settings.py` | staff resetting students' passwords, per student | V |
 | `THROTTLE_TRACKING` | `120/min` | optional | `settings.py:161` | | V |
 | `THROTTLE_MEDIA` | `300/min` | optional | `settings.py:162` | | V |
 | `JWT_ACCESS_MINUTES` | `30` | optional | `settings.py:167` | | V |

@@ -28,6 +28,8 @@ vi.mock("@/services/libraryApi", async (orig) => ({
   useDeleteLibraryItemMutation: () => [(a: unknown) => ({ unwrap: () => { h.del(a); return Promise.resolve(); } })],
   useDuplicateLibraryItemMutation: () => [(a: unknown) => ({ unwrap: () => { h.dup(a); return Promise.resolve(); } })],
   useLazyGetReferencesQuery: () => [() => ({ unwrap: () => Promise.resolve({ courses: [], modules: [] }) })],
+  useGetUsagesQuery: () => ({ data: undefined, isLoading: true, isError: false }),
+  useRemovePlacementMutation: () => [vi.fn()],
   useCreateLibraryItemMutation: () => [vi.fn(), { isLoading: false }],
   useUpdateLibraryItemMutation: () => [vi.fn(), { isLoading: false }],
 }));
