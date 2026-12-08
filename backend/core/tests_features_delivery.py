@@ -352,7 +352,10 @@ class FeaturesStatusTests(_TmpDir, TestCase):
         out = io.StringIO()
         with override_settings(FEATURES_FILE_PATH=str(self.path) if path is None else path,
                                FEATURES_PUBLIC_KEY=self.public if public is None else public,
-                               CLIENT={**settings.CLIENT, 'SLUG': slug or self.slug}):
+                               CLIENT={**settings.CLIENT, 'SLUG': slug or self.slug}), \
+                mock.patch('core.management.commands.features_status.time.time', return_value=self.now):
+            # the command's clock is self.now, so "in N days" and the exact warn/critical boundaries are exact
+            # (a slow runner once printed "in 199 days" for self.now + 200 days)
             try:
                 call_command('features_status', *args, stdout=out)
                 code = 0
@@ -365,12 +368,10 @@ class FeaturesStatusTests(_TmpDir, TestCase):
     def write(self, *, version=3, days=200, client=None, enabled=('lecture_chapters',), key=None, issued_days_ago=0):
         self.path.write_bytes(feature_file.sign(key or self.key, client=client or self.slug, version=version,
                                                 issued_at=self.now - 60 - issued_days_ago * DAY,
-                                                expires_at=self.now + int(days * DAY), enabled=list(enabled)))
+                                                expires_at=self.now + days * DAY, enabled=list(enabled)))
 
     def test_valid_file(self):
-        # half a day of slack: the command reads the clock after self.now, and "in N days" rounds down (a slow
-        # CI runner printed "in 199 days" for an expiry of exactly self.now + 200 days)
-        self.write(days=200.5, enabled=('lecture_chapters', 'interactive_questions', 'unknown_key'))
+        self.write(enabled=('lecture_chapters', 'interactive_questions', 'unknown_key'))
         code, text = self.status()
         self.assertEqual(code, 0, text)
         for expected in ('present', 'signature:  valid', f"client:     '{self.slug}'", 'version:    3',
