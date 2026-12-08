@@ -2,8 +2,7 @@ import { useEffect } from 'react'
 import { useMeQuery } from '@/services/authApi'
 import { store } from '@/store'
 import { initTracker, stopTracker } from '@/lib/tracker'
-import { useFeature } from '@/lib/features'
-import { useFlag } from '@/lib/flags'
+import { useModuleOn } from '@/lib/features'
 
 /**
  * Starts the behaviour tracker (lib/tracker.ts) while a STUDENT is signed in, the student_tracking module is on for
@@ -20,9 +19,7 @@ export function TrackerBridge() {
     /* storage blocked */
   }
   const { data: me } = useMeQuery(undefined, { skip: !hasSession })
-  const module = useFeature('student_tracking')
-  const flag = useFlag('behavior_tracking')
-  const tracking = module && flag
+  const tracking = useModuleOn('student_tracking') // the key and its behavior_tracking sub-switch flag (§2.3)
   const studentId = tracking && hasSession && me?.user_type === 'STUDENT' ? me.id : null
 
   useEffect(() => {

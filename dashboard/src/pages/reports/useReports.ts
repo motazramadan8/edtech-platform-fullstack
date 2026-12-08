@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { AlertTriangle, BarChart3, BookOpen, ClipboardCheck, ShieldAlert } from "lucide-react";
 import { usePage } from "@/lib/pagination";
-import { useFeature } from "@/lib/features";
+import { useFeature, useModuleOn } from "@/lib/features";
 import { usePermissions } from "@/lib/permissions";
 import {
   useGetAtRiskReportQuery, useGetCourseLecturesReportQuery, useGetCoursesReportQuery, useGetExamsReportQuery,
@@ -25,7 +25,7 @@ export function useReportsFilters() {
   // The exams report is wholly exams data, the integrity report wholly student_tracking data: no tab while that
   // module is off (its API answers 404).
   const exams = useFeature("exams");
-  const tracking = useFeature("student_tracking");
+  const tracking = useModuleOn("student_tracking");   // the key and its behavior_tracking flag (§2.3)
   const tabs = ([
     { key: "overview", icon: BarChart3, show: true },
     { key: "atRisk", icon: AlertTriangle, show: canAny(...STUDENT_VIEW, "courses.view_assessmentattempt") },

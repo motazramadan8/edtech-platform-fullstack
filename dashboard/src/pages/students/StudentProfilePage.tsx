@@ -20,7 +20,7 @@ import { formatDate, pctBadge, reviewStatusBadge } from "@/lib/academic";
 import { currentLanguage, t } from "@/i18n";
 import { RevokeCourseButton, StudentActions } from "./StudentActions";
 import { InteractiveResultsTab } from "./InteractiveResultsTab";
-import { useFeature, useFeatureState } from "@/lib/features";
+import { useFeature, useModuleState } from "@/lib/features";
 
 type Tab = "overview" | "exams" | "interactive" | "activity" | "notes";
 
@@ -544,8 +544,9 @@ function StudentProfileV1() {
   const { data: p, isLoading, isError, error } = useGetStudentProfileQuery(userId);
   const { canArea, can } = usePermissions();
   const interactiveTab = useFeature("interactive_questions") && can("courses.view_assessmentattempt");
-  // Attendance and sessions are student_tracking data: no tab once the server says that module is off.
-  const activityTab = useFeatureState("student_tracking") !== "off";
+  // Attendance and sessions are student_tracking data: no tab once the server says that module is off (its key, or
+  // its behavior_tracking sub-switch flag: §2.3).
+  const activityTab = useModuleState("student_tracking") !== "off";
 
   if (isLoading) return <div><TopBar title={t("studentProfile.title")} /><div style={{ padding: 28, color: "var(--text-500)" }}>{t("examReview.loading")}</div></div>;
   if (isError || !p) {

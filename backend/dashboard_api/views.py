@@ -17,7 +17,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
-from core.feature_entitlements import is_feature_enabled
+from core.feature_entitlements import is_feature_enabled, module_on
 from core.feature_flags import requires_flag
 from core.permissions import DashboardAccess, StaffPermission
 from project.pagination import OptionalPagination, paginate_rows
@@ -635,7 +635,7 @@ class DashboardStatsView(APIView):
         if can('courses.view_course'):
             out['total_courses'] = Course.objects.count()
             out['active_courses'] = Course.objects.filter(is_active=True).count()
-        if can('tracking.view_behaviorsession') and is_feature_enabled('student_tracking'):   # left out while OFF
+        if can('tracking.view_behaviorsession') and module_on('student_tracking'):   # left out while OFF
             today = timezone.localdate()
             sessions_today = BehaviorSession.objects.filter(started_at__date=today)
             durations = sessions_today.filter(ended_at__isnull=False) \

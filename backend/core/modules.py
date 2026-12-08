@@ -126,6 +126,24 @@ CORE_ROUTES: dict[str, str] = {
     'health': 'platform plumbing: the deploy reads health',
     'api-root': "DRF router root (lists the router's routes)",
 }
+# Core routes that read a module's table on purpose and keep reading it while that module is OFF (owner decision,
+# 2026-12-08, QUESTIONS flags PR 7 #3): route -> (module key, what it reads and why). Unlike READS (that module's
+# data is left out while OFF), these reads are core. The run-time reads check (module_walkers.reads_findings)
+# accepts them: report mode today, PR 11 strict mode consults the same table.
+CORE_READS: dict[str, tuple[str, str]] = {
+    'protection-status': ('student_tracking',
+                          'download_tool_detected events only: content protection is core (§8.1 row 2)'),
+}
+
+# Rows of a module's own tables that are core data, not "this server uses the module" (owner decision, 2026-12-08,
+# QUESTIONS flags PR 7 #3): the deploy features gate's has-data check (core/feature_deploy.module_has_data) does
+# not count them. Model label -> (field, values, reason). The table is split later only if needed.
+CORE_ROWS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    'tracking.BehaviorEvent': ('event_type', ('download_tool_detected',),
+                               'content protection is core (§8.1 row 2): the HLS download-tool refusal records '
+                               'these (tracking/protection.py DOWNLOAD_TOOL)'),
+}
+
 # The Django admin's own pages (index, login, app lists) are core; its model pages follow the admin model.
 CORE_URL_NAMESPACES: dict[str, str] = {'admin': 'Django admin: per model, see CORE_ADMIN_MODELS below'}
 
@@ -177,6 +195,16 @@ READS: dict[str, tuple[str, ...]] = {
     'report-integrity': ('student_tracking',),  # wholly student_tracking: 404 without it
     'report-idle': ('student_tracking',),       # wholly student_tracking: 404 without it
     'report-watch-time': ('student_tracking',), # wholly student_tracking: 404 without it
+}
+
+# §2.3 for the cross-module reads: a module listed here counts as ON (core/feature_entitlements.module_on, used by
+# module_fields / module_items) only while its key AND this server flag are ON (owner decision, 2026-12-08, QUESTIONS
+# flags PR 7 #2). `behavior_tracking` OFF stops the tracker, so behaviour figures would only be stale.
+# Not listed on purpose: online_sales / `cart` — cart OFF means "buy one course at a time" (§2.3), online sales is
+# still ON, so its reads (`in_cart`, order figures, the order an enrollment came from) stay; parent_portal /
+# `parent_dashboard` — no other route reads parent_portal data (READS names none).
+READS_SUB_SWITCH: dict[str, str] = {
+    'student_tracking': 'behavior_tracking',
 }
 
 # Code outside any route that reads a module's data on purpose and keeps reading it while the module is OFF

@@ -29,7 +29,7 @@ from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 from accounts.access import student_profile
 from accounts.parent_views import learning_analytics
 from core.permissions import NO_ROLE_DENIAL, StaffPermission, has_dashboard_access
-from core.feature_entitlements import is_feature_enabled
+from core.feature_entitlements import is_feature_enabled, module_on
 from courses.grading import apply_review, attempt_grade, effective_records, summarize
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt, AssessmentStart, Question
@@ -325,7 +325,7 @@ class StudentProfileView(APIView):
         may_see_activity = _can(viewer, VIEW_ACTIVITY)
         # The activity section (sessions, attendance, watch time) only while the student_tracking module is ON
         # (all-modules-behind-flags.md §3.1); the permission still opens course progress, which is core.
-        tracking_on = is_feature_enabled('student_tracking')
+        tracking_on = module_on('student_tracking')
         can_activity = may_see_activity and tracking_on
         can_notes = _can(viewer, VIEW_NOTES)
 

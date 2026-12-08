@@ -67,7 +67,7 @@ describe("staff routes and guards (router/index.tsx)", () => {
 
 describe("feature, flag and area checks, per file", () => {
   // menu entries count too: a nav item's feature field (flags PR 5)
-  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled|useCanOpenStudio)\(\s*(?:['"]([a-z_0-9]+)['"])?|<(FeatureGate|FeatureRoute|FlagRoute|RequireArea)\s+(?:feature|flag|area)=["']([A-Za-z_0-9]+)["']|\bfeature:\s*['"]([a-z_0-9]+)['"]/g;
+  const CHECK = /\b(useFlag|useFeature|useFeatureState|useModuleState|useModuleOn|isFeatureEnabled|useCanOpenStudio)\(\s*(?:['"]([a-z_0-9]+)['"])?|<(FeatureGate|FeatureRoute|FlagRoute|RequireArea)\s+(?:feature|flag|area)=["']([A-Za-z_0-9]+)["']|\bfeature:\s*['"]([a-z_0-9]+)['"]/g;
 
   it('every check keeps its key, its place and its count (" ×N" when a file has it N > 1 times)', () => {
     const found = new Map<string, number>();
@@ -92,7 +92,9 @@ describe("feature, flag and area checks, per file", () => {
       "components/layout/v2/nav.ts menu online_sales",
       "components/layout/v2/nav.ts menu student_tracking",
       "lib/features.ts useFeature -",
-      "lib/features.ts useFeatureState - ×2",
+      "lib/features.ts useFeatureState - ×3",
+      "lib/features.ts useModuleOn -",
+      "lib/features.ts useModuleState - ×2",
       "lib/flags.ts useFlag -",
       "pages/courses/CourseBuilderPage.tsx useCanOpenStudio -",
       "pages/courses/v2/Inspector.tsx useCanOpenStudio -",
@@ -101,12 +103,13 @@ describe("feature, flag and area checks, per file", () => {
       // staff_ui_v2 library: the same studio gates as LibraryPage (added with the library redesign)
       "pages/library/v2/LibraryV2.tsx FeatureGate lecture_studio ×2",
       "pages/reports/useReports.ts useFeature exams",
-      // flags PR 7: the integrity report tab and the profile's activity tab follow the student_tracking key
-      "pages/reports/useReports.ts useFeature student_tracking",
+      // flags PR 7: the integrity report tab and the profile's activity tab follow the student_tracking module: its
+      // key and its behavior_tracking sub-switch flag (§2.3, useModuleOn / useModuleState)
+      "pages/reports/useReports.ts useModuleOn student_tracking",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
-      "pages/students/StudentProfilePage.tsx useFeatureState student_tracking",
+      "pages/students/StudentProfilePage.tsx useModuleState student_tracking",
       "pages/students/v2/StudentProfileV2.tsx useFeature interactive_questions",
-      "pages/students/v2/StudentProfileV2.tsx useFeatureState student_tracking",
+      "pages/students/v2/StudentProfileV2.tsx useModuleState student_tracking",
       "pages/studio/LazyLectureStudio.tsx FeatureRoute lecture_studio",
       "pages/studio/LazyLectureStudio.tsx RequireArea library",
       "pages/studio/LectureStudioPage.tsx useFeature interactive_questions",

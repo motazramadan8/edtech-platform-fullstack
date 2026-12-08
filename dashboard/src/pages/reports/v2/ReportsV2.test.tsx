@@ -8,7 +8,7 @@ import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
    links only behind the same area checks, and only what each endpoint returns. Made-up fixture data only. */
 const { h, call, NOW, DAILY } = vi.hoisted(() => {
   const h = { me: undefined as unknown, calls: {} as Record<string, unknown[]>, features: ["exams", "student_tracking"] as string[],
-    atRisk: undefined as unknown };
+    atRisk: undefined as unknown, flags: {} as Record<string, boolean> };
   const call = (name: string, data: unknown) => (arg: unknown) => {
     (h.calls[name] ??= []).push(arg);
     return { data, isLoading: false, isError: false, isFetching: false };
@@ -18,6 +18,7 @@ const { h, call, NOW, DAILY } = vi.hoisted(() => {
   return { h, call, NOW, DAILY };
 });
 vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }));
+vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }));
 vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
 vi.mock("@/services/coursesApi", async (orig) => ({
   ...(await orig()),
@@ -70,7 +71,7 @@ import { ReportsPage } from "../ReportsPage";
 const ALL = ["students.view_generalsecondarystudent", "courses.view_assessmentattempt", "courses.view_course", "tracking.view_behaviorevent"];
 const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Teacher"], permissions });
 
-afterEach(() => { cleanup(); h.calls = {}; h.features = ["exams", "student_tracking"]; h.atRisk = undefined; });
+afterEach(() => { cleanup(); h.calls = {}; h.features = ["exams", "student_tracking"]; h.atRisk = undefined; h.flags = {}; });
 
 function renderReports({ version = "v2", permissions = ALL }: { version?: UiVersion; permissions?: string[] } = {}) {
   h.me = me(permissions);
@@ -143,6 +144,12 @@ describe("reports v2", () => {
       renderReports({ version });
       expect(screen.getByRole("tab", { name: /integrity/i })).toBeInTheDocument();
       cleanup();
+      // §2.3: the key ON with its behavior_tracking sub-switch flag OFF counts as OFF
+      h.flags = { behavior_tracking: false };
+      renderReports({ version });
+      expect(screen.queryByRole("tab", { name: /integrity/i })).toBeNull();
+      cleanup();
+      h.flags = {};
     }
     expect(h.calls.integrity).toBeUndefined();
   });

@@ -8,6 +8,7 @@ keys out (never a 0 that would read as "no activity"). Content protection and it
 protection status and the HLS download-tool refusal keep working. The server flag `behavior_tracking` stays a
 sub-switch, now also on /api/dashboard/behavior/* (the §1 gap). While ON, everything is as before.
 """
+from contextlib import ExitStack
 from datetime import timedelta
 
 from django.urls import reverse
@@ -162,8 +163,24 @@ class ContentProtectionIsCoreTests(StreamFixture):
             self.assertEqual(self.client.post('/api/tracking/track/', {}, format='json').status_code, 404)
 
 
+class KeyOnFlagOff:
+    """student_tracking ON in the flags file, the server flag behavior_tracking OFF: the module counts as OFF for the
+    cross-module reads (§2.3, owner decision 2026-12-08, QUESTIONS flags PR 7 #2; core/feature_entitlements.module_on)."""
+
+    def __enter__(self):
+        self._stack = ExitStack()
+        self._stack.enter_context(features('student_tracking'))
+        self._stack.enter_context(flags(behavior_tracking=False))
+        return self
+
+    def __exit__(self, *exc):
+        return self._stack.__exit__(*exc)
+
+
 class CrossModuleReadsTests(_Tracking):
     """Every endpoint that reads behaviour data (core/modules.py READS) leaves it out while the module is OFF."""
+    OFF = staticmethod(features)   # self.OFF(): no key at all
+
 
     def assertNoTracking(self, data):
         text = str(data)
@@ -176,7 +193,7 @@ class CrossModuleReadsTests(_Tracking):
             data = c.get('/api/dashboard/stats/').data
             self.assertIn('total_sessions_today', data)
             self.assertIn('avg_session_duration', data)
-        with OFF:
+        with self.OFF():
             data = c.get('/api/dashboard/stats/').data
             self.assertNotIn('total_sessions_today', data)
             self.assertNotIn('avg_session_duration', data)
@@ -191,7 +208,7 @@ class CrossModuleReadsTests(_Tracking):
             self.assertEqual(data['attention']['violations']['download_attempts'], 1)
             self.assertTrue([f for f in data['feed'] if f['type'] == 'download_tool_detected'])
             self.assertEqual(data['today']['active_students'], 1)
-        with OFF:
+        with self.OFF():
             data = c.get('/api/dashboard/overview/').data
             self.assertNotIn('online_now', data['today'])
             self.assertNotIn('trend', data)
@@ -212,7 +229,7 @@ class CrossModuleReadsTests(_Tracking):
             self.assertIn('total_watch_time_minutes', data['progress'])
             self.assertIn('visit_count', data['progress']['courses'][0])
             self.assertEqual(data['overview']['active_days_30'], 1)
-        with OFF:
+        with self.OFF():
             data = c.get(url).data
             self.assertFalse(data['permissions']['activity'])
             self.assertNotIn('activity', data)
@@ -238,7 +255,7 @@ class CrossModuleReadsTests(_Tracking):
                 self.assertIn(key, row)
             self.assertEqual(row['total_sessions'], 1)
             self.assertIn('watch_time_minutes', row['course_progress'][0])
-        with OFF:
+        with self.OFF():
             row = c.get('/api/parent/dashboard/').data['students'][0]
             for key in keys:
                 self.assertNotIn(key, row)
@@ -254,7 +271,7 @@ class CrossModuleReadsTests(_Tracking):
         with ON:
             data = c.get('/api/students/me/overview/').data
             self.assertEqual(sum(data['this_week']) + sum(data['last_week']), 1)
-        with OFF:
+        with self.OFF():
             data = c.get('/api/students/me/overview/').data
             self.assertNotIn('this_week', data)
             self.assertNotIn('last_week', data)
@@ -276,7 +293,7 @@ class CrossModuleReadsTests(_Tracking):
             self.assertIn('watch_hours', course)
             lec = c.get(f'/api/dashboard/reports/courses/{self.course.pk}/lectures/').data['results'][0]
             self.assertIn('avg_watch_minutes', lec)
-        with OFF:
+        with self.OFF():
             data = c.get('/api/dashboard/reports/overview/', {'days': 7}).data
             self.assertNotIn('watch_hours', data['kpis'])
             self.assertNotIn('violations', data['kpis'])
@@ -297,3 +314,9 @@ class CrossModuleReadsTests(_Tracking):
             self.assertNotIn('avg_watch_minutes', lec)
             self.assertNotIn('completed_video', lec)
             self.assertEqual(lec['students'], 1)
+
+
+class CrossModuleReadsFlagOffTests(CrossModuleReadsTests):
+    """The same endpoints, the same answers, with the key ON and the behavior_tracking flag OFF (§2.3: ON = key AND
+    flag). With both ON nothing changes (the ON half of every inherited test runs with the flag at its default, on)."""
+    OFF = KeyOnFlagOff

@@ -182,6 +182,25 @@ class ModuleHasDataTests(_GateBase):
         self.exam_data()
         self.assertTrue(fd.module_has_data('exams'))
 
+    def test_content_protection_events_are_not_student_tracking_data(self):
+        # Owner decision 2026-12-08 (QUESTIONS flags PR 7 #3): the HLS download-tool refusal writes
+        # download_tool_detected rows into BehaviorEvent; content protection is core (§8.1 row 2), so a server that
+        # only protects content has no student_tracking data (modules.CORE_ROWS).
+        from django.utils import timezone
+        from tracking.models import BehaviorEvent
+        from tracking.protection import DOWNLOAD_TOOL
+        student = Factory.school_student()
+        BehaviorEvent.objects.create(user=student, session_key='server', event_type=DOWNLOAD_TOOL,
+                                     timestamp=timezone.now(), metadata={})
+        self.assertFalse(fd.module_has_data('student_tracking'))
+        code, out = self.gate('v1.2.0', **{**NONE, 'student_tracking': 'v1.3.0'})
+        self.assertEqual(code, 0, out)   # no file needed: the gate sees no tracking data here
+        BehaviorEvent.objects.create(user=student, session_key='s1', event_type='page_view', timestamp=timezone.now(),
+                                     metadata={})
+        self.assertTrue(fd.module_has_data('student_tracking'))
+        code, out = self.gate('v1.2.0', **{**NONE, 'student_tracking': 'v1.3.0'})
+        self.assertEqual(code, 3, out)
+
 
 class ReleaseGatesTests(_GateBase):
     def test_this_release_gates_exams_online_sales_and_student_tracking_only(self):

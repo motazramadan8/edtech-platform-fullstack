@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.permissions import DashboardAccess
-from core.feature_entitlements import is_feature_enabled, module_items
+from core.feature_entitlements import is_feature_enabled, module_items, module_on
 from courses.models import AssessmentAttempt, LectureProgress
 from payments.choices import ORDER_STATUS_PAID, ORDER_STATUS_PENDING
 from payments.models import Order
@@ -48,7 +48,7 @@ class OverviewView(APIView):
         # Behaviour figures only while the student_tracking module is ON (all-modules-behind-flags.md §3.1): online
         # now, the trend, violations and their feed entries are left out, and no session or event is read. Active
         # students stay (lecture opens are core), counted without sessions, as they are without exam attempts.
-        tracking_on = is_feature_enabled('student_tracking')
+        tracking_on = module_on('student_tracking')
         sessions = module_items('student_tracking', BehaviorSession.objects.all())   # none while OFF
         see_events = _can(u, 'tracking.view_behaviorevent') and tracking_on
         see_courses = _can(u, 'courses.view_course')

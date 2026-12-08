@@ -34,6 +34,7 @@ const h = vi.hoisted(() => {
   return {
     me: undefined as unknown,
     features: [] as string[],
+    flags: {} as Record<string, boolean>,
     profile: undefined as unknown,
     profileArgs: [] as unknown[][],
     notesArgs: [] as unknown[][],
@@ -43,6 +44,7 @@ const h = vi.hoisted(() => {
 });
 vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
 vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }));
+vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }));
 vi.mock("@/services/studioApi", async (orig) => (await import("@/test/apiStubs")).stubHooks(await orig(), {
   useGetStudentInteractiveResultsQuery: { summary: { checkpoints: 1, completed: 1, first_try_correct: 1, attempts: 1, pending_review: 0 }, lectures: [] },
 }));
@@ -68,6 +70,7 @@ beforeEach(() => {
   h.profileArgs = [];
   h.notesArgs = [];
   h.features = [];
+  h.flags = {};
 });
 afterEach(() => { cleanup(); h.me = undefined; });
 
@@ -126,6 +129,17 @@ describe("tabs and links keep their checks", () => {
       expect(names()).toContain("Attendance & activity");
       expect(names()).toHaveLength(4);
       cleanup();
+      // §2.3: the key ON with its behavior_tracking sub-switch flag OFF counts as OFF
+      h.flags = { behavior_tracking: false };
+      open({ version });
+      expect(names()).not.toContain("Attendance & activity");
+      expect(names()).toHaveLength(3);
+      cleanup();
+      h.flags = { behavior_tracking: true };
+      open({ version });
+      expect(names()).toContain("Attendance & activity");
+      cleanup();
+      h.flags = {};
     }
   });
 

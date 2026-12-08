@@ -18,7 +18,7 @@ from rest_framework.views import APIView
 from accounts.access import IsParent
 from core.feature_flags import requires_flag
 from courses import tree
-from core.feature_entitlements import is_feature_enabled, module_items
+from core.feature_entitlements import is_feature_enabled, module_items, module_on
 from courses.grading import attempt_grade, family_attempt_summary, family_records
 from courses.models import AssessmentAttempt, Course
 from tracking.models import BehaviorEvent, BehaviorSession
@@ -73,7 +73,7 @@ def learning_analytics(user, attempts_limit=30):
     # Behaviour data only while the student_tracking module is ON (all-modules-behind-flags.md §3.1): its keys
     # (sessions, watch time, weekly and hourly activity, per-course visits and watch time) are left out otherwise,
     # and no session or event is read. Course progress stays: lecture opens are recorded by the server (core).
-    tracking_on = is_feature_enabled('student_tracking')
+    tracking_on = module_on('student_tracking')
     sessions = list(module_items('student_tracking', BehaviorSession.objects.filter(user=user, started_at__gte=since))
                     .values('started_at', 'ended_at').order_by('-started_at'))
     last_login = user.last_login or (sessions[0]['started_at'] if sessions else None)

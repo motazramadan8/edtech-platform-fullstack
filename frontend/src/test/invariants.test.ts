@@ -76,7 +76,7 @@ describe('routes and guards (router/index.tsx)', () => {
 
 describe('feature and flag checks, per file', () => {
   // menu entries count too: a nav item's feature field (flags PR 5)
-  const CHECK = /\b(useFlag|useFeature|useFeatureState|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']|\bfeature:\s*['"]([a-z_0-9]+)['"]/g
+  const CHECK = /\b(useFlag|useFeature|useFeatureState|useModuleState|useModuleOn|isFeatureEnabled)\(\s*['"]([a-z_0-9]+)['"]|<(FeatureGate|FeatureRoute|FlagRoute)\s+(?:feature|flag)=["']([a-z_0-9]+)["']|\bfeature:\s*['"]([a-z_0-9]+)['"]/g
 
   it('every check keeps its key, its place and its count (" ×N" when a file has it N > 1 times)', () => {
     const found = new Map<string, number>()
@@ -92,9 +92,9 @@ describe('feature and flag checks, per file', () => {
     expect([...found].map(([id, n]) => (n > 1 ? `${id} ×${n}` : id)).sort()).toEqual([
       'components/ContentProtectionGuard.tsx useFlag content_protection',
       'components/DevtoolsGuard.tsx useFlag block_devtools',
-      // flags PR 7: the tracker starts only with the student_tracking key (behavior_tracking stays its sub-switch)
-      'components/TrackerBridge.tsx useFeature student_tracking',
-      'components/TrackerBridge.tsx useFlag behavior_tracking',
+      // flags PR 7: the tracker starts only with the student_tracking module: its key and its behavior_tracking
+      // sub-switch flag (§2.3, useModuleOn)
+      'components/TrackerBridge.tsx useModuleOn student_tracking',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_adult',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_ig',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_school',

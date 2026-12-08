@@ -34,7 +34,7 @@ from rest_framework.views import APIView
 from core.permissions import NO_ROLE_DENIAL, has_dashboard_access
 from courses import tree
 from courses.grading import effective_records
-from core.feature_entitlements import is_feature_enabled, module_items
+from core.feature_entitlements import is_feature_enabled, module_items, module_on
 from courses.models import AssessmentAttempt, Course, LectureProgress, Question
 from payments.models import Enrollment
 from tracking.models import BehaviorEvent, BehaviorSession
@@ -142,8 +142,8 @@ class OverviewReportView(ReportView):
         see_students = _can(u, *STUDENT_VIEW)
         # Behaviour figures (watch time, violations, the heatmap) only while student_tracking is ON; active students
         # stay, counted without sessions while it is OFF (as without exam attempts while exams is OFF).
-        see_watch = see_activity and is_feature_enabled('student_tracking')
-        see_events = _can(u, VIEW_EVENTS) and is_feature_enabled('student_tracking')
+        see_watch = see_activity and module_on('student_tracking')
+        see_events = _can(u, VIEW_EVENTS) and module_on('student_tracking')
 
         def period(start, end):
             progress = LectureProgress.objects.filter(user__is_staff=False)
@@ -265,7 +265,7 @@ def at_risk_rows(*, course=None, search=None):
     """Approved students needing follow-up, with reasons (shared by the report and the Overview page)."""
     now = timezone.now()
     exams_on = is_feature_enabled('exams')
-    tracking_on = is_feature_enabled('student_tracking')   # violations: left out while OFF (§3.1)
+    tracking_on = module_on('student_tracking')   # violations: left out while OFF (§3.1)
     students = User.objects.filter(user_type='STUDENT', is_active=True, is_suspended=False).filter(
         Q(student_profile__is_approved=True) | Q(ig_student_profile__is_approved=True)
         | Q(adult_learner_profile__is_approved=True))
@@ -372,7 +372,7 @@ class AtRiskReportView(ReportView):
             info = names.get(r['user_id'], {})
             r['name'] = info.get('user_name') or info.get('phone_number')
             r['phone'] = info.get('phone_number') if show_phone else None
-        tracking_on = is_feature_enabled('student_tracking')   # the violations reason: left out while OFF
+        tracking_on = module_on('student_tracking')   # the violations reason: left out while OFF
         reasons = ('inactive', 'low_grade', 'low_completion') + (('violations',) if tracking_on else ())
         response.data['summary'] = {k: summary.get(k, 0) for k in reasons}
         response.data['thresholds'] = {
@@ -391,7 +391,7 @@ class CoursesReportView(ReportView):
     def get(self, request):
         days, since, _prev, now, _course = self.window()
         exams_on = is_feature_enabled('exams')
-        tracking_on = is_feature_enabled('student_tracking')   # watch hours: left out while OFF (§3.1)
+        tracking_on = module_on('student_tracking')   # watch hours: left out while OFF (§3.1)
         courses = list(Course.objects.all().values('id', 'title', 'is_active'))
         ids = [c['id'] for c in courses]
         reach = tree.reachable_many(ids)
@@ -469,7 +469,7 @@ class CourseLecturesReportView(ReportView):
                                                 recent=Count('id', filter=Q(last_opened_at__gte=since)))}
         completes = Counter()
         watch = defaultdict(int)
-        tracking_on = is_feature_enabled('student_tracking')   # video completions and watch time: left out while OFF
+        tracking_on = module_on('student_tracking')   # video completions and watch time: left out while OFF
         for r in (_events().filter(event_type__in=WATCH_EVENTS, metadata__course_id=course.pk)
                   .annotate(l=KeyTextTransform('lecture_id', 'metadata'),
                             d=Cast(KeyTextTransform('duration', 'metadata'), IntegerField()))

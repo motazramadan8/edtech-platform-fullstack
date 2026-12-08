@@ -170,6 +170,39 @@ class ModuleFieldsTests(_FeaturesBase):
         self.assertEqual(fe.module_items(KEY, [1, 2]), [1, 2])
         self.assertIs(fe.module_items(KEY, qs), qs)
 
+    def test_a_read_sub_switch_flag_turns_the_module_off_for_reads(self):
+        # §2.3 (owner decision 2026-12-08, QUESTIONS flags PR 7 #2): student_tracking counts as ON for the
+        # cross-module reads only with its key AND the behavior_tracking flag; cart does not switch online_sales off
+        # (cart OFF = buy one course at a time), and a module without a read sub-switch ignores every flag.
+        from core.feature_flags import flags
+        self.write(self.signed(enabled=['student_tracking', 'online_sales', 'exams']))
+        self.tick()
+        qs = Group.objects.all()
+        self.assertTrue(fe.module_on('student_tracking'))
+        self.assertEqual(fe.module_fields('student_tracking', a=1), {'a': 1})   # both ON: unchanged
+        self.assertIs(fe.module_items('student_tracking', qs), qs)
+        with flags(behavior_tracking=False):
+            self.assertTrue(fe.is_feature_enabled('student_tracking'))   # the key itself (route gating) is untouched
+            self.assertFalse(fe.module_on('student_tracking'))
+            self.assertEqual(fe.module_fields('student_tracking', a=1), {})
+            self.assertEqual(fe.module_items('student_tracking', qs).count(), 0)
+        with flags(cart=False, behavior_tracking=False, parent_dashboard=False):
+            self.assertTrue(fe.module_on('online_sales'))
+            self.assertTrue(fe.module_on('exams'))
+        self.write(self.signed(enabled=['online_sales']))
+        self.tick()
+        with flags(behavior_tracking=True):
+            self.assertFalse(fe.module_on('student_tracking'))   # a flag never grants a module the file does not name
+
+    def test_tracking_reads_go_through_module_on(self):
+        # The one place of the §2.3 rule for reads: no code outside tests checks the student_tracking key directly.
+        import pathlib
+        root = pathlib.Path(__file__).resolve().parent.parent
+        direct = "is_feature_enabled('student_tracking')"
+        hits = [str(p.relative_to(root)) for p in root.rglob('*.py')
+                if 'tests' not in p.name and 'venv' not in p.parts and direct in p.read_text(encoding='utf-8')]
+        self.assertEqual(hits, [])
+
 
 class FeatureTaskTests(_FeaturesBase):
     def test_runs_only_while_on_checked_at_run_time(self):
@@ -242,6 +275,37 @@ class OwnershipTableTests(SimpleTestCase):
             for key in keys:
                 self.assertIn(key, modules.MODULES, f'{name} reads unknown module {key}')
                 self.assertNotEqual(modules.owner_of_route(name), key, f'{name} lists its own module')
+
+    def test_core_reads(self):
+        # A core route that reads a module's table on purpose while that module is OFF (QUESTIONS flags PR 7 #3).
+        self.assertEqual(set(modules.CORE_READS), {'protection-status'})
+        for name, (key, reason) in modules.CORE_READS.items():
+            self.assertEqual(modules.owner_of_route(name), 'core', name)
+            self.assertIn(key, modules.MODULES, name)
+            self.assertNotIn(name, modules.READS, f'{name}: a read is either left out while OFF (READS) or core')
+            self.assertTrue(reason.strip(), name)
+
+    def test_core_rows(self):
+        from django.apps import apps
+        from tracking.protection import DOWNLOAD_TOOL
+        self.assertEqual(modules.CORE_ROWS['tracking.BehaviorEvent'][:2], ('event_type', (DOWNLOAD_TOOL,)))
+        for label, (field, values, reason) in modules.CORE_ROWS.items():
+            self.assertIsNotNone(modules.owner_of_model(label), label)
+            apps.get_model(label)._meta.get_field(field)
+            self.assertTrue(values and reason.strip(), label)
+
+    def test_reads_check_accepts_core_reads_only_where_listed(self):
+        from tracking.models import BehaviorEvent
+        table = {BehaviorEvent._meta.db_table}
+        self.assertEqual(module_walkers.reads_findings('protection-status', table), [])
+        self.assertEqual(len(module_walkers.reads_findings('health', table)), 1)   # any other core route: listed
+
+    def test_read_sub_switches(self):
+        from core.flags import REGISTRY
+        for key, flag in modules.READS_SUB_SWITCH.items():
+            self.assertIn(key, modules.MODULES, key)
+            self.assertIn(flag, REGISTRY, flag)
+        self.assertEqual(modules.READS_SUB_SWITCH, {'student_tracking': 'behavior_tracking'})
 
     def test_core_tasks_have_reasons(self):
         for name, reason in modules.CORE_TASKS.items():

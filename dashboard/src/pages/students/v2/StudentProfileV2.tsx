@@ -17,7 +17,7 @@ import { EmptyState, Meter, StatTile } from "@/components/kit/list";
 import { currentLanguage, t } from "@/i18n";
 import { formatDate } from "@/lib/academic";
 import { useConfirm } from "@/lib/confirm";
-import { useFeature, useFeatureState } from "@/lib/features";
+import { useFeature, useModuleState } from "@/lib/features";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -479,8 +479,9 @@ export function StudentProfileV2() {
   const { data: p, isLoading, isError, error } = useGetStudentProfileQuery(userId);
   const { canArea, can } = usePermissions();
   const interactiveTab = useFeature("interactive_questions") && can("courses.view_assessmentattempt");
-  // Attendance and sessions are student_tracking data: no tab once the server says that module is off.
-  const activityTab = useFeatureState("student_tracking") !== "off";
+  // Attendance and sessions are student_tracking data: no tab once the server says that module is off (its key, or
+  // its behavior_tracking sub-switch flag: §2.3).
+  const activityTab = useModuleState("student_tracking") !== "off";
 
   const back = canArea("students") ? (
     <Link to="/students" aria-label={t("studentProfile.backToStudents")} title={t("studentProfile.backToStudents")} className={btnClass("quiet", "icon")}>

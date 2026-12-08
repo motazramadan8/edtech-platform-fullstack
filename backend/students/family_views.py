@@ -12,7 +12,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.feature_entitlements import is_feature_enabled, module_fields
+from core.feature_entitlements import is_feature_enabled, module_fields, module_on
 from courses.grading import attempt_grade, family_attempt_summary, family_records, summarize
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt
@@ -175,7 +175,7 @@ class MyOverviewView(APIView):
         monday = today - timedelta(days=today.weekday())
 
         activity = {}
-        if is_feature_enabled('student_tracking'):
+        if module_on('student_tracking'):
             per_day = dict(BehaviorSession.objects.filter(user=user, started_at__date__gte=monday - timedelta(days=7))
                            .annotate(day=TruncDate('started_at')).values_list('day').annotate(n=Count('id')))
             week = lambda start: [per_day.get(start + timedelta(days=i), 0) for i in range(7)]  # noqa: E731

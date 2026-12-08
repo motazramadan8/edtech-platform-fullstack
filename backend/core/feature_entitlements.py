@@ -428,22 +428,36 @@ def gated_viewset(key: str, viewset):
     return Gated
 
 
+def module_on(key: str) -> bool:
+    """Whether module `key` counts as ON for the cross-module reads (§3.1: another module's or core's response that
+    carries this module's data). §2.3: a module is ON only when its signed key is ON **and** its server sub-switch
+    flag, if it has one for reads (core/modules.py READS_SUB_SWITCH), is ON. The one place that rule lives:
+    module_fields(), module_items() and every direct check of a cross-module read call it. Gating a module's own
+    routes stays with gated() (the key) plus requires_flag() (the flag) where the module keeps one."""
+    if not is_feature_enabled(_known(key)):
+        return False
+    from core.feature_flags import is_enabled
+    from core.modules import READS_SUB_SWITCH
+    flag = READS_SUB_SWITCH.get(key)
+    return flag is None or is_enabled(flag)
+
+
 def module_fields(key: str, **fields) -> dict:
     """The fields of module `key` for a response that also carries other data (§3.1, "any endpoint that reads
-    another module's data"): all of them while `key` is ON, none while it is OFF. A callable value is called only
-    when ON, so nothing of an OFF module is even read:
+    another module's data"): all of them while `key` is ON (module_on), none while it is OFF. A callable value is
+    called only when ON, so nothing of an OFF module is even read:
 
         data.update(module_fields('<key>', results=lambda: results_for(user), attempts=lambda: attempts_for(user)))
     """
-    if not is_feature_enabled(_known(key)):
+    if not module_on(key):
         return {}
     return {name: value() if callable(value) else value for name, value in fields.items()}
 
 
 def module_items(key: str, items):
-    """`items` (a queryset or any iterable) while module `key` is ON; nothing while it is OFF (`.none()` for a
-    queryset, so it can still be filtered and counted)."""
-    if is_feature_enabled(_known(key)):
+    """`items` (a queryset or any iterable) while module `key` is ON (module_on); nothing while it is OFF (`.none()`
+    for a queryset, so it can still be filtered and counted)."""
+    if module_on(key):
         return items
     none = getattr(items, 'none', None)
     return none() if callable(none) else []
