@@ -744,7 +744,7 @@
     "zero": "صفر",
     "allSubmissionsBy": "كل تسليمات {{name}}",
     "submissionsHint": "كل الامتحانات والاختبارات التي سلّمها هذا الطالب؛ اختر واحدة لتصحيحها",
-    "filterNeedsGrading": "يحتاج تصحيح",
+    "filterNeedsGrading": "بانتظار التصحيح",
     "filterGraded": "تم التصحيح",
     "filterAll": "الكل",
     "noPendingAttempts": "لا توجد تسليمات تحتاج تصحيحاً.",
