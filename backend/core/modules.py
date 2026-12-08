@@ -162,6 +162,7 @@ READS: dict[str, tuple[str, ...]] = {
     'dashboard-student-profile': ('exams', 'student_notes', 'student_tracking'),
     'dashboard-stats': ('exams', 'online_sales', 'student_tracking'),
     'dashboard-overview': ('exams', 'online_sales', 'student_tracking'),   # order figures (§8.1 row 4)
+    'dash-enrollment': ('online_sales',),       # the order an enrollment came from (owner decision, 2026-12-08)
     'my-overview': ('exams',),
     'parent-dashboard': ('exams', 'student_notes', 'student_tracking'),
     'report-overview': ('exams', 'student_tracking'),
@@ -173,6 +174,13 @@ READS: dict[str, tuple[str, ...]] = {
     'report-integrity': ('student_tracking',),  # wholly student_tracking: 404 without it
     'report-idle': ('student_tracking',),       # wholly student_tracking: 404 without it
     'report-watch-time': ('student_tracking',), # wholly student_tracking: 404 without it
+}
+
+# Code outside any route that reads a module's data on purpose and keeps reading it while the module is OFF
+# (owner decisions, 2026-12-08). Nothing here reaches a student or a customer's staff.
+OPS_READS: dict[str, tuple[tuple[str, ...], str]] = {
+    'observability.stats.business_stats': (('exams', 'online_sales', 'student_tracking'), 'ops metrics for the operator only'),
+    'students.management.commands.backfill_approval': (('online_sales',), 'one-off data backfill'),
 }
 
 
