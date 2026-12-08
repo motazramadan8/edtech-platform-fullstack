@@ -118,6 +118,8 @@ describe('unit page v2 (/courses/:courseId/modules/:moduleId)', () => {
     expect(within(progress as HTMLElement).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2')
     expect(within(progress as HTMLElement).getByRole('progressbar')).toHaveAttribute('aria-valuemax', '3')
     expect(within(container.querySelector('[data-sub-unit]') as HTMLElement).getByText('1 of 1 done')).toBeInTheDocument()
+    // the header chip counts sub-units and says so (it said "1 lesson" next to the video count before)
+    expect(screen.getByText('1 sub-unit')).toBeInTheDocument()
   })
 
   it('an older API without completed_lecture_ids: no done marks and no progress, nothing made up', () => {

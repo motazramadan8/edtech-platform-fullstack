@@ -51,7 +51,7 @@ export function ModuleDetailV2() {
           ]}
           meta={module && (
             <>
-              {subUnits > 0 && <Chip tone="neutral"><Layers aria-hidden="true" className="h-3.5 w-3.5" />{t('course.lessons', { count: subUnits })}</Chip>}
+              {subUnits > 0 && <Chip tone="neutral"><Layers aria-hidden="true" className="h-3.5 w-3.5" />{t('module.subUnits', { count: subUnits })}</Chip>}
               {lectures.length > 0 && <Chip tone="primary"><Video aria-hidden="true" className="h-3.5 w-3.5" />{t('course.videos', { count: lectures.length })}</Chip>}
               {exercises > 0 && <Chip tone="accent"><ClipboardCheck aria-hidden="true" className="h-3.5 w-3.5" />{t('course.exercises', { count: exercises })}</Chip>}
             </>

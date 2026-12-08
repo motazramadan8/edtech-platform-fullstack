@@ -6,8 +6,8 @@ import { IconBox } from './IconBox'
 import type { Tone } from './styles'
 
 /**
- * One row type for every list (§2.2): lessons, "next up", results. `done` shows the to-do style (check and
- * strike-through) once lesson-done marks exist (data PR D4); until then no caller sets it.
+ * One row type for every list (§2.2): lessons, "next up", results. `done` shows the done style (green check,
+ * muted title; no strike-through: it reads as cancelled, owner review of #148) once lesson-done marks exist (data PR D4); until then no caller sets it.
  */
 export function ListRow({ icon, tone = 'primary', title, subtitle, trailing, to, done = false, current = false, className }: {
   icon?: ReactNode
@@ -24,7 +24,7 @@ export function ListRow({ icon, tone = 'primary', title, subtitle, trailing, to,
     <>
       {icon && <IconBox tone={done ? 'good' : tone}>{icon}</IconBox>}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={cn('truncate text-[15px] font-semibold text-ui-ink', done && 'line-through text-ui-ink-muted')}>{title}</span>
+        <span className={cn('truncate text-[15px] font-semibold text-ui-ink', done && 'text-ui-ink-muted')}>{title}</span>
         {subtitle && <span className="truncate text-[13px] text-ui-ink-muted">{subtitle}</span>}
       </span>
       {trailing}

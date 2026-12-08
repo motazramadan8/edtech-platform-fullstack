@@ -335,7 +335,9 @@
     "lockedTitle": "هذا المحتوى مقفل",
     "notFound": "الوحدة غير موجودة",
     "unavailable": "غير متاح",
-    "view": "عرض"
+    "view": "عرض",
+    "subUnits_one": "وحدة فرعية واحدة",
+    "subUnits_other": "{{count}} وحدات فرعية"
   },
   "nav": {
     "account": "حسابي",
