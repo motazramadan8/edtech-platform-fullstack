@@ -12,9 +12,10 @@ from reporting_agent import report_schema as rs
 from reporting_agent.hostinfo import HostSampler
 
 HERE = Path(__file__).resolve().parent
-VENDORED_SHA256 = {  # VENDORED.md: control-plane ef7a62b
-    'report_schema.py': '8ad0dbe3af47ba5f78c67bb46dd1fb3a497fe50e85d8e185733ca44cae462103',
+VENDORED_SHA256 = {  # VENDORED.md: control-plane af67601
+    'report_schema.py': '5d19ba000395ec09a7cce61a8ac7d85efde084f2cf830a4f950696a6b0ff580d',
     'schema/report-v1.json': '6a3da8c69ed28e01512b25ae9e4bd79e184f1e8489e87ca5fec22a8f7c46e1c3',
+    'schema/report-v2.json': 'cabc4500d5eab0059af26ead85a1ccdd600a13004fa7ec405e0569028b003031',
 }
 SERVER = '00000000-0000-4000-8000-000000000001'
 TOKEN = 'abcdefghijkl.' + 'A' * 43
@@ -124,8 +125,13 @@ class VendoredSchemaTests(unittest.TestCase):
         for name, digest in VENDORED_SHA256.items():
             self.assertEqual(hashlib.sha256((HERE / name).read_bytes()).hexdigest(), digest, name)
 
-    def test_shared_vector_is_valid(self):
-        rs.parse((HERE / 'schema' / 'report-v1.json').read_bytes())
+    def test_shared_vectors_are_valid(self):
+        for name in ('report-v1.json', 'report-v2.json'):
+            with self.subTest(name=name):
+                rs.parse((HERE / 'schema' / name).read_bytes())
+
+    def test_the_agent_sends_the_current_version(self):
+        self.assertEqual(rs.SCHEMA, 'edtech-report/2')
 
 
 class HostSamplerTests(unittest.TestCase):
@@ -170,7 +176,10 @@ class BuildReportTests(unittest.TestCase):
         report = self.build()
         body = ag.to_wire(report, now=T0, captured=T0, late=False)
         rs.parse(body)
-        self.assertNotIn('backup_role_dedicated', report['database'])  # internal-only values are never sent
+        # edtech-report/2 (QUESTIONS §20): the backup-session values are sent as the platform computes them
+        self.assertEqual(report['schema'], 'edtech-report/2')
+        self.assertEqual((report['database']['backup_role_dedicated'], report['database']['backup_session_s'],
+                          report['database']['backup_overdue']), (True, 40, False))
         self.assertEqual([c['name'] for c in report['containers']], ['django', 'pgdb'])  # no state: left out
         pgdb = report['containers'][1]
         self.assertEqual((pgdb['image'], pgdb['digest'], pgdb['health']), ('unknown', '', 'none'))
@@ -192,8 +201,14 @@ class BuildReportTests(unittest.TestCase):
     def test_unknown_ports_are_null_not_empty(self):
         report = self.build(snapshot=snapshot(ports=None))
         self.assertIsNone(report['security']['public_ports'])
-        # Today's panel schema has no null list: such a report is refused (QUESTIONS §20), never silently cleared.
-        self.assertEqual(ag.problem(ag.to_wire(report, now=T0, captured=T0, late=False)), 'bad_list')
+        # edtech-report/2 accepts the null (unknown): it never clears or raises the port alert (QUESTIONS §20)
+        self.assertIsNone(ag.problem(ag.to_wire(report, now=T0, captured=T0, late=False)))
+        self.assertIsNone(rs.parse(ag.to_wire(report, now=T0, captured=T0, late=False))['security']['public_ports'])
+
+    def test_backup_values_unknown_are_null(self):
+        stats = dict(STATS, database={k: v for k, v in STATS['database'].items() if not k.startswith('backup_')})
+        db = self.build(stats=stats)['database']
+        self.assertEqual((db['backup_role_dedicated'], db['backup_session_s'], db['backup_overdue']), (None, None, None))
 
     def test_stale_snapshot_is_ignored(self):
         with tempfile.TemporaryDirectory() as d:
