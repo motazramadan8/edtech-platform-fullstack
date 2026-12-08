@@ -7,8 +7,9 @@ export interface StudentHomeOverview {
   lectures_watched: number
   lectures_total: number
   completion_pct: number
-  this_week: number[]
-  last_week: number[]
+  /** Sessions per weekday; both absent while the student_tracking module is off for this client. */
+  this_week?: number[]
+  last_week?: number[]
   courses: ParentCourseProgress[]
   /** Absent while the exams module is off for this client. */
   pending_reviews?: number

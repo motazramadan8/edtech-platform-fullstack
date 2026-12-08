@@ -24,7 +24,7 @@ const nav: { to: string; icon: typeof LayoutDashboard; label: string; area: Area
   { to: "/orders",    icon: Receipt,          label: t("sidebar.ordersSales"),      area: "orders", feature: "online_sales" },
   { to: "/staff",     icon: Users,            label: t("sidebar.staffPermissions"), area: "staff"        },
   { to: "/reports",   icon: BarChart3,        label: t("sidebar.reports"),             area: "reports"      },
-  { to: "/behavior",  icon: Activity,         label: t("sidebar.behaviorTracking"), area: "behavior", flag: "behavior_tracking" },
+  { to: "/behavior",  icon: Activity,         label: t("sidebar.behaviorTracking"), area: "behavior", flag: "behavior_tracking", feature: "student_tracking" },
   { to: "/settings",  icon: Settings,         label: t("sidebar.settings"),            area: "settings"     },
 ];
 

@@ -12,7 +12,7 @@ import {
 import { fmt } from "@/components/charts/chartTheme";
 import { t } from "@/i18n";
 import { formatDate } from "@/lib/academic";
-import { useFeatureState } from "@/lib/features";
+import { useFeatureState, useModuleState } from "@/lib/features";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import {
@@ -116,6 +116,7 @@ export function AtRiskV2({ course }: { course?: number }) {
   const { reason, setReason, search, setSearch, page, setPage, data, isLoading, isError, isFetching } = useAtRiskReport(course);
   const { canArea } = usePermissions();
   const exams = useFeatureState("exams") !== "off";   // the grade column only while that module is on
+  const tracking = useModuleState("student_tracking") !== "off";   // the violations column only while student_tracking is on
   if (isError) return <LoadError />;
   const th = data?.thresholds;
   const profileLinks = canArea("studentProfile");
@@ -127,7 +128,7 @@ export function AtRiskV2({ course }: { course?: number }) {
       cell: (r) => (
         <span className="flex flex-wrap gap-1">
           {r.reasons.map((k) => <Chip key={k} tone={REASONS.find((x) => x.key === k)?.tone ?? "neutral"}>{t(`analytics.reason_${k}`)}</Chip>)}
-          {r.download_attempts > 0 && <Chip tone="bad">IDM ×{r.download_attempts}</Chip>}
+          {(r.download_attempts ?? 0) > 0 && <Chip tone="bad">IDM ×{r.download_attempts}</Chip>}
         </span>
       ),
     },
@@ -145,7 +146,7 @@ export function AtRiskV2({ course }: { course?: number }) {
       cell: (r: AtRiskRow) => <span className="flex flex-col items-start gap-0.5"><PctChip pct={r.avg_grade ?? null} /><span className="text-[11px] text-ui-ink-muted">{t("analytics.examsCount", { count: r.exams ?? 0 })}</span></span>,
     }] : []),
     { key: "completion", header: t("analytics.completion"), align: "end", cell: (r) => (r.completion_pct === null ? "—" : `${fmt(r.completion_pct, 1)}%`) },
-    { key: "violations", header: t("analytics.violationsShort"), align: "end", cell: (r) => <span className={r.violations ? "font-semibold text-ui-bad" : "text-ui-ink-muted"}>{r.violations || "—"}</span> },
+    ...(tracking ? [{ key: "violations", header: t("analytics.violationsShort"), align: "end", cell: (r) => <span className={r.violations ? "font-semibold text-ui-bad" : "text-ui-ink-muted"}>{r.violations || "—"}</span> }] satisfies Column<AtRiskRow>[] : []),
   ];
 
   return (
@@ -185,6 +186,7 @@ export function AtRiskV2({ course }: { course?: number }) {
 export function CoursesV2({ days }: { days: number }) {
   const { data, isLoading, isError, current, setSelected } = useCoursesReport(days);
   const exams = useFeatureState("exams") !== "off";   // the exam columns only while that module is on
+  const tracking = useModuleState("student_tracking") !== "off";   // watch hours only while student_tracking is on
   if (isLoading) return <Loading />;
   if (isError || !data) return <LoadError />;
   const rows = data.results;
@@ -206,7 +208,7 @@ export function CoursesV2({ days }: { days: number }) {
     { key: "active", header: t("analytics.activeLearners"), align: "end", cell: (r) => fmt(r.active_learners) },
     { key: "completion", header: t("analytics.avgCompletion"), align: "end", cell: (r) => (r.avg_completion === null ? "—" : `${fmt(r.avg_completion, 1)}%`) },
     { key: "started", header: t("analytics.lecturesStarted"), align: "end", cell: (r) => fmt(r.lectures_started) },
-    { key: "watch", header: t("analytics.watchHours"), align: "end", cell: (r) => fmt(r.watch_hours, 1) },
+    ...(tracking ? [{ key: "watch", header: t("analytics.watchHours"), align: "end", cell: (r) => fmt(r.watch_hours ?? 0, 1) }] satisfies Column<CourseRow>[] : []),
     ...(exams ? [
       { key: "exams", header: t("analytics.examSubmissions"), align: "end", cell: (r) => fmt(r.exam_submissions ?? 0) },
       { key: "grade", header: t("analytics.avgGrade"), align: "end", cell: (r) => <PctChip pct={r.avg_grade ?? null} /> },
@@ -243,6 +245,7 @@ export function CoursesV2({ days }: { days: number }) {
 
 function LectureFunnelV2({ course, days }: { course: number; days: number }) {
   const { data, isLoading } = useLectureFunnel(course, days);
+  const tracking = useModuleState("student_tracking") !== "off";   // video completions and watch time only while student_tracking is on
   if (isLoading || !data) return <ChartCardV2 title={t("analytics.lectureDropOff")}><Loading /></ChartCardV2>;
   const rows = data.results.map((r) => ({ ...r, label: `#${r.position}`, reach: r.reach_pct ?? 0 }));
   const drop = biggestDrop(rows);
@@ -254,8 +257,10 @@ function LectureFunnelV2({ course, days }: { course: number; days: number }) {
     },
     { key: "students", header: t("analytics.studentsOpened"), align: "end", cell: (r) => fmt(r.students) },
     { key: "reach", header: t("analytics.reachPct"), align: "end", cell: (r) => (r.reach_pct === null ? "—" : `${fmt(r.reach_pct, 1)}%`) },
-    { key: "completed", header: t("analytics.videoCompleted"), align: "end", cell: (r) => fmt(r.completed_video) },
-    { key: "watch", header: t("analytics.avgWatch"), align: "end", cell: (r) => (r.avg_watch_minutes === null ? "—" : `${fmt(r.avg_watch_minutes, 1)} ${t("analytics.min")}`) },
+    ...(tracking ? [
+      { key: "completed", header: t("analytics.videoCompleted"), align: "end", cell: (r) => fmt(r.completed_video ?? 0) },
+      { key: "watch", header: t("analytics.avgWatch"), align: "end", cell: (r) => (r.avg_watch_minutes == null ? "—" : `${fmt(r.avg_watch_minutes, 1)} ${t("analytics.min")}`) },
+    ] satisfies Column<LectureFunnelRow>[] : []),
   ];
   return (
     <ChartCardV2 title={t("analytics.lectureDropOffFor", { title: data.title })} hint={t("analytics.lectureDropOffHint", { enrolled: data.enrolled })}>

@@ -14,7 +14,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const h = vi.hoisted(() => ({ flags: {} as Record<string, boolean> }));
 vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }));
-vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: ["exams", "online_sales"], isLoading: false }) }));
+vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: ["exams", "online_sales", "student_tracking"], isLoading: false }) }));
 vi.mock("@/lib/permissions", () => ({ usePermissions: () => ({ canArea: () => true, me: { full_name: "Staff", roles: [], is_superuser: false } }) }));
 
 const store = () => configureStore({ reducer: { auth: () => ({ user: null, refreshToken: null, token: null }) } });

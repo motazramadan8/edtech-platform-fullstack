@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.permissions import DashboardAccess
-from core.feature_entitlements import is_feature_enabled, module_items
+from core.feature_entitlements import is_feature_enabled, module_items, module_on
 from courses.models import AssessmentAttempt, LectureProgress
 from payments.choices import ORDER_STATUS_PAID, ORDER_STATUS_PENDING
 from payments.models import Order
@@ -156,7 +156,12 @@ class OverviewView(APIView):
         # keys are left out and no order is read otherwise.
         see_orders = _can(u, 'payments.view_order') and is_feature_enabled('online_sales')
         see_activity = _can(u, 'tracking.view_behaviorsession')
-        see_events = _can(u, 'tracking.view_behaviorevent')
+        # Behaviour figures only while the student_tracking module is ON (all-modules-behind-flags.md §3.1): online
+        # now, the trend, violations and their feed entries are left out, and no session or event is read. Active
+        # students stay (lecture opens are core), counted without sessions, as they are without exam attempts.
+        tracking_on = module_on('student_tracking')
+        sessions = module_items('student_tracking', BehaviorSession.objects.all())   # none while OFF
+        see_events = _can(u, 'tracking.view_behaviorevent') and tracking_on
         see_courses = _can(u, 'courses.view_course')
         show_phone = see_students
         out = {'attention': {}, 'today': {}, 'feed': []}
@@ -194,7 +199,7 @@ class OverviewView(APIView):
             }
         if see_students or see_exams:
             rows = at_risk_rows()
-            rows.sort(key=lambda r: (-(r['download_attempts'] > 0), -len(r['reasons'])))
+            rows.sort(key=lambda r: (-(r.get('download_attempts', 0) > 0), -len(r['reasons'])))
             names = _student_names([r['user_id'] for r in rows[:5]])
             out['attention']['at_risk'] = {
                 'count': len(rows),
@@ -212,12 +217,13 @@ class OverviewView(APIView):
 
         # ── today ────────────────────────────────────────────────────────
         if see_activity:
-            active = set(BehaviorSession.objects.filter(started_at__gte=start_today, user__user_type='STUDENT')
+            active = set(sessions.filter(started_at__gte=start_today, user__user_type='STUDENT')
                          .values_list('user_id', flat=True))
             active |= set(LectureProgress.objects.filter(last_opened_at__gte=start_today).values_list('user_id', flat=True))
             active |= set(attempts.filter(submitted_at__gte=start_today, user__is_staff=False)
                           .values_list('user_id', flat=True))
             out['today']['active_students'] = len(active)
+        if see_activity and tracking_on:
             out['today']['online_now'] = (BehaviorSession.objects.filter(
                 ended_at__isnull=True, started_at__gte=now - timedelta(hours=2), user__user_type='STUDENT')
                 .values('user_id').distinct().count())
@@ -235,7 +241,7 @@ class OverviewView(APIView):
             out['today']['paid_orders_month'] = paid.count()
 
         # ── 14-day trend (active students) ───────────────────────────────
-        if see_activity:
+        if see_activity and tracking_on:
             since = start_today - timedelta(days=14)
             pairs = set(BehaviorSession.objects.filter(started_at__gte=since, user__user_type='STUDENT')
                         .annotate(d=TruncDate('started_at')).values_list('d', 'user_id'))
@@ -251,7 +257,7 @@ class OverviewView(APIView):
         # ── KPI tiles with change and 14-day series, lecture views, completion (design fix plan PR 13) ──
         out.update(_home_kpis(today, start_today, see_students=see_students, see_orders=see_orders,
                               see_activity=see_activity, see_events=see_events, see_courses=see_courses,
-                              sessions=BehaviorSession.objects.all(), attempts=attempts))
+                              sessions=sessions, attempts=attempts))
 
         # ── recent activity feed ─────────────────────────────────────────
         feed = []

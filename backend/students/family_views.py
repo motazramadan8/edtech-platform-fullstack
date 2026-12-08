@@ -12,7 +12,7 @@ from rest_framework.permissions import BasePermission
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.feature_entitlements import module_fields
+from core.feature_entitlements import is_feature_enabled, module_fields, module_on
 from courses.grading import attempt_grade, family_attempt_summary, family_records, summarize
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt
@@ -164,15 +164,19 @@ def home_extras(user, courses, monday):
                 break
         return todo
 
-    week_start = timezone.make_aware(datetime.combine(monday, time.min))
-    seconds = sum((s['ended_at'] - s['started_at']).total_seconds() for s in
-                  BehaviorSession.objects.filter(user=user, started_at__gte=week_start, ended_at__isnull=False)
-                  .values('started_at', 'ended_at'))
+    def study_minutes_week():
+        week_start = timezone.make_aware(datetime.combine(monday, time.min))
+        seconds = sum((s['ended_at'] - s['started_at']).total_seconds() for s in
+                      BehaviorSession.objects.filter(user=user, started_at__gte=week_start, ended_at__isnull=False)
+                      .values('started_at', 'ended_at'))
+        return round(max(seconds, 0) / 60)
+
     return {
         'first_name': first_name,
         'continue_lecture': continue_lecture,
         **module_fields('exams', todo=todo_items),  # exams and quizzes: left out while the exams module is OFF
-        'study_minutes_week': round(max(seconds, 0) / 60),
+        # behaviour sessions: left out while student_tracking (key and behavior_tracking flag) is OFF
+        **module_fields('student_tracking', study_minutes_week=study_minutes_week),
     }
 
 
@@ -239,12 +243,17 @@ class MyOverviewView(APIView):
         courses = data['course_progress']
         total = data['lectures_total']
 
-        # sessions per weekday (Mon..Sun) for this week and last week, local time
+        # sessions per weekday (Mon..Sun) for this week and last week, local time; behaviour data, so left out while
+        # the student_tracking module is OFF (all-modules-behind-flags.md §3.1) and no session is read
         today = timezone.localdate()
         monday = today - timedelta(days=today.weekday())
-        per_day = dict(BehaviorSession.objects.filter(user=user, started_at__date__gte=monday - timedelta(days=7))
-                       .annotate(day=TruncDate('started_at')).values_list('day').annotate(n=Count('id')))
-        week = lambda start: [per_day.get(start + timedelta(days=i), 0) for i in range(7)]  # noqa: E731
+
+        activity = {}
+        if module_on('student_tracking'):
+            per_day = dict(BehaviorSession.objects.filter(user=user, started_at__date__gte=monday - timedelta(days=7))
+                           .annotate(day=TruncDate('started_at')).values_list('day').annotate(n=Count('id')))
+            week = lambda start: [per_day.get(start + timedelta(days=i), 0) for i in range(7)]  # noqa: E731
+            activity = {'this_week': week(monday), 'last_week': week(monday - timedelta(days=7))}
 
         exams = module_fields(  # left out while the exams module is OFF
             'exams',
@@ -269,8 +278,7 @@ class MyOverviewView(APIView):
             'lectures_watched': data['lectures_watched'],
             'lectures_total': total,
             'completion_pct': round(data['lectures_watched'] / total * 100, 1) if total else 0,
-            'this_week': week(monday),
-            'last_week': week(monday - timedelta(days=7)),
+            **activity,
             'courses': courses,
             **exams,
             'shared_notes': StudentNote.objects.filter(student=user, visible_to_family=True).count(),

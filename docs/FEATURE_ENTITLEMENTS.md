@@ -38,7 +38,7 @@ add one: add it there, run `python3 scripts/flags.py gen` (writes
 | `exams` | platform module: exams and quizzes (released; nothing gated yet) |
 | `online_sales` | platform module: cart, checkout, orders, payment proofs, the staff Orders page (released; gated since v1.3.0: OFF without it; enrollments stay core) |
 | `parent_portal` | platform module: parent sign-in and dashboard (released; nothing gated yet) |
-| `student_tracking` | platform module: behaviour sessions and events (released; nothing gated yet) |
+| `student_tracking` | platform module: behaviour sessions and events, the tracker, the staff Behaviour page and the integrity, idle and watch-time reports (released; gated since v1.3.0: OFF without it; the server flag `behavior_tracking` stays its sub-switch; content protection stays core) |
 | `student_notes` | platform module: staff notes on students (released; nothing gated yet) |
 | `reports` | platform module: the staff Reports page (released; nothing gated yet) |
 | `suspended_mode` | the platform is suspended: students see a notice instead of their content |

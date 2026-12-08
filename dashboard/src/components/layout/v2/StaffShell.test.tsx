@@ -16,7 +16,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const ALL_AREAS: Area[] = ["overview", "courses", "library", "questionBank", "exams", "students", "orders", "staff", "reports", "behavior", "settings"];
 const h = vi.hoisted(() => ({
-  features: ["exams", "online_sales"] as string[],
+  features: ["exams", "online_sales", "student_tracking"] as string[],
   flags: {} as Record<string, boolean>,
   areas: [] as string[],
   overview: undefined as unknown,
@@ -54,7 +54,7 @@ function shell(version: UiVersion, theme: "light" | "dark" = "light", toggleThem
 const hrefs = (root: Element) => [...root.querySelectorAll("a")].map((a) => a.getAttribute("href"));
 
 beforeEach(() => {
-  h.features = ["exams", "online_sales"];
+  h.features = ["exams", "online_sales", "student_tracking"];
   h.flags = { behavior_tracking: true };
   h.areas = [...ALL_AREAS];
   h.overview = undefined;
@@ -146,6 +146,28 @@ describe("module keys", () => {
     }
     h.features = ["exams", "online_sales"];
     for (const list of navs()) expect(list).toContain("/orders");
+  });
+
+  it("student_tracking off: no Behaviour item even with behavior_tracking on, in both navs; both on: the item is there", () => {
+    const navs = () => {
+      const old = render(<Provider store={store()}><MemoryRouter><Sidebar /></MemoryRouter></Provider>);
+      const oldHrefs = hrefs(old.container.querySelector("nav") as Element);
+      cleanup();
+      render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
+      const newHrefs = hrefs(screen.getByRole("navigation"));
+      cleanup();
+      return [oldHrefs, newHrefs];
+    };
+    h.flags = { behavior_tracking: true };
+    h.features = ["exams", "online_sales"];
+    for (const list of navs()) {
+      expect(list).not.toContain("/behavior");
+      expect(list).toContain("/reports");
+    }
+    h.features = ["exams", "online_sales", "student_tracking"];
+    for (const list of navs()) expect(list).toContain("/behavior");
+    h.flags = { behavior_tracking: false };   // the server flag stays a sub-switch
+    for (const list of navs()) expect(list).not.toContain("/behavior");
   });
 });
 

@@ -196,7 +196,7 @@ export const STUDENT = [
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, me],
   ['GET', /^\/api\/client-config\/$/, clientConfig],
-  ['GET', /^\/api\/features\/$/, ['exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales']],
+  ['GET', /^\/api\/features\/$/, ['exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales', 'student_tracking']],
   ['GET', /^\/api\/tracking\/protection\/$/, { enabled: true, download_tool: false, detected_at: null }],
   ['GET', /^\/api\/payments\/cart\/$/, { id: 1, items: [], total: '0.00', item_count: 0, updated_at: NOW }],
   ['GET', /^\/api\/courses\/$/, { count: 3, next: null, previous: null, results: [
@@ -766,7 +766,7 @@ export const DASHBOARD = [
   ['GET', /^\/api\/auth\/me\/$/, staffUser],
   ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffMe],
   ['GET', /^\/api\/client-config\/$/, clientConfig],
-  ['GET', /^\/api\/features\/$/, ['exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales']],
+  ['GET', /^\/api\/features\/$/, ['exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales', 'student_tracking']],
   ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/$/, studioLecture],
   ['GET', /^\/api\/dashboard\/studio\/lectures\/\d+\/chapters\/$/, [
     { id: 1, title: 'Fixture chapter 1', start_seconds: 0 },

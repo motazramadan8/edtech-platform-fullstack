@@ -20,7 +20,7 @@ import { formatDate, pctBadge, reviewStatusBadge } from "@/lib/academic";
 import { currentLanguage, t } from "@/i18n";
 import { RevokeCourseButton, StudentActions } from "./StudentActions";
 import { InteractiveResultsTab } from "./InteractiveResultsTab";
-import { useFeature, useFeatureState } from "@/lib/features";
+import { useFeature, useFeatureState, useModuleState } from "@/lib/features";
 
 type Tab = "overview" | "exams" | "interactive" | "activity" | "notes";
 
@@ -547,6 +547,9 @@ function StudentProfileV1() {
   // Exam results are exams data: no tab, tiles, card or review link once the server says that module is off
   // (a "no permission" note stays only for a viewer without the permission while the module is on).
   const exams = useFeatureState("exams") !== "off";
+  // Attendance and sessions are student_tracking data: no tab once the server says that module is off (its key, or
+  // its behavior_tracking sub-switch flag: §2.3).
+  const activityTab = useModuleState("student_tracking") !== "off";
 
   if (isLoading) return <div><TopBar title={t("studentProfile.title")} /><div style={{ padding: 28, color: "var(--text-500)" }}>{t("examReview.loading")}</div></div>;
   if (isError || !p) {
@@ -563,7 +566,7 @@ function StudentProfileV1() {
     { key: "overview", label: t("studentProfile.tabOverview") },
     ...(exams ? [{ key: "exams" as const, label: t("studentProfile.tabExams"), badge: o.pending_reviews || null }] : []),
     ...(interactiveTab ? [{ key: "interactive" as const, label: t("studio.tabInteractive") }] : []),
-    { key: "activity", label: t("studentProfile.tabActivity") },
+    ...(activityTab ? [{ key: "activity" as const, label: t("studentProfile.tabActivity") }] : []),
     { key: "notes", label: t("studentProfile.tabNotes"), badge: p.notes_count || null },
   ];
 
@@ -643,7 +646,7 @@ function StudentProfileV1() {
         {tab === "overview" && <OverviewTab p={p} exams={exams} />}
         {tab === "exams" && exams && <ExamsTab p={p} />}
         {tab === "interactive" && interactiveTab && <InteractiveResultsTab userId={p.user_id} />}
-        {tab === "activity" && <ActivityTab p={p} />}
+        {tab === "activity" && activityTab && <ActivityTab p={p} />}
         {tab === "notes" && <NotesTab p={p} />}
       </div>
     </div>

@@ -18,7 +18,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.viewsets import ModelViewSet
 
-from core.feature_entitlements import is_feature_enabled
+from core.feature_entitlements import is_feature_enabled, module_on
+from core.feature_flags import requires_flag
 from core.permissions import NO_ROLE_DENIAL, DashboardAccess, StaffPermission, has_dashboard_access
 from project.pagination import OptionalPagination, paginate_rows
 from courses import tree
@@ -486,6 +487,9 @@ class PendingStudentsView(APIView):
 # ─── Behavior Tracking ──────────────────────────────────────────────────────
 class BehaviorSessionViewSet(StaffModelViewSet):
     """?user= · ?search= (student name / phone). Rows carry user_name + user_phone."""
+    # The student_tracking key gates the route (dashboard_api/urls.py); the server flag `behavior_tracking` stays
+    # its sub-switch (all-modules-behind-flags.md §1, §2.3): 404 while either is off.
+    permission_classes = [requires_flag('behavior_tracking'), StaffPermission]
     serializer_class = BehaviorSessionSerializer
     http_method_names = ['get', 'head', 'options']
 
@@ -502,6 +506,7 @@ class BehaviorSessionViewSet(StaffModelViewSet):
 class BehaviorEventViewSet(StaffModelViewSet):
     """?user= · ?event_type= · ?group=video|violations|learning|focus · ?search= (name / phone)
     · ?hide_noise=1 (drop scroll / click) · ?session_key= · ?days=N."""
+    permission_classes = [requires_flag('behavior_tracking'), StaffPermission]   # as BehaviorSessionViewSet
     serializer_class = BehaviorEventSerializer
     http_method_names = ['get', 'head', 'options']
 
@@ -644,7 +649,7 @@ class DashboardStatsView(APIView):
         if can('courses.view_course'):
             out['total_courses'] = Course.objects.count()
             out['active_courses'] = Course.objects.filter(is_active=True).count()
-        if can('tracking.view_behaviorsession'):
+        if can('tracking.view_behaviorsession') and module_on('student_tracking'):   # left out while OFF
             today = timezone.localdate()
             sessions_today = BehaviorSession.objects.filter(started_at__date=today)
             durations = sessions_today.filter(ended_at__isnull=False) \
