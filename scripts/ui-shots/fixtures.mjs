@@ -1311,6 +1311,19 @@ export const SCREENS = {
 }
 
 /** localStorage for a signed-in session, per app. */
+/**
+ * The localStorage keys that put a shot in `mode` and `lang`. Student app: the redesign is light unless the student
+ * chose a theme with the toggle (frontend/src/lib/theme.ts, effectiveTheme), so `theme` alone never makes a v2 screen
+ * dark (every v2 "dark" shot used to be the light one); a shot stands for a student who picked `mode` (themeChosen).
+ * The current screens ignore themeChosen (saved theme, dark when none), so v1 shots are unchanged. Locked by
+ * frontend/src/context/ThemeContext.test.tsx.
+ */
+export function themeStorage(app, mode, lang) {
+  return app === 'dashboard'
+    ? { theme: mode, lang, staffTheme: mode, dashboard_lang: lang }
+    : { theme: mode, lang, themeChosen: '1' }
+}
+
 export const SESSION = {
   student: { refreshToken: 'fixture-refresh', userType: 'STUDENT', sessionUserId: '1' },
   dashboard: { dashboard_access: 'fixture-access', dashboard_refresh: 'fixture-refresh' },
@@ -1343,6 +1356,8 @@ const asOwner = [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]]
 export const SCREENS_V1 = {
   student: {
     home: { path: '/dashboard', ready: 'main a[href="/courses/1"]', text: 'Fixture Quiz 1' },
+    // the phone drawer opened from the header's menu button (below md; at 1440 the button and drawer are hidden)
+    menu: { path: '/dashboard', ready: 'main a[href="/courses/1"]', text: 'Fixture Quiz 1', click: 'header [data-shell-menu]' },
     courses: { path: '/courses', ready: 'main a[href="/courses/3"]', text: 'Fixture Course B' },
     course: { path: '/courses/1', ready: 'main a[href="/courses/1/modules/11"]', text: 'Fixture Course A' },
     'course-locked': { path: '/courses/3', ready: 'main h1', text: 'Fixture Course C' },
