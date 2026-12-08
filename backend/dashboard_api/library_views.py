@@ -8,6 +8,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from accounts.security_log import log_event
 from core.feature_entitlements import is_feature_enabled
 from core.permissions import ContentOwnershipPermission, StaffPermission, can_manage_object
 from courses import tree
@@ -48,6 +49,19 @@ def _check_container_permission(request, *, course_id=None, parent_module_id=Non
         module = get_object_or_404(CourseModule, pk=parent_module_id)
         if not can_manage_object(user, module):
             raise PermissionDenied('هذه الوحدة مشتركة ولا تملك صلاحية تعديل محتواها.')
+
+
+def _may_remove(user, placement, module_owner_ok):
+    """The checks PlacementViewSet.destroy makes, as a yes/no for the "remove from here" button."""
+    if not (user.is_superuser or user.has_perm('courses.delete_contentplacement')):
+        return False
+    if placement.course_id:
+        return user.is_superuser or user.has_perm('courses.change_course')
+    return module_owner_ok(placement.parent_module)
+
+
+def _ref(obj):
+    return {'id': obj.pk, 'title': obj.title, 'is_active': obj.is_active} if obj is not None else None
 
 
 def _place_new(request, obj, kind):
@@ -114,6 +128,40 @@ class LibraryViewSetMixin:
         return Response({'placements': PlacementSerializer(placements, many=True).data,
                          'courses': _named_courses(courses),
                          'modules': sorted({p.parent_module.title for p in placements if p.parent_module_id})})
+
+    @action(detail=True, methods=['get'])
+    def usages(self, request, pk=None):
+        """Where this item is used, one row per placement: the course it sits in or the unit it sits in (with the
+        courses that unit shows in), whether it is hidden there, and whether this person may remove it from there.
+
+        Viewing needs what viewing the library item needs; hidden items and units are listed (staff view).
+        "Remove from here" is DELETE /placements/{placement_id}/ (the course builder's own removal).
+        """
+        obj = self.get_object()
+        user = request.user
+        owner_ok = {}
+
+        def module_owner_ok(module):
+            if module.pk not in owner_ok:
+                owner_ok[module.pk] = can_manage_object(user, module)
+            return owner_ok[module.pk]
+
+        results = []
+        for placement, courses in tree.usages(self.library_kind, obj.pk):
+            unit = placement.parent_module
+            hidden_by = 'item' if not obj.is_active else ('unit' if unit is not None and not unit.is_active else None)
+            results.append({
+                'placement_id': placement.pk,
+                'course': _ref(placement.course),
+                'unit': _ref(unit),
+                'courses': [_ref(c) for c in courses],
+                'path': [c.title for c in courses[:1]] + ([unit.title] if unit is not None else []),
+                'hidden': hidden_by is not None,
+                'hidden_by': hidden_by,
+                'can_remove': _may_remove(user, placement, module_owner_ok),
+            })
+        return Response({'id': obj.pk, 'kind': self.library_kind, 'title': obj.title, 'is_active': obj.is_active,
+                         'count': len(results), 'results': results})
 
     @action(detail=True, methods=['post'])
     def duplicate(self, request, pk=None):
@@ -339,7 +387,13 @@ class PlacementViewSet(viewsets.ModelViewSet):
         placement = self.get_object()
         _check_container_permission(request, course_id=placement.course_id,
                                     parent_module_id=placement.parent_module_id)
+        pk, kind, target_id = placement.pk, placement.kind, placement.target_id
         tree.remove(placement)
+        # Staff action log: the same structured `security` log as the other staff edits (staff, enrollments,
+        # student profiles). The library item itself stays.
+        log_event('placement_removed', request, user=request.user, by=request.user.pk, placement=pk,
+                  kind=kind, target=target_id, course=placement.course_id or '-',
+                  parent_module=placement.parent_module_id or '-')
         return Response(status=status.HTTP_204_NO_CONTENT)
 
     @action(detail=False, methods=['post'])

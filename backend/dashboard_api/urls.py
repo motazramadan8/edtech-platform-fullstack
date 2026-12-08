@@ -4,7 +4,8 @@ from rest_framework.routers import DefaultRouter
 from core.feature_entitlements import gated, gated_viewset
 
 from .academic_views import (
-    ExamReviewAttemptViewSet, ExamReviewStudentsView, StudentActionView, StudentNoteViewSet, StudentProfileView,
+    ExamReviewAttemptViewSet, ExamReviewStudentsView, StudentActionView, StudentNoteViewSet, StudentPasswordResetView,
+    StudentProfileView,
 )
 from .overview_views import OverviewView
 from .search_views import DashboardSearchView
@@ -67,7 +68,11 @@ router.register(r'settings/english-levels', EnglishLevelViewSet, basename='dash-
 router.register(r'settings/note-categories', NoteCategoryViewSet, basename='dash-note-category')
 router.register(r'settings/question-topics', QuestionTopicSettingsViewSet, basename='dash-question-topic')
 
-urlpatterns = router.urls + [
+urlpatterns = [
+    # <user_id> is the student's user id (as student-profiles/), not the school-track profile id of students/<pk>/.
+    path('students/<int:user_id>/reset-password/', StudentPasswordResetView.as_view(),
+         name='dashboard-student-reset-password'),
+] + router.urls + [
     path('stats/', DashboardStatsView.as_view(), name='dashboard-stats'),
     path('overview/', OverviewView.as_view(), name='dashboard-overview'),
     path('search/', DashboardSearchView.as_view(), name='dashboard-search'),

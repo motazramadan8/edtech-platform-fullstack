@@ -396,7 +396,8 @@ const staffOverview = {
       count: 4, oldest_days: 2,
       items: [1, 2].map((n) => ({ attempt_id: 70 + n, user_id: 50 + n, title: 'Fixture unit 1 exam', name: `Fixture Student ${n}`, since: ago(3000 - n) })),
     },
-    pending_orders: { count: 3, amount: 450, oldest: ago(1500), with_proof: 3 },
+    // the same two sets as the orders summary below: 9 awaiting activation, 3 of them proofs to review (the badge)
+    pending_orders: { count: 9, amount: 3150, oldest: ago(1500), with_proof: 3 },
     at_risk: { count: 27, items: [1, 2, 3].map((n) => ({ user_id: 60 + n, name: `Fixture Learner ${n}`, reasons: ['inactive'] })) },
     violations: { count: 0, download_attempts: 0, students: 0 },
   },
@@ -628,10 +629,23 @@ const libBase = (id, title, extra = {}) => ({
   id, title, description: '', is_active: true, usage_count: (id % 4) + 1, can_edit: true, created_by_phone: '01000000002',
   updated_at: NOW, ...extra,
 })
+/** Where the first library lecture is used (the "used in" dialog): a course root, a hidden shared unit in two courses
+ * (one not published), and a unit in no course that this person may not remove it from. */
+const ref = (id, title, is_active = true) => ({ id, title, is_active })
+const libraryUsages = {
+  id: 1, kind: 'lecture', title: 'Fixture lesson 1: the present perfect', is_active: true, count: 3, results: [
+    { placement_id: 101, course: ref(3, 'Fixture Course C'), unit: null, courses: [ref(3, 'Fixture Course C')],
+      path: ['Fixture Course C'], hidden: false, hidden_by: null, can_remove: true },
+    { placement_id: 102, course: null, unit: ref(11, 'Fixture unit 1', false), courses: [ref(3, 'Fixture Course C'), ref(4, 'Fixture Course D', false)],
+      path: ['Fixture Course C', 'Fixture unit 1'], hidden: true, hidden_by: 'unit', can_remove: true },
+    { placement_id: 103, course: null, unit: ref(12, 'Fixture unit 2'), courses: [],
+      path: ['Fixture unit 2'], hidden: false, hidden_by: null, can_remove: false },
+  ],
+}
 const libraryLists = {
   lectures: [1, 2, 3, 4, 5, 6].map((n) => libBase(n, `Fixture lesson ${n}: the present perfect`, {
     video_source: n % 3 === 0 ? 'EXTERNAL' : 'UPLOAD', video_provider: n % 3 === 0 ? 'YOUTUBE' : '', video_url: '', video_file_url: null,
-    duration: 18, duration_seconds: 1080, metadata_status: 'DONE', ...(n === 5 ? { is_active: false } : {}), ...(n === 6 ? { can_edit: false } : {}),
+    duration: 18, duration_seconds: 1080, metadata_status: 'DONE', ...(n === 1 ? { usage_count: 3 } : {}), ...(n === 5 ? { is_active: false } : {}), ...(n === 6 ? { can_edit: false } : {}),
   })),
   modules: [1, 2, 3].map((n) => libBase(10 + n, `Fixture unit ${n}`, { image_url: null, child_count: 4 })),
   documents: [1, 2].map((n) => libBase(20 + n, `Fixture worksheet ${n}`, { file_url: null, file_size: 120000, content_type: 'application/pdf' })),
@@ -766,6 +780,7 @@ const attemptSummary = (id, title, status, pct, extra = {}) => ({
   submitted_at: ago(40 + id), reviewed_at: null, reviewed_by_name: null, submitted_late: false, ...extra,
 })
 const attemptSummaries = [
+  attemptSummary(72, 'Fixture unit 2 quiz', 'PENDING', 50),
   attemptSummary(71, 'Fixture unit 1 exam', 'PENDING', 60, { submitted_late: true }),
   attemptSummary(70, 'Fixture Quiz 1', 'REVIEWED', 90, { reviewed_at: ago(600), reviewed_by_name: 'Fixture Teacher' }),
   attemptSummary(69, 'Fixture Quiz 2', 'AUTO', 45),
@@ -848,17 +863,26 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/reports\/exams\/$/, reportExams],
   ['GET', /^\/api\/dashboard\/reports\/integrity\/$/, reportIntegrity],
   ['GET', /^\/api\/dashboard\/orders\/summary\/$/, ordersSummary],
-  ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => ordersPage(url.searchParams.get('proof') === 'SUBMITTED' ? ordersQueue
-    : ordersAll.filter((o) => !url.searchParams.get('status') || o.status === url.searchParams.get('status')))],
+  // `queue` (backend payments/queries.py): to_review = pending with a submitted proof; awaiting_activation = pending
+  ['GET', /^\/api\/dashboard\/orders\/$/, (_m, url) => ordersPage(
+    url.searchParams.get('queue') === 'to_review' || url.searchParams.get('proof') === 'SUBMITTED' ? ordersQueue
+      : url.searchParams.get('queue') === 'awaiting_activation' ? ordersAll.filter((o) => o.status === 'PENDING')
+        : ordersAll.filter((o) => !url.searchParams.get('status') || o.status === url.searchParams.get('status')))],
   ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/$/, (m) => {
     const results = libraryLists[m[1]]
     return { count: results.length, next: null, previous: null, results }
   }],
+  ['GET', /^\/api\/dashboard\/library\/(lectures|modules|documents|assessments)\/\d+\/usages\/$/, libraryUsages],
   ['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage(bankQuestions)],
   ['GET', /^\/api\/dashboard\/library\/topics\/$/, bankTopics],
   ['GET', /^\/api\/dashboard\/library\/assessments\/9\/$/, libraryAssessment],
   ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage(reviewStudents), page: 1 }],
-  ['GET', /^\/api\/dashboard\/exam-review\/attempts\/$/, { ...bankPage(attemptSummaries), page: 1 }],
+  // filtered like the server (?status=PENDING|REVIEWED|AUTO|GRADED), so the grading screen's filter tabs show the right rows
+  ['GET', /^\/api\/dashboard\/exam-review\/attempts\/$/, (_m, url) => {
+    const status = url.searchParams.get('status')
+    const rows = attemptSummaries.filter((a) => !status || (status === 'GRADED' ? a.review_status !== 'PENDING' : a.review_status === status))
+    return { ...bankPage(rows), page: 1 }
+  }],
   ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, attemptDetail],
   ['GET', /^\/api\/dashboard\/courses\/$/, [staffCourse, { ...staffCourse, id: 4, title: 'Fixture Course B' }]],
   ['GET', /^\/api\/dashboard\/modules\/$/, [{ id: 11, title: 'Fixture unit 1', parent: null }]],
@@ -1159,6 +1183,15 @@ export const SCREENS = {
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-screen="library-v2"] [role="tab"]:nth-child(4)',
     },
+    // "used in N" opened on the first lecture: course › unit rows, open links, remove-from-here (owner demo feedback)
+    libraryUsedIn: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr [data-used-in]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => document.querySelector('[data-screen="library-v2"] table tbody tr:first-child [data-used-in]').click()`,
+        ready: '[data-used-in-dialog] [data-placement]',
+      },
+    },
     // demo feedback A (case 9): "New" on the lectures tab opens the reused EditDialog, now in the theme
     libraryNewLecture: {
       path: '/library', ready: '[data-screen="library-v2"] table tbody tr', widths: [390, 1440],
@@ -1274,6 +1307,30 @@ export const SCREENS = {
       path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [role="tablist"]', fixtures: studentFixtures,
       click: '[data-screen="student-profile-v2"] [role="tab"]:nth-child(2)',
     },
+    // reset a student's password: the dialog open on its choice (generate / type), and the password shown once
+    studentProfileReset: {
+      path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [data-action="reset-password"]', fixtures: studentFixtures,
+      before: {
+        script: `() => document.querySelector('[data-screen="student-profile-v2"] [data-action="reset-password"]')?.click()`,
+        ready: '[role="dialog"] [data-reset-password-dialog][data-step="choose"] [data-reset-mode]',
+      },
+    },
+    studentProfileResetShown: {
+      path: '/students/53/profile', ready: '[data-screen="student-profile-v2"] [data-action="reset-password"]',
+      fixtures: [...studentFixtures, ['POST', /^\/api\/dashboard\/students\/53\/reset-password\/$/, { temporary_password: 'fixtr-pass7' }]],
+      before: {
+        script: `async () => {
+          const tick = () => new Promise((r) => setTimeout(r, 120))
+          document.querySelector('[data-screen="student-profile-v2"] [data-action="reset-password"]').click()
+          await tick()
+          document.querySelector('[role="dialog"] [data-action="continue"]').click()
+          await tick()
+          document.querySelector('[role="dialog"] [data-action="confirm-reset"]').click()
+          return true
+        }`,
+        ready: '[role="dialog"] [data-reset-password-dialog][data-step="shown"] [data-temporary-password]',
+      },
+    },
     // the v2 staff shell (plan PR 15): side nav with the owner's items and badges from the overview counts,
     // open and collapsed (every shot runs light / dark, ar / en)
     shell: {
@@ -1379,7 +1436,16 @@ export const SCREENS = {
       path: '/exams/review', ready: '[data-screen="exam-review-v2"] table',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage([]), page: 1 }]],
     },
-    examGrading: { path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"] [data-grader]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    // the grading screen with mixed submissions: the "needs grading" filter (the default), then "all" (demo feedback F)
+    examGrading: {
+      path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"]:has([data-grader]) [data-attempt-list] [data-attempt]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    examGradingAll: {
+      path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"]:has([data-grader]) [data-attempt-list] [data-attempt]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="student-exam-review-v2"] [data-attempt-list] [role="tab"]:last-child',
+    },
     examGradingReadOnly: {
       path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"] [data-grader]',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, { ...attemptDetail, can_grade: false }]],

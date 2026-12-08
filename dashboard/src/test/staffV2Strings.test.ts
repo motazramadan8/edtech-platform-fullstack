@@ -40,17 +40,6 @@ const ALLOW: { file: string; text: string; why: string }[] = [
   { file: "pages/students/v2/ProfileActions.tsx", text: "WhatsApp", why: "brand name" },
   { file: "pages/students/v2/ProfileActions.tsx", text: "`WhatsApp ${phone}`", why: "brand name and a phone number" },
   { file: "pages/reports/v2/ReportTabsV2.tsx", text: "IDM ×", why: "product name (Internet Download Manager)" },
-  // Never shown: ConfirmProvider passes both labels, translated. The fallbacks stay on this line so that it
-  // merges with #143, which edits the same line; drop them once both are in.
-  { file: "components/lib/ConfirmDialog.tsx", text: "Confirm", why: "unreachable fallback (see above)" },
-  { file: "components/lib/ConfirmDialog.tsx", text: "Cancel", why: "unreachable fallback (see above)" },
-  // Left for now: each sits on the line next to one that #143 changes, and git refuses adjacent edits from two
-  // branches. Translate them (keys questionBank.editQuestion / newQuestion, courseBuilderV2.priceHintPaid /
-  // priceHintFree) once #143 is in, and remove these entries.
-  { file: "pages/questions/QuestionBankPage.tsx", text: "Edit question", why: "pending #143 (see above)" },
-  { file: "pages/questions/QuestionBankPage.tsx", text: "New question", why: "pending #143 (see above)" },
-  { file: "pages/courses/CourseBuilderPage.tsx", text: "`Students buy it for ${formatPrice(priceNum)}.`", why: "v1 course details only; pending #143" },
-  { file: "pages/courses/CourseBuilderPage.tsx", text: "0 = free and open to every approved student in the audience.", why: "v1 course details only; pending #143" },
 ];
 
 /* ── scope: the v2 entry files and everything they import ─────────────────────────────────────────────── */

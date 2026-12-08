@@ -53,9 +53,9 @@ beforeEach(() => {
   }
   h.m.useDuplicateLibraryItemMutation = vi.fn(h.done({ title: "Fixture lecture A (copy)" }));
 });
-afterEach(() => { cleanup(); h.features = []; h.me = undefined; });
+afterEach(() => { cleanup(); h.features = []; h.me = undefined; delete h.lib.useGetUsagesQuery; });
 
-function renderBuilder({ version = "v2", features = ALL_FLAGS, perms = EDITOR }: { version?: UiVersion; features?: string[]; perms?: string[] } = {}) {
+function renderBuilder({ version = "v2", features = ALL_FLAGS, perms = EDITOR, entry = "/courses/3" }: { version?: UiVersion; features?: string[]; perms?: string[]; entry?: string } = {}) {
   h.features = features;
   h.me = staff(perms);
   const store = configureStore({ reducer: { none: () => 0 } });
@@ -63,7 +63,7 @@ function renderBuilder({ version = "v2", features = ALL_FLAGS, perms = EDITOR }:
     <Provider store={store}>
       <ConfirmContext.Provider value={() => Promise.resolve(true)}>
         <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
-          <MemoryRouter initialEntries={["/courses/3"]}>
+          <MemoryRouter initialEntries={[entry]}>
             <Routes><Route path="/courses/:courseId" element={<CourseBuilderPage />} /></Routes>
           </MemoryRouter>
         </StaffUiContext.Provider>
@@ -272,6 +272,38 @@ describe("course builder v2", () => {
     renderBuilder({ perms: ["courses.view_course"] });
     expect(screen.queryAllByRole("button", { name: /from students$|to students$/ })).toHaveLength(0);
     expect(screen.getAllByText("Hidden from students").length).toBeGreaterThanOrEqual(2); // the course chip and the exam row
+  });
+
+  it("opens at the item a library “used in” link names (?item=<placement id>)", () => {
+    renderBuilder({ entry: "/courses/3?item=11" });
+    expect(within(inspector()).getByRole("heading", { name: "Fixture lecture A" })).toBeInTheDocument();
+  });
+
+  it("the inspector shows where the selected item is used, with open and remove-from-here", async () => {
+    h.lib.useGetUsagesQuery = {
+      id: 8, kind: "document", title: "Fixture file", is_active: true, count: 2, results: [
+        { placement_id: 12, course: null, unit: { id: 5, title: "Fixture unit one", is_active: true }, courses: [{ id: 3, title: "Fixture course", is_active: false }],
+          path: ["Fixture course", "Fixture unit one"], hidden: false, hidden_by: null, can_remove: true },
+        { placement_id: 40, course: { id: 9, title: "Fixture other course", is_active: true }, unit: null, courses: [{ id: 9, title: "Fixture other course", is_active: true }],
+          path: ["Fixture other course"], hidden: false, hidden_by: null, can_remove: false },
+      ],
+    };
+    renderBuilder({ perms: [...EDITOR, "courses.view_document"] });
+    select("Fixture file");
+    fireEvent.click(within(inspector()).getByRole("button", { name: "Used in 2 — show where" }));
+    const dialog = screen.getByRole("dialog", { name: "Where “Fixture file” is used" });
+    expect(within(dialog).getByRole("link", { name: "Open “Fixture other course” in the course builder" })).toHaveAttribute("href", "/courses/9?item=40");
+    expect(within(dialog).getAllByRole("button", { name: /^Remove/ })).toHaveLength(1);   // can_remove only
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove “Fixture file” from Fixture unit one" }));
+    await waitFor(() => expect(h.m.useRemovePlacementMutation).toHaveBeenCalledWith(12));
+  });
+
+  it("hides “used in” for a role that cannot view that kind in the library (it would only get a 403)", () => {
+    renderBuilder();   // EDITOR has courses.view_lecture but not courses.view_document
+    select("Fixture file");
+    expect(within(inspector()).queryByRole("button", { name: /^Used in/ })).not.toBeInTheDocument();
+    select("Fixture lecture A");
+    expect(within(inspector()).getByText("Used in")).toBeInTheDocument();
   });
 
   it("shows the students tab only with payments.view_enrollment", () => {

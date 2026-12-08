@@ -8,7 +8,9 @@ import {
 import { ErrorBox, Modal } from "@/components/lib/ui";
 import { useConfirm } from "@/lib/confirm";
 import { usePermissions } from "@/lib/permissions";
-import { apiErrorMessage, useStudentActionMutation, type StudentAction, type StudentProfile } from "@/services/academicApi";
+import {
+  apiErrorMessage, useResetStudentPasswordMutation, useStudentActionMutation, type StudentAction, type StudentProfile,
+} from "@/services/academicApi";
 import { t } from "@/i18n";
 
 /** Egyptian 01XXXXXXXXX → wa.me/201XXXXXXXXX */
@@ -37,6 +39,7 @@ export function StudentActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
   const { canArea } = usePermissions();
   const confirm = useConfirm();
   const [run, { isLoading }] = useStudentActionMutation();
+  const [resetPassword, { reset: forgetReset }] = useResetStudentPasswordMutation();
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [suspending, setSuspending] = useState(false);
@@ -50,8 +53,11 @@ export function StudentActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
     setError(null); setDone(null);
     if (ask && !(await confirm({ title: ask.title, message: ask.message, tone: ask.danger ? "danger" : "primary", confirmLabel: t("studentActions.confirm") }))) return false;
     try {
-      const res = await run({ userId: p.user_id, action, ...extra }).unwrap();
-      if (res.temporary_password) setTempPassword(res.temporary_password);
+      // the reset has its own endpoint (generated password; the redesign also offers a typed one)
+      const res = action === "reset_password"
+        ? await resetPassword({ userId: p.user_id, generate: true }).unwrap().finally(() => forgetReset())
+        : await run({ userId: p.user_id, action, ...extra }).unwrap();
+      if ("temporary_password" in res && res.temporary_password) setTempPassword(res.temporary_password);
       else setDone(t(`studentActions.done_${action}`));
       return true;
     } catch (err) {

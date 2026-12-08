@@ -79,10 +79,12 @@ export function StaffSideNav() {
           {items.map(({ to, icon: Icon, label }) => {
             const badge = badges[to];
             const text = label();
+            const waiting = badge === undefined ? ""
+              : t(to === "/orders" ? "staffShell.ordersWaiting" : "staffShell.waiting", { count: badge });
             return (
               <li key={to}>
                 <NavLink to={to} end={to === "/"} title={collapsed ? text : undefined}
-                  aria-label={collapsed ? (badge ? `${text} (${t("staffShell.waiting", { count: badge })})` : text) : undefined}
+                  aria-label={collapsed ? (badge ? `${text} (${waiting})` : text) : undefined}
                   className={({ isActive }) => cn(
                     "relative flex h-11 items-center gap-3 rounded-xl px-3 text-[14px] no-underline", FOCUS,
                     collapsed && "justify-center px-0",
@@ -90,7 +92,7 @@ export function StaffSideNav() {
                   <Icon size={18} className="shrink-0" aria-hidden="true" />
                   {!collapsed && <span className="min-w-0 flex-1 truncate">{text}</span>}
                   {badge !== undefined && (
-                    <span data-badge={to} aria-label={collapsed ? undefined : t("staffShell.waiting", { count: badge })}
+                    <span data-badge={to} title={waiting} aria-label={collapsed ? undefined : waiting}
                       className={cn("rounded-full bg-ui-accent px-1.5 text-[11px] font-bold leading-5 tabular-nums text-ui-on-accent",
                         collapsed && "absolute -top-0.5 end-1.5 min-w-5 text-center")}>
                       {badge > 99 ? "99+" : badge}
