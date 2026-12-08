@@ -10,8 +10,8 @@ export type OrderQueue = "to_review" | "awaiting_activation";
 
 export const ordersApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
-    getOrders: build.query<PaginatedResponse<Order>, { status?: OrderStatus; proof?: string; queue?: OrderQueue; page: number }>({
-      query: ({ status, proof, queue, page }) => ({ url: "dashboard/orders/", params: { status, proof, queue, page } }),
+    getOrders: build.query<PaginatedResponse<Order>, { status?: OrderStatus; proof?: string; queue?: OrderQueue; page: number; page_size?: number }>({
+      query: ({ status, proof, queue, page, page_size }) => ({ url: "dashboard/orders/", params: { status, proof, queue, page, page_size } }),
       providesTags: ["Order"],
     }),
     getOrdersSummary: build.query<OrdersSummary, void>({

@@ -1078,8 +1078,10 @@
     "nextPage": "الصفحة التالية",
     "of": "من",
     "page": "· صفحة",
+    "pageOf": "صفحة {{page}} من {{pages}}",
     "pagination": "التنقل بين الصفحات",
     "previousPage": "الصفحة السابقة",
+    "perPage": "صفوف في الصفحة",
     "showing": "عرض"
   },
   "permissionMatrix": {

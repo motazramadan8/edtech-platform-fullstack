@@ -11,6 +11,7 @@ import { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { t } from "@/i18n";
 import { useConfirm } from "@/lib/confirm";
+import { pageSizeParam, usePage, usePageSize } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { StaffSurface } from "@/components/StaffSurface";
@@ -26,15 +27,16 @@ const DIFFICULTY_TONE = { EASY: "good", MEDIUM: "neutral", HARD: "warn" } as con
 
 export function QuestionBankV2() {
   const [filters, setFilters] = useState<Record<string, string>>({});
-  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize();
+  const [page, setPage] = usePage(`${JSON.stringify(filters)}|${pageSize}`);
   const { can } = usePermissions();
   const [editing, setEditing] = useState<BankQuestion | "new" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { data, isLoading, isFetching } = useListQuestionsQuery({ ...filters, page });
+  const { data, isLoading, isFetching } = useListQuestionsQuery({ ...filters, page, page_size: pageSizeParam(pageSize) });
   const { data: topics = [] } = useListTopicsQuery();
   const [del] = useDeleteQuestionMutation();
   const confirm = useConfirm();
-  const set = (k: string, v: string) => { setFilters({ ...filters, [k]: v || undefined } as Record<string, string>); setPage(1); };
+  const set = (k: string, v: string) => { setFilters({ ...filters, [k]: v || undefined } as Record<string, string>); };
   const canChange = can("courses.change_question");
   const canDelete = can("courses.delete_question");
 
@@ -117,7 +119,8 @@ export function QuestionBankV2() {
               <Table caption={t("questionBank.questionBank")} columns={columns} rows={data?.results ?? []} rowKey={(q) => q.id}
                 stickyHeader busy={isFetching && !isLoading} empty={empty}
                 selectedKey={editing && editing !== "new" ? editing.id : null} />
-              {data && <TablePager page={page} total={data.count} onChange={setPage} />}
+              {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} busy={isFetching}
+                pageSize={pageSize} onPageSizeChange={setPageSize} />}
             </div>
             {editing && (
               <InspectorPanel title={editing === "new" ? t("questionBank.newQuestion") : t("questionBankV2.editQuestion")}

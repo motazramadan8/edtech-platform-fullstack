@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { nextPage, pageOf } from "@/test/pager";
 import i18n from "i18next";
 import { t } from "@/i18n";
 import type { StaffMe } from "@/lib/access";
@@ -13,6 +14,7 @@ import { StudentExamReviewPage } from "../StudentExamReviewPage";
 const h = vi.hoisted(() => ({
   me: undefined as unknown,
   students: [] as unknown[],
+  total: undefined as number | undefined,
   studentArgs: [] as unknown[],
   attemptsArgs: [] as unknown[],
   attempts: [] as unknown[],
@@ -23,7 +25,7 @@ vi.mock("@/services/academicApi", async (orig) => ({
   ...(await orig()),
   useGetReviewStudentsQuery: (args: unknown) => {
     h.studentArgs.push(args);
-    return { data: { count: h.students.length, next: null, previous: null, page: 1, results: h.students }, isLoading: false, isFetching: false, isError: false };
+    return { data: { count: h.total ?? h.students.length, next: null, previous: null, page: (args as { page: number }).page, results: h.students }, isLoading: false, isFetching: false, isError: false };
   },
   // Filters like the server: PENDING / REVIEWED / AUTO, GRADED (not pending) or everything.
   useGetStudentAttemptsQuery: (args: { status?: string }, opts?: { skip?: boolean }) => {
@@ -31,7 +33,7 @@ vi.mock("@/services/academicApi", async (orig) => ({
     h.attemptsArgs.push(args);
     const rows = (h.attempts as { review_status: string }[]).filter((a) => !args.status
       || (args.status === "GRADED" ? a.review_status !== "PENDING" : a.review_status === args.status));
-    return { data: { count: rows.length, next: null, previous: null, page: 1, results: rows }, isLoading: false };
+    return { data: { count: h.total ?? rows.length, next: null, previous: null, page: (args as { page: number }).page, results: rows }, isLoading: false };
   },
   useGetAttemptQuery: (id: number, opts: { skip?: boolean }) => ({
     data: opts?.skip ? undefined : h.attempt, isFetching: false, isError: false, error: undefined, id,
@@ -78,7 +80,7 @@ const ATTEMPT = {
 
 afterEach(() => {
   cleanup();
-  Object.assign(h, { me: undefined, students: [], studentArgs: [], attemptsArgs: [], attempts: [], attempt: undefined, grades: [] });
+  Object.assign(h, { me: undefined, total: undefined, students: [], studentArgs: [], attemptsArgs: [], attempts: [], attempt: undefined, grades: [] });
 });
 
 function Where() {
@@ -221,6 +223,37 @@ describe("grading screen (/exams/review/:userId)", () => {
       expect(v1[0]).toMatchObject({ id: 71, finalize, feedback: "Fixture overall" });
       expect(v2).toEqual(v1);
     }
+  });
+});
+
+describe("exam review v2: server pagination (demo feedback G)", () => {
+  const where = () => new URL(screen.getByTestId("where").textContent ?? "", "http://x").searchParams;
+
+  it("students: page 2 in the URL; another status or a search goes back to page 1", () => {
+    h.students = [student(1, 1)];
+    h.total = 45;
+    renderAt("/exams/review");
+    nextPage();
+    expect(h.studentArgs.at(-1)).toEqual({ page: 2, status: "pending", search: undefined });
+    expect(where().get("page")).toBe("2");
+    fireEvent.click(screen.getByRole("button", { name: "All students" }));
+    expect(h.studentArgs.at(-1)).toEqual({ page: 1, status: "all", search: undefined });
+    nextPage();
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search by name or phone" }), { target: { value: "fix" } });
+    expect(pageOf(h.studentArgs.at(-1))).toBe(1);
+    expect(where().get("page")).toBeNull();
+  });
+
+  it("one student's attempts: page 2 in the URL survives picking an attempt; a filter goes back to page 1", async () => {
+    h.attempts = [summary(70, "REVIEWED"), summary(71, "PENDING")];
+    h.total = 45;
+    renderAt("/exams/review/51?page=2");
+    // something waits for a grade: the default filter is "needs grading"; resolving that default keeps the link's page
+    expect(h.attemptsArgs.at(-1)).toEqual({ user: 51, page: 2, status: "PENDING" });
+    await waitFor(() => expect(where().get("attempt")).toBe("71"));
+    expect(where().get("page")).toBe("2");   // selecting an attempt keeps the list's page
+    fireEvent.click(within(screen.getByRole("tablist", { name: "Filter" })).getByRole("tab", { name: "All" }));
+    expect(h.attemptsArgs.at(-1)).toEqual({ user: 51, page: 1, status: undefined });
   });
 });
 

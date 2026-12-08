@@ -6,6 +6,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { currentSearch, LocationProbe, nextPage } from "@/test/pager";
 import type { StaffMe } from "@/lib/access";
 import { ConfirmContext } from "@/lib/confirm";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
@@ -38,6 +39,7 @@ const h = vi.hoisted(() => {
     profile: undefined as unknown,
     profileArgs: [] as unknown[][],
     notesArgs: [] as unknown[][],
+    notesTotal: 1,
     m: {} as Record<string, ReturnType<typeof vi.fn>>,
     forget: vi.fn(),
     done,
@@ -57,7 +59,7 @@ vi.mock("@/services/academicApi", async (orig) => {
     useGetStudentProfileQuery: (...args: unknown[]) => { h.profileArgs.push(args); return { data: h.profile, isLoading: false, isError: false }; },
     useGetStudentNotesQuery: (...args: unknown[]) => {
       h.notesArgs.push(args);
-      return { data: { count: 1, page: 1, results: [{ id: 9, student: 42, category: 1, category_name_ar: "عام", category_name_en: "General", body: "Fixture note", visible_to_family: false, author: 1, author_name: "Fixture Teacher", created_at: "2026-02-01T00:00:00Z", updated_at: "2026-02-01T00:00:00Z", can_edit: true }] }, isLoading: false };
+      return { data: { count: h.notesTotal, page: (args[0] as { page: number }).page, results: [{ id: 9, student: 42, category: 1, category_name_ar: "عام", category_name_en: "General", body: "Fixture note", visible_to_family: false, author: 1, author_name: "Fixture Teacher", created_at: "2026-02-01T00:00:00Z", updated_at: "2026-02-01T00:00:00Z", can_edit: true }] }, isLoading: false };
     },
   };
 });
@@ -76,7 +78,7 @@ beforeEach(() => {
   h.features = ["exams"];
   h.flags = {};
 });
-afterEach(() => { cleanup(); h.me = undefined; });
+afterEach(() => { cleanup(); h.me = undefined; h.notesTotal = 1; });
 
 function open({ version = "v2", perms = VIEW }: { version?: UiVersion; perms?: string[] } = {}) {
   h.me = staff(perms);
@@ -87,6 +89,7 @@ function open({ version = "v2", perms = VIEW }: { version?: UiVersion; perms?: s
         <StaffUiContext.Provider value={{ version, theme: "dark", toggleTheme: () => {} }}>
           <MemoryRouter initialEntries={["/students/42/profile"]}>
             <Routes><Route path="/students/:userId/profile" element={<StudentProfilePage />} /></Routes>
+            <LocationProbe />
           </MemoryRouter>
         </StaffUiContext.Provider>
       </ConfirmContext.Provider>
@@ -233,6 +236,17 @@ describe("notes", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Notes/ }));
     expect(h.notesArgs.at(-1)?.[1]).toEqual({ skip: true });
     expect(screen.queryByText("Fixture note")).toBeNull();
+  });
+});
+
+describe("profile v2 notes: server pagination (demo feedback G)", () => {
+  it("the notes list asks for page 2, kept in the URL", () => {
+    h.notesTotal = 45;
+    open();
+    fireEvent.click(screen.getByRole("tab", { name: /Notes/ }));
+    nextPage();
+    expect(h.notesArgs.at(-1)?.[0]).toEqual({ student: 42, page: 2 });
+    expect(currentSearch().get("page")).toBe("2");
   });
 });
 
