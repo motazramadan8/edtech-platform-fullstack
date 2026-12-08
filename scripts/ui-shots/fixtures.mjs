@@ -729,6 +729,7 @@ const attemptSummary = (id, title, status, pct, extra = {}) => ({
   submitted_at: ago(40 + id), reviewed_at: null, reviewed_by_name: null, submitted_late: false, ...extra,
 })
 const attemptSummaries = [
+  attemptSummary(72, 'Fixture unit 2 quiz', 'PENDING', 50),
   attemptSummary(71, 'Fixture unit 1 exam', 'PENDING', 60, { submitted_late: true }),
   attemptSummary(70, 'Fixture Quiz 1', 'REVIEWED', 90, { reviewed_at: ago(600), reviewed_by_name: 'Fixture Teacher' }),
   attemptSummary(69, 'Fixture Quiz 2', 'AUTO', 45),
@@ -821,7 +822,12 @@ export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/library\/topics\/$/, bankTopics],
   ['GET', /^\/api\/dashboard\/library\/assessments\/9\/$/, libraryAssessment],
   ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage(reviewStudents), page: 1 }],
-  ['GET', /^\/api\/dashboard\/exam-review\/attempts\/$/, { ...bankPage(attemptSummaries), page: 1 }],
+  // filtered like the server (?status=PENDING|REVIEWED|AUTO|GRADED), so the grading screen's filter tabs show the right rows
+  ['GET', /^\/api\/dashboard\/exam-review\/attempts\/$/, (_m, url) => {
+    const status = url.searchParams.get('status')
+    const rows = attemptSummaries.filter((a) => !status || (status === 'GRADED' ? a.review_status !== 'PENDING' : a.review_status === status))
+    return { ...bankPage(rows), page: 1 }
+  }],
   ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, attemptDetail],
   ['GET', /^\/api\/dashboard\/courses\/$/, [staffCourse, { ...staffCourse, id: 4, title: 'Fixture Course B' }]],
   ['GET', /^\/api\/dashboard\/modules\/$/, [{ id: 11, title: 'Fixture unit 1', parent: null }]],
@@ -1307,7 +1313,16 @@ export const SCREENS = {
       path: '/exams/review', ready: '[data-screen="exam-review-v2"] table',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/students\/$/, { ...bankPage([]), page: 1 }]],
     },
-    examGrading: { path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"] [data-grader]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    // the grading screen with mixed submissions: the "needs grading" filter (the default), then "all" (demo feedback F)
+    examGrading: {
+      path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"]:has([data-grader]) [data-attempt-list] [data-attempt]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    examGradingAll: {
+      path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"]:has([data-grader]) [data-attempt-list] [data-attempt]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      click: '[data-screen="student-exam-review-v2"] [data-attempt-list] [role="tab"]:last-child',
+    },
     examGradingReadOnly: {
       path: '/exams/review/51?attempt=71', ready: '[data-screen="student-exam-review-v2"] [data-grader]',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, { ...attemptDetail, can_grade: false }]],
