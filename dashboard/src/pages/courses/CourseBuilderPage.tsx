@@ -44,6 +44,7 @@ import { usePermissions } from "@/lib/permissions";
 import { useCanOpenStudio } from "@/pages/studio/access";
 import { t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
+import { isRetiredVideoLink } from "@/lib/videoLink";
 import { CourseBuilderV2 } from "./v2/CourseBuilderV2";
 
 export const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
@@ -345,6 +346,7 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
     if (kind === "lecture") {
       if (videoMode === "upload" && !file) { setError(t("courseBuilder.dropAVideoFileOr")); return; }
       if (videoMode === "link" && !videoUrl.trim()) { setError(t("courseBuilder.pasteTheVideoLinkOr")); return; }
+      if (videoMode === "link" && isRetiredVideoLink(videoUrl)) { setError(t("videoLink.vimeoRetired")); return; }
       if (videoMode === "upload" && file) {
         const fd = new FormData();
         fd.append("title", title); fd.append("video_source", "UPLOAD"); fd.append("video_file", file);
@@ -425,7 +427,7 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
                   label={t("courseBuilder.dragDropTheLectureVideo")} hint={t("courseBuilder.mp4MovOrWebmUp")} disabled={busy} />
               )}
               {videoMode === "link" && (
-                <Field label={t("courseBuilder.videoLinkYoutubeVimeoHttps")}>
+                <Field label={t("courseBuilder.videoLinkYoutubeHttps")}>
                   <input className="ce-input" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…" />
                 </Field>
               )}
