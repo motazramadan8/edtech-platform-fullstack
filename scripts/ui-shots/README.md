@@ -23,7 +23,8 @@ the fixtures its API calls need (the run lists every API path that had none), an
 `'exam'` on lecture and exam screens: `checks.mjs` then verifies the watermark's real position, density and
 stacking in the browser, and the run fails if a check fails. A screen whose state needs a click (the exam in
 progress, for example) sets `before: { script, ready }`; a screen may also set `click` (a selector clicked once
-the screen is ready) to shoot a state such as a selected item.
+the screen is ready) to shoot a state such as a selected item, and `widths` (e.g. `[390, 1024, 1440]`) to be
+shot at other widths than the app's defaults (a staff screen's phone layout; `--widths` still wins).
 
 Lecture screens are also checked in native fullscreen, the older Safari `webkitRequestFullscreen` path (emulated
 over the real fullscreen) and the player's pseudo-fullscreen, each entered with the player's own "f" key; the run

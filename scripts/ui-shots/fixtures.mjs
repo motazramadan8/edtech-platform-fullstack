@@ -391,6 +391,22 @@ const staffOverview = {
     { type: 'exam_submitted', at: ago(300), user_id: 54, name: 'Fixture Student 4', title: 'Fixture Quiz 1', pct: 64, attempt_id: 69, pending: false },
   ],
 }
+// The same answer with the newer blocks (design fix plan PR 13): KPI tiles, lecture views per day, completion.
+const kpiSeries = (from, step) => Array.from({ length: 14 }, (_, i) => from + ((i * step) % 7))
+const staffOverviewBoard = {
+  ...staffOverview,
+  kpis: {
+    active_students: { value: 248, previous: 231, series: kpiSeries(160, 3) },
+    new_students: { value: 41, previous: 36, series: kpiSeries(2, 2) },
+    paid_orders_month: { value: 312, previous: 290, series: kpiSeries(14, 3) },
+    revenue_month: { value: 15600, previous: 16080, series: kpiSeries(600, 5) },
+  },
+  lecture_views: [14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((back, i) => ({ date: day(back - 1), views: [42, 51, 38, 60, 64, 57, 33, 49, 70, 72, 61, 80, 74, 39][i] })),
+  completion: [
+    { course_id: 101, title: 'Fixture Course A', students: 140, completion_pct: 68 },
+    { course_id: 102, title: 'Fixture Course B', students: 37, completion_pct: 22 },
+  ],
+}
 // An owner account for the staff home (every area); the default staff fixture is a teacher.
 const staffOwner = { ...staffMe, id: 3, full_name: 'Fixture Owner', is_superuser: true, can_manage_staff: true, roles: ['Owner'] }
 // GET /api/dashboard/search/ (§23a): every section, as for an owner; a term under 2 characters → empty sections
@@ -1121,10 +1137,16 @@ export const SCREENS = {
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-testid="staff-side-nav"] button[aria-expanded="true"]',
     },
-    // the staff home for an owner: every block the overview endpoint sends
+    // the staff home for an owner: every block the overview endpoint sends, as it answers today (the KPI row,
+    // lecture views, completion); the sales card leads with the month's paid total in the client's currency
+    // (demo feedback C). Phone, tablet and desktop widths.
     staffHome: {
-      path: '/', ready: '[data-screen="staff-home-v2"] [data-block="feed"]',
-      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      path: '/', ready: '[data-screen="staff-home-v2"] [data-block="sales"] [data-sales="total"] [data-money]',
+      widths: [390, 1024, 1440],
+      fixtures: [
+        ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+        ['GET', /^\/api\/dashboard\/overview\/$/, staffOverviewBoard],
+      ],
     },
     // the header search open (§23a): a term typed, the popup with all three sections, the first row active
     'staffHome-search': {

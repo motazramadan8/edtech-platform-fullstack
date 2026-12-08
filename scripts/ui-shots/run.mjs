@@ -329,7 +329,10 @@ let failed = false
 try {
   for (const [name, screen] of screens) {
     screenFixtures = screen.fixtures ?? []
-    for (const pair of PAIRS) for (const mode of MODES) for (const lang of LANGS) for (const width of WIDTHS) {
+    // a screen may ask for more widths than the app's defaults (`widths` in fixtures.mjs, e.g. the staff home's
+    // phone layout); --widths on the command line still wins
+    const widths = asked.length ? asked : screen.widths ?? WIDTHS
+    for (const pair of PAIRS) for (const mode of MODES) for (const lang of LANGS) for (const width of widths) {
       const combo = { pair, mode, lang, width, height: width < 600 ? 844 : 900 }
       const { height } = combo
       const { tab, ready, readySelector } = await openScreen(chrome, screen, combo)

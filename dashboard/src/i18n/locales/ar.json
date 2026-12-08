@@ -452,6 +452,9 @@
   "staffHomeV2": {
     "todayNumbers": "أرقام اليوم",
     "sales": "المبيعات هذا الشهر",
+    "salesTotal": "إجمالي المبيعات المدفوعة",
+    "money": "{{amount}} {{currency}}",
+    "ordersAmount": "{{amount}} بانتظار التفعيل",
     "needsAction": "يحتاج إجراء منك",
     "lightMode": "الوضع الفاتح",
     "darkMode": "الوضع الداكن",
