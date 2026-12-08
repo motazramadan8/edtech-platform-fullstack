@@ -383,7 +383,7 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
   return (
     <Modal title={t("courseBuilder.addToNamed", { name: container.label })} onClose={onClose}>
       {container.parent_module && (
-        <p style={{ fontSize: 12, color: "#FCD34D", marginBottom: 12 }}>
+        <p style={{ fontSize: 12, color: "var(--legacy-warn-ink, #FCD34D)", marginBottom: 12 }}>
           {t("courseBuilder.thisModuleIsSharedAnything")}
         </p>
       )}
@@ -473,7 +473,7 @@ function AudienceEditor({ courseId, initial, allSystems }: { courseId: number; i
   return (
     <Panel title={t("courseBuilder.audience")} actions={<button className="btn-primary" disabled={isLoading} onClick={save}>{t("courseBuilder.saveAudience")}</button>}>
       <ErrorBox message={error} />
-      {msg && <p style={{ fontSize: 12, color: "#34D399", marginBottom: 8 }}>{msg}</p>}
+      {msg && <p style={{ fontSize: 12, color: "var(--legacy-good-ink, #34D399)", marginBottom: 8 }}>{msg}</p>}
       <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginBottom: 10 }}>
         <input type="checkbox" checked={forAll} onChange={(e) => setForAll(e.target.checked)} /> {t("courseBuilder.visibleToEveryStudentAll")}
       </label>
@@ -652,7 +652,7 @@ function CourseDetailsEditor({ course }: { course: Course }) {
             <input className="ce-input" type="number" min={0} step="0.01" inputMode="decimal" value={price}
               onChange={(e) => setPrice(e.target.value)} aria-invalid={!!priceError}
               style={priceError ? { borderColor: "rgba(239,68,68,0.7)" } : undefined} />
-            <span style={{ display: "block", fontSize: 11, marginTop: 4, color: priceError ? "#FCA5A5" : "var(--text-500)" }}>
+            <span style={{ display: "block", fontSize: 11, marginTop: 4, color: priceError ? "var(--legacy-bad-ink, #FCA5A5)" : "var(--text-500)" }}>
               {priceError ?? (priceNum > 0 ? `Students buy it for ${formatPrice(priceNum)}.` : "0 = free and open to every approved student in the audience.")}
             </span>
           </Field>

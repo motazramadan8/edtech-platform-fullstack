@@ -105,7 +105,7 @@ export function LibraryV2() {
       <div data-screen="library-v2" className="contents">
         <StaffTopBar title={t("library.contentLibrary")} eyebrow={t("library.createOnceReuseInMany")}
           actions={<>
-            {perm("add") && <Btn tone="primary" onClick={() => setEditing("new")}><Plus size={15} /> {t("library.new")}</Btn>}
+            {perm("add") && <Btn tone="primary" data-library-new onClick={() => setEditing("new")}><Plus size={15} /> {t("library.new")}</Btn>}
             {kind === "lecture" && perm("add") && (
               <FeatureGate feature="lecture_studio">
                 <Link to="/studio/lectures/new" className={btnClass("accent")}><Clapperboard size={15} /> {t("studio.newInStudio")}</Link>

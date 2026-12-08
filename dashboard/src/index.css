@@ -1,6 +1,8 @@
 @import "tailwindcss";
 /* Redesign tokens (docs/design/redesign.md §3.2): scoped to .staff-v2, read only by the staff_ui_v2 screens. */
 @import "./styles/tokens.css";
+/* The v1 dialogs drawn in the v2 overlay layer read those tokens; v2 scrollbars (styles/legacy-bridge.css). */
+@import "./styles/legacy-bridge.css";
 
 /* Redesign utilities: bg-ui-card, text-ui-ink, bg-ui-primary, text-ui-on-primary, … (all prefixed ui-). */
 @theme inline {

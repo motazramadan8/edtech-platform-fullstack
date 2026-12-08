@@ -32,7 +32,7 @@ export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = f
         <h2 className="font-ui-display text-[15px] font-semibold">{t("studio.v2.selectedQuestion")}</h2>
         {canEdit && (
           <div className="flex items-center gap-1">
-            <button type="button" aria-label={t("studio.editQuestion")} onClick={onEdit}
+            <button type="button" aria-label={t("studio.editQuestion")} onClick={onEdit} data-edit-question
               className="grid size-9 place-items-center rounded-lg text-ui-ink-soft hover:bg-ui-sunken"><Pencil size={16} /></button>
             <button type="button" aria-label={t("studio.removeQuestion")} onClick={onRemove}
               className="grid size-9 place-items-center rounded-lg text-ui-bad hover:bg-ui-bad-bg"><Trash2 size={16} /></button>

@@ -106,7 +106,7 @@ export function Dropzone({ file, onFile, accept, hint, maxSizeMb, disabled, labe
           </>
         )}
       </div>
-      <div id={hintId} style={{ fontSize: 11, color: error ? "#FCA5A5" : "var(--text-500)", marginTop: 6 }}>{error ?? hint}</div>
+      <div id={hintId} style={{ fontSize: 11, color: error ? "var(--legacy-bad-ink, #FCA5A5)" : "var(--text-500)", marginTop: 6 }}>{error ?? hint}</div>
       <input ref={inputRef} type="file" accept={accept} hidden onChange={(e) => { take(e.target.files?.[0]); e.target.value = ""; }} />
     </div>
   );

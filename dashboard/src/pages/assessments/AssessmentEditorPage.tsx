@@ -62,7 +62,7 @@ function AssessmentEditorV1() {
               <button className="btn-primary" onClick={() => setPicking(true)}><Plus size={13} /> {t("assessmentEditor.addFromBank")}</button>
             </>}
           >
-            {data.attempt_count > 0 && <p style={{ fontSize: 12, color: "#FCD34D", marginBottom: 10 }}>{data.attempt_count} {t("assessmentEditor.attemptsExistChangesApplyTo")}</p>}
+            {data.attempt_count > 0 && <p style={{ fontSize: 12, color: "var(--legacy-warn-ink, #FCD34D)", marginBottom: 10 }}>{data.attempt_count} {t("assessmentEditor.attemptsExistChangesApplyTo")}</p>}
             {links.length === 0 && <Empty>{t("assessmentEditor.noQuestionsYet")}</Empty>}
             {links.map((l, i) => (
               <div key={l.id} className="ce-row" style={{ display: "flex", gap: 8, alignItems: "center", padding: "10px 6px" }}>
