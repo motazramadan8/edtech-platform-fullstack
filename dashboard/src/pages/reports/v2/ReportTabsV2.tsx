@@ -12,6 +12,7 @@ import {
 import { fmt } from "@/components/charts/chartTheme";
 import { t } from "@/i18n";
 import { formatDate } from "@/lib/academic";
+import { useFeatureState } from "@/lib/features";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import {
@@ -114,6 +115,7 @@ const REASONS: { key: RiskReason; tone: ChipTone }[] = [
 export function AtRiskV2({ course }: { course?: number }) {
   const { reason, setReason, search, setSearch, page, setPage, data, isLoading, isError, isFetching } = useAtRiskReport(course);
   const { canArea } = usePermissions();
+  const exams = useFeatureState("exams") !== "off";   // the grade column only while that module is on
   if (isError) return <LoadError />;
   const th = data?.thresholds;
   const profileLinks = canArea("studentProfile");
@@ -138,10 +140,10 @@ export function AtRiskV2({ course }: { course?: number }) {
         </span>
       ),
     },
-    {
+    ...(exams ? [{
       key: "grade", header: t("analytics.avgGrade"),
-      cell: (r) => <span className="flex flex-col items-start gap-0.5"><PctChip pct={r.avg_grade} /><span className="text-[11px] text-ui-ink-muted">{t("analytics.examsCount", { count: r.exams })}</span></span>,
-    },
+      cell: (r: AtRiskRow) => <span className="flex flex-col items-start gap-0.5"><PctChip pct={r.avg_grade ?? null} /><span className="text-[11px] text-ui-ink-muted">{t("analytics.examsCount", { count: r.exams ?? 0 })}</span></span>,
+    }] : []),
     { key: "completion", header: t("analytics.completion"), align: "end", cell: (r) => (r.completion_pct === null ? "—" : `${fmt(r.completion_pct, 1)}%`) },
     { key: "violations", header: t("analytics.violationsShort"), align: "end", cell: (r) => <span className={r.violations ? "font-semibold text-ui-bad" : "text-ui-ink-muted"}>{r.violations || "—"}</span> },
   ];
@@ -150,7 +152,7 @@ export function AtRiskV2({ course }: { course?: number }) {
     <div data-report="atRisk" className="grid gap-4">
       {/* reason summary = filters */}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
-        {REASONS.map(({ key, tone }) => (
+        {REASONS.filter(({ key }) => !data || key in data.summary).map(({ key, tone }) => (
           <button key={key} type="button" aria-pressed={reason === key} onClick={() => setReason(reason === key ? "" : key)}
             className={cn("rounded-2xl border bg-ui-card p-4 text-start", FOCUS,
               reason === key ? "border-ui-primary ring-1 ring-ui-primary" : "border-ui-line hover:border-ui-line-strong")}>
@@ -182,6 +184,7 @@ export function AtRiskV2({ course }: { course?: number }) {
 /* ── Courses ──────────────────────────────────────────────────────────── */
 export function CoursesV2({ days }: { days: number }) {
   const { data, isLoading, isError, current, setSelected } = useCoursesReport(days);
+  const exams = useFeatureState("exams") !== "off";   // the exam columns only while that module is on
   if (isLoading) return <Loading />;
   if (isError || !data) return <LoadError />;
   const rows = data.results;
@@ -204,8 +207,10 @@ export function CoursesV2({ days }: { days: number }) {
     { key: "completion", header: t("analytics.avgCompletion"), align: "end", cell: (r) => (r.avg_completion === null ? "—" : `${fmt(r.avg_completion, 1)}%`) },
     { key: "started", header: t("analytics.lecturesStarted"), align: "end", cell: (r) => fmt(r.lectures_started) },
     { key: "watch", header: t("analytics.watchHours"), align: "end", cell: (r) => fmt(r.watch_hours, 1) },
-    { key: "exams", header: t("analytics.examSubmissions"), align: "end", cell: (r) => fmt(r.exam_submissions) },
-    { key: "grade", header: t("analytics.avgGrade"), align: "end", cell: (r) => <PctChip pct={r.avg_grade} /> },
+    ...(exams ? [
+      { key: "exams", header: t("analytics.examSubmissions"), align: "end", cell: (r) => fmt(r.exam_submissions ?? 0) },
+      { key: "grade", header: t("analytics.avgGrade"), align: "end", cell: (r) => <PctChip pct={r.avg_grade ?? null} /> },
+    ] satisfies Column<CourseRow>[] : []),
   ];
 
   return (
