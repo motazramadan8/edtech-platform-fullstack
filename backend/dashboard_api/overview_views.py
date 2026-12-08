@@ -152,7 +152,9 @@ class OverviewView(APIView):
         see_students = _can(u, *STUDENT_VIEW)
         see_exams = _can(u, 'courses.view_assessmentattempt') and is_feature_enabled('exams')
         attempts = module_items('exams', AssessmentAttempt.objects.all())  # none while exams is OFF
-        see_orders = _can(u, 'payments.view_order')
+        # Order figures only while the online_sales module is ON (all-modules-behind-flags.md §3.1, §8.1 row 4): the
+        # keys are left out and no order is read otherwise.
+        see_orders = _can(u, 'payments.view_order') and is_feature_enabled('online_sales')
         see_activity = _can(u, 'tracking.view_behaviorsession')
         see_events = _can(u, 'tracking.view_behaviorevent')
         see_courses = _can(u, 'courses.view_course')

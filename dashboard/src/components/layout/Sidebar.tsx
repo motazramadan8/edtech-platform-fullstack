@@ -21,7 +21,7 @@ const nav: { to: string; icon: typeof LayoutDashboard; label: string; area: Area
   { to: "/question-bank", icon: ListChecks,   label: t("sidebar.questionBank"),       area: "questionBank" },
   { to: "/exams",     icon: FileText,         label: t("sidebar.examsQuizzes"),     area: "exams", feature: "exams" },
   { to: "/students",  icon: GraduationCap,    label: t("sidebar.students"),            area: "students"     },
-  { to: "/orders",    icon: Receipt,          label: t("sidebar.ordersSales"),      area: "orders"       },
+  { to: "/orders",    icon: Receipt,          label: t("sidebar.ordersSales"),      area: "orders", feature: "online_sales" },
   { to: "/staff",     icon: Users,            label: t("sidebar.staffPermissions"), area: "staff"        },
   { to: "/reports",   icon: BarChart3,        label: t("sidebar.reports"),             area: "reports"      },
   { to: "/behavior",  icon: Activity,         label: t("sidebar.behaviorTracking"), area: "behavior", flag: "behavior_tracking" },

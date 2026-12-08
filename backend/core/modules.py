@@ -158,14 +158,15 @@ CORE_TASKS: dict[str, str] = {
 # Every route (module or core) that reads another module's data: those modules' fields and items are left out
 # while they are OFF (module_fields()); the route's own key still decides whether it answers at all.
 READS: dict[str, tuple[str, ...]] = {
-    'course': ('exams',),                       # the student course tree: assessments
+    'course': ('exams', 'online_sales'),       # the student course tree: assessments; `in_cart` (§8.1 row 3)
     'course-module-list': ('exams',),
     'course-module-detail': ('exams',),
     'dash-course': ('exams',),                  # the staff course tree: assessment placements
     'placement': ('exams',),
     'dashboard-student-profile': ('exams', 'student_notes', 'student_tracking'),
     'dashboard-stats': ('exams', 'online_sales', 'student_tracking'),
-    'dashboard-overview': ('exams', 'student_tracking'),
+    'dashboard-overview': ('exams', 'online_sales', 'student_tracking'),   # order figures (§8.1 row 4)
+    'dash-enrollment': ('online_sales',),       # the order an enrollment came from (owner decision, 2026-12-08)
     'dashboard-search': ('online_sales',),      # the orders section
     'my-overview': ('exams',),
     'course-lecture-search': ('lecture_chapters',),  # chapter titles only while lecture_chapters is ON
@@ -183,6 +184,13 @@ READS: dict[str, tuple[str, ...]] = {
     'report-integrity': ('student_tracking',),  # wholly student_tracking: 404 without it
     'report-idle': ('student_tracking',),       # wholly student_tracking: 404 without it
     'report-watch-time': ('student_tracking',), # wholly student_tracking: 404 without it
+}
+
+# Code outside any route that reads a module's data on purpose and keeps reading it while the module is OFF
+# (owner decisions, 2026-12-08). Nothing here reaches a student or a customer's staff.
+OPS_READS: dict[str, tuple[tuple[str, ...], str]] = {
+    'observability.stats.business_stats': (('exams', 'online_sales', 'student_tracking'), 'ops metrics for the operator only'),
+    'students.management.commands.backfill_approval': (('online_sales',), 'one-off data backfill'),
 }
 
 

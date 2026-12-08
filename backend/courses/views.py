@@ -44,11 +44,14 @@ def visible_courses(user):
 
 
 def access_flags(user):
+    from core.feature_entitlements import module_items
     from payments.models import CartItem, Enrollment
     return {
         'is_staff': is_content_staff(user),
         'enrolled': set(Enrollment.objects.filter(user=user).values_list('course_id', flat=True)),
-        'cart': set(CartItem.objects.filter(cart__user=user).values_list('course_id', flat=True)),
+        # the cart is online_sales data: not read while that module is OFF (§8.1 row 3)
+        'cart': set(module_items('online_sales', CartItem.objects.filter(cart__user=user))
+                    .values_list('course_id', flat=True)),
     }
 
 

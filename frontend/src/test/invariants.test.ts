@@ -54,9 +54,9 @@ describe('routes and guards (router/index.tsx)', () => {
       '/courses/:courseId/lectures/:lectureId: AuthGuard > LecturePage',
       '/courses/:courseId/documents/:documentId: AuthGuard > DocumentPage',
       '/courses/:courseId/assessments/:assessmentId: AuthGuard > FeatureRoute feature="exams" > AssessmentPage',
-      '/cart: FlagRoute flag="cart" > AuthGuard > CartPage',
-      '/checkout: AuthGuard > CheckoutPage',
-      '/orders: AuthGuard > OrdersPage',
+      '/cart: FlagRoute flag="cart" > AuthGuard > FeatureRoute feature="online_sales" > CartPage',
+      '/checkout: AuthGuard > FeatureRoute feature="online_sales" > CheckoutPage',
+      '/orders: AuthGuard > FeatureRoute feature="online_sales" > OrdersPage',
       '/account: AuthGuard > AccountPage',
       '/parent-dashboard: FlagRoute flag="parent_dashboard" > ParentGuard > ParentDashboard',
       '*: PageNotFound',
@@ -96,8 +96,18 @@ describe('feature and flag checks, per file', () => {
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_adult',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_ig',
       'components/auth/steps/EducationTypeStep.tsx useFlag registration_track_school',
+      // flags PR 6: buying (course card, purchase panel), the header cart icon and the Orders menu entry follow
+      // online_sales; the `cart` flag stays a sub-switch beside it
+      'components/dashboard/CourseCard.tsx useFeature online_sales',
+      'components/dashboard/DashboardHeader.tsx useFeature online_sales',
       'components/dashboard/DashboardHeader.tsx useFlag cart',
+      'components/dashboard/DashboardSidebar.tsx menu online_sales',
+      'components/dashboard/PurchasePanel.tsx useFeature online_sales',
       'components/dashboard/PurchasePanel.tsx useFlag cart',
+      // flags PR 5 + the board's exams entry (main, #113): it opens the exam list of /results, hidden while exams is OFF
+      'components/dashboard/v2/SideNavV2.tsx menu exams',
+      'components/dashboard/v2/SideNavV2.tsx menu online_sales',
+      'components/dashboard/v2/TopBarV2.tsx useFeature online_sales',
       // ui_v2 top bar: the same cart check as DashboardHeader (added with the redesign foundation)
       'components/dashboard/v2/TopBarV2.tsx useFlag cart',
       'pages/auth/Login.tsx useFlag parent_dashboard',
@@ -113,10 +123,12 @@ describe('feature and flag checks, per file', () => {
       'pages/dashboard/ResultsPage.tsx FeatureGate interactive_questions',
       // flags PR 5: only the exam part of /results follows the exams key
       'pages/dashboard/ResultsPage.tsx useFeatureState exams',
+      'pages/dashboard/v2/CourseCardV2.tsx useFeature online_sales',
       // ui_v2 lecture page: the same two feature checks as LecturePage (added with the lecture redesign)
       'pages/dashboard/v2/LecturePageV2.tsx useFeature interactive_questions',
       'pages/dashboard/v2/LecturePageV2.tsx useFeature lecture_chapters',
       // ui_v2 course page: the same cart check as PurchasePanel (added with the redesigned course page)
+      'pages/dashboard/v2/PurchasePanelV2.tsx useFeature online_sales',
       'pages/dashboard/v2/PurchasePanelV2.tsx useFlag cart',
       // ui_v2 results page: the same interactive-questions gate as ResultsPage (added with the results redesign)
       'pages/dashboard/v2/ResultsPageV2.tsx FeatureGate interactive_questions',
@@ -126,6 +138,8 @@ describe('feature and flag checks, per file', () => {
       'pages/landing/LandingPage.tsx useFlag landing_new_year_promo',
       // flags PR 5: the assessment page
       'router/index.tsx FeatureRoute exams',
+      // flags PR 6: /cart, /checkout and /orders
+      'router/index.tsx FeatureRoute online_sales ×3',
       'router/index.tsx FlagRoute cart',
       'router/index.tsx FlagRoute parent_dashboard',
     ])
