@@ -28,6 +28,7 @@ import { useGetEducationSystemsQuery } from "@/services/settingsApi";
 import type { CourseModule, Lecture, Document, Assessment, Question, QuestionChoice } from "@/types";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/lib/confirm";
+import { currencyLabel } from "@/lib/money";
 import { t } from "@/i18n";
 import { ErrorBox } from "@/components/lib/ui";
 import { apiErrorMessage } from "@/services/libraryApi";
@@ -1329,7 +1330,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
           <p className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide mb-2">{t("courseEditor.pricing")}</p>
           <div className="flex items-end gap-3">
             <div className="w-48">
-              <Label className="text-xs text-[#7A90B5] mb-1 block">{t("courseEditor.priceEgp")}</Label>
+              <Label className="text-xs text-[#7A90B5] mb-1 block">{t("common.priceLabel", { currency: currencyLabel() })}</Label>
               <div className="relative">
                 <Input
                   type="number"

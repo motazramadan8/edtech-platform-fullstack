@@ -12,7 +12,8 @@ import { usePermissions } from "@/lib/permissions";
 import { useGetEnrollmentsQuery, useGrantEnrollmentMutation, useRevokeEnrollmentMutation } from "@/services/coursesApi";
 import { apiErrorMessage } from "@/services/libraryApi";
 import type { Course } from "@/types";
-import { formatPrice, INPUT } from "./styles";
+import { formatMoney } from "@/lib/money";
+import { INPUT } from "./styles";
 import { Alert, Btn, Card, CardTitle, Chip, Muted, Status } from "./ui";
 
 export function StudentsTab({ course }: { course: Course }) {
@@ -70,7 +71,7 @@ export function StudentsTab({ course }: { course: Course }) {
         </div>
         <Muted>
           {course.price && Number(course.price) > 0
-            ? t("courseBuilderV2.grantNotePaid", { price: formatPrice(course.price) })
+            ? t("courseBuilderV2.grantNotePaid", { price: formatMoney(course.price) })
             : t("courseBuilderV2.grantNoteFree")}
         </Muted>
         {isLoading && <Muted>{t("courseBuilder.loading")}</Muted>}

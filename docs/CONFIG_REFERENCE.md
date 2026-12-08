@@ -138,7 +138,7 @@ Public, bundled into JS. Field → actually consumed?
 | `assets.*` | favicon via plugin; `logoDark` in the student sidebar, `iconmark` in auth and the template landing (`assets.logo` removed in G3: unused) | V |
 | `colors.*` | plugin injects `--color-atlantic/--color-astral/--color-gold` and the `theme` overrides (`clients/vite-brand-plugin.ts`); `colors.cta` and the `--brand-*` vars removed in G3 (nothing read them) | V |
 | `fonts.*` | **student app only.** `googleFontsHref` → `<link>` at `%BRAND_FONTS%` in `frontend/index.html` (plugin; must be `https://fonts.googleapis.com/…`); `body`/`display` → `--font-body`/`--font-display`. The staff dashboard keeps its own fonts (Alexandria/Marion in `dashboard/src/index.css`) and loads no brand font | V |
-| `currency.*` | student: `formatPrice` / `payment.howToPay` via `currencyLabel()` (`frontend/src/lib/format.ts`: `symbolAr` in Arabic, `code` in English); dashboard `OrdersPage.tsx`: `code`. Other dashboard places still hard-code `EGP` (handbook §8) | V |
+| `currency.*` | student: `formatPrice` / `payment.howToPay` via `currencyLabel()` (`frontend/src/lib/format.ts`: `symbolAr` in Arabic, `code` in English); dashboard: every money amount through `formatMoney` (`dashboard/src/lib/money.ts`: the same `currencyLabel()` rule, Latin digits in both languages; the price labels take `{{currency}}`) | V |
 | ~~`features.*`~~ | removed: feature switches are runtime flags now (`docs/FEATURE_FLAGS.md`) | V |
 | `copy.teamName`, `copy.rightsYear` | orders/checkout pages, template landing | V |
 

@@ -18,6 +18,7 @@ import { btnClass } from "@/components/kit/styles";
 import { Alert, Btn, Chip, Field, Input, SearchInput, StaffTopBar, TablePager, Textarea } from "@/components/kit/ui";
 import { Dialog, EmptyState, Notice } from "@/components/kit/list";
 import { t } from "@/i18n";
+import { currencyLabel, formatMoney } from "@/lib/money";
 import { usePage } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
@@ -28,7 +29,6 @@ import {
 import type { Course } from "@/types";
 
 const price = (c: Pick<Course, "price">) => Number(c.price)
-const money = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2))
 
 /** The server's 409 for a course with enrollments carries the count; anything else is a plain error. */
 function deleteError(err: unknown): { blocked: number } | { message: string } {
@@ -104,8 +104,8 @@ function CreateCourseDialog({ onClose }: { onClose: () => void }) {
       <Field label={t("courses.description")}>
         <Textarea rows={3} value={description} placeholder={t("courses.briefDescriptionOfWhatStudents")} onChange={(e) => setDescription(e.target.value)} />
       </Field>
-      <Field label={t("courses.priceEgp")} error={invalid ? t("coursesV2.priceInvalid") : null}
-        hint={n > 0 ? t("coursesV2.priceHintPaid", { amount: n.toFixed(2) }) : t("coursesV2.priceHintFree")}>
+      <Field label={t("common.priceLabel", { currency: currencyLabel() })} error={invalid ? t("coursesV2.priceInvalid") : null}
+        hint={n > 0 ? t("coursesV2.priceHintPaid", { amount: formatMoney(n) }) : t("coursesV2.priceHintFree")}>
         <Input type="number" min={0} step="0.01" inputMode="decimal" dir="ltr" value={amount} aria-invalid={invalid}
           onChange={(e) => setAmount(e.target.value)} />
       </Field>
@@ -146,7 +146,7 @@ function CourseCardV2({ course }: { course: Course }) {
           {course.description || t("coursesV2.noDescription")}
         </p>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <Chip tone={p > 0 ? "accent" : "primary"}>{p > 0 ? t("coursesV2.price", { amount: money(p) }) : t("coursesV2.free")}</Chip>
+          <Chip tone={p > 0 ? "accent" : "primary"}>{p > 0 ? formatMoney(p) : t("coursesV2.free")}</Chip>
           <span className="text-ui-ink-muted">{modules > 0 ? t("coursesV2.modules", { count: modules }) : t("coursesV2.modules_zero")}</span>
           {enrolled > 0 && <><span aria-hidden="true" className="text-ui-line-strong">·</span><span className="text-ui-ink-muted">{t("coursesV2.enrolled", { count: enrolled })}</span></>}
         </div>

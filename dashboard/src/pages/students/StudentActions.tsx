@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { formatMoney } from "@/lib/money";
 import {
   BookPlus, CheckCircle2, ClipboardCheck, Copy, KeyRound, LogOut, MessageCircle, Phone, RotateCcw, ShieldOff,
   StickyNote, XCircle,
@@ -166,7 +167,7 @@ export function StudentActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
           {p.grantable_courses?.length ? (
             <select className="ce-input" value={course} onChange={(e) => setCourse(e.target.value ? Number(e.target.value) : "")} aria-label={t("studentActions.course")}>
               <option value="">{t("studentActions.chooseCourse")}</option>
-              {p.grantable_courses.map((x) => <option key={x.id} value={x.id}>{x.title}{Number(x.price) > 0 ? ` — ${x.price}` : ""}</option>)}
+              {p.grantable_courses.map((x) => <option key={x.id} value={x.id}>{x.title}{Number(x.price) > 0 ? ` — ${formatMoney(x.price)}` : ""}</option>)}
             </select>
           ) : <p style={{ fontSize: 12, color: "var(--text-500)" }}>{t("studentActions.noCoursesToGrant")}</p>}
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
