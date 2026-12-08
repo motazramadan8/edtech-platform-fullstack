@@ -581,8 +581,11 @@ from cryptography.hazmat.primitives import serialization as s
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from core import feature_file
 cmd = sys.argv[1]
-if cmd == 'keygen':                     # keygen <name>: a private key file, prints the public key text
-    k = Ed25519PrivateKey.generate()
+if cmd == 'keygen':                     # keygen <name> [dash]: a private key file, prints the public key text
+    while True:   # "dash": a key whose base64url text starts with "-" (about 1 in 64), so that case always runs
+        k = Ed25519PrivateKey.generate()
+        if len(sys.argv) < 4 or feature_file.public_key_text(k.public_key()).startswith('-'):
+            break
     open(f'/t/{sys.argv[2]}.pem', 'wb').write(k.private_bytes(s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption()))
     print(feature_file.public_key_text(k.public_key()))
 else:                                   # sign <out> <version> <client> <issued offset s> <expires offset s> <keys,...> [key]
@@ -610,10 +613,11 @@ frefused() {  # frefused <label> <file> <reason> <exit code> : refused, features
     pass "features install refused: $1 ($3, exit $4, nothing changed)"
   else fail "features install refused: $1 (want $3/exit $4; got: $res)"; fi
 }
-PUB=$(fpy keygen key)
+PUB=$(fpy keygen key dash)
 fpy keygen other > /dev/null
 sx "sed -i '/^FEATURES_PUBLIC_KEY=/d' $APP/backend/.env.prod && echo FEATURES_PUBLIC_KEY=$PUB >> $APP/backend/.env.prod && rm -f /etc/edtech/features/features.json"
 expect "features: the deployed backend image carries io.edtech.features-verify=1" sx "[ \"\$(docker image inspect -f '{{ index .Config.Labels \"io.edtech.features-verify\" }}' $REG/edtech-backend:$CUR)\" = 1 ]"
+expect "features: the test key's text starts with '-' (passed as --public-key=...)" bash -c "[ '${PUB:0:1}' = - ]"
 expect "features: the floor is still 0 from setup (fresh bootstrap)" sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 0 ]"
 
 sx "printf 'not a signed file' > $FT/junk.json && head -c 70000 /dev/zero | tr '\\0' ' ' > $FT/big.json"
@@ -626,6 +630,7 @@ fsign v100b.json 100 "$C" -60 2592000 exams,online_sales
 fsign v50.json 50 "$C" -60 2592000 exams
 fsign v101.json 101 "$C" -60 2592000 exams
 fsign v150.json 150 "$C" -60 2592000 exams
+fsign v102.json 102 "$C" -60 2592000 exams
 frefused "junk" junk.json bad_json 11
 frefused "70 000 bytes" big.json too_large 10
 frefused "empty stdin" - no_input 8
@@ -670,8 +675,44 @@ sx "rmdir /var/lib/edtech/features/floor && mv /root/floor.keep /var/lib/edtech/
 res=$(finstall v101.json)
 if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":101,' <<< "$res" && sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 101 ]"; then pass "features install: floor restored by hand -> version 101 installed, floor 101"; else fail "features install: after restore ($res)"; fi
 
+# Unsafe paths, a busy lock, a bad key and the verifier image (each refused, nothing changed).
+sx "mv /var/lib/edtech/features /var/lib/edtech/features.real && ln -s /var/lib/edtech/features.real /var/lib/edtech/features"
+frefused "the floor folder is a symlink" v102.json floor_unreadable 31
+sx "rm /var/lib/edtech/features && mv /var/lib/edtech/features.real /var/lib/edtech/features"
+sx "cd /var/lib/edtech/features && mv floor floor.real && ln -s floor.real floor"
+frefused "the floor file is a symlink" v102.json floor_unreadable 31
+sx "cd /var/lib/edtech/features && rm floor && mv floor.real floor"
+sx "echo 1 > /root/marker.real && ln -s /root/marker.real /etc/edtech/features/suspended"
+frefused "the suspended marker is a symlink" v102.json marker_unreadable 32
+sx "rm -f /etc/edtech/features/suspended /root/marker.real"
+sx "sed -i 's/^FEATURES_PUBLIC_KEY=.*/FEATURES_PUBLIC_KEY=not-a-key/' $APP/backend/.env.prod"
+frefused "a malformed FEATURES_PUBLIC_KEY" v102.json bad_public_key 5
+sx "sed -i '/^FEATURES_PUBLIC_KEY=/d' $APP/backend/.env.prod && echo FEATURES_PUBLIC_KEY=$PUB >> $APP/backend/.env.prod"
+sx "touch $APP/.deploy/in_progress"
+frefused "a deploy switch is unfinished (.deploy/in_progress)" v102.json no_verifier_image 40
+sx "rm -f $APP/.deploy/in_progress"
+ORIG_ID=$(docker exec "$SRV" docker image inspect -f '{{.Id}}' "$REG/edtech-backend:$CUR")
+PREV=$(docker exec "$SRV" cat "$APP/.deploy/previous_version")
+sx "docker tag $REG/edtech-backend:$PREV $REG/edtech-backend:$CUR"
+frefused "the running django is on another image than current_version's" v102.json no_verifier_image 40
+sx "docker tag $ORIG_ID $REG/edtech-backend:$CUR"
+sx "cid=\$(docker create $REG/edtech-backend:$CUR) && docker commit -q --change 'LABEL io.edtech.features-verify=0' \$cid $REG/edtech-backend:$CUR > /dev/null && docker rm \$cid > /dev/null"
+frefused "the deployed image has no verifier label" v102.json verifier_unavailable 41
+sx "docker tag $ORIG_ID $REG/edtech-backend:$CUR"
+expect "features: the current_version tag points at the running image again" sx "[ \"\$(docker image inspect -f '{{.Id}}' $REG/edtech-backend:$CUR)\" = $ORIG_ID ]"
+sx "setsid nohup flock $APP/.deploy/deploy.lock sleep 170 > /dev/null 2>&1 < /dev/null &"
+sleep 2
+frefused "the deploy lock is held (120 s wait)" v102.json busy 3
+sx "pkill -f 'sleep 170' || true"
+sx "cp -a /etc/edtech/features/features.json /root/features.keep && echo junk > /etc/edtech/features/features.json"
+res=$(finstall v102.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":102,' <<< "$res" && sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 102 ]"; then
+  pass "features install: a junk installed file with the floor in place -> the next higher valid file is installed (floor 102)"
+else fail "features install: over a junk installed file ($res)"; fi
+sx "rm -f /root/features.keep"
+
 sx "rm -rf /var/lib/edtech/features"
-expect "a server set up before the installer: --init-floor sets the floor from the verified installed file (101)" sx "/usr/local/lib/edtech/features-install.sh --init-floor | grep -q '\"status\":\"created\",\"floor\":101' && [ \"\$(cat /var/lib/edtech/features/floor)\" = 101 ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
+expect "a server set up before the installer: --init-floor sets the floor from the verified installed file (102)" sx "/usr/local/lib/edtech/features-install.sh --init-floor | grep -q '\"status\":\"created\",\"floor\":102' && [ \"\$(cat /var/lib/edtech/features/floor)\" = 102 ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
 expect "setup re-run with the floor in place: changes nothing" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
 expect "sudo: a modified features-install.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/features-install.sh /tmp/fi.bak && echo '# tampered' >> /usr/local/lib/edtech/features-install.sh && ! (cat $FT/v101.json | su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh' > /dev/null 2>&1); rc=\$?; cp -a /tmp/fi.bak /usr/local/lib/edtech/features-install.sh; exit \$rc"
 expect "features install: no temp folder left behind" sx "! ls -d /run/edtech-features.* > /dev/null 2>&1"

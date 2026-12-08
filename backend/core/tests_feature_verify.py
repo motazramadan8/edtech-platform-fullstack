@@ -164,6 +164,34 @@ class DecideTests(SimpleTestCase):
         self.assertEqual(self.decide(sign(self.key, issued_at=NOW + 300, expires_at=NOW + 9999)).decision, 'install')
 
 
+class DuplicateKeyTests(SimpleTestCase):
+    """A key given twice in the envelope or the payload is refused, never "the last one wins"."""
+
+    def setUp(self):
+        self.key = Ed25519PrivateKey.generate()
+
+    def test_duplicate_envelope_key(self):
+        raw = sign(self.key)
+        dup = raw.replace(b'{', b'{"format": "edtech-features/1", ', 1)
+        with self.assertRaises(feature_file.FeatureFileError) as cm:
+            feature_file.verify(dup, self.key.public_key(), client=SLUG, now=NOW)
+        self.assertEqual(cm.exception.reason, 'bad_json')
+
+    def test_duplicate_payload_key_even_when_signed(self):
+        payload = (f'{{"client":"{SLUG}","version":5,"version":6,"issued_at":{NOW - 60},'
+                   f'"expires_at":{NOW + 3600},"enabled":[]}}').encode()
+        sig = self.key.sign(feature_file.SIGNING_PREFIX + payload)
+        raw = ('{"format": "edtech-features/1", "payload": "%s", "signature": "%s"}' % (
+            feature_file.b64url_encode(payload), feature_file.b64url_encode(sig))).encode()
+        with self.assertRaises(feature_file.FeatureFileError) as cm:
+            feature_file.verify(raw, self.key.public_key(), client=SLUG, now=NOW)
+        self.assertEqual(cm.exception.reason, 'bad_payload')
+
+    def test_signed_files_still_verify(self):
+        payload = feature_file.verify(sign(self.key, version=8), self.key.public_key(), client=SLUG, now=NOW)
+        self.assertEqual(payload.version, 8)
+
+
 class InstalledVersionTests(SimpleTestCase):
     def setUp(self):
         self.key = Ed25519PrivateKey.generate()
@@ -223,6 +251,30 @@ class CommandLineTests(SimpleTestCase):
         rc, out = self.run_main(self.check_argv(), b'x')
         self.assertTrue(out.startswith('refused bad_public_key - '), out)
 
+    def test_a_public_key_starting_with_a_dash_in_equals_form(self):
+        # About 1 key in 64 starts with "-" in base64url; the installer passes every option as --opt=value.
+        while not feature_file.public_key_text(self.key.public_key()).startswith('-'):
+            self.key = Ed25519PrivateKey.generate()
+        self.pub = feature_file.public_key_text(self.key.public_key())
+        raw = sign(self.key, version=3)
+        argv = ['check', f'--client={SLUG}', f'--public-key={self.pub}', '--floor=0', '--marker=absent',
+                '--installed-version=0', '--installed-sha256=-']
+        rc, out = self.run_main(argv, raw)
+        self.assertEqual((rc, out.split()[0]), (0, 'install'))
+        rc, out = self.run_main(['installed', f'--client={SLUG}', f'--public-key={self.pub}'], raw)
+        self.assertEqual(out, 'version 3\n')
+        # The two-word form is exactly what breaks, so the script must never use it.
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.run_main(['installed', '--client', SLUG, '--public-key', self.pub], raw)
+
+    def test_the_installer_passes_every_verifier_option_in_equals_form(self):
+        script = INSTALLER.read_text()
+        calls = re.findall(r'verifier (?:installed|check)[^<]*<', script, re.S)
+        self.assertEqual(len(calls), 2, calls)
+        for call in calls:
+            options = re.findall(r'--[a-z0-9-]+=?', call)
+            self.assertTrue(options and all(o.endswith('=') for o in options), call)
+
     def test_bad_arguments_exit_2(self):
         for kw in ({'installed-version': 'x'}, {'installed-sha256': 'zz'}):
             with self.subTest(kw), self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):
@@ -258,7 +310,7 @@ class HealthFeaturesBlockTests(_FeaturesBase):
         self.write(self.signed(version=3, expires_at=NOW + 3600))
         fp = feature_file.fingerprint(self.key.public_key())
         self.assertEqual(self.detailed(), {'valid': True, 'version': 3, 'expires_at': NOW + 3600, 'suspended': False,
-                                           'trusted_fingerprint': fp})
+                                           'trusted_fingerprint': fp, 'envelope': mock.ANY})
 
     def test_inside_the_container_too(self):
         self.write(self.signed(version=3))
@@ -270,7 +322,8 @@ class HealthFeaturesBlockTests(_FeaturesBase):
 
     def test_no_file(self):
         self.assertEqual(self.detailed(), {'valid': False, 'version': None, 'expires_at': None, 'suspended': False,
-                                           'trusted_fingerprint': feature_file.fingerprint(self.key.public_key())})
+                                           'trusted_fingerprint': feature_file.fingerprint(self.key.public_key()),
+                                           'envelope': None})
 
     def test_wrongly_signed_file_reports_nothing_from_it(self):
         self.write(self.signed(version=9, key=Ed25519PrivateKey.generate(), enabled=['suspended_mode']))
@@ -302,9 +355,32 @@ class HealthFeaturesBlockTests(_FeaturesBase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.json()['features']['valid'])
 
+    def test_envelope_only_behind_the_token(self):
+        raw = self.signed(version=3)
+        self.write(raw)
+        self.assertEqual(self.detailed()['envelope'], raw.decode())
+        self.assertNotIn('envelope', self.client.get('/api/health/').json()['features'])   # in-container caller
+        self.assertNotIn('features', self.client.get('/api/health/', **self.PUBLIC).json())
+        wrong = self.client.get('/api/health/', HTTP_X_HEALTH_TOKEN='x' * 40, **self.PUBLIC).json()
+        self.assertEqual(wrong, {'status': 'ok'})
+
+    def test_envelope_of_an_invalid_file_is_still_served_as_is(self):
+        self.write(b'not a signed file')
+        block = self.detailed()
+        self.assertEqual((block['envelope'], block['valid']), ('not a signed file', False))
+
+    def test_envelope_none_when_absent_oversize_or_not_utf8(self):
+        self.assertIsNone(self.detailed()['envelope'])
+        self.write(b' ' * (feature_file.MAX_FILE_BYTES + 1))
+        self.assertIsNone(self.detailed()['envelope'])
+        self.write(b'\xff\xfe')
+        self.assertIsNone(self.detailed()['envelope'])
+
     def test_never_the_key_or_the_file(self):
         self.write(self.signed(version=3))
-        body = self.client.get('/api/health/', HTTP_X_HEALTH_TOKEN='h' * 40, **self.PUBLIC).content.decode()
+        body = self.client.get('/api/health/').content.decode()   # in-container: no envelope
         self.assertNotIn(feature_file.public_key_text(self.key.public_key()), body)
         self.assertNotIn('signature', body)
         self.assertNotIn('payload', body)
+        with_token = self.client.get('/api/health/', HTTP_X_HEALTH_TOKEN='h' * 40, **self.PUBLIC).content.decode()
+        self.assertNotIn(feature_file.public_key_text(self.key.public_key()), with_token)

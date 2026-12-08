@@ -511,6 +511,7 @@ code, and the public answer never has it.
 | `version`, `expires_at` | the accepted file's version and expiry (Unix seconds), also during the grace period; `null` when no file is accepted |
 | `suspended` | the accepted file enables `suspended_mode`. The §4.3 latch and marker do not exist yet; when they do, this field reports the effective state |
 | `trusted_fingerprint` | `"sha256:" + hex(SHA-256(32 raw bytes))` of the key the runtime verifies with (today `FEATURES_PUBLIC_KEY`), the same form as the control plane's `SigningKey.fingerprint`; `null` when the key is unset or invalid. Never the key itself |
+| `envelope` | **only with a valid `X-Health-Token`** (never for in-container callers or the public): the installed `features.json` exactly as on disk, as a string, whatever its validity. At most 64 KiB; `null` when it is absent, larger, or not UTF-8. It is signed and not secret. The control plane verifies it with its own key for a hold release (phase-3 §3.5) |
 
 What the control plane cannot see without a shell: disk usage, backup success, fail2ban bans. Those are in the
 nightly backup log and the monthly drill (§9.4). A disk/backup probe would need a new forced command, which is

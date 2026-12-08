@@ -314,7 +314,24 @@ def file_state() -> dict:
     return {'state': state, 'days_left': int(left // DAY)}
 
 
-def health_block() -> dict:
+def installed_envelope() -> str | None:
+    """The installed flags file exactly as it is on disk (UTF-8 text, at most feature_file.MAX_FILE_BYTES), for the
+    control plane's hold release (phase-3 §3.5: it verifies the envelope with its own public key). Signed, not
+    secret. None when there is no file, it is larger than the bound, unreadable, or not UTF-8. Never raises."""
+    path = getattr(settings, 'FEATURES_FILE_PATH', '') or ''
+    if not path:
+        return None
+    try:
+        with open(path, 'rb') as fh:
+            raw = fh.read(feature_file.MAX_FILE_BYTES + 1)
+        if len(raw) > feature_file.MAX_FILE_BYTES:
+            return None
+        return raw.decode('utf-8')
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def health_block(include_envelope: bool = False) -> dict:
     """The `features` block of the detailed health answer (core/health.py; control-plane phase-3 §3.6 (2)): how
     the control plane confirms a delivered file and reads days left. Only verified values, never the file or a key:
         valid                the runtime accepts the file now and it is not past expires_at (False in the grace
@@ -325,8 +342,12 @@ def health_block() -> dict:
                              §4.3 do not exist yet; when they do, this reports the effective state)
         trusted_fingerprint  core.feature_file.fingerprint of the key the runtime verifies with (today
                              FEATURES_PUBLIC_KEY); None when it is unset or not a valid key
+        envelope             only with include_envelope (a request carrying a valid X-Health-Token): the installed
+                             file's text as on disk (installed_envelope), whatever its validity; None when absent
     Never raises."""
     block = {'valid': False, 'version': None, 'expires_at': None, 'suspended': False, 'trusted_fingerprint': None}
+    if include_envelope:
+        block['envelope'] = installed_envelope()
     try:
         key_text = (getattr(settings, 'FEATURES_PUBLIC_KEY', '') or '').strip()
         if key_text:

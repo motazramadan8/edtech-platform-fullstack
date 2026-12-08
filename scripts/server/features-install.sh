@@ -36,6 +36,7 @@
 # /var/lib/edtech/features/trusted_key instead of FEATURES_PUBLIC_KEY once a rotation happened.
 set -uo pipefail
 umask 077
+trap '' PIPE   # a gone SSH client: writes fail instead of killing the script before its audit log line
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 
 readonly CONF=/etc/edtech/deploy.conf
@@ -47,6 +48,7 @@ readonly FLOOR_FILE=$FLOOR_DIR/floor
 readonly MAX_BYTES=65536
 readonly VERSION_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 readonly DIGITS_RE='^[0-9]{1,19}$'
+readonly MAX_INT=9223372036854775807   # 2^63-1: a floor or marker above it is unreadable (as in core/feature_verify.py)
 
 code_for() {
   case $1 in
@@ -69,14 +71,17 @@ out() {  # out <status> <reason or ""> <exit> [detail: fixed text and numbers on
   [ -n "$OUT_SHA" ] && s="\"$OUT_SHA\""
   [ -n "$2" ] && r="\"$2\""
   [ -n "${4:-}" ] && d=",\"detail\":\"$4\""
-  if [ "$MODE" = init ]; then
-    printf '{"step":"%s","status":"%s","floor":%s,"reason":%s,"exit_code":%d%s}\n' "$STEP" "$1" "$v" "$r" "$3" "$d"
-  else
-    printf '{"step":"%s","status":"%s","version":%s,"sha256":%s,"reason":%s,"exit_code":%d%s}\n' "$STEP" "$1" "$v" "$s" "$r" "$3" "$d"
-  fi
+  # The audit line first: a client that already hung up must not cost the log line (SIGPIPE is ignored too).
   local prio=auth.notice; [ "$1" = refused ] && prio=auth.warning
   [ "$2" = floor_missing ] || [ "$2" = floor_unreadable ] || [ "$2" = floor_update_failed ] && prio=auth.crit
   logger -t edtech-ops -p "$prio" -- "features ${MODE}: $1${2:+ ($2)} version=${OUT_VERSION:-none} sha256=${OUT_SHA:-none}" 2>/dev/null || true
+  {
+    if [ "$MODE" = init ]; then
+      printf '{"step":"%s","status":"%s","floor":%s,"reason":%s,"exit_code":%d%s}\n' "$STEP" "$1" "$v" "$r" "$3" "$d"
+    else
+      printf '{"step":"%s","status":"%s","version":%s,"sha256":%s,"reason":%s,"exit_code":%d%s}\n' "$STEP" "$1" "$v" "$s" "$r" "$3" "$d"
+    fi
+  } 2>/dev/null || true
   exit "$3"
 }
 refuse() { out refused "$1" "$(code_for "$1")" "${2:-}"; }
@@ -91,9 +96,17 @@ elif [ $# -ne 0 ]; then
 fi
 [ "$(id -u)" -eq 0 ] || refuse usage
 
-WORK=$(mktemp -d /run/edtech-features.XXXXXX 2>/dev/null || mktemp -d) || refuse install_failed
-trap 'rm -rf -- "$WORK"' EXIT
+TMPS=()       # every temp file this run creates outside $WORK; the EXIT trap removes what was not renamed
+VERIFIER_NAME=""
+cleanup() {
+  local t
+  for t in "${TMPS[@]}"; do [ -n "$t" ] && rm -f -- "$t"; done
+  [ -z "$VERIFIER_NAME" ] || docker rm -f "$VERIFIER_NAME" > /dev/null 2>&1 || true
+  [ -z "${WORK:-}" ] || rm -rf -- "$WORK"
+}
+trap cleanup EXIT
 trap 'exit 130' HUP INT TERM
+WORK=$(mktemp -d /run/edtech-features.XXXXXX 2>/dev/null || mktemp -d) || refuse install_failed
 
 # ── configuration (parsed, never sourced; only the lines named here are read) ────────────────────────────────
 conf_get() {  # conf_get <file> <key> : last KEY=value line, surrounding quotes removed
@@ -102,13 +115,23 @@ conf_get() {  # conf_get <file> <key> : last KEY=value line, surrounding quotes 
   v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
   printf '%s' "$v"
 }
+root_safe() {  # root_safe <path> : not a symlink, owned by uid 0, no group or other write bit
+  local st
+  [ ! -L "$1" ] && [ -e "$1" ] || return 1
+  st=$(stat -c '%u %a' -- "$1" 2>/dev/null) || return 1
+  [ "${st%% *}" = 0 ] && (( (8#${st#* } & 8#022) == 0 ))
+}
 APP_DIR=""; CLIENT_SLUG=""; REGISTRY_HOST=""; PUBKEY=""
 load_config() {
-  [ -f "$CONF" ] || refuse config "missing /etc/edtech/deploy.conf"
+  root_safe "$CONF" && [ -f "$CONF" ] || refuse config "/etc/edtech/deploy.conf is missing, or not root-owned without group/other write"
   APP_DIR=$(conf_get "$CONF" APP_DIR)
   [[ $APP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $APP_DIR != *..* ]] || refuse config "APP_DIR invalid in deploy.conf"
   [ -f "$APP_DIR/.env" ] && [ -f "$APP_DIR/backend/.env.prod" ] && [ -f "$APP_DIR/docker-compose.prod.yml" ] \
     || refuse config "missing .env, backend/.env.prod or docker-compose.prod.yml in APP_DIR"
+  local p
+  for p in "$APP_DIR" "$APP_DIR/backend" "$APP_DIR/.env" "$APP_DIR/backend/.env.prod" "$APP_DIR/docker-compose.prod.yml"; do
+    root_safe "$p" || refuse config "APP_DIR, backend/, .env, backend/.env.prod and the compose file must be root-owned, no symlink, no group/other write"
+  done
   CLIENT_SLUG=$(conf_get "$APP_DIR/.env" CLIENT_SLUG)
   REGISTRY_HOST=$(conf_get "$APP_DIR/.env" REGISTRY_HOST)
   [[ $CLIENT_SLUG =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || refuse config ".env: CLIENT_SLUG missing or invalid"
@@ -116,6 +139,7 @@ load_config() {
   local fd; fd=$(conf_get "$APP_DIR/.env" FEATURES_DIR)
   # The containers mount ${FEATURES_DIR:-/etc/edtech/features}: anything else would install where they never look.
   [ -z "$fd" ] || [ "$fd" = "$FEATURES_DIR" ] || refuse config ".env: FEATURES_DIR is not /etc/edtech/features"
+  # A plain FEATURES_PUBLIC_KEY=<key> line (quotes allowed, no "export", no spaces around "=").
   PUBKEY=$(conf_get "$APP_DIR/backend/.env.prod" FEATURES_PUBLIC_KEY)
   [[ $PUBKEY =~ ^[A-Za-z0-9_+/=-]{40,64}$ ]] || refuse bad_public_key "FEATURES_PUBLIC_KEY in backend/.env.prod is missing or malformed"
 }
@@ -123,29 +147,42 @@ load_config() {
 # ── the verifier image: the deployed backend, by image ID ──────────────────────────────────────────────────
 IMAGE_ID=""
 lock_and_resolve() {
-  local state=$APP_DIR/.deploy ver ref ids id img
-  [ -d "$state" ] || refuse no_verifier_image "no deployed release on this server (no .deploy)"
+  local state=$APP_DIR/.deploy ver="" ref ids id img
+  [ -e "$state" ] || [ -L "$state" ] || refuse no_verifier_image "no deployed release on this server (no .deploy)"
+  [ -d "$state" ] && root_safe "$state" || refuse config ".deploy must be a root-owned folder, no symlink, no group/other write"
+  [ ! -L "$state/deploy.lock" ] || refuse config ".deploy/deploy.lock is a symlink"
   exec 9> "$state/deploy.lock"
   flock -w 120 9 || refuse busy "another deploy or install holds the deploy lock"
   [ ! -e "$state/in_progress" ] || refuse no_verifier_image "a deploy switch is unfinished (.deploy/in_progress)"
-  ver=$(tr -cd 'v0-9.' < "$state/current_version" 2>/dev/null)
-  [[ $ver =~ $VERSION_RE ]] || refuse no_verifier_image "no current_version recorded"
+  [ -e "$state/current_version" ] || refuse no_verifier_image "no current_version recorded"
+  [ -f "$state/current_version" ] && root_safe "$state/current_version" \
+    || refuse config ".deploy/current_version must be a root-owned regular file, no group/other write"
+  IFS= read -r ver < "$state/current_version" || [ -n "$ver" ] || true
+  [[ $ver =~ $VERSION_RE ]] || refuse no_verifier_image "current_version does not hold one vX.Y.Z line"
+  docker info > /dev/null 2>&1 || refuse verifier_unavailable "the docker daemon is not reachable"
   ref=$REGISTRY_HOST/edtech-backend:$ver
   IMAGE_ID=$(docker image inspect -f '{{.Id}}' "$ref" 2>/dev/null)
   [[ $IMAGE_ID =~ ^sha256:[0-9a-f]{64}$ ]] || refuse no_verifier_image "the deployed backend image is not on this server"
+  [ "$(docker image inspect -f '{{ index .Config.Labels "io.edtech.features-verify" }}' "$IMAGE_ID" 2>/dev/null)" = 1 ] \
+    || refuse verifier_unavailable "the deployed backend image predates the verifier (no io.edtech.features-verify label)"
   ids=$(PLATFORM_VERSION=$ver docker compose --project-directory "$APP_DIR" -f "$APP_DIR/docker-compose.prod.yml" \
         ps -q django 2>/dev/null) || refuse no_verifier_image "cannot list the stack's django containers"
   for id in $ids; do
     img=$(docker inspect -f '{{.Image}}' "$id" 2>/dev/null)
     [ "$img" = "$IMAGE_ID" ] || refuse no_verifier_image "a django container runs another image than current_version"
   done
-  [ "$(docker image inspect -f '{{ index .Config.Labels "io.edtech.features-verify" }}' "$IMAGE_ID" 2>/dev/null)" = 1 ] \
-    || refuse verifier_unavailable "the deployed backend image predates the verifier (no io.edtech.features-verify label)"
 }
-verifier() {  # verifier <mode> [args...] < file : one line on stdout
-  timeout 120 docker run --rm -i --pull never --network none --read-only --cap-drop ALL \
-    --security-opt no-new-privileges --log-driver none --entrypoint python -w /app "$IMAGE_ID" \
-    -m core.feature_verify "$@" 2>/dev/null
+verifier() {  # verifier <mode> [--opt=value...] < file : one line on stdout. Options ALWAYS in --opt=value form:
+  # a base64url key may start with "-", which argparse would take for an option in the two-word form.
+  local rc
+  VERIFIER_NAME=edtech-features-verify-$$-$RANDOM
+  timeout 120 docker run --rm -i --name "$VERIFIER_NAME" --pull never --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --user 65534:65534 --pids-limit 64 --memory 256m --ipc none \
+    --log-driver none --entrypoint python -w /app "$IMAGE_ID" -m core.feature_verify "$@" 2>/dev/null
+  rc=$?
+  [ $rc -ne 124 ] || docker rm -f "$VERIFIER_NAME" > /dev/null 2>&1 || true
+  VERIFIER_NAME=""
+  return $rc
 }
 
 # ── the installed file, the marker, the floor (read without following a symlink) ─────────────────────────────
@@ -154,7 +191,7 @@ check_features_dir() {
   if [ -L "$FEATURES_DIR" ] || { [ -e "$FEATURES_DIR" ] && [ ! -d "$FEATURES_DIR" ]; }; then
     refuse unsafe_path "/etc/edtech/features is not a directory"
   fi
-  if [ -d "$FEATURES_DIR" ] && [ "$(stat -c %u "$FEATURES_DIR")" != 0 ]; then refuse unsafe_path "/etc/edtech/features is not root-owned"; fi
+  if [ -d "$FEATURES_DIR" ] && ! root_safe "$FEATURES_DIR"; then refuse unsafe_path "/etc/edtech/features is not root-owned without group/other write"; fi
   if [ -L "$FEATURES_FILE" ] || { [ -e "$FEATURES_FILE" ] && [ ! -f "$FEATURES_FILE" ]; }; then
     refuse unsafe_path "features.json is a symlink or not a regular file"
   fi
@@ -165,7 +202,7 @@ read_installed() {  # needs IMAGE_ID
   cp --no-dereference -- "$FEATURES_FILE" "$WORK/installed" 2>/dev/null && [ ! -L "$WORK/installed" ] \
     || refuse unsafe_path "features.json could not be read as a regular file"
   INSTALLED_SHA=$(sha256sum < "$WORK/installed" | cut -c1-64)
-  line=$(verifier installed --client "$CLIENT_SLUG" --public-key "$PUBKEY" < "$WORK/installed") || refuse verifier_failed
+  line=$(verifier installed --client="$CLIENT_SLUG" --public-key="$PUBKEY" < "$WORK/installed") || refuse verifier_failed
   if [[ $line =~ ^version\ ([0-9]{1,19})$ ]]; then INSTALLED_VERSION=${BASH_REMATCH[1]}
   elif [ "$line" = "refused bad_public_key" ]; then refuse bad_public_key "FEATURES_PUBLIC_KEY is not a valid Ed25519 key"
   else refuse verifier_failed; fi
@@ -175,16 +212,22 @@ read_count() {  # read_count <file> <absent word> : prints the value, <absent wo
   if [ ! -e "$f" ] && [ ! -L "$f" ]; then printf '%s' "$2"; return; fi
   if [ -L "$f" ] || [ ! -f "$f" ] || [ "$(stat -c %u "$f")" != 0 ]; then printf unreadable; return; fi
   v=$(head -c 32 -- "$f" 2>/dev/null) || { printf unreadable; return; }
-  [[ $v =~ $DIGITS_RE ]] && printf '%s' "$v" || printf unreadable
+  [[ $v =~ $DIGITS_RE ]] || { printf unreadable; return; }
+  # Same length, so string order is numeric order (bash arithmetic would overflow above 2^63-1).
+  # shellcheck disable=SC2071  # a string comparison on purpose (LC_ALL=C, equal lengths)
+  if [ ${#v} -eq 19 ] && [[ "$v" > "$MAX_INT" ]]; then printf unreadable; return; fi
+  printf '%s' "$v"
 }
 floor_dir_state() {  # ok | missing | unsafe
   if [ ! -e "$FLOOR_DIR" ] && [ ! -L "$FLOOR_DIR" ]; then echo missing; return; fi
-  if [ -L "$FLOOR_DIR" ] || [ ! -d "$FLOOR_DIR" ] || [ "$(stat -c '%u %a' "$FLOOR_DIR")" != "0 700" ]; then echo unsafe; return; fi
+  if [ -L "$FLOOR_DIR" ] || [ ! -d "$FLOOR_DIR" ] || [ "$(stat -c '%u %a' "$FLOOR_DIR")" != "0 700" ] \
+     || ! root_safe /var/lib/edtech; then echo unsafe; return; fi
   echo ok
 }
 write_floor() {  # write_floor <version> : temp file in the same folder, fsync, rename, fsync the folder
   local tmp
   tmp=$(mktemp "$FLOOR_DIR/.floor.XXXXXX") || return 1
+  TMPS+=("$tmp")
   if printf '%s\n' "$1" > "$tmp" && chown root:root "$tmp" && chmod 0600 "$tmp" && sync "$tmp" \
      && mv -f -T "$tmp" "$FLOOR_FILE"; then
     sync "$FLOOR_DIR" 2>/dev/null || true
@@ -240,8 +283,8 @@ case $(floor_dir_state) in
   ok) floor=$(read_count "$FLOOR_FILE" missing) ;;
 esac
 
-line=$(verifier check --client "$CLIENT_SLUG" --public-key "$PUBKEY" --floor "$floor" --marker "$marker" \
-       --installed-version "$INSTALLED_VERSION" --installed-sha256 "$INSTALLED_SHA" < "$WORK/candidate") \
+line=$(verifier check --client="$CLIENT_SLUG" --public-key="$PUBKEY" --floor="$floor" --marker="$marker" \
+       --installed-version="$INSTALLED_VERSION" --installed-sha256="$INSTALLED_SHA" < "$WORK/candidate") \
   || refuse verifier_failed
 [[ $line =~ ^(install|unchanged|refused)\ ([a-z_]+|-)\ ([0-9]{1,19}|-)\ ([0-9a-f]{64})\ ([0-9]{1,19}|-)$ ]] \
   || refuse verifier_failed
@@ -271,6 +314,7 @@ esac
 install -d -o root -g root -m 0755 "$FEATURES_DIR" || refuse install_failed
 check_features_dir
 tmp=$(mktemp "$FEATURES_DIR/.features.json.XXXXXX") || refuse install_failed
+TMPS+=("$tmp")
 if ! { cat -- "$WORK/candidate" > "$tmp" && chown root:root "$tmp" && chmod 0644 "$tmp" && sync "$tmp" \
        && cmp -s -- "$WORK/candidate" "$tmp" && mv -f -T -- "$tmp" "$FEATURES_FILE"; }; then
   rm -f -- "$tmp"

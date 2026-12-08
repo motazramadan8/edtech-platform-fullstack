@@ -40,6 +40,21 @@ _PARSE_ERRORS = (UnicodeDecodeError, ValueError, RecursionError, OverflowError, 
 _B64URL = re.compile(r'^[A-Za-z0-9_-]*={0,2}$')
 
 
+def _no_duplicate_keys(pairs):
+    """json object_pairs_hook: a key given twice is refused (ValueError), never "the last one wins", so two parsers
+    can never read different values from the same signed bytes."""
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f'duplicate key {key!r}')
+        obj[key] = value
+    return obj
+
+
+def _loads(raw: bytes):
+    return json.loads(raw.decode('utf-8'), object_pairs_hook=_no_duplicate_keys)
+
+
 class FeatureFileError(ValueError):
     """The file is not a valid, correctly signed flags file for this server. `reason` is a short stable code."""
 
@@ -122,10 +137,10 @@ def read_signed_payload(raw: bytes, public_key: Ed25519PublicKey) -> dict:
     if len(raw) > MAX_FILE_BYTES:
         raise FeatureFileError('too_large', f'{len(raw)} bytes')
     try:
-        envelope = json.loads(raw.decode('utf-8'))
+        envelope = _loads(raw)
     except _PARSE_ERRORS as exc:
         raise FeatureFileError('bad_json', exc.__class__.__name__) from exc
-    if not isinstance(envelope, dict) or envelope.get('format') != FORMAT:
+    if not isinstance(envelope, dict) or envelope.get('format') != FORMAT:   # (duplicate keys: bad_json above)
         raise FeatureFileError('bad_format', f'expected an object with "format": "{FORMAT}"')
     if 'signature' not in envelope or 'payload' not in envelope:
         raise FeatureFileError('unsigned', 'no "signature" / "payload"')
@@ -139,7 +154,7 @@ def read_signed_payload(raw: bytes, public_key: Ed25519PublicKey) -> dict:
     except InvalidSignature as exc:
         raise FeatureFileError('bad_signature') from exc
     try:
-        data = json.loads(payload_bytes.decode('utf-8'))
+        data = _loads(payload_bytes)
     except _PARSE_ERRORS as exc:
         raise FeatureFileError('bad_payload', exc.__class__.__name__) from exc
     if not isinstance(data, dict):

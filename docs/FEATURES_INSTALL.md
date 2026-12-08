@@ -23,12 +23,19 @@ were.
    - `APP_DIR` from `/etc/edtech/deploy.conf`;
    - `CLIENT_SLUG` and `REGISTRY_HOST` from `$APP_DIR/.env`;
    - `FEATURES_PUBLIC_KEY` from `$APP_DIR/backend/.env.prod`. Only that line is read; no other value of the file is
-     touched or printed.
+     touched or printed. **It must be a plain `FEATURES_PUBLIC_KEY=<key>` line**: no `export`, no spaces around
+     `=` (surrounding quotes are allowed). If there are several, the last one counts, as in `deploy.sh`. A key the
+     installer cannot read gives `bad_public_key` (exit 5).
 
    If `FEATURES_DIR` is set in `.env`, it must be `/etc/edtech/features`, the folder the containers mount.
    Otherwise the install would land where the runtime never looks.
+
+   Every file the installer trusts must be owned by uid 0, must not be a symlink, and must have no group or other
+   write bit; otherwise it refuses with `config` (exit 4). That covers `deploy.conf`, `APP_DIR`, `backend/`,
+   `.env`, `backend/.env.prod`, the compose file, `.deploy/` and `.deploy/current_version`.
 3. The deploy lock (`$APP_DIR/.deploy/deploy.lock`, 120 s), the same lock `deploy.sh` and `report-token-install.sh`
-   take. An install never overlaps a deploy.
+   take. An install never overlaps a deploy. A symlinked lock file is refused (`config`).
+   `current_version` must hold exactly one `vX.Y.Z` on its first line.
 4. The verifier image (below).
 5. The installed file, the suspended marker and the floor (below).
 6. Inside the image, `core/feature_verify.py`:
@@ -48,9 +55,14 @@ were.
 Verification runs **inside the deployed backend image**, with no network and a read-only root filesystem:
 
 ```text
-docker run --rm -i --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --log-driver none --entrypoint python -w /app <sha256:image id> -m core.feature_verify <mode> ...
+docker run --rm -i --name edtech-features-verify-<pid>-<n> --pull never --network none --read-only \
+  --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --pids-limit 64 --memory 256m --ipc none \
+  --log-driver none --entrypoint python -w /app <sha256:image id> -m core.feature_verify <mode> --opt=value ...
 ```
+
+Every option is passed in `--opt=value` form. A base64url key starts with `-` about once in 64, and in the
+two-word form argparse would read it as an option. A run that exceeds 120 s is killed, and its named container is
+removed. If the Docker daemon is not reachable, the installer refuses with `verifier_unavailable` (exit 41).
 
 The client server needs no Python package of its own. The verifier is the same `core/feature_file.py` code the
 runtime uses.
@@ -97,7 +109,9 @@ The floor is the highest of:
 
 **A missing or unreadable floor file refuses every install.** The result names the other sources' highest version
 (critical; also in syslog at `auth.crit`). Unreadable means any of: not a regular file, a symlink, not root-owned,
-not a whole number, or a folder that is not `root 0700`.
+not a whole number, above 2^63-1 (9223372036854775807), a floor folder that is not a `root 0700` directory (or is a
+symlink), or a `/var/lib/edtech` that is not root-owned without group/other write. The same rules apply to the
+suspended marker (`marker_unreadable`).
 
 To restore it by hand, an Owner in the root shell writes a value **at least** that version. Use the last version
 the control plane delivered if it is higher:
@@ -142,7 +156,7 @@ One JSON line on stdout:
 | 0 | `null` | `installed`, or `unchanged` (the identical file is already installed) |
 | 2 | `usage` | an argument was given, or the script was not run as root (`--init-floor` through sudo too) |
 | 3 | `busy` | the deploy lock was held for 120 s |
-| 4 | `config` | `deploy.conf`, `.env`, `.env.prod` or the compose file is missing or invalid, or `FEATURES_DIR` is not `/etc/edtech/features` |
+| 4 | `config` | `deploy.conf`, `.env`, `.env.prod` or the compose file is missing or invalid; `FEATURES_DIR` is not `/etc/edtech/features`; a trusted path (above) is not root-owned, is a symlink or is group/other-writable; the lock file is a symlink |
 | 5 | `bad_public_key` | `FEATURES_PUBLIC_KEY` is missing, malformed or not a valid Ed25519 key |
 | 6 | `install_failed` | the file (or, with `--init-floor`, the floor) could not be written; nothing changed |
 | 7 | `floor_update_failed` | the file is installed (or unchanged) but the floor file could not be raised (`status` says which) |
@@ -162,9 +176,9 @@ One JSON line on stdout:
 | 30 | `floor_missing` | the floor file is missing (critical; `detail` names the other sources' highest version) |
 | 31 | `floor_unreadable` | the floor file or its folder is not as described above (critical) |
 | 32 | `marker_unreadable` | the suspended marker exists but cannot be read as a version |
-| 33 | `unsafe_path` | `/etc/edtech/features` or `features.json` is a symlink or not a folder / regular file |
+| 33 | `unsafe_path` | `/etc/edtech/features` or `features.json` is a symlink or not a folder / regular file, or the folder is not root-owned or is group/other-writable |
 | 40 | `no_verifier_image` | no deployed release, no `current_version`, its backend image is not local, a `django` container runs another image, or a switch is unfinished |
-| 41 | `verifier_unavailable` | the deployed backend image predates the verifier (no `io.edtech.features-verify=1`) |
+| 41 | `verifier_unavailable` | the deployed backend image predates the verifier (no `io.edtech.features-verify=1`), or the Docker daemon is not reachable |
 | 42 | `verifier_failed` | the verifier container failed or printed something unexpected |
 
 The dispatcher itself answers 126 for any other request (EDTECH_OPS.md).
@@ -200,3 +214,7 @@ Signed key rotation (control-plane `docs/design/signer.md` §6) extends this ins
   will then report that key.
 
 The floor, the lock, the result line and the verifier image stay as they are.
+
+Every temp file the installer creates (`.features.json.*`, `.floor.*`) is removed by its EXIT trap if it was not
+renamed. SIGPIPE is ignored, and the syslog line is written before the result line, so a client that hangs up never
+costs the audit record.
