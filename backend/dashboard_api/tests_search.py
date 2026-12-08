@@ -246,6 +246,34 @@ class MatchingTests(SearchTestBase):
         self.assertEqual(item['path'], '/orders')
         self.assertEqual(item['total_amount'], 100.0)
 
+    def test_a_name_with_a_digit_is_not_a_phone_search(self):
+        # review of #131: normalising 'Ali 5' used to leave '5', which matched nearly every phone
+        school('Ali', 'Hassan')
+        for _ in range(3):
+            order(school('Other', 'Person'))
+        self.assertEqual(self.search(self.boss, 'Ali 5').data['students']['count'], 0)
+        self.assertEqual(self.search(self.boss, 'Other 1').data['orders']['count'], 0)
+
+    def test_an_order_reference_is_not_read_as_a_phone(self):
+        o = order(school('Rana', 'Adel'))
+        for _ in range(3):
+            order(school('More', 'Students'))
+        ids = [r['id'] for r in self.search(self.boss, o.reference).data['orders']['items']]
+        self.assertEqual(ids, [o.pk])
+
+    def test_wildcards_are_literal(self):
+        school('Ali', 'Hassan')
+        Factory.course(title='Writing')
+        for q in ('%%', '__', '%a%', '_l_'):
+            data = self.search(self.boss, q).data
+            self.assertEqual((data['students']['count'], data['courses']['count'], data['orders']['count']), (0, 0, 0), q)
+
+    def test_only_the_first_words_count(self):
+        u = school('Tamer', 'Hosny')
+        # 5 words are used; the rest are ignored (each word adds a LIKE per name field)
+        data = self.search(self.boss, 'Tamer Hosny Tamer Hosny Tamer nomatch nomatch').data['students']
+        self.assertEqual([r['id'] for r in data['items']], [u.pk])
+
     def test_staff_accounts_are_not_students(self):
         staff = Factory.staff(roles=['Teacher'])
         self.assertEqual(self.search(self.boss, staff.phone_number).data['students']['count'], 0)

@@ -60,14 +60,32 @@ def _list_queryset(viewset_cls, request):
     return view.get_queryset()
 
 
+MAX_WORDS = 5            # each word adds a LIKE per name field: a long multi-word query stays cheap
+MIN_PHONE_DIGITS = 3
+
+
+def phone_digits(term):
+    """The digits to match a phone with, or None. Only a term with no letters counts as a phone: normalising
+    'Ali 5' or an order reference would leave a bare digit or two that match nearly every phone."""
+    if any(ch.isalpha() for ch in term):
+        return None
+    digits = normalize_phone(term)
+    return digits if digits and len(digits) >= MIN_PHONE_DIGITS else None
+
+
+def words_of(term):
+    return term.split()[:MAX_WORDS]
+
+
 def person_q(term, prefix=''):
     """Match a person by phone (normalised like every other staff search, core.phone) or by name. Each word of a
     multi-word term must match a first or last name ("علي حسن" finds Ali Hassan).
 
     `prefix` points at the user ('' on User, 'user__' on a model with a user FK); names are searched across the
     three student profiles, like tracking.naming.search_users."""
-    q = Q(**{f'{prefix}phone_number__icontains': normalize_phone(term) or term})
-    words = term.split()
+    digits = phone_digits(term)
+    q = Q(**{f'{prefix}phone_number__icontains': digits}) if digits else Q(pk__in=[])
+    words = words_of(term)
     for rel in PROFILE_RELATIONS:
         each = Q()
         for word in words:
@@ -80,9 +98,12 @@ def person_q(term, prefix=''):
 def _student_q(term, phone_field):
     """Like the school student list search (its own phone field + first / last name), plus the account phone
     normalised and multi-word names."""
-    q = (Q(**{f'{phone_field}__icontains': term}) | Q(user__phone_number__icontains=normalize_phone(term) or term))
+    q = Q(**{f'{phone_field}__icontains': term})
+    digits = phone_digits(term)
+    if digits:
+        q |= Q(user__phone_number__icontains=digits)
     each = Q()
-    for word in term.split():
+    for word in words_of(term):
         each &= Q(first_name__icontains=word) | Q(last_name__icontains=word)
     return q | each
 

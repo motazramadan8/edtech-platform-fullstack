@@ -110,7 +110,7 @@ CORE_ROUTES: dict[str, str] = {
     **{n: 'overview and stats (sections hide per module)' for n in ('dashboard-stats', 'dashboard-overview',
                                                                      'my-overview')},
     'course-lecture-search': 'courses and content: in-lesson search',
-    'dashboard-search': 'staff search (sections hide per permission; orders follow online_sales)',
+    'dashboard-search': 'staff search (each section only with its read permission; the orders section reads online_sales, READS)',
     **{n: 'in-app notifications (each kind follows its producer module)' for n in (
         'notification-list', 'notification-read', 'notification-read-all')},
     **{n: 'courses and content: lesson progress and study goal' for n in ('course-lecture-progress',
