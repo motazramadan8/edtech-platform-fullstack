@@ -6,16 +6,18 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  BookPlus, CheckCircle2, ClipboardCheck, Copy, KeyRound, LogOut, MessageCircle, Phone, RotateCcw, ShieldOff, StickyNote, XCircle,
+  BookPlus, CheckCircle2, ClipboardCheck, LogOut, MessageCircle, Phone, RotateCcw, ShieldOff, StickyNote, XCircle,
 } from "lucide-react";
 import { btnClass, FOCUS } from "@/components/kit/styles";
 import { Alert, Btn, Card, Field, Muted, Select, Status, Textarea } from "@/components/kit/ui";
 import { Dialog, Notice } from "@/components/kit/list";
 import { t } from "@/i18n";
+import { formatMoney, isolate } from "@/lib/money";
 import { useConfirm } from "@/lib/confirm";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { apiErrorMessage, useStudentActionMutation, type StudentAction, type StudentProfile } from "@/services/academicApi";
+import { ResetPasswordButton } from "./ResetPasswordDialog";
 
 /** Egyptian 01XXXXXXXXX → wa.me/201XXXXXXXXX (as the current panel) */
 const whatsapp = (phone: string) => `https://wa.me/${phone.startsWith("0") ? `2${phone}` : phone.replace(/^\+/, "")}`;
@@ -44,16 +46,13 @@ export function ProfileActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
   const [reason, setReason] = useState("");
   const [granting, setGranting] = useState(false);
   const [course, setCourse] = useState<number | "">("");
-  const [tempPassword, setTempPassword] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   async function act(action: StudentAction, extra: { reason?: string; course?: number } = {}, ask?: { title: string; message: string; danger?: boolean }) {
     setError(null); setDone(null);
     if (ask && !(await confirm({ title: ask.title, message: ask.message, tone: ask.danger ? "danger" : "primary", confirmLabel: t("studentActions.confirm") }))) return false;
     try {
-      const res = await run({ userId: p.user_id, action, ...extra }).unwrap();
-      if (res.temporary_password) setTempPassword(res.temporary_password);
-      else setDone(t(`studentActions.done_${action}`));
+      await run({ userId: p.user_id, action, ...extra }).unwrap();
+      setDone(t(`studentActions.done_${action}`));
       return true;
     } catch (err) {
       setError(apiErrorMessage(err, t("studentActions.failed")));
@@ -99,12 +98,8 @@ export function ProfileActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
               <BookPlus size={14} aria-hidden="true" /> {t("studentActions.grantCourse")}
             </Btn>
           )}
-          {a.reset_password && (
-            <Btn size="sm" disabled={isLoading}
-              onClick={() => act("reset_password", {}, { title: t("studentActions.resetTitle", { name }), message: t("studentActions.resetBody") })}>
-              <KeyRound size={14} aria-hidden="true" /> {t("studentActions.resetPassword")}
-            </Btn>
-          )}
+          {/* its own dialog: generate or type, confirm, then the password shown once (ResetPasswordDialog.tsx) */}
+          {a.reset_password && <ResetPasswordButton userId={p.user_id} name={name} disabled={isLoading} />}
           {a.logout_all && (
             <Btn size="sm" disabled={isLoading}
               onClick={() => act("logout_all", {}, { title: t("studentActions.logoutTitle", { name }), message: t("studentActions.logoutBody") })}>
@@ -167,25 +162,13 @@ export function ProfileActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
             <Field label={t("studentActions.course")}>
               <Select value={course} onChange={(e) => setCourse(e.target.value ? Number(e.target.value) : "")}>
                 <option value="">{t("studentActions.chooseCourse")}</option>
-                {p.grantable_courses.map((x) => <option key={x.id} value={x.id}>{x.title}{Number(x.price) > 0 ? ` — ${x.price}` : ""}</option>)}
+                {p.grantable_courses.map((x) => <option key={x.id} value={x.id}>{isolate(x.title)}{Number(x.price) > 0 ? ` — ${isolate(formatMoney(x.price))}` : ""}</option>)}
               </Select>
             </Field>
           ) : <Muted>{t("studentActions.noCoursesToGrant")}</Muted>}
         </Dialog>
       )}
 
-      {tempPassword && (
-        <Dialog title={t("studentActions.tempPasswordTitle")} onClose={() => { setTempPassword(null); setCopied(false); }} width={460}>
-          <p className="m-0 text-[13px] leading-relaxed text-ui-ink-soft">{t("studentActions.tempPasswordBody")}</p>
-          <div className="flex items-center gap-2">
-            <code dir="ltr" className="flex-1 rounded-xl border border-ui-line-strong bg-ui-sunken px-3 py-2.5 text-base tracking-wider text-ui-ink">{tempPassword}</code>
-            <Btn onClick={async () => { try { await navigator.clipboard.writeText(tempPassword); setCopied(true); } catch { /* blocked */ } }}>
-              <Copy size={14} aria-hidden="true" /> {copied ? t("studentActions.copied") : t("studentActions.copy")}
-            </Btn>
-          </div>
-          <Notice tone="warn">{t("studentActions.tempPasswordOnce")}</Notice>
-        </Dialog>
-      )}
     </Card>
   );
 }

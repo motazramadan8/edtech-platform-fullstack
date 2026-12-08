@@ -37,6 +37,7 @@
       "failed": "The password couldn't be changed. Please try again.",
       "fixFields": "Please fix the highlighted fields.",
       "mismatch": "The passwords don't match",
+      "mustChange": "Your password was reset by the school. Choose a new password to continue: enter the temporary password you were given as the current password.",
       "mustDiffer": "The new password must be different from the current one",
       "new": "New password",
       "rules": "At least 8 characters, not only numbers, and not your phone number. You'll be signed out on other devices.",

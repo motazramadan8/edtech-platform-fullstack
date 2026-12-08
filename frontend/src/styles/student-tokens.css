@@ -1,0 +1,14 @@
+/*
+ * Student-only token adjustments, layered over styles/tokens.css (which must stay identical to the staff file: the
+ * dashboard invariants test compares the two). Same selector, imported after it (index.css), so these win. Measured by
+ * styles/tokens.contrast.test.ts. The staff app makes the same adjustment in its own layer (dashboard
+ * styles/staff-tokens.css, PR 153).
+ *
+ * Dark --ui-bad: the shared red (Tailwind red-400) reads 4.64:1 on the dark card but only 3.99:1 on its own tint
+ * --ui-bad-bg (an 18% red mix), where the student app draws error alerts, wrong answers, the exam's blocked notice and
+ * red badges (kit, exam, results, account, checkout). The lighter red-300 reaches 5.81:1 on that tint and 6.76:1 on
+ * the card. The one fill drawn with it (the results "weak parts" bar) carries no text.
+ */
+.dark {
+  --ui-bad: #fca5a5;
+}

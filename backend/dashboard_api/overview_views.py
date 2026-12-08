@@ -14,8 +14,9 @@ from rest_framework.views import APIView
 from core.permissions import DashboardAccess
 from core.feature_entitlements import is_feature_enabled, module_items, module_on
 from courses.models import AssessmentAttempt, LectureProgress, StudyDay
-from payments.choices import ORDER_STATUS_PAID, ORDER_STATUS_PENDING
+from payments.choices import ORDER_STATUS_PAID
 from payments.models import Order
+from payments.queries import awaiting_activation, to_review
 from students.track_access import pending_profiles, visible_tracks
 from tracking.models import BehaviorEvent, BehaviorSession
 from tracking.naming import GROUPS
@@ -198,10 +199,12 @@ class OverviewView(APIView):
                           for a in items],
             }
         if see_orders:
-            pend = Order.objects.filter(status=ORDER_STATUS_PENDING)
+            # one definition each (payments/queries.py): `count` = awaiting activation (every unpaid order);
+            # `with_proof` = proofs to review, what staff must act on (the Orders badge and the review tab)
+            pend = awaiting_activation()
             out['attention']['pending_orders'] = {
                 'count': pend.count(), 'amount': float(pend.aggregate(s=Sum('total_amount'))['s'] or 0),
-                'with_proof': pend.filter(proof_status=Order.PROOF_SUBMITTED).count(),
+                'with_proof': to_review().count(),
                 'oldest': pend.order_by('created_at').values_list('created_at', flat=True).first(),
             }
         if see_students or see_exams:

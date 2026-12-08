@@ -274,6 +274,25 @@ describe("staff home v2: board blocks from the newer overview", () => {
     }
   });
 
+  it("an order in the activity feed shows its amount once, in the same currency word as the sales block", async () => {
+    // before: the feed text carried a fixed "ج.م" / "EGP" after the amount, whatever the client's currency
+    renderHome();
+    expect(block("feed")!.textContent).toContain(`placed an order · ${BRAND.currency.code} 300 · waiting for activation`);
+    cleanup();
+
+    const { default: i18n } = await import("@/i18n");
+    await i18n.changeLanguage("ar");
+    try {
+      renderHome();
+      const feed = block("feed")!.textContent!;
+      expect(feed).toContain(`أرسل طلباً · 300 ${BRAND.currency.symbolAr} · بانتظار التفعيل`);
+      expect(feed).not.toContain(BRAND.currency.code);
+      expect(feed.split(BRAND.currency.symbolAr)).toHaveLength(2);
+    } finally {
+      await i18n.changeLanguage("en");
+    }
+  });
+
   it("lecture views per day instead of the active-students trend, today in the accent colour; completion per course", () => {
     renderHome({ data: BOARD });
     expect(block("trend")).toBeNull();

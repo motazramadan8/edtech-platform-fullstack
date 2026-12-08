@@ -73,6 +73,11 @@ export function AccountPageV2() {
 
             <div className="flex flex-col gap-4">
               <Section className="flex-1" icon={<KeyRound className="h-5 w-5" />} title={t('account.pw.title')}>
+                {me?.must_change_password && (
+                  <p data-must-change role="alert" className="m-0 mb-4 rounded-2xl bg-ui-warn-bg px-4 py-3 text-sm leading-relaxed text-ui-warn">
+                    {t('account.pw.mustChange')}
+                  </p>
+                )}
                 <ChangePasswordFormV2 phone={profile.phone_number} />
               </Section>
 

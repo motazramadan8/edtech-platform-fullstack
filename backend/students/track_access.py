@@ -32,6 +32,15 @@ def can_decide_track(user, track):
     return can_view_track(user, track) and _has(user, TRACK_CHANGE_PERMS[track])
 
 
+RESET_PASSWORD_PERM = 'students.reset_password'
+
+
+def can_reset_password(user, track):
+    """Reset a student's password: students.reset_password, scoped per track like the other student permissions,
+    i.e. only on a track the user may both view and change (superusers: every track)."""
+    return can_decide_track(user, track) and _has(user, RESET_PASSWORD_PERM)
+
+
 def visible_tracks(user):
     """[(track, model), ...] the user may list, in the fixed SCHOOL, IG, ADULT order."""
     return [(code, model) for code, model, view, _change in STUDENT_TRACKS if _has(user, view)]

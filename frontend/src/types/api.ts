@@ -43,6 +43,8 @@ export interface RegistrationChoices {
 export interface AuthTokens {
   access: string
   refresh: string
+  /** login only: staff reset the password, the user must choose a new one first */
+  must_change_password?: boolean
 }
 
 export interface CurrentUser {
@@ -57,6 +59,8 @@ export interface CurrentUser {
   is_approved: boolean | null
   /** the school student's grade as shown to them ('' when none): the v2 header's identity card */
   grade_label?: string
+  /** staff reset the password: the app keeps the user on /account until they change it (AuthGuard) */
+  must_change_password?: boolean
 }
 
 export interface AccountProfile {

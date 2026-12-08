@@ -5,6 +5,10 @@
  * - dark: card vs page >= 1.5:1, dividers visible on the card, control edges >= 2:1;
  * - light and dark: every text token >= 4.5:1 on the page, the card and the sunken surface; status colours on the card.
  * The staff tokens are the same declarations (dashboard invariants test), so this covers both apps.
+ *
+ * Tinted backgrounds too: every status ink on its own tint (alerts, wrong answers, badges) and the brand inks on
+ * theirs. The dark --ui-bad on --ui-bad-bg was 3.99:1: the student-only layer (styles/student-tokens.css) lifts the
+ * dark bad ink, as the staff app does in its own layer (PR 153).
  */
 import { describe, expect, it } from 'vitest'
 import { brandColorVars, contrast, deriveColors, DARK_CARD } from '../../../clients/brand-colors'
@@ -12,11 +16,16 @@ import { brandColorVars, contrast, deriveColors, DARK_CARD } from '../../../clie
 // Vitest serves .css imports as empty modules: read the file from disk (no Node types in this app's type-check).
 const fs = (await import(/* @vite-ignore */ ['node', 'fs'].join(':'))) as { readFileSync: (p: string, enc: string) => string }
 const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd()
-const CSS = fs.readFileSync(`${cwd}/src/styles/tokens.css`, 'utf8')
+const read = (rel: string) => fs.readFileSync(`${cwd}/src/${rel}`, 'utf8')
+const CSS = read('styles/tokens.css')
+const STUDENT_ONLY_CSS = read('styles/student-tokens.css') // student-only adjustments imported after tokens.css
+const INDEX_CSS = read('index.css')
 
-function block(selector: string): Record<string, string> {
-  const start = CSS.indexOf(`${selector} {`)
-  const body = CSS.slice(start, CSS.indexOf('\n}', start))
+function block(selector: string, css = CSS, optional = false): Record<string, string> {
+  const start = css.indexOf(`${selector} {`)
+  if (start < 0 && optional) return {}
+  if (start < 0) throw new Error(`no ${selector} block`)
+  const body = css.slice(start, css.indexOf('\n}', start))
   return Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*([^;]+);/g)].map(([, k, v]) => [k, v.trim()]))
 }
 
@@ -48,8 +57,8 @@ function resolve(value: string, vars: Record<string, string>): string {
   throw new Error(`cannot evaluate ${v}`)
 }
 
-const LIGHT = block(':root')
-const DARK = { ...LIGHT, ...block('.dark') }
+const LIGHT = { ...block(':root'), ...block(':root', STUDENT_ONLY_CSS, true) }
+const DARK = { ...LIGHT, ...block('.dark'), ...block('.dark', STUDENT_ONLY_CSS, true) }
 // the template's own pair, the demo pair, a teal pair, and the stress pair of docs/design/redesign.md §6.1
 const PAIRS = [['#194e6b', '#98b8d4'], ['#16425b', '#e0a030'], ['#0f766e', '#fdba74'], ['#e9f5ff', '#1f2a44']]
 
@@ -82,6 +91,26 @@ describe.each(PAIRS)('tokens with primary %s / accent %s', (primary, accent) => 
       expect(contrast(get(fg), get('--ui-surface-card')), `${fg} on the card`).toBeGreaterThanOrEqual(4.5)
     }
   })
+
+  it.each([['light', LIGHT], ['dark', DARK]] as const)('%s: status and brand inks reach 4.5:1 on their tints (alerts, wrong answers, badges)', (_m, mode) => {
+    const { get } = tokens(mode, primary, accent)
+    const pairs = [
+      ['--ui-bad', '--ui-bad-bg'], ['--ui-warn', '--ui-warn-bg'], ['--ui-good', '--ui-good-bg'],
+      ['--ui-primary-ink', '--ui-tint-primary'], ['--ui-accent-ink', '--ui-tint-accent'],
+      ['--ui-on-primary', '--ui-brand-primary'], ['--ui-on-accent', '--ui-brand-accent'],
+      ...['--ui-bad', '--ui-warn', '--ui-good'].map((fg) => [fg, '--ui-surface-sunken']),
+    ]
+    for (const [fg, bg] of pairs) {
+      expect(contrast(get(fg), get(bg)), `${fg} ${get(fg)} on ${bg} ${get(bg)}`).toBeGreaterThanOrEqual(4.5)
+    }
+  })
+})
+
+it('the student-only layer is imported right after the shared tokens (same selector: it wins), and only adjusts tokens', () => {
+  expect(INDEX_CSS).toMatch(/@import "\.\/styles\/tokens\.css";\n(?:\/\*.*\*\/\n)?@import "\.\/styles\/student-tokens\.css";/)
+  const code = STUDENT_ONLY_CSS.replace(/\/\*[\s\S]*?\*\//g, '')
+  expect([...code.matchAll(/([^{}]+)\{/g)].map(([, sel]) => sel.trim())).toEqual(['.dark'])
+  expect(Object.keys(block('.dark', STUDENT_ONLY_CSS))).toEqual(['--ui-bad'])
 })
 
 it('the brand plugin computes the dark inks against the same dark card as tokens.css', () => {
