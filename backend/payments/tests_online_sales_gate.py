@@ -205,3 +205,15 @@ class CrossModuleReadsTests(_Sales):
             self.assertFalse([f for f in data['feed'] if f['type'].startswith('order_')])
             self.assertNotIn(self.order.reference, str(data))
             self.assertIn('new_students', data['today'])   # the rest of the overview is core
+
+    def test_staff_search_has_no_orders_section_while_off(self):
+        """The staff search (§23a) reads orders through the orders viewset's queryset, past the route gate: its
+        orders section follows online_sales itself."""
+        c = self.auth(self.admin)
+        url = f'/api/dashboard/search/?q={self.order.reference}'
+        with ON:
+            self.assertEqual(c.get(url).data['orders']['count'], 1)
+        with OFF:
+            data = c.get(url).data
+            self.assertNotIn('orders', data)   # (the answer echoes q, so the reference itself is in it)
+            self.assertIn('courses', data)   # the rest of the search is core
