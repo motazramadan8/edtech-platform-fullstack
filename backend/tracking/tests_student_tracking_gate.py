@@ -265,14 +265,16 @@ class CrossModuleReadsTests(_Tracking):
 
     def test_staff_overview(self):
         c = self.auth(self.admin)
+        # a second student whose only activity is a behaviour session: counted ON, never while OFF
+        BehaviorSession.objects.create(user=Factory.school_student(), session_id='only-a-session')
         with ON:
             data = c.get('/api/dashboard/overview/').data
             self.assertIn('online_now', data['today'])
             self.assertIn('trend', data)
             self.assertEqual(data['attention']['violations']['download_attempts'], 1)
             self.assertTrue([f for f in data['feed'] if f['type'] == 'download_tool_detected'])
-            self.assertEqual(data['today']['active_students'], 1)
-            self.assertEqual(data['kpis']['active_students']['value'], 1)
+            self.assertEqual(data['today']['active_students'], 2)
+            self.assertEqual(data['kpis']['active_students']['value'], 2)
         with self.OFF():
             data = c.get('/api/dashboard/overview/').data
             self.assertNotIn('online_now', data['today'])
@@ -283,8 +285,9 @@ class CrossModuleReadsTests(_Tracking):
                 self.assertNotIn('violations', row['reasons'])
             # active students stay: the lecture open is core
             self.assertEqual(data['today']['active_students'], 1)
-            # the home KPI never counts behaviour sessions while OFF (the student only had a session there)
-            self.assertEqual(data['kpis']['active_students']['value'], 0)
+            # the home KPI never reads behaviour sessions while OFF; the student still counts through the lecture open,
+            # which is core (as in today.active_students above)
+            self.assertEqual(data['kpis']['active_students']['value'], 1)
 
     def test_staff_student_profile(self):
         c = self.auth(self.admin)

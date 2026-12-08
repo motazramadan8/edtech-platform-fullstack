@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StaffMe } from "@/lib/access";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
@@ -33,8 +33,11 @@ vi.mock("@/services/libraryApi", async (orig) => ({
 vi.mock("@/lib/confirm", () => ({ useConfirm: () => h.confirm }));
 vi.mock("react-redux", async (orig) => ({ ...(await orig()), useDispatch: () => vi.fn() }));
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
+vi.mock("@/components/layout/v2/StaffSideNav", () => ({ StaffSideNav: () => <nav data-testid="staff-side-nav" /> }));
 
 import { LibraryPage } from "../LibraryPage";
+import { StaffShell } from "@/components/layout/v2/StaffShell";
+import { Z } from "@/lib/layers";
 
 const lecture = (id: number, extra: Partial<LibraryItem> = {}) => ({
   id, title: `Fixture lecture ${id}`, description: "", is_active: true, usage_count: 2, can_edit: true, created_by_phone: null,
@@ -132,5 +135,26 @@ describe("library v2", () => {
   it("an empty list says so inside the table", () => {
     renderLibrary({ items: [] });
     expect(screen.getByRole("table")).toHaveTextContent("Nothing here yet.");
+  });
+});
+
+describe("library v2 in the v2 shell: the New dialog follows the theme (demo case 9)", () => {
+  it.each(["light", "dark"] as const)("%s: New opens the reused EditDialog in the overlay layer, on the bridge", (theme) => {
+    h.me = me(ALL);
+    h.items = [lecture(1)];
+    render(
+      <StaffUiContext.Provider value={{ version: "v2", theme, toggleTheme: () => {} }}>
+        <MemoryRouter><Routes><Route element={<StaffShell />}><Route index element={<LibraryPage />} /></Route></Routes></MemoryRouter>
+      </StaffUiContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^New$/ }));
+    const backdrop = screen.getByRole("dialog");
+    expect(backdrop).toHaveTextContent("New lecture");
+    const layer = backdrop.closest("[data-overlay-layer]") as HTMLElement;
+    expect(layer).not.toBeNull();
+    expect(layer).toHaveClass("staff-legacy-bridge");
+    expect(layer.closest(".staff-v2")).toHaveAttribute("data-staff-theme", theme);
+    expect(backdrop.closest("main")).toBeNull();
+    expect(backdrop).toHaveClass(Z.modal);
   });
 });

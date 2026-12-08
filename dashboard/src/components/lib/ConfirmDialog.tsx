@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, HelpCircle, Loader2 } from "lucide-react";
 import { ConfirmContext, type ConfirmOptions } from "@/lib/confirm";
 import { t } from "@/i18n";
+import { Z } from "@/lib/layers";
+import { LAYER_GONE_EVENT } from "@/lib/overlayLayer";
 
 interface Pending extends ConfirmOptions {
   resolve: (ok: boolean) => void;
@@ -10,13 +13,30 @@ interface Pending extends ConfirmOptions {
 
 let nextId = 0;
 
+/** The buttons' words when a request names none, in the current language. */
+const DEFAULT_LABELS = () => ({ confirmLabel: t("confirmDialog.confirm"), cancelLabel: t("confirmDialog.cancel") });
+
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<Pending | null>(null);
 
   const confirm = useCallback(
-    (options: ConfirmOptions) => new Promise<boolean>((resolve) => setPending({ ...options, resolve, id: ++nextId })),
+    (options: ConfirmOptions) => new Promise<boolean>((resolve) => setPending({ ...DEFAULT_LABELS(), ...options, resolve, id: ++nextId })),
     [],
   );
+
+  // asked from the v2 shell and the shell went away (its overlay layer with it): the request is answered "no"
+  useEffect(() => {
+    const onGone = (e: Event) => {
+      const gone = (e as CustomEvent<HTMLElement>).detail;
+      setPending((p) => {
+        if (!p || p.layer !== gone) return p;
+        p.resolve(false);
+        return null;
+      });
+    };
+    window.addEventListener(LAYER_GONE_EVENT, onGone);
+    return () => window.removeEventListener(LAYER_GONE_EVENT, onGone);
+  }, []);
 
   function close(ok: boolean) {
     pending?.resolve(ok);
@@ -26,13 +46,16 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}
-      {pending && <ConfirmModal key={pending.id} options={pending} onClose={close} />}
+      {/* asked from the v2 shell: in its overlay layer (theme and layer order); otherwise here, as always */}
+      {pending && (pending.layer
+        ? createPortal(<ConfirmModal key={pending.id} options={pending} onClose={close} />, pending.layer)
+        : <ConfirmModal key={pending.id} options={pending} onClose={close} />)}
     </ConfirmContext.Provider>
   );
 }
 
 function ConfirmModal({ options, onClose }: { options: ConfirmOptions; onClose: (ok: boolean) => void }) {
-  const { title, message, confirmLabel = "Confirm", cancelLabel = "Cancel", tone = "primary", details, blockedReason } = options;
+  const { title, message, confirmLabel = "Confirm", cancelLabel = "Cancel", tone = "primary", details, blockedReason, layer } = options;
   const [extra, setExtra] = useState<ReactNode>(null);
   const [loading, setLoading] = useState(!!details);
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -56,7 +79,7 @@ function ConfirmModal({ options, onClose }: { options: ConfirmOptions; onClose: 
   }, [tone, blockedReason, onClose]);
 
   const Icon = tone === "danger" || blockedReason ? AlertTriangle : HelpCircle;
-  const iconColor = tone === "danger" || blockedReason ? "#FCA5A5" : "var(--blue-400)";
+  const iconColor = tone === "danger" || blockedReason ? "var(--legacy-bad-ink, #FCA5A5)" : "var(--blue-400)";
 
   return (
     <div
@@ -64,7 +87,8 @@ function ConfirmModal({ options, onClose }: { options: ConfirmOptions; onClose: 
       aria-modal="true"
       aria-labelledby="confirm-title"
       onClick={() => onClose(false)}
-      style={{ position: "fixed", inset: 0, zIndex: 100, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(3px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
+      className={layer ? Z.confirm : undefined}
+      style={{ position: "fixed", inset: 0, zIndex: layer ? undefined : 100, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(3px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}
     >
       <div className="ce-card-raised" onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: 460, padding: 22 }}>
         <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
@@ -74,7 +98,7 @@ function ConfirmModal({ options, onClose }: { options: ConfirmOptions; onClose: 
           <div style={{ flex: 1, minWidth: 0 }}>
             <h3 id="confirm-title" style={{ fontSize: 15, fontWeight: 600, color: "var(--text-100)", marginBottom: 6 }}>{title}</h3>
             {message && <div style={{ fontSize: 13, color: "var(--text-300)", lineHeight: 1.6 }}>{message}</div>}
-            {blockedReason && <div style={{ fontSize: 13, color: "#FCA5A5", lineHeight: 1.6, marginTop: 8 }}>{blockedReason}</div>}
+            {blockedReason && <div style={{ fontSize: 13, color: "var(--legacy-bad-ink, #FCA5A5)", lineHeight: 1.6, marginTop: 8 }}>{blockedReason}</div>}
             {loading && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text-500)", marginTop: 10 }}>
                 <Loader2 size={13} className="animate-spin" /> {t("confirmDialog.checkingWhereThisIsUsed")}
@@ -85,7 +109,7 @@ function ConfirmModal({ options, onClose }: { options: ConfirmOptions; onClose: 
         </div>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 20 }}>
           <button ref={cancelRef} className="btn-secondary" onClick={() => onClose(false)}>
-            {blockedReason ? "Close" : cancelLabel}
+            {blockedReason ? t("confirmDialog.close") : cancelLabel}
           </button>
           {!blockedReason && (
             <button ref={confirmRef} className={tone === "danger" ? "btn-danger" : "btn-primary"} disabled={loading} onClick={() => onClose(true)}>
