@@ -1,7 +1,7 @@
 """The reporting agent (control-plane design docs/design/observability.md §2.2, §5, §8.1 A3).
 
 Every 60 s it reads the host (hostinfo.py), the checker's snapshot (scripts/server/edtech-checker.sh, A2) and the
-backend's internal stats (GET /internal/stats/, A1), builds one `edtech-report/1` report and POSTs it to the
+backend's internal stats (GET /internal/stats/, A1), builds one `edtech-report/2` report and POSTs it to the
 panel with this server's token. Standard library only; no Django import; runs as a non-root user in its own
 container (docker-compose.agent.yml) with no Docker socket.
 
@@ -42,7 +42,7 @@ HTTP_TIMEOUT_S = 10
 TOKEN_RE = re.compile(r'^[A-Za-z0-9]{12}\.[A-Za-z0-9_-]{40,64}$')
 SECRET_RE = re.compile(r'^\S{32,256}$')
 # Lists the panel must see as "unknown" (null), never as empty: [] public ports would clear the port alert
-# (control-plane PHASES.md O2b note 6). NOTE: edtech-report/1 does not accept null lists yet (QUESTIONS §20).
+# (control-plane PHASES.md O2b note 6). edtech-report/2 accepts the null (QUESTIONS §20, control-plane PR 43).
 NULL_WHEN_UNKNOWN = {('security', 'public_ports')}
 CODE_RE = re.compile(r'^[a-z_]{1,40}$')
 
