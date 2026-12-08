@@ -223,8 +223,8 @@ function OutlineRow({ courseId, leaf, current, opened, done }: {
       : checked
         ? <span className="flex h-7 w-7 items-center justify-center rounded-full bg-ui-good-bg text-ui-good"><Check className="h-4 w-4" /></span>
         : opened
-          ? <span className="h-7 w-7 rounded-full border-2 border-ui-primary-ink/50" />
-          : <span className="h-7 w-7 rounded-full border-2 border-ui-line-strong" />
+          ? <span className="block h-7 w-7 rounded-full border-2 border-ui-primary-ink/50" />
+          : <span className="block h-7 w-7 rounded-full border-2 border-ui-line-strong" />
     : <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-ui-tint-accent text-ui-accent-ink">
         {leaf.kind === 'assessment' ? <ClipboardCheck className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
       </span>
