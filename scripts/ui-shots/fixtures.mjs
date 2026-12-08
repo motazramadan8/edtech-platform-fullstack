@@ -174,15 +174,19 @@ export const MEDIA = {
     '<rect x="24" y="76" width="240" height="10" rx="4" fill="#cdd5df"/><rect x="24" y="96" width="256" height="10" rx="4" fill="#cdd5df"/></svg>')],
 }
 
-/** Account page profile (made up). */
+/**
+ * Account page profile (made up). The keys and labels are the ones the server sends (backend accounts/views.py,
+ * PROFILE_FIELDS; the label is the model's Arabic verbose_name in every language): the screen labels known keys
+ * in the UI language (frontend pages/dashboard/accountDetails.ts).
+ */
 const accountProfile = {
   phone_number: '01000000001', user_type: 'STUDENT', student_type: 'SCHOOL', date_joined: NOW, full_name: 'Fixture Student',
   is_approved: true, children: [], details: [
-    { key: 'first_name', label: 'First name', value: 'Fixture' },
-    { key: 'grade', label: 'Grade', value: 'Fixture grade 3' },
-    { key: 'school', label: 'School', value: 'Fixture School' },
-    { key: 'governorate', label: 'Governorate', value: 'Fixture governorate' },
-    { key: 'parent_phone', label: 'Parent phone', value: '01000000002' },
+    { key: 'first_name', label: 'الاسم الأول', value: 'Fixture' },
+    { key: 'academic_grade', label: 'الصف الدراسي', value: 'Fixture grade 3' },
+    { key: 'school_name', label: 'اسم المدرسة', value: 'Fixture School' },
+    { key: 'governorate', label: 'المحافظة', value: 'Fixture governorate' },
+    { key: 'father_phone', label: 'رقم هاتف الأب', value: '01000000002' },
   ],
 }
 const parentMe = { ...me, id: 5, phone_number: '01000000002', display_name: 'Fixture Parent', user_type: 'PARENT', student_type: null, is_approved: null }
