@@ -1,0 +1,348 @@
+"""The reporting agent (control-plane design docs/design/observability.md §2.2, §5, §8.1 A3).
+
+Every 60 s it reads the host (hostinfo.py), the checker's snapshot (scripts/server/edtech-checker.sh, A2) and the
+backend's internal stats (GET /internal/stats/, A1), builds one `edtech-report/2` report and POSTs it to the
+panel with this server's token. Standard library only; no Django import; runs as a non-root user in its own
+container (docker-compose.agent.yml) with no Docker socket.
+
+- Aggregates only: the report is assembled field by field from the vendored schema (report_schema.py, a copy of
+  the panel's; see VENDORED.md), so a key the schema does not have is never sent, and every value that does not
+  pass its own field check is sent as null (or the list item is left out) instead of being sent as found.
+- Ordering (§5.4): `stream` is a random id made when the state is created; `seq` is one more per captured report
+  and persisted; spooled reports go first, oldest first, then the live one.
+- Spool (§5.5): when the panel cannot be reached, up to 60 reports are kept on the state volume and sent later
+  with `late: true` and `age_s` = seconds since capture (on this clock); at most 10 late reports a minute; older
+  than 1 hour = dropped (the panel would drop them).
+- Its only destination is EDTECH_REPORT_URL (https only; no redirects, no proxies).
+- The token and the stats secret are never logged.
+"""
+import json
+import logging
+import os
+import re
+import secrets
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from urllib.parse import urlsplit
+
+from . import report_schema as rs
+from .hostinfo import HostSampler
+
+log = logging.getLogger('reporting_agent')
+
+INTERVAL_S = 60
+SPOOL_MAX = 60
+LATE_PER_CYCLE = 10
+LATE_MAX_AGE_S = 3600
+SNAPSHOT_MAX_AGE_S = 15 * 60  # the checker writes every 5 minutes
+HTTP_TIMEOUT_S = 10
+TOKEN_RE = re.compile(r'^[A-Za-z0-9]{12}\.[A-Za-z0-9_-]{40,64}$')
+SECRET_RE = re.compile(r'^\S{32,256}$')
+# Lists the panel must see as "unknown" (null), never as empty: [] public ports would clear the port alert
+# (control-plane PHASES.md O2b note 6). edtech-report/2 accepts the null (QUESTIONS §20, control-plane PR 43).
+NULL_WHEN_UNKNOWN = {('security', 'public_ports')}
+CODE_RE = re.compile(r'^[a-z_]{1,40}$')
+
+
+def utc_stamp(ts):
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+# ── conforming values to the schema ─────────────────────────────────────────
+def _ok(spec, value):
+    try:
+        rs._check(spec, value)
+        return True
+    except rs.ReportInvalid:
+        return False
+
+
+def conform(spec, value, where=()):
+    """`value` shaped to `spec`: unknown keys dropped, missing keys and values that fail their check -> null,
+    list items that fail -> left out, lists capped. Non-nullable leaves must be filled by the caller."""
+    if isinstance(spec, rs.Obj):
+        if value is None and spec.nullable:
+            return None
+        src = value if isinstance(value, dict) else {}
+        return {k: conform(child, src.get(k), where + (k,)) for k, child in spec.fields.items()}
+    if isinstance(spec, rs.Seq):
+        if not isinstance(value, list):
+            return None if where in NULL_WHEN_UNKNOWN else []
+        out = []
+        for item in value:
+            item = conform(spec.item, item, where + ('[]',)) if isinstance(spec.item, rs.Obj) else item
+            if _ok(spec.item, item):
+                out.append(item)
+            if len(out) == spec.cap:
+                break
+        return out
+    if isinstance(spec, rs.Num) and spec.integer and isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(spec, rs.Num) and not spec.integer and isinstance(value, int) and not isinstance(value, bool):
+        value = float(value)
+    return value if _ok(spec, value) else None
+
+
+def _container(c):
+    """A checker container entry as the report's container item, or None if it cannot be one."""
+    if not isinstance(c, dict) or c.get('state') is None:
+        return None
+    item = dict(c)
+    item.pop('image_id', None)
+    item['image'] = c.get('image') or 'unknown'
+    item['digest'] = c.get('digest') or ''
+    item['health'] = c.get('health') or 'none'
+    return item
+
+
+def build_report(*, server, stream, seq, captured, host, snapshot, stats, version):
+    """One report (without send-time fields, which `to_wire` sets)."""
+    snap = snapshot or {}
+    stats = stats or {}
+    containers = [x for x in (_container(c) for c in (snap.get('containers') or [])) if x]
+    security = dict(snap.get('security') or {}) if snapshot else {}
+    security.pop('updates', None)
+    images, seen = [], set()
+    for c in containers:
+        if c['image'] != 'unknown' and (c['image'], c['digest']) not in seen:
+            seen.add((c['image'], c['digest']))
+            images.append({'name': c['image'], 'digest': c['digest']})
+    database = stats.get('database')
+    raw = {
+        'schema': rs.SCHEMA, 'server': server, 'stream': stream, 'seq': seq,
+        'sent_at': utc_stamp(captured), 'age_s': 0, 'late': False,
+        'host': dict(host, reboot_required=security.get('reboot_required')),
+        'containers': containers if snapshot else [],
+        'docker': snap.get('docker'),
+        'database': database if isinstance(database, dict) else {'connected': None},
+        'app': stats.get('app'),
+        'jobs': stats.get('jobs'),
+        'security': security if snapshot else None,
+        'backups': snap.get('backups') or [],
+        'release': {'version': version, 'images': images, 'features': None},
+        'business': stats.get('business'),
+    }
+    report = conform(rs.REPORT, raw)
+    for section in ('app', 'jobs', 'security'):  # the schema has no null for these objects: all-null values
+        if report[section] is None:
+            report[section] = conform(rs.REPORT.fields[section], {}, (section,))
+    report['host']['os'] = report['host']['os'] or 'unknown'
+    report['host']['kernel'] = report['host']['kernel'] or 'unknown'
+    return report
+
+
+def to_wire(report, *, now, captured, late):
+    out = dict(report, sent_at=utc_stamp(now), age_s=max(0, min(int(now - captured), 86_400)), late=late)
+    body = json.dumps(out, separators=(',', ':'), allow_nan=False).encode()
+    while len(body) > rs.MAX_BYTES and out['app']['routes']:  # trim the longest list first, never refuse
+        out['app'] = dict(out['app'], routes=out['app']['routes'][:-5])
+        body = json.dumps(out, separators=(',', ':'), allow_nan=False).encode()
+    return body
+
+
+def problem(body):
+    """The schema's error code for this body, or None when the panel would accept it (logged, never blocks)."""
+    try:
+        rs.parse(body)
+        return None
+    except rs.ReportInvalid as e:
+        return e.code
+
+
+# ── reading the two local sources ───────────────────────────────────────────
+def read_snapshot(path, now):
+    try:
+        with open(path, encoding='utf-8') as f:
+            snap = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(snap, dict) or snap.get('schema') != 'edtech-checker/1':
+        return None
+    taken = rs.stamp(snap.get('taken_at'))
+    if taken is None or now - taken.timestamp() > SNAPSHOT_MAX_AGE_S:
+        return None  # stale: the checker stopped; its values are unknown now, not old values passed off as new
+    return snap
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _opener():
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
+def read_stats(url, secret, host):
+    req = urllib.request.Request(url, headers={'X-Internal-Stats-Secret': secret, 'Host': host,
+                                               'X-Forwarded-Proto': 'https', 'Accept': 'application/json'})
+    try:
+        with _opener().open(req, timeout=HTTP_TIMEOUT_S) as r:
+            data = json.loads(r.read(1_000_000))
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    return data if isinstance(data, dict) and data.get('schema') == 'edtech-internal-stats/1' else None
+
+
+# ── sending ─────────────────────────────────────────────────────────────────
+class Sender:
+    def __init__(self, url, token):
+        self.url, self.token = url, token
+
+    def post(self, body):
+        """(HTTP status or None when unreachable, the panel's error code or None)."""
+        req = urllib.request.Request(self.url, data=body, method='POST', headers={
+            'Authorization': f'Bearer {self.token}', 'Content-Type': 'application/json'})
+        try:
+            with _opener().open(req, timeout=HTTP_TIMEOUT_S) as r:
+                return r.status, None
+        except urllib.error.HTTPError as e:
+            code = None
+            try:
+                code = (json.loads(e.read(2048)) or {}).get('code')
+            except (OSError, ValueError, AttributeError):
+                pass
+            return e.code, code if isinstance(code, str) and CODE_RE.match(code) else None
+        except (OSError, urllib.error.URLError):
+            return None, None
+
+
+# ── state: stream, seq, spool ───────────────────────────────────────────────
+class State:
+    def __init__(self, directory):
+        self.path = os.path.join(directory, 'state.json')
+        data = self._load()
+        stream, seq, spool = data.get('stream'), data.get('seq'), data.get('spool')
+        if not (isinstance(stream, str) and rs.STREAM.fullmatch(stream) and isinstance(seq, int) and seq >= 0
+                and isinstance(spool, list)):
+            stream, seq, spool = secrets.token_urlsafe(24), 0, []  # a new stream: the panel resets its sequence
+            log.info('event=new_stream')
+        self.stream, self.seq, self.spool = stream, seq, spool
+
+    def _load(self):
+        try:
+            with open(self.path, encoding='utf-8') as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def save(self):
+        tmp = self.path + '.tmp'
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump({'stream': self.stream, 'seq': self.seq, 'spool': self.spool[-SPOOL_MAX:]}, f)
+        os.replace(tmp, self.path)
+
+    def next_seq(self):
+        self.seq += 1
+        self.save()  # persisted before the report leaves: a seq is never reused after a restart
+        return self.seq
+
+
+class Agent:
+    def __init__(self, cfg, *, sender=None, sampler=None, clock=time.time, stats_reader=read_stats):
+        self.cfg = cfg
+        self.sender = sender or Sender(cfg['report_url'], cfg['token'])
+        self.sampler = sampler or HostSampler(cfg['proc'], cfg['sys'], cfg['rootfs'], cfg['os_release'])
+        self.clock = clock
+        self.stats_reader = stats_reader
+        self.state = State(cfg['state_dir'])
+
+    def capture(self):
+        now = self.clock()
+        stats = self.stats_reader(self.cfg['stats_url'], self.cfg['stats_secret'], self.cfg['stats_host'])
+        report = build_report(server=self.cfg['server'], stream=self.state.stream, seq=self.state.next_seq(),
+                              captured=now, host=self.sampler.sample(),
+                              snapshot=read_snapshot(self.cfg['snapshot'], now), stats=stats,
+                              version=self.cfg['version'])
+        return {'captured': now, 'report': report}
+
+    def cycle(self):
+        """Capture one report, then send the spool (oldest first, at most 10) and the live report after it."""
+        live = self.capture()
+        queue = [dict(e, late=True) for e in self.state.spool] + [dict(live, late=False)]
+        sent_late, keep, stop = 0, [], False
+        for entry in queue:
+            now = self.clock()
+            if stop:
+                keep.append(entry)
+                continue
+            late = entry['late']
+            if now - entry['captured'] > LATE_MAX_AGE_S:
+                log.info('event=late_dropped seq=%s', entry['report']['seq'])
+                continue
+            if late and sent_late >= LATE_PER_CYCLE:
+                keep.append(entry)
+                stop = True  # the rest (the live report too) waits, so seq still arrives in order
+                continue
+            body = to_wire(entry['report'], now=now, captured=entry['captured'], late=late)
+            bad = problem(body)
+            if bad:
+                log.warning('event=report_not_conforming code=%s seq=%s', bad, entry['report']['seq'])
+            status, code = self.sender.post(body)
+            if status in (200, 202, 204):
+                sent_late += late
+                continue
+            if status in (400, 413, 422):  # refused for its content: a retry cannot help
+                log.warning('event=report_refused status=%s code=%s seq=%s', status, code, entry['report']['seq'])
+                continue
+            log.warning('event=report_not_delivered status=%s code=%s', status, code)
+            keep.append(entry)
+            stop = True  # unreachable, rate limited or not authorised: keep the rest in order for later
+        self.state.spool = [{'captured': e['captured'], 'report': e['report']} for e in keep][-SPOOL_MAX:]
+        self.state.save()
+
+    def run(self, interval=INTERVAL_S, sleep=time.sleep):
+        while True:
+            started = time.monotonic()
+            try:
+                self.cycle()
+            except Exception:  # noqa: BLE001 - one bad cycle never stops the agent
+                log.exception('event=cycle_failed')
+            sleep(max(1.0, interval - (time.monotonic() - started)))
+
+
+# ── configuration (environment; the token comes from the env file A4 writes) ─
+def config_from_env(env=os.environ):
+    """(config, None) or (None, the name of the first missing or invalid setting)."""
+    cfg = {
+        'report_url': env.get('EDTECH_REPORT_URL', ''),
+        'token': env.get('EDTECH_REPORT_TOKEN', ''),
+        'server': env.get('EDTECH_SERVER_ID', ''),
+        'stats_url': env.get('EDTECH_STATS_URL', 'http://django:8000/internal/stats/'),
+        'stats_secret': env.get('INTERNAL_STATS_SECRET', ''),
+        'stats_host': env.get('EDTECH_STATS_HOST', 'localhost'),
+        'snapshot': env.get('EDTECH_CHECKER_SNAPSHOT', '/checker/snapshot.json'),
+        'rootfs': env.get('EDTECH_ROOTFS_PATH', '/checker'),
+        'proc': env.get('EDTECH_HOST_PROC', '/host/proc'),
+        'sys': env.get('EDTECH_HOST_SYS', '/host/sys'),
+        'os_release': env.get('EDTECH_OS_RELEASE', '/host/os-release'),
+        'state_dir': env.get('EDTECH_AGENT_STATE', '/var/lib/edtech-agent'),
+        'version': env.get('PLATFORM_VERSION') or None,
+    }
+    url = urlsplit(cfg['report_url'])
+    if url.scheme != 'https' or not url.hostname or url.username or url.password or url.query or url.fragment:
+        return None, 'EDTECH_REPORT_URL'
+    if not TOKEN_RE.match(cfg['token']):
+        return None, 'EDTECH_REPORT_TOKEN'
+    if not rs.UUID.fullmatch(cfg['server']):
+        return None, 'EDTECH_SERVER_ID'
+    if not SECRET_RE.match(cfg['stats_secret']):
+        return None, 'INTERNAL_STATS_SECRET'
+    if urlsplit(cfg['stats_url']).scheme != 'http':
+        return None, 'EDTECH_STATS_URL'
+    return cfg, None
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, stream=sys.stdout, format='%(asctime)s %(levelname)s %(message)s')
+    cfg, missing = config_from_env()
+    if missing:
+        # Not configured yet (no token before A4 delivers one): wait quietly instead of restarting in a loop.
+        log.warning('event=not_configured setting=%s', missing)
+        while True:
+            time.sleep(3600)
+    Agent(cfg).run()
