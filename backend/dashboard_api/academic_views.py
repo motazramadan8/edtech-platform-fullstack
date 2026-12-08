@@ -566,7 +566,8 @@ class StudentPasswordResetView(APIView):
 
     * Permission: students.reset_password on a track the staff member may view + change (can_reset_password);
       an unseen track answers 404 like an unknown id. Only student accounts: never staff or superusers.
-    * Rate limits, counted only once the staff member is allowed: per staff member and per student.
+    * Rate limits, counted only once the staff member is allowed AND the request is valid (a password the validators
+      reject uses no reset): per staff member and per student.
     * A typed password goes through Django's validators; a generated one comes from `secrets`.
     * The student must change it at the next login (must_change_password) and every other session ends.
     * Response {"temporary_password": ...} once, with Cache-Control: no-store. The plain password is never logged
