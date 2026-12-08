@@ -105,6 +105,9 @@ class CourseViewSet(viewsets.ModelViewSet):
         # the lectures this student has opened in this course (their "done" marks on the v2 lecture page; additive)
         opened = sorted(LectureProgress.objects.filter(user=request.user, course=course)
                         .values_list('lecture_id', flat=True)) if request.user.is_authenticated else []
+        if not is_content_staff(request.user):  # a hidden lecture (is_active off) is not named to students either
+            shown = tree.lecture_ids(nodes)
+            opened = [i for i in opened if i in shown]
         return Response({'course_id': course.pk, 'has_access': ctx['include_content'],
                          'items': [serialize_node(n, ctx) for n in nodes], 'opened_lecture_ids': opened})
 
