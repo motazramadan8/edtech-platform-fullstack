@@ -9,7 +9,8 @@
  */
 
 export const LIGHT_CARD = "#ffffff";
-export const DARK_CARD = "#0f1729";
+/** Keep equal to --ui-dark-card in frontend/src/styles/tokens.css (tokens.contrast.test.ts checks it). */
+export const DARK_CARD = "#283247";
 export const NEAR_BLACK = "#0f172a";
 export const WHITE = "#ffffff";
 export const TEXT_MIN = 4.5;

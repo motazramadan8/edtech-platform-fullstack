@@ -9,7 +9,8 @@ const cartQuery = vi.hoisted(() => vi.fn(() => ({ data: { item_count: 2 } })))
 vi.mock('@/lib/flags', () => ({ useFlag: (name: 'cart') => flags[name] }))
 vi.mock('@/services/paymentsApi', () => ({ useGetCartQuery: cartQuery }))
 vi.mock('@/lib/session', () => ({ logout: vi.fn() }))
-vi.mock('@/services/authApi', () => ({ useMeQuery: () => ({ data: { id: 1, display_name: 'Test Student', phone_number: '01000000000' } }) }))
+const me = vi.hoisted(() => ({ grade_label: '' }))
+vi.mock('@/services/authApi', () => ({ useMeQuery: () => ({ data: { id: 1, display_name: 'Test Student', phone_number: '01000000000', grade_label: me.grade_label } }) }))
 
 import i18n from '@/i18n'
 import { BRAND } from '@client/brand'
@@ -41,11 +42,12 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('ShellV2', () => {
-  it('links to the same destinations as the current sidebar, active one marked', () => {
+  it('links to the same destinations as the current sidebar plus the exams entry, active one marked', () => {
     renderShell('/results')
     const nav = screen.getAllByRole('navigation')[0]
     const hrefs = within(nav).getAllByRole('link').map((a) => a.getAttribute('href'))
-    expect(hrefs).toEqual(['/dashboard', '/courses', '/results', '/orders', '/account'])
+    // the exams entry opens the existing /results page at its exam list (no exams list page exists)
+    expect(hrefs).toEqual(['/dashboard', '/courses', '/results#results-all', '/results', '/orders', '/account'])
     expect(within(nav).getByRole('link', { current: 'page' })).toHaveAttribute('href', '/results')
   })
 
@@ -55,6 +57,23 @@ describe('ShellV2', () => {
     expect(mark.getAttribute('src')).toBe(BRAND.assets.iconmark)
     expect(mark).toHaveClass('object-contain')
     expect(mark.getAttribute('style')).toBeNull()
+  })
+
+  it('the exams entry is the active one on /results#results-all', () => {
+    renderShell('/results#results-all')
+    const nav = screen.getAllByRole('navigation')[0]
+    expect(within(nav).getAllByRole('link', { current: 'page' }).map((a) => a.getAttribute('href'))).toEqual(['/results#results-all'])
+  })
+
+  it('identity card: avatar, name and grade when the account has one (no phone then)', () => {
+    me.grade_label = 'Fixture grade'
+    renderShell()
+    const card = document.querySelector('[data-identity]') as HTMLElement
+    expect(within(card).getByText('Test Student')).toBeInTheDocument()
+    expect(within(card).getByText('Fixture grade')).toBeInTheDocument()
+    expect(within(card).queryByText('01000000000')).toBeNull()
+    expect(card.querySelector('[aria-hidden="true"]')).toHaveTextContent('T')
+    me.grade_label = ''
   })
 
   it('shows the signed-in user from the query AuthGuard already holds', () => {
