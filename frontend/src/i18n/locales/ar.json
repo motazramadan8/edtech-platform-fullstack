@@ -260,7 +260,22 @@
     "stats": "إحصائياتك",
     "suggested": "الكورسات المقترحة",
     "thisWeek": "هذا الأسبوع",
-    "welcome": "أهلاً بك، ابدأ رحلة التعلّم"
+    "welcome": "أهلاً بك، ابدأ رحلة التعلّم",
+    "hello": "أهلاً يا {{name}}، كمّل اللي بدأته",
+    "helloNew": "أهلاً يا {{name}}، ابدأ رحلة التعلّم",
+    "continueLesson": "كمّل: {{title}}",
+    "todo": "المطلوب منك",
+    "todoAll": "الكل",
+    "todoQuestions_one": "سؤال واحد",
+    "todoQuestions_two": "سؤالان",
+    "todoQuestions_few": "{{count}} أسئلة",
+    "todoQuestions_many": "{{count}} سؤالاً",
+    "todoQuestions_other": "{{count}} سؤال",
+    "todoQuestions_zero": "بدون أسئلة",
+    "studyTime": "وقت مذاكرة هذا الأسبوع",
+    "average": "متوسط درجاتك",
+    "minutes": "{{count}} د",
+    "hours": "{{count}} س"
   },
   "lecture": {
     "backToCourse": "العودة للكورس",
