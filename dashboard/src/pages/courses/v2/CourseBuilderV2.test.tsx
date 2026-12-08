@@ -97,7 +97,7 @@ describe("course builder: the staff_ui_v2 switch", () => {
 describe("course builder v2", () => {
   it("renders the course, its status and totals, and the curriculum from the fixture", () => {
     renderBuilder();
-    expect(screen.getByText("Hidden from students")).toBeInTheDocument();
+    expect(within(screen.getByRole("heading", { level: 1 }).parentElement!).getByText("Hidden from students")).toBeInTheDocument();
     expect(screen.getByText("2 units · 1 lecture · 1 file · 1 exam · 12 min")).toBeInTheDocument();
     expect(screen.getByText("1. Fixture unit one")).toBeInTheDocument();
     expect(screen.getByText("2. Fixture unit two")).toBeInTheDocument();
@@ -214,6 +214,36 @@ describe("course builder v2", () => {
     }
     fireEvent.click(screen.getByRole("tab", { name: "Details" }));
     expect(screen.getByRole("textbox", { name: "Title" })).toBeDisabled();
+  });
+
+  it("every unit and row has a visible-to-students switch; a hidden item carries the badge (§18)", () => {
+    renderBuilder();
+    const row = (title: string) => screen.getByText(title).closest("[role='treeitem']") as HTMLElement;
+    // the hidden exam: badge on its row, its switch offers "Show"
+    expect(within(row("Fixture exam")).getByText("Hidden from students")).toBeInTheDocument();
+    const show = within(row("Fixture exam")).getByRole("button", { name: "Show “Fixture exam” to students" });
+    expect(show).toHaveAttribute("data-visibility", "hidden");
+    expect(show).toHaveAttribute("title", "Hidden from students · applies in every course that uses it");
+    // a visible lecture: no badge, its switch offers "Hide"
+    expect(within(row("Fixture lecture A")).queryByText("Hidden from students")).toBeNull();
+    const hideLecture = within(row("Fixture lecture A")).getByRole("button", { name: "Hide “Fixture lecture A” from students" });
+    expect(hideLecture).toHaveAttribute("data-visibility", "visible");
+    // the same library PATCH of is_active as the inspector's Hide / Show
+    fireEvent.click(show);
+    expect(h.m.useUpdateLibraryItemMutation).toHaveBeenLastCalledWith({ kind: "assessment", id: 9, body: { is_active: true } });
+    fireEvent.click(hideLecture);
+    expect(h.m.useUpdateLibraryItemMutation).toHaveBeenLastCalledWith({ kind: "lecture", id: 7, body: { is_active: false } });
+    fireEvent.click(screen.getByRole("button", { name: "Hide “Fixture unit one” from students" }));
+    expect(h.m.useUpdateLibraryItemMutation).toHaveBeenLastCalledWith({ kind: "module", id: 5, body: { is_active: false } });
+    // the switch does not select the row
+    expect(within(inspector()).getByText(/Select a unit or an item/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /from students$|to students$/ })).toHaveLength(5);
+  });
+
+  it("offers no visibility switch without the content edit permission, but still shows the badge", () => {
+    renderBuilder({ perms: ["courses.view_course"] });
+    expect(screen.queryAllByRole("button", { name: /from students$|to students$/ })).toHaveLength(0);
+    expect(screen.getAllByText("Hidden from students").length).toBeGreaterThanOrEqual(2); // the course chip and the exam row
   });
 
   it("shows the students tab only with payments.view_enrollment", () => {

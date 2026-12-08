@@ -3,12 +3,16 @@
  * Selecting a row opens it in the inspector. Dragging reorders inside the same unit (or the course root) with
  * the same reorder endpoint the current builder's up/down buttons call; it is offered only with
  * courses.change_contentplacement, as the current builder's controls are.
+ *
+ * Every unit and row also carries an eye switch, "visible to students" / "hidden from students" (§18): the same
+ * library PATCH of the item's is_active that the inspector's Hide / Show button sends, offered with the same
+ * permission. A hidden item, and everything inside a hidden unit, is invisible to students (the server filters it).
  */
 import { useRef, useState, type DragEvent } from "react";
-import { ChevronDown, GripVertical, Plus } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, GripVertical, Plus } from "lucide-react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { useReorderPlacementsMutation } from "@/services/libraryApi";
+import { useReorderPlacementsMutation, useUpdateLibraryItemMutation } from "@/services/libraryApi";
 import type { Kind, StaffTreeNode } from "@/types/library";
 import type { Container } from "../CourseBuilderPage";
 import { containerKey, moved, totals } from "./tree";
@@ -35,9 +39,25 @@ interface Props {
 }
 
 type Dnd = (container: Container, siblings: StaffTreeNode[], index: number) => Record<string, unknown>;
+type Toggle = (node: StaffTreeNode) => void;
+
+/** The eye switch of one unit or row: shows the state, a click flips it. */
+function VisibilitySwitch({ node, onToggle }: { node: StaffTreeNode; onToggle: Toggle }) {
+  const visible = node.item.is_active;
+  return (
+    <button type="button" data-visibility={visible ? "visible" : "hidden"} onClick={() => onToggle(node)}
+      aria-label={t(visible ? "courseBuilderV2.hideFromStudents" : "courseBuilderV2.showToStudents", { title: node.item.title })}
+      title={`${t(visible ? "courseBuilderV2.visibleToStudents" : "courseBuilderV2.hiddenFromStudents")} · ${t("courseBuilderV2.visibilityEverywhere")}`}
+      className={cn("flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border", FOCUS,
+        visible ? "border-ui-line-strong bg-ui-card text-ui-ink-soft hover:text-ui-ink" : "border-transparent bg-ui-warn-bg text-ui-warn")}>
+      {visible ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
+    </button>
+  );
+}
 
 export function Curriculum({ nodes, courseId, selected, onSelect, canEditContent, onAdd, run }: Props) {
   const [reorder] = useReorderPlacementsMutation();
+  const [updateItem] = useUpdateLibraryItemMutation();
   const drag = useRef<{ key: string; from: number } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const root: Container = { course: courseId, label: t("courseBuilder.courseRoot") };
@@ -86,7 +106,10 @@ export function Curriculum({ nodes, courseId, selected, onSelect, canEditContent
     }
   });
 
-  const shared = { selected, onSelect, canEditContent, onAdd, dnd };
+  const onToggle: Toggle = (node) => {
+    run(updateItem({ kind: node.kind, id: node.item.id, body: { is_active: !node.item.is_active } }));
+  };
+  const shared = { selected, onSelect, canEditContent, onAdd, dnd, onToggle };
   return (
     <div className="flex flex-col gap-4" aria-label={t("courseBuilderV2.curriculum")} role="tree">
       {blocks.map((b) => "unit" in b ? (
@@ -105,6 +128,7 @@ export function Curriculum({ nodes, courseId, selected, onSelect, canEditContent
 interface UnitProps {
   node: StaffTreeNode; number?: number; depth: number; container: Container; siblings: StaffTreeNode[]; index: number;
   selected: number | null; onSelect: (id: number) => void; canEditContent: boolean; onAdd: (c: Container) => void; dnd: Dnd;
+  onToggle: Toggle;
 }
 
 function Unit({ node, number, depth, container, siblings, index, ...shared }: UnitProps) {
@@ -133,9 +157,10 @@ function Unit({ node, number, depth, container, siblings, index, ...shared }: Un
             {t("courseBuilderV2.itemCount", { count })}
             {sum.minutes > 0 && <> · <span dir="ltr">{t("courseBuilderV2.minutes", { count: sum.minutes })}</span></>}
           </span>
-          {!node.item.is_active && <Chip tone="warn">{t("courseBuilderV2.hidden")}</Chip>}
+          {!node.item.is_active && <Chip tone="warn">{t("courseBuilderV2.hiddenFromStudents")}</Chip>}
           <Chip tone="primary">{t("courseBuilderV2.sharedUnit")}</Chip>
         </button>
+        {shared.canEditContent && <VisibilitySwitch node={node} onToggle={shared.onToggle} />}
         {shared.canEditContent && (
           <button type="button" onClick={() => shared.onAdd(inner)} aria-label={t("courseBuilderV2.addInside", { title: node.item.title })}
             className={cn("flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-ui-line-strong bg-ui-card text-ui-ink-soft hover:text-ui-ink", FOCUS)}>
@@ -163,8 +188,9 @@ function Unit({ node, number, depth, container, siblings, index, ...shared }: Un
   );
 }
 
-function Row({ node, selected, onSelect, canEditContent, drag }: {
+function Row({ node, selected, onSelect, canEditContent, drag, onToggle }: {
   node: StaffTreeNode; selected: number | null; onSelect: (id: number) => void; canEditContent: boolean; drag: Record<string, unknown>;
+  onToggle: Toggle;
 }) {
   const Icon = KIND_ICON[node.kind];
   const isSelected = selected === node.placement_id;
@@ -185,7 +211,7 @@ function Row({ node, selected, onSelect, canEditContent, drag }: {
         <span className={cn("min-w-0 flex-1 truncate text-[14.5px]", isSelected && "font-semibold", node.item.is_active ? "text-ui-ink" : "text-ui-ink-muted")}>
           {node.item.title}
         </span>
-        {!node.item.is_active && <Chip tone="warn">{t("courseBuilderV2.hidden")}</Chip>}
+        {!node.item.is_active && <Chip tone="warn">{t("courseBuilderV2.hiddenFromStudents")}</Chip>}
         {node.kind === "assessment" && typeof item.question_count === "number" && (
           <Chip tone="accent">{t("courseBuilderV2.questions", { count: item.question_count })}</Chip>
         )}
@@ -201,6 +227,7 @@ function Row({ node, selected, onSelect, canEditContent, drag }: {
           {node.kind === "assessment" && item.total_marks ? `${Number(item.total_marks)} ${t("courseBuilder.marks")}` : ""}
         </span>
       </button>
+      {canEditContent && <span className="me-1 flex"><VisibilitySwitch node={node} onToggle={onToggle} /></span>}
     </div>
   );
 }
