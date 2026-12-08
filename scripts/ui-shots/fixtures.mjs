@@ -1103,6 +1103,35 @@ export const SCREENS = {
         ['GET', /^\/api\/dashboard\/orders\/$/, ordersPage([])],
       ],
     },
+    // demo feedback A (cases 1 and 10): the order inspector open beside the table and the payment-proof viewer
+    // opened from it, the page back at its normal scroll position so the sticky page header and table header row
+    // are in view behind the dialog: the dialog and its backdrop must cover both, in the theme. Phone and desktop.
+    ordersProof: {
+      path: '/orders', ready: '[data-screen="orders-v2"] table tbody tr', widths: [390, 1440],
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => {
+          document.querySelector('[data-screen="orders-v2"] table tbody tr:first-child button').click()
+          setTimeout(() => {
+            document.querySelector('main').scrollTop = 0
+            document.querySelector('[data-proof-thumb]')?.click()
+          }, 400)
+        }`,
+        ready: '[data-overlay-layer] [data-proof-full]',
+      },
+    },
+    // a proof whose file cannot be loaded: the "no image" state in the panel instead of an empty box
+    ordersProofMissing: {
+      path: '/orders', ready: '[data-screen="orders-v2"] table tbody tr', widths: [390, 1440],
+      fixtures: [
+        ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+        ['GET', /^\/api\/dashboard\/orders\/$/, ordersPage([staffOrder(1, { proof_url: '/fixture-media/missing-proof.png' }), ...ordersQueue.slice(1)])],
+      ],
+      before: {
+        script: `() => document.querySelector('[data-screen="orders-v2"] table tbody tr:first-child button').click()`,
+        ready: '[data-inspector] [data-proof-missing]',
+      },
+    },
     // the content library for an owner: every action, the studio entry points (lecture_studio on)
     library: {
       path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
@@ -1113,6 +1142,15 @@ export const SCREENS = {
       path: '/library', ready: '[data-screen="library-v2"] table tbody tr',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-screen="library-v2"] [role="tab"]:nth-child(4)',
+    },
+    // demo feedback A (case 9): "New" on the lectures tab opens the reused EditDialog, now in the theme
+    libraryNewLecture: {
+      path: '/library', ready: '[data-screen="library-v2"] table tbody tr', widths: [390, 1440],
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+      before: {
+        script: `() => document.querySelector('[data-screen="library-v2"] [data-library-new]').click()`,
+        ready: '[data-overlay-layer] [role="dialog"] input',
+      },
     },
     // a teacher (views every kind, may change lectures only): no New, no duplicate or delete
     libraryTeacher: { path: '/library', ready: '[data-screen="library-v2"] table tbody tr' },
@@ -1133,11 +1171,47 @@ export const SCREENS = {
       path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
       click: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
     },
+    // demo feedback A follow-up: the studio's question dialog (QuestionEditor) in the overlay layer, with the
+    // studio's own re-skin (studio-v2.css) carried along
+    studioQuestionDialog: {
+      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]', widths: [390, 1440],
+      before: {
+        script: `() => {
+          document.querySelector('[data-testid="studio-v2-question-track"] > button:nth-child(2)').click()
+          setTimeout(() => document.querySelector('[data-edit-question]')?.click(), 400)
+        }`,
+        ready: '[data-overlay-layer] [data-overlay-scope] [role="dialog"] input',
+      },
+    },
     // `click` (optional): a selector clicked once the screen is ready, before the shot.
     courseBuilder: { path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]' },
     courseBuilderItem: {
       path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]',
       click: '[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button',
+    },
+    // demo feedback A: the course builder's "Add to" dialog (the current dialog, now on the theme tokens)
+    courseBuilderAdd: {
+      path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]', widths: [390, 1440],
+      before: {
+        script: `() => document.querySelector('[data-add-to-course]').click()`,
+        ready: '[data-overlay-layer] [role="dialog"] input',
+      },
+    },
+    // the "Edit lecture" dialog of a selected lesson (the library item it loads: a shared, uploaded lecture)
+    courseBuilderEditLecture: {
+      path: '/courses/3', ready: '[data-staff-ui="v2"] [role="tree"]', widths: [390, 1440],
+      fixtures: [['GET', /^\/api\/dashboard\/library\/lectures\/(\d+)\/$/, (m) => libBase(Number(m[1]), 'Fixture lesson 3', {
+        description: 'Fixture lecture description.', video_source: 'UPLOAD', video_provider: 'LOCAL', video_url: '',
+        video_file_url: '/fixture-media/silence.wav', thumbnail_url: null, duration: 18, duration_seconds: 1080,
+        metadata_status: 'DONE', usage_count: 2,
+      })]],
+      before: {
+        script: `() => {
+          document.querySelector('[data-staff-ui="v2"] [role="tree"] [role="group"] [role="treeitem"]:nth-child(4) button').click()
+          setTimeout(() => document.querySelector('[data-edit-item]')?.click(), 400)
+        }`,
+        ready: '[data-overlay-layer] [role="dialog"] textarea',
+      },
     },
     // staff Students (wave 4 G1): the list, the approval queue, one student's side panel with documents, the profile
     students: { path: '/students', ready: '[data-screen="students-v2"] tbody tr[tabindex]', fixtures: studentFixtures },
@@ -1271,6 +1345,19 @@ export const SCREENS = {
 }
 
 /** localStorage for a signed-in session, per app. */
+/**
+ * The localStorage keys that put a shot in `mode` and `lang`. Student app: the redesign is light unless the student
+ * chose a theme with the toggle (frontend/src/lib/theme.ts, effectiveTheme), so `theme` alone never makes a v2 screen
+ * dark (every v2 "dark" shot used to be the light one); a shot stands for a student who picked `mode` (themeChosen).
+ * The current screens ignore themeChosen (saved theme, dark when none), so v1 shots are unchanged. Locked by
+ * frontend/src/context/ThemeContext.test.tsx.
+ */
+export function themeStorage(app, mode, lang) {
+  return app === 'dashboard'
+    ? { theme: mode, lang, staffTheme: mode, dashboard_lang: lang }
+    : { theme: mode, lang, themeChosen: '1' }
+}
+
 export const SESSION = {
   student: { refreshToken: 'fixture-refresh', userType: 'STUDENT', sessionUserId: '1' },
   dashboard: { dashboard_access: 'fixture-access', dashboard_refresh: 'fixture-refresh' },
@@ -1303,6 +1390,8 @@ const asOwner = [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]]
 export const SCREENS_V1 = {
   student: {
     home: { path: '/dashboard', ready: 'main a[href="/courses/1"]', text: 'Fixture Quiz 1' },
+    // the phone drawer opened from the header's menu button (below md; at 1440 the button and drawer are hidden)
+    menu: { path: '/dashboard', ready: 'main a[href="/courses/1"]', text: 'Fixture Quiz 1', click: 'header [data-shell-menu]' },
     courses: { path: '/courses', ready: 'main a[href="/courses/3"]', text: 'Fixture Course B' },
     course: { path: '/courses/1', ready: 'main a[href="/courses/1/modules/11"]', text: 'Fixture Course A' },
     'course-locked': { path: '/courses/3', ready: 'main h1', text: 'Fixture Course C' },

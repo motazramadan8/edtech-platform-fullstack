@@ -127,7 +127,7 @@ export function CourseBuilderV2() {
           </div>
         </header>
 
-        <div role="tablist" aria-label={t("courseBuilderV2.sections")} className="flex gap-1 overflow-x-auto border-b border-ui-line bg-ui-card px-7">
+        <div role="tablist" aria-label={t("courseBuilderV2.sections")} className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-ui-line bg-ui-card px-7">
           {tabs.map((x) => (
             <button key={x.id} type="button" role="tab" id={`cb-tab-${x.id}`} aria-controls={`cb-panel-${x.id}`} aria-selected={tab === x.id}
               onClick={() => setTab(x.id)}
@@ -149,7 +149,7 @@ export function CourseBuilderV2() {
                 <div className="flex min-w-0 flex-col gap-4">
                   {canEditContent && (
                     <div className="flex justify-end">
-                      <Btn tone="primary" onClick={() => setAddTo({ course: courseId, label: t("courseBuilder.courseRoot") })}>
+                      <Btn tone="primary" data-add-to-course onClick={() => setAddTo({ course: courseId, label: t("courseBuilder.courseRoot") })}>
                         <Plus size={16} aria-hidden="true" /> {t("courseBuilder.addToCourse")}
                       </Btn>
                     </div>
