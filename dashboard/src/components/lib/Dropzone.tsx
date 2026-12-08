@@ -34,7 +34,7 @@ function matchesAccept(file: File, accept?: string) {
 }
 
 /** Drag-and-drop file area (also click / Enter / Space to browse). */
-export function Dropzone({ file, onFile, accept, hint, maxSizeMb, disabled, label = "Drag & drop a file here", currentName, progress }: DropzoneProps) {
+export function Dropzone({ file, onFile, accept, hint, maxSizeMb, disabled, label = t("dropzone.dragDropAFile"), currentName, progress }: DropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const hintId = useId();
   const [over, setOver] = useState(false);
@@ -44,8 +44,8 @@ export function Dropzone({ file, onFile, accept, hint, maxSizeMb, disabled, labe
   function take(f: File | undefined | null) {
     setError(null);
     if (!f) return;
-    if (!matchesAccept(f, accept)) { setError(`“${f.name}” is not a supported file type.`); return; }
-    if (maxSizeMb && f.size > maxSizeMb * 1024 * 1024) { setError(`“${f.name}” is ${formatBytes(f.size)} — the limit is ${maxSizeMb >= 1024 ? `${maxSizeMb / 1024} GB` : `${maxSizeMb} MB`}.`); return; }
+    if (!matchesAccept(f, accept)) { setError(t("dropzone.unsupportedType", { name: f.name })); return; }
+    if (maxSizeMb && f.size > maxSizeMb * 1024 * 1024) { setError(t("dropzone.tooLarge", { name: f.name, size: formatBytes(f.size), limit: maxSizeMb >= 1024 ? `${maxSizeMb / 1024} GB` : `${maxSizeMb} MB` })); return; }
     onFile(f);
   }
 
@@ -80,7 +80,7 @@ export function Dropzone({ file, onFile, accept, hint, maxSizeMb, disabled, labe
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13, color: "var(--text-100)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file.name}</div>
               <div style={{ fontSize: 11, color: "var(--text-500)" }}>
-                {formatBytes(file.size)}{uploading ? ` · uploading ${progress}%` : " · click or drop to replace"}
+                {formatBytes(file.size)}{uploading ? t("dropzone.uploadingProgress", { progress }) : t("dropzone.clickOrDropToReplace")}
               </div>
               {uploading && (
                 <div role="progressbar" aria-valuenow={progress ?? 0} aria-valuemin={0} aria-valuemax={100}
@@ -100,7 +100,7 @@ export function Dropzone({ file, onFile, accept, hint, maxSizeMb, disabled, labe
           <>
             <FileUp size={26} style={{ color: over ? "var(--blue-400)" : "var(--text-500)", margin: "0 auto 8px", display: "block" }} />
             <div style={{ fontSize: 13, color: "var(--text-100)", fontWeight: 500 }}>
-              {over ? "Drop to add the file" : <>{label} {t("dropzone.or")}{" "}<span style={{ color: "var(--blue-400)", textDecoration: "underline" }}>{t("dropzone.browse")}</span></>}
+              {over ? t("dropzone.dropToAdd") : <>{label} {t("dropzone.or")}{" "}<span style={{ color: "var(--blue-400)", textDecoration: "underline" }}>{t("dropzone.browse")}</span></>}
             </div>
             {currentName && <div style={{ fontSize: 11, color: "var(--text-300)", marginTop: 6 }}>{t("dropzone.current")}{" "}{currentName}</div>}
           </>
