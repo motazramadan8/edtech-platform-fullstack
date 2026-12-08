@@ -5,6 +5,7 @@ import { apiErrorMessage } from "@/services/academicApi";
 import { useRejectProofMutation } from "@/services/ordersApi";
 import type { Order } from "@/types";
 import { t, uiLocale } from "@/i18n";
+import { formatMoney } from "@/lib/money";
 
 const STATUS: Record<Order["proof_status"], { cls: string; label: () => string }> = {
   NONE: { cls: "badge-dim", label: () => t("orders.noProof") },
@@ -89,7 +90,7 @@ export function ProofPanel({ order, canDecide }: { order: Order; canDecide: bool
         <Modal title={t("orders.rejectProofTitle")} onClose={() => setRejecting(false)} width={480}>
           <p style={{ fontSize: 12, color: "var(--text-300)", marginBottom: 10 }}>{t("orders.rejectProofBody")}</p>
           <textarea className="ce-input" rows={3} value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)}
-            placeholder={t("orders.rejectReasonPlaceholder")} aria-label={t("orders.rejectReason")} dir="auto" />
+            placeholder={t("orders.rejectReasonPlaceholder", { paid: formatMoney(150), total: formatMoney(300) })} aria-label={t("orders.rejectReason")} dir="auto" />
           <div style={{ marginTop: 10 }}><ErrorBox message={error} /></div>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 8 }}>
             <button className="btn-secondary" onClick={() => setRejecting(false)}>{t("orders.cancelAction")}</button>

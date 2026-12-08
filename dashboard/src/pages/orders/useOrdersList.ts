@@ -2,7 +2,6 @@
  * The staff orders list: filters, the review-queue default, paging and the two calls (summary, page of orders).
  * Shared by the current and the redesigned orders screens; moved here unchanged from OrdersPage.tsx.
  */
-import { BRAND } from "@client/brand";
 import { useState } from "react";
 import { useGetOrdersQuery, useGetOrdersSummaryQuery } from "@/services/ordersApi";
 import type { OrderStatus } from "@/types";
@@ -18,11 +17,6 @@ export const FILTERS: { value: Filter; label: string }[] = [
   { value: "CANCELLED", label: t("orders.cancelled") },
 ];
 
-export function money(v: string | number) {
-  const n = Number(v || 0);
-  return `${new Intl.NumberFormat("en-EG", { maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n)} ${BRAND.currency.code}`;
-}
-
 export function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
@@ -33,10 +27,12 @@ export function useOrdersList() {
   const [picked, setFilter] = useState<Filter | null>(null);
   const filter: Filter = picked ?? ((summary?.proofs_to_review ?? 0) > 0 ? "PROOF" : "ALL");
   const [page, setPage] = usePage(filter);
-  const { data, isLoading } = useGetOrdersQuery(filter === "PROOF"
-    ? { status: "PENDING", proof: "SUBMITTED", page }
+  // A counted tab sends its queue (backend payments/queries.py), so the list is the very set its count counts.
+  const { data, isLoading } = useGetOrdersQuery(filter === "PROOF" ? { queue: "to_review", page }
+    : filter === "PENDING" ? { queue: "awaiting_activation", page }
     : { status: filter === "ALL" ? undefined : filter, page });
 
+  // PROOF = proofs to review (what staff must act on, the nav badge); PENDING = awaiting activation (every unpaid order)
   const countOf = (f: Filter) => (f === "ALL" ? (summary?.total ?? 0)
     : f === "PROOF" ? (summary?.proofs_to_review ?? 0) : (summary?.by_status[f] ?? 0));
 

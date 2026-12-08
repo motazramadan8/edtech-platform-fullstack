@@ -9,6 +9,8 @@ export interface OverviewData {
   attention: {
     pending_students?: { count: number; items: { user_id: number; name: string; track: string; since: string }[] };
     pending_grading?: { count: number; oldest_days: number | null; items: { attempt_id: number; user_id: number; title: string; name: string | null; since: string }[] };
+    /** `count` = orders awaiting activation (every unpaid order); `with_proof` = proofs to review, what staff must act
+     *  on (the Orders nav badge). One backend definition each: payments/queries.py. */
     pending_orders?: { count: number; amount: number; oldest: string | null; with_proof?: number };
     at_risk?: { count: number; items: { user_id: number; name: string | null; reasons: string[] }[] };
     violations?: { count: number; download_attempts: number; students: number };

@@ -1,12 +1,17 @@
 import { baseApi } from "./baseApi";
 import type { Order, OrderStatus, PaginatedResponse } from "@/types";
 
+/** `by_status.PENDING` = orders awaiting activation, `proofs_to_review` = what staff must act on; each is one backend
+ *  definition (backend payments/queries.py), the same as the list's `queue` of that name. */
 export interface OrdersSummary { total: number; by_status: Partial<Record<OrderStatus, number>>; revenue: number; proofs_to_review?: number }
+
+/** The list's counted sets (backend payments/queries.py): a tab sends its queue, so it lists exactly what it counts. */
+export type OrderQueue = "to_review" | "awaiting_activation";
 
 export const ordersApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
-    getOrders: build.query<PaginatedResponse<Order>, { status?: OrderStatus; proof?: string; page: number }>({
-      query: ({ status, proof, page }) => ({ url: "dashboard/orders/", params: { status, proof, page } }),
+    getOrders: build.query<PaginatedResponse<Order>, { status?: OrderStatus; proof?: string; queue?: OrderQueue; page: number }>({
+      query: ({ status, proof, queue, page }) => ({ url: "dashboard/orders/", params: { status, proof, queue, page } }),
       providesTags: ["Order"],
     }),
     getOrdersSummary: build.query<OrdersSummary, void>({

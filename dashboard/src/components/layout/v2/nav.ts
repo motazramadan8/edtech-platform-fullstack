@@ -40,7 +40,9 @@ export function navBadges(attention: OverviewData["attention"] | undefined): Par
   const out: Partial<Record<string, number>> = {};
   const put = (to: string, n: number | undefined) => { if (n && n > 0) out[to] = n; };
   put("/students", attention.pending_students?.count);
-  put("/orders", attention.pending_orders?.count);
+  // what staff must act on: proofs to review, the same number as the Orders page's "Proofs to review" tab
+  // (backend payments/queries.py `to_review`); not every pending order, most of which wait for the student
+  put("/orders", attention.pending_orders?.with_proof);
   put("/exams", attention.pending_grading?.count);
   return out;
 }

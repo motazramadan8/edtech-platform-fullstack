@@ -4,7 +4,7 @@ from decimal import Decimal
 from accounts.roles import (
     ROLE_ADMINISTRATOR, ROLE_CONTENT_MANAGER, ROLE_SALES, ROLE_STUDENT_AFFAIRS, ROLE_TEACHER,
 )
-from core.testing import BaseAPITest, Factory
+from core.testing import STRONG_PASSWORD, BaseAPITest, Factory
 from courses.grading import submit_attempt
 from courses.models import AssessmentAttempt
 from students.models import StudentNote
@@ -231,10 +231,11 @@ class StudentActionTests(AcademicBase):
         self.assertTrue(type(pending).objects.get(pk=pending.pk).student_profile.is_approved)
         self.assertEqual(c.post(self.url(pending), {'action': 'approve'}, format='json').status_code, 403)  # done
 
-        resp = c.post(self.url(self.student), {'action': 'reset_password'}, format='json')
-        pw = resp.data['temporary_password']
+        # A password reset has its own endpoint now (tests_student_password_reset.py); the action is refused here.
+        self.assertTrue(c.get(profile_url(self.student.id)).data['actions']['reset_password'])
+        self.assertEqual(c.post(self.url(self.student), {'action': 'reset_password'}, format='json').status_code, 400)
         self.student.refresh_from_db()
-        self.assertTrue(self.student.check_password(pw))
+        self.assertTrue(self.student.check_password(STRONG_PASSWORD))
 
         c.post(self.url(self.student), {'action': 'suspend', 'reason': 'shared account'}, format='json')
         self.student.refresh_from_db()
@@ -256,6 +257,6 @@ class StudentActionTests(AcademicBase):
         c = self.auth(self.teacher)
         actions = c.get(profile_url(self.student.id)).data['actions']
         self.assertFalse(any(actions.values()))
-        for action in ('suspend', 'reset_password', 'grant_course'):
+        for action in ('suspend', 'grant_course'):
             self.assertEqual(c.post(self.url(self.student), {'action': action}, format='json').status_code, 403, action)
         self.assertEqual(c.post(self.url(self.student), {'action': 'explode'}, format='json').status_code, 400)
