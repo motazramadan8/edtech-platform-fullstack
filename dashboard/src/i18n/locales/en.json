@@ -766,7 +766,21 @@
     "upToDate": "Graded",
     "updateGrade": "Update grade",
     "wrong": "Wrong",
-    "zero": "Give zero"
+    "zero": "Give zero",
+    "allSubmissionsBy": "All submissions by {{name}}",
+    "submissionsHint": "Every exam and quiz this student submitted; pick one to grade",
+    "filterNeedsGrading": "Needs grading",
+    "filterGraded": "Graded",
+    "filterAll": "All",
+    "noPendingAttempts": "No submissions need grading.",
+    "noGradedAttempts": "No graded submissions yet.",
+    "scoreLabel": "Score",
+    "scoreOf": "{{score}} of {{max}}",
+    "questionsUngraded_zero": "No questions waiting for a grade",
+    "questionsUngraded_one": "{{count}} question not graded yet",
+    "questionsUngraded_other": "{{count}} questions not graded yet",
+    "scoreProvisional": "The score is provisional until every question is graded.",
+    "scoreExplain": "Marks the student earned out of the exam's total; it updates with every mark you enter."
   },
   "exams": {
     "add": "Add",
