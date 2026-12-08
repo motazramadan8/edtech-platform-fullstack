@@ -57,7 +57,7 @@ export function LibraryV2() {
       key: "video", header: t("library.videoSource"),
       cell: (item: LibraryItem) => {
         const l = item as LibraryLecture;
-        return <Chip tone="primary">{l.video_source}{l.video_provider ? ` · ${l.video_provider}` : ""}</Chip>;
+        return <Chip tone="primary">{t(`courseBuilderV2.videoSource.${l.video_source}`, { defaultValue: l.video_source })}{l.video_provider ? ` · ${l.video_provider}` : ""}</Chip>;
       },
     }] : []),
     ...(kind === "assessment" ? [{
@@ -81,7 +81,7 @@ export function LibraryV2() {
           )}
           {perm("change") && (
             <Btn size="icon" disabled={!item.can_edit} aria-label={t("courseBuilderV2.editItem")}
-              title={item.can_edit ? t("courseBuilderV2.editItem") : "Only the author or a content manager can edit"} onClick={() => setEditing(item)}>
+              title={item.can_edit ? t("courseBuilderV2.editItem") : t("library.onlyAuthorCanEdit")} onClick={() => setEditing(item)}>
               <Pencil size={15} />
             </Btn>
           )}

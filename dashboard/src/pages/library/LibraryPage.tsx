@@ -84,11 +84,11 @@ function LibraryV1() {
                 {kind === "assessment" ? <Link to={`/assessments/${item.id}`} style={{ color: "inherit" }}>{item.title}</Link> : item.title}
                 {!item.is_active && <span className="badge badge-dim" style={{ marginInlineStart: 8 }}>{t("library.inactive")}</span>}
               </span>
-              {kind === "lecture" && <span className="badge badge-blue">{(item as LibraryLecture).video_source}{(item as LibraryLecture).video_provider ? ` · ${(item as LibraryLecture).video_provider}` : ""}</span>}
+              {kind === "lecture" && <span className="badge badge-blue">{t(`courseBuilderV2.videoSource.${(item as LibraryLecture).video_source}`, { defaultValue: (item as LibraryLecture).video_source })}{(item as LibraryLecture).video_provider ? ` · ${(item as LibraryLecture).video_provider}` : ""}</span>}
               {kind === "assessment" && <span className="badge badge-gold">{(item as { total_marks: string }).total_marks} {t("library.marks")}</span>}
               <span className="badge badge-dim">{t("library.usedIn")}{" "}{item.usage_count}</span>
               {kind === "lecture" && <FeatureGate feature="lecture_studio"><Link to={`/studio/lectures/${item.id}`} className="btn-secondary" title={t("studio.openInStudio")} aria-label={t("studio.openInStudio")} style={{ textDecoration: "none" }}><Clapperboard size={12} /></Link></FeatureGate>}
-              {perm("change") && <button className="btn-secondary" disabled={!item.can_edit} title={item.can_edit ? "Edit" : "Only the author or a content manager can edit"} onClick={() => setEditing(item)}><Pencil size={12} /></button>}
+              {perm("change") && <button className="btn-secondary" disabled={!item.can_edit} title={item.can_edit ? t("library.edit") : t("library.onlyAuthorCanEdit")} onClick={() => setEditing(item)}><Pencil size={12} /></button>}
               {perm("add") && <button className="btn-secondary" title={t("library.duplicateIndependentCopy")} aria-label={t("library.duplicate")} onClick={() => onDuplicate(item)}><Copy size={12} /></button>}
               {perm("delete") && <button className="btn-danger" disabled={!item.can_edit} onClick={() => onDelete(item)} aria-label={t("library.delete")}><Trash2 size={12} /></button>}
             </div>
@@ -158,7 +158,7 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
   }
 
   return (
-    <Modal title={item ? `Edit ${kind}` : `New ${kind}`} onClose={onClose}>
+    <Modal title={item ? t(`library.editTitle.${kind}`) : t(`library.newTitle.${kind}`)} onClose={onClose}>
       {item && item.usage_count > 1 && (
         <p style={{ fontSize: 12, color: "var(--legacy-warn-ink, #FCD34D)", marginBottom: 12 }}>
           {t("library.sharedContentChangesApplyImmediately")}{" "}{item.usage_count} {t("library.placesWhereItIsUsed")}
@@ -184,22 +184,22 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
             </Field>
             {source === "EXTERNAL" && <Field label={t("library.videoUrl")}><input className="ce-input" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)} /></Field>}
             {source === "UPLOAD" && (
-              <Field label={lecture?.video_file_url ? "Replace video file (optional)" : "Video file"} group>
+              <Field label={lecture?.video_file_url ? t("library.replaceVideoFile") : t("library.videoFile")} group>
                 <Dropzone file={file} onFile={setFile} accept={VIDEO_ACCEPT} maxSizeMb={2048} progress={progress} disabled={busy}
                   label={t("library.dragDropTheLectureVideo")} hint={t("library.mp4MovOrWebmUp")}
-                  currentName={lecture?.video_file_url ? "an uploaded video is attached" : null} />
+                  currentName={lecture?.video_file_url ? t("library.uploadedVideoAttached") : null} />
               </Field>
             )}
             <Field label={t("library.thumbnailOptional")} group>
               <Dropzone file={thumb} onFile={setThumb} accept={IMAGE_ACCEPT} maxSizeMb={8} disabled={busy}
                 label={t("library.dragDropACoverImage")} hint={t("library.jpgPngWebpOrGif")}
-                currentName={(lecture as { thumbnail_url?: string | null } | null)?.thumbnail_url ? "a thumbnail is set" : null} />
+                currentName={(lecture as { thumbnail_url?: string | null } | null)?.thumbnail_url ? t("library.thumbnailSet") : null} />
             </Field>
             {lecture?.metadata_status === "PENDING" && <p style={{ fontSize: 12, color: "var(--text-500)" }}>{t("library.videoMetadataIsBeingExtracted")}</p>}
           </>
         )}
         {kind === "document" && (
-          <Field label={item ? "Replace file (optional)" : "File"} group>
+          <Field label={item ? t("library.replaceFile") : t("library.file")} group>
             <Dropzone file={file} onFile={setFile} accept={DOC_ACCEPT} maxSizeMb={50} progress={progress} disabled={busy}
               label={t("library.dragDropTheDocumentHere")} hint={t("library.pdfWordExcelPowerpointImage")} />
           </Field>
@@ -220,7 +220,7 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> {t("library.activeVisibleToStudentsWhere")}
         </label>
-        <div><button className="btn-primary" disabled={busy} onClick={save}>{progress !== null ? `Uploading… ${progress}%` : busy ? "Saving…" : "Save"}</button></div>
+        <div><button className="btn-primary" disabled={busy} onClick={save}>{progress !== null ? t("library.uploadingProgress", { progress }) : busy ? t("library.saving") : t("library.save")}</button></div>
       </div>
     </Modal>
   );

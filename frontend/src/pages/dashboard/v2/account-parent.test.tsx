@@ -150,6 +150,33 @@ describe('account (v2)', () => {
   })
 })
 
+describe('change-password card width (§22)', () => {
+  // the fields and the rules hint span the card's content width, like the details card: nothing between them and
+  // the card caps the width (a max-w-* left an empty strip on the inline-end side)
+  const capped = (from: Element, card: Element) => {
+    const found: string[] = []
+    for (let el: Element | null = from; el && el !== card; el = el.parentElement) {
+      if (/(^|\s)max-w-/.test(el.getAttribute('class') ?? '')) found.push(el.tagName)
+    }
+    return found
+  }
+  it.each(['v1', 'v2'] as const)('%s: the form is full width and no wrapper of the inputs or the hint has a max width', (v) => {
+    state.version = v
+    at(<AccountPage />)
+    const inputs = Array.from(document.querySelectorAll('form input'))
+    expect(inputs).toHaveLength(3)
+    const form = inputs[0].closest('form')!
+    expect(form.className).toMatch(/\bw-full\b/)
+    expect(form.className).not.toMatch(/\bmax-w-/)
+    const card = form.closest('section, [data-account-card]')!
+    expect(card).not.toBeNull()
+    for (const input of inputs) expect(capped(input, card)).toEqual([])
+    const hint = screen.getByText(i18n.t('account.pw.rules'))
+    expect(form.contains(hint)).toBe(true)
+    expect(capped(hint, card)).toEqual([])
+  })
+})
+
 describe('parent home (v2)', () => {
   it('the same blocks: student, stats, progress, courses, weekly, results; avg session hidden while 0', () => {
     const { container } = at(<ParentDashboard />)

@@ -13,11 +13,14 @@ interface Pending extends ConfirmOptions {
 
 let nextId = 0;
 
+/** The buttons' words when a request names none, in the current language. */
+const DEFAULT_LABELS = () => ({ confirmLabel: t("confirmDialog.confirm"), cancelLabel: t("confirmDialog.cancel") });
+
 export function ConfirmProvider({ children }: { children: ReactNode }) {
   const [pending, setPending] = useState<Pending | null>(null);
 
   const confirm = useCallback(
-    (options: ConfirmOptions) => new Promise<boolean>((resolve) => setPending({ ...options, resolve, id: ++nextId })),
+    (options: ConfirmOptions) => new Promise<boolean>((resolve) => setPending({ ...DEFAULT_LABELS(), ...options, resolve, id: ++nextId })),
     [],
   );
 
@@ -106,7 +109,7 @@ function ConfirmModal({ options, onClose }: { options: ConfirmOptions; onClose: 
         </div>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 20 }}>
           <button ref={cancelRef} className="btn-secondary" onClick={() => onClose(false)}>
-            {blockedReason ? "Close" : cancelLabel}
+            {blockedReason ? t("confirmDialog.close") : cancelLabel}
           </button>
           {!blockedReason && (
             <button ref={confirmRef} className={tone === "danger" ? "btn-danger" : "btn-primary"} disabled={loading} onClick={() => onClose(true)}>
