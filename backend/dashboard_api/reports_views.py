@@ -37,6 +37,7 @@ from courses.grading import effective_records
 from core.feature_entitlements import is_feature_enabled, module_items, module_on
 from courses.models import AssessmentAttempt, Course, LectureProgress, Question
 from payments.models import Enrollment
+from project.pagination import paginate_report_rows
 from tracking.models import BehaviorEvent, BehaviorSession
 from tracking.naming import GROUPS, annotate_user_name, search_users
 
@@ -444,8 +445,8 @@ class CoursesReportView(ReportView):
                 **({'exam_submissions': g['n'] if g else 0,
                     'avg_grade': round(g['avg'], 1) if g and g['avg'] is not None else None} if exams_on else {}),
             })
-        rows.sort(key=lambda r: (-r['active_learners'], -r['enrolled']))
-        return Response({'days': days, 'results': rows})
+        rows.sort(key=lambda r: (-r['active_learners'], -r['enrolled'], r['course_id']))  # stable across pages
+        return Response(paginate_report_rows(request, {'days': days, 'results': rows}))
 
 
 class CourseLecturesReportView(ReportView):
@@ -495,8 +496,8 @@ class CourseLecturesReportView(ReportView):
                     'avg_watch_minutes': round(watch[lecture.pk] / students / 60, 1) if students else None}
                    if tracking_on else {}),
             })
-        return Response({'course_id': course.pk, 'title': course.title, 'enrolled': enrolled, 'days': days,
-                         'results': rows})
+        return Response(paginate_report_rows(request, {
+            'course_id': course.pk, 'title': course.title, 'enrolled': enrolled, 'days': days, 'results': rows}))
 
 
 # ─── Exams ───────────────────────────────────────────────────────────────────
@@ -557,13 +558,13 @@ class ExamsReportView(ReportView):
             key=lambda x: (x['score_pct'], -x['answered']))[:10]
 
         totals = attempts.aggregate(n=Count('id'), avg=Avg(GRADE), students=Count('user_id', distinct=True))
-        return Response({
+        return Response(paginate_report_rows(request, {
             'days': days, 'assessment': assessment, 'pass_mark': PASS_PCT,
             'totals': {'attempts': totals['n'], 'students': totals['students'],
                        'avg_grade': round(totals['avg'], 1) if totals['avg'] is not None else None,
                        'pending': attempts.filter(review_status=AssessmentAttempt.REVIEW_PENDING).count()},
             'results': results, 'distribution': distribution, 'hardest_questions': hardest,
-        })
+        }))
 
 
 # ─── Integrity ───────────────────────────────────────────────────────────────

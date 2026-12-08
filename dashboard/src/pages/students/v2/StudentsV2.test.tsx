@@ -10,6 +10,7 @@ import { ConfirmContext } from "@/lib/confirm";
 import { ConfirmProvider } from "@/components/lib/ConfirmDialog";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 import type { Student } from "@/types";
+import { currentSearch, LocationProbe, nextPage, pageOf, pager } from "@/test/pager";
 import { StudentsPage } from "../StudentsPage";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -28,6 +29,7 @@ const h = vi.hoisted(() => {
   return {
     me: undefined as unknown,
     rows: [] as unknown[],
+    total: undefined as number | undefined,
     studentArgs: [] as unknown[][],
     pendingArgs: [] as unknown[][],
     other: { count: 2, page: 1, results: [
@@ -46,7 +48,8 @@ vi.mock("@/services/studentsApi", async (orig) => {
     ...stubbed,
     useGetStudentsQuery: (...args: unknown[]) => {
       h.studentArgs.push(args);
-      return { data: { count: h.rows.length, page: 1, results: h.rows }, isLoading: false, isFetching: false };
+      const page = (args[0] as { page?: number }).page ?? 1;
+      return { data: { count: h.total ?? h.rows.length, page, results: h.rows }, isLoading: false, isFetching: false };
     },
     useGetPendingTracksPageQuery: (...args: unknown[]) => { h.pendingArgs.push(args); return { data: h.other, isLoading: false }; },
   };
@@ -64,7 +67,7 @@ beforeEach(() => {
   h.studentArgs = [];
   h.pendingArgs = [];
 });
-afterEach(() => { cleanup(); h.me = undefined; });
+afterEach(() => { cleanup(); h.me = undefined; h.total = undefined; });
 
 function open({ version = "v2", perms = CHANGE, confirm = true }: { version?: UiVersion; perms?: string[]; confirm?: boolean } = {}) {
   h.me = staff(perms);
@@ -73,7 +76,7 @@ function open({ version = "v2", perms = CHANGE, confirm = true }: { version?: Ui
     <Provider store={store}>
       <ConfirmContext.Provider value={() => Promise.resolve(confirm)}>
         <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
-          <MemoryRouter><StudentsPage /></MemoryRouter>
+          <MemoryRouter><StudentsPage /><LocationProbe /></MemoryRouter>
         </StaffUiContext.Provider>
       </ConfirmContext.Provider>
     </Provider>,
@@ -217,5 +220,44 @@ describe("the side panel", () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: /School Name/ }), { target: { value: "Fixture school two" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(h.m.useUpdateStudentMutation).toHaveBeenCalledWith({ id: 2, school_name: "Fixture school two" }));
+  });
+});
+
+describe("server pagination (demo feedback G)", () => {
+  it("the pager asks for page 2 (kept in the URL); a status tab or a search goes back to page 1", () => {
+    h.total = 45;
+    open();
+    expect(pager()).toHaveTextContent("Page 1 of 3");
+    nextPage();
+    expect(pageOf(h.studentArgs.at(-1))).toBe(2);
+    expect(currentSearch().get("page")).toBe("2");
+    fireEvent.click(screen.getByRole("tab", { name: "Waiting for approval" }));
+    expect(pageOf(h.studentArgs.at(-1))).toBe(1);
+    nextPage();
+    expect(pageOf(h.studentArgs.at(-1))).toBe(2);
+    fireEvent.change(screen.getByRole("searchbox", { name: /search/i }), { target: { value: "0100" } });
+    expect(pageOf(h.studentArgs.at(-1))).toBe(1);
+    expect(currentSearch().get("page")).toBeNull();
+  });
+
+  it("the IG / adult queue: its own pages through the same pager", () => {
+    const before = h.other;
+    h.other = { ...before, count: 45 };
+    try {
+      open();
+      fireEvent.click(screen.getByRole("tab", { name: /IG & adult waiting/ }));
+      nextPage();
+      expect(h.pendingArgs.at(-1)).toEqual([{ page: 2, tracks: "IG,ADULT" }]);
+      expect(currentSearch().get("page")).toBe("2");
+    } finally { h.other = before; }
+  });
+
+  it("rows per page: 50 is sent as page_size and starts again at page 1", () => {
+    h.total = 120;
+    open();
+    nextPage();
+    fireEvent.change(within(pager()).getByRole("combobox", { name: "Rows per page" }), { target: { value: "50" } });
+    expect(h.studentArgs.at(-1)?.[0]).toMatchObject({ page: 1, page_size: 50 });
+    expect(currentSearch().get("page_size")).toBe("50");
   });
 });

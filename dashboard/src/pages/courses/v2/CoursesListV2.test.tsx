@@ -10,6 +10,7 @@ import type { Course } from "@/types";
 const h = vi.hoisted(() => ({
   me: undefined as unknown,
   courses: [] as unknown[],
+  total: undefined as number | undefined,
   active: 0,
   pageCalls: [] as unknown[],
   create: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock("@/services/coursesApi", async (orig) => ({
   ...(await orig()),
   useGetCoursesPageQuery: (arg: unknown) => {
     h.pageCalls.push(arg);
-    return { data: { count: h.courses.length, next: null, previous: null, results: h.courses, active: h.active, page: 1 }, isLoading: false, isError: false };
+    return { data: { count: h.total ?? h.courses.length, next: null, previous: null, results: h.courses, active: h.active, page: (arg as { page: number }).page }, isLoading: false, isError: false };
   },
   useGetCoursesQuery: () => ({ data: h.courses }),
   useCreateCourseMutation: () => [async (a: unknown) => { h.create(a); return { data: { id: 77 } }; }, { isLoading: false }],
@@ -33,6 +34,7 @@ vi.mock("react-redux", async (orig) => ({ ...(await orig()), useDispatch: () => 
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
 
 import { CoursesPage } from "../CoursesPage";
+import { currentSearch, LocationProbe, nextPage, pageOf, pager } from "@/test/pager";
 
 const course = (id: number, extra: Partial<Course> = {}): Course => ({
   id, title: `Fixture course ${id}`, description: "Fixture description", thumbnail: null, price: "0.00", is_active: true,
@@ -42,7 +44,7 @@ const course = (id: number, extra: Partial<Course> = {}): Course => ({
 const ALL = ["add", "change", "delete", "view"].map((a) => `courses.${a}_course`);
 const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Teacher"], permissions });
 
-afterEach(() => { cleanup(); h.pageCalls = []; h.create.mockReset(); h.update.mockReset(); h.del.mockReset(); h.delResult = undefined; });
+afterEach(() => { cleanup(); h.pageCalls = []; h.total = undefined; h.create.mockReset(); h.update.mockReset(); h.del.mockReset(); h.delResult = undefined; });
 
 function renderList({ version = "v2", permissions = ALL, courses = [course(1, { price: "450.00", enrollment_count: 6 }), course(2, { is_active: false })], active = 1 }:
   { version?: UiVersion; permissions?: string[]; courses?: Course[]; active?: number } = {}) {
@@ -56,6 +58,7 @@ function renderList({ version = "v2", permissions = ALL, courses = [course(1, { 
           <Route path="/courses" element={<CoursesPage />} />
           <Route path="/courses/:id" element={<p>builder page</p>} />
         </Routes>
+        <LocationProbe />
       </MemoryRouter>
     </StaffUiContext.Provider>,
   );
@@ -181,5 +184,19 @@ describe("the same checks, permissions and calls as the current page (CoursesPag
   });
   it("API hooks", () => {
     expect(hooks(v2)).toEqual(hooks(v1));
+  });
+});
+
+describe("courses v2: server pagination (demo feedback G)", () => {
+  it("page 2 in the URL; a search goes back to page 1", () => {
+    h.total = 45;
+    renderList();
+    expect(pager()).toHaveTextContent("Page 1 of 3");
+    nextPage();
+    expect(pageOf(h.pageCalls.at(-1))).toBe(2);
+    expect(currentSearch().get("page")).toBe("2");
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search courses" }), { target: { value: "gram" } });
+    expect(pageOf(h.pageCalls.at(-1))).toBe(1);
+    expect(currentSearch().get("page")).toBeNull();
   });
 });
