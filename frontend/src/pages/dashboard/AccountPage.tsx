@@ -42,7 +42,7 @@ function ChangePasswordForm({ phone }: { phone: string }) {
     useChangePasswordForm(phone)
 
   return (
-    <form onSubmit={submit} noValidate className="space-y-4 max-w-md">
+    <form onSubmit={submit} noValidate className="w-full space-y-4">
       <div>
         <PasswordField label={t('account.pw.current')} value={current} onChange={(v) => { setCurrent(v); clear('current_password') }} />
         <FieldErrorText message={errors.current_password} />

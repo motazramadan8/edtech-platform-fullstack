@@ -10,9 +10,10 @@
  * completion per course; with an older answer it shows today's numbers and the active-students trend as before.
  * Digits are Latin on this page (owner's decision, 2026-12-07), in Arabic too.
  *
- * Order figures (revenue, paid orders, orders to activate) live in SalesBlock; with the newer overview the revenue
- * and paid-order figures move to the KPI row (one place each, never twice). Both come from the server's single
- * order-permission check (overview_views.py `see_orders`), where the online-sales module will hide them
+ * Order figures (the month's paid total, paid orders, orders to activate) live in SalesBlock, which leads with
+ * the total (owner's demo feedback C); with the newer overview the KPI row shows the revenue and paid orders too,
+ * with the change and sparkline. Every money figure carries the client's currency (lib/money.ts). All come from the
+ * server's single order-permission check (overview_views.py `see_orders`), which the online-sales module gates
  * (docs/design/all-modules-behind-flags.md §3.1).
  */
 import type { ElementType, ReactNode } from "react";
@@ -24,6 +25,7 @@ import {
 import { StaffSurface } from "@/components/StaffSurface";
 import { currentLanguage, t, uiLocale } from "@/i18n";
 import { usePermissions } from "@/lib/permissions";
+import { currencyLabel } from "@/lib/money";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
 import { useGetOverviewQuery, type Kpi, type OverviewData } from "@/services/reportsApi";
@@ -58,6 +60,15 @@ const LATN = () => `${uiLocale()}-u-nu-latn`;
 function num(n: number | null | undefined, digits = 0): string {
   if (n === null || n === undefined) return "—";
   return n.toLocaleString(LATN(), { maximumFractionDigits: digits });
+}
+/* Money in the client's currency (lib/money.ts): "15,600 ج.م" in Arabic, "EGP 15,600" in English. */
+function money(n: number): string {
+  return t("staffHomeV2.money", { amount: num(n, 2), currency: currencyLabel() });
+}
+function Money({ value }: { value: number }) {
+  const amount = <span>{num(value, 2)}</span>;
+  const currency = <span className="text-[0.6em] font-semibold text-ui-ink-muted">{currencyLabel()}</span>;
+  return <span data-money>{currentLanguage() === "ar" ? <>{amount} {currency}</> : <>{currency} {amount}</>}</span>;
 }
 function day(iso: string): string {
   return new Date(`${iso}T00:00:00`).toLocaleDateString(LATN(), { day: "numeric", month: "short" });
@@ -123,7 +134,7 @@ function KpiTiles({ kpis }: { kpis: NonNullable<OverviewData["kpis"]> }) {
     { key: "active_students" as const, label: t("staffHomeV2.kpiActive"), versus: t("staffHomeV2.vsPrevWeek"), tone: "primary" as const },
     { key: "new_students" as const, label: t("staffHomeV2.kpiNew"), versus: t("staffHomeV2.vsPrevWeek"), tone: "accent" as const },
     { key: "paid_orders_month" as const, label: t("staffHomeV2.kpiOrders"), versus: t("staffHomeV2.vsPrevMonth"), tone: "primary" as const },
-    { key: "revenue_month" as const, label: t("staffHomeV2.kpiRevenue"), versus: t("staffHomeV2.vsPrevMonth"), tone: "bad" as const },
+    { key: "revenue_month" as const, label: t("staffHomeV2.kpiRevenue"), versus: t("staffHomeV2.vsPrevMonth"), tone: "bad" as const, money: true },
   ].filter((x) => kpis[x.key]);
   if (!tiles.length) return null;
   return (
@@ -131,13 +142,14 @@ function KpiTiles({ kpis }: { kpis: NonNullable<OverviewData["kpis"]> }) {
       {tiles.map((x) => {
         const k = kpis[x.key]!;
         const down = k.previous > 0 && k.value < k.previous;
+        const fmt = x.money ? money : (n: number) => num(n);
         return (
           <div key={x.key} data-tile={x.key} className="rounded-2xl border border-ui-line bg-ui-card px-5 py-4">
             <p className="m-0 text-[13px] text-ui-ink-muted">{x.label}</p>
-            <p className={cn("m-0 mt-2 text-[28px] leading-none", NUM)}>{num(k.value)}</p>
+            <p className={cn("m-0 mt-2 text-[28px] leading-none", NUM)}>{x.money ? <Money value={k.value} /> : num(k.value)}</p>
             <Change kpi={k} versus={x.versus} />
             <Sparkline series={k.series} tone={down ? "bad" : x.tone === "bad" ? "primary" : x.tone} />
-            <span className="sr-only">{t("staffHomeV2.sparkAria", { first: num(k.series[0]), last: num(k.series[k.series.length - 1]) })}</span>
+            <span className="sr-only">{t("staffHomeV2.sparkAria", { first: fmt(k.series[0]), last: fmt(k.series[k.series.length - 1]) })}</span>
           </div>
         );
       })}
@@ -211,12 +223,13 @@ function CompletionBlock({ rows }: { rows: NonNullable<OverviewData["completion"
   );
 }
 
-/* ── Sales: every order figure in one block (hidden as a whole later, with online sales off) ─────── */
-function SalesBlock({ today, pending, inKpis }: {
-  today: OverviewData["today"]; pending: OverviewData["attention"]["pending_orders"]; inKpis: boolean;
-}) {
-  const revenue = inKpis ? undefined : today.revenue_month;
-  const paid = inKpis ? undefined : today.paid_orders_month;
+/* ── Sales this month (owner's demo feedback C): the month's paid total first, then the paid orders, then the
+   orders waiting for activation. The total is the server's `today.revenue_month` — the same number as the revenue
+   KPI (paid orders, paid this Cairo month). The whole block comes only with the order keys, which the server sends
+   only while online sales is on and the role may see orders. ─────── */
+function SalesBlock({ today, pending }: { today: OverviewData["today"]; pending: OverviewData["attention"]["pending_orders"] }) {
+  const revenue = today.revenue_month;
+  const paid = today.paid_orders_month;
   if (revenue === undefined && paid === undefined && !pending) return null;
   return (
     <Card className="overflow-hidden">
@@ -224,25 +237,26 @@ function SalesBlock({ today, pending, inKpis }: {
         <CardTitle>{t("staffHomeV2.sales")}</CardTitle>
         <div className="flex flex-col gap-4 px-5 py-4">
           {revenue !== undefined && (
-            <div className="flex items-center gap-3.5">
+            <div data-sales="total" className="flex items-center gap-3.5">
               <IconBox icon={Wallet} tone="good" />
               <div className="min-w-0">
-                <p className="m-0 text-[13px] text-ui-ink-muted">{t("overview.revenueMonth")}</p>
-                <p className={cn("m-0 mt-1 text-[26px] leading-none", NUM)}>{num(revenue)}</p>
-                {paid !== undefined && <p className="m-0 mt-1.5 text-[13px] text-ui-ink-soft">{t("overview.paidOrdersMonth", { count: paid })}</p>}
+                <p className="m-0 text-[13px] text-ui-ink-muted">{t("staffHomeV2.salesTotal")}</p>
+                <p className={cn("m-0 mt-1 text-[26px] leading-none", NUM)}><Money value={revenue} /></p>
               </div>
             </div>
           )}
-          {revenue === undefined && paid !== undefined && <Muted>{t("overview.paidOrdersMonth", { count: paid })}</Muted>}
+          {paid !== undefined && (
+            <p data-sales="orders" className="m-0 text-[13px] text-ui-ink-soft">{t("overview.paidOrdersMonth", { count: paid })}</p>
+          )}
           {pending && (
-            <div className="flex flex-wrap items-center gap-3 rounded-xl bg-ui-sunken px-4 py-3">
+            <div data-sales="pending" className="flex flex-wrap items-center gap-3 rounded-xl bg-ui-sunken px-4 py-3">
               <IconBox icon={Receipt} tone={pending.count ? "warn" : "neutral"} size="sm" />
               <div className="min-w-0 flex-1">
                 <p className="m-0 text-sm font-semibold text-ui-ink">{t("overview.ordersToActivate")}</p>
                 {pending.count > 0 && (
                   <p className="m-0 mt-0.5 text-xs text-ui-ink-muted">
                     {[pending.with_proof ? t("overview.proofsWaiting", { count: pending.with_proof }) : null,
-                      t("overview.ordersAmount", { amount: num(pending.amount) })].filter(Boolean).join(" · ")}
+                      t("staffHomeV2.ordersAmount", { amount: money(pending.amount) })].filter(Boolean).join(" · ")}
                   </p>
                 )}
               </div>
@@ -523,7 +537,7 @@ export function StaffHomeV2() {
               {data.completion && <CompletionBlock rows={data.completion} />}
             </Section>
             <Section>
-              <SalesBlock today={data.today} pending={a.pending_orders} inKpis={!!data.kpis?.revenue_month} />
+              <SalesBlock today={data.today} pending={a.pending_orders} />
               <FeedBlock items={data.feed} profileLinks={profileLinks} canOpenBehavior={canArea("behavior")} />
             </Section>
           </div>

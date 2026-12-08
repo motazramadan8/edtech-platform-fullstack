@@ -122,7 +122,7 @@ export function QuestionEditor({ question, onClose, onSaved }: { question: BankQ
   }
 
   return (
-    <Modal title={question ? "Edit question" : "New question"} onClose={onClose}>
+    <Modal title={question ? t("questionBank.editQuestion") : t("questionBank.newQuestion")} onClose={onClose}>
       {question && question.usage_count > 1 && <p style={{ fontSize: 12, color: "var(--legacy-warn-ink, #FCD34D)", marginBottom: 12 }}>{t("questionBank.usedIn")}{" "}{question.usage_count} {t("questionBank.assessmentsEditsApplyToAll")}</p>}
       <ErrorBox message={error} />
       <div style={{ display: "grid", gap: 12 }}>
