@@ -12,7 +12,7 @@ import { useReorderPlacementsMutation } from "@/services/libraryApi";
 import type { Kind, StaffTreeNode } from "@/types/library";
 import type { Container } from "../CourseBuilderPage";
 import { containerKey, moved, totals } from "./tree";
-import { FOCUS, KIND_ICON, kindLabel } from "./styles";
+import { clock, fileSize, FOCUS, KIND_ICON, rowKindLabel } from "./styles";
 import { Chip } from "./ui";
 
 const ICON_TILE: Record<Kind, string> = {
@@ -168,7 +168,10 @@ function Row({ node, selected, onSelect, canEditContent, drag }: {
 }) {
   const Icon = KIND_ICON[node.kind];
   const isSelected = selected === node.placement_id;
-  const item = node.item as StaffTreeNode["item"] & { duration?: number | null; question_count?: number | null; total_marks?: string };
+  const item = node.item as StaffTreeNode["item"] & {
+    duration?: number | null; duration_seconds?: number | null; checkpoint_count?: number | null; file_size?: number | null;
+    question_count?: number | null; total_marks?: string; video_source?: string; assessment_type?: string; content_type?: string;
+  };
   return (
     <div role="treeitem" aria-selected={isSelected} {...drag}
       className={cn("group flex items-center gap-2 rounded-xl", isSelected && "bg-ui-tint-primary outline-[1.5px] -outline-offset-[1.5px] outline-ui-primary-ink outline",
@@ -186,9 +189,15 @@ function Row({ node, selected, onSelect, canEditContent, drag }: {
         {node.kind === "assessment" && typeof item.question_count === "number" && (
           <Chip tone="accent">{t("courseBuilderV2.questions", { count: item.question_count })}</Chip>
         )}
-        <span className="hidden w-20 shrink-0 text-[13px] text-ui-ink-muted xl:inline">{kindLabel(node.kind)}</span>
-        <span className="w-16 shrink-0 text-end text-[13px] text-ui-ink-muted" dir="ltr">
-          {node.kind === "lecture" && typeof item.duration === "number" ? t("courseBuilderV2.minutes", { count: item.duration }) : ""}
+        {node.kind === "lecture" && !!item.checkpoint_count && (
+          <span data-in-video><Chip tone="accent">{t("courseBuilderV2.inVideo", { count: item.checkpoint_count })}</Chip></span>
+        )}
+        <span data-row-kind className="hidden w-20 shrink-0 text-[13px] text-ui-ink-muted xl:inline">{rowKindLabel(node.kind, item)}</span>
+        <span data-row-extra className="w-16 shrink-0 text-end text-[13px] tabular-nums text-ui-ink-muted" dir="ltr">
+          {node.kind === "lecture" && typeof item.duration_seconds === "number" && item.duration_seconds > 0
+            ? clock(item.duration_seconds)
+            : node.kind === "lecture" && typeof item.duration === "number" ? t("courseBuilderV2.minutes", { count: item.duration }) : ""}
+          {node.kind === "document" && typeof item.file_size === "number" && item.file_size > 0 ? fileSize(item.file_size) : ""}
           {node.kind === "assessment" && item.total_marks ? `${Number(item.total_marks)} ${t("courseBuilder.marks")}` : ""}
         </span>
       </button>

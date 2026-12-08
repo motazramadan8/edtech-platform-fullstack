@@ -35,7 +35,7 @@ const ruleText = (s: string) => s.replace(/^•\s*/, "");
 export function ExamCrumbsV2({ back, crumbs }: { back: string; crumbs: Crumb[] }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-[22px] bg-ui-card px-4 py-3">
+    <div className="flex flex-wrap items-center gap-3 rounded-[22px] bg-ui-card shadow-ui-card px-4 py-3">
       <Link to={back} aria-label={t("kit.back")}
         className="flex h-11 w-11 flex-none items-center justify-center rounded-2xl border border-ui-line-strong text-ui-ink-soft hover:text-ui-primary-ink">
         <ChevronRight aria-hidden="true" className="h-5 w-5 ltr:rotate-180" />

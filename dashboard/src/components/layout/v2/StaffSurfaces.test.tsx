@@ -11,6 +11,7 @@ import { Provider } from "react-redux";
 import { configureStore } from "@reduxjs/toolkit";
 import { LAST_VERSION_KEY, StaffUiContext, lastVersion, rememberVersion, type UiVersion } from "@/lib/uiVersion";
 import { LegacySurface } from "@/components/LegacySurface";
+import { StaffSurface } from "@/components/StaffSurface";
 import { AppLayout } from "../AppLayout";
 
 const SOURCES = Object.fromEntries(
@@ -111,8 +112,24 @@ describe("LegacySurface (a screen not yet redesigned)", () => {
   it("v2: one full-height dark block inside the light shell", () => {
     shell("v2", "light", <LegacySurface><p>old page</p></LegacySurface>);
     const el = screen.getByText("old page").closest("[data-legacy-surface]") as HTMLElement;
-    expect(el).toHaveClass("min-h-full", "flex-1");
+    expect(el).toHaveClass("min-h-full");
+    expect(el.style.flex).toBe("1 0 auto");
     expect(el.getAttribute("style")).toContain("var(--navy-950)");
+  });
+});
+
+describe("full height (finding #10): a surface grows with its content, never shrinks to the viewport", () => {
+  it("StaffSurface: flex 1 0 auto and at least the page height, whatever flex class a screen passes", () => {
+    shell("v2", "light", <StaffSurface className="flex flex-1 flex-col"><p>tall page</p></StaffSurface>);
+    const el = screen.getByText("tall page").closest(".staff-v2") as HTMLElement;
+    expect(el).toHaveClass("min-h-full", "bg-ui-page");
+    expect(el.style.flex).toBe("1 0 auto");
+    expect(el.parentElement?.tagName).toBe("MAIN");
+  });
+
+  it("every screen's StaffSurface goes through the one component (no hand-made .staff-v2 page roots)", () => {
+    const roots = Object.entries(SOURCES).filter(([f, src]) => f.startsWith("pages/") && /className=["'`][^"'`]*\bstaff-v2\b[^"'`]*min-h-/.test(src));
+    expect(roots.map(([f]) => f)).toEqual([]);
   });
 });
 
@@ -127,8 +144,8 @@ describe("every routed screen has a surface under staff_ui_v2", () => {
   // the studio route resolves to its lazy page
   const fileOf = (name: string) => name === "StudioRoute" ? "pages/studio/LectureStudioPage.tsx" : `${imports[name]}.tsx`;
 
-  // Documented: screens with no redesigned version yet. Shrinks as they get one (the course list: fix plan PR 4).
-  const LEGACY = ["CourseEditorPage", "CoursesPage"];
+  // Documented: screens with no redesigned version yet. Shrinks as they get one (the course list got one in fix plan PR 4).
+  const LEGACY = ["CourseEditorPage"];
 
   it("finds every child route", () => {
     expect(screens.length).toBeGreaterThanOrEqual(19);

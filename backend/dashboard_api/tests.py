@@ -205,3 +205,27 @@ class ManualEnrollmentTests(BaseAPITest):
         resp = self.auth(teacher).post(self.URL, {'phone': self.student.phone_number, 'course': self.course.pk},
                                        format='json')
         self.assertEqual(resp.status_code, 403)
+
+
+class StaffTreeRowDetailsTests(BaseAPITest):
+    """Design fix plan PR 14: the course builder's rows carry the real length, the in-video question count and the
+    file size (additive keys of /api/dashboard/courses/<id>/tree/)."""
+
+    def test_rows_carry_length_questions_and_size(self):
+        from courses.models import Document
+        from interactive.models import LectureCheckpoint
+        course = Factory.course()
+        unit = Factory.module()
+        lecture = Factory.lecture(duration=18, duration_seconds=1085)
+        doc = Factory.document()
+        Document.objects.filter(pk=doc.pk).update(file_size=2_400_000)
+        Factory.place(unit, course=course)
+        Factory.place(lecture, module=unit)
+        Factory.place(doc, module=unit)
+        q = Factory.question('MCQ', correct=(0,))
+        for at in (30, 60, 90):
+            LectureCheckpoint.objects.create(lecture=lecture, at_seconds=at, question=q)
+        tree = self.auth(Factory.staff(superuser=True)).get(f'/api/dashboard/courses/{course.pk}/tree/').data
+        rows = {c['kind']: c['item'] for c in tree['items'][0]['children']}
+        self.assertEqual((rows['lecture']['duration_seconds'], rows['lecture']['checkpoint_count']), (1085, 3))
+        self.assertEqual(rows['document']['file_size'], 2_400_000)
