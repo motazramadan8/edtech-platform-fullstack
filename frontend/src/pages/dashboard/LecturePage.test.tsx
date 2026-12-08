@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const players: Record<string, unknown>[] = [];
 const interactive: Record<string, unknown>[] = [];
 let features: string[] = [];
+const lengths = { duration: 18 as number | null, duration_seconds: null as number | null };
+// the course tree (v2 outline): undefined = an older API / not loaded, the page falls back to the unit list
+let tree: unknown = undefined;
+const treeCalls: unknown[] = [];
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
 vi.mock("@/components/dashboard/DashboardLayout", () => ({ DashboardLayout: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
@@ -26,9 +30,10 @@ vi.mock("@/services/coursesApi", () => ({
   useGetCourseQuery: () => ({ data: { id: 3, title: "Fixture Course", modules: [{ id: 31, title: "Fixture unit", lecture_count: 4 }] } }),
   useGetLectureQuery: () => ({
     isLoading: false, isError: false,
-    data: { id: 7, title: "Fixture lecture", description: "Fixture description", duration: 18,
+    data: { id: 7, title: "Fixture lecture", description: "Fixture description", ...lengths,
       video: { source: "EXTERNAL", provider: "OTHER", external_id: "", url: "data:," } },
   }),
+  useGetCourseTreeQuery: (...a: unknown[]) => { treeCalls.push(a); return { data: tree }; },
   // signed-URL renewal (SEC-7): the page provides it to the player, which only uses it for uploads
   useLazyGetLecturePlaybackQuery: () => [vi.fn()],
 }));
@@ -46,7 +51,7 @@ function renderLecture(version: "loading" | "v1" | "v2") {
   );
 }
 
-beforeEach(() => { players.length = 0; interactive.length = 0; features = []; });
+beforeEach(() => { players.length = 0; interactive.length = 0; features = []; lengths.duration = 18; lengths.duration_seconds = null; tree = undefined; treeCalls.length = 0; });
 afterEach(cleanup);
 
 describe("lecture page switch", () => {
@@ -82,3 +87,93 @@ describe("lecture page switch", () => {
     expect(interactive.at(-1)!.v2).toBeUndefined();
   });
 });
+
+describe("v2 lecture length (design audit finding #1)", () => {
+  it("the real length in seconds, as the player shows it, not the typed minutes", () => {
+    lengths.duration = 32;
+    lengths.duration_seconds = 60;
+    const { container } = renderLecture("v2");
+    const el = container.querySelector('[data-duration="seconds"]') as HTMLElement;
+    expect(el.querySelector('[dir="ltr"]')).toHaveTextContent(/^1:00$/);
+    expect(container.querySelector('[data-duration="minutes"]')).toBeNull();
+  });
+
+  it("no known length: the typed minutes, as before", () => {
+    const { container } = renderLecture("v2");
+    expect(container.querySelector('[data-duration="minutes"]')).toHaveTextContent("lecture.minutes");
+    expect(container.querySelector('[data-duration="seconds"]')).toBeNull();
+  });
+});
+
+// ── v2 Course board layout (design fix plan PR 10) ─────────────────────────────────────────────────────────
+let pid = 0;
+const node = (kind: string, id: number, title: string, children: unknown[] = [], extra: Record<string, unknown> = {}) =>
+  ({ placement_id: ++pid, kind, order: pid, item: { id, title, ...extra }, children });
+const TREE = () => ({
+  course_id: 3, has_access: true, opened_lecture_ids: [5, 7],
+  items: [
+    node("module", 31, "Fixture unit", [
+      node("lecture", 5, "Lesson one", [], { duration_seconds: 720 }),
+      node("lecture", 7, "Fixture lecture", [], { duration: 18 }),
+      node("lecture", 8, "Lesson three"),
+      node("document", 9, "Fixture sheet"),
+      node("assessment", 11, "Unit exam", [], { question_count: 20 }),
+    ]),
+    node("module", 32, "Second unit", [node("lecture", 12, "Later lesson")]),
+  ],
+});
+
+describe("v2 lecture page: Course board layout", () => {
+  it("focus layout: no app nav, a bar with back, breadcrumb to the unit, course progress from opened lectures", () => {
+    tree = TREE();
+    const { container } = renderLecture("v2");
+    expect(container.querySelector('[data-shell="focus"]')).not.toBeNull();
+    const bar = container.querySelector("[data-focus-bar]") as HTMLElement;
+    expect(bar.querySelector('a[href="/courses/3"]')).not.toBeNull();
+    expect(bar.querySelector('a[href="/courses/3/modules/31"]')).toBeNull(); // the unit is the last crumb (no link)
+    expect(bar).toHaveTextContent("Fixture unit");
+    expect(container.querySelector("[data-course-progress]")).toHaveTextContent("50%"); // 2 of 4 lectures
+    expect(container.querySelector("[data-unit-chip]")).toHaveTextContent("Fixture unit");
+  });
+
+  it("outline: the lecture's unit open with opened / current / not-yet marks, files and the exam with its questions", () => {
+    tree = TREE();
+    const { container } = renderLecture("v2");
+    const rows = Array.from(container.querySelectorAll("[data-outline-row]"));
+    expect(rows.map((r) => [r.getAttribute("data-outline-row"), r.getAttribute("data-state")])).toEqual([
+      ["lecture", "opened"], ["lecture", "current"], ["lecture", "todo"], ["document", "todo"], ["assessment", "todo"],
+    ]);
+    expect(rows[1]).toHaveAttribute("aria-current", "page");
+    expect(rows[0]).toHaveTextContent("lectureV2.minutes"); // 720 s
+    expect(rows[4]).toHaveAttribute("href", "/courses/3/assessments/11");
+    expect(rows[4]).toHaveTextContent("lectureV2.questions");
+    // the other unit is folded; opening it shows its lessons
+    const other = screen.getByRole("button", { name: /Second unit/ });
+    expect(other).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(other);
+    expect(container.querySelector('a[href="/courses/3/lectures/12"]')).not.toBeNull();
+  });
+
+  it("next item after the lecture, and tabs about / files", () => {
+    tree = TREE();
+    const { container } = renderLecture("v2");
+    expect(container.querySelector("[data-next-up]")).toHaveAttribute("href", "/courses/3/lectures/8");
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((x) => x.textContent)).toEqual(["lectureV2.about", "lectureV2.files"]);
+    expect(screen.getByRole("tabpanel")).toHaveTextContent("Fixture description");
+    fireEvent.click(tabs[1]);
+    expect(screen.getByRole("tabpanel").querySelector("a")).toHaveAttribute("href", "/courses/3/documents/9");
+  });
+
+  it("the player block is untouched by the new layout (same ProtectedPlayer, raised watermark)", () => {
+    tree = TREE();
+    renderLecture("v2");
+    expect(players.at(-1)).toMatchObject({ watermark: "Fixture Student · 01000000001", raisedWatermark: true });
+  });
+
+  it("v1 never asks for the tree", () => {
+    renderLecture("v1");
+    expect(treeCalls).toHaveLength(0);
+  });
+});
+

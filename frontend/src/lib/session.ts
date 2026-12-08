@@ -22,7 +22,11 @@ export function clearLocalSession() {
   for (const key of SESSION_KEYS) {
     try { localStorage.removeItem(key) } catch { /* storage unavailable */ }
   }
-  clearExamDrafts() // the saved answers of any open exam (lib/examDraft.ts) belong to this user too
+  // Saved exam answers (lib/examDraft.ts) are NOT cleared here: this also runs on a forced sign-out (a failed token
+  // refresh, e.g. a network blip mid-exam), and the student must get the answers back after signing in again.
+  // Only an explicit logout clears them (owner decision, QUESTIONS §15). They are keyed by user, so the app never
+  // restores them for another account; they do stay in this browser's storage (ids and typed text only) until that
+  // user starts the exam again or anyone logs out explicitly.
   try { sessionStorage.clear() } catch { /* storage unavailable */ }
 }
 
@@ -32,10 +36,11 @@ export function hardRedirectToLogin() {
 }
 
 /**
- * Sign out: revoke the refresh token server-side, clear the local session and reload into /login.
- * `accessToken` is the in-memory JWT (the logout endpoint requires authentication).
+ * Sign out (the user chose to): revoke the refresh token server-side, clear the local session and the saved
+ * exam answers, and reload into /login. `accessToken` is the in-memory JWT (the logout endpoint requires
+ * authentication). `redirect` exists for tests.
  */
-export async function logout(accessToken: string | null) {
+export async function logout(accessToken: string | null, redirect: () => void = hardRedirectToLogin) {
   const refresh = localStorage.getItem('refreshToken')
   try { getTracker()?.stop() } catch { /* tracker not running */ }
   if (refresh && accessToken) {
@@ -48,8 +53,9 @@ export async function logout(accessToken: string | null) {
       })
     } catch { /* offline — the local session is still cleared below */ }
   }
+  clearExamDrafts() // explicit logout only (see clearLocalSession)
   clearLocalSession()
-  hardRedirectToLogin()
+  redirect()
 }
 
 /**
