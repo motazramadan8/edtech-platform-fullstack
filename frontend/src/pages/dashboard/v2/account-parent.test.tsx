@@ -203,6 +203,28 @@ describe('parent home (v2)', () => {
     }
   })
 
+  it('v2 course card: Done (§24) beside Visits (tracking), each only when sent; the columns follow', () => {
+    const full = analytics(1)
+    const course = full.course_progress[0]
+    const without = (keys: string[]) =>
+      Object.fromEntries(Object.entries(course).filter(([k]) => !keys.includes(k))) as typeof course
+    const cases: [typeof course, boolean, boolean, string][] = [
+      [{ ...without(['visit_count', 'watch_time_minutes']), lessons_completed: 3 }, true, false, 'grid-cols-3'],
+      [{ ...course, lessons_completed: 3 }, true, true, 'grid-cols-4'],
+      [without(['visit_count', 'watch_time_minutes', 'lessons_completed']), false, false, 'grid-cols-2'],
+    ]
+    state.version = 'v2'
+    for (const [row, done, visits, cols] of cases) {
+      state.parent = { students: [{ ...full, course_progress: [row] }] }
+      const { container } = at(<ParentDashboard />)
+      expect(!!screen.queryByText(i18n.t('parent.doneShort'))).toBe(done)
+      expect(!!screen.queryByText(i18n.t('parent.visits'))).toBe(visits)
+      const tiles = [...container.querySelectorAll('dl')].find((dl) => dl.textContent?.includes(i18n.t('parent.totalShort')))
+      expect(tiles?.className).toContain(cols)
+      cleanup()
+    }
+  })
+
   it('no linked students: the same empty message', () => {
     state.parent = { students: [] }
     at(<ParentDashboard />)
