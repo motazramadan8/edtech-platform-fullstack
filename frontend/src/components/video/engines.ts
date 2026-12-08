@@ -309,6 +309,9 @@ export function youtubeEngine(host: HTMLElement, videoId: string, emit: Emit): E
 }
 
 // ── Vimeo (Player API) ──────────────────────────────────────────────────────
+// Vimeo is no longer a lecture video source (YouTube + upload; staff cannot add a Vimeo link). This engine only plays
+// existing Vimeo lectures. Where the site's Content-Security-Policy no longer allows player.vimeo.com the API script
+// fails to load: that is reported as 'retired' so the player says the video is no longer available, not "reload".
 let vimeoApi: Promise<any> | null = null
 function loadVimeoApi(): Promise<any> {
   const w = window as any
@@ -358,7 +361,7 @@ export function vimeoEngine(host: HTMLElement, videoId: string, emit: Emit): Eng
     player.on('timeupdate', (d: { seconds: number; duration: number }) => emit({ current: d.seconds, duration: d.duration }))
     player.on('progress', (d: { percent: number; duration: number }) => emit({ buffered: d.percent * d.duration }))
     player.on('error', () => emit({ error: 'playback' }))
-  }).catch(() => emit({ error: 'playback' }))
+  }).catch(() => { vimeoApi = null; emit({ error: 'retired' }) })
 
   let qualityIds: string[] = []
   return {

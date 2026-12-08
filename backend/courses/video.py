@@ -3,8 +3,12 @@
 A lecture has exactly one source:
   * NONE      – no video
   * UPLOAD    – `video_file` hosted by us (private storage, signed delivery)
-  * EXTERNAL  – `video_url` on a supported provider (YouTube/Vimeo) or any https URL ("OTHER")
+  * EXTERNAL  – `video_url` on a supported provider (YouTube) or any https URL ("OTHER")
 New providers: add a parser to PROVIDERS and a renderer in the frontend VideoPlayer.
+
+Vimeo is no longer a lecture video source (YouTube + upload). It stays a valid stored provider so an existing Vimeo
+lecture is still read, saved and shown as before, but no lecture can be created with, or changed to, a Vimeo link
+(RETIRED_PROVIDERS, validate_video_source).
 """
 import re
 
@@ -15,8 +19,11 @@ VIMEO_RE = re.compile(r'vimeo\.com/(?:video/)?(\d+)')
 
 PROVIDERS = (
     ('YOUTUBE', YOUTUBE_RE),
-    ('VIMEO', VIMEO_RE),
+    ('VIMEO', VIMEO_RE),  # still parsed: existing rows keep their provider and id
 )
+# Parsed but refused for a new or changed link.
+RETIRED_PROVIDERS = frozenset({'VIMEO'})
+RETIRED_PROVIDER_MESSAGE = 'لم يعد Vimeo مصدرًا لفيديو المحاضرات. استخدم رابط YouTube أو ارفع ملف الفيديو.'
 
 
 def parse_external_url(url):
@@ -39,7 +46,9 @@ def apply_video_source(lecture):
         lecture.video_provider, lecture.external_video_id = '', ''
 
 
-def validate_video_source(lecture):
+def validate_video_source(lecture, previous_url=None):
+    """`previous_url`: the stored link of the lecture being edited (None for a new one). A link on a retired provider
+    (Vimeo) is refused unless it is exactly the stored one, so editing an existing Vimeo lecture's title still works."""
     has_url = bool((lecture.video_url or '').strip())
     has_file = bool(lecture.video_file)
     source = lecture.video_source
@@ -50,7 +59,9 @@ def validate_video_source(lecture):
             raise ValidationError({'video_url': 'رابط الفيديو مطلوب.'})
         if has_file:
             raise ValidationError('لا يمكن تحديد رابط خارجي وملف فيديو في نفس الوقت.')
-        parse_external_url(lecture.video_url)
+        provider, _ = parse_external_url(lecture.video_url)
+        if provider in RETIRED_PROVIDERS and lecture.video_url.strip() != (previous_url or '').strip():
+            raise ValidationError({'video_url': RETIRED_PROVIDER_MESSAGE})
     if source == 'UPLOAD':
         if not has_file:
             raise ValidationError({'video_file': 'ملف الفيديو مطلوب.'})

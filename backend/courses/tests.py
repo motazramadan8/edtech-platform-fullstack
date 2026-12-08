@@ -295,12 +295,89 @@ class VideoSourceTests(BaseAPITest):
 
     def test_switching_source_clears_other(self):
         lec = self.c.post('/api/dashboard/library/lectures/', {'title': 't', 'video_source': 'EXTERNAL',
-                                                                 'video_url': 'https://vimeo.com/123'},
+                                                                 'video_url': 'https://youtu.be/dQw4w9WgXcQ'},
                           format='json').data
-        self.assertEqual(lec['video_provider'], 'VIMEO')
+        self.assertEqual(lec['video_provider'], 'YOUTUBE')
         resp = self.c.patch(f'/api/dashboard/library/lectures/{lec["id"]}/', {'video_source': 'NONE'}, format='json')
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data['video_url'], '')
+
+
+class VimeoRetiredTests(BaseAPITest):
+    """Vimeo is no longer a lecture video source (YouTube + upload): the API refuses a new or changed Vimeo link, and an
+    existing Vimeo lecture (no data migration) still reads, edits and shows as before."""
+    URL = '/api/dashboard/library/lectures/'
+
+    def setUp(self):
+        super().setUp()
+        self.c = self.auth(Factory.staff(roles=['Content Manager']))
+
+    def vimeo_row(self):
+        return Factory.lecture(title='Old Vimeo', video_source='EXTERNAL', video_url='https://vimeo.com/76979871',
+                               video_provider='VIMEO', external_video_id='76979871')
+
+    def test_create_with_vimeo_link_refused(self):
+        for url in ('https://vimeo.com/76979871', 'https://player.vimeo.com/video/76979871'):
+            resp = self.c.post(self.URL, {'title': 't', 'video_source': 'EXTERNAL', 'video_url': url}, format='json')
+            self.assertEqual(resp.status_code, 400, resp.content)
+            self.assertIn('video_url', resp.data)
+            # the source is inferred from the link when not given: still refused
+            resp = self.c.post(self.URL, {'title': 't', 'video_url': url}, format='json')
+            self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertFalse(Lecture.objects.filter(video_provider='VIMEO').exists())
+
+    def test_update_to_vimeo_refused(self):
+        lec = self.c.post(self.URL, {'title': 't', 'video_source': 'EXTERNAL',
+                                     'video_url': 'https://youtu.be/dQw4w9WgXcQ'}, format='json').data
+        resp = self.c.patch(f'{self.URL}{lec["id"]}/', {'video_url': 'https://vimeo.com/123'}, format='json')
+        self.assertEqual(resp.status_code, 400, resp.content)
+        self.assertIn('video_url', resp.data)
+        self.assertEqual(Lecture.objects.get(pk=lec['id']).video_provider, 'YOUTUBE')
+
+    def test_youtube_and_upload_still_accepted(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        yt = self.c.post(self.URL, {'title': 'yt', 'video_source': 'EXTERNAL',
+                                    'video_url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'}, format='json')
+        self.assertEqual(yt.status_code, 201, yt.content)
+        self.assertEqual((yt.data['video_provider'], yt.data['external_video_id']), ('YOUTUBE', 'dQw4w9WgXcQ'))
+        real = SimpleUploadedFile('v.mp4', b'\x00\x00\x00\x18ftypmp42' + b'\x00' * 64, content_type='video/mp4')
+        up = self.c.post(self.URL, {'title': 'up', 'video_source': 'UPLOAD', 'video_file': real}, format='multipart')
+        self.assertEqual(up.status_code, 201, up.content)
+        self.assertEqual(up.data['video_source'], 'UPLOAD')
+        # updating a lecture to YouTube still works
+        resp = self.c.patch(f'{self.URL}{up.data["id"]}/', {'video_source': 'EXTERNAL',
+                                                            'video_url': 'https://youtu.be/dQw4w9WgXcQ'}, format='json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.data['video_provider'], 'YOUTUBE')
+
+    def test_existing_vimeo_lecture_still_editable_and_readable(self):
+        lec = self.vimeo_row()
+        resp = self.c.patch(f'{self.URL}{lec.pk}/', {'title': 'Renamed'}, format='json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        lec.refresh_from_db()
+        self.assertEqual((lec.title, lec.video_provider, lec.external_video_id), ('Renamed', 'VIMEO', '76979871'))
+        # resending its own stored link is not a change to Vimeo
+        resp = self.c.patch(f'{self.URL}{lec.pk}/', {'video_url': 'https://vimeo.com/76979871'}, format='json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        # but a different Vimeo link is
+        resp = self.c.patch(f'{self.URL}{lec.pk}/', {'video_url': 'https://vimeo.com/1'}, format='json')
+        self.assertEqual(resp.status_code, 400, resp.content)
+        # and it can be moved to YouTube
+        resp = self.c.patch(f'{self.URL}{lec.pk}/', {'video_url': 'https://youtu.be/dQw4w9WgXcQ'}, format='json')
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.data['video_provider'], 'YOUTUBE')
+
+    def test_model_clean_refuses_new_vimeo_keeps_existing(self):
+        from django.core.exceptions import ValidationError
+        new = Lecture(title='n', video_source='EXTERNAL', video_url='https://vimeo.com/5')
+        with self.assertRaises(ValidationError):
+            new.full_clean()
+        old = self.vimeo_row()
+        old.title = 'admin edit'
+        old.full_clean()  # unchanged link: fine (admin edits of an existing row keep working)
+        old.video_url = 'https://vimeo.com/6'
+        with self.assertRaises(ValidationError):
+            old.full_clean()
 
 
 class AudienceVisibilityTests(BaseAPITest):

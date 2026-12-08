@@ -325,7 +325,7 @@
     "type": "النوع",
     "unsupportedFileTypeUseJpg": "نوع ملف غير مدعوم. استخدم JPG أو PNG أو WEBP أو GIF.",
     "usedIn": "مستخدم في",
-    "videoLinkYoutubeVimeoHttps": "رابط الفيديو (YouTube / Vimeo / https)",
+    "videoLinkYoutubeHttps": "رابط الفيديو (YouTube / https)",
     "videoSource": "مصدر الفيديو",
     "visibleToEveryStudentAll": "ظاهر لكل الطلاب (كل الأنظمة والمسارات)"
   },
@@ -1707,7 +1707,8 @@
       "bankNote": "التعديل هيغيّر السؤال في بنك الأسئلة، في كل مكان مستخدم فيه.",
       "seekValue": "{{current}} من {{total}}",
       "backToCourse": "العودة إلى الكورس"
-    }
+    },
+    "vimeoRetiredNote": "هذه المحاضرة تستخدم فيديو من Vimeo. لم يعد Vimeo مصدرًا لفيديو المحاضرات وقد يتوقف تشغيله للطلاب: استبدله برابط YouTube أو برفع الفيديو."
   },
   "topBar": {
     "quickSearch": "بحث سريع..."
@@ -1777,5 +1778,8 @@
     "close": "إغلاق",
     "coursesLabel": "قائمة الكورسات",
     "blockedBody": "{{count}} طالب مشترك في هذا الكورس. حذفه يزيل محتوى يملكون الوصول إليه (ودفعوا ثمنه)، لذلك الحذف ممنوع. أخفِ الكورس بدلًا من ذلك لإيقاف الاشتراكات الجديدة، أو ألغِ الاشتراكات من تبويب الطلاب في محرر الكورس أولًا."
+  },
+  "videoLink": {
+    "vimeoRetired": "لم يعد Vimeo مصدرًا لفيديو المحاضرات. استخدم رابط YouTube أو ارفع ملف الفيديو."
   }
 }

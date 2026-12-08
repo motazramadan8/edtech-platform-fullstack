@@ -106,7 +106,7 @@ class LibraryLectureSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
             attrs['video_url'], attrs['video_file'] = '', None
             probe.video_url, probe.video_file = '', None
         try:
-            validate_video_source(probe)
+            validate_video_source(probe, previous_url=self.instance.video_url if self.instance else None)
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.message_dict if hasattr(exc, 'message_dict') else exc.messages)
         return attrs
