@@ -5,7 +5,7 @@
  * PreviewQuestion, StudioPlayer), so the API calls, save / validation / timing rules and the student-view seek guard
  * are the same. Chapters stay behind lecture_chapters, questions behind interactive_questions, as in the old page.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, Check, EyeOff, Eye, Loader2, Moon, Pause, Play, RotateCcw, RotateCw, Sun } from "lucide-react";
 import { StaffSurface } from "@/components/StaffSurface";
@@ -178,6 +178,22 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   const [selection, setSelection] = useState<Selection>(chaptersOn ? { kind: "chapters" } : null);
   const [tab, setTab] = useState<"content" | "video" | null>(null);
   const canChangeQuestions = useCanEditBankQuestion();
+  // "Edit chapters" (outline): the chapter editor is often already the open panel (it is the default selection), so
+  // the button also brings the editor to the staff member: scrolled into view (below the outline under xl), focus on
+  // its first chapter title (or its add button / heading), and a highlight that stays until focus leaves the
+  // editor. A count, so every press acts.
+  const [chaptersCall, setChaptersCall] = useState(0);
+  const [chaptersFlash, setChaptersFlash] = useState(false);
+  const chaptersRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = chaptersRef.current;
+    if (!chaptersCall || !box) return;
+    box.scrollIntoView?.({ block: "nearest" });
+    const target = box.querySelector<HTMLElement>(`input[aria-label="${t("studio.chapterTitle")}"]:not(:disabled)`)
+      ?? box.querySelector<HTMLElement>("button:not(:disabled)") ?? box.querySelector<HTMLElement>("h2");
+    target?.focus({ preventScroll: true });
+    setChaptersFlash(true);
+  }, [chaptersCall]);
 
   if (isLoading) {
     return (
@@ -245,8 +261,10 @@ function StudioV2({ lectureId }: { lectureId: number }) {
     <QuestionInspector checkpoint={selected} canEdit={canEdit} onEdit={() => setEditing(selected)} onRemove={() => removeQuestion(selected)}
       onJump={() => seek(selected.at_seconds)} canEditQuestion={canEditQuestion} onQuestionSaved={questionSaved} />
   ) : activeTab === "content" && chaptersOn && selection?.kind === "chapters" ? (
-    <div className="flex flex-col gap-3">
-      <h2 className="font-ui-display text-[15px] font-semibold">{t("studio.chapters")}</h2>
+    <div ref={chaptersRef} data-testid="studio-v2-chapters" data-flash={chaptersFlash || undefined}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setChaptersFlash(false); }}
+      className={cn("-m-2 flex flex-col gap-3 rounded-xl p-2 transition-shadow", chaptersFlash && "ring-2 ring-ui-primary-ink")}>
+      <h2 tabIndex={-1} className="font-ui-display text-[15px] font-semibold outline-none">{t("studio.chapters")}</h2>
       {duration > 0
         ? <ChapterEditor key={chapters.map((c) => `${c.start_seconds}:${c.title}`).join("|")} lectureId={lectureId} chapters={chapters} current={time.current} canEdit={canEdit} />
         : <p className="text-xs text-ui-ink-muted">{t("studio.timelineNeedsDuration")}</p>}
@@ -345,7 +363,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
               selectedId={selected?.id ?? null}
               onChapter={(c) => { seek(c.start_seconds); setSelection({ kind: "chapters" }); setTab("content"); }}
               onQuestion={selectQuestion}
-              onEditChapters={chaptersOn && canEdit ? () => { setSelection({ kind: "chapters" }); setTab("content"); } : undefined}
+              onEditChapters={chaptersOn && canEdit ? () => { setSelection({ kind: "chapters" }); setTab("content"); setChaptersCall((n) => n + 1); } : undefined}
               onAddQuestion={canAddQuestion ? addQuestion : undefined} />
           </div>
         )}
