@@ -1,5 +1,5 @@
 """Service paused mode, P2-1 (design: P2 "service paused" §1, §3.1, §4): core.suspension.is_suspended(), the
-support link, GET /api/status/ and the staff features-state fields. No gate yet: nothing is refused."""
+support link, GET /api/status/ and the staff features-state fields. The gate (P2-2): core/tests_suspension_gate.py."""
 import io
 import os
 from unittest import mock
@@ -185,6 +185,17 @@ class IsSuspendedTests(_SuspensionBase):
         fe.reset_cache()
         self.assertIs(suspension.is_suspended(), True)
 
+    def test_the_marker_wins_over_a_raising_verdict(self):
+        """The marker is checked first and on its own: an exception in the verdict path never hides it."""
+        self.marker().write_text('1\n')
+        with mock.patch.object(fe, 'accepted_verdict', side_effect=RuntimeError('x')):
+            self.assertIs(suspension.is_suspended(), True)
+
+    def test_a_raising_marker_check_still_reads_the_verdict(self):
+        self.write(self.signed(version=1, enabled=['suspended_mode']))
+        with mock.patch.object(fe, 'suspended_marker_present', side_effect=RuntimeError('x')):
+            self.assertIs(suspension.is_suspended(), True)
+
     def test_unexpected_error_never_raises(self):
         boom = mock.patch.object(fe, 'suspended_marker_present', side_effect=RuntimeError('x'))
         with boom, self.assertLogs('features', level='ERROR') as logs:
@@ -305,8 +316,13 @@ class FeaturesStateSuspensionTests(_EndpointBase):
         self.auth(Factory.staff())   # staff without a role
         self.assertEqual(self.client.get(STATE_URL).status_code, 403)
 
+    def jwt(self, user):
+        # The read-only gate (P2-2) reads the JWT itself while paused; force_authenticate never reaches it.
+        from rest_framework_simplejwt.tokens import AccessToken
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {AccessToken.for_user(user)}')
+
     def test_both_fields(self):
-        self.auth(self.staff)
+        self.jwt(self.staff)
         self.assertEqual(self.client.get(STATE_URL).json(),
                          {'state': 'none', 'days_left': None, 'suspended': False, 'support_whatsapp_url': None})
         self.write(self.signed_link(version=1, enabled=['suspended_mode'], expires_at=NOW + 30 * DAY))
@@ -317,7 +333,7 @@ class FeaturesStateSuspensionTests(_EndpointBase):
         self.assertIn('no-store', r['Cache-Control'])
 
     def test_marker_and_no_link(self):
-        self.auth(self.staff)
+        self.jwt(self.staff)
         self.write(self.signed(version=1))
         self.marker().write_text('1\n')
         body = self.client.get(STATE_URL).json()
