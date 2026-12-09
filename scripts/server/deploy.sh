@@ -1,26 +1,42 @@
 #!/usr/bin/env bash
-# deploy.sh <vX.Y.Z> [--dry-run] [--below-features-floor] : deploy one release on THIS server (docs/DEPLOY_SCRIPT.md).
+# deploy.sh <vX.Y.Z> [--dry-run] [--below-features-floor] [--allow-downgrade] : deploy one release on THIS server
+# (docs/DEPLOY_SCRIPT.md).
 #
 # Installed root-owned by the control plane's bootstrap (scripts/server/edtech-ops-setup.sh) and run as root,
 # via sudo, by the edtech-ops forced-command user. It is the ONLY thing the control plane runs on a server.
 #
 # Input:  exactly one argument, the version, matching ^v[0-9]+\.[0-9]+\.[0-9]+$, optionally followed by
-#         --dry-run and/or --below-features-floor (ROOT SHELL ONLY: refused when run through sudo by edtech-ops;
-#         the dispatcher never passes it). Nothing else is accepted. Server-specific values come from the root-owned config file
+#         --dry-run, --below-features-floor and/or --allow-downgrade (the last two ROOT SHELL ONLY: refused when run
+#         through sudo by edtech-ops; the dispatcher never passes them). Nothing else is accepted. Server-specific values come from the root-owned config file
 #         /etc/edtech/deploy.conf (APP_DIR, BACKUP_DIR, HEALTH_TIMEOUT, REPORTING_AGENT) and the app's .env, never from the caller.
 # Reporting agent (control-plane observability §8.1 A5): REPORTING_AGENT=on in deploy.conf adds
 #         $APP_DIR/docker-compose.agent.yml to every compose command, so the agent is deployed, switched and rolled
 #         back with the stack. Absent or off (the default): every command is exactly as before. Turned on and off by
 #         scripts/server/observability-setup.sh, never by the control plane.
-# Stdin:  the registry token, ONE line, read only when an image is missing locally. It is never written to
-#         disk, never in argv, env, logs or output: `docker login --password-stdin` stores it in a throwaway
-#         DOCKER_CONFIG directory in RAM (/dev/shm), removed with `docker logout` right after the pull and
-#         again by the EXIT trap, whatever happens.
+# Stdin:  line 1, the registry token (may be empty when no pull is needed). With no release key pinned
+#         (/etc/edtech/release_signers absent) that is all: it is read only when an image is missing locally.
+#         With the key pinned (P10), the signed release follows, length-prefixed (docs/DEPLOY_SCRIPT.md "Stdin"):
+#           <decimal byte length of release.json>\n <exactly that many bytes of release.json>
+#           <decimal byte length of release.json.sig>\n <exactly that many bytes: the armored SSH signature>
+#         The token is never written to disk, never in argv, env, logs or output: `docker login --password-stdin`
+#         stores it in a throwaway DOCKER_CONFIG directory in RAM (/dev/shm), removed with `docker logout` right
+#         after the pull and again by the EXIT trap, whatever happens.
+# Signed releases (P10): with /etc/edtech/release_signers present, the requested release must come with release.json
+#         signed by the pinned key (`ssh-keygen -Y verify`, identity edtech-release, namespace edtech-release-v1),
+#         for exactly the requested version and listing this server's client; the 3 images are then pulled and
+#         checked BY THE DIGESTS it lists. A missing, bad or mismatched signature is refused (exit 4); there is no
+#         override. With the file absent (the transition, before the key is pinned) the release is deployed as
+#         before, with a WARNING in the preflight output and syslog. The preflight line says which:
+#         "release_signature": not_checked | not_pinned | verified | not_provided (a dry-run only) | refused.
+# Downgrades (P5): a requested target older than .deploy/current_version is refused in preflight (exit 4; also as a
+#         dry-run). The same version is allowed. --allow-downgrade overrides it from the root shell only (audited in
+#         deploy-log.jsonl and syslog); deploy.sh's own rollbacks and recoveries never check it.
 # Output: one JSON line per step on stdout: {"step","status","start","end","duration_ms","exit_code","output"},
-#         the preflight line also "deploy_sh_sha256" and "compose_sha256" (P4), then {"step":"result",...}. The same lines are appended to $APP_DIR/.deploy/deploy-log.jsonl.
+#         the preflight line also "deploy_sh_sha256" and "compose_sha256" (P4) and "release_signature" (P10), then {"step":"result",...}. The same lines are appended to $APP_DIR/.deploy/deploy-log.jsonl.
 # Exit:   0 deployed / already at that version / dry-run ok   2 bad arguments   3 another deploy is running
 #         4 preflight failed (incl. Docker Compose < 2.17.0, PLATFORM_VERSION set in .env, a target below the
-#           features floor without --below-features-floor)
+#           features floor without --below-features-floor, a target older than the running version without
+#           --allow-downgrade, a missing/bad/mismatched signed release.json while the release key is pinned)
 #         10 backup failed   11 images unavailable or wrong
 #         12 pre-switch check failed (database/Redis not healthy, check --deploy, or the gate itself errored)
 #         13 migration gate: a pending migration would break the previous release (nothing switched; also a dry-run
@@ -57,28 +73,33 @@ readonly VERSION_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 readonly CONF=${EDTECH_DEPLOY_CONF:-/etc/edtech/deploy.conf}   # sudo's env_reset drops this; tests set it
 readonly AGENT_ENV=/etc/edtech/agent.env   # the agent's settings (docker-compose.agent.yml env_file; A4 writes the token)
 readonly COMPOSE_MIN=2.17.0   # `up --wait --wait-timeout` (docs/SERVER_CONTRACT.md §1)
+readonly RELEASE_SIGNERS=/etc/edtech/release_signers   # allowed_signers, root 0644, from edtech-ops-setup.sh (P10)
+readonly RELEASE_IDENTITY=edtech-release RELEASE_NAMESPACE=edtech-release-v1
+readonly RELEASE_MAX=1048576 SIG_MAX=16384   # byte limits of the framed release.json and its signature
 OUT_MAX=1500
 
 # ── arguments ────────────────────────────────────────────────────────────────────────────────────────────────
 usage() {
-  printf '{"step":"arguments","status":"failed","exit_code":2,"output":"usage: deploy.sh vX.Y.Z [--dry-run] [--below-features-floor] (--below-features-floor: root shell only)"}\n'
+  printf '{"step":"arguments","status":"failed","exit_code":2,"output":"usage: deploy.sh vX.Y.Z [--dry-run] [--below-features-floor] [--allow-downgrade] (the last two: root shell only)"}\n'
   exit 2
 }
-[ $# -ge 1 ] && [ $# -le 3 ] || usage
+[ $# -ge 1 ] && [ $# -le 4 ] || usage
 TARGET=$1
 DRY_RUN=0
 BELOW_FLOOR=0
+ALLOW_DOWNGRADE=0
 shift
 for arg in "$@"; do
   case $arg in
     --dry-run) [ $DRY_RUN -eq 0 ] || usage; DRY_RUN=1 ;;
     --below-features-floor) [ $BELOW_FLOOR -eq 0 ] || usage; BELOW_FLOOR=1 ;;
+    --allow-downgrade) [ $ALLOW_DOWNGRADE -eq 0 ] || usage; ALLOW_DOWNGRADE=1 ;;
     *) usage ;;
   esac
 done
 [[ $TARGET =~ $VERSION_RE ]] && [ ${#TARGET} -le 32 ] || usage
-# Root shell only: never through the automation user's sudo rule (the dispatcher never passes it either).
-if [ $BELOW_FLOOR -eq 1 ] && [ "${SUDO_USER:-}" = edtech-ops ]; then usage; fi
+# Root shell only: never through the automation user's sudo rule (the dispatcher never passes them either).
+if [ $((BELOW_FLOOR + ALLOW_DOWNGRADE)) -gt 0 ] && [ "${SUDO_USER:-}" = edtech-ops ]; then usage; fi
 
 # ── JSON step output ─────────────────────────────────────────────────────────────────────────────────────────
 now_iso() { date -u +%Y-%m-%dT%H:%M:%S.%3NZ; }
@@ -134,8 +155,10 @@ registry_logout() {
   DOCKER_CFG=""
   REGISTRY_TOKEN=""
 }
+RDIR=""   # the framed release.json and its signature, in RAM, removed after the check and by the EXIT trap
 on_exit() {
   local rc=$?
+  if [ -n "$RDIR" ]; then rm -rf -- "$RDIR"; fi
   if [ -n "$DOCKER_CFG" ]; then
     local start; start=$(now_iso)
     registry_logout
@@ -204,6 +227,169 @@ version_lt() {  # version_lt <a> <b> : true when version a sorts strictly before
   [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sort -t. -k1,1n -k2,2n -k3,3n | head -n 1)" = "${1#v}" ]
 }
 
+# ── signed release.json (P10; docs/DEPLOY_SCRIPT.md "Signed releases") ──────────────────────────────────────
+OVERRIDES=""      # root-shell overrides actually used (audited: an `override` line in deploy-log.jsonl and syslog)
+SIGNED=0          # 1 once a signed release.json for this target and client is verified: images by digest
+STDIN_READ=0      # 1 once preflight read the token line (the frame), so step_images does not read stdin again
+DIG_BACKEND=""; DIG_FRONTEND=""; DIG_DASHBOARD=""
+REF_BACKEND=""; REF_FRONTEND=""; REF_DASHBOARD=""
+set_token() {  # set_token <line> : the registry token, only when it looks like one (else empty: never redacted)
+  if [[ $1 =~ ^[A-Za-z0-9._~+/=:-]{8,4096}$ ]]; then REGISTRY_TOKEN=$1; else REGISTRY_TOKEN=""; fi
+}
+read_part() {  # read_part <what> <max> <file> : a length line, then exactly that many bytes into <file>
+  local what=$1 max=$2 file=$3 len got
+  # At most 9 characters: a longer line (a mis-framed token, say) is never read whole, and is never echoed: the
+  # message reports only how many characters the line had.
+  if ! IFS= read -r -n 9 -t 30 len; then
+    [ -z "$len" ] && return 1
+    echo "malformed stdin: the $what length line is not terminated by a newline"; return 2
+  fi
+  if ! [[ $len =~ ^[1-9][0-9]{0,6}$ ]] || [ "$len" -gt "$max" ]; then
+    echo "malformed stdin: the $what length line must be a decimal byte count from 1 to $max (no sign, no leading zero, no space, no CR); got a line of ${#len}$([ ${#len} -ge 9 ] && echo ' or more') characters"
+    return 2
+  fi
+  timeout 30 head -c "$len" > "$file" || true
+  got=$(stat -c %s "$file" 2>/dev/null || echo 0)
+  [ "$got" = "$len" ] || { echo "malformed stdin: $what announced $len bytes, stdin ended after $got"; return 2; }
+}
+read_frame() {  # stdin: token line, release.json part, signature part. 0 read, 1 no release.json at all, 2 malformed
+  local line rc
+  STDIN_READ=1
+  [ -t 0 ] && return 1   # a terminal (root shell typing): nothing is piped
+  if ! IFS= read -r -n 4100 -t 30 line; then set_token "$line"; return 1; fi
+  set_token "$line"
+  read_part release.json "$RELEASE_MAX" "$RDIR/release.json"; rc=$?
+  [ $rc -eq 0 ] || return $rc
+  read_part release.json.sig "$SIG_MAX" "$RDIR/release.json.sig"; rc=$?
+  if [ $rc -eq 1 ]; then echo "no signature: stdin ended after release.json (the signature part is missing)"; return 2; fi
+  [ $rc -eq 0 ] || return $rc
+  head -n 1 "$RDIR/release.json.sig" | grep -qx -- '-----BEGIN SSH SIGNATURE-----' \
+    && grep -qx -- '-----END SSH SIGNATURE-----' "$RDIR/release.json.sig" \
+    || { echo "malformed stdin: the signature part is not an armored SSH signature (-----BEGIN SSH SIGNATURE----- ... -----END SSH SIGNATURE-----)"; return 2; }
+}
+# release_flatten <file> : one "path<TAB>raw value" line per scalar of a JSON document (strings keep their quotes;
+# object keys joined with ".", array items as [i]); exit 1 when it is not one well-formed JSON value. Only ever run on
+# a release.json whose signature was verified (it was written by the release workflow's scripts/release.py).
+release_flatten() {
+  awk '
+  function ws() { while (pos <= n && index(" \t\r\n", substr(s, pos, 1)) > 0) pos++ }
+  function str(   start, c) {
+    start = pos; pos++
+    while (pos <= n) {
+      c = substr(s, pos, 1)
+      if (c == "\\") { pos += 2; continue }
+      pos++
+      if (c == "\"") return substr(s, start, pos - start)
+    }
+    bad = 1; return ""
+  }
+  function val(path,   c, k, i, start) {
+    if (bad) return
+    ws(); c = substr(s, pos, 1)
+    if (c == "{") {
+      pos++; ws()
+      if (substr(s, pos, 1) == "}") { pos++; return }
+      while (!bad) {
+        ws(); if (substr(s, pos, 1) != "\"") { bad = 1; return }
+        k = str(); k = substr(k, 2, length(k) - 2)
+        ws(); if (substr(s, pos, 1) != ":") { bad = 1; return }
+        pos++
+        val(path == "" ? k : path "." k)
+        ws(); c = substr(s, pos, 1); pos++
+        if (c == "}") return
+        if (c != ",") { bad = 1; return }
+      }
+      return
+    }
+    if (c == "[") {
+      pos++; ws(); i = 0
+      if (substr(s, pos, 1) == "]") { pos++; return }
+      while (!bad) {
+        val(path "[" i "]"); i++
+        ws(); c = substr(s, pos, 1); pos++
+        if (c == "]") return
+        if (c != ",") { bad = 1; return }
+      }
+      return
+    }
+    if (c == "\"") { k = str(); if (!bad) print path "\t" k; return }
+    start = pos
+    while (pos <= n && index(",]} \t\r\n", substr(s, pos, 1)) == 0) pos++
+    if (pos == start) { bad = 1; return }
+    print path "\t" substr(s, start, pos - start)
+  }
+  { s = s $0 "\n" }
+  END { n = length(s); pos = 1; bad = 0; val(""); ws(); if (bad || pos <= n) exit 1 }
+  ' "$1"
+}
+release_get() {  # release_get <path> : its raw value, only when exactly one line has that path
+  awk -F '\t' -v k="$1" '$1 == k { v = $2; c++ } END { if (c != 1) exit 1; print v }' "$RDIR/flat"
+}
+release_check() {  # end of preflight: 0 = go on (verified, not pinned, or a dry-run without the file), 4 = refused
+  local out rc v shm=/dev/shm
+  if [ ! -e "$RELEASE_SIGNERS" ] && [ ! -L "$RELEASE_SIGNERS" ]; then
+    RELEASE_SIGNATURE=not_pinned
+    echo "WARNING: unsigned release (no release key pinned: $RELEASE_SIGNERS is absent); images are checked by their labels only"
+    logger -t edtech-deploy -p auth.warning -- "WARNING: unsigned release $TARGET (no release key pinned)" 2>/dev/null || true
+    return 0
+  fi
+  RELEASE_SIGNATURE=refused
+  if [ -L "$RELEASE_SIGNERS" ] || [ ! -f "$RELEASE_SIGNERS" ] || [ "$(stat -c %u "$RELEASE_SIGNERS")" != 0 ] \
+     || [ $(( 8#$(stat -c %a "$RELEASE_SIGNERS") & 8#022 )) -ne 0 ]; then
+    echo "$RELEASE_SIGNERS exists but is not a root-owned regular file without group/other write: refused (re-run edtech-ops-setup.sh)"
+    return 4
+  fi
+  command -v ssh-keygen > /dev/null || { echo "ssh-keygen not available: cannot verify the signed release.json"; return 4; }
+  [ -d "$shm" ] && [ -w "$shm" ] || shm=/run
+  RDIR=$(mktemp -d "$shm/edtech-release.XXXXXX") || { echo "cannot create a temporary directory"; return 4; }
+  read_frame; rc=$?
+  if [ $rc -eq 1 ]; then
+    if [ $DRY_RUN -eq 1 ]; then
+      RELEASE_SIGNATURE=not_provided
+      echo "release key pinned: no signed release.json on stdin for this dry-run; the real run refuses without one"
+      return 0
+    fi
+    echo "release key pinned ($RELEASE_SIGNERS) and no signed release.json on stdin (only the registry token line, or nothing): refused. stdin must carry the token line, then the length-prefixed release.json and release.json.sig (docs/DEPLOY_SCRIPT.md \"Stdin\")"
+    return 4
+  fi
+  [ $rc -eq 0 ] || { echo "refused: stdin must carry the token line, then the length-prefixed release.json and release.json.sig"; return 4; }
+  if ! out=$(ssh-keygen -Y verify -f "$RELEASE_SIGNERS" -I "$RELEASE_IDENTITY" -n "$RELEASE_NAMESPACE" \
+               -s "$RDIR/release.json.sig" < "$RDIR/release.json" 2>&1); then
+    echo "release.json signature NOT valid for identity $RELEASE_IDENTITY, namespace $RELEASE_NAMESPACE and the pinned key: refused ($out)"
+    return 4
+  fi
+  echo "$out"
+  release_flatten "$RDIR/release.json" > "$RDIR/flat" || { echo "release.json is signed but not well-formed JSON: refused"; return 4; }
+  v=$(release_get schema); [ "$v" = 1 ] || { echo "release.json schema is '$v', not 1: refused"; return 4; }
+  v=$(release_get version); [ "$v" = "\"$TARGET\"" ] || { echo "release.json is for version ${v:-<none>}, not the requested $TARGET: refused"; return 4; }
+  v=$(release_get stable); [ "$v" = true ] || { echo "release.json is not a stable release: refused"; return 4; }
+  release_get "images.clients.$CLIENT_SLUG.frontend.digest" > /dev/null \
+    || { echo "release.json does not list this server's client '$CLIENT_SLUG' (images.clients): refused"; return 4; }
+  local app key name dig
+  for app in backend frontend dashboard; do
+    if [ $app = backend ]; then key=images.backend; name=edtech-backend
+    else key=images.clients.$CLIENT_SLUG.$app; name=edtech-$app-$CLIENT_SLUG; fi
+    dig=$(release_get "$key.digest"); dig=${dig#\"}; dig=${dig%\"}
+    [[ $dig =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "release.json: $key.digest is not sha256:<64 hex>: refused"; return 4; }
+    v=$(release_get "$key.image"); v=${v#\"}; v=${v%\"}
+    [ "${v##*/}" = "$name" ] || { echo "release.json: $key.image '$v' is not a $name repository: refused"; return 4; }
+    case $app in
+      backend) DIG_BACKEND=$dig; REF_BACKEND=$REGISTRY_HOST/$name@$dig ;;
+      frontend) DIG_FRONTEND=$dig; REF_FRONTEND=$REGISTRY_HOST/$name@$dig ;;
+      dashboard) DIG_DASHBOARD=$dig; REF_DASHBOARD=$REGISTRY_HOST/$name@$dig ;;
+    esac
+  done
+  rm -rf -- "$RDIR"; RDIR=""
+  SIGNED=1; RELEASE_SIGNATURE=verified
+  echo "signed release.json verified: version $TARGET, client $CLIENT_SLUG listed; images by digest: backend $DIG_BACKEND, frontend $DIG_FRONTEND, dashboard $DIG_DASHBOARD"
+}
+image_id() { docker image inspect -f '{{ .Id }}' "$1" 2>/dev/null; }
+digests_local() { [ -n "$(image_id "$REF_BACKEND")" ] && [ -n "$(image_id "$REF_FRONTEND")" ] && [ -n "$(image_id "$REF_DASHBOARD")" ]; }
+digests_tagged() {  # the target's 3 version tags point at the signed digests (verify_images tags them)
+  [ "$(image_id "$REF_BACKEND")" = "$(image_id "$IMG_BACKEND")" ] && [ "$(image_id "$REF_FRONTEND")" = "$(image_id "$IMG_FRONTEND")" ] \
+    && [ "$(image_id "$REF_DASHBOARD")" = "$(image_id "$IMG_DASHBOARD")" ]
+}
+
 # ── steps ────────────────────────────────────────────────────────────────────────────────────────────────────
 CURRENT=""
 # P4: the preflight line carries "deploy_sh_sha256" (this script, the file bash is running: the path sudo checked
@@ -212,7 +398,11 @@ CURRENT=""
 # before the file was found). Set first, so a failed preflight still reports what it could hash.
 sha256_of() { local h; h=$(sha256sum < "$1" 2>/dev/null) && h=${h%% *} && [[ $h =~ ^[0-9a-f]{64}$ ]] && printf '%s' "$h"; }
 DEPLOY_SH_SHA256=""; COMPOSE_SHA256=""
-preflight_hashes() { STEP_EXTRA=",\"deploy_sh_sha256\":\"$DEPLOY_SH_SHA256\",\"compose_sha256\":\"$COMPOSE_SHA256\""; }
+# P10: "release_signature" on the preflight line: not_checked (preflight stopped before it), not_pinned (no release key
+# on this server: unsigned, WARNING), verified, not_provided (a dry-run with no signed release.json on stdin while the
+# key is pinned; the real run refuses), refused (the key is pinned and the signed release is missing, bad or wrong).
+RELEASE_SIGNATURE=not_checked
+preflight_hashes() { STEP_EXTRA=",\"deploy_sh_sha256\":\"$DEPLOY_SH_SHA256\",\"compose_sha256\":\"$COMPOSE_SHA256\",\"release_signature\":\"$RELEASE_SIGNATURE\""; }
 step_preflight() {
   local self; self=$(readlink -f -- "${BASH_SOURCE[0]:-}" 2>/dev/null)
   [ -n "$self" ] && [ -f "$self" ] && DEPLOY_SH_SHA256=$(sha256_of "$self")
@@ -256,8 +446,22 @@ step_preflight() {
       return 4
     fi
     echo "warning: $TARGET is below the features floor $floor (--below-features-floor given from the root shell)"
+    OVERRIDES="${OVERRIDES:+$OVERRIDES; }--below-features-floor: $TARGET is below the features floor $floor"
   fi
-  echo "app=$APP_DIR client=$CLIENT_SLUG registry=$REGISTRY_HOST current=${CURRENT:-none} target=$TARGET${floor:+ features_floor=$floor}"
+  # P5: never older than the running version (also stops the replay of an older signed release.json). The same
+  # version is allowed (a re-run). deploy.sh's own rollback and recovery never pass here.
+  if [ -n "$CURRENT" ] && version_lt "$TARGET" "$CURRENT"; then
+    if [ $ALLOW_DOWNGRADE -eq 0 ]; then
+      echo "$TARGET is older than the running version $CURRENT (.deploy/current_version): a downgrade is refused. Deploy $CURRENT or a newer release; the owner may override from the root shell with --allow-downgrade"
+      return 4
+    fi
+    echo "warning: $TARGET is older than the running version $CURRENT (--allow-downgrade given from the root shell)"
+    OVERRIDES="${OVERRIDES:+$OVERRIDES; }--allow-downgrade: $TARGET is older than the running version $CURRENT"
+  fi
+  release_check; local rc=$?
+  preflight_hashes
+  [ $rc -eq 0 ] || return 4
+  echo "app=$APP_DIR client=$CLIENT_SLUG registry=$REGISTRY_HOST current=${CURRENT:-none} target=$TARGET${floor:+ features_floor=$floor} release_signature=$RELEASE_SIGNATURE"
 }
 
 BACKUP_PATH=""
@@ -301,15 +505,27 @@ step_backup() {
   echo "backup: $b ($(du -sh "$b" | cut -f1))"
 }
 
-images_present() { docker image inspect "$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD" > /dev/null 2>&1; }
+# images_present: the target's images are ready to run. Signed (P10): the 3 signed digests are local AND the version
+# tags point at them; unsigned: the 3 version tags exist.
+images_present() {
+  if [ $SIGNED -eq 1 ]; then digests_local && digests_tagged
+  else docker image inspect "$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD" > /dev/null 2>&1; fi
+}
 step_images() {
-  if images_present; then
+  if [ $SIGNED -eq 1 ] && digests_local; then
+    echo "all 3 images present locally by their signed digests: no registry login"
+    return 0
+  fi
+  if [ $SIGNED -eq 0 ] && images_present; then
     echo "all 3 images present locally (loaded): no registry login"
     return 0
   fi
-  IFS= read -r -t 30 REGISTRY_TOKEN || true
-  if ! [[ $REGISTRY_TOKEN =~ ^[A-Za-z0-9._~+/=:-]{8,4096}$ ]]; then
-    REGISTRY_TOKEN=""
+  if [ $STDIN_READ -eq 0 ]; then
+    local line=""
+    IFS= read -r -n 4100 -t 30 line || true
+    set_token "$line"
+  fi
+  if [ -z "$REGISTRY_TOKEN" ]; then
     echo "images missing locally and no valid registry token on stdin"
     return 11
   fi
@@ -318,8 +534,9 @@ step_images() {
   if ! printf '%s' "$REGISTRY_TOKEN" | docker --config "$DOCKER_CFG" login "$LOGIN_HOST" -u "$REGISTRY_USER" --password-stdin 2>&1; then
     echo "registry login failed"; registry_logout; echo "logged out; credential directory removed"; return 11
   fi
-  local img rc=0
-  for img in "$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD"; do
+  local img rc=0 imgs=("$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD")
+  [ $SIGNED -eq 1 ] && imgs=("$REF_BACKEND" "$REF_FRONTEND" "$REF_DASHBOARD")   # by digest: never the tag
+  for img in "${imgs[@]}"; do
     docker --config "$DOCKER_CFG" pull -q "$img" 2>&1 || { echo "pull failed: $img"; rc=11; break; }
   done
   registry_logout
@@ -327,14 +544,17 @@ step_images() {
   return $rc
 }
 
+# Signed (P10): the labels are read from the images BY DIGEST, and only then are the version tags (which compose, the
+# health check and the prune use) pointed at exactly those images; a tag pulled or loaded earlier is replaced.
 step_verify_images() {
-  local img v
-  for img in "$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD"; do
+  local img v b=$IMG_BACKEND f=$IMG_FRONTEND d=$IMG_DASHBOARD
+  [ $SIGNED -eq 1 ] && { b=$REF_BACKEND; f=$REF_FRONTEND; d=$REF_DASHBOARD; }
+  for img in "$b" "$f" "$d"; do
     v=$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$img" 2>/dev/null) \
       || { echo "missing image $img"; return 11; }
     [ "$v" = "$TARGET" ] || { echo "$img: label version '$v' is not $TARGET"; return 11; }
   done
-  for img in "$IMG_FRONTEND" "$IMG_DASHBOARD"; do
+  for img in "$f" "$d"; do
     v=$(docker image inspect -f '{{ index .Config.Labels "io.edtech.client" }}' "$img")
     [ "$v" = "$CLIENT_SLUG" ] || { echo "$img: built for client '$v', not $CLIENT_SLUG"; return 11; }
     if [ -n "$PUBLIC_API_URL" ]; then
@@ -342,6 +562,15 @@ step_verify_images() {
       [ "$v" = "$PUBLIC_API_URL" ] || { echo "$img: API origin '$v' differs from PUBLIC_API_URL in .env"; return 11; }
     fi
   done
+  if [ $SIGNED -eq 1 ]; then
+    local pair ref tag
+    for pair in "$b $IMG_BACKEND" "$f $IMG_FRONTEND" "$d $IMG_DASHBOARD"; do
+      ref=${pair% *}; tag=${pair#* }
+      docker tag "$ref" "$tag" || { echo "cannot tag $ref as $tag"; return 11; }
+      [ -n "$(image_id "$ref")" ] && [ "$(image_id "$ref")" = "$(image_id "$tag")" ] || { echo "$tag does not point at $ref"; return 11; }
+      echo "$tag -> $ref (signed digest)"
+    done
+  fi
   docker image inspect -f '{{ .Id }} {{ index .RepoTags 0 }}' "$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD"
 }
 
@@ -405,9 +634,11 @@ wait_healthy() {  # wait_healthy <version> : every container running/healthy, on
   local v=$1 deadline ids id line bad health
   deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
   local want_backend want_frontend want_dashboard
-  want_backend=$(docker image inspect -f '{{ .Id }}' "$REGISTRY_HOST/edtech-backend:$v") || { echo "image for $v missing"; return 1; }
-  want_frontend=$(docker image inspect -f '{{ .Id }}' "$REGISTRY_HOST/edtech-frontend-$CLIENT_SLUG:$v") || return 1
-  want_dashboard=$(docker image inspect -f '{{ .Id }}' "$REGISTRY_HOST/edtech-dashboard-$CLIENT_SLUG:$v") || return 1
+  local rb=$REGISTRY_HOST/edtech-backend:$v rf=$REGISTRY_HOST/edtech-frontend-$CLIENT_SLUG:$v rd=$REGISTRY_HOST/edtech-dashboard-$CLIENT_SLUG:$v
+  if [ $SIGNED -eq 1 ] && [ "$v" = "$TARGET" ]; then rb=$REF_BACKEND; rf=$REF_FRONTEND; rd=$REF_DASHBOARD; fi   # the signed images
+  want_backend=$(docker image inspect -f '{{ .Id }}' "$rb") || { echo "image for $v missing"; return 1; }
+  want_frontend=$(docker image inspect -f '{{ .Id }}' "$rf") || return 1
+  want_dashboard=$(docker image inspect -f '{{ .Id }}' "$rd") || return 1
   while :; do
     bad=""
     ids=$(compose_v "$v" ps -a -q)
@@ -490,6 +721,12 @@ if [ $DRY_RUN -eq 0 ]; then   # a dry run keeps nothing: no state directory, no 
   mkdir -p "$STATE_DIR" && chmod 700 "$STATE_DIR" || finish aborted 4 "cannot create $STATE_DIR"
   LOG_FILE=$STATE_DIR/deploy-log.jsonl
 fi
+# Root-shell overrides that were needed (--below-features-floor, --allow-downgrade): one `override` line, written to
+# deploy-log.jsonl (a real run) and stdout, and to syslog. Never possible through edtech-ops (argument check above).
+if [ -n "$OVERRIDES" ]; then
+  step_line override warning "$(now_iso)" "$(now_iso)" 0 0 "root-shell override by ${SUDO_USER:-root} (uid $(id -u)$([ $DRY_RUN -eq 1 ] && echo ', dry-run')): $OVERRIDES"
+  logger -t edtech-deploy -p auth.warning -- "root-shell override for $TARGET$([ $DRY_RUN -eq 1 ] && echo ' (dry-run)'): $OVERRIDES" 2>/dev/null || true
+fi
 if [ -d "$STATE_DIR" ]; then
   exec 9> "$STATE_DIR/deploy.lock"
   if ! flock -n 9; then
@@ -539,16 +776,32 @@ if [ -n "$R_TARGET" ] && [ $DRY_RUN -eq 0 ]; then
     fi
   fi
   CURRENT=$(read_state current_version)   # resolved: continue with the requested version
+  # P5 again: the recovery may have recorded a version newer than the requested target (preflight compared the target
+  # with the version recorded before the recovery).
+  if [ -n "$CURRENT" ] && version_lt "$TARGET" "$CURRENT"; then
+    if [ $ALLOW_DOWNGRADE -eq 0 ]; then
+      step_line downgrade failed "$(now_iso)" "$(now_iso)" 0 4 "after finishing the interrupted deploy of $R_TARGET, $TARGET is older than the running version $CURRENT: a downgrade is refused"
+      PREVIOUS=$CURRENT
+      finish aborted 4 "$TARGET is older than the running version $CURRENT (recorded by the recovery of $R_TARGET): a downgrade is refused; nothing else changed"
+    fi
+    step_line override warning "$(now_iso)" "$(now_iso)" 0 0 "root-shell override by ${SUDO_USER:-root} (uid $(id -u)): --allow-downgrade: $TARGET is older than the running version $CURRENT (after the recovery of $R_TARGET)"
+    logger -t edtech-deploy -p auth.warning -- "root-shell override for $TARGET: --allow-downgrade after the recovery of $R_TARGET" 2>/dev/null || true
+  fi
 fi
 PREVIOUS=$CURRENT
 
 if [ $DRY_RUN -eq 1 ]; then
   [ -n "$R_TARGET" ] && planned recover "unfinished deploy of $R_TARGET (phase $R_PHASE): a real run first verifies it, or rolls back to ${R_PREVIOUS:-<no previous version: human decides>}, before anything else"
-  if images_present; then planned images "all 3 images present locally: no registry login, no pull"
+  if [ $SIGNED -eq 1 ]; then
+    if images_present; then planned images "all 3 images present locally by their signed digests: no registry login, no pull"
+    elif digests_local; then planned images "all 3 signed digests present locally: no registry login; verify_images points the $TARGET tags at them"
+    else planned images "not all present by their signed digests: would login to $LOGIN_HOST with the token line, pull by digest, logout"; fi
+  elif images_present; then planned images "all 3 images present locally: no registry login, no pull"
   else planned images "missing locally: would read the registry token from stdin, login to $LOGIN_HOST, pull, logout"; fi
+  [ "$RELEASE_SIGNATURE" = not_provided ] && planned release_signature "release key pinned: the real run needs the signed release.json on stdin and refuses without it"
   [ "$CURRENT" = "$TARGET" ] && planned unchanged "$TARGET is the recorded version: re-run checks health; a healthy stack is left as is"
   planned backup "verified DB dump + media + .env, .env.prod, client-config.json, compose into $BACKUP_DIR/predeploy-<stamp>"
-  planned verify_images "labels: version $TARGET, client $CLIENT_SLUG${PUBLIC_API_URL:+, API origin $PUBLIC_API_URL}"
+  planned verify_images "labels: version $TARGET, client $CLIENT_SLUG${PUBLIC_API_URL:+, API origin $PUBLIC_API_URL}$([ $SIGNED -eq 1 ] && echo '; read from the signed digests, then the version tags point at them')"
   if images_present; then
     run_step features_trust step_features_trust \
       || finish dry-run 15 "this release cannot read the rotated features key (see step features_trust); nothing changed"
@@ -623,10 +876,16 @@ if features_gate_supported; then
 else
   step_line features_gate skipped "$(now_iso)" "$(now_iso)" 0 0 "$IMG_BACKEND has no io.edtech.features-gate label (an older release): skipped"
 fi
+signed_tags_ok() {  # signed_tags_ok <before what> : the version tags still point at the signed digests (P10)
+  [ $SIGNED -eq 0 ] || digests_tagged \
+    || finish aborted 11 "the $TARGET tags no longer point at the signed digests before $1: refused (nothing switched)"
+}
+signed_tags_ok migrate
 run_step migrate step_migrate || finish aborted 14 "$STEP_OUT (nothing switched; database backup: $BACKUP_PATH)"
 
 SWITCH_VERSION=$TARGET; VERIFY_VERSION=$TARGET
 enter_critical
+signed_tags_ok "the switch"
 mark "$TARGET" "$PREVIOUS" "$BACKUP_PATH" switch || finish aborted 4 "cannot write $STATE_DIR/in_progress (nothing switched)"
 if run_step switch step_switch && run_step verify step_verify; then
   record_state

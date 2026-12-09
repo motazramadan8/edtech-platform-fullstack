@@ -21,7 +21,11 @@
       "third-party", policy "needs-review": listed for review, never blocking a deploy; docs/MIGRATION_POLICY.md).
 
   release.py merge-client --manifest release.json --plan plan.json --images DIR --out release.json
-      build-client: replace one client's images in an existing release.json.
+                          [--signature release.json.sig --public-key scripts/server/release-signing.pub]
+      build-client: replace one client's images in an existing release.json. With --public-key (the tag has a
+      committed release key, so the release was published signed), the existing release.json must verify against
+      --signature first (scripts/release_sign.py verify); a missing or bad signature refuses the merge, so a
+      tampered asset is never re-signed.
 
   release.py check [--github-output FILE]
       Pull-request build check (workflow client-images.yml): the frontend + dashboard image of EVERY client
@@ -240,6 +244,15 @@ def manifest(the_plan: dict, images_dir: Path, changelog: dict, inventory: list,
     }
 
 
+def verify_existing(manifest: Path, signature: Path | None, public_key: Path):
+    """The published release.json is genuine before build-client merges into it (and the sign job re-signs it)."""
+    if signature is None or not signature.is_file():
+        fail(f'{manifest}: the release is signed (a release key is committed) but no release.json.sig was given')
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import release_sign
+    print(release_sign.verify(manifest, signature, public_key))
+
+
 def merge_client(existing: dict, the_plan: dict, images_dir: Path) -> dict:
     if existing.get('version') != the_plan['version'] or existing.get('git_sha') != the_plan['git_sha']:
         fail('release.json and the build-client plan are for different releases')
@@ -278,6 +291,8 @@ def main(argv=None):
     sc.add_argument('--plan', required=True, type=Path)
     sc.add_argument('--images', required=True, type=Path)
     sc.add_argument('--out', required=True, type=Path)
+    sc.add_argument('--signature', type=Path)
+    sc.add_argument('--public-key', type=Path)
     sk = sub.add_parser('check')
     sk.add_argument('--github-output')
     a = p.parse_args(argv)
@@ -297,6 +312,10 @@ def main(argv=None):
                           json.loads(a.inventory.read_text()), previous)
         a.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n')
     else:
+        if a.public_key is not None:
+            verify_existing(a.manifest, a.signature, a.public_key)
+        elif a.signature is not None:
+            fail('--signature needs --public-key')
         result = merge_client(json.loads(a.manifest.read_text()), json.loads(a.plan.read_text()), a.images)
         a.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n')
 

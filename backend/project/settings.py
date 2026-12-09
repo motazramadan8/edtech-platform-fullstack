@@ -84,6 +84,8 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    # Service paused (core/suspension.py): does nothing unless is_suspended(); then staff read-only, others refused.
+    'core.suspension.SuspensionMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -241,6 +243,21 @@ if not 600 <= BACKUP_EXCLUSION_MAX_S <= 24 * 3600:
 CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='', cast=Csv())
 CORS_ALLOW_ALL_ORIGINS = DEBUG and not CORS_ALLOWED_ORIGINS
 CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='', cast=Csv())
+
+# Refresh token in an httpOnly cookie (SEC-6, docs/design/refresh-token-cookie.md, accounts/refresh_cookie.py).
+# Off (the default): nothing changes and none of the cookie-mode settings exist. On: apps that send X-Auth-App get
+# their refresh token in a cookie on the API host instead of the body. Each app is accepted only from its own web
+# origin(s) (AUTH_COOKIE_STUDENT_ORIGINS / AUTH_COOKIE_STAFF_ORIGINS, each in CORS_ALLOWED_ORIGINS, https unless
+# DEBUG); credentials are allowed on /api/auth/ only (accounts/middleware.py). project/auth_cookie.py refuses an
+# unsafe configuration at startup.
+AUTH_REFRESH_COOKIE = config('AUTH_REFRESH_COOKIE', default=False, cast=bool)
+if AUTH_REFRESH_COOKIE:
+    from project.auth_cookie import cookie_mode_settings
+    globals().update(cookie_mode_settings(
+        debug=DEBUG, cors_allowed_origins=CORS_ALLOWED_ORIGINS, middleware=MIDDLEWARE, app_origins={
+            'student': config('AUTH_COOKIE_STUDENT_ORIGINS', default='', cast=Csv()),
+            'staff': config('AUTH_COOKIE_STAFF_ORIGINS', default='', cast=Csv()),
+        }))
 
 # ── HTTPS hardening (production behind a TLS-terminating proxy) ─────────────
 if not DEBUG:
