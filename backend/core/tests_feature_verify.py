@@ -344,6 +344,7 @@ class HealthFeaturesBlockTests(_FeaturesBase):
         block = self.detailed()
         self.assertEqual((block['valid'], block['suspended']), (True, True))
         marker.unlink()
+        self.tick()   # core.suspension.is_suspended() is cached for CACHE_SECONDS, like the verdict
         self.assertIs(self.detailed()['suspended'], False)
 
     def test_no_file(self):

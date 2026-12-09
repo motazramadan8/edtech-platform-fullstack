@@ -27,6 +27,7 @@ urlpatterns = [
     path('api/interactive/', include(interactive_urls.me_urlpatterns)),
     path('api/notifications/', include('notifications.urls')),
     path('api/health/', core_views.health, name='health'),
+    path('api/status/', core_views.service_status, name='service-status'),
     # Internal only (observability/views.py): never proxied by the host Nginx; 404 without the shared secret.
     path('internal/stats/', observability_views.internal_stats, name='internal-stats'),
 ]
