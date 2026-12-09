@@ -3,6 +3,7 @@ import { Empty, ErrorBox, Panel } from "@/components/lib/ui";
 import { useGetStudentInteractiveResultsQuery } from "@/services/studioApi";
 import { fmtTime } from "@/pages/studio/time";
 import { t } from "@/i18n";
+import { formatDate } from "@/lib/dates";
 
 /** "Interactive questions": every in-video answer this student gave. Separate from exams; no exam total changes. */
 export function InteractiveResultsTab({ userId }: { userId: number }) {
@@ -41,7 +42,7 @@ export function InteractiveResultsTab({ userId }: { userId: number }) {
                     <li key={a.attempt_number} style={{ fontSize: 12, color: "var(--text-300)", display: "flex", gap: 6, alignItems: "center" }}>
                       {a.is_correct === null ? <Clock3 size={13} style={{ color: "var(--blue-400)" }} /> : a.is_correct ? <CheckCircle2 size={13} style={{ color: "var(--green)" }} /> : <XCircle size={13} style={{ color: "var(--red)" }} />}
                       <span>{t("studio.attemptN", { n: a.attempt_number })}: {a.text_answer || picked || "—"}</span>
-                      <span style={{ color: "var(--text-500)" }}>· {new Date(a.created_at).toLocaleString()}</span>
+                      <span style={{ color: "var(--text-500)" }}>· {formatDate(a.created_at, { time: true })}</span>
                     </li>
                   );
                 })}

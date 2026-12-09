@@ -2,10 +2,10 @@
  * Helpers shared by the staff home's two versions (OverviewPage and v2/StaffHomeV2): relative time and the
  * activity feed's grouping. Moved here unchanged from OverviewPage.tsx.
  */
-import { uiLocale } from "@/i18n";
+import { latinLocale } from "@/lib/money";
 import type { OverviewData } from "@/services/reportsApi";
 
-export function relTime(iso: string, locale: string = uiLocale()): string {
+export function relTime(iso: string, locale: string = latinLocale()): string {
   const diff = (new Date(iso).getTime() - Date.now()) / 1000; // negative = past
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
   const abs = Math.abs(diff);
