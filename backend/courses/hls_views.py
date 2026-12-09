@@ -3,7 +3,9 @@
 The <video> element / hls.js / Safari's native player cannot send our JWT, so the URL
 carries a short-lived token bound to (user, course, lecture, stream version). Access is
 re-checked on the master playlist and on the AES key, so a suspended student, a revoked
-enrollment or a replaced video stops playback at the next load.
+enrollment or a replaced video stops playback at the next load. While the service is paused
+(core.suspension.is_suspended()) only content staff pass that check: student playback stops
+at the next master or key load, staff previews keep playing.
 """
 import binascii
 
@@ -14,6 +16,7 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import AllowAny
 
 from accounts.access import is_approved_student
+from core import suspension
 from core.permissions import is_content_staff
 from media_access.views import MediaThrottle
 from payments.access import has_course_access
@@ -45,11 +48,13 @@ def _resolve(token, *, check_access):
         user = get_user_model().objects.filter(pk=data['u']).first()
         if user is None or not user.is_active or user.is_suspended:
             raise Http404
+        staff = is_content_staff(user)
+        if not staff and suspension.is_suspended():
+            raise Http404   # service paused (design P2 §2.5): the module's existing refusal
         if int(data['c']) == PREVIEW_COURSE_ID:
             if not _preview_allowed(user):
                 raise Http404
             return lecture
-        staff = is_content_staff(user)
         if not (staff or is_approved_student(user)) or not has_course_access(user, data['c']):
             raise Http404
         if not tree.course_contains(data['c'], 'lecture', lecture.pk, active_only=not staff):
