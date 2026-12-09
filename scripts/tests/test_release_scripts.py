@@ -162,6 +162,64 @@ class IncompleteClientTests(unittest.TestCase):
             self.assertEqual(rows[cid]['build_args']['VITE_API_URL'], release.CHECK_ORIGIN)
 
 
+class ErrorReportingBuildTests(unittest.TestCase):
+    """clients/<slug>/build.json "errorReportingDsn" (docs/ERROR_MONITORING.md): null = off and no build argument at
+    all; a DSN = the client's VITE_SENTRY_DSN, in the release plan and the PR check alike. Made-up hosts only."""
+
+    DSN = 'https://0123456789abcdef0123456789abcdef@errors.example.invalid/7'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for slug, dsn in [('demo-off', None), ('demo-on', self.DSN)]:
+            (self.root / slug).mkdir()
+            (self.root / slug / 'brand.ts').write_text('export {}\n')
+            self.write(slug, {'apiOrigin': f'https://api.{slug}.example', 'errorReportingDsn': dsn})
+        patcher = mock.patch.object(release, 'CLIENTS', self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, slug, data):
+        (self.root / slug / 'build.json').write_text(json.dumps(data))
+
+    def test_only_a_configured_client_gets_the_dsn(self):
+        for result in (release.plan('v1.2.3', None, 'ghcr.io/owner'), release.check()):
+            args = {i['id']: i['build_args'] for i in result['images']}
+            for app in release.APPS:
+                self.assertNotIn('VITE_SENTRY_DSN', args[f'{app}-demo-off'])
+                self.assertEqual(args[f'{app}-demo-on']['VITE_SENTRY_DSN'], self.DSN)
+            self.assertNotIn('VITE_SENTRY_DSN', args.get('backend', {}))
+
+    def test_a_missing_field_is_off(self):
+        self.write('demo-off', {'apiOrigin': 'https://api.demo-off.example'})
+        args = {i['id']: i['build_args'] for i in release.plan('v1.2.3', 'demo-off', 'ghcr.io/owner')['images']}
+        self.assertNotIn('VITE_SENTRY_DSN', args['frontend-demo-off'])
+
+    def test_invalid_dsns_are_refused(self):
+        for bad in ['http://0123456789abcdef0123456789abcdef@errors.example.invalid/7',     # not https
+                    'https://0123456789abcdef:secretsecretsecret@errors.example.invalid/7',  # key:secret
+                    'https://errors.example.invalid/7',                                       # no key
+                    'https://0123456789abcdef0123456789abcdef@errors.example.invalid/',       # no project id
+                    'https://0123456789abcdef0123456789abcdef@errors.example.invalid/7?x=1',
+                    'https://0123456789abcdef0123456789abcdef@localhost/7', '', 7, True]:
+            with self.subTest(bad=bad):
+                self.write('demo-on', {'apiOrigin': 'https://api.demo-on.example', 'errorReportingDsn': bad})
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    release.plan('v1.2.3', None, 'ghcr.io/owner')
+
+    def test_accepted_dsn_forms(self):
+        for good in [self.DSN, 'https://0123456789abcdef0123456789abcdef@o1.ingest.example.invalid:8443/sub/path/42']:
+            with self.subTest(good=good):
+                self.write('demo-on', {'apiOrigin': 'https://api.demo-on.example', 'errorReportingDsn': good})
+                self.assertEqual(release.error_reporting_args('demo-on'), {'VITE_SENTRY_DSN': good})
+
+    def test_unknown_keys_are_still_refused(self):
+        self.write('demo-on', {'apiOrigin': None, 'errorReportingDSN': self.DSN})
+        with self.assertRaises(SystemExit):
+            release.build_config('demo-on')
+
+
 class ReleasePlanUnchangedTests(unittest.TestCase):
     """The release plan (and so every released client's image names, tags and build arguments) is byte-for-byte
     what the merge base with origin/main produces. A deliberate plan change must say so here."""
@@ -177,7 +235,21 @@ class ReleasePlanUnchangedTests(unittest.TestCase):
             spec = importlib.util.spec_from_file_location('release_base', Path(d, 'release_base.py'))
             old = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(old)
-        old.ROOT, old.CLIENTS = release.ROOT, release.CLIENTS
+        old.ROOT = release.ROOT
+        # The client folders as the base script reads them. A build.json key set to null means "off" (for example
+        # errorReportingDsn) and must not change the plan, so it is left out for a base that predates the key.
+        mirror = tempfile.TemporaryDirectory()
+        self.addCleanup(mirror.cleanup)
+        for brand in release.CLIENTS.glob('*/brand.ts'):
+            folder = Path(mirror.name, brand.parent.name)
+            folder.mkdir()
+            (folder / 'brand.ts').write_text('export {}\n')
+            build = brand.parent / 'build.json'
+            if build.is_file():
+                data = json.loads(build.read_text())
+                (folder / 'build.json').write_text(json.dumps(
+                    {k: v for k, v in data.items() if v is not None or k == 'apiOrigin'}))
+        old.CLIENTS = Path(mirror.name)
         for version in ('v1.2.3', 'v0.0.0-test.1'):
             with self.subTest(version=version):
                 self.assertEqual(json.dumps(old.plan(version, None, 'ghcr.io/owner'), indent=2),

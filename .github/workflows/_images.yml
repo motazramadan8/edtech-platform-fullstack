@@ -158,6 +158,22 @@ jobs:
           docker rm "$id" > /dev/null
           variant=$([ "$APP" = frontend ] && echo student || echo dashboard)
           node --experimental-strip-types scripts/check-client-isolation.mjs "$variant" "$CLIENT=$RUNNER_TEMP/web"
+      - name: Error reporting only with a DSN (no SDK in a build without one, docs/ERROR_MONITORING.md)
+        if: matrix.app != 'backend'
+        env:
+          ARGS: ${{ steps.args.outputs.args }}
+        run: |
+          set -eu
+          web="$RUNNER_TEMP/web"
+          if printf '%s\n' "$ARGS" | grep -q '^VITE_SENTRY_DSN='; then
+            ls "$web/assets" | grep -q '^sentry-.*\.js$' || { echo "::error::DSN set but no sentry chunk"; exit 1; }
+            echo "error reporting on: lazy sentry chunk present"
+          else
+            if ls "$web/assets" | grep -q '^sentry-' || grep -rlq 'sentry' "$web"; then
+              echo "::error::a build without a DSN contains the error-reporting SDK"; exit 1
+            fi
+            echo "error reporting off: no SDK in the web root"
+          fi
       - name: Smoke test
         env:
           IMAGE: ${{ steps.args.outputs.image }}

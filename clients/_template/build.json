@@ -1,3 +1,4 @@
 {
-  "apiOrigin": null
+  "apiOrigin": null,
+  "errorReportingDsn": null
 }

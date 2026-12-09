@@ -22,8 +22,8 @@
  * makes the run exit 1.
  *
  * Every page is served with the app's ENFORCING Content-Security-Policy, read from its nginx site template
- * (deploy/nginx/frontend.conf or dashboard.conf; $csp_api = this script's server, $csp_media empty, as with
- * MEDIA_BACKEND=local). Any CSP violation Chrome logs is a page error: the screen fails.
+ * (deploy/nginx/frontend.conf or dashboard.conf; $csp_api = this script's server, $csp_media and $csp_errors empty,
+ * as with MEDIA_BACKEND=local and no error reporting). Any CSP violation Chrome logs is a page error: the screen fails.
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -64,7 +64,7 @@ const CSP = (() => {
   const conf = path.join(ROOT, 'deploy/nginx', app === 'student' ? 'frontend.conf' : 'dashboard.conf')
   const found = [...readFileSync(conf, 'utf8').matchAll(/add_header\s+Content-Security-Policy\s+"([^"]+)"\s+always;/g)]
   if (found.length !== 1) throw new Error(`${conf}: expected one enforcing Content-Security-Policy, found ${found.length}`)
-  return found[0][1].replace(/\$csp_api\b/g, `http://127.0.0.1:${port}`).replace(/\$csp_media\b/g, '').replace(/ {2,}/g, ' ').replace(/ ;/g, ';')
+  return found[0][1].replace(/\$csp_api\b/g, `http://127.0.0.1:${port}`).replace(/\$csp_media\b/g, '').replace(/\$csp_errors\b/g, '').replace(/ {2,}/g, ' ').replace(/ ;/g, ';')
 })()
 
 // Test pairs only (never a client's colours): "template" is the build's own; "stress" is injected.

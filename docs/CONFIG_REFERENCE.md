@@ -82,7 +82,7 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `LOG_LEVEL` | `INFO` | optional | `settings.py:277` | | V |
 | `SENTRY_DSN` | `''` | optional | `settings.py` → `core/error_tracking.py` | empty = Sentry off, nothing sent. Set = every error is reported without personal data (`send_default_pii=False`, no request bodies, local variables, query strings, headers, cookies or user). `sentry-sdk` is in `requirements.txt`. Never active in the test runner | V |
 | `SENTRY_ENVIRONMENT` | the client slug | optional | `settings.py` | Sentry `environment` tag | V |
-| `SENTRY_TRACES_SAMPLE_RATE` | `0.1` | optional | `settings.py` → `core/error_tracking.parse_rate` | share of requests traced for performance (0–1; outside that range Django refuses to start). Errors are always sent at 100 % | V |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0` (no tracing) | optional | `settings.py` → `core/error_tracking.parse_rate` | share of requests traced for performance (0–1; outside that range Django refuses to start). Errors are always sent at 100 % | V |
 | `APP_VERSION` | `unknown` | optional | `settings.py` (Health endpoint) | Shown in detailed `/api/health/` and passed to Sentry as `release` when enabled. Release images bake the version into `/app/RELEASE_VERSION`, which wins over this variable (docs/RELEASES.md); the variable only matters for non-release builds. | V |
 | `HEALTH_TOKEN` | `''` | optional, secret | `settings.py` (Health endpoint) | ≥ 32 chars or startup error. Header `X-Health-Token` → detailed `/api/health/`. | V |
 | `INTERNAL_STATS_SECRET` | `''` | optional, secret | `settings.py` → `observability/views.py` | ≥ 32 chars or startup error. Empty = `GET /internal/stats/` disabled (404). Set: the reporting agent sends it in header `X-Internal-Stats-Secret` (constant-time compare); a missing or wrong value, or a request that came through the host Nginx, gets 404. The host Nginx never proxies `/internal` (`deploy/nginx/api.conf`); the agent reaches Django over the `internal_stats` network of `docker-compose.prod.yml`. | V |
@@ -119,6 +119,8 @@ Known gotcha (from the deploy guide `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1
 |---|---|---|---|---|
 | `VITE_API_URL` | `http://127.0.0.1:8000` fallback in several files (release images: `clients/<slug>/build.json` `apiOrigin`) | frontend + dashboard | e.g. `frontend/src/lib/format.ts:3`, `frontend/src/components/TrackerBridge.tsx:24`, `frontend/src/services/baseApi.ts` | V |
 | `VITE_CLIENT` | `captain-english` in the vite configs (local dev); **required** in the release Dockerfiles | frontend + dashboard (vite config, not app code) | `frontend/vite.config.ts:8`, `dashboard/vite.config.ts:8` | V |
+| `VITE_SENTRY_DSN` | unset = browser error reporting off, no SDK in the build (release images: `clients/<slug>/build.json` `errorReportingDsn`, passed only when set) | frontend + dashboard | `src/lib/errorReporting/index.ts` (docs/ERROR_MONITORING.md) | V |
+| `VITE_PLATFORM_VERSION` | set from `PLATFORM_VERSION` in the release Dockerfiles; the reports' `release` (read only with a DSN) | frontend + dashboard | `src/lib/errorReporting/index.ts` | V |
 | `CHOKIDAR_USEPOLLING` | unset | dev only | vite configs | V |
 | `import.meta.env.PROD` | Vite built-in | frontend | `frontend/src/components/DevtoolsGuard.tsx:19` | V |
 

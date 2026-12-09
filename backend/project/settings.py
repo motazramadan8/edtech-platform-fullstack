@@ -429,10 +429,10 @@ LOGGING = {
 
 # ── Error tracking (Sentry, core/error_tracking.py) ─────────────────────────
 # Off unless SENTRY_DSN is set. No personal data is sent (no user, IP, cookies, headers, bodies, query strings).
-# Every error is reported; SENTRY_TRACES_SAMPLE_RATE (0-1, default 0.1) of requests are traced for performance.
+# Every error is reported; SENTRY_TRACES_SAMPLE_RATE (0-1, default 0: no tracing) of requests are traced.
 # The test runner never reports.
 SENTRY_DSN = config('SENTRY_DSN', default='')
-SENTRY_TRACES_SAMPLE_RATE = parse_rate('SENTRY_TRACES_SAMPLE_RATE', config('SENTRY_TRACES_SAMPLE_RATE', default='0.1'))
+SENTRY_TRACES_SAMPLE_RATE = parse_rate('SENTRY_TRACES_SAMPLE_RATE', config('SENTRY_TRACES_SAMPLE_RATE', default='0'))
 SENTRY_ENABLED = init_error_tracking(
     '' if TESTING else SENTRY_DSN,
     environment=config('SENTRY_ENVIRONMENT', default=CLIENT['SLUG']),

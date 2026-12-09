@@ -95,5 +95,43 @@ class InlineScriptHashes(unittest.TestCase):
             csp.errors.clear()
 
 
+class ErrorReportingSlot(unittest.TestCase):
+    """$csp_errors: the browser error-reporting origin (docs/ERROR_MONITORING.md). Empty in the templates, so a
+    server bootstrapped from them allows no reporting host; when set, it widens connect-src and nothing else."""
+
+    POLICY = "default-src 'self'; connect-src 'self' $csp_api $csp_errors; img-src 'self'"
+
+    def errors_for(self, sets, policy=POLICY):
+        srv = csp.parse("server { " + sets + " }")[0][2]
+        csp.errors.clear()
+        csp.check_errors_slot("t", srv, policy)
+        found = list(csp.errors)
+        csp.errors.clear()
+        return found
+
+    def test_templates_set_it_empty_and_use_it_in_connect_src_only(self):
+        for conf in SITES:
+            text = (ROOT / "deploy" / "nginx" / conf).read_text(encoding="utf-8")
+            self.assertEqual(re.findall(r'^\s*set \$csp_errors "(.*)";', text, re.M), [""], conf)
+            policy = re.findall(r'add_header\s+Content-Security-Policy\s+"([^"]*)"', text)[0]
+            self.assertEqual([d.split()[0] for d in policy.split(";") if "$csp_errors" in d], ["connect-src"], conf)
+
+    def test_empty_slot_in_connect_src_passes(self):
+        self.assertEqual(self.errors_for('set $csp_errors "";'), [])
+
+    def test_a_reporting_host_in_the_template_fails(self):
+        self.assertTrue(self.errors_for('set $csp_errors "https://errors.example.com";'))
+
+    def test_missing_or_repeated_set_fails(self):
+        self.assertTrue(self.errors_for(""))
+        self.assertTrue(self.errors_for('set $csp_errors ""; set $csp_errors "";'))
+
+    def test_slot_outside_connect_src_fails(self):
+        self.assertTrue(self.errors_for('set $csp_errors "";', "connect-src 'self'; img-src 'self' $csp_errors"))
+        self.assertTrue(self.errors_for('set $csp_errors "";', "connect-src 'self'"))
+        self.assertTrue(self.errors_for(
+            'set $csp_errors "";', "connect-src 'self' $csp_errors; script-src 'self' $csp_errors"))
+
+
 if __name__ == "__main__":
     unittest.main()
