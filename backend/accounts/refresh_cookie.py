@@ -17,18 +17,31 @@ def enabled():
     return bool(getattr(settings, 'AUTH_REFRESH_COOKIE', False))
 
 
-def cookie_name(request):
-    """The cookie of the app this request names, or None (switch off, header absent or unknown)."""
+def app_name(request):
+    """The app this request names in X-Auth-App ('student' or 'staff'), or None (switch off, header absent/unknown)."""
     if not enabled():
         return None
-    return APPS.get((request.META.get(HEADER) or '').strip().lower())
+    name = (request.META.get(HEADER) or '').strip().lower()
+    return name if name in APPS else None
+
+
+def cookie_name(request):
+    """The cookie of the app this request names, or None."""
+    app = app_name(request)
+    return APPS[app] if app else None
 
 
 def check_origin(request):
-    """Cookie mode only: a browser Origin, when sent, must be one of the configured web origins (CSRF)."""
+    """Cookie mode, a request naming its app: it must come from that app's own web origin (CSRF, and isolation of
+    the two apps, which share one registrable domain so SameSite does not separate them). A missing Origin is
+    refused too: browsers send one on these cross-origin POSTs. No-op for requests that name no app (old builds)."""
+    app = app_name(request)
+    if not app:
+        return
     origin = request.META.get('HTTP_ORIGIN')
-    if origin and origin not in set(getattr(settings, 'CORS_ALLOWED_ORIGINS', ()) or ()):
-        raise PermissionDenied('Origin not allowed.')
+    allowed = (getattr(settings, 'AUTH_COOKIE_APP_ORIGINS', None) or {}).get(app, ())
+    if not origin or origin not in allowed:
+        raise PermissionDenied('Origin not allowed for this app.')
 
 
 def token_from_cookie(request):
