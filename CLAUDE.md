@@ -74,6 +74,9 @@ Both React apps call the Django REST API. Release builds package one backend ima
   (no context, disabled GPU, old device), so a failed effect never blanks the page. The Captain English landing
   blanked completely in headless Chrome when its Ballpit effect could not create a WebGL context
   (see docs/WHITE_LABEL_CONFIGURATION.md).
+- **Local demo data (owner rule):** every page and tab of a local demo shows made-up data, and each feature ships
+  with its seed in the same PR: rows in `seed_demo`, a Probe in `backend/core/seed_coverage_map.py`, and
+  `manage.py seed_coverage` reports zero empties (docs/LOCAL_DEMO_DATA.md). Local demos only, never a shared host.
 - **shadcn/ui components** live in `components/ui/` and are generated via the shadcn CLI — don't edit them manually unless necessary.
 - **Django app structure:** Common app files (vary by app): `models.py`, `serializers.py`, `views.py`, `urls.py`, `admin.py`, `choices.py`, `constants/`, `migrations/`.
 - **Postman collection** for backend API testing: `backend/captain_english_postman_collection.json`.
