@@ -297,6 +297,7 @@ P-ROT-b adds, in this script and on the server:
 - `rotation_state` (Q4): the last accepted rotation's `issued_at` and sha256, passed to the verifier as
   `--state-issued-at` / `--state-sha256`;
 - `deploy.sh`'s guard against a pre-P-ROT target once a rotation happened, and the root-only break-glass script.
+- a nit from the #162 review: `remove_marker` should also check `[ ! -L ]` after the removal.
 
 The floor, the lock, the result line and the verifier image stay as they are.
 
