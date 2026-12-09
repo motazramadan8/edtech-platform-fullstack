@@ -42,6 +42,11 @@ design/phase-3.md §5.3, review note 13):
   `1 ≤ L ≤ 1048576`, `1 ≤ S ≤ 16384`. The bytes after a length line are read with `head -c`, so the release file
   needs no escaping and may contain any byte; it is not followed by a newline of the frame (the published
   `release.json` itself ends with `\n`, which is part of its L bytes). Nothing after the signature is read.
+- The token line is read with at most 4100 characters and each length line with at most 9, so a mis-framed
+  stream is never read whole; an error message reports only how many characters a bad length line had, never its
+  content (it could be a token).
+- The caller **closes stdin right after the signature**, and sends **no blank line before the token line** (an empty
+  first line is an empty token, and the frame then starts at the next line).
 - Each read has a 30 s timeout. Fewer bytes than announced, a malformed length line, a missing signature part or a
   signature part that is not an armored SSH signature: **exit 4**, `release_signature: "refused"`.
 - **When it is read.** With `/etc/edtech/release_signers` present: the whole frame, in `preflight`, on every real run
@@ -87,6 +92,17 @@ exactly those images, replacing a tag that was pulled or loaded earlier. `verify
 the image ID of the signed digest. The registry (the control plane's mirror) keeps the digests, since it copies by
 digest. A `docker load`ed image has no registry digest, so with a key pinned it is pulled again.
 
+- **Pinned servers need the registry.** A `docker load`ed image has no registry digest, so the `docker save | docker
+  load` fallback (SERVER_CONTRACT §6, option 2) does not satisfy a pinned server: the images must come from a registry
+  that keeps the release's digests.
+- **Same-version replay (accepted).** A same-version re-deploy is allowed (owner decision), so an *older signature
+  of the same version*, e.g. the `release.json` that build-client later superseded with another client's images, is
+  still accepted for that version. It names the same release (same tag, same backend, and this client's own images
+  were either the same or absent, in which case it is refused by check 4). Accepted for now; the future fix is a
+  signed, monotonic field (a manifest sequence number or `signed_at`) that deploy.sh records per version and never
+  lets go backwards.
+- The version tags are checked again right before `migrate` and before the switch: if they no longer point at the
+  signed digests, exit 11, nothing switched.
 - **No override.** There is no flag, over SSH or from the root shell, that skips the signature while the key is
   pinned. Removing `/etc/edtech/release_signers` by hand is the only way back to unsigned deploys (a root decision).
 - **Anti-replay:** an older, genuinely signed `release.json` is refused by the downgrade guard (P5) below, a signed
@@ -113,7 +129,9 @@ signed `release.json` (P10).
   `{"step":"override","status":"warning",…,"output":"root-shell override by <user> (uid 0): …"}` to the output and to
   `deploy-log.jsonl`, and the same text to syslog (tag `edtech-deploy`, `auth.warning`).
 - deploy.sh's own automatic rollback and the recovery of an interrupted run never check it (they go back to the
-  previous version by design).
+  previous version by design). After a recovery, the requested target is compared again with the version the recovery
+  recorded: if it is now older, the run stops there with exit 4 (a `downgrade` line), unless `--allow-downgrade` was
+  given from the root shell.
 
 ## Steps
 

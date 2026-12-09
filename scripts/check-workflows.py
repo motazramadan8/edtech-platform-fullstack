@@ -7,8 +7,9 @@ Workflows (.github/workflows/*.yml) must not reach a server: no ssh/scp/sftp/rsy
 no remote Docker (DOCKER_HOST, docker context), no IP addresses, no deploy job or deploy script, and no secret
 other than the built-in GITHUB_TOKEN (servers' credentials never live in GitHub). One exception, the release
 signing key (P10, docs/RELEASES.md "Signed release.json"): `secrets.RELEASE_SIGNING_KEY` only inside a job that
-declares `environment: release` (the environment with the owner as required reviewer), and such a job has no
-`write` permission.
+declares `environment: release` (the environment with the owner as required reviewer) and an explicit read-only
+`permissions:` block (no `write`, no `write-all`). Secrets reached any other way (`secrets[...]`,
+`toJSON(secrets)`, `secrets: inherit`) are refused everywhere.
 Workflows, the production compose file, the release Dockerfiles and scripts/ must not name a client: each
 client's slug, names (clients/<slug>/brand.ts) and API host (clients/<slug>/build.json) are forbidden there,
 because the client list always comes from the clients/ folder. Production compose and workflows never use
@@ -39,6 +40,9 @@ SECRET = re.compile(r'secrets\.(\w+)')
 SIGNING_SECRET = 'RELEASE_SIGNING_KEY'
 SIGNING_ENVIRONMENT = 'release'
 JOB = re.compile(r'^  ([A-Za-z0-9_-]+):\s*$')
+INDIRECT_SECRETS = [(re.compile(r'secrets\s*\['), 'secrets[...] (a computed secret name)'),
+                    (re.compile(r'toJSON\(\s*secrets\b', re.I), 'toJSON(secrets) (every secret at once)'),
+                    (re.compile(r'secrets:\s*inherit\b'), 'secrets: inherit (every secret to a called workflow)')]
 
 
 def jobs_of(lines: list[str]) -> list[str | None]:
@@ -61,9 +65,15 @@ def secret_errors(rel, text: str) -> list[str]:
     env_jobs = {owner[i] for i, line in enumerate(lines)
                 if owner[i] and re.match(rf'^\s+environment:\s*["\']?{SIGNING_ENVIRONMENT}["\']?\s*$', line)}
     errors = []
+    key_jobs = set()
     for number, line in enumerate(lines, 1):
         code = line.split(' #', 1)[0] if not line.lstrip().startswith('#') else ''
         job = owner[number - 1]
+        for pattern, why in INDIRECT_SECRETS:
+            if pattern.search(code):
+                errors.append(f'{rel}:{number}: {why}: {line.strip()}')
+        if SIGNING_SECRET in SECRET.findall(code):
+            key_jobs.add(job)
         for name in SECRET.findall(code):
             if name == 'GITHUB_TOKEN':
                 continue
@@ -72,9 +82,17 @@ def secret_errors(rel, text: str) -> list[str]:
             why = (f'{SIGNING_SECRET} outside a job with environment: {SIGNING_ENVIRONMENT}' if name == SIGNING_SECRET
                    else 'a secret other than GITHUB_TOKEN')
             errors.append(f'{rel}:{number}: {why}: {line.strip()}')
-        if job in env_jobs and re.search(r':\s*write\b', code):
+        if job in env_jobs and re.search(r':\s*write(-all)?\b', code):
             errors.append(f'{rel}:{number}: the {SIGNING_ENVIRONMENT} environment job "{job}" must not have a write '
                           f'permission: {line.strip()}')
+    for job in sorted(j for j in key_jobs if j):
+        block = [i for i, line in enumerate(lines) if owner[i] == job and re.match(r'^    permissions:', line)]
+        if not block:
+            errors.append(f'{rel}: job "{job}" uses {SIGNING_SECRET} without an explicit read-only permissions: block')
+            continue
+        head = lines[block[0]].split('permissions:', 1)[1].split(' #', 1)[0].strip()
+        if head and head not in ('read-all', '{}'):
+            errors.append(f'{rel}: job "{job}" permissions must be read-only, got {head!r}')
     return errors
 
 

@@ -38,6 +38,7 @@ RESULTS=()
 say() { printf '\n== %s\n' "$*" | tee -a "$LOG"; }
 pass() { RESULTS+=("PASS  $1"); echo "PASS  $1" | tee -a "$LOG"; }
 fail() { RESULTS+=("FAIL  $1"); echo "FAIL  $1" | tee -a "$LOG"; }
+exec 3>&1   # the console, for diagnostics printed from inside expect (which sends output to $LOG)
 expect() { local name=$1; shift; if "$@" >> "$LOG" 2>&1; then pass "$name"; else fail "$name"; fi; }
 sx() { docker exec "$SRV" bash -c "$1"; }
 SSH_OPTS=(-i "$WORK/cp_key" -p "$PORT" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
@@ -575,6 +576,16 @@ expect "re-run after SIGKILL: recovery verify, no second switch, no new backup" 
 expect "re-run after SIGKILL: v1.0.4 recorded (previous v1.0.1), marker removed" sx "stack-state $APP v1.0.4 && [ \"\$(cat $APP/.deploy/previous_version)\" = v1.0.1 ]"
 reset_to_101
 
+say "SIGKILL right after up -d (switch to v1.0.4), then a re-run asking for an OLDER v1.0.2: the recovery records v1.0.4, then P5 refuses"
+hook "switch v1.0.4 KILL"; rc=$(deploy_rc int-kill2 "deploy v1.0.4" token); show_state "SIGKILL right after up -d (second time)"
+expect "SIGKILL after up -d: marker left (target v1.0.4, phase switch)" sx "grep -qx target=v1.0.4 $APP/.deploy/in_progress && grep -qx phase=switch $APP/.deploy/in_progress"
+rc=$(deploy_rc int-kill2-older "deploy v1.0.2" token); show_state "the re-run of the older v1.0.2"
+[ "$rc" = 4 ] && grep -q '"step":"recover"' "$WORK/int-kill2-older.jsonl" && grep -q 'v1.0.2 is older than the running version v1.0.4' "$WORK/int-kill2-older.jsonl" \
+  && ! grep -q '"step":"backup"' "$WORK/int-kill2-older.jsonl" && ! grep -q '"step":"switch"' "$WORK/int-kill2-older.jsonl" \
+  && pass "re-run of an older target after a recovery: the recovery records v1.0.4, then exit 4 (downgrade guard), no backup, no switch" || fail "older target after a recovery: exit $rc, expected 4"
+expect "after that refusal: v1.0.4 serving and recorded, marker removed" sx "stack-state $APP v1.0.4"
+reset_to_101
+
 say "SIGKILL during the rollback (v1.0.2 broken, right after the rollback's up -d to v1.0.1), then a re-run of v1.0.1"
 hook "switch v1.0.1 KILL"; rc=$(deploy_rc int-kill-rb "deploy v1.0.2" token); show_state "SIGKILL during the rollback"
 expect "SIGKILL during the rollback: marker left (target v1.0.2, phase rollback)" sx "grep -qx target=v1.0.2 $APP/.deploy/in_progress && grep -qx phase=rollback $APP/.deploy/in_progress"
@@ -1106,12 +1117,17 @@ setup_rel() {  # setup_rel <name> <check on its output> : edtech-ops-setup.sh mu
   local rc
   sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/$1.out 2>&1"; rc=$?
   if [ $rc -eq 0 ] && sx "$2"; then return 0; fi
-  { echo "--- edtech-ops-setup.sh exit $rc; its output:"; docker exec "$SRV" cat "/tmp/$1.out"; echo "--- floor:"; sx "ls -la /var/lib/edtech /var/lib/edtech/features; cat /var/lib/edtech/features/floor; /usr/local/lib/edtech/features-install.sh --init-floor < /dev/null; echo init-floor rc=\$?"; } 2>&1 | tee -a "$LOG"
+  { echo "--- edtech-ops-setup.sh exit $rc; its output:"; docker exec "$SRV" cat "/tmp/$1.out"; echo "--- floor:"; sx "ls -la /var/lib/edtech /var/lib/edtech/features; cat /var/lib/edtech/features/floor; /usr/local/lib/edtech/features-install.sh --init-floor < /dev/null; echo init-floor rc=\$?"; } 2>&1 | tee -a "$LOG" >&3
   return 1
 }
-expect "setup with release-signing.pub: exit 0, release_signers listed as changed" setup_rel setup-rel "grep -qx '  /etc/edtech/release_signers' /tmp/setup-rel.out"
+expect "setup with release-signing.pub: exit 0, reports the key pinned (with its fingerprint), something changed" setup_rel setup-rel "grep -q '^release key pinned: /etc/edtech/release_signers (SHA256:' /tmp/setup-rel.out && grep -qE 'changed: [1-9]' /tmp/setup-rel.out && ! grep -q REPLACED /tmp/setup-rel.out"
 expect "release_signers: root 0644, one allowed_signers line (identity edtech-release, namespace edtech-release-v1, the key)" sx "[ \"\$(stat -c '%U:%G %a' /etc/edtech/release_signers)\" = 'root:root 644' ] && [ \"\$(cat /etc/edtech/release_signers)\" = \"edtech-release namespaces=\\\"edtech-release-v1\\\" \$(cut -d' ' -f1,2 /tmp/setup/release-signing.pub)\" ]"
 expect "setup with release-signing.pub again: exit 0, changes nothing" setup_rel setup-rel2 "grep -q 'changed: 0' /tmp/setup-rel2.out"
+ssh-keygen -q -t ed25519 -N '' -C throwaway-other -f "$WORK/rel_key_swap" && docker cp "$WORK/rel_key_swap.pub" "$SRV:/tmp/release-signing.pub.swap"
+sx "cp /tmp/setup/release-signing.pub /tmp/release-signing.pub.orig && cp /tmp/release-signing.pub.swap /tmp/setup/release-signing.pub && chown root:root /tmp/setup/release-signing.pub"
+expect "setup with a DIFFERENT release-signing.pub: exit 0, a loud REPLACED line old fp -> new fp, telling the owner to compare with Bitwarden" setup_rel setup-relswap "grep -qE '^!!! REPLACED pinned release key SHA256:[A-Za-z0-9+/]+ -> SHA256:[A-Za-z0-9+/]+\$' /tmp/setup-relswap.out && grep -q Bitwarden /tmp/setup-relswap.out"
+sx "cp /tmp/release-signing.pub.orig /tmp/setup/release-signing.pub && chown root:root /tmp/setup/release-signing.pub"
+expect "setup with the original release-signing.pub back: exit 0, REPLACED again, the original key pinned" setup_rel setup-relback "grep -q '^!!! REPLACED pinned release key' /tmp/setup-relback.out && grep -qF \"\$(cut -d' ' -f2 /tmp/release-signing.pub.orig)\" /etc/edtech/release_signers"
 sx "mv /tmp/setup/release-signing.pub /tmp/release-signing.pub.keep"
 expect "setup without release-signing.pub: exit 0, the pinned key is kept (never removed)" setup_rel setup-rel3 "grep -q 'changed: 0' /tmp/setup-rel3.out && grep -q '^edtech-release ' /etc/edtech/release_signers"
 sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=60/' /etc/edtech/deploy.conf"
@@ -1146,6 +1162,26 @@ mkrel r113 v1.1.3 v1.1.2 v1.1.2; rsign r113 v1.1.3; frame r113 "$WORK/r113.json"
 rc=$(deploy_in p10ver "deploy v1.1.2" "$WORK/r113.in"); p10_refused p10ver "a validly signed release.json for another version" 'release.json is for version \"v1.1.3\", not the requested v1.1.2'
 mkrel rslug v1.1.2 v1.1.2 v1.1.2 other-client; rsign rslug v1.1.2; frame slug "$WORK/rslug.json" "$WORK/rslug.json.sig"
 rc=$(deploy_in p10slug "deploy v1.1.2" "$WORK/slug.in"); p10_refused p10slug "this server's client not listed" "does not list this server's client '$C'"
+mutrel() {  # mutrel <name> <python statement on d> : a copy of r112.json changed, signed with the release key -> $WORK/<name>.in
+  python3 - "$WORK/r112.json" "$WORK/$1.json" "$2" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+exec(sys.argv[3])
+open(sys.argv[2], 'w').write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
+PY
+  ksign "$1" "$WORK/rel_key" edtech-release-v1; frame "$1" "$WORK/$1.json" "$WORK/$1.json.sig"
+}
+mutrel unstable "d['stable'] = False"
+rc=$(deploy_in p10unstable "deploy v1.1.2" "$WORK/unstable.in"); p10_refused p10unstable "a signed release.json with stable false" "is not a stable release"
+mutrel schema2 "d['schema'] = 2"
+rc=$(deploy_in p10schema "deploy v1.1.2" "$WORK/schema2.in"); p10_refused p10schema "a signed release.json with schema 2" "schema is '2', not 1"
+mutrel repo "d['images']['backend']['image'] = 'ghcr.io/example/edtech-other'"
+rc=$(deploy_in p10repo "deploy v1.1.2" "$WORK/repo.in"); p10_refused p10repo "a signed release.json naming another repository" "is not a edtech-backend repository"
+mutrel baddig "d['images']['backend']['digest'] = 'sha256:abc'"
+rc=$(deploy_in p10baddig "deploy v1.1.2" "$WORK/baddig.in"); p10_refused p10baddig "a signed release.json with a malformed digest" "images.backend.digest is not sha256:<64 hex>"
+{ printf '%s\n' "$TOKEN"; printf '%s\r\n' "$(wc -c < "$WORK/r112.json" | tr -d ' ')"; cat "$WORK/r112.json"; } > "$WORK/crlen.in"
+rc=$(deploy_in p10cr "deploy v1.1.2" "$WORK/crlen.in"); p10_refused p10cr "a CR at the end of the length line" "malformed stdin: the release.json length line"
+expect "a malformed length line is never echoed: only its length is reported" bash -c "grep -q 'got a line of 3 characters' $WORK/p10len1.jsonl && ! grep -q 'got abc' $WORK/p10len1.jsonl"
 expect "the refused runs pulled nothing: no v1.1.2 image on the server" sx "! docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -q ':v1.1.2\$'"
 
 say "signed releases: dry-run"

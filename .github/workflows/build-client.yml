@@ -77,14 +77,6 @@ jobs:
         with:
           pattern: image-*
           path: ${{ runner.temp }}/images
-      - name: Add the client's images to release.json
-        run: |
-          set -eu
-          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern release.json --dir "$RUNNER_TEMP/old"
-          mkdir -p "$RUNNER_TEMP/manifest"
-          python3 scripts/release.py merge-client --manifest "$RUNNER_TEMP/old/release.json" \
-            --plan "$RUNNER_TEMP/plan/plan.json" --images "$RUNNER_TEMP/images" --out "$RUNNER_TEMP/manifest/release.json"
-          cat "$RUNNER_TEMP/manifest/release.json"
       - id: key
         name: Is a release key committed at the tag (scripts/server/release-signing.pub)?
         run: |
@@ -94,6 +86,23 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "::warning::no scripts/server/release-signing.pub at this tag: release.json stays unsigned"
           fi
+      - name: Add the client's images to release.json (a signed release's existing release.json is verified first)
+        env:
+          SIGNED: ${{ steps.key.outputs.signed }}
+        run: |
+          set -eu
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern release.json --dir "$RUNNER_TEMP/old"
+          verify_args=""
+          if [ "$SIGNED" = true ]; then
+            gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern release.json.sig --dir "$RUNNER_TEMP/old" \
+              || { echo "::error::$VERSION is signed (release key committed) but has no release.json.sig"; exit 1; }
+            verify_args="--signature $RUNNER_TEMP/old/release.json.sig --public-key scripts/server/release-signing.pub"
+          fi
+          mkdir -p "$RUNNER_TEMP/manifest"
+          python3 scripts/release.py merge-client --manifest "$RUNNER_TEMP/old/release.json" \
+            --plan "$RUNNER_TEMP/plan/plan.json" --images "$RUNNER_TEMP/images" --out "$RUNNER_TEMP/manifest/release.json" \
+            $verify_args
+          cat "$RUNNER_TEMP/manifest/release.json"
       - uses: actions/upload-artifact@v4
         with:
           name: release-manifest
@@ -111,11 +120,11 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/tags/${{ inputs.version }}
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-manifest
           path: ${{ runner.temp }}/manifest
@@ -127,7 +136,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/signature"
           python3 scripts/release_sign.py sign --manifest "$RUNNER_TEMP/manifest/release.json" \
             --public-key scripts/server/release-signing.pub --version "$VERSION" --out "$RUNNER_TEMP/signature/release.json.sig"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-signature
           path: ${{ runner.temp }}/signature/release.json.sig

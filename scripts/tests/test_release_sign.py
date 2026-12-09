@@ -114,3 +114,65 @@ class ReleaseSignTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_SSH_KEYGEN, 'ssh-keygen not installed')
+class MergeClientVerifiesTheSignedReleaseTests(unittest.TestCase):
+    """build-client: release.py merge-client verifies a signed release's existing release.json before merging."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix='merge-client-test.'))
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.key, self.pub = keygen(self.dir, 'k')
+        sha = 'a' * 40
+        self.manifest = self.dir / 'release.json'
+        self.manifest.write_text(json.dumps({
+            'schema': 1, 'version': 'v1.2.3', 'stable': True, 'git_sha': sha,
+            'images': {'backend': {'digest': 'sha256:' + '1' * 64}, 'clients': {}},
+            'skipped_clients': [{'client': 'zz-test', 'reason': 'no apiOrigin'}]}, indent=2) + '\n')
+        self.sig = self.dir / 'release.json.sig'
+        r = subprocess.run(['ssh-keygen', '-Y', 'sign', '-f', str(self.key), '-n', 'edtech-release-v1'],
+                           input=self.manifest.read_bytes(), capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.sig.write_bytes(r.stdout)
+        self.plan = self.dir / 'plan.json'
+        self.plan.write_text(json.dumps({'version': 'v1.2.3', 'git_sha': sha, 'tags': ['v1.2.3', sha], 'images': [
+            {'id': f'{app}-zz-test', 'app': app, 'client': 'zz-test', 'image': f'ghcr.io/x/edtech-{app}-zz-test'}
+            for app in ('frontend', 'dashboard')]}))
+        self.images = self.dir / 'images'
+        self.images.mkdir()
+        for n, app in enumerate(('frontend', 'dashboard'), 2):
+            (self.images / f'{app}.json').write_text(json.dumps(
+                {'id': f'{app}-zz-test', 'digest': 'sha256:' + str(n) * 64, 'version': 'v1.2.3', 'git_sha': sha}))
+        self.out = self.dir / 'merged.json'
+
+    def merge(self, *extra):
+        return subprocess.run([sys.executable, str(ROOT / 'scripts' / 'release.py'), 'merge-client',
+                               '--manifest', str(self.manifest), '--plan', str(self.plan), '--images', str(self.images),
+                               '--out', str(self.out), *extra], capture_output=True, text=True)
+
+    def test_a_verified_release_is_merged(self):
+        r = self.merge('--signature', str(self.sig), '--public-key', str(self.pub))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('zz-test', json.loads(self.out.read_text())['images']['clients'])
+
+    def test_a_tampered_release_is_refused(self):
+        self.manifest.write_text(self.manifest.read_text().replace('"stable": true', '"stable": false'))
+        r = self.merge('--signature', str(self.sig), '--public-key', str(self.pub))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(self.out.exists())
+
+    def test_a_signed_release_without_its_signature_is_refused(self):
+        r = self.merge('--signature', str(self.dir / 'absent.sig'), '--public-key', str(self.pub))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('no release.json.sig', r.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_another_key_is_refused(self):
+        _, other_pub = keygen(self.dir, 'x')
+        r = self.merge('--signature', str(self.sig), '--public-key', str(other_pub))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertFalse(self.out.exists())
+
+    def test_unsigned_release_merges_as_before(self):
+        self.assertEqual(self.merge().returncode, 0)

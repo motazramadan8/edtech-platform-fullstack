@@ -137,6 +137,13 @@ release key so a server can check, on its own, that a release is genuine (contro
   the registry token (docs/DEPLOY_SCRIPT.md "Stdin"); deploy.sh verifies the signature, the version and its client,
   and pulls the images by the listed digests. It also refuses any version older than the running one (P5), so an
   older signed file cannot be replayed.
+- **build-client verifies before it re-signs.** With the key committed at the tag, `build-client.yml` downloads the
+  published `release.json.sig` too and `release.py merge-client --signature … --public-key …` verifies the existing
+  `release.json` first; a missing or bad signature stops the run, so a tampered asset is never re-signed.
+- **Same-version replay (accepted).** A server accepts any validly signed `release.json` of the version it is asked
+  for, including one a later build-client run superseded (owner decision: a same-version re-deploy is allowed). The
+  future fix is a signed monotonic field (a sequence number or `signed_at`) that deploy.sh records per version.
+- **Pinned servers need the registry:** the `docker load` fallback has no registry digest to check.
 - **Rotation / leak.** the owner's one-time key procedure (kept outside this repo): a new key, a new `release-signing.pub` in a PR, setup
   re-run on every server. Deleting the secret stops all new signing at once.
 - **Check by hand:** `python3 scripts/release_sign.py verify --manifest release.json --signature release.json.sig

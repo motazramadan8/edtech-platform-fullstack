@@ -54,6 +54,22 @@ class SigningSecretRuleTests(unittest.TestCase):
         text = SIGN_JOB.replace('secrets.RELEASE_SIGNING_KEY', 'secrets.SERVER_SSH')
         self.assertTrue(any('a secret other than GITHUB_TOKEN' in e for e in self.errors(text)))
 
+    def test_indirect_secret_access_is_refused(self):
+        for bad in ("X: ${{ secrets['RELEASE_SIGNING_KEY'] }}", 'X: ${{ toJSON(secrets) }}', 'X: ${{ toJson( secrets ) }}'):
+            text = SIGN_JOB.replace('GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}', bad)
+            self.assertTrue(self.errors(text), bad)
+        called = 'on: push\njobs:\n  call:\n    uses: ./.github/workflows/x.yml\n    secrets: inherit\n'
+        self.assertTrue(any('secrets: inherit' in e for e in self.errors(called)))
+
+    def test_signing_job_needs_an_explicit_read_only_permissions_block(self):
+        no_block = SIGN_JOB.replace('    permissions:\n      contents: read\n    steps:\n      - env:\n          RELEASE',
+                                    '    steps:\n      - env:\n          RELEASE', 1)
+        self.assertNotEqual(no_block, SIGN_JOB)
+        self.assertTrue(any('explicit read-only permissions' in e for e in self.errors(no_block)))
+        write_all = SIGN_JOB.replace('    permissions:\n      contents: read\n    steps:\n      - env:\n          RELEASE',
+                                     '    permissions: write-all\n    steps:\n      - env:\n          RELEASE', 1)
+        self.assertTrue(self.errors(write_all))
+
     def test_repository_workflows_pass(self):
         for path in sorted((SCRIPTS.parent / '.github/workflows').glob('*.yml')):
             self.assertEqual(self.errors(path.read_text()), [], path.name)
