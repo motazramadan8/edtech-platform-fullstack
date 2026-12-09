@@ -110,7 +110,10 @@ Rollback: delete the enforcing line and reload nginx. The report-only line stays
 Off by default: `$csp_errors` is `""`, so no reporting host is allowed. When a client's `build.json` gets an
 `errorReportingDsn` (ERROR_MONITORING.md), deploy its rebuilt images and, in the same change, set
 `set $csp_errors "https://<the DSN's host>";` in the live student and staff site files (the TLS server block), then
-the reload check. Only that origin, only `connect-src`. If the images go out first, the page still works and the
+the reload check. Only that origin, only `connect-src`. The value must match `^https://[a-z0-9.-]+(:[0-9]+)?$`
+(one origin; no path, key, wildcard or quote): check it with
+`printf '%s\n' "$value" | grep -Eqx 'https://[a-z0-9.-]+(:[0-9]+)?' && echo ok` before the reload. A wrong value
+either blocks the reports or, worse, widens `connect-src`. If the images go out first, the page still works and the
 browser blocks the reports (a CSP violation in the console); if the CSP goes out first, nothing changes until the
 images do. Turning it off: images without the DSN, then `$csp_errors` back to `""`.
 

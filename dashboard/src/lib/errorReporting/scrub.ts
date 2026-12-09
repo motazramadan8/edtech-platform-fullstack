@@ -3,27 +3,60 @@
  * `scrub()` in backend/core/error_tracking.py. Pure functions, no SDK import, so they are unit-tested on their own.
  *
  * An event keeps: the error (type, message, stack with script paths), the page path, and a short trail of
- * breadcrumbs. It never keeps: a user, a query string or fragment (tokens, signed links, search terms live
- * there), request headers, cookies or bodies, input values, or console output other than errors.
+ * breadcrumbs. It never keeps: a user, a query string or fragment, a token in a URL path, request headers,
+ * cookies or bodies, `extra` data (a rejected plain object's serialised content: response bodies), tags, typed
+ * values, or console output other than errors.
  *
  * The same file lives in frontend/ and dashboard/ (src/lib/errorReporting/scrub.ts): change both together.
  */
 import type { Breadcrumb, ErrorEvent } from "@sentry/browser";
 
-/** The URL without its query string and fragment. */
+/** What replaces a token in a URL path. */
+export const REDACTED = "[redacted]";
+
+/**
+ * A path segment that is an authorisation token: a long base64url run, a Django-signed value (contains ':',
+ * or '%3A' once URL-encoded) or a JWT-like a.b.c. Over-redacting a long slug is the accepted cost.
+ */
+export function looksLikeToken(segment: string): boolean {
+  return (
+    /^[A-Za-z0-9_-]{24,}$/.test(segment) ||
+    /:|%3a/i.test(segment) ||
+    /^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$/.test(segment)
+  );
+}
+
+/**
+ * A URL path with its tokens replaced. Always the segment after `/hls/` (encrypted HLS playback,
+ * /api/courses/hls/<token>/…) and after `/media/f/` (signed files, /api/media/f/<token>/): those views are
+ * open to anyone holding the token. Any other segment that looks like a token, too.
+ */
+function scrubPath(path: string): string {
+  const parts = path.split("/");
+  return parts
+    .map((seg, i) => {
+      if (!seg) return seg;
+      const routeToken = parts[i - 1] === "hls" || (parts[i - 1] === "f" && parts[i - 2] === "media");
+      return routeToken || looksLikeToken(seg) ? REDACTED : seg;
+    })
+    .join("/");
+}
+
+/** The URL without its query string and fragment, and with every token in its path redacted. */
 export function scrubUrl(url: string): string {
   const cut = url.search(/[?#]/);
-  return cut === -1 ? url : url.slice(0, cut);
+  const bare = cut === -1 ? url : url.slice(0, cut);
+  const origin = /^((?:blob:)?[a-z][a-z0-9+.-]*:\/\/[^/]*)(.*)$/i.exec(bare);
+  return origin ? origin[1] + scrubPath(origin[2]) : scrubPath(bare);
 }
 
 // A URL inside free text (an error message, a breadcrumb message): absolute ("https://host/p?x") or a path
-// ("/api/x?y"), up to its query string or fragment, which is then dropped up to the next space or quote.
-const URL_IN_TEXT =
-  /(\b[a-z][a-z0-9+.-]*:\/\/[^\s/?#"'`<>]+(?:\/[^\s?#"'`<>]*)?|\/[^\s?#"'`<>]*)[?#][^\s"'`<>]*/gi;
+// ("/api/x?y"), up to the next space, quote or bracket.
+const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>()[\]{},;]+|\/[^\s"'`<>()[\]{},;]+/gi;
 
-/** Free text with the query string and fragment cut from every URL in it. */
+/** Free text with every URL in it scrubbed (scrubUrl). Nothing else in the text is changed. */
 export function scrubText(text: string): string {
-  return text.replace(URL_IN_TEXT, "$1");
+  return text.replace(URL_IN_TEXT, (url) => scrubUrl(url));
 }
 
 type Data = Record<string, unknown>;
@@ -41,18 +74,17 @@ function pick(data: Data | undefined, keys: string[], urls: string[]): Data | un
 
 /**
  * beforeBreadcrumb. Returns null to drop the breadcrumb.
- * - console: errors only; their arguments (data) are dropped, the message is scrubbed;
- * - ui.input (typing) is dropped; any other ui.* (a click) keeps only the element's selector, and is dropped if
- *   the selector carries a value;
- * - fetch / xhr: method, URL (no query) and status code only: no bodies, body sizes or headers;
- * - navigation: from / to without query or fragment;
+ * - console: errors only; their arguments (data) are dropped, the URLs in the message are scrubbed (the rest of
+ *   the text is kept as written);
+ * - ui.* (DOM; not recorded at all, `dom: false` in sentry.ts): dropped;
+ * - fetch / xhr: method, URL (scrubbed) and status code only: no bodies, body sizes or headers;
+ * - navigation: from / to, scrubbed;
  * - every other breadcrumb keeps no data.
  */
 export function scrubBreadcrumb(crumb: Breadcrumb): Breadcrumb | null {
   const category = crumb.category ?? "";
   if (category === "console" && crumb.level !== "error") return null;
-  if (category === "ui.input") return null;
-  if (category.startsWith("ui.") && /\bvalue\s*=/i.test(crumb.message ?? "")) return null;
+  if (category.startsWith("ui.")) return null;
   const out: Breadcrumb = { ...crumb };
   if (typeof out.message === "string") out.message = scrubText(out.message);
   if (category === "fetch" || category === "xhr") {
@@ -65,31 +97,38 @@ export function scrubBreadcrumb(crumb: Breadcrumb): Breadcrumb | null {
   return out;
 }
 
+// The top-level event fields that leave the browser; everything else (user, extra, tags, contexts other than
+// react, request headers/cookies/query/body, transaction, fingerprint, …) is dropped.
+const EVENT_KEYS = [
+  "event_id", "timestamp", "level", "platform", "release", "environment", "dist", "sdk", "type", "message",
+  "exception", "breadcrumbs",
+] as const;
+
 /**
- * beforeSend. `pageUrl` is the page the error happened on (window.location.href): the event's request keeps only
- * its URL without query or fragment (no headers, cookies, query string or body); the user block is removed.
+ * beforeSend. Builds the event from an allowlist (EVENT_KEYS). `pageUrl` is the page the error happened on
+ * (window.location.href): the request keeps only its scrubbed URL. The only context kept is the React component
+ * stack an error boundary attaches.
  */
 export function scrubEvent(event: ErrorEvent, pageUrl?: string): ErrorEvent {
-  delete event.user;
-  if (pageUrl) event.request = { url: scrubUrl(pageUrl) };
-  else delete event.request;
-  if (typeof event.message === "string") event.message = scrubText(event.message);
-  if (typeof event.transaction === "string") event.transaction = scrubUrl(event.transaction);
-  const stacks = [
-    ...(event.exception?.values ?? []).map((ex) => {
-      if (typeof ex.value === "string") ex.value = scrubText(ex.value);
-      return ex.stacktrace;
-    }),
-    ...(event.threads?.values ?? []).map((thread) => thread.stacktrace),
-  ];
-  for (const stack of stacks) {
-    for (const frame of stack?.frames ?? []) {
+  const out = {} as ErrorEvent;
+  for (const key of EVENT_KEYS) {
+    if (event[key] !== undefined) (out as unknown as Record<string, unknown>)[key] = event[key];
+  }
+  if (pageUrl) out.request = { url: scrubUrl(pageUrl) };
+  const componentStack = event.contexts?.react?.componentStack;
+  if (typeof componentStack === "string") out.contexts = { react: { componentStack } };
+  if (typeof out.message === "string") out.message = scrubText(out.message);
+  for (const ex of out.exception?.values ?? []) {
+    if (typeof ex.value === "string") ex.value = scrubText(ex.value);
+    for (const frame of ex.stacktrace?.frames ?? []) {
       if (typeof frame.abs_path === "string") frame.abs_path = scrubUrl(frame.abs_path);
       if (typeof frame.filename === "string") frame.filename = scrubUrl(frame.filename);
+      delete frame.vars;
     }
+    if (ex.mechanism?.data) delete ex.mechanism.data;
   }
-  if (event.breadcrumbs) {
-    event.breadcrumbs = event.breadcrumbs.map(scrubBreadcrumb).filter((b): b is Breadcrumb => b !== null);
+  if (out.breadcrumbs) {
+    out.breadcrumbs = out.breadcrumbs.map(scrubBreadcrumb).filter((b): b is Breadcrumb => b !== null);
   }
-  return event;
+  return out;
 }

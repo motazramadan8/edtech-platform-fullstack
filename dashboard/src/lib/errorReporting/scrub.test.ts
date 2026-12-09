@@ -1,23 +1,53 @@
 import { describe, expect, it } from "vitest";
 import type { Breadcrumb, ErrorEvent } from "@sentry/browser";
-import { scrubBreadcrumb, scrubEvent, scrubText, scrubUrl } from "./scrub";
+import { REDACTED, looksLikeToken, scrubBreadcrumb, scrubEvent, scrubText, scrubUrl } from "./scrub";
 
-// Made-up hosts only (RFC 2606 / 6761): nothing here is a real endpoint.
+// Made-up hosts and tokens only (RFC 2606 / 6761): nothing here is a real endpoint or credential.
 const PAGE = "https://site.example/courses/12/lectures/3?token=abc&utm=x#t=40";
+const HLS_TOKEN = "eyJsZWN0dXJlIjozfQ:1tXyZq:Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z";
+const FILE_TOKEN = "c2lnbmVkLWZpbGUtNDI:1tXyZq:Zz9yYx8wVv7uTt6sSr5qQp4oOn3mMl2k";
+const OPAQUE = "q7Hk2LmN9pQrS4tUvW8xYz1aBcDeFgH";
+const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlX2hlcmU";
+const API = "https://api.example";
 
-describe("scrubUrl / scrubText: no query string or fragment", () => {
+describe("scrubUrl / scrubText: no query string, fragment or token", () => {
   it("cuts the query and fragment of a URL, absolute or relative", () => {
     expect(scrubUrl(PAGE)).toBe("https://site.example/courses/12/lectures/3");
-    expect(scrubUrl("/api/media/1/?sig=s3cr3t")).toBe("/api/media/1/");
     expect(scrubUrl("/cart#step-2")).toBe("/cart");
-    expect(scrubUrl("https://site.example/assets/index-abc.js")).toBe("https://site.example/assets/index-abc.js");
+    expect(scrubUrl("https://site.example/assets/index-TNsPe57w.js")).toBe("https://site.example/assets/index-TNsPe57w.js");
+    expect(scrubUrl("http://127.0.0.1:8000/api/courses/12/")).toBe("http://127.0.0.1:8000/api/courses/12/");
   });
 
-  it("cuts them from every URL inside free text", () => {
+  it("redacts the HLS token of every HLS route (master, variant, key)", () => {
+    for (const tail of ["master.m3u8", "720.m3u8", "key"]) {
+      expect(scrubUrl(`${API}/api/courses/hls/${HLS_TOKEN}/${tail}`)).toBe(`${API}/api/courses/hls/${REDACTED}/${tail}`);
+      expect(scrubUrl(`/api/courses/hls/short/${tail}`)).toBe(`/api/courses/hls/${REDACTED}/${tail}`);
+    }
+  });
+
+  it("redacts the signed-file token (/api/media/f/<token>/)", () => {
+    expect(scrubUrl(`${API}/api/media/f/${FILE_TOKEN}/`)).toBe(`${API}/api/media/f/${REDACTED}/`);
+    expect(scrubUrl("/api/media/f/x/")).toBe(`/api/media/f/${REDACTED}/`);
+  });
+
+  it("redacts any path segment that looks like a token", () => {
+    expect(scrubUrl(`/somewhere/${OPAQUE}/file`)).toBe(`/somewhere/${REDACTED}/file`);
+    expect(scrubUrl(`/a/${JWT}`)).toBe(`/a/${REDACTED}`);
+    expect(scrubUrl("/a/value:1tXyZq:sig")).toBe(`/a/${REDACTED}`);
+    expect(scrubUrl("/a/value%3A1tXyZq%3Asig/")).toBe(`/a/${REDACTED}/`);
+    expect(scrubUrl(`blob:https://site.example/${"0123abcd-".repeat(4)}ef`)).toBe(`blob:https://site.example/${REDACTED}`);
+    for (const plain of ["index.min.js", "courses", "12", "master.m3u8", "Fixture-lesson", "index-TNsPe57w.js"]) {
+      expect(looksLikeToken(plain)).toBe(false);
+    }
+  });
+
+  it("scrubs every URL inside free text, and nothing else", () => {
     expect(scrubText("Failed to load https://media.example/v/1.m3u8?Signature=xyz&Key-Pair-Id=k (403)"))
       .toBe("Failed to load https://media.example/v/1.m3u8 (403)");
     expect(scrubText('GET /api/search/?q=0100000000 failed; see "/x?y=1"')).toBe('GET /api/search/ failed; see "/x"');
-    expect(scrubText("https://site.example?phone=0100000000")).toBe("https://site.example");
+    expect(scrubText(`keyLoadError: ${API}/api/courses/hls/${HLS_TOKEN}/key (401)`))
+      .toBe(`keyLoadError: ${API}/api/courses/hls/${REDACTED}/key (401)`);
+    expect(scrubText(`fetch /api/media/f/${FILE_TOKEN}/ failed`)).toBe(`fetch /api/media/f/${REDACTED}/ failed`);
     expect(scrubText("Cannot read properties of undefined (reading 'id')")).toBe(
       "Cannot read properties of undefined (reading 'id')",
     );
@@ -36,14 +66,12 @@ describe("scrubBreadcrumb", () => {
     expect(kept).toEqual({ category: "console", level: "error", message: "boom at /api/x" });
   });
 
-  it("drops typing and any DOM breadcrumb that carries a value", () => {
+  it("drops every DOM breadcrumb", () => {
     expect(scrubBreadcrumb({ category: "ui.input", message: "input[name=phone]" })).toBeNull();
-    expect(scrubBreadcrumb({ category: "ui.click", message: 'input[value="0100000000"]' })).toBeNull();
-    expect(scrubBreadcrumb({ category: "ui.click", message: "button.submit", data: { extra: "x" } }))
-      .toEqual({ category: "ui.click", message: "button.submit" });
+    expect(scrubBreadcrumb({ category: "ui.click", message: 'button[aria-label="Fixture Student"]' })).toBeNull();
   });
 
-  it("fetch / xhr: method, URL without query and status only; no bodies, sizes or headers", () => {
+  it("fetch / xhr: method, scrubbed URL and status only; no bodies, sizes or headers", () => {
     for (const category of ["fetch", "xhr"]) {
       const crumb: Breadcrumb = {
         category, type: "http",
@@ -59,7 +87,21 @@ describe("scrubBreadcrumb", () => {
     }
   });
 
-  it("navigation: from / to without query or fragment", () => {
+  it("hls.js requests carry no playback or file token", () => {
+    const urls = [
+      `${API}/api/courses/hls/${HLS_TOKEN}/master.m3u8`, `${API}/api/courses/hls/${HLS_TOKEN}/1080.m3u8`,
+      `${API}/api/courses/hls/${HLS_TOKEN}/key`, `${API}/api/media/f/${FILE_TOKEN}/`,
+    ];
+    for (const category of ["xhr", "fetch"]) {
+      for (const url of urls) {
+        const out = scrubBreadcrumb({ category, data: { method: "GET", url, status_code: 200 } });
+        expect(JSON.stringify(out)).not.toMatch(/1tXyZq|eyJsZWN0|c2lnbmVk/);
+        expect(out?.data?.url).toContain(REDACTED);
+      }
+    }
+  });
+
+  it("navigation: from / to scrubbed", () => {
     expect(scrubBreadcrumb({ category: "navigation", data: { from: "/login?next=/x", to: PAGE } })?.data)
       .toEqual({ from: "/login", to: "https://site.example/courses/12/lectures/3" });
   });
@@ -74,6 +116,7 @@ describe("scrubBreadcrumb", () => {
 describe("scrubEvent", () => {
   const event = (): ErrorEvent => ({
     type: undefined,
+    event_id: "e1", level: "error", platform: "javascript", release: "v1.2.3", environment: "some-client",
     message: "see https://site.example/a?b=c",
     transaction: "/orders/5?ref=mail",
     user: { id: "7", email: "someone@site.example", ip_address: "{{auto}}" },
@@ -83,8 +126,9 @@ describe("scrubEvent", () => {
     },
     exception: {
       values: [{
-        type: "Error", value: "fetch /api/x?token=abc failed",
-        stacktrace: { frames: [{ abs_path: "https://site.example/assets/index-1.js?v=2#L1", filename: "/assets/a.js?x" }] },
+        type: "Error", value: `fetch /api/courses/hls/${HLS_TOKEN}/key?token=abc failed`,
+        mechanism: { type: "onunhandledrejection", handled: false, data: { body: "x" } },
+        stacktrace: { frames: [{ abs_path: "https://site.example/assets/index-1.js?v=2#L1", filename: "/assets/a.js?x", vars: { p: "x" } }] },
       }],
     },
     threads: { values: [{ stacktrace: { frames: [{ abs_path: "https://site.example/w.js?k=1" }] } }] },
@@ -92,24 +136,31 @@ describe("scrubEvent", () => {
       { category: "console", level: "log", message: "dropped" },
       { category: "navigation", data: { from: "/a?x=1", to: "/b#y" } },
     ],
+    extra: { __serialized__: { status: 400, data: { phone: "0100000000", detail: "Bearer t" } } },
+    tags: { utm: "mail" },
+    contexts: { react: { componentStack: "\n    at Section" }, trace: { trace_id: "t", span_id: "s" }, other: { x: 1 } },
+    fingerprint: ["f"],
   });
 
-  it("drops the user and keeps only the page URL, without query or fragment, as the request", () => {
+  it("keeps only the allowlisted fields; the request is the scrubbed page URL", () => {
     const out = scrubEvent(event(), PAGE);
-    expect(out.user).toBeUndefined();
+    expect(Object.keys(out).sort()).toEqual([
+      "breadcrumbs", "contexts", "environment", "event_id", "exception", "level", "message", "platform", "release",
+      "request",
+    ]);
     expect(out.request).toEqual({ url: "https://site.example/courses/12/lectures/3" });
+    expect(out.contexts).toEqual({ react: { componentStack: "\n    at Section" } });
     expect(scrubEvent(event()).request).toBeUndefined();
   });
 
-  it("cuts queries and fragments from messages, the transaction and every stack frame", () => {
+  it("scrubs messages, every stack frame and the mechanism", () => {
     const out = scrubEvent(event(), PAGE);
     expect(out.message).toBe("see https://site.example/a");
-    expect(out.transaction).toBe("/orders/5");
-    expect(out.exception?.values?.[0].value).toBe("fetch /api/x failed");
+    expect(out.exception?.values?.[0].value).toBe(`fetch /api/courses/hls/${REDACTED}/key failed`);
     expect(out.exception?.values?.[0].stacktrace?.frames).toEqual([
       { abs_path: "https://site.example/assets/index-1.js", filename: "/assets/a.js" },
     ]);
-    expect(out.threads?.values?.[0].stacktrace?.frames?.[0].abs_path).toBe("https://site.example/w.js");
+    expect(out.exception?.values?.[0].mechanism).toEqual({ type: "onunhandledrejection", handled: false });
   });
 
   it("scrubs the event's breadcrumbs with the same rules", () => {
@@ -118,7 +169,10 @@ describe("scrubEvent", () => {
 
   it("leaves nothing of the removed values anywhere in the event", () => {
     const text = JSON.stringify(scrubEvent(event(), PAGE));
-    for (const secret of ["token", "abc", "someone@", "sessionid", "Bearer", "password", "Referer", "utm", "ref=mail"]) {
+    for (const secret of [
+      "token", "abc", "someone@", "sessionid", "Bearer", "password", "Referer", "utm", "ref=mail", "0100000000",
+      "__serialized__", "trace_id", "1tXyZq",
+    ]) {
       expect(text).not.toContain(secret);
     }
   });
