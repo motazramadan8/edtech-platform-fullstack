@@ -85,7 +85,10 @@ function UsersTab() {
                 {s.full_name || <span style={{ color: "var(--text-500)", fontWeight: 400 }}>{t("staff.noName")}</span>}
                 {s.id === me?.id && <span className="badge badge-gold" style={{ marginInlineStart: 8 }}>{t("staff.you")}</span>}
               </div>
-              <div style={{ fontSize: 11, color: "var(--text-500)", fontFamily: "monospace" }}>{isolate(s.phone_number)} {t("staff.lastLogin")}{" "}{isolate(fmt(s.last_login))}</div>
+              <div style={{ fontSize: 11, color: "var(--text-500)" }}>
+                <span style={{ fontFamily: "monospace" }}>{isolate(s.phone_number)}</span> {t("staff.lastLogin")}{" "}
+                <span style={{ whiteSpace: "nowrap" }}>{isolate(fmt(s.last_login))}</span>
+              </div>
             </div>
             <div style={{ display: "flex", gap: 4, flexWrap: "wrap", flex: "1 1 220px" }}>
               {s.is_superuser
