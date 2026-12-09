@@ -20,7 +20,8 @@ import { btnClass } from "@/components/kit/styles";
 import {
   Alert, Btn, Card, Chip, Field, InspectorPanel, Muted, StaffTopBar, Table, TablePager, Tabs, Textarea, type ChipTone, type Column,
 } from "@/components/kit/ui";
-import { t, uiLocale } from "@/i18n";
+import { t } from "@/i18n";
+import { formatDate } from "@/lib/dates";
 import { useConfirm } from "@/lib/confirm";
 import { formatMoney } from "@/lib/money";
 import { usePermissions } from "@/lib/permissions";
@@ -232,7 +233,7 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
   const [reject, { isLoading }] = useRejectProofMutation();
   const st = PROOF[order.proof_status] ?? PROOF.NONE;
   const when = order.proof_uploaded_at
-    ? new Date(order.proof_uploaded_at).toLocaleString(uiLocale(), { dateStyle: "medium", timeStyle: "short" }) : null;
+    ? formatDate(order.proof_uploaded_at, { time: true }) : null;
 
   async function submit() {
     setError(null);

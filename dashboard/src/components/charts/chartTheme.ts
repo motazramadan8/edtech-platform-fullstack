@@ -1,6 +1,7 @@
 /** Colours, tooltip style and number/date formatting shared by the Reports charts.
  *  Categorical dark steps validated on the dashboard surface #0F1E34 (dataviz validator: all checks pass). */
 import { uiLocale } from "@/i18n";
+import { formatDate } from "@/lib/dates";
 
 export const SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#9085e9"] as const;
 export const SEQ = ["#152640", "#104281", "#184f95", "#256abf", "#3987e5", "#6da7ec", "#9ec5f4"] as const; // low → high
@@ -15,7 +16,7 @@ export const tooltipProps = {
 };
 
 export function shortDate(iso: string): string {
-  return new Date(`${iso}T00:00:00`).toLocaleDateString(uiLocale(), { day: "numeric", month: "short" });
+  return formatDate(`${iso}T00:00:00`, { year: false });
 }
 
 export function fmt(n: number | null | undefined, digits = 0): string {
