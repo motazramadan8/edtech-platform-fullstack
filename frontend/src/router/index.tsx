@@ -29,6 +29,7 @@ import { ContentProtectionGuard } from "@/components/ContentProtectionGuard";
 import { TrackerBridge } from "@/components/TrackerBridge";
 import { FlagRoute } from "@/components/FlagRoute";
 import { UiVersionProvider } from "@/components/UiVersionProvider";
+import { SuspensionGate } from "@/components/SuspensionGate";
 
 export default function Router() {
   return (
@@ -37,6 +38,8 @@ export default function Router() {
       <ContentProtectionGuard />
       <TrackerBridge />
       <UiVersionProvider>
+      {/* service paused: every route but the legal pages shows the paused page (components/SuspensionGate.tsx) */}
+      <SuspensionGate>
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route
@@ -182,6 +185,7 @@ export default function Router() {
 
         <Route path="*" element={<PageNotFound />} />
       </Routes>
+      </SuspensionGate>
       </UiVersionProvider>
     </BrowserRouter>
   );
