@@ -40,7 +40,8 @@ class ProgressTests(BaseAPITest):
         self.assertEqual(r.data['watched_seconds'], 30)
         self.assertEqual(r.data['watched_pct'], 30.0)
         self.assertFalse(r.data['completed'])
-        self.assertEqual(StudyDay.objects.get(user=self.student).seconds, 30)
+        # summed: a run across local midnight splits the 30 s over two StudyDay rows (a CI flake at 00:01 Cairo)
+        self.assertEqual(sum(StudyDay.objects.filter(user=self.student).values_list('seconds', flat=True)), 30)
 
     def test_auto_complete_at_90_percent_and_capped_at_duration(self):
         t, pos = 0, 0
