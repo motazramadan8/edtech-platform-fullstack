@@ -20,6 +20,12 @@
 #                    verified installed flags file and the suspended marker, or 0. A floor removed later is never
 #                    recreated here: this script then fails at the end (docs/FEATURES_INSTALL.md, restore by hand).
 #   /etc/edtech/deploy.conf                       root:root 0600  APP_DIR / BACKUP_DIR / HEALTH_TIMEOUT
+#   /etc/edtech/release_signers                   root:root 0644  the pinned release key (P10, docs/DEPLOY_SCRIPT.md
+#                    "Signed releases"), allowed_signers format, ONE line:
+#                      edtech-release namespaces="edtech-release-v1" ssh-ed25519 <base64>
+#                    written ONLY when release-signing.pub (one ssh-ed25519 public key line) is next to this script.
+#                    Without that file nothing is installed (the transition: deploy.sh then accepts unsigned
+#                    releases with a WARNING) and an existing pinned key is KEPT, never removed (fail closed).
 #   user edtech-ops: system user, no password ('*': none can match), login shell = the dispatcher,
 #                    in no extra group (never "docker", never "sudo")
 #   /var/lib/edtech-ops/.ssh/authorized_keys      root:root 0644, ONE line:
@@ -92,6 +98,33 @@ put "$FEATURES_INSTALL" 0755 root:root < "$SRC/features-install.sh"
 put "$TRUST_RESET" 0700 root:root < "$SRC/features-trust-reset.sh"   # break-glass: root only, not in sudoers
 [ -d /etc/edtech/features ] || { install -d -o root -g root -m 0755 /etc/edtech/features; changed+=("/etc/edtech/features"); }
 printf 'APP_DIR=%s\nBACKUP_DIR=%s\nHEALTH_TIMEOUT=300\n' "$APP_DIR" "$BACKUP_DIR" | put /etc/edtech/deploy.conf 0600 root:root
+# The release key (P10): pinned from the repo's scripts/server/release-signing.pub when it exists. A rotation is a new
+# file in the repo and a re-run here. Its absence never removes a pinned key: removing one is a root decision.
+RELEASE_PUB=$SRC/release-signing.pub
+if [ -f "$RELEASE_PUB" ]; then
+  rkey=$(grep -v -e '^\s*#' -e '^\s*$' "$RELEASE_PUB")
+  [ "$(printf '%s\n' "$rkey" | wc -l)" -eq 1 ] && [[ $rkey =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ [^\"]*)?$ ]] \
+    || die "release-signing.pub must hold exactly one ssh-ed25519 public key line"
+  ssh-keygen -l -f "$RELEASE_PUB" > /dev/null || die "ssh-keygen cannot read release-signing.pub"
+  read -r rtype rb64 _ <<< "$rkey"
+  new_fp=$(ssh-keygen -l -f "$RELEASE_PUB" | cut -d' ' -f2)
+  old_fp=""
+  if [ -f /etc/edtech/release_signers ]; then
+    old_fp=$(awk '{ print $3, $4 }' /etc/edtech/release_signers | ssh-keygen -l -f - 2>/dev/null | cut -d' ' -f2) || old_fp=unreadable
+  fi
+  # (not a pipe: put must run in this shell, or its changed+= is lost)
+  put /etc/edtech/release_signers 0644 root:root < <(printf 'edtech-release namespaces="edtech-release-v1" %s %s\n' "$rtype" "$rb64")
+  if [ -n "$old_fp" ] && [ "$old_fp" != "$new_fp" ]; then
+    echo "!!! REPLACED pinned release key ${old_fp:-unreadable} -> $new_fp"
+    echo "!!! Compare $new_fp with the fingerprint stored in Bitwarden ('edtech release signing key') before trusting it."
+    echo "!!! If they differ, this server now trusts a key that is not the owner's: restore the old key and stop."
+  fi
+  echo "release key pinned: /etc/edtech/release_signers ($new_fp)"
+elif [ -e /etc/edtech/release_signers ]; then
+  echo "no release-signing.pub next to this script: the release key already pinned in /etc/edtech/release_signers is kept"
+else
+  echo "no release-signing.pub next to this script: no release key pinned (deploy.sh accepts unsigned releases, with a WARNING)"
+fi
 
 # 2. The user: no password, the dispatcher as its shell, no extra groups.
 if ! id "$USER_NAME" > /dev/null 2>&1; then
