@@ -163,12 +163,43 @@ Target layout for a new server. Owner `root:root` unless stated.
 
 /usr/local/lib/edtech/                        root 0755
 ├── deploy.sh                                 root 0755   sudoers pins its sha256
+├── report-token-install.sh                   root 0755   sudoers pins its sha256 (no arguments)
+├── features-install.sh                       root 0755   sudoers pins its sha256 (no arguments, or exactly `rotate`);
+│                                                         FEATURES_INSTALL.md
+├── features-trust-reset.sh                   root 0700   the P-ROT break-glass (§4.2): root shell only, in no sudoers
+│                                                         rule, not reachable through the dispatcher
 └── edtech-ops-dispatch                       root 0755
 /etc/edtech/deploy.conf                       root 0600   APP_DIR=/opt/edtech/<slug>, BACKUP_DIR=/opt/edtech/<slug>/backups, HEALTH_TIMEOUT=300
+                                                          optional REPORTING_AGENT=on|off (default off; §5.6)
 /etc/edtech/features/                         root 0755   signed flags folder (FEATURE_ENTITLEMENTS.md), mounted read-only into django and
 │                                                         worker at /run/edtech/features; created empty by compose if missing
-└── features.json                             root 0644   optional; signed, not secret. No file = every signed feature OFF
-/etc/sudoers.d/60-edtech-ops                  root 0440
+├── features.json                             root 0644   optional; signed, not secret. No file = every signed feature OFF.
+│                                                         Written only by features-install.sh (verify, temp file, rename)
+├── suspended                                 root 0644   phase-3 §4.3 suspended marker (a version): written by
+│                                                         features-install.sh before a suspended file goes in,
+│                                                         removed after a higher file without suspended_mode does;
+│                                                         part of the floor. Root removing it is the only other way
+├── trusted_key.pub                           root 0644   P-ROT: the trusted public key, one line (43 base64url chars).
+│                                                         The runtime prefers it to FEATURES_PUBLIC_KEY
+│                                                         (core/feature_trust.py). Written only by the installer's
+│                                                         rotate mode (and its repair, from /var/lib) and the
+│                                                         break-glass (§4.2); absent until the first rotation
+└── rotated                                   root 0644   P-ROT: one line, that key's fingerprint (sha256:<hex>).
+                                                          Once it exists the runtime never reads the env key, and a
+                                                          missing or different trusted_key.pub is fail closed
+/var/lib/edtech/features/                     root 0700   installer state, never mounted into a container
+├── floor                                     root 0600   the features version floor (FEATURES_INSTALL.md): written at
+│                                                         setup (0, or the verified installed file's version) and
+│                                                         after each install; never recreated once removed
+├── trusted_key                               root 0600   P-ROT: the installer's trusted key (the source of truth;
+│                                                         /etc/edtech/features/trusted_key.pub is its projection)
+├── rotated                                   root 0600   P-ROT: its fingerprint, written at the first rotation
+└── rotation_state                            root 0600   P-ROT: "<issued_at> <sha256>" of the last accepted rotation
+                                                          (anti-replay; a byte-identical retry is "unchanged"); the
+                                                          break-glass resets it to "<now> <64 zeros>"
+/etc/sudoers.d/60-edtech-ops                  root 0440   edtech-ops: deploy.sh, report-token-install.sh "",
+                                                          features-install.sh "" and features-install.sh rotate,
+                                                          each by sha256
 /etc/ssh/sshd_config.d/00-hardening.conf      root 0644
 /etc/ssh/sshd_config.d/60-edtech-ops.conf     root 0644
 /var/lib/edtech-ops/.ssh/authorized_keys      root 0644
@@ -200,6 +231,64 @@ server scripts changed; RELEASES.md: such a change is a **major** version). Inst
 (compose) / `0755` (scripts) from a checkout or `git archive` of the tag on the operator's machine, compared by
 sha256 at both ends. Re-running `edtech-ops-setup.sh` is the only way to update `deploy.sh` (it re-pins the
 sha256 in sudoers). See §12, C5.
+Every `deploy.sh` run, dry-runs included, reports the sha256 of the installed `deploy.sh` and of
+`docker-compose.prod.yml` on its `preflight` line (`deploy_sh_sha256`, `compose_sha256`; DEPLOY_SCRIPT.md "Steps",
+P4), so the control plane can compare them with the release tag's files without a human recording them.
+
+### 4.2 The features key trust and its break-glass (P-ROT)
+
+The server trusts exactly one key for the signed flags file (FEATURE_ENTITLEMENTS.md "Which key the server trusts"):
+
+- **Before any rotation:** `FEATURES_PUBLIC_KEY` in `backend/.env.prod`; no trust file exists anywhere.
+- **After a rotation** (`features rotate`, FEATURES_INSTALL.md "Key rotation"): the key in
+  `/var/lib/edtech/features/trusted_key` (the installer's, the source of truth) and its projection
+  `/etc/edtech/features/trusted_key.pub` (the runtime's), each with a `rotated` marker holding the fingerprint. The
+  runtime and the installer never read the env key again. The installer also rewrites `FEATURES_PUBLIC_KEY` to the
+  new key on every rotation (that one line; owner, mode and every other line kept), so the env never names an old key.
+- **Fail closed:** a marker without a matching key file, or `/etc` trust files without the `/var/lib` pair, means no
+  valid key: the runtime turns every feature OFF (CRITICAL) and the installer refuses everything
+  (`trust_inconsistent`, exit 50). The installer repairs a missing or different `/etc` pair from `/var/lib`; it never
+  repairs `/var/lib`.
+- **Deploys:** once a rotation happened, `deploy.sh` refuses a backend image without `io.edtech.features-trust=1`
+  (DEPLOY_SCRIPT.md "Key-trust guard", exit 15).
+
+**Break-glass (control-plane signer.md §6.3: a suspected leak of the trusted key).** A revocation never uses a file
+signed by the leaked key. The owner, in the root shell (§2.2), runs **one command** per server, with the new key and
+fingerprint from the control plane's record:
+
+```bash
+/usr/local/lib/edtech/features-trust-reset.sh --pubkey <43 base64url chars> --fingerprint sha256:<64 hex>
+```
+
+It checks that the fingerprint is the key's, takes the deploy lock, and writes every place a key is trusted, each
+atomically (temp file, fsync, rename, never through a symlink), in this order:
+`/var/lib/edtech/features/{trusted_key,rotated,rotation_state}` (root 0600), `/etc/edtech/features/{trusted_key.pub,
+rotated}` (root 0644), then `FEATURES_PUBLIC_KEY` in `backend/.env.prod`. The markers are created on a server that
+never rotated. `rotation_state` becomes `<now> <64 zeros>`, so no rotation issued before the reset can be replayed.
+It reads everything back and prints one JSON line (`{"step":"features-trust-reset","status":"reset",...}`; exit 0
+reset, 2 usage, 3 busy, 4 config, 6 a write failed, 50 read back differs: run the same command again).
+
+- **No restart is needed**, not even for the `.env.prod` change: once a marker exists the runtime reads
+  `trusted_key.pub` (within its 2 s cache) and ignores the env key.
+- Afterwards every file signed by the old key is refused, so every gated feature is OFF until the control plane
+  delivers a file signed by the new key (`features install`).
+- It is installed by `edtech-ops-setup.sh` root 0700, is in no sudoers rule and no dispatcher verb, and refuses to run
+  through sudo as `edtech-ops`.
+- It never prints or logs a line of `.env.prod`; only the key name is looked at.
+- It needs `/var/lib/edtech/features` (root 0700) and refuses without it: on a server never set up, run
+  `edtech-ops-setup.sh` (its `--init-floor`) first, then the break-glass. Like the installer, it refuses (`config`,
+  exit 4) unless `APP_DIR`, `/etc/edtech`, `/var/lib/edtech` and every folder above them up to `/` are root-owned
+  without group/other write.
+
+**The crash window: when the break-glass is needed without a leak.** A rotation's writes ignore every signal but
+SIGKILL and undo a failed write, but a power loss or SIGKILL cannot be undone. One landing **between the
+`/var/lib/edtech/features/trusted_key` and `rotated` writes** leaves the new key with the old marker (on a first
+rotation: a key with no marker). The installer then refuses **every** request (`trust_inconsistent`, exit 50) until
+the owner runs the break-glass above with the key the control plane rotated to (or, if that rotation is abandoned,
+the old one). The installer never repairs `/var/lib` itself: it would trust a key no verified file named (security
+review of #169). The other windows mend themselves on the next `features install` or a resend of the same pair, but
+some turn every gated feature OFF meanwhile: FEATURES_INSTALL.md "The crash window" has the full table. So a crash
+can leave more than "a runtime that trusts the old key"; it never leaves two keys trusted at once.
 
 ## 5. Required environment keys
 
@@ -238,7 +327,7 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | Sentry environment tag (default: the client slug); share of requests traced (0–1) | `<slug>`, `0.1` | no | optional |
 | `APP_VERSION` | ignored by release images (they bake `/app/RELEASE_VERSION`) | — | no | **do not set** |
 | `FEATURE_*` | removed; Django refuses to start while one is set | — | — | **MUST NOT exist** |
-| `FEATURES_PUBLIC_KEY` | Ed25519 public key that verifies the signed flags file (FEATURE_ENTITLEMENTS.md). Empty = every signed feature OFF | 43 chars base64url | no (public) | optional |
+| `FEATURES_PUBLIC_KEY` | Ed25519 public key that verifies the signed flags file (FEATURE_ENTITLEMENTS.md). Empty = every signed feature OFF. Used only until the first key rotation; after one, the installer and the break-glass keep it equal to the trusted key (§4.2) | 43 chars base64url | no (public) | optional |
 | `DB_*`, `REDIS_URL`, `CELERY_BROKER_URL`, `CLIENT_CONFIG_PATH`, `FEATURES_FILE_PATH` | set by the compose file | — | — | **do not set here** |
 
 ### 5.2 `.env` (compose variables, next to `docker-compose.prod.yml`)
@@ -478,7 +567,7 @@ The control plane polls from outside over HTTPS. It never polls over SSH (§3).
 | --- | --- | --- |
 | `GET https://api.<domain>/api/health/` | 60 s | HTTP 200, body `{"status": "ok"}`, within 10 s. Exempt from the nginx rate limit |
 | `GET https://<domain>/` and `https://dashboard.<domain>/` | 60 s | HTTP 200 within 10 s |
-| same health URL with header `X-Health-Token: <HEALTH_TOKEN>` | 5 min, and after every deploy | 200, `"status": "ok"`, `"version"` equals the version the control plane last deployed; `checks` lists database, Redis and pending migrations |
+| same health URL with header `X-Health-Token: <HEALTH_TOKEN>` | 5 min, and after every deploy | 200, `"status": "ok"`, `"version"` equals the version the control plane last deployed; `checks` lists database, Redis and pending migrations; `features` is `{valid, version, expires_at, suspended, trusted_fingerprint, trust_source}` (below) |
 | TLS certificate of the four names | daily | expires in more than 14 days |
 | result line of the last `deploy.sh` run | per deploy | exit 0 |
 
@@ -488,6 +577,20 @@ server answers: the public 503 means the database, Redis or a pending migration 
 the detailed probe is **degraded** (a hand-run deploy or a rollback happened), not down. During a deploy
 (between the control plane's `deploy` call and its result line) failures are expected for about 15–25 s and are
 not alerted.
+
+**The `features` block of the detailed answer** (control-plane phase-3 §3.6 (2);
+`backend/core/feature_entitlements.py` `health_block`) is how the control plane confirms a file delivered with
+`features install` ([FEATURES_INSTALL.md](FEATURES_INSTALL.md)) and reads days left. It never changes the status
+code, and the public answer never has it.
+
+| Field | Value |
+| --- | --- |
+| `valid` | `true` while the runtime accepts the file and it is before `expires_at`. `false` in the grace period, with no file, and for any invalid file |
+| `version`, `expires_at` | the accepted file's version and expiry (Unix seconds), also during the grace period; `null` when no file is accepted |
+| `suspended` | the accepted file enables `suspended_mode`, **or** the host marker `suspended` exists in the mounted folder (any entry by that name counts: fail closed). It is `true` even with no valid file, because suspended wins (phase-3 §4.3 item 3). The backend latch (§4.3 item 1) is not built yet; when it is, it joins this rule |
+| `trusted_fingerprint` | `"sha256:" + hex(SHA-256(32 raw bytes))` of the key the runtime actually verifies with (`core/feature_trust.py`: `trusted_key.pub` after a rotation, else `FEATURES_PUBLIC_KEY`), the same form as the control plane's `SigningKey.fingerprint`; `null` when there is no valid key or the trust files are inconsistent. Never the key itself. The control plane confirms a rotation with it (signer.md §6.2 step 3) |
+| `trust_source` | `"env"` (never rotated), `"rotated"` (`trusted_key.pub` and its `rotated` marker), `"unmarked"` (`trusted_key.pub` without the marker, a WARNING), `"inconsistent"` (the trust files disagree: every feature OFF) |
+| `envelope` | **only with a valid `X-Health-Token`** (never for in-container callers or the public): the installed `features.json` exactly as on disk, as a string, whatever its validity. At most 64 KiB; `null` when it is absent, larger, or not UTF-8. It is signed and not secret. The control plane verifies it with its own key for a hold release (phase-3 §3.5) |
 
 What the control plane cannot see without a shell: disk usage, backup success, fail2ban bans. Those are in the
 nightly backup log and the monthly drill (§9.4). A disk/backup probe would need a new forced command, which is
@@ -559,3 +662,31 @@ The decision column records closures, accepted exceptions and outstanding work.
 | C10 | Bootstrap: the control plane design bootstraps with the provider's root password, entered once in its UI, never logged, rotated afterwards. The manual way (SERVER_INSPECTION_CHECKLIST.md Part A + the owner's tmux root shell) turns root SSH off **before** anyone else gets access, and no automation ever sees a password | §2.1, SERVER_INSPECTION_CHECKLIST.md Part A, the control plane design | §2.1 defines the end state both ways must reach; the manual way is "today", the automated one "not built yet" | in the control plane design: who rotates the root password and when, and how root password login is turned off at the end of the automated bootstrap |
 | C11 | Sources conflict: handbook §7 (checked 2026-11-26 ≈18:09 UTC) says root can log in with a password (`permitrootlogin yes`, `passwordauthentication yes`), fail2ban is inactive and there is no nightly backup cron. The deploy log says all three were changed later that day | handbook §7, rows «Access: password», «Access: brute force» and «الـ backups: تلقائية», vs deploy log rows 2026-11-26 `f420211` "Server hardening" and 2026-11-26 `f420211` (no code change) | **handbook §7 is stale since the deploy-log entry 2026-11-26 `f420211` "Server hardening"** (backup `hardening-20261126-193509`, ≈18:35 UTC, after the §7 check). This contract follows the deploy log; neither was re-checked on the server | resolved 2026-12-01 (G7): handbook §7 updated to the deploy log |
 | C12 | HSTS covers the API host only: the student site and dashboard hosts (nginx, `deploy/nginx/frontend.conf`, `dashboard.conf`) send no `Strict-Transport-Security` header | `deploy/nginx/` | §5.3 rolls out HSTS for the API through `SECURE_HSTS_SECONDS`; the site hosts are not covered | open: an nginx `add_header Strict-Transport-Security` with the same two-step rollout, if wanted |
+
+## 5.6 Reporting agent switch (control-plane observability §8.1 A5)
+
+Off by default on every server; nothing changes until a human turns it on.
+
+- `REPORTING_AGENT` in `/etc/edtech/deploy.conf`: absent or `off` = `deploy.sh` runs exactly the commands it ran
+  before (proved by `scripts/server/tests/agent-switch.sh`); `on` = every compose command also uses
+  `$APP_DIR/docker-compose.agent.yml`, so the agent is deployed, switched and rolled back with the stack, and the
+  predeploy backup also copies that file. `on` without the file, or without `/etc/edtech/agent.env` (root 0600)
+  holding a report token, fails preflight (exit 4, nothing changed).
+- Turn it on, as root, from a checkout of the release the server runs, after `/etc/edtech/agent.env` has
+  `EDTECH_REPORT_URL`, `EDTECH_SERVER_ID`, `INTERNAL_STATS_SECRET`, `EDTECH_STATS_HOST` and the token
+  (`report-token install`): `scripts/server/observability-setup.sh on`. It installs the root checker
+  (`/usr/local/lib/edtech/edtech-checker.sh`, systemd timer every 5 minutes, snapshot in `/var/lib/edtech/checker`),
+  the agent's override file, sets the switch and starts the agent at the running version, under `deploy.sh`'s lock.
+- `observability-setup.sh off` removes the agent container, sets `off` and disables the checker timer; the files
+  stay, inert. `observability-setup.sh status` prints the switch, timer and agent state.
+- `on` refuses (exit 4, nothing changed) during an unfinished deploy (`.deploy/in_progress`: run `deploy.sh` to
+  recover first) and when the stack's compose config is invalid with the agent file. `off` refuses (exit 5, switch
+  unchanged) when compose cannot list the agent container.
+- The override file is installed once, from the checkout `on` runs in. When a release changes
+  `docker-compose.agent.yml`, run `observability-setup.sh on` again from that release's checkout after deploying it.
+- Turn it `off` before deploying or rolling back to a release older than the agent (A3, v1.3.0): such an image has
+  no `reporting_agent`, the agent would crash-loop and fail the deploy's verify.
+- The control plane never runs it (the `edtech-ops` dispatcher does not know it). Rollout (owner decision
+  2026-12-08): default off on every server; a server is turned on by its owner, after `report-token install`
+  (the v1.3.0 deploy notes say which servers). There is no separate staging step.
+

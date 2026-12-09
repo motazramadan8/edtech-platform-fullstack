@@ -1,4 +1,6 @@
 /** Staff-side content library types (mirror backend/dashboard_api/library_serializers.py). */
+import { t } from "@/i18n";
+
 export type Kind = "module" | "lecture" | "document" | "assessment";
 export type QuestionType = "MCQ" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER";
 
@@ -33,7 +35,25 @@ export interface LibraryAssessment extends LibraryBase {
 }
 export type LibraryItem = LibraryModule | LibraryLecture | LibraryDocument | LibraryAssessment;
 
-export interface Paginated<T> { count: number; next: string | null; previous: string | null; results: T[] }
+/** GET /dashboard/library/<kind>/<id>/usages/: one row per placement of the item (staff view: hidden ones too). */
+export interface UsageRef { id: number; title: string; is_active: boolean }
+export interface ItemUsage {
+  placement_id: number;
+  /** the course whose root holds it, or null when it sits inside a unit */
+  course: UsageRef | null;
+  /** the unit it sits in, or null at a course root */
+  unit: UsageRef | null;
+  /** the courses where it shows: the course itself, or every course reaching the unit (maybe none) */
+  courses: UsageRef[];
+  path: string[];
+  hidden: boolean;
+  hidden_by: "item" | "unit" | null;
+  /** the removal endpoint's own rules (delete placement + change course / own the unit) */
+  can_remove: boolean;
+}
+export interface ItemUsages { id: number; kind: Kind; title: string; is_active: boolean; count: number; results: ItemUsage[] }
+
+export interface Paginated<T> { count: number; next: string | null; previous: string | null; results: T[]; page?: number; total_pages?: number }
 
 export interface StaffTreeNode {
   placement_id: number;
@@ -78,14 +98,14 @@ export const KIND_PATH: Record<Kind, string> = {
   module: "modules", lecture: "lectures", document: "documents", assessment: "assessments",
 };
 export const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
-  { value: "MCQ", label: "Multiple choice (one answer)" },
-  { value: "MULTI_SELECT", label: "Multi-select" },
-  { value: "TRUE_FALSE", label: "True / False" },
-  { value: "SHORT_ANSWER", label: "Short answer (manual review)" },
+  { value: "MCQ", get label() { return t("questionBank.types.MCQ"); } },
+  { value: "MULTI_SELECT", get label() { return t("questionBank.types.MULTI_SELECT"); } },
+  { value: "TRUE_FALSE", get label() { return t("questionBank.types.TRUE_FALSE"); } },
+  { value: "SHORT_ANSWER", get label() { return t("questionBank.types.SHORT_ANSWER"); } },
 ];
 export const GRADES = [
-  { value: "", label: "All grades" },
-  { value: "1", label: "1st secondary" },
-  { value: "2", label: "2nd secondary" },
-  { value: "3", label: "3rd secondary" },
+  { value: "", get label() { return t("courseBuilder.allGrades"); } },
+  { value: "1", get label() { return t("studentsV2.grade1"); } },
+  { value: "2", get label() { return t("studentsV2.grade2"); } },
+  { value: "3", get label() { return t("studentsV2.grade3"); } },
 ];

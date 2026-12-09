@@ -9,6 +9,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPTS))
@@ -79,6 +80,112 @@ class PlanTests(unittest.TestCase):
                 'id': last['id'], 'digest': 'sha256:' + 'b' * 64, 'version': 'v1.2.3', 'git_sha': the_plan['git_sha']}))
             images = release.resolve_images(the_plan, Path(d))
         self.assertEqual(len(images), len(the_plan['images']))
+
+
+def released_folders():
+    return sorted(p.parent.name for p in release.CLIENTS.glob('*/brand.ts') if not p.parent.name.startswith('_'))
+
+
+class CheckBuildTests(unittest.TestCase):
+    """`release.py check`: the pull-request image build of every client folder (client-images.yml)."""
+
+    def test_every_client_folder_gets_both_web_images_and_no_backend(self):
+        result = release.check()
+        self.assertEqual(sorted((i['client'], i['app']) for i in result['images']),
+                         sorted((c, a) for c in released_folders() for a in release.APPS))
+        for item in result['images']:
+            self.assertEqual(item['id'], f'{item["app"]}-{item["client"]}')
+            self.assertEqual(item['build_args']['VITE_CLIENT'], item['client'])
+            self.assertEqual(item['build_args']['PLATFORM_VERSION'], release.CHECK_VERSION)
+            self.assertTrue(release.ORIGIN_RE.match(item['build_args']['VITE_API_URL']))
+
+    def test_releasable_clients_build_with_the_release_plan_arguments(self):
+        planned = {i['id']: i for i in release.plan('v1.2.3', None, 'ghcr.io/owner')['images']}
+        for item in release.check()['images']:
+            with self.subTest(id=item['id']):
+                self.assertEqual(item['releasable'], item['id'] in planned)
+                if item['releasable']:
+                    for key in ('VITE_CLIENT', 'VITE_API_URL', 'GIT_SHA'):
+                        self.assertEqual(item['build_args'][key], planned[item['id']]['build_args'][key])
+                else:
+                    self.assertEqual(item['build_args']['VITE_API_URL'], release.CHECK_ORIGIN)
+
+    def test_check_origin_never_reaches_a_release_plan(self):
+        self.assertNotIn(release.CHECK_ORIGIN, json.dumps(release.plan('v1.2.3', None, 'ghcr.io/owner')))
+
+    def test_github_output_matrix(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d, 'out')
+            release.write_check_output(str(out), release.check())
+            lines = dict(line.split('=', 1) for line in out.read_text().splitlines())
+        matrix = json.loads(lines['matrix'])['include']
+        self.assertEqual(len(matrix), 2 * len(released_folders()))
+        for row in matrix:
+            self.assertIn(f'VITE_CLIENT={row["client"]}', row['args'].split('\n'))
+        self.assertEqual(lines['version'], release.CHECK_VERSION)
+
+
+class IncompleteClientTests(unittest.TestCase):
+    """A client folder without an apiOrigin: skipped by releases with its reason, built by the PR check."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        for slug, origin in [('_template', None), ('demo-ready', 'https://api.ready.example'), ('demo-new', None)]:
+            (root / slug).mkdir()
+            (root / slug / 'brand.ts').write_text('export {}\n')
+            (root / slug / 'build.json').write_text(json.dumps({'apiOrigin': origin}))
+        (root / 'demo-nofile').mkdir()
+        (root / 'demo-nofile' / 'brand.ts').write_text('export {}\n')
+        patcher = mock.patch.object(release, 'CLIENTS', root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_release_plan_skips_it_with_the_reason(self):
+        result = release.plan('v1.2.3', None, 'ghcr.io/owner')
+        self.assertEqual([i['id'] for i in result['images']], ['backend', 'frontend-demo-ready', 'dashboard-demo-ready'])
+        self.assertEqual([s['client'] for s in result['skipped']], ['demo-new', 'demo-nofile'])
+        for s in result['skipped']:
+            self.assertIn('no apiOrigin', s['reason'])
+        with self.assertRaises(SystemExit):
+            release.plan('v1.2.3', 'demo-new', 'ghcr.io/owner')
+
+    def test_pr_check_still_builds_it_but_not_as_releasable(self):
+        rows = {i['id']: i for i in release.check()['images']}
+        self.assertEqual(sorted(rows), sorted(f'{a}-{c}' for c in ('demo-new', 'demo-nofile', 'demo-ready')
+                                              for a in release.APPS))
+        self.assertTrue(rows['frontend-demo-ready']['releasable'])
+        self.assertEqual(rows['frontend-demo-ready']['build_args']['VITE_API_URL'], 'https://api.ready.example')
+        for cid in ('frontend-demo-new', 'dashboard-demo-nofile'):
+            self.assertFalse(rows[cid]['releasable'])
+            self.assertEqual(rows[cid]['build_args']['VITE_API_URL'], release.CHECK_ORIGIN)
+
+
+class ReleasePlanUnchangedTests(unittest.TestCase):
+    """The release plan (and so every released client's image names, tags and build arguments) is byte-for-byte
+    what the merge base with origin/main produces. A deliberate plan change must say so here."""
+
+    def test_plan_output_matches_the_merge_base(self):
+        try:
+            base = release.git('merge-base', 'HEAD', 'origin/main')
+            old_source = release.git('show', f'{base}:scripts/release.py')
+        except (subprocess.CalledProcessError, FileNotFoundError):
+            self.skipTest('origin/main is not available in this checkout')
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'release_base.py').write_text(old_source + '\n')
+            spec = importlib.util.spec_from_file_location('release_base', Path(d, 'release_base.py'))
+            old = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(old)
+        old.ROOT, old.CLIENTS = release.ROOT, release.CLIENTS
+        for version in ('v1.2.3', 'v0.0.0-test.1'):
+            with self.subTest(version=version):
+                self.assertEqual(json.dumps(old.plan(version, None, 'ghcr.io/owner'), indent=2),
+                                 json.dumps(release.plan(version, None, 'ghcr.io/owner'), indent=2))
+        for slug in [c for c in released_folders() if release.api_origin(c)]:
+            with self.subTest(client=slug):
+                self.assertEqual(json.dumps(old.plan('v1.2.3', slug, 'ghcr.io/owner'), indent=2),
+                                 json.dumps(release.plan('v1.2.3', slug, 'ghcr.io/owner'), indent=2))
 
 
 class ThirdPartyMigrationTests(unittest.TestCase):
@@ -163,6 +270,49 @@ class CheckImageTests(unittest.TestCase):
         self.assertEqual(code, 0)
         code, _ = self.run_check(layers=[{'usr/share/nginx/html/assets/a.js': FAKE_KEY.encode()}])
         self.assertEqual(code, 1)
+
+
+class NewlyGatedTests(unittest.TestCase):
+    CATALOG_BEFORE = """CATALOG = (
+    Feature('exams', 'Exams.', released=True),
+    Feature('reports', 'Reports.', released=True),
+)"""
+    CATALOG_AFTER = """CATALOG = (
+    # a comment
+    Feature('exams', 'Exams and quizzes: assessments, attempts.',
+            released=True, gated_since='v1.3.0'),
+    Feature('reports', 'Reports.', released=True),
+    Feature('online_sales', 'Sales.', released=True, gated_since='v1.1.0'),
+)"""
+
+    def fake_show(self, mapping):
+        def show(args, **kwargs):
+            ref = args[2].split(':')[0]
+            if ref not in mapping:
+                raise subprocess.CalledProcessError(128, args)
+            return mapping[ref]
+        return mock.patch.object(changelog.subprocess, 'check_output', side_effect=show)
+
+    def test_keys_gated_at_end_but_not_before(self):
+        before = self.CATALOG_BEFORE.replace(
+            "    Feature('reports'", "    Feature('online_sales', 'Sales.', released=True, gated_since='v1.1.0'),\n"
+                                    "    Feature('reports'")
+        with self.fake_show({'v1.2.0': before, 'HEAD': self.CATALOG_AFTER}):
+            self.assertEqual(changelog.newly_gated('v1.2.0', 'HEAD'), [{'key': 'exams', 'gated_since': 'v1.3.0'}])
+
+    def test_no_catalog_at_the_previous_ref(self):
+        with self.fake_show({'HEAD': self.CATALOG_AFTER}):
+            self.assertEqual([g['key'] for g in changelog.newly_gated('v0.9.0', 'HEAD')], ['exams', 'online_sales'])
+        self.assertEqual(changelog.gated_keys(None), {})
+
+    def test_markdown_lists_them_only_when_there_are_some(self):
+        with mock.patch.object(changelog, 'git', side_effect=lambda *a: '2026-12-08' if a[0] == 'show' else 'abc'):
+            plain = changelog.markdown('v1.3.0', 'v1.2.0', 'HEAD', [], [])
+            gated = changelog.markdown('v1.3.0', 'v1.2.0', 'HEAD', [], [],
+                                       [{'key': 'exams', 'gated_since': 'v1.3.0'}])
+        self.assertNotIn('Newly gated', plain)
+        self.assertIn('### Newly gated modules (1)', gated)
+        self.assertIn('- `exams` (gated_since v1.3.0)', gated)
 
 
 class ChangelogTests(unittest.TestCase):

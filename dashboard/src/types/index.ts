@@ -208,7 +208,7 @@ export interface PaginatedResponse<T> {
   next: string | null;
   previous: string | null;
   results: T[];
-  /** current page (the server clamps out-of-range requests), only on opt-in paginated endpoints */
+  /** current page (the server clamps out-of-range requests) */
   page?: number;
   total_pages?: number;
 }
@@ -235,7 +235,8 @@ export interface Enrollment {
   course_title: string;
   source: "PURCHASE" | "FREE" | "ADMIN";
   source_display: string;
-  order: number | null;
+  /** the order it came from; absent while the online_sales module is OFF */
+  order?: number | null;
   created_at: string;
 }
 

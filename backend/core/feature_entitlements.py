@@ -10,14 +10,16 @@
 
     if is_feature_enabled('payment_gateway'): ...
 
-Fail closed: no path, no or bad public key, a missing / unreadable / malformed / unsigned / wrongly signed file,
+Fail closed: no path, no or bad public key, inconsistent trust files after a key rotation (core/feature_trust.py:
+the key is trusted_key.pub when it exists, FEATURES_PUBLIC_KEY only when no rotation ever happened), a missing /
+unreadable / malformed / unsigned / wrongly signed file,
 another client's file, an expired or not-yet-valid file, an older version than the highest one accepted, or a
 database error while checking that version: every feature is OFF. Each change of state is logged once (logger
 "features"); nothing raises to the caller.
 
 Reload without a redeploy: the verdict is cached per process for CACHE_SECONDS; after that the file is stat()ed
-and reread only when its inode, size, mtime or ctime changed. Expiry is checked on every call. The highest
-accepted version lives in the database (FeatureFileState), so every gunicorn worker and every restart shares it.
+and reread only when its inode, size, mtime or ctime changed, or a trust file (trusted_key.pub, rotated) changed.
+Expiry is checked on every call. The highest accepted version lives in the database (FeatureFileState), so every gunicorn worker and every restart shares it.
 
 Effective features: a key whose requirement (core/features.py `requires`) is not ON is OFF too, logged once
 (core.features.effective_keys). `--all` always names every requirement, so for it nothing changes.
@@ -42,7 +44,7 @@ from django.http import Http404
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import BasePermission
 
-from core import feature_file
+from core import feature_file, feature_trust
 from core.features import CATALOG, effective_keys
 
 logger = logging.getLogger('features')
@@ -66,13 +68,15 @@ def _mono() -> float:    # monotonic clock: the in-process cache (patched in tes
 
 @dataclass
 class _Verdict:
-    identity: tuple            # (path, public key, client slug, stat key): any change → re-evaluate
+    identity: tuple            # (path, env key, client slug, stat key, trust files' stat): any change → re-evaluate
     enabled: frozenset[str]    # effective keys (requirements applied)
     expires_at: float | None   # Unix seconds; None when nothing is enabled
     version: int | None
     checked_at: float          # time.monotonic() of the last stat()
     retry: bool                # a transient failure (database): evaluate again after CACHE_SECONDS
     state: str = 'invalid'     # 'valid' (accepted), 'none' (no file configured or present) or 'invalid'
+    trust_source: str | None = None          # the trust read with this verdict (health_block): the same cached read
+    trusted_fingerprint: str | None = None
 
 
 _lock = threading.Lock()
@@ -166,18 +170,32 @@ def _when(ts: float) -> str:
     return time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(ts))
 
 
+def _read_trust():
+    """The runtime trust (core/feature_trust.py): a Trust, or the TrustError when the trust files are inconsistent."""
+    try:
+        return feature_trust.trusted_public_key()
+    except feature_trust.TrustError as exc:
+        return exc
+
+
 def _evaluate(identity: tuple, path: str, key_text: str, client: str, now_mono: float) -> _Verdict:
     """The verdict for this file identity. Any unexpected error is a stored all-OFF verdict too, so a file that
     breaks the parser is not re-read (and not re-logged) on every call; a new file is evaluated afresh."""
     try:
-        return _evaluate_checked(identity, path, key_text, client, now_mono)
+        trust = _read_trust()
+        v = _evaluate_checked(identity, path, key_text, client, now_mono, trust)
+        if isinstance(trust, feature_trust.TrustError):
+            v.trust_source = feature_trust.SOURCE_INCONSISTENT
+        else:
+            v.trust_source, v.trusted_fingerprint = trust.source, trust.fingerprint
+        return v
     except Exception as exc:   # noqa: BLE001 — fail closed
         _log(logging.ERROR, f'features: all OFF (unexpected error while checking the flags file: '
                             f'{exc.__class__.__name__})')
         return _Verdict(identity, _NOTHING, None, None, now_mono, False)
 
 
-def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, now_mono: float) -> _Verdict:
+def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, now_mono: float, trust) -> _Verdict:
     def off(level: int, message: str, retry: bool = False, state: str = 'invalid') -> _Verdict:
         _log(level, f'features: all OFF ({message})')
         return _Verdict(identity, _NOTHING, None, None, now_mono, retry, state)
@@ -193,12 +211,15 @@ def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, no
         return off(logging.INFO, f'flags file {path} is missing: this server has no signed features', state='none')
     except OSError as exc:
         return off(logging.ERROR, f'flags file {path} is unreadable: {exc.strerror or exc.__class__.__name__}')
-    if not key_text:
-        return off(logging.ERROR, f'a flags file is present at {path} but FEATURES_PUBLIC_KEY is empty')
-    try:
-        public_key = feature_file.load_public_key(key_text)
-    except feature_file.FeatureFileError as exc:
-        return off(logging.ERROR, f'FEATURES_PUBLIC_KEY is invalid: {exc.reason}')
+    # trust: trusted_key.pub > FEATURES_PUBLIC_KEY (core/feature_trust.py), read once per identity by _evaluate
+    if isinstance(trust, feature_trust.TrustError):
+        return off(logging.CRITICAL, f'features trust is inconsistent: {trust.detail}; the env key is never used '
+                                     'once a rotation happened')
+    if trust.key is None:
+        if trust.problem == 'empty':
+            return off(logging.ERROR, f'a flags file is present at {path} but FEATURES_PUBLIC_KEY is empty')
+        return off(logging.ERROR, f'FEATURES_PUBLIC_KEY is invalid: {trust.problem}')
+    public_key = trust.key
     now = _now()
     try:
         payload = feature_file.verify(raw, public_key, client=client, now=now, grace=GRACE_SECONDS)
@@ -264,7 +285,7 @@ def enabled_features() -> frozenset[str]:
             now_mono = _mono()
             v = _verdict
             if v is None or v.retry or now_mono - v.checked_at >= CACHE_SECONDS or v.identity[:3] != (path, key_text, client):
-                identity = (path, key_text, client, _stat_key(path) if path else None)
+                identity = (path, key_text, client, _stat_key(path) if path else None, feature_trust.stat_identity())
                 if v is None or v.retry or v.identity != identity:
                     v = _evaluate(identity, path, key_text, client, now_mono)
                 else:
@@ -314,6 +335,75 @@ def file_state() -> dict:
     return {'state': state, 'days_left': int(left // DAY)}
 
 
+def installed_envelope() -> str | None:
+    """The installed flags file exactly as it is on disk (UTF-8 text, at most feature_file.MAX_FILE_BYTES), for the
+    control plane's hold release (phase-3 §3.5: it verifies the envelope with its own public key). Signed, not
+    secret. None when there is no file, it is larger than the bound, unreadable, or not UTF-8. Never raises."""
+    path = getattr(settings, 'FEATURES_FILE_PATH', '') or ''
+    if not path:
+        return None
+    try:
+        with open(path, 'rb') as fh:
+            raw = fh.read(feature_file.MAX_FILE_BYTES + 1)
+        if len(raw) > feature_file.MAX_FILE_BYTES:
+            return None
+        return raw.decode('utf-8')
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def suspended_marker_present() -> bool:
+    """The host suspension marker (phase-3 §4.3 item 2), next to the flags file in the read-only mount. Any entry by
+    that name counts (even a symlink or a folder): fail closed, the marker only ever means "suspended"."""
+    path = getattr(settings, 'FEATURES_FILE_PATH', '') or ''
+    if not path:
+        return False
+    return os.path.lexists(os.path.join(os.path.dirname(path), 'suspended'))
+
+
+def health_block(include_envelope: bool = False) -> dict:
+    """The `features` block of the detailed health answer (core/health.py; control-plane phase-3 §3.6 (2)): how
+    the control plane confirms a delivered file and reads days left. Only verified values, never the file or a key:
+        valid                the runtime accepts the file now and it is not past expires_at (False in the grace
+                             period, for no file, and for any invalid file)
+        version, expires_at  the accepted file's version and expiry (Unix seconds), also in the grace period;
+                             None when no file is accepted
+        suspended            the accepted file enables suspended_mode, OR the host marker exists (phase-3 §4.3: the
+                             root installer writes <features folder>/suspended; a marker present wins over "no valid
+                             file", and an unreadable or symlinked marker counts as present). The backend latch of
+                             §4.3 item 1 does not exist yet; when it does, it joins this OR
+        trusted_fingerprint  core.feature_file.fingerprint of the key the runtime verifies with
+                             (core.feature_trust: trusted_key.pub, else FEATURES_PUBLIC_KEY); None when there is no
+                             valid key or the trust files are inconsistent
+        trust_source         where that key comes from: 'env' (no rotation ever), 'rotated' (trusted_key.pub and
+                             its marker), 'unmarked' (trusted_key.pub without the marker), 'inconsistent' (the trust
+                             files disagree: every feature OFF)
+        envelope             only with include_envelope (a request carrying a valid X-Health-Token): the installed
+                             file's text as on disk (installed_envelope), whatever its validity; None when absent
+    Never raises."""
+    block = {'valid': False, 'version': None, 'expires_at': None, 'suspended': False, 'trusted_fingerprint': None,
+             'trust_source': None}
+    if include_envelope:
+        block['envelope'] = installed_envelope()
+    try:
+        block['suspended'] = suspended_marker_present()
+        enabled_features()   # refresh the verdict first (never raises)
+        with _lock:
+            v = _verdict
+        if v is not None:   # the trust read with the verdict, so valid and the fingerprint never disagree
+            block['trust_source'], block['trusted_fingerprint'] = v.trust_source, v.trusted_fingerprint
+        now = _now()
+        if v is None or v.state != 'valid' or v.expires_at is None or v.version is None:
+            return block
+        if now >= v.expires_at + GRACE_SECONDS:
+            return block
+        block.update(valid=now < v.expires_at, version=v.version, expires_at=int(v.expires_at),
+                     suspended=block['suspended'] or 'suspended_mode' in v.enabled)
+    except Exception:   # noqa: BLE001 — the health answer must never fail because of this block
+        logger.exception('features: the health block could not be computed')
+    return block
+
+
 def reset_cache() -> None:
     """Forget the cached verdict and the log de-duplication (tests, and settings changes)."""
     global _verdict, _last_logged, _grace_alerted_at
@@ -323,6 +413,7 @@ def reset_cache() -> None:
         _grace_alerted_at = None
         _unknown_logged.clear()
         _unmet_logged.clear()
+    feature_trust.reset_logged()
 
 
 def _on_setting_changed(setting, **kwargs):
@@ -365,85 +456,119 @@ def feature_required(key: str):
 # ── Gate plumbing (docs/design/all-modules-behind-flags.md §4.1). Nothing in the platform uses it yet (§7 PR 3):
 # the module PRs wrap their routes, admin models and tasks with it, one module at a time.
 
-def _gate_view(key: str, view):
+def _gate_view(key: str, view, sub_switch: bool = False):
     """`view` behind feature `key`: Http404 BEFORE the view runs (so before DRF authentication and permissions:
-    a bad or expired token also gets 404). Keeps the view's attributes (DRF's cls / initkwargs / actions,
-    csrf_exempt) and marks the result with `gated_feature` for the walkers."""
+    a bad or expired token also gets 404). With `sub_switch`, behind module_on(key) instead: the key AND the
+    module's READS_SUB_SWITCH flag, same 404. Keeps the view's attributes (DRF's cls / initkwargs / actions,
+    csrf_exempt) and marks the result with `gated_feature` (and `gated_sub_switch`) for the walkers."""
+    is_on = module_on if sub_switch else is_feature_enabled
+
     @wraps(view)
     def gated_view(request, *args, **kwargs):
-        if not is_feature_enabled(key):
+        if not is_on(key):
             raise Http404()
         return view(request, *args, **kwargs)
     gated_view.gated_feature = key
+    gated_view.gated_sub_switch = sub_switch
     return gated_view
 
 
-def _gate_patterns(key: str, patterns) -> list:
+def _gate_patterns(key: str, patterns, sub_switch: bool = False) -> list:
     from django.urls import URLPattern, URLResolver
     out = []
     for p in patterns:
         if isinstance(p, URLResolver):
-            out.append(URLResolver(p.pattern, _gate_patterns(key, p.url_patterns), p.default_kwargs, p.app_name,
-                                   p.namespace))
+            out.append(URLResolver(p.pattern, _gate_patterns(key, p.url_patterns, sub_switch), p.default_kwargs,
+                                   p.app_name, p.namespace))
         elif isinstance(p, URLPattern):
-            out.append(URLPattern(p.pattern, _gate_view(key, p.callback), p.default_args, p.name))
+            out.append(URLPattern(p.pattern, _gate_view(key, p.callback, sub_switch), p.default_args, p.name))
         else:
             raise TypeError(f'gated(): cannot gate {p!r}')
     return out
 
 
-def gated(key: str, target):
+def _check_sub_switch(key: str, sub_switch: bool) -> None:
+    if sub_switch:
+        from core.modules import READS_SUB_SWITCH
+        if key not in READS_SUB_SWITCH:
+            raise ValueError(f'sub_switch=True: module {key!r} has no READS_SUB_SWITCH flag (core/modules.py)')
+
+
+def gated(key: str, target, *, sub_switch: bool = False):
     """Gate a route in the URL table: a view callback (`View.as_view()`, a function view) or a whole `include()`
     (every route under it). 404 for everyone while feature `key` is OFF (§3.1).
 
         path('cart/', gated('<key>', CartView.as_view()), name='cart'),
         path('x/', gated('<key>', include('x.urls'))),
 
+    `sub_switch=True` — a staff READ route of a module with a READS_SUB_SWITCH flag (flag OFF = module OFF,
+    2026-12-08): the same 404 while module_on(key) is False, i.e. the key OR the flag is OFF. Never on the
+    module's write/ingest routes (those keep requires_flag) nor on core routes.
+
     An include() may be gated only when every route under it belongs to that module (core/modules.py)."""
     _known(key)
+    _check_sub_switch(key, sub_switch)
     if isinstance(target, tuple) and len(target) == 3:   # include(): (urlconf module or list, app_name, namespace)
         urlconf, app_name, namespace = target
-        return (_gate_patterns(key, getattr(urlconf, 'urlpatterns', urlconf)), app_name, namespace)
+        return (_gate_patterns(key, getattr(urlconf, 'urlpatterns', urlconf), sub_switch), app_name, namespace)
     if callable(target):
-        return _gate_view(key, target)
+        return _gate_view(key, target, sub_switch)
     raise TypeError('gated() takes a view callback or an include()')
 
 
-def gated_viewset(key: str, viewset):
-    """A DRF viewset whose every router route (list, detail, actions) is gated by feature `key`:
+def gated_viewset(key: str, viewset, *, sub_switch: bool = False):
+    """A DRF viewset whose every router route (list, detail, actions) is gated by feature `key` (`sub_switch` as
+    in gated()):
 
         router.register(r'orders', gated_viewset('<key>', DashboardOrderViewSet), basename='dash-order')
     """
     _known(key)
+    _check_sub_switch(key, sub_switch)
 
     class Gated(viewset):
         gated_feature = key
+        gated_sub_switch = sub_switch
 
         @classmethod
         def as_view(cls, actions=None, **initkwargs):
-            return _gate_view(key, super().as_view(actions, **initkwargs))
+            return _gate_view(key, super().as_view(actions, **initkwargs), sub_switch)
 
     Gated.__name__, Gated.__qualname__, Gated.__module__ = viewset.__name__, viewset.__qualname__, viewset.__module__
     Gated.__doc__ = viewset.__doc__
     return Gated
 
 
+def module_on(key: str) -> bool:
+    """Whether module `key` counts as ON for the cross-module reads (§3.1: another module's or core's response that
+    carries this module's data). §2.3: a module is ON only when its signed key is ON **and** its server sub-switch
+    flag, if it has one for reads (core/modules.py READS_SUB_SWITCH), is ON. The one place that rule lives:
+    module_fields(), module_items() and every direct check of a cross-module read call it. Gating a module's own
+    routes: gated() (the key); a staff read route of a module listed in READS_SUB_SWITCH uses gated(..., sub_switch=True),
+    which 404s exactly like key OFF while this returns False; write/ingest routes keep requires_flag()."""
+    if not is_feature_enabled(_known(key)):
+        return False
+    from core.feature_flags import is_enabled
+    from core.modules import READS_SUB_SWITCH
+    flag = READS_SUB_SWITCH.get(key)
+    return flag is None or is_enabled(flag)
+
+
 def module_fields(key: str, **fields) -> dict:
     """The fields of module `key` for a response that also carries other data (§3.1, "any endpoint that reads
-    another module's data"): all of them while `key` is ON, none while it is OFF. A callable value is called only
-    when ON, so nothing of an OFF module is even read:
+    another module's data"): all of them while `key` is ON (module_on), none while it is OFF. A callable value is
+    called only when ON, so nothing of an OFF module is even read:
 
         data.update(module_fields('<key>', results=lambda: results_for(user), attempts=lambda: attempts_for(user)))
     """
-    if not is_feature_enabled(_known(key)):
+    if not module_on(key):
         return {}
     return {name: value() if callable(value) else value for name, value in fields.items()}
 
 
 def module_items(key: str, items):
-    """`items` (a queryset or any iterable) while module `key` is ON; nothing while it is OFF (`.none()` for a
-    queryset, so it can still be filtered and counted)."""
-    if is_feature_enabled(_known(key)):
+    """`items` (a queryset or any iterable) while module `key` is ON (module_on); nothing while it is OFF (`.none()`
+    for a queryset, so it can still be filtered and counted)."""
+    if module_on(key):
         return items
     none = getattr(items, 'none', None)
     return none() if callable(none) else []

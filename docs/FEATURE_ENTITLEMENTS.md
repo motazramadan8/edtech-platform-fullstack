@@ -36,9 +36,9 @@ add one: add it there, run `python3 scripts/flags.py gen` (writes
 | `ai_speaking` | AI review of a student's recorded speaking answer (requires `exams`) |
 | `payment_gateway` | online card / wallet payment at checkout (requires `online_sales`) |
 | `exams` | platform module: exams and quizzes (released; nothing gated yet) |
-| `online_sales` | platform module: cart, checkout, orders, payment proofs (released; nothing gated yet) |
+| `online_sales` | platform module: cart, checkout, orders, payment proofs, the staff Orders page (released; gated since v1.3.0: OFF without it; enrollments stay core) |
 | `parent_portal` | platform module: parent sign-in and dashboard (released; nothing gated yet) |
-| `student_tracking` | platform module: behaviour sessions and events (released; nothing gated yet) |
+| `student_tracking` | platform module: behaviour sessions and events, the tracker, the staff Behaviour page and the integrity, idle and watch-time reports (released; gated since v1.3.0: OFF without it; the server flag `behavior_tracking` stays its sub-switch; content protection stays core) |
 | `student_notes` | platform module: staff notes on students (released; nothing gated yet) |
 | `reports` | platform module: the staff Reports page (released; nothing gated yet) |
 | `suspended_mode` | the platform is suspended: students see a notice instead of their content |
@@ -50,11 +50,11 @@ Backend env (`backend/.env.prod`; both optional, both unset = every feature OFF)
 | Key | Value |
 |---|---|
 | `FEATURES_FILE_PATH` | path of the signed file inside the backend containers. Production: set by `docker-compose.prod.yml` to `/run/edtech/features/features.json` (host folder `/etc/edtech/features/`, read-only) |
-| `FEATURES_PUBLIC_KEY` | the control plane's Ed25519 **public** key: 32 raw bytes, base64url (or base64). Not a secret. |
+| `FEATURES_PUBLIC_KEY` | the Ed25519 **public** key the server trusts until its first key rotation: 32 raw bytes, base64url (or base64). Not a secret. After a rotation the runtime never reads it again (below) |
 
-The **private** key exists only with the signer: until Phase 3 of the control plane, on the owner's computer
-(FEATURES_SIGNING.md, `scripts/features_sign.py`); then in the control plane. It is never in this repo, in an
-image, in CI, or on a client server.
+The **private** key exists only with the signer: the control plane's signer (its `docs/design/signer.md`). The
+owner's own key (FEATURES_SIGNING.md, `scripts/features_sign.py`) has one act left, the signed rotation to the
+panel's key. A private key is never in this repo, in an image, in CI, or on a client server.
 
 File (UTF-8 JSON, at most 64 KiB):
 
@@ -85,6 +85,55 @@ Payload (the bytes inside `payload`, UTF-8 JSON):
   features an older release does not).
 - The signature covers a fixed prefix plus the exact payload bytes, so no JSON canonicalisation is involved, and is
   checked before any payload field is read. Extra payload fields are ignored: only `enabled` can switch anything on.
+
+### Which key the server trusts (P-ROT, `core/feature_trust.py`)
+
+The key is rotated with a signed rotation file (control-plane `docs/design/signer.md` §6), never by editing the env.
+The root installer (FEATURES_INSTALL.md) verifies it and writes two trust files next to `features.json`, in the
+folder mounted read-only into `django` and `worker`:
+
+| File (host `/etc/edtech/features/`) | Content |
+|---|---|
+| `trusted_key.pub` | one line: the trusted public key, 43 base64url characters (no padding) |
+| `rotated` | one line: that key's fingerprint, `sha256:` + hex(SHA-256(32 raw key bytes)); written at the first rotation and never removed |
+
+The runtime (`enabled_features`, the deploy gate's `file_report`, `features_status` and the health answer) reads
+the trust the same way, in this order:
+
+1. `rotated` exists: `trusted_key.pub` must exist, be one valid key line and match the marker's fingerprint.
+   Otherwise the trust is **inconsistent**: every feature OFF (`invalid`), one CRITICAL log line,
+   `features_status` exit 1, health `trust_source: "inconsistent"`. `FEATURES_PUBLIC_KEY` is never a fallback.
+2. Only `trusted_key.pub` exists (a crash between the installer's two writes): that key, with one WARNING.
+3. Neither exists (never rotated): `FEATURES_PUBLIC_KEY`. That is why the installer also rewrites
+   `FEATURES_PUBLIC_KEY` to the new key on every rotation (P-ROT-b; the break-glass does the same): deleting both
+   trust files must never bring the old key back.
+
+A symlink, a folder, an unreadable or oversize file where a trust file should be is inconsistent too. Only these two
+exact names count (the installer's dot-prefixed temp files are ignored). A rotation is seen within the 2-second
+cache, with no restart. Once a rotation is installed, a features file signed by the old key no longer verifies,
+so the panel delivers the new key's file with the rotation (owner answer Q7): `ssh edtech-ops@<server> features
+rotate`, the rotation file then the paired file on stdin (FEATURES_INSTALL.md "Key rotation"). The installer
+keeps its own copy in `/var/lib/edtech/features/` (`trusted_key`, `rotated`, `rotation_state`; never mounted) as the
+source of truth, repairs the `/etc` pair from it, and refuses everything when the two disagree. A suspected leak is
+handled by the root-only break-glass `features-trust-reset.sh` (SERVER_CONTRACT.md §4.2), never by a file signed
+by the leaked key.
+
+The rotation file, `edtech-features-rotation/1` (`core.feature_file.verify_rotation`):
+
+```json
+{"format": "edtech-features-rotation/1", "payload": "<base64url>", "signature": "<base64url of Ed25519(\"edtech-features-rotation/1\\n\" + payload bytes)>"}
+```
+
+The payload is compact JSON with sorted keys: `client`, `old_fingerprint`, `new_public_key` (43 base64url
+characters), `new_fingerprint`, `issued_at`, `not_before`, `expires_at` (Unix seconds). Signed by the key the
+server trusts now. Refused, each with its reason code: another key (`bad_signature`), another client
+(`wrong_client`), an `old_fingerprint` that is not the trusted key (`stale_rotation`), a new key or fingerprint
+that does not match (`bad_new_key`), the same key (`same_key`), times out of order (`issued_at <= not_before <
+expires_at`, `bad_payload`), before `not_before - 300 s` or an `issued_at` over 300 s ahead (`not_yet_valid`),
+expired, a lifetime over 7 days (`lifetime_too_long`), and an `issued_at` not after the last accepted rotation
+(`rotation_rollback`, the installer's `rotation_state`). Duplicate JSON keys and files over 64 KiB are refused as
+for a features file. The control plane's shared rotation vector is committed in
+`backend/core/test_vectors/features_rotation/` and checked byte for byte by `core/tests_features_rotation.py`.
 
 ### Fail closed
 
@@ -131,8 +180,9 @@ verdict on demand (read-only).
 
 Each process caches its verdict for 2 s. After that it `stat()`s the file and rereads it only when its inode,
 size, mtime or ctime changed (ctime cannot be set back by `touch`). Expiry is checked on every call, so a file
-turns OFF exactly when it expires. Write the file **atomically** (write a temp file in the same directory, then
-`rename`), and mount the **directory** into the containers, not the single file: a single-file bind mount keeps
+turns OFF exactly when it expires. On a server, the file is installed only by `features install`
+([FEATURES_INSTALL.md](FEATURES_INSTALL.md)), which verifies it first and keeps a version floor. Write the file
+**atomically** (write a temp file in the same directory, then `rename`), and mount the **directory** into the containers, not the single file: a single-file bind mount keeps
 the old inode and does not see a renamed replacement (see Follow-ups).
 
 ## Using a feature
@@ -215,11 +265,14 @@ this backend's slug; re-signing needs a higher `--version` than the last one the
   `django` and `worker` at `/run/edtech/features` and sets `FEATURES_FILE_PATH`; `FEATURES_PUBLIC_KEY` is in
   `backend/.env.prod.example` (empty). The folder is created empty when missing, so no server needs a manual step
   and a server without a file is all OFF (not a major release). Install and check: TESTING_AND_DEPLOYMENT_GUIDE.md
-  §4.1, `manage.py features_status`. Interim signing: FEATURES_SIGNING.md (`scripts/features_sign.py`, replaced
-  by the control plane in Phase 3).
-- **Control plane signer.** Key generation and storage (offline or KMS), rotation (today one public key; a key id
-  plus a list of accepted keys would allow overlap), a version counter that never goes back, and re-issuing well
-  before `expires_at` (an expired file switches features OFF, including `suspended_mode`).
+  §4.1, `manage.py features_status`. The owner's signer, FEATURES_SIGNING.md (`scripts/features_sign.py`), is
+  withdrawn except for its last act, the rotation to the panel's key.
+- **DONE: control plane signer and key rotation.** The control plane signs every file (its `docs/design/signer.md`).
+  Rotation is one trusted key at a time, moved by a signed rotation file (P-ROT, above). It replaces the earlier
+  "key id plus a list of accepted keys" proposal (signer.md §9 S4). Platform side: P-ROT-a (the format, the
+  runtime trust, the in-image verifier, `features_sign.py --rotation`); P-ROT-b (the installer's `rotate` mode and
+  `features rotate` verb, `deploy.sh`'s `features_trust` guard, the break-glass `features-trust-reset.sh`). The
+  panel's delivery of the pair over SSH (its 3h) is still to be built on its side.
 - **Rollback state and database restores.** Restoring a database backup lowers the stored version; an older file
   that has not expired could then be accepted again. Expiry bounds the window; keep lifetimes short.
 - **Maximum lifetime.** The server accepts any `expires_at`; the control plane should keep it short (days).

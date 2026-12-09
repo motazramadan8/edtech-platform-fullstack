@@ -1,6 +1,6 @@
 import { useDispatch, useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
-import { LogOut, ShoppingCart, UserRound } from 'lucide-react'
+import { LogOut, Menu, ShoppingCart, UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { clearCredentials, selectCurrentToken, selectCurrentUser } from '@/features/auth/authSlice'
 import { logout } from '@/lib/session'
@@ -8,16 +8,24 @@ import { ThemeToggle } from '@/components/ThemeToggle'
 import { LanguageToggle } from '@/components/LanguageToggle'
 import { useGetCartQuery } from '@/services/paymentsApi'
 import { useFlag } from '@/lib/flags'
+import { useFeature } from '@/lib/features'
 import type { AppDispatch } from '@/store'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
 
-export function DashboardHeader() {
+interface Props {
+  /** Opens the phone drawer (DashboardLayout); the menu button shows below md only. */
+  onMenu?: () => void
+}
+
+export function DashboardHeader({ onMenu }: Props = {}) {
   const { t } = useTranslation()
   const dispatch = useDispatch<AppDispatch>()
   const user = useSelector(selectCurrentUser)
   const isParent = localStorage.getItem('userType') === 'PARENT'
-  const cartOn = useFlag('cart')
+  // `cart` is a sub-switch of the online_sales module: the icon needs both (all-modules-behind-flags.md §2.3)
+  const salesOn = useFeature('online_sales')
+  const cartOn = useFlag('cart') && salesOn
   const { data: cart } = useGetCartQuery(undefined, { skip: isParent || !cartOn })
   const cartCount = cart?.item_count ?? 0
 
@@ -38,9 +46,22 @@ export function DashboardHeader() {
   const initials = phone ? phone.slice(-2) : nameInitial
 
   return (
-    <header className="h-16 flex items-center justify-between px-6 border-b border-border bg-card/80 backdrop-blur-sm flex-shrink-0 z-10">
-      {/* Right: greeting */}
-      <p className="text-sm text-muted-foreground">
+    <header className="h-16 flex items-center justify-between gap-2 px-4 md:px-6 border-b border-border bg-card/80 backdrop-blur-sm flex-shrink-0 z-10">
+      {/* Phones (below md): the menu button opens the sidebar as a drawer */}
+      {onMenu && (
+        <button
+          type="button"
+          data-shell-menu
+          onClick={onMenu}
+          aria-label={t('shell.openMenu')}
+          className="md:hidden w-9 h-9 flex-shrink-0 rounded-xl flex items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground transition-colors duration-200 cursor-pointer"
+        >
+          <Menu style={{ width: 20, height: 20 }} />
+        </button>
+      )}
+
+      {/* Right: greeting (from sm up; a phone row has no room for it beside the actions) */}
+      <p className="hidden sm:block text-sm text-muted-foreground">
         {t('header.welcome')}{' '}
         <span className="font-bold text-gold">{BRAND.name.primary} {BRAND.name.accent}</span>
       </p>

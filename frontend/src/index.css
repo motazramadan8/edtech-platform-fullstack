@@ -1,6 +1,8 @@
 @import "tailwindcss";
 /* Redesign tokens (docs/design/redesign.md §1.2): new names only, read by the ui_v2 screens. */
 @import "./styles/tokens.css";
+/* Student-only adjustments over the shared tokens (dark --ui-bad on its tint): styles/student-tokens.css. */
+@import "./styles/student-tokens.css";
 
 /* Redesign utilities: bg-ui-card, text-ui-ink, bg-ui-primary, text-ui-on-primary, … (all prefixed ui-). */
 @theme inline {
@@ -29,6 +31,7 @@
   --font-ui-display: var(--ui-font-display);
   --font-ui-body: var(--ui-font-body);
   --shadow-ui: var(--ui-shadow);
+  --shadow-ui-card: var(--ui-card-ring);
 }
 
 /* ── Class-based dark mode ── */

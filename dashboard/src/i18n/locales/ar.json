@@ -117,7 +117,13 @@
     "watchMinutesPerDay": "وقت المشاهدة يومياً",
     "whenStudentsStudy": "متى يذاكر الطلاب",
     "whenStudentsStudyHint": "مشاهدات الصفحات وتشغيل الفيديو حسب اليوم والساعة (بتوقيت القاهرة) — مناسب لتحديد مواعيد البث والإعلانات",
-    "why": "السبب"
+    "why": "السبب",
+    "qTypeShort": {
+      "MCQ": "اختيار",
+      "MULTI_SELECT": "متعدد",
+      "TRUE_FALSE": "صح/خطأ",
+      "SHORT_ANSWER": "قصيرة"
+    }
   },
   "appLayout": {
     "couldnTLoadYourAccount": "تعذّر تحميل حسابك.",
@@ -220,10 +226,15 @@
   },
   "common": {
     "listSeparator": "، ",
+    "money": "{{amount}} {{currency}}",
+    "priceLabel": "السعر ({{currency}})",
     "switchLanguage": "التبديل إلى الإنجليزية"
   },
   "confirmDialog": {
-    "checkingWhereThisIsUsed": "جارٍ التحقق من أماكن الاستخدام…"
+    "checkingWhereThisIsUsed": "جارٍ التحقق من أماكن الاستخدام…",
+    "confirm": "تأكيد",
+    "cancel": "إلغاء",
+    "close": "إغلاق"
   },
   "courseBuilder": {
     "add": "إضافة",
@@ -286,7 +297,6 @@
     "organiseModulesLecturesDocumentsAnd": "تنظيم الوحدات والمحاضرات والمستندات والتقييمات",
     "pasteTheVideoLinkOr": "الصق رابط الفيديو (أو اختر «رفع فيديو»).",
     "pdfWordExcelPowerpointImage": "PDF أو Word أو Excel أو PowerPoint أو صورة أو صوت · حتى 50 ميجابايت",
-    "priceEgp": "السعر (جنيه)",
     "publish": "نشر",
     "purchased": "شراؤه",
     "questionBank": "بنك الأسئلة",
@@ -325,9 +335,45 @@
     "type": "النوع",
     "unsupportedFileTypeUseJpg": "نوع ملف غير مدعوم. استخدم JPG أو PNG أو WEBP أو GIF.",
     "usedIn": "مستخدم في",
-    "videoLinkYoutubeVimeoHttps": "رابط الفيديو (YouTube / Vimeo / https)",
+    "videoLinkYoutubeHttps": "رابط الفيديو (YouTube / https)",
     "videoSource": "مصدر الفيديو",
-    "visibleToEveryStudentAll": "ظاهر لكل الطلاب (كل الأنظمة والمسارات)"
+    "visibleToEveryStudentAll": "ظاهر لكل الطلاب (كل الأنظمة والمسارات)",
+    "kindLabel": {
+      "module": "وحدة",
+      "lecture": "محاضرة",
+      "document": "مستند",
+      "assessment": "تقييم"
+    },
+    "kindNoun": {
+      "module": "العنصر",
+      "lecture": "العنصر",
+      "document": "العنصر",
+      "assessment": "العنصر"
+    },
+    "builder": "منشئ الكورس",
+    "builderTitle": "منشئ الكورس — {{title}}",
+    "courseNumber": "كورس رقم {{id}}",
+    "noCourseUsesModule": "لا يستخدم أي كورس هذه الوحدة بعد.",
+    "withAllItsContents": " بكل محتوياته",
+    "coursesUsingThis": "الكورسات التي تستخدم هذا العنصر حاليًا",
+    "collapseNamed": "طيّ {{title}}",
+    "expandNamed": "توسيع {{title}}",
+    "deactivateEverywhere": "إلغاء التفعيل (في كل مكان)",
+    "activateEverywhere": "تفعيل (في كل مكان)",
+    "addToNamed": "إضافة إلى {{name}}",
+    "uploadVideo": "رفع فيديو",
+    "videoLink": "رابط فيديو",
+    "noVideoYet": "بدون فيديو حاليًا",
+    "uploadingProgress": "جارٍ الرفع… {{progress}}%",
+    "saving": "جارٍ الحفظ…",
+    "createAndAdd": "إنشاء وإضافة",
+    "replaceCourseImage": "استبدال صورة الكورس",
+    "uploadCourseImage": "رفع صورة الكورس",
+    "free": "مجاني",
+    "saveDetails": "حفظ التفاصيل",
+    "normallyPrice": "السعر المعتاد {{price}}",
+    "thisCourseIsFree": "هذا الكورس مجاني",
+    "allGrades": "كل الصفوف"
   },
   "courseBuilderV2": {
     "title": "بناء الكورس",
@@ -358,6 +404,11 @@
     "expand": "فتح {{title}}",
     "hidden": "مخفي",
     "visible": "ظاهر",
+    "visibleToStudents": "ظاهر للطلاب",
+    "hiddenFromStudents": "مخفي عن الطلاب",
+    "hideFromStudents": "إخفاء «{{title}}» عن الطلاب",
+    "showToStudents": "إظهار «{{title}}» للطلاب",
+    "visibilityEverywhere": "يسري في كل كورس يستخدمه",
     "sharedUnit": "وحدة مشتركة",
     "addInside": "إضافة داخل «{{title}}»",
     "addItem": "إضافة عنصر",
@@ -430,14 +481,90 @@
     "noStudents": "لا يوجد طلاب مشتركون بعد.",
     "prevPage": "الصفحة السابقة",
     "nextPage": "الصفحة التالية",
-    "pageOf": "صفحة {{page}} من {{pages}}"
+    "pageOf": "صفحة {{page}} من {{pages}}",
+    "kindVideo": "فيديو",
+    "kindQuiz": "كويز",
+    "kindExam": "امتحان",
+    "kindPdf": "ملف PDF",
+    "inVideo_zero": "بدون أسئلة تفاعلية",
+    "inVideo_one": "سؤال تفاعلي",
+    "inVideo_two": "سؤالان تفاعليان",
+    "inVideo_few": "{{count}} أسئلة تفاعلية",
+    "inVideo_many": "{{count}} سؤالاً تفاعلياً",
+    "inVideo_other": "{{count}} سؤال تفاعلي",
+    "inVideoLabel": "أسئلة داخل الفيديو",
+    "fileSize": "الحجم",
+    "enrollmentSource": {
+      "PURCHASE": "شراء",
+      "FREE": "مجاني",
+      "ADMIN": "منح إداري"
+    }
+  },
+  "resetPassword": {
+    "action": "إعادة تعيين كلمة المرور",
+    "back": "رجوع",
+    "cancel": "إلغاء",
+    "chooseBody": "اختر طريقة تعيين كلمة المرور المؤقتة الجديدة للطالب.",
+    "confirm": "إعادة تعيين كلمة المرور",
+    "confirmBody": "هل تريد إعادة تعيين كلمة مرور {{name}}؟",
+    "continue": "متابعة",
+    "copied": "تم النسخ",
+    "copy": "نسخ",
+    "done": "تم",
+    "effectMustChange": "يجب عليه اختيار كلمة مرور جديدة عند تسجيل الدخول التالي.",
+    "effectSessions": "سيتم تسجيل خروجه من جميع الأجهزة.",
+    "failed": "تعذّرت إعادة تعيين كلمة المرور.",
+    "howLabel": "طريقة تعيين كلمة المرور",
+    "mode_generate": "توليد كلمة مرور",
+    "mode_generate_hint": "كلمة مرور عشوائية سهلة القراءة (موصى به).",
+    "mode_type": "كتابة كلمة مرور",
+    "mode_type_hint": "8 أحرف على الأقل، ليست أرقامًا فقط، وليست رقم الهاتف.",
+    "shownBody": "أعطِ كلمة المرور المؤقتة هذه للطالب. يجب عليه تغييرها عند تسجيل الدخول.",
+    "shownOnce": "لن تظهر مرة أخرى: انسخها الآن. إغلاق هذه النافذة يحذفها.",
+    "shownTitle": "كلمة المرور المؤقتة",
+    "throttled": "محاولات كثيرة لإعادة تعيين كلمة المرور. حاول لاحقًا.",
+    "title": "إعادة تعيين كلمة مرور {{name}}",
+    "typedHint": "ستراها مرة واحدة أخرى بعد إعادة التعيين.",
+    "typedLabel": "كلمة المرور المؤقتة"
   },
   "staffHomeV2": {
     "todayNumbers": "أرقام اليوم",
     "sales": "المبيعات هذا الشهر",
+    "salesTotal": "إجمالي المبيعات المدفوعة",
+    "ordersAmount": "{{amount}} بانتظار التفعيل",
     "needsAction": "يحتاج إجراء منك",
     "lightMode": "الوضع الفاتح",
-    "darkMode": "الوضع الداكن"
+    "darkMode": "الوضع الداكن",
+    "kpiActive": "طلاب نشطين (7 أيام)",
+    "kpiNew": "تسجيلات جديدة (7 أيام)",
+    "kpiOrders": "طلبات الشراء (الشهر)",
+    "kpiRevenue": "إيراد الشهر",
+    "vsPrevWeek": "عن الأسبوع اللي فات",
+    "vsPrevMonth": "عن نفس الفترة الشهر اللي فات",
+    "noChange": "زي الفترة اللي فاتت",
+    "newVsNone": "جديد",
+    "lectureViews": "مشاهدات المحاضرات",
+    "last14": "آخر 14 يوم",
+    "lectureViewsHint": "فتح صفحة المحاضرة، حسب اليوم — اليوم آخر عمود (لسه شغال)",
+    "completion": "الكورسات (نسبة الإكمال)",
+    "completionHint": "متوسط المحاضرات اللي فتحها كل طالب مشترك",
+    "studentsCount": "{{count}} طالب",
+    "newCourse": "كورس جديد",
+    "updated": "آخر تحديث {{when}}",
+    "sparkAria": "آخر 14 يوم: من {{first}} إلى {{last}}"
+  },
+  "staffSearch": {
+    "label": "ابحث عن طالب أو كورس أو طلب",
+    "placeholder": "طالب، كورس، طلب…",
+    "students": "الطلاب",
+    "courses": "الكورسات",
+    "orders": "الطلبات",
+    "results": "{{count}} نتيجة",
+    "empty": "لا نتائج",
+    "loading": "جاري البحث…",
+    "error": "تعذّر البحث، حاول تاني.",
+    "courseActive": "نشط",
+    "courseHidden": "مخفي"
   },
   "courseEditor": {
     "add": "إضافة",
@@ -517,7 +644,6 @@
     "openFile": "فتح الملف ↗",
     "optional": "اختياري",
     "orPickWhichEducationSystems": "أو اختر الأنظمة التعليمية التي يمكنها رؤيته:",
-    "priceEgp": "السعر (جنيه)",
     "pricing": "التسعير",
     "questionText": "نص السؤال",
     "questions": "سؤال",
@@ -566,7 +692,6 @@
     "manageCourseContentAndStructure": "إدارة محتوى الكورسات وهيكلها",
     "newCourse": "كورس جديد",
     "noDescription": "لا يوجد وصف",
-    "priceEgp": "السعر (جنيه)",
     "searchCourses": "ابحث عن كورس...",
     "thisWillPermanentlyDeleteThe": "سيتم حذف الكورس وكل وحداته ومحاضراته وتقييماته نهائيًا. لا يمكن التراجع عن هذا الإجراء."
   },
@@ -574,7 +699,13 @@
     "browse": "تصفّح",
     "current": "الحالي:",
     "or": "أو",
-    "removeFile": "إزالة الملف"
+    "removeFile": "إزالة الملف",
+    "dragDropAFile": "اسحب ملفًا وأفلته هنا",
+    "unsupportedType": "«{{name}}» ليس من أنواع الملفات المدعومة.",
+    "tooLarge": "حجم «{{name}}» {{size}}، والحد الأقصى {{limit}}.",
+    "uploadingProgress": " · جارٍ الرفع {{progress}}%",
+    "clickOrDropToReplace": " · انقر أو أفلت ملفًا آخر للاستبدال",
+    "dropToAdd": "أفلت لإضافة الملف"
   },
   "examReview": {
     "all": "الكل",
@@ -643,7 +774,24 @@
     "upToDate": "تم التصحيح",
     "updateGrade": "تحديث الدرجة",
     "wrong": "خاطئة",
-    "zero": "صفر"
+    "zero": "صفر",
+    "allSubmissionsBy": "كل تسليمات {{name}}",
+    "submissionsHint": "كل الامتحانات والاختبارات التي سلّمها هذا الطالب؛ اختر واحدة لتصحيحها",
+    "filterNeedsGrading": "بانتظار التصحيح",
+    "filterGraded": "تم التصحيح",
+    "filterAll": "الكل",
+    "noPendingAttempts": "لا توجد تسليمات تحتاج تصحيحاً.",
+    "noGradedAttempts": "لا توجد تسليمات مصححة بعد.",
+    "scoreLabel": "الدرجة",
+    "scoreOf": "{{score}} من {{max}}",
+    "questionsUngraded_zero": "لا أسئلة بانتظار التصحيح",
+    "questionsUngraded_one": "سؤال واحد لم يُصحَّح بعد",
+    "questionsUngraded_two": "سؤالان لم يُصحَّحا بعد",
+    "questionsUngraded_few": "{{count}} أسئلة لم تُصحَّح بعد",
+    "questionsUngraded_many": "{{count}} سؤالاً لم يُصحَّح بعد",
+    "questionsUngraded_other": "{{count}} سؤال لم يُصحَّح بعد",
+    "scoreProvisional": "الدرجة مبدئية حتى تُصحَّح كل الأسئلة.",
+    "scoreExplain": "الدرجات التي حصل عليها الطالب من مجموع درجات الامتحان، وتتغير مع كل درجة تضعها."
   },
   "exams": {
     "add": "إضافة",
@@ -766,7 +914,41 @@
     "usedInsideModules": "مستخدم داخل الوحدات",
     "videoMetadataIsBeingExtracted": "جارٍ استخراج بيانات الفيديو في الخلفية.",
     "videoSource": "مصدر الفيديو",
-    "videoUrl": "رابط الفيديو"
+    "videoUrl": "رابط الفيديو",
+    "editTitle": {
+      "module": "تعديل الوحدة",
+      "lecture": "تعديل المحاضرة",
+      "document": "تعديل المستند",
+      "assessment": "تعديل التقييم"
+    },
+    "newTitle": {
+      "module": "وحدة جديدة",
+      "lecture": "محاضرة جديدة",
+      "document": "مستند جديد",
+      "assessment": "تقييم جديد"
+    },
+    "kindNoun": {
+      "module": "الوحدة",
+      "lecture": "المحاضرة",
+      "document": "المستند",
+      "assessment": "التقييم"
+    },
+    "edit": "تعديل",
+    "onlyAuthorCanEdit": "التعديل متاح للمؤلف أو مدير المحتوى فقط",
+    "replaceVideoFile": "استبدال ملف الفيديو (اختياري)",
+    "videoFile": "ملف الفيديو",
+    "uploadedVideoAttached": "فيديو مرفوع مسبقًا",
+    "thumbnailSet": "صورة مصغّرة مضافة مسبقًا",
+    "replaceFile": "استبدال الملف (اختياري)",
+    "file": "الملف",
+    "uploadingProgress": "جارٍ الرفع… {{progress}}%",
+    "saving": "جارٍ الحفظ…",
+    "save": "حفظ",
+    "courseNumber": "كورس رقم {{id}}",
+    "cantDeleteYet": "لا يمكن حذف «{{title}}» بعد",
+    "removeFromPlacesFirst": "أزل هذا العنصر من الأماكن الموضّحة أعلاه أولًا، أو ألغِ تفعيله لإخفائه في كل مكان.",
+    "deletePermanently": "حذف «{{title}}» نهائيًا؟",
+    "duplicateTitle": "نسخ «{{title}}»؟"
   },
   "login": {
     "accessDeniedStaffAccountsOnly": "تم رفض الوصول — لحسابات الموظفين فقط.",
@@ -801,9 +983,14 @@
     "openPdf": "فتح إيصال PDF",
     "orders": "طلب",
     "ordersSales": "الطلبات والمبيعات",
+    "paymentMethod": {
+      "DUMMY_CARD": "بطاقة بنكية",
+      "DUMMY_WALLET": "محفظة إلكترونية",
+      "INSTAPAY": "انستا باي"
+    },
     "paymentProof": "إثبات الدفع",
-    "pending": "قيد الانتظار",
-    "pendingRequests": "طلبات قيد الانتظار",
+    "pending": "بانتظار التفعيل",
+    "pendingRequests": "طلبات بانتظار التفعيل",
     "proofAccepted": "مقبول",
     "proofRejected": "مرفوض — بانتظار رفع جديد",
     "proofSubmitted": "بانتظار المراجعة",
@@ -812,7 +999,7 @@
     "rejectProofBody": "يبقى الطلب معلقاً، ويرى الطالب السبب ويمكنه رفع إثبات جديد.",
     "rejectProofTitle": "رفض إثبات الدفع هذا؟",
     "rejectReason": "السبب (يظهر للطالب)",
-    "rejectReasonPlaceholder": "مثال: المبلغ 150 ج.م والطلب 300 ج.م",
+    "rejectReasonPlaceholder": "مثال: المبلغ {{paid}} والطلب {{total}}",
     "reviewCheckoutRequestsAndGrant": "مراجعة طلبات الشراء ومنح تراخيص الكورسات",
     "reviewedBy": "راجعه {{name}}",
     "studentNote": "ملاحظة الطالب",
@@ -839,9 +1026,9 @@
     "feedAction_adblock_detected": "تم إيقافه لاستخدام مانع إعلانات",
     "feedAction_download_tool_detected": "حاول تحميل محاضرة ببرنامج تحميل",
     "feedAction_exam_submitted": "سلّم",
-    "feedAction_order_cancelled": "أُلغي طلبه · {{amount}} ج.م",
-    "feedAction_order_paid": "تم تفعيل طلبه · {{amount}} ج.م",
-    "feedAction_order_pending": "أرسل طلباً · {{amount}} ج.م · بانتظار التفعيل",
+    "feedAction_order_cancelled": "أُلغي طلبه · {{amount}}",
+    "feedAction_order_paid": "تم تفعيل طلبه · {{amount}}",
+    "feedAction_order_pending": "أرسل طلباً · {{amount}} · بانتظار التفعيل",
     "feedAction_registered": "أنشأ حساباً جديداً",
     "feedAction_screenshot_attempt": "حاول التقاط صورة للشاشة",
     "followUp": "متابعة",
@@ -865,7 +1052,7 @@
     "oldestWaiting": "الأقدم ينتظر منذ {{count}} يوم",
     "onlineNow": "متصلون الآن",
     "openItems": "{{count}} عنصر بانتظار أحد أفراد الفريق",
-    "ordersAmount": "{{amount}} ج.م بانتظار التفعيل",
+    "ordersAmount": "{{amount}} بانتظار التفعيل",
     "ordersSales": "الطلبات والمبيعات",
     "ordersToActivate": "طلبات بانتظار التفعيل",
     "overview": "نظرة عامة",
@@ -874,10 +1061,10 @@
     "pendingApprovals": "موافقات معلّقة",
     "pendingOrders": "طلبات قيد الانتظار",
     "platformAtAGlance": "المنصة في لمحة",
-    "proofsWaiting": "{{count}} إثبات دفع بانتظار المراجعة",
+    "proofsWaiting": "منها {{count}} إثبات بانتظار المراجعة",
     "quickActions": "إجراءات سريعة",
     "recentActivity": "آخر النشاطات",
-    "revenueMonth": "إيرادات هذا الشهر (ج.م)",
+    "revenueMonth": "إيرادات هذا الشهر",
     "review": "مراجعة",
     "reviewPendingStudents": "مراجعة الطلاب المنتظرين",
     "sessionsToday": "جلسات اليوم",
@@ -901,8 +1088,10 @@
     "nextPage": "الصفحة التالية",
     "of": "من",
     "page": "· صفحة",
+    "pageOf": "صفحة {{page}} من {{pages}}",
     "pagination": "التنقل بين الصفحات",
     "previousPage": "الصفحة السابقة",
+    "perPage": "صفوف في الصفحة",
     "showing": "عرض"
   },
   "permissionMatrix": {
@@ -947,7 +1136,18 @@
     "shortAnswerQuestionsAreNot": "أسئلة الإجابة القصيرة لا تُصحَّح تلقائيًا؛ ودرجاتها مستبعدة من النتيجة التلقائية.",
     "topic": "الموضوع",
     "type": "النوع",
-    "usedIn": "مستخدم في"
+    "usedIn": "مستخدم في",
+    "editQuestion": "تعديل السؤال",
+    "choicesSingle": "الخيارات: حدّد الإجابة الصحيحة الوحيدة",
+    "choicesMulti": "الخيارات: حدّد كل الإجابات الصحيحة",
+    "saving": "جارٍ الحفظ…",
+    "saveQuestion": "حفظ السؤال",
+    "types": {
+      "MCQ": "اختيار من متعدد (إجابة واحدة)",
+      "MULTI_SELECT": "اختيار متعدد الإجابات",
+      "TRUE_FALSE": "صح أو خطأ",
+      "SHORT_ANSWER": "إجابة قصيرة (تصحيح يدوي)"
+    }
   },
   "questionBankV2": {
     "type": {
@@ -1060,7 +1260,8 @@
     "darkMode": "الوضع الداكن",
     "collapse": "تصغير القائمة",
     "expand": "توسيع القائمة",
-    "waiting": "{{count}} في الانتظار"
+    "waiting": "{{count}} في الانتظار",
+    "ordersWaiting": "{{count}} إثبات بانتظار المراجعة"
   },
   "staffKit": {
     "empty": "لا يوجد شيء هنا بعد.",
@@ -1200,7 +1401,29 @@
     "you": "أنت",
     "youCanChangeYourOwn": "يمكنك تعديل اسمك وهاتفك هنا. أدوارك وصلاحياتك وحالتك يعدّلها مدير نظام آخر فقط.",
     "youCanTGrantPermissions": "لا يمكنك منح صلاحيات لا تملكها.",
-    "youCanViewStaffAnd": "يمكنك عرض الموظفين والأدوار. يمكن لمديري النظام فقط (أو من لديه «إدارة حسابات الموظفين») تعديلها."
+    "youCanViewStaffAnd": "يمكنك عرض الموظفين والأدوار. يمكن لمديري النظام فقط (أو من لديه «إدارة حسابات الموظفين») تعديلها.",
+    "roleInfo": {
+      "administrator": "كل شيء ما عدا إدارة حسابات الموظفين.",
+      "contentManager": "كل الكورسات ومحتوى المكتبة وبنك الأسئلة.",
+      "teacher": "يُنشئ محتواه في المكتبة ويعدّله، ويمكنه إعادة استخدام محتوى الآخرين.",
+      "studentAffairs": "الموافقات وبيانات الطلاب ووثائق الهوية.",
+      "sales": "الطلبات والمدفوعات وتراخيص الكورسات."
+    },
+    "fixHighlightedFields": "يُرجى تصحيح الحقول المحدّدة.",
+    "neverLoggedIn": "لم يسجّل الدخول",
+    "disableNamed": "تعطيل {{name}}؟",
+    "enableNamed": "تفعيل {{name}}؟",
+    "disableMessage": "سيُسجَّل خروجه من كل مكان، ولن يتمكن من الدخول حتى يُعاد تفعيله.",
+    "enableMessage": "سيتمكن من تسجيل الدخول مرة أخرى.",
+    "disableAction": "تعطيل",
+    "enableAction": "تفعيل",
+    "signOutNamed": "تسجيل خروج {{name}} من كل الأجهزة؟",
+    "signedOutAll": "تم تسجيل الخروج من كل الأجهزة.",
+    "deleteNamed": "حذف {{name}}؟",
+    "userUpdated": "تم تحديث بيانات الموظف.",
+    "userCreated": "تم إنشاء حساب الموظف. شارك كلمة المرور معه بطريقة آمنة، ويمكنه تغييرها بعد تسجيل الدخول.",
+    "deleteRoleNamed": "حذف الدور «{{name}}»؟",
+    "noUserHasRole": "لا يوجد موظف بهذا الدور."
   },
   "studentActions": {
     "addNote": "إضافة ملاحظة",
@@ -1241,7 +1464,7 @@
     "rejectBody": "سيتم تعطيل الحساب. يمكنك قبوله لاحقاً.",
     "rejectTitle": "رفض {{name}}؟",
     "rejected": "مرفوض",
-    "resetBody": "سيتم إنشاء كلمة مرور مؤقتة وتسجيل خروج الطالب من كل الأجهزة.",
+    "resetBody": "سيتم توليد كلمة مرور مؤقتة، وتسجيل خروج الطالب من جميع الأجهزة، ويجب عليه اختيار كلمة مرور جديدة عند تسجيل الدخول التالي.",
     "resetPassword": "إعادة تعيين كلمة المرور",
     "resetTitle": "إعادة تعيين كلمة مرور {{name}}؟",
     "revokeBody": "سيفقد الطالب الوصول للكورس فوراً، ويتم الاحتفاظ بتقدمه.",
@@ -1252,7 +1475,7 @@
     "suspendBody": "سيُسجَّل خروج الطالب فوراً ولن يتمكن من الدخول حتى إعادة التفعيل. السبب يظهر للفريق فقط.",
     "suspendTitle": "إيقاف {{name}}؟",
     "suspendedBanner": "هذا الحساب موقوف",
-    "tempPasswordBody": "أعطِ كلمة المرور هذه للطالب، ويمكنه تغييرها من صفحة حسابه بعد الدخول.",
+    "tempPasswordBody": "أعطِ كلمة المرور هذه للطالب. يجب عليه اختيار كلمة مرور جديدة عند تسجيل الدخول.",
     "tempPasswordOnce": "تظهر مرة واحدة فقط — انسخها الآن.",
     "tempPasswordTitle": "كلمة المرور المؤقتة",
     "title": "إجراءات الطالب",
@@ -1658,7 +1881,15 @@
       "saveQuestion": "حفظ السؤال",
       "resetQuestion": "تراجع عن التعديلات",
       "bankNote": "التعديل هيغيّر السؤال في بنك الأسئلة، في كل مكان مستخدم فيه.",
-      "seekValue": "{{current}} من {{total}}"
+      "seekValue": "{{current}} من {{total}}",
+      "backToCourse": "العودة إلى الكورس"
+    },
+    "vimeoRetiredNote": "هذه المحاضرة تستخدم فيديو من Vimeo. لم يعد Vimeo مصدرًا لفيديو المحاضرات وقد يتوقف تشغيله للطلاب: استبدله برابط YouTube أو برفع الفيديو.",
+    "qType": {
+      "MCQ": "اختيار من متعدد",
+      "MULTI_SELECT": "اختيار متعدد الإجابات",
+      "TRUE_FALSE": "صح أو خطأ",
+      "SHORT_ANSWER": "إجابة قصيرة"
     }
   },
   "topBar": {
@@ -1668,6 +1899,8 @@
     "close": "إغلاق"
   },
   "ordersV2": {
+    "proofNoImage": "لا توجد صورة لعرضها",
+    "proofNoImageHint": "الملف المرفوع غير موجود أو تعذّر تحميله.",
     "order": "الطلب",
     "student": "الطالب",
     "items": "العناصر",
@@ -1688,5 +1921,83 @@
   "behaviorV2": {
     "page": "الصفحة والتفاصيل",
     "time": "الوقت"
+  },
+  "coursesV2": {
+    "title": "الكورسات",
+    "eyebrow": "إدارة محتوى الكورسات وهيكلها",
+    "newCourse": "كورس جديد",
+    "search": "ابحث عن كورس",
+    "total": "كل الكورسات",
+    "published": "منشورة",
+    "hidden": "مخفية",
+    "statusPublished": "منشور",
+    "statusHidden": "مخفي",
+    "free": "مجاني",
+    "modules_one": "وحدة واحدة",
+    "modules_two": "وحدتان",
+    "modules_few": "{{count}} وحدات",
+    "modules_many": "{{count}} وحدة",
+    "modules_other": "{{count}} وحدة",
+    "modules_zero": "لا وحدات بعد",
+    "enrolled": "{{count}} مشترك",
+    "open": "فتح في محرر الكورس",
+    "hide": "إخفاء الكورس عن الطلاب",
+    "show": "إظهار الكورس للطلاب",
+    "delete": "حذف الكورس",
+    "cantDelete": "لا يمكن الحذف: {{count}} مشترك",
+    "noDescription": "لا يوجد وصف",
+    "emptyTitle": "لا توجد كورسات بعد",
+    "emptyHint": "أنشئ أول كورس لتبدأ.",
+    "noMatchTitle": "لا كورسات تطابق البحث",
+    "noMatchHint": "جرّب كلمات أخرى.",
+    "loading": "جارٍ التحميل…",
+    "loadError": "تعذّر تحميل الكورسات.",
+    "createTitle": "كورس جديد",
+    "priceHintFree": "0 = كورس مجاني.",
+    "priceHintPaid": "سيدفع الطالب {{amount}}.",
+    "priceInvalid": "أدخل 0 أو مبلغًا موجبًا.",
+    "deleteTitle": "حذف «{{title}}»؟",
+    "blockedTitle": "لا يمكن حذف «{{title}}»",
+    "close": "إغلاق",
+    "coursesLabel": "قائمة الكورسات",
+    "blockedBody": "{{count}} طالب مشترك في هذا الكورس. حذفه يزيل محتوى يملكون الوصول إليه (ودفعوا ثمنه)، لذلك الحذف ممنوع. أخفِ الكورس بدلًا من ذلك لإيقاف الاشتراكات الجديدة، أو ألغِ الاشتراكات من تبويب الطلاب في محرر الكورس أولًا."
+  },
+  "videoLink": {
+    "vimeoRetired": "لم يعد Vimeo مصدرًا لفيديو المحاضرات. استخدم رابط YouTube أو ارفع ملف الفيديو."
+  },
+  "usedIn": {
+    "button": "مستخدم في {{count}} — عرض الأماكن",
+    "inspectorLabel": "مستخدم في",
+    "title": "أين يُستخدم «{{title}}»",
+    "intro": "كل الكورسات والوحدات التي يوجد فيها هذا العنصر. إزالته من مكان تُبقيه في مكتبة المحتوى.",
+    "loading": "جارٍ تحميل الأماكن…",
+    "couldNotLoad": "تعذّر تحميل أماكن استخدام هذا العنصر.",
+    "none": "هذا العنصر غير موجود في أي كورس أو وحدة بعد.",
+    "libraryOnlyUnit": "غير موجودة في أي كورس بعد",
+    "courseRoot": "جذر الكورس",
+    "notPublished": "غير منشور",
+    "hiddenItem": "مخفي عن الطلاب",
+    "hiddenUnit": "الوحدة مخفية عن الطلاب",
+    "open": "فتح",
+    "openIn": "فتح «{{title}}» في محرر الكورس",
+    "remove": "إزالة من هنا",
+    "removeLabel": "إزالة «{{title}}» من {{place}}",
+    "removeCourseTitle": "إزالة «{{title}}» من «{{course}}»؟",
+    "removeCourseMessage": "يتأثر هذا الكورس فقط. يبقى العنصر في مكتبة المحتوى.",
+    "removeUnitTitle": "إزالة «{{title}}» من الوحدة «{{unit}}»؟",
+    "removeUnitMessage": "«{{unit}}» وحدة مشتركة، لذا سيختفي العنصر من كل كورس يستخدمها ({{courses}}). يبقى العنصر في مكتبة المحتوى.",
+    "removeUnitNoCourse": "لا يستخدم أي كورس هذه الوحدة بعد",
+    "removed": "تمت الإزالة من {{place}}.",
+    "noRemovePermission": "يمكنك عرض هذه الأماكن. الإزالة تحتاج صلاحية تعديل ذلك الكورس أو الوحدة.",
+    "alsoIn": "يظهر أيضًا في:",
+    "separator": "، "
+  },
+  "upload": {
+    "sessionExpired": "انتهت جلستك. أعد تحميل الصفحة وحاول مرة أخرى.",
+    "tooLarge": "الملف أكبر من الحجم الذي يسمح به الخادم.",
+    "failed": "تعذّر الرفع. تحقّق من اتصالك وحاول مرة أخرى."
+  },
+  "access": {
+    "noRole": "لم يُسنَد إلى حسابك أي دور، لذا لا يمكنه الوصول إلى لوحة الإدارة. اطلب من أحد المسؤولين إسناد دور إليك."
   }
 }

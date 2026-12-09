@@ -31,14 +31,17 @@ MODULES: dict[str, Module] = {
     'exams': Module(
         routes=(
             'my-results', 'my-result-detail', 'question-types', 'module-assessment-list',
-            'module-assessment-detail', 'course-assessment-detail', 'course-assessment-submit',
-            'lib-assessment', 'lib-assessment-question', 'lib-question', 'lib-topic', 'dash-assessment',
+            'module-assessment-detail', 'course-assessment-detail', 'course-assessment-start',
+            'course-assessment-submit',
+            'lib-assessment', 'lib-assessment-question', 'dash-assessment',
             'dash-question', 'dash-choice', 'dash-exam-review-attempt', 'dashboard-exam-review-students',
-            'dash-question-topic',
         ),
-        admin_models=('courses.Assessment', 'courses.Question', 'courses.QuestionTopic', 'courses.AssessmentAttempt'),
-        models=('courses.Assessment', 'courses.Question', 'courses.QuestionChoice', 'courses.QuestionTopic',
-                'courses.AssessmentQuestion', 'courses.AssessmentAttempt', 'courses.AnswerReview'),
+        admin_models=('courses.Assessment', 'courses.AssessmentAttempt', 'courses.AssessmentStart'),
+        # The question bank (Question, QuestionChoice, QuestionTopic; library/questions, library/topics, settings/
+        # question-topics) is core (design §2.1, §8.1): interactive lecture questions read and edit it with exams OFF.
+        # Only the assessment-scoped editor endpoints (dash-question, dash-choice) belong to exams.
+        models=('courses.Assessment', 'courses.AssessmentQuestion', 'courses.AssessmentAttempt',
+                'courses.AnswerReview', 'courses.AssessmentStart'),
     ),
     'online_sales': Module(
         routes=('cart', 'cart-add', 'cart-remove', 'cart-clear', 'checkout', 'order-list', 'order-detail',
@@ -57,7 +60,10 @@ MODULES: dict[str, Module] = {
                 'dash-behavior-event'),
         admin_models=('tracking.BehaviorSession', 'tracking.BehaviorEvent'),
         models=('tracking.BehaviorSession', 'tracking.BehaviorEvent'),
-        note='server flag `behavior_tracking` stays a sub-switch; /api/tracking/protection/ is core',
+        # Content protection and its own events are core (§8.1 row 2): /api/tracking/protection/, the HLS
+        # download-tool refusal and its BehaviorEvent row keep working with student_tracking OFF.
+        note='server flag `behavior_tracking` stays a sub-switch (on /api/tracking/ and /api/dashboard/behavior/ '
+             'alike); /api/tracking/protection/ is core',
     ),
     'student_notes': Module(
         routes=('my-notes', 'dash-student-note', 'dash-note-category'),
@@ -109,6 +115,10 @@ CORE_ROUTES: dict[str, str] = {
                                                'dash-contact-slot', 'dash-eng-level')},
     **{n: 'overview and stats (sections hide per module)' for n in ('dashboard-stats', 'dashboard-overview',
                                                                      'my-overview')},
+    'course-lecture-search': 'courses and content: in-lesson search',
+    'dashboard-search': 'staff search (each section only with its read permission; the orders section reads online_sales, READS)',
+    **{n: 'in-app notifications (each kind follows its producer module)' for n in (
+        'notification-list', 'notification-read', 'notification-read-all')},
     **{n: 'courses and content: lesson progress and study goal' for n in ('course-lecture-progress',
                                                                           'course-lecture-complete', 'my-goal')},
     'protection-status': 'content protection (a core server flag, not sold)',
@@ -120,6 +130,24 @@ CORE_ROUTES: dict[str, str] = {
     'health': 'platform plumbing: the deploy reads health',
     'api-root': "DRF router root (lists the router's routes)",
 }
+# Core routes that read a module's table on purpose and keep reading it while that module is OFF (owner decision,
+# 2026-12-08, QUESTIONS flags PR 7 #3): route -> (module key, what it reads and why). Unlike READS (that module's
+# data is left out while OFF), these reads are core. The run-time reads check (module_walkers.reads_findings)
+# accepts them: report mode today, PR 11 strict mode consults the same table.
+CORE_READS: dict[str, tuple[str, str]] = {
+    'protection-status': ('student_tracking',
+                          'download_tool_detected events only: content protection is core (§8.1 row 2)'),
+}
+
+# Rows of a module's own tables that are core data, not "this server uses the module" (owner decision, 2026-12-08,
+# QUESTIONS flags PR 7 #3): the deploy features gate's has-data check (core/feature_deploy.module_has_data) does
+# not count them. Model label -> (field, values, reason). The table is split later only if needed.
+CORE_ROWS: dict[str, tuple[str, tuple[str, ...], str]] = {
+    'tracking.BehaviorEvent': ('event_type', ('download_tool_detected',),
+                               'content protection is core (§8.1 row 2): the HLS download-tool refusal records '
+                               'these (tracking/protection.py DOWNLOAD_TOOL)'),
+}
+
 # The Django admin's own pages (index, login, app lists) are core; its model pages follow the admin model.
 CORE_URL_NAMESPACES: dict[str, str] = {'admin': 'Django admin: per model, see CORE_ADMIN_MODELS below'}
 
@@ -151,16 +179,23 @@ CORE_TASKS: dict[str, str] = {
 # Every route (module or core) that reads another module's data: those modules' fields and items are left out
 # while they are OFF (module_fields()); the route's own key still decides whether it answers at all.
 READS: dict[str, tuple[str, ...]] = {
-    'course': ('exams',),                       # the student course tree: assessments
+    'course': ('exams', 'online_sales'),       # the student course tree: assessments; `in_cart` (§8.1 row 3)
     'course-module-list': ('exams',),
     'course-module-detail': ('exams',),
     'dash-course': ('exams',),                  # the staff course tree: assessment placements
     'placement': ('exams',),
     'dashboard-student-profile': ('exams', 'student_notes', 'student_tracking'),
     'dashboard-stats': ('exams', 'online_sales', 'student_tracking'),
-    'dashboard-overview': ('exams', 'student_tracking'),
-    'my-overview': ('exams',),
+    'dashboard-overview': ('exams', 'online_sales', 'student_tracking'),   # order figures (§8.1 row 4)
+    'dash-enrollment': ('online_sales',),       # the order an enrollment came from (owner decision, 2026-12-08)
+    'dashboard-search': ('online_sales',),      # the orders section
+    'my-overview': ('exams', 'student_tracking'),   # the student home: results; this/last week's sessions
+    'course-lecture-search': ('lecture_chapters',),  # chapter titles only while lecture_chapters is ON
     'parent-dashboard': ('exams', 'student_notes', 'student_tracking'),
+    # The bell lists note_shared items (no note text); flags PR 9 hides them while student_notes is OFF.
+    'notification-list': ('student_notes',),
+    'notification-read': ('student_notes',),
+    'notification-read-all': ('student_notes',),
     'report-overview': ('exams', 'student_tracking'),
     'report-at-risk': ('exams', 'student_tracking'),
     'report-courses': ('exams', 'student_tracking'),
@@ -170,6 +205,23 @@ READS: dict[str, tuple[str, ...]] = {
     'report-integrity': ('student_tracking',),  # wholly student_tracking: 404 without it
     'report-idle': ('student_tracking',),       # wholly student_tracking: 404 without it
     'report-watch-time': ('student_tracking',), # wholly student_tracking: 404 without it
+}
+
+# §2.3 for the cross-module reads: a module listed here counts as ON (core/feature_entitlements.module_on, used by
+# module_fields / module_items) only while its key AND this server flag are ON (owner decision, 2026-12-08, QUESTIONS
+# flags PR 7 #2). `behavior_tracking` OFF stops the tracker, so behaviour figures would only be stale.
+# Not listed on purpose: online_sales / `cart` — cart OFF means "buy one course at a time" (§2.3), online sales is
+# still ON, so its reads (`in_cart`, order figures, the order an enrollment came from) stay; parent_portal /
+# `parent_dashboard` — no other route reads parent_portal data (READS names none).
+READS_SUB_SWITCH: dict[str, str] = {
+    'student_tracking': 'behavior_tracking',
+}
+
+# Code outside any route that reads a module's data on purpose and keeps reading it while the module is OFF
+# (owner decisions, 2026-12-08). Nothing here reaches a student or a customer's staff.
+OPS_READS: dict[str, tuple[tuple[str, ...], str]] = {
+    'observability.stats.business_stats': (('exams', 'online_sales', 'student_tracking'), 'ops metrics for the operator only'),
+    'students.management.commands.backfill_approval': (('online_sales',), 'one-off data backfill'),
 }
 
 

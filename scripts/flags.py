@@ -46,11 +46,11 @@ SHARED_COPIES = {REPO / 'frontend/src/lib/interactive/machine.ts': REPO / 'dashb
 
 # Where code reads a signed feature (backend/core/features.py, docs/FEATURE_ENTITLEMENTS.md).
 PY_FEATURE_PATTERNS = [
-    re.compile(r"""\b(?:requires_feature|feature_required|is_feature_enabled|gated|gated_viewset|module_fields|module_items|feature_task)\(\s*['"]([a-z0-9_]+)['"]"""),
+    re.compile(r"""\b(?:requires_feature|feature_required|is_feature_enabled|gated|gated_viewset|module_fields|module_items|module_on|feature_task)\(\s*['"]([a-z0-9_]+)['"]"""),
     re.compile(r"""^\s*feature_key\s*=\s*['"]([a-z0-9_]+)['"]""", re.MULTILINE),   # GatedAdminMixin subclasses
 ]
 TS_FEATURE_PATTERNS = [
-    re.compile(r"""\buseFeature\(\s*['"]([a-z0-9_]+)['"]"""),
+    re.compile(r"""\b(?:useFeature|useFeatureState|useModuleOn|useModuleState)\(\s*['"]([a-z0-9_]+)['"]"""),
     re.compile(r"""\bfeature=["']([a-z0-9_]+)["']"""),
     re.compile(r"""\bfeature:\s*["']([a-z0-9_]+)["']"""),
 ]

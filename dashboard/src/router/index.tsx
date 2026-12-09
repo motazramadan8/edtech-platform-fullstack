@@ -11,6 +11,7 @@ import { StaffPage } from "@/pages/staff/StaffPage";
 import { ReportsPage } from "@/pages/reports/ReportsPage";
 import { BehaviorPage } from "@/pages/behavior/BehaviorPage";
 import { SettingsPage } from "@/pages/settings/SettingsPage";
+import { FeatureRoute } from "@/components/FeatureRoute";
 import { ExamsPage } from "@/pages/exams/ExamsPage";
 import { ExamsHome, ExamReviewStudentsPage } from "@/pages/exams/ExamReviewStudentsPage";
 import { StudentExamReviewPage } from "@/pages/exams/StudentExamReviewPage";
@@ -47,17 +48,17 @@ export const router = createBrowserRouter([
       { path: "library", element: <RequireArea area="library"><LibraryPage /></RequireArea> },
       { path: "studio/lectures/:lectureId", element: <StudioRoute /> },
       { path: "question-bank", element: <RequireArea area="questionBank"><QuestionBankPage /></RequireArea> },
-      { path: "assessments/:assessmentId", element: <RequireArea area="library"><AssessmentEditorPage /></RequireArea> },
-      { path: "exams", element: <RequireArea area="exams"><ExamsHome /></RequireArea> },
-      { path: "exams/review", element: <RequireArea area="examReview"><ExamReviewStudentsPage /></RequireArea> },
-      { path: "exams/review/:userId", element: <RequireArea area="examReview"><StudentExamReviewPage /></RequireArea> },
-      { path: "exams/manage", element: <RequireArea area="examManage"><ExamsPage /></RequireArea> },
+      { path: "assessments/:assessmentId", element: <FeatureRoute feature="exams"><RequireArea area="library"><AssessmentEditorPage /></RequireArea></FeatureRoute> },
+      { path: "exams", element: <FeatureRoute feature="exams"><RequireArea area="exams"><ExamsHome /></RequireArea></FeatureRoute> },
+      { path: "exams/review", element: <FeatureRoute feature="exams"><RequireArea area="examReview"><ExamReviewStudentsPage /></RequireArea></FeatureRoute> },
+      { path: "exams/review/:userId", element: <FeatureRoute feature="exams"><RequireArea area="examReview"><StudentExamReviewPage /></RequireArea></FeatureRoute> },
+      { path: "exams/manage", element: <FeatureRoute feature="exams"><RequireArea area="examManage"><ExamsPage /></RequireArea></FeatureRoute> },
       { path: "students", element: <RequireArea area="students"><StudentsPage /></RequireArea> },
       { path: "students/:userId/profile", element: <RequireArea area="studentProfile"><StudentProfilePage /></RequireArea> },
-      { path: "orders", element: <RequireArea area="orders"><OrdersPage /></RequireArea> },
+      { path: "orders", element: <FeatureRoute feature="online_sales"><RequireArea area="orders"><OrdersPage /></RequireArea></FeatureRoute> },
       { path: "staff", element: <RequireArea area="staff"><StaffPage /></RequireArea> },
       { path: "reports", element: <RequireArea area="reports"><ReportsPage /></RequireArea> },
-      { path: "behavior", element: <FlagRoute flag="behavior_tracking"><RequireArea area="behavior"><BehaviorPage /></RequireArea></FlagRoute> },
+      { path: "behavior", element: <FeatureRoute feature="student_tracking"><FlagRoute flag="behavior_tracking"><RequireArea area="behavior"><BehaviorPage /></RequireArea></FlagRoute></FeatureRoute> },
       { path: "settings", element: <RequireArea area="settings"><SettingsPage /></RequireArea> },
     ],
   },

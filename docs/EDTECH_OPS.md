@@ -22,8 +22,9 @@ Set the nightly cron’s `BACKUP_DIR` to the same directory. Captain keeps `/roo
 | login shell | `/usr/local/lib/edtech/edtech-ops-dispatch` | even `su edtech-ops` or a session without a command only reaches the dispatcher |
 | `~edtech-ops/.ssh/authorized_keys` | root-owned 0644, one line: `restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cp-ip>"] <key>` | `restrict` = no pty, no port/agent/X11 forwarding, no `~/.ssh/rc`; the key can only start the dispatcher; the user cannot edit the file |
 | `/etc/ssh/sshd_config.d/60-edtech-ops.conf` | `Match User edtech-ops`: publickey only, `PermitTTY no`, no TCP/stream/agent/X11 forwarding, no tunnel, `ForceCommand` = the dispatcher | the same limits again at the sshd level, independent of the key line; also covers sftp/scp subsystems |
-| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh` | the one privileged action, see below |
-| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch` | edtech-ops cannot change what it runs |
+| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""` and `… features-install.sh rotate` (exactly that one argument) | the privileged actions, see below |
+| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass, in no sudoers rule) | edtech-ops cannot change what it runs, and cannot run the break-glass at all |
+| `/etc/edtech/features/` | root 0755, created when missing | the signed flags folder the stack mounts read-only |
 | `/etc/edtech/deploy.conf` | root 0600 | deploy.sh's server-specific values, not caller input |
 
 Before reloading sshd the script checks `sshd -t` and the effective settings (`sshd -T -C user=...`). edtech-ops
@@ -40,6 +41,35 @@ the length and a sanitized 80-character prefix. Refused examples: a shell, `id`,
 `deploy $(id)`, `deploy  v1.0.0` (two spaces), `deploy v1.0.0-test.1`, `deploy v1.0.0 --force`,
 `deploy v1.0.0 --below-features-floor`, scp, sftp. deploy.sh validates its arguments again (second line of defence).
 
+**`report-token install`** (exactly; observability A4) is the only other command. The dispatcher `exec`s
+`sudo -n /usr/local/lib/edtech/report-token-install.sh` with no arguments (the sudoers rule's `""` refuses any), and
+stdin carries the server's reporting token, `<key_id>.<secret>`, one line. The script checks the token's shape, writes
+`/etc/edtech/agent.env` (root 0600) atomically with only its `EDTECH_REPORT_TOKEN` line replaced, under the same lock
+as deploy.sh, and recreates the reporting agent if this server runs it (the baseline, A5); it prints one JSON line
+(`status` installed/refused/busy/failed, `agent` restarted/not_enabled/restart_failed) and never echoes or logs the
+token. The bootstrap installs the first token the same way. Refused: any other spelling, extra arguments, a second line.
+
+**`features install`** (exactly; control-plane phase-3 §3.6) delivers the signed flags file. The dispatcher `exec`s
+`sudo -n /usr/local/lib/edtech/features-install.sh` with no arguments (the sudoers rule's `""` refuses any), and
+stdin carries the file (at most 65 536 bytes). The installer verifies it inside the deployed backend image before it
+installs it, keeps a version floor in `/var/lib/edtech/features/floor`, and prints one JSON result line with a
+distinct exit code per refusal: [FEATURES_INSTALL.md](FEATURES_INSTALL.md). Its `--init-floor` mode is root-shell
+only (setup runs it); through sudo it is refused. Refused at the dispatcher: `features`, `features install x`,
+`features  install` and every other spelling.
+
+**`features rotate`** (exactly; P-ROT-b, control-plane signer.md §6) delivers a signed key rotation together with its
+paired features file signed by the new key. The dispatcher `exec`s `sudo -n /usr/local/lib/edtech/features-install.sh
+rotate` (the sudoers rule allows that one argument and nothing more), and stdin carries the rotation file immediately
+followed by the paired file. A rotation **without** a paired file is refused (`rotation_unpaired`, exit 52): only the
+root shell may install one alone (`features-install.sh rotate --without-paired-file`, the Mac-key migration), and
+through sudo that form is refused too. FEATURES_INSTALL.md "Key rotation" has the checks, the writes and the exit
+codes. Refused at the dispatcher: `features rotate x`, `features  rotate`, `features rotate --without-paired-file`,
+`features trust-reset` and every other spelling.
+
+**The break-glass is never reachable from here.** `features-trust-reset.sh` (a suspected leak of the trusted key,
+signer.md §6.3) is root 0700, named in no sudoers rule and in no dispatcher verb: only the owner in the root shell
+can run it (FEATURES_INSTALL.md "Break-glass").
+
 **Argument contract: `--below-features-floor` is root-shell only.** `deploy.sh` also accepts it, to deploy a release
 below `.deploy/features_floor` (docs/DEPLOY_SCRIPT.md "Features gate and floor"). The dispatcher never passes it,
 and `deploy.sh` refuses it (exit 2) when run through sudo by `edtech-ops` (`SUDO_USER=edtech-ops`), so the control
@@ -48,8 +78,9 @@ shell, can.
 
 ## How deploy.sh gets root: a pinned sudoers rule, not the docker group
 
-**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly one root-owned file, `/usr/local/lib/edtech/deploy.sh`,
-as root, with no password. The rule pins the file's sha256: if the file changes, sudo refuses to run it until the
+**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly three root-owned files as root, with no password:
+`/usr/local/lib/edtech/deploy.sh`, and the two installers `report-token-install.sh` and `features-install.sh` (these
+two with no argument at all, and `features-install.sh` also with exactly `rotate`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
 setup script runs again. The rule has no wildcard and names no other command. Its only input is a version that
 both the dispatcher and the script validate.
 
@@ -72,7 +103,14 @@ over real SSH:
   malformed versions, extra arguments, `sudo ...`, `cat /etc/edtech/deploy.conf`;
 - also refused: a pty request, scp (both protocols), sftp, local and remote port forwarding;
 - rejections are logged;
-- sudo allows only the pinned deploy.sh, refuses other commands and refuses a modified deploy.sh;
+- sudo allows only the pinned deploy.sh and report-token-install.sh (the latter without arguments), refuses other
+  commands and refuses a modified copy of either;
+- `report-token install` writes the token (root 0600, other lines kept, not echoed, in no log); bad tokens, two
+  lines and every other spelling are refused and change nothing;
 - `deploy` keeps password login and no forced command;
 - `deploy vX.Y.Z` and `--dry-run` work and run deploy.sh;
-- `deploy vX.Y.Z --below-features-floor` is refused over SSH (126) and through the sudo rule (deploy.sh exit 2).
+- `deploy vX.Y.Z --below-features-floor` is refused over SSH (126) and through the sudo rule (deploy.sh exit 2);
+- the sudo rule lists `features-install.sh ""` and `features-install.sh rotate` and nothing else for it;
+  `rotate --without-paired-file` and the break-glass are refused through sudo; the break-glass is root 0700 and in no
+  sudoers file; `features rotate x`, `features rotate --without-paired-file` and `features trust-reset` are refused
+  over SSH (126).

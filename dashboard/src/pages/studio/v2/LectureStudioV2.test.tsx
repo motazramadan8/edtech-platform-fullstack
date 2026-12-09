@@ -30,6 +30,7 @@ vi.mock("@/services/studioApi", async (orig) => (await import("@/test/apiStubs")
   useDeleteStudioCheckpointMutation: h.deleteCheckpoint, useSaveStudioChaptersMutation: h.saveChapters,
   useCreateStudioLectureMutation: h.createLecture, useGetUploadTicketMutation: h.getTicket,
 }));
+vi.mock("@/services/coursesApi", async (orig) => ({ ...(await orig()), useGetCourseQuery: (id: number) => ({ data: { id, title: "Fixture course" } }) }));
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1 data-testid="old-topbar">{title}</h1> }));
 // the real player needs a media stack jsdom lacks; this one hands the page the same control surface
 vi.mock("../StudioPlayer", () => ({
@@ -236,5 +237,87 @@ describe("v2: features off hide the same parts", () => {
     expect(screen.queryByRole("region", { name: "Timeline" })).toBeNull();
     expect(screen.getByTestId("player")).toBeInTheDocument();
     expect(within(inspector()).getByText("Replace video")).toBeInTheDocument();
+  });
+});
+
+describe("opened from a course (design fix plan PR 15)", () => {
+  it("names the course after the studio title and leads back to it; without one, back to the library as before", () => {
+    open("v2", ALL, "/studio/lectures/4?course=3");
+    expect(document.querySelector("[data-studio-course]")).toHaveTextContent("Fixture course");
+    expect(document.querySelector("[data-studio-back]")).toHaveAttribute("href", "/courses/3");
+    cleanup();
+    open("v2", ALL, "/studio/lectures/4");
+    expect(document.querySelector("[data-studio-course]")).toBeNull();
+    expect(document.querySelector("[data-studio-back]")).toHaveAttribute("href", "/library");
+  });
+});
+
+describe("v2: “Edit chapters” in the outline opens chapter editing (owner's demo: it did nothing)", () => {
+  const editChapters = () => fireEvent.click(within(outline()).getByRole("button", { name: "Edit chapters" }));
+  const chaptersPanel = () => screen.getByTestId("studio-v2-chapters");
+  let scrolled: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled as unknown as Element["scrollIntoView"];
+  });
+
+  it("with the editor already the open panel: brings it into view, focuses the first chapter title, highlights it", () => {
+    open("v2");
+    expect(within(inspector()).getByRole("button", { name: "Save chapters" })).toBeInTheDocument();
+    expect(chaptersPanel()).not.toHaveAttribute("data-flash");
+    editChapters();
+    expect(document.activeElement).toBe(within(chaptersPanel()).getAllByRole("textbox", { name: "Chapter title" })[0]);
+    expect(document.activeElement).toHaveValue("Fixture intro");
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(chaptersPanel()).toHaveAttribute("data-flash", "true");
+    // the highlight stays while the staff member works in the editor and goes when focus leaves it
+    fireEvent.blur(document.activeElement as HTMLElement, { relatedTarget: within(chaptersPanel()).getByRole("button", { name: "Save chapters" }) });
+    expect(chaptersPanel()).toHaveAttribute("data-flash", "true");
+    fireEvent.blur(document.activeElement as HTMLElement, { relatedTarget: screen.getByRole("button", { name: "Preview as student" }) });
+    expect(chaptersPanel()).not.toHaveAttribute("data-flash");
+  });
+
+  it("every press acts, not only the first", () => {
+    open("v2");
+    editChapters();
+    (document.activeElement as HTMLElement).blur();
+    editChapters();
+    expect(document.activeElement).toHaveValue("Fixture intro");
+    expect(scrolled).toHaveBeenCalledTimes(2);
+  });
+
+  it("from a selected question, the inspector switches to the chapter editor", () => {
+    open("v2");
+    fireEvent.click(within(outline()).getByText("Fixture question one"));
+    expect(within(inspector()).queryByRole("button", { name: "Save chapters" })).toBeNull();
+    editChapters();
+    expect(within(inspector()).getByRole("button", { name: "Save chapters" })).toBeInTheDocument();
+    expect(document.activeElement).toHaveValue("Fixture intro");
+  });
+
+  it("from Video settings, it returns to the content tab with the chapter editor", () => {
+    open("v2");
+    fireEvent.click(screen.getByRole("tab", { name: "Video settings" }));
+    expect(within(inspector()).queryByRole("button", { name: "Save chapters" })).toBeNull();
+    editChapters();
+    expect(screen.getByRole("tab", { name: "Chapters and questions" })).toHaveAttribute("aria-selected", "true");
+    expect(within(inspector()).getByRole("button", { name: "Save chapters" })).toBeInTheDocument();
+  });
+
+  it("a lecture without chapters: focus lands on adding the first one", () => {
+    h.data.useGetStudioChaptersQuery = [];
+    open("v2");
+    editChapters();
+    expect(document.activeElement).toBe(within(chaptersPanel()).getByRole("button", { name: /Add chapter at 0:00/ }));
+  });
+
+  it("the edit it opens saves with the same chapters call", async () => {
+    open("v2");
+    editChapters();
+    fireEvent.change(document.activeElement as HTMLElement, { target: { value: "Fixture opening" } });
+    await act(async () => { fireEvent.click(within(inspector()).getByRole("button", { name: "Save chapters" })); });
+    expect(h.saveChapters).toHaveBeenCalledWith({ id: 4, chapters: [
+      { title: "Fixture opening", start_seconds: 0 }, { title: "Fixture rule", start_seconds: 200 },
+    ] });
   });
 });

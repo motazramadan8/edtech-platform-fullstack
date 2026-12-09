@@ -19,7 +19,7 @@ from courses import hls
 from courses.hls_views import PREVIEW_COURSE_ID
 from courses.models import Lecture, Question
 from courses.question_types import normalize_question_type
-from courses.tasks import schedule_video_metadata
+from courses.tasks import minutes_for, schedule_video_metadata
 from courses.video import apply_video_source
 from media_access.validators import validate_video_upload
 from media_access.video_storage import video_storage
@@ -215,7 +215,9 @@ class StudioDurationView(_Studio):
         if type(value) is not int or not 1 <= value <= MAX_EXTERNAL_DURATION:
             raise ValidationError({'duration_seconds': 'قيمة غير صالحة.'})
         if lecture.duration_seconds is None:
-            Lecture.objects.filter(pk=lecture.pk, duration_seconds__isnull=True).update(duration_seconds=value)
+            # the minutes follow the real length (design audit finding #1)
+            Lecture.objects.filter(pk=lecture.pk, duration_seconds__isnull=True).update(
+                duration_seconds=value, duration=minutes_for(value))
             lecture.refresh_from_db()
         return Response(status_payload(lecture))
 

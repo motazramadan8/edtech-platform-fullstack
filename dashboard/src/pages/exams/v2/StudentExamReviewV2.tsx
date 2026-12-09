@@ -8,8 +8,12 @@
  * validation (0..max per question, every pending question marked before finalising), the same payload (only the
  * marks and comments the teacher set or changed), and the same gate: the server's can_grade, read-only otherwise.
  * The profile link stays behind the studentProfile area. Timing is shown as today: the attempt's duration.
+ *
+ * Demo feedback F: the list is titled with the student's name and says what it holds; its filter is needs grading /
+ * graded / all (server-side, the list is paginated; "graded" is the server's status=GRADED), starting on needs
+ * grading when anything waits, else all; the score reads "x of y · n questions not graded yet", provisional until done.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, Check, Clock, User, X } from "lucide-react";
 import { t } from "@/i18n";
@@ -19,7 +23,7 @@ import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { StaffSurface } from "@/components/StaffSurface";
 import { btnClass, FOCUS } from "@/components/kit/styles";
-import { Alert, Btn, Card, Chip, Field, Input, Muted, Select, StaffTopBar, Status, Textarea, TablePager, type ChipTone } from "@/components/kit/ui";
+import { Alert, Btn, Card, Chip, Field, Input, Muted, StaffTopBar, Status, Tabs, Textarea, TablePager, type ChipTone, type TabItem } from "@/components/kit/ui";
 import {
   apiErrorMessage, useGetAttemptQuery, useGetStudentAttemptsQuery, useGradeAttemptMutation,
   type AnswerRecord, type AttemptDetail, type AttemptSummary,
@@ -41,50 +45,75 @@ const OUTCOME: Record<AnswerRecord["outcome"], { tone: ChipTone; label: () => st
 };
 
 /* ── Submissions (one side) ─────────────────────────────────────────── */
-function AttemptList({ userId, selected, onSelect, onLoaded }: {
-  userId: number; selected: number | null; onSelect: (id: number) => void; onLoaded: (rows: AttemptSummary[]) => void;
+/** The list filter (demo feedback F). "graded" = auto-graded or reviewed by a teacher (the server's GRADED). */
+type AttemptFilter = "pending" | "graded" | "all";
+const FILTER_STATUS: Record<AttemptFilter, string | undefined> = { pending: "PENDING", graded: "GRADED", all: undefined };
+const FILTER_EMPTY: Record<AttemptFilter, () => string> = {
+  pending: () => t("examReview.noPendingAttempts"),
+  graded: () => t("examReview.noGradedAttempts"),
+  all: () => t("examReview.noAttempts"),
+};
+
+function AttemptList({ userId, studentName, selected, onSelect, onLoaded }: {
+  userId: number; studentName: string | undefined; selected: number | null; onSelect: (id: number) => void;
+  onLoaded: (rows: AttemptSummary[]) => void;
 }) {
-  const [status, setStatus] = useState("");
-  const [page, setPage] = usePage(status);
-  const { data, isLoading } = useGetStudentAttemptsQuery({ user: userId, page, status: status || undefined });
-  useEffect(() => { if (data) onLoaded(data.results); }, [data, onLoaded]);
+  // Until the teacher picks a filter: "needs grading" when anything waits for a grade, else "all". The probe is the
+  // first page of the pending filter, so it is the same request (and cache entry) as that list.
+  const [chosen, setChosen] = useState<AttemptFilter | null>(null);
+  const probe = useGetStudentAttemptsQuery({ user: userId, page: 1, status: FILTER_STATUS.pending });
+  const pendingCount = probe.data?.count;
+  const filter: AttemptFilter | null = chosen ?? (pendingCount === undefined ? null : pendingCount > 0 ? "pending" : "all");
+  // keyed on the teacher's own pick: resolving the default filter on load must not drop a linked ?page=
+  const [page, setPage] = usePage(chosen ?? "");
+  const { data, isLoading } = useGetStudentAttemptsQuery(
+    { user: userId, page, status: filter ? FILTER_STATUS[filter] : undefined }, { skip: filter === null });
+  useEffect(() => { if (data && filter) onLoaded(data.results); }, [data, filter, onLoaded]);
+
+  const tabs: TabItem<AttemptFilter>[] = [
+    { id: "pending", label: t("examReview.filterNeedsGrading"), count: pendingCount },
+    { id: "graded", label: t("examReview.filterGraded") },
+    { id: "all", label: t("examReview.filterAll") },
+  ];
 
   return (
-    <Card className="flex flex-col self-start overflow-hidden lg:sticky lg:top-20">
-      <div className="flex items-center gap-2 border-b border-ui-line px-4 py-3">
-        <h2 className="m-0 flex-1 font-ui-display text-sm font-semibold text-ui-ink">{t("examReview.submissions")}</h2>
-        <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label={t("examReview.filter")} className="h-8 w-auto text-[13px]">
-          <option value="">{t("examReview.all")}</option>
-          <option value="PENDING">{t("examReview.statusPending")}</option>
-          <option value="REVIEWED">{t("examReview.statusReviewed")}</option>
-          <option value="AUTO">{t("examReview.statusAuto")}</option>
-        </Select>
-      </div>
-      {isLoading ? <Muted className="p-6 text-center">{t("examReview.loading")}</Muted>
-        : !data?.results.length ? <Muted className="p-6 text-center">{t("examReview.noAttempts")}</Muted>
-        : (
-          <ul className="m-0 flex max-h-[65vh] list-none flex-col overflow-auto p-0">
-            {data.results.map((a) => (
-              <li key={a.id} className="border-b border-ui-line last:border-b-0">
-                <button type="button" onClick={() => onSelect(a.id)} aria-current={selected === a.id ? "true" : undefined} data-attempt
-                  className={cn("flex w-full cursor-pointer flex-col gap-1.5 border-0 border-s-[3px] px-4 py-3 text-start", FOCUS,
-                    selected === a.id ? "border-ui-primary-ink bg-ui-tint-primary" : "border-transparent bg-transparent hover:bg-ui-sunken")}>
-                  <span className="flex items-center justify-between gap-2">
-                    <span dir="auto" className="truncate text-[13.5px] font-semibold text-ui-ink">{a.assessment_title}</span>
-                    <PctChip pct={a.grade_pct} />
-                  </span>
-                  <span className="flex flex-wrap items-center gap-2">
-                    <ReviewStatusChip status={a.review_status} />
-                    <LateChip late={a.submitted_late} />
-                    <span className="text-xs text-ui-ink-muted">{formatDate(a.submitted_at)}</span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      {data && <div className="border-t border-ui-line px-3"><TablePager page={data.page ?? page} total={data.count} onChange={setPage} /></div>}
-    </Card>
+    <div className="self-start lg:sticky lg:top-20" data-attempt-list>
+      <Card className="flex flex-col overflow-hidden">
+        <div className="flex flex-col gap-2.5 border-b border-ui-line px-4 py-3">
+          <div className="flex flex-col gap-1">
+            <h2 dir="auto" className="m-0 font-ui-display text-sm font-semibold text-ui-ink">
+              {studentName ? t("examReview.allSubmissionsBy", { name: studentName }) : t("examReview.submissions")}
+            </h2>
+            <p className="m-0 text-xs leading-relaxed text-ui-ink-muted">{t("examReview.submissionsHint")}</p>
+          </div>
+          {filter && <Tabs tabs={tabs} value={filter} onChange={setChosen} label={t("examReview.filter")} className="self-start" />}
+        </div>
+        {!filter || isLoading ? <Muted className="p-6 text-center">{t("examReview.loading")}</Muted>
+          : !data?.results.length ? <Muted className="p-6 text-center">{FILTER_EMPTY[filter]()}</Muted>
+          : (
+            <ul className="m-0 flex max-h-[65vh] list-none flex-col overflow-auto p-0">
+              {data.results.map((a) => (
+                <li key={a.id} className="border-b border-ui-line last:border-b-0">
+                  <button type="button" onClick={() => onSelect(a.id)} aria-current={selected === a.id ? "true" : undefined} data-attempt={a.id}
+                    className={cn("flex w-full cursor-pointer flex-col gap-1.5 border-0 border-s-[3px] px-4 py-3 text-start", FOCUS,
+                      selected === a.id ? "border-ui-primary-ink bg-ui-tint-primary" : "border-transparent bg-transparent hover:bg-ui-sunken")}>
+                    <span className="flex items-center justify-between gap-2">
+                      <span dir="auto" className="truncate text-[13.5px] font-semibold text-ui-ink">{a.assessment_title}</span>
+                      <PctChip pct={a.grade_pct} />
+                    </span>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <ReviewStatusChip status={a.review_status} />
+                      <LateChip late={a.submitted_late} />
+                      <span className="text-xs text-ui-ink-muted">{formatDate(a.submitted_at)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        {filter && data && <div className="border-t border-ui-line px-3"><TablePager page={data.page ?? page} total={data.count} onChange={setPage} /></div>}
+      </Card>
+    </div>
   );
 }
 
@@ -232,11 +261,16 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
           )}
           {!editable && <Muted>{t("examReview.readOnly")}</Muted>}
         </div>
-        <div className="text-end" data-live-score>
-          <div className="font-ui-display text-[28px] font-bold tabular-nums text-ui-primary-ink">{trim(live.earned)} / {trim(live.total)}</div>
-          <div className="text-[13px] text-ui-ink-soft">
-            {live.pct}% {live.missing > 0 && <span className="text-ui-warn">· {t("examReview.unmarkedCount", { count: live.missing })}</span>}
+        {/* The score box explains itself (demo feedback F): "3 of 10 · 2 questions not graded yet", provisional until done. */}
+        <div className="flex max-w-64 flex-col items-end gap-0.5 text-end" data-live-score title={t("examReview.scoreExplain")}>
+          <span className="text-xs font-semibold text-ui-ink-muted">{t("examReview.scoreLabel")}</span>
+          <div className="font-ui-display text-[28px] font-bold tabular-nums text-ui-primary-ink" data-score-text>
+            {t("examReview.scoreOf", { score: trim(live.earned), max: trim(live.total) })}
           </div>
+          <div className="text-[13px] text-ui-ink-soft" data-score-line>
+            {live.pct}%{live.missing > 0 && <span className="text-ui-warn"> · {t("examReview.questionsUngraded", { count: live.missing })}</span>}
+          </div>
+          {live.missing > 0 && <span className="text-xs text-ui-ink-muted" data-score-provisional>{t("examReview.scoreProvisional")}</span>}
         </div>
       </Card>
 
@@ -272,14 +306,18 @@ export function StudentExamReviewV2() {
   const [params, setParams] = useSearchParams();
   const selected = params.get("attempt") ? Number(params.get("attempt")) : null;
   const { canArea } = usePermissions();
-  const select = (id: number) => setParams({ attempt: String(id) }, { replace: true });
+  const select = useCallback((id: number) => setParams((prev) => {   // keep ?page= of the attempts list
+    const next = new URLSearchParams(prev);
+    next.set("attempt", String(id));
+    return next;
+  }, { replace: true }), [setParams]);
 
   // Default selection: the first attempt still waiting for a grade, else the most recent one.
   const onLoaded = useMemo(() => (rows: AttemptSummary[]) => {
     if (selected || !rows.length) return;
     const first = rows.find((r) => r.review_status === "PENDING") ?? rows[0];
-    setParams({ attempt: String(first.id) }, { replace: true });
-  }, [selected, setParams]);
+    select(first.id);
+  }, [selected, select]);
 
   const { data: attempt, isFetching, isError, error } = useGetAttemptQuery(selected!, { skip: !selected });
 
@@ -298,7 +336,7 @@ export function StudentExamReviewV2() {
             <Link to={`/students/${userId}/profile`} className={btnClass("quiet", "sm")}><User size={15} aria-hidden="true" /> {t("examReview.openProfile")}</Link>
           ) : undefined} />
         <div className="grid items-start gap-5 px-7 py-6 lg:grid-cols-[minmax(240px,320px)_minmax(0,1fr)]">
-          <AttemptList userId={userId} selected={selected} onSelect={select} onLoaded={onLoaded} />
+          <AttemptList userId={userId} studentName={attempt?.student.name} selected={selected} onSelect={select} onLoaded={onLoaded} />
           <div className="min-w-0">
             {!selected ? (
               <Card className="p-10 text-center"><Muted>{t("examReview.selectAttempt")}</Muted></Card>

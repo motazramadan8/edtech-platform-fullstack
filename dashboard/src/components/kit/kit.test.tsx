@@ -147,4 +147,42 @@ describe("table: sticky header, busy state, search and pages (wave 4)", () => {
     fireEvent.click(within(nav).getByRole("button", { name: "5" }));
     expect(go).toHaveBeenLastCalledWith(5);
   });
+
+  it("the pager: rows shown, the total and page x of y; prev / next stop at the ends; busy disables it", () => {
+    const go = vi.fn();
+    render(<TablePager page={3} total={45} onChange={go} />);
+    const nav = screen.getByRole("navigation", { name: "Pagination" });
+    expect(nav).toHaveTextContent("Showing 41–45 of 45");
+    expect(nav).toHaveTextContent("Page 3 of 3");
+    expect(within(nav).getByRole("button", { name: "Next page" })).toBeDisabled();
+    expect(within(nav).getByRole("button", { name: "Previous page" })).toBeEnabled();
+    fireEvent.click(within(nav).getByRole("button", { name: "3" }));   // the current page: no request
+    expect(go).not.toHaveBeenCalled();
+    cleanup();
+    render(<TablePager page={1} total={45} onChange={go} busy />);
+    expect(screen.getByRole("navigation")).toHaveAttribute("aria-busy", "true");
+    expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Next page" })).toBeDisabled();
+    expect(within(screen.getByRole("navigation")).getByRole("button", { name: "2" })).toBeDisabled();
+  });
+
+  it("the pager: a server-clamped page past the end shows the last page", () => {
+    render(<TablePager page={9} total={45} onChange={() => {}} />);
+    expect(screen.getByRole("navigation")).toHaveTextContent("Page 3 of 3");
+    expect(within(screen.getByRole("navigation")).getByRole("button", { name: "3" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("the pager: rows per page, when offered, from 20 / 50 / 100; shown even on one page while it matters", () => {
+    const size = vi.fn();
+    render(<TablePager page={1} total={45} pageSize={50} onChange={() => {}} onPageSizeChange={size} />);
+    const nav = screen.getByRole("navigation");
+    expect(nav).toHaveTextContent("Showing 1–45 of 45");
+    expect(within(nav).queryByRole("button", { name: "Next page" })).toBeNull();   // one page of 50
+    const select = within(nav).getByRole("combobox", { name: "Rows per page" });
+    expect([...(select as HTMLSelectElement).options].map((o) => o.value)).toEqual(["20", "50", "100"]);
+    fireEvent.change(select, { target: { value: "100" } });
+    expect(size).toHaveBeenCalledWith(100);
+    cleanup();
+    const { container } = render(<TablePager page={1} total={12} onChange={() => {}} onPageSizeChange={size} />);
+    expect(container).toBeEmptyDOMElement();   // fits the smallest size: nothing to page or choose
+  });
 });

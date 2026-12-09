@@ -8,8 +8,9 @@ import { useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, typ
   type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { t } from "@/i18n";
-import { PAGE_SIZE, pageWindow } from "@/lib/pagination";
+import { PAGE_SIZE, PAGE_SIZES, pageWindow } from "@/lib/pagination";
 import { cn } from "@/lib/utils";
+import { Z } from "@/lib/layers";
 import { btnClass, FOCUS, INPUT, type Tone } from "./styles";
 
 export function Btn({ tone, size, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: Tone; size?: "md" | "sm" | "icon" }) {
@@ -180,7 +181,7 @@ export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, se
           <tr className="border-b border-ui-line bg-ui-sunken text-xs text-ui-ink-muted">
             {columns.map((c) => (
               <th key={c.key} scope="col" className={cn("px-4 py-2.5 font-semibold", c.align === "end" ? "text-end" : "text-start",
-                stickyHeader && "sticky top-0 z-[1] bg-ui-sunken shadow-[inset_0_-1px_0_var(--ui-line)]", c.className)}>
+                stickyHeader && cn("sticky top-0 bg-ui-sunken shadow-[inset_0_-1px_0_var(--ui-line)]", Z.tableHead), c.className)}>
                 {c.header}
               </th>
             ))}
@@ -251,7 +252,7 @@ export function StaffTopBar({ title, eyebrow, back, actions }: {
   actions?: ReactNode;
 }) {
   return (
-    <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3.5 border-b border-ui-line bg-ui-card px-[18px] py-2.5 text-ui-ink">
+    <header className={cn("sticky top-0 flex flex-wrap items-center gap-3.5 border-b border-ui-line bg-ui-card px-[18px] py-2.5 text-ui-ink", Z.header)}>
       {back}
       <div className="flex min-w-0 flex-col">
         {eyebrow && <span className="text-xs text-ui-ink-muted">{eyebrow}</span>}
@@ -274,33 +275,57 @@ export function SearchInput({ label, className, ...rest }: Omit<InputHTMLAttribu
   );
 }
 
-/** Footer pager for a server-paginated list (pass the API `count`); nothing for a single page, like the current
- *  Pager (components/lib/Pagination.tsx). */
-export function TablePager({ page, total, onChange, pageSize = PAGE_SIZE }: {
+/**
+ * The footer pager of every v2 table (server-paginated; pass the API `count` and, when present, its clamped `page`):
+ * the rows shown and the total, "page x of y", previous / numbered pages / next, and, when `onPageSizeChange` is
+ * given, a rows-per-page choice. Nothing when everything fits on one page and there is no size to choose.
+ * Pair it with usePage() so the page lives in the URL (`?page=`). `busy` disables it while a page loads.
+ */
+export function TablePager({ page, total, onChange, pageSize = PAGE_SIZE, onPageSizeChange, busy = false }: {
   page: number;
   total: number;
   onChange: (page: number) => void;
   pageSize?: number;
+  onPageSizeChange?: (size: number) => void;
+  busy?: boolean;
 }) {
+  const sizeId = useId();
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  if (pages <= 1) return null;
-  const from = (page - 1) * pageSize + 1;
-  const to = Math.min(page * pageSize, total);
+  const sizeChoice = !!onPageSizeChange && total > PAGE_SIZES[0];
+  if (pages <= 1 && !sizeChoice) return null;
+  const current = Math.min(Math.max(page, 1), pages);
+  const from = (current - 1) * pageSize + 1;
+  const to = Math.min(current * pageSize, total);
   return (
-    <nav aria-label={t("pagination.pagination")} className="flex flex-wrap items-center justify-between gap-3 px-1 py-2 text-[13px] text-ui-ink-muted">
-      <span className="tabular-nums">{t("pagination.showing")} {from}–{to} {t("pagination.of")} {total}</span>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Btn size="sm" disabled={page <= 1} onClick={() => onChange(page - 1)} aria-label={t("pagination.previousPage")}>
-          <ChevronRight size={14} aria-hidden="true" className="ltr:rotate-180" />
-        </Btn>
-        {pageWindow(page, pages).map((p, i) => p === null
-          ? <span key={`gap-${i}`} aria-hidden="true" className="px-1">…</span>
-          : <Btn key={p} size="sm" tone={p === page ? "primary" : "quiet"} aria-current={p === page ? "page" : undefined}
-              onClick={() => onChange(p)} className="min-w-8 tabular-nums">{p}</Btn>)}
-        <Btn size="sm" disabled={page >= pages} onClick={() => onChange(page + 1)} aria-label={t("pagination.nextPage")}>
-          <ChevronLeft size={14} aria-hidden="true" className="ltr:rotate-180" />
-        </Btn>
+    <nav aria-label={t("pagination.pagination")} aria-busy={busy || undefined}
+      className="flex flex-wrap items-center justify-between gap-3 px-1 py-2 text-[13px] text-ui-ink-muted">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="tabular-nums">{t("pagination.showing")} <bdi>{from}–{to}</bdi> {t("pagination.of")} {total}</span>
+        {pages > 1 && <span className="tabular-nums" data-testid="pager-page-of">{t("pagination.pageOf", { page: current, pages })}</span>}
+        {sizeChoice && (
+          <span className="flex items-center gap-2">
+            <label htmlFor={sizeId}>{t("pagination.perPage")}</label>
+            <Select id={sizeId} value={pageSize} disabled={busy} className="h-8 w-auto"
+              onChange={(e) => onPageSizeChange(Number(e.target.value))}>
+              {PAGE_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </Select>
+          </span>
+        )}
       </div>
+      {pages > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Btn size="sm" disabled={busy || current <= 1} onClick={() => onChange(current - 1)} aria-label={t("pagination.previousPage")}>
+            <ChevronRight size={14} aria-hidden="true" className="ltr:rotate-180" />
+          </Btn>
+          {pageWindow(current, pages).map((p, i) => p === null
+            ? <span key={`gap-${i}`} aria-hidden="true" className="px-1">…</span>
+            : <Btn key={p} size="sm" tone={p === current ? "primary" : "quiet"} aria-current={p === current ? "page" : undefined}
+                disabled={busy && p !== current} onClick={() => p !== current && onChange(p)} className="min-w-8 tabular-nums">{p}</Btn>)}
+          <Btn size="sm" disabled={busy || current >= pages} onClick={() => onChange(current + 1)} aria-label={t("pagination.nextPage")}>
+            <ChevronLeft size={14} aria-hidden="true" className="ltr:rotate-180" />
+          </Btn>
+        </div>
+      )}
     </nav>
   );
 }

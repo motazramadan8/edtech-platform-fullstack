@@ -7,6 +7,7 @@
  * - the studio entry points inside the same `FeatureGate feature="lecture_studio"`;
  * - the same list call (kind, search, page), the same delete / duplicate flow (useLibraryActions) and the same
  *   create / edit dialog with its uploads (EditDialog, unchanged), so every request is the current page's.
+ * - "used in N" opens where the item is used, with open and remove-from-here (UsedIn.tsx); v2 only.
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -16,11 +17,13 @@ import { StaffSurface } from "@/components/StaffSurface";
 import { btnClass } from "@/components/kit/styles";
 import { Alert, Btn, Chip, SearchInput, StaffTopBar, Table, TablePager, Tabs, type Column } from "@/components/kit/ui";
 import { t } from "@/i18n";
+import { pageSizeParam, usePage, usePageSize } from "@/lib/pagination";
 import { usePermissions } from "@/lib/permissions";
 import { useListLibraryQuery } from "@/services/libraryApi";
 import type { Kind, LibraryAssessment, LibraryItem, LibraryLecture } from "@/types/library";
 import { EditDialog } from "../LibraryPage";
 import { useLibraryActions } from "../useLibraryActions";
+import { UsedInButton } from "./UsedIn";
 
 const TABS: { kind: Kind; label: () => string }[] = [
   { kind: "module", label: () => t("library.modules") }, { kind: "lecture", label: () => t("library.lectures") },
@@ -36,9 +39,10 @@ export function LibraryV2() {
   const [kind, setKind] = useState<Kind>(() => (tabs.find((tab) => tab.kind === "lecture") ?? tabs[0])?.kind ?? "lecture");
   const perm = (action: "add" | "change" | "delete") => can(`courses.${action}_${KIND_MODEL[kind]}`);
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize();
+  const [page, setPage] = usePage(`${kind}|${search}|${pageSize}`);
   const [editing, setEditing] = useState<LibraryItem | "new" | null>(null);
-  const { data, isLoading, isError } = useListLibraryQuery({ kind, search, page });
+  const { data, isLoading, isFetching, isError } = useListLibraryQuery({ kind, search, page, page_size: pageSizeParam(pageSize) });
   const { error, onDelete, onDuplicate } = useLibraryActions(kind);
 
   const columns: Column<LibraryItem>[] = [
@@ -57,7 +61,7 @@ export function LibraryV2() {
       key: "video", header: t("library.videoSource"),
       cell: (item: LibraryItem) => {
         const l = item as LibraryLecture;
-        return <Chip tone="primary">{l.video_source}{l.video_provider ? ` · ${l.video_provider}` : ""}</Chip>;
+        return <Chip tone="primary">{t(`courseBuilderV2.videoSource.${l.video_source}`, { defaultValue: l.video_source })}{l.video_provider ? ` · ${l.video_provider}` : ""}</Chip>;
       },
     }] : []),
     ...(kind === "assessment" ? [{
@@ -66,7 +70,8 @@ export function LibraryV2() {
     }] : []),
     {
       key: "usage", header: t("library.usedIn"), align: "end",
-      cell: (item) => <span className="text-ui-ink-soft">{item.usage_count}</span>,
+      // a button: where it is used, with open and remove-from-here (UsedIn.tsx)
+      cell: (item) => <UsedInButton target={{ kind, id: item.id, title: item.title }} count={item.usage_count} />,
     },
     {
       key: "actions", header: <span className="sr-only">{t("courseBuilderV2.actions")}</span>, align: "end",
@@ -81,7 +86,7 @@ export function LibraryV2() {
           )}
           {perm("change") && (
             <Btn size="icon" disabled={!item.can_edit} aria-label={t("courseBuilderV2.editItem")}
-              title={item.can_edit ? t("courseBuilderV2.editItem") : "Only the author or a content manager can edit"} onClick={() => setEditing(item)}>
+              title={item.can_edit ? t("courseBuilderV2.editItem") : t("library.onlyAuthorCanEdit")} onClick={() => setEditing(item)}>
               <Pencil size={15} />
             </Btn>
           )}
@@ -105,7 +110,7 @@ export function LibraryV2() {
       <div data-screen="library-v2" className="contents">
         <StaffTopBar title={t("library.contentLibrary")} eyebrow={t("library.createOnceReuseInMany")}
           actions={<>
-            {perm("add") && <Btn tone="primary" onClick={() => setEditing("new")}><Plus size={15} /> {t("library.new")}</Btn>}
+            {perm("add") && <Btn tone="primary" data-library-new onClick={() => setEditing("new")}><Plus size={15} /> {t("library.new")}</Btn>}
             {kind === "lecture" && perm("add") && (
               <FeatureGate feature="lecture_studio">
                 <Link to="/studio/lectures/new" className={btnClass("accent")}><Clapperboard size={15} /> {t("studio.newInStudio")}</Link>
@@ -118,11 +123,11 @@ export function LibraryV2() {
             {tabs.length > 0 && (
               <Tabs label={t("library.contentLibrary")} value={kind}
                 tabs={tabs.map((tab) => ({ id: tab.kind, label: tab.label() }))}
-                onChange={(k) => { setKind(k); setPage(1); }} />
+                onChange={setKind} />
             )}
             <Link to="/question-bank" className={btnClass("quiet", "sm")}><Library size={14} /> {t("library.questionBank")}</Link>
             <SearchInput label={t("library.search")} className="ms-auto w-full sm:w-72" value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+              onChange={(e) => setSearch(e.target.value)} />
           </div>
 
           <Alert message={error} />
@@ -137,7 +142,8 @@ export function LibraryV2() {
               rowKey={(item) => item.id} empty={t("library.nothingHereYet")} />
           )}
 
-          {data && <TablePager page={page} total={data.count} onChange={setPage} />}
+          {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} busy={isFetching}
+            pageSize={pageSize} onPageSizeChange={setPageSize} />}
         </div>
       </div>
       {editing && <EditDialog kind={kind} item={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
