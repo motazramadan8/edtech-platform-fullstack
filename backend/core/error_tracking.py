@@ -8,7 +8,8 @@ When on, no personal data leaves the server:
     extra (django.security loggers put the raw request repr there), tags, user, modules and every context but
     runtime/os names and trace ids are dropped; breadcrumb data keeps only url, method and status_code; spans keep
     their ids, op, status, times and a scrubbed description;
-  - every URL loses its query string and fragment, and tokens in its path are redacted (scrub_url): the HLS
+  - every URL loses its user:password@ part, its query string and fragment, and tokens in its path are redacted
+    (scrub_url): the HLS
     playback and signed-file views are authorised by the token in their path, so the path alone would leak it;
   - free text (messages, exception values, breadcrumb messages, span descriptions) is capped at 8 KB, its URLs
     scrubbed, and e-mail addresses and phone-like digit runs replaced (scrub_text).
@@ -23,15 +24,33 @@ MAX_TEXT = 8192  # characters of free text kept (and scanned): bounds the regex 
 _TOKEN_RUN = re.compile(r'^[A-Za-z0-9_-]{24,}$')
 _SIGNED = re.compile(r':|%3a', re.I)
 _JWT = re.compile(r'^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$')
-_ORIGIN = re.compile(r'^([a-z][a-z0-9+.-]{0,31}://[^/]*)(.*)$', re.I | re.S)
+# scheme:// (group 1), an optional user:password@ (dropped: "redis://:secret@redis:6379/0"), host (group 2), rest.
+_ORIGIN = re.compile(r'^([a-z][a-z0-9+.-]{0,31}://)(?:[^/]*@)?([^/]*)(.*)$', re.I | re.S)
 # A URL inside free text: absolute ("https://host/p?x", the scheme bounded and not starting inside a word, so a
 # failed match costs at most 32 steps) or a path ("/api/x?y"), up to a space, quote or bracket.
 _URL_IN_TEXT = re.compile(
     r'(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}://[^\s"\'`<>()\[\]{},;]+|/[^\s"\'`<>()\[\]{},;]+', re.I)
 _EMAIL = re.compile(r'(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+')
-# Nine or more digits, optionally after "+" and separated by single spaces or hyphens: Egyptian mobile and
-# landline numbers in any common spelling (not dates: 2026-12-09 has eight digits).
-_PHONE = re.compile(r'\+?\d(?:[\s-]?\d){8,}')
+# Phone-like numbers (PR 178 follow-up): nine or more digits, optionally after "+", separated by single spaces,
+# hyphens or dots, or a parenthesised leading group of 2-4 digits and at least seven more: Egyptian mobile and
+# landline numbers in any common spelling (01012345678, +20 101 234 5678, 010-1234-5678, 010.1234.5678,
+# (010) 1234 5678), not dates (2026-12-09 has eight digits). Digits are ASCII, Arabic-Indic (U+0660-0669) and
+# Extended Arabic-Indic (U+06F0-06F9) and nothing else: an explicit class under re.ASCII, the same class as the
+# browser's (JS \d is ASCII only, Python's is all of Unicode). Separators are explicit for the same reason.
+# A full UUID, or its last two groups (a UUID cut short: "…a716-446655440000"), is matched first (group 1)
+# and kept, so its digit groups are not cut. Every repetition is a digit after an optional separator, two
+# disjoint classes, and a failed attempt stops within nine digits or one UUID: no backtracking, linear time.
+_DIGIT = r'[0-9\u0660-\u0669\u06F0-\u06F9]'
+_SEP = r'[ \t\n\v\f\r.-]'
+_HEX = r'[0-9a-fA-F]'
+_PHONE = re.compile(
+    rf'({_HEX}{{8}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{4}}-{_HEX}{{12}}|{_HEX}{{4}}-{_HEX}{{12}}(?!{_HEX}))'
+    rf'|\+?(?:\({_DIGIT}{{2,4}}\){_SEP}?{_DIGIT}(?:{_SEP}?{_DIGIT}){{6,}}|{_DIGIT}(?:{_SEP}?{_DIGIT}){{8,}})',
+    re.ASCII)
+
+
+def _phone(match):
+    return match.group(0) if match.group(1) else REDACTED
 
 
 def looks_like_token(segment):
@@ -49,11 +68,12 @@ def _scrub_path(path):
 
 
 def scrub_url(url):
-    """The URL without query string or fragment, with the token segments of its path redacted: the segment after
-    /hls/ (/api/courses/hls/<token>/...) and after /media/f/ (/api/media/f/<token>/), and any token-like one."""
+    """The URL without user:password@, query string or fragment, with the token segments of its path redacted: the
+    segment after /hls/ (/api/courses/hls/<token>/...) and after /media/f/ (/api/media/f/<token>/), and any
+    token-like one."""
     bare = re.split(r'[?#]', url[:MAX_TEXT], maxsplit=1)[0]
     origin = _ORIGIN.match(bare)
-    return origin.group(1) + _scrub_path(origin.group(2)) if origin else _scrub_path(bare)
+    return origin.group(1) + origin.group(2) + _scrub_path(origin.group(3)) if origin else _scrub_path(bare)
 
 
 def scrub_text(text):
@@ -61,7 +81,7 @@ def scrub_text(text):
     and phone-like number replaced by [redacted]. The rest of the text is kept as written."""
     cut = len(text) > MAX_TEXT
     text = _URL_IN_TEXT.sub(lambda m: scrub_url(m.group(0)), text[:MAX_TEXT])
-    text = _PHONE.sub(REDACTED, _EMAIL.sub(REDACTED, text))
+    text = _PHONE.sub(_phone, _EMAIL.sub(REDACTED, text))
     return text + ' [truncated]' if cut else text
 
 

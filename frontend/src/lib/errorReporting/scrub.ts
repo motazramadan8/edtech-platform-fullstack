@@ -3,9 +3,10 @@
  * `scrub()` in backend/core/error_tracking.py. Pure functions, no SDK import, so they are unit-tested on their own.
  *
  * An event keeps: the error (type, message, stack with script paths), the page path, and a short trail of
- * breadcrumbs. It never keeps: a user, a query string or fragment, a token in a URL path, an e-mail address or
- * phone-like number in text, request headers, cookies or bodies, `extra` data (a rejected plain object's
- * serialised content: response bodies), tags, typed values, or console output other than errors.
+ * breadcrumbs. It never keeps: a user, a user:password@ in a URL, a query string or fragment, a token in a URL
+ * path, an e-mail address or phone-like number in text, request headers, cookies or bodies, `extra` data (a
+ * rejected plain object's serialised content: response bodies), tags, typed values, or console output other than
+ * errors.
  * The backend applies the same rules (backend/core/error_tracking.py): change both together.
  *
  * The same file lives in frontend/ and dashboard/ (src/lib/errorReporting/scrub.ts): change both together.
@@ -46,13 +47,17 @@ function scrubPath(path: string): string {
     .join("/");
 }
 
-/** The URL without its query string and fragment, and with every token in its path redacted. */
+/**
+ * The URL without its user:password@ part ("redis://:secret@redis:6379/0" becomes "redis://redis:6379/0"), query
+ * string and fragment, and with every token in its path redacted.
+ */
 export function scrubUrl(url: string): string {
   const capped = url.slice(0, MAX_TEXT);
   const cut = capped.search(/[?#]/);
   const bare = cut === -1 ? capped : capped.slice(0, cut);
-  const origin = /^((?:blob:)?[a-z][a-z0-9+.-]{0,31}:\/\/[^/]*)(.*)$/is.exec(bare);
-  return origin ? origin[1] + scrubPath(origin[2]) : scrubPath(bare);
+  // scheme:// (1), an optional user:password@ (dropped), host (2), the rest (3).
+  const origin = /^((?:blob:)?[a-z][a-z0-9+.-]{0,31}:\/\/)(?:[^/]*@)?([^/]*)(.*)$/is.exec(bare);
+  return origin ? origin[1] + origin[2] + scrubPath(origin[3]) : scrubPath(bare);
 }
 
 // A URL inside free text (an error message, a breadcrumb message): absolute ("https://host/p?x") or a path
@@ -62,9 +67,26 @@ export function scrubUrl(url: string): string {
 export const URL_IN_TEXT =
   /(^|[^a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/[^\s"'`<>()[\]{},;]+)|\/[^\s"'`<>()[\]{},;]+/gi;
 const EMAIL = /(^|[^A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
-// Nine or more digits, optionally after "+" and separated by single spaces or hyphens: Egyptian mobile and
-// landline numbers in any common spelling (not dates: 2026-12-09 has eight digits).
-const PHONE = /\+?\d(?:[\s-]?\d){8,}/g;
+// Phone-like numbers (PR 178 follow-up): nine or more digits, optionally after "+", separated by single spaces,
+// hyphens or dots, or a parenthesised leading group of 2-4 digits and at least seven more: Egyptian mobile and
+// landline numbers in any common spelling (01012345678, +20 101 234 5678, 010-1234-5678, 010.1234.5678,
+// (010) 1234 5678), not dates (2026-12-09 has eight digits). Digits are ASCII, Arabic-Indic (U+0660-0669) and
+// Extended Arabic-Indic (U+06F0-06F9) and nothing else, the same explicit class as the backend's (JS \d is
+// ASCII only, Python's is all of Unicode). Separators are explicit for the same reason.
+// A full UUID, or its last two groups (a UUID cut short: "…a716-446655440000"), is matched first (group 1)
+// and kept, so its digit groups are not cut. Every repetition is a digit after an optional separator, two
+// disjoint classes, and a failed attempt stops within nine digits or one UUID: no backtracking, linear time.
+const DIGIT = "[0-9\\u0660-\\u0669\\u06F0-\\u06F9]";
+const SEP = "[ \\t\\n\\v\\f\\r.-]";
+const HEX = "[0-9a-fA-F]";
+const PHONE = new RegExp(
+  `(${HEX}{8}-${HEX}{4}-${HEX}{4}-${HEX}{4}-${HEX}{12}|${HEX}{4}-${HEX}{12}(?!${HEX}))` +
+    `|\\+?(?:\\(${DIGIT}{2,4}\\)${SEP}?${DIGIT}(?:${SEP}?${DIGIT}){6,}|${DIGIT}(?:${SEP}?${DIGIT}){8,})`,
+  "g",
+);
+function phone(match: string, uuid: string | undefined): string {
+  return uuid === undefined ? REDACTED : match;
+}
 
 /**
  * Free text, at most MAX_TEXT characters, with every URL scrubbed (scrubUrl) and every e-mail address and
@@ -78,7 +100,7 @@ export function scrubText(text: string): string {
       url === undefined ? scrubUrl(match) : before + scrubUrl(url),
     )
     .replace(EMAIL, `$1${REDACTED}`)
-    .replace(PHONE, REDACTED);
+    .replace(PHONE, phone);
   return cut ? `${out} [truncated]` : out;
 }
 
@@ -97,8 +119,8 @@ function pick(data: Data | undefined, keys: string[], urls: string[]): Data | un
 
 /**
  * beforeBreadcrumb. Returns null to drop the breadcrumb.
- * - console: errors only; their arguments (data) are dropped, the URLs in the message are scrubbed (the rest of
- *   the text is kept as written);
+ * - console: errors only; their arguments (data) are dropped, the message goes through scrubText (URLs scrubbed,
+ *   e-mail addresses and phone-like numbers redacted; the rest of the text is kept as written);
  * - ui.* (DOM; not recorded at all, `dom: false` in sentry.ts): dropped;
  * - fetch / xhr: method, URL (scrubbed) and status code only: no bodies, body sizes or headers;
  * - navigation: from / to, scrubbed;

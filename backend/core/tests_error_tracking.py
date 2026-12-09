@@ -249,6 +249,43 @@ class ScrubTests(SimpleTestCase):
         self.assertNotIn('01012345678', str(event))
         self.assertEqual(event['exception']['values'][0]['stacktrace']['frames'], [{'function': 'f'}])
 
+    def test_userinfo_is_dropped_from_urls(self):  # PR 178 follow-up
+        self.assertEqual(scrub_url('https://u:pw@site.example/a/b?x=1'), 'https://site.example/a/b')
+        self.assertEqual(scrub_url('https://u@site.example'), 'https://site.example')
+        self.assertEqual(scrub_url('https://site.example/a@b/c'), 'https://site.example/a@b/c')  # @ in the path
+        for text, want in [
+            ('Error 111 connecting to redis://:secret@redis:6379/0.', 'Error 111 connecting to redis://redis:6379/0.'),
+            ('could not connect: postgres://app:secret@db/x failed', 'could not connect: postgres://db/x failed'),
+            ('GET https://u:pw@site.example/a?b=1', 'GET https://site.example/a'),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(scrub_text(text), want)
+                self.assertNotIn('secret', scrub_text(text))
+
+    def test_phone_spellings_and_digit_sets(self):  # PR 178 follow-up
+        for text, want in [
+            ('call 010.1234.5678 now', f'call {REDACTED} now'),
+            ('call (010) 1234 5678 now', f'call {REDACTED} now'),
+            ('call (02)23456789', f'call {REDACTED}'),
+            ('+20 (10) 1234 5678', f'+20 {REDACTED}'),
+            ('رقم ٠١٠١٢٣٤٥٦٧٨ موجود', f'رقم {REDACTED} موجود'),       # Arabic-Indic
+            ('رقم ۰۱۰۱۲۳۴۵۶۷۸ موجود', f'رقم {REDACTED} موجود'),       # Extended Arabic-Indic
+            ('رقم ٠١٠-١٢٣٤-٥٦٧٨', f'رقم {REDACTED}'),
+            ('expires 2026.12.09, id 12345', 'expires 2026.12.09, id 12345'),
+            ('expires ٢٠٢٦-١٢-٠٩', 'expires ٢٠٢٦-١٢-٠٩'),
+            ('(see 12) page', '(see 12) page'),
+            ('lecture 550e8400-e29b-41d4-a716-446655440000 missing',
+             'lecture 550e8400-e29b-41d4-a716-446655440000 missing'),
+            ('id 12345678-1234-4234-8234-123456789012', 'id 12345678-1234-4234-8234-123456789012'),
+            ('cut ...a716-446655440000', 'cut ...a716-446655440000'),
+            ('phone-01012345678', f'phone-{REDACTED}'),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(scrub_text(text), want)
+        # Only ASCII, Arabic-Indic and Extended Arabic-Indic digits count: other Unicode digits are not phone digits.
+        devanagari = '\u0966\u0967\u0966\u0967\u0968\u0969\u096a\u096b\u096c\u096d\u096e'
+        self.assertEqual(scrub_text(devanagari), devanagari)
+
     def test_long_text_is_capped_and_scrubbed_in_linear_time(self):
         import time
         from core.error_tracking import MAX_TEXT, _URL_IN_TEXT
@@ -257,6 +294,14 @@ class ScrubTests(SimpleTestCase):
         out = scrub_text(hostile)
         _URL_IN_TEXT.sub('', hostile)  # the regex itself, uncapped
         self.assertLess(time.perf_counter() - started, 0.5)
+        from core.error_tracking import _PHONE, _phone
+        for hostile in ('1.' * 50_000, '(010' * 25_000, '12345678x' * 11_112, 'a716-' * 20_000,
+                        '٠-' * 50_000, '(01) 234567x' * 8_334, '550e8400-e29b-41d4-a716-44665544000x' * 2_778):
+            with self.subTest(hostile=hostile[:12]):
+                started = time.perf_counter()
+                scrub_text(hostile)
+                _PHONE.sub(_phone, hostile)  # the phone pattern itself, uncapped
+                self.assertLess(time.perf_counter() - started, 0.5)
         self.assertEqual(len(out), MAX_TEXT + len(' [truncated]'))
         self.assertTrue(out.endswith(' [truncated]'))
 
