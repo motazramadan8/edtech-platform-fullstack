@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   dup: vi.fn(),
   confirm: vi.fn(async () => true),
 }));
+// the paused banner reads the store and features-state; this shell is drawn without a store: not paused here
+vi.mock("@/components/SuspendedBanner", () => ({ SuspendedBanner: () => null }));
 vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
 vi.mock("@/lib/features", async (orig) => ({ ...(await orig()), useFeature: (k: string) => h.features.includes(k) }));
 vi.mock("@/services/libraryApi", async (orig) => ({

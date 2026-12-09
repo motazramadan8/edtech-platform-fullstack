@@ -31,6 +31,8 @@ import builderSrc from "@/pages/courses/CourseBuilderPage.tsx?raw";
 import bankSrc from "@/pages/questions/QuestionBankPage.tsx?raw";
 import assessmentSrc from "@/pages/assessments/AssessmentEditorPage.tsx?raw";
 
+// the paused banner (SuspendedBanner) reads features-state: not paused here
+vi.mock("@/services/featuresStateApi", () => ({ FEATURES_STATE_POLL_MS: 60_000, useFeaturesStateQuery: () => ({ data: undefined, refetch: () => {} }) }));
 vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: {} } }) }));
 vi.mock("@/services/featuresApi", () => ({
   useFeaturesQuery: () => ({ data: ["exams", "online_sales", "student_tracking"], isLoading: false }),

@@ -846,7 +846,16 @@ const staffQuestions = [
   staffQuestion(3, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', []),
 ]
 
+/**
+ * Service paused (backend core.suspension, design P2): features-state says so, with the client's support WhatsApp
+ * group link (a made-up code that passes the allow-list, never a real group) or without one.
+ */
+const featuresState = { state: 'valid', days_left: 20, suspended: false, support_whatsapp_url: null }
+const pausedState = (link) => [['GET', /^\/api\/dashboard\/features-state\/$/, { ...featuresState, suspended: true, support_whatsapp_url: link }]]
+const FIXTURE_SUPPORT_LINK = 'https://chat.whatsapp.com/FixtureGroupCode0000000'
+
 export const DASHBOARD = [
+  ['GET', /^\/api\/dashboard\/features-state\/$/, featuresState],
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, staffUser],
   ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffMe],
@@ -1393,6 +1402,15 @@ export const SCREENS = {
         ready: '[data-header-search] [data-search-section="orders"] [aria-selected="true"], [data-header-search] [data-search-section="students"] [aria-selected="true"]',
       },
     },
+    // service paused (P2-4): the staff home with the read-only banner on top, with the support link and without
+    'overview-paused': {
+      path: '/', ready: 'main:has([data-screen="staff-home-v2"] [data-block="feed"]) > [data-suspended-banner][data-link="yes"]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ...pausedState(FIXTURE_SUPPORT_LINK)],
+    },
+    'overview-paused-nolink': {
+      path: '/', ready: 'main:has([data-screen="staff-home-v2"] [data-block="feed"]) > [data-suspended-banner][data-link="no"]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ...pausedState(null)],
+    },
     // the same screen for a teacher: the endpoint leaves out the blocks the role may not see (no sales, no
     // trend, no student approvals), so the page shows fewer blocks
     staffHomeTeacher: {
@@ -1583,6 +1601,15 @@ export const SCREENS_V1 = {
   },
   dashboard: {
     overview: { path: '/', ready: 'main a[href="/exams/review/51?attempt=71"]' },
+    // service paused (P2-4): the same home with the read-only banner on top, with the support link and without
+    'overview-paused': {
+      path: '/', ready: 'main:has(a[href="/exams/review/51?attempt=71"]) > [data-suspended-banner][data-link="yes"]',
+      fixtures: pausedState(FIXTURE_SUPPORT_LINK),
+    },
+    'overview-paused-nolink': {
+      path: '/', ready: 'main:has(a[href="/exams/review/51?attempt=71"]) > [data-suspended-banner][data-link="no"]',
+      fixtures: pausedState(null),
+    },
     courses: { path: '/courses', ready: 'main h1', text: 'Fixture Course B', fixtures: [staffCoursesPaged] },
     courseBuilder: { path: '/courses/3', ready: 'main [role="tree"] [role="treeitem"]' },
     library: { path: '/library', ready: 'main a[href="/studio/lectures/1"]' },

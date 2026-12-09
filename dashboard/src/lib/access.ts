@@ -69,6 +69,12 @@ export function isNoRoleError(err: unknown): boolean {
   return e?.status === 403 && e.data?.code === "no_role";
 }
 
+/** True when the API refused because the service is paused (403 with code "service_suspended", core.suspension). */
+export function isSuspendedError(err: unknown): boolean {
+  const e = err as { status?: number; data?: { code?: string } } | undefined;
+  return e?.status === 403 && e.data?.code === "service_suspended";
+}
+
 export const NO_ROLE_NOTICE = t("access.noRole");
 
 /** One-shot message shown on the login page after we sign the user out (survives the reload). */

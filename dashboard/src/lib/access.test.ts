@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AREAS, canAccess, isNoRoleError, type StaffMe } from "./access";
+import { AREAS, canAccess, isNoRoleError, isSuspendedError, type StaffMe } from "./access";
 
 const me = (over: Partial<StaffMe>): StaffMe => ({
   id: 1, is_superuser: false, can_manage_staff: false, roles: ["Sales"], permissions: [], ...over,
@@ -28,5 +28,14 @@ describe("isNoRoleError", () => {
   it("matches only the no_role 403", () => {
     expect(isNoRoleError({ status: 403, data: { code: "no_role" } })).toBe(true);
     expect(isNoRoleError({ status: 403, data: { detail: "x" } })).toBe(false);
+  });
+});
+
+describe("isSuspendedError", () => {
+  it("matches only the service_suspended 403", () => {
+    expect(isSuspendedError({ status: 403, data: { detail: "x", code: "service_suspended" } })).toBe(true);
+    expect(isSuspendedError({ status: 403, data: { code: "no_role" } })).toBe(false);
+    expect(isSuspendedError({ status: 503, data: { code: "service_suspended" } })).toBe(false);
+    expect(isSuspendedError(undefined)).toBe(false);
   });
 });

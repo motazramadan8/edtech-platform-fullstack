@@ -8,6 +8,7 @@ import { useAppSelector } from "@/store/hooks";
 import { endSession } from "@/lib/session";
 import { isNoRoleError, LOGIN_NOTICE_KEY, NO_ROLE_NOTICE } from "@/lib/access";
 import { t } from "@/i18n";
+import { SuspendedBanner } from "@/components/SuspendedBanner";
 
 export function AppLayout() {
   const refreshToken = useAppSelector((s) => s.auth.refreshToken);
@@ -59,6 +60,7 @@ export function AppLayout() {
       <Sidebar />
       {/* flex-1 + overflow-auto: normal pages scroll freely; editor uses h-full internally */}
       <main className="flex-1 flex flex-col overflow-auto" style={{ marginInlineStart: 220 }}>
+        <SuspendedBanner look="v1" />
         <Outlet />
       </main>
     </div>

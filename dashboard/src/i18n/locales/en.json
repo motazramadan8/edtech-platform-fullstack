@@ -2027,5 +2027,14 @@
   },
   "access": {
     "noRole": "Your account has no role assigned, so it can't access the dashboard. Ask an administrator to assign you a role."
+  },
+  "suspension": {
+    "title": "The platform is paused.",
+    "body": "You can view data but not change it. Pending orders wait until the service resumes.",
+    "contact": "Contact {{vendor}} Support.",
+    "whatsapp": "{{vendor}} Support on WhatsApp",
+    "newTab": "(opens in a new tab)",
+    "refused": "Not saved: the platform is paused. You can view data but not change it.",
+    "label": "Platform paused"
   }
 }

@@ -22,7 +22,10 @@ const h = vi.hoisted(() => ({
   overview: undefined as unknown,
   overviewArgs: [] as unknown[],
   endSession: vi.fn(async () => {}),
+  featuresState: undefined as unknown,
 }));
+// the paused banner (SuspendedBanner) reads features-state: not paused here
+vi.mock("@/services/featuresStateApi", () => ({ FEATURES_STATE_POLL_MS: 60_000, useFeaturesStateQuery: () => ({ data: h.featuresState, refetch: () => {} }) }));
 vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }));
 vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }));
 vi.mock("@/lib/permissions", () => ({
@@ -58,6 +61,7 @@ beforeEach(() => {
   h.flags = { behavior_tracking: true };
   h.areas = [...ALL_AREAS];
   h.overview = undefined;
+  h.featuresState = undefined;
   h.overviewArgs = [];
   localStorage.clear();
 });
@@ -251,5 +255,20 @@ describe("the lecture studio is full screen in the redesign (design fix plan PR 
   it("v1: the current Sidebar stays on the studio, as today", () => {
     const { container } = at("v1", "/studio/lectures/4");
     expect(container.querySelector(".nav-item")).not.toBeNull();
+  });
+});
+
+describe("service paused: the banner in both shells (P2-4)", () => {
+  it.each(["v1", "v2"] as const)("%s: at the top of the page area, above the page; none when not paused", (version) => {
+    const view = shell(version);
+    expect(view.container.querySelector("[data-suspended-banner]")).toBeNull();
+    cleanup();
+    h.featuresState = { state: "valid", days_left: 20, suspended: true, support_whatsapp_url: null };
+    const paused = shell(version);
+    const main = paused.container.querySelector("main")!;
+    const banner = main.querySelector("[data-suspended-banner]");
+    expect(banner).not.toBeNull();
+    expect(main.firstElementChild).toBe(banner);
+    expect(within(main).getByText("page body")).toBeInTheDocument();
   });
 });

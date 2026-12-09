@@ -4,6 +4,7 @@ import { useStaffTheme } from "@/lib/uiVersion";
 import { OverlayLayerHost } from "@/components/OverlayLayer";
 import { LAYER_GONE_EVENT, OverlayLayerProvider } from "@/lib/overlayLayer";
 import { StaffSideNav } from "./StaffSideNav";
+import { SuspendedBanner } from "@/components/SuspendedBanner";
 
 /**
  * The redesigned staff shell (docs/design/redesign.md §3.2, plan PR 15): the v2 side nav and the page. AppLayout
@@ -33,6 +34,7 @@ export function StaffShell() {
           </div>
         )}
         <main className="flex min-w-0 flex-1 flex-col overflow-auto">
+          <SuspendedBanner look="v2" />
           <Outlet />
         </main>
       </OverlayLayerProvider>
