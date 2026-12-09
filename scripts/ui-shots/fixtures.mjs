@@ -1448,12 +1448,12 @@ export const SCREENS = {
     // waits for none), the write buttons dimmed with the reason; then its students tab with the grant input disabled
     'course-builder-paused': {
       path: '/courses/3', widths: [1440],
-      ready: '[data-staff-ui="v2"] main:has([role="tree"] [role="treeitem"]):not(:has([draggable="true"])) > [data-suspended-banner][data-link="yes"]',
+      ready: 'main:has([data-staff-ui="v2"] [role="tree"] [role="treeitem"]):not(:has([draggable="true"])) > [data-suspended-banner][data-link="yes"]',
       fixtures: pausedState(FIXTURE_SUPPORT_LINK),
     },
     'course-builder-paused-students': {
       path: '/courses/3', widths: [1440],
-      ready: '[data-staff-ui="v2"] main:has([role="tree"]) > [data-suspended-banner][data-link="yes"]',
+      ready: 'main:has([data-staff-ui="v2"] [role="tree"]) > [data-suspended-banner][data-link="yes"]',
       fixtures: [
         ...pausedState(FIXTURE_SUPPORT_LINK),
         ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 1, next: null, previous: null, page: 1, results: [
