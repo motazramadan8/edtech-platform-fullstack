@@ -312,6 +312,8 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `ALLOWED_HOSTS` | public API host only (the healthcheck sends it) | `api.example.com` | no | MUST |
 | `CORS_ALLOWED_ORIGINS` | SPA origins | `https://example.com,https://www.example.com,https://dashboard.example.com` | no | MUST |
 | `CSRF_TRUSTED_ORIGINS` | `/admin` and dashboard forms | `https://api.example.com,https://dashboard.example.com` | no | MUST |
+| `AUTH_REFRESH_COOKIE` | refresh token in an httpOnly cookie (SEC-6). Default `False` = off, nothing changes. On: Django refuses to start without an explicit `CORS_ALLOWED_ORIGINS` and both origin lists below (§5.4) | `False` (default) | no | optional (switch on only per §5.4) |
+| `AUTH_COOKIE_STUDENT_ORIGINS`, `AUTH_COOKIE_STAFF_ORIGINS` | cookie mode only: each app's own web origin(s). Default empty; not read while `AUTH_REFRESH_COOKIE` is off. Each origin https, in `CORS_ALLOWED_ORIGINS`, in one list only | `https://example.com,https://www.example.com`, `https://dashboard.example.com` | no | MUST when `AUTH_REFRESH_COOKIE` is on |
 | `NUM_PROXIES` | proxies in front of Django (host nginx) | `1` | no | MUST |
 | `SECURE_HSTS_SECONDS` | HSTS `max-age` on API responses. Default `0` = off; a negative or non-numeric value stops Django. Raised in steps (§5.3) | `0`, then `3600`, then `31536000` | no | SHOULD (follow §5.3) |
 | `SECURE_HSTS_INCLUDE_SUBDOMAINS` | adds `includeSubDomains` (covers subdomains of the API host only) | `False` (default) | no | optional |
@@ -332,7 +334,7 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `AWS_PRIVATE_BUCKET`, `AWS_PUBLIC_BUCKET`, `AWS_S3_REGION_NAME`, `AWS_CLOUDFRONT_DOMAIN`, `AWS_CLOUDFRONT_KEY_ID` | S3 media (only with `MEDIA_BACKEND=s3`) | names | no | only for S3 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_CLOUDFRONT_KEY` | S3 / CloudFront credentials (prefer an IAM role) | — | **yes** | only for S3 |
 | `SENTRY_DSN` | error tracking; empty = off, nothing is sent. No personal data is sent (`backend/core/error_tracking.py`) | `https://…@…/…` | treat as **yes** | optional |
-| `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | Sentry environment tag (default: the client slug); share of requests traced (0–1) | `<slug>`, `0` | no | optional |
+| `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | Sentry environment tag (default: the client slug); share of requests traced (0–1, default `0`: no tracing; outside that range Django refuses to start) | `<slug>`, `0` | no | optional |
 
 The web apps' error reporting is not a server key: it is baked into the images from `clients/<slug>/build.json`
 `errorReportingDsn` (build argument `VITE_SENTRY_DSN`, default off), and the student and staff nginx sites then
@@ -377,6 +379,43 @@ read from the environment; do not submit any domain to the browser preload list.
 
 Scope: Django sends the header on API responses only. The student site and dashboard hosts are served by nginx and
 send no HSTS header (gap C12).
+
+### 5.4 Refresh-token cookie mode (`AUTH_REFRESH_COOKIE`)
+
+Off by default (`False`; both origin lists default empty). While off, nothing changes: no cookie is set or read, the
+apps keep the refresh token from the response body, and `GET /api/client-config/` has no `auth_refresh_cookie` key.
+Design: [design/refresh-token-cookie.md](design/refresh-token-cookie.md) (PR 127 server, PR 128 web apps).
+
+With `AUTH_REFRESH_COOKIE=True` in `backend/.env.prod`:
+
+- `CORS_ALLOWED_ORIGINS` MUST be an explicit list (never the DEBUG allow-all).
+- `AUTH_COOKIE_STUDENT_ORIGINS` (student site) and `AUTH_COOKIE_STAFF_ORIGINS` (dashboard) MUST each name at least one
+  origin. Every origin MUST be a bare origin (`https://host[:port]`, no path), https (unless `DEBUG`), listed in
+  `CORS_ALLOWED_ORIGINS`, and in only one of the two lists.
+- Credentials (`Access-Control-Allow-Credentials`) are allowed on `/api/auth/` only; `accounts/middleware.py` removes
+  the header from every other response, including `/admin`.
+- `GET /api/client-config/` sends `"auth_refresh_cookie": true` only while the switch is on; the apps read it before
+  sign-in to decide whether to use the cookie.
+
+Django refuses to start (`ImproperlyConfigured`, `backend/project/auth_cookie.py`) with one of these (`<KEY>` is the
+origin list concerned):
+
+| Message | Cause |
+| --- | --- |
+| `AUTH_REFRESH_COOKIE needs an explicit CORS_ALLOWED_ORIGINS list.` | `CORS_ALLOWED_ORIGINS` empty |
+| `AUTH_REFRESH_COOKIE needs AUTH_COOKIE_STUDENT_ORIGINS: the student web origin(s).` (or `…STAFF…: the staff web origin(s).`) | an origin list empty |
+| `<KEY>: '<origin>' must be a bare origin (scheme://host[:port]).` | a path, trailing slash or missing scheme |
+| `<KEY>: '<origin>' must be https when DEBUG is off.` | `http://` origin in production |
+| `<KEY>: '<origin>' is not in CORS_ALLOWED_ORIGINS.` | origin missing from `CORS_ALLOWED_ORIGINS` |
+| `An origin cannot serve both apps in cookie mode: [...]` | the same origin in both lists |
+
+Rollout, per server:
+
+1. Deploy web images that support cookie mode (PR 128; the release after v1.2.0) with the switch still off. They
+   behave exactly as before while `auth_refresh_cookie` is absent.
+2. Set both origin lists and `AUTH_REFRESH_COOKIE=True` in `backend/.env.prod`, then restart `django`. Check:
+   `curl -s https://api.<domain>/api/client-config/ | grep -o '"auth_refresh_cookie":true'` prints the key.
+3. Rolling back: `AUTH_REFRESH_COOKIE=False` and restart. Users who signed in while it was on sign in once more.
 
 ## 6. Images
 
