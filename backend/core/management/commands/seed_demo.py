@@ -1119,10 +1119,14 @@ class Command(BaseCommand):
         from courses.models import LectureProgress
         from tracking.models import BehaviorEvent, BehaviorSession
         now = max(timezone.now(), self.now)
+        # never before local midnight: a run just after midnight must still count as "today" (the overview's figures)
+        midnight = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
         active = [s for s in self.students if s[1] is not None and self.enrolled.get(s[0].pk)][:8]
         for k, (user, *_rest) in enumerate(active):
             ongoing = k < 2
             start = now - (timedelta(minutes=8 + k) if ongoing else timedelta(hours=1 + k % 3, minutes=10 * k))
+            start = min(max(start, midnight + timedelta(seconds=10 * k)), now)
+            end = min(start + timedelta(minutes=25), now)
             key = f'demo-{user.pk}-{uuid.uuid4().hex[:10]}'
             sess = BehaviorSession.objects.create(user=user, session_id=key, user_agent=UAS[k % 3], ip_address=self._ip(user))
 
@@ -1137,14 +1141,14 @@ class Command(BaseCommand):
             if lecture is not None:
                 path = f'/courses/{course.pk}/lectures/{lecture.pk}'
                 evs.append(ev('video_play', path, {'course_id': course.pk, 'lecture_id': lecture.pk, 'position': 0},
-                              start + timedelta(minutes=1)))
+                              min(start + timedelta(minutes=1), now)))
                 LectureProgress.objects.create(user=user, course=course, lecture=lecture, last_opened_at=start,
                                                watched_seconds=120, last_position_seconds=120, max_position_seconds=120)
             if not ongoing:
-                evs.append(ev('session_end', '/dashboard', {}, start + timedelta(minutes=25)))
+                evs.append(ev('session_end', '/dashboard', {}, end))
             BehaviorEvent.objects.bulk_create(evs)
             BehaviorSession.objects.filter(pk=sess.pk).update(
-                started_at=start, ended_at=None if ongoing else start + timedelta(minutes=25), page_views=2)
+                started_at=start, ended_at=None if ongoing else end, page_views=2)
             User.objects.filter(pk=user.pk).update(last_login=start)
             self.stats['sessions'] += 1
 
