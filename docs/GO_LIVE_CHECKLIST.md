@@ -32,6 +32,8 @@ Items come from owner decisions; add new ones here, never remove one without a d
       The API is deliberately not compressed (BREACH).
 - [ ] After a change, watch one busy hour: no `WORKER TIMEOUT` in the backend log, memory steady
       (`docker stats`), p95 latency on the panel's server page.
+- [ ] **Load test UAT first** with `scripts/loadtest/loadtest.py` (GET-only, a token or one login): the run-book,
+      p95 targets and the per-endpoint query budgets are in docs/READINESS.md.
 
 ## Repository (public)
 - [ ] GitHub → Settings → Actions → fork pull request workflows: **require approval for all external

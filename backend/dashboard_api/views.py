@@ -166,6 +166,17 @@ class DashboardCourseViewSet(NoPagination, StaffModelViewSet):
             qs = qs.filter(Q(title__icontains=term) | Q(description__icontains=term))
         return qs
 
+    def get_serializer(self, *args, **kwargs):
+        if kwargs.get('many') and args:
+            # module_count / lecture_count of every listed course from one tree walk (tree.reachable_many: a query
+            # per tree level), not one walk per course (readiness item 7). DashCourseSerializer._reach reads it.
+            courses = list(args[0])
+            context = self.get_serializer_context()
+            context['_reach'] = tree.reachable_many([c.pk for c in courses], active_only=False)
+            kwargs['context'] = context
+            args = (courses, *args[1:])
+        return super().get_serializer(*args, **kwargs)
+
     def list(self, request, *args, **kwargs):
         response = super().list(request, *args, **kwargs)
         if isinstance(response.data, dict):  # paginated: header stat across all courses

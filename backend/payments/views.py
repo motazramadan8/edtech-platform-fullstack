@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Prefetch, prefetch_related_objects
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from accounts.access import IsApprovedStudentOrStaff
@@ -21,13 +22,21 @@ def get_or_create_cart(user):
     return cart
 
 
+def with_items(cart):
+    """Load the cart's items, their courses (with the level) and the courses' legacy modules in three queries,
+    so CartSerializer (items, item_count, total, module_count) no longer queries per item (readiness item 7)."""
+    prefetch_related_objects([cart], Prefetch('items', queryset=CartItem.objects.select_related('course__english_level')),
+                             'items__course__modules')
+    return cart
+
+
 class CartView(APIView):
     """GET the current user's cart."""
     permission_classes = [IsApprovedStudentOrStaff]
 
     def get(self, request):
         cart = get_or_create_cart(request.user)
-        return Response(CartSerializer(cart, context={'request': request}).data)
+        return Response(CartSerializer(with_items(cart), context={'request': request}).data)
 
 
 class AddToCartView(APIView):
@@ -58,7 +67,7 @@ class AddToCartView(APIView):
         CartItem.objects.get_or_create(cart=cart, course=course)
         cart.save()  # bump updated_at
         return Response(
-            CartSerializer(cart, context={'request': request}).data,
+            CartSerializer(with_items(cart), context={'request': request}).data,
             status=status.HTTP_201_CREATED,
         )
 
@@ -70,7 +79,7 @@ class RemoveCartItemView(APIView):
         cart = get_or_create_cart(request.user)
         CartItem.objects.filter(cart=cart, course_id=course_id).delete()
         cart.save()
-        return Response(CartSerializer(cart, context={'request': request}).data)
+        return Response(CartSerializer(with_items(cart), context={'request': request}).data)
 
 
 class ClearCartView(APIView):
@@ -80,7 +89,7 @@ class ClearCartView(APIView):
         cart = get_or_create_cart(request.user)
         cart.items.all().delete()
         cart.save()
-        return Response(CartSerializer(cart, context={'request': request}).data)
+        return Response(CartSerializer(with_items(cart), context={'request': request}).data)
 
 
 class CheckoutView(APIView):
