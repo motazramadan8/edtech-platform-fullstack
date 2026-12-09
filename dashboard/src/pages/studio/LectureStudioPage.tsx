@@ -21,6 +21,7 @@ import { UploadPanel } from "./UploadPanel";
 import { fmtTime } from "./time";
 import { useStudioSession } from "./useStudioSession";
 import LectureStudioV2 from "./v2/LectureStudioV2";
+import { WriteAction } from "@/components/WriteAction";
 
 const STATUS_BADGE: Record<ProcessingStatus, string> = {
   NA: "badge-dim", NONE: "badge-dim", PENDING: "badge-amber", PROCESSING: "badge-blue", READY: "badge-green", FAILED: "badge-red",
@@ -47,9 +48,9 @@ function NewLecture() {
           <Field label={t("studio.lectureTitle")}>
             <input className="ce-input" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
           </Field>
-          <button type="button" className="btn-primary" style={{ marginTop: 14 }} disabled={!title.trim() || isLoading} onClick={submit}>
+          <WriteAction><button type="button" className="btn-primary" style={{ marginTop: 14 }} disabled={!title.trim() || isLoading} onClick={submit}>
             {t("studio.createAndUpload")}
-          </button>
+          </button></WriteAction>
         </Panel>
       </div>
     </div>
@@ -114,9 +115,9 @@ function Studio({ lectureId }: { lectureId: number }) {
 
             {(chaptersOn || questionsOn) && lecture.preview && (
               <Panel title={t("studio.timeline")} actions={canEdit && questionsOn && !studentView && duration > 0 ? (
-                <button type="button" className="btn-gold" onClick={() => { controlRef.current?.pause(); setEditing("new"); }}>
+                <WriteAction><button type="button" className="btn-gold" onClick={() => { controlRef.current?.pause(); setEditing("new"); }}>
                   <Plus size={13} /> {t("studio.addQuestionAt", { time: fmtTime(time.current) })}
-                </button>
+                </button></WriteAction>
               ) : undefined}>
                 <Timeline duration={duration} current={time.current} chapters={chaptersOn ? chapters : []} checkpoints={questionsOn ? checkpoints : []}
                   onSeek={(s) => controlRef.current?.seek(studentView ? guard(time.current, s) : s)}
@@ -157,11 +158,11 @@ function Studio({ lectureId }: { lectureId: number }) {
                           {cp.past_end && <> · <span className="badge badge-amber" title={t("studio.pastEndHint")}>{t("studio.pastEnd")}</span></>}
                         </p>
                       </div>
-                      {canEdit && <button type="button" className="btn-secondary" aria-label={t("studio.editQuestion")} onClick={() => setEditing(cp)}><Pencil size={12} /></button>}
+                      {canEdit && <WriteAction><button type="button" className="btn-secondary" aria-label={t("studio.editQuestion")} onClick={() => setEditing(cp)}><Pencil size={12} /></button></WriteAction>}
                       {canEdit && (
-                        <button type="button" className="btn-danger" aria-label={t("studio.removeQuestion")} onClick={() => {
+                        <WriteAction><button type="button" className="btn-danger" aria-label={t("studio.removeQuestion")} onClick={() => {
                           if (window.confirm(cp.attempts ? t("studio.confirmDeactivate") : t("studio.confirmRemove"))) void deleteCheckpoint({ id: lectureId, cp: cp.id });
-                        }}><Trash2 size={12} /></button>
+                        }}><Trash2 size={12} /></button></WriteAction>
                       )}
                     </div>
                   ))}

@@ -12,6 +12,7 @@ import { type LookupResource } from "@/services/settingsApi";
 import { t } from "@/i18n";
 import { permOf, useLookupTable, type Draft, type FieldDef, type TabDef } from "./useLookupTable";
 import { SettingsV2 } from "./v2/SettingsV2";
+import { WriteAction } from "@/components/WriteAction";
 
 const AR: FieldDef = { key: "name_ar", label: () => t("settings.arabic"), required: true, dir: "rtl" };
 const EN: FieldDef = { key: "name_en", label: () => t("settings.english"), required: true, dir: "ltr" };
@@ -58,9 +59,9 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
             placeholder={t("settings.search")} aria-label={t("settings.search")} />
         </div>
         {allowed.add && !adding && (
-          <button className="btn-primary" style={{ fontSize: 12 }} onClick={startAdd}>
+          <WriteAction><button className="btn-primary" style={{ fontSize: 12 }} onClick={startAdd}>
             <Plus size={13} /> {t("settings.addItem")}
-          </button>
+          </button></WriteAction>
         )}
       </div>
 
@@ -86,7 +87,7 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
             {tab.usage && <div />}
             <div />
             <div style={{ display: "flex", gap: 4 }}>
-              <button className="btn-primary" style={{ padding: "6px 10px" }} disabled={creating} onClick={add} aria-label={t("settings.save")}><Check size={12} /></button>
+              <WriteAction><button className="btn-primary" style={{ padding: "6px 10px" }} disabled={creating} onClick={add} aria-label={t("settings.save")}><Check size={12} /></button></WriteAction>
               <button className="btn-secondary" style={{ padding: "6px 10px" }} onClick={() => setAdding(false)} aria-label={t("settings.cancel")}><X size={12} /></button>
             </div>
           </div>
@@ -105,7 +106,7 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
             {tab.usage && <div style={{ fontSize: 12, color: "var(--text-500)" }}>{item.usage_count ?? 0}</div>}
             <div />
             <div style={{ display: "flex", gap: 4 }}>
-              <button className="btn-primary" style={{ padding: "6px 10px" }} onClick={() => save(item)} aria-label={t("settings.save")}><Check size={12} /></button>
+              <WriteAction><button className="btn-primary" style={{ padding: "6px 10px" }} onClick={() => save(item)} aria-label={t("settings.save")}><Check size={12} /></button></WriteAction>
               <button className="btn-secondary" style={{ padding: "6px 10px" }} onClick={() => setEditing(null)} aria-label={t("settings.cancel")}><X size={12} /></button>
             </div>
           </div>
@@ -114,23 +115,23 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
             <div style={{ fontSize: 13, color: "var(--text-100)" }}><bdi dir={f1.dir}>{item[f1.key] || "—"}</bdi></div>
             <div style={{ fontSize: 13, color: "var(--text-300)" }}><bdi dir={f2.dir}>{item[f2.key] || "—"}</bdi></div>
             {tab.usage && <div style={{ fontSize: 12, color: item.usage_count ? "var(--text-100)" : "var(--text-500)" }}>{item.usage_count ?? 0}</div>}
-            <button onClick={() => toggle(item)} disabled={!allowed.change} aria-pressed={item.is_active}
+            <WriteAction><button onClick={() => toggle(item)} disabled={!allowed.change} aria-pressed={item.is_active}
               title={item.is_active ? t("settings.active") : t("settings.inactive")}
               style={{ background: "none", border: "none", cursor: allowed.change ? "pointer" : "default", padding: 4, display: "flex",
                 color: item.is_active ? "#10B981" : "var(--text-500)" }}>
               {item.is_active ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
-            </button>
+            </button></WriteAction>
             <div style={{ display: "flex", gap: 4 }}>
               {allowed.change && (
-                <button className="ce-icon-btn" aria-label={t("settings.edit")}
+                <WriteAction><button className="ce-icon-btn" aria-label={t("settings.edit")}
                   onClick={() => startEdit(item)}>
                   <Pencil size={12} />
-                </button>
+                </button></WriteAction>
               )}
               {allowed.delete && (
-                <button className="ce-icon-btn" aria-label={t("settings.delete")} onClick={() => remove(item)} style={{ color: "#FCA5A5" }}>
+                <WriteAction><button className="ce-icon-btn" aria-label={t("settings.delete")} onClick={() => remove(item)} style={{ color: "#FCA5A5" }}>
                   <Trash2 size={12} />
-                </button>
+                </button></WriteAction>
               )}
             </div>
           </div>

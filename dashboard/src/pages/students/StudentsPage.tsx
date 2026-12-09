@@ -21,6 +21,7 @@ import type { PendingStudent, Student, StudentStatus } from "@/types";
 import { useConfirm } from "@/lib/confirm";
 import { currentLanguage, t } from "@/i18n";
 import { Link } from "react-router-dom";
+import { WriteAction } from "@/components/WriteAction";
 
 /** Opens the full student profile (exams, progress, activity, notes) when the role allows it. */
 function ProfileLink({ userId }: { userId: number | null | undefined }) {
@@ -67,23 +68,23 @@ function ActionButtons({ student, actions, size }: { student: Student; actions: 
     <>
       {st === "pending" && (
         <>
-          <button className="btn-primary" style={pad} onClick={actions.onApprove}>
+          <WriteAction><button className="btn-primary" style={pad} onClick={actions.onApprove}>
             <CheckCircle2 size={icon} /> {t("students.approve")}
-          </button>
-          <button className="btn-danger" style={pad} onClick={actions.onReject}>
+          </button></WriteAction>
+          <WriteAction><button className="btn-danger" style={pad} onClick={actions.onReject}>
             <XCircle size={icon} /> {t("students.reject")}
-          </button>
+          </button></WriteAction>
         </>
       )}
       {st === "approved" && (
-        <button className="btn-danger" style={pad} onClick={actions.onSuspend} title={t("students.blockThisStudentFromLogging")}>
+        <WriteAction><button className="btn-danger" style={pad} onClick={actions.onSuspend} title={t("students.blockThisStudentFromLogging")}>
           <Ban size={icon} /> {t("students.suspend")}
-        </button>
+        </button></WriteAction>
       )}
       {st === "suspended" && (
-        <button className="btn-secondary" style={pad} onClick={actions.onUnsuspend} title={t("students.restoreThisStudentSAccess")}>
+        <WriteAction><button className="btn-secondary" style={pad} onClick={actions.onUnsuspend} title={t("students.restoreThisStudentSAccess")}>
           <RotateCcw size={icon} /> {t("students.reactivate")}
-        </button>
+        </button></WriteAction>
       )}
     </>
   );
@@ -210,7 +211,7 @@ function EditStudentDialog({ student, onClose, onSaved }: { student: Student; on
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
           <button className="btn-secondary" onClick={onClose} disabled={isLoading}>{t("students.cancel")}</button>
-          <button className="btn-primary" onClick={save} disabled={isLoading}>{isLoading ? "Saving…" : "Save changes"}</button>
+          <WriteAction><button className="btn-primary" onClick={save} disabled={isLoading}>{isLoading ? "Saving…" : "Save changes"}</button></WriteAction>
         </div>
       </div>
     </Modal>
@@ -242,9 +243,9 @@ function SuspendDialog({
       </Field>
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
         <button className="btn-secondary" onClick={onClose} disabled={loading}>{t("students.cancel")}</button>
-        <button className="btn-danger" onClick={() => onConfirm(reason)} disabled={loading}>
+        <WriteAction><button className="btn-danger" onClick={() => onConfirm(reason)} disabled={loading}>
           <Ban size={13} /> {loading ? "Suspending…" : "Suspend student"}
-        </button>
+        </button></WriteAction>
       </div>
     </Modal>
   );
@@ -367,9 +368,9 @@ function StudentDetailPanel({
             <StatusBadge student={student} style={{ fontSize: 11 }} />
             <ActionButtons student={student} actions={actions} size="md" />
             {onEdit && (
-              <button className="btn-secondary" style={{ padding: "7px 16px", fontSize: 12 }} onClick={onEdit}>
+              <WriteAction><button className="btn-secondary" style={{ padding: "7px 16px", fontSize: 12 }} onClick={onEdit}>
                 <Pencil size={13} /> {t("students.editDetails")}
-              </button>
+              </button></WriteAction>
             )}
             <ProfileLink userId={student.user} />
           </div>
@@ -548,12 +549,12 @@ function OtherTracksPending() {
           <span className="badge badge-blue">{TRACK_LABEL[r.track]}</span>
           <span style={{ fontSize: 11, color: "#2E5080" }}>{formatDate(r.created_at)}</span>
           {can(r.track === "IG" ? "students.change_igstudent" : "students.change_adultlearner") && <>
-            <button className="btn-primary" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "approve")}>
+            <WriteAction><button className="btn-primary" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "approve")}>
               <CheckCircle2 size={12} /> {t("students.approve")}
-            </button>
-            <button className="btn-danger" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "reject")}>
+            </button></WriteAction>
+            <WriteAction><button className="btn-danger" style={{ padding: "5px 10px", fontSize: 11 }} disabled={deciding} onClick={() => act(r, "reject")}>
               <XCircle size={12} /> {t("students.reject")}
-            </button>
+            </button></WriteAction>
           </>}
         </div>
       ))}

@@ -21,6 +21,7 @@ import { useConfirm } from "@/lib/confirm";
 import { cn } from "@/lib/utils";
 import { apiErrorMessage, useGetUsagesQuery, useRemovePlacementMutation } from "@/services/libraryApi";
 import type { ItemUsage, Kind, UsageRef } from "@/types/library";
+import { WriteAction } from "@/components/WriteAction";
 
 interface Target { kind: Kind; id: number; title: string }
 
@@ -150,9 +151,9 @@ function UsageRow({ usage: u, title, onRemove, onOpen }: {
           </Link>
         )}
         {u.can_remove && (
-          <Btn tone="danger" size="sm" onClick={() => onRemove(u)} aria-label={t("usedIn.removeLabel", { title, place: placeName(u) })}>
+          <WriteAction><Btn tone="danger" size="sm" onClick={() => onRemove(u)} aria-label={t("usedIn.removeLabel", { title, place: placeName(u) })}>
             <Trash2 size={14} aria-hidden="true" /> {t("usedIn.remove")}
-          </Btn>
+          </Btn></WriteAction>
         )}
       </div>
     </li>

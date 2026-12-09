@@ -18,6 +18,7 @@ import {
   FIX_FIELDS_MSG, ROLE_INFO, fmt, generatePassword, useResetPassword, useRoleEditor, useRolesList, useStaffEditor, useStaffUsers,
 } from "./useStaffPage";
 import { StaffV2 } from "./v2/StaffV2";
+import { WriteAction } from "@/components/WriteAction";
 
 export function StaffPage() {
   const version = useStaffUiVersion();
@@ -67,7 +68,7 @@ function UsersTab() {
           <input className="ce-input" style={{ paddingInlineStart: 34 }} placeholder={t("staff.searchNamePhoneOrRole")} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         <span style={{ fontSize: 12, color: "var(--text-500)" }}>{data?.count ?? 0} {t("staff.staff")}{" "}{data?.superusers ?? 0} {t("staff.superusers")}</span>
-        {canManage && <button className="btn-primary" style={{ marginInlineStart: "auto" }} onClick={() => setEditing("new")}><Plus size={14} /> {t("staff.addStaffUser")}</button>}
+        {canManage && <WriteAction><button className="btn-primary" style={{ marginInlineStart: "auto" }} onClick={() => setEditing("new")}><Plus size={14} /> {t("staff.addStaffUser")}</button></WriteAction>}
       </div>
       <ErrorBox message={error} />
       {notice && <p role="status" style={{ fontSize: 12, color: "#34D399", marginBottom: 10 }}>{notice}</p>}
@@ -102,15 +103,15 @@ function UsersTab() {
             <div style={{ display: "flex", gap: 6 }}>
               {manageable(s) && (
                 <>
-                  <button className="btn-secondary" title={t("staff.edit")} aria-label={t("staff.edit")} onClick={() => setEditing(s)}><Pencil size={12} /></button>
-                  <button className="btn-secondary" title={t("staff.setANewPassword")} aria-label={t("staff.resetPassword")} onClick={() => setResetFor(s)}><KeyRound size={12} /></button>
-                  <button className="btn-secondary" title={t("staff.signOutOfEveryDevice")} aria-label={t("staff.signOutEverywhere")} onClick={() => onLogout(s)}><LogOut size={12} /></button>
-                  <button className="btn-secondary" onClick={() => toggleActive(s)}>{s.is_active ? "Disable" : "Enable"}</button>
-                  <button className="btn-danger" title={t("staff.delete")} aria-label={t("staff.delete")} onClick={() => onDelete(s)}><Trash2 size={12} /></button>
+                  <WriteAction><button className="btn-secondary" title={t("staff.edit")} aria-label={t("staff.edit")} onClick={() => setEditing(s)}><Pencil size={12} /></button></WriteAction>
+                  <WriteAction><button className="btn-secondary" title={t("staff.setANewPassword")} aria-label={t("staff.resetPassword")} onClick={() => setResetFor(s)}><KeyRound size={12} /></button></WriteAction>
+                  <WriteAction><button className="btn-secondary" title={t("staff.signOutOfEveryDevice")} aria-label={t("staff.signOutEverywhere")} onClick={() => onLogout(s)}><LogOut size={12} /></button></WriteAction>
+                  <WriteAction><button className="btn-secondary" onClick={() => toggleActive(s)}>{s.is_active ? "Disable" : "Enable"}</button></WriteAction>
+                  <WriteAction><button className="btn-danger" title={t("staff.delete")} aria-label={t("staff.delete")} onClick={() => onDelete(s)}><Trash2 size={12} /></button></WriteAction>
                 </>
               )}
               {s.id === me?.id && me?.is_superuser && (
-                <button className="btn-secondary" title={t("staff.editYourNamePhone")} onClick={() => setEditing(s)}><Pencil size={12} /> {t("staff.editMe")}</button>
+                <WriteAction><button className="btn-secondary" title={t("staff.editYourNamePhone")} onClick={() => setEditing(s)}><Pencil size={12} /> {t("staff.editMe")}</button></WriteAction>
               )}
             </div>
           </div>
@@ -230,7 +231,7 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 6 }}>
           <button className="btn-secondary" onClick={onClose} disabled={busy}>{t("staff.cancel")}</button>
-          <button className="btn-primary" onClick={save} disabled={busy}>{busy ? "Saving…" : member ? "Save changes" : <><UserCog size={13} /> {t("staff.createStaffUser")}</>}</button>
+          <WriteAction><button className="btn-primary" onClick={save} disabled={busy}>{busy ? "Saving…" : member ? "Save changes" : <><UserCog size={13} /> {t("staff.createStaffUser")}</>}</button></WriteAction>
         </div>
       </div>
     </Modal>
@@ -253,7 +254,7 @@ function ResetPasswordDialog({ member, onClose, onDone }: { member: StaffMember;
       <p style={{ fontSize: 11, color: "var(--text-500)", marginTop: 8 }}>{t("staff.theyWillBeSignedOut")}</p>
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
         <button className="btn-secondary" onClick={onClose}>{t("staff.cancel")}</button>
-        <button className="btn-primary" disabled={isLoading} onClick={save}><KeyRound size={13} /> {isLoading ? "Saving…" : "Set password"}</button>
+        <WriteAction><button className="btn-primary" disabled={isLoading} onClick={save}><KeyRound size={13} /> {isLoading ? "Saving…" : "Set password"}</button></WriteAction>
       </div>
     </Modal>
   );
@@ -265,7 +266,7 @@ function RolesTab() {
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(240px, 300px) 1fr", gap: 16, alignItems: "start" }}>
-      <Panel title={t("staff.roles")} actions={isSuper ? <button className="btn-primary" onClick={() => setSelectedId("new")}><Plus size={13} /> {t("staff.newRole")}</button> : undefined}>
+      <Panel title={t("staff.roles")} actions={isSuper ? <WriteAction><button className="btn-primary" onClick={() => setSelectedId("new")}><Plus size={13} /> {t("staff.newRole")}</button></WriteAction> : undefined}>
         {isLoading && <Empty>{t("staff.loading")}</Empty>}
         <div style={{ display: "grid", gap: 6 }}>
           {roles.map((r) => (
@@ -300,9 +301,9 @@ function RoleEditor({ role, catalog, canEdit, onSelect }: { role: Role | null; c
     <Panel
       title={role ? role.name : "New role"}
       actions={<>
-        {role && canEdit && <button className="btn-secondary" onClick={onDuplicate} title={t("staff.copyIntoANewEditable")}><Copy size={13} /> {t("staff.duplicate")}</button>}
-        {role && canEdit && !role.is_builtin && <button className="btn-danger" onClick={onDelete}><Trash2 size={13} /> {t("staff.delete")}</button>}
-        {!readOnly && <button className="btn-primary" disabled={busy || !dirty} onClick={save}>{busy ? "Saving…" : role ? "Save role" : "Create role"}</button>}
+        {role && canEdit && <WriteAction><button className="btn-secondary" onClick={onDuplicate} title={t("staff.copyIntoANewEditable")}><Copy size={13} /> {t("staff.duplicate")}</button></WriteAction>}
+        {role && canEdit && !role.is_builtin && <WriteAction><button className="btn-danger" onClick={onDelete}><Trash2 size={13} /> {t("staff.delete")}</button></WriteAction>}
+        {!readOnly && <WriteAction><button className="btn-primary" disabled={busy || !dirty} onClick={save}>{busy ? "Saving…" : role ? "Save role" : "Create role"}</button></WriteAction>}
       </>}
     >
       <ErrorBox message={error} />

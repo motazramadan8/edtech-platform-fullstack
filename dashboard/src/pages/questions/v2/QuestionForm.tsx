@@ -11,6 +11,7 @@ import { Alert, Btn, Field, Input, Muted, Select, Textarea } from "@/components/
 import { apiErrorMessage, useCreateTopicMutation, useListTopicsQuery, useSaveQuestionMutation } from "@/services/libraryApi";
 import type { BankChoice, BankQuestion, QuestionType } from "@/types/library";
 import { DIFFICULTIES, TYPE_KEYS, topicLabel } from "./labels";
+import { WriteAction } from "@/components/WriteAction";
 
 export function QuestionForm({ question, onClose, onSaved }: {
   question: BankQuestion | null;
@@ -117,21 +118,21 @@ export function QuestionForm({ question, onClose, onSaved }: {
               <Input value={c.text} dir="auto" disabled={type === "TRUE_FALSE"} aria-label={t("questionBankV2.choiceText", { n: i + 1 })}
                 onChange={(e) => setChoices(choices.map((x, j) => j === i ? { ...x, text: e.target.value } : x))} className="h-9" />
               {type !== "TRUE_FALSE" && (
-                <Btn size="icon" tone="danger" onClick={() => setChoices(choices.filter((_, j) => j !== i))} aria-label={t("questionBank.removeChoice")}>
+                <WriteAction><Btn size="icon" tone="danger" onClick={() => setChoices(choices.filter((_, j) => j !== i))} aria-label={t("questionBank.removeChoice")}>
                   <Trash2 size={14} aria-hidden="true" />
-                </Btn>
+                </Btn></WriteAction>
               )}
             </div>
           ))}
           {type !== "TRUE_FALSE" && (
-            <div><Btn size="sm" onClick={() => setChoices([...choices, { text: "", is_correct: false }])}>
+            <div><WriteAction><Btn size="sm" onClick={() => setChoices([...choices, { text: "", is_correct: false }])}>
               <Plus size={14} aria-hidden="true" /> {t("questionBank.addChoice")}
-            </Btn></div>
+            </Btn></WriteAction></div>
           )}
         </fieldset>
       ) : <Muted>{t("questionBank.shortAnswerQuestionsAreNot")}</Muted>}
       <div className="flex flex-wrap gap-2">
-        <Btn tone="primary" disabled={isLoading} onClick={submit}>{isLoading ? t("questionBankV2.saving") : t("questionBankV2.save")}</Btn>
+        <WriteAction><Btn tone="primary" disabled={isLoading} onClick={submit}>{isLoading ? t("questionBankV2.saving") : t("questionBankV2.save")}</Btn></WriteAction>
         <Btn onClick={onClose}>{t("questionBankV2.cancel")}</Btn>
       </div>
     </div>

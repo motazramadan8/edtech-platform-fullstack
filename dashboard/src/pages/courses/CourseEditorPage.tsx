@@ -34,6 +34,7 @@ import { formatDate } from "@/lib/dates";
 import { ErrorBox } from "@/components/lib/ui";
 import { apiErrorMessage } from "@/services/libraryApi";
 import { LegacySurface } from "@/components/LegacySurface";
+import { WriteAction } from "@/components/WriteAction";
 
 /* ─── Helpers ──────────────────────────────────────────────────────────── */
 
@@ -98,13 +99,13 @@ function InlineEdit({
   }
 
   return (
-    <button
+    <WriteAction><button
       onClick={() => { setDraft(value); setEditing(true); }}
       className={cn("text-start hover:text-[#3A8DE8] transition-colors cursor-text group/edit flex items-center gap-1.5", className)}
     >
       {value || (placeholder && <span className="text-[#2E5080] italic">{placeholder}</span>)}
       <Pencil className="w-3 h-3 opacity-0 group-hover/edit:opacity-50 shrink-0" />
-    </button>
+    </button></WriteAction>
   );
 }
 
@@ -169,20 +170,20 @@ function ModuleNode({
 
         {/* Hover actions */}
         <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" onClick={(e) => e.stopPropagation()}>
-          <button
+          <WriteAction><button
             title={t("courseEditor.addSubModule")}
             onClick={() => onAdd(node.id)}
             className="w-5 h-5 rounded flex items-center justify-center hover:bg-[#1A5FA0]/30 text-[#3A8DE8]"
           >
             <Plus className="w-3 h-3" />
-          </button>
-          <button
+          </button></WriteAction>
+          <WriteAction><button
             title={t("courseEditor.deleteModule")}
             onClick={() => onDelete(node.id)}
             className="w-5 h-5 rounded flex items-center justify-center hover:bg-red-500/20 text-red-400"
           >
             <Trash2 className="w-3 h-3" />
-          </button>
+          </button></WriteAction>
         </div>
       </div>
 
@@ -243,9 +244,9 @@ function AddModuleForm({
         placeholder={parentId ? "Sub-module title..." : "Module title..."}
         className="flex-1 rounded-lg bg-[#111F38] border border-[#2270CC] px-2.5 py-1.5 text-xs text-[#E8EEF8] placeholder:text-[#445A7A] focus:outline-none focus:ring-1 focus:ring-[#2270CC]"
       />
-      <button onClick={submit} className="w-7 h-7 rounded-lg bg-[#1D5CA8] hover:bg-[#2270CC] flex items-center justify-center transition-colors">
+      <WriteAction><button onClick={submit} className="w-7 h-7 rounded-lg bg-[#1D5CA8] hover:bg-[#2270CC] flex items-center justify-center transition-colors">
         <Check className="w-3.5 h-3.5 text-white" />
-      </button>
+      </button></WriteAction>
       <button onClick={onDone} className="w-7 h-7 rounded-lg bg-[#1C2E4A] hover:bg-[#253040] flex items-center justify-center transition-colors">
         <X className="w-3.5 h-3.5 text-[#7A90B5]" />
       </button>
@@ -385,9 +386,9 @@ function AddLectureForm({ moduleId, order, onDone }: { moduleId: number; order: 
           onChange={(e) => setForm({ ...form, duration: e.target.value })}
         />
         <div className="flex items-end gap-2">
-          <Button className="flex-1" size="sm" onClick={submit} loading={submitting} disabled={!form.title.trim()}>
+          <WriteAction><Button className="flex-1" size="sm" onClick={submit} loading={submitting} disabled={!form.title.trim()}>
             {t("courseEditor.addLecture")}
-          </Button>
+          </Button></WriteAction>
           <Button variant="ghost" size="sm" onClick={onDone}>{t("courseEditor.cancel")}</Button>
         </div>
       </div>
@@ -436,20 +437,20 @@ function LectureRow({ lecture, onUpdate, onDelete }: {
         {lecture.is_active ? "Live" : "Hidden"}
       </Badge>
       <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-        <Button
+        <WriteAction><Button
           variant="ghost" size="icon"
           onClick={() => onUpdate({ is_active: !lecture.is_active })}
           title={lecture.is_active ? "Hide" : "Show"}
         >
           {lecture.is_active ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-        </Button>
-        <Button
+        </Button></WriteAction>
+        <WriteAction><Button
           variant="ghost" size="icon"
           className="hover:text-red-400 hover:bg-red-500/10"
           onClick={onDelete}
         >
           <Trash2 className="w-3.5 h-3.5" />
-        </Button>
+        </Button></WriteAction>
       </div>
     </div>
   );
@@ -475,7 +476,7 @@ function ChoiceItem({ choice, onUpdate, onDelete }: {
       "group flex items-center gap-2 px-2.5 py-1.5 rounded-lg",
       choice.is_correct ? "bg-emerald-500/8 border border-emerald-500/20" : "bg-[#111F38]/40 border border-[#1C2E4A]"
     )}>
-      <button
+      <WriteAction><button
         onClick={() => onUpdate({ is_correct: !choice.is_correct })}
         className={cn(
           "w-4 h-4 rounded flex items-center justify-center shrink-0 transition-colors",
@@ -483,7 +484,7 @@ function ChoiceItem({ choice, onUpdate, onDelete }: {
         )}
       >
         {choice.is_correct && <Check className="w-2.5 h-2.5 text-white" />}
-      </button>
+      </button></WriteAction>
       {editing ? (
         <input
           autoFocus value={text}
@@ -498,9 +499,9 @@ function ChoiceItem({ choice, onUpdate, onDelete }: {
           className={cn("flex-1 text-xs cursor-text", choice.is_correct ? "text-emerald-300" : "text-[#7A90B5]")}
         >{choice.text}</span>
       )}
-      <button onClick={onDelete} className="opacity-0 group-hover:opacity-100 text-red-400/60 hover:text-red-400 transition-all">
+      <WriteAction><button onClick={onDelete} className="opacity-0 group-hover:opacity-100 text-red-400/60 hover:text-red-400 transition-all">
         <X className="w-3 h-3" />
-      </button>
+      </button></WriteAction>
     </div>
   );
 }
@@ -560,20 +561,20 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
       >
         {/* Order buttons */}
         <div className="flex flex-col gap-0.5 shrink-0 mt-0.5" onClick={(e) => e.stopPropagation()}>
-          <button
+          <WriteAction><button
             disabled={index === 0}
             onClick={onMoveUp}
             className="w-4 h-4 rounded flex items-center justify-center text-[#2E5080] hover:text-[#3A8DE8] hover:bg-[#1A5FA0]/15 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
           >
             <ChevronRight className="w-2.5 h-2.5 -rotate-90" />
-          </button>
-          <button
+          </button></WriteAction>
+          <WriteAction><button
             disabled={index === total - 1}
             onClick={onMoveDown}
             className="w-4 h-4 rounded flex items-center justify-center text-[#2E5080] hover:text-[#3A8DE8] hover:bg-[#1A5FA0]/15 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
           >
             <ChevronRight className="w-2.5 h-2.5 rotate-90" />
-          </button>
+          </button></WriteAction>
         </div>
 
         <span className="w-5 h-5 rounded bg-[#1A5FA0]/15 flex items-center justify-center text-[10px] font-bold text-[#3A8DE8] shrink-0 mt-0.5">
@@ -590,9 +591,9 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
           {meta.label}
         </span>
         <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-          <button onClick={onDelete} className="text-red-400/40 hover:text-red-400 transition-colors p-0.5">
+          <WriteAction><button onClick={onDelete} className="text-red-400/40 hover:text-red-400 transition-colors p-0.5">
             <Trash2 className="w-3 h-3" />
-          </button>
+          </button></WriteAction>
           {expanded ? <ChevronDown className="w-3 h-3 text-[#445A7A]" /> : <ChevronRight className="w-3 h-3 text-[#445A7A]" />}
         </div>
       </div>
@@ -601,19 +602,19 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
         <div className="px-3 pb-3 border-t border-[#1C2E4A] pt-2 space-y-2">
           {/* Image upload row */}
           <div className="flex items-center gap-2">
-            <button
+            <WriteAction><button
               onClick={() => imgRef.current?.click()}
               className="flex items-center gap-1.5 text-[10px] text-[#445A7A] hover:text-[#3A8DE8] transition-colors px-2 py-1 rounded border border-[#1C2E4A] hover:border-[#2270CC]"
             >
               <Upload className="w-3 h-3" /> {question.image ? "Replace image" : "Add image"}
-            </button>
+            </button></WriteAction>
             {question.image && (
-              <button
+              <WriteAction><button
                 onClick={() => run(onUpdate({ image: null }))}
                 className="text-[10px] text-red-400/60 hover:text-red-400 transition-colors"
               >
                 {t("courseEditor.remove")}
-              </button>
+              </button></WriteAction>
             )}
             <input ref={imgRef} type="file" accept="image/*" className="hidden" onChange={handleImageUpload} />
           </div>
@@ -645,12 +646,12 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
                 />
               ))}
               {question.question_type === "TRUE_FALSE" && (question.choices?.length ?? 0) === 0 ? (
-                <Button size="sm" variant="ghost" className="text-xs h-7 mt-1" onClick={async () => {
+                <WriteAction><Button size="sm" variant="ghost" className="text-xs h-7 mt-1" onClick={async () => {
                   if (await run(createChoice({ question: question.id, text: t("courseEditor.true"), is_correct: true, order: 0 })))
                     await run(createChoice({ question: question.id, text: t("courseEditor.false"), is_correct: false, order: 1 }));
                 }}>
                   <Plus className="w-3 h-3" /> {t("courseEditor.autoAddTrueFalse")}
-                </Button>
+                </Button></WriteAction>
               ) : (
                 <div className="flex gap-1.5 mt-1.5">
                   <input
@@ -660,9 +661,9 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
                     placeholder={t("courseEditor.addChoice")}
                     className="flex-1 rounded bg-[#111F38] border border-[#1C2E4A] px-2 py-1 text-xs text-[#E8EEF8] placeholder:text-[#2E5080] focus:outline-none focus:border-[#2270CC]"
                   />
-                  <button onClick={addChoice} className="px-2 rounded bg-[#1D5CA8]/25 hover:bg-[#1D5CA8]/45 text-[#3A8DE8] transition-colors">
+                  <WriteAction><button onClick={addChoice} className="px-2 rounded bg-[#1D5CA8]/25 hover:bg-[#1D5CA8]/45 text-[#3A8DE8] transition-colors">
                     <Plus className="w-3 h-3" />
-                  </button>
+                  </button></WriteAction>
                 </div>
               )}
             </div>
@@ -736,9 +737,9 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
           </div>
           <p className="text-sm font-semibold text-[#E8EEF8] truncate">{assessment.title}</p>
         </div>
-        <Button size="sm" onClick={() => setShowAdd(true)}>
+        <WriteAction><Button size="sm" onClick={() => setShowAdd(true)}>
           <Plus className="w-3.5 h-3.5" /> {t("courseEditor.addQuestion")}
-        </Button>
+        </Button></WriteAction>
       </div>
 
       <ScrollArea className="flex-1 px-6 py-4">
@@ -776,7 +777,7 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
                     className="w-28"
                   />
                 )}
-                <Button size="sm" onClick={handleAdd} disabled={!qForm.text.trim()}>{t("courseEditor.add")}</Button>
+                <WriteAction><Button size="sm" onClick={handleAdd} disabled={!qForm.text.trim()}>{t("courseEditor.add")}</Button></WriteAction>
                 <Button size="sm" variant="ghost" onClick={() => setShowAdd(false)}>{t("courseEditor.cancel")}</Button>
               </div>
             </div>
@@ -936,13 +937,13 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
               {module.is_active ? "Visible" : "Hidden"}
             </Label>
           </div>
-          <Button
+          <WriteAction><Button
             variant="ghost" size="icon"
             className="hover:text-red-400 hover:bg-red-500/10"
             onClick={async () => { if (await confirm({ title: t("courseEditor.deleteThisModuleAndAll"), tone: "danger", confirmLabel: t("courseEditor.delete") })) deleteModule(moduleId); }}
           >
             <Trash2 className="w-3.5 h-3.5" />
-          </Button>
+          </Button></WriteAction>
         </div>
       </div>
 
@@ -988,9 +989,9 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                 {lectures.length > 0 ? `${lectures.length} lecture${lectures.length !== 1 ? "s" : ""}` : "No lectures yet"}
               </span>
               {!showAddLecture && (
-                <Button size="sm" onClick={() => setShowAddLecture(true)}>
+                <WriteAction><Button size="sm" onClick={() => setShowAddLecture(true)}>
                   <Plus className="w-3.5 h-3.5" /> {t("courseEditor.addLecture")}
-                </Button>
+                </Button></WriteAction>
               )}
             </div>
 
@@ -1031,9 +1032,9 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                 <span className="text-xs text-[#445A7A]">
                   {documents.length > 0 ? `${documents.length} document${documents.length !== 1 ? "s" : ""}` : "No documents yet"}
                 </span>
-                <Button size="sm" onClick={() => docFileRef.current?.click()}>
+                <WriteAction><Button size="sm" onClick={() => docFileRef.current?.click()}>
                   <Upload className="w-3.5 h-3.5" /> {t("courseEditor.uploadPdf")}
-                </Button>
+                </Button></WriteAction>
                 <input
                   ref={docFileRef}
                   type="file"
@@ -1077,13 +1078,13 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                         </a>
                       )}
                     </div>
-                    <Button
+                    <WriteAction><Button
                       variant="ghost" size="icon"
                       className="opacity-0 group-hover:opacity-100 transition-opacity hover:text-red-400 hover:bg-red-500/10"
                       onClick={() => deleteDocument(doc.id)}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                    </Button>
+                    </Button></WriteAction>
                   </div>
                 ))}
               </div>
@@ -1096,9 +1097,9 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
               <span className="text-xs text-[#445A7A]">
                 {assessments.length > 0 ? `${assessments.length} assessment${assessments.length !== 1 ? "s" : ""}` : "No assessments yet"}
               </span>
-              <Button size="sm" onClick={() => setShowAddAssessment(true)}>
+              <WriteAction><Button size="sm" onClick={() => setShowAddAssessment(true)}>
                 <Plus className="w-3.5 h-3.5" /> {t("courseEditor.addAssessment")}
-              </Button>
+              </Button></WriteAction>
             </div>
 
             <ScrollArea className="flex-1">
@@ -1139,9 +1140,9 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                       />
                     </div>
                     <div className="flex gap-2">
-                      <Button size="sm" onClick={handleAddAssessment} disabled={!assessmentForm.title.trim()}>
+                      <WriteAction><Button size="sm" onClick={handleAddAssessment} disabled={!assessmentForm.title.trim()}>
                         {t("courseEditor.create")}
-                      </Button>
+                      </Button></WriteAction>
                       <Button variant="ghost" size="sm" onClick={() => setShowAddAssessment(false)}>{t("courseEditor.cancel")}</Button>
                     </div>
                   </div>
@@ -1189,20 +1190,20 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
                       </div>
                     </div>
                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <Button
+                      <WriteAction><Button
                         variant="ghost" size="sm"
                         className="text-xs"
                         onClick={() => setQuestionAssessment(a)}
                       >
                         {t("courseEditor.editQuestions")}
-                      </Button>
-                      <Button
+                      </Button></WriteAction>
+                      <WriteAction><Button
                         variant="ghost" size="icon"
                         className="hover:text-red-400 hover:bg-red-500/10"
                         onClick={async () => { if (await confirm({ title: `Delete “${a.title}”?`, tone: "danger", confirmLabel: t("courseEditor.delete") })) deleteAssessment(a.id); }}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
+                      </Button></WriteAction>
                     </div>
                   </div>
                 ))}
@@ -1300,9 +1301,9 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
             <div className="text-xs text-[#445A7A] space-y-1 pt-1">
               <p>{t("courseEditor.clickTheThumbnailToUpload")}</p>
               <p className="text-[#2E5080]">{t("courseEditor.recommended169AtLeast")}</p>
-              <Button size="sm" variant="outline" onClick={() => thumbRef.current?.click()}>
+              <WriteAction><Button size="sm" variant="outline" onClick={() => thumbRef.current?.click()}>
                 <Upload className="w-3 h-3" /> {thumbSrc ? "Replace" : "Upload"}
-              </Button>
+              </Button></WriteAction>
             </div>
           </div>
           <input ref={thumbRef} type="file" accept="image/*" className="hidden" onChange={handleThumbnailUpload} />
@@ -1319,9 +1320,9 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
         />
 
         <div className="flex items-center gap-3">
-          <Button size="sm" onClick={saveDescription} disabled={description === course.description}>
+          <WriteAction><Button size="sm" onClick={saveDescription} disabled={description === course.description}>
             {saved ? <><Check className="w-3.5 h-3.5" /> {t("courseEditor.saved")}</> : <><Save className="w-3.5 h-3.5" /> {t("courseEditor.saveChanges")}</>}
-          </Button>
+          </Button></WriteAction>
         </div>
 
         <Separator />
@@ -1343,13 +1344,13 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
                 />
               </div>
             </div>
-            <Button
+            <WriteAction><Button
               size="sm"
               onClick={savePrice}
               disabled={String(Math.max(0, Number(price) || 0)) === String(course.price ?? "0")}
             >
               {priceSaved ? <><Check className="w-3.5 h-3.5" /> {t("courseEditor.saved")}</> : <><Save className="w-3.5 h-3.5" /> {t("courseEditor.savePrice")}</>}
-            </Button>
+            </Button></WriteAction>
             <Badge variant={Number(price) > 0 ? "success" : "outline"} className="mb-1.5">
               {Number(price) > 0 ? "Paid course" : "Free — open to all"}
             </Badge>
@@ -1383,7 +1384,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
                 {eduSystems.map((es) => {
                   const on = (course.education_systems ?? []).includes(es.id);
                   return (
-                    <button
+                    <WriteAction><button
                       key={es.id}
                       onClick={() => toggleEduSystem(es.id)}
                       className={cn(
@@ -1394,7 +1395,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
                       )}
                     >
                       {es.name_ar || es.name_en}
-                    </button>
+                    </button></WriteAction>
                   );
                 })}
               </div>
@@ -1536,13 +1537,13 @@ function CourseEditorPageBody() {
         <div className="w-64 shrink-0 border-r border-[#1C2E4A] bg-[#0A1422] flex flex-col overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-[#1C2E4A]">
             <span className="text-xs font-semibold text-[#7A90B5] uppercase tracking-wide">{t("courseEditor.modules")}</span>
-            <Button
+            <WriteAction><Button
               variant="ghost" size="icon"
               title={t("courseEditor.addRootModule")}
               onClick={() => setAddingModule({ parentId: null })}
             >
               <Plus className="w-3.5 h-3.5" />
-            </Button>
+            </Button></WriteAction>
           </div>
 
           <ScrollArea className="flex-1 py-2 px-2">
@@ -1589,14 +1590,14 @@ function CourseEditorPageBody() {
 
           {/* Bottom: add root module button */}
           <div className="p-3 border-t border-[#1C2E4A] shrink-0">
-            <Button
+            <WriteAction><Button
               variant="outline"
               size="sm"
               className="w-full"
               onClick={() => setAddingModule({ parentId: null })}
             >
               <Plus className="w-3.5 h-3.5" /> {t("courseEditor.addModule")}
-            </Button>
+            </Button></WriteAction>
           </div>
         </div>
 

@@ -2,13 +2,14 @@
  * Service paused (backend core.suspension; design P2 §3.3, §4): what the staff dashboard reads.
  *
  * - `useSuspension()`: `suspended` and the support link from features-state, polled once a minute and on focus.
- * - `useReadOnly()`: true while paused, for screens that choose to disable their main "create" buttons. v1 does
- *   not disable any button: the server refuses every write with an Arabic `detail` the forms already show, and
- *   the banner is highlighted (store/index.ts).
+ * - `useReadOnly()`: true while paused. Every write action (create, edit, delete, approve, review, grade, activate,
+ *   publish, upload, save, staff and order actions) is wrapped in components/WriteAction.tsx, which disables it with
+ *   a tooltip. The server's refusal stays the real guard; a refused write also highlights the banner
+ *   (store/index.ts).
  * - The support link is a join credential: it is accepted only when it passes the same allow-list as the server
  *   (core.suspension.SUPPORT_WHATSAPP), and opened in a new tab with rel="noopener noreferrer".
  */
-import { useEffect } from "react";
+import { createContext, useContext, useEffect } from "react";
 import { currentLanguage } from "@/i18n";
 import { FEATURES_STATE_POLL_MS, useFeaturesStateQuery } from "@/services/featuresStateApi";
 
@@ -38,7 +39,14 @@ export function useSuspension(): { suspended: boolean; supportLink: string | nul
   return { suspended: data?.suspended === true, supportLink: safeSupportLink(data?.support_whatsapp_url) };
 }
 
-/** True while the service is paused: the server refuses every write (a screen may disable its "create" button). */
+/**
+ * Read-only while paused: provided once by each shell (components/SuspendedBanner.tsx ReadOnlyScope, in AppLayout v1
+ * and StaffShell v2) from features-state, so every screen reads one value without its own request. Outside a shell
+ * (a screen drawn alone, as in a test) it is false.
+ */
+export const ReadOnlyContext = createContext(false);
+
+/** True while the service is paused: the server refuses every write. components/WriteAction.tsx uses it. */
 export function useReadOnly(): boolean {
-  return useSuspension().suspended;
+  return useContext(ReadOnlyContext);
 }

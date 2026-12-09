@@ -18,6 +18,7 @@ import type { Course } from "@/types";
 import { formatMoney } from "@/lib/money";
 import { INPUT } from "./styles";
 import { Alert, Btn, Card, CardTitle, Chip, Muted, Status } from "./ui";
+import { WriteAction } from "@/components/WriteAction";
 
 export function StudentsTab({ course }: { course: Course }) {
   const [search, setSearch] = useState("");
@@ -66,7 +67,7 @@ export function StudentsTab({ course }: { course: Course }) {
           {can("payments.add_enrollment") && <>
             <input className={`${INPUT} min-w-52 flex-1`} dir="ltr" inputMode="tel" placeholder={t("courseBuilder.studentPhoneEG01012345678")}
               value={phone} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onGrant()} aria-label={t("courseBuilder.studentPhone")} />
-            <Btn tone="primary" disabled={granting} onClick={onGrant}><Plus size={15} aria-hidden="true" /> {granting ? t("courseBuilderV2.granting") : t("courseBuilderV2.grant")}</Btn>
+            <WriteAction><Btn tone="primary" disabled={granting} onClick={onGrant}><Plus size={15} aria-hidden="true" /> {granting ? t("courseBuilderV2.granting") : t("courseBuilderV2.grant")}</Btn></WriteAction>
           </>}
           <input className={`${INPUT} min-w-48 flex-1`} placeholder={t("courseBuilder.searchEnrolled")} value={search}
             onChange={(e) => setSearch(e.target.value)} aria-label={t("courseBuilder.searchEnrolledStudents")} />
@@ -88,7 +89,7 @@ export function StudentsTab({ course }: { course: Course }) {
                 <Chip tone={tone(e.source)}>{enrollmentSourceLabel(e)}</Chip>
                 <span className="text-xs text-ui-ink-muted">{formatDate(e.created_at)}</span>
                 {can("payments.delete_enrollment") && (
-                  <Btn size="icon" tone="danger" aria-label={t("courseBuilder.revokeAccess")} title={t("courseBuilder.revokeAccess")} onClick={() => onRevoke(e)}><Trash2 size={14} /></Btn>
+                  <WriteAction><Btn size="icon" tone="danger" aria-label={t("courseBuilder.revokeAccess")} title={t("courseBuilder.revokeAccess")} onClick={() => onRevoke(e)}><Trash2 size={14} /></Btn></WriteAction>
                 )}
               </li>
             ))}

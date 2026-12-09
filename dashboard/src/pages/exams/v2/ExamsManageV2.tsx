@@ -31,6 +31,7 @@ import {
 import { apiErrorMessage } from "@/services/libraryApi";
 import type { Assessment, Question, QuestionChoice } from "@/types";
 import { ExamsTabsV2 } from "./ExamsTabsV2";
+import { WriteAction } from "@/components/WriteAction";
 
 const Q_TYPES: Question["question_type"][] = ["MCQ", "MULTI_SELECT", "TRUE_FALSE", "SHORT_ANSWER"];
 const TYPE_LABEL: Record<Question["question_type"], () => string> = {
@@ -58,24 +59,24 @@ function ChoiceRow({ choice, onUpdate, onDelete }: {
   return (
     <li data-choice className={cn("flex items-center gap-2 rounded-xl border px-2.5 py-1.5",
       choice.is_correct ? "border-ui-good bg-ui-good-bg" : "border-ui-line")}>
-      <button type="button" onClick={() => onUpdate({ id: choice.id, is_correct: !choice.is_correct })} aria-pressed={choice.is_correct}
+      <WriteAction><button type="button" onClick={() => onUpdate({ id: choice.id, is_correct: !choice.is_correct })} aria-pressed={choice.is_correct}
         aria-label={choice.is_correct ? t("examsV2.markWrong") : t("examsV2.markCorrect")}
         className={cn("grid size-5 shrink-0 cursor-pointer place-items-center rounded-md border", FOCUS,
           choice.is_correct ? "border-ui-good bg-ui-good text-ui-on-primary" : "border-ui-line-strong bg-ui-card")}>
         {choice.is_correct && <Check size={12} aria-hidden="true" />}
-      </button>
+      </button></WriteAction>
       {editing ? (
         <>
           <Input autoFocus dir="auto" value={text} onChange={(e) => setText(e.target.value)} aria-label={t("examsV2.choiceText")} className="h-8 flex-1"
             onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEditing(false); }} />
-          <Btn size="icon" className="size-8" onClick={save} aria-label={t("examsV2.save")}><Check size={14} aria-hidden="true" /></Btn>
+          <WriteAction><Btn size="icon" className="size-8" onClick={save} aria-label={t("examsV2.save")}><Check size={14} aria-hidden="true" /></Btn></WriteAction>
           <Btn size="icon" className="size-8" onClick={() => setEditing(false)} aria-label={t("exams.cancel")}><X size={14} aria-hidden="true" /></Btn>
         </>
       ) : (
         <>
           <span dir="auto" className={cn("flex-1 text-[13.5px]", choice.is_correct ? "text-ui-good" : "text-ui-ink-soft")}>{choice.text}</span>
-          <Btn size="icon" className="size-8" onClick={() => setEditing(true)} aria-label={t("examsV2.editChoice")}><Pencil size={13} aria-hidden="true" /></Btn>
-          <Btn size="icon" tone="danger" className="size-8" onClick={() => onDelete(choice.id)} aria-label={t("examsV2.deleteChoice")}><Trash2 size={13} aria-hidden="true" /></Btn>
+          <WriteAction><Btn size="icon" className="size-8" onClick={() => setEditing(true)} aria-label={t("examsV2.editChoice")}><Pencil size={13} aria-hidden="true" /></Btn></WriteAction>
+          <WriteAction><Btn size="icon" tone="danger" className="size-8" onClick={() => onDelete(choice.id)} aria-label={t("examsV2.deleteChoice")}><Trash2 size={13} aria-hidden="true" /></Btn></WriteAction>
         </>
       )}
     </li>
@@ -127,7 +128,7 @@ function QuestionBlock({ question, index, onUpdate, onDelete }: {
           <div className="flex flex-1 items-center gap-1.5">
             <Input autoFocus dir="auto" value={editText} onChange={(e) => setEditText(e.target.value)} aria-label={t("exams.questionText")} className="h-9 flex-1"
               onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditing(false); }} />
-            <Btn size="icon" onClick={saveEdit} aria-label={t("examsV2.save")}><Check size={14} aria-hidden="true" /></Btn>
+            <WriteAction><Btn size="icon" onClick={saveEdit} aria-label={t("examsV2.save")}><Check size={14} aria-hidden="true" /></Btn></WriteAction>
             <Btn size="icon" onClick={() => setEditing(false)} aria-label={t("exams.cancel")}><X size={14} aria-hidden="true" /></Btn>
           </div>
         ) : (
@@ -140,13 +141,13 @@ function QuestionBlock({ question, index, onUpdate, onDelete }: {
         <div className="flex w-full items-center gap-1 ps-8">
           <Chip tone="primary">{TYPE_LABEL[question.question_type]?.() ?? question.question_type}</Chip>
           <span className="me-auto text-xs text-ui-ink-muted">{question.choices?.length ?? 0} {t("exams.choices")}</span>
-          <Btn size="icon" className="size-8" onClick={() => { setEditing(true); setEditText(question.text); setExpanded(true); }} aria-label={t("examsV2.editQuestion")}>
+          <WriteAction><Btn size="icon" className="size-8" onClick={() => { setEditing(true); setEditText(question.text); setExpanded(true); }} aria-label={t("examsV2.editQuestion")}>
             <Pencil size={13} aria-hidden="true" />
-          </Btn>
-          <Btn size="icon" tone="danger" className="size-8" aria-label={t("exams.delete")}
+          </Btn></WriteAction>
+          <WriteAction><Btn size="icon" tone="danger" className="size-8" aria-label={t("exams.delete")}
             onClick={async () => { if (await confirm({ title: t("exams.deleteThisQuestion"), tone: "danger", confirmLabel: t("exams.delete") })) onDelete(question.id); }}>
             <Trash2 size={13} aria-hidden="true" />
-          </Btn>
+          </Btn></WriteAction>
         </div>
       </div>
 
@@ -159,12 +160,12 @@ function QuestionBlock({ question, index, onUpdate, onDelete }: {
           </ul>
           <Alert message={choiceError} />
           {question.question_type === "TRUE_FALSE" && (question.choices?.length ?? 0) === 0 ? (
-            <div><Btn size="sm" onClick={addTrueFalse}><Plus size={14} aria-hidden="true" /> {t("exams.autoAddTrueFalseChoices")}</Btn></div>
+            <div><WriteAction><Btn size="sm" onClick={addTrueFalse}><Plus size={14} aria-hidden="true" /> {t("exams.autoAddTrueFalseChoices")}</Btn></WriteAction></div>
           ) : (
             <div className="flex gap-1.5">
               <Input dir="auto" value={addChoiceText} onChange={(e) => setAddChoiceText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addChoice()}
                 placeholder={t("exams.newChoiceText")} aria-label={t("exams.newChoiceText")} className="h-9 flex-1" />
-              <Btn size="sm" className="h-9" onClick={addChoice}><Plus size={14} aria-hidden="true" /> {t("exams.add")}</Btn>
+              <WriteAction><Btn size="sm" className="h-9" onClick={addChoice}><Plus size={14} aria-hidden="true" /> {t("exams.add")}</Btn></WriteAction>
             </div>
           )}
         </div>
@@ -194,7 +195,7 @@ function AssessmentQuestions({ assessment, onClose }: { assessment: Assessment; 
 
   return (
     <InspectorPanel title={assessment.title} onClose={onClose} className="xl:sticky xl:top-20 xl:max-h-[calc(100vh-6rem)] xl:overflow-auto"
-      actions={<Btn size="sm" tone="primary" onClick={() => setShowAddQ(true)}><Plus size={14} aria-hidden="true" /> {t("exams.addQuestion")}</Btn>}>
+      actions={<WriteAction><Btn size="sm" tone="primary" onClick={() => setShowAddQ(true)}><Plus size={14} aria-hidden="true" /> {t("exams.addQuestion")}</Btn></WriteAction>}>
       <div className="flex flex-wrap items-center gap-2" data-assessment-meta>
         <Chip tone={assessment.assessment_type === "EXAM" ? "accent" : "primary"}>{kind(assessment.assessment_type)}</Chip>
         {assessment.time_limit && <Chip><Clock size={12} aria-hidden="true" /> {assessment.time_limit} {t("exams.min")}</Chip>}
@@ -209,7 +210,7 @@ function AssessmentQuestions({ assessment, onClose }: { assessment: Assessment; 
             <Select value={qForm.question_type} aria-label={t("exams.type")} onChange={(e) => setQForm({ ...qForm, question_type: e.target.value as Question["question_type"] })} className="flex-1">
               {Q_TYPES.map((qt) => <option key={qt} value={qt}>{TYPE_LABEL[qt]()}</option>)}
             </Select>
-            <Btn tone="primary" onClick={handleAddQuestion}>{t("exams.add")}</Btn>
+            <WriteAction><Btn tone="primary" onClick={handleAddQuestion}>{t("exams.add")}</Btn></WriteAction>
             <Btn size="icon" className="size-10" onClick={() => setShowAddQ(false)} aria-label={t("exams.cancel")}><X size={15} aria-hidden="true" /></Btn>
           </div>
         </div>
@@ -294,7 +295,7 @@ function CreateAssessmentForm({ onClose }: { onClose: () => void }) {
           </Field>
         </div>
         <div className="flex gap-2">
-          <Btn tone="primary" onClick={handleCreate} disabled={!form.module || !form.title.trim()}><Plus size={16} aria-hidden="true" /> {t("exams.createAssessment")}</Btn>
+          <WriteAction><Btn tone="primary" onClick={handleCreate} disabled={!form.module || !form.title.trim()}><Plus size={16} aria-hidden="true" /> {t("exams.createAssessment")}</Btn></WriteAction>
           <Btn onClick={onClose}>{t("exams.cancel")}</Btn>
         </div>
       </div>
@@ -362,16 +363,16 @@ export function ExamsManageV2() {
             <HelpCircle size={14} aria-hidden="true" /> <span className={cn(selectedAssessment && "sr-only")}>{t("exams.questions2")}</span>
           </Btn>
           {can("courses.change_assessment") && (
-            <Btn size="icon" className="size-8" onClick={() => updateAssessment({ id: a.id, is_active: !a.is_active })}
+            <WriteAction><Btn size="icon" className="size-8" onClick={() => updateAssessment({ id: a.id, is_active: !a.is_active })}
               aria-label={a.is_active ? t("examsV2.hide") : t("examsV2.show")} title={a.is_active ? t("examsV2.hide") : t("examsV2.show")}>
               {a.is_active ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
-            </Btn>
+            </Btn></WriteAction>
           )}
           {can("courses.delete_assessment") && (
-            <Btn size="icon" tone="danger" className="size-8" aria-label={t("exams.delete")}
+            <WriteAction><Btn size="icon" tone="danger" className="size-8" aria-label={t("exams.delete")}
               onClick={async () => { if (await confirm({ title: t("examsV2.deleteAssessment", { title: a.title }), tone: "danger", confirmLabel: t("exams.delete") })) deleteAssessment(a.id); }}>
               <Trash2 size={14} aria-hidden="true" />
-            </Btn>
+            </Btn></WriteAction>
           )}
         </div>
       ),
@@ -385,7 +386,7 @@ export function ExamsManageV2() {
       <div data-staff-ui="v2" data-screen="exams-manage-v2" className="flex flex-1 flex-col">
         <StaffTopBar title={t("exams.examsQuizzes")} eyebrow={t("exams.createAndManageAssessmentsAcross")}
           actions={can("courses.add_assessment") ? (
-            <Btn tone="primary" data-action="new-assessment" onClick={() => setShowCreate(true)}><Plus size={16} aria-hidden="true" /> {t("exams.newAssessment")}</Btn>
+            <WriteAction><Btn tone="primary" data-action="new-assessment" onClick={() => setShowCreate(true)}><Plus size={16} aria-hidden="true" /> {t("exams.newAssessment")}</Btn></WriteAction>
           ) : undefined} />
         <div className="flex flex-col gap-4 px-7 py-6">
           <ExamsTabsV2 />

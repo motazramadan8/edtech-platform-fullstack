@@ -18,6 +18,7 @@ import type { Container } from "../CourseBuilderPage";
 import { containerKey, moved, totals } from "./tree";
 import { clock, fileSize, FOCUS, KIND_ICON, rowKindLabel } from "./styles";
 import { Chip } from "./ui";
+import { WriteAction } from "@/components/WriteAction";
 
 const ICON_TILE: Record<Kind, string> = {
   module: "bg-ui-tint-primary text-ui-primary-ink",
@@ -45,13 +46,13 @@ type Toggle = (node: StaffTreeNode) => void;
 function VisibilitySwitch({ node, onToggle }: { node: StaffTreeNode; onToggle: Toggle }) {
   const visible = node.item.is_active;
   return (
-    <button type="button" data-visibility={visible ? "visible" : "hidden"} onClick={() => onToggle(node)}
+    <WriteAction><button type="button" data-visibility={visible ? "visible" : "hidden"} onClick={() => onToggle(node)}
       aria-label={t(visible ? "courseBuilderV2.hideFromStudents" : "courseBuilderV2.showToStudents", { title: node.item.title })}
       title={`${t(visible ? "courseBuilderV2.visibleToStudents" : "courseBuilderV2.hiddenFromStudents")} · ${t("courseBuilderV2.visibilityEverywhere")}`}
       className={cn("flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border", FOCUS,
         visible ? "border-ui-line-strong bg-ui-card text-ui-ink-soft hover:text-ui-ink" : "border-transparent bg-ui-warn-bg text-ui-warn")}>
       {visible ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
-    </button>
+    </button></WriteAction>
   );
 }
 
@@ -162,10 +163,10 @@ function Unit({ node, number, depth, container, siblings, index, ...shared }: Un
         </button>
         {shared.canEditContent && <VisibilitySwitch node={node} onToggle={shared.onToggle} />}
         {shared.canEditContent && (
-          <button type="button" onClick={() => shared.onAdd(inner)} aria-label={t("courseBuilderV2.addInside", { title: node.item.title })}
+          <WriteAction><button type="button" onClick={() => shared.onAdd(inner)} aria-label={t("courseBuilderV2.addInside", { title: node.item.title })}
             className={cn("flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-ui-line-strong bg-ui-card text-ui-ink-soft hover:text-ui-ink", FOCUS)}>
             <Plus size={15} />
-          </button>
+          </button></WriteAction>
         )}
       </div>
       {open && (
@@ -177,10 +178,10 @@ function Unit({ node, number, depth, container, siblings, index, ...shared }: Un
             <Row key={child.placement_id} node={child} {...shared} drag={shared.dnd(inner, node.children, i)} />
           ))}
           {shared.canEditContent && (
-            <button type="button" onClick={() => shared.onAdd(inner)}
+            <WriteAction><button type="button" onClick={() => shared.onAdd(inner)}
               className={cn("m-1 cursor-pointer self-start rounded-lg px-2 py-1 text-sm font-semibold text-ui-primary-ink hover:bg-ui-tint-primary", FOCUS)}>
               + {t("courseBuilderV2.addItem")}
-            </button>
+            </button></WriteAction>
           )}
         </div>
       )}

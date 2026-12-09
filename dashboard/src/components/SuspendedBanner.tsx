@@ -8,11 +8,11 @@
  * - A write the server refused (store/index.ts) highlights it: scrolled into view, outlined for a moment, and the
  *   refusal said in a live region.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PauseCircle } from "lucide-react";
 import { t } from "@/i18n";
 import { useAppSelector } from "@/store/hooks";
-import { useSuspension, vendorName } from "@/lib/suspension";
+import { ReadOnlyContext, useSuspension, vendorName } from "@/lib/suspension";
 import { cn } from "@/lib/utils";
 
 export const HIGHLIGHT_MS = 4000;
@@ -77,4 +77,10 @@ export function SuspendedBanner({ look }: { look: "v1" | "v2" }) {
       {link}
     </section>
   );
+}
+
+/** Each shell's read-only value for its screens (useReadOnly, components/WriteAction.tsx). */
+export function ReadOnlyScope({ children }: { children: ReactNode }) {
+  const { suspended } = useSuspension();
+  return <ReadOnlyContext.Provider value={suspended}>{children}</ReadOnlyContext.Provider>;
 }

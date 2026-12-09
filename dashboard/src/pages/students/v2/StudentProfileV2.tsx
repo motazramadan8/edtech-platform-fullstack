@@ -31,6 +31,7 @@ import { InteractiveResults } from "./InteractiveResults";
 import { initial, STATUS } from "./labels";
 import { ParentAccounts } from "./ParentAccounts";
 import { ProfileActions, RevokeCourseButton } from "./ProfileActions";
+import { WriteAction } from "@/components/WriteAction";
 
 type Tab = "overview" | "exams" | "interactive" | "activity" | "notes";
 
@@ -258,9 +259,9 @@ function ExamsTab({ p }: { p: StudentProfile }) {
     { key: "grade", header: t("studentProfile.grade"), cell: (a) => <Pct pct={a.grade_pct} /> },
     { key: "review", header: t("studentProfile.reviewStatus"), cell: (a) => <Review status={a.review_status} /> },
     { key: "open", header: <span className="sr-only">{t("students.actions")}</span>, align: "end", cell: (a) => canReview ? (
-      <Link to={`/exams/review/${p.user_id}?attempt=${a.id}`} className={cn("text-[13px] text-ui-primary-ink underline-offset-2 hover:underline", FOCUS)}>
+      <WriteAction when={a.review_status === "PENDING" && !!p.permissions.grade}><Link to={`/exams/review/${p.user_id}?attempt=${a.id}`} className={cn("text-[13px] text-ui-primary-ink underline-offset-2 hover:underline", FOCUS)}>
         {a.review_status === "PENDING" && p.permissions.grade ? t("studentProfile.grade_action") : t("studentProfile.viewAnswers")}
-      </Link>
+      </Link></WriteAction>
     ) : null },
   ];
   return (
@@ -270,7 +271,7 @@ function ExamsTab({ p }: { p: StudentProfile }) {
           <ClipboardCheck size={16} className="text-ui-primary-ink" aria-hidden="true" /> {t("studentProfile.examHistory")}
         </h2>
         {canReview && e.pending_reviews > 0 && (
-          <Link to={`/exams/review/${p.user_id}`} className={btnClass("accent", "sm")}>{t("studentProfile.gradePending", { count: e.pending_reviews })}</Link>
+          <WriteAction><Link to={`/exams/review/${p.user_id}`} className={btnClass("accent", "sm")}>{t("studentProfile.gradePending", { count: e.pending_reviews })}</Link></WriteAction>
         )}
       </div>
       <Table caption={t("studentProfile.examHistory")} columns={columns} rows={e.history} rowKey={(a) => a.id} stickyHeader
@@ -393,11 +394,11 @@ function NoteItem({ note }: { note: StudentNote }) {
         </span>
         {note.can_edit && !editing && (
           <div className="flex gap-1">
-            <Btn size="icon" aria-label={share} title={share} onClick={() => update({ id: note.id, visible_to_family: !note.visible_to_family })}>
+            <WriteAction><Btn size="icon" aria-label={share} title={share} onClick={() => update({ id: note.id, visible_to_family: !note.visible_to_family })}>
               {note.visible_to_family ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
-            </Btn>
-            <Btn size="icon" aria-label={t("studentProfile.edit")} onClick={() => setEditing(true)}><Pencil size={14} aria-hidden="true" /></Btn>
-            <Btn size="icon" tone="danger" aria-label={t("studentProfile.delete")} onClick={del}><Trash2 size={14} aria-hidden="true" /></Btn>
+            </Btn></WriteAction>
+            <WriteAction><Btn size="icon" aria-label={t("studentProfile.edit")} onClick={() => setEditing(true)}><Pencil size={14} aria-hidden="true" /></Btn></WriteAction>
+            <WriteAction><Btn size="icon" tone="danger" aria-label={t("studentProfile.delete")} onClick={del}><Trash2 size={14} aria-hidden="true" /></Btn></WriteAction>
           </div>
         )}
       </div>
@@ -407,7 +408,7 @@ function NoteItem({ note }: { note: StudentNote }) {
           <Alert message={error} />
           <div className="flex justify-end gap-2">
             <Btn size="sm" onClick={() => { setEditing(false); setBody(note.body); }}>{t("studentProfile.cancel")}</Btn>
-            <Btn size="sm" tone="primary" disabled={isLoading || !body.trim()} onClick={save}>{t("studentProfile.save")}</Btn>
+            <WriteAction><Btn size="sm" tone="primary" disabled={isLoading || !body.trim()} onClick={save}>{t("studentProfile.save")}</Btn></WriteAction>
           </div>
         </>
       ) : (
@@ -461,7 +462,7 @@ function NotesTab({ p }: { p: StudentProfile }) {
               <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} className="size-4 accent-ui-primary" />
               {t("studentProfile.shareCheckbox")}
             </label>
-            <Btn tone="primary" disabled={saving || !body.trim()} onClick={add}>{t("studentProfile.addNote")}</Btn>
+            <WriteAction><Btn tone="primary" disabled={saving || !body.trim()} onClick={add}>{t("studentProfile.addNote")}</Btn></WriteAction>
           </div>
         </div>
       )}
@@ -520,9 +521,9 @@ export function StudentProfileV2() {
       <div data-screen="student-profile-v2" className="flex flex-1 flex-col">
         <StaffTopBar title={p.name} eyebrow={t("studentProfile.subtitle")} back={back}
           actions={exams && canArea("examReview") ? (
-            <Link to={`/exams/review/${p.user_id}`} className={btnClass("quiet", "sm")}>
+            <WriteAction><Link to={`/exams/review/${p.user_id}`} className={btnClass("quiet", "sm")}>
               <ClipboardCheck size={14} aria-hidden="true" /> {t("studentProfile.reviewExams")}
-            </Link>
+            </Link></WriteAction>
           ) : undefined} />
 
         <div className="flex flex-col gap-4 p-5 lg:p-7">

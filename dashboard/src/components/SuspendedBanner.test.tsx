@@ -12,7 +12,7 @@ import { baseApi } from "@/services/baseApi";
 import { PLATFORM_VENDOR, safeSupportLink, useReadOnly } from "@/lib/suspension";
 import { REFETCH_GAP_MS, resetSuspensionListener, store } from "@/store";
 import { FEATURES_STATE_POLL_MS } from "@/services/featuresStateApi";
-import { SuspendedBanner } from "./SuspendedBanner";
+import { ReadOnlyScope, SuspendedBanner } from "./SuspendedBanner";
 
 const LINK = "https://chat.whatsapp.com/AbCdEfGhIjKlMnOpQrStUv";
 let state: Record<string, unknown> = { state: "valid", days_left: 20, suspended: false, support_whatsapp_url: null };
@@ -46,7 +46,7 @@ function ReadOnlyProbe() {
 }
 
 function mount(look: "v1" | "v2" = "v2") {
-  return render(<Provider store={store}><SuspendedBanner look={look} /><ReadOnlyProbe /></Provider>);
+  return render(<Provider store={store}><ReadOnlyScope><SuspendedBanner look={look} /><ReadOnlyProbe /></ReadOnlyScope></Provider>);
 }
 
 beforeEach(async () => {

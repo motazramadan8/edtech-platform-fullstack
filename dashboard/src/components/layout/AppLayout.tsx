@@ -8,7 +8,7 @@ import { useAppSelector } from "@/store/hooks";
 import { endSession } from "@/lib/session";
 import { isNoRoleError, LOGIN_NOTICE_KEY, NO_ROLE_NOTICE } from "@/lib/access";
 import { t } from "@/i18n";
-import { SuspendedBanner } from "@/components/SuspendedBanner";
+import { ReadOnlyScope, SuspendedBanner } from "@/components/SuspendedBanner";
 
 export function AppLayout() {
   const refreshToken = useAppSelector((s) => s.auth.refreshToken);
@@ -56,6 +56,7 @@ export function AppLayout() {
   if (version === "v2") return <StaffShell />;
 
   return (
+    <ReadOnlyScope>
     <div className="flex h-screen overflow-hidden" style={{ background: "#060C18" }}>
       <Sidebar />
       {/* flex-1 + overflow-auto: normal pages scroll freely; editor uses h-full internally */}
@@ -64,5 +65,6 @@ export function AppLayout() {
         <Outlet />
       </main>
     </div>
+    </ReadOnlyScope>
   );
 }

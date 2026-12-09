@@ -24,6 +24,7 @@ import type { Kind, LibraryAssessment, LibraryItem, LibraryLecture } from "@/typ
 import { EditDialog } from "../LibraryPage";
 import { useLibraryActions } from "../useLibraryActions";
 import { UsedInButton } from "./UsedIn";
+import { WriteAction } from "@/components/WriteAction";
 
 const TABS: { kind: Kind; label: () => string }[] = [
   { kind: "module", label: () => t("library.modules") }, { kind: "lecture", label: () => t("library.lectures") },
@@ -85,20 +86,20 @@ export function LibraryV2() {
             </FeatureGate>
           )}
           {perm("change") && (
-            <Btn size="icon" disabled={!item.can_edit} aria-label={t("courseBuilderV2.editItem")}
+            <WriteAction><Btn size="icon" disabled={!item.can_edit} aria-label={t("courseBuilderV2.editItem")}
               title={item.can_edit ? t("courseBuilderV2.editItem") : t("library.onlyAuthorCanEdit")} onClick={() => setEditing(item)}>
               <Pencil size={15} />
-            </Btn>
+            </Btn></WriteAction>
           )}
           {perm("add") && (
-            <Btn size="icon" title={t("library.duplicateIndependentCopy")} aria-label={t("library.duplicate")} onClick={() => onDuplicate(item)}>
+            <WriteAction><Btn size="icon" title={t("library.duplicateIndependentCopy")} aria-label={t("library.duplicate")} onClick={() => onDuplicate(item)}>
               <Copy size={15} />
-            </Btn>
+            </Btn></WriteAction>
           )}
           {perm("delete") && (
-            <Btn size="icon" tone="danger" disabled={!item.can_edit} aria-label={t("library.delete")} onClick={() => onDelete(item)}>
+            <WriteAction><Btn size="icon" tone="danger" disabled={!item.can_edit} aria-label={t("library.delete")} onClick={() => onDelete(item)}>
               <Trash2 size={15} />
-            </Btn>
+            </Btn></WriteAction>
           )}
         </span>
       ),
@@ -110,10 +111,10 @@ export function LibraryV2() {
       <div data-screen="library-v2" className="contents">
         <StaffTopBar title={t("library.contentLibrary")} eyebrow={t("library.createOnceReuseInMany")}
           actions={<>
-            {perm("add") && <Btn tone="primary" data-library-new onClick={() => setEditing("new")}><Plus size={15} /> {t("library.new")}</Btn>}
+            {perm("add") && <WriteAction><Btn tone="primary" data-library-new onClick={() => setEditing("new")}><Plus size={15} /> {t("library.new")}</Btn></WriteAction>}
             {kind === "lecture" && perm("add") && (
               <FeatureGate feature="lecture_studio">
-                <Link to="/studio/lectures/new" className={btnClass("accent")}><Clapperboard size={15} /> {t("studio.newInStudio")}</Link>
+                <WriteAction><Link to="/studio/lectures/new" className={btnClass("accent")}><Clapperboard size={15} /> {t("studio.newInStudio")}</Link></WriteAction>
               </FeatureGate>
             )}
           </>} />

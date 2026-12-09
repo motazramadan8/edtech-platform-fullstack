@@ -15,6 +15,7 @@ import { usePermissions } from "@/lib/permissions";
 import { currentLanguage, t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { QuestionBankV2 } from "./v2/QuestionBankV2";
+import { WriteAction } from "@/components/WriteAction";
 
 /** Topic name in the UI language (Arabic name when set), managed in Settings → Question topics. */
 function topicLabel(topic: { name: string; name_ar?: string }): string {
@@ -49,7 +50,7 @@ function QuestionBankV1() {
       <TopBar title={t("questionBank.questionBank")} subtitle={t("questionBank.reusableQuestionsMarksAreSet")} />
       <div style={{ padding: 28 }}>
         <ErrorBox message={error} />
-        <Panel actions={can("courses.add_question") ? <button className="btn-primary" onClick={() => setEditing("new")}><Plus size={13} /> {t("questionBank.newQuestion")}</button> : undefined}>
+        <Panel actions={can("courses.add_question") ? <WriteAction><button className="btn-primary" onClick={() => setEditing("new")}><Plus size={13} /> {t("questionBank.newQuestion")}</button></WriteAction> : undefined}>
           <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr 1fr", gap: 8, marginBottom: 12 }}>
             <input className="ce-input" placeholder={t("questionBank.searchText")} onChange={(e) => set("search", e.target.value)} />
             <select className="ce-input" onChange={(e) => set("question_type", e.target.value)}><option value="">{t("questionBank.allTypes")}</option>{QUESTION_TYPES.map((qt) => <option key={qt.value} value={qt.value}>{qt.label}</option>)}</select>
@@ -67,8 +68,8 @@ function QuestionBankV1() {
               {q.topic_name && <span className="badge badge-dim">{q.topic_name}</span>}
               <span className="badge badge-gold">{q.default_marks} {t("questionBank.default")}</span>
               <span className="badge badge-dim">{t("questionBank.in")}{" "}{q.usage_count} {t("questionBank.assessments")}</span>
-              {can("courses.change_question") && <button className="btn-secondary" disabled={!q.can_edit} onClick={() => setEditing(q)} aria-label={t("questionBank.edit")}><Pencil size={12} /></button>}
-              {can("courses.delete_question") && <button className="btn-danger" disabled={!q.can_edit} aria-label={t("questionBank.delete")} onClick={async () => (await confirm({ title: t("questionBank.deleteThisQuestion"), message: t("questionBank.itWillBeRemovedFrom"), tone: "danger", confirmLabel: t("questionBank.delete") })) && del(q.id).unwrap().catch((e) => setError(apiErrorMessage(e)))}><Trash2 size={12} /></button>}
+              {can("courses.change_question") && <WriteAction><button className="btn-secondary" disabled={!q.can_edit} onClick={() => setEditing(q)} aria-label={t("questionBank.edit")}><Pencil size={12} /></button></WriteAction>}
+              {can("courses.delete_question") && <WriteAction><button className="btn-danger" disabled={!q.can_edit} aria-label={t("questionBank.delete")} onClick={async () => (await confirm({ title: t("questionBank.deleteThisQuestion"), message: t("questionBank.itWillBeRemovedFrom"), tone: "danger", confirmLabel: t("questionBank.delete") })) && del(q.id).unwrap().catch((e) => setError(apiErrorMessage(e)))}><Trash2 size={12} /></button></WriteAction>}
             </div>
           ))}
           {data && <Pager page={page} total={data.count} onChange={setPage} label={t("questionBank.questions")} />}
@@ -144,13 +145,13 @@ export function QuestionEditor({ question, onClose, onSaved }: { question: BankQ
               <div key={i} style={{ display: "flex", gap: 8, marginBottom: 6, alignItems: "center" }}>
                 <input type={single ? "radio" : "checkbox"} checked={c.is_correct} onChange={() => toggleCorrect(i)} aria-label={t("questionBank.correct")} />
                 <input className="ce-input" value={c.text} disabled={type === "TRUE_FALSE"} onChange={(e) => setChoices(choices.map((x, j) => j === i ? { ...x, text: e.target.value } : x))} />
-                {type !== "TRUE_FALSE" && <button className="btn-danger" onClick={() => setChoices(choices.filter((_, j) => j !== i))} aria-label={t("questionBank.removeChoice")}><Trash2 size={12} /></button>}
+                {type !== "TRUE_FALSE" && <WriteAction><button className="btn-danger" onClick={() => setChoices(choices.filter((_, j) => j !== i))} aria-label={t("questionBank.removeChoice")}><Trash2 size={12} /></button></WriteAction>}
               </div>
             ))}
-            {type !== "TRUE_FALSE" && <button className="btn-secondary" onClick={() => setChoices([...choices, { text: "", is_correct: false }])}><Plus size={12} /> {t("questionBank.addChoice")}</button>}
+            {type !== "TRUE_FALSE" && <WriteAction><button className="btn-secondary" onClick={() => setChoices([...choices, { text: "", is_correct: false }])}><Plus size={12} /> {t("questionBank.addChoice")}</button></WriteAction>}
           </Field>
         ) : <p style={{ fontSize: 12, color: "var(--text-500)" }}>{t("questionBank.shortAnswerQuestionsAreNot")}</p>}
-        <div><button className="btn-primary" disabled={isLoading} onClick={submit}>{isLoading ? t("questionBank.saving") : t("questionBank.saveQuestion")}</button></div>
+        <div><WriteAction><button className="btn-primary" disabled={isLoading} onClick={submit}>{isLoading ? t("questionBank.saving") : t("questionBank.saveQuestion")}</button></WriteAction></div>
       </div>
     </Modal>
   );

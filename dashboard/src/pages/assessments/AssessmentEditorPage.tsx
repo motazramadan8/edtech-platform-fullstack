@@ -12,6 +12,7 @@ import { QuestionEditor } from "@/pages/questions/QuestionBankPage";
 import { t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { AssessmentEditorV2 } from "./v2/AssessmentEditorV2";
+import { WriteAction } from "@/components/WriteAction";
 
 /**
  * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned editor for 'v2', the current one
@@ -58,8 +59,8 @@ function AssessmentEditorV1() {
           <Panel
             title={`${links.length} questions · total ${data.total_marks} marks · ${data.time_limit ? `${data.time_limit} min` : "no time limit"}`}
             actions={<>
-              <button className="btn-secondary" onClick={() => setCreating(true)}><Plus size={13} /> {t("assessmentEditor.newQuestion")}</button>
-              <button className="btn-primary" onClick={() => setPicking(true)}><Plus size={13} /> {t("assessmentEditor.addFromBank")}</button>
+              <WriteAction><button className="btn-secondary" onClick={() => setCreating(true)}><Plus size={13} /> {t("assessmentEditor.newQuestion")}</button></WriteAction>
+              <WriteAction><button className="btn-primary" onClick={() => setPicking(true)}><Plus size={13} /> {t("assessmentEditor.addFromBank")}</button></WriteAction>
             </>}
           >
             {data.attempt_count > 0 && <p style={{ fontSize: 12, color: "var(--legacy-warn-ink, #FCD34D)", marginBottom: 10 }}>{data.attempt_count} {t("assessmentEditor.attemptsExistChangesApplyTo")}</p>}
@@ -75,9 +76,9 @@ function AssessmentEditorV1() {
                   <input className="ce-input" type="number" min="0.01" step="0.5" defaultValue={l.marks} style={{ width: 80, padding: "4px 8px" }}
                     onBlur={(e) => e.target.value !== l.marks && wrap(updateLink({ id: l.id, marks: e.target.value }))} />
                 </label>
-                <button className="btn-secondary" disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label={t("assessmentEditor.up")}><ArrowUp size={12} /></button>
-                <button className="btn-secondary" disabled={i === links.length - 1} onClick={() => swap(i, i + 1)} aria-label={t("assessmentEditor.down")}><ArrowDown size={12} /></button>
-                <button className="btn-danger" onClick={() => wrap(removeLink(l.id))} aria-label={t("assessmentEditor.removeFromAssessment")} title={t("assessmentEditor.removeFromThisAssessmentStays")}><Trash2 size={12} /></button>
+                <WriteAction><button className="btn-secondary" disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label={t("assessmentEditor.up")}><ArrowUp size={12} /></button></WriteAction>
+                <WriteAction><button className="btn-secondary" disabled={i === links.length - 1} onClick={() => swap(i, i + 1)} aria-label={t("assessmentEditor.down")}><ArrowDown size={12} /></button></WriteAction>
+                <WriteAction><button className="btn-danger" onClick={() => wrap(removeLink(l.id))} aria-label={t("assessmentEditor.removeFromAssessment")} title={t("assessmentEditor.removeFromThisAssessmentStays")}><Trash2 size={12} /></button></WriteAction>
               </div>
             ))}
           </Panel>
@@ -107,8 +108,8 @@ function BankPicker({ assessmentId, onClose }: { assessmentId: number; onClose: 
           <span style={{ flex: 1, fontSize: 13 }}>{q.text}</span>
           <span className="badge badge-blue">{q.question_type}</span>
           <input className="ce-input" type="number" min="0.01" step="0.5" placeholder={q.default_marks} value={marks[q.id] ?? ""} style={{ width: 80, padding: "4px 8px" }} onChange={(e) => setMarks({ ...marks, [q.id]: e.target.value })} aria-label={t("assessmentEditor.marks2")} />
-          <button className="btn-primary" disabled={q.issues.length > 0} title={q.issues.join(" ")}
-            onClick={() => add({ assessment: assessmentId, question: q.id, marks: marks[q.id] || undefined }).unwrap().catch((e) => setError(apiErrorMessage(e)))}>{t("assessmentEditor.add")}</button>
+          <WriteAction><button className="btn-primary" disabled={q.issues.length > 0} title={q.issues.join(" ")}
+            onClick={() => add({ assessment: assessmentId, question: q.id, marks: marks[q.id] || undefined }).unwrap().catch((e) => setError(apiErrorMessage(e)))}>{t("assessmentEditor.add")}</button></WriteAction>
         </div>
       ))}
     </Modal>

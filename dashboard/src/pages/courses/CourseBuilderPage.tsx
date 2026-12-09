@@ -49,6 +49,7 @@ import { formatDate } from "@/lib/dates";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { isRetiredVideoLink } from "@/lib/videoLink";
 import { CourseBuilderV2 } from "./v2/CourseBuilderV2";
+import { WriteAction } from "@/components/WriteAction";
 
 export const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
 export const VIDEO_MAX_MB = 2048;
@@ -103,12 +104,12 @@ function CourseBuilderV1() {
           {canArea("library") && <Link to="/library" className="btn-secondary">{t("courseBuilder.contentLibrary")}</Link>}
           {canArea("questionBank") && <Link to="/question-bank" className="btn-secondary">{t("courseBuilder.questionBank")}</Link>}
           {course && canEditCourse && (
-            <button
+            <WriteAction><button
               className={course.is_active ? "btn-secondary" : "btn-gold"}
               onClick={() => run(updateCourse({ id: courseId, is_active: !course.is_active } as never))}
             >
               {course.is_active ? <><EyeOff size={13} /> {t("courseBuilder.hideFromStudents")}</> : <><Eye size={13} /> {t("courseBuilder.publish")}</>}
-            </button>
+            </button></WriteAction>
           )}
         </div>
         <ErrorBox message={error} />
@@ -130,7 +131,7 @@ function CourseBuilderV1() {
         <fieldset disabled={!canEditContent} style={READONLY_FIELDSET}>
         <Panel
           title={t("courseBuilder.content")}
-          actions={canEditContent ? <button className="btn-primary" onClick={() => setAddTo({ course: courseId, label: t("courseBuilder.courseRoot") })}><Plus size={13} /> {t("courseBuilder.addToCourse")}</button> : undefined}
+          actions={canEditContent ? <WriteAction><button className="btn-primary" onClick={() => setAddTo({ course: courseId, label: t("courseBuilder.courseRoot") })}><Plus size={13} /> {t("courseBuilder.addToCourse")}</button></WriteAction> : undefined}
         >
           {isLoading && <Empty>{t("courseBuilder.loading")}</Empty>}
           {isError && <ErrorBox message={t("courseBuilder.couldNotLoadTheCourse")} />}
@@ -277,8 +278,8 @@ function TreeRow(props: {
           {node.kind === "module" && <span className="badge badge-blue" style={{ marginInlineStart: 8 }}>{t("courseBuilder.sharedModule")}</span>}
         </span>
         <span className="badge badge-dim">{kindLabel(node.kind)}</span>
-        <button className="btn-secondary" disabled={!props.canUp} onClick={props.onUp} aria-label={t("courseBuilder.moveUp")}><ArrowUp size={12} /></button>
-        <button className="btn-secondary" disabled={!props.canDown} onClick={props.onDown} aria-label={t("courseBuilder.moveDown")}><ArrowDown size={12} /></button>
+        <WriteAction><button className="btn-secondary" disabled={!props.canUp} onClick={props.onUp} aria-label={t("courseBuilder.moveUp")}><ArrowUp size={12} /></button></WriteAction>
+        <WriteAction><button className="btn-secondary" disabled={!props.canDown} onClick={props.onDown} aria-label={t("courseBuilder.moveDown")}><ArrowDown size={12} /></button></WriteAction>
         <select className="ce-input" style={{ width: 150, padding: "4px 8px" }} value="" onChange={(e) => onMove(e.target.value)} aria-label={t("courseBuilder.moveTo")}>
           <option value="">{t("courseBuilder.moveTo2")}</option>
           <option value="root">{t("courseBuilder.courseRoot2")}</option>
@@ -286,17 +287,17 @@ function TreeRow(props: {
             <option key={m.id} value={m.id}>{"— ".repeat(m.depth)}{m.title}</option>
           ))}
         </select>
-        <button className="btn-secondary" title={node.item.is_active ? t("courseBuilder.deactivateEverywhere") : t("courseBuilder.activateEverywhere")}
+        <WriteAction><button className="btn-secondary" title={node.item.is_active ? t("courseBuilder.deactivateEverywhere") : t("courseBuilder.activateEverywhere")}
           onClick={() => run(updateItem({ kind: node.kind, id: node.item.id, body: { is_active: !node.item.is_active } }))}>
           {node.item.is_active ? <EyeOff size={12} /> : <Eye size={12} />}
-        </button>
+        </button></WriteAction>
         {node.kind === "lecture" && canOpenStudio && (
           <Link to={`/studio/lectures/${node.item.id}`} className="btn-secondary" title={t("studio.openInStudioHint")} aria-label={t("studio.openInStudio")} style={{ textDecoration: "none" }}><Clapperboard size={12} /></Link>
         )}
-        <button className="btn-secondary" title={t(`library.editTitle.${node.kind}`)} aria-label={t("courseBuilder.edit")} onClick={() => setEditing(true)}><Pencil size={12} /></button>
-        <button className="btn-secondary" title={t("courseBuilder.copyToTheLibraryThis")} aria-label={t("courseBuilder.copyToLibrary")} onClick={makeCopy}><Copy size={12} /></button>
-        <button className="btn-danger" title={t("courseBuilder.removeFromHereContentStays")} aria-label={t("courseBuilder.remove")}
-          onClick={onRemove}><Trash2 size={12} /></button>
+        <WriteAction><button className="btn-secondary" title={t(`library.editTitle.${node.kind}`)} aria-label={t("courseBuilder.edit")} onClick={() => setEditing(true)}><Pencil size={12} /></button></WriteAction>
+        <WriteAction><button className="btn-secondary" title={t("courseBuilder.copyToTheLibraryThis")} aria-label={t("courseBuilder.copyToLibrary")} onClick={makeCopy}><Copy size={12} /></button></WriteAction>
+        <WriteAction><button className="btn-danger" title={t("courseBuilder.removeFromHereContentStays")} aria-label={t("courseBuilder.remove")}
+          onClick={onRemove}><Trash2 size={12} /></button></WriteAction>
       </div>
       {copied && <p role="status" style={{ fontSize: 12, color: "#34D399", margin: "2px 0 6px 32px" }}>{copied}</p>}
       {editing && <TreeItemEditor kind={node.kind} id={node.item.id} onClose={() => setEditing(false)} />}
@@ -307,10 +308,10 @@ function TreeRow(props: {
           )}
           <TreeList {...props} nodes={node.children} depth={props.depth + 1}
             container={{ parent_module: node.item.id, label: node.item.title }} />
-          <button className="btn-secondary" style={{ margin: "6px 0 8px 32px", fontSize: 12 }}
+          <WriteAction><button className="btn-secondary" style={{ margin: "6px 0 8px 32px", fontSize: 12 }}
             onClick={() => props.onAdd({ parent_module: node.item.id, label: node.item.title })}>
             <Plus size={12} /> {t("courseBuilder.addInside")}{node.item.title}”
-          </button>
+          </button></WriteAction>
         </div>
       )}
     </div>
@@ -411,7 +412,7 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
                   for another surface (demo feedback, 16.png) */}
               <span style={{ flex: 1, fontSize: 13, color: "var(--text-100)" }}>{item.title}</span>
               <span className="badge badge-dim">{t("courseBuilder.usedIn")}{" "}{item.usage_count}</span>
-              <button className="btn-primary" onClick={() => addExisting(item.id)}>{t("courseBuilder.add")}</button>
+              <WriteAction><button className="btn-primary" onClick={() => addExisting(item.id)}>{t("courseBuilder.add")}</button></WriteAction>
             </div>
           ))}
         </div>
@@ -451,7 +452,7 @@ export function AddDialog({ container, onClose }: { container: Container; onClos
               </select>
             </Field>
           )}
-          <div><button className="btn-primary" disabled={busy} onClick={createNew}><Plus size={13} /> {progress !== null ? t("courseBuilder.uploadingProgress", { progress }) : creating ? t("courseBuilder.saving") : t("courseBuilder.createAndAdd")}</button></div>
+          <div><WriteAction><button className="btn-primary" disabled={busy} onClick={createNew}><Plus size={13} /> {progress !== null ? t("courseBuilder.uploadingProgress", { progress }) : creating ? t("courseBuilder.saving") : t("courseBuilder.createAndAdd")}</button></WriteAction></div>
         </div>
       )}
     </Modal>
@@ -476,7 +477,7 @@ function AudienceEditor({ courseId, initial, allSystems }: { courseId: number; i
   }
 
   return (
-    <Panel title={t("courseBuilder.audience")} actions={<button className="btn-primary" disabled={isLoading} onClick={save}>{t("courseBuilder.saveAudience")}</button>}>
+    <Panel title={t("courseBuilder.audience")} actions={<WriteAction><button className="btn-primary" disabled={isLoading} onClick={save}>{t("courseBuilder.saveAudience")}</button></WriteAction>}>
       <ErrorBox message={error} />
       {msg && <p style={{ fontSize: 12, color: "var(--legacy-good-ink, #34D399)", marginBottom: 8 }}>{msg}</p>}
       <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginBottom: 10 }}>
@@ -492,13 +493,13 @@ function AudienceEditor({ courseId, initial, allSystems }: { courseId: number; i
               <select className="ce-input" value={r.academic_grade} onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, academic_grade: e.target.value } : x))}>
                 {GRADES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
               </select>
-              <button className="btn-danger" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={t("courseBuilder.removeAudience")}><Trash2 size={12} /></button>
+              <WriteAction><button className="btn-danger" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={t("courseBuilder.removeAudience")}><Trash2 size={12} /></button></WriteAction>
             </div>
           ))}
-          <button className="btn-secondary" disabled={!systems.length}
+          <WriteAction><button className="btn-secondary" disabled={!systems.length}
             onClick={() => setRows([...rows, { education_system: systems[0]?.id, academic_grade: "" }])}>
             <Plus size={12} /> {t("courseBuilder.addSystemGrade")}
-          </button>
+          </button></WriteAction>
         </>
       )}
     </Panel>
@@ -546,22 +547,22 @@ function CourseImageEditor({ courseId, thumbnail }: { courseId: number; thumbnai
       title={t("courseBuilder.courseImage")}
       actions={
         <>
-          <button className="btn-primary" disabled={isLoading} onClick={() => inputRef.current?.click()}>
+          <WriteAction><button className="btn-primary" disabled={isLoading} onClick={() => inputRef.current?.click()}>
             <Upload size={13} /> {isLoading ? t("courseBuilderV2.uploading") : thumbnail ? t("courseBuilderV2.replaceImage") : t("courseBuilderV2.uploadImage")}
-          </button>
+          </button></WriteAction>
           {thumbnail && (
-            <button className="btn-danger" disabled={isLoading} onClick={async () => {
+            <WriteAction><button className="btn-danger" disabled={isLoading} onClick={async () => {
               if (await confirm({ title: t("courseBuilder.removeTheCourseImage"), message: t("courseBuilder.studentsWillSeeTheDefault"), confirmLabel: t("courseBuilder.removeImage"), tone: "danger" })) send("");
             }}>
               <Trash2 size={13} /> {t("courseBuilder.remove")}
-            </button>
+            </button></WriteAction>
           )}
         </>
       }
     >
       <ErrorBox message={error} />
       <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
-        <button
+        <WriteAction><button
           type="button"
           onClick={() => inputRef.current?.click()}
           disabled={isLoading}
@@ -580,7 +581,7 @@ function CourseImageEditor({ courseId, thumbnail }: { courseId: number; thumbnai
               <ImageIcon size={22} /> {t("courseBuilder.noImageYet")}
             </span>
           )}
-        </button>
+        </button></WriteAction>
         <p style={{ fontSize: 12, color: "var(--text-500)", lineHeight: 1.7, maxWidth: 360 }}>
           {t("courseBuilder.shownOnTheCourseCard")}{" "}{MAX_IMAGE_MB}{t("courseBuilder.nbspMb")}
         </p>
@@ -644,7 +645,7 @@ function CourseDetailsEditor({ course }: { course: Course }) {
   return (
     <Panel
       title={t("courseBuilder.courseDetails")}
-      actions={<button className="btn-primary" disabled={isLoading || !dirty} onClick={save}>{isLoading ? t("courseBuilder.saving") : t("courseBuilder.saveDetails")}</button>}
+      actions={<WriteAction><button className="btn-primary" disabled={isLoading || !dirty} onClick={save}>{isLoading ? t("courseBuilder.saving") : t("courseBuilder.saveDetails")}</button></WriteAction>}
     >
       <ErrorBox message={error} />
       {saved && <p role="status" style={{ fontSize: 12, color: "#34D399", marginBottom: 8 }}>{t("courseBuilder.courseDetailsSaved")}</p>}
@@ -721,7 +722,7 @@ function EnrollmentsPanel({ course }: { course: Course }) {
         {can("payments.add_enrollment") && <>
           <input className="ce-input" style={{ flex: "1 1 220px" }} dir="ltr" inputMode="tel" placeholder={t("courseBuilder.studentPhoneEG01012345678")}
             value={phone} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onGrant()} aria-label={t("courseBuilder.studentPhone")} />
-          <button className="btn-primary" disabled={granting} onClick={onGrant}><Plus size={13} /> {granting ? t("courseBuilderV2.granting") : t("courseBuilderV2.grant")}</button>
+          <WriteAction><button className="btn-primary" disabled={granting} onClick={onGrant}><Plus size={13} /> {granting ? t("courseBuilderV2.granting") : t("courseBuilderV2.grant")}</button></WriteAction>
         </>}
         <input className="ce-input" style={{ flex: "1 1 200px" }} placeholder={t("courseBuilder.searchEnrolled")} value={search} onChange={(e) => setSearch(e.target.value)} aria-label={t("courseBuilder.searchEnrolledStudents")} />
       </div>
@@ -737,7 +738,7 @@ function EnrollmentsPanel({ course }: { course: Course }) {
           </span>
           <span className={`badge ${e.source === "PURCHASE" ? "badge-green" : e.source === "ADMIN" ? "badge-gold" : "badge-dim"}`}>{enrollmentSourceLabel(e)}</span>
           <span style={{ fontSize: 11, color: "var(--text-500)" }}>{formatDate(e.created_at)}</span>
-          {can("payments.delete_enrollment") && <button className="btn-danger" aria-label={t("courseBuilder.revokeAccess")} title={t("courseBuilder.revokeAccess")} onClick={() => onRevoke(e)}><Trash2 size={12} /></button>}
+          {can("payments.delete_enrollment") && <WriteAction><button className="btn-danger" aria-label={t("courseBuilder.revokeAccess")} title={t("courseBuilder.revokeAccess")} onClick={() => onRevoke(e)}><Trash2 size={12} /></button></WriteAction>}
         </div>
       ))}
       {data && <Pager page={data.page ?? page} total={data.count} onChange={setPage} label={t("courseBuilder.students")} />}

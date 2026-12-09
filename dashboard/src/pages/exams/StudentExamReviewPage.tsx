@@ -14,6 +14,7 @@ import { formatDate, pctBadge, reviewStatusBadge } from "@/lib/academic";
 import { t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { StudentExamReviewV2 } from "./v2/StudentExamReviewV2";
+import { WriteAction } from "@/components/WriteAction";
 
 const TYPE_LABEL: Record<string, () => string> = {
   MCQ: () => t("exams.multipleChoiceMcq"),
@@ -164,10 +165,10 @@ function AnswerCard({ index, record, draft, onChange, editable }: {
             />
             {editable && (
               <>
-                <button type="button" className="btn-secondary" style={{ padding: "4px 8px", fontSize: 11 }}
-                  onClick={() => onChange({ ...draft, marks: "0" })} title={t("examReview.zero")}>0</button>
-                <button type="button" className="btn-secondary" style={{ padding: "4px 8px", fontSize: 11 }}
-                  onClick={() => onChange({ ...draft, marks: String(max) })} title={t("examReview.fullMarks")}>{t("examReview.full")}</button>
+                <WriteAction><button type="button" className="btn-secondary" style={{ padding: "4px 8px", fontSize: 11 }}
+                  onClick={() => onChange({ ...draft, marks: "0" })} title={t("examReview.zero")}>0</button></WriteAction>
+                <WriteAction><button type="button" className="btn-secondary" style={{ padding: "4px 8px", fontSize: 11 }}
+                  onClick={() => onChange({ ...draft, marks: String(max) })} title={t("examReview.fullMarks")}>{t("examReview.full")}</button></WriteAction>
               </>
             )}
           </div>
@@ -319,13 +320,13 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
         )}
         {editable && (
           <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <button className="btn-secondary" disabled={isLoading} onClick={() => submit(false)}>
+            <WriteAction><button className="btn-secondary" disabled={isLoading} onClick={() => submit(false)}>
               {t("examReview.saveDraft")}
-            </button>
-            <button className="btn-gold" disabled={isLoading || live.missing > 0 || live.invalid > 0} onClick={() => submit(true)}
+            </button></WriteAction>
+            <WriteAction><button className="btn-gold" disabled={isLoading || live.missing > 0 || live.invalid > 0} onClick={() => submit(true)}
               title={live.missing ? t("examReview.markAllFirst", { count: live.missing }) : undefined}>
               {isLoading ? t("examReview.saving") : attempt.review_status === "REVIEWED" ? t("examReview.updateGrade") : t("examReview.finalizeGrade")}
-            </button>
+            </button></WriteAction>
           </div>
         )}
       </div>

@@ -2035,6 +2035,7 @@
     "whatsapp": "{{vendor}} Support on WhatsApp",
     "newTab": "(opens in a new tab)",
     "refused": "Not saved: the platform is paused. You can view data but not change it.",
-    "label": "Platform paused"
+    "label": "Platform paused",
+    "writeDisabled": "The platform is paused"
   }
 }
