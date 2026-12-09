@@ -248,21 +248,78 @@ class GateEndToEndTests(BaseAPITest):
             with self.subTest(role):
                 self.assertSuspended(self.as_(role).post('/api/auth/change-password/', body, format='json'))
 
-    def test_a_stale_expired_or_invalid_token_is_anonymous_not_401(self):
-        for creds in (bearer(self.users['superuser'], seconds=-60), 'Bearer not-a-token', 'Basic abc', 'Bearer '):
-            with self.subTest(creds):
+    def test_a_present_but_refused_bearer_token_gets_the_401_drf_gives(self):
+        """Expired, invalid, the wrong type: the same 401 (status, body, WWW-Authenticate) DRF gives when not paused,
+        not service_suspended, so the app refreshes and retries. ALWAYS stays reachable with it."""
+        from rest_framework_simplejwt.tokens import RefreshToken
+        staff = self.users['superuser']
+        for creds in (bearer(staff, seconds=-60), 'Bearer not-a-token', f'Bearer {RefreshToken.for_user(staff)}',
+                      'Bearer '):
+            with self.subTest(creds[:20]):
                 self.client.credentials(HTTP_AUTHORIZATION=creds)
-                self.assertSuspended(self.client.get('/api/dashboard/courses/'))
-                self.assertSuspended(self.client.get('/api/auth/me/'))
-                # ALWAYS stays reachable with it.
+                with mock.patch('core.suspension.is_suspended', return_value=False):
+                    drf = self.client.get('/api/dashboard/courses/')
+                self.assertEqual(drf.status_code, 401)
+                for path in ('/api/dashboard/courses/', '/api/auth/me/'):
+                    r = self.client.get(path)
+                    self.assertEqual((r.status_code, r.json()), (401, drf.json()), path)
+                    self.assertEqual(r['WWW-Authenticate'], drf['WWW-Authenticate'])
+                    self.assertNotEqual(r.json().get('code'), 'service_suspended')
+                r = self.client.post('/api/dashboard/courses/', {'title': 'X'}, format='json')
+                self.assertEqual(r.status_code, 401)
                 self.assertEqual(self.client.get('/api/status/').status_code, 200)
                 self.assertEqual(self.client.get('/api/health/').status_code, 200)
 
-    def test_an_inactive_staff_token_is_anonymous(self):
+    def test_an_expired_staff_token_refreshes_and_reads_again(self):
+        """The 30-minute access lifetime while paused: 401, refresh (ALWAYS), the same GET succeeds."""
+        from rest_framework_simplejwt.tokens import RefreshToken
+        staff = self.users['staff']
+        refresh = RefreshToken.for_user(staff)
+        self.client.credentials(HTTP_AUTHORIZATION=bearer(staff, seconds=-60))
+        self.assertEqual(self.client.get('/api/dashboard/courses/').status_code, 401)
+        self.client.credentials()
+        r = self.client.post('/api/auth/token/refresh/', {'refresh': str(refresh)}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {r.json()["access"]}')
+        self.assertEqual(self.client.get('/api/dashboard/courses/').status_code, 200)
+        # still read-only
+        self.assertSuspended(self.client.post('/api/dashboard/courses/', {'title': 'X'}, format='json'))
+
+    def test_a_refreshed_student_is_still_refused(self):
+        """A student's 401 -> refresh -> retry ends on service_suspended (the paused page), never a loop of 401s."""
+        from rest_framework_simplejwt.tokens import RefreshToken
+        student = self.users['student']
+        self.client.credentials(HTTP_AUTHORIZATION=bearer(student, seconds=-60))
+        self.assertEqual(self.client.get('/api/auth/me/').status_code, 401)
+        self.client.credentials()
+        r = self.client.post('/api/auth/token/refresh/', {'refresh': str(RefreshToken.for_user(student))}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {r.json()["access"]}')
+        self.assertSuspended(self.client.get('/api/auth/me/'))
+
+    def test_no_bearer_token_is_anonymous(self):
+        """No header, or a non-Bearer one (DRF ignores it): anonymous, refused like any non-staff caller."""
+        for creds in (None, 'Basic abc', 'Token abc'):
+            with self.subTest(creds):
+                self.client.credentials(**({'HTTP_AUTHORIZATION': creds} if creds else {}))
+                self.assertSuspended(self.client.get('/api/dashboard/courses/'))
+                self.assertSuspended(self.client.get('/api/auth/me/'))
+                self.assertEqual(self.client.get('/api/status/').status_code, 200)
+
+    def test_an_inactive_staff_token_gets_401_as_drf_gives(self):
         token = bearer(self.users['superuser'])
         User.objects.filter(pk=self.users['superuser'].pk).update(is_active=False)
         self.client.credentials(HTTP_AUTHORIZATION=token)
-        self.assertSuspended(self.client.get('/api/dashboard/courses/'))
+        with mock.patch('core.suspension.is_suspended', return_value=False):
+            drf = self.client.get('/api/dashboard/courses/')
+        r = self.client.get('/api/dashboard/courses/')
+        self.assertEqual((r.status_code, r.json()), (401, drf.json()))
+        self.assertEqual(drf.status_code, 401)
+
+    def test_an_unexpected_failure_while_resolving_the_token_is_anonymous(self):
+        with mock.patch('rest_framework_simplejwt.authentication.JWTAuthentication.authenticate',
+                        side_effect=RuntimeError('database down')):
+            self.assertSuspended(self.as_('superuser').get('/api/dashboard/courses/'))
 
     def test_a_session_does_not_count_on_the_api(self):
         """A superuser signed in to the admin is still anonymous to the API (the API reads only the JWT)."""
