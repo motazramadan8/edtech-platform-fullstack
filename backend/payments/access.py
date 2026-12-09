@@ -30,6 +30,23 @@ def has_course_access(user, course):
     return Enrollment.objects.filter(user=user, course=course_obj).exists()
 
 
+def accessible_course_ids(user, courses):
+    """The ids of `courses` (Course instances or ids) that has_course_access allows, in at most two queries
+    instead of up to two per course (readiness item 7: the student home asked once per course). Same rules."""
+    if not (user and user.is_authenticated):
+        return set()
+    objs = [c for c in courses if isinstance(c, Course)]
+    ids = {int(c) for c in courses if not isinstance(c, Course)} - {c.pk for c in objs}
+    if user.is_staff:   # as has_course_access: staff never needs the course row (not even its existence)
+        return ({c.pk for c in objs} | ids) if is_content_staff(user) else set()
+    if ids:
+        objs += list(Course.objects.filter(pk__in=ids).only('id', 'price', 'is_active'))
+    needs_licence = [c.pk for c in objs if not c.is_active or not c.is_free]
+    licensed = set(Enrollment.objects.filter(user=user, course_id__in=needs_licence)
+                   .values_list('course_id', flat=True)) if needs_licence else set()
+    return {c.pk for c in objs if (c.is_active and c.is_free) or c.pk in licensed}
+
+
 class HasCourseAccess(BasePermission):
     """Guards nested course-content endpoints that carry `course_pk` in the URL."""
     message = 'يجب شراء هذا الكورس للوصول إلى محتواه.'
