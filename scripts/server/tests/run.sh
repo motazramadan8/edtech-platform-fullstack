@@ -1100,6 +1100,13 @@ mkrel r111 v1.1.1; rsign r111 v1.1.1; frame r111 "$WORK/r111.json" "$WORK/r111.j
 mkrel r112 v1.1.2; rsign r112 v1.1.2; frame r112 "$WORK/r112.json" "$WORK/r112.json.sig"
 expect "release_sign.py produced the three signatures" bash -c "for n in r110 r111 r112; do head -n 1 $WORK/\$n.json.sig | grep -qx -- '-----BEGIN SSH SIGNATURE-----' || exit 1; done"
 
+say "the shared deploy-frame vector (backend/core/test_vectors/deploy_frame/: the control plane's writer must produce frame.bin)"
+expect "frame vector, on the runner: deploy.sh's read_frame returns release.json and .sig byte for byte; the signature verifies" \
+  bash "$HERE/frame-vector.sh" "$ROOT/scripts/server/deploy.sh" "$ROOT/backend/core/test_vectors/deploy_frame"
+docker cp "$ROOT/backend/core/test_vectors/deploy_frame/." "$SRV:/tmp/frame-vector/"
+expect "frame vector, on the server as root: the installed deploy.sh's release_check verifies it (pinned: real run and dry-run), refuses it broken, and reads nothing of it unpinned" \
+  sx "bash /tmp/setup/tests/frame-vector.sh --full /usr/local/lib/edtech/deploy.sh /tmp/frame-vector"
+
 say "signed releases: no release key pinned yet (the transition) -> unsigned allowed, with a WARNING"
 rc=$(deploy_rc p10dry "deploy v1.1.0 --dry-run")
 [ "$rc" = 0 ] && [ "$(sigfield p10dry)" = not_pinned ] && grep -q 'WARNING: unsigned release (no release key pinned' "$WORK/p10dry.jsonl" \
@@ -1108,6 +1115,14 @@ rc=$(deploy_rc p10unsigned "deploy v1.1.0" token)
 [ "$rc" = 0 ] && [ "$(sigfield p10unsigned)" = not_pinned ] && grep -q 'WARNING: unsigned release' "$WORK/p10unsigned.jsonl" && recorded v1.1.0 \
   && pass "no key pinned, old single-line stdin (token only): deployed v1.1.0 unsigned, exit 0, WARNING" || fail "no key pinned, unsigned deploy (rc=$rc)"
 expect "no key pinned: the WARNING is in syslog too" sx "grep -q 'edtech-deploy.*WARNING: unsigned release v1.1.0 (no release key pinned)' /var/log/auth.log"
+# The panel sends the full frame on every run, also before a key is pinned: deploy.sh then reads at most line 1 and
+# the rest is never read (no hang, no error), over SSH + sudo exactly as the control plane runs it.
+rc=$(deploy_in p10framedry "deploy v1.1.0 --dry-run" "$WORK/r110.in")
+[ "$rc" = 0 ] && [ "$(sigfield p10framedry)" = not_pinned ] \
+  && pass "no key pinned, dry-run with the full signed frame on stdin: exit 0, not_pinned (frame ignored)" || fail "no key pinned, dry-run with a frame (rc=$rc)"
+rc=$(deploy_in p10framerun "deploy v1.1.0" "$WORK/r110.in")
+[ "$rc" = 0 ] && [ "$(sigfield p10framerun)" = not_pinned ] && grep -q '"step":"result","status":"unchanged"' "$WORK/p10framerun.jsonl" \
+  && pass "no key pinned, real re-run with the full signed frame on stdin: exit 0 unchanged, not_pinned (frame ignored)" || fail "no key pinned, real run with a frame (rc=$rc)"
 
 say "signed releases: edtech-ops-setup.sh pins the key from scripts/server/release-signing.pub"
 docker cp "$WORK/rel_key.pub" "$SRV:/tmp/setup/release-signing.pub"

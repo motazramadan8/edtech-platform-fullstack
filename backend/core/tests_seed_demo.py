@@ -1,51 +1,214 @@
-"""seed_demo builds a full academy, and --remove deletes exactly what it created."""
+"""seed_demo builds a full demo academy, is idempotent, fills every page (seed_coverage), and --remove deletes
+exactly what it created. One seed per class (setUpTestData); each test rolls back to it."""
+import ipaddress
+import os
+import stat
+import tempfile
+from datetime import datetime, timedelta
 from io import StringIO
+from unittest import mock
 
+from django.apps import apps
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from accounts.models import User
+from core.features import released_keys
+from core.management.commands import seed_demo as demo
+from core.management.commands.seed_coverage import Coverage
 from core.models import DemoRecord
 from core.testing import Factory
-from courses.models import AssessmentAttempt, Course, LectureProgress, Question
+from courses.models import AssessmentAttempt, Course, Lecture
+from interactive.testing import features
 from payments.models import Enrollment, Order
-from students.models import StudentNote
-from tracking.models import BehaviorEvent
+from students.models import AdultLearner, GeneralSecondaryStudent
+from tracking.models import BehaviorEvent, BehaviorSession
+
+PASSWORD = 'Seed-Test-Pw-7c1e'   # a test value only, never a demo password
+# one fixed "now" (the current hour) for every run in a test: the same history, and today's figures are today's
+NOW = timezone.localtime().replace(minute=0, second=0, microsecond=0).isoformat()
+SEED = ('seed_demo', '--days', '14', '--now', NOW)
+DOC_NETS = [ipaddress.ip_network(n) for n in ('192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24')]
 
 
 def counts():
-    return {m.__name__: m.objects.count() for m in (User, Course, Question, AssessmentAttempt, LectureProgress,
-                                                     Enrollment, Order, BehaviorEvent, StudentNote)}
+    return {m._meta.label: m.objects.count() for m in apps.get_models()
+            if m._meta.managed and not m._meta.proxy and m._meta.app_label not in ('sessions', 'admin', 'token_blacklist')}
+
+
+def seed(**kwargs):
+    with mock.patch.dict(os.environ, {'DEMO_PASSWORD': PASSWORD}):
+        call_command(*SEED, **kwargs)
 
 
 @override_settings(DEBUG=True)
 class SeedDemoTests(TestCase):
-    def test_seed_then_remove_restores_the_database(self):
-        real_student = Factory.school_student()
-        real_course = Factory.course(title='Real course')
-        before = counts()
-        out = StringIO()
-        call_command('seed_demo', '--days', '21', stdout=out)
-        after = counts()
-        for model in ('Course', 'Question', 'AssessmentAttempt', 'LectureProgress', 'Order', 'BehaviorEvent', 'StudentNote'):
-            self.assertGreater(after[model], before[model], model)
-        self.assertGreater(AssessmentAttempt.objects.filter(review_status='REVIEWED').count(), 0)
-        self.assertTrue(BehaviorEvent.objects.filter(event_type='video_complete').exists())
-        self.assertTrue(BehaviorEvent.objects.filter(event_type='download_tool_detected').exists()
-                        or BehaviorEvent.objects.filter(event_type='screenshot_attempt').exists())
-        self.assertIn('Demo@12345', out.getvalue())
+    @classmethod
+    def setUpTestData(cls):
+        cls.real_student = Factory.school_student()
+        cls.real_course = Factory.course(title='Real course')
+        cls.before = counts()
+        cls.out = StringIO()
+        seed(stdout=cls.out)
+        cls.after = counts()
 
-        with self.assertRaises(CommandError):  # refuses to double-seed
-            call_command('seed_demo', stdout=StringIO())
+    def test_builds_every_kind_of_row_and_never_prints_the_password(self):
+        for label in ('courses.Course', 'courses.Question', 'courses.AssessmentAttempt', 'courses.LectureProgress',
+                      'courses.StudyDay', 'courses.StudyGoal', 'payments.Order', 'payments.Cart',
+                      'tracking.BehaviorEvent', 'students.StudentNote', 'notifications.Notification',
+                      'interactive.LectureChapter', 'interactive.LectureCheckpoint', 'interactive.CheckpointAttempt'):
+            self.assertGreater(self.after[label], self.before[label], label)
+        self.assertNotIn(PASSWORD, self.out.getvalue())
+        self.assertIn('never printed', self.out.getvalue())
+        self.assertTrue(User.objects.get(phone_number=demo.MAIN_STUDENT).check_password(PASSWORD))
+        self.assertTrue(User.objects.get(phone_number=demo.MAIN_PARENT).check_password(PASSWORD))
+        self.assertFalse(User.objects.get(pk=self.real_student.pk).check_password(PASSWORD))
 
+    def test_every_status_is_shown(self):
+        users = User.objects.filter(pk__in=demo.demo_user_ids())
+        self.assertTrue(users.filter(is_suspended=True).exists())
+        self.assertTrue(users.filter(user_type='STUDENT', is_active=False, is_suspended=False).exists())  # rejected
+        self.assertTrue(users.filter(must_change_password=True).exists())  # a staff password reset
+        self.assertTrue(users.filter(is_staff=True, is_active=False).exists())
+        self.assertTrue(users.filter(is_superuser=True).exists())
+        self.assertTrue(GeneralSecondaryStudent.objects.filter(user__in=users, is_approved=False,
+                                                               user__is_active=True).exists())
+        self.assertTrue(AdultLearner.objects.filter(user__in=users, is_approved=False).exists())
+        orders = Order.objects.filter(user__in=users)
+        self.assertEqual(set(orders.values_list('status', flat=True)), {'PAID', 'PENDING', 'CANCELLED'})
+        self.assertEqual(set(orders.values_list('proof_status', flat=True)),
+                         {'NONE', 'SUBMITTED', 'REJECTED', 'ACCEPTED'})
+        self.assertLessEqual({'PENDING', 'REVIEWED'},
+                             set(AssessmentAttempt.objects.filter(user__in=users).values_list('review_status', flat=True)))
+
+    def test_made_up_data_only(self):
+        ids = demo.demo_user_ids()
+        for ph in User.objects.filter(pk__in=ids).values_list('phone_number', flat=True):
+            self.assertRegex(ph, r'^0100000\d{4}$')
+        for model in (GeneralSecondaryStudent, AdultLearner):
+            for email in model.objects.filter(user__in=ids).values_list('email', flat=True):
+                self.assertTrue(email.endswith('@example.com'), email)
+        for ip in BehaviorSession.objects.filter(user__in=ids).values_list('ip_address', flat=True).distinct():
+            self.assertTrue(any(ipaddress.ip_address(ip) in net for net in DOC_NETS), ip)
+
+    def test_a_second_run_changes_nothing(self):
+        users = dict(User.objects.filter(pk__in=demo.demo_user_ids()).values_list('phone_number', 'pk'))
+        courses = sorted(Course.objects.values_list('pk', flat=True))
+        records = DemoRecord.objects.count()
+        seed(stdout=StringIO())
+        self.assertEqual(counts(), self.after)
+        self.assertEqual(dict(User.objects.filter(pk__in=demo.demo_user_ids()).values_list('phone_number', 'pk')), users)
+        self.assertEqual(sorted(Course.objects.values_list('pk', flat=True)), courses)
+        self.assertEqual(DemoRecord.objects.count(), records)
+
+    def test_a_run_the_next_day_keeps_every_stable_row(self):
+        users = dict(User.objects.filter(pk__in=demo.demo_user_ids()).values_list('phone_number', 'pk'))
+        courses = sorted(Course.objects.values_list('pk', flat=True))
+        lectures = sorted(Lecture.objects.values_list('pk', flat=True))
+        records = sorted(DemoRecord.objects.values_list('content_type_id', 'object_id'))
+        tomorrow = (datetime.fromisoformat(NOW) + timedelta(days=1)).isoformat()
+        with mock.patch.dict(os.environ, {'DEMO_PASSWORD': PASSWORD}):
+            call_command('seed_demo', '--days', '14', '--now', tomorrow, stdout=StringIO())
+        self.assertEqual(dict(User.objects.filter(pk__in=demo.demo_user_ids()).values_list('phone_number', 'pk')), users)
+        self.assertEqual(sorted(Course.objects.values_list('pk', flat=True)), courses)
+        self.assertEqual(sorted(Lecture.objects.values_list('pk', flat=True)), lectures)
+        self.assertEqual(sorted(DemoRecord.objects.values_list('content_type_id', 'object_id')), records)
+
+    def test_a_rerun_puts_statuses_back(self):
+        pending = GeneralSecondaryStudent.objects.filter(user__pk__in=demo.demo_user_ids(), is_approved=False,
+                                                         user__is_active=True).first()
+        GeneralSecondaryStudent.objects.filter(pk=pending.pk).update(is_approved=True)  # approved during a demo
+        seed(stdout=StringIO())
+        pending.refresh_from_db()
+        self.assertFalse(pending.is_approved)
+
+    def test_seed_coverage_finds_no_empty_page(self):
+        with features(*released_keys()):
+            cov = Coverage().run()
+            out = StringIO()
+            call_command('seed_coverage', stdout=out)
+        self.assertEqual(cov.empties, [], '\n'.join(cov.lines))
+        self.assertEqual(cov.skipped, [])
+        self.assertIn(' 0 empty', out.getvalue())
+
+    def test_seed_coverage_flags_an_empty_tab_and_exits_non_zero(self):
+        BehaviorEvent.objects.all().delete()
+        with features(*released_keys()), self.assertRaisesMessage(CommandError, 'Empty pages / tabs'):
+            call_command('seed_coverage', stdout=StringIO())
+
+    def test_remove_restores_the_database(self):
         call_command('seed_demo', '--remove', stdout=StringIO())
-        self.assertEqual(counts(), before)
+        after = counts()
+        for label in self.before:   # lookups (seed_choices) and roles (setup_roles) stay
+            if label.split('.')[0] not in ('settings_app', 'auth', 'contenttypes'):
+                self.assertEqual(after[label], self.before[label], label)
         self.assertFalse(DemoRecord.objects.exists())
-        self.assertTrue(User.objects.filter(pk=real_student.pk).exists())
-        self.assertTrue(Course.objects.filter(pk=real_course.pk).exists())
+        self.assertTrue(User.objects.filter(pk=self.real_student.pk).exists())
+        self.assertTrue(Course.objects.filter(pk=self.real_course.pk).exists())
 
+    def test_remove_keeps_a_demo_course_a_real_user_is_enrolled_in(self):
+        grammar = Course.objects.get(pk__in=demo.demo_ids(Course), title__icontains='Grammar')
+        items = len(demo.Command._items(course=grammar))
+        Enrollment.objects.create(user=self.real_student, course=grammar)
+        out = StringIO()
+        call_command('seed_demo', '--remove', stdout=out)
+        self.assertIn('Kept demo courses that real users use', out.getvalue())
+        self.assertTrue(Course.objects.filter(pk=grammar.pk).exists())
+        self.assertEqual(len(demo.Command._items(course=grammar)), items)   # its content stays
+        self.assertFalse(User.objects.filter(pk__in=demo.demo_user_ids()).exists())
+        self.assertEqual(set(demo.demo_ids(Course)), {grammar.pk})   # only the removed rows left the registry
+        self.assertEqual(Course.objects.filter(pk__in=demo.demo_ids(Course)).count(), 1)
+
+
+@override_settings(DEBUG=True)
+class SeedDemoRealAccountTests(TestCase):
+    def test_a_real_parent_on_a_demo_parent_phone_is_never_touched(self):
+        parent = User.objects.create_user(demo.phone(demo.FATHER_BASE + 1), 'Real-Parent-Pw-1', user_type='PARENT')
+        with self.assertRaisesMessage(CommandError, 'belongs to a real (non-demo) account'):
+            seed(stdout=StringIO())
+        parent.refresh_from_db()
+        self.assertTrue(parent.check_password('Real-Parent-Pw-1'))
+        self.assertFalse(DemoRecord.objects.exists())   # nothing tracked, nothing left behind
+        self.assertFalse(User.objects.filter(phone_number=demo.MAIN_STUDENT).exists())
+
+
+class SeedDemoPasswordTests(TestCase):
+    def test_password_file_is_created_mode_600_and_reused(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ) as env:
+            env.pop('DEMO_PASSWORD', None)
+            path = os.path.join(d, 'demo_password')
+            pw, source = demo.Command.resolve_password(path)
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            self.assertIn('(created)', source)
+            self.assertEqual(demo.Command.resolve_password(path)[0], pw)
+            env['DEMO_PASSWORD'] = 'from-env'
+            self.assertEqual(demo.Command.resolve_password(path), ('from-env', 'DEMO_PASSWORD'))
+
+    def test_warns_when_the_password_file_is_readable_by_others(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ) as env:
+            env.pop('DEMO_PASSWORD', None)
+            path = os.path.join(d, 'demo_password')
+            with open(path, 'w') as f:
+                f.write('x-test-only\n')
+            os.chmod(path, 0o644)
+            warnings = []
+            demo.Command.resolve_password(path, warn=warnings.append)
+            self.assertEqual(len(warnings), 1)
+            self.assertNotIn('x-test-only', warnings[0])
+
+    def test_no_password_source_means_no_usable_password(self):
+        with mock.patch.dict(os.environ) as env:
+            env.pop('DEMO_PASSWORD', None)
+            env.pop('DEMO_PASSWORD_FILE', None)
+            self.assertEqual(demo.Command.resolve_password(''), (None, ''))
+
+
+class SeedGuardTests(TestCase):
     @override_settings(DEBUG=False)
     def test_refuses_in_production(self):
-        with self.assertRaises(CommandError):
-            call_command('seed_demo', stdout=StringIO())
+        for command in ('seed_demo', 'seed_coverage'):
+            with self.assertRaisesMessage(CommandError, 'DEBUG is False'):
+                call_command(command, stdout=StringIO())
+        self.assertFalse(DemoRecord.objects.exists())
