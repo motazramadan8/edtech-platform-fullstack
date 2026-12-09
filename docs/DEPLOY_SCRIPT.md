@@ -8,20 +8,112 @@ GitHub Actions never touches a server; Claude Code stops at merged + tagged.
 ## Interface
 
 ```
-ssh edtech-ops@<server> deploy vX.Y.Z [--dry-run]     # the control plane; stdin = registry token (one line)
+ssh edtech-ops@<server> deploy vX.Y.Z [--dry-run]     # the control plane; stdin = see "Stdin" below
 sudo /usr/local/lib/edtech/deploy.sh vX.Y.Z [--dry-run]   # what the edtech-ops dispatcher runs
 /usr/local/lib/edtech/deploy.sh vX.Y.Z --below-features-floor   # ROOT SHELL ONLY: the owner overrides the floor
+/usr/local/lib/edtech/deploy.sh vX.Y.Z --allow-downgrade        # ROOT SHELL ONLY: the owner overrides the downgrade guard
 ```
 
 | Input | Contract |
 | --- | --- |
 | argument 1 | the version, `^v[0-9]+\.[0-9]+\.[0-9]+$` (no leading zeros, at most 32 chars). Pre-release tags are refused. |
-| arguments 2–3 | optional, each at most once, in any order: `--dry-run`; `--below-features-floor` (**root shell only**: refused with exit 2 when run through sudo by `edtech-ops`, and the dispatcher never passes it, so the control plane cannot use it; see "Features gate and floor"). Any other or extra argument: exit 2. |
-| stdin | the registry pull token, one line, read **only** if one of the 3 images is missing locally (30 s timeout). Never echoed, logged, written to disk, put in argv or env. |
+| arguments 2–4 | optional, each at most once, in any order: `--dry-run`; `--below-features-floor` and `--allow-downgrade` (both **root shell only**: refused with exit 2 when run through sudo by `edtech-ops`, and the dispatcher never passes them, so the control plane cannot use them; see "Features gate and floor" and "Downgrade guard"). Any other or extra argument: exit 2. |
+| stdin | line 1: the registry pull token. With a release key pinned (`/etc/edtech/release_signers`), the signed `release.json` follows, length-prefixed: see **"Stdin"** below. Without one, line 1 is all, read **only** if one of the 3 images is missing locally (30 s timeout). The token is never echoed, logged, written to disk, put in argv or env. |
 | `/etc/edtech/deploy.conf` | root-owned, written by the setup script: `APP_DIR`, `BACKUP_DIR` (set by setup’s `--backup-dir` to `/opt/edtech/<slug>/backups` on new servers, also set as the cron `BACKUP_DIR`; Captain keeps the script fallback `/root/backups`), `HEALTH_TIMEOUT` (seconds, default 300). Parsed, never sourced. |
 | `$APP_DIR/.env` | compose variables; deploy.sh reads `CLIENT_SLUG`, `REGISTRY_HOST`, `REGISTRY_USER` (default the slug), `PUBLIC_API_URL`, `DB_USER`, `DB_NAME`. Parsed, never sourced. |
 
 Nothing else is input: no free-form command, no environment variable (sudo resets the environment).
+
+## Stdin
+
+The control plane writes stdin and closes it. Byte-exact framing (the panel adopts exactly this; P10, control plane
+design/phase-3.md §5.3, review note 13):
+
+```
+<registry token>\n                 line 1, as before P10. May be empty when no pull is needed.
+<L>\n                              the byte length of release.json, in decimal ASCII
+<exactly L bytes>                  release.json, byte for byte as published (no separator after it)
+<S>\n                              the byte length of release.json.sig, in decimal ASCII
+<exactly S bytes>                  release.json.sig, byte for byte as published: the armored block
+                                   -----BEGIN SSH SIGNATURE----- ... -----END SSH SIGNATURE-----\n
+```
+
+- Each line ends with one `\n` (no `\r`). A length is `^[1-9][0-9]{0,6}$`: no sign, no leading zero, no space;
+  `1 ≤ L ≤ 1048576`, `1 ≤ S ≤ 16384`. The bytes after a length line are read with `head -c`, so the release file
+  needs no escaping and may contain any byte; it is not followed by a newline of the frame (the published
+  `release.json` itself ends with `\n`, which is part of its L bytes). Nothing after the signature is read.
+- Each read has a 30 s timeout. Fewer bytes than announced, a malformed length line, a missing signature part or a
+  signature part that is not an armored SSH signature: **exit 4**, `release_signature: "refused"`.
+- **When it is read.** With `/etc/edtech/release_signers` present: the whole frame, in `preflight`, on every real run
+  (also a re-run of the running version). With it absent: only line 1, and only when an image must be pulled (as
+  before P10); anything after line 1 is ignored.
+- **A dry-run** (`--dry-run`) with the key pinned may get the same frame: it verifies it (`verified`, or exit 4 when
+  it is bad) and plans the pull by digest. With stdin closed (or only line 1) it reports `not_provided` and plans the
+  refusal of the real run, exit 0. Its token line is never used.
+- **The old single-line stdin** (token only, or nothing): accepted while no key is pinned (with the WARNING below);
+  refused with exit 4 once a key is pinned.
+
+Shell example (the root shell, or a test):
+
+```sh
+{ printf '%s\n' "$TOKEN"
+  printf '%s\n' "$(wc -c < release.json | tr -d ' ')"; cat release.json
+  printf '%s\n' "$(wc -c < release.json.sig | tr -d ' ')"; cat release.json.sig
+} | ssh edtech-ops@<server> deploy v1.4.0
+```
+
+## Signed releases (P10)
+
+The release workflow signs each `release.json` with the release key (docs/RELEASES.md "Signed release.json") and
+publishes `release.json.sig` beside it. Each server pins the public key at `/etc/edtech/release_signers` (root 0644,
+`allowed_signers` format, one line `edtech-release namespaces="edtech-release-v1" ssh-ed25519 <base64>`), written by
+`edtech-ops-setup.sh` from the repo's `scripts/server/release-signing.pub` (docs/EDTECH_OPS.md).
+
+With the key pinned, `preflight` refuses (**exit 4**, nothing changed) unless all of these hold:
+
+1. stdin carries the frame above;
+2. `ssh-keygen -Y verify -f /etc/edtech/release_signers -I edtech-release -n edtech-release-v1 -s <sig> < release.json`
+   succeeds (the pinned key, that identity, that namespace);
+3. the signed file is well-formed JSON with `"schema": 1`, `"stable": true` and `"version"` **equal to the requested
+   `vX.Y.Z`**;
+4. it lists **this server's client** (`CLIENT_SLUG` from `.env`) under `images.clients`, and
+   `images.backend.digest`, `images.clients.<slug>.frontend.digest` and `.dashboard.digest` are each
+   `sha256:<64 hex>` (their `image` names end in `edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>`).
+
+Then the images are handled **by those digests**: `images` pulls `$REGISTRY_HOST/<repository>@sha256:…` (never the
+tag; no login when all 3 digests are already local), `verify_images` reads the labels from the digest references,
+and only then points the version tags (`<repository>:vX.Y.Z`, which compose, the health check and the prune use) at
+exactly those images, replacing a tag that was pulled or loaded earlier. `verify` requires every container to run
+the image ID of the signed digest. The registry (the control plane's mirror) keeps the digests, since it copies by
+digest. A `docker load`ed image has no registry digest, so with a key pinned it is pulled again.
+
+- **No override.** There is no flag, over SSH or from the root shell, that skips the signature while the key is
+  pinned. Removing `/etc/edtech/release_signers` by hand is the only way back to unsigned deploys (a root decision).
+- **Anti-replay:** an older, genuinely signed `release.json` is refused by the downgrade guard (P5) below, a signed
+  file for another version by check 3, and one for another client by check 4.
+- **The transition (no key pinned yet).** While `/etc/edtech/release_signers` is absent (the real key is not committed
+  yet, or setup has not run since), deploy.sh behaves as before P10, prints `WARNING: unsigned release (no release key
+  pinned …)` in the preflight output, logs the same to syslog (tag `edtech-deploy`), and reports
+  `"release_signature":"not_pinned"`. A file that exists but is not a root-owned regular file without group/other
+  write is refused (exit 4).
+- deploy.sh's own rollback and recovery use the previous version's local images and tags; they never need a
+  signature.
+
+## Downgrade guard (P5)
+
+A requested target **older** than `.deploy/current_version` (compared numerically, `version_lt`) is refused in
+`preflight` with **exit 4** and the reason named (`vX is older than the running version vY …`); a dry-run reports the
+same. The **same version** is allowed (a re-run: `unchanged` when healthy). This also stops the replay of an older
+signed `release.json` (P10).
+
+- **Override, root shell only:** `/usr/local/lib/edtech/deploy.sh vX.Y.Z --allow-downgrade` (a warning in `preflight`).
+  Like `--below-features-floor`, it is refused with exit 2 through `edtech-ops`' sudo rule and the dispatcher never
+  passes it. With a key pinned the root shell still needs the signed `release.json` of the older version on stdin.
+- **Audit:** every override that was needed (this one or `--below-features-floor`) adds one line
+  `{"step":"override","status":"warning",…,"output":"root-shell override by <user> (uid 0): …"}` to the output and to
+  `deploy-log.jsonl`, and the same text to syslog (tag `edtech-deploy`, `auth.warning`).
+- deploy.sh's own automatic rollback and the recovery of an interrupted run never check it (they go back to the
+  previous version by design).
 
 ## Steps
 
@@ -42,7 +134,7 @@ The `preflight` line (P4, control plane WORKFLOWS.md §5 and design/phase-3.md �
 so the control plane reads them from a dry-run instead of a human recording them:
 
 ```json
-{"step":"preflight","status":"ok",…,"output":"…","deploy_sh_sha256":"<64 hex>","compose_sha256":"<64 hex>"}
+{"step":"preflight","status":"ok",…,"output":"…","deploy_sh_sha256":"<64 hex>","compose_sha256":"<64 hex>","release_signature":"verified"}
 ```
 
 | Field | What is hashed |
@@ -54,17 +146,27 @@ Each is the file's sha256 as 64 lowercase hex characters, or `""` when it could 
 the preflight line, also when preflight fails: `deploy_sh_sha256` is set first; `compose_sha256` is `""` when preflight
 failed before the compose file was found (not root, bad `deploy.conf`, a missing file). No other line has them.
 
+`release_signature` (P10) is always on the preflight line too:
+
+| Value | Meaning |
+| --- | --- |
+| `not_checked` | preflight failed before the signature check (it comes last, after the downgrade guard) |
+| `not_pinned` | no release key on this server (`/etc/edtech/release_signers` absent): unsigned, the output has the WARNING |
+| `verified` | the signed `release.json` verified and matches the version and this client; images by digest |
+| `not_provided` | dry-run only: a key is pinned and stdin had no signed `release.json`; the real run would refuse |
+| `refused` | a key is pinned and the signed `release.json` is missing, malformed, badly signed or for another version or client (exit 4) |
+
 A dry-run's result line also has `"gate"`: `passed`, `blocked`, `error`, `not run: images not local` or
 `not run: database not running` (see below), and `"features_gate"`: `passed`, `refused`, `error`, `skipped: target
 image has no features gate`, `not run: images not local` or `not run: database not running`.
 
 | # | Step | What it does | On failure |
 | --- | --- | --- | --- |
-| 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, **Docker Compose ≥ 2.17.0** (`docker compose version --short`; `up --wait-timeout` needs it), **no `PLATFORM_VERSION` line in `.env`** (also `export PLATFORM_VERSION=`), `compose config` for the target, state files, **the requested target not below `.deploy/features_floor`** (unless `--below-features-floor` from the root shell). Its line carries `deploy_sh_sha256` and `compose_sha256` (above) | exit 4 |
+| 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, **Docker Compose ≥ 2.17.0** (`docker compose version --short`; `up --wait-timeout` needs it), **no `PLATFORM_VERSION` line in `.env`** (also `export PLATFORM_VERSION=`), `compose config` for the target, state files, **the requested target not below `.deploy/features_floor`** (unless `--below-features-floor` from the root shell), **not older than `.deploy/current_version`** (unless `--allow-downgrade` from the root shell; "Downgrade guard"), and last, with a release key pinned, **the signed `release.json` from stdin** ("Signed releases"). Its line carries `deploy_sh_sha256`, `compose_sha256` and `release_signature` (above) | exit 4 |
 | — | lock | `flock` on `$APP_DIR/.deploy/deploy.lock`, non-blocking | exit 3 |
 | 2 | `backup` | `predeploy-<stamp>` in `BACKUP_DIR` (700, files 600): `db.dump` (pg_dump custom format) **verified with `pg_restore --list`**, `media.tgz` (verified readable), `.env`, `.env.prod`, `client-config.json`, the compose file, `previous_version`, `target_version`; `LATEST` points to it. Same folder pattern as the runbook, so `deploy/backup.sh` keeps the newest 3 (the nightly `deploy/backup.sh` reads the running version from `.deploy/current_version`, SERVER_CONTRACT §9.2). | exit 10 |
-| 3 | `images` | the 3 images (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` at the version) present locally → no login. Else: token from stdin, `docker login --password-stdin` into a throwaway `DOCKER_CONFIG` in RAM (`/dev/shm`), pull, `docker logout`, directory removed. The EXIT trap logs out again whatever happens. | exit 11 |
-| 4 | `verify_images` | labels: version = target, client = `CLIENT_SLUG`, API origin = `PUBLIC_API_URL` (when set) | exit 11 |
+| 3 | `images` | the 3 images (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` at the version; signed: at the signed digests) present locally → no login. Else: the token (stdin line 1), `docker login --password-stdin` into a throwaway `DOCKER_CONFIG` in RAM (`/dev/shm`), pull, `docker logout`, directory removed. The EXIT trap logs out again whatever happens. | exit 11 |
+| 4 | `verify_images` | labels: version = target, client = `CLIENT_SLUG`, API origin = `PUBLIC_API_URL` (when set). Signed: read from the digest references, then the version tags are pointed at them | exit 11 |
 | 4b | `features_trust` | the key-trust guard (P-ROT.md §4.6, owner Q5): once a signed key rotation happened on this server (`/etc/edtech/features/rotated` or `/var/lib/edtech/features/rotated` exists), the NEW backend image must carry `io.edtech.features-trust=1`. Without a rotation it passes (`not required`). See "Key-trust guard" | exit 15 |
 | 5 | `dependencies` | `up -d --wait pgdb redis` (no-op when already running unchanged) | exit 12 |
 | 6 | `check_deploy` | one-off container of the NEW backend image: `manage.py check --deploy --fail-level ERROR` | exit 12 |
@@ -156,7 +258,7 @@ never writes the flags file.
 | 0 | deployed, or already running and healthy (`unchanged`), or dry-run ok (gate passed or not run) | target (or unchanged) |
 | 2 | bad arguments | unchanged |
 | 3 | another deploy is running | unchanged |
-| 4 | preflight failed (config, files, docker, compose, Compose older than 2.17.0, `PLATFORM_VERSION` in `.env`, requested target below `.deploy/features_floor`) | unchanged |
+| 4 | preflight failed (config, files, docker, compose, Compose older than 2.17.0, `PLATFORM_VERSION` in `.env`, requested target below `.deploy/features_floor`, requested target older than `.deploy/current_version`, a release key pinned and the signed `release.json` missing, malformed, badly signed, or for another version or client) | unchanged |
 | 10 | backup failed | unchanged |
 | 11 | images missing/unpullable, no or wrong token, or wrong labels | unchanged |
 | 12 | database/Redis not healthy, `check --deploy` failed, or the gate errored (also in a dry-run) | unchanged |
@@ -210,6 +312,7 @@ From the switch until the verification or the rollback has a result, the script 
 | --- | --- | --- |
 | `/usr/local/lib/edtech/deploy.sh` | root 0755 | this script (sudoers pins its sha256) |
 | `/etc/edtech/deploy.conf` | root 0600 | `APP_DIR`, `BACKUP_DIR`, `HEALTH_TIMEOUT` |
+| `/etc/edtech/release_signers` | root 0644 | the pinned release key (P10), only once `scripts/server/release-signing.pub` exists and setup ran; absent = unsigned releases with a WARNING |
 | `$APP_DIR/.deploy/` | root 0700 | `current_version`, `previous_version`, `history.jsonl`, `deploy-log.jsonl`, `deploy.lock`; `in_progress` only while a switch is unfinished; `features_floor` once a release that gates modules has been deployed |
 | `$BACKUP_DIR/predeploy-<stamp>/` | root 0700 | the verified backup of each deploy |
 | `/var/lib/edtech/features/floor` | root 0600 | not deploy.sh's: the flags-file version floor of `features install` ([FEATURES_INSTALL.md](FEATURES_INSTALL.md)) |
@@ -233,5 +336,17 @@ one gating since an earlier version at `features_gate` (15, also as a dry-run an
 switched; with no exam data a gating release deploys and records the floor; a lower target is then refused (4, also
 as a dry-run), the flag is refused over SSH (126) and through edtech-ops' sudo (2), and a root-shell override
 deploys while the floor stays. Key trust: after a rotation, a target without `io.edtech.features-trust=1` is refused
-at `features_trust` (15, also as a dry-run, no migrate, no switch) and a labelled one passes. It also tests the edtech-ops user (docs/EDTECH_OPS.md) and `features install`
+at `features_trust` (15, also as a dry-run, no migrate, no switch) and a labelled one passes. Downgrade guard (P5):
+an older target refused over SSH (4, also as a dry-run), the same version allowed, `--allow-downgrade` refused over
+SSH (126) and through edtech-ops' sudo (2), and from the root shell it deploys with the `override` line in
+`deploy-log.jsonl` and syslog. Signed releases (P10, throwaway keys made in the run): with no key pinned an unsigned
+deploy (old single-line stdin) works with the WARNING; setup pins the key from `release-signing.pub` (root 0644, the
+allowed_signers line, idempotent, kept when the file is gone); with the key pinned: token-only and empty stdin, no
+signature, eight malformed length lines, a length longer than the data, a bad signature length, a tampered file,
+another key, another namespace, another version and an unlisted client are each refused (4, nothing pulled); a
+dry-run reports `not_provided`, `verified` or refuses; a signed digest of another release's image is refused at
+`verify_images` (11, no tag moved); a good signed release deploys with every container on the signed digests; the
+same version again is `unchanged`; the replay of an older signed file is refused (4, also as a dry-run); the root
+override deploys it with the signed file and is audited, and without a signed file even the root shell is refused;
+a signed broken release rolls back (20). It also tests the edtech-ops user (docs/EDTECH_OPS.md) and `features install`
 ([FEATURES_INSTALL.md](FEATURES_INSTALL.md) "Tests").

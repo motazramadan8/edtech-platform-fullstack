@@ -3,6 +3,9 @@
 # The release must already exist (its tag passed CI and every image was built); this adds or replaces that
 # client's entry in the release's release.json. Core code always comes from the tag. A client folder that is
 # newer than the tag comes from main, and the image's isolation and secret checks still run.
+# Signed release.json (P10): the merged release.json is signed again in the `sign` job (environment `release`) when the
+# tag has scripts/server/release-signing.pub, and release.json.sig is replaced beside it; unsigned otherwise (and a
+# stale release.json.sig is then removed, since it would no longer match).
 # Builds and publishes only; never contacts a server.
 name: build-client
 
@@ -51,11 +54,13 @@ jobs:
       version: ${{ inputs.version }}
       client: ${{ inputs.client }}
 
-  update-release:
+  merge:
     needs: images
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
     env:
       VERSION: ${{ inputs.version }}
       GH_TOKEN: ${{ github.token }}
@@ -76,7 +81,93 @@ jobs:
         run: |
           set -eu
           gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern release.json --dir "$RUNNER_TEMP/old"
+          mkdir -p "$RUNNER_TEMP/manifest"
           python3 scripts/release.py merge-client --manifest "$RUNNER_TEMP/old/release.json" \
-            --plan "$RUNNER_TEMP/plan/plan.json" --images "$RUNNER_TEMP/images" --out "$RUNNER_TEMP/release.json"
-          gh release upload "$VERSION" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/release.json"
-          cat "$RUNNER_TEMP/release.json"
+            --plan "$RUNNER_TEMP/plan/plan.json" --images "$RUNNER_TEMP/images" --out "$RUNNER_TEMP/manifest/release.json"
+          cat "$RUNNER_TEMP/manifest/release.json"
+      - id: key
+        name: Is a release key committed at the tag (scripts/server/release-signing.pub)?
+        run: |
+          set -eu
+          if [ -f scripts/server/release-signing.pub ]; then echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::no scripts/server/release-signing.pub at this tag: release.json stays unsigned"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest
+          path: ${{ runner.temp }}/manifest/release.json
+          if-no-files-found: error
+
+  sign:
+    # The only job that sees the release signing key: environment `release` (required reviewer: the owner).
+    needs: merge
+    if: needs.merge.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.version }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-manifest
+          path: ${{ runner.temp }}/manifest
+      - name: Sign release.json (namespace edtech-release-v1)
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/signature"
+          python3 scripts/release_sign.py sign --manifest "$RUNNER_TEMP/manifest/release.json" \
+            --public-key scripts/server/release-signing.pub --version "$VERSION" --out "$RUNNER_TEMP/signature/release.json.sig"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-signature
+          path: ${{ runner.temp }}/signature/release.json.sig
+          if-no-files-found: error
+
+  update-release:
+    needs: [merge, sign]
+    if: ${{ !cancelled() && needs.merge.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && needs.merge.outputs.signed == 'false')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      SIGNED: ${{ needs.merge.outputs.signed }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.version }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-manifest
+          path: ${{ runner.temp }}/manifest
+      - if: needs.merge.outputs.signed == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-signature
+          path: ${{ runner.temp }}/manifest
+      - name: Replace release.json (and release.json.sig) on the release
+        run: |
+          set -eu
+          if [ "$SIGNED" = true ]; then
+            python3 scripts/release_sign.py verify --manifest "$RUNNER_TEMP/manifest/release.json" \
+              --signature "$RUNNER_TEMP/manifest/release.json.sig" --public-key scripts/server/release-signing.pub
+            gh release upload "$VERSION" --repo "$GITHUB_REPOSITORY" --clobber \
+              "$RUNNER_TEMP/manifest/release.json" "$RUNNER_TEMP/manifest/release.json.sig"
+          else
+            gh release upload "$VERSION" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/manifest/release.json"
+            if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx release.json.sig; then
+              gh release delete-asset "$VERSION" release.json.sig --repo "$GITHUB_REPOSITORY" --yes
+            fi
+          fi

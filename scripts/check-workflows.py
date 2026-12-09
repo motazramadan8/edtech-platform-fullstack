@@ -5,7 +5,10 @@
 
 Workflows (.github/workflows/*.yml) must not reach a server: no ssh/scp/sftp/rsync, no SSH actions or keys,
 no remote Docker (DOCKER_HOST, docker context), no IP addresses, no deploy job or deploy script, and no secret
-other than the built-in GITHUB_TOKEN (servers' credentials never live in GitHub).
+other than the built-in GITHUB_TOKEN (servers' credentials never live in GitHub). One exception, the release
+signing key (P10, docs/RELEASES.md "Signed release.json"): `secrets.RELEASE_SIGNING_KEY` only inside a job that
+declares `environment: release` (the environment with the owner as required reviewer), and such a job has no
+`write` permission.
 Workflows, the production compose file, the release Dockerfiles and scripts/ must not name a client: each
 client's slug, names (clients/<slug>/brand.ts) and API host (clients/<slug>/build.json) are forbidden there,
 because the client list always comes from the clients/ folder. Production compose and workflows never use
@@ -30,9 +33,49 @@ SERVER_ACCESS = [
     (r'DOCKER_HOST|docker\s+context|\bansible\b|\bkubectl\b|\bterraform\b', 'remote orchestration'),
     (r'(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])', 'IP address'),
     (r'deploy\.sh|^\s*deploy[\w-]*\s*:|environment\s*:\s*\S*prod', 'deploy job or script'),
-    (r'secrets\.(?!GITHUB_TOKEN\b)\w+', 'a secret other than GITHUB_TOKEN'),
 ]
 LATEST = re.compile(r':latest\b|\btype=raw,value=latest\b|flavor:\s*latest=true')
+SECRET = re.compile(r'secrets\.(\w+)')
+SIGNING_SECRET = 'RELEASE_SIGNING_KEY'
+SIGNING_ENVIRONMENT = 'release'
+JOB = re.compile(r'^  ([A-Za-z0-9_-]+):\s*$')
+
+
+def jobs_of(lines: list[str]) -> list[str | None]:
+    """The job each line belongs to (None outside `jobs:`), from the two-space job keys under `jobs:`."""
+    owner, current, in_jobs = [], None, False
+    for line in lines:
+        if re.match(r'^\S', line):
+            in_jobs = line.startswith('jobs:')
+            current = None
+        elif in_jobs and JOB.match(line):
+            current = JOB.match(line).group(1)
+        owner.append(current)
+    return owner
+
+
+def secret_errors(rel, text: str) -> list[str]:
+    """Secrets other than GITHUB_TOKEN, except the signing key in a write-less job of the `release` environment."""
+    lines = text.splitlines()
+    owner = jobs_of(lines)
+    env_jobs = {owner[i] for i, line in enumerate(lines)
+                if owner[i] and re.match(rf'^\s+environment:\s*["\']?{SIGNING_ENVIRONMENT}["\']?\s*$', line)}
+    errors = []
+    for number, line in enumerate(lines, 1):
+        code = line.split(' #', 1)[0] if not line.lstrip().startswith('#') else ''
+        job = owner[number - 1]
+        for name in SECRET.findall(code):
+            if name == 'GITHUB_TOKEN':
+                continue
+            if name == SIGNING_SECRET and job in env_jobs:
+                continue
+            why = (f'{SIGNING_SECRET} outside a job with environment: {SIGNING_ENVIRONMENT}' if name == SIGNING_SECRET
+                   else 'a secret other than GITHUB_TOKEN')
+            errors.append(f'{rel}:{number}: {why}: {line.strip()}')
+        if job in env_jobs and re.search(r':\s*write\b', code):
+            errors.append(f'{rel}:{number}: the {SIGNING_ENVIRONMENT} environment job "{job}" must not have a write '
+                          f'permission: {line.strip()}')
+    return errors
 
 
 def main() -> int:
@@ -40,10 +83,12 @@ def main() -> int:
     terms = client_terms()
     for path in WORKFLOWS:
         rel = path.relative_to(ROOT)
-        for number, line in enumerate(path.read_text().splitlines(), 1):
+        text = path.read_text()
+        errors += secret_errors(rel, text)
+        for number, line in enumerate(text.splitlines(), 1):
             code = line.split(' #', 1)[0] if not line.lstrip().startswith('#') else ''
             for pattern, why in SERVER_ACCESS:
-                if re.search(pattern, code, re.I if why != 'a secret other than GITHUB_TOKEN' else 0):
+                if re.search(pattern, code, re.I):
                     errors.append(f'{rel}:{number}: {why}: {line.strip()}')
             if LATEST.search(code):
                 errors.append(f'{rel}:{number}: "latest" tag: {line.strip()}')
