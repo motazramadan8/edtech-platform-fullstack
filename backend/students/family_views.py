@@ -126,7 +126,7 @@ def home_extras(user, courses, monday):
     from accounts.access import student_profile
     from courses import tree
     from courses.models import Assessment, LectureProgress
-    from payments.access import has_course_access
+    from payments.access import accessible_course_ids
     from tracking.models import BehaviorSession
 
     profile = student_profile(user)
@@ -134,7 +134,8 @@ def home_extras(user, courses, monday):
     if not first_name:
         first_name = (user.full_name or '').strip().split(' ')[0] if user.full_name else ''
 
-    open_ids = [c['course_id'] for c in courses if has_course_access(user, c['course_id'])]  # most recent first
+    allowed = accessible_course_ids(user, [c['course_id'] for c in courses])  # one batch, not a query per course
+    open_ids = [c['course_id'] for c in courses if c['course_id'] in allowed]  # most recent first
     titles = {c['course_id']: c['title'] for c in courses}
     reach = tree.reachable_many(open_ids)
 
@@ -148,13 +149,16 @@ def home_extras(user, courses, monday):
 
     def todo_items():
         attempted = set(AssessmentAttempt.objects.filter(user=user).values_list('assessment_id', flat=True))
+        pending = {cid: reach[cid].assessments - attempted for cid in open_ids}
+        wanted = set().union(*pending.values())
+        # one query for every course (was one per course), in the same default order within each course
+        all_rows = list(Assessment.objects.filter(pk__in=wanted).annotate(n=Count('assessment_questions'))
+                        .values('id', 'title', 'assessment_type', 'n')) if wanted else []
         todo = []
         for cid in open_ids:
-            ids = sorted(reach[cid].assessments - attempted)
-            if not ids:
+            if not pending[cid]:
                 continue
-            rows = (Assessment.objects.filter(pk__in=ids).annotate(n=Count('assessment_questions'))
-                    .values('id', 'title', 'assessment_type', 'n'))
+            rows = [a for a in all_rows if a['id'] in pending[cid]]
             for a in rows:
                 todo.append({'assessment_id': a['id'], 'course_id': cid, 'course_title': titles.get(cid, ''),
                              'title': a['title'], 'type': a['assessment_type'], 'questions': a['n']})
@@ -192,10 +196,10 @@ def next_lesson(user, course_progress):
         if r.course_id not in last_used or r.last_opened_at > last_used[r.course_id]:
             last_used[r.course_id] = r.last_opened_at
     from courses.views import visible_courses
-    from payments.access import has_course_access
+    from payments.access import accessible_course_ids
     ids = [c['course_id'] for c in course_progress if c.get('course_id') is not None]
-    allowed = {c.pk: c for c in visible_courses(user).filter(pk__in=ids)}
-    ids = [i for i in ids if i in allowed and has_course_access(user, allowed[i])]  # only courses they can open
+    allowed = accessible_course_ids(user, list(visible_courses(user).filter(pk__in=ids)))  # one batch
+    ids = [i for i in ids if i in allowed]  # only courses they can open
     recent = sorted((i for i in ids if i in last_used), key=lambda i: last_used[i], reverse=True)
     ordered = recent + [i for i in ids if i not in last_used]
     courses = Course.objects.in_bulk(ordered)
