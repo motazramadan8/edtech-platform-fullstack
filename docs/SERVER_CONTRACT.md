@@ -164,7 +164,10 @@ Target layout for a new server. Owner `root:root` unless stated.
 /usr/local/lib/edtech/                        root 0755
 ├── deploy.sh                                 root 0755   sudoers pins its sha256
 ├── report-token-install.sh                   root 0755   sudoers pins its sha256 (no arguments)
-├── features-install.sh                       root 0755   sudoers pins its sha256 (no arguments); FEATURES_INSTALL.md
+├── features-install.sh                       root 0755   sudoers pins its sha256 (no arguments, or exactly `rotate`);
+│                                                         FEATURES_INSTALL.md
+├── features-trust-reset.sh                   root 0700   the P-ROT break-glass (§4.2): root shell only, in no sudoers
+│                                                         rule, not reachable through the dispatcher
 └── edtech-ops-dispatch                       root 0755
 /etc/edtech/deploy.conf                       root 0600   APP_DIR=/opt/edtech/<slug>, BACKUP_DIR=/opt/edtech/<slug>/backups, HEALTH_TIMEOUT=300
                                                           optional REPORTING_AGENT=on|off (default off; §5.6)
@@ -179,8 +182,8 @@ Target layout for a new server. Owner `root:root` unless stated.
 ├── trusted_key.pub                           root 0644   P-ROT: the trusted public key, one line (43 base64url chars).
 │                                                         The runtime prefers it to FEATURES_PUBLIC_KEY
 │                                                         (core/feature_trust.py). Written only by the installer's
-│                                                         rotate mode (P-ROT-b) and the break-glass; absent until
-│                                                         the first rotation
+│                                                         rotate mode (and its repair, from /var/lib) and the
+│                                                         break-glass (§4.2); absent until the first rotation
 └── rotated                                   root 0644   P-ROT: one line, that key's fingerprint (sha256:<hex>).
                                                           Once it exists the runtime never reads the env key, and a
                                                           missing or different trusted_key.pub is fail closed
@@ -188,13 +191,15 @@ Target layout for a new server. Owner `root:root` unless stated.
 ├── floor                                     root 0600   the features version floor (FEATURES_INSTALL.md): written at
 │                                                         setup (0, or the verified installed file's version) and
 │                                                         after each install; never recreated once removed
-├── trusted_key                               root 0600   P-ROT-b: the installer's trusted key (the source of truth;
+├── trusted_key                               root 0600   P-ROT: the installer's trusted key (the source of truth;
 │                                                         /etc/edtech/features/trusted_key.pub is its projection)
-├── rotated                                   root 0600   P-ROT-b: its fingerprint, written at the first rotation
-└── rotation_state                            root 0600   P-ROT-b: issued_at and sha256 of the last accepted rotation
-                                                          (anti-replay; a byte-identical retry is "unchanged")
+├── rotated                                   root 0600   P-ROT: its fingerprint, written at the first rotation
+└── rotation_state                            root 0600   P-ROT: "<issued_at> <sha256>" of the last accepted rotation
+                                                          (anti-replay; a byte-identical retry is "unchanged"); the
+                                                          break-glass resets it to "<now> <64 zeros>"
 /etc/sudoers.d/60-edtech-ops                  root 0440   edtech-ops: deploy.sh, report-token-install.sh "",
-                                                          features-install.sh "", each by sha256
+                                                          features-install.sh "" and features-install.sh rotate,
+                                                          each by sha256
 /etc/ssh/sshd_config.d/00-hardening.conf      root 0644
 /etc/ssh/sshd_config.d/60-edtech-ops.conf     root 0644
 /var/lib/edtech-ops/.ssh/authorized_keys      root 0644
@@ -226,6 +231,47 @@ server scripts changed; RELEASES.md: such a change is a **major** version). Inst
 (compose) / `0755` (scripts) from a checkout or `git archive` of the tag on the operator's machine, compared by
 sha256 at both ends. Re-running `edtech-ops-setup.sh` is the only way to update `deploy.sh` (it re-pins the
 sha256 in sudoers). See §12, C5.
+
+### 4.2 The features key trust and its break-glass (P-ROT)
+
+The server trusts exactly one key for the signed flags file (FEATURE_ENTITLEMENTS.md "Which key the server trusts"):
+
+- **Before any rotation:** `FEATURES_PUBLIC_KEY` in `backend/.env.prod`; no trust file exists anywhere.
+- **After a rotation** (`features rotate`, FEATURES_INSTALL.md "Key rotation"): the key in
+  `/var/lib/edtech/features/trusted_key` (the installer's, the source of truth) and its projection
+  `/etc/edtech/features/trusted_key.pub` (the runtime's), each with a `rotated` marker holding the fingerprint. The
+  runtime and the installer never read the env key again. The installer also rewrites `FEATURES_PUBLIC_KEY` to the
+  new key on every rotation (that one line; owner, mode and every other line kept), so the env never names an old key.
+- **Fail closed:** a marker without a matching key file, or `/etc` trust files without the `/var/lib` pair, means no
+  valid key: the runtime turns every feature OFF (CRITICAL) and the installer refuses everything
+  (`trust_inconsistent`, exit 50). The installer repairs a missing or different `/etc` pair from `/var/lib`; it never
+  repairs `/var/lib`.
+- **Deploys:** once a rotation happened, `deploy.sh` refuses a backend image without `io.edtech.features-trust=1`
+  (DEPLOY_SCRIPT.md "Key-trust guard", exit 15).
+
+**Break-glass (control-plane signer.md §6.3: a suspected leak of the trusted key).** A revocation never uses a file
+signed by the leaked key. The owner, in the root shell (§2.2), runs **one command** per server, with the new key and
+fingerprint from the control plane's record:
+
+```bash
+/usr/local/lib/edtech/features-trust-reset.sh --pubkey <43 base64url chars> --fingerprint sha256:<64 hex>
+```
+
+It checks that the fingerprint is the key's, takes the deploy lock, and writes every place a key is trusted, each
+atomically (temp file, fsync, rename, never through a symlink), in this order:
+`/var/lib/edtech/features/{trusted_key,rotated,rotation_state}` (root 0600), `/etc/edtech/features/{trusted_key.pub,
+rotated}` (root 0644), then `FEATURES_PUBLIC_KEY` in `backend/.env.prod`. The markers are created on a server that
+never rotated. `rotation_state` becomes `<now> <64 zeros>`, so no rotation issued before the reset can be replayed.
+It reads everything back and prints one JSON line (`{"step":"features-trust-reset","status":"reset",...}`; exit 0
+reset, 2 usage, 3 busy, 4 config, 6 a write failed, 50 read back differs: run the same command again).
+
+- **No restart is needed**, not even for the `.env.prod` change: once a marker exists the runtime reads
+  `trusted_key.pub` (within its 2 s cache) and ignores the env key.
+- Afterwards every file signed by the old key is refused, so every gated feature is OFF until the control plane
+  delivers a file signed by the new key (`features install`).
+- It is installed by `edtech-ops-setup.sh` root 0700, is in no sudoers rule and no dispatcher verb, and refuses to run
+  through sudo as `edtech-ops`.
+- It never prints or logs a line of `.env.prod`; only the key name is looked at.
 
 ## 5. Required environment keys
 
@@ -264,7 +310,7 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | Sentry environment tag (default: the client slug); share of requests traced (0–1) | `<slug>`, `0.1` | no | optional |
 | `APP_VERSION` | ignored by release images (they bake `/app/RELEASE_VERSION`) | — | no | **do not set** |
 | `FEATURE_*` | removed; Django refuses to start while one is set | — | — | **MUST NOT exist** |
-| `FEATURES_PUBLIC_KEY` | Ed25519 public key that verifies the signed flags file (FEATURE_ENTITLEMENTS.md). Empty = every signed feature OFF | 43 chars base64url | no (public) | optional |
+| `FEATURES_PUBLIC_KEY` | Ed25519 public key that verifies the signed flags file (FEATURE_ENTITLEMENTS.md). Empty = every signed feature OFF. Used only until the first key rotation; after one, the installer and the break-glass keep it equal to the trusted key (§4.2) | 43 chars base64url | no (public) | optional |
 | `DB_*`, `REDIS_URL`, `CELERY_BROKER_URL`, `CLIENT_CONFIG_PATH`, `FEATURES_FILE_PATH` | set by the compose file | — | — | **do not set here** |
 
 ### 5.2 `.env` (compose variables, next to `docker-compose.prod.yml`)

@@ -7,7 +7,8 @@ ssh edtech-ops@<server> features install < features.json
 ```
 
 The file goes on stdin. Nothing else is accepted. This page is the server side of control-plane design
-`docs/design/phase-3.md` §3.6 (decision 28).
+`docs/design/phase-3.md` §3.6 (decision 28), and of the signed key rotation (`features rotate`, signer.md §6; "Key
+rotation" below).
 
 - Script: `scripts/server/features-install.sh`, installed root-owned as
   `/usr/local/lib/edtech/features-install.sh` by `edtech-ops-setup.sh`.
@@ -22,8 +23,9 @@ were.
 2. The configuration:
    - `APP_DIR` from `/etc/edtech/deploy.conf`;
    - `CLIENT_SLUG` and `REGISTRY_HOST` from `$APP_DIR/.env`;
-   - `FEATURES_PUBLIC_KEY` from `$APP_DIR/backend/.env.prod`. Only that line is read; no other value of the file is
-     touched or printed. **It must be a plain `FEATURES_PUBLIC_KEY=<key>` line**: no `export`, no spaces around
+   - `FEATURES_PUBLIC_KEY` from `$APP_DIR/backend/.env.prod`, **only while the server never rotated** (after a
+     rotation the trusted key is `/var/lib/edtech/features/trusted_key`, "Key rotation" below). Only that line is
+     read; no other value of the file is touched or printed. **It must be a plain `FEATURES_PUBLIC_KEY=<key>` line**: no `export`, no spaces around
      `=` (surrounding quotes are allowed). If there are several, the last one counts, as in `deploy.sh`. A key the
      installer cannot read gives `bad_public_key` (exit 5).
 
@@ -40,7 +42,7 @@ were.
 5. The installed file, the suspended marker and the floor (below).
 6. Inside the image, `core/feature_verify.py`:
    - the envelope;
-   - the Ed25519 signature against `FEATURES_PUBLIC_KEY`;
+   - the Ed25519 signature against the trusted key (`FEATURES_PUBLIC_KEY`, or the rotated key);
    - `client` equal to `CLIENT_SLUG`;
    - `version ≥ 1`;
    - `issued_at < expires_at`;
@@ -181,6 +183,8 @@ One JSON line on stdout:
 - `version` is the candidate's version once it verified, otherwise `null`.
 - `sha256` is the candidate's sha256 (`null` before it was read).
 - An optional `detail` field is fixed text, with no input echoed.
+- `"trust_repaired":true` appears when this run rewrote the `/etc/edtech/features` trust pair from
+  `/var/lib/edtech/features` ("Key rotation", crash safety). It is logged at `auth.crit`.
 - `--init-floor` prints `{"step":"features-floor","status":"created"|"exists"|"refused","floor":N,...}`. When the
   floor is missing or unreadable, its `detail` names the restore value: the highest of the verified installed file
   and the marker (Supervisor 22:35, Q8). Setup then exits 1 and prints that line.
@@ -215,6 +219,9 @@ One JSON line on stdout:
 | 40 | `no_verifier_image` | no deployed release, no `current_version`, its backend image is not local, a `django` container runs another image, or a switch is unfinished |
 | 41 | `verifier_unavailable` | the deployed backend image predates the verifier (no `io.edtech.features-verify=1`), or the Docker daemon is not reachable |
 | 42 | `verifier_failed` | the verifier container failed or printed something unexpected |
+| 50 | `trust_inconsistent` | the trust files disagree (a `rotated` marker without its matching key, `/etc` trust files without the `/var/lib` pair, a junk or symlinked `/var/lib` trust file), or a rotation's writes read back wrong; restore with the break-glass |
+
+The rotation codes 51 to 60 are in "Key rotation" below.
 
 The dispatcher itself answers 126 for any other request (EDTECH_OPS.md).
 
@@ -260,56 +267,175 @@ every other setup step is done.
     the installer;
   - the sudoers pin, and the dispatcher refusing every other `features …` request.
 
-## Next: P-ROT-b (the `rotate` mode; not in this script yet)
+## Key rotation (`features rotate`, P-ROT-b)
 
-Signed key rotation (control-plane `docs/design/signer.md` §6). P-ROT-a built the backend half:
+Signed key rotation (control-plane `docs/design/signer.md` §6; the platform's design check P-ROT.md §4.3-4.7). The
+backend half (P-ROT-a) is the format and `core.feature_file.verify_rotation`, the runtime trust
+(`core/feature_trust.py`), the health answer's `trusted_fingerprint` / `trust_source`, the image label
+`io.edtech.features-trust=1`, and the in-image verifier `core.feature_rotation_verify` (FEATURE_ENTITLEMENTS.md
+"Which key the server trusts"). This section is the server half.
 
-- the format and `core.feature_file.verify_rotation` (FEATURE_ENTITLEMENTS.md, "Which key the server trusts");
-- the runtime trust (`core/feature_trust.py`): `trusted_key.pub` > `FEATURES_PUBLIC_KEY`, fail closed when the
-  `rotated` marker disagrees; the health answer's `trusted_fingerprint` and `trust_source` report that key;
-- the image label `io.edtech.features-trust=1`;
-- the in-image verifier for the rotation and its paired new-key file in one call:
+```bash
+cat rotation.json paired-features.json | ssh edtech-ops@<server> features rotate
+```
 
-  ```
-  docker run --rm -i --network none --read-only --entrypoint python <image id> -m core.feature_rotation_verify \
-      check --client=<slug> --trusted-key=<key> --rotation-length=<N> \
-            --state-issued-at=<N|absent|unreadable> --state-sha256=<hex|-> \
-            --floor=<N|missing|unreadable> --marker=<N|absent|unreadable> \
-            --installed-version=<N> --installed-sha256=<hex|->
-  ```
+The dispatcher runs `sudo -n features-install.sh rotate`: its own sudoers entry, pinned by the same sha256, that one
+argument exactly.
 
-  stdin: the rotation file's N bytes, then the paired features file (or nothing). One line of 13 fields:
-  `<rotate|unchanged|refused> <reason|-> <rotation sha256> <issued_at|-> <old fp|-> <new fp|-> <new key|->`
-  followed by the paired file's six `core.feature_verify` fields (`absent - - - - 0` without one,
-  `skipped - - <sha256> - 0` when the rotation is refused first). A refused paired file refuses the whole call
-  (`paired_refused`). Reasons: `core.feature_rotation_verify.REASONS`.
+### Delivery: the pair on one stdin
 
-P-ROT-b adds, in this script and on the server:
+- stdin is the rotation file, **immediately followed** by the paired features file signed by the **new** key (the
+  panel signs both in one transaction, signer.md §6.2 step 2). It reads at most 2 × 65 536 + 1 bytes, with a 120 s
+  timeout.
+- **Framing.** The rotation file ends at its first line that is exactly `}`. The signer writes the envelope with
+  indent 2 and a final newline, so that line is the envelope's closing brace. Everything after it is the paired file.
+  Each part must be at most 65 536 bytes (`too_large`).
+- **The bytes verified are the bytes installed.** The installer hashes the two parts it received, passes the
+  rotation's size as `--rotation-length`, and checks the verifier's answer against both hashes: the rotation's
+  sha256 (field 3) and the paired file's (field 11). The paired file is installed from exactly those bytes and
+  compared again after the copy.
+- **No rotation without a paired file over SSH** (`rotation_unpaired`, exit 52). Installing the key alone would turn
+  every gated feature OFF until a new-key file arrives (P-ROT.md C1).
+- **Root shell only:** `features-install.sh rotate --without-paired-file` installs a rotation alone, for the Mac-key
+  migration (signer.md §6.4). It prints a loud WARNING on stderr, and its result line carries the same warning as
+  `detail`: every gated feature is OFF until a file signed by the new key is installed. Through sudo
+  (`SUDO_USER=edtech-ops`) it is refused, and the sudoers rule does not allow that argument anyway. With
+  `--without-paired-file` and a paired file on stdin, it refuses (`usage`).
 
-- a `rotate` mode (Q8), reached through its own dispatcher verb and sudoers entry, refused (`runtime_too_old`) while
-  the running image lacks `io.edtech.features-trust=1` (Q5);
-- the installer's trusted key from `/var/lib/edtech/features/trusted_key` once a rotation happened, never again from
-  `FEATURES_PUBLIC_KEY`, and `trust_inconsistent` when `/etc/edtech/features/rotated` exists without the
-  `/var/lib` pair;
-- the writes, each a temp file, `fsync` and `rename` (SERVER_CONTRACT.md lists the paths and modes):
-  `/var/lib/edtech/features/{trusted_key,rotated,rotation_state}`, then `/etc/edtech/features/{trusted_key.pub,rotated}`;
-  `/var/lib` is the source of truth and the `/etc` pair is repaired from it;
-- `rotation_state` (Q4): the last accepted rotation's `issued_at` and sha256, passed to the verifier as
-  `--state-issued-at` / `--state-sha256` (both or neither: the verifier refuses one without the other as
-  `state_unreadable`). Whenever `/var/lib/edtech/features/rotated` exists but `rotation_state` does not (or cannot be
-  read), the installer passes `--state-issued-at=unreadable`, **never** `absent`: a lost state must not reopen the
-  replay window;
-- on every accepted rotation, `FEATURES_PUBLIC_KEY` in `backend/.env.prod` is updated to the new key (or blanked),
-  as the break-glass does. Otherwise deleting both `/etc` trust files would make the runtime fall back to the env
-  key, which after a planned rotation is still the old one;
-- the delivery of the pair (security review of #165, Q2): the installer takes `--rotation-length` from the size of
-  the rotation file it received, installs exactly the bytes it hashed, and compares the paired file's sha256 with
-  the verifier's answer before installing it;
-- `deploy.sh`'s guard against a pre-P-ROT target once a rotation happened, and the root-only break-glass script.
-- a nit from the #162 review: `remove_marker` should also check `[ ! -L ]` after the removal.
+### Which key it trusts (P-ROT.md §4.3)
 
-The floor, the lock, the result line and the verifier image stay as they are.
+| `/var/lib/edtech/features/rotated` | Anything else | The installer trusts |
+| --- | --- | --- |
+| absent | no `/var/lib` `trusted_key` or `rotation_state`, no `/etc` `trusted_key.pub` or `rotated` | `FEATURES_PUBLIC_KEY` (never rotated) |
+| absent | any of those present | nothing: `trust_inconsistent` (50) |
+| present, one `sha256:<hex>` line, root-owned | `trusted_key` present, one 43-character base64url line whose fingerprint is the marker's | `trusted_key` |
+| present | `trusted_key` missing, junk, a symlink, or another fingerprint | nothing: `trust_inconsistent` |
+| junk, a symlink, not root-owned, or in a folder that is not root 0700 | | nothing: `trust_inconsistent` |
 
-Every temp file the installer creates (`.features.json.*`, `.floor.*`) is removed by its EXIT trap if it was not
+`trust_inconsistent` refuses **every** request, `features install` too, and the env key is never a fallback: it
+would re-trust the old key. The owner restores the trust with the break-glass (below).
+
+**The `/etc` pair is repaired from `/var/lib`** on every `features install` and `features rotate` (P-ROT.md §4.4):
+if `trusted_key.pub` or `rotated` in `/etc/edtech/features` is missing, different, a symlink, or not
+`root:root 0644`, it is rewritten (key first, then the marker) and the result says `"trust_repaired":true`
+(`auth.crit`). A symlink is replaced, never followed. `/var/lib` is never repaired from `/etc`.
+
+### Checks, in order
+
+1. stdin and the framing (above).
+2. The configuration, the deploy lock and the verifier image, as for `features install`. Also: the deployed image
+   must carry `io.edtech.features-trust=1`, else `runtime_too_old` (51). That runtime reads only the env key and
+   would switch everything OFF at the first new-key file (P-ROT.md §4.4 step 2, owner Q5).
+3. The trust (above), the installed file, the suspended marker and the floor.
+4. `rotation_state`: `"<issued_at> <sha256>"` of the last accepted rotation (Q4). It is passed as
+   `--state-issued-at` / `--state-sha256`: `absent -` when the server never rotated. When the `rotated` marker
+   exists but `rotation_state` is missing or unreadable, the installer passes **`unreadable`, never `absent`**, and
+   the verifier refuses `state_unreadable` (58). A lost state must not reopen the replay window.
+5. The floor folder must be a root 0700 folder (`floor_unreadable`), and `backend/.env.prod` must have exactly one
+   plain `FEATURES_PUBLIC_KEY=` line (`env_update_failed`, 60): it is rewritten below. Both are checked before
+   anything is written.
+6. Inside the image, `python -m core.feature_rotation_verify check --client=… --trusted-key=… --rotation-length=…
+   --state-issued-at=… --state-sha256=… --floor=… --marker=… --installed-version=… --installed-sha256=…`, every
+   option in `--opt=value` form, with the same container flags as `core.feature_verify`. It verifies the rotation
+   (signer.md §6.1: signature by the trusted key, client, `old_fingerprint`, the new key, times, the 7-day cap, the
+   anti-replay) and then the paired file **against the new key** with the floor rules.
+7. Its answer is parsed strictly: exactly one line of 13 space-separated fields, each against its own pattern
+   (`rotate|unchanged|refused`, a reason or `-`, 64 hex, digits or `-`, two `sha256:<hex>` or `-`, a 43-character key
+   or `-`, then the paired file's six fields). Anything else is `verifier_failed` (42). For `rotate` the installer
+   checks again that the old fingerprint is the key it trusts and that the new key's fingerprint is the new one.
+
+### Writes (P-ROT.md §4.4)
+
+From the first write to the result line, SIGHUP, SIGINT and SIGTERM are ignored: a dropped session lets the run
+finish (its result goes to syslog). Before writing, the installer keeps a copy of every file it will touch. Each write
+is a temp file in the same folder, `fsync`, `rename` (never through a symlink), then an `fsync` of the folder:
+
+1. `/var/lib/edtech/features/trusted_key` (root 0600): the new key;
+2. `/var/lib/edtech/features/rotated` (root 0600): its fingerprint;
+3. `/var/lib/edtech/features/rotation_state` (root 0600): `<issued_at> <sha256 of the rotation file>`;
+4. `/etc/edtech/features/trusted_key.pub` (root 0644);
+5. `/etc/edtech/features/rotated` (root 0644);
+6. all five are read back and must agree (`trust_inconsistent` otherwise);
+7. **`FEATURES_PUBLIC_KEY` in `backend/.env.prod` becomes the new key** (decision: updated, not blanked, the same
+   value the break-glass writes). Only that line changes: a temp copy with the line replaced is checked to have the
+   same other lines and line count, gets the file's owner and mode, and is renamed over it. The installer reads only
+   that key's line, never prints or logs another line;
+8. the paired file, exactly as `features install` installs a file (suspended marker, rename, floor, marker removal).
+
+If any of steps 1 to 8 fails, every file is put back as it was (a file that did not exist is removed) and the result
+is a refusal with nothing changed. If putting back fails too: `trust_inconsistent` (critical), and the break-glass
+fixes it. A crash (power loss) between two writes can leave `/var/lib` ahead of `/etc`: the next run repairs `/etc`.
+A crash in the middle of the `/var/lib` writes of a second rotation leaves a key that does not match its marker:
+every request is then refused (`trust_inconsistent`) until the owner runs the break-glass. Never two keys trusted.
+
+`unchanged` (the identical rotation again, after a lost result; same sha256 and `issued_at` as `rotation_state`, and
+its new key is the one trusted now): nothing is written for the trust. The installer still brings
+`FEATURES_PUBLIC_KEY` up to date if it differs (`"trust_repaired":true`), and installs the paired file if it is not
+installed yet.
+
+### Result line
+
+```json
+{"step":"features","kind":"rotation","status":"rotated","old_fingerprint":"sha256:…","new_fingerprint":"sha256:…",
+ "sha256":"<rotation file>","version":105,"paired_sha256":"<paired file>","paired_status":"installed",
+ "reason":null,"trust_repaired":false,"exit_code":0}
+```
+
+- `status`: `rotated`, `unchanged` or `refused`.
+- `version` / `paired_status`: the paired file's version and `installed`, `unchanged`, `refused` or `absent`.
+- `paired_reason`: present when the paired file was refused (`reason` is then `paired_refused`): its
+  `core.feature_verify` reason.
+- Fingerprints only, never a key. Syslog: `features rotate: <status> (<reason>) old=… new=… sha256=…`.
+
+| Exit | `reason` | Meaning |
+| --- | --- | --- |
+| 0 | `null` | `rotated` or `unchanged` |
+| 2-42 | as above | the same codes as `features install` (`bad_signature` 15: signed by another key, e.g. the old key after a rotation; `wrong_client` 17; `not_yet_valid` 18; `expired` 19; …) |
+| 50 | `trust_inconsistent` | see above |
+| 51 | `runtime_too_old` | the deployed backend image has no `io.edtech.features-trust=1` |
+| 52 | `rotation_unpaired` | `features rotate` without a paired file (root shell: `--without-paired-file`) |
+| 53 | `stale_rotation` | signed by the trusted key, but its `old_fingerprint` is another key |
+| 54 | `bad_new_key` | the new key is not 32 bytes, or its fingerprint does not match |
+| 55 | `same_key` | the new key is the trusted key (or `old_fingerprint` equals `new_fingerprint`) |
+| 56 | `lifetime_too_long` | `expires_at - issued_at` over 7 days |
+| 57 | `rotation_rollback` | `issued_at` not after the last accepted rotation (a replay) |
+| 58 | `state_unreadable` | `rotation_state` missing or junk while the server has rotated |
+| 59 | `paired_refused` | the rotation verifies but its paired file does not (`paired_reason`); nothing written |
+| 60 | `env_update_failed` | `backend/.env.prod` does not have exactly one plain `FEATURES_PUBLIC_KEY=` line, or it could not be rewritten (nothing changed); with `unchanged`, the trust is rotated but the env line is behind |
+
+### Break-glass
+
+A suspected leak of the trusted key: `features-trust-reset.sh` (SERVER_CONTRACT.md §4.2), **root shell only**, never
+in sudoers or the dispatcher. One command writes the new key into the five trust places and `FEATURES_PUBLIC_KEY`,
+creates the markers on a server that never rotated, and resets `rotation_state` to `<now> <64 zeros>`. It restarts
+nothing.
+
+### Rollout
+
+`features rotate` needs a deployed release with `io.edtech.features-trust=1` (P-ROT-a) and this installer
+(re-run `edtech-ops-setup.sh` as root to install it and re-pin its sha256 for both sudoers entries). Once any
+server has rotated, `deploy.sh` refuses older releases there (DEPLOY_SCRIPT.md "Key-trust guard").
+
+### Tests (P-ROT-b)
+
+- `backend/core/tests_feature_verify.py`: the installer passes every verifier option, including the rotation's, in
+  `--opt=value` form, and every reason (rotation ones included) has its own exit code.
+- `scripts/server/tests/run.sh`, section "features rotate" (P-ROT.md §6, the 14 cases, plus the review's):
+  setup (the break-glass root 0700 and in no sudoers rule, the `rotate` sudoers entry); a rotation without a paired
+  file refused through the dispatcher; empty, oversize and junk input; a paired file signed by the old key; A→B with
+  its pair (the five places, modes, the read-only mounts, `features_status` `trust: rotated`, an A-signed file
+  INVALID at once, `.env.prod`'s other lines byte-identical); the identical pair again (`unchanged`); a B-signed
+  `features install`; S-V7 (A-signed after the rotation), `stale_rotation`, another client, expired, 8 days, a
+  refused pair with `paired_reason`; B→A then a replay of A→B (`rotation_rollback`); `rotation_state` missing or junk
+  with the marker present (`state_unreadable`); `/etc` `trusted_key.pub` removed (runtime INVALID, repaired by the
+  next install); `/var/lib` `rotated` removed (every install refused, the runtime never falls back); a symlinked
+  `trusted_key.pub` (replaced, its target untouched); `runtime_too_old`; `deploy.sh` refusing an unlabelled image
+  after a rotation (15, also as a dry-run); the break-glass (wrong fingerprint refused, refused through sudo, the
+  five places and the env line, a new-key file accepted with no restart, the leaked key's rotation and files
+  refused); a dropped SSH session during a rotation (entirely the old or the new trust, then the same pair again
+  completes).
+
+Every temp file the installer creates (`.features.json.*`, `.floor.*`, `.trusted_key*.*`, `.rotated.*`,
+`.rotation_state.*`, `.env.prod.*`) is removed by its EXIT trap if it was not
 renamed. SIGPIPE is ignored, and the syslog line is written before the result line, so a client that hangs up never
 costs the audit record.
