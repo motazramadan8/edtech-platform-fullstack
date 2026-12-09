@@ -1,12 +1,12 @@
 /** Shared display helpers for exam review and the student profile. */
 import type { ReviewStatus } from "@/services/academicApi";
-import { t, uiLocale } from "@/i18n";
+import { t } from "@/i18n";
+import { formatDate as formatDateIn } from "@/lib/dates";
 
-export function formatDate(value: string | null | undefined, withTime = true): string {
-  if (!value) return "—";
-  return new Date(value).toLocaleString(uiLocale(), withTime
-    ? { dateStyle: "medium", timeStyle: "short" }
-    : { dateStyle: "medium" });
+/** A date in the UI language with Latin digits (lib/dates): "5 Jan 2026, 09:05" / "5 يناير 2026، 09:05 ص" by
+ *  default; withTime false drops the time, withYear false the year ("5 Jan" / "5 يناير"). */
+export function formatDate(value: string | null | undefined, withTime = true, withYear = true): string {
+  return formatDateIn(value, { time: withTime, year: withYear });
 }
 
 export function pctBadge(pct: number | null | undefined) {

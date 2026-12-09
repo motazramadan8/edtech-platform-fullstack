@@ -30,6 +30,7 @@ import { cn } from "@/lib/utils";
 import { useConfirm } from "@/lib/confirm";
 import { currencyLabel } from "@/lib/money";
 import { t } from "@/i18n";
+import { formatDate } from "@/lib/dates";
 import { ErrorBox } from "@/components/lib/ui";
 import { apiErrorMessage } from "@/services/libraryApi";
 import { LegacySurface } from "@/components/LegacySurface";
@@ -1414,7 +1415,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
             {[
               { label: t("courseEditor.modules"), value: course.module_count ?? 0 },
               { label: t("courseEditor.status"), value: course.is_active ? "Active" : "Hidden" },
-              { label: t("courseEditor.created"), value: new Date(course.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) },
+              { label: t("courseEditor.created"), value: formatDate(course.created_at) },
             ].map(({ label, value }) => (
               <div key={label}>
                 <p className="text-[10px] text-[#445A7A] uppercase tracking-wide mb-1">{label}</p>

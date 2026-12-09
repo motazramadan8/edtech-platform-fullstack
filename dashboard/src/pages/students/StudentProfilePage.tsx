@@ -374,7 +374,7 @@ function ActivityTab({ p }: { p: StudentProfile }) {
                 <div style={{ width: 18, height: `${(d.sessions / maxViews) * 100}%`, minHeight: d.sessions ? 4 : 0, background: "var(--blue-400)", borderRadius: "4px 4px 0 0" }} />
               </div>
               <div style={{ fontSize: 11, color: d.sessions ? "var(--text-100)" : "var(--text-500)", marginTop: 6, fontWeight: 600 }}>{d.sessions}</div>
-              <div style={{ fontSize: 10, color: "var(--text-500)" }}>{formatDate(d.date, false).replace(/,? \d{4}$/, "")}</div>
+              <div style={{ fontSize: 10, color: "var(--text-500)" }}>{formatDate(d.date, false, false)}</div>
             </div>
           ))}
         </div>

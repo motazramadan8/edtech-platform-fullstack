@@ -7,7 +7,7 @@ import { useGetOrdersQuery, useGetOrdersSummaryQuery } from "@/services/ordersAp
 import type { OrderStatus } from "@/types";
 import { pageSizeParam, usePage, usePageSize } from "@/lib/pagination";
 import { t } from "@/i18n";
-import { latinLocale } from "@/lib/money";
+import { formatDate } from "@/lib/dates";
 
 export type Filter = OrderStatus | "ALL" | "PROOF";
 export const FILTERS: { value: Filter; label: string }[] = [
@@ -31,7 +31,7 @@ export function orderStatusLabel(order: { status: string; status_display?: strin
 /** An order's date in the UI language with Latin digits (the staff numbers rule, lib/money.ts): "15 يناير 2026" in
  *  Arabic instead of the English "Jan 2026 15" that an RTL line reordered; "15 Jan 2026" in English, as before. */
 export function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString(latinLocale(), { day: "numeric", month: "short", year: "numeric" });
+  return formatDate(iso);
 }
 
 export function useOrdersList() {

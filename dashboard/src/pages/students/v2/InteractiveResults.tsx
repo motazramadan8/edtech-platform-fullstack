@@ -3,6 +3,7 @@ import { CheckCircle2, Clock3, XCircle } from "lucide-react";
 import { Alert, Card, CardTitle, Chip, Muted } from "@/components/kit/ui";
 import { EmptyState, StatTile } from "@/components/kit/list";
 import { t } from "@/i18n";
+import { formatDate } from "@/lib/dates";
 import { fmtTime } from "@/pages/studio/time";
 import { useGetStudentInteractiveResultsQuery } from "@/services/studioApi";
 
@@ -41,7 +42,7 @@ export function InteractiveResults({ userId }: { userId: number }) {
                           : a.is_correct ? <CheckCircle2 size={14} className="text-ui-good" aria-hidden="true" />
                             : <XCircle size={14} className="text-ui-bad" aria-hidden="true" />}
                         <span>{t("studio.attemptN", { n: a.attempt_number })}: {a.text_answer || picked || "—"}</span>
-                        <span className="text-ui-ink-muted">· {new Date(a.created_at).toLocaleString()}</span>
+                        <span className="text-ui-ink-muted">· {formatDate(a.created_at, { time: true })}</span>
                       </li>
                     );
                   })}
