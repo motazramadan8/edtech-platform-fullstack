@@ -23,4 +23,4 @@ class UserAdmin(BaseUserAdmin):
         }),
     )
     # Suspension is changed only via the student admin actions / dashboard (they revoke tokens).
-    readonly_fields = ['date_joined', 'last_login', 'is_suspended', 'suspended_at', 'suspended_by', 'suspension_reason']
+    readonly_fields = ['date_joined', 'last_login', 'is_suspended', 'suspended_at', 'suspended_by', 'suspension_reason', 'accepted_terms_at']

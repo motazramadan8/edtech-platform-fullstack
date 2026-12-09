@@ -131,7 +131,7 @@ kit and spacing.
 
 `ContentProtectionGuard` is mounted once for the whole app (`router/index.tsx`). It is active for a signed-in
 **student** on every route outside its `PUBLIC` set (`/`, `/login`, `/register`, `/pending-approval`, `/terms`,
-`/return-policy`), and the `/courses/…` prefix adds its stricter content rules on top. Both stay as today.
+`/return-policy`, `/privacy`), and the `/courses/…` prefix adds its stricter content rules on top. Both stay as today.
 
 | Route | Screen | Mockup | Gated by today |
 |---|---|---|---|
@@ -149,7 +149,7 @@ kit and spacing.
 | `/account` | account | none | `AuthGuard` |
 | `/parent-dashboard` | parent home | Main (layout) | `FlagRoute flag="parent_dashboard"` + `ParentGuard` |
 | `/login`, `/register`, `/pending-approval` | auth | none (card on the tinted page) | `PendingGuard` on `/login` and `/register`; `useFlag('parent_dashboard')` in `Login`; `registration_track_*` flags in `EducationTypeStep`; `/pending-approval` public |
-| `/terms`, `/return-policy`, `*` | legal, 404 | none | public |
+| `/terms`, `/privacy`, `/return-policy`, `*` | legal, 404 | none | public |
 | `/` | landing | **not in scope**: each client's own `clients/<slug>/Landing.tsx` | public |
 
 The exact guard of each route is whatever `router/index.tsx` says today; the snapshot test of PR 1 (§4.6) records

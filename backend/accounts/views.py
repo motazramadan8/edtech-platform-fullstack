@@ -9,6 +9,7 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
+from . import refresh_cookie
 from .security_log import log_event
 from .serializers import CustomTokenObtainPairSerializer, UserSerializer
 from .throttling import LoginFailureGuard, LoginIPThrottle, PasswordChangeThrottle, TokenRefreshThrottle
@@ -25,6 +26,7 @@ class LoginView(TokenObtainPairView):
     throttle_classes = [LoginIPThrottle]
 
     def post(self, request, *args, **kwargs):
+        refresh_cookie.check_origin(request)   # cookie mode: the app's own origin, before any password check
         if not isinstance(request.data, dict):
             raise ValidationError({'detail': 'يجب إرسال البيانات ككائن JSON.'})
         phone = request.data.get('phone_number', '')
@@ -46,7 +48,7 @@ class LoginView(TokenObtainPairView):
             from django.contrib.auth import get_user_model
             user = get_user_model().objects.filter(phone_number=guard.phone).first()
             log_event('login_success', request, user=user)
-        return response
+        return refresh_cookie.move_to_cookie(request, response)
 
     def handle_exception(self, exc):
         response = super().handle_exception(exc)
@@ -68,6 +70,25 @@ class LoginView(TokenObtainPairView):
 
 class ThrottledTokenRefreshView(TokenRefreshView):
     throttle_classes = [TokenRefreshThrottle]
+
+    def get_serializer(self, *args, **kwargs):
+        # Cookie mode (SEC-6): an app that names itself and sends no body token refreshes with its cookie.
+        data = kwargs.get('data')
+        if not (isinstance(data, dict) and data.get('refresh')):
+            token = refresh_cookie.token_from_cookie(self.request)
+            if token:
+                kwargs['data'] = {'refresh': token}
+        return super().get_serializer(*args, **kwargs)
+
+    def post(self, request, *args, **kwargs):
+        refresh_cookie.check_origin(request)
+        return refresh_cookie.move_to_cookie(request, super().post(request, *args, **kwargs))
+
+    def handle_exception(self, exc):
+        response = super().handle_exception(exc)
+        if response.status_code == 401:   # expired or revoked: drop the app's cookie with it
+            refresh_cookie.clear(self.request, response)
+        return response
 
 
 class MeView(APIView):
@@ -101,22 +122,26 @@ class LogoutView(APIView):
     authentication_classes = [_OptionalJWTAuthentication]  # no session auth / CSRF; bad access token ≠ 401
 
     def post(self, request):
-        refresh_token = request.data.get('refresh')
+        refresh_cookie.check_origin(request)
+        # Cookie mode: revoke the app's cookie token too when a body token is also sent (both end with this logout).
+        body = request.data.get('refresh') if isinstance(request.data, dict) else None
+        candidates = [t for t in (body, refresh_cookie.token_from_cookie(request)) if t]
         owner_id = None
-        if refresh_token:
+        authed = request.user and request.user.is_authenticated
+        for raw in dict.fromkeys(candidates):
             try:
-                token = RefreshToken(refresh_token)
-                owner_id = token.get('user_id')
-                authed = request.user and request.user.is_authenticated
-                if not authed or str(owner_id) == str(request.user.pk):
+                token = RefreshToken(raw)
+                token_owner = token.get('user_id')
+                if not authed or str(token_owner) == str(request.user.pk):
                     token.blacklist()
+                owner_id = owner_id or token_owner
             except TokenError:
                 pass
         user = request.user if request.user and request.user.is_authenticated else (
             User.objects.filter(pk=owner_id).first() if owner_id else None)
         if user is not None:
             log_event('logout', request, user=user)
-        return Response({'detail': 'تم تسجيل الخروج بنجاح'}, status=status.HTTP_200_OK)
+        return refresh_cookie.clear(request, Response({'detail': 'تم تسجيل الخروج بنجاح'}, status=status.HTTP_200_OK))
 
 
 # ─── My account ─────────────────────────────────────────────────────────────
@@ -184,6 +209,7 @@ class ChangePasswordView(APIView):
     throttle_classes = [PasswordChangeThrottle]
 
     def post(self, request):
+        refresh_cookie.check_origin(request)   # cookie mode: the app's own origin
         from django.contrib.auth.password_validation import validate_password
         from django.core.exceptions import ValidationError as DjangoValidationError
 
@@ -217,5 +243,5 @@ class ChangePasswordView(APIView):
         revoke_user_tokens(user)
         refresh = CustomTokenObtainPairSerializer.get_token(user)  # same claims as a login
         log_event('password_changed', request, user=user)
-        return Response({'detail': 'تم تغيير كلمة المرور بنجاح.', 'access': str(refresh.access_token),
-                         'refresh': str(refresh)})
+        return refresh_cookie.move_to_cookie(request, Response({
+            'detail': 'تم تغيير كلمة المرور بنجاح.', 'access': str(refresh.access_token), 'refresh': str(refresh)}))

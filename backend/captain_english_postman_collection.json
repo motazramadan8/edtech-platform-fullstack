@@ -794,6 +794,11 @@
                   "type": "text"
                 },
                 {
+                  "key": "accept_terms",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
                   "key": "national_id_card",
                   "type": "file",
                   "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
@@ -945,6 +950,11 @@
                   "type": "text"
                 },
                 {
+                  "key": "accept_terms",
+                  "value": "true",
+                  "type": "text"
+                },
+                {
                   "key": "birth_certificate",
                   "type": "file",
                   "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
@@ -1093,6 +1103,11 @@
                 {
                   "key": "confirm_password",
                   "value": "{{school_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "accept_terms",
+                  "value": "true",
                   "type": "text"
                 },
                 {
@@ -1251,6 +1266,11 @@
                 {
                   "key": "confirm_password",
                   "value": "{{school_test_phone}}",
+                  "type": "text"
+                },
+                {
+                  "key": "accept_terms",
+                  "value": "true",
                   "type": "text"
                 },
                 {
@@ -1635,6 +1655,11 @@
                   "key": "national_id_card",
                   "type": "file",
                   "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                },
+                {
+                  "key": "accept_terms",
+                  "value": "true",
+                  "type": "text"
                 }
               ]
             }
@@ -1729,6 +1754,11 @@
                   "key": "national_id_card",
                   "type": "file",
                   "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                },
+                {
+                  "key": "accept_terms",
+                  "value": "true",
+                  "type": "text"
                 }
               ]
             }
@@ -1825,6 +1855,11 @@
                   "key": "national_id_card",
                   "type": "file",
                   "src": "/Volumes/ExternalSSD/dev_projects/captain-english-fullstack/backend/test_fixtures/sample_doc.jpg"
+                },
+                {
+                  "key": "accept_terms",
+                  "value": "true",
+                  "type": "text"
                 }
               ]
             }
@@ -2020,7 +2055,7 @@
             "description": "Age 15 is below the 18-year minimum for adult learners.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"first_name\": \"أمين\",\n  \"last_name\": \"سعد\",\n  \"age\": 15,\n  \"gender\": \"M\",\n  \"nationality\": 1,\n  \"governorate\": 1,\n  \"phone_number\": \"{{adult_test_phone}}\",\n  \"preferred_contact_time\": 1,\n  \"preferred_contact_day\": \"sun\",\n  \"current_english_level\": 1,\n  \"learning_goal\": \"تعلم اللغة الإنجليزية\",\n  \"confirm_password\": \"{{adult_test_phone}}\"\n}",
+              "raw": "{\n  \"first_name\": \"أمين\",\n  \"last_name\": \"سعد\",\n  \"age\": 15,\n  \"gender\": \"M\",\n  \"nationality\": 1,\n  \"governorate\": 1,\n  \"phone_number\": \"{{adult_test_phone}}\",\n  \"preferred_contact_time\": 1,\n  \"preferred_contact_day\": \"sun\",\n  \"current_english_level\": 1,\n  \"learning_goal\": \"تعلم اللغة الإنجليزية\",\n  \"confirm_password\": \"{{adult_test_phone}}\",\n  \"accept_terms\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2082,7 +2117,7 @@
             "description": "No file uploads. JSON body only. Saves adult_learner_id for subsequent tests.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"first_name\": \"داليا\",\n  \"last_name\": \"المنسي\",\n  \"age\": 26,\n  \"gender\": \"F\",\n  \"nationality\": 1,\n  \"governorate\": 1,\n  \"phone_number\": \"{{adult_test_phone}}\",\n  \"preferred_contact_time\": 1,\n  \"preferred_contact_day\": \"wed\",\n  \"current_english_level\": 1,\n  \"learning_goal\": \"أريد الحصول على وظيفة في شركة دولية وتحتاج إجادة اللغة الإنجليزية\",\n  \"occupation\": \"مصممة جرافيك\",\n  \"confirm_password\": \"{{adult_test_phone}}\"\n}",
+              "raw": "{\n  \"first_name\": \"داليا\",\n  \"last_name\": \"المنسي\",\n  \"age\": 26,\n  \"gender\": \"F\",\n  \"nationality\": 1,\n  \"governorate\": 1,\n  \"phone_number\": \"{{adult_test_phone}}\",\n  \"preferred_contact_time\": 1,\n  \"preferred_contact_day\": \"wed\",\n  \"current_english_level\": 1,\n  \"learning_goal\": \"أريد الحصول على وظيفة في شركة دولية وتحتاج إجادة اللغة الإنجليزية\",\n  \"occupation\": \"مصممة جرافيك\",\n  \"confirm_password\": \"{{adult_test_phone}}\",\n  \"accept_terms\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2154,7 +2189,7 @@
             "description": "Attempts to register again with the same phone number from the previous test.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"first_name\": \"نسخة\",\n  \"last_name\": \"مكررة\",\n  \"age\": 30,\n  \"gender\": \"M\",\n  \"nationality\": 1,\n  \"governorate\": 1,\n  \"phone_number\": \"{{adult_test_phone_saved}}\",\n  \"preferred_contact_time\": 1,\n  \"preferred_contact_day\": \"mon\",\n  \"current_english_level\": 1,\n  \"learning_goal\": \"اختبار\",\n  \"confirm_password\": \"{{adult_test_phone_saved}}\"\n}",
+              "raw": "{\n  \"first_name\": \"نسخة\",\n  \"last_name\": \"مكررة\",\n  \"age\": 30,\n  \"gender\": \"M\",\n  \"nationality\": 1,\n  \"governorate\": 1,\n  \"phone_number\": \"{{adult_test_phone_saved}}\",\n  \"preferred_contact_time\": 1,\n  \"preferred_contact_day\": \"mon\",\n  \"current_english_level\": 1,\n  \"learning_goal\": \"اختبار\",\n  \"confirm_password\": \"{{adult_test_phone_saved}}\",\n  \"accept_terms\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"

@@ -10,7 +10,7 @@ import { detectAdBlock, installBlurShield, type BlurShield, type ShieldReason } 
 import { getTracker } from '@/lib/tracker'
 
 /** Routes outside the signed-in student area: never guarded. */
-const PUBLIC = new Set(['/', '/login', '/register', '/pending-approval', '/terms', '/return-policy'])
+const PUBLIC = new Set(['/', '/login', '/register', '/pending-approval', '/terms', '/return-policy', '/privacy'])
 /** Course content (lectures, documents, exams): also blurred when the window loses focus. */
 const isContentRoute = (path: string) => path.startsWith('/courses/')
 
