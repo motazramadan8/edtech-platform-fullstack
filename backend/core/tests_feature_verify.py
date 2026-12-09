@@ -323,7 +323,7 @@ class HealthFeaturesBlockTests(_FeaturesBase):
         self.write(self.signed(version=3, expires_at=NOW + 3600))
         fp = feature_file.fingerprint(self.key.public_key())
         self.assertEqual(self.detailed(), {'valid': True, 'version': 3, 'expires_at': NOW + 3600, 'suspended': False,
-                                           'trusted_fingerprint': fp, 'envelope': mock.ANY})
+                                           'trusted_fingerprint': fp, 'trust_source': 'env', 'envelope': mock.ANY})
 
     def test_inside_the_container_too(self):
         self.write(self.signed(version=3))
@@ -347,6 +347,7 @@ class HealthFeaturesBlockTests(_FeaturesBase):
     def test_no_file(self):
         self.assertEqual(self.detailed(), {'valid': False, 'version': None, 'expires_at': None, 'suspended': False,
                                            'trusted_fingerprint': feature_file.fingerprint(self.key.public_key()),
+                                           'trust_source': 'env',
                                            'envelope': None})
 
     def test_wrongly_signed_file_reports_nothing_from_it(self):

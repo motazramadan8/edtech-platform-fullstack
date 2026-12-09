@@ -8,7 +8,8 @@ Read-only: it applies the same checks as the running server (core/feature_entitl
 Exit codes (for the deploy procedure and the operator):
     0  the file is valid and expires in --warn-days days or more, or there is no file (every feature OFF)
     1  a file is present but the server rejects it (all OFF): bad signature, wrong client, expired, older version,
-       unreadable, no or bad public key, or the accepted version cannot be read
+       unreadable, no or bad public key, or the accepted version cannot be read; or the trust files are inconsistent
+       after a key rotation (core/feature_trust.py), with or without a file
     2  the file is valid but expires in fewer than --warn-days days (default 10: WARNING) or fewer than
        --critical-days days (default 3: CRITICAL): re-sign and replace it
     3  there is no file and --require-file was given
@@ -22,7 +23,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import DatabaseError
 
-from core import feature_file
+from core import feature_file, feature_trust
 from core.feature_entitlements import CRITICAL_DAYS, GRACE_SECONDS, WARN_DAYS
 from core.features import CATALOG, effective_keys, missing_requirements
 
@@ -61,16 +62,25 @@ class Command(BaseCommand):
         server = settings.CLIENT['SLUG']
         now = int(time.time())
         self.line('server', server)
-        self.line('public key', 'set' if key_text.strip() else 'not set')
-        if key_text.strip():
-            try:   # the same fingerprint the detailed health answer reports (core.feature_file.fingerprint)
-                self.line('key fp', feature_file.fingerprint(feature_file.load_public_key(key_text)))
-            except feature_file.FeatureFileError:
-                pass   # reported as invalid below, where the signature would be checked
 
         def verdict(code: int, text: str) -> int:
             self.line('verdict', text)
             return code
+
+        # The key the runtime trusts (core/feature_trust.py): trusted_key.pub after a rotation, else the env key.
+        try:
+            trust = feature_trust.trusted_public_key()
+        except feature_trust.TrustError as exc:
+            self.line('trust', f'INCONSISTENT ({exc.detail})')
+            return verdict(INVALID, 'INVALID (trust_inconsistent): every feature is OFF; the env key is never used '
+                                    'once a rotation happened')
+        if trust.source == feature_trust.SOURCE_ENV:
+            self.line('public key', 'set' if key_text.strip() else 'not set')
+        # the same fingerprint and source the detailed health answer reports
+        note = {feature_trust.SOURCE_UNMARKED: '  (WARNING: no rotated marker)'}.get(trust.source, '')
+        self.line('trust', f'{trust.source} {trust.fingerprint or "-"}{note}')
+        if trust.key is not None:
+            self.line('key fp', trust.fingerprint)
 
         if not path:
             self.line('file', 'not configured (FEATURES_FILE_PATH is empty)')
@@ -86,14 +96,13 @@ class Command(BaseCommand):
             return verdict(INVALID, 'INVALID: every feature is OFF')
         self.line('file', f'{path}: present ({len(raw)} bytes)')
 
-        if not key_text.strip():
+        if trust.key is None and trust.problem == 'empty':
             self.line('signature', 'not checked: FEATURES_PUBLIC_KEY is not set')
             return verdict(INVALID, 'INVALID: every feature is OFF')
-        try:
-            public_key = feature_file.load_public_key(key_text)
-        except feature_file.FeatureFileError as exc:
-            self.line('signature', f'not checked: FEATURES_PUBLIC_KEY is invalid ({exc.reason})')
+        if trust.key is None:
+            self.line('signature', f'not checked: FEATURES_PUBLIC_KEY is invalid ({trust.problem})')
             return verdict(INVALID, 'INVALID: every feature is OFF')
+        public_key = trust.key
         try:
             data = feature_file.read_signed_payload(raw, public_key)
         except feature_file.FeatureFileError as exc:

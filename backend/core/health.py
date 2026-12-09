@@ -15,7 +15,8 @@ Who sees what:
     the container itself.
 
 The detailed answer also carries `features` (core.feature_entitlements.health_block, control-plane phase-3 §3.6 (2)):
-{valid, version, expires_at, suspended, trusted_fingerprint}, plus `envelope` (the installed file's text, at most
+{valid, version, expires_at, suspended, trusted_fingerprint, trust_source} (the key the runtime actually trusts,
+core/feature_trust.py), plus `envelope` (the installed file's text, at most
 64 KiB) only for a request with a valid X-Health-Token. It is how the control plane confirms a delivered flags file
 and reads the installed file for a hold release. It is not a check: it never changes the status code. The public
 answer never has it.

@@ -357,7 +357,7 @@ auth, no DRF throttles, no tracking; each check is bounded (DB connect `DB_CONNE
 
 * Public: `{"status": "ok"}` (200) or `{"status": "error"}` (503). Nothing else, not even which check failed.
 * Detailed (`status`, `version`, `checks` with each result and timing, pending migration names, and `features`:
-  `{valid, version, expires_at, suspended, trusted_fingerprint}`, docs/SERVER_CONTRACT.md §10) only for:
+  `{valid, version, expires_at, suspended, trusted_fingerprint, trust_source}`, docs/SERVER_CONTRACT.md §10) only for:
   * a request from **inside the container** (`REMOTE_ADDR` loopback and no `X-Forwarded-For`/`X-Real-IP`): the Docker
     healthcheck and `docker compose exec django …`;
   * a request with header `X-Health-Token: <HEALTH_TOKEN>` (constant-time compare; a wrong token gets the public

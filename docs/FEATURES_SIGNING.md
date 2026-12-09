@@ -1,8 +1,10 @@
-# Signing a features file (interim, owner's computer only)
+# Signing a features file by hand (owner's computer only): withdrawn except for the key rotation
 
-Each server switches its paid features on from one small signed file. This guide covers making that file by hand
-with `scripts/features_sign.py`. **Phase 3 of the control plane replaces this script**: the control plane will then
-sign and deliver files itself, and this guide will be retired.
+Each server switches its paid features on from one small signed file. The control plane's signer now signs and
+delivers those files (its `docs/design/signer.md` §1). `scripts/features_sign.py` is **withdrawn** except for the
+owner's key's last act: one signed rotation file per server that moves it to the panel's key (signer.md §6.4,
+[below](#rotating-to-the-panels-key-last-act-of-this-key)). The rest of this guide stays as the record of how the
+first files were made, and for dev and tests.
 
 Background: [FEATURE_ENTITLEMENTS.md](FEATURE_ENTITLEMENTS.md). Server side: the deployment guide,
 [§4.1 Signed features file](TESTING_AND_DEPLOYMENT_GUIDE.md#41-signed-features-file-captain).
@@ -14,7 +16,9 @@ Whoever has the private key can switch on any feature for any client. So:
 - Keep it **on your own computer**, plus **one copy in your password manager** (as a secure note or attachment).
 - **Never** put it on a server, in the repository, in CI, in a chat, an email or a ticket.
   **Never paste it into Claude Code** (or any AI tool).
-- If you think it leaked: make a new key, put the new public key on every server, re-sign every client's file.
+- If you think it leaked: never sign a rotation with it. A revocation is a root-shell action on each server that
+  writes the new key into the trust files (the break-glass of control-plane signer.md §6.3; the platform's
+  command comes with P-ROT-b). Once a server has rotated, changing `FEATURES_PUBLIC_KEY` alone does nothing.
 
 The **public key** is not secret. It goes into each server's `backend/.env.prod` as `FEATURES_PUBLIC_KEY`.
 
@@ -111,3 +115,27 @@ refuses it); the server keeps that feature OFF.
 
 Sign a new, higher version with fewer features. To switch every signed feature off, remove the file on the
 server (`rm /etc/edtech/features/features.json`): within a few seconds the server has none.
+
+## Rotating to the panel's key (last act of this key)
+
+The server trusts one key at a time (FEATURE_ENTITLEMENTS.md, "Which key the server trusts"). To move a server
+from your key to the panel's, sign one rotation file per server with **your** key:
+
+```bash
+python3 scripts/features_sign.py sign --key ~/edtech-signing/features-signing-ed25519.pem --client <slug> \
+    --rotation=<the panel's public key, 43 characters, or a file holding it> \
+    --out ~/edtech-signed/<slug>/rotation.json [--lifetime-days 7] [--force]
+```
+
+- Write `--rotation=<key>` with the `=`: a key may start with `-`.
+- It computes both fingerprints from the keys (you never type a fingerprint), refuses the same key, a lifetime over
+  7 days, and `--enable`, `--all`, `--version`, `--previous` or `--expires-days`. It checks its output with the
+  server's own verifier before writing, with the same no-overwrite, no-symlink and not-in-a-repo rules as `sign`.
+- It prints the old and new fingerprints and the file's sha256, never a key. Compare the new fingerprint with the
+  panel's (`SigningKey.fingerprint`).
+- The file expires after `--lifetime-days` (at most 7): deliver it within that time.
+
+Delivery goes through the root installer's `rotate` mode (FEATURES_INSTALL.md; built in P-ROT-b), together with a
+features file signed by the new key, so the server's features never go OFF in between. Confirm the switch in the
+detailed health answer: `features.trusted_fingerprint` is the new fingerprint and `features.trust_source` is
+`rotated`. From then on a file signed by your key is refused, and your key is retired.

@@ -19,6 +19,9 @@ payload bytes are UTF-8 JSON:
 - Other payload fields are ignored: only `enabled` can switch a feature on, so ignoring a field can never enable more.
 
 The signature is checked BEFORE any payload field is read, so nothing an attacker writes is trusted.
+
+The signed key-rotation file (format `edtech-features-rotation/1`, P-ROT) is defined at the end of this module:
+verify_rotation(), sign_rotation(). Which key the server trusts is core/feature_trust.py.
 """
 import base64
 import binascii
@@ -37,7 +40,7 @@ MAX_INT = 2 ** 63 - 1                      # every integer field fits a signed 6
 # json.loads on hostile bytes: bad UTF-8 / JSON, an integer over 4300 digits (ValueError), deep nesting
 # (RecursionError), and anything else the parser may raise. All of them mean "not a valid file".
 _PARSE_ERRORS = (UnicodeDecodeError, ValueError, RecursionError, OverflowError, TypeError, MemoryError)
-_B64URL = re.compile(r'^[A-Za-z0-9_-]*={0,2}$')
+_B64URL = re.compile(r'^[A-Za-z0-9_-]*={0,2}\Z')
 
 
 def _no_duplicate_keys(pairs):
@@ -130,18 +133,25 @@ def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float,
                    enabled=tuple(dict.fromkeys(enabled)))
 
 
-def read_signed_payload(raw: bytes, public_key: Ed25519PublicKey) -> dict:
+def read_signed_payload(raw: bytes, public_key: Ed25519PublicKey, *, fmt: str = FORMAT,
+                        prefix: bytes = SIGNING_PREFIX) -> dict:
     """The signed payload as a dict, checking only the envelope and the signature (not client, version or expiry).
     For operator tooling that reports what a file says (features_status, the signing script's --previous).
-    Raises FeatureFileError like verify()."""
+    `fmt` / `prefix`: the envelope's format string and the signed bytes' domain prefix (a rotation file passes
+    ROTATION_FORMAT / ROTATION_PREFIX). Raises FeatureFileError like verify()."""
+    return _read_envelope(raw, fmt, (public_key, prefix))
+
+
+def _read_envelope(raw: bytes, fmt: str, check) -> dict:
+    """read_signed_payload's steps; `check` None skips the signature (read_rotation_payload_unverified only)."""
     if len(raw) > MAX_FILE_BYTES:
         raise FeatureFileError('too_large', f'{len(raw)} bytes')
     try:
         envelope = _loads(raw)
     except _PARSE_ERRORS as exc:
         raise FeatureFileError('bad_json', exc.__class__.__name__) from exc
-    if not isinstance(envelope, dict) or envelope.get('format') != FORMAT:   # (duplicate keys: bad_json above)
-        raise FeatureFileError('bad_format', f'expected an object with "format": "{FORMAT}"')
+    if not isinstance(envelope, dict) or envelope.get('format') != fmt:   # (duplicate keys: bad_json above)
+        raise FeatureFileError('bad_format', f'expected an object with "format": "{fmt}"')
     if 'signature' not in envelope or 'payload' not in envelope:
         raise FeatureFileError('unsigned', 'no "signature" / "payload"')
     try:
@@ -149,10 +159,12 @@ def read_signed_payload(raw: bytes, public_key: Ed25519PublicKey) -> dict:
         signature = b64url_decode(envelope['signature'])
     except (ValueError, binascii.Error) as exc:
         raise FeatureFileError('bad_encoding', exc.__class__.__name__) from exc
-    try:
-        public_key.verify(signature, SIGNING_PREFIX + payload_bytes)
-    except InvalidSignature as exc:
-        raise FeatureFileError('bad_signature') from exc
+    if check is not None:
+        public_key, prefix = check
+        try:
+            public_key.verify(signature, prefix + payload_bytes)
+        except InvalidSignature as exc:
+            raise FeatureFileError('bad_signature') from exc
     try:
         data = _loads(payload_bytes)
     except _PARSE_ERRORS as exc:
@@ -183,3 +195,173 @@ def fingerprint(public_key: Ed25519PublicKey) -> str:
     import hashlib
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
     return 'sha256:' + hashlib.sha256(public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)).hexdigest()
+
+
+def fingerprint_raw(raw: bytes) -> str:
+    """fingerprint() of the 32 raw key bytes."""
+    import hashlib
+    return 'sha256:' + hashlib.sha256(raw).hexdigest()
+
+
+def _raw(public_key: Ed25519PublicKey) -> bytes:
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    return public_key.public_bytes(Encoding.Raw, PublicFormat.Raw)
+
+
+# ── The signed key-rotation file (P-ROT; control-plane docs/design/signer.md §6.1, the format agreed with the panel
+# (owner answers Q1-Q3), the platform's design check P-ROT.md §4.1) ────────────────────────────────────────────────
+#
+#     {"format": "edtech-features-rotation/1", "payload": "<base64url>", "signature": "<base64url>"}
+#
+# `signature` is Ed25519, by the key the server trusts NOW, over ROTATION_PREFIX + the exact payload bytes. That is
+# its own domain prefix: a features signature never verifies as a rotation, nor the reverse. The payload (compact,
+# sorted keys from our signer and the panel's; the verifier ignores extra fields):
+#
+#     {"client": "<slug>", "old_fingerprint": "sha256:<hex>", "new_public_key": "<43 base64url chars, no padding>",
+#      "new_fingerprint": "sha256:<hex>", "issued_at": <int>, "not_before": <int>, "expires_at": <int>}
+#
+# The checks of verify_rotation(), in this order, each with its stable reason code (the panel's port,
+# control-plane backend/tests/features/platform_verifier.py, applies the same order):
+#   1. size, envelope and signature against the trusted key (too_large, bad_json, bad_format, unsigned,
+#      bad_encoding, bad_signature); then the fields' types (bad_payload);
+#   2. client is this server (wrong_client);
+#   3. old_fingerprint is the trusted key's (stale_rotation);
+#   4. new_public_key is 43 base64url characters = 32 bytes, and new_fingerprint is its fingerprint (bad_new_key);
+#   5. a new key (same_key);
+#   6. issued_at <= not_before < expires_at (bad_payload);
+#   7. issued_at at most MAX_CLOCK_SKEW in the future, 8. now >= not_before - MAX_CLOCK_SKEW (not_yet_valid);
+#   9. now < expires_at (expired);
+#  10. expires_at - issued_at <= MAX_ROTATION_LIFETIME, 7 days (lifetime_too_long);
+#  11. anti-replay: issued_at > the last accepted rotation's (rotation_rollback; the installer's rotation_state,
+#      P-ROT.md §4.3, passed as last_issued_at).
+
+ROTATION_FORMAT = 'edtech-features-rotation/1'
+ROTATION_PREFIX = b'edtech-features-rotation/1\n'
+MAX_ROTATION_LIFETIME = 7 * 86400
+_KEY_TEXT = re.compile(r'^[A-Za-z0-9_-]{43}\Z')
+_FINGERPRINT = re.compile(r'^sha256:[0-9a-f]{64}\Z')
+ROTATION_REASONS = (
+    'too_large', 'bad_json', 'bad_format', 'unsigned', 'bad_encoding', 'bad_signature', 'bad_payload',
+    'wrong_client', 'stale_rotation', 'bad_new_key', 'same_key', 'not_yet_valid', 'expired', 'lifetime_too_long',
+    'rotation_rollback',
+)
+
+
+@dataclass(frozen=True)
+class RotationPayload:
+    client: str
+    old_fingerprint: str
+    new_public_key: bytes      # the 32 raw bytes
+    new_fingerprint: str
+    issued_at: int
+    not_before: int
+    expires_at: int
+
+    @property
+    def new_public_key_text(self) -> str:
+        return b64url_encode(self.new_public_key)
+
+
+def is_fingerprint(text) -> bool:
+    return isinstance(text, str) and bool(_FINGERPRINT.match(text))
+
+
+def load_key_text_strict(text: str) -> Ed25519PublicKey:
+    """A key exactly as the rotation file and the trust files carry it: 43 base64url characters (no padding) = 32
+    bytes. Raises FeatureFileError('bad_public_key')."""
+    if not isinstance(text, str) or not _KEY_TEXT.match(text):
+        raise FeatureFileError('bad_public_key', 'not 43 base64url characters')
+    return load_public_key(text)
+
+
+def rotation_payload_bytes(*, client: str, old_fingerprint: str, new_public_key: str, new_fingerprint: str,
+                           issued_at: int, not_before: int, expires_at: int) -> bytes:
+    """The canonical payload bytes: compact UTF-8 JSON with sorted keys (the panel's signer writes the same)."""
+    return json.dumps({'client': client, 'old_fingerprint': old_fingerprint, 'new_public_key': new_public_key,
+                       'new_fingerprint': new_fingerprint, 'issued_at': issued_at, 'not_before': not_before,
+                       'expires_at': expires_at}, separators=(',', ':'), sort_keys=True).encode('utf-8')
+
+
+def rotation_signed_bytes(payload: bytes) -> bytes:
+    """The exact bytes the signature covers."""
+    return ROTATION_PREFIX + payload
+
+
+def rotation_fields(data: dict, *, client: str, trusted_key: Ed25519PublicKey | None = None) -> RotationPayload:
+    """The checks of a rotation payload that need no clock and no state: the fields' types (bad_payload), client
+    (wrong_client), old_fingerprint against `trusted_key` (stale_rotation), the new key and its fingerprint
+    (bad_new_key), a new key (same_key), issued_at <= not_before < expires_at (bad_payload). Raises FeatureFileError.
+
+    `trusted_key` None: the payload of a file this server accepted before, re-read without its signature
+    (core.feature_rotation_verify's `unchanged`): stale_rotation and same_key are skipped, and old_fingerprint must
+    still be a well-formed fingerprint."""
+    for name in ('client', 'old_fingerprint', 'new_public_key', 'new_fingerprint'):
+        if not isinstance(data.get(name), str) or not data[name]:
+            raise FeatureFileError('bad_payload', f'"{name}" must be a non-empty string')
+    issued_at = _int(data, 'issued_at')
+    not_before = _int(data, 'not_before')
+    expires_at = _int(data, 'expires_at')
+    if data['client'] != client:
+        raise FeatureFileError('wrong_client', f'the rotation is for another client, this server is {client!r}')
+    trusted_raw = _raw(trusted_key) if trusted_key is not None else None
+    if trusted_raw is None:
+        if not is_fingerprint(data['old_fingerprint']):
+            raise FeatureFileError('bad_payload', '"old_fingerprint" is not a fingerprint')
+    elif data['old_fingerprint'] != fingerprint_raw(trusted_raw):
+        raise FeatureFileError('stale_rotation', 'old_fingerprint is not the key this server trusts')
+    try:
+        new_raw = _raw(load_key_text_strict(data['new_public_key']))
+    except FeatureFileError as exc:
+        raise FeatureFileError('bad_new_key', str(exc)) from exc
+    if fingerprint_raw(new_raw) != data['new_fingerprint']:
+        raise FeatureFileError('bad_new_key', 'new_fingerprint does not match new_public_key')
+    if trusted_raw is not None and new_raw == trusted_raw:
+        raise FeatureFileError('same_key')
+    if not issued_at <= not_before < expires_at:
+        raise FeatureFileError('bad_payload', 'issued_at <= not_before < expires_at does not hold')
+    return RotationPayload(client=data['client'], old_fingerprint=data['old_fingerprint'], new_public_key=new_raw,
+                           new_fingerprint=data['new_fingerprint'], issued_at=issued_at, not_before=not_before,
+                           expires_at=expires_at)
+
+
+def verify_rotation(raw: bytes, trusted_key: Ed25519PublicKey, *, client: str, now: float,
+                    last_issued_at: int | None = None) -> RotationPayload:
+    """Return the verified rotation, or raise FeatureFileError (checks and order above). `last_issued_at`: the
+    issued_at of the last rotation this server accepted (None: none ever)."""
+    data = read_signed_payload(raw, trusted_key, fmt=ROTATION_FORMAT, prefix=ROTATION_PREFIX)
+    # From here on the bytes come from the key this server trusts.
+    r = rotation_fields(data, client=client, trusted_key=trusted_key)
+    if r.issued_at > now + MAX_CLOCK_SKEW:
+        raise FeatureFileError('not_yet_valid', f'issued_at {r.issued_at} is in the future')
+    if now < r.not_before - MAX_CLOCK_SKEW:
+        raise FeatureFileError('not_yet_valid', f'not before {r.not_before}')
+    if now >= r.expires_at:
+        raise FeatureFileError('expired', f'expired at {r.expires_at}')
+    if r.expires_at - r.issued_at > MAX_ROTATION_LIFETIME:
+        raise FeatureFileError('lifetime_too_long', f'{r.expires_at - r.issued_at} s, at most {MAX_ROTATION_LIFETIME}')
+    if last_issued_at is not None and r.issued_at <= last_issued_at:
+        raise FeatureFileError('rotation_rollback', f'issued_at {r.issued_at} is not after the last accepted '
+                                                    f'rotation ({last_issued_at})')
+    return r
+
+
+def read_rotation_payload_unverified(raw: bytes) -> dict:
+    """The payload of a rotation file WITHOUT checking its signature: size, JSON (duplicate keys refused), format,
+    encoding, payload object, with the same reason codes as read_signed_payload. Only for a file whose sha256 equals
+    one this server verified and accepted before (core.feature_rotation_verify's `unchanged`); everything read from
+    it still goes through rotation_fields()."""
+    return _read_envelope(raw, ROTATION_FORMAT, None)
+
+
+def sign_rotation(private_key: Ed25519PrivateKey, *, client: str, new_public_key: Ed25519PublicKey,
+                  issued_at: int, expires_at: int, not_before: int | None = None) -> bytes:
+    """Build a signed rotation file (the signing script's --rotation and tests; the real signer is the control
+    plane). Both fingerprints are computed from the keys, never taken from a caller."""
+    new_raw = _raw(new_public_key)
+    payload = rotation_payload_bytes(
+        client=client, old_fingerprint=fingerprint(private_key.public_key()), new_public_key=b64url_encode(new_raw),
+        new_fingerprint=fingerprint_raw(new_raw), issued_at=issued_at,
+        not_before=issued_at if not_before is None else not_before, expires_at=expires_at)
+    signature = private_key.sign(rotation_signed_bytes(payload))
+    envelope = {'format': ROTATION_FORMAT, 'payload': b64url_encode(payload), 'signature': b64url_encode(signature)}
+    return (json.dumps(envelope, indent=2) + '\n').encode('utf-8')
