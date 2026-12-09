@@ -68,7 +68,8 @@ describe('routes and guards (router/index.tsx)', () => {
     // commented-out guard or a conditional one ({cond && <Guard />}) fails.
     const code = stripComments(source)
     const top = code.slice(code.indexOf('<BrowserRouter>'), code.indexOf('<Routes>'))
-    for (const guard of ['<DevtoolsGuard />', '<ContentProtectionGuard />', '<TrackerBridge />', '<UiVersionProvider>']) {
+    // SuspensionGate (service paused, P2-3): every route but the legal pages shows the paused page while paused
+    for (const guard of ['<DevtoolsGuard />', '<ContentProtectionGuard />', '<TrackerBridge />', '<UiVersionProvider>', '<SuspensionGate>']) {
       expect(top).toMatch(new RegExp(`^\\s*${guard.replace(/[/]/g, '\\/')}\\s*$`, 'm'))
     }
   })

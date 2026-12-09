@@ -232,7 +232,20 @@ export const clientConfigWith = (flags) => ({
 })
 const clientConfig = clientConfigWith(FLAGS)
 
+/**
+ * Service paused (backend core.suspension, design P2): /api/status/ says so and the server refuses every other call
+ * with 403 `service_suspended`, except what it always answers (client config, sign-in, token refresh, sign-out).
+ * The client config keeps the shared answer, so the flags-off run still answers its own flags.
+ */
+const suspendedRefusal = { detail: 'المنصة متوقفة مؤقتًا: يمكن عرض البيانات فقط، ولا يمكن تعديلها.', code: 'service_suspended' }
+const pausedStudentFixtures = [
+  ['GET', /^\/api\/status\/$/, { suspended: true }],
+  ['GET', /^\/api\/(?!status\/|client-config\/|features\/)/, suspendedRefusal, 403],
+  ['POST', /^\/api\/(?!auth\/(login|logout|token\/refresh)\/)/, suspendedRefusal, 403],
+]
+
 export const STUDENT = [
+  ['GET', /^\/api\/status\/$/, { suspended: false }], // service paused: no (pausedStudentFixtures)
   ['GET', /^\/api\/auth\/profile\/$/, accountProfile],
   ['GET', /^\/api\/parent\/dashboard\/$/, { students: [childAnalytics(3, 'Fixture Child One'), childAnalytics(4, 'Fixture Child Two')] }],
   ['GET', /^\/api\/settings\/registration-choices\/$/, registrationChoices],
@@ -1100,6 +1113,8 @@ export const SCREENS = {
     terms: { path: '/terms', ready: '[data-screen="legal-v2"] h2', signedOut: true },
     'return-policy': { path: '/return-policy', ready: '[data-screen="legal-v2"] h2', signedOut: true },
     'not-found': { path: '/fixture-missing-page', ready: '[data-screen="not-found-v2"] h1' },
+    // service paused (P2-3): every route shows the paused page, the landing included; signed in, so "Sign out" shows
+    paused: { path: '/', ready: '[data-screen="paused-v2"] h1', text: 'Fixture Brand', fixtures: pausedStudentFixtures },
   },
   dashboard: {
     // student follow-up, owner: the events view (every field the current screen shows, nothing else)
@@ -1580,6 +1595,8 @@ export const SCREENS_V1 = {
     terms: { path: '/terms', ready: 'h1 ~ * h2', signedOut: true },
     'return-policy': { path: '/return-policy', ready: 'h1 ~ * h2', signedOut: true },
     'not-found': { path: '/fixture-missing-page', ready: 'h1' },
+    // service paused (P2-3): the same page in the current look
+    paused: { path: '/', ready: 'main[data-paused] h1', text: 'Fixture Brand', fixtures: pausedStudentFixtures },
   },
   dashboard: {
     overview: { path: '/', ready: 'main a[href="/exams/review/51?attempt=71"]' },
