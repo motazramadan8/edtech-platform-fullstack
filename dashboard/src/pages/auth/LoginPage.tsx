@@ -11,12 +11,18 @@ import { isNoRoleError, LOGIN_NOTICE_KEY, NO_ROLE_NOTICE } from "@/lib/access";
 import { t } from "@/i18n";
 import { normalizePhone } from "@/lib/staffValidation";
 import { formatCountdown, retryAfterOf, useLoginLock } from "@/lib/loginLock";
+import { COOKIE_INIT } from "@/lib/authSession";
 
 /** Revoke a refresh token we decided not to keep (best effort). */
-async function revoke(api: string, refresh: string) {
+async function revoke(api: string, refresh: string | undefined) {
   try {
+    // SEC-6 cookie mode: no token in the answer; the API revokes the one it just put in the staff cookie
+    const cookie = !refresh;
     await fetch(`${api}/api/auth/logout/`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh }),
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(cookie ? COOKIE_INIT.headers : {}) },
+      body: JSON.stringify(refresh ? { refresh } : {}),
+      ...(cookie ? { credentials: COOKIE_INIT.credentials } : {}),
     });
   } catch { /* ignore */ }
 }
@@ -63,7 +69,7 @@ export function LoginPage() {
         setError(staffRes.status === 403 ? NO_ROLE_NOTICE : "Couldn't load your account. Please try again.");
         return;
       }
-      dispatch(setCredentials({ access: result.access, refresh: result.refresh }));
+      dispatch(setCredentials({ access: result.access, refresh: result.refresh, refresh_in_cookie: result.refresh_in_cookie }));
       dispatch(setUser(me));
       navigate("/");
     } catch (err) {

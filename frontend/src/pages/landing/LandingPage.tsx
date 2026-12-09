@@ -13,6 +13,7 @@ import Footer from "@/components/landing/Footer";
 import NewYearModal from "@/components/landing/NewYearModal";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { SectionLoader } from "@/components/landing/SectionLoader";
+import { hasSession as signedIn } from '@/lib/authSession'
 
 // Lazy load heavy WebGL + canvas sections
 // const TargetSection = lazy(() => import("@/components/landing/TargetSection"));
@@ -25,7 +26,7 @@ const NewYearSection = lazy(
 const GlobeSection = lazy(() => import("@/components/landing/GlobeSection"));
 
 export default function LandingPage() {
-  const hasSession = !!localStorage.getItem("refreshToken");
+  const hasSession = signedIn();
   const isPending = localStorage.getItem("pendingApproval") === "true";
   const { isDark, toggle } = useTheme();
   const newYearPromo = useFlag("landing_new_year_promo");

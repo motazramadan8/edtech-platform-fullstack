@@ -5,6 +5,7 @@ import { useLazyMeQuery } from '@/services/authApi'
 import { useAppDispatch, useAppSelector } from '@/store/hooks'
 import { clearCredentials, selectCurrentToken, setUser } from '@/features/auth/authSlice'
 import { logout as endSession } from '@/lib/session'
+import { hasSession, MARKER_KEY } from '@/lib/authSession'
 
 /** The pending-approval screen's two actions (log out, check the status); shared by its current and v2 screens. */
 export function usePendingApproval() {
@@ -23,7 +24,7 @@ export function usePendingApproval() {
   async function handleCheckStatus() {
     setStatus(null)
     // Not logged in (e.g. right after registering): log in to check.
-    if (!localStorage.getItem('refreshToken')) {
+    if (!hasSession()) {
       localStorage.removeItem('pendingApproval')
       navigate('/login')
       return
@@ -41,6 +42,7 @@ export function usePendingApproval() {
     } catch {
       // Session expired / account deactivated → log in again to see the real status.
       localStorage.removeItem('refreshToken')
+      localStorage.removeItem(MARKER_KEY)
       localStorage.removeItem('pendingApproval')
       dispatch(clearCredentials())
       navigate('/login')
