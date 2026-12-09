@@ -237,7 +237,7 @@ const clientConfig = clientConfigWith(FLAGS)
  * with 403 `service_suspended`, except what it always answers (client config, sign-in, token refresh, sign-out).
  * The client config keeps the shared answer, so the flags-off run still answers its own flags.
  */
-const suspendedRefusal = { detail: 'المنصة متوقفة مؤقتًا: يمكن عرض البيانات فقط، ولا يمكن تعديلها.', code: 'service_suspended' }
+const suspendedRefusal = { detail: 'الخدمة متوقفة مؤقتًا، ولا يمكن تنفيذ هذا الطلب الآن.', code: 'service_suspended' }
 const pausedStudentFixtures = [
   ['GET', /^\/api\/status\/$/, { suspended: true }],
   ['GET', /^\/api\/(?!status\/|client-config\/|features\/)/, suspendedRefusal, 403],

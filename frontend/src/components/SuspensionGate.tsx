@@ -41,7 +41,9 @@ export function SuspensionGate({ children, reload = reloadPage }: {
   reload?: () => void
 }) {
   const { pathname } = useLocation()
-  useServiceStatusQuery(undefined, { pollingInterval: STATUS_POLL_MS, skipPollingIfUnfocused: true })
+  // No skipPollingIfUnfocused: the app never calls setupListeners, so RTK's "focused" stays as the tab was at load
+  // and a tab opened in the background would never poll (the page would stay paused forever). 60 s is cheap.
+  useServiceStatusQuery(undefined, { pollingInterval: STATUS_POLL_MS })
   const suspended = useAppSelector((s) => s.suspension.suspended)
   const resumeSignals = useAppSelector((s) => s.suspension.resumeSignals)
 

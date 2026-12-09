@@ -23,6 +23,7 @@ type Answer = { status: number; body: unknown } | 'fail'
 let status: Answer = { status: 200, body: { suspended: false } }
 let other: Answer = { status: 200, body: {} }
 const calls: { url: string; method: string; body: string }[] = []
+const auths = new Map<string, string | null>()
 const CONFIG = { slug: 'fixture', brand_name: 'Fixture Brand', legal_name: 'Fixture', currency: 'EGP', phone_country: 'EG', flags: {} }
 
 const json = (a: Answer) => a === 'fail'
@@ -33,6 +34,7 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
   const req = input instanceof Request ? input : new Request(input, init)
   const path = new URL(req.url).pathname
   calls.push({ url: path, method: req.method, body: req.method === 'POST' ? await req.clone().text() : '' })
+  auths.set(path, req.headers.get('Authorization'))
   if (path === '/api/status/') return json(status)
   if (path === '/api/client-config/') return json({ status: 200, body: CONFIG })
   if (path === '/api/auth/token/refresh/') return json({ status: 200, body: { access: 'new-access', refresh: 'new-refresh' } })
@@ -40,8 +42,8 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
   return json(other)
 }
 
-const makeStore = () => configureStore({
-  reducer: { [baseApi.reducerPath]: baseApi.reducer, auth: () => ({ token: null }), suspension: suspensionReducer },
+const makeStore = (token: string | null = null) => configureStore({
+  reducer: { [baseApi.reducerPath]: baseApi.reducer, auth: () => ({ token }), suspension: suspensionReducer },
   middleware: (gdm) => gdm().concat(baseApi.middleware),
 })
 
@@ -49,8 +51,11 @@ function Landing() {
   return <><p>landing page</p><canvas data-webgl /></>
 }
 
-function mount(path: string, { v2 = false, reload = vi.fn() } = {}) {
-  const store = makeStore()
+function mount(path: string, { v2 = false, reload = vi.fn(), token = null as string | null, hidden = false } = {}) {
+  const store = makeStore(token)
+  // RTK Query's "focused" is the tab's visibility when the API was created; only setupListeners (which the app never
+  // calls) would update it. A tab opened in the background starts unfocused.
+  if (hidden) store.dispatch({ type: '__rtkq/unfocused' }) // what setupListeners dispatches on blur
   const view = render(
     <Provider store={store}>
       <ThemeProvider>
@@ -79,6 +84,7 @@ beforeEach(async () => {
   status = { status: 200, body: { suspended: false } }
   other = { status: 200, body: {} }
   calls.length = 0
+  auths.clear()
   localStorage.clear()
   sessionStorage.clear()
   vi.stubGlobal('fetch', vi.fn(fakeFetch))
@@ -177,6 +183,30 @@ describe('SuspensionGate', () => {
     expect(JSON.parse(refresh!.body)).toEqual({ refresh: 'old-refresh' })
     expect(JSON.parse(logout!.body)).toEqual({ refresh: 'new-refresh' })
     expect(localStorage.getItem('refreshToken')).toBeNull()
+  })
+
+  it('signing out with an access token in memory (maybe expired) still refreshes first and revokes with the new one', async () => {
+    status = paused
+    localStorage.setItem('refreshToken', 'old-refresh')
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, reload, replace: vi.fn() })
+    mount('/dashboard', { token: 'stale-access' })
+    fireEvent.click(await screen.findByRole('button', { name: 'تسجيل الخروج' }))
+    await waitFor(() => expect(reload).toHaveBeenCalled())
+    expect(calls.findIndex((c) => c.url === '/api/auth/token/refresh/')).toBeLessThan(calls.findIndex((c) => c.url === '/api/auth/logout/'))
+    expect(JSON.parse(calls.find((c) => c.url === '/api/auth/logout/')!.body)).toEqual({ refresh: 'new-refresh' })
+    expect(auths.get('/api/auth/logout/')).toBe('Bearer new-access')
+  })
+
+  it('a tab loaded in the background still polls and reloads once the service is back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    status = paused
+    const { reload, store } = mount('/', { hidden: true })
+    expect(store.getState().api.config.focused).toBe(false)
+    await screen.findByRole('heading', { name: 'الخدمة متوقفة مؤقتًا' })
+    status = { status: 200, body: { suspended: false } }
+    await act(async () => { await vi.advanceTimersByTimeAsync(STATUS_POLL_MS + 1000) })
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
   })
 
   it('polls every minute and reloads once the service is back', async () => {

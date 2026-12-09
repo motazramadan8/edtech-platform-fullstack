@@ -3,9 +3,9 @@
  *
  * - The brand name comes from /api/client-config/ (always answered while paused), else from the client's brand file.
  * - "Sign out" shows only while a session is held. The access token may be gone (a reload keeps only the refresh
- *   token), so one is fetched first: token refresh and logout stay open while paused (backend
- *   core.suspension ALWAYS). The refresh token is then revoked, the session cleared, and the page reloads onto
- *   itself (no /login: every route shows this page while paused).
+ *   token) or expired (the page stays open), so a fresh one is always fetched first: token refresh and logout stay
+ *   open while paused (backend core.suspension ALWAYS). The refresh token is then revoked, the session cleared, and
+ *   the page reloads onto itself (no /login: every route shows this page while paused).
  */
 import { useState } from 'react'
 import { BRAND } from '@client/brand'
@@ -46,8 +46,11 @@ export function usePausedPage(reload: () => void = () => window.location.reload(
   async function signOut() {
     if (signingOut) return
     setSigningOut(true)
+    // Always a fresh access token first: the one in memory may have expired while the page stayed open (30 min),
+    // and logout then would get a 401 and the refresh token would stay valid on the server. The in-memory token is
+    // only the fallback when the refresh itself fails.
     const refresh = heldRefreshToken()
-    const access = token ?? (refresh ? await accessTokenFor(refresh) : null)
+    const access = (refresh ? await accessTokenFor(refresh) : null) ?? token
     await logout(access, reload)
   }
 
