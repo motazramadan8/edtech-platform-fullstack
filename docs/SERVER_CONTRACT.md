@@ -231,6 +231,9 @@ server scripts changed; RELEASES.md: such a change is a **major** version). Inst
 (compose) / `0755` (scripts) from a checkout or `git archive` of the tag on the operator's machine, compared by
 sha256 at both ends. Re-running `edtech-ops-setup.sh` is the only way to update `deploy.sh` (it re-pins the
 sha256 in sudoers). See §12, C5.
+Every `deploy.sh` run, dry-runs included, reports the sha256 of the installed `deploy.sh` and of
+`docker-compose.prod.yml` on its `preflight` line (`deploy_sh_sha256`, `compose_sha256`; DEPLOY_SCRIPT.md "Steps",
+P4), so the control plane can compare them with the release tag's files without a human recording them.
 
 ### 4.2 The features key trust and its break-glass (P-ROT)
 

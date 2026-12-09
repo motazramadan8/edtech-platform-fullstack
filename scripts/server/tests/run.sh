@@ -273,6 +273,30 @@ for line in "PLATFORM_VERSION=v1.0.0" "export PLATFORM_VERSION=v1.0.0"; do
 done
 expect ".env restored (no PLATFORM_VERSION line left)" sx "! grep -q PLATFORM_VERSION $APP/.env"
 
+say "preflight: deploy_sh_sha256 and compose_sha256 (P4) are the installed files' sha256"
+rc=$(deploy_rc hashes "deploy v1.0.0 --dry-run")
+[ "$rc" = 0 ] && pass "dry-run for the hashes: exit 0" || fail "dry-run for the hashes (rc=$rc)"
+sx "sha256sum /usr/local/lib/edtech/deploy.sh $APP/docker-compose.prod.yml" > "$WORK/hashes.want" 2>> "$LOG"
+expect "preflight line: deploy_sh_sha256 = sha256sum of the installed deploy.sh (= this checkout's), compose_sha256 = sha256sum of $APP/docker-compose.prod.yml; every line still JSON; no other line has them" \
+  python3 - "$WORK/hashes.jsonl" "$WORK/hashes.want" "$ROOT/scripts/server/deploy.sh" "$APP" <<'PY2'
+import hashlib, json, sys
+lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+want = dict((p, h) for h, p in (l.split() for l in open(sys.argv[2]) if l.strip()))
+pre = lines[0]
+assert pre['step'] == 'preflight' and pre['status'] == 'ok', pre
+assert pre['deploy_sh_sha256'] == want['/usr/local/lib/edtech/deploy.sh'], (pre, want)
+assert pre['deploy_sh_sha256'] == hashlib.sha256(open(sys.argv[3], 'rb').read()).hexdigest(), pre
+assert pre['compose_sha256'] == want[sys.argv[4] + '/docker-compose.prod.yml'], (pre, want)
+assert all(len(pre[k]) == 64 for k in ('deploy_sh_sha256', 'compose_sha256')), pre
+assert not any('deploy_sh_sha256' in l or 'compose_sha256' in l for l in lines[1:]), lines[1:]
+PY2
+expect "a failed preflight (PLATFORM_VERSION in .env) still carries both hashes" python3 - "$WORK/pvenv.jsonl" "$WORK/hashes.jsonl" <<'PY2'
+import json, sys
+fail = json.loads(open(sys.argv[1]).readline()); ok = json.loads(open(sys.argv[2]).readline())
+assert fail['step'] == 'preflight' and fail['exit_code'] == 4, fail
+assert (fail['deploy_sh_sha256'], fail['compose_sha256']) == (ok['deploy_sh_sha256'], ok['compose_sha256']), (fail, ok)
+PY2
+
 say "first deploy v1.0.0 (registry pull with the token on stdin)"
 rc=$(deploy_rc first "deploy v1.0.0" token)
 [ "$rc" = 0 ] && pass "deploy v1.0.0: success (exit 0)" || fail "deploy v1.0.0 (rc=$rc)"
