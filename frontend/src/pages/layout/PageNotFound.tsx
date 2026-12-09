@@ -4,11 +4,12 @@ import { LanguageToggle } from "@/components/LanguageToggle";
 import { useTranslation } from "react-i18next";
 import { usePublicUiV2 } from "@/lib/publicUiVersion";
 import { PageNotFoundV2 } from "./v2/PageNotFoundV2";
+import { hasSession as signedIn } from '@/lib/authSession'
 
 /** Where "home" is for the current visitor (avoids bouncing through the landing-page redirect). */
 function homePath(): string {
   try {
-    if (!localStorage.getItem("refreshToken")) return "/";
+    if (!signedIn()) return "/";
     if (localStorage.getItem("pendingApproval") === "true") return "/pending-approval";
     return localStorage.getItem("userType") === "PARENT" ? "/parent-dashboard" : "/dashboard";
   } catch {

@@ -9,8 +9,9 @@ import type { RootState } from '@/store'
 import { setCredentials, clearCredentials } from '@/features/auth/authSlice'
 import { clearLocalSession, hardRedirectToLogin } from '@/lib/session'
 import { currentLanguage } from '@/i18n'
+import { AUTH_APP, inCookieMode, storedRefresh, storeRefresh, wantsCookie } from '@/lib/authSession'
 
-const rawBaseQuery = fetchBaseQuery({
+const fetchQuery = fetchBaseQuery({
   baseUrl: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000',
   prepareHeaders: (headers, { getState }) => {
     const token = (getState() as RootState).auth.token
@@ -19,6 +20,15 @@ const rawBaseQuery = fetchBaseQuery({
     return headers
   },
 })
+
+// SEC-6: on a cookie-mode server, /api/auth/* requests name the app and carry credentials (lib/authSession.ts).
+const rawBaseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = (args, api, extraOptions) => {
+  const a: FetchArgs = typeof args === 'string' ? { url: args } : args
+  if (!wantsCookie(a.url)) return fetchQuery(args, api, extraOptions)
+  const headers = new Headers(a.headers as HeadersInit | undefined)
+  headers.set('X-Auth-App', AUTH_APP)
+  return fetchQuery({ ...a, credentials: 'include', headers }, api, extraOptions)
+}
 
 // Prevents multiple simultaneous refresh calls
 let refreshPromise: Promise<void> | null = null
@@ -33,20 +43,21 @@ const baseQueryWithReauth: BaseQueryFn<
   if (result.error?.status === 401) {
     if (!refreshPromise) {
       refreshPromise = (async () => {
-        const refreshToken = localStorage.getItem('refreshToken')
-        if (!refreshToken) {
+        const refreshToken = storedRefresh()
+        if (!refreshToken && !inCookieMode()) {
           api.dispatch(clearCredentials())
           return
         }
         const refreshResult = await rawBaseQuery(
-          { url: '/api/auth/token/refresh/', method: 'POST', body: { refresh: refreshToken } },
+          // cookie mode: no body token, the browser sends the app's httpOnly cookie
+          { url: '/api/auth/token/refresh/', method: 'POST', body: refreshToken ? { refresh: refreshToken } : {} },
           api,
           extraOptions,
         )
         if (refreshResult.data) {
-          const data = refreshResult.data as { access: string; refresh?: string }
+          const data = refreshResult.data as { access: string; refresh?: string; refresh_in_cookie?: boolean }
           api.dispatch(setCredentials({ token: data.access }))
-          if (data.refresh) localStorage.setItem('refreshToken', data.refresh)
+          storeRefresh(data)
         } else {
           // The session is over (refresh token expired or revoked, e.g. logged out elsewhere):
           // clear everything and reload into /login rather than keep showing the old user's data.

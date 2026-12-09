@@ -1,5 +1,6 @@
 import { baseApi } from './baseApi'
 import type { FlagName } from '@/lib/flags.gen'
+import { rememberServerAuthMode } from '@/lib/authSession'
 
 /** GET /api/client-config/: public, non-secret runtime settings of this server (backend/core/views.py). */
 export interface ClientConfig {
@@ -10,6 +11,8 @@ export interface ClientConfig {
   phone_country: string
   /** Feature flags for the frontends (backend/core/flags.py). Read them with useFlag(), never directly. */
   flags: Partial<Record<FlagName, boolean>>
+  /** SEC-6: present (true) only while the server keeps refresh tokens in an httpOnly cookie. */
+  auth_refresh_cookie?: boolean
 }
 
 /**
@@ -28,7 +31,10 @@ export const configApi = baseApi.injectEndpoints({
         for (let tried = 1; result.error && tried < CONFIG_TRIES; tried++) {
           result = await baseQuery({ url: '/api/client-config/', timeout: CONFIG_TIMEOUT_MS })
         }
-        return result.error ? { error: result.error } : { data: result.data as ClientConfig }
+        if (result.error) return { error: result.error }
+        const data = result.data as ClientConfig
+        rememberServerAuthMode(data.auth_refresh_cookie === true)
+        return { data }
       },
       keepUnusedDataFor: 3600,
     }),
