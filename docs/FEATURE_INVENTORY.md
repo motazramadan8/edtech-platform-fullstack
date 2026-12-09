@@ -54,7 +54,7 @@ Dashboard routes come from `dashboard/src/router/index.tsx`.
 | Results, teacher feedback, notes visible to family | Stu | `/api/students/me/results/`, `/me/results/<id>/`, `/me/notes/` | `/results` | CORE | V | |
 | Arabic / English UI with RTL/LTR | all | — | `frontend/src/i18n/*` (933 keys per locale) | CORE+CFG | V | Backend messages are Arabic only (I). Default language per client is not configurable in the SPA (I). |
 | Light/dark theme | all | — | `frontend/index.html` inline script | CORE | V | |
-| Legal pages (terms, return policy) | Anon | — | `/terms`, `/return-policy` | CORE+CFG | V | Text is hard-coded and names Egyptian law (`TermsAndConditions.tsx:98-99,133-134`). |
+| Legal pages (terms, privacy, return policy) | Anon | — | `/terms`, `/privacy`, `/return-policy` | CORE+CFG | V | Generic Markdown texts in `frontend/src/legal/templates/`, values from `brand.ts` (`legal.*`); a client may ship its own in `clients/<slug>/legal/`. Sign-up requires accepting terms + privacy (`User.accepted_terms_at`). Texts await owner/legal review (docs/WHITE_LABEL_CONFIGURATION.md, "Legal pages"). |
 
 ## 3. Commerce
 

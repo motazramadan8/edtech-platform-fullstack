@@ -344,7 +344,13 @@
     "doneOf": "{{done}} of {{total}} done"
   },
   "legal": {
-    "lastUpdated": "Last updated: {{date}}"
+    "lastUpdated": "Last updated: {{date}}",
+    "links": {
+      "label": "Legal pages",
+      "terms": "Terms & conditions",
+      "privacy": "Privacy policy",
+      "returns": "Return policy"
+    }
   },
   "module": {
     "direct": "Direct content",
@@ -688,7 +694,8 @@
       "secondName": "Second name",
       "thirdName": "Third name",
       "whatsapp": "WhatsApp number",
-      "whatsappOptional": "WhatsApp (optional)"
+      "whatsappOptional": "WhatsApp (optional)",
+      "acceptTerms": "Agreement to the terms and privacy policy"
     },
     "file": {
       "change": "Change",
@@ -778,6 +785,10 @@
         "desc": "For students in the international system",
         "title": "International courses (IG)"
       }
+    },
+    "consent": {
+      "text": "I agree to the <terms>Terms and conditions</terms> and the <privacy>Privacy policy</privacy>",
+      "newTab": "(opens in a new tab)"
     }
   },
   "results": {
@@ -846,7 +857,8 @@
     "phonePrefix": "{{label}} is invalid — it must start with 010, 011, 012 or 015",
     "phoneStart": "{{label}} must start with 01",
     "registerFailed": "Your account couldn't be created. Please review your details and try again.",
-    "uploadImage": "Please upload a photo of the {{label}}"
+    "uploadImage": "Please upload a photo of the {{label}}",
+    "acceptTerms": "You must agree to the terms and conditions and the privacy policy to register"
   },
   "interactive": {
     "attempts_few": "{{count}} attempts",

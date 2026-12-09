@@ -46,6 +46,7 @@ describe('routes and guards (router/index.tsx)', () => {
       '/pending-approval: PendingApproval',
       '/terms: TermsAndConditions',
       '/return-policy: ReturnPolicy',
+      '/privacy: PrivacyPolicy',
       '/dashboard: AuthGuard > Dashboard',
       '/results: AuthGuard > ResultsPage',
       '/courses: AuthGuard > CoursesPage',
