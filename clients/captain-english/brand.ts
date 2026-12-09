@@ -83,5 +83,6 @@ export const BRAND: BrandConfig = {
     display: '"Noto Naskh Arabic", "Noto Sans Arabic", serif',
   },
   currency: { code: "EGP", symbolAr: "ج.م" },
+  legal: { jurisdiction: "جمهورية مصر العربية", jurisdictionEn: "the Arab Republic of Egypt", effectiveDate: "2026-07" },
   copy: { teamName: "Captain English", rightsYear: 2026 },
 };

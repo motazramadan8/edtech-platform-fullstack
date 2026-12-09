@@ -50,8 +50,11 @@ def validate_unregistered_phone(value):
     return phone
 
 
+ACCEPT_TERMS_ERROR = 'يجب الموافقة على الشروط والأحكام وسياسة الخصوصية لإتمام التسجيل'
+
+
 class RegistrationPasswordMixin(serializers.Serializer):
-    """Students must choose a password that passes Django's validators.
+    """Students must choose a password that passes Django's validators, and accept the terms and privacy policy.
 
     The previous behaviour (blank password ⇒ password = phone number) was removed
     for students. It is intentionally kept ONLY for auto-created parent accounts.
@@ -59,8 +62,17 @@ class RegistrationPasswordMixin(serializers.Serializer):
     password = serializers.CharField(write_only=True, required=True, trim_whitespace=False)
     confirm_password = serializers.CharField(write_only=True, required=False, allow_blank=True,
                                              trim_whitespace=False)
+    # Required and must be true; register_student() records the time (User.accepted_terms_at).
+    accept_terms = serializers.BooleanField(write_only=True, required=True,
+                                            error_messages={'required': ACCEPT_TERMS_ERROR})
+
+    def validate_accept_terms(self, value):
+        if value is not True:
+            raise serializers.ValidationError(ACCEPT_TERMS_ERROR)
+        return value
 
     def _check_password(self, data, phone):
+        data.pop('accept_terms', None)  # validated above; not a profile field (every track's validate() calls this)
         password = data.pop('password')
         confirm = data.pop('confirm_password', None)
         if confirm not in (None, '') and confirm != password:

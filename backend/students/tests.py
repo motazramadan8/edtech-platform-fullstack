@@ -16,7 +16,7 @@ class SchoolRegistrationTests(BaseAPITest):
             'education_system': lk['system'].pk, 'school_name': 'S', 'personal_phone': '+20 100 555 0001',
             'father_phone': '01005550002', 'mother_phone': '01005550003', 'guardian_occupation': 'x',
             'preferred_contact_day': 'sun', 'preferred_contact_time': lk['slot'].pk,
-            'password': STRONG_PASSWORD, 'confirm_password': STRONG_PASSWORD,
+            'password': STRONG_PASSWORD, 'confirm_password': STRONG_PASSWORD, 'accept_terms': 'true',
             'birth_certificate': image_upload(), 'national_id_card': image_upload(),
         }
         data.update(over)
@@ -53,6 +53,74 @@ class SchoolRegistrationTests(BaseAPITest):
         resp = self.client.post(URL, self.payload(national_id_card=fake), format='multipart')
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(User.objects.count(), 0)  # atomic: nothing half-created
+
+
+class TermsConsentTests(BaseAPITest):
+    """Every track refuses a registration without "I agree to the terms and the privacy policy" and records when."""
+
+    def ig_payload(self, **over):
+        lk = Factory.lookups()
+        data = {
+            'first_name': 'Omar', 'second_name': 'A', 'third_name': 'B', 'last_name': 'C', 'age': 15,
+            'nationality': lk['nationality'].pk, 'whatsapp_number': '01005550011',
+            'password': STRONG_PASSWORD, 'accept_terms': 'true',
+            'birth_certificate': image_upload(), 'national_id_card': image_upload(),
+        }
+        data.update(over)
+        return data
+
+    def adult_payload(self, **over):
+        from settings_app.models import EnglishLevel
+        lk = Factory.lookups()
+        level, _ = EnglishLevel.objects.get_or_create(name_ar='مبتدئ', defaults={'name_en': 'Beginner'})
+        data = {
+            'first_name': 'Mona', 'last_name': 'C', 'age': 30, 'gender': 'F', 'nationality': lk['nationality'].pk,
+            'governorate': lk['governorate'].pk, 'phone_number': '01005550021', 'preferred_contact_day': 'sun',
+            'preferred_contact_time': lk['slot'].pk, 'current_english_level': level.pk, 'learning_goal': 'Work',
+            'password': STRONG_PASSWORD, 'accept_terms': True,
+        }
+        data.update(over)
+        return data
+
+    def tracks(self):
+        school = SchoolRegistrationTests.payload
+        return [
+            ('general', lambda **o: school(self, **o), 'multipart', '01005550001'),
+            ('ig', self.ig_payload, 'multipart', '01005550011'),
+            ('adult', self.adult_payload, 'json', '01005550021'),
+        ]
+
+    def test_registration_without_consent_is_refused(self):
+        for track, payload, fmt, phone in self.tracks():
+            for value in ('missing', False):
+                with self.subTest(track=track, accept_terms=value):
+                    data = payload()
+                    if value == 'missing':
+                        del data['accept_terms']
+                    else:
+                        data['accept_terms'] = 'false' if fmt == 'multipart' else False
+                    resp = self.client.post(f'/api/students/{track}/register/', data, format=fmt)
+                    self.assertEqual(resp.status_code, 400, resp.content)
+                    self.assertIn('accept_terms', resp.data)
+                    self.assertIn('الشروط', str(resp.data['accept_terms'][0]))
+                    self.assertFalse(User.objects.filter(phone_number=phone).exists())
+
+    def test_consent_time_is_recorded(self):
+        from django.utils import timezone
+        for track, payload, fmt, phone in self.tracks():
+            with self.subTest(track=track):
+                before = timezone.now()
+                resp = self.client.post(f'/api/students/{track}/register/', payload(), format=fmt)
+                self.assertEqual(resp.status_code, 201, resp.content)
+                user = User.objects.get(phone_number=phone)
+                self.assertIsNotNone(user.accepted_terms_at)
+                self.assertGreaterEqual(user.accepted_terms_at, before)
+
+    def test_staff_and_parent_accounts_have_no_consent_time(self):
+        resp = self.client.post(URL, SchoolRegistrationTests.payload(self), format='multipart')
+        self.assertEqual(resp.status_code, 201, resp.content)
+        self.assertIsNone(User.objects.get(phone_number='01005550002').accepted_terms_at)  # auto-created parent
+        self.assertIsNone(Factory.staff().accepted_terms_at)
 
 
 class ApprovalEnforcementTests(BaseAPITest):

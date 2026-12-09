@@ -31,6 +31,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     # on the change-password screen until they choose their own; accounts.views.ChangePasswordView clears it.
     must_change_password = models.BooleanField(default=False, db_default=False, verbose_name='يجب تغيير كلمة المرور')
 
+    # When the student ticked "I agree to the terms and the privacy policy" on sign-up
+    # (students.serializers.RegistrationPasswordMixin, accept_terms). Empty for staff, parents and older accounts.
+    accepted_terms_at = models.DateTimeField(null=True, blank=True, verbose_name='تاريخ الموافقة على الشروط')
+
     objects = UserManager()
 
     USERNAME_FIELD = 'phone_number'

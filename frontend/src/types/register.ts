@@ -52,6 +52,8 @@ export interface RegisterFormData {
 
   // Account
   confirmPassword: string
+  /** "I agree to the terms and the privacy policy" (required; the backend records when) */
+  acceptTerms: boolean
 }
 
 export type FormUpdater = <K extends keyof RegisterFormData>(
@@ -90,4 +92,5 @@ export const INITIAL_FORM: RegisterFormData = {
   originalNationalityDoc: null,
   passportCopy: null,
   confirmPassword: '',
+  acceptTerms: false,
 }
