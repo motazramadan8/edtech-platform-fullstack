@@ -64,8 +64,12 @@ describe('client texts', () => {
 
   it('the effective date reads as a month and year', () => {
     expect(formatEffectiveDate('2026-07', 'en')).toBe('July 2026')
-    expect(formatEffectiveDate('2026-07', 'ar')).toBe('يوليو ٢٠٢٦')
+    expect(formatEffectiveDate('2026-07', 'ar')).toBe('يوليو 2026')
     expect(formatEffectiveDate('soon', 'en')).toBe('soon')
+  })
+
+  it('the Arabic legal texts use Latin digits (as the staff dates, PR 170)', () => {
+    for (const doc of LEGAL_DOCS) expect(legalSource(doc, 'ar')).not.toMatch(/[\u0660-\u0669]/)
   })
 })
 

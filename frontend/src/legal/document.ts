@@ -54,11 +54,11 @@ export function legalVars(lang: LegalLang, brand = BRAND): LegalVars {
   }
 }
 
-/** "2026-07" as "July 2026" / "يوليو ٢٠٢٦". */
+/** "2026-07" as "July 2026" / "يوليو 2026" (Latin digits in Arabic too, as on the staff dates, PR 170). */
 export function formatEffectiveDate(value: string, lang: LegalLang): string {
   const [year, month] = value.split('-').map(Number)
   if (!year || !month) return value
-  return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'ar-EG', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+  return new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'ar-EG-u-nu-latn', { month: 'long', year: 'numeric', timeZone: 'UTC' })
     .format(new Date(Date.UTC(year, month - 1, 1)))
 }
 
