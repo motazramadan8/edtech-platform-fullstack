@@ -15,7 +15,9 @@ stdin, possibly empty: then there is no paired file). The installer resolves:
   --trusted-key        the key it trusts now (P-ROT.md §4.3: /var/lib/edtech/features/trusted_key after a rotation,
                        FEATURES_PUBLIC_KEY before the first one);
   --state-issued-at    rotation_state: the issued_at of the last rotation it accepted (absent: none ever;
-  --state-sha256       unreadable: refused, state_unreadable) and the sha256 of that file (- when absent);
+  --state-sha256       unreadable: refused, state_unreadable) and the sha256 of that file (- when absent). Both
+                       or neither: `absent` with a sha256, or a number with `-`, is state_unreadable. The installer
+                       passes `unreadable` whenever its `rotated` marker exists without rotation_state;
   the rest             exactly as core.feature_verify check, for the paired file.
 
 Output, one line of 13 fields:
@@ -25,8 +27,9 @@ Output, one line of 13 fields:
 
   rotate     the rotation verifies (core.feature_file.verify_rotation, every check including the anti-replay
              against --state-issued-at); install the new key, then the paired file when its decision is install
-  unchanged  the very rotation file accepted last time (same sha256 as rotation_state) and the installer already
-             trusts its new key: a retry after a lost result, nothing to write for the rotation
+  unchanged  the very rotation file accepted last time (same sha256 and issued_at as rotation_state), whose payload
+             still passes feature_file.rotation_fields, and the installer already trusts its new key: a retry after
+             a lost result, nothing to write for the rotation. The key printed is the one trusted now
   refused    nothing may be written. reason: a core.feature_file.ROTATION_REASONS code, bad_public_key,
              state_unreadable, or paired_refused (the rotation verifies but the paired file does not: the paired
              fields carry its reason; installing the key alone would switch every feature OFF)
@@ -38,17 +41,18 @@ The new public key is printed because the installer writes it into the trust fil
 """
 import argparse
 import hashlib
-import json
 import re
 import sys
 import time
+import dataclasses
 from dataclasses import dataclass
 
 from core import feature_file
 from core import feature_verify
 from core.feature_file import FeatureFileError
 
-_SHA256 = re.compile(r'^[0-9a-f]{64}$')
+_SHA256 = re.compile(r'^[0-9a-f]{64}\Z')
+_TOKEN = re.compile(r'^[A-Za-z0-9_:-]{1,128}\Z')   # one field of the output line: never a space or a newline
 
 REASONS = ('bad_public_key', 'state_unreadable', 'paired_refused') + feature_file.ROTATION_REASONS
 
@@ -62,13 +66,23 @@ class RotationDecision:
     paired: str = 'absent - - - - 0'    # core.feature_verify.Decision.line() of the paired file
 
     def line(self) -> str:
+        """Always exactly one line of 13 space-free fields. Every value printed was checked (rotation_fields), and
+        a field that would still break the line turns the whole answer into a refusal (fail closed)."""
         r = self.rotation
         fields = [self.decision, self.reason or '-', self.sha256]
         if r is None:
             fields += ['-'] * 4
         else:
             fields += [str(r.issued_at), r.old_fingerprint, r.new_fingerprint, r.new_public_key_text]
-        return ' '.join(fields) + ' ' + self.paired
+        paired = self.paired.split(' ')
+        if not (_well_formed(fields) and len(paired) == 6 and _well_formed(paired)):
+            sha = self.sha256 if _SHA256.match(self.sha256 or '') else '-'
+            return f'refused bad_payload {sha} - - - - absent - - - - 0'
+        return ' '.join(fields + paired)
+
+
+def _well_formed(fields) -> bool:
+    return all(isinstance(f, str) and _TOKEN.match(f) for f in fields)
 
 
 def _skipped(paired_raw: bytes | None) -> str:
@@ -77,20 +91,12 @@ def _skipped(paired_raw: bytes | None) -> str:
     return f'skipped - - {hashlib.sha256(paired_raw).hexdigest()} - 0'
 
 
-def _accepted_before(raw: bytes) -> feature_file.RotationPayload | None:
-    """The payload of a rotation file whose bytes equal the one this server accepted last (rotation_state's sha256):
-    it was verified when it was accepted, so it is read without the key it was signed with, which this server may
-    no longer trust. None if it cannot be read (refused then, never assumed)."""
-    try:
-        payload = feature_file.b64url_decode(feature_file._loads(raw)['payload'])
-        data = feature_file._loads(payload)
-        new_raw = feature_file.b64url_decode(data['new_public_key'])
-        return feature_file.RotationPayload(
-            client=data['client'], old_fingerprint=data['old_fingerprint'], new_public_key=new_raw,
-            new_fingerprint=data['new_fingerprint'], issued_at=data['issued_at'], not_before=data['not_before'],
-            expires_at=data['expires_at'])
-    except (KeyError, TypeError, ValueError, RecursionError, json.JSONDecodeError):
-        return None
+def _accepted_before(raw: bytes, *, client: str) -> feature_file.RotationPayload:
+    """The rotation file this server accepted last (its bytes have rotation_state's sha256), re-read WITHOUT its
+    signature: the key that signed it may no longer be trusted. Every field still goes through the same checks as a
+    verified file (feature_file.rotation_fields), so nothing unchecked is ever printed. Raises FeatureFileError."""
+    data = feature_file.read_rotation_payload_unverified(raw)
+    return feature_file.rotation_fields(data, client=client)
 
 
 def decide(rotation_raw: bytes, paired_raw: bytes | None, trusted_key, *, client: str, now: float,
@@ -100,23 +106,31 @@ def decide(rotation_raw: bytes, paired_raw: bytes | None, trusted_key, *, client
     sha = hashlib.sha256(rotation_raw).hexdigest()
     skipped = _skipped(paired_raw)
 
+    # rotation_state is both values or neither: one without the other is a damaged state (fail closed). The
+    # installer passes `unreadable`, never `absent`, whenever /var/lib/edtech/features/rotated exists without
+    # rotation_state (docs/FEATURES_INSTALL.md).
     if state_issued_at == 'absent':
+        if state_sha256 is not None:
+            return RotationDecision('refused', 'state_unreadable', sha, paired=skipped)
         last = None
     else:
         last = feature_verify.parse_count(state_issued_at)
-        if last is None:
+        if last is None or state_sha256 is None:
             return RotationDecision('refused', 'state_unreadable', sha, paired=skipped)
 
     trusted_fp = feature_file.fingerprint(trusted_key)
-    if last is not None and state_sha256 is not None and state_sha256 == sha:
-        # The file accepted last time, again (a lost result). Unchanged only when its new key is the one trusted now;
-        # otherwise the trust moved on since and this is a replay.
-        before = _accepted_before(rotation_raw)
-        if before is None or before.new_fingerprint != trusted_fp:
+    if last is not None and state_sha256 == sha:
+        # The file accepted last time, again (a lost result). Unchanged only when it is exactly the state's rotation
+        # (same issued_at) and its new key is the one trusted now; otherwise this is a replay.
+        try:
+            before = _accepted_before(rotation_raw, client=client)
+        except FeatureFileError as exc:
+            return RotationDecision('refused', exc.reason, sha, paired=skipped)
+        if before.issued_at != last or before.new_fingerprint != trusted_fp:
             return RotationDecision('refused', 'rotation_rollback', sha, paired=skipped)
-        if before.client != client:
-            return RotationDecision('refused', 'wrong_client', sha, paired=skipped)
-        rotation, decision, new_key = before, 'unchanged', trusted_key   # its new key IS the trusted one
+        # Report the key this server trusts now (the same fingerprint), never key bytes taken from the file.
+        rotation = dataclasses.replace(before, new_public_key=feature_file._raw(trusted_key))
+        decision, new_key = 'unchanged', trusted_key
     else:
         try:
             rotation = feature_file.verify_rotation(rotation_raw, trusted_key, client=client, now=now,
@@ -140,9 +154,9 @@ def _split(data: bytes, length: int) -> tuple[bytes, bytes | None]:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog='python -m core.feature_rotation_verify')
+    parser = argparse.ArgumentParser(prog='python -m core.feature_rotation_verify', allow_abbrev=False)
     sub = parser.add_subparsers(dest='mode', required=True)
-    p = sub.add_parser('check')
+    p = sub.add_parser('check', allow_abbrev=False)
     for name in ('client', 'trusted-key', 'rotation-length', 'state-issued-at', 'state-sha256', 'floor', 'marker',
                  'installed-version', 'installed-sha256'):
         p.add_argument(f'--{name}', required=True)

@@ -104,7 +104,8 @@ the trust the same way, in this order:
    Otherwise the trust is **inconsistent**: every feature OFF (`invalid`), one CRITICAL log line,
    `features_status` exit 1, health `trust_source: "inconsistent"`. `FEATURES_PUBLIC_KEY` is never a fallback.
 2. Only `trusted_key.pub` exists (a crash between the installer's two writes): that key, with one WARNING.
-3. Neither exists (never rotated): `FEATURES_PUBLIC_KEY`.
+3. Neither exists (never rotated): `FEATURES_PUBLIC_KEY`. That is why the installer also rewrites (or blanks)
+   `FEATURES_PUBLIC_KEY` on every rotation (P-ROT-b): deleting both trust files must never bring the old key back.
 
 A symlink, a folder, an unreadable or oversize file where a trust file should be is inconsistent too. Only these two
 exact names count (the installer's dot-prefixed temp files are ignored). A rotation is seen within the 2-second

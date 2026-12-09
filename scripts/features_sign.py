@@ -52,7 +52,7 @@ KEY_NAME = 'features-signing-ed25519.pem'
 DAY = 86400
 MAX_EXPIRES_DAYS = 3650
 MAX_ROTATION_DAYS = 7          # core.feature_file.MAX_ROTATION_LIFETIME: the server refuses a longer rotation
-_KEY_TEXT = re.compile(r'^[A-Za-z0-9_-]{43}$')
+_KEY_TEXT = re.compile(r'^[A-Za-z0-9_-]{43}\Z')
 MAX_KEY_FILE_BYTES = 256
 
 

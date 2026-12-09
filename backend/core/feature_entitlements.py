@@ -75,6 +75,8 @@ class _Verdict:
     checked_at: float          # time.monotonic() of the last stat()
     retry: bool                # a transient failure (database): evaluate again after CACHE_SECONDS
     state: str = 'invalid'     # 'valid' (accepted), 'none' (no file configured or present) or 'invalid'
+    trust_source: str | None = None          # the trust read with this verdict (health_block): the same cached read
+    trusted_fingerprint: str | None = None
 
 
 _lock = threading.Lock()
@@ -168,18 +170,32 @@ def _when(ts: float) -> str:
     return time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime(ts))
 
 
+def _read_trust():
+    """The runtime trust (core/feature_trust.py): a Trust, or the TrustError when the trust files are inconsistent."""
+    try:
+        return feature_trust.trusted_public_key()
+    except feature_trust.TrustError as exc:
+        return exc
+
+
 def _evaluate(identity: tuple, path: str, key_text: str, client: str, now_mono: float) -> _Verdict:
     """The verdict for this file identity. Any unexpected error is a stored all-OFF verdict too, so a file that
     breaks the parser is not re-read (and not re-logged) on every call; a new file is evaluated afresh."""
     try:
-        return _evaluate_checked(identity, path, key_text, client, now_mono)
+        trust = _read_trust()
+        v = _evaluate_checked(identity, path, key_text, client, now_mono, trust)
+        if isinstance(trust, feature_trust.TrustError):
+            v.trust_source = feature_trust.SOURCE_INCONSISTENT
+        else:
+            v.trust_source, v.trusted_fingerprint = trust.source, trust.fingerprint
+        return v
     except Exception as exc:   # noqa: BLE001 — fail closed
         _log(logging.ERROR, f'features: all OFF (unexpected error while checking the flags file: '
                             f'{exc.__class__.__name__})')
         return _Verdict(identity, _NOTHING, None, None, now_mono, False)
 
 
-def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, now_mono: float) -> _Verdict:
+def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, now_mono: float, trust) -> _Verdict:
     def off(level: int, message: str, retry: bool = False, state: str = 'invalid') -> _Verdict:
         _log(level, f'features: all OFF ({message})')
         return _Verdict(identity, _NOTHING, None, None, now_mono, retry, state)
@@ -195,10 +211,9 @@ def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, no
         return off(logging.INFO, f'flags file {path} is missing: this server has no signed features', state='none')
     except OSError as exc:
         return off(logging.ERROR, f'flags file {path} is unreadable: {exc.strerror or exc.__class__.__name__}')
-    try:
-        trust = feature_trust.trusted_public_key()   # trusted_key.pub > FEATURES_PUBLIC_KEY (core/feature_trust.py)
-    except feature_trust.TrustError as exc:
-        return off(logging.CRITICAL, f'features trust is inconsistent: {exc.detail}; the env key is never used '
+    # trust: trusted_key.pub > FEATURES_PUBLIC_KEY (core/feature_trust.py), read once per identity by _evaluate
+    if isinstance(trust, feature_trust.TrustError):
+        return off(logging.CRITICAL, f'features trust is inconsistent: {trust.detail}; the env key is never used '
                                      'once a rotation happened')
     if trust.key is None:
         if trust.problem == 'empty':
@@ -372,14 +387,11 @@ def health_block(include_envelope: bool = False) -> dict:
         block['envelope'] = installed_envelope()
     try:
         block['suspended'] = suspended_marker_present()
-        try:
-            trust = feature_trust.trusted_public_key()
-            block['trust_source'], block['trusted_fingerprint'] = trust.source, trust.fingerprint
-        except feature_trust.TrustError:
-            block['trust_source'] = feature_trust.SOURCE_INCONSISTENT
         enabled_features()   # refresh the verdict first (never raises)
         with _lock:
             v = _verdict
+        if v is not None:   # the trust read with the verdict, so valid and the fingerprint never disagree
+            block['trust_source'], block['trusted_fingerprint'] = v.trust_source, v.trusted_fingerprint
         now = _now()
         if v is None or v.state != 'valid' or v.expires_at is None or v.version is None:
             return block

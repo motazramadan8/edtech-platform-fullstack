@@ -215,6 +215,21 @@ class VerifyRotationTests(SimpleTestCase):
             feature_file.verify(as_features, self.old.public_key(), client=SLUG, now=NOW)
         self.assertEqual(cm.exception.reason, 'bad_signature')
 
+    def test_a_trailing_newline_is_never_accepted(self):
+        key = text(self.new)
+        with self.assertRaises(FeatureFileError):
+            feature_file.load_key_text_strict(key + '\n')
+        self.assertFalse(feature_file.is_fingerprint(feature_file.fingerprint(self.new.public_key()) + '\n'))
+        with self.assertRaises(ValueError):
+            feature_file.b64url_decode('abcd\n')
+        self.assertRefused(crafted(self.old, self.good, new_public_key=key + '\n'), 'bad_new_key')
+        env = json.loads(self.good)
+        self.assertRefused(json.dumps({**env, 'signature': env['signature'] + '\n'}).encode(), 'bad_encoding')
+        from core import feature_verify
+        self.assertIsNone(feature_verify.parse_count('5\n'))
+        self.assertIsNone(frv._SHA256.match('a' * 64 + '\n'))
+        self.assertIsNone(signer._KEY_TEXT.match(key + '\n'))
+
     def test_every_reason_is_listed(self):
         self.assertEqual(len(set(feature_file.ROTATION_REASONS)), len(feature_file.ROTATION_REASONS))
 
@@ -366,11 +381,83 @@ class RotationVerifyTests(SimpleTestCase):
         self.assertEqual(d.line().split()[3:7], ['-'] * 4)
 
     def test_rotation_state(self):
-        self.assertEqual(self.decide(state=str(NOW - 61)).decision, 'rotate')
-        self.assertEqual(self.decide(state=str(NOW - 60)).reason, 'rotation_rollback')
-        for bad in ('unreadable', '', 'x', '-1', str(2 ** 63)):
+        other = 'b' * 64
+        self.assertEqual(self.decide(state=str(NOW - 61), state_sha=other).decision, 'rotate')
+        self.assertEqual(self.decide(state=str(NOW - 60), state_sha=other).reason, 'rotation_rollback')
+        for bad in ('unreadable', '', 'x', '-1', str(2 ** 63), f'{NOW - 61}\n'):
             with self.subTest(bad):
-                self.assertEqual(self.decide(state=bad).reason, 'state_unreadable')
+                self.assertEqual(self.decide(state=bad, state_sha=other).reason, 'state_unreadable')
+
+    def test_rotation_state_is_both_values_or_neither(self):
+        self.assertEqual(self.decide(state='absent', state_sha=self.sha).reason, 'state_unreadable')
+        self.assertEqual(self.decide(state='absent', state_sha='b' * 64).reason, 'state_unreadable')
+        self.assertEqual(self.decide(state=str(NOW - 61), state_sha=None).reason, 'state_unreadable')
+        self.assertEqual(self.decide(state='absent', state_sha=None).decision, 'rotate')
+
+    def test_unchanged_needs_the_states_issued_at(self):
+        for state in (str(NOW - 59), str(NOW - 61)):
+            with self.subTest(state):
+                d = self.decide(trusted=self.new, state=state, state_sha=self.sha)
+                self.assertEqual((d.decision, d.reason), ('refused', 'rotation_rollback'))
+
+    def test_unchanged_prints_the_key_trusted_now(self):
+        d = self.decide(trusted=self.new, state=str(NOW - 60), state_sha=self.sha)
+        self.assertEqual(d.line().split()[6], text(self.new))
+
+    def faked(self, **changes) -> bytes:
+        """A rotation-shaped file with a junk signature: never verified, only its sha256 is put in the state
+        (the security review's case)."""
+        data = json.loads(payload_of(self.rot)) | changes
+        payload = json.dumps(data, separators=(',', ':'), sort_keys=True).encode()
+        return envelope(feature_file.ROTATION_FORMAT, payload, b'x' * 64)
+
+    def test_a_faked_file_with_a_matching_state_sha256_prints_nothing_of_its_own(self):
+        attacker = Ed25519PrivateKey.generate()
+        trusted_fp = feature_file.fingerprint(self.new.public_key())
+        cases = [
+            ({'new_public_key': text(attacker), 'new_fingerprint': trusted_fp}, 'bad_new_key'),
+            ({'new_public_key': text(attacker) + '\nunchanged - x', 'new_fingerprint': trusted_fp}, 'bad_new_key'),
+            ({'old_fingerprint': 'sha256:' + 'a' * 64 + '\nrotate'}, 'bad_payload'),
+            ({'old_fingerprint': 'anything'}, 'bad_payload'),
+            ({'issued_at': '1764800000\nrotate'}, 'bad_payload'),
+            ({'issued_at': NOW - 60, 'not_before': NOW + 10 * DAY}, 'bad_payload'),
+            ({'client': 'another'}, 'wrong_client'),
+        ]
+        for changes, reason in cases:
+            with self.subTest(changes):
+                raw = self.faked(**changes)
+                sha = hashlib.sha256(raw).hexdigest()
+                d = frv.decide(raw, None, self.new.public_key(), client=SLUG, now=NOW, state_issued_at=str(NOW - 60),
+                               state_sha256=sha, floor='0', marker='absent', installed_version=0,
+                               installed_sha256=None)
+                self.assertEqual((d.decision, d.reason), ('refused', reason))
+                line = d.line()
+                self.assertNotIn('\n', line)
+                self.assertEqual(len(line.split(' ')), 13)
+                self.assertNotIn(text(attacker), line)
+                # and through the command line: exactly one line
+                code, out = self.run_main(self.argv(len(raw), key=text(self.new), **{
+                    'state-issued-at': str(NOW - 60), 'state-sha256': sha}), raw)
+                self.assertEqual(out.count('\n'), 1, out)
+                self.assertEqual(out.split()[:2], ['refused', reason])
+                self.assertNotIn(text(attacker), out)
+
+    def test_a_faked_file_naming_the_trusted_key_itself_is_only_ever_unchanged(self):
+        """A junk-signed file that is otherwise well-formed and names the trusted key: the state's sha256 makes
+        it a retry, and what is printed is the trusted key, i.e. nothing new is ever installed."""
+        raw = self.faked()
+        d = frv.decide(raw, None, self.new.public_key(), client=SLUG, now=NOW, state_issued_at=str(NOW - 60),
+                       state_sha256=hashlib.sha256(raw).hexdigest(), floor='0', marker='absent',
+                       installed_version=0, installed_sha256=None)
+        self.assertEqual(d.decision, 'unchanged')
+        self.assertEqual(d.line().split()[5:7], [feature_file.fingerprint(self.new.public_key()), text(self.new)])
+
+    def test_line_is_always_one_well_formed_line(self):
+        bad = feature_file.RotationPayload(SLUG, 'sha256:x\ny', b'\0' * 32, 'fp', 1, 1, 2)
+        line = frv.RotationDecision('unchanged', '', 'a' * 64, bad).line()
+        self.assertEqual(line, f'refused bad_payload {"a" * 64} - - - - absent - - - - 0')
+        line = frv.RotationDecision('rotate', '', 'a' * 64, None, paired='install - 5\nx').line()
+        self.assertTrue(line.startswith('refused bad_payload'))
 
     def test_the_same_file_again_after_a_lost_result_is_unchanged(self):
         paired = self.paired(version=5)
@@ -439,6 +526,22 @@ class RotationVerifyTests(SimpleTestCase):
         code, out = self.run_main(self.argv(len(self.rot)), self.rot + big + b'more')
         self.assertEqual(out.split()[:2], ['refused', 'paired_refused'])
         self.assertEqual(out.split()[7:9], ['refused', 'too_large'])
+
+    def test_main_refuses_abbreviated_options(self):
+        argv = self.argv(len(self.rot))
+        argv = [a.replace('--trusted-key=', '--trusted=') for a in argv]
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()):
+            self.run_main(argv, self.rot)
+        self.assertEqual(cm.exception.code, 2)
+
+    def test_the_features_verifier_refuses_abbreviated_options_too(self):
+        from core import feature_verify as fv
+        argv = ['check', f'--client={SLUG}', f'--public={text(self.old)}', '--floor=0', '--marker=absent',
+                '--installed-version=0', '--installed-sha256=-']
+        with self.assertRaises(SystemExit) as cm, contextlib.redirect_stderr(io.StringIO()), \
+                mock.patch.object(fv.sys, 'stdin', mock.Mock(buffer=io.BytesIO(b'x'))):
+            fv.main(argv)
+        self.assertEqual(cm.exception.code, 2)
 
     def test_main_bad_arguments(self):
         for kw in ({'rotation-length': '0'}, {'rotation-length': 'x'},
@@ -665,6 +768,7 @@ class HealthTrustTests(_TrustBase):
         self.assertEqual((block['trust_source'], block['trusted_fingerprint']),
                          ('env', feature_file.fingerprint(self.key.public_key())))
         self.rotate_to(self.new)
+        self.tick()   # the health block reads the trust cached with the verdict (CACHE_SECONDS)
         block = self.detailed()
         self.assertEqual((block['trust_source'], block['trusted_fingerprint']),
                          ('rotated', feature_file.fingerprint(self.new.public_key())))

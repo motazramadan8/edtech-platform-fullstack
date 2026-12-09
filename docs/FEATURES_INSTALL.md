@@ -295,7 +295,16 @@ P-ROT-b adds, in this script and on the server:
   `/var/lib/edtech/features/{trusted_key,rotated,rotation_state}`, then `/etc/edtech/features/{trusted_key.pub,rotated}`;
   `/var/lib` is the source of truth and the `/etc` pair is repaired from it;
 - `rotation_state` (Q4): the last accepted rotation's `issued_at` and sha256, passed to the verifier as
-  `--state-issued-at` / `--state-sha256`;
+  `--state-issued-at` / `--state-sha256` (both or neither: the verifier refuses one without the other as
+  `state_unreadable`). Whenever `/var/lib/edtech/features/rotated` exists but `rotation_state` does not (or cannot be
+  read), the installer passes `--state-issued-at=unreadable`, **never** `absent`: a lost state must not reopen the
+  replay window;
+- on every accepted rotation, `FEATURES_PUBLIC_KEY` in `backend/.env.prod` is updated to the new key (or blanked),
+  as the break-glass does. Otherwise deleting both `/etc` trust files would make the runtime fall back to the env
+  key, which after a planned rotation is still the old one;
+- the delivery of the pair (security review of #165, Q2): the installer takes `--rotation-length` from the size of
+  the rotation file it received, installs exactly the bytes it hashed, and compares the paired file's sha256 with
+  the verifier's answer before installing it;
 - `deploy.sh`'s guard against a pre-P-ROT target once a rotation happened, and the root-only break-glass script.
 - a nit from the #162 review: `remove_marker` should also check `[ ! -L ]` after the removal.
 

@@ -36,8 +36,8 @@ from core import feature_file
 from core.feature_file import MAX_INT, FeatureFileError
 
 SUSPENDED_KEY = 'suspended_mode'
-_DIGITS = re.compile(r'^[0-9]{1,19}$')
-_SHA256 = re.compile(r'^[0-9a-f]{64}$')
+_DIGITS = re.compile(r'^[0-9]{1,19}\Z')
+_SHA256 = re.compile(r'^[0-9a-f]{64}\Z')
 
 # Every reason this module can print (the host script maps each to its own exit code; a test checks the table).
 REASONS = (
@@ -126,10 +126,10 @@ def _read_stdin() -> bytes:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog='python -m core.feature_verify')
+    parser = argparse.ArgumentParser(prog='python -m core.feature_verify', allow_abbrev=False)
     sub = parser.add_subparsers(dest='mode', required=True)
     for name in ('installed', 'check'):
-        p = sub.add_parser(name)
+        p = sub.add_parser(name, allow_abbrev=False)
         p.add_argument('--client', required=True)
         p.add_argument('--public-key', required=True)
         if name == 'check':
