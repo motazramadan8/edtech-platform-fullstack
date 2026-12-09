@@ -107,8 +107,18 @@ if [ -f "$RELEASE_PUB" ]; then
     || die "release-signing.pub must hold exactly one ssh-ed25519 public key line"
   ssh-keygen -l -f "$RELEASE_PUB" > /dev/null || die "ssh-keygen cannot read release-signing.pub"
   read -r rtype rb64 _ <<< "$rkey"
+  new_fp=$(ssh-keygen -l -f "$RELEASE_PUB" | cut -d' ' -f2)
+  old_fp=""
+  if [ -f /etc/edtech/release_signers ]; then
+    old_fp=$(awk '{ print $3, $4 }' /etc/edtech/release_signers | ssh-keygen -l -f - 2>/dev/null | cut -d' ' -f2) || old_fp=unreadable
+  fi
   printf 'edtech-release namespaces="edtech-release-v1" %s %s\n' "$rtype" "$rb64" | put /etc/edtech/release_signers 0644 root:root
-  echo "release key pinned: /etc/edtech/release_signers ($(ssh-keygen -l -f "$RELEASE_PUB" | cut -d' ' -f2))"
+  if [ -n "$old_fp" ] && [ "$old_fp" != "$new_fp" ]; then
+    echo "!!! REPLACED pinned release key ${old_fp:-unreadable} -> $new_fp"
+    echo "!!! Compare $new_fp with the fingerprint stored in Bitwarden ('edtech release signing key') before trusting it."
+    echo "!!! If they differ, this server now trusts a key that is not the owner's: restore the old key and stop."
+  fi
+  echo "release key pinned: /etc/edtech/release_signers ($new_fp)"
 elif [ -e /etc/edtech/release_signers ]; then
   echo "no release-signing.pub next to this script: the release key already pinned in /etc/edtech/release_signers is kept"
 else

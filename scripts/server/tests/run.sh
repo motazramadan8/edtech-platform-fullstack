@@ -1102,11 +1102,18 @@ say "signed releases: edtech-ops-setup.sh pins the key from scripts/server/relea
 docker cp "$WORK/rel_key.pub" "$SRV:/tmp/setup/release-signing.pub"
 sx "chown root:root /tmp/setup/release-signing.pub"
 # (setup also rewrites deploy.conf, whose HEALTH_TIMEOUT this section lowered: set it again after the setup runs)
-expect "setup with release-signing.pub: succeeds, release_signers listed as changed" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-rel.out 2>&1 && grep -qx '  /etc/edtech/release_signers' /tmp/setup-rel.out"
+setup_rel() {  # setup_rel <name> <check on its output> : edtech-ops-setup.sh must exit 0 and the check pass; else its output is shown
+  local rc
+  sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/$1.out 2>&1"; rc=$?
+  if [ $rc -eq 0 ] && sx "$2"; then return 0; fi
+  { echo "--- edtech-ops-setup.sh exit $rc; its output:"; docker exec "$SRV" cat "/tmp/$1.out"; echo "--- floor:"; sx "ls -la /var/lib/edtech /var/lib/edtech/features; cat /var/lib/edtech/features/floor; /usr/local/lib/edtech/features-install.sh --init-floor < /dev/null; echo init-floor rc=\$?"; } 2>&1 | tee -a "$LOG"
+  return 1
+}
+expect "setup with release-signing.pub: exit 0, release_signers listed as changed" setup_rel setup-rel "grep -qx '  /etc/edtech/release_signers' /tmp/setup-rel.out"
 expect "release_signers: root 0644, one allowed_signers line (identity edtech-release, namespace edtech-release-v1, the key)" sx "[ \"\$(stat -c '%U:%G %a' /etc/edtech/release_signers)\" = 'root:root 644' ] && [ \"\$(cat /etc/edtech/release_signers)\" = \"edtech-release namespaces=\\\"edtech-release-v1\\\" \$(cut -d' ' -f1,2 /tmp/setup/release-signing.pub)\" ]"
-expect "setup with release-signing.pub again: changes nothing" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
+expect "setup with release-signing.pub again: exit 0, changes nothing" setup_rel setup-rel2 "grep -q 'changed: 0' /tmp/setup-rel2.out"
 sx "mv /tmp/setup/release-signing.pub /tmp/release-signing.pub.keep"
-expect "setup without release-signing.pub: the pinned key is kept (never removed)" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0' && grep -q '^edtech-release ' /etc/edtech/release_signers"
+expect "setup without release-signing.pub: exit 0, the pinned key is kept (never removed)" setup_rel setup-rel3 "grep -q 'changed: 0' /tmp/setup-rel3.out && grep -q '^edtech-release ' /etc/edtech/release_signers"
 sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=60/' /etc/edtech/deploy.conf"
 
 say "signed releases: refused while the key is pinned (exit 4 in preflight, nothing changed)"

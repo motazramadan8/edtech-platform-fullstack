@@ -238,12 +238,14 @@ set_token() {  # set_token <line> : the registry token, only when it looks like 
 }
 read_part() {  # read_part <what> <max> <file> : a length line, then exactly that many bytes into <file>
   local what=$1 max=$2 file=$3 len got
-  if ! IFS= read -r -t 30 len; then
+  # At most 9 characters: a longer line (a mis-framed token, say) is never read whole, and is never echoed: the
+  # message reports only how many characters the line had.
+  if ! IFS= read -r -n 9 -t 30 len; then
     [ -z "$len" ] && return 1
     echo "malformed stdin: the $what length line is not terminated by a newline"; return 2
   fi
   if ! [[ $len =~ ^[1-9][0-9]{0,6}$ ]] || [ "$len" -gt "$max" ]; then
-    echo "malformed stdin: the $what length line must be a decimal byte count from 1 to $max (no sign, no leading zero, no space), got $(printf '%s' "$len" | head -c 24 | tr -c '[:alnum:]' '?')"
+    echo "malformed stdin: the $what length line must be a decimal byte count from 1 to $max (no sign, no leading zero, no space, no CR); got a line of ${#len}$([ ${#len} -ge 9 ] && echo ' or more') characters"
     return 2
   fi
   timeout 30 head -c "$len" > "$file" || true
@@ -254,7 +256,7 @@ read_frame() {  # stdin: token line, release.json part, signature part. 0 read, 
   local line rc
   STDIN_READ=1
   [ -t 0 ] && return 1   # a terminal (root shell typing): nothing is piped
-  if ! IFS= read -r -t 30 line; then set_token "$line"; return 1; fi
+  if ! IFS= read -r -n 4100 -t 30 line; then set_token "$line"; return 1; fi
   set_token "$line"
   read_part release.json "$RELEASE_MAX" "$RDIR/release.json"; rc=$?
   [ $rc -eq 0 ] || return $rc
@@ -520,7 +522,7 @@ step_images() {
   fi
   if [ $STDIN_READ -eq 0 ]; then
     local line=""
-    IFS= read -r -t 30 line || true
+    IFS= read -r -n 4100 -t 30 line || true
     set_token "$line"
   fi
   if [ -z "$REGISTRY_TOKEN" ]; then
@@ -774,6 +776,17 @@ if [ -n "$R_TARGET" ] && [ $DRY_RUN -eq 0 ]; then
     fi
   fi
   CURRENT=$(read_state current_version)   # resolved: continue with the requested version
+  # P5 again: the recovery may have recorded a version newer than the requested target (preflight compared the target
+  # with the version recorded before the recovery).
+  if [ -n "$CURRENT" ] && version_lt "$TARGET" "$CURRENT"; then
+    if [ $ALLOW_DOWNGRADE -eq 0 ]; then
+      step_line downgrade failed "$(now_iso)" "$(now_iso)" 0 4 "after finishing the interrupted deploy of $R_TARGET, $TARGET is older than the running version $CURRENT: a downgrade is refused"
+      PREVIOUS=$CURRENT
+      finish aborted 4 "$TARGET is older than the running version $CURRENT (recorded by the recovery of $R_TARGET): a downgrade is refused; nothing else changed"
+    fi
+    step_line override warning "$(now_iso)" "$(now_iso)" 0 0 "root-shell override by ${SUDO_USER:-root} (uid $(id -u)): --allow-downgrade: $TARGET is older than the running version $CURRENT (after the recovery of $R_TARGET)"
+    logger -t edtech-deploy -p auth.warning -- "root-shell override for $TARGET: --allow-downgrade after the recovery of $R_TARGET" 2>/dev/null || true
+  fi
 fi
 PREVIOUS=$CURRENT
 
@@ -863,10 +876,16 @@ if features_gate_supported; then
 else
   step_line features_gate skipped "$(now_iso)" "$(now_iso)" 0 0 "$IMG_BACKEND has no io.edtech.features-gate label (an older release): skipped"
 fi
+signed_tags_ok() {  # signed_tags_ok <before what> : the version tags still point at the signed digests (P10)
+  [ $SIGNED -eq 0 ] || digests_tagged \
+    || finish aborted 11 "the $TARGET tags no longer point at the signed digests before $1: refused (nothing switched)"
+}
+signed_tags_ok migrate
 run_step migrate step_migrate || finish aborted 14 "$STEP_OUT (nothing switched; database backup: $BACKUP_PATH)"
 
 SWITCH_VERSION=$TARGET; VERIFY_VERSION=$TARGET
 enter_critical
+signed_tags_ok "the switch"
 mark "$TARGET" "$PREVIOUS" "$BACKUP_PATH" switch || finish aborted 4 "cannot write $STATE_DIR/in_progress (nothing switched)"
 if run_step switch step_switch && run_step verify step_verify; then
   record_state
