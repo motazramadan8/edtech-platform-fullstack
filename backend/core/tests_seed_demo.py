@@ -212,3 +212,22 @@ class SeedGuardTests(TestCase):
             with self.assertRaisesMessage(CommandError, 'DEBUG is False'):
                 call_command(command, stdout=StringIO())
         self.assertFalse(DemoRecord.objects.exists())
+
+
+@override_settings(DEBUG=True)
+class SeedDemoJustAfterMidnightTests(TestCase):
+    """A run a few minutes after local midnight still fills "today" (the staff overview's today figures): no
+    session of seed_today may start on the previous day or end in the future (seed_coverage found today=0 at 00:02)."""
+
+    def test_todays_sessions_stay_today(self):
+        local = timezone.localtime()
+        fake_now = local.replace(hour=0, minute=2, second=0, microsecond=0)
+        with mock.patch('django.utils.timezone.now', return_value=fake_now), \
+                mock.patch.dict(os.environ, {'DEMO_PASSWORD': PASSWORD}):
+            call_command('seed_demo', '--days', '14', '--now', fake_now.isoformat(), stdout=StringIO())
+        midnight = fake_now.replace(minute=0)
+        today = BehaviorSession.objects.filter(started_at__gte=midnight)
+        self.assertGreaterEqual(today.count(), 2, 'seed_today made no session today')
+        self.assertEqual(today.filter(ended_at__isnull=True).count(), 2)   # the two "online now"
+        self.assertFalse(today.filter(ended_at__gt=fake_now).exists())
+        self.assertFalse(BehaviorEvent.objects.filter(timestamp__gt=fake_now).exists())
