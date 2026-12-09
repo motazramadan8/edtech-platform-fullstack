@@ -343,7 +343,7 @@ function ActivityTab({ p }: { p: StudentProfile }) {
                 <div className="w-[18px] rounded-t bg-ui-primary" style={{ height: `${(d.sessions / max) * 100}%`, minHeight: d.sessions ? 4 : 0 }} />
               </div>
               <div className={cn("mt-1.5 text-xs font-semibold", d.sessions ? "text-ui-ink" : "text-ui-ink-muted")}>{d.sessions}</div>
-              <div className="text-[11px] text-ui-ink-muted">{formatDate(d.date, false).replace(/,? \d{4}$/, "")}</div>
+              <div className="text-[11px] text-ui-ink-muted">{formatDate(d.date, false, false)}</div>
             </div>
           ))}
         </div>

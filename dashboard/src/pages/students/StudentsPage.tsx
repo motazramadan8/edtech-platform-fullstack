@@ -379,8 +379,8 @@ function StudentDetailPanel({
               marginTop: 12, padding: "10px 12px", borderRadius: 10, fontSize: 12, lineHeight: 1.6,
               background: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.25)", color: "#FCA5A5",
             }}>
-              {t("students.suspended")}{student.suspended_at ? ` on ${formatDate(student.suspended_at)}` : ""}.
-              {student.suspension_reason ? <> {t("students.reason")}{" "}<span style={{ color: "#EDF2FA" }}>{student.suspension_reason}</span></> : " No reason recorded."}
+              {student.suspended_at ? t("students.suspendedOn", { date: formatDate(student.suspended_at) }) : `${t("students.suspended")}.`}
+              {student.suspension_reason ? <> {t("students.reason")}{" "}<span style={{ color: "#EDF2FA" }}>{student.suspension_reason}</span></> : ` ${t("students.noReason")}`}
             </div>
           )}
         </div>
