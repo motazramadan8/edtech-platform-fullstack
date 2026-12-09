@@ -407,7 +407,7 @@ origin list concerned):
 | `<KEY>: '<origin>' must be a bare origin (scheme://host[:port]).` | a path, trailing slash or missing scheme |
 | `<KEY>: '<origin>' must be https when DEBUG is off.` | `http://` origin in production |
 | `<KEY>: '<origin>' is not in CORS_ALLOWED_ORIGINS.` | origin missing from `CORS_ALLOWED_ORIGINS` |
-| `An origin cannot serve both apps in cookie mode: [...]` | the same origin in both lists |
+| `An origin cannot serve both apps in cookie mode: [...].` | the same origin in both lists |
 
 Rollout, per server:
 

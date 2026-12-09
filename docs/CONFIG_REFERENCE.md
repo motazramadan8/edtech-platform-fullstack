@@ -109,7 +109,7 @@ Refresh-token cookie mode (`AUTH_REFRESH_COOKIE`): with it on, `project/auth_coo
 - `<KEY>: '<origin>' must be a bare origin (scheme://host[:port]).`
 - `<KEY>: '<origin>' must be https when DEBUG is off.`
 - `<KEY>: '<origin>' is not in CORS_ALLOWED_ORIGINS.`
-- `An origin cannot serve both apps in cookie mode: [...]`
+- `An origin cannot serve both apps in cookie mode: [...].`
 
 Rollout order: deploy web images that support cookie mode first (PR 128; the release after v1.2.0), with the switch
 still off; then set `AUTH_REFRESH_COOKIE=True` and restart the API. Turning it back off needs only the switch and a
