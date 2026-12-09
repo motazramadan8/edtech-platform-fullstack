@@ -1,0 +1,81 @@
+# The server's reporting agent (control-plane design docs/design/observability.md §8.1 A3; backend/reporting_agent/).
+# An OVERRIDE file, used only together with the production file:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.agent.yml up -d agent
+# Used only on a server whose /etc/edtech/deploy.conf says REPORTING_AGENT=on (platform PR A5): a human turns it on
+# with scripts/server/observability-setup.sh after the token install command (A4) has written
+# /etc/edtech/agent.env; deploy.sh then adds this file to every compose command. Off (the default): the stack is
+# exactly as before.
+#
+# The agent runs from the backend image as uid 1000 with no Docker socket, a read-only root filesystem, no Linux
+# capabilities and no privilege gain. What it can read:
+#   /host/proc/...     seven single host files, read-only (CPU, load, memory, uptime, disk and network counters,
+#                      kernel release); /host/sys/block lists the whole disks. Never the whole /proc.
+#   /host/os-release   the host's OS name
+#   /checker           the root-run checker's directory, read-only (snapshot.json, A2; its state/ subdirectory is
+#                      root 0700 and stays unreadable). It lies on the host's root filesystem, so it also gives
+#                      the root filesystem's size and use.
+#   internal_stats     GET /internal/stats/ on the backend (A1), the only other container it can reach there
+# What it can write: its own state volume (stream, sequence, spool of up to 60 reports).
+# Its only outbound call is EDTECH_REPORT_URL (the panel's hooks host, https, no redirects or proxies), through
+# its own network `agent_out`; it is not on the stack's default network, so it cannot reach the database or Redis.
+#
+# /etc/edtech/agent.env (root 0600; compose reads it as root and passes the values in):
+#   EDTECH_REPORT_URL=https://<panel hooks host>/hooks/report/
+#   EDTECH_REPORT_TOKEN=<key_id>.<secret>          written by `report-token install` (A4), never by hand in a shell history
+#   EDTECH_SERVER_ID=<the server's id in the panel>
+#   INTERNAL_STATS_SECRET=<the same value as backend/.env.prod>
+#   EDTECH_STATS_HOST=<an ALLOWED_HOSTS entry, e.g. api.example.com>
+
+services:
+  agent:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    image: ${REGISTRY_HOST:?set REGISTRY_HOST in .env}/edtech-backend:${PLATFORM_VERSION:?PLATFORM_VERSION is set by deploy.sh}
+    pull_policy: never
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "reporting_agent"]
+    command: []
+    working_dir: /app
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    env_file:
+      - /etc/edtech/agent.env
+    environment:
+      PLATFORM_VERSION: ${PLATFORM_VERSION}
+      EDTECH_HOST_PROC: /host/proc
+      EDTECH_HOST_SYS: /host/sys
+      EDTECH_OS_RELEASE: /host/os-release
+      EDTECH_CHECKER_SNAPSHOT: /checker/snapshot.json
+      EDTECH_ROOTFS_PATH: /checker
+      EDTECH_AGENT_STATE: /var/lib/edtech-agent
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      # Only the host files the agent reads, never the whole /proc (which would show other processes'
+      # environment and command lines to uid 1000):
+      - /proc/stat:/host/proc/stat:ro
+      - /proc/loadavg:/host/proc/loadavg:ro
+      - /proc/meminfo:/host/proc/meminfo:ro
+      - /proc/uptime:/host/proc/uptime:ro
+      - /proc/diskstats:/host/proc/diskstats:ro
+      - /proc/sys/kernel/osrelease:/host/proc/sys/kernel/osrelease:ro
+      - /proc/1/net/dev:/host/proc/1/net/dev:ro
+      - /sys/block:/host/sys/block:ro
+      - /etc/os-release:/host/os-release:ro
+      - /var/lib/edtech/checker:/checker:ro
+      - agent_state:/var/lib/edtech-agent
+    networks:
+      - internal_stats
+      - agent_out
+    depends_on:
+      - django
+
+networks:
+  agent_out: {}
+
+volumes:
+  agent_state:

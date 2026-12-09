@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StaffMe } from "@/lib/access";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   me: undefined as unknown,
   features: [] as string[],
   items: [] as unknown[],
+  total: undefined as number | undefined,
   listCalls: [] as unknown[],
   del: vi.fn(),
   dup: vi.fn(),
@@ -22,19 +23,25 @@ vi.mock("@/services/libraryApi", async (orig) => ({
   ...(await orig()),
   useListLibraryQuery: (arg: unknown) => {
     h.listCalls.push(arg);
-    return { data: { count: h.items.length, next: null, previous: null, results: h.items }, isLoading: false, isError: false };
+    return { data: { count: h.total ?? h.items.length, next: null, previous: null, page: (arg as { page?: number }).page, results: h.items }, isLoading: false, isError: false };
   },
   useDeleteLibraryItemMutation: () => [(a: unknown) => ({ unwrap: () => { h.del(a); return Promise.resolve(); } })],
   useDuplicateLibraryItemMutation: () => [(a: unknown) => ({ unwrap: () => { h.dup(a); return Promise.resolve(); } })],
   useLazyGetReferencesQuery: () => [() => ({ unwrap: () => Promise.resolve({ courses: [], modules: [] }) })],
+  useGetUsagesQuery: () => ({ data: undefined, isLoading: true, isError: false }),
+  useRemovePlacementMutation: () => [vi.fn()],
   useCreateLibraryItemMutation: () => [vi.fn(), { isLoading: false }],
   useUpdateLibraryItemMutation: () => [vi.fn(), { isLoading: false }],
 }));
 vi.mock("@/lib/confirm", () => ({ useConfirm: () => h.confirm }));
 vi.mock("react-redux", async (orig) => ({ ...(await orig()), useDispatch: () => vi.fn() }));
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1>{title}</h1> }));
+vi.mock("@/components/layout/v2/StaffSideNav", () => ({ StaffSideNav: () => <nav data-testid="staff-side-nav" /> }));
 
 import { LibraryPage } from "../LibraryPage";
+import { currentSearch, LocationProbe, nextPage, pageOf, pager } from "@/test/pager";
+import { StaffShell } from "@/components/layout/v2/StaffShell";
+import { Z } from "@/lib/layers";
 
 const lecture = (id: number, extra: Partial<LibraryItem> = {}) => ({
   id, title: `Fixture lecture ${id}`, description: "", is_active: true, usage_count: 2, can_edit: true, created_by_phone: null,
@@ -45,7 +52,7 @@ const lecture = (id: number, extra: Partial<LibraryItem> = {}) => ({
 const ALL = ["coursemodule", "lecture", "document", "assessment"].flatMap((m) => ["view", "add", "change", "delete"].map((a) => `courses.${a}_${m}`));
 const me = (permissions: string[]): StaffMe => ({ id: 1, full_name: "Fixture Staff", is_superuser: false, can_manage_staff: false, roles: ["Teacher"], permissions });
 
-afterEach(() => { cleanup(); h.listCalls = []; h.del.mockReset(); h.dup.mockReset(); h.features = []; });
+afterEach(() => { cleanup(); h.listCalls = []; h.total = undefined; h.del.mockReset(); h.dup.mockReset(); h.features = []; });
 
 function renderLibrary({ version = "v2", permissions = ALL, items = [lecture(1), lecture(2, { can_edit: false, is_active: false })] }:
   { version?: UiVersion; permissions?: string[]; items?: unknown[] } = {}) {
@@ -53,7 +60,7 @@ function renderLibrary({ version = "v2", permissions = ALL, items = [lecture(1),
   h.items = items;
   return render(
     <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
-      <MemoryRouter><LibraryPage /></MemoryRouter>
+      <MemoryRouter><LibraryPage /><LocationProbe /></MemoryRouter>
     </StaffUiContext.Provider>,
   );
 }
@@ -132,5 +139,43 @@ describe("library v2", () => {
   it("an empty list says so inside the table", () => {
     renderLibrary({ items: [] });
     expect(screen.getByRole("table")).toHaveTextContent("Nothing here yet.");
+  });
+});
+
+describe("library v2 in the v2 shell: the New dialog follows the theme (demo case 9)", () => {
+  it.each(["light", "dark"] as const)("%s: New opens the reused EditDialog in the overlay layer, on the bridge", (theme) => {
+    h.me = me(ALL);
+    h.items = [lecture(1)];
+    render(
+      <StaffUiContext.Provider value={{ version: "v2", theme, toggleTheme: () => {} }}>
+        <MemoryRouter><Routes><Route element={<StaffShell />}><Route index element={<LibraryPage />} /></Route></Routes></MemoryRouter>
+      </StaffUiContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^New$/ }));
+    const backdrop = screen.getByRole("dialog");
+    expect(backdrop).toHaveTextContent("New lecture");
+    const layer = backdrop.closest("[data-overlay-layer]") as HTMLElement;
+    expect(layer).not.toBeNull();
+    expect(layer).toHaveClass("staff-legacy-bridge");
+    expect(layer.closest(".staff-v2")).toHaveAttribute("data-staff-theme", theme);
+    expect(backdrop.closest("main")).toBeNull();
+    expect(backdrop).toHaveClass(Z.modal);
+  });
+});
+
+describe("library v2: server pagination (demo feedback G)", () => {
+  it("the pager asks for page 2 (kept in the URL); a search or another tab goes back to page 1", () => {
+    h.total = 45;
+    renderLibrary();
+    expect(pager()).toHaveTextContent("Page 1 of 3");
+    nextPage();
+    expect(h.listCalls.at(-1)).toEqual({ kind: "lecture", search: "", page: 2 });
+    expect(currentSearch().get("page")).toBe("2");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "tense" } });
+    expect(pageOf(h.listCalls.at(-1))).toBe(1);
+    nextPage();
+    fireEvent.click(screen.getByRole("tab", { name: "Documents" }));
+    expect(h.listCalls.at(-1)).toEqual({ kind: "document", search: "tense", page: 1 });
+    expect(currentSearch().get("page")).toBeNull();
   });
 });

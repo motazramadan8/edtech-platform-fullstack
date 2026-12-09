@@ -12,7 +12,9 @@ import { Btn, Chip, InspectorPanel } from "@/components/kit/ui";
 import { Notice } from "@/components/kit/list";
 import { t } from "@/i18n";
 import { usePermissions } from "@/lib/permissions";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
+import { Z } from "@/lib/layers";
+import { Overlay } from "@/components/OverlayLayer";
 import type { Student } from "@/types";
 import { DAYS, GENDERS, GRADES, initial, label, mediaUrl, STATUS, studentStatus } from "./labels";
 
@@ -131,70 +133,72 @@ export function StudentInspector({ student, onClose, actions, onEdit }: {
   }, []);
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end">
-      <div className="flex-1 bg-black/45" onClick={onClose} aria-hidden="true" />
-      <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" data-drawer aria-label={student.full_name}
-        data-testid="students-v2-inspector"
-        className="h-full w-full max-w-[520px] overflow-y-auto bg-ui-page p-3 outline-none">
-        <InspectorPanel title={student.full_name} onClose={onClose} className="min-h-full">
-          <div className="flex items-center gap-3">
-            <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-ui-primary text-lg font-bold text-ui-on-primary">
-              {initial(student.first_name)}
-            </span>
-            <div className="min-w-0">
-              <div dir="ltr" className="text-start font-mono text-[13px] text-ui-ink-soft">{student.phone_number}</div>
-              <div className="mt-1"><StatusChip student={student} /></div>
+    <Overlay>
+      <div className={cn("fixed inset-0 flex justify-end", Z.drawer)}>
+        <div className="flex-1 bg-black/45" onClick={onClose} aria-hidden="true" />
+        <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" data-drawer aria-label={student.full_name}
+          data-testid="students-v2-inspector"
+          className="h-full w-full max-w-[520px] overflow-y-auto bg-ui-page p-3 outline-none">
+          <InspectorPanel title={student.full_name} onClose={onClose} className="min-h-full">
+            <div className="flex items-center gap-3">
+              <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-xl bg-ui-primary text-lg font-bold text-ui-on-primary">
+                {initial(student.first_name)}
+              </span>
+              <div className="min-w-0">
+                <div dir="ltr" className="text-start font-mono text-[13px] text-ui-ink-soft">{student.phone_number}</div>
+                <div className="mt-1"><StatusChip student={student} /></div>
+              </div>
             </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <ActionButtons student={student} actions={actions} size="md" />
-            {onEdit && <Btn onClick={onEdit}><Pencil size={15} aria-hidden="true" /> {t("students.editDetails")}</Btn>}
-            <ProfileLink userId={student.user} />
-          </div>
-          {student.is_suspended && (
-            <Notice tone="bad">
-              {student.suspended_at ? t("studentsV2.suspendedOn", { date: formatDate(student.suspended_at) }) : t("students.suspended")}
-              {" "}{student.suspension_reason ? <>{t("students.reason")} <bdi className="text-ui-ink">{student.suspension_reason}</bdi></> : t("studentsV2.noReason")}
-            </Notice>
-          )}
-
-          <Rows title={t("students.personalInformation")} rows={[
-            [t("students.fullName"), student.full_name],
-            [t("students.age"), student.age],
-            [t("students.gender"), label(GENDERS, student.gender)],
-            [t("students.nationality"), student.nationality_name],
-            [t("students.governorate"), student.governorate_name],
-            [t("students.guardianOccupation"), student.guardian_occupation],
-            [t("students.registered"), formatDate(student.created_at)],
-            [t("students.approvedAt"), student.approved_at ? formatDate(student.approved_at) : null],
-          ]} />
-          <Rows title={t("students.contactNumbers")} rows={[
-            [t("students.accountPhone"), student.phone_number],
-            [t("students.personalPhone"), student.personal_phone],
-            [t("students.fatherSPhone"), student.father_phone],
-            [t("students.motherSPhone"), student.mother_phone],
-            [t("students.email"), student.email],
-            [t("students.preferredContactDay"), label(DAYS, student.preferred_contact_day)],
-            [t("students.preferredContactTime"), student.contact_time_label],
-          ]} />
-          <Rows title={t("students.academicInformation")} rows={[
-            [t("students.academicGrade"), label(GRADES, student.academic_grade)],
-            [t("students.schoolName"), student.school_name],
-            [t("students.educationSystem"), student.education_system_name],
-          ]} />
-
-          <section className="flex flex-col gap-2">
-            <h3 className="m-0 text-xs font-bold text-ui-primary-ink">{t("students.governmentDocuments")}</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <DocImage title={t("students.birthCertificate")} src={student.birth_certificate} />
-              <DocImage title={t("students.nationalIdCard")} src={student.national_id_card} />
-              <DocImage title={t("students.residencePermit")} src={student.residence_permit} />
-              <DocImage title={t("students.originalNationalityDoc")} src={student.original_nationality_doc} />
-              <DocImage title={t("students.passportCopy")} src={student.passport_copy} />
+            <div className="flex flex-wrap gap-2">
+              <ActionButtons student={student} actions={actions} size="md" />
+              {onEdit && <Btn onClick={onEdit}><Pencil size={15} aria-hidden="true" /> {t("students.editDetails")}</Btn>}
+              <ProfileLink userId={student.user} />
             </div>
-          </section>
-        </InspectorPanel>
+            {student.is_suspended && (
+              <Notice tone="bad">
+                {student.suspended_at ? t("studentsV2.suspendedOn", { date: formatDate(student.suspended_at) }) : t("students.suspended")}
+                {" "}{student.suspension_reason ? <>{t("students.reason")} <bdi className="text-ui-ink">{student.suspension_reason}</bdi></> : t("studentsV2.noReason")}
+              </Notice>
+            )}
+
+            <Rows title={t("students.personalInformation")} rows={[
+              [t("students.fullName"), student.full_name],
+              [t("students.age"), student.age],
+              [t("students.gender"), label(GENDERS, student.gender)],
+              [t("students.nationality"), student.nationality_name],
+              [t("students.governorate"), student.governorate_name],
+              [t("students.guardianOccupation"), student.guardian_occupation],
+              [t("students.registered"), formatDate(student.created_at)],
+              [t("students.approvedAt"), student.approved_at ? formatDate(student.approved_at) : null],
+            ]} />
+            <Rows title={t("students.contactNumbers")} rows={[
+              [t("students.accountPhone"), student.phone_number],
+              [t("students.personalPhone"), student.personal_phone],
+              [t("students.fatherSPhone"), student.father_phone],
+              [t("students.motherSPhone"), student.mother_phone],
+              [t("students.email"), student.email],
+              [t("students.preferredContactDay"), label(DAYS, student.preferred_contact_day)],
+              [t("students.preferredContactTime"), student.contact_time_label],
+            ]} />
+            <Rows title={t("students.academicInformation")} rows={[
+              [t("students.academicGrade"), label(GRADES, student.academic_grade)],
+              [t("students.schoolName"), student.school_name],
+              [t("students.educationSystem"), student.education_system_name],
+            ]} />
+
+            <section className="flex flex-col gap-2">
+              <h3 className="m-0 text-xs font-bold text-ui-primary-ink">{t("students.governmentDocuments")}</h3>
+              <div className="grid grid-cols-2 gap-3">
+                <DocImage title={t("students.birthCertificate")} src={student.birth_certificate} />
+                <DocImage title={t("students.nationalIdCard")} src={student.national_id_card} />
+                <DocImage title={t("students.residencePermit")} src={student.residence_permit} />
+                <DocImage title={t("students.originalNationalityDoc")} src={student.original_nationality_doc} />
+                <DocImage title={t("students.passportCopy")} src={student.passport_copy} />
+              </div>
+            </section>
+          </InspectorPanel>
+        </div>
       </div>
-    </div>
+    </Overlay>
   );
 }

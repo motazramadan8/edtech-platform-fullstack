@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
 import { t } from "@/i18n";
+import { Overlay } from "@/components/OverlayLayer";
+import { useOverlayLayer } from "@/lib/overlayLayer";
+import { Z } from "@/lib/layers";
 
 /** `group` renders a <div role="group"> instead of a <label> — use it around composite
  *  controls (e.g. Dropzone) where a wrapping label would re-trigger their inner input. */
@@ -32,29 +35,35 @@ export function Panel({ title, children, actions }: { title?: string; children: 
   );
 }
 
+/** In the v2 shell it is drawn in the overlay layer, on the redesign tokens and the shared layer order
+ *  (components/OverlayLayer.tsx); with staff_ui_v2 off, in place at z-index 50, as always. */
 export function Modal({ title, onClose, children, width = 640 }: { title: string; onClose: () => void; children: ReactNode; width?: number }) {
+  const layer = useOverlayLayer();
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "6vh 16px", zIndex: 50, overflowY: "auto" }}
-    >
-      <div className="ce-card-raised" onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: width, padding: 24 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-          <h3 style={{ fontSize: 15, fontWeight: 600, color: "var(--text-100)" }}>{title}</h3>
-          <button className="btn-secondary" onClick={onClose} aria-label={t("ui.close")}>✕</button>
+    <Overlay>
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={onClose}
+        className={layer ? Z.modal : undefined}
+        style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.6)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "6vh 16px", zIndex: layer ? undefined : 50, overflowY: "auto" }}
+      >
+        <div className="ce-card-raised" onClick={(e) => e.stopPropagation()} style={{ width: "100%", maxWidth: width, padding: 24 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+            <h3 style={{ fontSize: 15, fontWeight: 600, color: "var(--text-100)" }}>{title}</h3>
+            <button className="btn-secondary" onClick={onClose} aria-label={t("ui.close")}>✕</button>
+          </div>
+          {children}
         </div>
-        {children}
       </div>
-    </div>
+    </Overlay>
   );
 }
 
 export function ErrorBox({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <div role="alert" style={{ padding: "10px 12px", borderRadius: 10, marginBottom: 12, fontSize: 12, background: "rgba(239,68,68,0.12)", color: "#FCA5A5", border: "1px solid rgba(239,68,68,0.25)" }}>
+    <div role="alert" style={{ padding: "10px 12px", borderRadius: 10, marginBottom: 12, fontSize: 12, background: "var(--legacy-bad-tint, rgba(239,68,68,0.12))", color: "var(--legacy-bad-ink, #FCA5A5)", border: "1px solid rgba(239,68,68,0.25)" }}>
       {message}
     </div>
   );

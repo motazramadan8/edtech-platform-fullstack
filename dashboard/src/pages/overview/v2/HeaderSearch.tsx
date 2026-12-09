@@ -15,12 +15,14 @@ import { Link, useNavigate } from "react-router-dom";
 import { BookOpen, GraduationCap, Loader2, Receipt, Search } from "lucide-react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Z } from "@/lib/layers";
 import {
   SEARCH_MIN_CHARS, useDashboardSearchQuery,
   type CourseSearchItem, type DashboardSearchResult, type OrderSearchItem, type StudentSearchItem,
 } from "@/services/searchApi";
 import { INPUT } from "@/components/kit/styles";
 import { Chip, type ChipTone } from "@/components/kit/ui";
+import { orderStatusLabel } from "@/pages/orders/useOrdersList";
 
 /** Wait this long after the last key before searching. */
 export const SEARCH_ENTRY_MS = 250;
@@ -148,8 +150,8 @@ export function HeaderSearch() {
         onMouseDown={(e) => e.preventDefault()}
         data-search-popup
         className={cn(
-          "absolute inset-x-0 top-full z-30 mt-2 max-h-[min(70vh,32rem)] overflow-y-auto rounded-2xl border border-ui-line",
-          "bg-ui-card p-1.5 text-start shadow-ui sm:inset-x-auto sm:start-0 sm:w-[26rem]",
+          "absolute inset-x-0 top-full mt-2 max-h-[min(70vh,32rem)] overflow-y-auto rounded-2xl border border-ui-line",
+          "bg-ui-card p-1.5 text-start shadow-ui sm:inset-x-auto sm:start-0 sm:w-[26rem]", Z.popover,
         )}
       >
         {loading && (
@@ -196,7 +198,7 @@ export function HeaderSearch() {
                       <span className="block truncate text-sm font-medium"><bdi>{item.title}</bdi></span>
                       {sub && <span className="block truncate text-xs text-ui-ink-muted"><bdi>{sub}</bdi></span>}
                     </span>
-                    {status && <Chip tone={ORDER_TONE[status.status] ?? "neutral"}>{status.status_display}</Chip>}
+                    {status && <Chip tone={ORDER_TONE[status.status] ?? "neutral"}>{orderStatusLabel(status)}</Chip>}
                   </Link>
                 );
               })}

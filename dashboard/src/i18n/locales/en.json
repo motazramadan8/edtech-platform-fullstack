@@ -124,7 +124,13 @@
     "watchMinutesPerDay": "Watch time per day",
     "whenStudentsStudy": "When students study",
     "whenStudentsStudyHint": "Page views and video plays by weekday and hour (Cairo time) — schedule live sessions and announcements here",
-    "why": "Why"
+    "why": "Why",
+    "qTypeShort": {
+      "MCQ": "MCQ",
+      "MULTI_SELECT": "Multi",
+      "TRUE_FALSE": "T/F",
+      "SHORT_ANSWER": "Short"
+    }
   },
   "appLayout": {
     "couldnTLoadYourAccount": "Couldn't load your account.",
@@ -229,10 +235,15 @@
   },
   "common": {
     "listSeparator": ", ",
+    "money": "{{currency}} {{amount}}",
+    "priceLabel": "Price ({{currency}})",
     "switchLanguage": "Switch to Arabic"
   },
   "confirmDialog": {
-    "checkingWhereThisIsUsed": "Checking where this is used…"
+    "checkingWhereThisIsUsed": "Checking where this is used…",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "close": "Close"
   },
   "courseBuilder": {
     "add": "Add",
@@ -295,7 +306,6 @@
     "organiseModulesLecturesDocumentsAnd": "Organise modules, lectures, documents and assessments",
     "pasteTheVideoLinkOr": "Paste the video link (or switch to “Upload video”).",
     "pdfWordExcelPowerpointImage": "PDF, Word, Excel, PowerPoint, image or audio · up to 50 MB",
-    "priceEgp": "Price (EGP)",
     "publish": "Publish",
     "purchased": "purchased",
     "questionBank": "Question bank",
@@ -334,9 +344,45 @@
     "type": "Type",
     "unsupportedFileTypeUseJpg": "Unsupported file type. Use JPG, PNG, WEBP or GIF.",
     "usedIn": "used in",
-    "videoLinkYoutubeVimeoHttps": "Video link (YouTube / Vimeo / https)",
+    "videoLinkYoutubeHttps": "Video link (YouTube / https)",
     "videoSource": "Video source",
-    "visibleToEveryStudentAll": "Visible to every student (all systems and tracks)"
+    "visibleToEveryStudentAll": "Visible to every student (all systems and tracks)",
+    "kindLabel": {
+      "module": "Module",
+      "lecture": "Lecture",
+      "document": "Document",
+      "assessment": "Assessment"
+    },
+    "kindNoun": {
+      "module": "module",
+      "lecture": "lecture",
+      "document": "document",
+      "assessment": "assessment"
+    },
+    "builder": "Course builder",
+    "builderTitle": "Course builder — {{title}}",
+    "courseNumber": "Course #{{id}}",
+    "noCourseUsesModule": "No course uses this module yet.",
+    "withAllItsContents": " with all its contents",
+    "coursesUsingThis": "Courses currently using this {{kind}}",
+    "collapseNamed": "Collapse {{title}}",
+    "expandNamed": "Expand {{title}}",
+    "deactivateEverywhere": "Deactivate (everywhere)",
+    "activateEverywhere": "Activate (everywhere)",
+    "addToNamed": "Add to {{name}}",
+    "uploadVideo": "Upload video",
+    "videoLink": "Video link",
+    "noVideoYet": "No video yet",
+    "uploadingProgress": "Uploading… {{progress}}%",
+    "saving": "Saving…",
+    "createAndAdd": "Create & add",
+    "replaceCourseImage": "Replace course image",
+    "uploadCourseImage": "Upload course image",
+    "free": "Free",
+    "saveDetails": "Save details",
+    "normallyPrice": "normally {{price}}",
+    "thisCourseIsFree": "this course is free",
+    "allGrades": "All grades"
   },
   "courseBuilderV2": {
     "title": "Course builder",
@@ -463,11 +509,45 @@
     "inVideo_many": "{{count}} in-video questions",
     "inVideo_other": "{{count}} in-video questions",
     "inVideoLabel": "In-video questions",
-    "fileSize": "Size"
+    "fileSize": "Size",
+    "enrollmentSource": {
+      "PURCHASE": "Purchase",
+      "FREE": "Free",
+      "ADMIN": "Admin grant"
+    }
+  },
+  "resetPassword": {
+    "action": "Reset password",
+    "back": "Back",
+    "cancel": "Cancel",
+    "chooseBody": "Choose how to set the student’s new temporary password.",
+    "confirm": "Reset password",
+    "confirmBody": "Reset the password of {{name}}?",
+    "continue": "Continue",
+    "copied": "Copied",
+    "copy": "Copy",
+    "done": "Done",
+    "effectMustChange": "They must choose a new password at their next sign-in.",
+    "effectSessions": "They are signed out on every device.",
+    "failed": "The password could not be reset.",
+    "howLabel": "How to set the password",
+    "mode_generate": "Generate a password",
+    "mode_generate_hint": "A random, easy-to-read password (recommended).",
+    "mode_type": "Type a password",
+    "mode_type_hint": "At least 8 characters, not only numbers, not the phone number.",
+    "shownBody": "Give this temporary password to the student. They must change it when they sign in.",
+    "shownOnce": "It won’t be shown again: copy it now. Closing this window removes it.",
+    "shownTitle": "Temporary password",
+    "throttled": "Too many password resets. Try again later.",
+    "title": "Reset {{name}}’s password",
+    "typedHint": "You will see it once more after the reset.",
+    "typedLabel": "Temporary password"
   },
   "staffHomeV2": {
     "todayNumbers": "Today's numbers",
     "sales": "Sales this month",
+    "salesTotal": "Paid sales total",
+    "ordersAmount": "{{amount}} waiting",
     "needsAction": "Needs action",
     "lightMode": "Switch to light mode",
     "darkMode": "Switch to dark mode",
@@ -581,7 +661,6 @@
     "openFile": "Open file ↗",
     "optional": "Optional",
     "orPickWhichEducationSystems": "Or pick which education systems can see it:",
-    "priceEgp": "Price (EGP)",
     "pricing": "Pricing",
     "questionText": "Question text",
     "questions": "questions",
@@ -630,7 +709,6 @@
     "manageCourseContentAndStructure": "Manage course content and structure",
     "newCourse": "New Course",
     "noDescription": "No description",
-    "priceEgp": "Price (EGP)",
     "searchCourses": "Search courses...",
     "thisWillPermanentlyDeleteThe": "This will permanently delete the course and all its modules, lectures, and assessments. This action cannot be undone."
   },
@@ -638,7 +716,13 @@
     "browse": "browse",
     "current": "Current:",
     "or": "or",
-    "removeFile": "Remove file"
+    "removeFile": "Remove file",
+    "dragDropAFile": "Drag & drop a file here",
+    "unsupportedType": "“{{name}}” is not a supported file type.",
+    "tooLarge": "“{{name}}” is {{size}} — the limit is {{limit}}.",
+    "uploadingProgress": " · uploading {{progress}}%",
+    "clickOrDropToReplace": " · click or drop to replace",
+    "dropToAdd": "Drop to add the file"
   },
   "examReview": {
     "all": "All",
@@ -712,7 +796,21 @@
     "upToDate": "Graded",
     "updateGrade": "Update grade",
     "wrong": "Wrong",
-    "zero": "Give zero"
+    "zero": "Give zero",
+    "allSubmissionsBy": "All submissions by {{name}}",
+    "submissionsHint": "Every exam and quiz this student submitted; pick one to grade",
+    "filterNeedsGrading": "Needs grading",
+    "filterGraded": "Graded",
+    "filterAll": "All",
+    "noPendingAttempts": "No submissions need grading.",
+    "noGradedAttempts": "No graded submissions yet.",
+    "scoreLabel": "Score",
+    "scoreOf": "{{score}} of {{max}}",
+    "questionsUngraded_zero": "No questions waiting for a grade",
+    "questionsUngraded_one": "{{count}} question not graded yet",
+    "questionsUngraded_other": "{{count}} questions not graded yet",
+    "scoreProvisional": "The score is provisional until every question is graded.",
+    "scoreExplain": "Marks the student earned out of the exam's total; it updates with every mark you enter."
   },
   "exams": {
     "add": "Add",
@@ -835,7 +933,41 @@
     "usedInsideModules": "Used inside modules",
     "videoMetadataIsBeingExtracted": "Video metadata is being extracted in the background.",
     "videoSource": "Video source",
-    "videoUrl": "Video URL"
+    "videoUrl": "Video URL",
+    "editTitle": {
+      "module": "Edit module",
+      "lecture": "Edit lecture",
+      "document": "Edit document",
+      "assessment": "Edit assessment"
+    },
+    "newTitle": {
+      "module": "New module",
+      "lecture": "New lecture",
+      "document": "New document",
+      "assessment": "New assessment"
+    },
+    "kindNoun": {
+      "module": "module",
+      "lecture": "lecture",
+      "document": "document",
+      "assessment": "assessment"
+    },
+    "edit": "Edit",
+    "onlyAuthorCanEdit": "Only the author or a content manager can edit",
+    "replaceVideoFile": "Replace video file (optional)",
+    "videoFile": "Video file",
+    "uploadedVideoAttached": "an uploaded video is attached",
+    "thumbnailSet": "a thumbnail is set",
+    "replaceFile": "Replace file (optional)",
+    "file": "File",
+    "uploadingProgress": "Uploading… {{progress}}%",
+    "saving": "Saving…",
+    "save": "Save",
+    "courseNumber": "Course #{{id}}",
+    "cantDeleteYet": "“{{title}}” can't be deleted yet",
+    "removeFromPlacesFirst": "Remove this {{kind}} from the places above first, or deactivate it to hide it everywhere.",
+    "deletePermanently": "Delete “{{title}}” permanently?",
+    "duplicateTitle": "Duplicate “{{title}}”?"
   },
   "login": {
     "accessDeniedStaffAccountsOnly": "Access denied — staff accounts only.",
@@ -870,18 +1002,23 @@
     "openPdf": "Open PDF receipt",
     "orders": "orders",
     "ordersSales": "Orders & Sales",
+    "paymentMethod": {
+      "DUMMY_CARD": "Bank card",
+      "DUMMY_WALLET": "Mobile wallet",
+      "INSTAPAY": "InstaPay"
+    },
     "paymentProof": "Payment proof",
-    "pending": "Pending",
-    "pendingRequests": "Pending requests",
+    "pending": "To activate",
+    "pendingRequests": "Orders to activate",
     "proofAccepted": "Accepted",
     "proofRejected": "Rejected — waiting for a new upload",
     "proofSubmitted": "Waiting for review",
-    "proofToReview": "Proof to review",
+    "proofToReview": "Proofs to review",
     "rejectProof": "Reject proof",
     "rejectProofBody": "The order stays pending. The student sees your reason and can upload a new proof.",
     "rejectProofTitle": "Reject this payment proof?",
     "rejectReason": "Reason (shown to the student)",
-    "rejectReasonPlaceholder": "e.g. The amount is 150 EGP, the order is 300 EGP",
+    "rejectReasonPlaceholder": "e.g. The amount is {{paid}}, the order is {{total}}",
     "reviewCheckoutRequestsAndGrant": "Review checkout requests and grant course licenses",
     "reviewedBy": "Reviewed by {{name}}",
     "studentNote": "Student note",
@@ -909,9 +1046,9 @@
     "feedAction_adblock_detected": "was blocked for using an ad blocker",
     "feedAction_download_tool_detected": "tried to download a lecture with a download program",
     "feedAction_exam_submitted": "submitted",
-    "feedAction_order_cancelled": "order cancelled · {{amount}} EGP",
-    "feedAction_order_paid": "order activated · {{amount}} EGP",
-    "feedAction_order_pending": "placed an order · {{amount}} EGP · waiting for activation",
+    "feedAction_order_cancelled": "order cancelled · {{amount}}",
+    "feedAction_order_paid": "order activated · {{amount}}",
+    "feedAction_order_pending": "placed an order · {{amount}} · waiting for activation",
     "feedAction_registered": "created a new account",
     "feedAction_screenshot_attempt": "tried to take a screenshot",
     "followUp": "Follow up",
@@ -937,7 +1074,7 @@
     "onlineNow": "Online now",
     "openItems_one": "{{count}} item waiting for someone on the team",
     "openItems_other": "{{count}} items waiting for someone on the team",
-    "ordersAmount": "{{amount}} EGP waiting",
+    "ordersAmount": "{{amount}} waiting",
     "ordersSales": "Orders & sales",
     "ordersToActivate": "Orders to activate",
     "overview": "Overview",
@@ -951,7 +1088,7 @@
     "proofsWaiting_other": "{{count}} payment proofs to review",
     "quickActions": "Quick Actions",
     "recentActivity": "Recent activity",
-    "revenueMonth": "Revenue this month (EGP)",
+    "revenueMonth": "Revenue this month",
     "review": "Review",
     "reviewPendingStudents": "Review pending students",
     "sessionsToday": "Sessions Today",
@@ -975,8 +1112,10 @@
     "nextPage": "Next page",
     "of": "of",
     "page": "· Page",
+    "pageOf": "Page {{page}} of {{pages}}",
     "pagination": "Pagination",
     "previousPage": "Previous page",
+    "perPage": "Rows per page",
     "showing": "Showing"
   },
   "permissionMatrix": {
@@ -1021,7 +1160,18 @@
     "shortAnswerQuestionsAreNot": "Short-answer questions are not auto-graded; their marks are excluded from the automatic score.",
     "topic": "Topic",
     "type": "Type",
-    "usedIn": "Used in"
+    "usedIn": "Used in",
+    "editQuestion": "Edit question",
+    "choicesSingle": "Choices — mark the one correct answer",
+    "choicesMulti": "Choices — mark every correct answer",
+    "saving": "Saving…",
+    "saveQuestion": "Save question",
+    "types": {
+      "MCQ": "Multiple choice (one answer)",
+      "MULTI_SELECT": "Multi-select",
+      "TRUE_FALSE": "True / False",
+      "SHORT_ANSWER": "Short answer (manual review)"
+    }
   },
   "questionBankV2": {
     "type": {
@@ -1139,7 +1289,9 @@
     "darkMode": "Dark mode",
     "collapse": "Collapse the menu",
     "expand": "Expand the menu",
-    "waiting": "{{count}} waiting"
+    "waiting": "{{count}} waiting",
+    "ordersWaiting_one": "{{count}} proof to review",
+    "ordersWaiting_other": "{{count}} proofs to review"
   },
   "staffKit": {
     "empty": "Nothing here yet.",
@@ -1279,7 +1431,29 @@
     "you": "You",
     "youCanChangeYourOwn": "You can change your own name and phone here. Your roles, permissions and status can only be changed by another superuser.",
     "youCanTGrantPermissions": "You can't grant permissions you don't have yourself.",
-    "youCanViewStaffAnd": "You can view staff and roles. Only superusers (or staff with “Can manage staff accounts”) can change them."
+    "youCanViewStaffAnd": "You can view staff and roles. Only superusers (or staff with “Can manage staff accounts”) can change them.",
+    "roleInfo": {
+      "administrator": "Everything except managing staff accounts.",
+      "contentManager": "All courses, library content and question bank.",
+      "teacher": "Creates and edits own library content; can reuse others' content.",
+      "studentAffairs": "Approvals, student data and identity documents.",
+      "sales": "Orders, payments and course licenses."
+    },
+    "fixHighlightedFields": "Please fix the highlighted fields.",
+    "neverLoggedIn": "Never",
+    "disableNamed": "Disable {{name}}?",
+    "enableNamed": "Enable {{name}}?",
+    "disableMessage": "They are signed out everywhere and can't log in until re-enabled.",
+    "enableMessage": "They will be able to log in again.",
+    "disableAction": "Disable",
+    "enableAction": "Enable",
+    "signOutNamed": "Sign {{name}} out of every device?",
+    "signedOutAll": "Signed out of all devices.",
+    "deleteNamed": "Delete {{name}}?",
+    "userUpdated": "Staff user updated.",
+    "userCreated": "Staff user created. Share the password with them securely — they can change it after logging in.",
+    "deleteRoleNamed": "Delete the role “{{name}}”?",
+    "noUserHasRole": "No staff user has this role."
   },
   "studentActions": {
     "addNote": "Add note",
@@ -1321,7 +1495,7 @@
     "rejectBody": "The account will be deactivated. You can approve it later.",
     "rejectTitle": "Reject {{name}}?",
     "rejected": "Rejected",
-    "resetBody": "A temporary password will be generated and the student will be signed out on all devices.",
+    "resetBody": "A temporary password will be generated, the student will be signed out on all devices and must choose a new password at the next sign-in.",
     "resetPassword": "Reset password",
     "resetTitle": "Reset {{name}}'s password?",
     "revokeBody": "The student loses access to this course immediately. Their progress is kept.",
@@ -1332,7 +1506,7 @@
     "suspendBody": "The student is signed out immediately and can't log in until reactivated. The reason is shown to staff only.",
     "suspendTitle": "Suspend {{name}}?",
     "suspendedBanner": "This account is suspended",
-    "tempPasswordBody": "Give this password to the student. They can change it from their account page after logging in.",
+    "tempPasswordBody": "Give this password to the student. They must choose a new password when they sign in.",
     "tempPasswordOnce": "It is shown only once — copy it now.",
     "tempPasswordTitle": "Temporary password",
     "title": "Student actions",
@@ -1738,6 +1912,13 @@
       "bankNote": "This changes the question in the question bank, everywhere it is used.",
       "seekValue": "{{current}} of {{total}}",
       "backToCourse": "Back to the course"
+    },
+    "vimeoRetiredNote": "This lecture uses a Vimeo video. Vimeo is no longer a lecture video source and may stop playing for students: replace it with a YouTube link or an upload.",
+    "qType": {
+      "MCQ": "MCQ",
+      "MULTI_SELECT": "Multi-select",
+      "TRUE_FALSE": "True / false",
+      "SHORT_ANSWER": "Short answer"
     }
   },
   "topBar": {
@@ -1747,6 +1928,8 @@
     "close": "Close"
   },
   "ordersV2": {
+    "proofNoImage": "No image to show",
+    "proofNoImageHint": "The uploaded file is missing or could not be loaded.",
     "order": "Order",
     "student": "Student",
     "items": "Items",
@@ -1779,7 +1962,6 @@
     "statusPublished": "Published",
     "statusHidden": "Hidden",
     "free": "Free",
-    "price": "EGP {{amount}}",
     "modules_one": "1 module",
     "modules_other": "{{count}} modules",
     "modules_zero": "No modules yet",
@@ -1798,12 +1980,50 @@
     "loadError": "Couldn't load the courses.",
     "createTitle": "New course",
     "priceHintFree": "0 = free course.",
-    "priceHintPaid": "Students will pay EGP {{amount}}.",
+    "priceHintPaid": "Students will pay {{amount}}.",
     "priceInvalid": "Enter 0 or a positive amount.",
     "deleteTitle": "Delete “{{title}}”?",
     "blockedTitle": "“{{title}}” can't be deleted",
     "close": "Close",
     "coursesLabel": "Course list",
     "blockedBody": "{{count}} students are enrolled in this course. Deleting it would remove content they have access to (and paid for), so it is blocked. Hide the course instead to stop new sign-ups, or revoke the enrollments from the course's Students tab first."
+  },
+  "videoLink": {
+    "vimeoRetired": "Vimeo is no longer a lecture video source. Use a YouTube link or upload the video."
+  },
+  "usedIn": {
+    "button": "Used in {{count}} — show where",
+    "inspectorLabel": "Used in",
+    "title": "Where “{{title}}” is used",
+    "intro": "Every course and unit this item is placed in. Removing it from a place keeps it in the content library.",
+    "loading": "Loading the places…",
+    "couldNotLoad": "Could not load where this item is used.",
+    "none": "This item is not placed in any course or unit yet.",
+    "libraryOnlyUnit": "not in any course yet",
+    "courseRoot": "Course root",
+    "notPublished": "not published",
+    "hiddenItem": "Hidden from students",
+    "hiddenUnit": "Unit hidden from students",
+    "open": "Open",
+    "openIn": "Open “{{title}}” in the course builder",
+    "remove": "Remove from here",
+    "removeLabel": "Remove “{{title}}” from {{place}}",
+    "removeCourseTitle": "Remove “{{title}}” from “{{course}}”?",
+    "removeCourseMessage": "Only this course is affected. The item stays in the content library.",
+    "removeUnitTitle": "Remove “{{title}}” from the unit “{{unit}}”?",
+    "removeUnitMessage": "“{{unit}}” is a shared unit, so the item disappears from every course that uses it ({{courses}}). The item stays in the content library.",
+    "removeUnitNoCourse": "no course uses this unit yet",
+    "removed": "Removed from {{place}}.",
+    "noRemovePermission": "You can view these places. Removing needs the permission to edit that course or unit.",
+    "alsoIn": "Also in:",
+    "separator": ", "
+  },
+  "upload": {
+    "sessionExpired": "Your session expired — reload the page and try again.",
+    "tooLarge": "The file is larger than the server allows.",
+    "failed": "Upload failed — check your connection and try again."
+  },
+  "access": {
+    "noRole": "Your account has no role assigned, so it can't access the dashboard. Ask an administrator to assign you a role."
   }
 }

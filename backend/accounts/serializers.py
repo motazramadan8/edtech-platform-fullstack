@@ -26,6 +26,8 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         from core.permissions import NO_ROLE_DENIAL, has_dashboard_access
         if self.user.is_staff and not has_dashboard_access(self.user):
             raise PermissionDenied(NO_ROLE_DENIAL)
+        # Set by a staff password reset: the student app sends the user to the change-password screen.
+        data['must_change_password'] = bool(self.user.must_change_password)
         return data
 
     @classmethod
@@ -44,7 +46,7 @@ class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['id', 'phone_number', 'display_name', 'user_type', 'student_type', 'is_active', 'is_staff',
-                  'is_superuser', 'date_joined', 'is_approved', 'is_suspended', 'grade_label']
+                  'is_superuser', 'date_joined', 'is_approved', 'is_suspended', 'grade_label', 'must_change_password']
         read_only_fields = fields
 
     def get_display_name(self, obj):

@@ -187,6 +187,9 @@ REST_FRAMEWORK = {
         'register': config('THROTTLE_REGISTER', default='10/hour'),
         'token_refresh': config('THROTTLE_TOKEN_REFRESH', default='60/min'),
         'password_change': config('THROTTLE_PASSWORD_CHANGE', default='10/hour'),
+        # Staff resetting a student's password (dashboard_api StudentPasswordResetView): per staff member, per student.
+        'student_password_reset_staff': config('THROTTLE_STUDENT_PASSWORD_RESET_STAFF', default='30/hour'),
+        'student_password_reset_student': config('THROTTLE_STUDENT_PASSWORD_RESET_STUDENT', default='5/hour'),
         'tracking': config('THROTTLE_TRACKING', default='120/min'),
         'media_sign': config('THROTTLE_MEDIA', default='300/min'),
         # In-video question answers per student (interactive.throttling.CheckpointAnswerThrottle).

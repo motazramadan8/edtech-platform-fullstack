@@ -270,10 +270,13 @@ class CheckerTests(unittest.TestCase):
         self.assertIn('Type=oneshot', service)
         self.assertIn('User=root', service)
         self.assertIn('OnUnitActiveSec=5min', timer)
-        # Not installed by anything in this PR: no server script names the checker yet.
+        # Installed only by observability-setup.sh (A5, the per-server switch a human runs); no other server
+        # script (deploy.sh, the ops dispatcher and setup) names the checker.
         for script in (ROOT / 'scripts' / 'server').glob('*'):
-            if script.is_file() and script.name != 'edtech-checker.sh':
+            if script.is_file() and script.name not in ('edtech-checker.sh', 'observability-setup.sh'):
                 self.assertNotIn('edtech-checker', script.read_text(errors='replace'), script.name)
+        setup = (ROOT / 'scripts' / 'server' / 'observability-setup.sh').read_text()
+        self.assertIn('edtech-checker.timer', setup)
 
 
 if __name__ == '__main__':

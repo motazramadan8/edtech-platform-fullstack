@@ -6,6 +6,7 @@ import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { currentSearch, LocationProbe, nextPage } from "@/test/pager";
 import type { StaffMe } from "@/lib/access";
 import { ConfirmContext } from "@/lib/confirm";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
@@ -38,7 +39,9 @@ const h = vi.hoisted(() => {
     profile: undefined as unknown,
     profileArgs: [] as unknown[][],
     notesArgs: [] as unknown[][],
+    notesTotal: 1,
     m: {} as Record<string, ReturnType<typeof vi.fn>>,
+    forget: vi.fn(),
     done,
   };
 });
@@ -52,10 +55,11 @@ vi.mock("@/services/academicApi", async (orig) => {
   const stubbed = (await import("@/test/apiStubs")).stubHooks(await orig(), {}, h.m);
   return {
     ...stubbed,
+    useResetStudentPasswordMutation: () => [h.m.useResetStudentPasswordMutation, { isLoading: false, reset: h.forget }],
     useGetStudentProfileQuery: (...args: unknown[]) => { h.profileArgs.push(args); return { data: h.profile, isLoading: false, isError: false }; },
     useGetStudentNotesQuery: (...args: unknown[]) => {
       h.notesArgs.push(args);
-      return { data: { count: 1, page: 1, results: [{ id: 9, student: 42, category: 1, category_name_ar: "عام", category_name_en: "General", body: "Fixture note", visible_to_family: false, author: 1, author_name: "Fixture Teacher", created_at: "2026-02-01T00:00:00Z", updated_at: "2026-02-01T00:00:00Z", can_edit: true }] }, isLoading: false };
+      return { data: { count: h.notesTotal, page: (args[0] as { page: number }).page, results: [{ id: 9, student: 42, category: 1, category_name_ar: "عام", category_name_en: "General", body: "Fixture note", visible_to_family: false, author: 1, author_name: "Fixture Teacher", created_at: "2026-02-01T00:00:00Z", updated_at: "2026-02-01T00:00:00Z", can_edit: true }] }, isLoading: false };
     },
   };
 });
@@ -66,13 +70,15 @@ const VIEW = ["students.view_generalsecondarystudent"];
 
 beforeEach(() => {
   for (const n of ["useStudentActionMutation", "useCreateStudentNoteMutation", "useUpdateStudentNoteMutation", "useDeleteStudentNoteMutation"]) h.m[n] = h.done();
+  h.m.useResetStudentPasswordMutation = h.done({ temporary_password: "fixture-pass-1" });
+  h.forget.mockClear();
   h.profile = profile();
   h.profileArgs = [];
   h.notesArgs = [];
   h.features = ["exams"];
   h.flags = {};
 });
-afterEach(() => { cleanup(); h.me = undefined; });
+afterEach(() => { cleanup(); h.me = undefined; h.notesTotal = 1; });
 
 function open({ version = "v2", perms = VIEW }: { version?: UiVersion; perms?: string[] } = {}) {
   h.me = staff(perms);
@@ -83,6 +89,7 @@ function open({ version = "v2", perms = VIEW }: { version?: UiVersion; perms?: s
         <StaffUiContext.Provider value={{ version, theme: "dark", toggleTheme: () => {} }}>
           <MemoryRouter initialEntries={["/students/42/profile"]}>
             <Routes><Route path="/students/:userId/profile" element={<StudentProfilePage />} /></Routes>
+            <LocationProbe />
           </MemoryRouter>
         </StaffUiContext.Provider>
       </ConfirmContext.Provider>
@@ -229,5 +236,95 @@ describe("notes", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Notes/ }));
     expect(h.notesArgs.at(-1)?.[1]).toEqual({ skip: true });
     expect(screen.queryByText("Fixture note")).toBeNull();
+  });
+});
+
+describe("profile v2 notes: server pagination (demo feedback G)", () => {
+  it("the notes list asks for page 2, kept in the URL", () => {
+    h.notesTotal = 45;
+    open();
+    fireEvent.click(screen.getByRole("tab", { name: /Notes/ }));
+    nextPage();
+    expect(h.notesArgs.at(-1)?.[0]).toEqual({ student: 42, page: 2 });
+    expect(currentSearch().get("page")).toBe("2");
+  });
+});
+
+describe("reset password (students.reset_password, per track: the server's actions.reset_password)", () => {
+  const allowed = () => profile({ actions: { ...NONE, reset_password: true } as StudentProfile["actions"] });
+  const button = () => screen.queryByRole("button", { name: /Reset password/ });
+
+  it("hidden without the permission, shown with it", () => {
+    open();
+    expect(button()).toBeNull();
+    cleanup();
+    h.profile = allowed();
+    open();
+    expect(button()).toBeInTheDocument();
+  });
+
+  it("generate: choose, confirm, then the password shown once with a copy button; closing forgets it", async () => {
+    h.profile = allowed();
+    open();
+    fireEvent.click(button() as HTMLElement);
+    let dialog = screen.getByRole("dialog");
+    expect(dialog.querySelector("[data-step]")).toHaveAttribute("data-step", "choose");
+    expect(within(dialog).getByRole("radio", { name: /Generate a password/ })).toBeChecked();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    expect(dialog.querySelector("[data-step]")).toHaveAttribute("data-step", "confirm");
+    expect(h.m.useResetStudentPasswordMutation).not.toHaveBeenCalled();     // nothing sent before the confirm
+    expect(dialog).toHaveTextContent(/signed out on every device/);
+    expect(dialog).toHaveTextContent(/new password at their next sign-in/);
+    fireEvent.click(within(dialog).getByRole("button", { name: /Reset password/ }));
+    await waitFor(() => expect(h.m.useResetStudentPasswordMutation).toHaveBeenCalledWith({ userId: 42, generate: true }));
+    dialog = await screen.findByRole("dialog", { name: "Temporary password" });
+    expect(dialog.querySelector("[data-temporary-password]")).toHaveTextContent("fixture-pass-1");
+    expect(within(dialog).getByRole("button", { name: /Copy/ })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(/won.t be shown again/);
+    expect(h.forget).toHaveBeenCalled();   // the mutation's answer is dropped from the store right away
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByText("fixture-pass-1")).toBeNull();
+    fireEvent.click(button() as HTMLElement);                                 // opening again starts from scratch
+    expect(screen.getByRole("dialog").querySelector("[data-step]")).toHaveAttribute("data-step", "choose");
+    expect(screen.queryByText("fixture-pass-1")).toBeNull();
+  });
+
+  it("type: sends the typed password, shows the answer once; an error goes back to the choice", async () => {
+    h.profile = allowed();
+    h.m.useResetStudentPasswordMutation = vi.fn(() => ({ unwrap: async () => { throw { status: 400, data: { password: ["Fixture validator message."] } }; } }));
+    open();
+    fireEvent.click(button() as HTMLElement);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("radio", { name: /Type a password/ }));
+    expect(within(dialog).getByRole("button", { name: "Continue" })).toBeDisabled();
+    fireEvent.change(dialog.querySelector('input[type="password"]') as HTMLElement, { target: { value: "Fixture-Typed-9" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /Reset password/ }));
+    await waitFor(() => expect(h.m.useResetStudentPasswordMutation).toHaveBeenCalledWith({ userId: 42, password: "Fixture-Typed-9" }));
+    expect(await within(dialog).findByText("Fixture validator message.")).toBeInTheDocument();
+    expect(dialog.querySelector("[data-step]")).toHaveAttribute("data-step", "choose");
+    expect((dialog.querySelector('input[type="password"]') as HTMLInputElement).value).toBe("");  // not kept
+
+    h.m.useResetStudentPasswordMutation = h.done({ temporary_password: "Fixture-Typed-9" });
+    fireEvent.change(dialog.querySelector('input[type="password"]') as HTMLElement, { target: { value: "Fixture-Typed-9" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /Reset password/ }));
+    const shown = await screen.findByRole("dialog", { name: "Temporary password" });
+    expect(shown.querySelector("[data-temporary-password]")).toHaveTextContent("Fixture-Typed-9");
+    fireEvent.click(within(shown).getByRole("button", { name: "Close" }));
+    expect(screen.queryByText("Fixture-Typed-9")).toBeNull();
+  });
+
+  it("rate limited: says so", async () => {
+    h.profile = allowed();
+    h.m.useResetStudentPasswordMutation = vi.fn(() => ({ unwrap: async () => { throw { status: 429, data: { detail: "x" } }; } }));
+    open();
+    fireEvent.click(button() as HTMLElement);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /Reset password/ }));
+    expect(await within(dialog).findByText(/Too many password resets/)).toBeInTheDocument();
   });
 });

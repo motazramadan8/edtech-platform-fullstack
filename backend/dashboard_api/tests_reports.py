@@ -162,6 +162,18 @@ class OverviewPageTests(ReportsBase):
         self.assertEqual(data['completion'], [{'course_id': self.course.pk, 'title': 'Grammar', 'students': 2,
                                                'completion_pct': 25.0}])
 
+    def test_home_active_students_count_lecture_activity(self):
+        """Lecture activity is core: a student who only opened or watched lectures counts as active, whatever
+        modules are installed (as in today.active_students)."""
+        from courses.models import StudyDay
+        BehaviorSession.objects.all().delete()
+        StudyDay.objects.create(user=self.idle, date=timezone.localdate() - timedelta(days=9), seconds=120)
+        StudyDay.objects.create(user=self.idle, date=timezone.localdate() - timedelta(days=2), seconds=0)  # not a watch
+        kpis = self.auth(self.admin).get('/api/dashboard/overview/').data['kpis']
+        self.assertEqual(kpis['active_students']['value'], 1)      # the active student opened a lecture today
+        self.assertEqual(kpis['active_students']['previous'], 1)   # the idle one watched 9 days ago
+        self.assertEqual(kpis['active_students']['series'][-1], 1)
+
     def test_home_blocks_follow_roles(self):
         data = self.auth(Factory.staff(roles=[ROLE_TEACHER])).get('/api/dashboard/overview/').data
         self.assertNotIn('revenue_month', data.get('kpis', {}))

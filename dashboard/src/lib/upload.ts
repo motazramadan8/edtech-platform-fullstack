@@ -3,6 +3,7 @@
  * Rejects with { status, data } like RTK Query so apiErrorMessage() works unchanged.
  */
 import { store } from "@/store";
+import { t } from "@/i18n";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
@@ -19,9 +20,9 @@ export function uploadWithProgress(
       let data: unknown = xhr.responseText;
       try { data = JSON.parse(xhr.responseText); } catch { /* non-JSON error page */ }
       if (xhr.status >= 200 && xhr.status < 300) resolve(data);
-      else reject({ status: xhr.status, data: xhr.status === 401 ? { detail: "Your session expired — reload the page and try again." } : xhr.status === 413 ? { detail: "The file is larger than the server allows." } : data });
+      else reject({ status: xhr.status, data: xhr.status === 401 ? { detail: t("upload.sessionExpired") } : xhr.status === 413 ? { detail: t("upload.tooLarge") } : data });
     };
-    xhr.onerror = () => reject({ status: "FETCH_ERROR", data: { detail: "Upload failed — check your connection and try again." } });
+    xhr.onerror = () => reject({ status: "FETCH_ERROR", data: { detail: t("upload.failed") } });
     xhr.send(body);
   });
 }

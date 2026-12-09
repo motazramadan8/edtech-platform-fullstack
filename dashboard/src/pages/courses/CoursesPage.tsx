@@ -16,6 +16,7 @@ import {
   useDeleteCourseMutation,
 } from "@/services/coursesApi";
 import type { Course } from "@/types";
+import { currencyLabel, formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { apiErrorMessage } from "@/services/libraryApi";
 import { Pager } from "@/components/lib/Pagination";
@@ -135,7 +136,7 @@ function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => vo
           />
           <div>
             <Input
-              label={t("courses.priceEgp")}
+              label={t("common.priceLabel", { currency: currencyLabel() })}
               type="number"
               min={0}
               step="0.01"
@@ -144,7 +145,7 @@ function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => vo
               onChange={(e) => setPrice(e.target.value)}
             />
             <p className={cn("text-xs mt-1.5", priceInvalid ? "text-red-400" : "text-[#445A7A]")}>
-              {priceInvalid ? "Enter 0 or a positive amount." : priceNum > 0 ? `Students will pay ${priceNum.toFixed(2)} EGP.` : "0 = free course."}
+              {priceInvalid ? "Enter 0 or a positive amount." : priceNum > 0 ? t("coursesV2.priceHintPaid", { amount: formatMoney(priceNum) }) : "0 = free course."}
             </p>
           </div>
           <div className="flex gap-3 justify-end pt-2">
@@ -203,7 +204,7 @@ function CourseCard({ course }: { course: Course }) {
                   {course.is_active ? "Active" : "Hidden"}
                 </Badge>
                 <span className={cn("text-xs font-semibold", Number(course.price) > 0 ? "text-[#E8BB38]" : "text-[#7A90B5]")}>
-                  {Number(course.price) > 0 ? `${Number(course.price).toFixed(2)} EGP` : "Free"}
+                  {Number(course.price) > 0 ? formatMoney(course.price) : "Free"}
                 </span>
                 <span className="text-xs text-[#445A7A]">
                   {(course.module_count ?? 0) > 0 ? `${course.module_count} modules` : "No modules"}

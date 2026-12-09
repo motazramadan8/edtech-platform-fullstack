@@ -38,7 +38,8 @@ export type Draft = Partial<Record<FieldKey, string>>;
 
 export function useLookupTable(tab: TabDef) {
   const [search, setSearch] = useState("");
-  const [page, setPage] = usePage(search);
+  // each table its own page parameter (?nationalities_page=…): another table never mounts on this one's page
+  const [page, setPage] = usePage(search, `${tab.key}_page`);
   const { data, isLoading, isFetching } = useGetLookupPageQuery({ resource: tab.key, page, search: search.trim() || undefined });
   const [createItem, { isLoading: creating }] = useCreateLookupMutation();
   const [updateItem] = useUpdateLookupMutation();

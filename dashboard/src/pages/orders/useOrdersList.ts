@@ -2,12 +2,12 @@
  * The staff orders list: filters, the review-queue default, paging and the two calls (summary, page of orders).
  * Shared by the current and the redesigned orders screens; moved here unchanged from OrdersPage.tsx.
  */
-import { BRAND } from "@client/brand";
 import { useState } from "react";
 import { useGetOrdersQuery, useGetOrdersSummaryQuery } from "@/services/ordersApi";
 import type { OrderStatus } from "@/types";
-import { usePage } from "@/lib/pagination";
+import { pageSizeParam, usePage, usePageSize } from "@/lib/pagination";
 import { t } from "@/i18n";
+import { latinLocale } from "@/lib/money";
 
 export type Filter = OrderStatus | "ALL" | "PROOF";
 export const FILTERS: { value: Filter; label: string }[] = [
@@ -18,13 +18,20 @@ export const FILTERS: { value: Filter; label: string }[] = [
   { value: "CANCELLED", label: t("orders.cancelled") },
 ];
 
-export function money(v: string | number) {
-  const n = Number(v || 0);
-  return `${new Intl.NumberFormat("en-EG", { maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n)} ${BRAND.currency.code}`;
+/** An order's status in the UI language, from its status code (the server's status_display is one fixed language). */
+export function orderStatusLabel(order: { status: string; status_display?: string }): string {
+  switch (order.status) {
+    case "PENDING": return t("orders.pending");
+    case "PAID": return t("orders.approved");
+    case "CANCELLED": return t("orders.cancelled");
+    default: return order.status_display ?? order.status;
+  }
 }
 
+/** An order's date in the UI language with Latin digits (the staff numbers rule, lib/money.ts): "15 يناير 2026" in
+ *  Arabic instead of the English "Jan 2026 15" that an RTL line reordered; "15 Jan 2026" in English, as before. */
 export function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return new Date(iso).toLocaleDateString(latinLocale(), { day: "numeric", month: "short", year: "numeric" });
 }
 
 export function useOrdersList() {
@@ -32,13 +39,19 @@ export function useOrdersList() {
   // Open on the review queue when proofs are waiting (the most common job on this page).
   const [picked, setFilter] = useState<Filter | null>(null);
   const filter: Filter = picked ?? ((summary?.proofs_to_review ?? 0) > 0 ? "PROOF" : "ALL");
-  const [page, setPage] = usePage(filter);
-  const { data, isLoading } = useGetOrdersQuery(filter === "PROOF"
-    ? { status: "PENDING", proof: "SUBMITTED", page }
-    : { status: filter === "ALL" ? undefined : filter, page });
+  // Reset on the user's pick only: the review-queue default settling once the summary loads must not throw a
+  // reloaded ?page= away.
+  const [pageSize, setPageSize] = usePageSize();
+  const [page, setPage] = usePage(`${picked ?? ""}|${pageSize}`);
+  // A counted tab sends its queue (backend payments/queries.py), so the list is the very set its count counts.
+  const page_size = pageSizeParam(pageSize);
+  const { data, isLoading, isFetching } = useGetOrdersQuery(filter === "PROOF" ? { queue: "to_review", page, page_size }
+    : filter === "PENDING" ? { queue: "awaiting_activation", page, page_size }
+    : { status: filter === "ALL" ? undefined : filter, page, page_size });
 
+  // PROOF = proofs to review (what staff must act on, the nav badge); PENDING = awaiting activation (every unpaid order)
   const countOf = (f: Filter) => (f === "ALL" ? (summary?.total ?? 0)
     : f === "PROOF" ? (summary?.proofs_to_review ?? 0) : (summary?.by_status[f] ?? 0));
 
-  return { summary, filter, setFilter, page, setPage, data, isLoading, countOf };
+  return { summary, filter, setFilter, page, setPage, pageSize, setPageSize, data, isLoading, isFetching, countOf };
 }

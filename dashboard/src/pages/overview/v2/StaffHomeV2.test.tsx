@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { BRAND } from "@client/brand";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StaffMe } from "@/lib/access";
@@ -128,7 +129,7 @@ describe("staff home v2: blocks for an owner (every key sent)", () => {
     expect(within(sales).getByText("15,600")).toBeInTheDocument();
     expect(within(sales).getByText("12 paid orders this month")).toBeInTheDocument();
     expect(within(sales).getByText("Orders to activate")).toBeInTheDocument();
-    expect(within(sales).getByText("2 payment proofs to review · 450 EGP waiting")).toBeInTheDocument();
+    expect(within(sales).getByText(`2 payment proofs to review · ${BRAND.currency.code} 450 waiting`)).toBeInTheDocument();
     expect(hrefs(sales)).toEqual(["/orders"]);
     for (const other of ["today", "needs-action", "trend"]) {
       const el = block(other)!;
@@ -237,11 +238,59 @@ describe("staff home v2: board blocks from the newer overview", () => {
     expect(block("today")).toBeNull();
   });
 
-  it("revenue and paid orders are shown once: in the tiles, not again in the sales block", () => {
+  it("the sales card leads with the month's paid total, then the paid orders, then the orders to activate", () => {
+    // owner's demo feedback C: before, with the KPI row present the card showed only the orders to activate
     renderHome({ data: BOARD });
     const sales = block("sales")!;
-    expect(within(sales).queryByText("15,600")).toBeNull();
-    expect(within(sales).getByText("Orders to activate")).toBeInTheDocument();
+    expect([...sales.querySelectorAll("[data-sales]")].map((x) => x.getAttribute("data-sales"))).toEqual(["total", "orders", "pending"]);
+    const total = sales.querySelector('[data-sales="total"]') as HTMLElement;
+    expect(total).toHaveTextContent("Paid sales total");
+    expect(total.querySelector("[data-money]")).toHaveTextContent(`${BRAND.currency.code} 15,600`);
+    expect(sales.querySelector('[data-sales="orders"]')).toHaveTextContent("12 paid orders this month");
+    expect(sales.querySelector('[data-sales="pending"]')).toHaveTextContent("Orders to activate");
+  });
+
+  it("every money figure shows the client's currency: its code in English, its Arabic symbol in Arabic", async () => {
+    renderHome({ data: BOARD });
+    const revenueTile = block("kpis")!.querySelector('[data-tile="revenue_month"]') as HTMLElement;
+    expect(revenueTile.querySelector("[data-money]")).toHaveTextContent(`${BRAND.currency.code} 15,600`);
+    expect(block("kpis")!.querySelector('[data-tile="paid_orders_month"] [data-money]')).toBeNull(); // a count, not money
+    expect(block("sales")!.querySelector('[data-sales="pending"]')).toHaveTextContent(`${BRAND.currency.code} 450 waiting`);
+    cleanup();
+
+    const { default: i18n } = await import("@/i18n");
+    await i18n.changeLanguage("ar");
+    try {
+      renderHome({ data: BOARD });
+      const tile = block("kpis")!.querySelector('[data-tile="revenue_month"]') as HTMLElement;
+      expect(tile).toHaveTextContent("إيراد الشهر");
+      expect(tile.querySelector("[data-money]")).toHaveTextContent(`15,600 ${BRAND.currency.symbolAr}`);
+      const sales = block("sales")!;
+      expect(sales.querySelector('[data-sales="total"] [data-money]')).toHaveTextContent(`15,600 ${BRAND.currency.symbolAr}`);
+      expect(sales.querySelector('[data-sales="pending"]')).toHaveTextContent(`450 ${BRAND.currency.symbolAr} بانتظار التفعيل`);
+      expect(sales.textContent).not.toContain(BRAND.currency.code);
+    } finally {
+      await i18n.changeLanguage("en");
+    }
+  });
+
+  it("an order in the activity feed shows its amount once, in the same currency word as the sales block", async () => {
+    // before: the feed text carried a fixed "ج.م" / "EGP" after the amount, whatever the client's currency
+    renderHome();
+    expect(block("feed")!.textContent).toContain(`placed an order · ${BRAND.currency.code} 300 · waiting for activation`);
+    cleanup();
+
+    const { default: i18n } = await import("@/i18n");
+    await i18n.changeLanguage("ar");
+    try {
+      renderHome();
+      const feed = block("feed")!.textContent!;
+      expect(feed).toContain(`أرسل طلباً · 300 ${BRAND.currency.symbolAr} · بانتظار التفعيل`);
+      expect(feed).not.toContain(BRAND.currency.code);
+      expect(feed.split(BRAND.currency.symbolAr)).toHaveLength(2);
+    } finally {
+      await i18n.changeLanguage("en");
+    }
   });
 
   it("lecture views per day instead of the active-students trend, today in the accent colour; completion per course", () => {

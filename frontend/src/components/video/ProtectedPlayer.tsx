@@ -57,7 +57,8 @@ function engineKind(video: LectureVideo): Kind | null {
  * Lecture video player with download deterrents:
  * - encrypted HLS for uploads (no file URL ever reaches the page once the stream is ready);
  * - no native controls / download menu / picture-in-picture / right-click;
- * - YouTube & Vimeo run behind our own controls with their links and fullscreen disabled;
+ * - YouTube (and an existing Vimeo lecture: Vimeo is no longer a source staff can add) run behind our own controls
+ *   with their links and fullscreen disabled; a Vimeo lecture the site's CSP no longer allows says so ('retired');
  * - the student's phone number moves across the picture, including in fullscreen
  *   (we fullscreen the wrapper, never the bare <video>/<iframe>);
  * - removing the watermark pauses playback.
@@ -244,10 +245,12 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
       {(state.error || tampered) && (
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/80 p-6 text-center text-sm text-white">
           <ShieldAlert className="h-8 w-8 text-gold" />
-          <p>{tampered ? t('player.tampered') : t('player.error')}</p>
-          <button type="button" className="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/20 cursor-pointer" onClick={() => window.location.reload()}>
-            {t('player.reload')}
-          </button>
+          <p>{tampered ? t('player.tampered') : state.error === 'retired' ? t('player.sourceRetired') : t('player.error')}</p>
+          {(tampered || state.error !== 'retired') && (
+            <button type="button" className="rounded-lg bg-white/10 px-3 py-1.5 hover:bg-white/20 cursor-pointer" onClick={() => window.location.reload()}>
+              {t('player.reload')}
+            </button>
+          )}
         </div>
       )}
 
