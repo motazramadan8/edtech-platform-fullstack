@@ -1,16 +1,14 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { formatDate as formatDateIn } from "@/lib/dates";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+/** A list date with a two-digit day in the UI language, Latin digits: "05 Jan 2026" / "05 يناير 2026" (lib/dates). */
+export function formatDate(dateStr: string | null | undefined) {
+  return formatDateIn(dateStr, { padDay: true });
 }
 
 export function formatDuration(seconds: number) {

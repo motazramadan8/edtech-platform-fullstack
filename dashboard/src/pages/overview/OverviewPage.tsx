@@ -8,10 +8,11 @@ import { TopBar } from "@/components/layout/TopBar";
 import { TrendChart } from "@/components/charts/charts";
 import { fmt } from "@/components/charts/chartTheme";
 import { Empty, ErrorBox } from "@/components/lib/ui";
-import { formatMoney } from "@/lib/money";
+import { formatDate } from "@/lib/dates";
+import { formatMoney, latinLocale } from "@/lib/money";
 import { usePermissions } from "@/lib/permissions";
 import { useGetOverviewQuery, type OverviewData } from "@/services/reportsApi";
-import { currentLanguage, t, uiLocale } from "@/i18n";
+import { currentLanguage, t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { groupFeed, relTime } from "./feed";
 import { StaffHomeV2 } from "./v2/StaffHomeV2";
@@ -158,7 +159,7 @@ function FeedList({ items, profileLinks }: { items: OverviewData["feed"]; profil
                 {f.type === "exam_submitted" && f.pending && <span className="badge badge-amber" style={{ marginInlineStart: 6, fontSize: 9, padding: "1px 6px" }}>{t("overview.needsGrading")}</span>}
               </div>
             </div>
-            <time dateTime={f.at} title={new Date(f.at).toLocaleString(uiLocale())} style={{ fontSize: 11, color: "var(--text-500)", whiteSpace: "nowrap" }}>{relTime(f.at)}</time>
+            <time dateTime={f.at} title={formatDate(f.at, { time: true })} style={{ fontSize: 11, color: "var(--text-500)", whiteSpace: "nowrap" }}>{relTime(f.at)}</time>
           </li>
         );
       })}
@@ -184,7 +185,7 @@ function OverviewV1() {
   const name = (me?.full_name || "").trim();
   const hour = new Date().getHours();
   const greeting = hour < 12 ? t("overview.goodMorning") : hour < 18 ? t("overview.goodAfternoon") : t("overview.goodEvening");
-  const dateLine = new Date().toLocaleDateString(uiLocale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  const dateLine = new Date().toLocaleDateString(latinLocale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const profileLinks = canArea("studentProfile");
   const a = data?.attention ?? {};
   const toProfile = (id: number) => (profileLinks ? `/students/${id}/profile` : undefined);
