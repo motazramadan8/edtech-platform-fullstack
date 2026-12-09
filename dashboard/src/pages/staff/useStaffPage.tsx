@@ -5,6 +5,7 @@
  */
 import { useMemo, useState, type ReactNode } from "react";
 import { useConfirm } from "@/lib/confirm";
+import { formatDate } from "@/lib/dates";
 import { usePage } from "@/lib/pagination";
 import { normalizePhone, validateStaffField, type StaffField } from "@/lib/staffValidation";
 import { apiErrorMessage } from "@/services/libraryApi";
@@ -48,7 +49,8 @@ export function generatePassword() {
 
 export const FIX_FIELDS_MSG = t("staff.fixHighlightedFields");
 
-export const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : t("staff.neverLoggedIn"));
+/** A last-login time in the UI language with Latin digits (lib/dates): "15 Jan 2026, 09:05" / "15 يناير 2026، 09:05 ص". */
+export const fmt = (iso: string | null) => (iso ? formatDate(iso, { time: true }) : t("staff.neverLoggedIn"));
 
 /* ═══ Users ═══════════════════════════════════════════════════════════════ */
 export function useStaffUsers() {

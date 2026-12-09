@@ -4,7 +4,8 @@ import { ErrorBox, Modal } from "@/components/lib/ui";
 import { apiErrorMessage } from "@/services/academicApi";
 import { useRejectProofMutation } from "@/services/ordersApi";
 import type { Order } from "@/types";
-import { t, uiLocale } from "@/i18n";
+import { t } from "@/i18n";
+import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 
 const STATUS: Record<Order["proof_status"], { cls: string; label: () => string }> = {
@@ -25,7 +26,7 @@ export function ProofPanel({ order, canDecide }: { order: Order; canDecide: bool
   if (order.status === "CANCELLED" && order.proof_status === "NONE") return null;
   const st = STATUS[order.proof_status] ?? STATUS.NONE;
   const when = order.proof_uploaded_at
-    ? new Date(order.proof_uploaded_at).toLocaleString(uiLocale(), { dateStyle: "medium", timeStyle: "short" }) : null;
+    ? formatDate(order.proof_uploaded_at, { time: true }) : null;
 
   async function submit() {
     setError(null);

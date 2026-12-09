@@ -45,6 +45,7 @@ import { KIND_PATH } from "@/types/library";
 import { usePermissions } from "@/lib/permissions";
 import { useCanOpenStudio } from "@/pages/studio/access";
 import { t } from "@/i18n";
+import { formatDate } from "@/lib/dates";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { isRetiredVideoLink } from "@/lib/videoLink";
 import { CourseBuilderV2 } from "./v2/CourseBuilderV2";
@@ -735,7 +736,7 @@ function EnrollmentsPanel({ course }: { course: Course }) {
             {e.student_name || "—"} <span style={{ color: "var(--text-500)", fontFamily: "monospace", fontSize: 12 }}>{e.user_phone}</span>
           </span>
           <span className={`badge ${e.source === "PURCHASE" ? "badge-green" : e.source === "ADMIN" ? "badge-gold" : "badge-dim"}`}>{enrollmentSourceLabel(e)}</span>
-          <span style={{ fontSize: 11, color: "var(--text-500)" }}>{new Date(e.created_at).toLocaleDateString()}</span>
+          <span style={{ fontSize: 11, color: "var(--text-500)" }}>{formatDate(e.created_at)}</span>
           {can("payments.delete_enrollment") && <button className="btn-danger" aria-label={t("courseBuilder.revokeAccess")} title={t("courseBuilder.revokeAccess")} onClick={() => onRevoke(e)}><Trash2 size={12} /></button>}
         </div>
       ))}
