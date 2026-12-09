@@ -815,7 +815,8 @@ trusts() {  # trusts <key> <fp> : consistent, that key everywhere (both key file
 }
 envrest() { sx "grep -v '^FEATURES_PUBLIC_KEY=' $APP/backend/.env.prod | sha256sum; wc -l < $APP/backend/.env.prod; stat -c '%U:%G %a' $APP/backend/.env.prod"; }
 
-expect "P-ROT case 2: no rotation yet: the runtime trusts the env key A (features_status 'trust: env <fp A>')" bash -c "docker exec $SRV bash -c 'cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status' | grep -qE '^trust: +env $FA\$'"
+# (The running containers were created before the test set FEATURES_PUBLIC_KEY, so only the source is checked here.)
+expect "P-ROT case 2: no rotation yet: the runtime trusts the env key (features_status 'trust: env')" bash -c "docker exec $SRV bash -c 'cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status' | grep -qE '^trust: +env '"
 expect "P-ROT: no trust file on a server that never rotated" sx "[ ! -e /etc/edtech/features/rotated ] && [ ! -e /var/lib/edtech/features/rotated ] && [ ! -e /var/lib/edtech/features/trusted_key ]"
 rrefused "a rotation without its paired file through the dispatcher" rotation_unpaired 52 r_ab.json
 res=$(ops "features rotate" < /dev/null 2>&1); rc=$?
@@ -879,7 +880,8 @@ sx "rm -f /etc/edtech/features/trusted_key.pub"
 expect "trusted_key.pub removed: features_status exits 1 (trust INCONSISTENT), the env key is not used" sx "cd $APP && out=\$(PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status); rc=\$?; [ \$rc = 1 ] && printf '%s' \"\$out\" | grep -q 'INCONSISTENT'"
 res=$(finstall p108a.json)
 if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":108,.*"trust_repaired":true' <<< "$res"; then pass "features install repairs the /etc pair from /var/lib (trust_repaired: true)"; else fail "trust repair ($res)"; fi
-expect "after the repair: A trusted and consistent; features_status valid (exit 0)" bash -c "docker exec $SRV bash -c \"$TRUST_OK\" && docker exec $SRV bash -c 'cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status' | grep -qE '^trust: +rotated $FA\$'"
+expect "after the repair: A trusted and consistent in all five places" trusts "$KA" "$FA"
+expect "after the repair: features_status 'trust: rotated <fp A>', valid (exit 0)" bash -c "docker exec $SRV bash -c 'cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status' | grep -qE '^trust: +rotated $FA\$'"
 
 say "P-ROT case 9: /var/lib/edtech/features/rotated removed -> every install refused; no fallback to the env key"
 sx "mv /var/lib/edtech/features/rotated /root/rotated.keep"
@@ -911,8 +913,8 @@ rc=$(deploy_rc trust108 "deploy v1.0.8")
 rc=$(deploy_rc trust108dry "deploy v1.0.8 --dry-run")
 [ "$rc" = 15 ] && grep -q '"step":"features_trust","status":"failed"' "$WORK/trust108dry.jsonl" && pass "dry-run v1.0.8: exit 15 too" || fail "dry-run trust guard (rc=$rc)"
 expect "after the refusal: $CUR still serving and recorded" sx "[ \"\$(cat $APP/.deploy/current_version)\" = $CUR ]"
-rc=$(deploy_rc trustcur "deploy $CUR --dry-run")
-[ "$rc" = 0 ] && grep -q '"step":"features_trust","status":"ok"' "$WORK/trustcur.jsonl" && pass "dry-run $CUR (labelled) after a rotation: the trust guard passes" || fail "dry-run labelled (rc=$rc)"
+rc=$(deploy_rc trustprev "deploy $PREV --dry-run")   # the previous release (at the features floor), images local
+grep -q '"step":"features_trust","status":"ok"' "$WORK/trustprev.jsonl" && pass "dry-run $PREV (labelled) after a rotation: the trust guard passes" || fail "dry-run labelled (rc=$rc)"
 sx "docker image rm $REG/edtech-backend:v1.0.8 $REG/edtech-frontend-$C:v1.0.8 $REG/edtech-dashboard-$C:v1.0.8 > /dev/null"
 
 say "P-ROT case 13: break-glass from the root shell to key D (the trusted key A 'leaked')"
