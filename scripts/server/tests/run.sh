@@ -154,7 +154,10 @@ sleep 1
 expect "user: no password (shadow '*'), login shell is the dispatcher" sx "[ \"\$(getent shadow edtech-ops | cut -d: -f2)\" = '*' ] && [ \"\$(getent passwd edtech-ops | cut -d: -f7)\" = /usr/local/lib/edtech/edtech-ops-dispatch ]"
 expect "user: in no group but its own (not docker, not sudo)" sx "[ \"\$(id -Gn edtech-ops)\" = edtech-ops ]"
 expect "authorized_keys: root-owned, restrict + forced command" sx "stat -c '%U %a' /var/lib/edtech-ops/.ssh/authorized_keys | grep -qx 'root 644' && grep -q '^restrict,command=\"/usr/local/lib/edtech/edtech-ops-dispatch\" ssh-ed25519 ' /var/lib/edtech-ops/.ssh/authorized_keys"
-expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh and features-install.sh (each pinned by sha256)" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 3 ]"
+expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh and features-install.sh (\"\" or rotate; each pinned by sha256)" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh rotate' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 4 ]"
+expect "P-ROT case 1: break-glass features-trust-reset.sh is root:root 0700 and in no sudoers rule; /etc/edtech/features is root 0755" sx "[ \"\$(stat -c '%U:%G %a' /usr/local/lib/edtech/features-trust-reset.sh)\" = 'root:root 700' ] && ! sudo -l -U edtech-ops | grep -q trust-reset && ! grep -rq trust-reset /etc/sudoers /etc/sudoers.d/ && [ \"\$(stat -c '%U %a' /etc/edtech/features)\" = 'root 755' ]"
+expect "sudo: features-install.sh rotate --without-paired-file is refused (root shell only)" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh rotate --without-paired-file' < /dev/null > /dev/null 2>&1"
+expect "sudo: the break-glass is refused for edtech-ops" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-trust-reset.sh --pubkey x --fingerprint y' < /dev/null > /dev/null 2>&1"
 expect "sudo: features-install.sh with any argument (--init-floor) is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh --init-floor' < /dev/null > /dev/null 2>&1"
 expect "setup: features floor written once at install: version 0, root:root 0600 in a root 0700 folder" sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 0 ] && [ \"\$(stat -c '%U:%G %a' /var/lib/edtech/features/floor)\" = 'root:root 600' ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
 expect "sudo: report-token-install.sh with any argument is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/report-token-install.sh x' < /dev/null > /dev/null 2>&1"
@@ -174,7 +177,7 @@ done
 for cmd in "report-token" "report-token install x" "report-token  install" "report-token install; id" \
            "report-token install --force" "report-token uninstall" "sudo -n /usr/local/lib/edtech/report-token-install.sh" \
            "features" "features install x" "features  install" "features install; id" "features install --init-floor" \
-           "features rotate" "features uninstall" "features status" "sudo -n /usr/local/lib/edtech/features-install.sh"; do
+           "features rotate x" "features  rotate" "features rotate --without-paired-file" "features rotate; id" "features trust-reset" "features reset" "sudo -n /usr/local/lib/edtech/features-trust-reset.sh" "features uninstall" "features status" "sudo -n /usr/local/lib/edtech/features-install.sh"; do
   out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
   if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
 done
@@ -288,7 +291,7 @@ expect "state: current_version v1.0.0" sx "[ \"\$(cat $APP/.deploy/current_versi
 
 say "signed features: no file (every server today) -> the stack runs, every feature OFF"
 FEATURES_GET='import urllib.request as u; print(u.urlopen(u.Request("http://127.0.0.1:8000/api/features/", headers={"Host": "api.test.example", "X-Forwarded-Proto": "https"})).read().decode())'
-expect "no flags file: compose created /etc/edtech/features empty; django and worker mount it read-only" sx "[ -d /etc/edtech/features ] && [ -z \"\$(ls -A /etc/edtech/features)\" ] && cd $APP && for s in django worker; do PLATFORM_VERSION=v1.0.0 docker compose -f docker-compose.prod.yml exec -T \$s sh -c 'test -d /run/edtech/features && ! touch /run/edtech/features/probe 2>/dev/null' || exit 1; done"
+expect "no flags file: /etc/edtech/features exists and is empty (setup created it); django and worker mount it read-only" sx "[ -d /etc/edtech/features ] && [ -z \"\$(ls -A /etc/edtech/features)\" ] && cd $APP && for s in django worker; do PLATFORM_VERSION=v1.0.0 docker compose -f docker-compose.prod.yml exec -T \$s sh -c 'test -d /run/edtech/features && ! touch /run/edtech/features/probe 2>/dev/null' || exit 1; done"
 expect "no flags file: /api/features/ answers []" sx "cd $APP && PLATFORM_VERSION=v1.0.0 docker compose -f docker-compose.prod.yml exec -T django python -c '$FEATURES_GET' | grep -qx '\[\]'"
 expect "no flags file: features_status exits 0, every feature OFF" sx "cd $APP && PLATFORM_VERSION=v1.0.0 docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status | grep -q 'no flags file: every feature is OFF'"
 # A bad file stays in place through the next deploy: it must never stop the stack or switch anything on.
@@ -576,7 +579,7 @@ say "features install: the verifying installer (verification inside the deployed
 FT=/root/ftest
 CUR=$(docker exec "$SRV" cat "$APP/.deploy/current_version")
 docker exec -i "$SRV" bash -c "mkdir -p $FT && chmod 700 $FT && cat > $FT/sign.py" <<'PY'
-import sys, time
+import json, sys, time
 sys.path.insert(0, '/app')
 from cryptography.hazmat.primitives import serialization as s
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -589,6 +592,26 @@ if cmd == 'keygen':                     # keygen <name> [dash]: a private key fi
             break
     open(f'/t/{sys.argv[2]}.pem', 'wb').write(k.private_bytes(s.Encoding.PEM, s.PrivateFormat.PKCS8, s.NoEncryption()))
     print(feature_file.public_key_text(k.public_key()))
+elif cmd in ('pub', 'fp'):              # pub|fp <name>: the key's text or fingerprint (public material only)
+    k = s.load_pem_private_key(open(f'/t/{sys.argv[2]}.pem', 'rb').read(), None).public_key()
+    print(feature_file.public_key_text(k) if cmd == 'pub' else feature_file.fingerprint(k))
+elif cmd == 'rot':                      # rot <out> <signer> <new> <client> <issued offset s> <lifetime s> [stale old]
+    out, signer, new, client, iss, life = sys.argv[2:8]
+    load = lambda n: s.load_pem_private_key(open(f'/t/{n}.pem', 'rb').read(), None)   # noqa: E731
+    sk, nk = load(signer), load(new).public_key()
+    issued = int(time.time()) + int(iss)
+    if len(sys.argv) > 8:   # signed by <signer>, but naming another key as the old one (stale_rotation)
+        payload = feature_file.rotation_payload_bytes(
+            client=client, old_fingerprint=feature_file.fingerprint(load(sys.argv[8]).public_key()),
+            new_public_key=feature_file.public_key_text(nk), new_fingerprint=feature_file.fingerprint(nk),
+            issued_at=issued, not_before=issued, expires_at=issued + int(life))
+        env = {'format': feature_file.ROTATION_FORMAT, 'payload': feature_file.b64url_encode(payload),
+               'signature': feature_file.b64url_encode(sk.sign(feature_file.rotation_signed_bytes(payload)))}
+        data = (json.dumps(env, indent=2) + '\n').encode()
+    else:
+        data = feature_file.sign_rotation(sk, client=client, new_public_key=nk, issued_at=issued,
+                                          expires_at=issued + int(life))
+    open(f'/t/{out}', 'wb').write(data)
 else:                                   # sign <out> <version> <client> <issued offset s> <expires offset s> <keys,...> [key]
     out, version, client, iss, exp, keys = sys.argv[2:8]
     key = s.load_pem_private_key(open(f'/t/{sys.argv[8] if len(sys.argv) > 8 else "key"}.pem', 'rb').read(), None)
@@ -740,6 +763,217 @@ expect "setup re-run with the floor in place: changes nothing" sx "/tmp/setup/ed
 expect "sudo: a modified features-install.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/features-install.sh /tmp/fi.bak && echo '# tampered' >> /usr/local/lib/edtech/features-install.sh && ! (cat $FT/v101.json | su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh' > /dev/null 2>&1); rc=\$?; cp -a /tmp/fi.bak /usr/local/lib/edtech/features-install.sh; exit \$rc"
 expect "features install: no temp folder left behind" sx "! ls -d /run/edtech-features.* > /dev/null 2>&1"
 expect "features install: accepted and refused installs are logged to syslog" sx "grep -q 'features install: installed' /var/log/auth.log && grep -q 'features install: refused (floor_missing)' /var/log/auth.log"
+# ── features rotate: signed key rotation (P-ROT-b; control-plane signer.md §6; P-ROT.md §6, the 14 cases) ────────
+# Throwaway keys made here, inside the server, for this run only (A = the env key above, then B, C, D, E). Rotations
+# and their paired files are signed by the running image's own core/feature_file.py; every delivery goes through
+# SSH as edtech-ops: `features rotate` with the rotation file, then its paired file, on stdin.
+say "features rotate: a signed key rotation and its paired new-key file (P-ROT-b)"
+DAY=86400
+for k in kb kc kd ke; do fpy keygen "$k" > /dev/null || fail "test keygen $k"; done
+KA=$PUB; KB=$(fpy pub kb); KD=$(fpy pub kd); KE=$(fpy pub ke)
+FA=$(fpy fp key); FB=$(fpy fp kb); FD=$(fpy fp kd); FE=$(fpy fp ke)
+frot_sign() { fpy rot "$@" > /dev/null || fail "test rotation signing failed: $*"; }
+frot_sign r_ab.json key kb "$C" -300 604800
+frot_sign r_bc_by_a.json key kc "$C" -250 604800          # S-V7: signed by A after A->B
+frot_sign r_bc_stale.json kb kc "$C" -240 604800 key      # signed by B, naming A as the old key
+frot_sign r_bc_client.json kb kc "not-$C" -230 604800
+frot_sign r_bc_expired.json kb kc "$C" -$((8 * DAY)) 604800
+frot_sign r_bc_long.json kb kc "$C" -220 $((8 * DAY))
+frot_sign r_bc.json kb kc "$C" -210 604800
+frot_sign r_ba.json kb key "$C" -200 604800
+frot_sign r_ab2.json key kb "$C" -100 604800
+fsign p105b.json 105 "$C" -60 2592000 exams kb
+fsign p106b.json 106 "$C" -60 2592000 exams,online_sales kb
+fsign p107c.json 107 "$C" -60 2592000 exams kc
+fsign p107a.json 107 "$C" -60 2592000 exams key
+fsign p108a.json 108 "$C" -60 2592000 exams key
+fsign p109a.json 109 "$C" -60 2592000 exams key
+fsign p110b.json 110 "$C" -60 2592000 exams kb
+fsign p111d.json 111 "$C" -60 2592000 exams kd
+fsign p112a.json 112 "$C" -60 2592000 exams key
+sx "printf 'not a rotation\n}\n' > $FT/junk.rot && head -c 70000 /dev/zero | tr '\\0' ' ' > $FT/big.rot"
+frotate() {  # frotate <files in $FT, concatenated on stdin> : prints "<rc> <json line>"
+  local rc out
+  out=$(docker exec "$SRV" sh -c "cd $FT && cat $*" | ops "features rotate" 2>&1); rc=$?
+  echo "--- features rotate $* rc=$rc: $out" >> "$LOG"
+  printf '%s %s' "$rc" "$out"
+}
+# Every trust file, the env file, the flags file and the floor (owner, mode, sha256), and the number of temp files left.
+TSNAP="for f in /var/lib/edtech/features/trusted_key /var/lib/edtech/features/rotated /var/lib/edtech/features/rotation_state /etc/edtech/features/trusted_key.pub /etc/edtech/features/rotated /etc/edtech/features/features.json /etc/edtech/features/suspended /var/lib/edtech/features/floor $APP/backend/.env.prod; do printf '%s ' \$f; stat -c '%U:%G %a' \$f 2>/dev/null || echo absent; sha256sum \$f 2>/dev/null; done; ls -A /etc/edtech/features /var/lib/edtech/features $APP/backend | grep -c '^[.]'"
+rrefused() {  # rrefused <label> <reason> <exit> <files...> : refused, and nothing at all changed
+  local label=$1 reason=$2 code=$3 res before after; shift 3
+  before=$(sx "$TSNAP"); res=$(frotate "$@"); after=$(sx "$TSNAP")
+  if [ "${res%% *}" = "$code" ] && grep -q "\"kind\":\"rotation\",\"status\":\"refused\".*\"reason\":\"$reason\"" <<< "$res" && [ "$before" = "$after" ]; then
+    pass "features rotate refused: $label ($reason, exit $code, nothing changed)"
+  else fail "features rotate refused: $label (want $reason/exit $code; got: $res)"; fi
+}
+fstatus() { sx "cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status"; }
+# The trust is consistent: /var/lib and /etc agree, with the right owners and modes.
+TRUST_OK="[ \"\$(cat /var/lib/edtech/features/trusted_key)\" = \"\$(cat /etc/edtech/features/trusted_key.pub)\" ] && [ \"\$(cat /var/lib/edtech/features/rotated)\" = \"\$(cat /etc/edtech/features/rotated)\" ] && [ \"\$(stat -c '%U:%G %a' /var/lib/edtech/features/trusted_key /var/lib/edtech/features/rotated /var/lib/edtech/features/rotation_state | sort -u)\" = 'root:root 600' ] && [ \"\$(stat -c '%U:%G %a' /etc/edtech/features/trusted_key.pub /etc/edtech/features/rotated | sort -u)\" = 'root:root 644' ] && [ ! -L /etc/edtech/features/trusted_key.pub ] && [ ! -L /etc/edtech/features/rotated ]"
+trusts() {  # trusts <key> <fp> : consistent, that key everywhere (both key files, both markers, the env line)
+  sx "$TRUST_OK && grep -qxF -- '$1' /etc/edtech/features/trusted_key.pub && grep -qxF -- '$2' /etc/edtech/features/rotated && [ \$(grep -c '^FEATURES_PUBLIC_KEY=' $APP/backend/.env.prod) = 1 ] && grep -qxF -- 'FEATURES_PUBLIC_KEY=$1' $APP/backend/.env.prod"
+}
+envrest() { sx "grep -v '^FEATURES_PUBLIC_KEY=' $APP/backend/.env.prod | sha256sum; wc -l < $APP/backend/.env.prod; stat -c '%U:%G %a' $APP/backend/.env.prod"; }
+
+# (The running containers were created before the test set FEATURES_PUBLIC_KEY, so only the source is checked here.)
+expect "P-ROT case 2: no rotation yet: the runtime trusts the env key (features_status 'trust: env')" bash -c "docker exec $SRV bash -c 'cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status' | grep -qE '^trust: +env '"
+expect "P-ROT: no trust file on a server that never rotated" sx "[ ! -e /etc/edtech/features/rotated ] && [ ! -e /var/lib/edtech/features/rotated ] && [ ! -e /var/lib/edtech/features/trusted_key ]"
+rrefused "a rotation without its paired file through the dispatcher" rotation_unpaired 52 r_ab.json
+res=$(ops "features rotate" < /dev/null 2>&1); rc=$?
+[ $rc = 8 ] && grep -q '"reason":"no_input"' <<< "$res" && pass "features rotate: empty stdin refused (no_input, exit 8)" || fail "features rotate: empty stdin (rc=$rc: $res)"
+rrefused "a rotation with a 70 000-byte rotation file" too_large 10 big.rot
+sx "tr -d '\\n' < $FT/r_ab.json > $FT/r_compact.rot"
+rrefused "a rotation with no line that is exactly } (not the signer's indent-2 output)" bad_format 12 r_compact.rot
+res=$(frotate r_compact.rot)
+grep -q '"detail":"no_envelope_end' <<< "$res" && pass "the missing envelope end is named (detail no_envelope_end)" || fail "no_envelope_end detail ($res)"
+
+say "path safety: every folder above APP_DIR and /etc/edtech must be root-owned without group/other write"
+sx "chmod o+w /opt"
+frefused "a world-writable parent of APP_DIR (/opt)" v104.json config 4
+rrefused "a rotation with a world-writable parent of APP_DIR" config 4 r_ab.json p105b.json
+expect "break-glass with a world-writable parent of APP_DIR: refused (exit 4), nothing written" sx "/usr/local/lib/edtech/features-trust-reset.sh --pubkey '$KD' --fingerprint '$FD' > /dev/null 2>&1; rc=\$?; [ \$rc = 4 ] && [ ! -e /etc/edtech/features/rotated ]"
+sx "chmod o-w /opt && chmod g+w /etc/edtech"
+frefused "a group-writable /etc/edtech" v104.json config 4
+sx "chmod g-w /etc/edtech"
+rrefused "junk with a paired file" bad_json 11 junk.rot p105b.json
+rrefused "A->B whose paired file is signed by the old key A (not the new one)" paired_refused 59 r_ab.json v104.json
+
+say "P-ROT case 3: A->B with its paired file signed by B"
+ENV_BEFORE=$(envrest)
+res=$(frotate r_ab.json p105b.json)
+if [ "${res%% *}" = 0 ] && grep -q "\"kind\":\"rotation\",\"status\":\"rotated\",\"old_fingerprint\":\"$FA\",\"new_fingerprint\":\"$FB\",\"sha256\":\"[0-9a-f]\{64\}\",\"version\":105,\"paired_sha256\":\"[0-9a-f]\{64\}\",\"paired_status\":\"installed\",\"reason\":null,\"trust_repaired\":false,\"exit_code\":0" <<< "$res"; then
+  pass "features rotate A->B with its paired file: rotated, paired file 105 installed (exit 0)"
+else fail "features rotate A->B ($res)"; fi
+expect "rotation: the five trust places hold B (root 0600 in /var/lib, 0644 in /etc), the env line too" trusts "$KB" "$FB"
+expect "rotation: rotation_state is '<issued_at> <sha256 of the rotation file>', root 0600" sx "grep -qE '^[0-9]{1,19} [0-9a-f]{64}\$' /var/lib/edtech/features/rotation_state && [ \"\$(cut -d' ' -f2 /var/lib/edtech/features/rotation_state)\" = \"\$(sha256sum < $FT/r_ab.json | cut -c1-64)\" ]"
+expect "rotation: the paired file is installed byte for byte, floor 105, no temp file left" sx "cmp -s $FT/p105b.json /etc/edtech/features/features.json && [ \"\$(cat /var/lib/edtech/features/floor)\" = 105 ] && [ -z \"\$(ls -A /etc/edtech/features /var/lib/edtech/features | grep '^[.]')\" ] && ! ls -A $APP/backend | grep -q '^[.]env[.]prod[.]'"
+[ "$(envrest)" = "$ENV_BEFORE" ] && pass "rotation: .env.prod's other lines byte-identical, same line count, owner and mode" || fail "rotation: .env.prod changed beyond FEATURES_PUBLIC_KEY"
+expect "rotation: django and worker see trusted_key.pub and rotated through the read-only mount" sx "cd $APP && for s in django worker; do PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T \$s sh -c 'grep -qxF -- \"$KB\" /run/edtech/features/trusted_key.pub && grep -qxF \"$FB\" /run/edtech/features/rotated && ! touch /run/edtech/features/probe 2>/dev/null' || exit 1; done"
+expect "rotation: features_status 'trust: rotated <fp B>', the paired file valid, with no restart" bash -c "docker exec $SRV bash -c 'cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status' | grep -qE '^trust: +rotated $FB\$'"
+sx "cp $FT/v104.json /etc/edtech/features/features.json"
+expect "rotation: an A-signed flags file is INVALID at once (exit 1), with no restart" sx "cd $APP && out=\$(PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status); rc=\$?; [ \$rc = 1 ] && printf '%s' \"\$out\" | grep -q INVALID"
+sx "cp $FT/p105b.json /etc/edtech/features/features.json && chmod 644 /etc/edtech/features/features.json"
+expect "rotation: the result is in syslog, with the fingerprints" sx "grep -q \"features rotate: rotated old=$FA new=$FB\" /var/log/auth.log"
+
+say "P-ROT case 5: the same rotation again (a lost result) is unchanged"
+before=$(sx "$TSNAP"); res=$(frotate r_ab.json p105b.json); after=$(sx "$TSNAP")
+if [ "${res%% *}" = 0 ] && grep -q '"status":"unchanged",.*"paired_status":"unchanged"' <<< "$res" && [ "$before" = "$after" ]; then pass "features rotate: the identical pair again is unchanged (exit 0), nothing written"
+else fail "features rotate: unchanged retry ($res)"; fi
+
+say "P-ROT case 4: a B-signed features file through features install"
+res=$(finstall p106b.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":106,' <<< "$res"; then pass "features install after the rotation: a B-signed file (106) is installed"; else fail "features install B-signed ($res)"; fi
+sleep 3
+expect "features install after the rotation: /api/features/ lists its keys" sx "cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python -c '$FEATURES_GET' | grep -q exams"
+frefused "an A-signed features file after the rotation (S-V7)" v104.json bad_signature 15
+sx "sed -i 's/^FEATURES_PUBLIC_KEY=.*/FEATURES_PUBLIC_KEY=$KA/' $APP/backend/.env.prod"
+ENV_BEFORE=$(envrest)
+res=$(finstall p106b.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"unchanged","version":106,.*"trust_repaired":true' <<< "$res"; then pass "features install after a rotation repairs a stale FEATURES_PUBLIC_KEY line (trust_repaired: true)"; else fail "env repair on features install ($res)"; fi
+expect "the env line is the trusted key B again (one line)" sx "[ \$(grep -c '^FEATURES_PUBLIC_KEY=' $APP/backend/.env.prod) = 1 ] && grep -qxF -- 'FEATURES_PUBLIC_KEY=$KB' $APP/backend/.env.prod"
+[ "$(envrest)" = "$ENV_BEFORE" ] && pass "env repair: .env.prod's other lines, line count, owner and mode unchanged" || fail "env repair changed other lines"
+expect "the env repair is logged at auth.crit" sx "grep -q 'features install: unchanged version=106 sha256=[0-9a-f]* trust_repaired' /var/log/auth.log"
+
+say "P-ROT cases 5-6: stale, foreign, expired, long-lived and replayed rotations are refused"
+rrefused "an A-signed rotation after A->B (S-V7)" bad_signature 15 r_bc_by_a.json p107c.json
+rrefused "a B-signed rotation naming A as the old key" stale_rotation 53 r_bc_stale.json p107c.json
+rrefused "another client's rotation" wrong_client 17 r_bc_client.json p107c.json
+rrefused "an expired rotation" expired 19 r_bc_expired.json p107c.json
+rrefused "a rotation living 8 days" lifetime_too_long 56 r_bc_long.json p107c.json
+rrefused "B->C with a paired file signed by B" paired_refused 59 r_bc.json p106b.json
+res=$(frotate r_bc.json p105b.json)
+grep -q '"paired_reason":"bad_signature"' <<< "$res" && pass "paired_refused names the paired file's reason (paired_reason)" || fail "paired_reason ($res)"
+
+say "P-ROT case 7: B->A, then a replay of A->B"
+res=$(frotate r_ba.json p107a.json)
+if [ "${res%% *}" = 0 ] && grep -q "\"status\":\"rotated\",\"old_fingerprint\":\"$FB\",\"new_fingerprint\":\"$FA\"" <<< "$res"; then pass "features rotate B->A: rotated"; else fail "features rotate B->A ($res)"; fi
+expect "B->A: A is trusted in all five places" trusts "$KA" "$FA"
+rrefused "a replay of the older A->B after B->A" rotation_rollback 57 r_ab.json p105b.json
+sx "mv /var/lib/edtech/features/rotation_state /root/rotation_state.keep"
+rrefused "rotation_state missing while the rotated marker exists" state_unreadable 58 r_ab2.json p110b.json
+sx "echo 'junk' > /var/lib/edtech/features/rotation_state && chmod 600 /var/lib/edtech/features/rotation_state"
+rrefused "rotation_state junk" state_unreadable 58 r_ab2.json p110b.json
+sx "mv -f /root/rotation_state.keep /var/lib/edtech/features/rotation_state"
+
+say "P-ROT case 8: the /etc key file removed -> runtime INVALID; the next install repairs it"
+sx "rm -f /etc/edtech/features/trusted_key.pub"
+expect "trusted_key.pub removed: features_status exits 1 (trust INCONSISTENT), the env key is not used" sx "cd $APP && out=\$(PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status); rc=\$?; [ \$rc = 1 ] && printf '%s' \"\$out\" | grep -q 'INCONSISTENT'"
+res=$(finstall p108a.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":108,.*"trust_repaired":true' <<< "$res"; then pass "features install repairs the /etc pair from /var/lib (trust_repaired: true)"; else fail "trust repair ($res)"; fi
+expect "after the repair: A trusted and consistent in all five places" trusts "$KA" "$FA"
+expect "after the repair: features_status 'trust: rotated <fp A>', valid (exit 0)" bash -c "docker exec $SRV bash -c 'cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status' | grep -qE '^trust: +rotated $FA\$'"
+
+say "P-ROT case 9: /var/lib/edtech/features/rotated removed -> every install refused; no fallback to the env key"
+sx "mv /var/lib/edtech/features/rotated /root/rotated.keep"
+frefused "the installer's rotated marker removed" p109a.json trust_inconsistent 50
+rrefused "a rotation with the installer's rotated marker removed" trust_inconsistent 50 r_ab2.json p110b.json
+expect "the runtime still follows /etc (trust: rotated <fp A>), never the env key" bash -c "docker exec $SRV bash -c 'cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status' | grep -qE '^trust: +rotated $FA\$'"
+sx "mv /root/rotated.keep /var/lib/edtech/features/rotated"
+
+say "P-ROT case 10: a symlink planted as /etc/edtech/features/trusted_key.pub"
+sx "echo victim2 > /root/victim2 && rm -f /etc/edtech/features/trusted_key.pub && ln -s /root/victim2 /etc/edtech/features/trusted_key.pub"
+res=$(finstall p109a.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":109,.*"trust_repaired":true' <<< "$res"; then pass "a symlinked trusted_key.pub is replaced (repaired), not followed"; else fail "symlinked trusted_key.pub ($res)"; fi
+expect "the symlink's target is untouched; trusted_key.pub is a regular file again" sx "[ \"\$(cat /root/victim2)\" = victim2 ] && [ -f /etc/edtech/features/trusted_key.pub ] && [ ! -L /etc/edtech/features/trusted_key.pub ] && $TRUST_OK"
+
+say "P-ROT case 12: a rotation while the running image lacks io.edtech.features-trust"
+sx "cid=\$(docker create $REG/edtech-backend:$CUR) && docker commit --change 'LABEL io.edtech.features-trust=0' \$cid $REG/edtech-backend:$CUR > /dev/null && docker rm \$cid > /dev/null"
+rrefused "the deployed image cannot read a rotated key" runtime_too_old 51 r_ab2.json p110b.json
+sx "docker tag $ORIG_ID $REG/edtech-backend:$CUR"
+
+say "P-ROT case 11: deploy.sh refuses a backend image without io.edtech.features-trust once a rotation happened"
+sx "cid=\$(docker create $REG/edtech-backend:$CUR) && docker commit --change 'LABEL io.edtech.features-trust=0' --change 'LABEL org.opencontainers.image.version=v1.0.8' \$cid $REG/edtech-backend:v1.0.8 > /dev/null && docker rm \$cid > /dev/null"
+for app in frontend dashboard; do
+  sx "cid=\$(docker create $REG/edtech-$app-$C:$CUR) && docker commit --change 'LABEL org.opencontainers.image.version=v1.0.8' \$cid $REG/edtech-$app-$C:v1.0.8 > /dev/null && docker rm \$cid > /dev/null"
+done
+rc=$(deploy_rc trust108 "deploy v1.0.8")
+[ "$rc" = 15 ] && grep -q '"step":"features_trust","status":"failed"' "$WORK/trust108.jsonl" && grep -q 'no io.edtech.features-trust=1 label' "$WORK/trust108.jsonl" \
+  && ! grep -q '"step":"migrate"' "$WORK/trust108.jsonl" && ! grep -q '"step":"switch"' "$WORK/trust108.jsonl" \
+  && pass "deploy v1.0.8 (no trust label) after a rotation: exit 15 at features_trust, no migrate, no switch" || fail "deploy trust guard (rc=$rc)"
+rc=$(deploy_rc trust108dry "deploy v1.0.8 --dry-run")
+[ "$rc" = 15 ] && grep -q '"step":"features_trust","status":"failed"' "$WORK/trust108dry.jsonl" && pass "dry-run v1.0.8: exit 15 too" || fail "dry-run trust guard (rc=$rc)"
+expect "after the refusal: $CUR still serving and recorded" sx "[ \"\$(cat $APP/.deploy/current_version)\" = $CUR ]"
+rc=$(deploy_rc trustprev "deploy $PREV --dry-run")   # the previous release (at the features floor), images local
+grep -q '"step":"features_trust","status":"ok"' "$WORK/trustprev.jsonl" && pass "dry-run $PREV (labelled) after a rotation: the trust guard passes" || fail "dry-run labelled (rc=$rc)"
+sx "docker image rm $REG/edtech-backend:v1.0.8 $REG/edtech-frontend-$C:v1.0.8 $REG/edtech-dashboard-$C:v1.0.8 > /dev/null"
+
+say "P-ROT case 13: break-glass from the root shell to key D (the trusted key A 'leaked')"
+sx "cp -a $APP/backend/.env.prod /root/env.before"
+expect "break-glass: a fingerprint that is not the key's is refused (exit 2), nothing changed" sx "before=\$($TSNAP); /usr/local/lib/edtech/features-trust-reset.sh --pubkey '$KD' --fingerprint '$FE' > /tmp/tr.out 2>&1; rc=\$?; after=\$($TSNAP); [ \$rc = 2 ] && [ \"\$before\" = \"\$after\" ]"
+expect "break-glass: through sudo as edtech-ops it is refused" sx "! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/features-trust-reset.sh --pubkey '$KD' --fingerprint '$FD'\" < /dev/null > /dev/null 2>&1 && grep -qxF -- '$FA' /etc/edtech/features/rotated"
+expect "break-glass: one root command, exit 0, status reset" sx "/usr/local/lib/edtech/features-trust-reset.sh --pubkey '$KD' --fingerprint '$FD' 2>/dev/null | grep -q '\"status\":\"reset\",\"fingerprint\":\"$FD\"'"
+expect "break-glass: D in all five places, consistent, the env line too" trusts "$KD" "$FD"
+expect "break-glass: rotation_state reset to now with no file hash; .env.prod's other lines unchanged" sx "grep -qE '^[0-9]+ 0{64}\$' /var/lib/edtech/features/rotation_state && cmp -s <(grep -v '^FEATURES_PUBLIC_KEY=' /root/env.before) <(grep -v '^FEATURES_PUBLIC_KEY=' $APP/backend/.env.prod) && [ \"\$(stat -c '%U:%G %a' /root/env.before)\" = \"\$(stat -c '%U:%G %a' $APP/backend/.env.prod)\" ]"
+res=$(finstall p111d.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":111,' <<< "$res"; then pass "break-glass: a D-signed file is accepted, with no restart"; else fail "break-glass: D-signed file ($res)"; fi
+expect "break-glass: features_status 'trust: rotated <fp D>', valid" bash -c "docker exec $SRV bash -c 'cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status' | grep -qE '^trust: +rotated $FD\$'"
+rrefused "a rotation signed by the leaked key A after the break-glass" bad_signature 15 r_ab2.json p110b.json
+frefused "a features file signed by the leaked key A after the break-glass" p112a.json bad_signature 15
+sx "rm -f /root/env.before"
+
+say "P-ROT case 14: the SSH session dropped in the middle of a rotation D->E"
+sleep 2
+frot_sign r_de.json kd ke "$C" 0 604800
+fsign p113e.json 113 "$C" -60 2592000 exams ke
+docker exec "$SRV" sh -c "cd $FT && cat r_de.json p113e.json" > "$WORK/r_de.in"
+sx "mv /usr/bin/docker /usr/bin/docker.real && printf '%s\n' '#!/bin/sh' '# test hook: the rotation verifier answers, then the session is dropped before the installer writes' 'case \"\$*\" in *core.feature_rotation_verify*) /usr/bin/docker.real \"\$@\"; rc=\$?; touch /tmp/rot-hook-reached; sleep 8; exit \$rc ;; esac' 'exec /usr/bin/docker.real \"\$@\"' > /usr/bin/docker && chmod 755 /usr/bin/docker"
+ops "features rotate" < "$WORK/r_de.in" > "$WORK/rotdrop.out" 2>&1 & pid=$!
+for _ in $(seq 1 120); do sx "test -e /tmp/rot-hook-reached" && break; sleep 1; done
+kill -9 "$pid" 2> /dev/null; wait "$pid" 2> /dev/null
+sx "pkill -KILL -f '^sshd: edtech-ops'" || true
+for _ in $(seq 1 60); do sx "! pgrep -f '(features-install[.]sh|/dev/fd/[0-9]+) rotate' > /dev/null" && break; sleep 1; done
+sx "mv -f /usr/bin/docker.real /usr/bin/docker && rm -f /tmp/rot-hook-reached"
+{ echo "--- dropped rotation: output the client got:"; cat "$WORK/rotdrop.out"; } >> "$LOG"
+expect "dropped session: the trust is entirely D or entirely E, consistent (never a mix)" sx "$TRUST_OK && { { grep -qxF -- '$KD' /var/lib/edtech/features/trusted_key && grep -qxF '$FD' /var/lib/edtech/features/rotated; } || { grep -qxF -- '$KE' /var/lib/edtech/features/trusted_key && grep -qxF '$FE' /var/lib/edtech/features/rotated; }; }"
+res=$(frotate r_de.json p113e.json)
+if [ "${res%% *}" = 0 ] && grep -qE '"status":"(rotated|unchanged)"' <<< "$res"; then pass "dropped session: the same pair again completes (exit 0)"; else fail "dropped session: re-send ($res)"; fi
+expect "dropped session: E trusted everywhere, the paired file 113 installed" trusts "$KE" "$FE"
+expect "dropped session: the paired file 113 is installed" sx "cmp -s $FT/p113e.json /etc/edtech/features/features.json"
+expect "dropped session: features_status 'trust: rotated <fp E>', valid" bash -c "docker exec $SRV bash -c 'cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python manage.py features_status' | grep -qE '^trust: +rotated $FE\$'"
+
+expect "features rotate: no temp file left in /etc/edtech/features, /var/lib/edtech/features or backend/" sx "[ -z \"\$(ls -A /etc/edtech/features /var/lib/edtech/features | grep '^[.]')\" ] && ! ls -A $APP/backend | grep -q '^[.]env[.]prod[.]' && ! ls -d /run/edtech-features.* > /dev/null 2>&1"
+expect "features rotate: no other .env.prod value (SECRET_KEY) in any log" sx "! grep -rqF 'test-only-0123456789' /var/log/ 2>/dev/null"
+sx "rm -f /root/victim2"
 sx "rm -rf $FT /root/victim /root/features.keep"
 
 rm -f "$WORK/sampling"; wait $SAMPLER 2>/dev/null

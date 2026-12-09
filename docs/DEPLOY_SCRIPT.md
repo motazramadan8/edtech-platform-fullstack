@@ -49,6 +49,7 @@ image has no features gate`, `not run: images not local` or `not run: database n
 | 2 | `backup` | `predeploy-<stamp>` in `BACKUP_DIR` (700, files 600): `db.dump` (pg_dump custom format) **verified with `pg_restore --list`**, `media.tgz` (verified readable), `.env`, `.env.prod`, `client-config.json`, the compose file, `previous_version`, `target_version`; `LATEST` points to it. Same folder pattern as the runbook, so `deploy/backup.sh` keeps the newest 3 (the nightly `deploy/backup.sh` reads the running version from `.deploy/current_version`, SERVER_CONTRACT §9.2). | exit 10 |
 | 3 | `images` | the 3 images (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` at the version) present locally → no login. Else: token from stdin, `docker login --password-stdin` into a throwaway `DOCKER_CONFIG` in RAM (`/dev/shm`), pull, `docker logout`, directory removed. The EXIT trap logs out again whatever happens. | exit 11 |
 | 4 | `verify_images` | labels: version = target, client = `CLIENT_SLUG`, API origin = `PUBLIC_API_URL` (when set) | exit 11 |
+| 4b | `features_trust` | the key-trust guard (P-ROT.md §4.6, owner Q5): once a signed key rotation happened on this server (`/etc/edtech/features/rotated` or `/var/lib/edtech/features/rotated` exists), the NEW backend image must carry `io.edtech.features-trust=1`. Without a rotation it passes (`not required`). See "Key-trust guard" | exit 15 |
 | 5 | `dependencies` | `up -d --wait pgdb redis` (no-op when already running unchanged) | exit 12 |
 | 6 | `check_deploy` | one-off container of the NEW backend image: `manage.py check --deploy --fail-level ERROR` | exit 12 |
 | 7 | `migration_gate` | one-off NEW image: `manage.py release_gate`, expand/contract policy on the pending migrations (docs/MIGRATION_POLICY.md). Blocked → **abort before the switch** | exit 13 |
@@ -80,6 +81,21 @@ would be needed. It also runs the **migration gate** when it can do so without c
 A dry-run **keeps nothing**: no directory, backup, log line, state change, pull, or container left behind (the
 gate's one-off container is removed). It is not a guarantee: the real run repeats every check, the gate
 included, right before migrating.
+
+## Key-trust guard (P-ROT)
+
+After a signed key rotation (FEATURES_INSTALL.md "Key rotation"), the runtime must read the trust files
+`/etc/edtech/features/{trusted_key.pub,rotated}`. A release built before P-ROT reads only `FEATURES_PUBLIC_KEY` and
+has no `io.edtech.features-trust=1` label: deploying it would mean every features file signed by the new key is
+refused (every feature OFF), and a re-trust of whatever the env says. So step 4b refuses such a target with **exit 15,
+nothing changed** (no migrate, no switch; the backup of step 2 is kept), and a dry-run with the images local reports
+the same. Without the images local, a dry-run lists the step as `planned`.
+
+- There is **no override flag**: unlike the features floor, a root-shell `--below-features-floor`-style escape would
+  only switch every gated feature OFF. The owner deploys a release built with P-ROT instead.
+- deploy.sh's own rollback and recovery never run this step: the release that was running when the rotation happened
+  passed the installer's `runtime_too_old` pre-flight, so it reads the trust files.
+- A re-run of the running version (`unchanged`) does not run it either.
 
 ## Features gate and floor
 
@@ -130,7 +146,7 @@ never writes the flags file.
 | 12 | database/Redis not healthy, `check --deploy` failed, or the gate errored (also in a dry-run) | unchanged |
 | 13 | migration gate: a pending migration is `incompatible` or `unreviewed` (a dry-run reports the same when its gate ran) | unchanged, nothing migrated |
 | 14 | `migrate` failed | unchanged images; some compatible migrations may be applied |
-| 15 | features gate: this release newly gates a module that has data here and the signed flags file does not cover it (a dry-run reports the same when its features gate ran) | unchanged, nothing migrated |
+| 15 | features gate: this release newly gates a module that has data here and the signed flags file does not cover it; or the key-trust guard (`features_trust`): a key rotation happened here and the target backend image lacks `io.edtech.features-trust=1` (a dry-run reports the same when the step ran) | unchanged, nothing migrated |
 | 20 | failed after the switch; rolled back to the previous version, which is healthy | previous |
 | 21 | failed after the switch; rollback failed or there was no previous version: **a human decides** | unknown, check |
 | 130 | interrupted by SIGINT/SIGTERM (or SIGHUP before the switch). If it happened after the switch, `.deploy/in_progress` is left and the next run finishes it first | unchanged before the switch; after it, see "Interruptions" |
@@ -200,5 +216,6 @@ included); with exam data and no file, an image gating since its own version is 
 one gating since an earlier version at `features_gate` (15, also as a dry-run and with an invalid file), nothing
 switched; with no exam data a gating release deploys and records the floor; a lower target is then refused (4, also
 as a dry-run), the flag is refused over SSH (126) and through edtech-ops' sudo (2), and a root-shell override
-deploys while the floor stays. It also tests the edtech-ops user (docs/EDTECH_OPS.md) and `features install`
+deploys while the floor stays. Key trust: after a rotation, a target without `io.edtech.features-trust=1` is refused
+at `features_trust` (15, also as a dry-run, no migrate, no switch) and a labelled one passes. It also tests the edtech-ops user (docs/EDTECH_OPS.md) and `features install`
 ([FEATURES_INSTALL.md](FEATURES_INSTALL.md) "Tests").
