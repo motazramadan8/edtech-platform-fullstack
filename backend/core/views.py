@@ -64,6 +64,9 @@ def health(request):
     checks = h.run_checks()
     ok = all(c['ok'] for c in checks.values())
     body = {'status': 'ok' if ok else 'error'}
-    if h.is_internal(request) or h.token_ok(request):
-        body.update(version=settings.APP_VERSION, checks=checks)
+    token = h.token_ok(request)
+    if token or h.is_internal(request):
+        from core.feature_entitlements import health_block
+        # The installed envelope only behind X-Health-Token (the control plane), not for in-container callers.
+        body.update(version=settings.APP_VERSION, checks=checks, features=health_block(include_envelope=token))
     return JsonResponse(body, status=200 if ok else 503)

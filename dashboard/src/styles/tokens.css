@@ -15,10 +15,12 @@
   --ui-neutral-600: #475569;
   --ui-neutral-700: #334155;
   --ui-neutral-900: #0f172a;
-  --ui-dark-page: #0b1220;
-  --ui-dark-card: #0f1729;
-  --ui-dark-raised: #16213a;
-  --ui-dark-line: #22304d;
+  /* dark surfaces: card vs page >= 1.5:1, so cards read as cards (tokens.contrast.test.ts) */
+  --ui-dark-page: #03050a;
+  --ui-dark-card: #283247;
+  --ui-dark-raised: #323d54;
+  --ui-dark-line: #424f69;
+  --ui-dark-line-strong: #5d6a84;
 
   --ui-brand-primary: var(--brand-primary, #194e6b);
   --ui-brand-accent: var(--brand-accent, #98b8d4);
@@ -33,7 +35,7 @@
   --ui-line-strong: var(--ui-neutral-200);
   --ui-ink: var(--ui-neutral-900);
   --ui-ink-soft: var(--ui-neutral-600);
-  --ui-ink-muted: var(--ui-neutral-500);
+  --ui-ink-muted: #5b6a7e;
   --ui-tint-primary: color-mix(in srgb, var(--ui-brand-primary) 10%, var(--ui-surface-card));
   --ui-tint-accent: color-mix(in srgb, var(--ui-brand-accent) 22%, var(--ui-surface-card));
   --ui-primary-ink: var(--primary-ink-light, #194e6b);
@@ -45,6 +47,8 @@
   --ui-warn-bg: color-mix(in srgb, #fbbf24 16%, var(--ui-surface-card));
   --ui-bad-bg: color-mix(in srgb, #ef4444 12%, var(--ui-surface-card));
   --ui-shadow: 0 10px 30px -14px color-mix(in srgb, var(--ui-brand-primary) 45%, transparent);
+  /* a card's edge: none in light (the board's white cards on the tinted page), a 1px inner line in dark */
+  --ui-card-ring: 0 0 transparent;
 
   --ui-font-display: "Alexandria", "IBM Plex Sans Arabic", system-ui, sans-serif;
   --ui-font-body: "IBM Plex Sans Arabic", system-ui, sans-serif;
@@ -52,14 +56,14 @@
 
 /* dark mode: the same two colours on dark surfaces; inks recomputed for the dark card */
 .staff-v2[data-staff-theme="dark"] {
-  --ui-surface-page: color-mix(in srgb, var(--ui-brand-primary) 10%, var(--ui-dark-page));
+  --ui-surface-page: color-mix(in srgb, var(--ui-brand-primary) 5%, var(--ui-dark-page));
   --ui-surface-card: var(--ui-dark-card);
   --ui-surface-sunken: var(--ui-dark-raised);
   --ui-line: var(--ui-dark-line);
-  --ui-line-strong: color-mix(in srgb, var(--ui-neutral-400) 30%, var(--ui-dark-card));
+  --ui-line-strong: var(--ui-dark-line-strong);
   --ui-ink: #e8edf5;
-  --ui-ink-soft: #b4bfcf;
-  --ui-ink-muted: #93a0b4;
+  --ui-ink-soft: #c3ccd9;
+  --ui-ink-muted: #a7b2c4;
   --ui-tint-primary: color-mix(in srgb, var(--ui-brand-primary) 18%, var(--ui-surface-card));
   --ui-tint-accent: color-mix(in srgb, var(--ui-brand-accent) 28%, var(--ui-surface-card));
   --ui-primary-ink: var(--primary-ink-dark, #6a8c9f);
@@ -71,4 +75,5 @@
   --ui-warn-bg: color-mix(in srgb, #fbbf24 20%, var(--ui-surface-card));
   --ui-bad-bg: color-mix(in srgb, #ef4444 18%, var(--ui-surface-card));
   --ui-shadow: 0 10px 30px -16px rgb(0 0 0 / 0.6);
+  --ui-card-ring: inset 0 0 0 1px var(--ui-line);
 }

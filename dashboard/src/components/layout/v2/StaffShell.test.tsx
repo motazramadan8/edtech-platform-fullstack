@@ -16,6 +16,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const ALL_AREAS: Area[] = ["overview", "courses", "library", "questionBank", "exams", "students", "orders", "staff", "reports", "behavior", "settings"];
 const h = vi.hoisted(() => ({
+  features: ["exams", "online_sales", "student_tracking"] as string[],
   flags: {} as Record<string, boolean>,
   areas: [] as string[],
   overview: undefined as unknown,
@@ -23,6 +24,7 @@ const h = vi.hoisted(() => ({
   endSession: vi.fn(async () => {}),
 }));
 vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: h.flags } }) }));
+vi.mock("@/services/featuresApi", () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }));
 vi.mock("@/lib/permissions", () => ({
   usePermissions: () => ({ canArea: (a: string) => h.areas.includes(a), me: { full_name: "Staff", roles: ["Teacher"], is_superuser: false } }),
 }));
@@ -52,6 +54,7 @@ function shell(version: UiVersion, theme: "light" | "dark" = "light", toggleThem
 const hrefs = (root: Element) => [...root.querySelectorAll("a")].map((a) => a.getAttribute("href"));
 
 beforeEach(() => {
+  h.features = ["exams", "online_sales", "student_tracking"];
   h.flags = { behavior_tracking: true };
   h.areas = [...ALL_AREAS];
   h.overview = undefined;
@@ -68,13 +71,13 @@ describe("the shell follows staff_ui_v2", () => {
     expect(screen.getByText("page body")).toBeInTheDocument();
   });
 
-  it("v2: the redesigned side nav and the page; the page area is outside the redesign tokens", () => {
+  it("v2: the redesigned side nav and the page, in one redesign scope (StaffSurfaces.test.tsx)", () => {
     const { container } = shell("v2");
     const nav = screen.getByTestId("staff-side-nav");
     expect(container.querySelector(".nav-item")).toBeNull();
     expect(nav.closest(".staff-v2")).toHaveAttribute("data-staff-theme", "light");
     const main = screen.getByText("page body").closest("main") as HTMLElement;
-    expect(main.closest(".staff-v2")).toBeNull();
+    expect(main.closest(".staff-v2")).toBe(nav.closest(".staff-v2"));
   });
 
   it("dark is the staff member's choice", () => {
@@ -109,15 +112,76 @@ describe("the same items, areas and flag as the current Sidebar", () => {
   });
 });
 
+describe("module keys", () => {
+  it("exams off: no exams item; the question bank stays (core), in both navs", () => {
+    h.areas = ALL_AREAS;
+    h.flags = { behavior_tracking: true };
+    h.features = [];
+    const old = render(<Provider store={store()}><MemoryRouter><Sidebar /></MemoryRouter></Provider>);
+    const oldHrefs = hrefs(old.container.querySelector("nav") as Element);
+    cleanup();
+    render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
+    const newHrefs = hrefs(screen.getByRole("navigation"));
+    for (const list of [oldHrefs, newHrefs]) {
+      expect(list).not.toContain("/exams");
+      expect(list).toContain("/question-bank");
+      expect(list).toContain("/courses");
+    }
+  });
+
+  it("online_sales off: no Orders item, in both navs; on: the item is there", () => {
+    const navs = () => {
+      const old = render(<Provider store={store()}><MemoryRouter><Sidebar /></MemoryRouter></Provider>);
+      const oldHrefs = hrefs(old.container.querySelector("nav") as Element);
+      cleanup();
+      render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
+      const newHrefs = hrefs(screen.getByRole("navigation"));
+      cleanup();
+      return [oldHrefs, newHrefs];
+    };
+    h.features = ["exams"];
+    for (const list of navs()) {
+      expect(list).not.toContain("/orders");
+      expect(list).toContain("/students");
+    }
+    h.features = ["exams", "online_sales"];
+    for (const list of navs()) expect(list).toContain("/orders");
+  });
+
+  it("student_tracking off: no Behaviour item even with behavior_tracking on, in both navs; both on: the item is there", () => {
+    const navs = () => {
+      const old = render(<Provider store={store()}><MemoryRouter><Sidebar /></MemoryRouter></Provider>);
+      const oldHrefs = hrefs(old.container.querySelector("nav") as Element);
+      cleanup();
+      render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
+      const newHrefs = hrefs(screen.getByRole("navigation"));
+      cleanup();
+      return [oldHrefs, newHrefs];
+    };
+    h.flags = { behavior_tracking: true };
+    h.features = ["exams", "online_sales"];
+    for (const list of navs()) {
+      expect(list).not.toContain("/behavior");
+      expect(list).toContain("/reports");
+    }
+    h.features = ["exams", "online_sales", "student_tracking"];
+    for (const list of navs()) expect(list).toContain("/behavior");
+    h.flags = { behavior_tracking: false };   // the server flag stays a sub-switch
+    for (const list of navs()) expect(list).not.toContain("/behavior");
+  });
+});
+
 describe("badges come only from the overview's counts", () => {
   it("maps the waiting counts to their items; missing or zero counts show nothing", () => {
     expect(navBadges(undefined)).toEqual({});
-    expect(navBadges({ pending_students: { count: 3, items: [] }, pending_orders: { count: 0, amount: 0, oldest: null },
+    expect(navBadges({ pending_students: { count: 3, items: [] }, pending_orders: { count: 4, amount: 0, oldest: null, with_proof: 0 },
       pending_grading: { count: 7, oldest_days: 1, items: [] } })).toEqual({ "/students": 3, "/exams": 7 });
+    // orders: what staff must act on (proofs to review), not every unpaid order
+    expect(navBadges({ pending_orders: { count: 4, amount: 0, oldest: null, with_proof: 2 } })).toEqual({ "/orders": 2 });
   });
 
   it("draws them on the nav, with the same polling as the staff home", () => {
-    h.overview = { attention: { pending_students: { count: 3, items: [] }, pending_orders: { count: 120, amount: 9, oldest: null } }, today: {}, feed: [] };
+    h.overview = { attention: { pending_students: { count: 3, items: [] }, pending_orders: { count: 130, amount: 9, oldest: null, with_proof: 120 } }, today: {}, feed: [] };
     render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
     const nav = screen.getByRole("navigation");
     expect(within(nav).getByRole("link", { name: /Students/ }).querySelector('[data-badge="/students"]')).toHaveTextContent("3");
@@ -158,5 +222,34 @@ describe("the nav's own controls", () => {
     expect(toggleTheme).toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(h.endSession).toHaveBeenCalledWith("r");
+  });
+});
+
+describe("the lecture studio is full screen in the redesign (design fix plan PR 15)", () => {
+  function at(version: UiVersion, path: string) {
+    return render(
+      <Provider store={store()}>
+        <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
+          <MemoryRouter initialEntries={[path]}>
+            <Routes><Route element={<AppLayout />}>
+              <Route path="studio/lectures/:lectureId" element={<p>studio body</p>} />
+              <Route path="library" element={<p>library body</p>} />
+            </Route></Routes>
+          </MemoryRouter>
+        </StaffUiContext.Provider>
+      </Provider>,
+    );
+  }
+  it("v2: no side nav on the studio; other pages keep it", () => {
+    at("v2", "/studio/lectures/4?course=3");
+    expect(screen.getByText("studio body")).toBeInTheDocument();
+    expect(screen.queryByTestId("staff-side-nav")).toBeNull();
+    cleanup();
+    at("v2", "/library");
+    expect(screen.getByTestId("staff-side-nav")).toBeInTheDocument();
+  });
+  it("v1: the current Sidebar stays on the studio, as today", () => {
+    const { container } = at("v1", "/studio/lectures/4");
+    expect(container.querySelector(".nav-item")).not.toBeNull();
   });
 });

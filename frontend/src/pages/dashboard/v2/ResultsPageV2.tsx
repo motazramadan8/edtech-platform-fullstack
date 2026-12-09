@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ClipboardCheck, Clock, StickyNote, Timer, Trophy, TrendingUp } from 'lucide-react'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
 import { FeatureGate } from '@/components/FeatureGate'
+import { useFeatureState } from '@/lib/features'
 import { Button, Card, Chip, EmptyState, PageHeader, Skeleton, StatTile } from '@/components/kit'
 import { uiLocale } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -22,11 +24,22 @@ import { ReviewChip } from './shared'
 export function ResultsPageV2() {
   const { t } = useTranslation()
   const [page, setPage] = useState(1)
-  const { data, isLoading, isError } = useGetMyResultsQuery({ page })
+  // The exam part needs `exams`; interactive results and teacher notes are not exam data and always show.
+  const examsState = useFeatureState('exams')
+  const exams = examsState === 'on'
+  const { data, isLoading: examsLoading, isError } = useGetMyResultsQuery({ page }, { skip: !exams })
+  const isLoading = examsLoading || examsState === 'loading'
   const { data: notes } = useGetMyNotesQuery({ page: 1 })
-  const { data: first } = useGetMyResultsQuery({ page: 1 }) // the overview comes with page 1 (cached)
+  const { data: first } = useGetMyResultsQuery({ page: 1 }, { skip: !exams }) // the overview comes with page 1 (cached)
   const overview = first?.overview
   const totalPages = data?.total_pages ?? 1
+  // the nav's exams entry opens /results#results-all: bring that list into view once it is drawn
+  const { hash } = useLocation()
+  const ready = !isLoading
+  useEffect(() => {
+    if (!ready || !hash) return
+    document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: 'start' })
+  }, [ready, hash])
   const pct = (v: number | null | undefined) => (v === null || v === undefined ? null : `${Math.round(v)}%`)
 
   return (
@@ -43,6 +56,7 @@ export function ResultsPageV2() {
           <EmptyState icon={<ClipboardCheck className="h-7 w-7" />} title={t('results.loadError')} />
         ) : (
           <>
+            {exams && <>
             {overview && (
               <section aria-labelledby="results-stats" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <h2 id="results-stats" className="sr-only">{t('results.title')}</h2>
@@ -60,8 +74,8 @@ export function ResultsPageV2() {
               </section>
             )}
 
-            <section aria-labelledby="results-all" className="flex flex-col gap-4">
-              <h2 id="results-all" className="m-0 font-ui-display text-[22px] font-bold text-ui-ink">{t('results.allResults')}</h2>
+            <section id="results-all" aria-labelledby="results-all-title" className="flex scroll-mt-6 flex-col gap-4">
+              <h2 id="results-all-title" className="m-0 font-ui-display text-[22px] font-bold text-ui-ink">{t('results.allResults')}</h2>
               {!data?.results.length ? (
                 <EmptyState icon={<ClipboardCheck className="h-7 w-7" />} title={t('results.noResults')} />
               ) : (
@@ -75,6 +89,7 @@ export function ResultsPageV2() {
                 </nav>
               )}
             </section>
+            </>}
 
             <FeatureGate feature="interactive_questions"><InteractiveResultsV2 /></FeatureGate>
 

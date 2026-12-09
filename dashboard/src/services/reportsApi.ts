@@ -2,10 +2,15 @@ import { baseApi } from "./baseApi";
 import type { DashboardStats, BehaviorEvent, BehaviorSession, PaginatedResponse } from "@/types";
 
 /** GET /api/dashboard/overview/ — role-gated blocks (missing key = the role can't see it). */
+/** A staff-home KPI: this period, the period before, one value per day for the last 14 days. */
+export interface Kpi { value: number; previous: number; series: number[] }
+
 export interface OverviewData {
   attention: {
     pending_students?: { count: number; items: { user_id: number; name: string; track: string; since: string }[] };
     pending_grading?: { count: number; oldest_days: number | null; items: { attempt_id: number; user_id: number; title: string; name: string | null; since: string }[] };
+    /** `count` = orders awaiting activation (every unpaid order); `with_proof` = proofs to review, what staff must act
+     *  on (the Orders nav badge). One backend definition each: payments/queries.py. */
     pending_orders?: { count: number; amount: number; oldest: string | null; with_proof?: number };
     at_risk?: { count: number; items: { user_id: number; name: string | null; reasons: string[] }[] };
     violations?: { count: number; download_attempts: number; students: number };
@@ -13,6 +18,10 @@ export interface OverviewData {
   today: Partial<Record<"active_students" | "online_now" | "lectures_started" | "exam_submissions" | "new_students"
     | "revenue_month" | "paid_orders_month", number>>;
   trend?: { date: string; active_students: number }[];
+  /** staff home (design fix plan PR 13); each present only for a role that may see its data */
+  kpis?: Partial<Record<"active_students" | "new_students" | "paid_orders_month" | "revenue_month", Kpi>>;
+  lecture_views?: { date: string; views: number }[];
+  completion?: { course_id: number; title: string; students: number; completion_pct: number }[];
   feed: { type: string; at: string; user_id: number; name: string | null; title?: string; pct?: number;
     attempt_id?: number; pending?: boolean; amount?: number; reference?: string }[];
 }

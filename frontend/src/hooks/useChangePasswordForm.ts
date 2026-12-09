@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useChangePasswordMutation } from '@/services/authApi'
+import { authApi, useChangePasswordMutation } from '@/services/authApi'
 import { setCredentials } from '@/features/auth/authSlice'
 import { useAppDispatch } from '@/store/hooks'
 import { passwordError } from '@/lib/registerValidation'
@@ -44,6 +44,8 @@ export function useChangePasswordForm(phone: string) {
       // Other sessions were signed out; keep this one with the fresh tokens.
       storeRefresh(res)
       dispatch(setCredentials({ token: res.access }))
+      // the server cleared must_change_password: reload /me (with the fresh token) so AuthGuard lets the user go
+      dispatch(authApi.util.invalidateTags(['Me']))
       setCurrent(''); setNext(''); setConfirm('')
       setMessage({ ok: true, text: res.detail || t('account.pw.changed') })
     } catch (err) {

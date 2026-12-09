@@ -45,6 +45,8 @@ export interface AuthTokens {
   /** Absent when the server keeps it in the httpOnly cookie (`refresh_in_cookie`, SEC-6). */
   refresh?: string
   refresh_in_cookie?: boolean
+  /** login only: staff reset the password, the user must choose a new one first */
+  must_change_password?: boolean
 }
 
 export interface CurrentUser {
@@ -57,6 +59,10 @@ export interface CurrentUser {
   is_active: boolean
   date_joined: string
   is_approved: boolean | null
+  /** the school student's grade as shown to them ('' when none): the v2 header's identity card */
+  grade_label?: string
+  /** staff reset the password: the app keeps the user on /account until they change it (AuthGuard) */
+  must_change_password?: boolean
 }
 
 export interface AccountProfile {
@@ -129,11 +135,25 @@ export interface AssessmentList {
   order: number
   question_count: number
   total_marks: string
+  /** optional rules (courses.assessment_rules); null or absent = no rule */
+  closes_at?: string | null
+  max_attempts?: number | null
+  pass_mark_pct?: number | null
+}
+
+export interface AssessmentAvailability {
+  is_closed: boolean
+  attempts_used: number | null
+  attempts_left: number | null
+  can_start: boolean
+  blocked_reason: 'closed' | 'attempts_used_up' | null
 }
 
 export interface Assessment extends AssessmentList {
   description: string
   questions: Question[]
+  /** this student's view of the rules in this course; null without a course */
+  availability?: AssessmentAvailability | null
 }
 
 export type VideoSource = 'NONE' | 'UPLOAD' | 'EXTERNAL'
@@ -163,6 +183,21 @@ export interface Lecture {
   duration: number | null
   duration_seconds: number | null
   order: number
+  /** the signed-in student's progress on this lecture (newer API, students only; absent for staff) */
+  progress?: LectureProgressState
+}
+
+/** Watch progress and completion of one lecture (courses/progress.py progress_payload). */
+export interface LectureProgressState {
+  watched_seconds: number
+  watched_pct: number | null
+  last_position_seconds: number
+  completed: boolean
+  completed_at: string | null
+  /** how it was completed (§24): the watching or the student's "mark as done"; absent from an older API */
+  completed_by?: 'watch' | 'student' | null
+  /** the student may undo it: their own mark, not a completion by watching */
+  can_unmark?: boolean
 }
 
 export interface Document {
@@ -206,6 +241,10 @@ export interface CourseTree {
   course_id: number
   has_access: boolean
   items: TreeNode[]
+  /** lectures the signed-in student opened in this course (newer API; absent before) */
+  opened_lecture_ids?: number[]
+  /** lectures the signed-in student completed: watched or marked done (newer API, §24; absent before) */
+  completed_lecture_ids?: number[]
 }
 
 export interface CourseModuleSummary {
@@ -228,7 +267,8 @@ export interface CourseList {
   is_free: boolean
   has_access: boolean
   is_enrolled: boolean
-  in_cart: boolean
+  /** Absent while the online_sales module is off for this client. */
+  in_cart?: boolean
   is_for_all_systems: boolean
   education_systems: EducationSystemRef[]
   english_level: number | null
@@ -335,8 +375,11 @@ export interface ParentCourseProgress {
   lectures_watched: number
   total_lectures: number
   completion_pct: number
-  visit_count: number
-  watch_time_minutes: number
+  /** lectures of the course completed: watched or marked done (newer API, §24) */
+  lessons_completed?: number
+  /** Both absent while the student_tracking module is off for this client. */
+  visit_count?: number
+  watch_time_minutes?: number
   last_accessed: string | null
 }
 
@@ -472,18 +515,23 @@ export interface HourActivity {
 export interface StudentAnalytics {
   student: ParentStudentInfo
   last_login: string | null
-  total_sessions: number
-  avg_session_duration_minutes: number
-  total_watch_time_minutes: number
+  /** The behaviour keys (these three, weekly_activity, activity_by_hour, most_active_hour) are absent while the
+   *  student_tracking module is off for this client. */
+  total_sessions?: number
+  avg_session_duration_minutes?: number
+  total_watch_time_minutes?: number
   lectures_watched: number
   lectures_total: number
   lectures_not_watched: number
+  /** lectures completed: watched or marked done (newer API, §24) */
+  lessons_completed?: number
   courses_count: number
   course_progress: ParentCourseProgress[]
-  assessment_scores: ParentAssessmentScore[]
-  weekly_activity: WeeklyActivity[]
-  activity_by_hour: HourActivity[]
-  most_active_hour: number | null
+  /** Absent while the exams module is off for this client. */
+  assessment_scores?: ParentAssessmentScore[]
+  weekly_activity?: WeeklyActivity[]
+  activity_by_hour?: HourActivity[]
+  most_active_hour?: number | null
   results_overview?: ResultsOverview
   teacher_notes?: FamilyNote[]
 }

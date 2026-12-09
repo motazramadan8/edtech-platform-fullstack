@@ -12,6 +12,7 @@ import type { Course, CourseList, CourseModule, FamilyAttempt, ParentCourseProgr
 
 const state = vi.hoisted(() => ({
   cart: true,
+  features: ['exams', 'online_sales'] as string[],
   courses: undefined as unknown,
   overview: undefined as unknown,
   course: undefined as unknown,
@@ -23,6 +24,7 @@ const queries = vi.hoisted(() => ({
   courses: vi.fn(), overview: vi.fn(), course: vi.fn(), modules: vi.fn(), tree: vi.fn(),
 }))
 
+vi.mock('@/services/featuresApi', () => ({ useFeaturesQuery: () => ({ data: state.features, isLoading: false }) }))
 vi.mock('@/lib/flags', () => ({ useFlag: (name: string) => (name === 'cart' ? state.cart : false) }))
 vi.mock('@/components/dashboard/DashboardLayout', () => ({
   DashboardLayout: ({ children }: { children: React.ReactNode }) => <div data-testid="layout">{children}</div>,
@@ -110,6 +112,7 @@ const hrefs = (root: HTMLElement = document.body) => within(root).queryAllByRole
 
 beforeEach(() => {
   state.cart = true
+  state.features = ['exams', 'online_sales']
   state.courses = { count: COURSES.length, next: null, previous: null, results: COURSES }
   state.overview = OVERVIEW
   state.course = detail()
@@ -129,7 +132,7 @@ describe('home (/dashboard)', () => {
     const { container } = renderAt('/dashboard', <Dashboard />)
     expect(container.querySelector('[data-screen="home-v2"]')).not.toBeNull()
     expect(queries.courses).toHaveBeenCalled()
-    expect(queries.overview).toHaveBeenCalled()
+    expect(queries.overview).toHaveBeenCalledWith({ v: 2 })   // only the v2 home asks for the extra keys
     // continue: course 2 has the latest last_accessed
     expect(screen.getByRole('link', { name: i18n.t('home.continue') })).toHaveAttribute('href', '/courses/2')
     // the student's own courses, each card opening its course; "view all" and results keep their targets
@@ -174,7 +177,7 @@ describe('home (/dashboard)', () => {
     expect(screen.queryByText(i18n.t('home.activity'))).toBeNull()
     // the main column still shows the courses and the stats
     expect(hrefs()).toEqual(expect.arrayContaining(['/courses/1', '/courses/2']))
-    expect(screen.getByText(i18n.t('home.current'))).toBeInTheDocument()
+    expect(screen.getAllByText(i18n.t('home.lessonsOpened')).length).toBeGreaterThan(0)
   })
 
   it('results alone are enough for the side column', () => {
@@ -183,6 +186,50 @@ describe('home (/dashboard)', () => {
     const side = screen.getByRole('complementary')
     expect(within(side).getByText('Quiz seven')).toBeInTheDocument()
     expect(within(side).queryByText(i18n.t('home.progress'))).toBeNull()
+  })
+
+  it('student_tracking off: no week activity in the answer, so no activity card (v2) or chart (v1); the rest stays', () => {
+    state.overview = Object.fromEntries(Object.entries(OVERVIEW).filter(([k]) => k !== 'this_week' && k !== 'last_week'))
+    renderAt('/dashboard', <Dashboard />)
+    expect(screen.queryByText(i18n.t('home.activity'))).toBeNull()
+    expect(screen.getByText(i18n.t('home.progress'))).toBeInTheDocument()
+    cleanup()
+    renderAt('/dashboard', <Dashboard />, 'v1')
+    expect(screen.queryByText(i18n.t('home.activity'))).toBeNull()
+    expect(screen.getByText(i18n.t('home.suggested'))).toBeInTheDocument()
+  })
+
+  it('home fields (plan PR 8): greeting by name, continue a lecture, to-do, average, study time, marks', () => {
+    state.overview = {
+      ...OVERVIEW, first_name: 'Fixture', avg_pct: 86.4, study_minutes_week: 570,
+      continue_lecture: { course_id: 2, course_title: 'Course B', lecture_id: 31, title: 'Lesson four' },
+      todo: [{ assessment_id: 41, course_id: 2, course_title: 'Course B', title: 'Unit exam', type: 'EXAM', questions: 20 }],
+      latest_results: [{ ...result(7, 'Quiz seven', 90), marks_awarded: '18', total_marks: '20' },
+        { ...result(8, 'Quiz eight', 75), marks_awarded: '3', total_marks: '10', review_status: 'PENDING', pending_count: 1 }],
+    }
+    const { container } = renderAt('/dashboard', <Dashboard />)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(i18n.t('home.hello', { name: 'Fixture' }))
+    const cta = container.querySelector('[data-continue]')!
+    expect(cta).toHaveAttribute('data-continue', 'lecture')
+    expect(cta).toHaveAttribute('href', '/courses/2/lectures/31')
+    expect(cta).toHaveTextContent(i18n.t('home.continueLesson', { title: 'Lesson four' }))
+    const todo = container.querySelector('[data-home-todo]') as HTMLElement
+    expect(within(todo).getByRole('link', { name: /Unit exam/ })).toHaveAttribute('href', '/courses/2/assessments/41')
+    expect(within(todo).getByText(new RegExp(i18n.t('home.todoQuestions', { count: 20 })))).toBeInTheDocument()
+    expect(screen.getByText('86%')).toBeInTheDocument()
+    expect(screen.getByText(i18n.t('home.hours', { count: 9.5 }))).toBeInTheDocument()
+    expect(screen.getByText('18 / 20')).toBeInTheDocument() // graded: marks, like the board
+    expect(screen.getByText('75%')).toBeInTheDocument() // awaiting the teacher: the percentage, never "3 / 10"
+    expect(screen.queryByText(i18n.t('home.current'))).toBeNull()
+  })
+
+  it('an older API without the home fields: the home shows less, nothing made up', () => {
+    const { container } = renderAt('/dashboard', <Dashboard />)
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(i18n.t('home.pickUp'))
+    expect(container.querySelector('[data-continue]')).toHaveAttribute('data-continue', 'course')
+    expect(container.querySelector('[data-home-todo]')).toBeNull()
+    expect(screen.queryByText(i18n.t('home.studyTime'))).toBeNull()
+    expect(screen.queryByText(i18n.t('home.average'))).toBeNull()
   })
 
   it('ui_v2 off renders the current home', () => {
@@ -228,6 +275,17 @@ describe('courses (/courses)', () => {
     fireEvent.click(screen.getByRole('button', { name: i18n.t('course.inCartCheckout') }))
     await waitFor(() => expect(screen.getByText('at checkout')).toBeInTheDocument())
     expect(addToCart).not.toHaveBeenCalled()
+  })
+
+  it('online_sales off (flags PR 6): the cards stay, with no way to buy, in both versions', () => {
+    state.features = ['exams']
+    for (const v of ['v2', 'v1'] as const) {
+      renderAt('/courses', <CoursesPage />, v)
+      expect(screen.queryByRole('button', { name: i18n.t('course.subscribe') })).toBeNull()
+      expect(screen.queryByRole('button', { name: i18n.t('course.inCartCheckout') })).toBeNull()
+      expect(screen.getAllByRole('link').some((a) => a.getAttribute('href') === '/courses/3')).toBe(true)
+      cleanup()
+    }
   })
 
   it('ui_v2 off renders the current list', () => {
@@ -279,6 +337,19 @@ describe('course (/courses/:courseId)', () => {
     expect(addToCart).toHaveBeenCalledWith(5)
   })
 
+  it('online_sales off (flags PR 6): the locked course page stays, without the purchase panel, in both versions', () => {
+    state.features = ['exams']
+    state.course = detail({ has_access: false, is_enrolled: false })
+    for (const v of ['v2', 'v1'] as const) {
+      const { container } = at(v)
+      expect(screen.getByText('Unit one')).toBeInTheDocument()
+      expect(container.querySelector('[data-purchase-panel]')).toBeNull()
+      expect(screen.queryByRole('button', { name: i18n.t('purchase.buyNow') })).toBeNull()
+      expect(screen.queryByRole('button', { name: i18n.t('purchase.addToCart') })).toBeNull()
+      cleanup()
+    }
+  })
+
   it('add to cart adds and stays; "in cart" goes to /cart without adding', async () => {
     state.course = detail({ has_access: false, is_enrolled: false })
     at()
@@ -292,6 +363,34 @@ describe('course (/courses/:courseId)', () => {
     fireEvent.click(screen.getByRole('button', { name: i18n.t('purchase.inCart') }))
     await waitFor(() => expect(screen.getByText('at cart')).toBeInTheDocument())
     expect(addToCart).not.toHaveBeenCalled()
+  })
+
+  // a unit's subtitle counts its sub-units with the module page's words (module.subUnits, PR 148), Arabic plurals
+  // included; it said "N lessons" (course.lessons) before
+  it.each([
+    ['ar', 1, 'وحدة فرعية واحدة'], ['ar', 2, 'وحدتان فرعيتان'], ['ar', 3, '3 وحدات فرعية'],
+    ['ar', 11, '11 وحدة فرعية'], ['ar', 100, '100 وحدة فرعية'], ['en', 1, '1 sub-unit'], ['en', 2, '2 sub-units'],
+  ] as const)('v2 unit row (%s): %i sub-units read "%s"', async (lang, n, text) => {
+    const bare = { lecture_count: 0, assessment_count: 0 }
+    state.modules = [mod(51, 'Unit one', { ...bare, children: Array.from({ length: n }, (_, i) => mod(600 + i, `Part ${i}`, bare)) })]
+    await i18n.changeLanguage(lang)
+    try {
+      at()
+      const row = screen.getByRole('link', { name: /Unit one/ })
+      expect(within(row).getByText(text)).toBeInTheDocument()
+      expect(within(row).queryByText(i18n.t('course.lessons', { count: n }))).toBeNull()
+    } finally {
+      await i18n.changeLanguage('en')
+    }
+  })
+
+  it('v2 unit row: videos, exercises and sub-units together, in that order', () => {
+    state.modules = [mod(51, 'Unit one', { lecture_count: 2, assessment_count: 1, children: [mod(511, 'Part', { lecture_count: 1, assessment_count: 0 })] })]
+    at()
+    const row = screen.getByRole('link', { name: /Unit one/ })
+    expect(within(row).getByText(
+      [i18n.t('course.videos', { count: 3 }), i18n.t('course.exercises', { count: 1 }), '1 sub-unit'].join(' · '),
+    )).toBeInTheDocument()
   })
 
   it('ui_v2 off renders the current course page', () => {

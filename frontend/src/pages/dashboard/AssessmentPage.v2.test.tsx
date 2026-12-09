@@ -11,19 +11,28 @@ const submitCalls: unknown[] = [];
 const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
 let timeLimit: number | null = null;
+let rules: Record<string, unknown> = {}; // optional assessment rules (#105)
 let startResult: unknown = {}; // what the start request resolves with (RTK shape: { data } or { error })
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
 vi.mock("@/components/dashboard/DashboardLayout", () => ({ DashboardLayout: ({ children }: { children: ReactNode }) => <div id="layout">{children}</div> }));
+// v2 draws the focus layout (Exam board): the page, with its bar, inside #layout like the shell before
+vi.mock("@/components/dashboard/v2/FocusShellV2", () => ({
+  FocusShellV2: ({ bar, children }: { bar: ReactNode; children: ReactNode }) => <div id="layout" data-shell="focus">{bar}{children}</div>,
+}));
 vi.mock("@/lib/watermark", () => ({ watermarkText: () => "Fixture Student · 01000000001" }));
 vi.mock("@/services/authApi", () => ({ useMeQuery: () => ({ data: { id: 1, phone_number: "01000000001" } }) }));
 vi.mock("@/services/coursesApi", () => ({
   useGetCourseQuery: () => ({ data: { id: 3, title: "Course" } }),
+  // the course tree names the unit of assessment 10
+  useGetCourseTreeQuery: () => ({ data: { course_id: 3, has_access: true, items: [
+    { placement_id: 1, kind: "module", order: 1, item: { id: 31, title: "Fixture unit" }, children: [
+      { placement_id: 2, kind: "assessment", order: 2, item: { id: 10, title: "Quiz" }, children: [] }] }] } }),
   useGetAssessmentDirectQuery: () => ({
     isLoading: false,
     isError: false,
     data: {
-      id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT",
+      id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT", ...rules,
       questions: [{ id: 1, question_type: "MCQ", text: "Q1", image: null, order: 1, max_selections: null, marks: "1.00",
         expected_time_seconds: null, choices: [{ id: 11, text: "A", order: 1 }, { id: 12, text: "B", order: 2 }] }],
     },
@@ -60,7 +69,7 @@ const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ })
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 const watermarks = () => [...document.body.querySelectorAll<HTMLElement>('div[aria-hidden][dir="ltr"]')].filter((el) => el.querySelector(".grid-cols-3"));
 
-beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; });
+beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("ui_v2 exam: the watermark", () => {
@@ -275,5 +284,57 @@ describe("ui_v2 exam: answers survive a reload", () => {
     fireEvent.click(submitButton());
     expect(submitCalls).toHaveLength(1);
     expect(sentAnswers()).toEqual(answerA);
+  });
+});
+
+/* Exam board (design fix plan PR 11): focus layout, the unit in the kind chip and the breadcrumb, wording. */
+describe("ui_v2 exam start: Exam board", () => {
+  it("focus layout with the bar; the unit in the chip and in the breadcrumb; the quiz keeps its start wording", () => {
+    timeLimit = 30;
+    const { container } = render(quiz());
+    expect(container.querySelector('[data-shell="focus"]')).not.toBeNull();
+    expect(container.querySelector("[data-unit]")).toHaveTextContent("Fixture unit");
+    expect(container.querySelector('a[href="/courses/3/modules/31"]')).toHaveTextContent("Fixture unit");
+    expect(screen.getByText("quiz.duration")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /quiz\.start$/ })).toBeInTheDocument();
+    expect(screen.queryByText("quiz.startExam")).toBeNull();
+  });
+});
+
+describe("ui_v2 exam start: the assessment's rules (#105), each only when set", () => {
+  const tiles = (c: HTMLElement) => [...c.querySelectorAll("[data-tile]")].map((x) => x.getAttribute("data-tile"));
+  it("questions, duration, attempts and pass mark tiles, and the closing line", () => {
+    timeLimit = 30;
+    const later = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    rules = { max_attempts: 2, pass_mark_pct: 50, closes_at: later };
+    const { container } = render(quiz());
+    expect(tiles(container)).toEqual(["questions", "duration", "attempts", "pass-mark"]);
+    expect(container.querySelector('[data-tile="pass-mark"]')).toHaveTextContent("50%");
+    expect(container.querySelector('[data-tile="attempts"]')).toHaveTextContent("2");
+    expect(container.querySelector("[data-closes]")).toHaveAttribute("data-closes", "quiz.closesOn");
+  });
+  it("the server says it cannot start: Start disabled, the reason shown, nothing sent", () => {
+    for (const reason of ["closed", "attempts_used_up"] as const) {
+      rules = { max_attempts: 1, availability: { can_start: false, blocked_reason: reason } };
+      const { container, unmount } = render(quiz());
+      expect(container.querySelector("[data-blocked]")).toHaveAttribute("data-blocked", reason);
+      const button = screen.getByRole("button", { name: "quiz.start" });
+      expect(button).toBeDisabled();
+      fireEvent.click(button);
+      expect(startCalls).toHaveLength(0);
+      unmount();
+    }
+  });
+  it("can start (or no availability from the server): Start enabled, no reason", () => {
+    rules = { availability: { can_start: true, blocked_reason: null } };
+    const { container } = render(quiz());
+    expect(container.querySelector("[data-blocked]")).toBeNull();
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeEnabled();
+  });
+  it("no rules: the questions and duration tiles only, no closing line (as before)", () => {
+    timeLimit = 30;
+    const { container } = render(quiz());
+    expect(tiles(container)).toEqual(["questions", "duration"]);
+    expect(container.querySelector("[data-closes]")).toBeNull();
   });
 });

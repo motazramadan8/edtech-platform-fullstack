@@ -109,11 +109,12 @@ on input and converted by migration 0007.
 |---|---|
 | `GET/POST/PATCH/DELETE /api/dashboard/library/{modules,lectures,documents,assessments}/` | library CRUD (`?search=&is_active=&mine=`); create accepts `place_in_course` / `place_in_module` |
 | `GET …/<id>/references/`, `POST …/<id>/duplicate/` | where used; independent copy |
+| `GET …/<id>/usages/` | one row per placement: course or unit (with the courses it shows in), hidden flags, `can_remove`; "used in N" in the v2 library and builder |
 | `GET /api/dashboard/library/modules/<id>/tree/` | module contents |
 | `GET/POST /api/dashboard/library/assessments/<id>/questions/`, `POST …/reorder-questions/` | assessment questions |
 | `PATCH/DELETE /api/dashboard/library/assessment-questions/<id>/` | marks / order / remove link |
 | `/api/dashboard/library/questions/`, `/library/topics/` | question bank (`?question_type=&difficulty=&topic=&search=&exclude_assessment=`) |
-| `POST/PATCH/DELETE /api/dashboard/placements/`, `POST /placements/reorder/` | structure ops |
+| `POST/PATCH/DELETE /api/dashboard/placements/`, `POST /placements/reorder/` | structure ops (a DELETE writes `event=placement_removed` to the `security` log) |
 | `GET /api/dashboard/courses/<id>/tree/`, course CRUD with `audiences` | course builder |
 
 Legacy module-centric endpoints (`/dashboard/modules|lectures|documents|assessments|questions|choices/`) remain

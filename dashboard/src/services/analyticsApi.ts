@@ -30,16 +30,20 @@ export interface AtRiskRow {
   reasons: RiskReason[];
   last_active: string | null;
   days_inactive: number | null;
-  avg_grade: number | null;
-  exams: number;
+  /** Both absent while the exams module is off for this client (as the low-grade reason). */
+  avg_grade?: number | null;
+  exams?: number;
   completion_pct: number | null;
   courses: number;
-  violations: number;
-  download_attempts: number;
+  /** Absent while the student_tracking module is off for this client (as the violations reason). */
+  violations?: number;
+  download_attempts?: number;
 }
 export interface AtRiskReport extends PaginatedResponse<AtRiskRow> {
-  summary: Record<RiskReason, number>;
-  thresholds: { inactive_days: number; low_grade: number; low_completion: number; completion_grace_days: number; violations: number };
+  /** One count per reason the server can report (no `low_grade` while exams is off, no `violations` while
+   *  student_tracking is off). */
+  summary: Partial<Record<RiskReason, number>>;
+  thresholds: { inactive_days: number; low_grade?: number; low_completion: number; completion_grace_days: number; violations?: number };
 }
 
 export interface CourseRow {
@@ -52,9 +56,11 @@ export interface CourseRow {
   avg_completion: number | null;
   finished: number;
   lectures_started: number;
-  watch_hours: number;
-  exam_submissions: number;
-  avg_grade: number | null;
+  /** Absent while the student_tracking module is off for this client. */
+  watch_hours?: number;
+  /** Both absent while the exams module is off for this client. */
+  exam_submissions?: number;
+  avg_grade?: number | null;
 }
 
 export interface LectureFunnelRow {
@@ -66,8 +72,9 @@ export interface LectureFunnelRow {
   reach_pct: number | null;
   opens: number;
   opened_in_period: number;
-  completed_video: number;
-  avg_watch_minutes: number | null;
+  /** Both absent while the student_tracking module is off for this client. */
+  completed_video?: number;
+  avg_watch_minutes?: number | null;
 }
 
 export interface ExamRow {
@@ -87,6 +94,9 @@ export interface ExamsReport {
   pass_mark: number;
   totals: { attempts: number; students: number; avg_grade: number | null; pending: number };
   results: ExamRow[];
+  /** with `?page=` only: the table is that page of `count` rows (totals and charts still cover every row) */
+  count?: number;
+  page?: number;
   distribution: { range: string; from: number; count: number }[];
   hardest_questions: { question_id: number; text: string; type: string; topic: string | null; answered: number; correct_pct: number; score_pct: number }[];
 }
@@ -128,7 +138,7 @@ export const analyticsApi = baseApi
         query: ({ course, days }) => ({ url: `dashboard/reports/courses/${course}/lectures/`, params: { days } }),
         providesTags: ["Analytics"],
       }),
-      getExamsReport: build.query<ExamsReport, Window & { assessment?: number }>({
+      getExamsReport: build.query<ExamsReport, Window & { assessment?: number; page?: number }>({
         query: (params) => ({ url: "dashboard/reports/exams/", params }),
         providesTags: ["Analytics"],
       }),

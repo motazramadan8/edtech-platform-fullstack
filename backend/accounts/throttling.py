@@ -123,3 +123,21 @@ class PasswordChangeThrottle(SimpleRateThrottle):
         if not request.user.is_authenticated:
             return None
         return self.cache_format % {'scope': self.scope, 'ident': request.user.pk}
+
+
+class StudentPasswordResetStaffThrottle(SimpleRateThrottle):
+    """Staff resetting students' passwords: per staff member, across all students."""
+    scope = 'student_password_reset_staff'
+
+    def get_cache_key(self, request, view):
+        if not request.user.is_authenticated:
+            return None
+        return self.cache_format % {'scope': self.scope, 'ident': request.user.pk}
+
+
+class StudentPasswordResetTargetThrottle(SimpleRateThrottle):
+    """Staff resetting students' passwords: per student, whoever resets it."""
+    scope = 'student_password_reset_student'
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {'scope': self.scope, 'ident': view.kwargs.get('user_id')}

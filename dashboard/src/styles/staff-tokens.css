@@ -1,0 +1,13 @@
+/*
+ * Staff-only token adjustments, layered over styles/tokens.css (which must stay identical to the student file: the
+ * invariants test compares the two). Same selector, imported after it (index.css), so these win. Measured by
+ * styles/tokens.contrast.test.ts.
+ *
+ * Dark --ui-bad: the shared #f87171 reads 4.64:1 on the dark card but only 3.99:1 on its own tint --ui-bad-bg (an 18%
+ * red mix), where the staff app draws danger buttons, red badges, error boxes and error rows (kit, legacy bridge,
+ * studio). #fca5a5 reaches 5.81:1 on that tint and 6.76:1 on the card. Fills drawn with it (the timeline playhead,
+ * the "bad" chart series) carry no text.
+ */
+.staff-v2[data-staff-theme="dark"] {
+  --ui-bad: #fca5a5;
+}

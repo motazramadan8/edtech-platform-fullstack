@@ -67,7 +67,7 @@ export function StudioOutline({ chapters, checkpoints, current, selectedId, onCh
       {(onEditChapters || onAddQuestion) && (
         <div className="mt-auto grid grid-cols-2 gap-2 pt-2">
           {onEditChapters && (
-            <button type="button" onClick={onEditChapters}
+            <button type="button" onClick={onEditChapters} data-action="edit-chapters"
               className={cn("inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-ui-line-strong bg-ui-card text-[13px] font-semibold text-ui-primary-ink",
                 !onAddQuestion && "col-span-2")}>
               <Pencil size={13} /> {t("studio.v2.editChapters")}

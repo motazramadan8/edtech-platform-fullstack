@@ -5,6 +5,7 @@ import { Card, Chip, ProgressBar, buttonClass } from '@/components/kit'
 import { mediaUrl } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useAddToCartMutation } from '@/services/paymentsApi'
+import { useFeature } from '@/lib/features'
 import type { CourseList, ParentCourseProgress } from '@/types/api'
 import { CourseStatusChip } from './shared'
 
@@ -22,6 +23,7 @@ export function CourseCardV2({ course, progress, active = false }: {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [addToCart, { isLoading }] = useAddToCartMutation()
+  const salesOn = useFeature('online_sales') // no subscribe button while online sales is off, as the current card
 
   const thumbnailSrc = mediaUrl(course.thumbnail)
   const locked = !course.has_access && !course.is_free
@@ -84,7 +86,7 @@ export function CourseCardV2({ course, progress, active = false }: {
           )}
         </div>
       </Link>
-      {locked && (
+      {locked && salesOn && (
         <div className="px-5 pb-5">
           <button type="button" onClick={handleSubscribe} disabled={isLoading} className={buttonClass('primary', 'w-full')}>
             {isLoading ? (

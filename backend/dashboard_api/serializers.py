@@ -3,6 +3,7 @@
 from django.contrib.auth import get_user_model
 from rest_framework import serializers
 
+from core.feature_entitlements import is_feature_enabled
 from core.phone import is_valid_phone, normalize_phone
 from courses.answer_key import ensure_shape_unchanged
 from courses.models import CourseModule, Document, Lecture, Question, QuestionChoice, Assessment
@@ -391,6 +392,12 @@ class DashEnrollmentSerializer(serializers.ModelSerializer):
         fields = ['id', 'user', 'user_phone', 'student_name', 'phone', 'course', 'course_title', 'source',
                   'source_display', 'order', 'created_at']
         read_only_fields = ['user', 'source', 'order', 'created_at']
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if not is_feature_enabled('online_sales'):
+            data.pop('order', None)     # the order an enrollment came from belongs to online_sales (READS)
+        return data
 
     def get_student_name(self, obj):
         from accounts.access import student_profile

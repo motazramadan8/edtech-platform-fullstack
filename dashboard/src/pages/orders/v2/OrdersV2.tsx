@@ -9,23 +9,25 @@
  * Self-contained: no online-sales gating here (docs/design/all-modules-behind-flags.md §8.1 is a later change).
  */
 import { useEffect, useRef, useState } from "react";
+import { paymentMethodLabel } from "@/lib/displayLabels";
 import {
-  BadgeCheck, Ban, CheckCircle2, Clock, CreditCard, FileText, Loader2, Maximize2, ShieldX,
+  BadgeCheck, Ban, CheckCircle2, Clock, CreditCard, FileText, ImageOff, Loader2, Maximize2, ShieldX,
   Wallet, XCircle,
 } from "lucide-react";
 import { StaffSurface } from "@/components/StaffSurface";
-import { Modal } from "@/components/lib/ui";
+import { Dialog } from "@/components/kit/list";
 import { btnClass } from "@/components/kit/styles";
 import {
   Alert, Btn, Card, Chip, Field, InspectorPanel, Muted, StaffTopBar, Table, TablePager, Tabs, Textarea, type ChipTone, type Column,
 } from "@/components/kit/ui";
 import { t, uiLocale } from "@/i18n";
 import { useConfirm } from "@/lib/confirm";
+import { formatMoney } from "@/lib/money";
 import { usePermissions } from "@/lib/permissions";
 import { apiErrorMessage } from "@/services/academicApi";
 import { useApproveOrderMutation, useCancelOrderMutation, useRejectProofMutation } from "@/services/ordersApi";
 import type { Order, OrderStatus } from "@/types";
-import { FILTERS, fmtDate, money, useOrdersList } from "../useOrdersList";
+import { FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "../useOrdersList";
 
 const STATUS_TONE: Record<OrderStatus, { tone: ChipTone; icon: typeof Clock }> = {
   PENDING: { tone: "warn", icon: Clock },
@@ -43,11 +45,11 @@ const PROOF: Record<Order["proof_status"], { tone: ChipTone; label: () => string
 function StatusChip({ order }: { order: Order }) {
   const meta = STATUS_TONE[order.status] ?? STATUS_TONE.PENDING;
   const Icon = meta.icon;
-  return <Chip tone={meta.tone}><Icon size={12} aria-hidden="true" /> {order.status_display}</Chip>;
+  return <Chip tone={meta.tone}><Icon size={12} aria-hidden="true" /> {orderStatusLabel(order)}</Chip>;
 }
 
 export function OrdersV2() {
-  const { summary, filter, setFilter, page, setPage, data, isLoading, countOf } = useOrdersList();
+  const { summary, filter, setFilter, page, setPage, pageSize, setPageSize, data, isLoading, isFetching, countOf } = useOrdersList();
   const canDecide = usePermissions().can("payments.change_order");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const rows = data?.results ?? [];
@@ -85,7 +87,7 @@ export function OrdersV2() {
         </span>
       ),
     },
-    { key: "total", header: t("ordersV2.total"), align: "end", cell: (o) => <span className="font-semibold">{money(o.total_amount)}</span> },
+    { key: "total", header: t("ordersV2.total"), align: "end", cell: (o) => <span className="font-semibold">{formatMoney(o.total_amount)}</span> },
     {
       key: "proof", header: t("ordersV2.proof"),
       cell: (o) => (o.status === "CANCELLED" && o.proof_status === "NONE" ? <span className="text-ui-ink-muted">—</span>
@@ -103,7 +105,7 @@ export function OrdersV2() {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Stat icon={Clock} tone="warn" label={t("orders.pendingRequests")} value={String(summary?.by_status.PENDING ?? 0)} />
             <Stat icon={CheckCircle2} tone="good" label={t("orders.approvedOrders")} value={String(summary?.by_status.PAID ?? 0)} />
-            <Stat icon={Wallet} tone="accent" label={t("orders.totalRevenue")} value={money(summary?.revenue ?? 0)} />
+            <Stat icon={Wallet} tone="accent" label={t("orders.totalRevenue")} value={formatMoney(summary?.revenue ?? 0)} />
           </div>
 
           <Tabs label={t("ordersV2.table")} value={filter} onChange={(f) => { setFilter(f); setSelectedId(null); }}
@@ -119,7 +121,8 @@ export function OrdersV2() {
                 <Table stickyHeader caption={t("ordersV2.table")} columns={columns} rows={rows} rowKey={(o) => o.id}
                   empty={t("orders.noOrdersInThisView")} onRowClick={(o) => setSelectedId(o.id)} selectedKey={selected?.id ?? null} />
               )}
-              {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} />}
+              {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} busy={isFetching}
+                pageSize={pageSize} onPageSizeChange={setPageSize} />}
             </div>
 
             {selected ? (
@@ -186,16 +189,16 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
           {order.items.map((it) => (
             <li key={it.id} className="flex justify-between gap-3">
               <bdi className="min-w-0 truncate">{it.title}</bdi>
-              <span className="whitespace-nowrap text-ui-ink-soft">{money(it.price)}</span>
+              <span className="whitespace-nowrap text-ui-ink-soft">{formatMoney(it.price)}</span>
             </li>
           ))}
           <li className="mt-1 flex justify-between gap-3 border-t border-ui-line pt-2 font-semibold">
-            <span>{t("ordersV2.total")}</span><span>{money(order.total_amount)}</span>
+            <span>{t("ordersV2.total")}</span><span>{formatMoney(order.total_amount)}</span>
           </li>
         </ul>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ui-ink-muted">
           <span className="inline-flex items-center gap-1.5">
-            {order.payment_method.includes("WALLET") ? <Wallet size={13} /> : <CreditCard size={13} />}{order.payment_method_display}
+            {order.payment_method.includes("WALLET") ? <Wallet size={13} /> : <CreditCard size={13} />}{paymentMethodLabel(order)}
           </span>
           <span>{fmtDate(order.created_at)}</span>
         </div>
@@ -218,6 +221,11 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
 /** The payment proof: preview, details and the reject form, with the same request and checks as ProofPanel. */
 function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
   const [zoom, setZoom] = useState(false);
+  // the image could not be loaded (file missing on the server, link expired): the "no image" state instead of an
+  // empty box. Kept per URL, so a new link (a re-upload, a refreshed signed URL) is tried again.
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
+  const broken = !!order.proof_url && brokenUrl === order.proof_url;
+  const onImageError = () => setBrokenUrl(order.proof_url);
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -242,17 +250,18 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
         <span className="font-semibold text-ui-ink-soft">{t("orders.paymentProof")}</span>
         <Chip tone={st.tone}>{st.label()}</Chip>
       </div>
-      {order.proof_url && (order.proof_is_pdf ? (
+      {order.proof_url && order.proof_is_pdf ? (
         <a href={order.proof_url} target="_blank" rel="noreferrer" className={btnClass("quiet", "sm")}>
           <FileText size={14} /> {t("orders.openPdf")}
         </a>
-      ) : (
-        <button type="button" onClick={() => setZoom(true)} aria-label={t("orders.enlarge")}
-          className="group relative w-fit cursor-zoom-in overflow-hidden rounded-xl border border-ui-line-strong p-0">
-          <img src={order.proof_url} alt={t("orders.paymentProof")} className="block h-36 w-36 object-cover" />
+      ) : order.proof_url && !broken ? (
+        <button type="button" onClick={() => setZoom(true)} aria-label={t("orders.enlarge")} data-proof-thumb
+          className="group relative w-fit cursor-zoom-in overflow-hidden rounded-xl border border-ui-line-strong bg-ui-sunken p-0">
+          <img src={order.proof_url} alt={t("orders.paymentProof")} className="block h-36 w-36 object-cover"
+            onError={onImageError} />
           <span className="absolute bottom-1.5 end-1.5 flex rounded-md bg-ui-card p-1 text-ui-ink"><Maximize2 size={12} /></span>
         </button>
-      ))}
+      ) : order.proof_status !== "NONE" && <NoProofImage />}
       <dl className="m-0 grid gap-1.5">
         {order.payment_reference && (
           <div className="flex gap-1.5"><dt className="text-ui-ink-muted">{t("orders.transactionNo")}:</dt><dd className="m-0 font-mono" dir="ltr">{order.payment_reference}</dd></div>
@@ -281,7 +290,7 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
           <Muted>{t("orders.rejectProofBody")}</Muted>
           <Field label={t("orders.rejectReason")}>
             <Textarea rows={3} value={reason} maxLength={1000} onChange={(e) => setReason(e.target.value)}
-              placeholder={t("orders.rejectReasonPlaceholder")} dir="auto" />
+              placeholder={t("orders.rejectReasonPlaceholder", { paid: formatMoney(150), total: formatMoney(300) })} dir="auto" />
           </Field>
           <Alert message={error} />
           <div className="flex justify-end gap-2">
@@ -294,10 +303,27 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
       )}
 
       {zoom && order.proof_url && (
-        <Modal title={`${t("orders.paymentProof")} — #${order.reference}`} onClose={() => setZoom(false)} width={860}>
-          <img src={order.proof_url} alt={t("orders.paymentProof")} style={{ width: "100%", maxHeight: "75vh", objectFit: "contain", borderRadius: 10, background: "var(--navy-950)" }} />
-        </Modal>
+        <Dialog title={`${t("orders.paymentProof")} — #${order.reference}`} onClose={() => setZoom(false)} width={860}>
+          {broken ? <NoProofImage /> : (
+            <img src={order.proof_url} alt={t("orders.paymentProof")} data-proof-full onError={onImageError}
+              className="block max-h-[75vh] w-full rounded-xl bg-ui-sunken object-contain" />
+          )}
+        </Dialog>
       )}
     </section>
+  );
+}
+
+/** A proof was sent but there is no image to show: no file on the order, or the file could not be loaded. */
+function NoProofImage() {
+  return (
+    <div role="img" aria-label={t("ordersV2.proofNoImage")} data-proof-missing
+      className="flex w-full max-w-xs items-center gap-3 rounded-xl border border-dashed border-ui-line-strong bg-ui-sunken p-3">
+      <ImageOff size={20} aria-hidden="true" className="shrink-0 text-ui-ink-muted" />
+      <span className="flex flex-col">
+        <b className="text-ui-ink">{t("ordersV2.proofNoImage")}</b>
+        <span className="text-xs text-ui-ink-muted">{t("ordersV2.proofNoImageHint")}</span>
+      </span>
+    </div>
   );
 }

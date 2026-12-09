@@ -7,13 +7,17 @@
 # Input:  exactly one argument, the version, matching ^v[0-9]+\.[0-9]+\.[0-9]+$, optionally followed by
 #         --dry-run and/or --below-features-floor (ROOT SHELL ONLY: refused when run through sudo by edtech-ops;
 #         the dispatcher never passes it). Nothing else is accepted. Server-specific values come from the root-owned config file
-#         /etc/edtech/deploy.conf (APP_DIR, BACKUP_DIR, HEALTH_TIMEOUT) and the app's .env, never from the caller.
+#         /etc/edtech/deploy.conf (APP_DIR, BACKUP_DIR, HEALTH_TIMEOUT, REPORTING_AGENT) and the app's .env, never from the caller.
+# Reporting agent (control-plane observability §8.1 A5): REPORTING_AGENT=on in deploy.conf adds
+#         $APP_DIR/docker-compose.agent.yml to every compose command, so the agent is deployed, switched and rolled
+#         back with the stack. Absent or off (the default): every command is exactly as before. Turned on and off by
+#         scripts/server/observability-setup.sh, never by the control plane.
 # Stdin:  the registry token, ONE line, read only when an image is missing locally. It is never written to
 #         disk, never in argv, env, logs or output: `docker login --password-stdin` stores it in a throwaway
 #         DOCKER_CONFIG directory in RAM (/dev/shm), removed with `docker logout` right after the pull and
 #         again by the EXIT trap, whatever happens.
 # Output: one JSON line per step on stdout: {"step","status","start","end","duration_ms","exit_code","output"},
-#         then {"step":"result",...}. The same lines are appended to $APP_DIR/.deploy/deploy-log.jsonl.
+#         the preflight line also "deploy_sh_sha256" and "compose_sha256" (P4), then {"step":"result",...}. The same lines are appended to $APP_DIR/.deploy/deploy-log.jsonl.
 # Exit:   0 deployed / already at that version / dry-run ok   2 bad arguments   3 another deploy is running
 #         4 preflight failed (incl. Docker Compose < 2.17.0, PLATFORM_VERSION set in .env, a target below the
 #           features floor without --below-features-floor)
@@ -23,7 +27,8 @@
 #            whose gate would block)
 #         14 migrate failed (nothing switched)
 #         15 features gate failed: this release newly gates a module that has data on this server and the signed
-#            flags file does not cover it (nothing changed; also a dry-run whose features gate would refuse)
+#            flags file does not cover it, or (features_trust) a key rotation happened on this server and the target
+#            backend image lacks io.edtech.features-trust=1 (nothing changed; also a dry-run that would refuse)
 #         20 failed after the switch, rolled back to the previous version, which is healthy
 #         21 failed after the switch and the rollback failed or there is no previous version: a human decides
 #         (130 interrupted by SIGINT/SIGTERM, or by SIGHUP before the switch: see "Interruptions" below)
@@ -40,12 +45,17 @@
 # (exit 15 when it refuses). After a healthy deploy of a release that gates modules, .deploy/features_floor records
 # the first release that gates any; a later requested target below it is refused in preflight (exit 4) unless
 # --below-features-floor is given from the root shell. deploy.sh's own rollbacks and recoveries never check the floor.
+# Key trust (P-ROT.md §4.6, owner Q5): once a signed key rotation happened (/etc/edtech/features/rotated or
+# /var/lib/edtech/features/rotated exists), a requested target whose backend image lacks io.edtech.features-trust=1
+# is refused (step features_trust, exit 15): such a runtime never reads the rotated key. There is no override;
+# deploy.sh's own rollbacks and recoveries skip it (the release that was running at the rotation could read it).
 set -uo pipefail
 umask 077
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 readonly VERSION_RE='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 readonly CONF=${EDTECH_DEPLOY_CONF:-/etc/edtech/deploy.conf}   # sudo's env_reset drops this; tests set it
+readonly AGENT_ENV=/etc/edtech/agent.env   # the agent's settings (docker-compose.agent.yml env_file; A4 writes the token)
 readonly COMPOSE_MIN=2.17.0   # `up --wait --wait-timeout` (docs/SERVER_CONTRACT.md §1)
 OUT_MAX=1500
 
@@ -87,8 +97,10 @@ emit() {  # emit <json line> : the log file first, then stdout (skipped once the
   if [ -n "$LOG_FILE" ]; then printf '%s\n' "$1" >> "$LOG_FILE" 2>/dev/null || true; fi
   if [ "$SESSION_LOST" -eq 0 ]; then printf '%s\n' "$1" 2>/dev/null || SESSION_LOST=1; fi
 }
+STEP_EXTRA=""   # extra JSON members for the next step line only (the preflight file hashes, P4)
 step_line() {  # step_line <step> <status> <start_iso> <end_iso> <duration_ms> <exit_code> <output>
-  emit "{\"step\":\"$1\",\"status\":\"$2\",\"start\":\"$3\",\"end\":\"$4\",\"duration_ms\":$5,\"exit_code\":$6,\"output\":$(json_str "$7")}"
+  local extra=$STEP_EXTRA; STEP_EXTRA=""
+  emit "{\"step\":\"$1\",\"status\":\"$2\",\"start\":\"$3\",\"end\":\"$4\",\"duration_ms\":$5,\"exit_code\":$6,\"output\":$(json_str "$7")$extra}"
 }
 STEP_OUT=""
 run_step() {  # run_step <name> <function> : runs the function, captures its output, emits one line, returns rc
@@ -145,7 +157,7 @@ conf_get() {  # conf_get <file> <key> : last KEY=value line, surrounding quotes 
   v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}
   printf '%s' "$v"
 }
-APP_DIR=""; BACKUP_DIR=""; HEALTH_TIMEOUT=""; STATE_DIR=""
+APP_DIR=""; BACKUP_DIR=""; HEALTH_TIMEOUT=""; STATE_DIR=""; REPORTING_AGENT=off
 CLIENT_SLUG=""; REGISTRY_HOST=""; REGISTRY_USER=""; PUBLIC_API_URL=""; DB_USER=""; DB_NAME=""
 IMG_BACKEND=""; IMG_FRONTEND=""; IMG_DASHBOARD=""
 load_config() {
@@ -153,6 +165,8 @@ load_config() {
   APP_DIR=$(conf_get "$CONF" APP_DIR)
   BACKUP_DIR=$(conf_get "$CONF" BACKUP_DIR); BACKUP_DIR=${BACKUP_DIR:-/root/backups}
   HEALTH_TIMEOUT=$(conf_get "$CONF" HEALTH_TIMEOUT); HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-300}
+  REPORTING_AGENT=$(conf_get "$CONF" REPORTING_AGENT); REPORTING_AGENT=${REPORTING_AGENT:-off}
+  [[ $REPORTING_AGENT =~ ^(on|off)$ ]] || { echo "REPORTING_AGENT invalid in $CONF (on or off)"; return 4; }
   [[ $APP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $APP_DIR != *..* ]] || { echo "APP_DIR invalid in $CONF"; return 4; }
   [[ $BACKUP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $BACKUP_DIR != *..* ]] || { echo "BACKUP_DIR invalid in $CONF"; return 4; }
   [[ $HEALTH_TIMEOUT =~ ^[0-9]{1,4}$ ]] || { echo "HEALTH_TIMEOUT invalid in $CONF"; return 4; }
@@ -178,7 +192,12 @@ load_env() {
 }
 compose_v() {  # compose_v <version> <compose args...>
   local v=$1; shift
-  PLATFORM_VERSION=$v docker compose --project-directory "$APP_DIR" -f "$APP_DIR/docker-compose.prod.yml" "$@"
+  if [ "$REPORTING_AGENT" = on ]; then
+    PLATFORM_VERSION=$v docker compose --project-directory "$APP_DIR" -f "$APP_DIR/docker-compose.prod.yml" \
+      -f "$APP_DIR/docker-compose.agent.yml" "$@"
+  else
+    PLATFORM_VERSION=$v docker compose --project-directory "$APP_DIR" -f "$APP_DIR/docker-compose.prod.yml" "$@"
+  fi
 }
 read_state() { [ -f "$STATE_DIR/$1" ] && tr -cd 'v0-9.' < "$STATE_DIR/$1" || true; }
 version_lt() {  # version_lt <a> <b> : true when version a sorts strictly before b (numerically, vX.Y.Z)
@@ -187,14 +206,32 @@ version_lt() {  # version_lt <a> <b> : true when version a sorts strictly before
 
 # ── steps ────────────────────────────────────────────────────────────────────────────────────────────────────
 CURRENT=""
+# P4: the preflight line carries "deploy_sh_sha256" (this script, the file bash is running: the path sudo checked
+# against the sudoers digest) and "compose_sha256" ($APP_DIR/docker-compose.prod.yml, the file every compose
+# command uses). Each is 64 lowercase hex characters, or "" when it could not be read (a preflight that failed
+# before the file was found). Set first, so a failed preflight still reports what it could hash.
+sha256_of() { local h; h=$(sha256sum < "$1" 2>/dev/null) && h=${h%% *} && [[ $h =~ ^[0-9a-f]{64}$ ]] && printf '%s' "$h"; }
+DEPLOY_SH_SHA256=""; COMPOSE_SHA256=""
+preflight_hashes() { STEP_EXTRA=",\"deploy_sh_sha256\":\"$DEPLOY_SH_SHA256\",\"compose_sha256\":\"$COMPOSE_SHA256\""; }
 step_preflight() {
+  local self; self=$(readlink -f -- "${BASH_SOURCE[0]:-}" 2>/dev/null)
+  [ -n "$self" ] && [ -f "$self" ] && DEPLOY_SH_SHA256=$(sha256_of "$self")
+  preflight_hashes
   [ "$(id -u)" -eq 0 ] || { echo "must run as root (via sudo from edtech-ops)"; return 4; }
   load_config || return 4
   local f
   for f in docker-compose.prod.yml .env backend/.env.prod; do
     [ -f "$APP_DIR/$f" ] || { echo "missing $APP_DIR/$f"; return 4; }
   done
+  COMPOSE_SHA256=$(sha256_of "$APP_DIR/docker-compose.prod.yml"); preflight_hashes
   load_env || return 4
+  if [ "$REPORTING_AGENT" = on ]; then
+    [ -f "$APP_DIR/docker-compose.agent.yml" ] || { echo "REPORTING_AGENT=on but $APP_DIR/docker-compose.agent.yml is missing (observability-setup.sh on)"; return 4; }
+    [ -f "$AGENT_ENV" ] && [ "$(stat -c '%u %a' "$AGENT_ENV")" = "0 600" ] \
+      || { echo "REPORTING_AGENT=on but $AGENT_ENV is missing or not root 0600"; return 4; }
+    grep -Eq '^EDTECH_REPORT_TOKEN=[A-Za-z0-9]{12}\.[A-Za-z0-9_-]{40,64}$' "$AGENT_ENV" \
+      || { echo "REPORTING_AGENT=on but no report token in $AGENT_ENV (report-token install)"; return 4; }
+  fi
   local cc; cc=$(conf_get "$APP_DIR/.env" CLIENT_CONFIG_FILE); cc=${cc:-./client-config.json}
   [ -f "$APP_DIR/${cc#./}" ] || [ -f "$cc" ] || { echo "missing client config file ($cc)"; return 4; }
   command -v docker > /dev/null && docker compose version > /dev/null 2>&1 || { echo "docker compose not available"; return 4; }
@@ -251,6 +288,9 @@ step_backup() {
   fi
   cp -a "$APP_DIR/.env" "$b.partial/.env" && cp -a "$APP_DIR/backend/.env.prod" "$b.partial/.env.prod" \
     && cp -a "$APP_DIR/docker-compose.prod.yml" "$b.partial/" || { echo "copying env/compose failed"; return 10; }
+  if [ "$REPORTING_AGENT" = on ]; then   # the agent's override file too (never agent.env: it holds the token)
+    cp -a "$APP_DIR/docker-compose.agent.yml" "$b.partial/" || { echo "copying the agent compose file failed"; return 10; }
+  fi
   local cc; cc=$(conf_get "$APP_DIR/.env" CLIENT_CONFIG_FILE); cc=${cc:-./client-config.json}
   if [ -f "$APP_DIR/${cc#./}" ]; then cp -a "$APP_DIR/${cc#./}" "$b.partial/client-config.json"; else cp -a "$cc" "$b.partial/client-config.json"; fi \
     || { echo "copying client config failed"; return 10; }
@@ -303,6 +343,20 @@ step_verify_images() {
     fi
   done
   docker image inspect -f '{{ .Id }} {{ index .RepoTags 0 }}' "$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD"
+}
+
+# The key-trust guard (P-ROT.md §4.6): a rotation happened on this server, so the target must read the trust files.
+step_features_trust() {
+  local d rotated=""
+  for d in /etc/edtech/features /var/lib/edtech/features; do
+    if [ -e "$d/rotated" ] || [ -L "$d/rotated" ]; then rotated=$d/rotated; break; fi
+  done
+  if [ -z "$rotated" ]; then echo "no key rotation on this server: not required"; return 0; fi
+  if [ "$(docker image inspect -f '{{ index .Config.Labels "io.edtech.features-trust" }}' "$IMG_BACKEND" 2>/dev/null)" = 1 ]; then
+    echo "a key rotation happened ($rotated): $IMG_BACKEND reads the trust files (io.edtech.features-trust=1)"; return 0
+  fi
+  echo "a key rotation happened ($rotated) and $IMG_BACKEND has no io.edtech.features-trust=1 label: that release cannot read the rotated key and would turn every feature OFF. Refused; deploy a release built with P-ROT"
+  return 15
 }
 
 step_dependencies() {  # database + Redis up and healthy (no-op when already running unchanged)
@@ -495,6 +549,12 @@ if [ $DRY_RUN -eq 1 ]; then
   [ "$CURRENT" = "$TARGET" ] && planned unchanged "$TARGET is the recorded version: re-run checks health; a healthy stack is left as is"
   planned backup "verified DB dump + media + .env, .env.prod, client-config.json, compose into $BACKUP_DIR/predeploy-<stamp>"
   planned verify_images "labels: version $TARGET, client $CLIENT_SLUG${PUBLIC_API_URL:+, API origin $PUBLIC_API_URL}"
+  if images_present; then
+    run_step features_trust step_features_trust \
+      || finish dry-run 15 "this release cannot read the rotated features key (see step features_trust); nothing changed"
+  else
+    planned features_trust "images not local: the real run checks io.edtech.features-trust=1 once a key rotation happened"
+  fi
   planned dependencies "docker compose up -d --wait pgdb redis (no-op when already running)"
   planned check_deploy "one-off $IMG_BACKEND: manage.py check --deploy"
   # The gate itself, when it can run without changing anything: the 3 images already local (a dry-run never pulls)
@@ -552,6 +612,7 @@ fi
 run_step backup step_backup || finish aborted 10 "$STEP_OUT"
 run_step images step_images || finish aborted 11 "$STEP_OUT"
 run_step verify_images step_verify_images || finish aborted 11 "$STEP_OUT"
+run_step features_trust step_features_trust || finish aborted 15 "$STEP_OUT (nothing changed)"
 run_step dependencies step_dependencies || finish aborted 12 "$STEP_OUT"
 run_step check_deploy step_check_deploy || finish aborted 12 "$STEP_OUT"
 run_step migration_gate step_migration_gate; rc=$?

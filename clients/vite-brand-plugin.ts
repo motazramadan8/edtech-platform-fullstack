@@ -26,6 +26,28 @@ export function clientPublicDir(clientDir: string, brand: BrandConfig, variant: 
   return dir;
 }
 
+/** Minimal structural Vite plugin type for a virtual module. */
+interface ModulePlugin { name: string; resolveId: (id: string) => string | null; load: (id: string) => string | null }
+
+/**
+ * The client's icon mark (brand.assets.iconmark, in public/student/) for an app whose public folder does not hold it
+ * (the staff dashboard): `import iconmark from "virtual:brand-iconmark"` gives its URL. Only this one file is
+ * bundled. The build stops if the file is missing, like a missing public asset.
+ */
+export const ICONMARK_MODULE = "virtual:brand-iconmark";
+export function brandIconmark(clientDir: string, brand: BrandConfig): ModulePlugin {
+  const file = path.join(clientDir, "public", "student", brand.assets.iconmark.replace(/^\//, ""));
+  if (!existsSync(file)) {
+    throw new Error(`clients/${path.basename(clientDir)}: brand.assets iconmark (${brand.assets.iconmark}) not found in public/student/`);
+  }
+  const resolved = `\0${ICONMARK_MODULE}`;
+  return {
+    name: "brand-iconmark",
+    resolveId: (id) => (id === ICONMARK_MODULE ? resolved : null),
+    load: (id) => (id === resolved ? `export { default } from ${JSON.stringify(`${file}?url`)};` : null),
+  };
+}
+
 /** Minimal structural Vite plugin type (avoids resolving `vite` from this shared folder). */
 interface HtmlPlugin { name: string; transformIndexHtml: (html: string) => string }
 

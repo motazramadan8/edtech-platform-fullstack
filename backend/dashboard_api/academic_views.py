@@ -17,6 +17,7 @@ from collections import defaultdict
 
 from django.contrib.auth import get_user_model
 from django.db.models import Count, Max, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.decorators import action
@@ -28,13 +29,16 @@ from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 
 from accounts.access import student_profile
 from accounts.parent_views import learning_analytics
+from accounts.throttling import StudentPasswordResetStaffThrottle, StudentPasswordResetTargetThrottle
 from core.permissions import NO_ROLE_DENIAL, StaffPermission, has_dashboard_access
+from core.feature_entitlements import is_feature_enabled, module_on
 from courses.grading import apply_review, attempt_grade, effective_records, summarize
 from courses.insights import exam_insights
 from courses.models import AssessmentAttempt, AssessmentStart, Question
 from payments.models import Enrollment
 from project.pagination import OptionalPagination, paginate_rows
 from students.models import StudentNote
+from students.track_access import can_decide_track, can_reset_password, can_view_track
 
 User = get_user_model()
 
@@ -191,7 +195,7 @@ class AttemptListSerializer(serializers.ModelSerializer):
 
 
 class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
-    """GET list (?user=&status=&assessment=&page=) · GET detail (answers + teacher reviews)
+    """GET list (?user=&status=PENDING|REVIEWED|AUTO|GRADED&assessment=&page=) · GET detail (answers + teacher reviews)
     · POST {id}/grade/ (teacher marks, comments, overall feedback, optional finalize)."""
     permission_classes = [StaffPermission]
     pagination_class = OptionalPagination
@@ -208,6 +212,8 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
             qs = qs.filter(assessment_id=int(params['assessment']))
         if params.get('status') in dict(AssessmentAttempt.REVIEW_STATUS_CHOICES):
             qs = qs.filter(review_status=params['status'])
+        elif params.get('status') == 'GRADED':  # graded = no longer waiting: auto-graded or reviewed by a teacher
+            qs = qs.exclude(review_status=AssessmentAttempt.REVIEW_PENDING)
         return qs
 
     def _detail(self, attempt, records=None, summary=None):
@@ -254,6 +260,21 @@ class StudentProfileAccess(BasePermission):
             self.message = NO_ROLE_DENIAL
             return False
         return any(_can(user, p) for p in STUDENT_VIEW_PERMS + (VIEW_ATTEMPTS, VIEW_NOTES))
+
+
+def ensure_student_visible(viewer, track):
+    """Opening one student by id: the viewer needs THAT student's track view permission (superusers: all).
+
+    Exam reviewers and note keepers (courses.view_assessmentattempt / students.view_studentnote — the
+    Teacher and Content Manager roles) reach students of every track through their own duties (the
+    exam-review list already names them), so they keep opening any profile; what they see inside it
+    stays gated per section. A forbidden track answers 404, exactly like an unknown id, so ids of other
+    tracks do not leak."""
+    if track is None or viewer.is_superuser or can_view_track(viewer, track):
+        return
+    if _can(viewer, VIEW_ATTEMPTS) or _can(viewer, VIEW_NOTES):
+        return
+    raise Http404(f'No {User._meta.object_name} matches the given query.')  # same body as get_object_or_404
 
 
 def _profile_personal(profile, track, include_contact):
@@ -316,9 +337,17 @@ class StudentProfileView(APIView):
         viewer = request.user
         profile = student_profile(student)
         track = _track_of(profile)
+        ensure_student_visible(viewer, track)
         can_contact = _can_see_contacts(viewer, track)
-        can_exams = _can(viewer, VIEW_ATTEMPTS)
-        can_activity = _can(viewer, VIEW_ACTIVITY)
+        may_see_attempts = _can(viewer, VIEW_ATTEMPTS)
+        # The exams section only while the exams module is ON (all-modules-behind-flags.md §3.1); the permission
+        # still opens course progress, which is core.
+        can_exams = may_see_attempts and is_feature_enabled('exams')
+        may_see_activity = _can(viewer, VIEW_ACTIVITY)
+        # The activity section (sessions, attendance, watch time) only while the student_tracking module is ON
+        # (all-modules-behind-flags.md §3.1); the permission still opens course progress, which is core.
+        tracking_on = module_on('student_tracking')
+        can_activity = may_see_activity and tracking_on
         can_notes = _can(viewer, VIEW_NOTES)
 
         personal, contact = _profile_personal(profile, track, can_contact)
@@ -357,13 +386,15 @@ class StudentProfileView(APIView):
                 for link in profile.parent_links.select_related('parent')
             ]
 
-        analytics = learning_analytics(student, attempts_limit=0) if (can_activity or can_exams) else None
+        analytics = (learning_analytics(student, attempts_limit=0) if (may_see_activity or may_see_attempts)
+                     else None)
         if analytics is not None:
-            # Course progress is academic information: available with exams or activity access.
+            # Course progress is academic information: available with exams or activity access. Watch time is
+            # tracking data: left out while student_tracking is OFF (learning_analytics leaves it out).
             data['progress'] = {
                 'courses': analytics['course_progress'],
                 'lectures_watched': analytics['lectures_watched'], 'lectures_total': analytics['lectures_total'],
-                'total_watch_time_minutes': analytics['total_watch_time_minutes'],
+                **{k: analytics[k] for k in ('total_watch_time_minutes',) if k in analytics},
             }
         if can_activity:
             from tracking.models import BehaviorSession
@@ -453,32 +484,31 @@ def student_action_permissions(viewer, student, profile, track):
     """Which actions the viewer may run on this student (the UI shows only these; the server
     re-checks every one)."""
     manage = bool(track) and _can(viewer, TRACK_CHANGE_PERM[track])
+    decide = bool(track) and can_decide_track(viewer, track)  # approve / reject: the track's view + change
     pending = profile is not None and not profile.is_approved
     suspended = student.is_suspended
     return {
-        'approve': manage and pending and not suspended,
-        'reject': manage and pending and student.is_active,
+        'approve': decide and pending and not suspended,
+        'reject': decide and pending and student.is_active,
         'suspend': manage and not suspended and not student.is_staff,
         'unsuspend': manage and suspended,
-        'reset_password': manage and not suspended,
+        # students.reset_password on a track the viewer may view + change; never a staff / superuser account
+        # (StudentPasswordResetView re-checks all of it).
+        'reset_password': (bool(track) and can_reset_password(viewer, track) and not suspended
+                           and not (student.is_staff or student.is_superuser)),
         'logout_all': manage,
         'grant_course': _can(viewer, 'payments.add_enrollment'),
         'revoke_course': _can(viewer, 'payments.delete_enrollment'),
     }
 
 
-def _temp_password():
-    import secrets
-    alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-    return 'Ce-' + ''.join(secrets.choice(alphabet) for _ in range(9))
-
-
 class StudentActionView(APIView):
     """POST /api/dashboard/student-profiles/<user_id>/actions/  {"action": ..., ...}
 
-    approve · reject · suspend {reason} · unsuspend · reset_password · logout_all
-    · grant_course {course} · revoke_course {course}. Every action is permission-checked here and
-    written to the security log.
+    approve · reject · suspend {reason} · unsuspend · logout_all · grant_course {course} · revoke_course {course}.
+    Every action is permission-checked here and written to the security log. A password reset has its own endpoint
+    (StudentPasswordResetView: its own permission, rate limits and no-store response); `actions.reset_password`
+    in the profile only says whether the viewer may use it.
     """
     permission_classes = [StudentProfileAccess]
 
@@ -491,9 +521,10 @@ class StudentActionView(APIView):
         student = get_object_or_404(User, pk=user_id, user_type='STUDENT')
         profile = student_profile(student)
         track = _track_of(profile)
+        ensure_student_visible(request.user, track)  # before anything else: no action on an unseen track
         allowed = student_action_permissions(request.user, student, profile, track)
         action = request.data.get('action') if isinstance(request.data, dict) else None
-        if action not in allowed:
+        if action not in allowed or action == 'reset_password':
             raise ValidationError({'action': 'إجراء غير معروف.'})
         if not allowed[action]:
             raise PermissionDenied('لا يمكنك تنفيذ هذا الإجراء على هذا الطالب.')
@@ -508,13 +539,6 @@ class StudentActionView(APIView):
             suspend_student(profile, request.user, reason if isinstance(reason, str) else '')
         elif action == 'unsuspend':
             unsuspend_student(profile, request.user)
-        elif action == 'reset_password':
-            password = _temp_password()
-            student.set_password(password)
-            student.save(update_fields=['password'])
-            revoke_user_tokens(student)
-            log_event('student_password_reset', request, user=student, by=request.user.pk)
-            result['temporary_password'] = password  # shown once to the staff member
         elif action == 'logout_all':
             revoke_user_tokens(student)
             log_event('student_logged_out_everywhere', request, user=student, by=request.user.pk)
@@ -535,6 +559,72 @@ class StudentActionView(APIView):
                     raise ValidationError({'course': 'الطالب غير مشترك في هذا الكورس.'})
                 log_event('enrollment_revoked', request, user=student, by=request.user.pk, course=course.pk)
         return Response(result)
+
+
+class StudentPasswordResetView(APIView):
+    """POST /api/dashboard/students/<user_id>/reset-password/  {"generate": true} | {"password": "..."}
+
+    <user_id> is the student's USER id, as on the student profile (student-profiles/<user_id>/), not a profile id.
+
+    * Permission: students.reset_password on a track the staff member may view + change (can_reset_password);
+      an unseen track answers 404 like an unknown id. Only student accounts: never staff or superusers.
+    * Rate limits, counted only once the staff member is allowed AND the request is valid (a password the validators
+      reject uses no reset): per staff member and per student.
+    * A typed password goes through Django's validators; a generated one comes from `secrets`.
+    * The student must change it at the next login (must_change_password) and every other session ends.
+    * Response {"temporary_password": ...} once, with Cache-Control: no-store. The plain password is never logged
+      or stored (security log entry: ids and the mode only).
+    """
+    permission_classes = [StudentProfileAccess]
+    throttle_scopes = (StudentPasswordResetStaffThrottle, StudentPasswordResetTargetThrottle)
+
+    def post(self, request, user_id):
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        from core.phone import normalize_phone
+        from students.services import generate_temporary_password, reset_student_password
+
+        student = get_object_or_404(User, pk=user_id, user_type='STUDENT')
+        profile = student_profile(student)
+        track = _track_of(profile)
+        ensure_student_visible(request.user, track)  # before anything else: nothing on an unseen track
+        if student.is_staff or student.is_superuser:
+            raise PermissionDenied('لا يمكن إعادة تعيين كلمة مرور حساب موظف من هنا.')
+        if not track or not can_reset_password(request.user, track):
+            raise PermissionDenied('ليس لديك صلاحية إعادة تعيين كلمة مرور هذا الطالب.')
+        if student.is_suspended:
+            raise PermissionDenied('الحساب موقوف: أعد تفعيله أولاً.')
+        data = request.data if isinstance(request.data, dict) else {}
+        typed = data.get('password')
+        generate = data.get('generate')
+        if typed not in (None, '') and generate:
+            raise ValidationError({'detail': 'اختر إما كلمة مرور مولّدة أو كلمة مرور مكتوبة، لا الاثنتين.'})
+        if typed not in (None, ''):
+            if not isinstance(typed, str):
+                raise ValidationError({'password': ['كلمة مرور غير صالحة.']})
+            if normalize_phone(typed) == student.phone_number:
+                raise ValidationError({'password': ['لا يمكن استخدام رقم الهاتف ككلمة مرور.']})
+            try:
+                validate_password(typed, user=student)
+            except DjangoValidationError as exc:
+                raise ValidationError({'password': list(exc.messages)}) from None
+            password, mode = typed, 'typed'
+        elif generate is True:
+            password, mode = generate_temporary_password(), 'generated'
+        else:
+            raise ValidationError({'detail': 'أرسل generate=true أو كلمة مرور.'})
+
+        # Throttled only once the request is valid: a refused permission or a password the validators reject uses
+        # none of the staff member's or the student's resets (owner's decision); every actual reset counts.
+        for throttle in (cls() for cls in self.throttle_scopes):
+            if not throttle.allow_request(request, self):
+                self.throttled(request, throttle.wait())
+        reset_student_password(student, request.user, password, request=request, mode=mode)
+        response = Response({'temporary_password': password})
+        response['Cache-Control'] = 'no-store'
+        response['Pragma'] = 'no-cache'
+        return response
 
 
 # ─── Staff notes ─────────────────────────────────────────────────────────────
@@ -607,7 +697,10 @@ class StudentNoteViewSet(ModelViewSet):
         return qs
 
     def perform_create(self, serializer):
-        serializer.save(author=self.request.user)
+        note = serializer.save(author=self.request.user)
+        if note.visible_to_family:
+            from notifications.services import note_shared
+            note_shared(note)
 
     def _check_owner(self, note):
         user = self.request.user
@@ -616,8 +709,17 @@ class StudentNoteViewSet(ModelViewSet):
 
     def perform_update(self, serializer):
         self._check_owner(serializer.instance)
-        serializer.save()
+        was_shared = serializer.instance.visible_to_family
+        note = serializer.save()
+        from notifications.services import note_shared, withdraw_note
+        if note.visible_to_family and not was_shared:
+            note_shared(note)
+        elif was_shared and not note.visible_to_family:
+            withdraw_note(note.pk)  # hidden again: the student's bell no longer shows it
 
     def perform_destroy(self, instance):
         self._check_owner(instance)
+        from notifications.services import withdraw_note
+        note_id = instance.pk
         instance.delete()
+        withdraw_note(note_id)

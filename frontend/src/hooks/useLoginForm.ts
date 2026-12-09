@@ -50,6 +50,10 @@ export function useLoginForm() {
       } else if (user.user_type === 'STUDENT' && user.is_approved === false) {
         localStorage.setItem('pendingApproval', 'true')
         navigate('/pending-approval')
+      } else if (user.must_change_password) {
+        // staff reset the password: choose a new one first (AuthGuard keeps every other page closed until then)
+        localStorage.removeItem('pendingApproval')
+        navigate('/account')
       } else {
         localStorage.removeItem('pendingApproval')
         navigate('/dashboard')

@@ -5,13 +5,15 @@
  * PreviewQuestion, StudioPlayer), so the API calls, save / validation / timing rules and the student-view seek guard
  * are the same. Chapters stay behind lecture_chapters, questions behind interactive_questions, as in the old page.
  */
-import { useState, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, Check, EyeOff, Eye, Loader2, Moon, Pause, Play, RotateCcw, RotateCw, Sun } from "lucide-react";
+import { OverlayClassProvider } from "@/lib/overlayLayer";
 import { StaffSurface } from "@/components/StaffSurface";
 import { ErrorBox } from "@/components/lib/ui";
 import { useFeature } from "@/lib/features";
 import { useStaffTheme } from "@/lib/uiVersion";
+import { useGetCourseQuery } from "@/services/coursesApi";
 import { cn } from "@/lib/utils";
 import {
   useCreateStudioLectureMutation, usePublishStudioLectureMutation, studioErrorMessage, type StudioCheckpoint, type StudioLecture,
@@ -82,7 +84,13 @@ function PublishButton({ lecture }: { lecture: StudioLecture }) {
 }
 
 function Surface({ children }: { children: ReactNode }) {
-  return <StaffSurface className="studio-v2 studio-v2-legacy flex flex-1 flex-col">{children}</StaffSurface>;
+  // the editors' dialogs (QuestionEditor's Modal) are drawn in the shell's overlay layer: the studio's re-skin
+  // (studio-v2.css, `.studio-v2-legacy`) goes with them
+  return (
+    <StaffSurface className="studio-v2 studio-v2-legacy flex flex-1 flex-col">
+      <OverlayClassProvider value="studio-v2-legacy">{children}</OverlayClassProvider>
+    </StaffSurface>
+  );
 }
 
 function Chip({ className, children, ...rest }: { className?: string; children: ReactNode } & React.HTMLAttributes<HTMLSpanElement>) {
@@ -100,15 +108,30 @@ function ThemeToggle() {
   );
 }
 
+/** The course the studio was opened from (`?course=<id>`, set by the course builder), else none (design fix plan PR 15). */
+function useFromCourse(): number | null {
+  const [params] = useSearchParams();
+  const id = Number(params.get("course"));
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
+/** "استوديو المحاضرات · <course>": mounted only when the studio was opened from a course. */
+function CourseCrumb({ courseId }: { courseId: number }) {
+  const { data } = useGetCourseQuery(courseId);
+  return data?.title ? <> · <bdi data-studio-course>{data.title}</bdi></> : null;
+}
+
 function Header({ title, eyebrow, children }: { title: string; eyebrow: string; children?: ReactNode }) {
+  const courseId = useFromCourse();
+  const back = courseId ? { to: `/courses/${courseId}`, label: t("studio.v2.backToCourse") } : { to: "/library", label: t("studio.backToLibrary") };
   return (
     <header className="flex flex-wrap items-center gap-3.5 border-b border-ui-line bg-ui-card px-[18px] py-2.5">
-      <Link to="/library" aria-label={t("studio.backToLibrary")} title={t("studio.backToLibrary")}
+      <Link to={back.to} aria-label={back.label} title={back.label} data-studio-back
         className="grid size-[38px] shrink-0 place-items-center rounded-xl border border-ui-line-strong text-ui-ink-soft hover:bg-ui-sunken">
         <ArrowLeft size={18} className="flip-rtl" />
       </Link>
       <div className="flex min-w-0 flex-col">
-        <span className="text-xs text-ui-ink-muted">{eyebrow}</span>
+        <span className="text-xs text-ui-ink-muted">{eyebrow}{courseId && <CourseCrumb courseId={courseId} />}</span>
         <h1 dir="auto" className="truncate font-ui-display text-[17px] font-bold">{title}</h1>
       </div>
       {children}
@@ -162,6 +185,22 @@ function StudioV2({ lectureId }: { lectureId: number }) {
   const [selection, setSelection] = useState<Selection>(chaptersOn ? { kind: "chapters" } : null);
   const [tab, setTab] = useState<"content" | "video" | null>(null);
   const canChangeQuestions = useCanEditBankQuestion();
+  // "Edit chapters" (outline): the chapter editor is often already the open panel (it is the default selection), so
+  // the button also brings the editor to the staff member: scrolled into view (below the outline under xl), focus on
+  // its first chapter title (or its add button / heading), and a highlight that stays until focus leaves the
+  // editor. A count, so every press acts.
+  const [chaptersCall, setChaptersCall] = useState(0);
+  const [chaptersFlash, setChaptersFlash] = useState(false);
+  const chaptersRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = chaptersRef.current;
+    if (!chaptersCall || !box) return;
+    box.scrollIntoView?.({ block: "nearest" });
+    const target = box.querySelector<HTMLElement>(`input[aria-label="${t("studio.chapterTitle")}"]:not(:disabled)`)
+      ?? box.querySelector<HTMLElement>("button:not(:disabled)") ?? box.querySelector<HTMLElement>("h2");
+    target?.focus({ preventScroll: true });
+    setChaptersFlash(true);
+  }, [chaptersCall]);
 
   if (isLoading) {
     return (
@@ -222,14 +261,17 @@ function StudioV2({ lectureId }: { lectureId: number }) {
     <div className="flex flex-col gap-3">
       <h2 className="font-ui-display text-[15px] font-semibold">{lecture.has_video ? t("studio.replaceVideoTitle") : t("studio.uploadTitle")}</h2>
       {lecture.video_source === "EXTERNAL" && <p className="text-xs text-ui-ink-muted">{t("studio.externalNote")}</p>}
+      {lecture.preview?.kind === "vimeo" && <p role="note" data-testid="studio-vimeo-retired" className="text-xs text-ui-warn">{t("studio.vimeoRetiredNote")}</p>}
       <UploadPanel lectureId={lectureId} replacing={lecture.has_video} onUploaded={() => refetch()} />
     </div>
   ) : activeTab === "content" && selected ? (
     <QuestionInspector checkpoint={selected} canEdit={canEdit} onEdit={() => setEditing(selected)} onRemove={() => removeQuestion(selected)}
       onJump={() => seek(selected.at_seconds)} canEditQuestion={canEditQuestion} onQuestionSaved={questionSaved} />
   ) : activeTab === "content" && chaptersOn && selection?.kind === "chapters" ? (
-    <div className="flex flex-col gap-3">
-      <h2 className="font-ui-display text-[15px] font-semibold">{t("studio.chapters")}</h2>
+    <div ref={chaptersRef} data-testid="studio-v2-chapters" data-flash={chaptersFlash || undefined}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setChaptersFlash(false); }}
+      className={cn("-m-2 flex flex-col gap-3 rounded-xl p-2 transition-shadow", chaptersFlash && "ring-2 ring-ui-primary-ink")}>
+      <h2 tabIndex={-1} className="font-ui-display text-[15px] font-semibold outline-none">{t("studio.chapters")}</h2>
       {duration > 0
         ? <ChapterEditor key={chapters.map((c) => `${c.start_seconds}:${c.title}`).join("|")} lectureId={lectureId} chapters={chapters} current={time.current} canEdit={canEdit} />
         : <p className="text-xs text-ui-ink-muted">{t("studio.timelineNeedsDuration")}</p>}
@@ -328,7 +370,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
               selectedId={selected?.id ?? null}
               onChapter={(c) => { seek(c.start_seconds); setSelection({ kind: "chapters" }); setTab("content"); }}
               onQuestion={selectQuestion}
-              onEditChapters={chaptersOn && canEdit ? () => { setSelection({ kind: "chapters" }); setTab("content"); } : undefined}
+              onEditChapters={chaptersOn && canEdit ? () => { setSelection({ kind: "chapters" }); setTab("content"); setChaptersCall((n) => n + 1); } : undefined}
               onAddQuestion={canAddQuestion ? addQuestion : undefined} />
           </div>
         )}

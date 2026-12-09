@@ -3,6 +3,8 @@
  * ExamsTab, IntegrityTab) from the same request, under the same area checks for its links; only the look changes
  * (kit tables, token-coloured charts).
  */
+import { useState } from "react";
+import { PAGE_SIZE } from "@/lib/pagination";
 import { Link } from "react-router-dom";
 import { Alert, Btn, Card, Chip, SearchInput, Table, TablePager, type ChipTone, type Column } from "@/components/kit/ui";
 import { FOCUS } from "@/components/kit/styles";
@@ -12,6 +14,7 @@ import {
 import { fmt } from "@/components/charts/chartTheme";
 import { t } from "@/i18n";
 import { formatDate } from "@/lib/academic";
+import { useFeatureState, useModuleState } from "@/lib/features";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import {
@@ -114,6 +117,8 @@ const REASONS: { key: RiskReason; tone: ChipTone }[] = [
 export function AtRiskV2({ course }: { course?: number }) {
   const { reason, setReason, search, setSearch, page, setPage, data, isLoading, isError, isFetching } = useAtRiskReport(course);
   const { canArea } = usePermissions();
+  const exams = useFeatureState("exams") !== "off";   // the grade column only while that module is on
+  const tracking = useModuleState("student_tracking") !== "off";   // the violations column only while student_tracking is on
   if (isError) return <LoadError />;
   const th = data?.thresholds;
   const profileLinks = canArea("studentProfile");
@@ -125,7 +130,7 @@ export function AtRiskV2({ course }: { course?: number }) {
       cell: (r) => (
         <span className="flex flex-wrap gap-1">
           {r.reasons.map((k) => <Chip key={k} tone={REASONS.find((x) => x.key === k)?.tone ?? "neutral"}>{t(`analytics.reason_${k}`)}</Chip>)}
-          {r.download_attempts > 0 && <Chip tone="bad">IDM ×{r.download_attempts}</Chip>}
+          {(r.download_attempts ?? 0) > 0 && <Chip tone="bad">IDM ×{r.download_attempts}</Chip>}
         </span>
       ),
     },
@@ -138,19 +143,19 @@ export function AtRiskV2({ course }: { course?: number }) {
         </span>
       ),
     },
-    {
+    ...(exams ? [{
       key: "grade", header: t("analytics.avgGrade"),
-      cell: (r) => <span className="flex flex-col items-start gap-0.5"><PctChip pct={r.avg_grade} /><span className="text-[11px] text-ui-ink-muted">{t("analytics.examsCount", { count: r.exams })}</span></span>,
-    },
+      cell: (r: AtRiskRow) => <span className="flex flex-col items-start gap-0.5"><PctChip pct={r.avg_grade ?? null} /><span className="text-[11px] text-ui-ink-muted">{t("analytics.examsCount", { count: r.exams ?? 0 })}</span></span>,
+    }] : []),
     { key: "completion", header: t("analytics.completion"), align: "end", cell: (r) => (r.completion_pct === null ? "—" : `${fmt(r.completion_pct, 1)}%`) },
-    { key: "violations", header: t("analytics.violationsShort"), align: "end", cell: (r) => <span className={r.violations ? "font-semibold text-ui-bad" : "text-ui-ink-muted"}>{r.violations || "—"}</span> },
+    ...(tracking ? [{ key: "violations", header: t("analytics.violationsShort"), align: "end", cell: (r) => <span className={r.violations ? "font-semibold text-ui-bad" : "text-ui-ink-muted"}>{r.violations || "—"}</span> }] satisfies Column<AtRiskRow>[] : []),
   ];
 
   return (
     <div data-report="atRisk" className="grid gap-4">
       {/* reason summary = filters */}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
-        {REASONS.map(({ key, tone }) => (
+        {REASONS.filter(({ key }) => !data || key in data.summary).map(({ key, tone }) => (
           <button key={key} type="button" aria-pressed={reason === key} onClick={() => setReason(reason === key ? "" : key)}
             className={cn("rounded-2xl border bg-ui-card p-4 text-start", FOCUS,
               reason === key ? "border-ui-primary ring-1 ring-ui-primary" : "border-ui-line hover:border-ui-line-strong")}>
@@ -181,10 +186,16 @@ export function AtRiskV2({ course }: { course?: number }) {
 
 /* ── Courses ──────────────────────────────────────────────────────────── */
 export function CoursesV2({ days }: { days: number }) {
-  const { data, isLoading, isError, current, setSelected } = useCoursesReport(days);
+  // One request for every course: the charts and the drop-off default cover them all; only the table is paged.
+  const { data, isLoading, isError, current, setSelected, page, setPage } = useCoursesReport(days);
+  const exams = useFeatureState("exams") !== "off";   // the exam columns only while that module is on
+  const tracking = useModuleState("student_tracking") !== "off";   // watch hours only while student_tracking is on
   if (isLoading) return <Loading />;
   if (isError || !data) return <LoadError />;
   const rows = data.results;
+  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const tablePage = Math.min(page, pages);
+  const tableRows = rows.slice((tablePage - 1) * PAGE_SIZE, tablePage * PAGE_SIZE);
 
   const columns: Column<CourseRow>[] = [
     {
@@ -203,9 +214,11 @@ export function CoursesV2({ days }: { days: number }) {
     { key: "active", header: t("analytics.activeLearners"), align: "end", cell: (r) => fmt(r.active_learners) },
     { key: "completion", header: t("analytics.avgCompletion"), align: "end", cell: (r) => (r.avg_completion === null ? "—" : `${fmt(r.avg_completion, 1)}%`) },
     { key: "started", header: t("analytics.lecturesStarted"), align: "end", cell: (r) => fmt(r.lectures_started) },
-    { key: "watch", header: t("analytics.watchHours"), align: "end", cell: (r) => fmt(r.watch_hours, 1) },
-    { key: "exams", header: t("analytics.examSubmissions"), align: "end", cell: (r) => fmt(r.exam_submissions) },
-    { key: "grade", header: t("analytics.avgGrade"), align: "end", cell: (r) => <PctChip pct={r.avg_grade} /> },
+    ...(tracking ? [{ key: "watch", header: t("analytics.watchHours"), align: "end", cell: (r) => fmt(r.watch_hours ?? 0, 1) }] satisfies Column<CourseRow>[] : []),
+    ...(exams ? [
+      { key: "exams", header: t("analytics.examSubmissions"), align: "end", cell: (r) => fmt(r.exam_submissions ?? 0) },
+      { key: "grade", header: t("analytics.avgGrade"), align: "end", cell: (r) => <PctChip pct={r.avg_grade ?? null} /> },
+    ] satisfies Column<CourseRow>[] : []),
   ];
 
   return (
@@ -227,8 +240,9 @@ export function CoursesV2({ days }: { days: number }) {
       </div>
 
       <ChartCardV2 title={t("analytics.courseTable")} hint={t("analytics.courseTableHint", { days })}>
-        <Table stickyHeader caption={t("analytics.courseTable")} columns={columns} rows={rows} rowKey={(r) => r.course_id}
+        <Table stickyHeader caption={t("analytics.courseTable")} columns={columns} rows={tableRows} rowKey={(r) => r.course_id}
           empty={t("analytics.noCourses")} onRowClick={(r) => setSelected(r.course_id)} selectedKey={current} />
+        <TablePager page={tablePage} total={rows.length} onChange={setPage} />
       </ChartCardV2>
 
       {current !== null && <LectureFunnelV2 course={current} days={days} />}
@@ -238,6 +252,7 @@ export function CoursesV2({ days }: { days: number }) {
 
 function LectureFunnelV2({ course, days }: { course: number; days: number }) {
   const { data, isLoading } = useLectureFunnel(course, days);
+  const tracking = useModuleState("student_tracking") !== "off";   // video completions and watch time only while student_tracking is on
   if (isLoading || !data) return <ChartCardV2 title={t("analytics.lectureDropOff")}><Loading /></ChartCardV2>;
   const rows = data.results.map((r) => ({ ...r, label: `#${r.position}`, reach: r.reach_pct ?? 0 }));
   const drop = biggestDrop(rows);
@@ -249,8 +264,10 @@ function LectureFunnelV2({ course, days }: { course: number; days: number }) {
     },
     { key: "students", header: t("analytics.studentsOpened"), align: "end", cell: (r) => fmt(r.students) },
     { key: "reach", header: t("analytics.reachPct"), align: "end", cell: (r) => (r.reach_pct === null ? "—" : `${fmt(r.reach_pct, 1)}%`) },
-    { key: "completed", header: t("analytics.videoCompleted"), align: "end", cell: (r) => fmt(r.completed_video) },
-    { key: "watch", header: t("analytics.avgWatch"), align: "end", cell: (r) => (r.avg_watch_minutes === null ? "—" : `${fmt(r.avg_watch_minutes, 1)} ${t("analytics.min")}`) },
+    ...(tracking ? [
+      { key: "completed", header: t("analytics.videoCompleted"), align: "end", cell: (r) => fmt(r.completed_video ?? 0) },
+      { key: "watch", header: t("analytics.avgWatch"), align: "end", cell: (r) => (r.avg_watch_minutes == null ? "—" : `${fmt(r.avg_watch_minutes, 1)} ${t("analytics.min")}`) },
+    ] satisfies Column<LectureFunnelRow>[] : []),
   ];
   return (
     <ChartCardV2 title={t("analytics.lectureDropOffFor", { title: data.title })} hint={t("analytics.lectureDropOffHint", { enrolled: data.enrolled })}>
@@ -267,14 +284,16 @@ function LectureFunnelV2({ course, days }: { course: number; days: number }) {
 }
 
 /* ── Exams ────────────────────────────────────────────────────────────── */
-const Q_TYPE: Record<string, string> = { MCQ: "MCQ", MULTI_SELECT: "Multi", TRUE_FALSE: "T/F", SHORT_ANSWER: "Short" };
 
 export function ExamsV2({ filters }: { filters: Filters }) {
-  const { assessment, setAssessment, data, isLoading, isError } = useExamsReport(filters);
+  const { assessment, setAssessment: pickAssessment, data, isLoading, isError, isFetching, page, setPage } = useExamsReport(filters, true);
   const { canArea } = usePermissions();
+  // the picked exam's title stays known when the table turns to a page without its row
+  const [pickedTitle, setPickedTitle] = useState("");
+  const setAssessment = (row?: ExamRow) => { pickAssessment(row?.assessment_id); setPickedTitle(row?.title ?? ""); };
   if (isLoading) return <Loading />;
   if (isError || !data) return <LoadError />;
-  const scope = assessment ? data.results.find((r) => r.assessment_id === assessment)?.title : t("analytics.allExams");
+  const scope = assessment ? pickedTitle : t("analytics.allExams");
   const reviewLinks = canArea("examReview");
 
   const columns: Column<ExamRow>[] = [
@@ -282,7 +301,7 @@ export function ExamsV2({ filters }: { filters: Filters }) {
       key: "exam", header: t("analytics.exam"),
       cell: (r) => (
         <span className="flex flex-wrap items-center gap-1.5">
-          <PickButton label={r.title} picked={assessment === r.assessment_id} onPick={() => setAssessment(r.assessment_id)}><bdi>{r.title}</bdi></PickButton>
+          <PickButton label={r.title} picked={assessment === r.assessment_id} onPick={() => setAssessment(r)}><bdi>{r.title}</bdi></PickButton>
           <Chip>{r.type}</Chip>
         </span>
       ),
@@ -311,21 +330,22 @@ export function ExamsV2({ filters }: { filters: Filters }) {
 
       <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
         <ChartCardV2 title={t("analytics.gradeDistribution")} hint={t("analytics.gradeDistributionHint", { scope, pass: data.pass_mark })}
-          actions={assessment ? <Btn size="sm" onClick={() => setAssessment(undefined)}>{t("analytics.showAll")}</Btn> : undefined}>
+          actions={assessment ? <Btn size="sm" onClick={() => setAssessment()}>{t("analytics.showAll")}</Btn> : undefined}>
           <BarsV2 data={data.distribution} x="range" y="count" label={t("analytics.attemptsLabel")} height={220}
             refLine={{ x: `${data.pass_mark}–${data.pass_mark + 9}`, label: t("analytics.passMark") }} />
         </ChartCardV2>
         <ChartCardV2 title={t("analytics.hardestQuestions")} hint={t("analytics.hardestQuestionsHint")}>
           <BarListV2 empty={t("analytics.notEnoughAnswers")} rows={data.hardest_questions.map((q) => ({
             key: q.question_id, label: q.text, value: q.score_pct,
-            sub: [Q_TYPE[q.type] ?? q.type, q.topic, t("analytics.answersCount", { count: q.answered })].filter(Boolean).join(" · "),
+            sub: [t(`analytics.qTypeShort.${q.type}`, { defaultValue: q.type }), q.topic, t("analytics.answersCount", { count: q.answered })].filter(Boolean).join(" · "),
           }))} />
         </ChartCardV2>
       </div>
 
       <ChartCardV2 title={t("analytics.examResults")} hint={t("analytics.examResultsHint")}>
         <Table stickyHeader caption={t("analytics.examResults")} columns={columns} rows={data.results} rowKey={(r) => r.assessment_id}
-          empty={t("analytics.noExams")} onRowClick={(r) => setAssessment(r.assessment_id)} selectedKey={assessment ?? null} />
+          empty={t("analytics.noExams")} onRowClick={(r) => setAssessment(r)} selectedKey={assessment ?? null} />
+        {data.count !== undefined && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} busy={isFetching} />}
       </ChartCardV2>
     </div>
   );

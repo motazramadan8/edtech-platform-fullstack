@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Check, CheckCircle2, Clock, MessageSquare, User, X } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
@@ -350,14 +350,18 @@ function StudentExamReviewV1() {
   const [params, setParams] = useSearchParams();
   const selected = params.get("attempt") ? Number(params.get("attempt")) : null;
   const { canArea } = usePermissions();
-  const select = (id: number) => setParams({ attempt: String(id) }, { replace: true });
+  const select = useCallback((id: number) => setParams((prev) => {   // keep ?page= of the attempts list
+    const next = new URLSearchParams(prev);
+    next.set("attempt", String(id));
+    return next;
+  }, { replace: true }), [setParams]);
 
   // Default selection: the first attempt still waiting for a grade, else the most recent one.
   const onLoaded = useMemo(() => (rows: AttemptSummary[]) => {
     if (selected || !rows.length) return;
     const first = rows.find((r) => r.review_status === "PENDING") ?? rows[0];
-    setParams({ attempt: String(first.id) }, { replace: true });
-  }, [selected, setParams]);
+    select(first.id);
+  }, [selected, select]);
 
   const { data: attempt, isFetching, isError, error } = useGetAttemptQuery(selected!, { skip: !selected });
   const studentName = attempt?.student.name;

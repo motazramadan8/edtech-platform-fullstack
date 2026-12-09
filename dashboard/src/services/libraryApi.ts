@@ -1,6 +1,6 @@
 import { baseApi } from "./baseApi";
 import type {
-  AssessmentQuestionLink, BankQuestion, Kind, LibraryAssessment, LibraryItem, Paginated, StaffTreeNode, Topic,
+  AssessmentQuestionLink, BankQuestion, ItemUsages, Kind, LibraryAssessment, LibraryItem, Paginated, StaffTreeNode, Topic,
 } from "@/types/library";
 import { KIND_PATH } from "@/types/library";
 
@@ -35,6 +35,11 @@ export const libraryApi = baseApi.injectEndpoints({
     }),
     getReferences: build.query<{ courses: { id: number; title: string }[]; modules?: string[]; placements?: unknown[] }, { kind: Kind; id: number }>({
       query: ({ kind, id }) => `dashboard/library/${KIND_PATH[kind]}/${id}/references/`,
+      providesTags: ["Tree"],
+    }),
+    /** Where an item is used, one row per placement ("used in N"); refreshed by any structure change (Tree). */
+    getUsages: build.query<ItemUsages, { kind: Kind; id: number }>({
+      query: ({ kind, id }) => `dashboard/library/${KIND_PATH[kind]}/${id}/usages/`,
       providesTags: ["Tree"],
     }),
 
@@ -110,6 +115,7 @@ export const libraryApi = baseApi.injectEndpoints({
 export const {
   useListLibraryQuery, useGetLibraryItemQuery, useCreateLibraryItemMutation, useUpdateLibraryItemMutation,
   useDeleteLibraryItemMutation, useDuplicateLibraryItemMutation, useGetReferencesQuery, useLazyGetReferencesQuery,
+  useGetUsagesQuery,
   useGetCourseTreeQuery, useAddPlacementMutation, useMovePlacementMutation, useRemovePlacementMutation,
   useReorderPlacementsMutation, useListQuestionsQuery, useSaveQuestionMutation, useDeleteQuestionMutation,
   useListTopicsQuery, useCreateTopicMutation, useGetAssessmentQuery, useAddAssessmentQuestionMutation,
