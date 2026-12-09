@@ -38,13 +38,29 @@ removed. The last line is always the result:
 {"step":"result","status":"deployed","version":"v1.1.0","previous":"v1.0.0","exit_code":0,"dry_run":false,"output":"..."}
 ```
 
+The `preflight` line (P4, control plane WORKFLOWS.md §5 and design/phase-3.md §5.3) also has the server's file hashes,
+so the control plane reads them from a dry-run instead of a human recording them:
+
+```json
+{"step":"preflight","status":"ok",…,"output":"…","deploy_sh_sha256":"<64 hex>","compose_sha256":"<64 hex>"}
+```
+
+| Field | What is hashed |
+| --- | --- |
+| `deploy_sh_sha256` | the deploy.sh file bash is running (`BASH_SOURCE`, resolved with `readlink -f`): through the dispatcher, `/usr/local/lib/edtech/deploy.sh`, the file sudo checked against the sudoers digest |
+| `compose_sha256` | `$APP_DIR/docker-compose.prod.yml`, the file every compose command uses (not `docker-compose.agent.yml`) |
+
+Each is the file's sha256 as 64 lowercase hex characters, or `""` when it could not be read. Both keys are always on
+the preflight line, also when preflight fails: `deploy_sh_sha256` is set first; `compose_sha256` is `""` when preflight
+failed before the compose file was found (not root, bad `deploy.conf`, a missing file). No other line has them.
+
 A dry-run's result line also has `"gate"`: `passed`, `blocked`, `error`, `not run: images not local` or
 `not run: database not running` (see below), and `"features_gate"`: `passed`, `refused`, `error`, `skipped: target
 image has no features gate`, `not run: images not local` or `not run: database not running`.
 
 | # | Step | What it does | On failure |
 | --- | --- | --- | --- |
-| 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, **Docker Compose ≥ 2.17.0** (`docker compose version --short`; `up --wait-timeout` needs it), **no `PLATFORM_VERSION` line in `.env`** (also `export PLATFORM_VERSION=`), `compose config` for the target, state files, **the requested target not below `.deploy/features_floor`** (unless `--below-features-floor` from the root shell) | exit 4 |
+| 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, **Docker Compose ≥ 2.17.0** (`docker compose version --short`; `up --wait-timeout` needs it), **no `PLATFORM_VERSION` line in `.env`** (also `export PLATFORM_VERSION=`), `compose config` for the target, state files, **the requested target not below `.deploy/features_floor`** (unless `--below-features-floor` from the root shell). Its line carries `deploy_sh_sha256` and `compose_sha256` (above) | exit 4 |
 | — | lock | `flock` on `$APP_DIR/.deploy/deploy.lock`, non-blocking | exit 3 |
 | 2 | `backup` | `predeploy-<stamp>` in `BACKUP_DIR` (700, files 600): `db.dump` (pg_dump custom format) **verified with `pg_restore --list`**, `media.tgz` (verified readable), `.env`, `.env.prod`, `client-config.json`, the compose file, `previous_version`, `target_version`; `LATEST` points to it. Same folder pattern as the runbook, so `deploy/backup.sh` keeps the newest 3 (the nightly `deploy/backup.sh` reads the running version from `.deploy/current_version`, SERVER_CONTRACT §9.2). | exit 10 |
 | 3 | `images` | the 3 images (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` at the version) present locally → no login. Else: token from stdin, `docker login --password-stdin` into a throwaway `DOCKER_CONFIG` in RAM (`/dev/shm`), pull, `docker logout`, directory removed. The EXIT trap logs out again whatever happens. | exit 11 |
@@ -190,7 +206,7 @@ Running compose by hand on such a server:
 `scripts/server/tests/run.sh` (Docker, about 35 minutes, everything in throwaway containers). It runs an
 Ubuntu 24.04 "server" with its own Docker daemon, sshd, sudo and syslog, plus a registry with password auth. It
 covers: success, failed health → automatic rollback, unreviewed migration → abort before the switch, bad
-arguments rejected (over SSH and directly), dry-run keeps nothing (gate run with local images, blocked by the test migration with exit 13, not run without images and nothing pulled), idempotent re-run, lock, the docker-load
+arguments rejected (over SSH and directly), dry-run keeps nothing (gate run with local images, blocked by the test migration with exit 13, not run without images and nothing pulled), idempotent re-run, lock, the preflight hashes (`deploy_sh_sha256`, `compose_sha256`) equal to `sha256sum` of the installed files, also on a failed preflight, the docker-load
 fallback with no token, logout on every failure, and the token never appearing in the process list, process
 environments, any file, image history, container config or deploy output. Interruptions: a dropped SSH session
 during migrate, right after `up -d`, during the health wait and during the rollback; SIGHUP after `up -d`; SIGTERM

@@ -17,7 +17,7 @@
 #         DOCKER_CONFIG directory in RAM (/dev/shm), removed with `docker logout` right after the pull and
 #         again by the EXIT trap, whatever happens.
 # Output: one JSON line per step on stdout: {"step","status","start","end","duration_ms","exit_code","output"},
-#         then {"step":"result",...}. The same lines are appended to $APP_DIR/.deploy/deploy-log.jsonl.
+#         the preflight line also "deploy_sh_sha256" and "compose_sha256" (P4), then {"step":"result",...}. The same lines are appended to $APP_DIR/.deploy/deploy-log.jsonl.
 # Exit:   0 deployed / already at that version / dry-run ok   2 bad arguments   3 another deploy is running
 #         4 preflight failed (incl. Docker Compose < 2.17.0, PLATFORM_VERSION set in .env, a target below the
 #           features floor without --below-features-floor)
@@ -92,8 +92,10 @@ emit() {  # emit <json line> : the log file first, then stdout (skipped once the
   if [ -n "$LOG_FILE" ]; then printf '%s\n' "$1" >> "$LOG_FILE" 2>/dev/null || true; fi
   if [ "$SESSION_LOST" -eq 0 ]; then printf '%s\n' "$1" 2>/dev/null || SESSION_LOST=1; fi
 }
+STEP_EXTRA=""   # extra JSON members for the next step line only (the preflight file hashes, P4)
 step_line() {  # step_line <step> <status> <start_iso> <end_iso> <duration_ms> <exit_code> <output>
-  emit "{\"step\":\"$1\",\"status\":\"$2\",\"start\":\"$3\",\"end\":\"$4\",\"duration_ms\":$5,\"exit_code\":$6,\"output\":$(json_str "$7")}"
+  local extra=$STEP_EXTRA; STEP_EXTRA=""
+  emit "{\"step\":\"$1\",\"status\":\"$2\",\"start\":\"$3\",\"end\":\"$4\",\"duration_ms\":$5,\"exit_code\":$6,\"output\":$(json_str "$7")$extra}"
 }
 STEP_OUT=""
 run_step() {  # run_step <name> <function> : runs the function, captures its output, emits one line, returns rc
@@ -199,13 +201,24 @@ version_lt() {  # version_lt <a> <b> : true when version a sorts strictly before
 
 # ── steps ────────────────────────────────────────────────────────────────────────────────────────────────────
 CURRENT=""
+# P4: the preflight line carries "deploy_sh_sha256" (this script, the file bash is running: the path sudo checked
+# against the sudoers digest) and "compose_sha256" ($APP_DIR/docker-compose.prod.yml, the file every compose
+# command uses). Each is 64 lowercase hex characters, or "" when it could not be read (a preflight that failed
+# before the file was found). Set first, so a failed preflight still reports what it could hash.
+sha256_of() { local h; h=$(sha256sum < "$1" 2>/dev/null) && h=${h%% *} && [[ $h =~ ^[0-9a-f]{64}$ ]] && printf '%s' "$h"; }
+DEPLOY_SH_SHA256=""; COMPOSE_SHA256=""
+preflight_hashes() { STEP_EXTRA=",\"deploy_sh_sha256\":\"$DEPLOY_SH_SHA256\",\"compose_sha256\":\"$COMPOSE_SHA256\""; }
 step_preflight() {
+  local self; self=$(readlink -f -- "${BASH_SOURCE[0]:-}" 2>/dev/null)
+  [ -n "$self" ] && [ -f "$self" ] && DEPLOY_SH_SHA256=$(sha256_of "$self")
+  preflight_hashes
   [ "$(id -u)" -eq 0 ] || { echo "must run as root (via sudo from edtech-ops)"; return 4; }
   load_config || return 4
   local f
   for f in docker-compose.prod.yml .env backend/.env.prod; do
     [ -f "$APP_DIR/$f" ] || { echo "missing $APP_DIR/$f"; return 4; }
   done
+  COMPOSE_SHA256=$(sha256_of "$APP_DIR/docker-compose.prod.yml"); preflight_hashes
   load_env || return 4
   if [ "$REPORTING_AGENT" = on ]; then
     [ -f "$APP_DIR/docker-compose.agent.yml" ] || { echo "REPORTING_AGENT=on but $APP_DIR/docker-compose.agent.yml is missing (observability-setup.sh on)"; return 4; }
