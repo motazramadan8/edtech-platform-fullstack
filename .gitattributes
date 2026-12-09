@@ -1,0 +1,2 @@
+# The shared deploy-frame test vector is compared byte for byte (sha256-pinned): never convert line endings.
+backend/core/test_vectors/deploy_frame/* -text

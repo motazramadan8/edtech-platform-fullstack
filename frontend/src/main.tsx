@@ -5,6 +5,7 @@ import { ThemeProvider } from '@/context/ThemeContext'
 import './index.css'
 import '@/i18n'
 import App from './App.tsx'
+import { startErrorReporting } from '@/lib/errorReporting'
 
 createRoot(document.getElementById('root')!).render(
   <Provider store={store}>
@@ -13,3 +14,6 @@ createRoot(document.getElementById('root')!).render(
     </ThemeProvider>
   </Provider>,
 )
+
+// Off unless the build has a DSN (docs/ERROR_MONITORING.md); after the first render, off the critical path.
+startErrorReporting()

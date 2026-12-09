@@ -12,24 +12,28 @@ import { BRAND } from '@client/brand'
 import { useClientConfigQuery } from '@/services/configApi'
 import { useAppSelector } from '@/store/hooks'
 import { logout } from '@/lib/session'
+import { COOKIE_INIT, hasSession, inCookieMode, storedRefresh, storeRefresh } from '@/lib/authSession'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 
-function heldRefreshToken(): string | null {
-  try { return localStorage.getItem('refreshToken') } catch { return null }
-}
-
-/** A fresh access token for the logout call, or null (then the session is only cleared here). */
-async function accessTokenFor(refresh: string): Promise<string | null> {
+/**
+ * A fresh access token for the logout call, or null (then the session is only cleared here). Both refresh-token
+ * modes (lib/authSession.ts, SEC-6): the body token from localStorage, or the API's httpOnly cookie.
+ */
+async function freshAccessToken(): Promise<string | null> {
+  const refresh = storedRefresh()
+  const cookie = inCookieMode()
+  if (!refresh && !cookie) return null
   try {
     const res = await fetch(`${API_URL}/api/auth/token/refresh/`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refresh }),
+      headers: { 'Content-Type': 'application/json', ...(cookie ? COOKIE_INIT.headers : {}) },
+      body: JSON.stringify(refresh ? { refresh } : {}),
+      ...(cookie ? { credentials: COOKIE_INIT.credentials } : {}),
     })
     if (!res.ok) return null
-    const data = (await res.json()) as { access?: string; refresh?: string }
-    if (data.refresh) localStorage.setItem('refreshToken', data.refresh) // rotation: logout revokes the new one
+    const data = (await res.json()) as { access?: string; refresh?: string; refresh_in_cookie?: boolean }
+    storeRefresh(data) // rotation: logout revokes the new one
     return data.access ?? null
   } catch {
     return null
@@ -41,7 +45,7 @@ export function usePausedPage(reload: () => void = () => window.location.reload(
   const token = useAppSelector((s) => s.auth.token)
   const [signingOut, setSigningOut] = useState(false)
   const brand = config?.brand_name || `${BRAND.name.primary} ${BRAND.name.accent}`
-  const signedIn = heldRefreshToken() !== null
+  const signedIn = hasSession()
 
   async function signOut() {
     if (signingOut) return
@@ -49,8 +53,7 @@ export function usePausedPage(reload: () => void = () => window.location.reload(
     // Always a fresh access token first: the one in memory may have expired while the page stayed open (30 min),
     // and logout then would get a 401 and the refresh token would stay valid on the server. The in-memory token is
     // only the fallback when the refresh itself fails.
-    const refresh = heldRefreshToken()
-    const access = (refresh ? await accessTokenFor(refresh) : null) ?? token
+    const access = (await freshAccessToken()) ?? token
     await logout(access, reload)
   }
 

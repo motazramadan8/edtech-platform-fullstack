@@ -4,6 +4,7 @@ import { ShieldAlert } from 'lucide-react'
 import { useFlag } from '@/lib/flags'
 import { installDevtoolsGuard } from '@/lib/devtoolsGuard'
 import { useTranslation } from 'react-i18next'
+import { hasSession as signedIn } from '@/lib/authSession'
 
 /** Active for logged-in platform users in production builds (see lib/devtoolsGuard.ts for limits). */
 export function DevtoolsGuard() {
@@ -13,7 +14,7 @@ export function DevtoolsGuard() {
   const blockDevtools = useFlag('block_devtools')
   let hasSession = false
   try {
-    hasSession = !!localStorage.getItem('refreshToken')
+    hasSession = signedIn()
   } catch {
     /* storage blocked */
   }

@@ -24,6 +24,7 @@ let status: Answer = { status: 200, body: { suspended: false } }
 let other: Answer = { status: 200, body: {} }
 const calls: { url: string; method: string; body: string }[] = []
 const auths = new Map<string, string | null>()
+const authApps = new Map<string, { app: string | null; credentials: RequestCredentials }>()
 const CONFIG = { slug: 'fixture', brand_name: 'Fixture Brand', legal_name: 'Fixture', currency: 'EGP', phone_country: 'EG', flags: {} }
 
 const json = (a: Answer) => a === 'fail'
@@ -35,9 +36,12 @@ async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
   const path = new URL(req.url).pathname
   calls.push({ url: path, method: req.method, body: req.method === 'POST' ? await req.clone().text() : '' })
   auths.set(path, req.headers.get('Authorization'))
+  authApps.set(path, { app: req.headers.get('X-Auth-App'), credentials: req.credentials })
   if (path === '/api/status/') return json(status)
   if (path === '/api/client-config/') return json({ status: 200, body: CONFIG })
-  if (path === '/api/auth/token/refresh/') return json({ status: 200, body: { access: 'new-access', refresh: 'new-refresh' } })
+  if (path === '/api/auth/token/refresh/') return json({ status: 200, body: req.headers.get('X-Auth-App')
+    ? { access: 'new-access', refresh_in_cookie: true } // SEC-6 cookie mode: the token stays in the API's cookie
+    : { access: 'new-access', refresh: 'new-refresh' } })
   if (path === '/api/auth/logout/') return json({ status: 205, body: {} })
   return json(other)
 }
@@ -85,6 +89,7 @@ beforeEach(async () => {
   other = { status: 200, body: {} }
   calls.length = 0
   auths.clear()
+  authApps.clear()
   localStorage.clear()
   sessionStorage.clear()
   vi.stubGlobal('fetch', vi.fn(fakeFetch))
@@ -196,6 +201,22 @@ describe('SuspensionGate', () => {
     expect(calls.findIndex((c) => c.url === '/api/auth/token/refresh/')).toBeLessThan(calls.findIndex((c) => c.url === '/api/auth/logout/'))
     expect(JSON.parse(calls.find((c) => c.url === '/api/auth/logout/')!.body)).toEqual({ refresh: 'new-refresh' })
     expect(auths.get('/api/auth/logout/')).toBe('Bearer new-access')
+  })
+
+  it('cookie mode (SEC-6): sign out shows, refreshes and revokes through the API cookie, with no token in the body', async () => {
+    status = paused
+    localStorage.setItem('authSession', 'cookie')
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, reload, replace: vi.fn() })
+    mount('/dashboard')
+    fireEvent.click(await screen.findByRole('button', { name: 'تسجيل الخروج' }))
+    await waitFor(() => expect(reload).toHaveBeenCalled())
+    for (const path of ['/api/auth/token/refresh/', '/api/auth/logout/']) {
+      expect(authApps.get(path), path).toEqual({ app: 'student', credentials: 'include' })
+      expect(JSON.parse(calls.find((c) => c.url === path)!.body), path).toEqual({})
+    }
+    expect(auths.get('/api/auth/logout/')).toBe('Bearer new-access')
+    expect(localStorage.getItem('authSession')).toBeNull()
   })
 
   it('a tab loaded in the background still polls and reloads once the service is back', async () => {
