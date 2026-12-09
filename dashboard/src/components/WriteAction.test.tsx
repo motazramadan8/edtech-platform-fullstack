@@ -188,8 +188,8 @@ const guards = (src: string) => (src.match(/<WriteAction[\s>]/g) ?? []).length;
  */
 const TRIGGERS: Record<string, RegExp> = {
   "drag and drop": /\bonDrop\s*[=:]|\bdraggable\b/,
-  "save on blur": /onBlur=\{[^\n]{0,200}?\b(update\w*|save\w*|run|wrap|mutate\w*|commit\w*)\(/,
-  "save on Enter": /onKeyDown=\{[^\n]{0,200}?"Enter"[^\n]{0,120}?\b(save\w*|grant\w*|onGrant|create\w*|handle\w*|onEnter|add\w*|submit\w*|commit\w*|update\w*|run|wrap)\(/,
+  "save on blur": /onBlur=\{[^\n]{0,200}?\b(update\w*|save\w*|run|wrap|mutate\w*|commit\w*)\(|onBlur=\{\s*(save|submit|commit|update)\w*\s*\}/,
+  "save on Enter": /onKeyDown=\{[^\n]{0,200}?"Enter"[^\n]{0,120}?\b(save\w*|grant\w*|onGrant|create\w*|handle\w*|onEnter|add\w*|submit\w*|commit\w*|update\w*|run|wrap)\(|onKeyDown=\{\s*(on)?([Ss]ave|[Ss]ubmit|[Cc]ommit|[Gg]rant|[Cc]reate)\w*\s*\}/,
   "switch": /<Switch\b[^>]*?onCheckedChange/,
 };
 const TRIGGER_EXEMPT: Record<string, string> = {};
@@ -229,6 +229,9 @@ describe("every writing screen keeps its write guards", () => {
     expect(hit(`<input onBlur={(e) => wrap(updateLink({ id }))} />`)).toEqual(["save on blur"]);
     expect(hit(`<input onKeyDown={(e) => e.key === "Enter" && onGrant()} />`)).toEqual(["save on Enter"]);
     expect(hit(`<Switch checked={x} onCheckedChange={(v) => updateCourse({ v })} />`)).toEqual(["switch"]);
+    expect(hit(`<input onBlur={save} />`)).toEqual(["save on blur"]);
+    expect(hit(`<input onKeyDown={onSubmitKey} />`)).toEqual(["save on Enter"]);
     expect(hit(`<input onKeyDown={(e) => { if (e.key === "Escape") close(); }} />`)).toEqual([]);
+    expect(hit(`<input onKeyDown={onKeyDown} onBlur={close} />`)).toEqual([]);
   });
 });

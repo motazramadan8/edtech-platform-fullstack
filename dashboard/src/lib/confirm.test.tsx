@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConfirmContext, useConfirm, type ConfirmFn, type ConfirmOptions } from "./confirm";
 import { ReadOnlyContext } from "./suspension";
@@ -26,5 +26,26 @@ describe("useConfirm while the service is paused", () => {
     expect(ask(false, { title: "Delete?" }).blockedReason).toBeUndefined();
     expect(ask(true, { title: "Leave?", write: false }).blockedReason).toBeUndefined();
     expect(ask(true, { title: "Delete?", blockedReason: "In use" }).blockedReason).toBe("In use");
+  });
+  it("a prompt opened before the pause cannot confirm a write once the pause has begun", async () => {
+    let answer: (ok: boolean) => void = () => {};
+    const seen: ConfirmFn = () => new Promise<boolean>((r) => { answer = r; });
+    let confirm: ConfirmFn = () => Promise.resolve(false);
+    function Probe() { confirm = useConfirm(); return null; }
+    const tree = (paused: boolean) => (
+      <ConfirmContext.Provider value={seen}>
+        <ReadOnlyContext.Provider value={paused}><Probe /></ReadOnlyContext.Provider>
+      </ConfirmContext.Provider>
+    );
+    const { rerender } = render(tree(false));
+    const write = confirm({ title: "Delete?" });
+    rerender(tree(true));
+    await act(async () => answer(true));
+    await expect(write).resolves.toBe(false);
+
+    rerender(tree(false));
+    const again = confirm({ title: "Delete?" });
+    await act(async () => answer(true));
+    await expect(again).resolves.toBe(true);
   });
 });

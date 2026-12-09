@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, type ReactNode } from "react";
 import { useOverlayLayer } from "@/lib/overlayLayer";
 import { useReadOnly } from "@/lib/suspension";
 import { t } from "@/i18n";
@@ -33,9 +33,14 @@ export function useConfirm(): ConfirmFn {
   // service paused (ReadOnlyScope, read here because the provider sits outside the shells): a write prompt shows
   // the pause reason and only a close button, so neither its confirm button nor Enter can send the write
   const readOnly = useReadOnly();
-  return useCallback((options: ConfirmOptions) => {
-    const paused = readOnly && options.write !== false && !options.blockedReason;
+  // read again when the prompt is answered: one opened before the pause began cannot confirm a write after it
+  const pausedNow = useRef(readOnly);
+  useEffect(() => { pausedNow.current = readOnly; }, [readOnly]);
+  return useCallback(async (options: ConfirmOptions) => {
+    const write = options.write !== false;
+    const paused = readOnly && write && !options.blockedReason;
     const o = paused ? { ...options, blockedReason: t("suspension.writeDisabled") } : options;
-    return confirm(layer ? { ...o, layer } : o);
+    const ok = await confirm(layer ? { ...o, layer } : o);
+    return ok && !(write && pausedNow.current);
   }, [confirm, layer, readOnly]);
 }

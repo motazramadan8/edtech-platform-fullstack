@@ -77,6 +77,8 @@ function InlineEdit({
   const [draft, setDraft] = useState(value);
 
   function save() {
+    // paused: leaving the field (blur) or Enter closes the edit and saves nothing
+    if (readOnly) { setEditing(false); return; }
     if (draft.trim() !== value) onSave(draft.trim());
     setEditing(false);
   }
@@ -471,6 +473,8 @@ function ChoiceItem({ choice, onUpdate, onDelete }: {
   const [text, setText] = useState(choice.text);
 
   function save() {
+    // paused: leaving the field (blur) or Enter closes the edit and saves nothing
+    if (readOnly) { setEditing(false); return; }
     if (text.trim() && text !== choice.text) onUpdate({ text });
     setEditing(false);
   }
