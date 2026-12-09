@@ -6,6 +6,16 @@
 /* The v1 dialogs drawn in the v2 overlay layer read those tokens; v2 scrollbars (styles/legacy-bridge.css). */
 @import "./styles/legacy-bridge.css";
 
+/* A write action drawn disabled while the platform is paused carries data-paused (components/WriteAction.tsx, PR 177
+   follow-up): no hover: utility reacts on it, so it never lights up as if clickable. Same output and order as
+   Tailwind's own hover (media query kept); :where() adds no specificity, so nothing changes when not paused. The
+   .btn-* / .ce-icon-btn / .inbox-cta / a.person-chip hovers below are gated the same way. */
+@custom-variant hover {
+  @media (hover: hover) {
+    &:hover:where(:not([data-paused])) { @slot; }
+  }
+}
+
 /* Redesign utilities: bg-ui-card, text-ui-ink, bg-ui-primary, text-ui-on-primary, … (all prefixed ui-). */
 @theme inline {
   --color-ui-page: var(--ui-surface-page);
@@ -208,7 +218,7 @@ body {
   width: 26px; height: 26px; border-radius: 6px; border: none; background: transparent;
   color: var(--text-500); cursor: pointer; transition: color 0.15s, background 0.15s;
 }
-.ce-icon-btn:hover { color: var(--text-100); background: rgba(58, 143, 224, 0.12); }
+.ce-icon-btn:hover:where(:not([data-paused])) { color: var(--text-100); background: rgba(58, 143, 224, 0.12); }
 .ce-icon-btn:focus-visible { outline: 2px solid var(--blue-400); outline-offset: 1px; }
 .ce-input:focus {
   border-color: var(--blue-500);
@@ -232,7 +242,7 @@ body {
   align-items: center;
   gap: 8px;
 }
-.btn-primary:hover {
+.btn-primary:hover:where(:not([data-paused])) {
   background: linear-gradient(135deg, var(--blue-500) 0%, var(--blue-400) 100%);
   box-shadow: 0 6px 24px var(--blue-glow);
   transform: translateY(-1px);
@@ -254,7 +264,7 @@ body {
   align-items: center;
   gap: 8px;
 }
-.btn-secondary:hover { background: var(--navy-600); color: var(--text-100); }
+.btn-secondary:hover:where(:not([data-paused])) { background: var(--navy-600); color: var(--text-100); }
 
 .btn-gold {
   background: linear-gradient(135deg, var(--gold-600) 0%, var(--gold-500) 100%);
@@ -272,7 +282,7 @@ body {
   align-items: center;
   gap: 8px;
 }
-.btn-gold:hover { transform: translateY(-1px); box-shadow: 0 6px 24px rgba(201,144,32,0.5); }
+.btn-gold:hover:where(:not([data-paused])) { transform: translateY(-1px); box-shadow: 0 6px 24px rgba(201,144,32,0.5); }
 
 .btn-danger {
   background: rgba(239,68,68,0.12);
@@ -289,7 +299,7 @@ body {
   align-items: center;
   gap: 8px;
 }
-.btn-danger:hover { background: rgba(239,68,68,0.2); }
+.btn-danger:hover:where(:not([data-paused])) { background: rgba(239,68,68,0.2); }
 
 /* ── Badges */
 .badge { display: inline-flex; align-items: center; gap: 4px; border-radius: 20px; padding: 3px 10px; font-size: 11px; font-weight: 600; }
@@ -355,13 +365,13 @@ body {
   color: var(--text-300); text-decoration: none;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-a.person-chip:hover { color: var(--text-100); border-color: var(--border-medium); }
+a.person-chip:hover:where(:not([data-paused])) { color: var(--text-100); border-color: var(--border-medium); }
 .inbox-cta {
   display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
   font-size: 12px; font-weight: 600; color: var(--blue-400); text-decoration: none;
   padding: 6px 10px; border-radius: 8px;
 }
-.inbox-cta:hover { background: rgba(58,143,224,0.12); }
+.inbox-cta:hover:where(:not([data-paused])) { background: rgba(58,143,224,0.12); }
 /* medium screens: names move under the title instead of squeezing into a narrow column */
 @media (max-width: 1500px) {
   .inbox-row { grid-template-columns: 34px minmax(0, 1fr) 56px auto; row-gap: 8px; }
