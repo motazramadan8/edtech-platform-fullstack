@@ -3,6 +3,10 @@
 # (scripts/check-workflows.py). A tag is a stable release only when this whole run is green: the GitHub release
 # and its release.json asset are created last, after CI passed and every planned image was pushed, so a tag
 # without a release (or a pre-release) is never offered for deploy.
+# Signed release.json (P10, docs/RELEASES.md): once scripts/server/release-signing.pub is committed, the `sign` job
+# (GitHub environment `release`: the owner approves it) signs release.json with the RELEASE_SIGNING_KEY secret and
+# release.json.sig is published beside it; a signing failure publishes nothing. Before that file exists the release is
+# published unsigned, as before (servers without a pinned key accept it with a warning).
 name: release
 
 on:
@@ -29,11 +33,13 @@ jobs:
     with:
       version: ${{ github.ref_name }}
 
-  publish:
+  manifest:
     needs: images
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      signed: ${{ steps.key.outputs.signed }}
     env:
       VERSION: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
@@ -71,15 +77,96 @@ jobs:
             gh release download "$previous" --repo "$GITHUB_REPOSITORY" --pattern release.json --dir "$RUNNER_TEMP/previous"
             prev_args="--previous-manifest $RUNNER_TEMP/previous/release.json"
           fi
+          mkdir -p "$RUNNER_TEMP/manifest"
           python3 scripts/release.py manifest --plan "$RUNNER_TEMP/plan/plan.json" --images "$RUNNER_TEMP/images" \
             --changelog "$RUNNER_TEMP/changelog.json" --inventory "$RUNNER_TEMP/inventory/inventory.json" \
-            $prev_args --out "$RUNNER_TEMP/release.json"
-          python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["changelog_markdown"])' "$RUNNER_TEMP/release.json" > "$RUNNER_TEMP/notes.md"
-          cat "$RUNNER_TEMP/release.json"
-      - name: GitHub release with release.json
+            $prev_args --out "$RUNNER_TEMP/manifest/release.json"
+          python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["changelog_markdown"])' "$RUNNER_TEMP/manifest/release.json" > "$RUNNER_TEMP/manifest/notes.md"
+          cat "$RUNNER_TEMP/manifest/release.json"
+      - id: key
+        name: Is a release key committed (scripts/server/release-signing.pub)?
         run: |
           set -eu
+          if [ -f scripts/server/release-signing.pub ]; then echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::no scripts/server/release-signing.pub at this tag: release.json is published unsigned"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest
+          path: ${{ runner.temp }}/manifest
+          if-no-files-found: error
+
+  sign:
+    # The only job that sees the release signing key: environment `release` (required reviewer: the owner), read-only
+    # token, no checkout credentials. The key goes to a 0600 file that scripts/release_sign.py removes.
+    needs: manifest
+    if: needs.manifest.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ github.ref_name }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-manifest
+          path: ${{ runner.temp }}/manifest
+      - name: Sign release.json (namespace edtech-release-v1)
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/signature"
+          python3 scripts/release_sign.py sign --manifest "$RUNNER_TEMP/manifest/release.json" \
+            --public-key scripts/server/release-signing.pub --version "$VERSION" --out "$RUNNER_TEMP/signature/release.json.sig"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-signature
+          path: ${{ runner.temp }}/signature/release.json.sig
+          if-no-files-found: error
+
+  publish:
+    needs: [manifest, sign]
+    # sign is skipped only when no release key is committed (the transition); a failed signing publishes nothing.
+    if: ${{ !cancelled() && needs.manifest.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && needs.manifest.outputs.signed == 'false')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ github.ref_name }}
+      SIGNED: ${{ needs.manifest.outputs.signed }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ github.ref_name }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-manifest
+          path: ${{ runner.temp }}/manifest
+      - if: needs.manifest.outputs.signed == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-signature
+          path: ${{ runner.temp }}/manifest
+      - name: GitHub release with release.json (and release.json.sig when signed)
+        run: |
+          set -eu
+          assets="$RUNNER_TEMP/manifest/release.json"
+          if [ "$SIGNED" = true ]; then
+            python3 scripts/release_sign.py verify --manifest "$RUNNER_TEMP/manifest/release.json" \
+              --signature "$RUNNER_TEMP/manifest/release.json.sig" --public-key scripts/server/release-signing.pub
+            assets="$assets $RUNNER_TEMP/manifest/release.json.sig"
+          fi
           flags=""
           if ! printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then flags="--prerelease"; fi
-          gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
-            $flags "$RUNNER_TEMP/release.json"
+          gh release create "$VERSION" --verify-tag --title "$VERSION" --notes-file "$RUNNER_TEMP/manifest/notes.md" \
+            $flags $assets

@@ -220,15 +220,16 @@ class FeaturesStateEndpointTests(_FeaturesBase, BaseAPITest):
                 fe.enabled_features()
                 self.now = now
                 r = self.client.get(STATE_URL)
-                self.assertEqual(r.json(), want)
+                self.assertEqual(r.json(), {**want, 'suspended': False, 'support_whatsapp_url': None})
                 self.assertIn('no-store', r['Cache-Control'])
 
     def test_no_file_and_invalid(self):
         self.auth(self.staff)
-        self.assertEqual(self.client.get(STATE_URL).json(), {'state': 'none', 'days_left': None})
+        rest = {'suspended': False, 'support_whatsapp_url': None}
+        self.assertEqual(self.client.get(STATE_URL).json(), {'state': 'none', 'days_left': None, **rest})
         self.write(b'not json')
         self.tick()
-        self.assertEqual(self.client.get(STATE_URL).json(), {'state': 'invalid', 'days_left': None})
+        self.assertEqual(self.client.get(STATE_URL).json(), {'state': 'invalid', 'days_left': None, **rest})
 
     def test_never_names_a_key_version_or_client(self):
         self.auth(self.staff)

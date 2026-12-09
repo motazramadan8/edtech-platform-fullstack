@@ -171,6 +171,11 @@ Target layout for a new server. Owner `root:root` unless stated.
 └── edtech-ops-dispatch                       root 0755
 /etc/edtech/deploy.conf                       root 0600   APP_DIR=/opt/edtech/<slug>, BACKUP_DIR=/opt/edtech/<slug>/backups, HEALTH_TIMEOUT=300
                                                           optional REPORTING_AGENT=on|off (default off; §5.6)
+/etc/edtech/release_signers                   root 0644   P10: the pinned release key, allowed_signers format, one line
+                                                          `edtech-release namespaces="edtech-release-v1" ssh-ed25519 …`.
+                                                          Written only by edtech-ops-setup.sh from the tag's
+                                                          scripts/server/release-signing.pub; absent until that file
+                                                          is committed (unsigned deploys, with a WARNING; §6.1)
 /etc/edtech/features/                         root 0755   signed flags folder (FEATURE_ENTITLEMENTS.md), mounted read-only into django and
 │                                                         worker at /run/edtech/features; created empty by compose if missing
 ├── features.json                             root 0644   optional; signed, not secret. No file = every signed feature OFF.
@@ -230,10 +235,13 @@ bootstrap (first install) or by a human in the root shell (a release whose notes
 server scripts changed; RELEASES.md: such a change is a **major** version). Install with `install -m 0644`
 (compose) / `0755` (scripts) from a checkout or `git archive` of the tag on the operator's machine, compared by
 sha256 at both ends. Re-running `edtech-ops-setup.sh` is the only way to update `deploy.sh` (it re-pins the
-sha256 in sudoers). See §12, C5.
+sha256 in sudoers). See §12, C5. The same run pins the release key (`/etc/edtech/release_signers`, §6.1) from the
+tag's `scripts/server/release-signing.pub` when the tag has it; a bundle for a server update therefore carries that
+file next to `deploy.sh`, `edtech-ops-dispatch` and `edtech-ops-setup.sh`.
 Every `deploy.sh` run, dry-runs included, reports the sha256 of the installed `deploy.sh` and of
 `docker-compose.prod.yml` on its `preflight` line (`deploy_sh_sha256`, `compose_sha256`; DEPLOY_SCRIPT.md "Steps",
-P4), so the control plane can compare them with the release tag's files without a human recording them.
+P4), so the control plane can compare them with the release tag's files without a human recording them. The same
+line says whether a release key is pinned (`release_signature`: `not_pinned` or one of the pinned values, P10).
 
 ### 4.2 The features key trust and its break-glass (P-ROT)
 
@@ -380,6 +388,28 @@ Order of preference ([IMAGE_ACCESS.md](IMAGE_ACCESS.md)):
 
 **GHCR credentials never reach a client server**, in either path.
 
+### 6.1 Signed release.json and the downgrade guard (P10, P5)
+
+Once a server pins the release key (`/etc/edtech/release_signers`, §4), every real deploy MUST bring the release's
+signed `release.json` and `release.json.sig` (the release assets, byte for byte) on stdin after the token line, in
+the framing of [DEPLOY_SCRIPT.md](DEPLOY_SCRIPT.md) "Stdin":
+
+```
+<registry token>\n<byte length of release.json>\n<release.json bytes><byte length of release.json.sig>\n<release.json.sig bytes>
+```
+
+`deploy.sh` verifies it with `ssh-keygen -Y verify` (identity `edtech-release`, namespace `edtech-release-v1`), requires
+its `version` to equal the requested `vX.Y.Z` and its `images.clients` to list this server's `CLIENT_SLUG`, then pulls
+and checks the three images **by the digests it lists** (`$REGISTRY_HOST/<repository>@sha256:…`); the registry MUST
+therefore keep the release's digests (the control plane mirrors by digest). Anything missing or wrong: exit 4,
+nothing changed, and no override exists. The old single-line stdin is refused once a key is pinned. With no key
+pinned (the transition) `deploy.sh` deploys as before and reports `"release_signature":"not_pinned"` with a WARNING.
+A dry-run accepts the same frame (`verified`) or none (`not_provided`, exit 0).
+
+`deploy.sh` also refuses a requested version older than `.deploy/current_version` (exit 4, also as a dry-run; the
+same version is allowed), which stops the replay of an older signed `release.json`. Only the root shell can override
+it (`--allow-downgrade`, audited in `deploy-log.jsonl` and syslog); its own rollback and recovery are exempt.
+
 **Pinning.** A deploy names one version `vX.Y.Z` (never `latest`, never a pre-release). All three images carry
 that tag and the label `org.opencontainers.image.version=vX.Y.Z`; `deploy.sh` refuses mismatching labels,
 client or API origin. The control plane SHOULD mirror by digest (`release.json` `images.*.ref`) so the tag on
@@ -405,8 +435,8 @@ The deploy itself is `deploy.sh`: steps, JSON output, exit codes and state files
 
 | Caller | How | When |
 | --- | --- | --- |
-| the control plane | `ssh edtech-ops@<server> deploy vX.Y.Z [--dry-run]`, token on stdin | normal path; only releases with a `release.json` (RELEASES.md "Stable release") |
-| a human with root | `/usr/local/lib/edtech/deploy.sh vX.Y.Z [--dry-run] < /dev/null` in the owner's tmux root shell | image fallback (b), or the control plane is down |
+| the control plane | `ssh edtech-ops@<server> deploy vX.Y.Z [--dry-run]`, token on stdin, then (key pinned) the framed signed `release.json` (§6.1) | normal path; only releases with a `release.json` (RELEASES.md "Stable release"); never older than the running version |
+| a human with root | `/usr/local/lib/edtech/deploy.sh vX.Y.Z [--dry-run] < /dev/null` in the owner's tmux root shell (key pinned: the framed signed `release.json` on stdin instead; an older version also needs `--allow-downgrade`) | image fallback (b), or the control plane is down |
 | nobody else | GitHub Actions never touches a server; Claude Code stops at merged + tagged (decision 2026-12-01); `deploy` without sudo cannot | — |
 
 The control plane MUST run `--dry-run` first and show its plan, and MUST NOT start a second deploy while one
@@ -587,7 +617,7 @@ code, and the public answer never has it.
 | --- | --- |
 | `valid` | `true` while the runtime accepts the file and it is before `expires_at`. `false` in the grace period, with no file, and for any invalid file |
 | `version`, `expires_at` | the accepted file's version and expiry (Unix seconds), also during the grace period; `null` when no file is accepted |
-| `suspended` | the accepted file enables `suspended_mode`, **or** the host marker `suspended` exists in the mounted folder (any entry by that name counts: fail closed). It is `true` even with no valid file, because suspended wins (phase-3 §4.3 item 3). The backend latch (§4.3 item 1) is not built yet; when it is, it joins this rule |
+| `suspended` | `core.suspension.is_suspended()` (cached 2 s), the same answer the runtime uses: the accepted file (valid or in its grace) enables `suspended_mode`, **or** the host marker `suspended` exists in the mounted folder (any entry by that name counts: fail closed). It is `true` even with no valid file, because suspended wins (phase-3 §4.3 item 3). The backend latch (§4.3 item 1) is not built yet; when it is, it joins this rule |
 | `trusted_fingerprint` | `"sha256:" + hex(SHA-256(32 raw bytes))` of the key the runtime actually verifies with (`core/feature_trust.py`: `trusted_key.pub` after a rotation, else `FEATURES_PUBLIC_KEY`), the same form as the control plane's `SigningKey.fingerprint`; `null` when there is no valid key or the trust files are inconsistent. Never the key itself. The control plane confirms a rotation with it (signer.md §6.2 step 3) |
 | `trust_source` | `"env"` (never rotated), `"rotated"` (`trusted_key.pub` and its `rotated` marker), `"unmarked"` (`trusted_key.pub` without the marker, a WARNING), `"inconsistent"` (the trust files disagree: every feature OFF) |
 | `envelope` | **only with a valid `X-Health-Token`** (never for in-container callers or the public): the installed `features.json` exactly as on disk, as a string, whatever its validity. At most 64 KiB; `null` when it is absent, larger, or not UTF-8. It is signed and not secret. The control plane verifies it with its own key for a hold release (phase-3 §3.5) |

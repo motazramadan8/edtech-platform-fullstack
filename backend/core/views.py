@@ -50,9 +50,24 @@ class FeaturesStateView(APIView):
     http_method_names = ['get', 'head', 'options']
 
     def get(self, request):
-        response = Response(file_state())
+        from core.suspension import is_suspended, support_link
+        # suspended: core.suspension.is_suspended(). support_whatsapp_url: the signed file's allow-listed support
+        # link or None; a join credential, so it is shown here (staff only) and in no public endpoint.
+        response = Response({**file_state(), 'suspended': is_suspended(), 'support_whatsapp_url': support_link()})
         response['Cache-Control'] = 'private, no-store'
         return response
+
+
+@api_view(['GET'])
+@authentication_classes([])   # public: it must answer signed out and with a stale token, never a 401
+@permission_classes([AllowAny])
+def service_status(request):
+    """GET /api/status/: {"suspended": bool} (core.suspension.is_suspended) and nothing else, for the student app's
+    paused page. Never cached. Never the support link, the flags file or anything about it."""
+    from core.suspension import is_suspended
+    response = Response({'suspended': is_suspended()})
+    response['Cache-Control'] = 'no-store'
+    return response
 
 
 @never_cache
