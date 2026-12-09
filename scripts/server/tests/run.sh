@@ -1115,6 +1115,14 @@ rc=$(deploy_rc p10unsigned "deploy v1.1.0" token)
 [ "$rc" = 0 ] && [ "$(sigfield p10unsigned)" = not_pinned ] && grep -q 'WARNING: unsigned release' "$WORK/p10unsigned.jsonl" && recorded v1.1.0 \
   && pass "no key pinned, old single-line stdin (token only): deployed v1.1.0 unsigned, exit 0, WARNING" || fail "no key pinned, unsigned deploy (rc=$rc)"
 expect "no key pinned: the WARNING is in syslog too" sx "grep -q 'edtech-deploy.*WARNING: unsigned release v1.1.0 (no release key pinned)' /var/log/auth.log"
+# The panel sends the full frame on every run, also before a key is pinned: deploy.sh then reads at most line 1 and
+# the rest is never read (no hang, no error), over SSH + sudo exactly as the control plane runs it.
+rc=$(deploy_in p10framedry "deploy v1.1.0 --dry-run" "$WORK/r110.in")
+[ "$rc" = 0 ] && [ "$(sigfield p10framedry)" = not_pinned ] \
+  && pass "no key pinned, dry-run with the full signed frame on stdin: exit 0, not_pinned (frame ignored)" || fail "no key pinned, dry-run with a frame (rc=$rc)"
+rc=$(deploy_in p10framerun "deploy v1.1.0" "$WORK/r110.in")
+[ "$rc" = 0 ] && [ "$(sigfield p10framerun)" = not_pinned ] && grep -q '"step":"result","status":"unchanged"' "$WORK/p10framerun.jsonl" \
+  && pass "no key pinned, real re-run with the full signed frame on stdin: exit 0 unchanged, not_pinned (frame ignored)" || fail "no key pinned, real run with a frame (rc=$rc)"
 
 say "signed releases: edtech-ops-setup.sh pins the key from scripts/server/release-signing.pub"
 docker cp "$WORK/rel_key.pub" "$SRV:/tmp/setup/release-signing.pub"
