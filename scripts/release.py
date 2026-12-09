@@ -6,6 +6,9 @@
       every folder with a brand.ts, except folders starting with "_" (the template). A client is built only
       when clients/<slug>/build.json has an "apiOrigin" (the HTTPS origin baked into its two SPAs); a client
       without one (no server yet) is listed under "skipped" with the reason, never built half-configured.
+      Browser error reporting (docs/ERROR_MONITORING.md) is off unless build.json has an "errorReportingDsn" (null
+      by default): then that DSN is the client's VITE_SENTRY_DSN build argument. Without one the argument is not
+      passed at all, and the build ships no reporting code.
       --client selects one client (build-client workflow): its frontend + dashboard, no backend.
 
   release.py manifest --plan plan.json --images DIR --changelog changelog.json --inventory inventory.json
@@ -46,7 +49,12 @@ NUMBER = r'(0|[1-9][0-9]*)'
 STABLE_RE = re.compile(rf'^v{NUMBER}\.{NUMBER}\.{NUMBER}$')
 PRERELEASE_RE = re.compile(rf'^v{NUMBER}\.{NUMBER}\.{NUMBER}-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*$')
 SLUG_RE = re.compile(r'^[a-z0-9]+(-[a-z0-9]+)*$')
-ORIGIN_RE = re.compile(r'^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?$')
+HOST = r'[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?'
+ORIGIN_RE = re.compile(rf'^https://{HOST}$')
+# A Sentry-protocol DSN (GlitchTip or Sentry): https://<public key>@<host>[:port][/<path>]/<project id>. The public
+# key only: a "key:secret@" DSN is a server-side credential and never goes into a browser bundle.
+DSN_RE = re.compile(rf'^https://[A-Za-z0-9]{{16,64}}@{HOST}(/[A-Za-z0-9._~-]+)*/[0-9]+$')
+BUILD_KEYS = {'apiOrigin', 'errorReportingDsn'}
 NAMESPACE_RE = re.compile(r'^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)*$')
 APPS = ('frontend', 'dashboard')
 CHECK_VERSION = 'v0.0.0-check'
@@ -77,17 +85,32 @@ def clients() -> list[str]:
     return found
 
 
-def api_origin(slug: str) -> str | None:
+def build_config(slug: str) -> dict:
+    """clients/<slug>/build.json, checked; {} when the file is missing."""
     path = CLIENTS / slug / 'build.json'
     if not path.is_file():
-        return None
+        return {}
     data = json.loads(path.read_text())
-    if set(data) - {'apiOrigin'}:
-        fail(f'{path}: unknown keys {sorted(set(data) - {"apiOrigin"})}')
+    if set(data) - BUILD_KEYS:
+        fail(f'{path}: unknown keys {sorted(set(data) - BUILD_KEYS)}')
     origin = data.get('apiOrigin')
     if origin is not None and not (isinstance(origin, str) and ORIGIN_RE.match(origin)):
         fail(f'{path}: apiOrigin must be null or an https origin without path, got {origin!r}')
-    return origin
+    dsn = data.get('errorReportingDsn')
+    if dsn is not None and not (isinstance(dsn, str) and DSN_RE.match(dsn)):
+        fail(f'{path}: errorReportingDsn must be null or a DSN https://<public key>@<host>/<project id> '
+             f'(no secret), got {dsn!r}')
+    return data
+
+
+def api_origin(slug: str) -> str | None:
+    return build_config(slug).get('apiOrigin')
+
+
+def error_reporting_args(slug: str) -> dict:
+    """The browser error-reporting build argument, only when a DSN is configured (absent, so off, otherwise)."""
+    dsn = build_config(slug).get('errorReportingDsn')
+    return {'VITE_SENTRY_DSN': dsn} if dsn else {}
 
 
 def git(*args: str) -> str:
@@ -117,7 +140,8 @@ def plan(version: str, client: str | None, namespace: str) -> dict:
         for app in APPS:
             images.append({'id': f'{app}-{slug}', 'app': app, 'client': slug,
                            'image': f'{namespace}/edtech-{app}-{slug}',
-                           'build_args': {**common, 'VITE_CLIENT': slug, 'VITE_API_URL': origin}})
+                           'build_args': {**common, 'VITE_CLIENT': slug, 'VITE_API_URL': origin,
+                                          **error_reporting_args(slug)}})
     return {'schema': SCHEMA, 'version': version, 'stable': stable, 'git_sha': sha,
             'tags': [version, sha], 'images': images, 'skipped': skipped}
 
@@ -132,7 +156,8 @@ def check(namespace: str = CHECK_NAMESPACE) -> dict:
             images.append({'id': f'{app}-{slug}', 'app': app, 'client': slug,
                            'image': f'{namespace}/edtech-{app}-{slug}', 'releasable': origin is not None,
                            'build_args': {'PLATFORM_VERSION': CHECK_VERSION, 'GIT_SHA': sha,
-                                          'VITE_CLIENT': slug, 'VITE_API_URL': origin or CHECK_ORIGIN}})
+                                          'VITE_CLIENT': slug, 'VITE_API_URL': origin or CHECK_ORIGIN,
+                                          **error_reporting_args(slug)}})
     return {'version': CHECK_VERSION, 'git_sha': sha, 'images': images}
 
 

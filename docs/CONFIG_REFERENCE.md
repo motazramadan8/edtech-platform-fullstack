@@ -119,6 +119,8 @@ Known gotcha (from the deploy guide `docs/TESTING_AND_DEPLOYMENT_GUIDE.md` §3.1
 |---|---|---|---|---|
 | `VITE_API_URL` | `http://127.0.0.1:8000` fallback in several files (release images: `clients/<slug>/build.json` `apiOrigin`) | frontend + dashboard | e.g. `frontend/src/lib/format.ts:3`, `frontend/src/components/TrackerBridge.tsx:24`, `frontend/src/services/baseApi.ts` | V |
 | `VITE_CLIENT` | `captain-english` in the vite configs (local dev); **required** in the release Dockerfiles | frontend + dashboard (vite config, not app code) | `frontend/vite.config.ts:8`, `dashboard/vite.config.ts:8` | V |
+| `VITE_SENTRY_DSN` | unset = browser error reporting off, no SDK in the build (release images: `clients/<slug>/build.json` `errorReportingDsn`, passed only when set) | frontend + dashboard | `src/lib/errorReporting/index.ts` (docs/ERROR_MONITORING.md) | V |
+| `VITE_PLATFORM_VERSION` | set from `PLATFORM_VERSION` in the release Dockerfiles; the reports' `release` (read only with a DSN) | frontend + dashboard | `src/lib/errorReporting/index.ts` | V |
 | `CHOKIDAR_USEPOLLING` | unset | dev only | vite configs | V |
 | `import.meta.env.PROD` | Vite built-in | frontend | `frontend/src/components/DevtoolsGuard.tsx:19` | V |
 

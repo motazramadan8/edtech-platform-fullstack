@@ -325,6 +325,10 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_CLOUDFRONT_KEY` | S3 / CloudFront credentials (prefer an IAM role) | — | **yes** | only for S3 |
 | `SENTRY_DSN` | error tracking; empty = off, nothing is sent. No personal data is sent (`backend/core/error_tracking.py`) | `https://…@…/…` | treat as **yes** | optional |
 | `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | Sentry environment tag (default: the client slug); share of requests traced (0–1) | `<slug>`, `0.1` | no | optional |
+
+The web apps' error reporting is not a server key: it is baked into the images from `clients/<slug>/build.json`
+`errorReportingDsn` (build argument `VITE_SENTRY_DSN`, default off), and the student and staff nginx sites then
+allow its origin in `$csp_errors` (§8.1). What is sent and how to turn it on: [ERROR_MONITORING.md](ERROR_MONITORING.md).
 | `APP_VERSION` | ignored by release images (they bake `/app/RELEASE_VERSION`) | — | no | **do not set** |
 | `FEATURE_*` | removed; Django refuses to start while one is set | — | — | **MUST NOT exist** |
 | `FEATURES_PUBLIC_KEY` | Ed25519 public key that verifies the signed flags file (FEATURE_ENTITLEMENTS.md). Empty = every signed feature OFF. Used only until the first key rotation; after one, the installer and the break-glass keep it equal to the trusted key (§4.2) | 43 chars base64url | no (public) | optional |
@@ -439,8 +443,9 @@ plans that deploy and its rollback.
 | `deploy/nginx/rate-limit.conf` (repo) → `/etc/nginx/conf.d/lms-rate-limit.conf` | **verbatim copy** (no placeholders) | replaced as a whole when the repo file changes |
 | `deploy/nginx/00-default-deny.conf` (repo) → `/etc/nginx/sites-available/00-default-deny` | **verbatim copy** (no placeholders), content below; checked in CI (`scripts/check-nginx-templates.sh`) | installed at bootstrap (§8.2), enabled by symlink; replaced as a whole when the repo file changes |
 
-The three site templates send a **report-only** Content-Security-Policy (per-server `$csp_api` / `$csp_media`
-values, how to roll it out to a live site and when to enforce: [CONTENT_SECURITY_POLICY.md](CONTENT_SECURITY_POLICY.md)).
+The three site templates send a Content-Security-Policy (per-server `$csp_api` / `$csp_media` values, and
+`$csp_errors` on the student and staff sites: `""` unless that client's browser error reporting is on,
+[ERROR_MONITORING.md](ERROR_MONITORING.md); how to roll it out to a live site and when to enforce: [CONTENT_SECURITY_POLICY.md](CONTENT_SECURITY_POLICY.md)).
 
 ### 8.2 The catch-all (`00-default-deny`)
 

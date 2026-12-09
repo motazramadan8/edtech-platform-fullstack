@@ -21,6 +21,7 @@ the other placeholders (`example.com`). The repo never names a client.
 | Variable | Value |
 | --- | --- |
 | `$csp_api` | the API origin, `https://api.<domain>` (same as `PUBLIC_API_URL` and the web images' `io.edtech.api-origin` label) |
+| `$csp_errors` | the browser error-reporting origin. **Empty** unless the client's `clients/<slug>/build.json` has an `errorReportingDsn`; then that DSN's origin only (scheme, host, port: `https://errors.<domain>`, no key, no path). Used in `connect-src` only. The templates keep it `""`; `scripts/check-nginx-csp.py` fails if a template sets a value or uses it in another directive ([ERROR_MONITORING.md](ERROR_MONITORING.md)) |
 | `$csp_media` | extra media origins, space-separated. **Empty** with `MEDIA_BACKEND=local` (media come through the API host). With `MEDIA_BACKEND=s3`: the https origin of the private bucket or CloudFront (`AWS_CLOUDFRONT_DOMAIN`) and of the public bucket. Cloudflare R2 (S3-compatible, also `MEDIA_BACKEND=s3`) fits the same slot: its public/custom domain or `https://<account>.r2.cloudflarestorage.com`, one origin per entry, no path |
 
 ### Student site (`frontend.conf`)
@@ -33,7 +34,7 @@ the other placeholders (`example.com`). The repo never names a client.
 | `font-src` | `'self'`, `data:`, `https://fonts.gstatic.com` | Google Fonts files, bundled fonts |
 | `img-src` | `'self'`, `data:`, `blob:`, `https://placehold.co`, `$csp_api`, `$csp_media` | landing images, placeholder images on the default landing sections, course thumbnails and branding (API `/media/` or the public bucket), payment-proof preview (`blob:`), WebGL textures (`data:`) |
 | `media-src` | `'self'`, `blob:`, `$csp_api`, `$csp_media` | hls.js plays through MediaSource (`blob:`); MP4 and signed media from the API or the bucket |
-| `connect-src` | `'self'`, `$csp_api`, `$csp_media`, `https://pagead2.googlesyndication.com` | the API (auth, `/api/client-config/`, tracking, HLS playlists, keys and segments); signed segments from the bucket; the ad-blocker probe (`lib/contentProtection.ts`, `adScriptBlocked`: a no-cors HEAD to the AdSense script; a failed request means an ad blocker; nothing else requests this host). **The probe must stay allowed when enforcing**: a blocked probe would report every student as using an ad blocker |
+| `connect-src` | `'self'`, `$csp_api`, `$csp_media`, `$csp_errors`, `https://pagead2.googlesyndication.com` | the API (auth, `/api/client-config/`, tracking, HLS playlists, keys and segments); signed segments from the bucket; error reports, only when the client turned them on (`$csp_errors`, empty otherwise); the ad-blocker probe (`lib/contentProtection.ts`, `adScriptBlocked`: a no-cors HEAD to the AdSense script; a failed request means an ad blocker; nothing else requests this host). **The probe must stay allowed when enforcing**: a blocked probe would report every student as using an ad blocker |
 | `worker-src` | `'self'`, `blob:` | hls.js starts its worker from a `blob:` URL |
 | `frame-src` | `'self'`, `https://www.youtube-nocookie.com`, `https://www.youtube.com`, `$csp_api`, `$csp_media` | YouTube lectures; signed PDFs shown in an `<iframe>` (`pages/dashboard/DocumentPage.tsx`) |
 | `object-src` | `'none'` | no plugins |
@@ -45,7 +46,8 @@ the other placeholders (`example.com`). The repo never names a client.
 
 Same shape, smaller: no inline script (no hash); `script-src` adds only the YouTube iframe API, and `frame-src` allows
 `https://www.youtube.com` (lecture studio preview, `pages/studio/StudioPlayer.tsx`).
-No ad probe and no placeholder images. `connect-src` includes `$csp_media` for uploads straight to storage.
+No ad probe and no placeholder images. `connect-src` includes `$csp_media` for uploads straight to storage, and
+`$csp_errors` (empty unless error reporting is on) as on the student site.
 
 ### API (`api.conf`)
 
@@ -64,7 +66,7 @@ The templates are bootstrap-only (SERVER_CONTRACT.md §8.1). A live, Certbot-man
 Per runbook §3.2 (TESTING_AND_DEPLOYMENT_GUIDE.md), for each of the three sites:
 
 1. Copy the live site file to a staging file outside nginx's include paths.
-2. Add the template's `set $csp_api …;`, `set $csp_media …;` (the per-server values above) and the `add_header
+2. Add the template's `set $csp_api …;`, `set $csp_media …;`, `set $csp_errors …;` (the per-server values above) and the `add_header
    Content-Security-Policy-Report-Only … always;` line into the **TLS** server block (the one Certbot gave
    `listen 443 ssl`). Repeat a policy in **every** location that has its own `add_header` (nginx does not inherit
    into those): on the API site at least `location /protected-media/`, with the line from the template.
@@ -102,6 +104,15 @@ Chrome, Safari and Firefox, on phone and desktop, as student, parent and staff, 
    starts enforcing at once, so check a new server's pages before handing it over.
 
 Rollback: delete the enforcing line and reload nginx. The report-only line stays.
+
+## Turning on browser error reporting
+
+Off by default: `$csp_errors` is `""`, so no reporting host is allowed. When a client's `build.json` gets an
+`errorReportingDsn` (ERROR_MONITORING.md), deploy its rebuilt images and, in the same change, set
+`set $csp_errors "https://<the DSN's host>";` in the live student and staff site files (the TLS server block), then
+the reload check. Only that origin, only `connect-src`. If the images go out first, the page still works and the
+browser blocks the reports (a CSP violation in the console); if the CSP goes out first, nothing changes until the
+images do. Turning it off: images without the DSN, then `$csp_errors` back to `""`.
 
 Things to re-check before enforcing:
 

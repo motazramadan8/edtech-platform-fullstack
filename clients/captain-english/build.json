@@ -1,3 +1,4 @@
 {
-  "apiOrigin": "https://api.awaad-english.com"
+  "apiOrigin": "https://api.awaad-english.com",
+  "errorReportingDsn": null
 }

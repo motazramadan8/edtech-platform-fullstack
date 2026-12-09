@@ -18,7 +18,13 @@ COPY ./clients /clients
 # Baked into the JS bundle at build time — public, non-secret values only.
 ARG VITE_API_URL
 ARG VITE_CLIENT
-ENV VITE_API_URL=$VITE_API_URL VITE_CLIENT=$VITE_CLIENT
+# Browser error reporting (docs/ERROR_MONITORING.md): the client's build.json errorReportingDsn, passed by
+# scripts/release.py only when set. Empty = off: the bundle then contains no reporting SDK and sends nothing.
+# The release version names the reports' release; it is only read when a DSN is set.
+ARG VITE_SENTRY_DSN=""
+ARG PLATFORM_VERSION=dev
+ENV VITE_API_URL=$VITE_API_URL VITE_CLIENT=$VITE_CLIENT VITE_SENTRY_DSN=$VITE_SENTRY_DSN \
+    VITE_PLATFORM_VERSION=$PLATFORM_VERSION
 
 RUN test -n "$VITE_CLIENT" -a -f "/clients/$VITE_CLIENT/brand.ts" || { echo "VITE_CLIENT must name a clients/ folder" >&2; exit 1; } \
  && test -n "$VITE_API_URL" || { echo "VITE_API_URL is required" >&2; exit 1; }
