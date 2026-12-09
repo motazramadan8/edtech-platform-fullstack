@@ -1,0 +1,107 @@
+# Client images (build check): on every pull request, the frontend + dashboard release image of EVERY client
+# folder under clients/ (`scripts/release.py check`), built from the same Dockerfile.prod and put through the same
+# checks as a release image (identity, no secrets, client isolation, smoke test). Build only: nothing is tagged
+# as a release, nothing is pushed, no registry login, no server. The backend image is not built here (one per
+# release, unchanged). A client without an apiOrigin is built with the reserved origin https://api.invalid and
+# marked "not releasable": it stays skipped in the release plan until its build.json has an apiOrigin.
+name: client images
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: client-images-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.check.outputs.matrix }}
+      version: ${{ steps.check.outputs.version }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: check
+        run: |
+          set -eu
+          python3 scripts/release.py check --github-output "$GITHUB_OUTPUT"
+
+  image:
+    needs: plan
+    name: ${{ matrix.id }}${{ !matrix.releasable && ' (no apiOrigin yet)' || '' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      APP: ${{ matrix.app }}
+      CLIENT: ${{ matrix.client }}
+      IMAGE: ${{ matrix.image }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      SHA: ${{ needs.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+        id: start
+      - uses: docker/setup-buildx-action@v3
+      - name: Build linux/amd64 (not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/${{ matrix.app }}/Dockerfile.prod
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+          tags: ${{ matrix.image }}:${{ needs.plan.outputs.version }}
+          build-args: ${{ matrix.args }}
+          cache-from: type=gha,scope=check-${{ matrix.id }}
+          cache-to: type=gha,mode=max,scope=check-${{ matrix.id }}
+      - name: Image identity (labels and baked version)
+        run: |
+          set -eu
+          ref="$IMAGE:$VERSION"
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$ref")" = "$VERSION"
+          test "$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$ref")" = "$SHA"
+          test "$(docker run --rm --entrypoint cat "$ref" /etc/edtech/RELEASE_VERSION)" = "$VERSION"
+          test "$(docker inspect -f '{{ index .Config.Labels "io.edtech.client" }}' "$ref")" = "$CLIENT"
+      - name: No secrets in any layer, the environment or the build history
+        run: |
+          set -eu
+          docker save "$IMAGE:$VERSION" -o "$RUNNER_TEMP/image.tar"
+          python3 scripts/check-image.py "$RUNNER_TEMP/image.tar"
+          rm -f "$RUNNER_TEMP/image.tar"
+      - name: Client isolation on the shipped web root
+        run: |
+          set -eu
+          id=$(docker create "$IMAGE:$VERSION")
+          docker cp "$id:/usr/share/nginx/html" "$RUNNER_TEMP/web"
+          docker rm "$id" > /dev/null
+          variant=$([ "$APP" = frontend ] && echo student || echo dashboard)
+          node --experimental-strip-types scripts/check-client-isolation.mjs "$variant" "$CLIENT=$RUNNER_TEMP/web"
+      - name: Smoke test
+        run: |
+          set -eu
+          docker run -d --name smoke -p 18080:80 "$IMAGE:$VERSION" > /dev/null
+          for _ in $(seq 1 20); do curl -fsS http://localhost:18080/ -o "$RUNNER_TEMP/index.html" && break; sleep 1; done
+          docker rm -f smoke > /dev/null
+          grep -q '<div id="root">' "$RUNNER_TEMP/index.html"
+      - name: Summary
+        env:
+          START: ${{ steps.start.outputs.start }}
+          RELEASABLE: ${{ matrix.releasable }}
+        run: |
+          set -eu
+          size=$(docker image inspect -f '{{ .Size }}' "$IMAGE:$VERSION")
+          note=$([ "$RELEASABLE" = true ] && echo "in the release plan" || echo "skipped by releases until build.json has an apiOrigin")
+          echo "| \`$IMAGE\` | $((size / 1048576)) MB | $(( $(date +%s) - START ))s | $note |" >> "$GITHUB_STEP_SUMMARY"

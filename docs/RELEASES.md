@@ -45,6 +45,13 @@ both SPAs bake in at build time, so it lives in the client folder: `clients/<slu
 `{"apiOrigin": "https://api.<domain>"}`. A client with `"apiOrigin": null` (no server yet) is skipped and listed
 under `skipped_clients` in `release.json`. Set its origin, then run **build-client** for the release it should start on.
 
+**Every client builds on every PR.** `client-images.yml` builds both web images of every client folder from
+`Dockerfile.prod` on each pull request, build only (no registry login, nothing pushed). A client with
+`"apiOrigin": null` is built there with the reserved origin `https://api.invalid` (RFC 6761, never resolves) and
+shown as "no apiOrigin yet"; that origin exists only in the check and never in a plan or `release.json`, so the
+client stays under `skipped_clients` until its real origin is in `build.json`. About 2 minutes per image on a cold
+cache, the images in parallel (one runner each), so the workflow takes about 2 minutes and runs alongside CI.
+
 **No secrets in images.** `client-config.json`, `.env`, `.env.prod` and keys stay on the server; `.dockerignore`
 excludes them and `scripts/check-image.py` checks every built image before it is pushed: every layer (also files
 a later layer deleted), the environment variable names, the labels and the build history. It fails on `.env*`
@@ -62,6 +69,7 @@ vars with a value, and secret-named build arguments.
 | `release.yml` | push of a tag `v*` | 1. the full `ci.yml` on the tag; 2. `_images.yml`: plan, then per image build, check identity, check secrets, check isolation, smoke test, push version + sha tags; 3. publish: `release.json` + GitHub release |
 | `build-client.yml` | manual (`client`, `version`) | one client's two images for an existing release, then its entry in that release's `release.json` |
 | `_images.yml` | reusable | the image jobs above |
+| `client-images.yml` | PRs, manual | build check: the frontend + dashboard image of every client folder (`release.py check`), with the release image checks (identity, secrets, isolation, smoke test); never pushed |
 
 No workflow has SSH, server addresses, deploy jobs or any secret except the built-in `GITHUB_TOKEN`.
 

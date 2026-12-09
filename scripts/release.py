@@ -20,6 +20,13 @@
   release.py merge-client --manifest release.json --plan plan.json --images DIR --out release.json
       build-client: replace one client's images in an existing release.json.
 
+  release.py check [--github-output FILE]
+      Pull-request build check (workflow client-images.yml): the frontend + dashboard image of EVERY client
+      folder, built and checked like a release image but never tagged as a release or pushed. A client whose
+      build.json has no apiOrigin is still built, with the reserved origin https://api.invalid (RFC 6761: it
+      never resolves) and "releasable": false; that origin exists only in this check, never in a plan or
+      release.json, and such a client stays under "skipped" in the release plan until its apiOrigin is set.
+
 Image names: <namespace>/edtech-backend, <namespace>/edtech-frontend-<slug>, <namespace>/edtech-dashboard-<slug>.
 One repository per client image, so a registry can grant a client's pull account exactly its own images.
 """
@@ -42,6 +49,9 @@ SLUG_RE = re.compile(r'^[a-z0-9]+(-[a-z0-9]+)*$')
 ORIGIN_RE = re.compile(r'^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?$')
 NAMESPACE_RE = re.compile(r'^[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9._-]+)*$')
 APPS = ('frontend', 'dashboard')
+CHECK_VERSION = 'v0.0.0-check'
+CHECK_NAMESPACE = 'ci.local'
+CHECK_ORIGIN = 'https://api.invalid'
 
 
 def fail(msg: str):
@@ -110,6 +120,29 @@ def plan(version: str, client: str | None, namespace: str) -> dict:
                            'build_args': {**common, 'VITE_CLIENT': slug, 'VITE_API_URL': origin}})
     return {'schema': SCHEMA, 'version': version, 'stable': stable, 'git_sha': sha,
             'tags': [version, sha], 'images': images, 'skipped': skipped}
+
+
+def check(namespace: str = CHECK_NAMESPACE) -> dict:
+    """Every client folder's two web images for the pull-request build check (never pushed)."""
+    sha = git('rev-parse', 'HEAD')
+    images = []
+    for slug in clients():
+        origin = api_origin(slug)
+        for app in APPS:
+            images.append({'id': f'{app}-{slug}', 'app': app, 'client': slug,
+                           'image': f'{namespace}/edtech-{app}-{slug}', 'releasable': origin is not None,
+                           'build_args': {'PLATFORM_VERSION': CHECK_VERSION, 'GIT_SHA': sha,
+                                          'VITE_CLIENT': slug, 'VITE_API_URL': origin or CHECK_ORIGIN}})
+    return {'version': CHECK_VERSION, 'git_sha': sha, 'images': images}
+
+
+def write_check_output(path: str, the_check: dict):
+    matrix = {'include': [{'id': i['id'], 'app': i['app'], 'client': i['client'], 'image': i['image'],
+                           'releasable': i['releasable'],
+                           'args': '\n'.join(f'{k}={v}' for k, v in i['build_args'].items())}
+                          for i in the_check['images']]}
+    with open(path, 'a') as out:
+        out.write(f'matrix={json.dumps(matrix)}\nversion={the_check["version"]}\nsha={the_check["git_sha"]}\n')
 
 
 def load_fragments(directory: Path) -> dict:
@@ -220,8 +253,15 @@ def main(argv=None):
     sc.add_argument('--plan', required=True, type=Path)
     sc.add_argument('--images', required=True, type=Path)
     sc.add_argument('--out', required=True, type=Path)
+    sk = sub.add_parser('check')
+    sk.add_argument('--github-output')
     a = p.parse_args(argv)
-    if a.cmd == 'plan':
+    if a.cmd == 'check':
+        result = check()
+        if a.github_output:
+            write_check_output(a.github_output, result)
+        print(json.dumps(result, indent=2))
+    elif a.cmd == 'plan':
         result = plan(a.version, a.client, a.namespace.lower())
         if a.github_output:
             write_github_output(a.github_output, result)
