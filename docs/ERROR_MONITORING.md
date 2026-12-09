@@ -8,9 +8,9 @@ see the "Error monitoring (L7)" proposal. Without a DSN nothing is sent anywhere
 
 | | Backend (`backend/core/error_tracking.py`) | Student and staff apps (`<app>/src/lib/errorReporting/`) |
 | --- | --- | --- |
-| Sent | the error (type, message, stack), the request method and URL **path** | the error (type, message, stack with script paths), the page URL **path**, a short trail of breadcrumbs: page changes (paths), API calls (method, path, status), `console.error` lines (their text, with only the URLs in it scrubbed); the React component stack of an error a boundary caught |
+| Sent | the error (type, message, stack), the request method and URL **path** with its tokens redacted (same rules as the browser) | the error (type, message, stack with script paths), the page URL **path**, a short trail of breadcrumbs: page changes (paths), API calls (method, path, status), `console.error` lines (their text, with only the URLs in it scrubbed); the React component stack of an error a boundary caught |
 | Release / environment | `APP_VERSION` (the image's version) / `SENTRY_ENVIRONMENT` (default: the client slug) | the platform version the image was built for / the client slug |
-| Never sent | the user, IP address, cookies, headers, request bodies, query strings, local variables | the user, cookies, request or response headers and bodies, query strings and fragments, **tokens in URL paths** (the HLS playback token in `/api/courses/hls/<token>/…`, the signed-file token in `/api/media/f/<token>/`, and any path segment that looks like a token: 24+ base64url characters, a `:` or `%3A` as in Django-signed values, or a JWT-like `a.b.c`; each becomes `[redacted]`), all of these from the page URL, every breadcrumb URL, stack frame paths and URLs inside messages; `extra` data (a rejected plain object such as RTK's `{status, data}` would otherwise carry the response body), tags, every context but the React component stack; DOM breadcrumbs (clicks and typing: a selector can carry an `aria-label`, `alt` or `title` with a name); console output other than errors, and never the arguments of `console.error`; local variables, source lines |
+| Never sent | the user, IP address, cookies, headers, request bodies, query strings, local variables, tokens in URL paths (in the request URL, the transaction name, breadcrumb URLs, the message and exception values; log format arguments are dropped) | the user, cookies, request or response headers and bodies, query strings and fragments, **tokens in URL paths** (the HLS playback token in `/api/courses/hls/<token>/…`, the signed-file token in `/api/media/f/<token>/`, and any path segment that looks like a token: 24+ base64url characters, a `:` or `%3A` as in Django-signed values, or a JWT-like `a.b.c`; each becomes `[redacted]`), all of these from the page URL, every breadcrumb URL, stack frame paths and URLs inside messages; `extra` data (a rejected plain object such as RTK's `{status, data}` would otherwise carry the response body), tags, every context but the React component stack; DOM breadcrumbs (clicks and typing: a selector can carry an `aria-label`, `alt` or `title` with a name); console output other than errors, and never the arguments of `console.error`; local variables, source lines |
 | Not used | | session tracking, performance tracing (`tracesSampleRate: 0`), Session Replay, user feedback, client reports |
 
 The browser rules live in `src/lib/errorReporting/scrub.ts` (the same file in `frontend/` and `dashboard/`) and
@@ -25,9 +25,9 @@ rebuilds every event from an allowlist of fields (`event_id`, `timestamp`, `leve
 Limit: the text of a `console.error` line and of an error message is sent as written, with only its URLs scrubbed.
 Code that puts personal data into an error message or a `console.error` call sends it.
 
-The backend's `scrub()` keeps the request path as is: an error inside an HLS or signed-file view would report
-the token in its path. It needs the same path redaction before `SENTRY_DSN` is set (a follow-up to this browser
-change).
+The backend's `scrub()` (`backend/core/error_tracking.py`, `scrub_url` / `scrub_text`, tested in
+`core/tests_error_tracking.py`) applies the same path-token rules as the browser's `scrub.ts`: an error inside an
+HLS or signed-file view reports the route with `[redacted]` in place of the token. Change the two together.
 
 What a report still reveals: the receiving server sees the HTTP request that carries the report (the browser's IP
 address and User-Agent), as any web server does. With GlitchTip on our own host it stays there; set the project

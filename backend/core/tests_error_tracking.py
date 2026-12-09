@@ -16,7 +16,7 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 from django.test import SimpleTestCase
 
-from core.error_tracking import parse_rate, scrub
+from core.error_tracking import REDACTED, looks_like_token, parse_rate, scrub, scrub_text, scrub_url
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
@@ -123,6 +123,13 @@ class ErrorTrackingTests(SimpleTestCase):
         self.assertIn('SENTRY_TRACES_SAMPLE_RATE must be between 0 and 1', r.stderr)
 
 
+# Made-up tokens only.
+HLS = 'eyJsZWN0dXJlIjozfQ:1tXyZq:Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z'
+FILE = 'c2lnbmVkLWZpbGUtNDI:1tXyZq:Zz9yYx8wVv7uTt6sSr5qQp4oOn3mMl2k'
+OPAQUE = 'q7Hk2LmN9pQrS4tUvW8xYz1aBcDeFgH'
+JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlX2hlcmU'
+
+
 class ScrubTests(SimpleTestCase):
     def test_keeps_method_and_path_only(self):
         event = {'request': {'method': 'POST', 'url': 'https://api.example.com/x/?phone=1', 'query_string': 'phone=1',
@@ -130,6 +137,51 @@ class ScrubTests(SimpleTestCase):
                              'env': {'REMOTE_ADDR': '1.2.3.4'}},
                  'user': {'ip_address': '1.2.3.4'}}
         self.assertEqual(scrub(event), {'request': {'method': 'POST', 'url': 'https://api.example.com/x/'}})
+
+    def test_request_path_tokens_are_redacted(self):
+        """The HLS and signed-file views are authorised by the token in their path (courses/urls.py,
+        media_access/urls.py): a request URL of either keeps the route but never the token."""
+        for path, want in [
+            (f'/api/courses/hls/{HLS}/master.m3u8', f'/api/courses/hls/{REDACTED}/master.m3u8'),
+            (f'/api/courses/hls/{HLS}/720.m3u8', f'/api/courses/hls/{REDACTED}/720.m3u8'),
+            (f'/api/courses/hls/{HLS}/key', f'/api/courses/hls/{REDACTED}/key'),
+            (f'/api/media/f/{FILE}/', f'/api/media/f/{REDACTED}/'),
+        ]:
+            with self.subTest(path=path):
+                event = scrub({'request': {'method': 'GET', 'url': f'https://api.example.com{path}?exp=1'}})
+                self.assertEqual(event['request']['url'], f'https://api.example.com{want}')
+
+    def test_token_like_segments_anywhere(self):
+        self.assertEqual(scrub_url(f'/x/{OPAQUE}/y'), f'/x/{REDACTED}/y')
+        self.assertEqual(scrub_url(f'/x/{JWT}'), f'/x/{REDACTED}')
+        self.assertEqual(scrub_url('/x/value%3A1tXyZq%3Asig/'), f'/x/{REDACTED}/')
+        self.assertEqual(scrub_url('http://127.0.0.1:8000/api/courses/12/'), 'http://127.0.0.1:8000/api/courses/12/')
+        for plain in ('courses', '12', 'master.m3u8', 'index.min.js', 'protected-media'):
+            self.assertFalse(looks_like_token(plain), plain)
+
+    def test_transaction_breadcrumbs_message_and_exceptions(self):
+        url = f'https://api.example.com/api/courses/hls/{HLS}/key?x=1'
+        event = scrub({
+            'transaction': '/api/courses/hls/<str:token>/key',
+            'breadcrumbs': {'values': [{'category': 'httplib', 'data': {'url': url, 'method': 'GET'}},
+                                       {'message': f'fetched {url}'}]},
+            'message': f'failed {url}',
+            'logentry': {'message': 'failed %s', 'formatted': f'failed /api/media/f/{FILE}/', 'params': [FILE]},
+            'exception': {'values': [{'type': 'ValueError', 'value': f'bad token in /api/media/f/{FILE}/'}]},
+        })
+        self.assertEqual(event['transaction'], f'/api/courses/hls/{REDACTED}/key')
+        self.assertEqual(event['breadcrumbs']['values'][0]['data']['url'],
+                         f'https://api.example.com/api/courses/hls/{REDACTED}/key')
+        self.assertEqual(event['exception']['values'][0]['value'], f'bad token in /api/media/f/{REDACTED}/')
+        self.assertNotIn('params', event['logentry'])
+        self.assertEqual(scrub({'breadcrumbs': [{'data': {'url': url}}]})['breadcrumbs'][0]['data']['url'],
+                         f'https://api.example.com/api/courses/hls/{REDACTED}/key')
+        text = str(event)
+        for secret in ('1tXyZq', 'x=1'):
+            self.assertNotIn(secret, text)
+
+    def test_scrub_text_leaves_other_text(self):
+        self.assertEqual(scrub_text("division by zero (line 3)"), "division by zero (line 3)")
 
     def test_parse_rate(self):
         self.assertEqual(parse_rate('R', '0.1'), 0.1)
