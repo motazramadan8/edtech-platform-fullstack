@@ -73,7 +73,7 @@ cmp -s "$RDIR/release.json.sig" "$V/release.json.sig" && pass "read_frame: relea
   || fail "read_frame: release.json.sig differs from the vector's"
 # set_token's {8,4096} exceeds RE_DUP_MAX (255) on macOS, so bash there takes no token at all; glibc (the servers,
 # CI) allows it. The token checks are skipped only on such a platform.
-BIG_RE=1; [[ aaaaaaaa =~ ^a{8,4096}$ ]] || BIG_RE=0
+probe=aaaaaaaa; BIG_RE=1; [[ $probe =~ ^a{8,4096}$ ]] || BIG_RE=0
 if [ $BIG_RE -eq 0 ]; then echo "SKIP  token checks: this platform's regex cannot compile set_token's {8,4096} (macOS)"
 elif [ "$REGISTRY_TOKEN" = "$(cat "$V/token.txt")" ]; then pass "read_frame: the token line is token.txt"
 else fail "read_frame: the token line is not token.txt"; fi
