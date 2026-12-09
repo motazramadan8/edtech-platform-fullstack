@@ -41,7 +41,7 @@ add one: add it there, run `python3 scripts/flags.py gen` (writes
 | `student_tracking` | platform module: behaviour sessions and events, the tracker, the staff Behaviour page and the integrity, idle and watch-time reports (released; gated since v1.3.0: OFF without it; the server flag `behavior_tracking` stays its sub-switch; content protection stays core) |
 | `student_notes` | platform module: staff notes on students (released; nothing gated yet) |
 | `reports` | platform module: the staff Reports page (released; nothing gated yet) |
-| `suspended_mode` | the platform is suspended: students see a notice instead of their content |
+| `suspended_mode` | the platform is suspended ("service paused"): read through `core.suspension.is_suspended()`, never as a feature (below, **Suspended mode**) |
 
 ## The flags file
 
@@ -83,8 +83,15 @@ Payload (the bytes inside `payload`, UTF-8 JSON):
   version) before it expires.
 - `enabled`: catalog keys. Unknown keys are ignored and logged once per process (a newer control plane may know
   features an older release does not).
+- `support_whatsapp_url` (optional string): the client's Khatwa Support WhatsApp group link, shown only to staff
+  while the server is paused (**Suspended mode** below). Allow-listed exactly like the control plane's
+  `fleet/validators.py` `SUPPORT_WHATSAPP`: `https://chat.whatsapp.com/` plus 20 to 24 letters or digits, at most
+  64 characters, no user, port, path, query or fragment (`core.feature_file.SUPPORT_WHATSAPP`). Absent, or present
+  but not allow-listed, it is `null`; it **never** fails the file, so files with or without it are both valid
+  (no format bump). A file without it is byte-for-byte the 5-field form above.
 - The signature covers a fixed prefix plus the exact payload bytes, so no JSON canonicalisation is involved, and is
-  checked before any payload field is read. Extra payload fields are ignored: only `enabled` can switch anything on.
+  checked before any payload field is read. Other extra payload fields are ignored: only `enabled` can switch
+  anything on.
 
 ### Which key the server trusts (P-ROT, `core/feature_trust.py`)
 
@@ -165,8 +172,9 @@ the recorded version. Non-payment is handled by `suspended_mode`, not by letting
 ### Staff state endpoint
 
 **`GET /api/dashboard/features-state/`**: core, staff only (any dashboard role or a superuser; others 401/403),
-`Cache-Control: private, no-store`. Body: `{"state": …, "days_left": …}`, never the file, its version, its client
-or a key. `state` is `valid` (10 days or more left), `warning` (under 10), `critical` (under 3), `grace` (expired,
+`Cache-Control: private, no-store`. Body: `{"state": …, "days_left": …, "suspended": …, "support_whatsapp_url": …}`, never
+the file, its version, its client or a key. `suspended` is `core.suspension.is_suspended()`; `support_whatsapp_url`
+is the signed file's allow-listed link or `null` (**Suspended mode** below). `state` is `valid` (10 days or more left), `warning` (under 10), `critical` (under 3), `grace` (expired,
 features still ON; `days_left` counts to the day everything turns OFF), `expired` (grace over, all OFF), `invalid`
 or `none` (no file); `days_left` is whole days, `null` for the last three. The staff banner that reads it is a
 later frontend change.
@@ -175,6 +183,40 @@ A missing file is logged at INFO (the normal state of a server without signed fe
 the rest at ERROR. Log lines give the reason only: never the file's contents, the parser's message (which can
 quote the file), the client named in a rejected file, or any key. `manage.py features_status` shows the same
 verdict on demand (read-only).
+
+### Suspended mode (`core/suspension.py`; design P2 "service paused", PR P2-1)
+
+One function answers "is this server paused?", and every gate, page and report uses it:
+
+```
+is_suspended() = the host marker <features folder>/suspended exists (any entry by that name: fail closed)
+              OR the accepted file (valid, or in its 7-day grace) enables suspended_mode
+              (the backend latch, phase-3 §4.3 item 1, joins this OR when it is built: P2-5)
+```
+
+- **Never read it as a feature** (`is_feature_enabled('suspended_mode')`, `useFeature('suspended_mode')`): a
+  suspended file past its grace, or invalid, has an empty verdict, and only the marker still says paused. The
+  client's modules stay ON while paused (`enabled_features()` is unchanged).
+- **Cached** per process for 2 s (`CACHE_SECONDS`), like the verdict: the marker is `lexists()`ed at most once per
+  2 s. **Never raises**: on an unexpected error it logs and keeps the last answer, or answers `False` with an ERROR
+  line when there is none (a broken check must not lock staff out). `FEATURES_FILE_PATH` unset: `False`.
+- **Lifted** only when the installer has put a higher file without `suspended_mode` in place and removed the
+  marker; within 2 s `is_suspended()` is `False`. An expired, deleted, junk or older file never lifts it (the
+  marker stays).
+- **Where it shows:** the detailed health answer's `features.suspended` (`health_block()` calls it, so the panel's
+  confirmation and the runtime never disagree); **`GET /api/status/`** (`service-status`; public, no
+  authentication, `Cache-Control: no-store`, body exactly `{"suspended": true|false}`) for the student app's
+  paused page; and `features-state` (staff, above).
+- **The support link** (`core.suspension.support_link()`): the accepted file's `support_whatsapp_url`. When no file
+  is accepted (past its grace, invalid, or expired and never accepted while the marker keeps the server paused) the
+  installed file is re-read and only its signature and client are checked, ignoring expiry and version, as the
+  installer's floor logic does. Otherwise `null`. There is no environment-variable fallback. It is a join
+  credential: it appears **only** in `features-state` (staff with dashboard access) and in the signed envelope
+  behind `X-Health-Token`; never in `/api/status/`, `/api/client-config/`, `/api/features/`, a log line or the
+  student app. `features_status` prints `support link: present|absent`, never the value.
+- **Not built yet (P2-2 to P2-5):** the read-only gate (nothing is refused yet: a paused server behaves normally),
+  the student paused page, the staff banner, the latch. Later outbound senders (email, SMS, WhatsApp, reminders)
+  must skip their work while paused (a `suspension_skip` task decorator next to `feature_task`); none exists today.
 
 ### Reload
 
