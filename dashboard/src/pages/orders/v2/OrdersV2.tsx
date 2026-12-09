@@ -9,6 +9,7 @@
  * Self-contained: no online-sales gating here (docs/design/all-modules-behind-flags.md §8.1 is a later change).
  */
 import { useEffect, useRef, useState } from "react";
+import { paymentMethodLabel } from "@/lib/displayLabels";
 import {
   BadgeCheck, Ban, CheckCircle2, Clock, CreditCard, FileText, ImageOff, Loader2, Maximize2, ShieldX,
   Wallet, XCircle,
@@ -197,7 +198,7 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
         </ul>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ui-ink-muted">
           <span className="inline-flex items-center gap-1.5">
-            {order.payment_method.includes("WALLET") ? <Wallet size={13} /> : <CreditCard size={13} />}{order.payment_method_display}
+            {order.payment_method.includes("WALLET") ? <Wallet size={13} /> : <CreditCard size={13} />}{paymentMethodLabel(order)}
           </span>
           <span>{fmtDate(order.created_at)}</span>
         </div>

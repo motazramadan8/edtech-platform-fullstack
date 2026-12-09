@@ -4,6 +4,7 @@
  * only with payments.view_enrollment, where the current page shows the panel.
  */
 import { useState } from "react";
+import { enrollmentSourceLabel } from "@/lib/displayLabels";
 import { Plus, Trash2 } from "lucide-react";
 import { t, uiLocale } from "@/i18n";
 import { useConfirm } from "@/lib/confirm";
@@ -83,7 +84,7 @@ export function StudentsTab({ course }: { course: Course }) {
                 <span className="min-w-0 flex-1 text-sm text-ui-ink">
                   {e.student_name || "—"} <span className="ms-1 font-mono text-xs text-ui-ink-muted" dir="ltr">{e.user_phone}</span>
                 </span>
-                <Chip tone={tone(e.source)}>{e.source_display}</Chip>
+                <Chip tone={tone(e.source)}>{enrollmentSourceLabel(e)}</Chip>
                 <span className="text-xs text-ui-ink-muted">{new Date(e.created_at).toLocaleDateString(uiLocale())}</span>
                 {can("payments.delete_enrollment") && (
                   <Btn size="icon" tone="danger" aria-label={t("courseBuilder.revokeAccess")} title={t("courseBuilder.revokeAccess")} onClick={() => onRevoke(e)}><Trash2 size={14} /></Btn>

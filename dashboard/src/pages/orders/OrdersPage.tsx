@@ -3,6 +3,7 @@ import {
   BadgeCheck, Ban, Loader2,
 } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
+import { paymentMethodLabel } from "@/lib/displayLabels";
 import { useApproveOrderMutation, useCancelOrderMutation } from "@/services/ordersApi";
 import { ProofPanel } from "./ProofPanel";
 import type { Order, OrderStatus } from "@/types";
@@ -98,7 +99,7 @@ function OrderRow({ order }: { order: Order }) {
           <div style={{ fontSize: 16, fontWeight: 800, color: "#C99020" }}>{formatMoney(order.total_amount)}</div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 5, fontSize: 11, color: "#4A6480", marginTop: 3 }}>
             <PaymentIcon method={order.payment_method} />
-            {order.payment_method_display}
+            {paymentMethodLabel(order)}
           </div>
           <div style={{ fontSize: 11, color: "#4A6480", marginTop: 2 }}>{fmtDate(order.created_at)}</div>
         </div>
