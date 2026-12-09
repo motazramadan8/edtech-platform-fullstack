@@ -475,6 +475,11 @@
     "weekly": "Weekly activity",
     "doneShort": "Done"
   },
+  "paused": {
+    "title": "Service temporarily paused",
+    "body": "{{brand}} is temporarily unavailable. Your account and progress are safe and will be back as they were when the service resumes.",
+    "signingOut": "Signing out..."
+  },
   "payment": {
     "accepted": "Payment confirmed",
     "badType": "Use a JPG, PNG, WEBP image or a PDF.",

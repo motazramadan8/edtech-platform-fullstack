@@ -9,6 +9,7 @@ import type { RootState } from '@/store'
 import { setCredentials, clearCredentials } from '@/features/auth/authSlice'
 import { clearLocalSession, hardRedirectToLogin } from '@/lib/session'
 import { currentLanguage } from '@/i18n'
+import { isServiceSuspendedError, serviceSuspended } from '@/lib/suspension'
 import { AUTH_APP, inCookieMode, storedRefresh, storeRefresh, wantsCookie } from '@/lib/authSession'
 
 const fetchQuery = fetchBaseQuery({
@@ -72,6 +73,10 @@ const baseQueryWithReauth: BaseQueryFn<
     refreshPromise = null
     result = await rawBaseQuery(args, api, extraOptions)
   }
+
+  // The service is paused (backend core.suspension): every refused call shows the paused page
+  // (store/suspensionSlice.ts, components/SuspensionGate.tsx). The error still goes back to the caller as before.
+  if (isServiceSuspendedError(result.error)) api.dispatch(serviceSuspended())
 
   return result
 }
