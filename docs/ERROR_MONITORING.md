@@ -1,16 +1,16 @@
 # Error monitoring
 
 Status: **off everywhere by default.** The backend and both web apps can report errors to a Sentry-protocol
-server (self-hosted GlitchTip, or Sentry). None does until a DSN is configured. No server has been chosen yet:
-see the "Error monitoring (L7)" proposal. Without a DSN nothing is sent anywhere.
+server. None does until a DSN is configured; without a DSN nothing is sent anywhere. The server is a self-hosted
+GlitchTip on the panel host (owner decision, Supervisor 21:25: no data to third parties).
 
 ## What is sent, and what is never sent
 
 | | Backend (`backend/core/error_tracking.py`) | Student and staff apps (`<app>/src/lib/errorReporting/`) |
 | --- | --- | --- |
-| Sent | the error (type, message, stack), the request method and URL **path** with its tokens redacted (same rules as the browser) | the error (type, message, stack with script paths), the page URL **path**, a short trail of breadcrumbs: page changes (paths), API calls (method, path, status), `console.error` lines (their text, with only the URLs in it scrubbed); the React component stack of an error a boundary caught |
+| Sent | the error (type, message, stack), the request method and URL **path** with its tokens redacted (same rules as the browser), the logger name, runtime and OS names and versions, trace ids; breadcrumbs with their message and only `url`, `method`, `status_code` as data | the error (type, message, stack with script paths), the page URL **path**, a short trail of breadcrumbs: page changes (paths), API calls (method, path, status), `console.error` lines (their text, with only the URLs in it scrubbed); the React component stack of an error a boundary caught |
 | Release / environment | `APP_VERSION` (the image's version) / `SENTRY_ENVIRONMENT` (default: the client slug) | the platform version the image was built for / the client slug |
-| Never sent | the user, IP address, cookies, headers, request bodies, query strings, local variables, tokens in URL paths (in the request URL, the transaction name, breadcrumb URLs, the message and exception values; log format arguments are dropped) | the user, cookies, request or response headers and bodies, query strings and fragments, **tokens in URL paths** (the HLS playback token in `/api/courses/hls/<token>/…`, the signed-file token in `/api/media/f/<token>/`, and any path segment that looks like a token: 24+ base64url characters, a `:` or `%3A` as in Django-signed values, or a JWT-like `a.b.c`; each becomes `[redacted]`), all of these from the page URL, every breadcrumb URL, stack frame paths and URLs inside messages; `extra` data (a rejected plain object such as RTK's `{status, data}` would otherwise carry the response body), tags, every context but the React component stack; DOM breadcrumbs (clicks and typing: a selector can carry an `aria-label`, `alt` or `title` with a name); console output other than errors, and never the arguments of `console.error`; local variables, source lines |
+| Never sent | the user, IP address, cookies, headers, request bodies, query strings, local variables; tokens in URL paths, e-mail addresses and phone numbers (in the request URL, the transaction name, breadcrumbs, the message, log lines, exception values and span descriptions); `extra` (`django.security.*` log lines put the raw request there, query string included), `tags`, `modules`, `server_name`, every context but runtime/os names and trace ids, breadcrumb data other than `url`/`method`/`status_code` (so `http.query`, `http.fragment`), span data and tags, log format arguments | the user, cookies, request or response headers and bodies, query strings and fragments, **tokens in URL paths** (the HLS playback token in `/api/courses/hls/<token>/…`, the signed-file token in `/api/media/f/<token>/`, and any path segment that looks like a token: 24+ base64url characters, a `:` or `%3A` as in Django-signed values, or a JWT-like `a.b.c`; each becomes `[redacted]`), all of these from the page URL, every breadcrumb URL, stack frame paths and URLs inside messages; `extra` data (a rejected plain object such as RTK's `{status, data}` would otherwise carry the response body), tags, every context but the React component stack; DOM breadcrumbs (clicks and typing: a selector can carry an `aria-label`, `alt` or `title` with a name); console output other than errors, and never the arguments of `console.error`; e-mail addresses and phone numbers in any text; local variables, source lines |
 | Not used | | session tracking, performance tracing (`tracesSampleRate: 0`), Session Replay, user feedback, client reports |
 
 The browser rules live in `src/lib/errorReporting/scrub.ts` (the same file in `frontend/` and `dashboard/`) and
@@ -22,12 +22,18 @@ rebuilds every event from an allowlist of fields (`event_id`, `timestamp`, `leve
 `environment`, `dist`, `sdk`, `type`, `message`, `exception`, `breadcrumbs`, the scrubbed page URL as `request`,
 `contexts.react.componentStack`).
 
-Limit: the text of a `console.error` line and of an error message is sent as written, with only its URLs scrubbed.
-Code that puts personal data into an error message or a `console.error` call sends it.
+**Text** (error messages, log lines, `console.error` lines, breadcrumb messages, span descriptions), on both
+sides: cut to 8 KB (8192 characters, then ` [truncated]`), every URL in it scrubbed as above, e-mail addresses and
+phone-like numbers (nine or more digits, optionally after `+`, separated by single spaces or hyphens: Egyptian
+numbers in any spelling; a date such as 2026-12-09 is kept) replaced by `[redacted]`. Everything else in the text
+is sent as written: code that puts other personal data (a name, an address) into an error message or a
+`console.error` call sends it. The patterns are bounded (no quadratic backtracking; 100 KB of hostile text is
+handled well under 0.5 s, tested), because `before_send` runs on the request thread.
 
-The backend's `scrub()` (`backend/core/error_tracking.py`, `scrub_url` / `scrub_text`, tested in
-`core/tests_error_tracking.py`) applies the same path-token rules as the browser's `scrub.ts`: an error inside an
-HLS or signed-file view reports the route with `[redacted]` in place of the token. Change the two together.
+The backend's `scrub()` (`backend/core/error_tracking.py`, tested in `core/tests_error_tracking.py`) rebuilds
+every event from an allowlist like the browser's `scrubEvent`, with the same URL, token and text rules
+(`scrub_url`, `scrub_text`). An error inside an HLS or signed-file view reports the route with `[redacted]` in place
+of the token. Change `scrub.ts` and `error_tracking.py` together.
 
 What a report still reveals: the receiving server sees the HTTP request that carries the report (the browser's IP
 address and User-Agent), as any web server does. With GlitchTip on our own host it stays there; set the project
@@ -55,7 +61,7 @@ one built with a DSN lacks its chunk.
    `https://<public key>@<host>/<project id>`; a DSN with a secret (`key:secret@`) is refused by
    `scripts/release.py`.
 2. **Backend.** `backend/.env.prod`: `SENTRY_DSN`, and optionally `SENTRY_ENVIRONMENT` (default: the client slug)
-   and `SENTRY_TRACES_SAMPLE_RATE` (default `0.1`; `0` = no tracing). Takes effect at the next container start.
+   and `SENTRY_TRACES_SAMPLE_RATE` (default `0`: no tracing, the owner's decision). Takes effect at the next container start.
 3. **Web apps.** `clients/<slug>/build.json`: set `"errorReportingDsn"` (default `null`). `scripts/release.py`
    then passes it to both of that client's web images as the `VITE_SENTRY_DSN` build argument; a client whose
    field is `null` gets no argument at all, and its release plan is unchanged. Rebuild the client's images
@@ -77,7 +83,7 @@ Backend: empty `SENTRY_DSN`.
 
 | Where | Key | Default |
 | --- | --- | --- |
-| `backend/.env.prod` | `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | empty (off), the client slug, `0.1` |
+| `backend/.env.prod` | `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | empty (off), the client slug, `0` |
 | `clients/<slug>/build.json` | `errorReportingDsn` | `null` (off) |
 | web image build argument (set by `scripts/release.py`, never by hand) | `VITE_SENTRY_DSN` | absent (off) |
 | host nginx, student and staff sites | `set $csp_errors "…";` | `""` |

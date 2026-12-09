@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Breadcrumb, ErrorEvent } from "@sentry/browser";
-import { REDACTED, looksLikeToken, scrubBreadcrumb, scrubEvent, scrubText, scrubUrl } from "./scrub";
+import {
+  MAX_TEXT, REDACTED, URL_IN_TEXT, looksLikeToken, scrubBreadcrumb, scrubEvent, scrubText, scrubUrl,
+} from "./scrub";
 
 // Made-up hosts and tokens only (RFC 2606 / 6761): nothing here is a real endpoint or credential.
 const PAGE = "https://site.example/courses/12/lectures/3?token=abc&utm=x#t=40";
@@ -51,6 +53,35 @@ describe("scrubUrl / scrubText: no query string, fragment or token", () => {
     expect(scrubText("Cannot read properties of undefined (reading 'id')")).toBe(
       "Cannot read properties of undefined (reading 'id')",
     );
+  });
+});
+
+describe("scrubText: personal data and hostile input", () => {
+  it("redacts phone-like numbers and e-mail addresses, not dates or short ids", () => {
+    for (const [text, want] of [
+      ["Key (phone_number)=(01012345678) already exists.", `Key (phone_number)=(${REDACTED}) already exists.`],
+      ["call +20 101 234 5678 now", `call ${REDACTED} now`],
+      ["call 010-1234-5678", `call ${REDACTED}`],
+      ["owner someone.name+x@site.example wrote", `owner ${REDACTED} wrote`],
+      ["expires 2026-12-09, id 12345", "expires 2026-12-09, id 12345"],
+    ]) {
+      expect(scrubText(text)).toBe(want);
+    }
+  });
+
+  it("caps text at MAX_TEXT and stays linear on 100 KB of hostile text", () => {
+    const hostile = "a.".repeat(50_000); // made the unbounded scheme pattern backtrack quadratically
+    const started = performance.now();
+    const out = scrubText(hostile);
+    hostile.replace(URL_IN_TEXT, ""); // the pattern itself, uncapped
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(out).toHaveLength(MAX_TEXT + " [truncated]".length);
+    expect(out.endsWith(" [truncated]")).toBe(true);
+  });
+
+  it("keeps the character before an absolute URL", () => {
+    expect(scrubText("(see:https://site.example/a?b=1)")).toBe("(see:https://site.example/a)");
+    expect(scrubText("https://site.example/a?b=1 and x://y/z?q")).toBe("https://site.example/a and x://y/z");
   });
 });
 

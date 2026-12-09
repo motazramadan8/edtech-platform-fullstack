@@ -332,7 +332,7 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `AWS_PRIVATE_BUCKET`, `AWS_PUBLIC_BUCKET`, `AWS_S3_REGION_NAME`, `AWS_CLOUDFRONT_DOMAIN`, `AWS_CLOUDFRONT_KEY_ID` | S3 media (only with `MEDIA_BACKEND=s3`) | names | no | only for S3 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_CLOUDFRONT_KEY` | S3 / CloudFront credentials (prefer an IAM role) | — | **yes** | only for S3 |
 | `SENTRY_DSN` | error tracking; empty = off, nothing is sent. No personal data is sent (`backend/core/error_tracking.py`) | `https://…@…/…` | treat as **yes** | optional |
-| `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | Sentry environment tag (default: the client slug); share of requests traced (0–1) | `<slug>`, `0.1` | no | optional |
+| `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | Sentry environment tag (default: the client slug); share of requests traced (0–1) | `<slug>`, `0` | no | optional |
 
 The web apps' error reporting is not a server key: it is baked into the images from `clients/<slug>/build.json`
 `errorReportingDsn` (build argument `VITE_SENTRY_DSN`, default off), and the student and staff nginx sites then

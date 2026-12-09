@@ -3,16 +3,20 @@
  * `scrub()` in backend/core/error_tracking.py. Pure functions, no SDK import, so they are unit-tested on their own.
  *
  * An event keeps: the error (type, message, stack with script paths), the page path, and a short trail of
- * breadcrumbs. It never keeps: a user, a query string or fragment, a token in a URL path, request headers,
- * cookies or bodies, `extra` data (a rejected plain object's serialised content: response bodies), tags, typed
- * values, or console output other than errors.
+ * breadcrumbs. It never keeps: a user, a query string or fragment, a token in a URL path, an e-mail address or
+ * phone-like number in text, request headers, cookies or bodies, `extra` data (a rejected plain object's
+ * serialised content: response bodies), tags, typed values, or console output other than errors.
+ * The backend applies the same rules (backend/core/error_tracking.py): change both together.
  *
  * The same file lives in frontend/ and dashboard/ (src/lib/errorReporting/scrub.ts): change both together.
  */
 import type { Breadcrumb, ErrorEvent } from "@sentry/browser";
 
-/** What replaces a token in a URL path. */
+/** What replaces a token in a URL path, an e-mail address or a phone number. */
 export const REDACTED = "[redacted]";
+
+/** Characters of free text kept (and scanned): bounds the regex work, whatever an error message holds. */
+export const MAX_TEXT = 8192;
 
 /**
  * A path segment that is an authorisation token: a long base64url run, a Django-signed value (contains ':',
@@ -44,19 +48,38 @@ function scrubPath(path: string): string {
 
 /** The URL without its query string and fragment, and with every token in its path redacted. */
 export function scrubUrl(url: string): string {
-  const cut = url.search(/[?#]/);
-  const bare = cut === -1 ? url : url.slice(0, cut);
-  const origin = /^((?:blob:)?[a-z][a-z0-9+.-]*:\/\/[^/]*)(.*)$/i.exec(bare);
+  const capped = url.slice(0, MAX_TEXT);
+  const cut = capped.search(/[?#]/);
+  const bare = cut === -1 ? capped : capped.slice(0, cut);
+  const origin = /^((?:blob:)?[a-z][a-z0-9+.-]{0,31}:\/\/[^/]*)(.*)$/is.exec(bare);
   return origin ? origin[1] + scrubPath(origin[2]) : scrubPath(bare);
 }
 
 // A URL inside free text (an error message, a breadcrumb message): absolute ("https://host/p?x") or a path
-// ("/api/x?y"), up to the next space, quote or bracket.
-const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>()[\]{},;]+|\/[^\s"'`<>()[\]{},;]+/gi;
+// ("/api/x?y"), up to the next space, quote or bracket. The scheme is bounded and may not start inside a word
+// (group 1, the character before it: a capture rather than a lookbehind, for older Safari), so a failed match
+// costs at most 32 steps: no quadratic backtracking on hostile text.
+export const URL_IN_TEXT =
+  /(^|[^a-z0-9+.-])([a-z][a-z0-9+.-]{0,31}:\/\/[^\s"'`<>()[\]{},;]+)|\/[^\s"'`<>()[\]{},;]+/gi;
+const EMAIL = /(^|[^A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+// Nine or more digits, optionally after "+" and separated by single spaces or hyphens: Egyptian mobile and
+// landline numbers in any common spelling (not dates: 2026-12-09 has eight digits).
+const PHONE = /\+?\d(?:[\s-]?\d){8,}/g;
 
-/** Free text with every URL in it scrubbed (scrubUrl). Nothing else in the text is changed. */
+/**
+ * Free text, at most MAX_TEXT characters, with every URL scrubbed (scrubUrl) and every e-mail address and
+ * phone-like number replaced by [redacted]. The rest of the text is kept as written.
+ */
 export function scrubText(text: string): string {
-  return text.replace(URL_IN_TEXT, (url) => scrubUrl(url));
+  const cut = text.length > MAX_TEXT;
+  const out = text
+    .slice(0, MAX_TEXT)
+    .replace(URL_IN_TEXT, (match: string, before: string | undefined, url: string | undefined) =>
+      url === undefined ? scrubUrl(match) : before + scrubUrl(url),
+    )
+    .replace(EMAIL, `$1${REDACTED}`)
+    .replace(PHONE, REDACTED);
+  return cut ? `${out} [truncated]` : out;
 }
 
 type Data = Record<string, unknown>;

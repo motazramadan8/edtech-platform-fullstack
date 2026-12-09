@@ -182,6 +182,83 @@ class ScrubTests(SimpleTestCase):
 
     def test_scrub_text_leaves_other_text(self):
         self.assertEqual(scrub_text("division by zero (line 3)"), "division by zero (line 3)")
+        self.assertEqual(scrub_text('expires 2026-12-09, id 12345'), 'expires 2026-12-09, id 12345')
+
+    def test_django_security_event_with_raw_request_in_extra(self):
+        """django.security.* loggers attach the raw request repr as extra.request: the event is rebuilt from the
+        allowlist, so extra never leaves, and nothing of the HLS token or the query does either."""
+        raw = f"<WSGIRequest: GET '/api/courses/hls/{HLS}/key?exp=1&phone=01012345678'>"
+        event = scrub({
+            'event_id': 'e1', 'level': 'error', 'logger': 'django.security.SuspiciousOperation', 'platform': 'python',
+            'release': 'v1.2.3', 'environment': 'some-client', 'server_name': 'container-1',
+            'logentry': {'message': 'Suspicious request %s', 'formatted': f'Suspicious request {raw}', 'params': [raw]},
+            'extra': {'request': raw, 'status_code': 400, 'sys.argv': ['gunicorn']},
+            'tags': {'url': raw}, 'user': {'ip_address': '203.0.113.7'}, 'modules': {'django': '6.0'},
+            'contexts': {'runtime': {'name': 'CPython', 'version': '3.13.1', 'build': 'x'},
+                         'os': {'name': 'Linux', 'version': '6', 'kernel_version': 'k'},
+                         'trace': {'trace_id': 't', 'span_id': 's', 'op': 'http.server', 'data': {'url': raw}},
+                         'response': {'status_code': 400}, 'state': {'x': raw}},
+        })
+        self.assertEqual(sorted(event), ['contexts', 'environment', 'event_id', 'level', 'logentry', 'logger',
+                                         'platform', 'release'])
+        self.assertEqual(event['contexts'], {'runtime': {'name': 'CPython', 'version': '3.13.1'},
+                                             'os': {'name': 'Linux', 'version': '6'},
+                                             'trace': {'trace_id': 't', 'span_id': 's', 'op': 'http.server'}})
+        self.assertEqual(event['logentry']['formatted'],
+                         f"Suspicious request <WSGIRequest: GET '/api/courses/hls/{REDACTED}/key'>")
+        text = str(event)
+        for secret in ('1tXyZq', 'exp=1', '01012345678', '203.0.113.7', 'container-1', 'extra', 'tags'):
+            self.assertNotIn(secret, text)
+
+    def test_breadcrumb_data_keeps_url_method_status_only(self):
+        crumb = {'type': 'http', 'category': 'httplib', 'level': 'info', 'timestamp': 1,
+                 'data': {'url': f'https://api.example.com/api/media/f/{FILE}/', 'method': 'GET', 'status_code': 200,
+                          'http.query': 'phone=01012345678', 'http.fragment': 'x', 'reason': 'OK'}}
+        out = scrub({'breadcrumbs': {'values': [crumb]}})['breadcrumbs']['values'][0]
+        self.assertEqual(out, {'type': 'http', 'category': 'httplib', 'level': 'info', 'timestamp': 1,
+                               'data': {'url': f'https://api.example.com/api/media/f/{REDACTED}/', 'method': 'GET',
+                                        'status_code': 200}})
+
+    def test_transaction_spans_keep_ids_and_a_scrubbed_description(self):
+        event = scrub({
+            'type': 'transaction', 'transaction': '/api/courses/hls/<str:token>/key',
+            'transaction_info': {'source': 'route'}, 'start_timestamp': 1, 'timestamp': 2,
+            'spans': [{'span_id': 'a', 'trace_id': 't', 'op': 'http.client', 'status': 'ok',
+                       'start_timestamp': 1, 'timestamp': 2,
+                       'description': f'GET https://media.example/api/courses/hls/{HLS}/720.m3u8?sig=s',
+                       'data': {'http.query': 'sig=s', 'url': 'u'}, 'tags': {'phone': '01012345678'}},
+                      {'span_id': 'b', 'op': 'db', 'description': "SELECT 1 WHERE phone = '01012345678'"}],
+        })
+        self.assertEqual(event['spans'][0], {
+            'span_id': 'a', 'trace_id': 't', 'op': 'http.client', 'status': 'ok', 'start_timestamp': 1,
+            'timestamp': 2, 'description': f'GET https://media.example/api/courses/hls/{REDACTED}/720.m3u8'})
+        self.assertEqual(event['spans'][1]['description'], f"SELECT 1 WHERE phone = '{REDACTED}'")
+        self.assertEqual(event['transaction_info'], {'source': 'route'})
+
+    def test_phone_numbers_and_emails_in_text(self):
+        for text, want in [
+            ('Key (phone_number)=(01012345678) already exists.', f'Key (phone_number)=({REDACTED}) already exists.'),
+            ('call +20 101 234 5678 now', f'call {REDACTED} now'),
+            ('call 010-1234-5678', f'call {REDACTED}'),
+            ('owner someone.name+x@site.example wrote', f'owner {REDACTED} wrote'),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(scrub_text(text), want)
+        event = scrub({'exception': {'values': [{'type': 'IntegrityError', 'value': 'Key (phone_number)=(01012345678)',
+                                                 'stacktrace': {'frames': [{'function': 'f', 'vars': {'p': '0101'}}]}}]}})
+        self.assertNotIn('01012345678', str(event))
+        self.assertEqual(event['exception']['values'][0]['stacktrace']['frames'], [{'function': 'f'}])
+
+    def test_long_text_is_capped_and_scrubbed_in_linear_time(self):
+        import time
+        from core.error_tracking import MAX_TEXT, _URL_IN_TEXT
+        hostile = 'a.' * 50_000  # 100 KB that made the unbounded scheme regex backtrack quadratically
+        started = time.perf_counter()
+        out = scrub_text(hostile)
+        _URL_IN_TEXT.sub('', hostile)  # the regex itself, uncapped
+        self.assertLess(time.perf_counter() - started, 0.5)
+        self.assertEqual(len(out), MAX_TEXT + len(' [truncated]'))
+        self.assertTrue(out.endswith(' [truncated]'))
 
     def test_parse_rate(self):
         self.assertEqual(parse_rate('R', '0.1'), 0.1)
