@@ -69,7 +69,7 @@ export type Block = { kind: 'p'; content: Inline[] } | { kind: 'ul'; items: Inli
 export interface LegalSection { title: string; blocks: Block[] }
 export interface ParsedLegal { title: string; sections: LegalSection[] }
 
-const SAFE_HREF = /^(\/(?![\/\\])|https:\/\/|mailto:|tel:)/  // '/\host' is protocol-relative in browsers
+const SAFE_HREF = /^(\/(?![/\\])|https:\/\/|mailto:|tel:)/  // '/\host' is protocol-relative in browsers
 const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g
 
 function fill(text: string, vars: LegalVars): string {
