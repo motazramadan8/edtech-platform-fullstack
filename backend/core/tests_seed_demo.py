@@ -4,6 +4,7 @@ import ipaddress
 import os
 import stat
 import tempfile
+from datetime import datetime, timedelta
 from io import StringIO
 from unittest import mock
 
@@ -19,9 +20,9 @@ from core.management.commands import seed_demo as demo
 from core.management.commands.seed_coverage import Coverage
 from core.models import DemoRecord
 from core.testing import Factory
-from courses.models import AssessmentAttempt, Course
+from courses.models import AssessmentAttempt, Course, Lecture
 from interactive.testing import features
-from payments.models import Order
+from payments.models import Enrollment, Order
 from students.models import AdultLearner, GeneralSecondaryStudent
 from tracking.models import BehaviorEvent, BehaviorSession
 
@@ -102,6 +103,19 @@ class SeedDemoTests(TestCase):
         self.assertEqual(sorted(Course.objects.values_list('pk', flat=True)), courses)
         self.assertEqual(DemoRecord.objects.count(), records)
 
+    def test_a_run_the_next_day_keeps_every_stable_row(self):
+        users = dict(User.objects.filter(pk__in=demo.demo_user_ids()).values_list('phone_number', 'pk'))
+        courses = sorted(Course.objects.values_list('pk', flat=True))
+        lectures = sorted(Lecture.objects.values_list('pk', flat=True))
+        records = sorted(DemoRecord.objects.values_list('content_type_id', 'object_id'))
+        tomorrow = (datetime.fromisoformat(NOW) + timedelta(days=1)).isoformat()
+        with mock.patch.dict(os.environ, {'DEMO_PASSWORD': PASSWORD}):
+            call_command('seed_demo', '--days', '14', '--now', tomorrow, stdout=StringIO())
+        self.assertEqual(dict(User.objects.filter(pk__in=demo.demo_user_ids()).values_list('phone_number', 'pk')), users)
+        self.assertEqual(sorted(Course.objects.values_list('pk', flat=True)), courses)
+        self.assertEqual(sorted(Lecture.objects.values_list('pk', flat=True)), lectures)
+        self.assertEqual(sorted(DemoRecord.objects.values_list('content_type_id', 'object_id')), records)
+
     def test_a_rerun_puts_statuses_back(self):
         pending = GeneralSecondaryStudent.objects.filter(user__pk__in=demo.demo_user_ids(), is_approved=False,
                                                          user__is_active=True).first()
@@ -134,6 +148,31 @@ class SeedDemoTests(TestCase):
         self.assertTrue(User.objects.filter(pk=self.real_student.pk).exists())
         self.assertTrue(Course.objects.filter(pk=self.real_course.pk).exists())
 
+    def test_remove_keeps_a_demo_course_a_real_user_is_enrolled_in(self):
+        grammar = Course.objects.get(pk__in=demo.demo_ids(Course), title__icontains='Grammar')
+        items = len(demo.Command._items(course=grammar))
+        Enrollment.objects.create(user=self.real_student, course=grammar)
+        out = StringIO()
+        call_command('seed_demo', '--remove', stdout=out)
+        self.assertIn('Kept demo courses that real users use', out.getvalue())
+        self.assertTrue(Course.objects.filter(pk=grammar.pk).exists())
+        self.assertEqual(len(demo.Command._items(course=grammar)), items)   # its content stays
+        self.assertFalse(User.objects.filter(pk__in=demo.demo_user_ids()).exists())
+        self.assertEqual(set(demo.demo_ids(Course)), {grammar.pk})   # only the removed rows left the registry
+        self.assertEqual(Course.objects.filter(pk__in=demo.demo_ids(Course)).count(), 1)
+
+
+@override_settings(DEBUG=True)
+class SeedDemoRealAccountTests(TestCase):
+    def test_a_real_parent_on_a_demo_parent_phone_is_never_touched(self):
+        parent = User.objects.create_user(demo.phone(demo.FATHER_BASE + 1), 'Real-Parent-Pw-1', user_type='PARENT')
+        with self.assertRaisesMessage(CommandError, 'belongs to a real (non-demo) account'):
+            seed(stdout=StringIO())
+        parent.refresh_from_db()
+        self.assertTrue(parent.check_password('Real-Parent-Pw-1'))
+        self.assertFalse(DemoRecord.objects.exists())   # nothing tracked, nothing left behind
+        self.assertFalse(User.objects.filter(phone_number=demo.MAIN_STUDENT).exists())
+
 
 class SeedDemoPasswordTests(TestCase):
     def test_password_file_is_created_mode_600_and_reused(self):
@@ -147,6 +186,18 @@ class SeedDemoPasswordTests(TestCase):
             env['DEMO_PASSWORD'] = 'from-env'
             self.assertEqual(demo.Command.resolve_password(path), ('from-env', 'DEMO_PASSWORD'))
 
+    def test_warns_when_the_password_file_is_readable_by_others(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ) as env:
+            env.pop('DEMO_PASSWORD', None)
+            path = os.path.join(d, 'demo_password')
+            with open(path, 'w') as f:
+                f.write('x-test-only\n')
+            os.chmod(path, 0o644)
+            warnings = []
+            demo.Command.resolve_password(path, warn=warnings.append)
+            self.assertEqual(len(warnings), 1)
+            self.assertNotIn('x-test-only', warnings[0])
+
     def test_no_password_source_means_no_usable_password(self):
         with mock.patch.dict(os.environ) as env:
             env.pop('DEMO_PASSWORD', None)
@@ -158,6 +209,6 @@ class SeedGuardTests(TestCase):
     @override_settings(DEBUG=False)
     def test_refuses_in_production(self):
         for command in ('seed_demo', 'seed_coverage'):
-            with self.assertRaisesMessage(CommandError, '--allow-production'):
+            with self.assertRaisesMessage(CommandError, 'DEBUG is False'):
                 call_command(command, stdout=StringIO())
         self.assertFalse(DemoRecord.objects.exists())

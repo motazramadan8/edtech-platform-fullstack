@@ -7,7 +7,7 @@ student, their parent), it GETs the endpoint as that demo user (the real views, 
 and prints one line: page / tab -> endpoint -> count. A page whose answer is empty (or an error) is flagged, and
 the command exits non-zero when any is. A probe whose module is OFF on this server is skipped, not flagged.
 
-Read-only by intent (GETs only). Refuses to run with DEBUG=False unless --allow-production is given.
+Read-only by intent (GETs only). Refuses to run with DEBUG=False or on a deployed stack (core/dev_seed.py).
 """
 import re
 
@@ -16,7 +16,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
 from core import feature_entitlements as fe
-from core.dev_seed import add_allow_production_argument, refuse_in_production
+from core.dev_seed import refuse_in_production
 from core.management.commands import seed_demo as demo
 from core.seed_coverage_map import PROBES
 
@@ -26,7 +26,8 @@ User = get_user_model()
 def get_routes():
     """{route key: path} of every GET route that may list data: viewset actions other than `retrieve` keyed
     `<basename>:<action>`, and named APIViews / function views with a GET, keyed by URL name (the Django admin and
-    unnamed routes left out). core/tests_seed_coverage.py checks each is in PROBES or EXEMPT."""
+    unnamed routes left out). core/tests_seed_coverage.py checks each is in PROBES or EXEMPT. Limit: a GET route
+    with no URL name escapes that check, so name every route."""
     from core.module_walkers import routes
     keys = {}
     for r in routes():
@@ -166,11 +167,8 @@ class Coverage:
 class Command(BaseCommand):
     help = 'Check that every page and tab of the local demo shows data (run after seed_demo); non-zero on any empty.'
 
-    def add_arguments(self, parser):
-        add_allow_production_argument(parser)
-
     def handle(self, *args, **o):
-        refuse_in_production(o, 'seed_coverage')
+        refuse_in_production('seed_coverage')
         cov = Coverage().run()
         for line in cov.lines:
             self.stdout.write(line)

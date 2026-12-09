@@ -22,8 +22,9 @@ Passwords are never printed. Every demo login (staff, students, parents) gets ON
 DEMO_PASSWORD environment variable, else from --password-file / DEMO_PASSWORD_FILE (the file is created with a
 random password, mode 600, if it does not exist). With none of them, demo logins get no usable password.
 
-Refuses to run with DEBUG=False unless --allow-production is given (core/dev_seed.py). Never use that flag on a
-shared or production server: this command is for local demos.
+Refuses to run with DEBUG=False or on a deployed stack (DEPLOY_CLIENT_SLUG set), and no flag overrides it
+(core/dev_seed.py): this command is for local demos only. It also refuses to touch any existing account that it
+did not create (a phone of its layout that belongs to a real user, student, parent or staff).
 """
 import argparse
 import io
@@ -31,6 +32,7 @@ import logging
 import os
 import random
 import secrets
+import stat
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -47,7 +49,7 @@ from django.db import transaction
 from django.db.models import ProtectedError
 from django.utils import timezone
 
-from core.dev_seed import add_allow_production_argument, refuse_in_production
+from core.dev_seed import refuse_in_production
 from core.models import DemoRecord
 
 User = get_user_model()
@@ -56,7 +58,7 @@ DOC_IPS = ('192.0.2', '198.51.100', '203.0.113')  # RFC 5737 documentation range
 
 
 def phone(n):
-    """A demo phone in the obviously fake 0100000xxxx range."""
+    """A demo phone (0100000xxxx). Valid in Egypt: never touched when a real account holds it."""
     return f'0100000{n:04d}'
 
 
@@ -258,11 +260,10 @@ class Command(BaseCommand):
                             help='File holding the demo password (created, mode 600, if missing). '
                                  'DEMO_PASSWORD in the environment wins; DEMO_PASSWORD_FILE is the default.')
         parser.add_argument('--now', default='', help=argparse.SUPPRESS)  # ISO time used as "now" (tests)
-        add_allow_production_argument(parser)
 
     # ── entry ────────────────────────────────────────────────────────────────
     def handle(self, *args, **o):
-        refuse_in_production(o, 'seed_demo')
+        refuse_in_production('seed_demo')
         if o['remove'] or o['reset']:
             self.remove()
             if o['remove']:
@@ -275,7 +276,8 @@ class Command(BaseCommand):
         self.days = max(14, min(o['days'], 365))
         self.start = self.now - timedelta(days=self.days)
         self.png = png_bytes()
-        self.password, self.password_source = self.resolve_password(o['password_file'])
+        self.password, self.password_source = self.resolve_password(
+            o['password_file'], warn=lambda m: self.stderr.write(self.style.WARNING(m)))
         self.stats = defaultdict(int)
         call_command('seed_choices', verbosity=0, stdout=io.StringIO())
         call_command('setup_roles', verbosity=0, stdout=io.StringIO())
@@ -328,10 +330,13 @@ class Command(BaseCommand):
             return
         users = User.objects.filter(pk__in=ids[User])
         storage_files = self._user_files(users)
-        storage_files += [d.file for d in Document.objects.filter(pk__in=ids[Document]) if d.file]
         with transaction.atomic():
             n_users = users.count()
             users.delete()  # cascades: profiles, attempts, sessions, events, progress, orders, enrollments, notes
+            kept = self._content_in_real_use(ids)
+            for model, pks in kept.items():
+                ids[model] -= pks
+            storage_files += [d.file for d in Document.objects.filter(pk__in=ids[Document]) if d.file]
             from django.db.models import Q as Qx
             ContentPlacement.objects.filter(
                 Qx(course_id__in=ids[Course]) | Qx(parent_module_id__in=ids[CourseModule])
@@ -344,12 +349,51 @@ class Command(BaseCommand):
                     model.objects.filter(pk__in=ids[model]).delete()
                 except ProtectedError as exc:
                     blocked.append(f'{model.__name__}: {exc.args[0]}')
-            DemoRecord.objects.all().delete()
+            # the registry forgets only rows that are gone; kept rows stay demo rows (a later --remove retries)
+            for ct_id in set(DemoRecord.objects.values_list('content_type_id', flat=True)):
+                model = ContentType.objects.get_for_id(ct_id).model_class()
+                records = DemoRecord.objects.filter(content_type_id=ct_id)
+                if model is not None:
+                    records = records.exclude(object_id__in=model.objects.values('pk'))
+                records.delete()
+        if kept[Course]:
+            titles = ', '.join(Course.objects.filter(pk__in=kept[Course]).values_list('title', flat=True))
+            self.stdout.write(self.style.WARNING(f'Kept demo courses that real users use (enrolled, in progress, '
+                                                 f'in a cart or an exam): {titles}. Their content stays too.'))
         self._delete_files(storage_files)
         self.stdout.write(self.style.SUCCESS(f'Removed demo data ({n_users} users and their activity, '
                                              f'{len(ids[Course])} courses, {len(ids[Question])} questions).'))
         for b in blocked:
             self.stdout.write(self.style.WARNING(f'Kept (used by real data): {b}'))
+
+    @staticmethod
+    def _content_in_real_use(ids):
+        """{model: pks} of demo content to keep: every demo course a remaining (real) user is enrolled in, has
+        progress, an exam start or a cart item on, with everything placed in it and the questions it uses."""
+        from courses.models import (
+            Assessment, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseModule, Document,
+            Lecture, LectureProgress, Question, QuestionTopic,
+        )
+        from interactive.models import LectureCheckpoint
+        from payments.models import CartItem, Enrollment
+        kept = defaultdict(set)
+        for model in (Enrollment, LectureProgress, AssessmentStart, CartItem):
+            kept[Course] |= set(model.objects.filter(course_id__in=ids[Course]).values_list('course_id', flat=True))
+        placements = list(ContentPlacement.objects.filter(course_id__in=kept[Course]))
+        while placements:   # units nest: walk them down
+            units = {p.module_id for p in placements if p.module_id}
+            kept[CourseModule] |= units
+            kept[Lecture] |= {p.lecture_id for p in placements if p.lecture_id}
+            kept[Document] |= {p.document_id for p in placements if p.document_id}
+            kept[Assessment] |= {p.assessment_id for p in placements if p.assessment_id}
+            placements = list(ContentPlacement.objects.filter(parent_module_id__in=units)) if units else []
+        kept[Question] |= set(AssessmentQuestion.objects.filter(assessment_id__in=kept[Assessment])
+                              .values_list('question_id', flat=True))
+        kept[Question] |= set(LectureCheckpoint.objects.filter(lecture_id__in=kept[Lecture])
+                              .values_list('question_id', flat=True))
+        kept[QuestionTopic] |= set(Question.objects.filter(pk__in=kept[Question], topic__isnull=False)
+                                   .values_list('topic_id', flat=True))
+        return kept
 
     @staticmethod
     def _user_files(users):
@@ -372,7 +416,7 @@ class Command(BaseCommand):
 
     # ── passwords (never printed) ────────────────────────────────────────────
     @staticmethod
-    def resolve_password(path):
+    def resolve_password(path, warn=None):
         pw = os.environ.get('DEMO_PASSWORD', '').strip()
         if pw:
             return pw, 'DEMO_PASSWORD'
@@ -380,6 +424,9 @@ class Command(BaseCommand):
         if not path:
             return None, ''
         if os.path.exists(path):
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+            if mode & 0o077 and warn is not None:
+                warn(f'{path} is readable by others (mode {mode:o}); run: chmod 600 {path}')
             with open(path) as f:
                 pw = f.read().strip()
             if not pw:
@@ -405,11 +452,17 @@ class Command(BaseCommand):
         logins.exclude(password=shared).update(password=shared)
 
     # ── staff ────────────────────────────────────────────────────────────────
+    @staticmethod
+    def _refuse_real(ph):
+        """0100000xxxx is a valid Egyptian number: a real account may hold a phone of this layout. Never touch it."""
+        if User.objects.filter(phone_number=ph).exclude(pk__in=demo_user_ids()).exists():
+            raise CommandError(f'{ph} belongs to a real (non-demo) account: refusing to touch it. Nothing was '
+                               'changed; free that phone or run on another database.')
+
     def _demo_user(self, ph, **create):
         user = self.tracked(User, phone_number=ph)
         if user is None:
-            if User.objects.filter(phone_number=ph).exists():
-                raise CommandError(f'{ph} belongs to a real (non-demo) account: refusing to touch it.')
+            self._refuse_real(ph)
             user = self.track(User.objects.create_user(ph, None, **create))
         return user
 
@@ -616,7 +669,13 @@ class Command(BaseCommand):
                          level=self.rng.choice(levels), occ=self.rng.choice(['محاسب', 'مهندس', 'صيدلي', 'مصمم']))
                 status = student_status(track, i, count)
                 user = self.tracked(User, phone_number=ph)
+                new_parents = set()
                 if user is None:
+                    if track == 'SCHOOL':
+                        # registration links the parent accounts by phone and REUSES an existing one: never let it
+                        # attach a real account to a demo student (it would get the demo password and be deleted)
+                        for pp in (phone(FATHER_BASE + n), phone(MOTHER_BASE + n)):
+                            self._refuse_real(pp)
                     user = self._demo_user(ph, user_type='STUDENT', student_type=track)
                     common = dict(user=user, first_name=f, last_name=last, age=d['age'], nationality=egypt)
                     if track == 'SCHOOL':
@@ -638,11 +697,21 @@ class Command(BaseCommand):
                             current_english_level=d['level'], learning_goal='تحسين المحادثة والكتابة للعمل',
                             occupation=d['occ'])
                     User.objects.filter(pk=user.pk).update(full_name=f'{f} {s} {last}')
+                    if track == 'SCHOOL':
+                        new_parents = set(GeneralSecondaryStudent.objects.get(user=user)
+                                          .parent_links.values_list('parent_id', flat=True))
                 prof = self._profile(user)
                 if track == 'SCHOOL':
+                    # only parents created with this demo student (now or on an earlier run) are demo rows; a real
+                    # account linked later (a staff edit of the phones) is left alone
+                    known = set(demo_user_ids())
                     for link in prof.parent_links.select_related('parent'):
-                        self.track(link.parent)
-                        self.spec_phones.add(link.parent.phone_number)
+                        if link.parent_id in new_parents or link.parent_id in known:
+                            self.track(link.parent)
+                            self.spec_phones.add(link.parent.phone_number)
+                        else:
+                            self.stdout.write(self.style.WARNING(
+                                f'Left alone: a non-demo parent account is linked to demo student {ph}.'))
                 self._set_status(user, prof, status, joined)
                 user.refresh_from_db()
                 self.students.append((user, persona if status == 'approved' else None, track, prof, status))

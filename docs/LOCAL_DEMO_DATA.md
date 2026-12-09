@@ -1,8 +1,9 @@
 # Local demo data: `seed_demo` and `seed_coverage`
 
-LOCAL DEMOS ONLY (the student app, the staff dashboard and their API on a developer machine). Never run these on
-a shared or production server: both refuse with `DEBUG=False` unless `--allow-production` is passed, and that flag
-is never used for them.
+LOCAL DEMOS ONLY (the student app, the staff dashboard and their API on a developer machine). Production is never
+seeded: these commands (and `seed_behavior`, `createtestdata`) refuse with `DEBUG=False`, and refuse on a deployed
+stack (`DEPLOY_CLIENT_SLUG` is set, as `docker-compose.prod.yml` always does) even with DEBUG on. No flag overrides
+either check (`core/dev_seed.py`).
 
 ## The rule
 
@@ -29,7 +30,9 @@ feature ships with its seed in the same PR**: the rows in `seed_demo`, and a Pro
   the paused mode stays off (the coverage check asserts it).
 
 Made-up data only: phones in `0100000xxxx`, e-mails on `example.com`, IPs in the documentation ranges
-(192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24).
+(192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24). `0100000xxxx` is still a valid Egyptian number, so the seed never
+relies on it being fake: it refuses to run (and changes nothing) when any phone of its layout, a staff, student or
+parent phone, belongs to an account it did not create.
 
 **Passwords are never printed.** Every demo login shares one password: from `DEMO_PASSWORD`, else from
 `--password-file` / `DEMO_PASSWORD_FILE` (created with a random password, mode 600, if missing). With neither,
@@ -47,7 +50,9 @@ DEMO_PASSWORD_FILE=<demo data dir>/seed_demo_password python manage.py seed_demo
 python manage.py seed_coverage
 ```
 
-`seed_demo --reset` rebuilds everything with new ids. `seed_demo --remove` deletes only the demo data.
+`seed_demo --reset` rebuilds everything with new ids. `seed_demo --remove` deletes only the demo data. A demo
+course that a real user is enrolled in, has progress or an exam start on, or holds in a cart is kept, with its
+content, and a warning names it. Its registry entries stay, so a later `--remove` tries again.
 
 ## The coverage check (`manage.py seed_coverage`)
 
@@ -59,3 +64,4 @@ OFF on this server are skipped.
 - `core.tests_seed_demo` runs `seed_demo`, then `seed_coverage`, and asserts zero empties. It also checks that a
   second run changes nothing.
 - `core.tests_seed_coverage` fails when a GET list or aggregate route has neither a Probe nor an `EXEMPT` reason.
+  It finds routes by URL name, so a GET route with no name escapes it: name every route.
