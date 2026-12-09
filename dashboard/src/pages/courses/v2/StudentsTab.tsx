@@ -19,6 +19,7 @@ import { formatMoney } from "@/lib/money";
 import { INPUT } from "./styles";
 import { Alert, Btn, Card, CardTitle, Chip, Muted, Status } from "./ui";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 export function StudentsTab({ course }: { course: Course }) {
   const [search, setSearch] = useState("");
@@ -30,11 +31,13 @@ export function StudentsTab({ course }: { course: Course }) {
   const [revoke] = useRevokeEnrollmentMutation();
   const confirm = useConfirm();
   const [phone, setPhone] = useState("");
+  const readOnly = useReadOnly();
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const current = data?.page ?? page;
 
   async function onGrant() {
+    if (readOnly) return;
     setError(null); setMsg(null);
     if (!phone.trim()) { setError(t("courseBuilder.enterTheStudentSPhone")); return; }
     try {
@@ -66,7 +69,7 @@ export function StudentsTab({ course }: { course: Course }) {
         <div className="flex flex-wrap gap-2">
           {can("payments.add_enrollment") && <>
             <input className={`${INPUT} min-w-52 flex-1`} dir="ltr" inputMode="tel" placeholder={t("courseBuilder.studentPhoneEG01012345678")}
-              value={phone} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onGrant()} aria-label={t("courseBuilder.studentPhone")} />
+              value={phone} disabled={readOnly} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !readOnly && onGrant()} aria-label={t("courseBuilder.studentPhone")} />
             <WriteAction><Btn tone="primary" disabled={granting} onClick={onGrant}><Plus size={15} aria-hidden="true" /> {granting ? t("courseBuilderV2.granting") : t("courseBuilderV2.grant")}</Btn></WriteAction>
           </>}
           <input className={`${INPUT} min-w-48 flex-1`} placeholder={t("courseBuilder.searchEnrolled")} value={search}

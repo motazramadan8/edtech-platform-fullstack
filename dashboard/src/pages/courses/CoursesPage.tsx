@@ -26,6 +26,7 @@ import { t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { CoursesListV2 } from "./v2/CoursesListV2";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 /** Explains why a course with enrolled students can't be deleted (server returns 409 with the count). */
 function blockedMessage(count: number) {
@@ -95,6 +96,7 @@ function DeleteCourseDialog({ course, open, onClose }: { course: Course; open: b
 }
 
 function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const readOnly = useReadOnly();
   const navigate = useNavigate();
   const [createCourse, { isLoading }] = useCreateCourseMutation();
   const { data: courses = [] } = useGetCoursesQuery();
@@ -125,7 +127,7 @@ function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => vo
             placeholder={t("courses.eGGrammarEssentials")}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleCreate()}
+            onKeyDown={(e) => e.key === "Enter" && !readOnly && handleCreate()}
             autoFocus
           />
           <Textarea

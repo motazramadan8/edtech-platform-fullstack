@@ -24,6 +24,7 @@ import {
 import type { AssessmentQuestionLink } from "@/types/library";
 import { QuestionForm } from "@/pages/questions/v2/QuestionForm";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 type Side = "picker" | "new" | null;
 
@@ -33,6 +34,7 @@ export function AssessmentEditorV2() {
   const [side, setSide] = useState<Side>(null);
   const [error, setError] = useState<string | null>(null);
   const [updateLink] = useUpdateAssessmentQuestionMutation();
+  const readOnly = useReadOnly();
   const [removeLink] = useRemoveAssessmentQuestionMutation();
   const [reorder] = useReorderAssessmentQuestionsMutation();
   const [add] = useAddAssessmentQuestionMutation();
@@ -62,7 +64,7 @@ export function AssessmentEditorV2() {
       key: "marks", header: t("assessmentEditor.marks2"), align: "end",
       cell: (l) => (
         <Input type="number" min="0.01" step="0.5" defaultValue={l.marks} aria-label={t("questionBankV2.marksFor", { n: links.indexOf(l) + 1 })}
-          className="h-9 w-24 text-end" onBlur={(e) => e.target.value !== l.marks && wrap(updateLink({ id: l.id, marks: e.target.value }))} />
+          className="h-9 w-24 text-end" disabled={readOnly} onBlur={(e) => !readOnly && e.target.value !== l.marks && wrap(updateLink({ id: l.id, marks: e.target.value }))} />
       ),
     },
     {

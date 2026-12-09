@@ -23,6 +23,7 @@ import { Empty, ErrorBox } from "@/components/lib/ui";
 import { apiErrorMessage } from "@/services/libraryApi";
 import { ExamsManageV2 } from "./v2/ExamsManageV2";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 const Q_TYPES: { value: Question["question_type"]; label: string }[] = [
   { value: "MCQ", label: t("exams.multipleChoiceMcq") },
@@ -41,6 +42,7 @@ function ChoiceRow({
   onUpdate: (data: { id: number } & Partial<QuestionChoice>) => unknown;
   onDelete: (id: number) => unknown;
 }) {
+  const readOnly = useReadOnly();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(choice.text);
 
@@ -76,7 +78,7 @@ function ChoiceRow({
             className="ce-input"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEditing(false); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !readOnly) save(); if (e.key === "Escape") setEditing(false); }}
             style={{ flex: 1, padding: "3px 8px", fontSize: 12 }}
           />
           <WriteAction><button onClick={save} style={{ background: "none", border: "none", cursor: "pointer", color: "#10B981", display: "flex" }}>
@@ -115,6 +117,7 @@ function QuestionBlock({
   onUpdate: (data: { id: number } & Partial<Question>) => unknown;
   onDelete: (id: number) => unknown;
 }) {
+  const readOnly = useReadOnly();
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState(question.text);
@@ -180,7 +183,7 @@ function QuestionBlock({
               className="ce-input"
               value={editText}
               onChange={(e) => setEditText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditing(false); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !readOnly) saveEdit(); if (e.key === "Escape") setEditing(false); }}
               style={{ flex: 1, fontSize: 13, padding: "5px 10px" }}
             />
             <WriteAction><button onClick={saveEdit} style={{ background: "none", border: "none", cursor: "pointer", color: "#10B981", display: "flex" }}>
@@ -252,7 +255,7 @@ function QuestionBlock({
                 className="ce-input"
                 value={addChoiceText}
                 onChange={(e) => setAddChoiceText(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addChoice()}
+                onKeyDown={(e) => e.key === "Enter" && !readOnly && addChoice()}
                 placeholder={t("exams.newChoiceText")}
                 style={{ flex: 1, padding: "5px 10px", fontSize: 12 }}
               />

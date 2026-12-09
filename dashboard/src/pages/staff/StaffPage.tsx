@@ -19,6 +19,7 @@ import {
 } from "./useStaffPage";
 import { StaffV2 } from "./v2/StaffV2";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 export function StaffPage() {
   const version = useStaffUiVersion();
@@ -239,13 +240,14 @@ function StaffEditor({ member, isSelf, onClose, onSaved }: { member: StaffMember
 }
 
 function ResetPasswordDialog({ member, onClose, onDone }: { member: StaffMember; onClose: () => void; onDone: () => void }) {
+  const readOnly = useReadOnly();
   const { pw, setPw, show, setShow, error, save, isLoading } = useResetPassword({ member, onDone });
   return (
     <Modal title={`New password for ${member.full_name || member.phone_number}`} onClose={onClose} width={480}>
       <ErrorBox message={error} />
       <div style={{ display: "flex", gap: 6 }}>
         <div style={{ position: "relative", flex: 1 }}>
-          <input className="ce-input" autoFocus type={show ? "text" : "password"} value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} placeholder={t("staff.newPassword")} aria-label={t("staff.newPassword")} style={{ paddingInlineEnd: 36 }} />
+          <input className="ce-input" autoFocus type={show ? "text" : "password"} value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !readOnly && save()} placeholder={t("staff.newPassword")} aria-label={t("staff.newPassword")} style={{ paddingInlineEnd: 36 }} />
           <button type="button" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"} style={{ position: "absolute", insetInlineEnd: 10, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--text-500)", cursor: "pointer", display: "flex" }}>{show ? <EyeOff size={14} /> : <Eye size={14} />}</button>
         </div>
         <button type="button" className="btn-secondary" onClick={() => { setPw(generatePassword()); setShow(true); }}><Wand2 size={13} /> {t("staff.generate")}</button>

@@ -13,6 +13,7 @@ import { t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { AssessmentEditorV2 } from "./v2/AssessmentEditorV2";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 /**
  * The staff_ui_v2 switch (docs/design/redesign.md §3.2, §6.2): the redesigned editor for 'v2', the current one
@@ -32,6 +33,7 @@ function AssessmentEditorV1() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [updateLink] = useUpdateAssessmentQuestionMutation();
+  const readOnly = useReadOnly();
   const [removeLink] = useRemoveAssessmentQuestionMutation();
   const [reorder] = useReorderAssessmentQuestionsMutation();
   const [add] = useAddAssessmentQuestionMutation();
@@ -73,8 +75,8 @@ function AssessmentEditorV1() {
                 <span className="badge badge-blue">{l.question_type}</span>
                 <label style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 12 }}>
                   {t("assessmentEditor.marks")}
-                  <input className="ce-input" type="number" min="0.01" step="0.5" defaultValue={l.marks} style={{ width: 80, padding: "4px 8px" }}
-                    onBlur={(e) => e.target.value !== l.marks && wrap(updateLink({ id: l.id, marks: e.target.value }))} />
+                  <input className="ce-input" type="number" min="0.01" step="0.5" defaultValue={l.marks} style={{ width: 80, padding: "4px 8px" }} disabled={readOnly}
+                    onBlur={(e) => !readOnly && e.target.value !== l.marks && wrap(updateLink({ id: l.id, marks: e.target.value }))} />
                 </label>
                 <WriteAction><button className="btn-secondary" disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label={t("assessmentEditor.up")}><ArrowUp size={12} /></button></WriteAction>
                 <WriteAction><button className="btn-secondary" disabled={i === links.length - 1} onClick={() => swap(i, i + 1)} aria-label={t("assessmentEditor.down")}><ArrowDown size={12} /></button></WriteAction>

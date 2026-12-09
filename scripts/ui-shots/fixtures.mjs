@@ -1444,6 +1444,27 @@ export const SCREENS = {
       path: '/', ready: 'main:has([data-screen="staff-home-v2"] [data-block="feed"]) > [data-suspended-banner][data-link="no"]',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ...pausedState(null)],
     },
+    // service paused (P2-4): the course builder is read only: no drag handles or draggable rows (the ready selector
+    // waits for none), the write buttons dimmed with the reason; then its students tab with the grant input disabled
+    'course-builder-paused': {
+      path: '/courses/3', widths: [1440],
+      ready: '[data-staff-ui="v2"] main:has([role="tree"] [role="treeitem"]):not(:has([draggable="true"])) > [data-suspended-banner][data-link="yes"]',
+      fixtures: pausedState(FIXTURE_SUPPORT_LINK),
+    },
+    'course-builder-paused-students': {
+      path: '/courses/3', widths: [1440],
+      ready: '[data-staff-ui="v2"] main:has([role="tree"]) > [data-suspended-banner][data-link="yes"]',
+      fixtures: [
+        ...pausedState(FIXTURE_SUPPORT_LINK),
+        ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 1, next: null, previous: null, page: 1, results: [
+          { id: 1, student_name: 'Fixture Student One', user_phone: '01000000031', source: 'PURCHASE', source_display: 'Purchase', order: 7, created_at: NOW },
+        ] }],
+      ],
+      before: {
+        script: `() => document.querySelector('[data-staff-ui="v2"] #cb-tab-students')?.click()`,
+        ready: '[data-staff-ui="v2"] #cb-panel-students input[inputmode="tel"]:disabled',
+      },
+    },
     // the same screen for a teacher: the endpoint leaves out the blocks the role may not see (no sales, no
     // trend, no student approvals), so the page shows fewer blocks
     staffHomeTeacher: {

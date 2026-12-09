@@ -19,6 +19,7 @@ import { containerKey, moved, totals } from "./tree";
 import { clock, fileSize, FOCUS, KIND_ICON, rowKindLabel } from "./styles";
 import { Chip } from "./ui";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 const ICON_TILE: Record<Kind, string> = {
   module: "bg-ui-tint-primary text-ui-primary-ink",
@@ -62,9 +63,12 @@ export function Curriculum({ nodes, courseId, selected, onSelect, canEditContent
   const drag = useRef<{ key: string; from: number } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const root: Container = { course: courseId, label: t("courseBuilder.courseRoot") };
+  // service paused: no drag-reorder at all (no handlers, no grip); the server refuses the reorder anyway
+  const readOnly = useReadOnly();
+  const canDrag = canEditContent && !readOnly;
 
   const dnd: Dnd = (container, siblings, index) => {
-    if (!canEditContent) return {};
+    if (!canDrag) return {};
     const key = containerKey(container);
     return {
       draggable: true,
@@ -110,7 +114,7 @@ export function Curriculum({ nodes, courseId, selected, onSelect, canEditContent
   const onToggle: Toggle = (node) => {
     run(updateItem({ kind: node.kind, id: node.item.id, body: { is_active: !node.item.is_active } }));
   };
-  const shared = { selected, onSelect, canEditContent, onAdd, dnd, onToggle };
+  const shared = { selected, onSelect, canEditContent, canDrag, onAdd, dnd, onToggle };
   return (
     <div className="flex flex-col gap-4" aria-label={t("courseBuilderV2.curriculum")} role="tree">
       {blocks.map((b) => "unit" in b ? (
@@ -128,7 +132,7 @@ export function Curriculum({ nodes, courseId, selected, onSelect, canEditContent
 
 interface UnitProps {
   node: StaffTreeNode; number?: number; depth: number; container: Container; siblings: StaffTreeNode[]; index: number;
-  selected: number | null; onSelect: (id: number) => void; canEditContent: boolean; onAdd: (c: Container) => void; dnd: Dnd;
+  selected: number | null; onSelect: (id: number) => void; canEditContent: boolean; canDrag: boolean; onAdd: (c: Container) => void; dnd: Dnd;
   onToggle: Toggle;
 }
 
@@ -144,7 +148,7 @@ function Unit({ node, number, depth, container, siblings, index, ...shared }: Un
     <section role="treeitem" aria-expanded={open} aria-selected={isSelected}
       className={cn("overflow-hidden rounded-2xl border bg-ui-card", isSelected ? "border-ui-primary-ink" : "border-ui-line", depth > 0 && "mt-1")}>
       <div {...drag} className={cn("flex items-center gap-3 bg-ui-sunken px-4 py-3", open && "border-b border-ui-line", drag["data-drop"] ? "outline-2 -outline-offset-2 outline-ui-primary-ink outline-dashed" : "")}>
-        {shared.canEditContent && <GripVertical size={16} aria-hidden="true" className="shrink-0 cursor-grab text-ui-ink-muted" />}
+        {shared.canDrag && <GripVertical size={16} aria-hidden="true" className="shrink-0 cursor-grab text-ui-ink-muted" />}
         <button type="button" onClick={() => setOpen(!open)} aria-label={t(open ? "courseBuilderV2.collapse" : "courseBuilderV2.expand", { title: node.item.title })}
           className={cn("flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-ui-ink-soft hover:bg-ui-card", FOCUS)}>
           <ChevronDown size={16} className={cn("transition", !open && "ltr:-rotate-90 rtl:rotate-90")} />
@@ -189,8 +193,8 @@ function Unit({ node, number, depth, container, siblings, index, ...shared }: Un
   );
 }
 
-function Row({ node, selected, onSelect, canEditContent, drag, onToggle }: {
-  node: StaffTreeNode; selected: number | null; onSelect: (id: number) => void; canEditContent: boolean; drag: Record<string, unknown>;
+function Row({ node, selected, onSelect, canEditContent, canDrag, drag, onToggle }: {
+  node: StaffTreeNode; selected: number | null; onSelect: (id: number) => void; canEditContent: boolean; canDrag: boolean; drag: Record<string, unknown>;
   onToggle: Toggle;
 }) {
   const Icon = KIND_ICON[node.kind];
@@ -203,7 +207,7 @@ function Row({ node, selected, onSelect, canEditContent, drag, onToggle }: {
     <div role="treeitem" aria-selected={isSelected} {...drag}
       className={cn("group flex items-center gap-2 rounded-xl", isSelected && "bg-ui-tint-primary outline-[1.5px] -outline-offset-[1.5px] outline-ui-primary-ink outline",
         drag["data-drop"] ? "outline-2 -outline-offset-2 outline-dashed outline-ui-primary-ink" : "")}>
-      {canEditContent && <GripVertical size={15} aria-hidden="true" className="ms-1 shrink-0 cursor-grab text-ui-ink-muted opacity-60 group-hover:opacity-100" />}
+      {canDrag && <GripVertical size={15} aria-hidden="true" className="ms-1 shrink-0 cursor-grab text-ui-ink-muted opacity-60 group-hover:opacity-100" />}
       <button type="button" onClick={() => onSelect(node.placement_id)} aria-pressed={isSelected}
         className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl px-2 py-2.5 text-start", !isSelected && "hover:bg-ui-sunken", FOCUS)}>
         <span className={cn("flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px]", isSelected && node.kind === "lecture" ? "bg-ui-primary text-ui-on-primary" : ICON_TILE[node.kind])}>

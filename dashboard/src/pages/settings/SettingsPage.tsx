@@ -13,6 +13,7 @@ import { t } from "@/i18n";
 import { permOf, useLookupTable, type Draft, type FieldDef, type TabDef } from "./useLookupTable";
 import { SettingsV2 } from "./v2/SettingsV2";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 const AR: FieldDef = { key: "name_ar", label: () => t("settings.arabic"), required: true, dir: "rtl" };
 const EN: FieldDef = { key: "name_en", label: () => t("settings.english"), required: true, dir: "ltr" };
@@ -35,6 +36,7 @@ const TABS: TabDef[] = [
 ];
 
 function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; change: boolean; delete: boolean } }) {
+  const readOnly = useReadOnly();
   const {
     search, setSearch, page, setPage, data, isLoading, isFetching, creating, adding, setAdding, draft, setDraft,
     editing, setEditing, editDraft, setEditDraft, error, add, save, toggle, remove, startEdit, startAdd,
@@ -45,7 +47,7 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
   const input = (d: Draft, set: (d: Draft) => void, f: FieldDef, onEnter: () => void, autoFocus = false) => (
     <input className="ce-input" autoFocus={autoFocus} dir={f.dir} value={d[f.key] ?? ""} aria-label={f.label()}
       placeholder={`${f.label()}${f.required ? " *" : ""}`} maxLength={120}
-      onChange={(e) => set({ ...d, [f.key]: e.target.value })} onKeyDown={(e) => e.key === "Enter" && onEnter()}
+      onChange={(e) => set({ ...d, [f.key]: e.target.value })} onKeyDown={(e) => e.key === "Enter" && !readOnly && onEnter()}
       style={{ padding: "6px 10px", fontSize: 12 }} />
   );
 

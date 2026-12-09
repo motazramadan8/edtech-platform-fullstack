@@ -50,6 +50,7 @@ import { useStaffUiVersion } from "@/lib/uiVersion";
 import { isRetiredVideoLink } from "@/lib/videoLink";
 import { CourseBuilderV2 } from "./v2/CourseBuilderV2";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 export const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
 export const VIDEO_MAX_MB = 2048;
@@ -688,10 +689,12 @@ function EnrollmentsPanel({ course }: { course: Course }) {
   const [revoke] = useRevokeEnrollmentMutation();
   const confirm = useConfirm();
   const [phone, setPhone] = useState("");
+  const readOnly = useReadOnly();
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
   async function onGrant() {
+    if (readOnly) return;
     setError(null); setMsg(null);
     if (!phone.trim()) { setError(t("courseBuilder.enterTheStudentSPhone")); return; }
     try {
@@ -721,7 +724,7 @@ function EnrollmentsPanel({ course }: { course: Course }) {
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
         {can("payments.add_enrollment") && <>
           <input className="ce-input" style={{ flex: "1 1 220px" }} dir="ltr" inputMode="tel" placeholder={t("courseBuilder.studentPhoneEG01012345678")}
-            value={phone} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onGrant()} aria-label={t("courseBuilder.studentPhone")} />
+            value={phone} disabled={readOnly} onChange={(e) => setPhone(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !readOnly && onGrant()} aria-label={t("courseBuilder.studentPhone")} />
           <WriteAction><button className="btn-primary" disabled={granting} onClick={onGrant}><Plus size={13} /> {granting ? t("courseBuilderV2.granting") : t("courseBuilderV2.grant")}</button></WriteAction>
         </>}
         <input className="ce-input" style={{ flex: "1 1 200px" }} placeholder={t("courseBuilder.searchEnrolled")} value={search} onChange={(e) => setSearch(e.target.value)} aria-label={t("courseBuilder.searchEnrolledStudents")} />

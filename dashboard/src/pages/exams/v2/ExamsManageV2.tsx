@@ -32,6 +32,7 @@ import { apiErrorMessage } from "@/services/libraryApi";
 import type { Assessment, Question, QuestionChoice } from "@/types";
 import { ExamsTabsV2 } from "./ExamsTabsV2";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 const Q_TYPES: Question["question_type"][] = ["MCQ", "MULTI_SELECT", "TRUE_FALSE", "SHORT_ANSWER"];
 const TYPE_LABEL: Record<Question["question_type"], () => string> = {
@@ -48,6 +49,7 @@ function ChoiceRow({ choice, onUpdate, onDelete }: {
   onUpdate: (data: { id: number } & Partial<QuestionChoice>) => unknown;
   onDelete: (id: number) => unknown;
 }) {
+  const readOnly = useReadOnly();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(choice.text);
 
@@ -68,7 +70,7 @@ function ChoiceRow({ choice, onUpdate, onDelete }: {
       {editing ? (
         <>
           <Input autoFocus dir="auto" value={text} onChange={(e) => setText(e.target.value)} aria-label={t("examsV2.choiceText")} className="h-8 flex-1"
-            onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEditing(false); }} />
+            onKeyDown={(e) => { if (e.key === "Enter" && !readOnly) save(); if (e.key === "Escape") setEditing(false); }} />
           <WriteAction><Btn size="icon" className="size-8" onClick={save} aria-label={t("examsV2.save")}><Check size={14} aria-hidden="true" /></Btn></WriteAction>
           <Btn size="icon" className="size-8" onClick={() => setEditing(false)} aria-label={t("exams.cancel")}><X size={14} aria-hidden="true" /></Btn>
         </>
@@ -90,6 +92,7 @@ function QuestionBlock({ question, index, onUpdate, onDelete }: {
   onUpdate: (data: { id: number } & Partial<Question>) => unknown;
   onDelete: (id: number) => unknown;
 }) {
+  const readOnly = useReadOnly();
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState(question.text);
@@ -127,7 +130,7 @@ function QuestionBlock({ question, index, onUpdate, onDelete }: {
         {editing ? (
           <div className="flex flex-1 items-center gap-1.5">
             <Input autoFocus dir="auto" value={editText} onChange={(e) => setEditText(e.target.value)} aria-label={t("exams.questionText")} className="h-9 flex-1"
-              onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditing(false); }} />
+              onKeyDown={(e) => { if (e.key === "Enter" && !readOnly) saveEdit(); if (e.key === "Escape") setEditing(false); }} />
             <WriteAction><Btn size="icon" onClick={saveEdit} aria-label={t("examsV2.save")}><Check size={14} aria-hidden="true" /></Btn></WriteAction>
             <Btn size="icon" onClick={() => setEditing(false)} aria-label={t("exams.cancel")}><X size={14} aria-hidden="true" /></Btn>
           </div>
@@ -163,7 +166,7 @@ function QuestionBlock({ question, index, onUpdate, onDelete }: {
             <div><WriteAction><Btn size="sm" onClick={addTrueFalse}><Plus size={14} aria-hidden="true" /> {t("exams.autoAddTrueFalseChoices")}</Btn></WriteAction></div>
           ) : (
             <div className="flex gap-1.5">
-              <Input dir="auto" value={addChoiceText} onChange={(e) => setAddChoiceText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addChoice()}
+              <Input dir="auto" value={addChoiceText} onChange={(e) => setAddChoiceText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !readOnly && addChoice()}
                 placeholder={t("exams.newChoiceText")} aria-label={t("exams.newChoiceText")} className="h-9 flex-1" />
               <WriteAction><Btn size="sm" className="h-9" onClick={addChoice}><Plus size={14} aria-hidden="true" /> {t("exams.add")}</Btn></WriteAction>
             </div>

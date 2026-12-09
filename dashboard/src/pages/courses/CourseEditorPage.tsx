@@ -35,6 +35,7 @@ import { ErrorBox } from "@/components/lib/ui";
 import { apiErrorMessage } from "@/services/libraryApi";
 import { LegacySurface } from "@/components/LegacySurface";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 /* ─── Helpers ──────────────────────────────────────────────────────────── */
 
@@ -71,6 +72,7 @@ function InlineEdit({
   className?: string;
   inputClassName?: string;
 }) {
+  const readOnly = useReadOnly();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
 
@@ -87,7 +89,7 @@ function InlineEdit({
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={save}
-        onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEditing(false); }}
+        onKeyDown={(e) => { if (e.key === "Enter" && !readOnly) save(); if (e.key === "Escape") setEditing(false); }}
         className={cn(
           "bg-[#111F38] border border-[#2270CC] rounded-lg px-2 py-1 text-sm text-[#E8EEF8]",
           "focus:outline-none focus:ring-2 focus:ring-[#1D5CA8]/60 w-full",
@@ -224,6 +226,7 @@ function AddModuleForm({
   parentId: number | null;
   onDone: () => void;
 }) {
+  const readOnly = useReadOnly();
   const [createModule] = useCreateModuleMutation();
   const [title, setTitle] = useState("");
 
@@ -240,7 +243,7 @@ function AddModuleForm({
         autoFocus
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter") submit(); if (e.key === "Escape") onDone(); }}
+        onKeyDown={(e) => { if (e.key === "Enter" && !readOnly) submit(); if (e.key === "Escape") onDone(); }}
         placeholder={parentId ? "Sub-module title..." : "Module title..."}
         className="flex-1 rounded-lg bg-[#111F38] border border-[#2270CC] px-2.5 py-1.5 text-xs text-[#E8EEF8] placeholder:text-[#445A7A] focus:outline-none focus:ring-1 focus:ring-[#2270CC]"
       />
@@ -463,6 +466,7 @@ function ChoiceItem({ choice, onUpdate, onDelete }: {
   onUpdate: (data: Partial<QuestionChoice>) => void;
   onDelete: () => void;
 }) {
+  const readOnly = useReadOnly();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(choice.text);
 
@@ -490,7 +494,7 @@ function ChoiceItem({ choice, onUpdate, onDelete }: {
           autoFocus value={text}
           onChange={(e) => setText(e.target.value)}
           onBlur={save}
-          onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEditing(false); }}
+          onKeyDown={(e) => { if (e.key === "Enter" && !readOnly) save(); if (e.key === "Escape") setEditing(false); }}
           className="flex-1 bg-transparent text-xs text-[#E8EEF8] outline-none border-b border-[#2270CC]"
         />
       ) : (
@@ -524,6 +528,7 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
   onMoveUp: () => void;
   onMoveDown: () => void;
 }) {
+  const readOnly = useReadOnly();
   const [expanded, setExpanded] = useState(false);
   const [addText, setAddText] = useState("");
   const imgRef = useRef<HTMLInputElement>(null);
@@ -627,6 +632,7 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
                 type="number"
                 min="2"
                 value={question.max_selections ?? ""}
+                disabled={readOnly}
                 onChange={(e) => run(onUpdate({ max_selections: e.target.value ? parseInt(e.target.value) : null }))}
                 placeholder={t("courseEditor.noLimit")}
                 className="w-20 rounded bg-[#111F38] border border-[#1C2E4A] px-2 py-0.5 text-xs text-[#E8EEF8] focus:outline-none focus:border-[#2270CC]"
@@ -657,7 +663,7 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
                   <input
                     value={addText}
                     onChange={(e) => setAddText(e.target.value)}
-                    onKeyDown={(e) => e.key === "Enter" && addChoice()}
+                    onKeyDown={(e) => e.key === "Enter" && !readOnly && addChoice()}
                     placeholder={t("courseEditor.addChoice")}
                     className="flex-1 rounded bg-[#111F38] border border-[#1C2E4A] px-2 py-1 text-xs text-[#E8EEF8] placeholder:text-[#2E5080] focus:outline-none focus:border-[#2270CC]"
                   />
@@ -815,6 +821,7 @@ function AssessmentQuestionsEditor({ assessment, onBack }: {
 /* ─── Module content panel ─────────────────────────────────────────────── */
 
 function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId: number }) {
+  const readOnly = useReadOnly();
   const { data: modules = [] } = useGetCourseModulesQuery(courseId);
   const module = modules.find((m) => m.id === moduleId);
 
@@ -931,6 +938,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
           <div className="flex items-center gap-2">
             <Switch
               checked={module.is_active}
+              disabled={readOnly}
               onCheckedChange={(v) => updateModule({ id: moduleId, is_active: v })}
             />
             <Label className="text-[10px] normal-case tracking-normal text-[#445A7A]">
@@ -1219,6 +1227,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
 /* ─── Course info panel (shown when no module selected) ─────────────────── */
 
 function CourseInfoPanel({ courseId }: { courseId: number }) {
+  const readOnly = useReadOnly();
   const { data: course } = useGetCourseQuery(courseId);
   const { data: eduSystems = [] } = useGetEducationSystemsQuery();
   const [updateCourse] = useUpdateCourseMutation();
@@ -1373,6 +1382,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
             </div>
             <Switch
               checked={course.is_for_all_systems}
+              disabled={readOnly}
               onCheckedChange={(v) => updateCourse({ id: courseId, is_for_all_systems: v })}
             />
           </div>
@@ -1448,6 +1458,7 @@ export function CourseEditorPage() {
 }
 
 function CourseEditorPageBody() {
+  const readOnly = useReadOnly();
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
   const numId = courseId ? parseInt(courseId) : undefined;
@@ -1518,6 +1529,7 @@ function CourseEditorPageBody() {
         <div className="flex items-center gap-2 shrink-0">
           <Switch
             checked={course.is_active}
+            disabled={readOnly}
             onCheckedChange={(v) => updateCourse({ id: numId!, is_active: v })}
           />
           <Label className="text-xs normal-case tracking-normal text-[#7A90B5]">

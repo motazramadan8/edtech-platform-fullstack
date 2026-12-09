@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import type { LookupResource, SettingItem } from "@/services/settingsApi";
 import { permOf, useLookupTable, type Draft, type FieldDef, type TabDef } from "../useLookupTable";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 export function SettingsV2({ tabs: all }: { tabs: TabDef[] }) {
   const { can } = usePermissions();
@@ -43,6 +44,7 @@ export function SettingsV2({ tabs: all }: { tabs: TabDef[] }) {
 }
 
 function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; change: boolean; delete: boolean } }) {
+  const readOnly = useReadOnly();
   const {
     search, setSearch, page, setPage, data, isLoading, isFetching, creating, adding, setAdding, draft, setDraft,
     editing, setEditing, editDraft, setEditDraft, error, add, save, toggle, remove, startEdit, startAdd,
@@ -52,7 +54,7 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
   const input = (d: Draft, set: (d: Draft) => void, f: FieldDef, onEnter: () => void, autoFocus = false) => (
     <Input autoFocus={autoFocus} dir={f.dir} value={d[f.key] ?? ""} aria-label={f.label()}
       placeholder={`${f.label()}${f.required ? " *" : ""}`} maxLength={120} className="h-9"
-      onChange={(e) => set({ ...d, [f.key]: e.target.value })} onKeyDown={(e) => e.key === "Enter" && onEnter()} />
+      onChange={(e) => set({ ...d, [f.key]: e.target.value })} onKeyDown={(e) => e.key === "Enter" && !readOnly && onEnter()} />
   );
   const header = (f: FieldDef) => `${f.label()}${f.required ? " *" : ""}`;
   const isEditing = (item: SettingItem) => editing === item.id;

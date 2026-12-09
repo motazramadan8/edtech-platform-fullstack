@@ -346,6 +346,10 @@ describe("service paused: the write CTAs are disabled with the reason, reads sta
     expect(follow).not.toHaveAttribute("aria-disabled");
     expect(follow).not.toHaveAttribute("data-write");
     if (version === "v2") expect(document.querySelector("[data-new-course]")).toHaveAttribute("aria-disabled", "true");
+    // the grading screen still opens (read only) from the people chips: only "start grading" is a write
+    const toAttempt = [...document.querySelectorAll<HTMLAnchorElement>('a[href^="/exams/review/"]')];
+    expect(toAttempt.length).toBeGreaterThan(0);
+    for (const a of toAttempt) expect(a).not.toHaveAttribute("aria-disabled");
   });
 
   it("not paused: the same CTAs are plain links", () => {

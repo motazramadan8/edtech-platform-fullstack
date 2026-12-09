@@ -28,6 +28,7 @@ import {
 } from "@/services/coursesApi";
 import type { Course } from "@/types";
 import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 const price = (c: Pick<Course, "price">) => Number(c.price)
 
@@ -74,6 +75,7 @@ function DeleteCourseDialog({ course, onClose }: { course: Course; onClose: () =
 }
 
 function CreateCourseDialog({ onClose }: { onClose: () => void }) {
+  const readOnly = useReadOnly();
   const navigate = useNavigate()
   const [createCourse, { isLoading }] = useCreateCourseMutation()
   const { data: courses = [] } = useGetCoursesQuery()
@@ -100,7 +102,7 @@ function CreateCourseDialog({ onClose }: { onClose: () => void }) {
       </>}>
       <Field label={t("courses.courseTitle")}>
         <Input value={title} placeholder={t("courses.eGGrammarEssentials")} onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && create()} />
+          onKeyDown={(e) => e.key === "Enter" && !readOnly && create()} />
       </Field>
       <Field label={t("courses.description")}>
         <Textarea rows={3} value={description} placeholder={t("courses.briefDescriptionOfWhatStudents")} onChange={(e) => setDescription(e.target.value)} />

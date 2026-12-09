@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, type ReactNode } from "react";
 import { useOverlayLayer } from "@/lib/overlayLayer";
+import { useReadOnly } from "@/lib/suspension";
+import { t } from "@/i18n";
 
 export interface ConfirmOptions {
   title: string;
@@ -12,6 +14,8 @@ export interface ConfirmOptions {
   details?: () => Promise<ReactNode>;
   /** when set, the action is not possible: only a close button is shown */
   blockedReason?: ReactNode;
+  /** false for a prompt that changes nothing on the server; every prompt today confirms a write (default true) */
+  write?: boolean;
   /** set by useConfirm inside the v2 shell: the prompt is drawn in its overlay layer (components/OverlayLayer.tsx) */
   layer?: HTMLElement | null;
 }
@@ -26,5 +30,12 @@ export function useConfirm(): ConfirmFn {
   // the provider sits above the router, outside the v2 shell: the caller's overlay layer (if any) goes with the
   // request, so the prompt is drawn in the caller's theme and layer order; none (staff_ui_v2 off): unchanged
   const layer = useOverlayLayer();
-  return useCallback((options: ConfirmOptions) => confirm(layer ? { ...options, layer } : options), [confirm, layer]);
+  // service paused (ReadOnlyScope, read here because the provider sits outside the shells): a write prompt shows
+  // the pause reason and only a close button, so neither its confirm button nor Enter can send the write
+  const readOnly = useReadOnly();
+  return useCallback((options: ConfirmOptions) => {
+    const paused = readOnly && options.write !== false && !options.blockedReason;
+    const o = paused ? { ...options, blockedReason: t("suspension.writeDisabled") } : options;
+    return confirm(layer ? { ...o, layer } : o);
+  }, [confirm, layer, readOnly]);
 }
