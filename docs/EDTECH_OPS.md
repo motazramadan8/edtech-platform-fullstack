@@ -26,6 +26,7 @@ Set the nightly cron’s `BACKUP_DIR` to the same directory. Captain keeps `/roo
 | `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass, in no sudoers rule) | edtech-ops cannot change what it runs, and cannot run the break-glass at all |
 | `/etc/edtech/features/` | root 0755, created when missing | the signed flags folder the stack mounts read-only |
 | `/etc/edtech/deploy.conf` | root 0600 | deploy.sh's server-specific values, not caller input |
+| `/etc/edtech/release_signers` | root 0644, one `allowed_signers` line `edtech-release namespaces="edtech-release-v1" ssh-ed25519 <base64>`, **only when `scripts/server/release-signing.pub` is next to the script** (one `ssh-ed25519` key line; checked with `ssh-keygen -l`) | the pinned release key (P10): deploy.sh then requires a release.json signed by it (DEPLOY_SCRIPT.md "Signed releases"). Without the file nothing is pinned (the transition: unsigned deploys with a WARNING). A run without the file never removes a pinned key; a new file (a rotation) replaces it |
 
 Before reloading sshd the script checks `sshd -t` and the effective settings (`sshd -T -C user=...`). edtech-ops
 must get the forced command and every restriction, and the effective settings of `deploy` and `root` must be
@@ -35,11 +36,12 @@ byte-identical to before. Otherwise the drop-in is reverted. The server's `sshd_
 ## The dispatcher
 
 `SSH_ORIGINAL_COMMAND` must match exactly `^deploy (vX.Y.Z)( --dry-run)?$` (64 characters at most). Then the
-dispatcher `exec`s `sudo -n /usr/local/lib/edtech/deploy.sh <version> [--dry-run]`, and stdin (the registry token)
-passes straight through. Anything else exits 126 and is logged to syslog (`auth`, tag `edtech-ops`) with
+dispatcher `exec`s `sudo -n /usr/local/lib/edtech/deploy.sh <version> [--dry-run]`, and stdin (the registry token
+line and, once a release key is pinned, the length-prefixed signed `release.json` and its signature: DEPLOY_SCRIPT.md
+"Stdin") passes straight through, never read here. Anything else exits 126 and is logged to syslog (`auth`, tag `edtech-ops`) with
 the length and a sanitized 80-character prefix. Refused examples: a shell, `id`, `deploy v1.0.0; id`,
 `deploy $(id)`, `deploy  v1.0.0` (two spaces), `deploy v1.0.0-test.1`, `deploy v1.0.0 --force`,
-`deploy v1.0.0 --below-features-floor`, scp, sftp. deploy.sh validates its arguments again (second line of defence).
+`deploy v1.0.0 --below-features-floor`, `deploy v1.0.0 --allow-downgrade`, scp, sftp. deploy.sh validates its arguments again (second line of defence).
 
 **`report-token install`** (exactly; observability A4) is the only other command. The dispatcher `exec`s
 `sudo -n /usr/local/lib/edtech/report-token-install.sh` with no arguments (the sudoers rule's `""` refuses any), and
@@ -76,6 +78,12 @@ and `deploy.sh` refuses it (exit 2) when run through sudo by `edtech-ops` (`SUDO
 plane can never downgrade a server below the release that started gating its modules. Only the owner, in the root
 shell, can.
 
+**Argument contract: `--allow-downgrade` is root-shell only too** (P5). deploy.sh refuses a requested version older
+than `.deploy/current_version` (exit 4); the flag overrides that, and is refused the same two ways (dispatcher 126,
+deploy.sh exit 2 through `edtech-ops`' sudo). So the control plane can never roll a server back to an older release,
+nor replay an older signed `release.json` (P10). A used override is audited: an `override` line in
+`deploy-log.jsonl` and syslog (tag `edtech-deploy`).
+
 ## How deploy.sh gets root: a pinned sudoers rule, not the docker group
 
 **Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly three root-owned files as root, with no password:
@@ -109,7 +117,10 @@ over real SSH:
   lines and every other spelling are refused and change nothing;
 - `deploy` keeps password login and no forced command;
 - `deploy vX.Y.Z` and `--dry-run` work and run deploy.sh;
-- `deploy vX.Y.Z --below-features-floor` is refused over SSH (126) and through the sudo rule (deploy.sh exit 2);
+- `deploy vX.Y.Z --below-features-floor` and `--allow-downgrade` are refused over SSH (126) and through the sudo rule
+  (deploy.sh exit 2);
+- setup without `release-signing.pub` pins no release key; with it, `/etc/edtech/release_signers` is root 0644 with the
+  allowed_signers line, a second run changes nothing, and a run without the file keeps the pinned key;
 - the sudo rule lists `features-install.sh ""` and `features-install.sh rotate` and nothing else for it;
   `rotate --without-paired-file` and the break-glass are refused through sudo; the break-glass is root 0700 and in no
   sudoers file; `features rotate x`, `features rotate --without-paired-file` and `features trust-reset` are refused
