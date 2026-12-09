@@ -184,7 +184,7 @@ the rest at ERROR. Log lines give the reason only: never the file's contents, th
 quote the file), the client named in a rejected file, or any key. `manage.py features_status` shows the same
 verdict on demand (read-only).
 
-### Suspended mode (`core/suspension.py`; design P2 "service paused", PR P2-1)
+### Suspended mode (`core/suspension.py`; design P2 "service paused", PRs P2-1 and P2-2)
 
 One function answers "is this server paused?", and every gate, page and report uses it:
 
@@ -214,9 +214,32 @@ is_suspended() = the host marker <features folder>/suspended exists (any entry b
   credential: it appears **only** in `features-state` (staff with dashboard access) and in the signed envelope
   behind `X-Health-Token`; never in `/api/status/`, `/api/client-config/`, `/api/features/`, a log line or the
   student app. `features_status` prints `support link: present|absent`, never the value.
-- **Not built yet (P2-2 to P2-5):** the read-only gate (nothing is refused yet: a paused server behaves normally),
-  the student paused page, the staff banner, the latch. Later outbound senders (email, SMS, WhatsApp, reminders)
-  must skip their work while paused (a `suspension_skip` task decorator next to `feature_task`); none exists today.
+- **The read-only gate** (`core.suspension.SuspensionMiddleware`, right after `AuthenticationMiddleware`; PR P2-2).
+  Not paused, it does nothing: its first line is the cached `is_suspended()` (no database hit, no token decode).
+  Paused, it resolves the caller's JWT itself (any failure, such as no header or an expired or invalid token, is
+  anonymous, never a 401) and refuses with **`403 {"detail": "<Arabic>", "code": "service_suspended"}`**,
+  `Cache-Control: no-store` (403, not 503: a paused client must not trip error-rate monitoring). The rule is data in
+  `core/suspension.py`, keyed by URL name:
+
+  | Caller | Safe methods (GET/HEAD/OPTIONS) | Unsafe methods |
+  |---|---|---|
+  | Staff with dashboard access (`has_dashboard_access`, superusers included) | allowed (normal permissions apply) | refused, except `ALWAYS` and `STAFF_UNSAFE` (`auth-change-password`) |
+  | Student, parent, staff with no role, anonymous | refused, except `ALWAYS` | refused, except `ALWAYS` |
+  | Django admin (session; namespace `admin`) | allowed for active `is_staff` users | refused for everyone, superusers included, except `ADMIN_ALWAYS` (`admin:login`, `admin:logout`) |
+
+  - `ALWAYS` (any caller, any method): `health`, `features`, `client-config`, `service-status`, `auth-login`,
+    `auth-token-refresh`, `auth-logout`, `internal-stats`.
+  - `VIEW_DECIDES` (passed to the view, which has no JWT; each with its reason in the code): `hls-master` and
+    `hls-key` (`courses.hls_views._resolve` answers 404 to anyone but content staff while paused: student playback
+    stops at the next master or key load, staff previews keep playing), `hls-variant` (useless without the key),
+    `media-signed-file` (not user-bound; staff screens need it; the tail is at most the signed-URL TTL, 1 h).
+  - The student app's `/terms` and `/return-policy` stay drawable: they read only `client-config` and `features`.
+  - A future payment-gateway webhook must join `ALWAYS`, with a test, so money really received is recorded.
+  - `core/tests_suspension_gate.py` walks every URL pattern for every caller class and method.
+- **Not built yet (P2-3 to P2-5):** the student paused page, the staff banner, the latch. Until P2-3 and P2-4 ship
+  (in the same release as the gate), a paused client sees raw 403 errors. Later outbound senders (email, SMS,
+  WhatsApp, reminders) must skip their work while paused (a `suspension_skip` task decorator next to
+  `feature_task`); none exists today.
 
 ### Reload
 
