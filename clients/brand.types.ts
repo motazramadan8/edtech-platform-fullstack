@@ -31,6 +31,19 @@ export interface BrandConfig {
   currency: { code: string; symbolAr: string };
   /* Feature switches are NOT build-time brand data: they are runtime flags of each server
      (backend/core/flags.py, read with useFlag(); docs/FEATURE_FLAGS.md). */
+  /**
+   * Values filled into the legal pages (/terms, /privacy, /return-policy). The texts themselves are the core's
+   * generic ones (frontend/src/legal/templates/) unless the client ships its own in clients/<slug>/legal/
+   * (docs/WHITE_LABEL_CONFIGURATION.md, "Legal pages").
+   */
+  legal: {
+    /** Whose laws govern the terms, as it reads after "the laws of" (Arabic UI). */
+    jurisdiction: string;
+    /** English UI; falls back to `jurisdiction`. */
+    jurisdictionEn?: string;
+    /** Date the current texts took effect, "YYYY-MM" (shown as "Last updated: <month year>"). */
+    effectiveDate: string;
+  };
   copy: {
     /** "The <team> will review your order…" */
     teamName: string;

@@ -46,10 +46,12 @@ def sync_parent_links(student):
 
 @transaction.atomic
 def register_student(*, profile_model, phone_field, student_type, validated_data, password):
+    """Callers have validated that the student accepted the terms and privacy policy (accept_terms): recorded now."""
     User = get_user_model()
     phone = normalize_phone(validated_data[phone_field])
     validated_data[phone_field] = phone
-    user = User(phone_number=phone, user_type='STUDENT', student_type=student_type, is_active=True)
+    user = User(phone_number=phone, user_type='STUDENT', student_type=student_type, is_active=True,
+                accepted_terms_at=timezone.now())
     user.set_password(password)
     user.save()
     # For SCHOOL students the post_save signal calls ensure_parent_links().

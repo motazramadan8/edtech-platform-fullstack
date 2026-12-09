@@ -62,7 +62,7 @@ describe('documents by nationality', () => {
     expect(fields).toEqual(['birthCertificate', 'passportCopy', 'residencePermit', 'originalNationalityDoc'])
   })
   it('validates only the documents that apply, with named messages', () => {
-    const f = form({ confirmPassword: 'Str0ng-Pass', birthCertificate: png(), nationalIdCard: png() })
+    const f = form({ confirmPassword: 'Str0ng-Pass', birthCertificate: png(), nationalIdCard: png(), acceptTerms: true })
     expect(validateStep(5, f, general)).toEqual({})
     const foreign = validateStep(5, f, { track: 'general', isLocal: false })
     expect(Object.keys(foreign).sort()).toEqual(['originalNationalityDoc', 'passportCopy', 'residencePermit'])
@@ -89,6 +89,20 @@ describe('messages are specific, not just "required"', () => {
   })
   it('summarizes several errors by label', () => {
     expect(summarizeErrors({ firstName: 'a', age: 'b' })).toBe('يرجى تصحيح الحقول التالية: الاسم الأول، السن')
+  })
+})
+
+describe('terms and privacy consent', () => {
+  it('is required on the last step of every track', () => {
+    expect(validateStep(5, form({ confirmPassword: 'Str0ng-Pass' }), general).acceptTerms).toMatch(/الشروط والأحكام وسياسة الخصوصية/)
+    expect(validateStep(3, form(), { track: 'international', isLocal: true }).acceptTerms).toBeDefined()
+    expect(validateStep(4, form(), { track: 'adult', isLocal: true }).acceptTerms).toBeDefined()
+    expect(validateStep(4, form({ acceptTerms: true }), { track: 'adult', isLocal: true }).acceptTerms).toBeUndefined()
+  })
+  it('maps the server error back to the checkbox', () => {
+    const m = mapServerErrors({ accept_terms: ['يجب الموافقة على الشروط والأحكام وسياسة الخصوصية لإتمام التسجيل'] }, 'adult')
+    expect(m.fieldErrors.acceptTerms).toBeDefined()
+    expect(m.step).toBe(4)
   })
 })
 
