@@ -296,42 +296,19 @@ UPLOAD_LIMITS_MB = {
     'video': config('UPLOAD_MAX_VIDEO_MB', default=2048, cast=int),
 }
 
-# ── Media storage (local filesystem or S3-compatible private bucket) ────────
-# See docs/MEDIA_STORAGE_ARCHITECTURE.md
-MEDIA_BACKEND = config('MEDIA_BACKEND', default='local')  # 'local' | 's3'
+# ── Media storage (local filesystem, AWS S3 or Cloudflare R2) ──────────────
+# See docs/MEDIA_STORAGE_ARCHITECTURE.md. The per-backend env names live in media_access/storage_settings.py.
+MEDIA_BACKEND = config('MEDIA_BACKEND', default='local')  # 'local' | 's3' | 'r2'
 MEDIA_SIGNED_URL_TTL = config('MEDIA_SIGNED_URL_TTL', default=900, cast=int)          # documents/images
 MEDIA_VIDEO_SIGNED_URL_TTL = config('MEDIA_VIDEO_SIGNED_URL_TTL', default=3600, cast=int)  # video playback (players renew it)
 # Local backend: in production Nginx serves files through an `internal` location.
 MEDIA_USE_X_ACCEL = config('MEDIA_USE_X_ACCEL', default=not DEBUG, cast=bool)
 MEDIA_X_ACCEL_PREFIX = config('MEDIA_X_ACCEL_PREFIX', default='/protected-media/')
 
-if MEDIA_BACKEND == 's3':
-    AWS_STORAGE_BUCKET_NAME = config('AWS_PRIVATE_BUCKET')
-    AWS_PUBLIC_BUCKET_NAME = config('AWS_PUBLIC_BUCKET', default='')
-    AWS_S3_REGION_NAME = config('AWS_S3_REGION_NAME', default='eu-central-1')
-    AWS_S3_SIGNATURE_VERSION = 's3v4'
-    AWS_DEFAULT_ACL = None
-    AWS_QUERYSTRING_AUTH = True
-    AWS_QUERYSTRING_EXPIRE = MEDIA_SIGNED_URL_TTL
-    AWS_S3_FILE_OVERWRITE = False
-    # Credentials: prefer an IAM instance/task role. Keys are read only if provided.
-    AWS_ACCESS_KEY_ID = config('AWS_ACCESS_KEY_ID', default=None)
-    AWS_SECRET_ACCESS_KEY = config('AWS_SECRET_ACCESS_KEY', default=None)
-    # Optional CloudFront signed URLs for the private distribution.
-    AWS_CLOUDFRONT_DOMAIN = config('AWS_CLOUDFRONT_DOMAIN', default='')
-    AWS_CLOUDFRONT_KEY_ID = config('AWS_CLOUDFRONT_KEY_ID', default='')
-    AWS_CLOUDFRONT_KEY = config('AWS_CLOUDFRONT_KEY', default='').replace('\\n', '\n').encode() or None
-    STORAGES = {
-        'default': {'BACKEND': 'media_access.storage.PrivateS3Storage'},
-        'public': {'BACKEND': 'media_access.storage.PublicS3Storage'},
-        'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
-    }
-else:
-    STORAGES = {
-        'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
-        'public': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
-        'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
-    }
+from media_access.storage_settings import media_storage_settings  # noqa: E402
+
+globals().update(media_storage_settings(MEDIA_BACKEND, config, signed_ttl=MEDIA_SIGNED_URL_TTL,
+                                        video_ttl=MEDIA_VIDEO_SIGNED_URL_TTL))
 
 # ── Background tasks (Celery) ───────────────────────────────────────────────
 # Without a broker (local dev / tests) tasks run eagerly in-process.

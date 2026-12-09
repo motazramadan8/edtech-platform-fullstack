@@ -57,9 +57,9 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `SECURE_HSTS_PRELOAD` | — | **not read** | `settings.py` hard-codes `False` | preload is never enabled | V |
 | `NUM_PROXIES` | `1` (`0` if DEBUG) | set per topology | `settings.py:196-197` | Must change if a CDN/ALB is added (AWS). | V |
 | `UPLOAD_MAX_IMAGE_MB` / `UPLOAD_MAX_DOCUMENT_MB` / `UPLOAD_MAX_VIDEO_MB` | `8` / `50` / `2048` | optional | `settings.py:202-206` | Keep Nginx `client_max_body_size` in sync (`deploy/nginx/api.conf:8`). | V |
-| `MEDIA_BACKEND` | `local` | optional | `settings.py:210` | `local` or `s3`. | V |
+| `MEDIA_BACKEND` | `local` | optional | `settings.py` (media storage) | `local`, `s3` or `r2`; any other value stops startup. Per-backend names: `media_access/storage_settings.py`. | V |
 | `MEDIA_SIGNED_URL_TTL` | `900` s | optional | `settings.py:211` | | V |
-| `MEDIA_VIDEO_SIGNED_URL_TTL` | `3600` s | optional | `settings.py:239` | also HLS token and segment URL TTL (`courses/hls.py`). The lecture players renew it while a student watches (`/api/courses/<c>/lectures/<l>/playback/`, ~50 min, or once on a failed media request), so keep it above 10 min. | V |
+| `MEDIA_VIDEO_SIGNED_URL_TTL` | `3600` s | optional | `settings.py:239` | at most `604800` (7 days) with `r2`, or startup fails. Also HLS token and segment URL TTL (`courses/hls.py`). The lecture players renew it while a student watches (`/api/courses/<c>/lectures/<l>/playback/`, ~50 min, or once on a failed media request), so keep it above 10 min. | V |
 | `MEDIA_USE_X_ACCEL` | `not DEBUG` | optional | `settings.py:214` | | V |
 | `MEDIA_X_ACCEL_PREFIX` | `/protected-media/` | optional | `settings.py:215` | must match Nginx `internal` location | V |
 | `AWS_PRIVATE_BUCKET` | — | **Yes if `MEDIA_BACKEND=s3`** | `settings.py:218` | | V |
@@ -67,6 +67,12 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `AWS_S3_REGION_NAME` | `eu-central-1` | optional | `settings.py:220` | | V |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `None` | only without an IAM role | `settings.py:227-228` | secret | V |
 | `AWS_CLOUDFRONT_DOMAIN` / `AWS_CLOUDFRONT_KEY_ID` / `AWS_CLOUDFRONT_KEY` | `''` | optional | `settings.py` (`AWS_CLOUDFRONT_KEY`; empty key becomes `None`) | key is secret (PEM, `\n`-escaped) | V |
+| `R2_ACCOUNT_ID` | — | **Yes if `MEDIA_BACKEND=r2`** (or `R2_ENDPOINT_URL`) | `media_access/storage_settings.py` | endpoint `https://<account>.r2.cloudflarestorage.com` | V |
+| `R2_ENDPOINT_URL` | derived from `R2_ACCOUNT_ID` | optional | same | only for a jurisdiction endpoint (e.g. `https://<account>.eu.r2.cloudflarestorage.com`); https only | V |
+| `R2_PRIVATE_BUCKET` | — | **Yes if `MEDIA_BACKEND=r2`** | same | private files and HLS output, presigned URLs | V |
+| `R2_PUBLIC_BUCKET` / `R2_PUBLIC_DOMAIN` | `''` | optional, both or neither | same | public bucket and its custom (or r2.dev) host; without them public assets are presigned for 7 days from the private bucket | V |
+| `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | — | **Yes if `MEDIA_BACKEND=r2`** | same | R2 API token (Object Read & Write, these buckets only); secret is secret | V |
+| `R2_ADDRESSING_STYLE` | `path` | optional | same | `path` or `virtual`; decides the presigned-URL origin for `$csp_media` | V |
 | `CLIENT_SLUG` | `captain-english` only with `DEBUG=True` or in tests; with `DEBUG=False`, no slug (neither key) is a startup error | optional in prod (compose passes `DEPLOY_CLIENT_SLUG`) | `settings.py` (`CLIENT['SLUG']`) | exposed by `/api/client-config/`; must equal `DEPLOY_CLIENT_SLUG` when both are set, or startup fails | V |
 | `DEPLOY_CLIENT_SLUG` | `''` | set by `docker-compose.prod.yml` from `.env` `CLIENT_SLUG`; never set by hand | `settings.py` (`CLIENT['SLUG']`) | wins over `CLIENT_SLUG`; a different `CLIENT_SLUG` is a startup error | V |
 | `CLIENT_BRAND_NAME` | `Captain English` | optional fallback for JSON `settings.brand_name` | `settings.py` (`CLIENT`, `_setting`) | exposed; no other backend use found | V |
@@ -155,6 +161,7 @@ Public, bundled into JS. Field → actually consumed?
 | `SECRET_KEY` | `backend/.env.prod` | must be | V |
 | `DB_PASSWORD` | `./.env` (and inside the Postgres volume) | must be | V |
 | `AWS_SECRET_ACCESS_KEY`, `AWS_CLOUDFRONT_KEY` | `backend/.env.prod` (only if S3) | must be | V |
+| `R2_SECRET_ACCESS_KEY` (and its `R2_ACCESS_KEY_ID`) | `backend/.env.prod` (only if R2) | must be | V |
 | `SEED_ADMIN_PASSWORD` | shell env at seed time | must be | V |
 | HLS AES-128 keys | **database** column `courses_lecture.hls_key` (`backend/courses/models.py:180`), plaintext hex | per lecture | V |
 | JWT signing | derived from `SECRET_KEY` (no separate `SIGNING_KEY` in `SIMPLE_JWT`, `settings.py:166-175`) | — | V |

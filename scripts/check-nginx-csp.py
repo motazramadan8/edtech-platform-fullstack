@@ -12,7 +12,10 @@ Run by scripts/check-nginx-templates.sh (CI job "nginx templates"). Checks, for 
   * the SPA images' own nginx (docker/*/nginx.spa.conf) sends no CSP: the host site does;
   * no policy allows 'unsafe-eval';
   * the 'sha256-...' sources of the student/staff policy are exactly the hashes of the inline <script> blocks of
-    frontend/index.html / dashboard/index.html (Vite copies them byte for byte into the build).
+    frontend/index.html / dashboard/index.html (Vite copies them byte for byte into the build);
+  * the student/staff policy keeps the per-server media slot `$csp_media` (set at server level) in img-src,
+    media-src, connect-src and frame-src: with MEDIA_BACKEND=s3 or r2 that is the bucket / custom-domain origin
+    that thumbnails, video, HLS segments (fetched by hls.js) and framed PDFs load from.
 Standard library only; touches nothing.
 """
 import base64
@@ -134,6 +137,21 @@ def csp_hash(body: str) -> str:
     return "'sha256-" + base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode() + "'"
 
 
+MEDIA_SLOT = "$csp_media"
+MEDIA_DIRECTIVES = ("img-src", "media-src", "connect-src", "frame-src")
+
+
+def media_slot_errors(policy: str) -> list[str]:
+    """Directives of MEDIA_DIRECTIVES that do not list $csp_media (docs/MEDIA_STORAGE_ARCHITECTURE.md §6)."""
+    directives = {}
+    for part in policy.split(";"):
+        words = part.split()
+        if words:
+            directives[words[0].lower()] = words[1:]
+    return [f"{d} lacks {MEDIA_SLOT} (bucket / R2 media origin)" for d in MEDIA_DIRECTIVES
+            if MEDIA_SLOT not in directives.get(d, [])]
+
+
 def inline_script_hashes(html: Path) -> set[str]:
     return {csp_hash(b) for b in inline_scripts(html.read_text(encoding="utf-8"))}
 
@@ -145,7 +163,7 @@ def main() -> int:
             print("FAIL ", e)
         return 1
     print(f"nginx CSP: ok ({RO} (enforcing) in every server block of {', '.join(SITES)}; inline-script hashes "
-          "match frontend/index.html and dashboard/index.html; no report-only left)")
+          "match frontend/index.html and dashboard/index.html; $csp_media in the media directives; no report-only left)")
     return 0
 
 
@@ -165,6 +183,10 @@ def check_sites() -> None:
                 check_header(where, h, v)
             walk_locations(srv, where)
             if html is not None and ro:
+                for e in media_slot_errors(ro[0][0]):
+                    errors.append(f"{where}: {e}")
+                if not any(n == "set" and a and a[0] == MEDIA_SLOT for n, a, c in srv):
+                    errors.append(f"{where}: no server-level `set {MEDIA_SLOT} ...;` (empty with MEDIA_BACKEND=local)")
                 have = set(re.findall(r"'sha256-[A-Za-z0-9+/=]+'", ro[0][0]))
                 want = inline_script_hashes(html)
                 for h in sorted(want - have):

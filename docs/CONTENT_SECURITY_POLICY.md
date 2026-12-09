@@ -21,7 +21,7 @@ the other placeholders (`example.com`). The repo never names a client.
 | Variable | Value |
 | --- | --- |
 | `$csp_api` | the API origin, `https://api.<domain>` (same as `PUBLIC_API_URL` and the web images' `io.edtech.api-origin` label) |
-| `$csp_media` | extra media origins, space-separated. **Empty** with `MEDIA_BACKEND=local` (media come through the API host). With `MEDIA_BACKEND=s3`: the https origin of the private bucket or CloudFront (`AWS_CLOUDFRONT_DOMAIN`) and of the public bucket. Cloudflare R2 (S3-compatible, also `MEDIA_BACKEND=s3`) fits the same slot: its public/custom domain or `https://<account>.r2.cloudflarestorage.com`, one origin per entry, no path |
+| `$csp_media` | extra media origins, space-separated. **Empty** with `MEDIA_BACKEND=local` (media come through the API host). With `MEDIA_BACKEND=s3`: the https origin of the private bucket or CloudFront (`AWS_CLOUDFRONT_DOMAIN`) and of the public bucket. With `MEDIA_BACKEND=r2`: **must** be set, to the origin of the presigned URLs (`https://<account>.r2.cloudflarestorage.com` with `R2_ADDRESSING_STYLE=path`, the default; `https://<private-bucket>.<account>.r2.cloudflarestorage.com` with `virtual`; the jurisdiction host if `R2_ENDPOINT_URL` names one) plus `https://<R2_PUBLIC_DOMAIN>` when a public bucket is used. One origin per entry, no path. The slot sits in `img-src`, `media-src`, `connect-src` (hls.js fetches segments) and `frame-src` (signed PDFs in an `<iframe>`); `scripts/check-nginx-csp.py` fails if a template drops it from one of them. Runbook: MEDIA_STORAGE_ARCHITECTURE.md §6 |
 
 ### Student site (`frontend.conf`)
 

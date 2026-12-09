@@ -1,8 +1,8 @@
 """One storage interface for lecture video: upload, transcoder input/output, signed delivery.
 
-The lecture studio (interactive.studio_views) goes ONLY through `video_storage()`, so moving storage to Cloudflare
-R2 (next task) means adding one implementation here: the studio and its frontend already understand both upload
-ticket modes. Today's implementation wraps exactly the existing code (FileField on the default storage,
+The lecture studio (interactive.studio_views) goes ONLY through `video_storage()`. Cloudflare R2 already works
+through DjangoVideoStorage (MEDIA_BACKEND=r2, uploads proxied by Django); direct browser uploads to R2 would add one
+implementation here: the studio and its frontend already understand both upload ticket modes. Today's implementation wraps exactly the existing code (FileField on the default storage,
 courses.hls.upload_dir / delete_dir, media_access.signing), so nothing about where or how files are stored changes.
 The existing Library form, Celery tasks and HLS views are NOT rewired in this change (docs/design/interactive-lectures.md §5).
 
@@ -27,7 +27,7 @@ class VideoStorage(Protocol):
 
 
 class DjangoVideoStorage:
-    """The current behaviour: Django's default (private) storage, local disk or S3 per MEDIA_BACKEND."""
+    """The current behaviour: Django's default (private) storage, local disk, S3 or R2 per MEDIA_BACKEND."""
     mode = 'proxy'
 
     def __init__(self, storage=None):

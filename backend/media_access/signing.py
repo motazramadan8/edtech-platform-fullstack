@@ -4,6 +4,7 @@ Authorization happens BEFORE a URL is issued (in the view/serializer that
 decides the requester may see the file). The URL itself is a time-limited
 capability:
   * MEDIA_BACKEND=s3   → S3 pre-signed URL (or CloudFront signed URL)
+  * MEDIA_BACKEND=r2   → R2 pre-signed URL on the account's S3 endpoint (at most 7 days)
   * MEDIA_BACKEND=local → /api/media/f/<signed token>/ served by Django, which
     hands the transfer to Nginx (X-Accel-Redirect) in production.
 """
@@ -13,6 +14,8 @@ import time
 
 from django.conf import settings
 from django.core import signing
+
+from media_access.storage_settings import PRESIGN_MAX_TTL, REMOTE_BACKENDS
 
 SALT = 'media_access.signed-file'
 
@@ -35,7 +38,9 @@ def signed_name_url(name, storage, request=None, *, ttl=None, download=False):
     """Short-lived URL for a private file addressed by its storage name (e.g. an HLS segment)."""
     ttl = ttl or settings.MEDIA_SIGNED_URL_TTL
     name = _clean_name(name)
-    if settings.MEDIA_BACKEND == 's3':
+    if settings.MEDIA_BACKEND in REMOTE_BACKENDS:
+        if settings.MEDIA_BACKEND == 'r2':
+            ttl = min(ttl, PRESIGN_MAX_TTL)  # R2 refuses longer presigned URLs
         params = {}
         if download:
             params['ResponseContentDisposition'] = f'attachment; filename="{posixpath.basename(name)}"'
