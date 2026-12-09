@@ -1100,6 +1100,13 @@ mkrel r111 v1.1.1; rsign r111 v1.1.1; frame r111 "$WORK/r111.json" "$WORK/r111.j
 mkrel r112 v1.1.2; rsign r112 v1.1.2; frame r112 "$WORK/r112.json" "$WORK/r112.json.sig"
 expect "release_sign.py produced the three signatures" bash -c "for n in r110 r111 r112; do head -n 1 $WORK/\$n.json.sig | grep -qx -- '-----BEGIN SSH SIGNATURE-----' || exit 1; done"
 
+say "the shared deploy-frame vector (backend/core/test_vectors/deploy_frame/: the control plane's writer must produce frame.bin)"
+expect "frame vector, on the runner: deploy.sh's read_frame returns release.json and .sig byte for byte; the signature verifies" \
+  bash "$HERE/frame-vector.sh" "$ROOT/scripts/server/deploy.sh" "$ROOT/backend/core/test_vectors/deploy_frame"
+docker cp "$ROOT/backend/core/test_vectors/deploy_frame/." "$SRV:/tmp/frame-vector/"
+expect "frame vector, on the server as root: the installed deploy.sh's release_check verifies it (pinned: real run and dry-run), refuses it broken, and reads nothing of it unpinned" \
+  sx "bash /tmp/setup/tests/frame-vector.sh --full /usr/local/lib/edtech/deploy.sh /tmp/frame-vector"
+
 say "signed releases: no release key pinned yet (the transition) -> unsigned allowed, with a WARNING"
 rc=$(deploy_rc p10dry "deploy v1.1.0 --dry-run")
 [ "$rc" = 0 ] && [ "$(sigfield p10dry)" = not_pinned ] && grep -q 'WARNING: unsigned release (no release key pinned' "$WORK/p10dry.jsonl" \
