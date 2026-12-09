@@ -15,10 +15,16 @@ import { Button } from "./ui/button";
 afterEach(cleanup);
 
 // Vitest serves .css imports (?raw included) as empty modules: read from disk, as styles/tokens.contrast.test.ts does.
-const fs = (await import(/* @vite-ignore */ ["node", "fs"].join(":"))) as { readFileSync: (p: string, enc: string) => string };
+const fs = (await import(/* @vite-ignore */ ["node", "fs"].join(":"))) as {
+  readFileSync: (p: string, enc: string) => string;
+  readdirSync: (p: string, o: { recursive: true }) => string[];
+};
 const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd(); // the dashboard app (npm test)
-const INDEX_CSS = fs.readFileSync(`${cwd}/src/index.css`, "utf8");
-const LEGACY_BRIDGE_CSS = fs.readFileSync(`${cwd}/src/styles/legacy-bridge.css`, "utf8");
+const uncomment = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+/** Every stylesheet under src/ (index.css, styles/, screen-local ones such as pages/studio/v2/studio-v2.css). */
+const CSS_FILES = Object.fromEntries(fs.readdirSync(`${cwd}/src`, { recursive: true })
+  .filter((f) => f.endsWith(".css"))
+  .map((f) => [f, uncomment(fs.readFileSync(`${cwd}/src/${f}`, "utf8"))]));
 const REASON = "The platform is paused";
 
 function draw(paused: boolean, onClick = vi.fn(), onSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault())) {
@@ -113,11 +119,12 @@ describe("WriteAction", () => {
     expect(screen.getByRole("button", { name: "Follow up" })).not.toHaveAttribute("data-paused"); // when={false}
   });
 
-  it("index.css switches every hover: utility and the legacy button hovers off on [data-paused]", () => {
-    const css = INDEX_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(css).toMatch(/@custom-variant hover\s*\{\s*@media \(hover: hover\)\s*\{\s*&:hover:where\(:not\(\[data-paused\]\)\)\s*\{\s*@slot;/);
-    const ungated = [...(css + LEGACY_BRIDGE_CSS).matchAll(/^([^\n{]*\.(?:btn-[\w-]+|ce-icon-btn|inbox-cta|person-chip)):hover(?!:where\(:not\(\[data-paused\]\)\))/gm)]
-      .map((m) => m[1]);
+  it("the CSS switches every hover: utility and every legacy button hover off on [data-paused]", () => {
+    expect(CSS_FILES["index.css"]).toMatch(/@custom-variant hover\s*\{\s*@media \(hover: hover\)\s*\{\s*&:hover:where\(:not\(\[data-paused\]\)\)\s*\{\s*@slot;/);
+    expect(Object.keys(CSS_FILES)).toEqual(expect.arrayContaining(["styles/legacy-bridge.css", "pages/studio/v2/studio-v2.css"]));
+    const ungated = Object.entries(CSS_FILES).flatMap(([f, css]) =>
+      [...css.matchAll(/([^\n{},]*(?:\.btn-[\w-]+|\.ce-icon-btn|\.inbox-cta|a\.person-chip)):hover(?!:where\(:not\(\[data-paused\]\)\))/g)]
+        .map((m) => `${f}: ${m[1].trim()}`));
     expect(ungated, "gate a button hover with :hover:where(:not([data-paused]))").toEqual([]);
   });
 
