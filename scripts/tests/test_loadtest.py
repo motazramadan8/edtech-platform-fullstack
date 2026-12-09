@@ -83,8 +83,13 @@ class RefusalTests(unittest.TestCase):
         s = parse('--base-url', 'http://localhost', '--mix', 'staff', '--header', 'X-Forwarded-Proto: https')
         self.assertEqual(s['headers'], {'X-Forwarded-Proto': 'https'})
         self.refused('--base-url', 'http://localhost', '--mix', 'staff', '--header', 'nocolon', match='NAME:VALUE')
-        self.refused('--base-url', 'http://localhost', '--mix', 'staff', '--header', 'Authorization: Bearer x',
-                     match='command line')
+        for name in ('Authorization', 'proxy-authorization', 'Cookie', 'X-Api-Key', 'X-AUTH-TOKEN', 'X-Csrftoken',
+                     'X-Client-Secret', 'Api-Key', 'X-Session-Key', 'WWW-Authenticate', 'X-My-Auth'):
+            with self.subTest(header=name):
+                self.refused('--base-url', 'http://localhost', '--mix', 'staff', '--header', f'{name}: made-up',
+                             match='command line')
+        for name in ('X-Forwarded-Proto', 'Accept-Language', 'X-Request-Id'):
+            parse('--base-url', 'http://localhost', '--mix', 'staff', '--header', f'{name}: x')
 
     def test_secrets_never_from_the_command_line(self):
         self.refused('--base-url', 'http://localhost', '--mix', 'student', '--token', 'x', match='command line')

@@ -32,7 +32,8 @@ from core.management.commands import seed_demo as demo
 from core.testing import Factory
 
 PASSWORD = 'Budget-Test-Pw-3f9a'   # a test value only, never a demo password
-NOW = timezone.localtime().replace(minute=0, second=0, microsecond=0).isoformat()
+FROZEN = timezone.localtime().replace(minute=0, second=0, microsecond=0)
+NOW = FROZEN.isoformat()
 
 # (key, role, URL name, URL kwargs as placeholders, query string). Route names as in core/seed_coverage_map.py.
 ENDPOINTS = (
@@ -155,7 +156,13 @@ def extras(scale, users, refs):
 
 
 def measure(users, refs):
-    """{endpoint: (status, queries)}: each endpoint once, cold."""
+    """{endpoint: (status, queries)}: each endpoint once, cold, at the seed's "now" (timezone.now frozen), so
+    weekday / "this week" / "today" branches cannot change a count with the date the suite runs."""
+    with mock.patch('django.utils.timezone.now', return_value=FROZEN):
+        return _measure(users, refs)
+
+
+def _measure(users, refs):
     clients = {role: client_for(user) for role, user in users.items()}
     found = {}
     for key, role, name, kwargs, query in ENDPOINTS:
@@ -218,23 +225,52 @@ class BatchedAccessTests(TestCase):
     and the staff course list cost the same number of queries for 1 or 6 rows."""
 
     def test_accessible_course_ids_matches_has_course_access(self):
+        """A table: every kind of user x every kind of course, given as a mixed list of instances and ids plus a
+        course id that does not exist. The batch must answer exactly what has_course_access answers per course."""
+        from django.contrib.auth.models import AnonymousUser
+
         from payments.access import accessible_course_ids, has_course_access
         from payments.models import Enrollment
-        user = Factory.school_student()
-        free = Factory.course(title='free')
+        owner, other = Factory.school_student(), Factory.school_student()
+        free = Factory.course(title='free, price 0')
+        free_none = Factory.course(title='free, price None')
+        free_none.price = None   # the column is NOT NULL; is_free also treats None as free (instance only)
         paid = Factory.course(price='100', title='paid')
-        owned = Factory.course(price='100', title='owned')
-        hidden_owned = Factory.course(price='100', active=False, title='hidden owned')
-        hidden_free = Factory.course(active=False, title='hidden free')
+        owned = Factory.course(price='100', title='paid + owned')
+        hidden_owned = Factory.course(price='100', active=False, title='hidden + owned')
+        hidden_free = Factory.course(active=False, title='hidden + free')
         for c in (owned, hidden_owned):
-            Enrollment.objects.create(user=user, course=c, source='ADMIN')
-        courses = [free, paid, owned, hidden_owned, hidden_free]
-        expected = {c.pk for c in courses if has_course_access(user, c)}
-        self.assertEqual(expected, {free.pk, owned.pk, hidden_owned.pk})
-        self.assertEqual(accessible_course_ids(user, courses), expected)
-        self.assertEqual(accessible_course_ids(user, [c.pk for c in courses] + [999999]), expected)
-        staff = Factory.staff(superuser=True)
-        self.assertEqual(accessible_course_ids(staff, courses), {c.pk for c in courses if has_course_access(staff, c)})
+            Enrollment.objects.create(user=owner, course=c, source='ADMIN')
+        for c in (paid, hidden_free):   # another user's licence never counts for `owner`
+            Enrollment.objects.create(user=other, course=c, source='ADMIN')
+        courses = [free, free_none, paid, owned, hidden_owned, hidden_free]
+        mixed = [free, free_none.pk, paid, owned.pk, hidden_owned, hidden_free.pk, 999999]
+        users = {
+            'anonymous': AnonymousUser(),
+            'student with own licences': owner,
+            'student whose courses only others own': Factory.school_student(),
+            'student with other licences': other,
+            'superuser': Factory.staff(superuser=True),
+            'staff with courses.view_course': Factory.staff(roles=('Teacher',)),
+            'staff without courses.view_course': Factory.staff(roles=('Student Affairs',)),
+            'staff with no dashboard role': Factory.staff(),
+        }
+        expected_owner = {free.pk, free_none.pk, owned.pk, hidden_owned.pk}
+        for label, user in users.items():
+            with self.subTest(user=label):
+                for given in (courses, mixed):
+                    expected = {(c.pk if hasattr(c, 'pk') else c) for c in given
+                                if has_course_access(user, c)}
+                    self.assertEqual(accessible_course_ids(user, given), expected)
+        self.assertEqual(accessible_course_ids(owner, courses), expected_owner)
+        self.assertEqual(accessible_course_ids(users['student whose courses only others own'], courses),
+                         {free.pk, free_none.pk})
+        self.assertEqual(accessible_course_ids(users['staff without courses.view_course'], mixed), set())
+        self.assertEqual(accessible_course_ids(users['staff with no dashboard role'], mixed), set())
+        self.assertEqual(accessible_course_ids(users['anonymous'], mixed), set())
+        with CaptureQueriesContext(connection) as ctx:
+            accessible_course_ids(users['superuser'], mixed)
+        self.assertEqual(len(ctx.captured_queries), 0)   # the staff path reads no course row
 
     def _cart_queries(self, user, n):
         from payments.models import Cart, CartItem

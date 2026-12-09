@@ -27,6 +27,8 @@ The test calls each endpoint once at each size, as the role that opens it, with 
 - the demo Administrator, a staff role rather than the superuser, so the permission checks run;
 - the main student's father.
 
+`timezone.now` is frozen at the seed's "now" during the calls, so weekday, "this week" and "today" branches cannot change a count with the date the suite runs.
+
 It counts the SQL queries of each call and makes two checks:
 
 1. **Budget:** the count at N is at most the committed `BUDGETS` entry. The budget is the count measured on SQLite plus 2, because CI runs PostgreSQL and some branches depend on the data. A PR that adds a query to a hot page either removes it again or raises the budget, with the reason given here.
@@ -182,11 +184,11 @@ These targets are for the recommended Gunicorn shape on PostgreSQL. Read them ag
 
 ## 4. Owner decision for L7: Sentry traces, 0 and then 0.1
 
-`SENTRY_TRACES_SAMPLE_RATE` sets the share of requests that Sentry traces for performance. Errors are always sent at 100%. The default is `0.1` (`backend/project/settings.py`, `docs/CONFIG_REFERENCE.md`).
+`SENTRY_TRACES_SAMPLE_RATE` sets the share of requests that Sentry traces for performance. Errors are always sent at 100%. Since PR 178 the default is `0`, which means no tracing (`backend/project/settings.py`, `docs/CONFIG_REFERENCE.md`).
 
 The decision is:
 
-1. Keep traces at **`SENTRY_TRACES_SAMPLE_RATE=0`** in `backend/.env.prod` while the load test runs. Thousands of synthetic requests would use up the trace quota and drown the real traces.
-2. After the load test, set it to **`0.1`** for real traffic and restart the backend, so that the slow endpoints found above can be followed in production.
+1. **Keep the default, `0`, while the load test runs.** Thousands of synthetic requests would use up the trace quota and drown the real traces.
+2. After the load test, **set `SENTRY_TRACES_SAMPLE_RATE=0.1` explicitly in `backend/.env.prod`** for real traffic and restart the backend, so that the slow endpoints found above can be followed in production. Nothing turns it on by default.
 
 The rate must be between 0 and 1. Django refuses to start outside that range.

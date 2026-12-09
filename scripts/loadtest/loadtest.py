@@ -107,6 +107,16 @@ def parse_endpoint(spec):
     return method, path, weight
 
 
+SECRET_HEADERS = {'authorization', 'proxy-authorization', 'cookie', 'x-api-key', 'x-auth-token'}
+SECRET_WORDS = ('token', 'secret', 'key', 'auth')
+
+
+def is_secret_header(name):
+    """A header that carries a credential: never accepted from the command line (shell history, ps)."""
+    name = name.strip().lower()
+    return name in SECRET_HEADERS or any(w in name for w in SECRET_WORDS)
+
+
 def is_local(host):
     host = (host or '').strip('[]').lower()
     if host in LOCAL_HOSTS or host.endswith('.localhost'):
@@ -149,8 +159,9 @@ def parse_args(argv, env=None):
         name, sep, value = h.partition(':')
         if not sep or not name.strip():
             raise UsageError(f'--header must be NAME:VALUE: {h!r}')
-        if name.strip().lower() in ('authorization', 'cookie'):
-            raise UsageError('secrets never on the command line: the token comes from --token-file or the env')
+        if is_secret_header(name):
+            raise UsageError(f'secrets never on the command line ({name.strip()}): the token comes from '
+                             '--token-file or the environment')
         headers[name.strip()] = value.strip()
     token, password = None, None
     if a.phone:
