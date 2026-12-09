@@ -272,6 +272,20 @@ reset, 2 usage, 3 busy, 4 config, 6 a write failed, 50 read back differs: run th
 - It is installed by `edtech-ops-setup.sh` root 0700, is in no sudoers rule and no dispatcher verb, and refuses to run
   through sudo as `edtech-ops`.
 - It never prints or logs a line of `.env.prod`; only the key name is looked at.
+- It needs `/var/lib/edtech/features` (root 0700) and refuses without it: on a server never set up, run
+  `edtech-ops-setup.sh` (its `--init-floor`) first, then the break-glass. Like the installer, it refuses (`config`,
+  exit 4) unless `APP_DIR`, `/etc/edtech`, `/var/lib/edtech` and every folder above them up to `/` are root-owned
+  without group/other write.
+
+**The crash window: when the break-glass is needed without a leak.** A rotation's writes ignore every signal but
+SIGKILL and undo a failed write, but a power loss or SIGKILL cannot be undone. One landing **between the
+`/var/lib/edtech/features/trusted_key` and `rotated` writes** leaves the new key with the old marker (on a first
+rotation: a key with no marker). The installer then refuses **every** request (`trust_inconsistent`, exit 50) until
+the owner runs the break-glass above with the key the control plane rotated to (or, if that rotation is abandoned,
+the old one). The installer never repairs `/var/lib` itself: it would trust a key no verified file named (security
+review of #169). The other windows mend themselves on the next `features install` or a resend of the same pair, but
+some turn every gated feature OFF meanwhile: FEATURES_INSTALL.md "The crash window" has the full table. So a crash
+can leave more than "a runtime that trusts the old key"; it never leaves two keys trusted at once.
 
 ## 5. Required environment keys
 

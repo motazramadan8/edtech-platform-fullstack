@@ -189,11 +189,22 @@ root_safe() {  # root_safe <path> : not a symlink, owned by uid 0, no group or o
   st=$(stat -c '%u %a' -- "$1" 2>/dev/null) || return 1
   [ "${st%% *}" = 0 ] && (( (8#${st#* } & 8#022) == 0 ))
 }
+path_safe() {  # path_safe <folder> : it and every folder above it up to / are root-owned folders, no symlink, no
+  # group/other write (no sticky-bit exception): nobody but root can swap a path root later writes through
+  local d=$1
+  while :; do
+    [ -d "$d" ] && root_safe "$d" || return 1
+    [ "$d" = / ] && return 0
+    d=$(dirname -- "$d")
+  done
+}
 APP_DIR=""; CLIENT_SLUG=""; REGISTRY_HOST=""; PUBKEY=""; ENV_PROD=""
 load_config() {
+  path_safe /etc/edtech || refuse config "/etc/edtech or a folder above it is not root-owned without group/other write"
   root_safe "$CONF" && [ -f "$CONF" ] || refuse config "/etc/edtech/deploy.conf is missing, or not root-owned without group/other write"
   APP_DIR=$(conf_get "$CONF" APP_DIR)
   [[ $APP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $APP_DIR != *..* ]] || refuse config "APP_DIR invalid in deploy.conf"
+  path_safe "$APP_DIR" || refuse config "APP_DIR or a folder above it is not root-owned without group/other write (or is a symlink)"
   ENV_PROD=$APP_DIR/backend/.env.prod
   [ -f "$APP_DIR/.env" ] && [ -f "$ENV_PROD" ] && [ -f "$APP_DIR/docker-compose.prod.yml" ] \
     || refuse config "missing .env, backend/.env.prod or docker-compose.prod.yml in APP_DIR"
@@ -301,7 +312,7 @@ read_count() {  # read_count <file> <absent word> : prints the value, <absent wo
 floor_dir_state() {  # ok | missing | unsafe
   if [ ! -e "$FLOOR_DIR" ] && [ ! -L "$FLOOR_DIR" ]; then echo missing; return; fi
   if [ -L "$FLOOR_DIR" ] || [ ! -d "$FLOOR_DIR" ] || [ "$(stat -c '%u %a' "$FLOOR_DIR")" != "0 700" ] \
-     || ! root_safe /var/lib/edtech; then echo unsafe; return; fi
+     || ! path_safe /var/lib/edtech; then echo unsafe; return; fi
   echo ok
 }
 write_floor() {  # write_floor <version> : temp file in the same folder, fsync, rename, fsync the folder
@@ -346,6 +357,12 @@ trust_line() {  # trust_line <file> <regex> : prints its one line. rc 1: absent.
   printf '%s' "$v"
 }
 exists() { [ -e "$1" ] || [ -L "$1" ]; }
+key_canonical() {  # key_canonical <43 chars> : base64url that decodes to 32 bytes and re-encodes to the same text
+  local re
+  [[ $1 =~ $KEY_RE ]] || return 1
+  re=$(printf '%s=' "$1" | tr -- '-_' '+/' | base64 -d 2>/dev/null | base64 -w 0 | tr -- '+/' '-_' | tr -d '=')
+  [ "$re" = "$1" ]
+}
 fp_of() {  # fp_of <key text> : "sha256:<hex>" of the 32 raw bytes (base64url or base64, padding optional)
   local k=${1//=/} n
   k=$(printf '%s' "$k" | tr -- '-_' '+/')
@@ -386,7 +403,7 @@ resolve_trust() {  # sets TRUST_KEY, TRUST_FP, ROTATED; repairs the /etc pair (n
   case $rc in
     2) refuse trust_inconsistent "/var/lib/edtech/features/rotated is not a root-owned file holding one fingerprint (or its folder is not root 0700); restore the trust with features-trust-reset.sh" ;;
     0)
-      vk=$(trust_line "$VAR_KEY" "$KEY_RE") \
+      { vk=$(trust_line "$VAR_KEY" "$KEY_RE") && key_canonical "$vk"; } \
         || refuse trust_inconsistent "/var/lib/edtech/features/rotated exists but trusted_key is missing or unreadable; restore the trust with features-trust-reset.sh"
       [ "$(fp_of "$vk")" = "$vm" ] \
         || refuse trust_inconsistent "/var/lib/edtech/features/trusted_key does not match the rotated marker; restore the trust with features-trust-reset.sh"
@@ -397,6 +414,15 @@ resolve_trust() {  # sets TRUST_KEY, TRUST_FP, ROTATED; repairs the /etc pair (n
             && write_line "$ETC_KEY" 0644 "$TRUST_KEY" && write_line "$ETC_MARK" 0644 "$TRUST_FP" && etc_pair_ok; } \
           || refuse trust_inconsistent "the /etc/edtech/features trust files differ from the installer's and could not be repaired"
         TRUST_REPAIRED=true
+      fi
+      # features install: the env line follows the trusted key too (review of #169), so deleting both /etc trust files
+      # can never bring back an old key. A rotation updates it itself.
+      if [ "$MODE" = install ] && [ "$PUBKEY" != "$TRUST_KEY" ]; then
+        if env_set_key "$TRUST_KEY"; then
+          TRUST_REPAIRED=true
+        else
+          logger -t edtech-ops -p auth.crit -- "features install: FEATURES_PUBLIC_KEY in backend/.env.prod differs from the trusted key and could not be updated (it must be exactly one plain line)" 2>/dev/null || true
+        fi
       fi ;;
     *)
       # Never rotated (as far as /var/lib says). Anything else that says otherwise refuses: falling back to the env
@@ -521,7 +547,8 @@ if [ "$MODE" = rotate ]; then
   if [[ $n =~ ^[0-9]+$ ]]; then
     head -n "$n" "$WORK/input" > "$WORK/rotation"; tail -n +"$((n + 1))" "$WORK/input" > "$WORK/paired"
   else
-    cp -- "$WORK/input" "$WORK/rotation"; : > "$WORK/paired"
+    [ "$size" -le $MAX_BYTES ] || refuse too_large "the rotation file is more than 65536 bytes"
+    refuse bad_format "no_envelope_end: no line that is exactly } ends the rotation file (the signer's indent-2 envelope)"
   fi
   rsize=$(stat -c %s "$WORK/rotation"); psize=$(stat -c %s "$WORK/paired")
   cmp -s "$WORK/input" <(cat "$WORK/rotation" "$WORK/paired") || refuse install_failed "stdin could not be split"
@@ -651,7 +678,7 @@ case $decision in
     esac ;;
   rotate)
     # Checked again here: the verifier's old fingerprint is the key trusted now, and the new key has the new one.
-    [[ $issued =~ $DIGITS_RE ]] && [ "$old_fp" = "$TRUST_FP" ] && [ "$new_key" != - ] && [ "$new_key" != "$TRUST_KEY" ] \
+    [[ $issued =~ $DIGITS_RE ]] && [ "$old_fp" = "$TRUST_FP" ] && key_canonical "$new_key" && [ "$new_key" != "$TRUST_KEY" ] \
       && [ "$(fp_of "$new_key")" = "$new_fp" ] || refuse verifier_failed ;;
   unchanged)
     [ "$ROTATED" = 1 ] && [ "$new_fp" = "$TRUST_FP" ] && [ "$new_key" = "$TRUST_KEY" ] || refuse verifier_failed ;;
@@ -687,6 +714,8 @@ if [ "$decision" = unchanged ]; then
 fi
 
 # rotate: keep what is there now, so a failed step puts every file back as it was.
+{ install -d -o root -g root -m 0755 "$FEATURES_DIR" && features_dir_ok; } \
+  || refuse unsafe_path "/etc/edtech/features is not a root-owned folder without group/other write; nothing changed"
 mkdir -p "$WORK/keep" || refuse install_failed
 keep_names=(var_key var_mark var_state etc_key etc_mark)
 keep_paths=("$VAR_KEY" "$VAR_MARK" "$VAR_STATE" "$ETC_KEY" "$ETC_MARK")
@@ -703,7 +732,8 @@ env_restore() {  # back to the kept copy, only when it was changed
   cmp -s -- "$WORK/keep/env_prod" "$ENV_PROD" && return 0
   tmp=$(mktemp "$(dirname -- "$ENV_PROD")/.env.prod.XXXXXX") || return 1
   TMPS+=("$tmp")
-  cp -p -- "$WORK/keep/env_prod" "$tmp" && sync "$tmp" && [ ! -L "$ENV_PROD" ] && mv -f -T -- "$tmp" "$ENV_PROD"
+  cp -p -- "$WORK/keep/env_prod" "$tmp" && sync "$tmp" && [ ! -L "$ENV_PROD" ] && mv -f -T -- "$tmp" "$ENV_PROD" \
+    && { sync "$(dirname -- "$ENV_PROD")" 2>/dev/null; true; } && cmp -s -- "$WORK/keep/env_prod" "$ENV_PROD"
 }
 restore_trust() {  # every trust file and the env line as they were (a file that did not exist is removed)
   local i p ok=0

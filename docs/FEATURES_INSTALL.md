@@ -34,7 +34,10 @@ were.
 
    Every file the installer trusts must be owned by uid 0, must not be a symlink, and must have no group or other
    write bit; otherwise it refuses with `config` (exit 4). That covers `deploy.conf`, `APP_DIR`, `backend/`,
-   `.env`, `backend/.env.prod`, the compose file, `.deploy/` and `.deploy/current_version`.
+   `.env`, `backend/.env.prod`, the compose file, `.deploy/` and `.deploy/current_version`, and **every folder
+   above `APP_DIR` and above `/etc/edtech` up to `/`** (`/etc/edtech` itself included; no sticky-bit exception): root
+   later writes `backend/.env.prod` and `/etc/edtech/features`, so no other user may be able to swap a folder on the
+   way. `/var/lib/edtech` and every folder above it follow the same rule (otherwise `floor_unreadable`).
 3. The deploy lock (`$APP_DIR/.deploy/deploy.lock`, 120 s), the same lock `deploy.sh` and `report-token-install.sh`
    take. An install never overlaps a deploy. A symlinked lock file is refused (`config`).
    `current_version` must hold exactly one `vX.Y.Z` on its first line.
@@ -219,7 +222,7 @@ One JSON line on stdout:
 | 40 | `no_verifier_image` | no deployed release, no `current_version`, its backend image is not local, a `django` container runs another image, or a switch is unfinished |
 | 41 | `verifier_unavailable` | the deployed backend image predates the verifier (no `io.edtech.features-verify=1`), or the Docker daemon is not reachable |
 | 42 | `verifier_failed` | the verifier container failed or printed something unexpected |
-| 50 | `trust_inconsistent` | the trust files disagree (a `rotated` marker without its matching key, `/etc` trust files without the `/var/lib` pair, a junk or symlinked `/var/lib` trust file), or a rotation's writes read back wrong; restore with the break-glass |
+| 50 | `trust_inconsistent` | the trust files disagree (a `rotated` marker without its matching key, `/etc` trust files without the `/var/lib` pair, a junk, non-canonical or symlinked `/var/lib/edtech/features/trusted_key` or `rotated`, a `trusted_key` or `rotation_state` without the marker), or a rotation's writes read back wrong; restore with the break-glass. A junk `rotation_state` alone (with a good marker and key) is not 50: a rotation then gets `state_unreadable` (58) and `features install` works |
 
 The rotation codes 51 to 60 are in "Key rotation" below.
 
@@ -287,14 +290,20 @@ argument exactly.
 - stdin is the rotation file, **immediately followed** by the paired features file signed by the **new** key (the
   panel signs both in one transaction, signer.md §6.2 step 2). It reads at most 2 × 65 536 + 1 bytes, with a 120 s
   timeout.
-- **Framing.** The rotation file ends at its first line that is exactly `}`. The signer writes the envelope with
-  indent 2 and a final newline, so that line is the envelope's closing brace. Everything after it is the paired file.
-  Each part must be at most 65 536 bytes (`too_large`).
+- **The framing contract** (security review of #169; the panel must send exactly this): `features rotate` reads
+  the rotation file's bytes, then the paired file's bytes, **verbatim, with no separator**. The rotation file must be
+  the signer's `indent=2` output, ending in a line that is exactly `}` (and its newline). The installer splits after
+  the **first** such line: everything before and including it is the rotation file, everything after it the paired
+  file. Each part must be at most 65 536 bytes (`too_large`). No line that is exactly `}` (a compact or
+  reformatted rotation, or a `}\r` line) is refused as `bad_format` (12) with `"detail":"no_envelope_end: ..."`,
+  never guessed. `core/tests_features_rotation.py` splits the control plane's shared vector (`rotation.json` +
+  `features-new-key.json`, concatenated) with the installer's own commands and gets both files back byte for byte.
 - **The bytes verified are the bytes installed.** The installer hashes the two parts it received, passes the
   rotation's size as `--rotation-length`, and checks the verifier's answer against both hashes: the rotation's
   sha256 (field 3) and the paired file's (field 11). The paired file is installed from exactly those bytes and
   compared again after the copy.
-- **No rotation without a paired file over SSH** (`rotation_unpaired`, exit 52). Installing the key alone would turn
+- **No rotation without a paired file over SSH** (`rotation_unpaired`, exit 52: the rotation's `}` line is the last
+  line of stdin). Installing the key alone would turn
   every gated feature OFF until a new-key file arrives (P-ROT.md C1).
 - **Root shell only:** `features-install.sh rotate --without-paired-file` installs a rotation alone, for the Mac-key
   migration (signer.md §6.4). It prints a loud WARNING on stderr, and its result line carries the same warning as
@@ -319,6 +328,15 @@ would re-trust the old key. The owner restores the trust with the break-glass (b
 if `trusted_key.pub` or `rotated` in `/etc/edtech/features` is missing, different, a symlink, or not
 `root:root 0644`, it is rewritten (key first, then the marker) and the result says `"trust_repaired":true`
 (`auth.crit`). A symlink is replaced, never followed. `/var/lib` is never repaired from `/etc`.
+
+**`features install` also repairs the env line** (security review of #169): on a server that rotated, when
+`FEATURES_PUBLIC_KEY` in `backend/.env.prod` is not the trusted key, it is rewritten to it with the same
+one-line, owner-and-mode-keeping swap as a rotation, `"trust_repaired":true`, logged at `auth.crit`. If the file does
+not have exactly one plain `FEATURES_PUBLIC_KEY=` line, it is left alone and an `auth.crit` line says so; the install
+itself goes on (the env key is never read once a server rotated).
+
+A trusted key file whose text is not canonical base64url of 32 bytes (decoding and re-encoding must give the same 43
+characters) is `trust_inconsistent`, and so is a non-canonical new key in a verifier answer (`verifier_failed`).
 
 ### Checks, in order
 
@@ -364,9 +382,26 @@ is a temp file in the same folder, `fsync`, `rename` (never through a symlink), 
 
 If any of steps 1 to 8 fails, every file is put back as it was (a file that did not exist is removed) and the result
 is a refusal with nothing changed. If putting back fails too: `trust_inconsistent` (critical), and the break-glass
-fixes it. A crash (power loss) between two writes can leave `/var/lib` ahead of `/etc`: the next run repairs `/etc`.
-A crash in the middle of the `/var/lib` writes of a second rotation leaves a key that does not match its marker:
-every request is then refused (`trust_inconsistent`) until the owner runs the break-glass. Never two keys trusted.
+fixes it.
+
+**The crash window (a power loss or SIGKILL, which nothing can put back).** Signals other than SIGKILL are ignored
+during the writes, and a failed write is undone; a crash is not:
+
+| The crash lands | Left behind | What happens next |
+| --- | --- | --- |
+| before the first write | the old trust | nothing to do; send the pair again |
+| between `trusted_key` and `rotated` in `/var/lib` (writes 1 and 2) | `trusted_key` = new key, `rotated` = the old fingerprint (or, on a first rotation, `trusted_key` with no marker) | **every** request is refused (`trust_inconsistent`, 50) until the owner runs the break-glass; the runtime still trusts the old key through the untouched `/etc` pair |
+| after `rotated` and before `rotation_state` (writes 2 and 3) | the new trust in `/var/lib`, the old `rotation_state` (or none) | installs work and `/etc` is repaired; every later rotation is refused (`rotation_rollback` or `state_unreadable`) until the break-glass resets the state |
+| between the `/var/lib` writes and the `/etc` writes | `/var/lib` ahead of `/etc` | the runtime still trusts the old key; the next `features install` or `features rotate` repairs `/etc` (`trust_repaired`) |
+| between the two `/etc` writes (`trusted_key.pub`, then `rotated`) | the new `trusted_key.pub` with the old marker (or, on a first rotation, no marker) | a first rotation: the runtime trusts the new key without its marker, with a WARNING. A later rotation: the key does not match its marker, so the runtime turns **every feature OFF** (CRITICAL). The next `features install` or `features rotate` repairs `/etc` |
+| after the trust, before the env line or the paired file | the new trust, the old env line and/or the old-key flags file | every gated feature is OFF (the installed file is signed by the old key) until the same pair is sent again: it is `unchanged` and finishes the env line and the paired file |
+
+So the design note's "at worst a runtime that trusts the old key" (P-ROT.md §4.4) is not the whole story: the
+window between the first two `/var/lib` writes leaves the **installer** refusing everything until the break-glass,
+the window between the two `/etc` writes of a later rotation turns every feature OFF until the next install, and a
+crash after the trust writes leaves every gated feature OFF until the retry. The installer never repairs
+`/var/lib` itself (security review of #169, Q4): that would mean trusting a key no verified file named. Never two
+keys trusted at once.
 
 `unchanged` (the identical rotation again, after a lost result; same sha256 and `issued_at` as `rotation_state`, and
 its new key is the one trusted now): nothing is written for the trust. The installer still brings
@@ -390,7 +425,7 @@ installed yet.
 | Exit | `reason` | Meaning |
 | --- | --- | --- |
 | 0 | `null` | `rotated` or `unchanged` |
-| 2-42 | as above | the same codes as `features install` (`bad_signature` 15: signed by another key, e.g. the old key after a rotation; `wrong_client` 17; `not_yet_valid` 18; `expired` 19; …) |
+| 2-42 | as above | the same codes as `features install` (`bad_format` 12 with `"detail":"no_envelope_end: ..."`: no line that is exactly `}`, see the framing contract; `bad_signature` 15: signed by another key, e.g. the old key after a rotation; `wrong_client` 17; `not_yet_valid` 18; `expired` 19; …) |
 | 50 | `trust_inconsistent` | see above |
 | 51 | `runtime_too_old` | the deployed backend image has no `io.edtech.features-trust=1` |
 | 52 | `rotation_unpaired` | `features rotate` without a paired file (root shell: `--without-paired-file`) |
@@ -405,8 +440,10 @@ installed yet.
 
 ### Break-glass
 
-A suspected leak of the trusted key: `features-trust-reset.sh` (SERVER_CONTRACT.md §4.2), **root shell only**, never
-in sudoers or the dispatcher. One command writes the new key into the five trust places and `FEATURES_PUBLIC_KEY`,
+A suspected leak of the trusted key, or a `trust_inconsistent` server after a crash: `features-trust-reset.sh`
+(SERVER_CONTRACT.md §4.2), **root shell only**, never in sudoers or the dispatcher. It needs
+`/var/lib/edtech/features` (root 0700): on a server never set up with the installer, run `edtech-ops-setup.sh` first
+(its `--init-floor` creates the folder and the floor), then the break-glass. One command writes the new key into the five trust places and `FEATURES_PUBLIC_KEY`,
 creates the markers on a server that never rotated, and resets `rotation_state` to `<now> <64 zeros>`. It restarts
 nothing.
 

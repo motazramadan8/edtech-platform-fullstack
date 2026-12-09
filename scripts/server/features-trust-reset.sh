@@ -64,6 +64,8 @@ fp_of() {  # the same fingerprint as core.feature_file.fingerprint: sha256 of th
   [ "$n" -eq 32 ] || return 1
   printf 'sha256:%s' "$(printf '%s' "$k" | base64 -d 2>/dev/null | sha256sum | cut -c1-64)"
 }
+re=$(printf '%s=' "$PUB" | tr -- '-_' '+/' | base64 -d 2>/dev/null | base64 -w 0 | tr -- '+/' '-_' | tr -d '=')
+[ "$re" = "$PUB" ] || refuse usage 2 "--pubkey is not canonical base64url of 32 bytes"
 [ "$(fp_of "$PUB")" = "$FP" ] || refuse usage 2 "the fingerprint is not this key's: check both against the control plane's record"
 
 root_safe() {  # not a symlink, owned by uid 0, no group or other write bit
@@ -72,11 +74,21 @@ root_safe() {  # not a symlink, owned by uid 0, no group or other write bit
   st=$(stat -c '%u %a' -- "$1" 2>/dev/null) || return 1
   [ "${st%% *}" = 0 ] && (( (8#${st#* } & 8#022) == 0 ))
 }
+path_safe() {  # the folder and every folder above it up to /: root-owned, no symlink, no group/other write
+  local d=$1
+  while :; do
+    [ -d "$d" ] && root_safe "$d" || return 1
+    [ "$d" = / ] && return 0
+    d=$(dirname -- "$d")
+  done
+}
 conf_get() { local v; v=$(grep -E "^$2=" "$1" 2>/dev/null | tail -n 1 | cut -d= -f2-); v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}; printf '%s' "$v"; }
 
+path_safe /etc/edtech || refuse config 4 "/etc/edtech or a folder above it is not root-owned without group/other write"
 root_safe "$CONF" && [ -f "$CONF" ] || refuse config 4 "/etc/edtech/deploy.conf is missing or not root-owned"
 APP_DIR=$(conf_get "$CONF" APP_DIR)
 [[ $APP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $APP_DIR != *..* ]] || refuse config 4 "APP_DIR invalid in deploy.conf"
+path_safe "$APP_DIR" || refuse config 4 "APP_DIR or a folder above it is not root-owned without group/other write (or is a symlink)"
 ENV_PROD=$APP_DIR/backend/.env.prod
 for p in "$APP_DIR" "$APP_DIR/backend" "$ENV_PROD"; do
   root_safe "$p" || refuse config 4 "APP_DIR, backend/ and backend/.env.prod must be root-owned, no symlink, no group/other write"
@@ -86,7 +98,7 @@ done
 [ "$(grep -c '^FEATURES_PUBLIC_KEY=' "$ENV_PROD")" = 1 ] \
   && [ "$(grep -cE '^[[:space:]]*(export[[:space:]]+)?FEATURES_PUBLIC_KEY[[:space:]]*=' "$ENV_PROD")" = 1 ] \
   || refuse config 4 "backend/.env.prod must have exactly one plain FEATURES_PUBLIC_KEY= line; fix it by hand, then re-run"
-[ -d /var/lib/edtech ] && root_safe /var/lib/edtech && [ -d "$FLOOR_DIR" ] && root_safe "$FLOOR_DIR" \
+path_safe /var/lib/edtech && [ -d "$FLOOR_DIR" ] && root_safe "$FLOOR_DIR" \
   && [ "$(stat -c %a "$FLOOR_DIR")" = 700 ] \
   || refuse config 4 "/var/lib/edtech/features must be a root 0700 folder (edtech-ops-setup.sh creates it with the floor)"
 if [ -e "$FEATURES_DIR" ] || [ -L "$FEATURES_DIR" ]; then

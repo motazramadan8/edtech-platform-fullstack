@@ -333,6 +333,43 @@ class SharedRotationVectorTests(SimpleTestCase):
         self.assertEqual(d.paired, f'install - {self.ISSUED_AT + 1} {self.SHA256["features-new-key.json"]} - 0')
 
 
+    INSTALLER = Path(__file__).resolve().parents[2] / 'scripts' / 'server' / 'features-install.sh'
+    SPLIT = """n=$(grep -a -n -m 1 -x '}' "$1" | cut -d: -f1)
+[[ $n =~ ^[0-9]+$ ]] || exit 3
+head -n "$n" "$1" > "$2"; tail -n +"$((n + 1))" "$1" > "$3"
+"""
+
+    def test_the_installers_framing_splits_the_shared_vector_pair(self):
+        """`features rotate` reads the rotation file's bytes then the paired file's bytes, verbatim, no separator; the
+        rotation ends at its first line that is exactly "}" (the signer's indent=2 output). Split the panel's own pair
+        exactly as scripts/server/features-install.sh does, and verify the parts in one call."""
+        import shutil
+        import subprocess
+        import tempfile
+        script = self.INSTALLER.read_text()
+        self.assertIn("n=$(grep -a -n -m 1 -x '}' \"$WORK/input\" | cut -d: -f1)", script)
+        self.assertIn('head -n "$n" "$WORK/input" > "$WORK/rotation"; tail -n +"$((n + 1))" "$WORK/input" > '
+                      '"$WORK/paired"', script)
+        rot, paired = self.read('rotation.json'), self.read('features-new-key.json')
+        # The same rule in Python: up to and including the first line that is exactly b"}".
+        joined = rot + paired
+        end = joined.split(b'\n').index(b'}')
+        head = b'\n'.join(joined.split(b'\n')[:end + 1]) + b'\n'
+        self.assertEqual((head, joined[len(head):]), (rot, paired))
+        bash = shutil.which('bash')
+        if bash:   # and with the installer's own shell commands
+            with tempfile.TemporaryDirectory() as tmp:
+                src, r, q = (os.path.join(tmp, n) for n in ('input', 'rotation', 'paired'))
+                Path(src).write_bytes(joined)
+                subprocess.run([bash, '-c', self.SPLIT, 'split', src, r, q], check=True,
+                               env={'LC_ALL': 'C', 'PATH': '/usr/bin:/bin'})
+                self.assertEqual((Path(r).read_bytes(), Path(q).read_bytes()), (rot, paired))
+        d = frv.decide(head, joined[len(head):], self.key('old_public_key.txt'), client=self.CLIENT, now=self.NOW,
+                       state_issued_at='absent', state_sha256=None, floor='0', marker='absent', installed_version=0,
+                       installed_sha256=None)
+        self.assertEqual((d.decision, d.sha256), ('rotate', self.SHA256['rotation.json']))
+        self.assertEqual(d.paired.split()[3], self.SHA256['features-new-key.json'])
+
 # ── the installer's in-image verifier ─────────────────────────────────────────────────────────────────────────────
 
 class RotationVerifyTests(SimpleTestCase):

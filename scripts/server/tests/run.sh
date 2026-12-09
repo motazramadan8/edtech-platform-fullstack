@@ -822,6 +822,19 @@ rrefused "a rotation without its paired file through the dispatcher" rotation_un
 res=$(ops "features rotate" < /dev/null 2>&1); rc=$?
 [ $rc = 8 ] && grep -q '"reason":"no_input"' <<< "$res" && pass "features rotate: empty stdin refused (no_input, exit 8)" || fail "features rotate: empty stdin (rc=$rc: $res)"
 rrefused "a rotation with a 70 000-byte rotation file" too_large 10 big.rot
+sx "tr -d '\\n' < $FT/r_ab.json > $FT/r_compact.rot"
+rrefused "a rotation with no line that is exactly } (not the signer's indent-2 output)" bad_format 12 r_compact.rot
+res=$(frotate r_compact.rot)
+grep -q '"detail":"no_envelope_end' <<< "$res" && pass "the missing envelope end is named (detail no_envelope_end)" || fail "no_envelope_end detail ($res)"
+
+say "path safety: every folder above APP_DIR and /etc/edtech must be root-owned without group/other write"
+sx "chmod o+w /opt"
+frefused "a world-writable parent of APP_DIR (/opt)" v104.json config 4
+rrefused "a rotation with a world-writable parent of APP_DIR" config 4 r_ab.json p105b.json
+expect "break-glass with a world-writable parent of APP_DIR: refused (exit 4), nothing written" sx "/usr/local/lib/edtech/features-trust-reset.sh --pubkey '$KD' --fingerprint '$FD' > /dev/null 2>&1; rc=\$?; [ \$rc = 4 ] && [ ! -e /etc/edtech/features/rotated ]"
+sx "chmod o-w /opt && chmod g+w /etc/edtech"
+frefused "a group-writable /etc/edtech" v104.json config 4
+sx "chmod g-w /etc/edtech"
 rrefused "junk with a paired file" bad_json 11 junk.rot p105b.json
 rrefused "A->B whose paired file is signed by the old key A (not the new one)" paired_refused 59 r_ab.json v104.json
 
@@ -853,6 +866,13 @@ if [ "${res%% *}" = 0 ] && grep -q '"status":"installed","version":106,' <<< "$r
 sleep 3
 expect "features install after the rotation: /api/features/ lists its keys" sx "cd $APP && PLATFORM_VERSION=$CUR docker compose -f docker-compose.prod.yml exec -T django python -c '$FEATURES_GET' | grep -q exams"
 frefused "an A-signed features file after the rotation (S-V7)" v104.json bad_signature 15
+sx "sed -i 's/^FEATURES_PUBLIC_KEY=.*/FEATURES_PUBLIC_KEY=$KA/' $APP/backend/.env.prod"
+ENV_BEFORE=$(envrest)
+res=$(finstall p106b.json)
+if [ "${res%% *}" = 0 ] && grep -q '"status":"unchanged","version":106,.*"trust_repaired":true' <<< "$res"; then pass "features install after a rotation repairs a stale FEATURES_PUBLIC_KEY line (trust_repaired: true)"; else fail "env repair on features install ($res)"; fi
+expect "the env line is the trusted key B again (one line)" sx "[ \$(grep -c '^FEATURES_PUBLIC_KEY=' $APP/backend/.env.prod) = 1 ] && grep -qxF -- 'FEATURES_PUBLIC_KEY=$KB' $APP/backend/.env.prod"
+[ "$(envrest)" = "$ENV_BEFORE" ] && pass "env repair: .env.prod's other lines, line count, owner and mode unchanged" || fail "env repair changed other lines"
+expect "the env repair is logged at auth.crit" sx "grep -q 'features install: unchanged version=106 sha256=[0-9a-f]* trust_repaired' /var/log/auth.log"
 
 say "P-ROT cases 5-6: stale, foreign, expired, long-lived and replayed rotations are refused"
 rrefused "an A-signed rotation after A->B (S-V7)" bad_signature 15 r_bc_by_a.json p107c.json
