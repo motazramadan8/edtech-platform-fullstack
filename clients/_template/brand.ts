@@ -25,5 +25,7 @@ export const BRAND: BrandConfig = {
     display: '"Noto Naskh Arabic", "Noto Sans Arabic", serif',
   },
   currency: { code: "EGP", symbolAr: "جنيه" },
+  // Placeholder: the platform's default market (Egyptian phones, EGP). Change it if the client is elsewhere.
+  legal: { jurisdiction: "جمهورية مصر العربية", jurisdictionEn: "the Arab Republic of Egypt", effectiveDate: "2026-07" },
   copy: { teamName: "Your Brand", rightsYear: 2026 },
 };

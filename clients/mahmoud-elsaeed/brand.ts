@@ -110,5 +110,6 @@ export const BRAND: BrandConfig = {
     display: '"Source Serif 4", "Noto Naskh Arabic", "Noto Sans Arabic", serif',
   },
   currency: { code: "EGP", symbolAr: "جنيه" },
+  legal: { jurisdiction: "جمهورية مصر العربية", jurisdictionEn: "the Arab Republic of Egypt", effectiveDate: "2026-07" },
   copy: { teamName: "Mahmoud El-Saeed", rightsYear: 2026 },
 };

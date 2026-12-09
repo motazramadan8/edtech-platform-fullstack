@@ -935,6 +935,30 @@ export const DASHBOARD = [
  * and "the fifth tab" does not exist yet.
  */
 const reportTab = (key) => `[data-screen="reports-v2"] [role="tab"][id$="-${key}"]`
+// The register form's last step (the consent line): pick the IG track (the shortest), fill its one form step with
+// made-up values through the inputs' native setters (as typing would), choose the local nationality and press
+// "next". `pickTrack` returns the track button of the screen being shot.
+const registerConsentScript = (pickTrack) => `async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const until = async (find) => {
+    for (let i = 0; i < 200; i++) { const el = find(); if (el) return el; await sleep(25) }
+    throw new Error('register consent: the step did not render')
+  }
+  const set = (el, value) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  ;(${pickTrack})().click()
+  await until(() => document.querySelector('form input[type="tel"]'))
+  document.querySelectorAll('form input[type="text"]').forEach((el, i) => set(el, 'Fixture ' + (i + 1)))
+  set(document.querySelector('form input[type="number"]'), '16')
+  set(document.querySelector('form input[type="tel"]'), '01000000009')
+  document.querySelector('form [role="radio"]').click()
+  await sleep(50)
+  ;[...document.querySelectorAll('form button')].at(-1).click()
+  await until(() => document.querySelector('form [data-consent]'))
+}`
+
 export const SCREENS = {
   student: {
     home: { path: '/dashboard', ready: '[data-screen="home-v2"] [data-course-card]' },
@@ -1110,7 +1134,16 @@ export const SCREENS = {
       } }]],
     },
     pending: { path: '/pending-approval', ready: '[data-screen="pending-v2"] h1' },
+    // the last step of a track: password, documents and "I agree to the terms and the privacy policy"
+    'register-consent': {
+      path: '/register', ready: '[data-screen="register-v2"] [data-track]', signedOut: true,
+      before: {
+        script: registerConsentScript(`() => document.querySelector('[data-screen="register-v2"] [data-track="international"]')`),
+        ready: '[data-screen="register-v2"] [data-consent]',
+      },
+    },
     terms: { path: '/terms', ready: '[data-screen="legal-v2"] h2', signedOut: true },
+    privacy: { path: '/privacy', ready: '[data-screen="legal-v2"] h2', signedOut: true },
     'return-policy': { path: '/return-policy', ready: '[data-screen="legal-v2"] h2', signedOut: true },
     'not-found': { path: '/fixture-missing-page', ready: '[data-screen="not-found-v2"] h1' },
     // service paused (P2-3): every route shows the paused page, the landing included; signed in, so "Sign out" shows
@@ -1592,7 +1625,13 @@ export const SCREENS_V1 = {
     login: { path: '/login', ready: 'form input[type="tel"]', signedOut: true },
     register: { path: '/register', ready: 'form button[type="button"]', signedOut: true },
     pending: { path: '/pending-approval', ready: 'h2' },
+    // the last step of a track (IG: the second track button), with the consent line
+    'register-consent': {
+      path: '/register', ready: 'form button[type="button"]', signedOut: true,
+      before: { script: registerConsentScript(`() => document.querySelectorAll('form button')[1]`), ready: 'form [data-consent]' },
+    },
     terms: { path: '/terms', ready: 'h1 ~ * h2', signedOut: true },
+    privacy: { path: '/privacy', ready: 'h1 ~ * h2', signedOut: true },
     'return-policy': { path: '/return-policy', ready: 'h1 ~ * h2', signedOut: true },
     'not-found': { path: '/fixture-missing-page', ready: 'h1' },
     // service paused (P2-3): the same page in the current look

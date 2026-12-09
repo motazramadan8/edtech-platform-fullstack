@@ -38,6 +38,31 @@ Legal pages show the configured `social`, `contact.whatsapp` and `supportUrl` li
 landing footers show social links and WhatsApp. The student sidebar uses the support URL, falling back to WhatsApp.
 Social and support URLs require HTTPS. WhatsApp accepts an optional leading plus followed by 8–20 digits or spaces.
 
+**Legal pages.** `/terms`, `/privacy` and `/return-policy` are public in both shells (ui_v2 on or off), Arabic
+(reference) and English. Each is a small Markdown file per language: the core's generic text in
+`frontend/src/legal/templates/<page>.<ar|en>.md` (`page` = `terms`, `privacy`, `return-policy`), which never names a
+client, or the client's own `clients/<slug>/legal/<page>.<ar|en>.md`, which replaces it for that page and language
+only. Supported Markdown (`frontend/src/legal/document.ts`): `# title`, `## section`, paragraphs, `- ` lists,
+`[text](/path)` links, and the placeholders `{{brandName}}`, `{{legalName}}`, `{{jurisdiction}}`, `{{email}}`,
+`{{phone}}`, `{{address}}`, plus `{{contact}}` alone on a line for the contact list. The values come from
+`brand.ts`: names and `contact`, and `legal: { jurisdiction, jurisdictionEn?, effectiveDate: "YYYY-MM" }` (shown as
+"Last updated"; change it whenever a text changes). Every registration track ends with a required "I agree to the
+Terms and the Privacy policy" checkbox (links open in a new tab); the API refuses a registration without
+`accept_terms: true` and stores the time in `User.accepted_terms_at`. Client texts are not shared between clients
+(the client isolation check fails on a file whose content belongs to another client).
+
+**[to be reviewed by the owner]** The generic texts are a starting point, not legal advice, and no client has its
+own text yet: every client shows the generic ones. Before a client goes live, the owner (with a lawyer) should
+confirm or replace, per client:
+- terms: the governing law (`legal.jurisdiction`, today Egypt for every client), the approval-before-activation
+  and account-sharing rules, the limitation of liability, and that payment wording matches how the client is paid
+  (no payment gateway is integrated yet: payments are confirmed from uploaded proof);
+- privacy: the data list (registration fields, identity documents, learning data, payment proof, technical data),
+  who sees it (staff, linked parents, hosting/storage providers), how long it is kept and how deletion works, the
+  under-18 rule, and whether the client needs a named data-protection contact or a stricter law's wording;
+- return policy: the 7-day window, the "not accessed" condition and the 3–5 / 7–14 working-day times;
+- `legal.effectiveDate` once the final texts are in.
+
 **Static assets.** Each client's files live in `clients/<slug>/public/student/` (student app) and
 `clients/<slug>/public/dashboard/` (staff dashboard). Both Vite configs set `publicDir` to the selected client's
 folder (`clientPublicDir()` in `clients/vite-brand-plugin.ts`), in dev and build, so a build only ever holds that

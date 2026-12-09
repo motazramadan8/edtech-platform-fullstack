@@ -344,7 +344,13 @@
     "doneOf": "خلّصت {{done}} من {{total}}"
   },
   "legal": {
-    "lastUpdated": "آخر تحديث: {{date}}"
+    "lastUpdated": "آخر تحديث: {{date}}",
+    "links": {
+      "label": "الصفحات القانونية",
+      "terms": "الشروط والأحكام",
+      "privacy": "سياسة الخصوصية",
+      "returns": "سياسة الاسترجاع"
+    }
   },
   "module": {
     "direct": "المحتوى المباشر",
@@ -693,7 +699,8 @@
       "secondName": "الاسم الثاني",
       "thirdName": "الاسم الثالث",
       "whatsapp": "رقم واتساب",
-      "whatsappOptional": "واتساب (اختياري)"
+      "whatsappOptional": "واتساب (اختياري)",
+      "acceptTerms": "الموافقة على الشروط وسياسة الخصوصية"
     },
     "file": {
       "change": "تغيير",
@@ -783,6 +790,10 @@
         "desc": "للطلاب في النظام الدولي",
         "title": "كورسات إنترناشيونال (IG)"
       }
+    },
+    "consent": {
+      "text": "أوافق على <terms>الشروط والأحكام</terms> و<privacy>سياسة الخصوصية</privacy>",
+      "newTab": "(تُفتح في نافذة جديدة)"
     }
   },
   "results": {
@@ -851,7 +862,8 @@
     "phonePrefix": "{{label}} غير صحيح — يجب أن يبدأ بـ 010 أو 011 أو 012 أو 015",
     "phoneStart": "{{label}} يجب أن يبدأ بـ 01",
     "registerFailed": "تعذّر إنشاء الحساب، يرجى مراجعة البيانات والمحاولة مرة أخرى",
-    "uploadImage": "يرجى رفع صورة {{label}}"
+    "uploadImage": "يرجى رفع صورة {{label}}",
+    "acceptTerms": "يجب الموافقة على الشروط والأحكام وسياسة الخصوصية لإتمام التسجيل"
   },
   "interactive": {
     "attempts_few": "{{count}} محاولات",

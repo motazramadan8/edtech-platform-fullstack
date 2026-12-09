@@ -44,6 +44,7 @@ const socialLinks = [
 const links = [
   { label: "landing.footer.about", href: "#" },
   { label: "landing.footer.terms", href: "/terms" },
+  { label: "legal.links.privacy", href: "/privacy" },
   { label: "landing.footer.returns", href: "/return-policy" },
 ];
 
