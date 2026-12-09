@@ -112,7 +112,8 @@ if [ -f "$RELEASE_PUB" ]; then
   if [ -f /etc/edtech/release_signers ]; then
     old_fp=$(awk '{ print $3, $4 }' /etc/edtech/release_signers | ssh-keygen -l -f - 2>/dev/null | cut -d' ' -f2) || old_fp=unreadable
   fi
-  printf 'edtech-release namespaces="edtech-release-v1" %s %s\n' "$rtype" "$rb64" | put /etc/edtech/release_signers 0644 root:root
+  # (not a pipe: put must run in this shell, or its changed+= is lost)
+  put /etc/edtech/release_signers 0644 root:root < <(printf 'edtech-release namespaces="edtech-release-v1" %s %s\n' "$rtype" "$rb64")
   if [ -n "$old_fp" ] && [ "$old_fp" != "$new_fp" ]; then
     echo "!!! REPLACED pinned release key ${old_fp:-unreadable} -> $new_fp"
     echo "!!! Compare $new_fp with the fingerprint stored in Bitwarden ('edtech release signing key') before trusting it."
