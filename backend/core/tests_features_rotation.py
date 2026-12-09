@@ -452,6 +452,19 @@ class RotationVerifyTests(SimpleTestCase):
         self.assertEqual(d.decision, 'unchanged')
         self.assertEqual(d.line().split()[5:7], [feature_file.fingerprint(self.new.public_key()), text(self.new)])
 
+    def test_a_faked_retry_with_old_fingerprint_equal_to_new_is_same_key(self):
+        """The `unchanged` re-read has no trusted key, so same_key compares the two fingerprints itself (re-verify of
+        #165): a forged state naming a self-rotation is refused, never `unchanged`."""
+        trusted_fp = feature_file.fingerprint(self.new.public_key())
+        raw = self.faked(old_fingerprint=trusted_fp)
+        d = frv.decide(raw, None, self.new.public_key(), client=SLUG, now=NOW, state_issued_at=str(NOW - 60),
+                       state_sha256=hashlib.sha256(raw).hexdigest(), floor='0', marker='absent',
+                       installed_version=0, installed_sha256=None)
+        self.assertEqual((d.decision, d.reason), ('refused', 'same_key'))
+        with self.assertRaises(feature_file.FeatureFileError) as ctx:
+            feature_file.rotation_fields(json.loads(payload_of(raw)), client=SLUG)
+        self.assertEqual(ctx.exception.reason, 'same_key')
+
     def test_line_is_always_one_well_formed_line(self):
         bad = feature_file.RotationPayload(SLUG, 'sha256:x\ny', b'\0' * 32, 'fp', 1, 1, 2)
         line = frv.RotationDecision('unchanged', '', 'a' * 64, bad).line()

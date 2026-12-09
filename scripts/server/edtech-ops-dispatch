@@ -10,9 +10,12 @@
 #   deploy <vX.Y.Z> [--dry-run]   runs the root-owned deploy.sh through sudo
 #   report-token install          runs the root-owned report-token-install.sh through sudo (observability A4)
 #   features install              runs the root-owned features-install.sh through sudo (phase-3 §3.6)
-# (a sudoers rule allows those three files, each pinned by sha256, and nothing else).
+#   features rotate               runs `features-install.sh rotate` through sudo (P-ROT-b: a signed key rotation and
+#                                 its paired new-key features file, on stdin; never without the paired file)
+# (a sudoers rule allows those three files, each pinned by sha256, and nothing else; features-install.sh only with no
+# argument or with exactly `rotate`). The root-only break-glass features-trust-reset.sh is never reachable from here.
 # stdin (the registry token for deploy.sh, the reporting token for report-token-install.sh, the signed flags file
-# for features-install.sh) is passed straight through, never read here.
+# or the rotation pair for features-install.sh) is passed straight through, never read here.
 # Everything else (a shell, scp/sftp, other commands, `deploy v1.0.0; id`, extra spaces) is rejected with
 # exit 126 and logged to syslog (tag edtech-ops) with the request's length and a sanitized prefix.
 set -u
@@ -45,13 +48,18 @@ if [ "$request" = "features install" ]; then
   exec sudo -n "$FEATURES_INSTALL"
 fi
 
+if [ "$request" = "features rotate" ]; then
+  logger -t edtech-ops -p auth.notice -- "accepted: features rotate from ${client:-local}"
+  exec sudo -n "$FEATURES_INSTALL" rotate
+fi
+
 # Log what was refused without echoing it raw: printable ASCII only, first 80 characters.
 shown=$(printf '%s' "$request" | tr -c '[:alnum:] ._/:=-' '?' | cut -c1-80)
 if [ -z "${SSH_ORIGINAL_COMMAND+x}" ]; then
   why="interactive session or subsystem without a command"
 else
-  why="not 'deploy <vX.Y.Z> [--dry-run]', 'report-token install' or 'features install'"
+  why="not 'deploy <vX.Y.Z> [--dry-run]', 'report-token install', 'features install' or 'features rotate'"
 fi
 logger -t edtech-ops -p auth.warning -- "rejected from ${client:-local}: $why (length ${#request}): $shown"
-printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run] | report-token install | features install"}\n'
+printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run] | report-token install | features install | features rotate"}\n'
 exit 126

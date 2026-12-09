@@ -27,7 +27,8 @@
 #            whose gate would block)
 #         14 migrate failed (nothing switched)
 #         15 features gate failed: this release newly gates a module that has data on this server and the signed
-#            flags file does not cover it (nothing changed; also a dry-run whose features gate would refuse)
+#            flags file does not cover it, or (features_trust) a key rotation happened on this server and the target
+#            backend image lacks io.edtech.features-trust=1 (nothing changed; also a dry-run that would refuse)
 #         20 failed after the switch, rolled back to the previous version, which is healthy
 #         21 failed after the switch and the rollback failed or there is no previous version: a human decides
 #         (130 interrupted by SIGINT/SIGTERM, or by SIGHUP before the switch: see "Interruptions" below)
@@ -44,6 +45,10 @@
 # (exit 15 when it refuses). After a healthy deploy of a release that gates modules, .deploy/features_floor records
 # the first release that gates any; a later requested target below it is refused in preflight (exit 4) unless
 # --below-features-floor is given from the root shell. deploy.sh's own rollbacks and recoveries never check the floor.
+# Key trust (P-ROT.md §4.6, owner Q5): once a signed key rotation happened (/etc/edtech/features/rotated or
+# /var/lib/edtech/features/rotated exists), a requested target whose backend image lacks io.edtech.features-trust=1
+# is refused (step features_trust, exit 15): such a runtime never reads the rotated key. There is no override;
+# deploy.sh's own rollbacks and recoveries skip it (the release that was running at the rotation could read it).
 set -uo pipefail
 umask 077
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
@@ -327,6 +332,20 @@ step_verify_images() {
   docker image inspect -f '{{ .Id }} {{ index .RepoTags 0 }}' "$IMG_BACKEND" "$IMG_FRONTEND" "$IMG_DASHBOARD"
 }
 
+# The key-trust guard (P-ROT.md §4.6): a rotation happened on this server, so the target must read the trust files.
+step_features_trust() {
+  local d rotated=""
+  for d in /etc/edtech/features /var/lib/edtech/features; do
+    if [ -e "$d/rotated" ] || [ -L "$d/rotated" ]; then rotated=$d/rotated; break; fi
+  done
+  if [ -z "$rotated" ]; then echo "no key rotation on this server: not required"; return 0; fi
+  if [ "$(docker image inspect -f '{{ index .Config.Labels "io.edtech.features-trust" }}' "$IMG_BACKEND" 2>/dev/null)" = 1 ]; then
+    echo "a key rotation happened ($rotated): $IMG_BACKEND reads the trust files (io.edtech.features-trust=1)"; return 0
+  fi
+  echo "a key rotation happened ($rotated) and $IMG_BACKEND has no io.edtech.features-trust=1 label: that release cannot read the rotated key and would turn every feature OFF. Refused; deploy a release built with P-ROT"
+  return 15
+}
+
 step_dependencies() {  # database + Redis up and healthy (no-op when already running unchanged)
   compose_v "$TARGET" up -d --no-deps --wait --wait-timeout "$HEALTH_TIMEOUT" pgdb redis < /dev/null
 }
@@ -517,6 +536,12 @@ if [ $DRY_RUN -eq 1 ]; then
   [ "$CURRENT" = "$TARGET" ] && planned unchanged "$TARGET is the recorded version: re-run checks health; a healthy stack is left as is"
   planned backup "verified DB dump + media + .env, .env.prod, client-config.json, compose into $BACKUP_DIR/predeploy-<stamp>"
   planned verify_images "labels: version $TARGET, client $CLIENT_SLUG${PUBLIC_API_URL:+, API origin $PUBLIC_API_URL}"
+  if images_present; then
+    run_step features_trust step_features_trust \
+      || finish dry-run 15 "this release cannot read the rotated features key (see step features_trust); nothing changed"
+  else
+    planned features_trust "images not local: the real run checks io.edtech.features-trust=1 once a key rotation happened"
+  fi
   planned dependencies "docker compose up -d --wait pgdb redis (no-op when already running)"
   planned check_deploy "one-off $IMG_BACKEND: manage.py check --deploy"
   # The gate itself, when it can run without changing anything: the 3 images already local (a dry-run never pulls)
@@ -574,6 +599,7 @@ fi
 run_step backup step_backup || finish aborted 10 "$STEP_OUT"
 run_step images step_images || finish aborted 11 "$STEP_OUT"
 run_step verify_images step_verify_images || finish aborted 11 "$STEP_OUT"
+run_step features_trust step_features_trust || finish aborted 15 "$STEP_OUT (nothing changed)"
 run_step dependencies step_dependencies || finish aborted 12 "$STEP_OUT"
 run_step check_deploy step_check_deploy || finish aborted 12 "$STEP_OUT"
 run_step migration_gate step_migration_gate; rc=$?
