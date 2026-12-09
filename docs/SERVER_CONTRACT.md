@@ -324,13 +324,16 @@ Never real values in the repo, chat, tickets or the control plane's logs. Compar
 | `LOG_LEVEL` | Django log level | `INFO` | no | optional |
 | `GUNICORN_WORKERS` | web workers | `9` on 4 vCPU (measured), default `3` | no | SHOULD |
 | `JWT_ACCESS_MINUTES`, `JWT_REFRESH_DAYS` | token lifetimes | `30`, `30` | no | optional |
-| `MEDIA_BACKEND` | `local` or `s3` | `local` | no | optional (default `local`) |
-| `MEDIA_SIGNED_URL_TTL`, `MEDIA_VIDEO_SIGNED_URL_TTL`, `MEDIA_USE_X_ACCEL`, `MEDIA_X_ACCEL_PREFIX` | signed media | `900`, `3600` | no | optional |
+| `MEDIA_BACKEND` | `local`, `s3` or `r2` (Cloudflare R2); any other value stops Django | `local` | no | optional (default `local`) |
+| `MEDIA_SIGNED_URL_TTL`, `MEDIA_VIDEO_SIGNED_URL_TTL`, `MEDIA_USE_X_ACCEL`, `MEDIA_X_ACCEL_PREFIX` | signed media. With `r2` each TTL MUST be ≤ `604800` (7 days, the presign maximum) or Django refuses to start | `900`, `3600` | no | optional |
 | `UPLOAD_MAX_IMAGE_MB`, `UPLOAD_MAX_DOCUMENT_MB`, `UPLOAD_MAX_VIDEO_MB` | upload limits (keep nginx `client_max_body_size` in sync) | `8`, `50`, `2048` | no | optional |
 | `THROTTLE_*` | rate overrides | `10/min` | no | optional |
 | `DB_CONNECT_TIMEOUT`, `DB_CONN_MAX_AGE` | DB tuning | `5`, `60` | no | optional |
 | `AWS_PRIVATE_BUCKET`, `AWS_PUBLIC_BUCKET`, `AWS_S3_REGION_NAME`, `AWS_CLOUDFRONT_DOMAIN`, `AWS_CLOUDFRONT_KEY_ID` | S3 media (only with `MEDIA_BACKEND=s3`) | names | no | only for S3 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_CLOUDFRONT_KEY` | S3 / CloudFront credentials (prefer an IAM role) | — | **yes** | only for S3 |
+| `R2_ACCOUNT_ID` (or `R2_ENDPOINT_URL`), `R2_PRIVATE_BUCKET` | R2 media (only with `MEDIA_BACKEND=r2`): account id → endpoint `https://<account>.r2.cloudflarestorage.com`; region is always `auto` | names | no | MUST for R2 |
+| `R2_PUBLIC_BUCKET`, `R2_PUBLIC_DOMAIN`, `R2_ADDRESSING_STYLE` | R2 public bucket + its custom domain (both or neither); `path` (default) or `virtual` | names, `media.<domain>`, `path` | no | optional for R2 |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 API token: Object Read & Write on this client's buckets only (MEDIA_STORAGE_ARCHITECTURE.md §6) | — | **yes** | MUST for R2 |
 | `SENTRY_DSN` | error tracking; empty = off, nothing is sent. No personal data is sent (`backend/core/error_tracking.py`) | `https://…@…/…` | treat as **yes** | optional |
 | `SENTRY_ENVIRONMENT`, `SENTRY_TRACES_SAMPLE_RATE` | Sentry environment tag (default: the client slug); share of requests traced (0–1) | `<slug>`, `0.1` | no | optional |
 | `APP_VERSION` | ignored by release images (they bake `/app/RELEASE_VERSION`) | — | no | **do not set** |

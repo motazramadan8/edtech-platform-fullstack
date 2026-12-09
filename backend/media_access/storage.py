@@ -15,11 +15,27 @@ def public_storage():
 
 try:
     from storages.backends.s3 import S3Storage
-except ImportError:  # pragma: no cover - only needed when MEDIA_BACKEND=s3
+except ImportError:  # pragma: no cover - only needed when MEDIA_BACKEND=s3 or r2
     S3Storage = object
 
+# Cache-Control written on every uploaded object (S3 and R2 keep it as object metadata and send it on GET).
+PRIVATE_CACHE_CONTROL = 'private, max-age=3600'
+PUBLIC_CACHE_CONTROL = 'public, max-age=86400'
 
-class PrivateS3Storage(S3Storage):
+
+class _ObjectParameters:
+    """Content-Type from our own table (platform mime tables disagree on .ts / .m3u8) and Cache-Control on upload."""
+    cache_control = PRIVATE_CACHE_CONTROL
+
+    def get_object_parameters(self, name):
+        from media_access.signing import guess_type
+        params = super().get_object_parameters(name)
+        params.setdefault('ContentType', guess_type(name))
+        params.setdefault('CacheControl', self.cache_control)
+        return params
+
+
+class PrivateS3Storage(_ObjectParameters, S3Storage):
     default_acl = None
     querystring_auth = True
     file_overwrite = False
@@ -31,19 +47,25 @@ class PrivateS3Storage(S3Storage):
         super().__init__(**kwargs)
 
 
-class PublicS3Storage(S3Storage):
+class PublicS3Storage(_ObjectParameters, S3Storage):
     default_acl = None
     file_overwrite = False
 
     def __init__(self, **kwargs):
+        from media_access.storage_settings import PRESIGN_MAX_TTL
         bucket = getattr(settings, 'AWS_PUBLIC_BUCKET_NAME', '')
         if bucket:
             kwargs.setdefault('bucket_name', bucket)
             kwargs.setdefault('querystring_auth', False)
+            # R2: the public bucket is served by its custom / r2.dev domain (object ACLs do not exist there).
+            domain = getattr(settings, 'AWS_PUBLIC_CUSTOM_DOMAIN', '')
+            if domain:
+                kwargs.setdefault('custom_domain', domain)
+            self.cache_control = PUBLIC_CACHE_CONTROL
         else:
-            # No public bucket configured: keep public assets private and sign them for 7 days.
+            # No public bucket configured: keep public assets private and sign them for 7 days (the SigV4 maximum).
             kwargs.setdefault('querystring_auth', True)
-            kwargs.setdefault('querystring_expire', 7 * 24 * 3600)
+            kwargs.setdefault('querystring_expire', PRESIGN_MAX_TTL)
         super().__init__(**kwargs)
 
 

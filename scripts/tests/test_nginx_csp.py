@@ -95,5 +95,22 @@ class InlineScriptHashes(unittest.TestCase):
             csp.errors.clear()
 
 
+class MediaSlot(unittest.TestCase):
+    """$csp_media is where the S3 / R2 media origin goes (docs/MEDIA_STORAGE_ARCHITECTURE.md §6): thumbnails
+    (img-src), video (media-src), HLS segments fetched by hls.js (connect-src) and framed PDFs (frame-src)."""
+
+    def test_every_web_policy_keeps_the_slot_in_the_media_directives(self):
+        for conf in SITES:
+            text = (ROOT / "deploy" / "nginx" / conf).read_text(encoding="utf-8")
+            self.assertIn('set $csp_media "";', text, f"{conf}: the slot stays empty in the template (local media)")
+            for policy in re.findall(r'add_header\s+Content-Security-Policy\s+"([^"]*)"', text):
+                self.assertEqual(csp.media_slot_errors(policy), [], conf)
+
+    def test_a_directive_without_the_slot_fails(self):
+        policy = "img-src 'self' $csp_media; media-src 'self'; connect-src 'self' $csp_media"
+        self.assertEqual(csp.media_slot_errors(policy), ["media-src lacks $csp_media (bucket / R2 media origin)",
+                                                         "frame-src lacks $csp_media (bucket / R2 media origin)"])
+
+
 if __name__ == "__main__":
     unittest.main()

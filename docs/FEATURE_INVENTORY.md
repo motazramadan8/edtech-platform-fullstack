@@ -116,7 +116,7 @@ Dashboard routes come from `dashboard/src/router/index.tsx`.
 | Notifications (email / SMS / WhatsApp / push) | none | FLAG (future) | V (absent) | No `send_mail` and no SMS SDK anywhere in `backend/`. |
 | Demo data seeding | `manage.py seed_demo` (`core/management/commands/seed_demo.py`), `DemoRecord` model | CORE (tooling) | V | |
 | Other seeds | `seed_choices`, `seed_courses`, `seed_comprehension`, `seed_behavior`, `createtestdata`, `seed_admin`, `setup_roles` | tooling | V | `createtestdata` creates phone-password users: dev only. `createtestdata`, `seed_behavior` and `seed_demo` refuse to run with DEBUG=False unless `--allow-production` is passed. |
-| Data/ops commands | `transcode_lectures`, `backfill_media_metadata`, `sync_legacy_structure`, `backfill_approval`, `migrate_media_to_s3` | tooling | V | |
+| Data/ops commands | `transcode_lectures`, `backfill_media_metadata`, `sync_legacy_structure`, `backfill_approval`, `migrate_media_to_bucket` (old name `migrate_media_to_s3`) | tooling | V | |
 
 ## 8. Flag candidates (summary)
 
