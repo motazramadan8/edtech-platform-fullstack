@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { ChevronRight } from 'lucide-react'
 import { Card } from '@/components/kit'
 import { PublicTopBarV2 } from '@/pages/auth/v2/AuthFrameV2'
+import { LegalLinks } from '@/components/common/LegalLinks'
 
 export function LegalLayoutV2({ title, updatedAt, children }: { title: string; updatedAt: string; children: ReactNode }) {
   const { t } = useTranslation()
@@ -29,6 +30,7 @@ export function LegalLayoutV2({ title, updatedAt, children }: { title: string; u
             {children}
           </div>
         </Card>
+        <LegalLinks className="mt-6 text-sm font-semibold text-ui-ink-soft" linkClassName="inline-flex min-h-11 items-center hover:text-ui-primary-ink" />
       </main>
     </div>
   )
