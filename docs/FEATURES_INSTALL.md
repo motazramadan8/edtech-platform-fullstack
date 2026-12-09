@@ -253,15 +253,43 @@ every other setup step is done.
     the installer;
   - the sudoers pin, and the dispatcher refusing every other `features …` request.
 
-## Next: P-ROT (not in this script yet)
+## Next: P-ROT-b (the `rotate` mode; not in this script yet)
 
-Signed key rotation (control-plane `docs/design/signer.md` §6) extends this installer. It is not built here.
+Signed key rotation (control-plane `docs/design/signer.md` §6). P-ROT-a built the backend half:
 
-- A `rotate` mode (Q8), reached through its own dispatcher verb and sudoers entry.
-- The installer's trusted key will come from `/var/lib/edtech/features/trusted_key` once a rotation happened, and
-  never again from `FEATURES_PUBLIC_KEY`.
-- The runtime will prefer `/etc/edtech/features/trusted_key.pub` (Q10). The health answer's `trusted_fingerprint`
-  will then report that key.
+- the format and `core.feature_file.verify_rotation` (FEATURE_ENTITLEMENTS.md, "Which key the server trusts");
+- the runtime trust (`core/feature_trust.py`): `trusted_key.pub` > `FEATURES_PUBLIC_KEY`, fail closed when the
+  `rotated` marker disagrees; the health answer's `trusted_fingerprint` and `trust_source` report that key;
+- the image label `io.edtech.features-trust=1`;
+- the in-image verifier for the rotation and its paired new-key file in one call:
+
+  ```
+  docker run --rm -i --network none --read-only --entrypoint python <image id> -m core.feature_rotation_verify \
+      check --client=<slug> --trusted-key=<key> --rotation-length=<N> \
+            --state-issued-at=<N|absent|unreadable> --state-sha256=<hex|-> \
+            --floor=<N|missing|unreadable> --marker=<N|absent|unreadable> \
+            --installed-version=<N> --installed-sha256=<hex|->
+  ```
+
+  stdin: the rotation file's N bytes, then the paired features file (or nothing). One line of 13 fields:
+  `<rotate|unchanged|refused> <reason|-> <rotation sha256> <issued_at|-> <old fp|-> <new fp|-> <new key|->`
+  followed by the paired file's six `core.feature_verify` fields (`absent - - - - 0` without one,
+  `skipped - - <sha256> - 0` when the rotation is refused first). A refused paired file refuses the whole call
+  (`paired_refused`). Reasons: `core.feature_rotation_verify.REASONS`.
+
+P-ROT-b adds, in this script and on the server:
+
+- a `rotate` mode (Q8), reached through its own dispatcher verb and sudoers entry, refused (`runtime_too_old`) while
+  the running image lacks `io.edtech.features-trust=1` (Q5);
+- the installer's trusted key from `/var/lib/edtech/features/trusted_key` once a rotation happened, never again from
+  `FEATURES_PUBLIC_KEY`, and `trust_inconsistent` when `/etc/edtech/features/rotated` exists without the
+  `/var/lib` pair;
+- the writes, each a temp file, `fsync` and `rename` (SERVER_CONTRACT.md lists the paths and modes):
+  `/var/lib/edtech/features/{trusted_key,rotated,rotation_state}`, then `/etc/edtech/features/{trusted_key.pub,rotated}`;
+  `/var/lib` is the source of truth and the `/etc` pair is repaired from it;
+- `rotation_state` (Q4): the last accepted rotation's `issued_at` and sha256, passed to the verifier as
+  `--state-issued-at` / `--state-sha256`;
+- `deploy.sh`'s guard against a pre-P-ROT target once a rotation happened, and the root-only break-glass script.
 
 The floor, the lock, the result line and the verifier image stay as they are.
 

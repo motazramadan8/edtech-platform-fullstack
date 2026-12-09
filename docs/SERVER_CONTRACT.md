@@ -172,14 +172,27 @@ Target layout for a new server. Owner `root:root` unless stated.
 │                                                         worker at /run/edtech/features; created empty by compose if missing
 ├── features.json                             root 0644   optional; signed, not secret. No file = every signed feature OFF.
 │                                                         Written only by features-install.sh (verify, temp file, rename)
-└── suspended                                 root 0644   phase-3 §4.3 suspended marker (a version): written by
-                                                          features-install.sh before a suspended file goes in,
-                                                          removed after a higher file without suspended_mode does;
-                                                          part of the floor. Root removing it is the only other way
+├── suspended                                 root 0644   phase-3 §4.3 suspended marker (a version): written by
+│                                                         features-install.sh before a suspended file goes in,
+│                                                         removed after a higher file without suspended_mode does;
+│                                                         part of the floor. Root removing it is the only other way
+├── trusted_key.pub                           root 0644   P-ROT: the trusted public key, one line (43 base64url chars).
+│                                                         The runtime prefers it to FEATURES_PUBLIC_KEY
+│                                                         (core/feature_trust.py). Written only by the installer's
+│                                                         rotate mode (P-ROT-b) and the break-glass; absent until
+│                                                         the first rotation
+└── rotated                                   root 0644   P-ROT: one line, that key's fingerprint (sha256:<hex>).
+                                                          Once it exists the runtime never reads the env key, and a
+                                                          missing or different trusted_key.pub is fail closed
 /var/lib/edtech/features/                     root 0700   installer state, never mounted into a container
-└── floor                                     root 0600   the features version floor (FEATURES_INSTALL.md): written at
-                                                          setup (0, or the verified installed file's version) and
-                                                          after each install; never recreated once removed
+├── floor                                     root 0600   the features version floor (FEATURES_INSTALL.md): written at
+│                                                         setup (0, or the verified installed file's version) and
+│                                                         after each install; never recreated once removed
+├── trusted_key                               root 0600   P-ROT-b: the installer's trusted key (the source of truth;
+│                                                         /etc/edtech/features/trusted_key.pub is its projection)
+├── rotated                                   root 0600   P-ROT-b: its fingerprint, written at the first rotation
+└── rotation_state                            root 0600   P-ROT-b: issued_at and sha256 of the last accepted rotation
+                                                          (anti-replay; a byte-identical retry is "unchanged")
 /etc/sudoers.d/60-edtech-ops                  root 0440   edtech-ops: deploy.sh, report-token-install.sh "",
                                                           features-install.sh "", each by sha256
 /etc/ssh/sshd_config.d/00-hardening.conf      root 0644
@@ -491,7 +504,7 @@ The control plane polls from outside over HTTPS. It never polls over SSH (§3).
 | --- | --- | --- |
 | `GET https://api.<domain>/api/health/` | 60 s | HTTP 200, body `{"status": "ok"}`, within 10 s. Exempt from the nginx rate limit |
 | `GET https://<domain>/` and `https://dashboard.<domain>/` | 60 s | HTTP 200 within 10 s |
-| same health URL with header `X-Health-Token: <HEALTH_TOKEN>` | 5 min, and after every deploy | 200, `"status": "ok"`, `"version"` equals the version the control plane last deployed; `checks` lists database, Redis and pending migrations; `features` is `{valid, version, expires_at, suspended, trusted_fingerprint}` (below) |
+| same health URL with header `X-Health-Token: <HEALTH_TOKEN>` | 5 min, and after every deploy | 200, `"status": "ok"`, `"version"` equals the version the control plane last deployed; `checks` lists database, Redis and pending migrations; `features` is `{valid, version, expires_at, suspended, trusted_fingerprint, trust_source}` (below) |
 | TLS certificate of the four names | daily | expires in more than 14 days |
 | result line of the last `deploy.sh` run | per deploy | exit 0 |
 
@@ -512,7 +525,8 @@ code, and the public answer never has it.
 | `valid` | `true` while the runtime accepts the file and it is before `expires_at`. `false` in the grace period, with no file, and for any invalid file |
 | `version`, `expires_at` | the accepted file's version and expiry (Unix seconds), also during the grace period; `null` when no file is accepted |
 | `suspended` | the accepted file enables `suspended_mode`, **or** the host marker `suspended` exists in the mounted folder (any entry by that name counts: fail closed). It is `true` even with no valid file, because suspended wins (phase-3 §4.3 item 3). The backend latch (§4.3 item 1) is not built yet; when it is, it joins this rule |
-| `trusted_fingerprint` | `"sha256:" + hex(SHA-256(32 raw bytes))` of the key the runtime verifies with (today `FEATURES_PUBLIC_KEY`), the same form as the control plane's `SigningKey.fingerprint`; `null` when the key is unset or invalid. Never the key itself |
+| `trusted_fingerprint` | `"sha256:" + hex(SHA-256(32 raw bytes))` of the key the runtime actually verifies with (`core/feature_trust.py`: `trusted_key.pub` after a rotation, else `FEATURES_PUBLIC_KEY`), the same form as the control plane's `SigningKey.fingerprint`; `null` when there is no valid key or the trust files are inconsistent. Never the key itself. The control plane confirms a rotation with it (signer.md §6.2 step 3) |
+| `trust_source` | `"env"` (never rotated), `"rotated"` (`trusted_key.pub` and its `rotated` marker), `"unmarked"` (`trusted_key.pub` without the marker, a WARNING), `"inconsistent"` (the trust files disagree: every feature OFF) |
 | `envelope` | **only with a valid `X-Health-Token`** (never for in-container callers or the public): the installed `features.json` exactly as on disk, as a string, whatever its validity. At most 64 KiB; `null` when it is absent, larger, or not UTF-8. It is signed and not secret. The control plane verifies it with its own key for a hold release (phase-3 §3.5) |
 
 What the control plane cannot see without a shell: disk usage, backup success, fail2ban bans. Those are in the

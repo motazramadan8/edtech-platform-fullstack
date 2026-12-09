@@ -10,14 +10,16 @@
 
     if is_feature_enabled('payment_gateway'): ...
 
-Fail closed: no path, no or bad public key, a missing / unreadable / malformed / unsigned / wrongly signed file,
+Fail closed: no path, no or bad public key, inconsistent trust files after a key rotation (core/feature_trust.py:
+the key is trusted_key.pub when it exists, FEATURES_PUBLIC_KEY only when no rotation ever happened), a missing /
+unreadable / malformed / unsigned / wrongly signed file,
 another client's file, an expired or not-yet-valid file, an older version than the highest one accepted, or a
 database error while checking that version: every feature is OFF. Each change of state is logged once (logger
 "features"); nothing raises to the caller.
 
 Reload without a redeploy: the verdict is cached per process for CACHE_SECONDS; after that the file is stat()ed
-and reread only when its inode, size, mtime or ctime changed. Expiry is checked on every call. The highest
-accepted version lives in the database (FeatureFileState), so every gunicorn worker and every restart shares it.
+and reread only when its inode, size, mtime or ctime changed, or a trust file (trusted_key.pub, rotated) changed.
+Expiry is checked on every call. The highest accepted version lives in the database (FeatureFileState), so every gunicorn worker and every restart shares it.
 
 Effective features: a key whose requirement (core/features.py `requires`) is not ON is OFF too, logged once
 (core.features.effective_keys). `--all` always names every requirement, so for it nothing changes.
@@ -42,7 +44,7 @@ from django.http import Http404
 from rest_framework.exceptions import NotFound
 from rest_framework.permissions import BasePermission
 
-from core import feature_file
+from core import feature_file, feature_trust
 from core.features import CATALOG, effective_keys
 
 logger = logging.getLogger('features')
@@ -66,7 +68,7 @@ def _mono() -> float:    # monotonic clock: the in-process cache (patched in tes
 
 @dataclass
 class _Verdict:
-    identity: tuple            # (path, public key, client slug, stat key): any change → re-evaluate
+    identity: tuple            # (path, env key, client slug, stat key, trust files' stat): any change → re-evaluate
     enabled: frozenset[str]    # effective keys (requirements applied)
     expires_at: float | None   # Unix seconds; None when nothing is enabled
     version: int | None
@@ -193,12 +195,16 @@ def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, no
         return off(logging.INFO, f'flags file {path} is missing: this server has no signed features', state='none')
     except OSError as exc:
         return off(logging.ERROR, f'flags file {path} is unreadable: {exc.strerror or exc.__class__.__name__}')
-    if not key_text:
-        return off(logging.ERROR, f'a flags file is present at {path} but FEATURES_PUBLIC_KEY is empty')
     try:
-        public_key = feature_file.load_public_key(key_text)
-    except feature_file.FeatureFileError as exc:
-        return off(logging.ERROR, f'FEATURES_PUBLIC_KEY is invalid: {exc.reason}')
+        trust = feature_trust.trusted_public_key()   # trusted_key.pub > FEATURES_PUBLIC_KEY (core/feature_trust.py)
+    except feature_trust.TrustError as exc:
+        return off(logging.CRITICAL, f'features trust is inconsistent: {exc.detail}; the env key is never used '
+                                     'once a rotation happened')
+    if trust.key is None:
+        if trust.problem == 'empty':
+            return off(logging.ERROR, f'a flags file is present at {path} but FEATURES_PUBLIC_KEY is empty')
+        return off(logging.ERROR, f'FEATURES_PUBLIC_KEY is invalid: {trust.problem}')
+    public_key = trust.key
     now = _now()
     try:
         payload = feature_file.verify(raw, public_key, client=client, now=now, grace=GRACE_SECONDS)
@@ -264,7 +270,7 @@ def enabled_features() -> frozenset[str]:
             now_mono = _mono()
             v = _verdict
             if v is None or v.retry or now_mono - v.checked_at >= CACHE_SECONDS or v.identity[:3] != (path, key_text, client):
-                identity = (path, key_text, client, _stat_key(path) if path else None)
+                identity = (path, key_text, client, _stat_key(path) if path else None, feature_trust.stat_identity())
                 if v is None or v.retry or v.identity != identity:
                     v = _evaluate(identity, path, key_text, client, now_mono)
                 else:
@@ -351,22 +357,26 @@ def health_block(include_envelope: bool = False) -> dict:
                              root installer writes <features folder>/suspended; a marker present wins over "no valid
                              file", and an unreadable or symlinked marker counts as present). The backend latch of
                              §4.3 item 1 does not exist yet; when it does, it joins this OR
-        trusted_fingerprint  core.feature_file.fingerprint of the key the runtime verifies with (today
-                             FEATURES_PUBLIC_KEY); None when it is unset or not a valid key
+        trusted_fingerprint  core.feature_file.fingerprint of the key the runtime verifies with
+                             (core.feature_trust: trusted_key.pub, else FEATURES_PUBLIC_KEY); None when there is no
+                             valid key or the trust files are inconsistent
+        trust_source         where that key comes from: 'env' (no rotation ever), 'rotated' (trusted_key.pub and
+                             its marker), 'unmarked' (trusted_key.pub without the marker), 'inconsistent' (the trust
+                             files disagree: every feature OFF)
         envelope             only with include_envelope (a request carrying a valid X-Health-Token): the installed
                              file's text as on disk (installed_envelope), whatever its validity; None when absent
     Never raises."""
-    block = {'valid': False, 'version': None, 'expires_at': None, 'suspended': False, 'trusted_fingerprint': None}
+    block = {'valid': False, 'version': None, 'expires_at': None, 'suspended': False, 'trusted_fingerprint': None,
+             'trust_source': None}
     if include_envelope:
         block['envelope'] = installed_envelope()
     try:
         block['suspended'] = suspended_marker_present()
-        key_text = (getattr(settings, 'FEATURES_PUBLIC_KEY', '') or '').strip()
-        if key_text:
-            try:
-                block['trusted_fingerprint'] = feature_file.fingerprint(feature_file.load_public_key(key_text))
-            except feature_file.FeatureFileError:
-                pass
+        try:
+            trust = feature_trust.trusted_public_key()
+            block['trust_source'], block['trusted_fingerprint'] = trust.source, trust.fingerprint
+        except feature_trust.TrustError:
+            block['trust_source'] = feature_trust.SOURCE_INCONSISTENT
         enabled_features()   # refresh the verdict first (never raises)
         with _lock:
             v = _verdict
@@ -391,6 +401,7 @@ def reset_cache() -> None:
         _grace_alerted_at = None
         _unknown_logged.clear()
         _unmet_logged.clear()
+    feature_trust.reset_logged()
 
 
 def _on_setting_changed(setting, **kwargs):

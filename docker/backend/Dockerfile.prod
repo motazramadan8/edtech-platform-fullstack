@@ -17,6 +17,8 @@ COPY ./docker/backend/entrypoint.sh /entrypoint.sh
 
 # io.edtech.features-verify=1: the image has core/feature_verify.py, which scripts/server/features-install.sh runs
 # (with no network) to verify a flags file before installing it; the installer refuses images without the label.
+# io.edtech.features-trust=1: the runtime reads the trust files of a key rotation (core/feature_trust.py) and the image
+# has core/feature_rotation_verify.py; the installer (P-ROT-b) refuses a rotation while the running image lacks it.
 # Release identity: /app/RELEASE_VERSION is what GET /api/health/ reports (project/release.py). Declared after the
 # dependency layers so a new version reuses them. "dev" images (no build arg) write no file: health says "unknown".
 ARG PLATFORM_VERSION=dev
@@ -26,7 +28,8 @@ LABEL org.opencontainers.image.title="edtech-backend" \
       org.opencontainers.image.revision=$GIT_SHA \
       org.opencontainers.image.source="https://github.com/motazramadan8/edtech-platform-fullstack" \
       io.edtech.features-gate="1" \
-      io.edtech.features-verify="1"
+      io.edtech.features-verify="1" \
+      io.edtech.features-trust="1"
 RUN rm -f /app/RELEASE_VERSION && if [ "$PLATFORM_VERSION" != dev ]; then printf '%s\n' "$PLATFORM_VERSION" > /app/RELEASE_VERSION; fi
 
 # Run as an unprivileged user. Media/static volumes must be writable by uid 1000.

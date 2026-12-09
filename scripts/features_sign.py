@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Interim signer for the signed flags file (docs/FEATURES_SIGNING.md). Until Phase 3 of the control plane.
+"""The owner's signer for the signed flags file (docs/FEATURES_SIGNING.md). WITHDRAWN except for its last act.
+
+The control plane's signer (its docs/design/signer.md §1) signs every features file now. This script stays only for
+the owner's key's last act (signer.md §6.4 step 2): one signed rotation file per server that moves it to the panel's
+key (`sign --rotation`), and for dev and tests.
 
 Runs ONLY on the owner's own computer, never on a server and never in CI with a real key. Uses the backend's own
 format, signer and catalog (backend/core/feature_file.py, backend/core/features.py), so what it writes is exactly
@@ -16,10 +20,19 @@ what the server verifies. Needs the `cryptography` package (the backend's virtua
   python3 scripts/features_sign.py sign ... --all ...
       --all enables every released feature in backend/core/features.py and never a control switch (suspended_mode).
 
+  python3 scripts/features_sign.py sign --rotation <new public key text, or a file holding it> \
+      --key ~/edtech-signing/features-signing-ed25519.pem --client <slug> --out ~/edtech-signed/<slug>/rotation.json \
+      [--lifetime-days 7] [--force]
+      A signed key rotation (edtech-features-rotation/1, core/feature_file.py) from the key in --key (the one the
+      server trusts now) to the new public key. Both fingerprints are computed from the keys. Not with --enable,
+      --all, --version, --previous or --expires-days. Prints the two fingerprints and the file's sha256, no key.
+
 The private key is never printed, logged, or written anywhere but the keygen folder. Error messages never quote it.
 """
 import argparse
+import hashlib
 import os
+import re
 import sys
 import tempfile
 import time
@@ -38,6 +51,9 @@ from core.features import CATALOG, missing_requirements, released_keys  # noqa: 
 KEY_NAME = 'features-signing-ed25519.pem'
 DAY = 86400
 MAX_EXPIRES_DAYS = 3650
+MAX_ROTATION_DAYS = 7          # core.feature_file.MAX_ROTATION_LIFETIME: the server refuses a longer rotation
+_KEY_TEXT = re.compile(r'^[A-Za-z0-9_-]{43}$')
+MAX_KEY_FILE_BYTES = 256
 
 
 class Refused(Exception):
@@ -210,19 +226,83 @@ def sign(*, key: str, client: str, version: int, enable: list[str] | None, use_a
             'out': str(target)}
 
 
+def _new_public_key(value: str):
+    """The new public key: its text (43 base64url characters), or a file holding exactly that one line. A file that
+    holds anything else (a private key, a PEM) is refused without quoting it."""
+    text = value.strip()
+    if not _KEY_TEXT.match(text):
+        path = Path(value).expanduser()
+        try:
+            if path.is_symlink() or not path.is_file():
+                raise Refused('--rotation is neither a public key (43 base64url characters) nor a regular file')
+            with open(path, 'rb') as fh:
+                data = fh.read(MAX_KEY_FILE_BYTES + 1)
+        except OSError as exc:
+            raise Refused(f'cannot read --rotation: {exc.strerror or exc.__class__.__name__}') from None
+        try:
+            text = data.decode('ascii').strip() if len(data) <= MAX_KEY_FILE_BYTES else ''
+        except UnicodeDecodeError:
+            text = ''
+        del data
+        if not _KEY_TEXT.match(text):
+            raise Refused('the --rotation file does not hold one public key (43 base64url characters)')
+    try:
+        return feature_file.load_key_text_strict(text)
+    except feature_file.FeatureFileError:
+        raise Refused('--rotation is not a valid public key') from None
+
+
+def sign_rotation(*, key: str, client: str, new_public_key: str, out: str, lifetime_days: int = MAX_ROTATION_DAYS,
+                  now: int | None = None, force: bool = False) -> dict:
+    """Sign a key rotation (the trusted key in `key` → `new_public_key`) and write it atomically to `out` (0644).
+    Returns what was signed: fingerprints and the sha256, no key material."""
+    if client not in _client_slugs():
+        raise Refused(f'unknown client {client!r}: it must be a folder in clients/ ({", ".join(_client_slugs())})')
+    if not 1 <= lifetime_days <= MAX_ROTATION_DAYS:
+        raise Refused(f'--lifetime-days must be from 1 to {MAX_ROTATION_DAYS}')
+    new_key = _new_public_key(new_public_key)
+    key_path = _outside_checkout(Path(key), 'a private key', verb='read')
+    target = _output_path(out, key_path, force)
+    private_key = _load_private_key(str(key_path))
+    old_key = private_key.public_key()
+    old_fp, new_fp = feature_file.fingerprint(old_key), feature_file.fingerprint(new_key)
+    if old_fp == new_fp:
+        del private_key
+        raise Refused('--rotation is the key in --key itself: a rotation needs a new key')
+    issued_at = int(time.time()) if now is None else now
+    expires_at = issued_at + lifetime_days * DAY
+    data = feature_file.sign_rotation(private_key, client=client, new_public_key=new_key, issued_at=issued_at,
+                                      expires_at=expires_at)
+    del private_key
+    # Check the result with the server's own verifier before writing it.
+    feature_file.verify_rotation(data, old_key, client=client, now=issued_at)
+    if target.exists() and os.path.samefile(target, key_path):
+        raise Refused('--out is the signing key itself')   # re-checked right before writing
+    _write_atomic(target, data)
+    return {'client': client, 'old_fingerprint': old_fp, 'new_fingerprint': new_fp, 'issued_at': issued_at,
+            'expires_at': expires_at, 'sha256': hashlib.sha256(data).hexdigest(), 'out': str(target)}
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description='Interim signer for the signed flags file (owner\'s computer only).')
+    parser = argparse.ArgumentParser(description='The owner\'s signer for the signed flags file and its last act, the key '
+                                                 'rotation (owner\'s computer only).')
     sub = parser.add_subparsers(dest='action', required=True)
     k = sub.add_parser('keygen', help='create the signing key; prints only the public key')
     k.add_argument('--out', required=True, help='folder for the private key (outside any git checkout)')
     s = sub.add_parser('sign', help='sign a flags file for one client')
     s.add_argument('--key', required=True, help=f'path of {KEY_NAME}')
     s.add_argument('--client', required=True, help='client slug (a folder in clients/)')
-    s.add_argument('--version', type=int, required=True, help='higher than every file signed before for this client')
+    s.add_argument('--version', type=int, help='higher than every file signed before for this client')
     which = s.add_mutually_exclusive_group(required=True)
     which.add_argument('--enable', nargs='+', metavar='KEY', help='feature keys to switch on (backend/core/features.py)')
     which.add_argument('--all', action='store_true', help='every released feature; never suspended_mode')
-    s.add_argument('--expires-days', type=int, default=365, help='days until the file expires (default 365)')
+    which.add_argument('--rotation', metavar='NEW_PUBLIC_KEY',
+                       help='sign a key rotation to this public key (its text, or a file holding it) instead of a '
+                            'flags file')
+    s.add_argument('--expires-days', type=int, help='days until the file expires (default 365)')
+    s.add_argument('--lifetime-days', type=int,
+                   help=f'--rotation only: days until the rotation expires (1 to {MAX_ROTATION_DAYS}, default '
+                        f'{MAX_ROTATION_DAYS})')
     s.add_argument('--previous', help='the file signed last for this client: --version must be higher than its version')
     s.add_argument('--out', required=True, help='where to write the signed file (outside any git checkout)')
     s.add_argument('--force', action='store_true', help='replace an existing --out file (never the signing key)')
@@ -231,13 +311,34 @@ def main(argv: list[str] | None = None) -> int:
         if args.action == 'keygen':
             print(keygen(args.out))
             return 0
+        if args.rotation is not None:
+            extra = [name for name, value in (('--version', args.version), ('--previous', args.previous),
+                                              ('--expires-days', args.expires_days)) if value is not None]
+            if extra:
+                raise Refused(f'--rotation signs a rotation, not a flags file: drop {", ".join(extra)}')
+            done = sign_rotation(key=args.key, client=args.client, new_public_key=args.rotation, out=args.out,
+                                 lifetime_days=MAX_ROTATION_DAYS if args.lifetime_days is None else args.lifetime_days,
+                                 force=args.force)
+            print(f'signed rotation {done["out"]}: client {done["client"]}, expires in '
+                  f'{(done["expires_at"] - done["issued_at"]) // DAY} days')
+            print(f'old fingerprint: {done["old_fingerprint"]}')
+            print(f'new fingerprint: {done["new_fingerprint"]}')
+            print(f'sha256: {done["sha256"]}')
+            print('next: deliver it with the installer\'s rotate mode (docs/FEATURES_INSTALL.md), then confirm the '
+                  'new fingerprint in the detailed health answer (docs/FEATURES_SIGNING.md)')
+            return 0
+        if args.lifetime_days is not None:
+            raise Refused('--lifetime-days is for --rotation only')
+        if args.version is None:
+            raise Refused('--version is required to sign a flags file')
+        expires_days = 365 if args.expires_days is None else args.expires_days
         done = sign(key=args.key, client=args.client, version=args.version, enable=args.enable, use_all=args.all,
-                    expires_days=args.expires_days, out=args.out, previous=args.previous, force=args.force)
+                    expires_days=expires_days, out=args.out, previous=args.previous, force=args.force)
     except Refused as exc:
         print(f'refused: {exc}', file=sys.stderr)
         return 2
     print(f'signed {done["out"]}: client {done["client"]}, version {done["version"]}, '
-          f'enabled {", ".join(done["enabled"]) or "(none)"}, expires in {args.expires_days} days')
+          f'enabled {", ".join(done["enabled"]) or "(none)"}, expires in {expires_days} days')
     print('next: copy it to the server as /etc/edtech/features/features.json, then run features_status '
           '(docs/FEATURES_SIGNING.md)')
     return 0
