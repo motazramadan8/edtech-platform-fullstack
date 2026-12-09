@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StaffMe } from "@/lib/access";
 import { StaffUiContext, type StaffTheme, type UiVersion } from "@/lib/uiVersion";
 import type { OverviewData } from "@/services/reportsApi";
+import { ReadOnlyContext } from "@/lib/suspension";
+import { t } from "@/i18n";
 import { OverviewPage } from "../OverviewPage";
 
 /* The redesigned staff home (staff_ui_v2): the same overview call as the current page, each block only when the
@@ -67,14 +69,16 @@ const TEACHER_ME: StaffMe = {
 
 afterEach(() => { cleanup(); h.overview = undefined; h.me = undefined; h.overviewCalls = []; });
 
-function renderHome({ version = "v2", data = FULL, me = OWNER, theme = "light", toggleTheme = () => {} }:
-  { version?: UiVersion; data?: OverviewData; me?: StaffMe; theme?: StaffTheme; toggleTheme?: () => void } = {}) {
+function renderHome({ version = "v2", data = FULL, me = OWNER, theme = "light", toggleTheme = () => {}, paused = false }:
+  { version?: UiVersion; data?: OverviewData; me?: StaffMe; theme?: StaffTheme; toggleTheme?: () => void; paused?: boolean } = {}) {
   h.overview = data;
   h.me = me;
   return render(
+    <ReadOnlyContext.Provider value={paused}>
     <StaffUiContext.Provider value={{ version, theme, toggleTheme }}>
       <MemoryRouter initialEntries={["/"]}><OverviewPage /></MemoryRouter>
-    </StaffUiContext.Provider>,
+    </StaffUiContext.Provider>
+    </ReadOnlyContext.Provider>,
   );
 }
 
@@ -321,6 +325,40 @@ describe("staff home v2: board blocks from the newer overview", () => {
       expect(text).not.toMatch(/[٠-٩]/);
     } finally {
       await i18n.changeLanguage("en");
+    }
+  });
+});
+
+describe("service paused: the write CTAs are disabled with the reason, reads stay", () => {
+  const ctaLink = (cta: string) => screen.getAllByRole("link").find((a) => (a.getAttribute("aria-label") ?? a.textContent ?? "").startsWith(cta))!;
+  it.each(["v1", "v2"] as const)("%s", (version) => {
+    renderHome({ version, paused: true });
+    for (const cta of [t("overview.startGrading"), t("overview.review"), t("overview.activate")]) {
+      const link = ctaLink(cta);
+      expect(link, cta).toHaveAttribute("aria-disabled", "true");
+      expect(link).toHaveAttribute("title", t("suspension.writeDisabled"));
+      expect(link).toHaveAttribute("data-write");
+      // still focusable (the tooltip and the reason reach keyboard users); the click does nothing
+      expect(link).not.toHaveAttribute("tabindex", "-1");
+      expect(fireEvent.click(link)).toBe(false);
+    }
+    const follow = ctaLink(t("overview.followUp"));
+    expect(follow).not.toHaveAttribute("aria-disabled");
+    expect(follow).not.toHaveAttribute("data-write");
+    if (version === "v2") expect(document.querySelector("[data-new-course]")).toHaveAttribute("aria-disabled", "true");
+    // the grading screen still opens (read only) from the people chips: only "start grading" is a write
+    const toAttempt = [...document.querySelectorAll<HTMLAnchorElement>('a[href^="/exams/review/"]')];
+    expect(toAttempt.length).toBeGreaterThan(0);
+    for (const a of toAttempt) expect(a).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("not paused: the same CTAs are plain links", () => {
+    renderHome({ version: "v2" });
+    for (const cta of [t("overview.startGrading"), t("overview.review"), t("overview.activate")]) {
+      const link = ctaLink(cta);
+      expect(link).not.toHaveAttribute("aria-disabled");
+      expect(link).not.toHaveAttribute("title");
+      expect(link).toHaveAttribute("data-write");
     }
   });
 });

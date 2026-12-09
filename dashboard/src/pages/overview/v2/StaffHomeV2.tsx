@@ -33,6 +33,7 @@ import { btnClass, FOCUS } from "@/components/kit/styles";
 import { Alert, Btn, Card, CardTitle, Chip, Muted } from "@/components/kit/ui";
 import { groupFeed, relTime } from "../feed";
 import { HeaderSearch } from "./HeaderSearch";
+import { WriteAction } from "@/components/WriteAction";
 
 type Tone = "primary" | "accent" | "good" | "warn" | "bad" | "neutral";
 const ICON_TONE: Record<Tone, string> = {
@@ -260,9 +261,9 @@ function SalesBlock({ today, pending }: { today: OverviewData["today"]; pending:
               </div>
               <span className={cn("text-xl", NUM)}>{num(pending.count)}</span>
               {pending.count > 0 && (
-                <Link to="/orders" className={btnClass("tint", "sm")} aria-label={`${t("overview.activate")}: ${t("overview.ordersToActivate")}`}>
+                <WriteAction><Link to="/orders" className={btnClass("tint", "sm")} aria-label={`${t("overview.activate")}: ${t("overview.ordersToActivate")}`}>
                   {t("overview.activate")}
-                </Link>
+                </Link></WriteAction>
               )}
             </div>
           )}
@@ -283,6 +284,8 @@ interface ActionRow {
   people?: { key: string | number; name: string | null; to?: string }[];
   to: string;
   cta: string;
+  /** the CTA starts a write (grading, approvals, order activation): disabled while paused (WriteAction) */
+  write?: boolean;
 }
 
 function NeedsAction({ rows }: { rows: ActionRow[] }) {
@@ -321,9 +324,9 @@ function NeedsAction({ rows }: { rows: ActionRow[] }) {
                       </div>
                     )}
                   </div>
-                  <Link to={r.to} className={btnClass("tint", "sm")} aria-label={`${r.cta}: ${r.title}`}>
+                  <WriteAction when={!!r.write}><Link to={r.to} className={btnClass("tint", "sm")} aria-label={`${r.cta}: ${r.title}`}>
                     {r.cta} <ChevronLeft size={14} aria-hidden="true" className="ltr:rotate-180" />
-                  </Link>
+                  </Link></WriteAction>
                 </li>
               );
             })}
@@ -457,12 +460,12 @@ export function StaffHomeV2() {
     key: "grading", icon: ClipboardCheck, tone: "warn", title: t("overview.examsToGrade"), count: a.pending_grading.count,
     context: a.pending_grading.oldest_days ? t("overview.oldestWaiting", { count: a.pending_grading.oldest_days }) : undefined,
     people: a.pending_grading.items.map((x) => ({ key: x.attempt_id, name: x.name, to: `/exams/review/${x.user_id}?attempt=${x.attempt_id}` })),
-    to: "/exams/review", cta: t("overview.startGrading"),
+    to: "/exams/review", cta: t("overview.startGrading"), write: true,
   });
   if (a.pending_students) rows.push({
     key: "approvals", icon: GraduationCap, tone: "primary", title: t("overview.pendingApprovals"), count: a.pending_students.count,
     people: a.pending_students.items.map((x) => ({ key: x.user_id, name: x.name, to: toProfile(x.user_id) })),
-    to: "/students", cta: t("overview.review"),
+    to: "/students", cta: t("overview.review"), write: true,
   });
   if (a.at_risk) rows.push({
     key: "risk", icon: AlertTriangle, tone: "bad", title: t("overview.studentsAtRisk"), count: a.at_risk.count,
@@ -510,9 +513,9 @@ export function StaffHomeV2() {
             )}
             {canArea("courses") && (
               // the course list holds the create dialog (one place to create a course)
-              <Link to="/courses" data-new-course className={btnClass("primary", "sm")}>
+              <WriteAction><Link to="/courses" data-new-course className={btnClass("primary", "sm")}>
                 <Plus size={15} aria-hidden="true" /> {t("staffHomeV2.newCourse")}
-              </Link>
+              </Link></WriteAction>
             )}
             <Btn size="icon" onClick={toggleTheme} aria-label={theme === "dark" ? t("staffHomeV2.lightMode") : t("staffHomeV2.darkMode")}>
               {theme === "dark" ? <Sun size={17} /> : <Moon size={17} />}

@@ -15,6 +15,7 @@ import {
 } from "@/services/settingsApi";
 import type { Student } from "@/types";
 import { DAYS, GENDERS, GRADES } from "./labels";
+import { WriteAction } from "@/components/WriteAction";
 
 type EditForm = Pick<Student,
   "first_name" | "second_name" | "third_name" | "last_name" | "gender" | "personal_phone" | "father_phone" |
@@ -92,7 +93,7 @@ export function EditStudentDialog({ student, onClose, onSaved }: { student: Stud
     <Dialog title={t("studentsV2.editTitle", { name: student.full_name })} onClose={onClose} width={680}
       footer={<>
         <Btn onClick={onClose} disabled={isLoading}>{t("students.cancel")}</Btn>
-        <Btn tone="primary" onClick={save} disabled={isLoading}>{isLoading ? t("studentsV2.saving") : t("studentsV2.saveChanges")}</Btn>
+        <WriteAction><Btn tone="primary" onClick={save} disabled={isLoading}>{isLoading ? t("studentsV2.saving") : t("studentsV2.saveChanges")}</Btn></WriteAction>
       </>}>
       <Alert message={errors.detail ?? null} />
       <div className="grid gap-3">
@@ -138,9 +139,9 @@ export function SuspendDialog({ student, onClose, onConfirm, loading }: {
     <Dialog title={t("studentsV2.suspendTitle", { name: student.full_name })} onClose={onClose}
       footer={<>
         <Btn onClick={onClose} disabled={loading}>{t("students.cancel")}</Btn>
-        <Btn tone="danger" onClick={() => onConfirm(reason)} disabled={loading}>
+        <WriteAction><Btn tone="danger" onClick={() => onConfirm(reason)} disabled={loading}>
           <Ban size={14} aria-hidden="true" /> {loading ? t("studentsV2.suspending") : t("studentsV2.suspendStudent")}
-        </Btn>
+        </Btn></WriteAction>
       </>}>
       <p className="m-0 text-[13px] leading-relaxed text-ui-ink-soft">{t("students.theStudentWillBeSigned")}</p>
       <Field label={t("students.reasonOptionalInternal")}>

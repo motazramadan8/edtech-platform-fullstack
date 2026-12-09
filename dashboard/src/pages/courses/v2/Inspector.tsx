@@ -24,6 +24,7 @@ import { TreeItemEditor, type Container } from "../CourseBuilderPage";
 import { moved, totals, type Entry } from "./tree";
 import { btnClass, clock, fileSize, INPUT, KIND_ICON, kindLabel } from "./styles";
 import { Btn, Chip, Muted, Status } from "./ui";
+import { WriteAction } from "@/components/WriteAction";
 
 type Run = (p: Promise<unknown>) => Promise<void>;
 
@@ -192,18 +193,18 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
       {/* Native disabled fieldset: read-only for a role without courses.change_contentplacement, as today. */}
       <fieldset disabled={!canEditContent} className="m-0 flex min-w-0 flex-col gap-3 border-0 border-t border-ui-line p-0 pt-4">
         <legend className="sr-only">{t("courseBuilderV2.actions")}</legend>
-        <Btn onClick={() => setEditing(true)} aria-label={t("courseBuilder.edit")} data-edit-item className="w-full">
+        <WriteAction><Btn onClick={() => setEditing(true)} aria-label={t("courseBuilder.edit")} data-edit-item className="w-full">
           <Pencil size={15} aria-hidden="true" /> {node.kind === "lecture" ? t("courseBuilderV2.editLecture") : t("courseBuilderV2.editItem")}
-        </Btn>
+        </Btn></WriteAction>
         {node.kind === "module" && (
-          <Btn onClick={() => onAdd({ parent_module: node.item.id, label: node.item.title })} className="w-full">
+          <WriteAction><Btn onClick={() => onAdd({ parent_module: node.item.id, label: node.item.title })} className="w-full">
             <Plus size={15} aria-hidden="true" /> {t("courseBuilderV2.addInside", { title: node.item.title })}
-          </Btn>
+          </Btn></WriteAction>
         )}
         <div className="flex items-center gap-2">
           <span className="flex-1 text-[13px] font-semibold text-ui-ink-soft">{t("courseBuilderV2.position", { n: index + 1, total: siblings.length })}</span>
-          <Btn size="icon" disabled={index === 0} onClick={() => reorderTo(index - 1)} aria-label={t("courseBuilder.moveUp")}><ArrowUp size={15} /></Btn>
-          <Btn size="icon" disabled={index === siblings.length - 1} onClick={() => reorderTo(index + 1)} aria-label={t("courseBuilder.moveDown")}><ArrowDown size={15} /></Btn>
+          <WriteAction><Btn size="icon" disabled={index === 0} onClick={() => reorderTo(index - 1)} aria-label={t("courseBuilder.moveUp")}><ArrowUp size={15} /></Btn></WriteAction>
+          <WriteAction><Btn size="icon" disabled={index === siblings.length - 1} onClick={() => reorderTo(index + 1)} aria-label={t("courseBuilder.moveDown")}><ArrowDown size={15} /></Btn></WriteAction>
         </div>
         <label className="flex flex-col gap-2 text-[13px] font-semibold text-ui-ink-soft">
           {t("courseBuilder.moveTo")}
@@ -216,18 +217,18 @@ function Selected({ entry, courseId, modules, canEditContent, onAdd, run }: Prop
           </select>
         </label>
         <div className="grid grid-cols-2 gap-2">
-          <Btn onClick={() => run(updateItem({ kind: node.kind, id: node.item.id, body: { is_active: !node.item.is_active } }))}
+          <WriteAction><Btn onClick={() => run(updateItem({ kind: node.kind, id: node.item.id, body: { is_active: !node.item.is_active } }))}
             title={node.item.is_active ? t("courseBuilderV2.hideEverywhere") : t("courseBuilderV2.showEverywhere")}>
             {node.item.is_active ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
             {node.item.is_active ? t("courseBuilderV2.hide") : t("courseBuilderV2.show")}
-          </Btn>
-          <Btn onClick={makeCopy} title={t("courseBuilder.copyToTheLibraryThis")} aria-label={t("courseBuilder.copyToLibrary")}>
+          </Btn></WriteAction>
+          <WriteAction><Btn onClick={makeCopy} title={t("courseBuilder.copyToTheLibraryThis")} aria-label={t("courseBuilder.copyToLibrary")}>
             <Copy size={15} aria-hidden="true" /> {t("courseBuilderV2.copy")}
-          </Btn>
+          </Btn></WriteAction>
         </div>
-        <Btn tone="danger" onClick={onRemove} title={t("courseBuilder.removeFromHereContentStays")} aria-label={t("courseBuilder.remove")} className="w-full">
+        <WriteAction><Btn tone="danger" onClick={onRemove} title={t("courseBuilder.removeFromHereContentStays")} aria-label={t("courseBuilder.remove")} className="w-full">
           <Trash2 size={15} aria-hidden="true" /> {inShared ? t("courseBuilder.removeFromModule") : t("courseBuilder.removeFromCourse")}
-        </Btn>
+        </Btn></WriteAction>
       </fieldset>
       <Status>{copied}</Status>
       {editing && <TreeItemEditor kind={node.kind} id={node.item.id} onClose={() => setEditing(false)} />}

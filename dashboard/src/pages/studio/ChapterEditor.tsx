@@ -4,6 +4,7 @@ import { ErrorBox } from "@/components/lib/ui";
 import { useSaveStudioChaptersMutation, studioErrorMessage, type StudioChapter } from "@/services/studioApi";
 import { t } from "@/i18n";
 import { fmtTime, parseTime } from "./time";
+import { WriteAction } from "@/components/WriteAction";
 
 interface Row { key: number; title: string; time: string }
 
@@ -47,17 +48,17 @@ export function ChapterEditor({ lectureId, chapters, current, canEdit }: { lectu
             <input className="ce-input" style={{ flex: 1 }} value={r.title} maxLength={120} disabled={!canEdit} placeholder={t("studio.chapterTitle")}
               aria-label={t("studio.chapterTitle")} onChange={(e) => { setSaved(false); setRows((rs) => rs.map((x) => (x.key === r.key ? { ...x, title: e.target.value } : x))); }} />
             {canEdit && (
-              <button type="button" className="btn-danger" aria-label={t("studio.removeChapter")} onClick={() => { setSaved(false); setRows((rs) => rs.filter((x) => x.key !== r.key)); }}>
+              <WriteAction><button type="button" className="btn-danger" aria-label={t("studio.removeChapter")} onClick={() => { setSaved(false); setRows((rs) => rs.filter((x) => x.key !== r.key)); }}>
                 <Trash2 size={12} />
-              </button>
+              </button></WriteAction>
             )}
           </div>
         ))}
       </div>
       {canEdit && (
         <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-          <button type="button" className="btn-secondary" onClick={() => add(rows.length ? current : 0)}><Plus size={12} /> {t("studio.addChapterHere", { time: fmtTime(rows.length ? current : 0) })}</button>
-          <button type="button" className="btn-primary" disabled={isLoading} onClick={submit}>{isLoading ? t("studio.saving") : t("studio.saveChapters")}</button>
+          <WriteAction><button type="button" className="btn-secondary" onClick={() => add(rows.length ? current : 0)}><Plus size={12} /> {t("studio.addChapterHere", { time: fmtTime(rows.length ? current : 0) })}</button></WriteAction>
+          <WriteAction><button type="button" className="btn-primary" disabled={isLoading} onClick={submit}>{isLoading ? t("studio.saving") : t("studio.saveChapters")}</button></WriteAction>
           {saved && <span role="status" style={{ fontSize: 12, color: "var(--green)", alignSelf: "center" }}>{t("studio.saved")}</span>}
         </div>
       )}

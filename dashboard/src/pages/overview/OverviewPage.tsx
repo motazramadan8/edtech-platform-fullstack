@@ -16,6 +16,7 @@ import { currentLanguage, t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { groupFeed, relTime } from "./feed";
 import { StaffHomeV2 } from "./v2/StaffHomeV2";
+import { WriteAction } from "@/components/WriteAction";
 
 const Card = ({ children, style }: { children: ReactNode; style?: React.CSSProperties }) => (
   <section className="ce-card" style={{ padding: 0, overflow: "hidden", ...style }}>{children}</section>
@@ -71,6 +72,8 @@ interface InboxRow {
   people?: { key: string | number; name: string | null; to?: string }[];
   to: string;
   cta: string;
+  /** the CTA starts a write (grading, approvals, order activation): disabled while paused (WriteAction) */
+  write?: boolean;
 }
 
 function Inbox({ rows }: { rows: InboxRow[] }) {
@@ -102,9 +105,9 @@ function Inbox({ rows }: { rows: InboxRow[] }) {
                 {more > 0 && shown.length > 0 && <span className="person-chip" style={{ color: "var(--text-500)" }}>+{fmt(more)}</span>}
               </div>
               <span style={{ fontSize: 22, fontWeight: 700, color: "var(--text-100)", fontVariantNumeric: "tabular-nums", textAlign: "end" }}>{fmt(r.count)}</span>
-              <Link to={r.to} className="inbox-cta" aria-label={`${r.cta}: ${r.title}`}>
+              <WriteAction when={!!r.write}><Link to={r.to} className="inbox-cta" aria-label={`${r.cta}: ${r.title}`}>
                 {r.cta} <ChevronRight size={13} className="flip-rtl" />
-              </Link>
+              </Link></WriteAction>
             </li>
           );
         })}
@@ -195,12 +198,12 @@ function OverviewV1() {
     key: "grading", icon: ClipboardCheck, color: "#E4A832", title: t("overview.examsToGrade"), count: a.pending_grading.count,
     context: a.pending_grading.oldest_days ? t("overview.oldestWaiting", { count: a.pending_grading.oldest_days }) : undefined,
     people: a.pending_grading.items.map((x) => ({ key: x.attempt_id, name: x.name, to: `/exams/review/${x.user_id}?attempt=${x.attempt_id}` })),
-    to: "/exams/review", cta: t("overview.startGrading"),
+    to: "/exams/review", cta: t("overview.startGrading"), write: true,
   });
   if (a.pending_students) inbox.push({
     key: "approvals", icon: GraduationCap, color: "#F59E0B", title: t("overview.pendingApprovals"), count: a.pending_students.count,
     people: a.pending_students.items.map((x) => ({ key: x.user_id, name: x.name, to: toProfile(x.user_id) })),
-    to: "/students", cta: t("overview.review"),
+    to: "/students", cta: t("overview.review"), write: true,
   });
   if (a.at_risk) inbox.push({
     key: "risk", icon: AlertTriangle, color: "#EF4444", title: t("overview.studentsAtRisk"), count: a.at_risk.count,
@@ -214,7 +217,7 @@ function OverviewV1() {
       ? [a.pending_orders.with_proof ? t("overview.proofsWaiting", { count: a.pending_orders.with_proof }) : null,
         t("overview.ordersAmount", { amount: formatMoney(a.pending_orders.amount) })].filter(Boolean).join(" · ")
       : undefined,
-    to: "/orders", cta: t("overview.activate"),
+    to: "/orders", cta: t("overview.activate"), write: true,
   });
   if (a.violations) inbox.push({
     key: "violations", icon: ShieldAlert, color: "#EF4444", title: t("overview.violations7d"), count: a.violations.count,

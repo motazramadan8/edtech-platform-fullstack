@@ -7,6 +7,7 @@ import type { Order } from "@/types";
 import { t } from "@/i18n";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
+import { WriteAction } from "@/components/WriteAction";
 
 const STATUS: Record<Order["proof_status"], { cls: string; label: () => string }> = {
   NONE: { cls: "badge-dim", label: () => t("orders.noProof") },
@@ -76,9 +77,9 @@ export function ProofPanel({ order, canDecide }: { order: Order; canDecide: bool
       </div>
 
       {canDecide && order.status === "PENDING" && order.proof_status === "SUBMITTED" && (
-        <button className="btn-danger" style={{ fontSize: 12, alignSelf: "center" }} onClick={() => { setRejecting(true); setError(null); }}>
+        <WriteAction><button className="btn-danger" style={{ fontSize: 12, alignSelf: "center" }} onClick={() => { setRejecting(true); setError(null); }}>
           <ShieldX size={14} /> {t("orders.rejectProof")}
-        </button>
+        </button></WriteAction>
       )}
 
       {zoom && order.proof_url && (
@@ -95,9 +96,9 @@ export function ProofPanel({ order, canDecide }: { order: Order; canDecide: bool
           <div style={{ marginTop: 10 }}><ErrorBox message={error} /></div>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 8 }}>
             <button className="btn-secondary" onClick={() => setRejecting(false)}>{t("orders.cancelAction")}</button>
-            <button className="btn-danger" disabled={isLoading || !reason.trim()} onClick={submit}>
+            <WriteAction><button className="btn-danger" disabled={isLoading || !reason.trim()} onClick={submit}>
               <ShieldX size={14} /> {t("orders.rejectProof")}
-            </button>
+            </button></WriteAction>
           </div>
         </Modal>
       )}
