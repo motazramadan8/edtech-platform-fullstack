@@ -43,13 +43,13 @@
 .studio-v2-legacy .btn-gold,
 .studio-v2-legacy .btn-danger { font-family: inherit; box-shadow: none; }
 .studio-v2-legacy .btn-primary { background: var(--ui-brand-primary); color: var(--ui-on-primary); }
-.studio-v2-legacy .btn-primary:hover { background: color-mix(in srgb, var(--ui-brand-primary) 88%, var(--ui-ink)); box-shadow: none; }
+.studio-v2-legacy .btn-primary:hover:where(:not([data-paused])) { background: color-mix(in srgb, var(--ui-brand-primary) 88%, var(--ui-ink)); box-shadow: none; }
 .studio-v2-legacy .btn-secondary { background: var(--ui-surface-card); color: var(--ui-ink-soft); border-color: var(--ui-line-strong); }
-.studio-v2-legacy .btn-secondary:hover { background: var(--ui-surface-sunken); color: var(--ui-ink); }
+.studio-v2-legacy .btn-secondary:hover:where(:not([data-paused])) { background: var(--ui-surface-sunken); color: var(--ui-ink); }
 .studio-v2-legacy .btn-gold { background: var(--ui-brand-accent); color: var(--ui-on-accent); }
-.studio-v2-legacy .btn-gold:hover { box-shadow: none; }
+.studio-v2-legacy .btn-gold:hover:where(:not([data-paused])) { box-shadow: none; }
 .studio-v2-legacy .btn-danger { background: var(--ui-bad-bg); color: var(--ui-bad); border-color: transparent; }
-.studio-v2-legacy .btn-danger:hover { background: color-mix(in srgb, var(--ui-bad) 18%, var(--ui-surface-card)); }
+.studio-v2-legacy .btn-danger:hover:where(:not([data-paused])) { background: color-mix(in srgb, var(--ui-bad) 18%, var(--ui-surface-card)); }
 
 .studio-v2-legacy .badge-dim { background: var(--ui-surface-sunken); color: var(--ui-ink-soft); border-color: var(--ui-line); }
 .studio-v2-legacy .badge-gold { background: var(--ui-tint-accent); color: var(--ui-accent-ink); border-color: transparent; }

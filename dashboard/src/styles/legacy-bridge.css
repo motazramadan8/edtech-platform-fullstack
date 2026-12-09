@@ -46,11 +46,11 @@
 .staff-legacy-bridge .ce-card,
 .staff-legacy-bridge .ce-card-raised { box-shadow: var(--ui-shadow); }
 .staff-legacy-bridge .btn-primary { color: var(--ui-on-primary); box-shadow: none; }
-.staff-legacy-bridge .btn-primary:hover { background: var(--ui-brand-primary); box-shadow: none; }
+.staff-legacy-bridge .btn-primary:hover:where(:not([data-paused])) { background: var(--ui-brand-primary); box-shadow: none; }
 .staff-legacy-bridge .btn-gold { color: var(--ui-on-accent); box-shadow: none; }
-.staff-legacy-bridge .btn-gold:hover { box-shadow: none; }
+.staff-legacy-bridge .btn-gold:hover:where(:not([data-paused])) { box-shadow: none; }
 .staff-legacy-bridge .btn-danger { background: var(--ui-bad-bg); color: var(--ui-bad); border-color: var(--ui-line-strong); }
-.staff-legacy-bridge .btn-danger:hover { background: var(--ui-bad-bg); }
+.staff-legacy-bridge .btn-danger:hover:where(:not([data-paused])) { background: var(--ui-bad-bg); }
 .staff-legacy-bridge .ce-input:focus { box-shadow: 0 0 0 3px var(--ui-tint-primary); }
 .staff-legacy-bridge .badge-blue  { background: var(--ui-tint-primary); color: var(--ui-primary-ink); border-color: var(--ui-line); }
 .staff-legacy-bridge .badge-green { background: var(--ui-good-bg); color: var(--ui-good); border-color: var(--ui-line); }
