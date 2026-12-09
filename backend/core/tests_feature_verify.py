@@ -235,9 +235,11 @@ class CommandLineTests(SimpleTestCase):
 
     def check_argv(self, **kw):
         args = {'floor': '0', 'marker': 'absent', 'installed-version': '0', 'installed-sha256': '-', **kw}
-        argv = ['check', '--client', SLUG, '--public-key', self.pub]
+        # Always the --opt=value form, as the host script does: a random base64url key starts with '-' about one
+        # time in 64, and argparse would read '--public-key -abc' as a missing value (a CI flake).
+        argv = ['check', f'--client={SLUG}', f'--public-key={self.pub}']
         for k, v in args.items():
-            argv += [f'--{k}', v]
+            argv.append(f'--{k}={v}')
         return argv
 
     def test_check_prints_one_parseable_line(self):
@@ -250,13 +252,13 @@ class CommandLineTests(SimpleTestCase):
                                       r'([0-9]{1,19}|-) ([01])$')
 
     def test_installed_mode(self):
-        rc, out = self.run_main(['installed', '--client', SLUG, '--public-key', self.pub], sign(self.key, version=4))
+        rc, out = self.run_main(['installed', f'--client={SLUG}', f'--public-key={self.pub}'], sign(self.key, version=4))
         self.assertEqual((rc, out), (0, 'version 4\n'))
-        rc, out = self.run_main(['installed', '--client', SLUG, '--public-key', self.pub], b'junk')
+        rc, out = self.run_main(['installed', f'--client={SLUG}', f'--public-key={self.pub}'], b'junk')
         self.assertEqual((rc, out), (0, 'version 0\n'))
 
     def test_bad_public_key(self):
-        rc, out = self.run_main(['installed', '--client', SLUG, '--public-key', 'nope'], b'x')
+        rc, out = self.run_main(['installed', f'--client={SLUG}', '--public-key=nope'], b'x')
         self.assertEqual(out, 'refused bad_public_key\n')
         self.pub = 'nope'
         rc, out = self.run_main(self.check_argv(), b'x')
