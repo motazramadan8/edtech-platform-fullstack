@@ -216,8 +216,12 @@ is_suspended() = the host marker <features folder>/suspended exists (any entry b
   student app. `features_status` prints `support link: present|absent`, never the value.
 - **The read-only gate** (`core.suspension.SuspensionMiddleware`, right after `AuthenticationMiddleware`; PR P2-2).
   Not paused, it does nothing: its first line is the cached `is_suspended()` (no database hit, no token decode).
-  Paused, it resolves the caller's JWT itself (any failure, such as no header or an expired or invalid token, is
-  anonymous, never a 401) and refuses with **`403 {"detail": "<Arabic>", "code": "service_suspended"}`**,
+  Paused, it resolves the caller's JWT itself. No Authorization header (or one that is not a Bearer token) is
+  anonymous. A Bearer token that is present but refused (expired, invalid, the wrong type, an inactive user) gets
+  the same **401** DRF gives (`token_not_valid` …), so the apps' 401 → refresh → retry keeps staff reading after the
+  30-minute access lifetime (`auth-token-refresh` is in `ALWAYS`). Otherwise it refuses with
+  **`403 {"detail": "<Arabic>", "code": "service_suspended"}`** (the message names no vendor or client: students
+  can see it too),
   `Cache-Control: no-store` (403, not 503: a paused client must not trip error-rate monitoring). The rule is data in
   `core/suspension.py`, keyed by URL name:
 

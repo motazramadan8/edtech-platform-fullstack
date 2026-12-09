@@ -126,7 +126,10 @@ def reset_cache() -> None:
 # The read-only gate (design P2 §2, PR P2-2). Data first, then the middleware. Keyed by URL name, like core/modules.py.
 # ---------------------------------------------------------------------------------------------------------------------
 
-SUSPENDED_MESSAGE = 'المنصة متوقفة مؤقتًا: يمكن عرض البيانات فقط، ولا يمكن تعديلها. تواصل مع دعم خطوة.'
+# Shown to every caller the gate refuses, students included (a form or a notice before the student page flips), so it
+# names no vendor and no client and promises nothing about reading: the staff banner (dashboard) names the vendor's
+# support itself, the student page says the rest.
+SUSPENDED_MESSAGE = 'الخدمة متوقفة مؤقتًا، ولا يمكن تنفيذ هذا الطلب الآن.'
 SUSPENDED_DENIAL = {'detail': SUSPENDED_MESSAGE, 'code': 'service_suspended'}
 
 # Any caller, any method.
@@ -164,16 +167,46 @@ def suspended_response():
     return response
 
 
+class _TokenRefused(Exception):
+    """A Bearer token was sent and refused (expired, invalid, wrong type, inactive user): answer what DRF answers."""
+
+    def __init__(self, exc):
+        super().__init__(str(exc))
+        self.exc = exc
+
+
 def _jwt_user(request):
-    """The API caller from its Bearer token, or None. Any failure (no header, a bad, expired or blacklisted-user
-    token, an inactive user) is anonymous: refused like any non-staff caller, never a 401."""
+    """The API caller from its Bearer token, or None for an anonymous caller (no Authorization header, or one that is
+    not a Bearer token: DRF treats both as unauthenticated).
+
+    A Bearer token that is PRESENT but refused (expired, invalid, the wrong token type, an inactive or unknown user)
+    raises _TokenRefused: the middleware then answers the same 401 DRF would give, not `service_suspended`, so the
+    apps' normal 401 -> refresh -> retry restores a staff member's reads after the 30-minute access lifetime.
+    Any other failure (a database error, say) still counts as anonymous: refused, never a crash."""
+    from rest_framework.exceptions import AuthenticationFailed
     from rest_framework.request import Request
     from rest_framework_simplejwt.authentication import JWTAuthentication
+    from rest_framework_simplejwt.exceptions import InvalidToken
     try:
         result = JWTAuthentication().authenticate(Request(request))
-    except Exception:   # noqa: BLE001 — every failure means "anonymous"
+    except (InvalidToken, AuthenticationFailed) as exc:
+        raise _TokenRefused(exc) from exc
+    except Exception:   # noqa: BLE001 — anything else means "anonymous"
         return None
     return result[0] if result else None
+
+
+def token_refused_response(exc):
+    """DRF's own answer to an authentication failure (rest_framework.views.exception_handler): its status (401), its
+    body ({detail} or simplejwt's {detail, code, messages}) and the WWW-Authenticate header JWTAuthentication sends."""
+    from django.http import JsonResponse
+    from rest_framework_simplejwt.authentication import JWTAuthentication
+    detail = exc.detail
+    data = detail if isinstance(detail, (dict, list)) else {'detail': detail}
+    response = JsonResponse(data, status=exc.status_code, safe=not isinstance(data, list))
+    response['WWW-Authenticate'] = JWTAuthentication().authenticate_header(None)
+    response['Cache-Control'] = 'no-store'
+    return response
 
 
 def decide(request, url_name: str, namespace: str = '') -> bool:
@@ -213,6 +246,10 @@ class SuspensionMiddleware:
         if not is_suspended():
             return None
         match = request.resolver_match
-        if decide(request, (match.url_name if match else '') or '', (match.namespace if match else '') or ''):
+        try:
+            allowed = decide(request, (match.url_name if match else '') or '', (match.namespace if match else '') or '')
+        except _TokenRefused as refused:
+            return token_refused_response(refused.exc)   # a stale token: 401, so the app refreshes and retries
+        if allowed:
             return None
         return suspended_response()
