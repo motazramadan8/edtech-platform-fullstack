@@ -40,6 +40,11 @@ import Register from '../Register'
 import PendingApproval from '../PendingApproval'
 import PageNotFound from '@/pages/layout/PageNotFound'
 import LegalLayout from '@/pages/legal/LegalLayout'
+import PrivacyPolicy from '@/pages/legal/PrivacyPolicy'
+import TermsAndConditions from '@/pages/legal/TermsAndConditions'
+import { AccountStep } from '@/components/auth/steps/AccountStep'
+import { RegisterErrorsContext } from '@/lib/registerErrorsContext'
+import { BRAND } from '@client/brand'
 
 const at = (node: React.ReactNode) => render(<MemoryRouter>{node}</MemoryRouter>)
 const v2 = (container: HTMLElement, name: string) => container.querySelector(`[data-ui="v2"][data-screen="${name}"]`)
@@ -201,5 +206,60 @@ describe('legal frame (v2)', () => {
     expect(screen.getByText(i18n.t('legal.lastUpdated', { date: 'July 2026' }))).toBeInTheDocument()
     expect(screen.getByText('Section text')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: i18n.t('common.backHome') })).toHaveAttribute('href', '/')
+  })
+})
+
+describe('legal pages (both shells)', () => {
+  for (const version of ['v1', 'v2'] as const) {
+    it(`${version}: privacy and terms render the generic text with the brand's values, and link to each other`, async () => {
+      state.version = version
+      for (const lang of ['ar', 'en']) {
+        await i18n.changeLanguage(lang)
+        const { container, unmount } = at(<PrivacyPolicy />)
+        expect(!!v2(container, 'legal-v2')).toBe(version === 'v2')
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(lang === 'en' ? 'Privacy Policy' : 'سياسة الخصوصية')
+        expect(container.textContent).toContain(`${BRAND.name.primary} ${BRAND.name.accent}`)
+        expect(container.textContent).toContain(lang === 'en' ? BRAND.legal.jurisdictionEn ?? BRAND.legal.jurisdiction : BRAND.legal.jurisdiction)
+        expect(container.textContent).not.toMatch(/{{/)
+        expect(container.querySelector('[data-legal-links] a[href="/terms"]')).not.toBeNull()
+        expect(container.querySelector('[data-legal-links] a[href="/privacy"]')).not.toBeNull()
+        unmount()
+      }
+      at(<TermsAndConditions />)
+      expect(screen.getAllByRole('heading', { level: 2 }).length).toBeGreaterThan(5)
+    })
+  }
+})
+
+describe('sign-up consent (AccountStep: every track, both shells)', () => {
+  const form = { confirmPassword: '', birthCertificate: null, nationalIdCard: null, residencePermit: null,
+    originalNationalityDoc: null, passportCopy: null, acceptTerms: false }
+
+  it('a required checkbox whose links open the terms and the privacy policy in a new tab', () => {
+    const upd = vi.fn()
+    at(<AccountStep form={form} upd={upd} docs={[]} />)
+    const box = screen.getByRole('checkbox')
+    expect(box).toBeRequired()
+    expect(box).not.toBeChecked()
+    for (const [name, href] of [[/terms and conditions/i, '/terms'], [/privacy policy/i, '/privacy']] as const) {
+      const link = screen.getByRole('link', { name })
+      expect(link).toHaveAttribute('href', href)
+      expect(link).toHaveAttribute('target', '_blank')
+      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    }
+    fireEvent.click(box)
+    expect(upd).toHaveBeenCalledWith('acceptTerms', true)
+  })
+
+  it('shows the validation error under the checkbox', () => {
+    render(
+      <MemoryRouter>
+        <RegisterErrorsContext.Provider value={{ acceptTerms: 'Agree first' }}>
+          <AccountStep form={form} upd={vi.fn()} docs={[]} />
+        </RegisterErrorsContext.Provider>
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('checkbox')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('alert')).toHaveTextContent('Agree first')
   })
 })

@@ -20,6 +20,7 @@ export function Footer() {
           <Link to="/terms" className={linkCls}>Terms &amp; conditions</Link>
           <Link to="/login" className={linkCls}>Student login</Link>
           <Link to="/return-policy" className={linkCls}>Return policy</Link>
+          <Link to="/privacy" className={linkCls}>Privacy policy</Link>
         </nav>
         <address className="space-y-1 text-sm not-italic text-white/70">
           <a href={`tel:${BRAND.contact.phone.replace(/\s/g, "")}`} className={`block ${linkCls}`} dir="ltr">

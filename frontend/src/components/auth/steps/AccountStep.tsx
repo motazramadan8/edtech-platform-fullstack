@@ -1,6 +1,7 @@
 import { Alert, AlertTitle } from '@/components/ui/alert'
 import { PasswordField } from '@/components/auth/PasswordField'
 import { FileField } from '@/components/auth/FileField'
+import { TermsConsent } from '@/components/auth/TermsConsent'
 import type { DocRequirement } from '@/lib/registerValidation'
 import type { RegisterFormData, FormUpdater } from '@/types/register'
 import { useTranslation } from 'react-i18next'
@@ -13,6 +14,7 @@ type StepFields = Pick<
   | 'residencePermit'
   | 'originalNationalityDoc'
   | 'passportCopy'
+  | 'acceptTerms'
 >
 
 interface Props {
@@ -60,6 +62,8 @@ export function AccountStep({ form, upd, docs, docsNote }: Props) {
           </div>
         </Alert>
       )}
+
+      <TermsConsent checked={form.acceptTerms} onChange={(v) => upd('acceptTerms', v)} />
     </div>
   )
 }
