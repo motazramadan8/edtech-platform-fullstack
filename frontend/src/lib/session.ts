@@ -11,9 +11,10 @@
  */
 import { getTracker } from '@/lib/tracker'
 import { clearExamDrafts } from '@/lib/examDraft'
+import { COOKIE_INIT, hasSession, inCookieMode, MARKER_KEY, REFRESH_KEY, storedRefresh } from '@/lib/authSession'
 
 /** localStorage keys that belong to the signed-in user (theme and other UI prefs are kept). */
-export const SESSION_KEYS = ['refreshToken', 'pendingApproval', 'userType', 'sessionUserId'] as const
+export const SESSION_KEYS = [REFRESH_KEY, MARKER_KEY, 'pendingApproval', 'userType', 'sessionUserId'] as const
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 const LOGIN_PATH = '/login'
@@ -41,15 +42,21 @@ export function hardRedirectToLogin() {
  * authentication). `redirect` exists for tests.
  */
 export async function logout(accessToken: string | null, redirect: () => void = hardRedirectToLogin) {
-  const refresh = localStorage.getItem('refreshToken')
+  const refresh = storedRefresh()
+  const cookie = inCookieMode()   // SEC-6: the token is in the API's httpOnly cookie; the server revokes and clears it
   try { getTracker()?.stop() } catch { /* tracker not running */ }
-  if (refresh && accessToken) {
+  if ((refresh && accessToken) || cookie) {
     try {
       await fetch(`${API_URL}/api/auth/logout/`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({ refresh }),
+        headers: {
+          'Content-Type': 'application/json',
+          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          ...(cookie ? COOKIE_INIT.headers : {}),
+        },
+        body: JSON.stringify(refresh ? { refresh } : {}),
         keepalive: true,
+        ...(cookie ? { credentials: COOKIE_INIT.credentials } : {}),
       })
     } catch { /* offline — the local session is still cleared below */ }
   }
@@ -66,10 +73,10 @@ export async function logout(accessToken: string | null, redirect: () => void = 
 export function watchSessionAcrossTabs(): () => void {
   function onStorage(e: StorageEvent) {
     if (e.key === null) { // localStorage.clear() in another tab
-      if (!localStorage.getItem('refreshToken')) hardRedirectToLogin()
+      if (!hasSession()) hardRedirectToLogin()
       return
     }
-    if (e.key === 'refreshToken' && e.oldValue && !e.newValue) hardRedirectToLogin()
+    if ((e.key === REFRESH_KEY || e.key === MARKER_KEY) && e.oldValue && !e.newValue && !hasSession()) hardRedirectToLogin()
     else if (e.key === 'sessionUserId' && e.newValue && e.oldValue !== e.newValue) window.location.reload()
   }
   window.addEventListener('storage', onStorage)

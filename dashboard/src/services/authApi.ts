@@ -4,7 +4,7 @@ import type { StaffMe } from "@/lib/access";
 
 export const authApi = baseApi.injectEndpoints({
   endpoints: (build) => ({
-    staffLogin: build.mutation<{ access: string; refresh: string }, { phone_number: string; password: string }>({
+    staffLogin: build.mutation<{ access: string; refresh?: string; refresh_in_cookie?: boolean }, { phone_number: string; password: string }>({
       query: (body) => ({ url: "auth/login/", method: "POST", body }),
     }),
     getMe: build.query<User, void>({

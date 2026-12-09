@@ -3,6 +3,7 @@ import { useMeQuery } from '@/services/authApi'
 import { store } from '@/store'
 import { initTracker, stopTracker } from '@/lib/tracker'
 import { useModuleOn } from '@/lib/features'
+import { hasSession as signedIn } from '@/lib/authSession'
 
 /**
  * Starts the behaviour tracker (lib/tracker.ts) while a STUDENT is signed in, the student_tracking module is on for
@@ -14,7 +15,7 @@ import { useModuleOn } from '@/lib/features'
 export function TrackerBridge() {
   let hasSession = false
   try {
-    hasSession = !!localStorage.getItem('refreshToken')
+    hasSession = signedIn()
   } catch {
     /* storage blocked */
   }

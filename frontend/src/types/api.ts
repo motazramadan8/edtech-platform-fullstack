@@ -42,7 +42,9 @@ export interface RegistrationChoices {
 
 export interface AuthTokens {
   access: string
-  refresh: string
+  /** Absent when the server keeps it in the httpOnly cookie (`refresh_in_cookie`, SEC-6). */
+  refresh?: string
+  refresh_in_cookie?: boolean
   /** login only: staff reset the password, the user must choose a new one first */
   must_change_password?: boolean
 }
