@@ -6,7 +6,8 @@
 import { useState } from "react";
 import { enrollmentSourceLabel } from "@/lib/displayLabels";
 import { Plus, Trash2 } from "lucide-react";
-import { t, uiLocale } from "@/i18n";
+import { t } from "@/i18n";
+import { formatDate } from "@/lib/dates";
 import { useConfirm } from "@/lib/confirm";
 import { usePage } from "@/lib/pagination";
 import { TablePager } from "@/components/kit/ui";
@@ -85,7 +86,7 @@ export function StudentsTab({ course }: { course: Course }) {
                   {e.student_name || "—"} <span className="ms-1 font-mono text-xs text-ui-ink-muted" dir="ltr">{e.user_phone}</span>
                 </span>
                 <Chip tone={tone(e.source)}>{enrollmentSourceLabel(e)}</Chip>
-                <span className="text-xs text-ui-ink-muted">{new Date(e.created_at).toLocaleDateString(uiLocale())}</span>
+                <span className="text-xs text-ui-ink-muted">{formatDate(e.created_at)}</span>
                 {can("payments.delete_enrollment") && (
                   <Btn size="icon" tone="danger" aria-label={t("courseBuilder.revokeAccess")} title={t("courseBuilder.revokeAccess")} onClick={() => onRevoke(e)}><Trash2 size={14} /></Btn>
                 )}

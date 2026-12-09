@@ -16,6 +16,9 @@ payload bytes are UTF-8 JSON:
 - `issued_at` / `expires_at`: Unix seconds. Rejected when expired, when issued more than MAX_CLOCK_SKEW seconds in
   the future, or when expires_at <= issued_at.
 - `enabled`: feature keys (core/features.py). Unknown keys are ignored by the caller (and logged once).
+- `support_whatsapp_url` (optional, P2 "service paused"): the client's Khatwa Support WhatsApp group link, shown
+  only to staff while the server is paused (core/suspension.py). Read after the signature and checked against
+  SUPPORT_WHATSAPP; absent or not allow-listed is None and never fails the file (it cannot enable anything).
 - Other payload fields are ignored: only `enabled` can switch a feature on, so ignoring a field can never enable more.
 
 The signature is checked BEFORE any payload field is read, so nothing an attacker writes is trusted.
@@ -41,6 +44,17 @@ MAX_INT = 2 ** 63 - 1                      # every integer field fits a signed 6
 # (RecursionError), and anything else the parser may raise. All of them mean "not a valid file".
 _PARSE_ERRORS = (UnicodeDecodeError, ValueError, RecursionError, OverflowError, TypeError, MemoryError)
 _B64URL = re.compile(r'^[A-Za-z0-9_-]*={0,2}\Z')
+# The support WhatsApp link's allow-list, the same rule as the control plane's fleet/validators.py SUPPORT_WHATSAPP:
+# exactly https://chat.whatsapp.com/<20-24 letters or digits>; no user, port, path, query or fragment; at most 64.
+SUPPORT_WHATSAPP = re.compile(r'\Ahttps://chat\.whatsapp\.com/[A-Za-z0-9]{20,24}\Z')
+SUPPORT_WHATSAPP_MAX = 64
+
+
+def support_link(value) -> str | None:
+    """`value` if it is an allow-listed support WhatsApp link (SUPPORT_WHATSAPP), else None. Never raises."""
+    if isinstance(value, str) and len(value) <= SUPPORT_WHATSAPP_MAX and SUPPORT_WHATSAPP.match(value):
+        return value
+    return None
 
 
 def _no_duplicate_keys(pairs):
@@ -73,6 +87,7 @@ class Payload:
     issued_at: int
     expires_at: int
     enabled: tuple[str, ...]
+    support_whatsapp_url: str | None = None   # optional, allow-listed (support_link); None when absent or invalid
 
 
 def b64url_decode(text: str) -> bytes:
@@ -130,7 +145,8 @@ def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float,
     if now >= expires_at + max(grace, 0):
         raise FeatureFileError('expired', f'expired at {expires_at}')
     return Payload(client=data['client'], version=version, issued_at=issued_at, expires_at=expires_at,
-                   enabled=tuple(dict.fromkeys(enabled)))
+                   enabled=tuple(dict.fromkeys(enabled)),
+                   support_whatsapp_url=support_link(data.get('support_whatsapp_url')))
 
 
 def read_signed_payload(raw: bytes, public_key: Ed25519PublicKey, *, fmt: str = FORMAT,
@@ -175,10 +191,14 @@ def _read_envelope(raw: bytes, fmt: str, check) -> dict:
 
 
 def sign(private_key: Ed25519PrivateKey, *, client: str, version: int, issued_at: int, expires_at: int,
-         enabled: list[str]) -> bytes:
-    """Build a signed file (dev tooling and tests; the real signer is the control plane)."""
-    payload = json.dumps({'client': client, 'version': version, 'issued_at': issued_at, 'expires_at': expires_at,
-                          'enabled': list(enabled)}, separators=(',', ':'), sort_keys=True).encode('utf-8')
+         enabled: list[str], support_whatsapp_url: str | None = None) -> bytes:
+    """Build a signed file (dev tooling and tests; the real signer is the control plane). `support_whatsapp_url`
+    None leaves the field out, so the payload is exactly the 5-field form."""
+    fields = {'client': client, 'version': version, 'issued_at': issued_at, 'expires_at': expires_at,
+              'enabled': list(enabled)}
+    if support_whatsapp_url is not None:
+        fields['support_whatsapp_url'] = support_whatsapp_url
+    payload = json.dumps(fields, separators=(',', ':'), sort_keys=True).encode('utf-8')
     signature = private_key.sign(SIGNING_PREFIX + payload)
     envelope = {'format': FORMAT, 'payload': b64url_encode(payload), 'signature': b64url_encode(signature)}
     return (json.dumps(envelope, indent=2) + '\n').encode('utf-8')

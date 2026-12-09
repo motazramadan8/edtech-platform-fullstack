@@ -127,6 +127,7 @@ CORE_ROUTES: dict[str, str] = {
     'client-config': 'platform plumbing',
     'features': 'platform plumbing: the frontends read features here',
     'dashboard-features-state': 'platform plumbing: the staff banner about the flags file',
+    'service-status': 'platform plumbing: the paused page',
     'health': 'platform plumbing: the deploy reads health',
     'api-root': "DRF router root (lists the router's routes)",
 }
