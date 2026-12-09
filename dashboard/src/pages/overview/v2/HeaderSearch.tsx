@@ -22,6 +22,7 @@ import {
 } from "@/services/searchApi";
 import { INPUT } from "@/components/kit/styles";
 import { Chip, type ChipTone } from "@/components/kit/ui";
+import { orderStatusLabel } from "@/pages/orders/useOrdersList";
 
 /** Wait this long after the last key before searching. */
 export const SEARCH_ENTRY_MS = 250;
@@ -197,7 +198,7 @@ export function HeaderSearch() {
                       <span className="block truncate text-sm font-medium"><bdi>{item.title}</bdi></span>
                       {sub && <span className="block truncate text-xs text-ui-ink-muted"><bdi>{sub}</bdi></span>}
                     </span>
-                    {status && <Chip tone={ORDER_TONE[status.status] ?? "neutral"}>{status.status_display}</Chip>}
+                    {status && <Chip tone={ORDER_TONE[status.status] ?? "neutral"}>{orderStatusLabel(status)}</Chip>}
                   </Link>
                 );
               })}

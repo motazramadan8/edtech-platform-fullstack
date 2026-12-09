@@ -37,11 +37,6 @@ export function fileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/* The same limits and price wording as the current builder (CourseBuilderPage.tsx). */
+/* The same limits as the current builder (CourseBuilderPage.tsx). Prices: lib/money.ts formatMoney. */
 export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 export const MAX_IMAGE_MB = 8; // backend UPLOAD_MAX_IMAGE_MB default
-
-export function formatPrice(price: string | number | null | undefined) {
-  const n = Number(price ?? 0);
-  return n > 0 ? `${n.toLocaleString("en-EG", { maximumFractionDigits: 2 })} EGP` : t("courseBuilder.free");
-}

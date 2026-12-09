@@ -133,11 +133,12 @@ function UnitBadge({ index, image }: { index: number; image: string | null }) {
   return <span className="font-ui-display text-base font-bold tabular-nums">{String(index + 1).padStart(2, '0')}</span>
 }
 
-function counts(t: TFunction, videos: number, exercises: number, lessons = 0): string {
+/** A unit's subtitle: its videos, exercises and sub-units, counted with the module page's words (module.subUnits). */
+function counts(t: TFunction, videos: number, exercises: number, subUnits = 0): string {
   return [
     videos > 0 && t('course.videos', { count: videos }),
     exercises > 0 && t('course.exercises', { count: exercises }),
-    lessons > 0 && t('course.lessons', { count: lessons }),
+    subUnits > 0 && t('module.subUnits', { count: subUnits }),
   ].filter(Boolean).join(' · ')
 }
 

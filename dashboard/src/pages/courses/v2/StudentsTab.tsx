@@ -4,21 +4,24 @@
  * only with payments.view_enrollment, where the current page shows the panel.
  */
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { enrollmentSourceLabel } from "@/lib/displayLabels";
+import { Plus, Trash2 } from "lucide-react";
 import { t, uiLocale } from "@/i18n";
 import { useConfirm } from "@/lib/confirm";
-import { PAGE_SIZE, usePage } from "@/lib/pagination";
+import { usePage } from "@/lib/pagination";
+import { TablePager } from "@/components/kit/ui";
 import { usePermissions } from "@/lib/permissions";
 import { useGetEnrollmentsQuery, useGrantEnrollmentMutation, useRevokeEnrollmentMutation } from "@/services/coursesApi";
 import { apiErrorMessage } from "@/services/libraryApi";
 import type { Course } from "@/types";
-import { formatPrice, INPUT } from "./styles";
+import { formatMoney } from "@/lib/money";
+import { INPUT } from "./styles";
 import { Alert, Btn, Card, CardTitle, Chip, Muted, Status } from "./ui";
 
 export function StudentsTab({ course }: { course: Course }) {
   const [search, setSearch] = useState("");
   const [page, setPage] = usePage(search);
-  const { data, isLoading } = useGetEnrollmentsQuery({ course: course.id, search: search || undefined, page });
+  const { data, isLoading, isFetching } = useGetEnrollmentsQuery({ course: course.id, search: search || undefined, page });
   const rows = data?.results ?? [];
   const [grant, { isLoading: granting }] = useGrantEnrollmentMutation();
   const { can } = usePermissions();
@@ -27,7 +30,6 @@ export function StudentsTab({ course }: { course: Course }) {
   const [phone, setPhone] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const pages = Math.max(1, Math.ceil((data?.count ?? 0) / PAGE_SIZE));
   const current = data?.page ?? page;
 
   async function onGrant() {
@@ -70,7 +72,7 @@ export function StudentsTab({ course }: { course: Course }) {
         </div>
         <Muted>
           {course.price && Number(course.price) > 0
-            ? t("courseBuilderV2.grantNotePaid", { price: formatPrice(course.price) })
+            ? t("courseBuilderV2.grantNotePaid", { price: formatMoney(course.price) })
             : t("courseBuilderV2.grantNoteFree")}
         </Muted>
         {isLoading && <Muted>{t("courseBuilder.loading")}</Muted>}
@@ -82,7 +84,7 @@ export function StudentsTab({ course }: { course: Course }) {
                 <span className="min-w-0 flex-1 text-sm text-ui-ink">
                   {e.student_name || "—"} <span className="ms-1 font-mono text-xs text-ui-ink-muted" dir="ltr">{e.user_phone}</span>
                 </span>
-                <Chip tone={tone(e.source)}>{e.source_display}</Chip>
+                <Chip tone={tone(e.source)}>{enrollmentSourceLabel(e)}</Chip>
                 <span className="text-xs text-ui-ink-muted">{new Date(e.created_at).toLocaleDateString(uiLocale())}</span>
                 {can("payments.delete_enrollment") && (
                   <Btn size="icon" tone="danger" aria-label={t("courseBuilder.revokeAccess")} title={t("courseBuilder.revokeAccess")} onClick={() => onRevoke(e)}><Trash2 size={14} /></Btn>
@@ -91,13 +93,7 @@ export function StudentsTab({ course }: { course: Course }) {
             ))}
           </ul>
         )}
-        {pages > 1 && (
-          <nav aria-label={t("pagination.pagination")} className="flex items-center justify-end gap-2 text-[13px] text-ui-ink-muted">
-            <Btn size="icon" disabled={current <= 1} onClick={() => setPage(current - 1)} aria-label={t("courseBuilderV2.prevPage")}><ChevronLeft size={15} className="rtl:rotate-180" /></Btn>
-            <span>{t("courseBuilderV2.pageOf", { page: current, pages })}</span>
-            <Btn size="icon" disabled={current >= pages} onClick={() => setPage(current + 1)} aria-label={t("courseBuilderV2.nextPage")}><ChevronRight size={15} className="rtl:rotate-180" /></Btn>
-          </nav>
-        )}
+        {data && <TablePager page={current} total={data.count} onChange={setPage} busy={isFetching} />}
       </div>
     </Card>
   );

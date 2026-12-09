@@ -3,10 +3,12 @@ import {
   BadgeCheck, Ban, Loader2,
 } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
+import { paymentMethodLabel } from "@/lib/displayLabels";
 import { useApproveOrderMutation, useCancelOrderMutation } from "@/services/ordersApi";
 import { ProofPanel } from "./ProofPanel";
 import type { Order, OrderStatus } from "@/types";
-import { FILTERS, fmtDate, money, useOrdersList } from "./useOrdersList";
+import { FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "./useOrdersList";
+import { formatMoney } from "@/lib/money";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { OrdersV2 } from "./v2/OrdersV2";
 import { Empty } from "@/components/lib/ui";
@@ -73,7 +75,7 @@ function OrderRow({ order }: { order: Order }) {
               fontSize: 10, fontWeight: 700, padding: "2px 8px", borderRadius: 20,
               color: meta.color, background: meta.bg,
             }}>
-              <StatusIcon size={11} /> {order.status_display}
+              <StatusIcon size={11} /> {orderStatusLabel(order)}
             </span>
           </div>
           <div style={{ fontSize: 12, color: "#7A90B5", marginTop: 4 }}>
@@ -87,17 +89,17 @@ function OrderRow({ order }: { order: Order }) {
           {order.items.map((it) => (
             <div key={it.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 12, color: "#C9D6EA", padding: "2px 0" }}>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.title}</span>
-              <span style={{ color: "#7A90B5", whiteSpace: "nowrap" }}>{money(it.price)}</span>
+              <span style={{ color: "#7A90B5", whiteSpace: "nowrap" }}>{formatMoney(it.price)}</span>
             </div>
           ))}
         </div>
 
         {/* Right: total + meta */}
         <div style={{ textAlign: "end", minWidth: 120 }}>
-          <div style={{ fontSize: 16, fontWeight: 800, color: "#C99020" }}>{money(order.total_amount)}</div>
+          <div style={{ fontSize: 16, fontWeight: 800, color: "#C99020" }}>{formatMoney(order.total_amount)}</div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 5, fontSize: 11, color: "#4A6480", marginTop: 3 }}>
             <PaymentIcon method={order.payment_method} />
-            {order.payment_method_display}
+            {paymentMethodLabel(order)}
           </div>
           <div style={{ fontSize: 11, color: "#4A6480", marginTop: 2 }}>{fmtDate(order.created_at)}</div>
         </div>
@@ -148,7 +150,7 @@ export function OrdersPage() {
 }
 
 function OrdersV1() {
-  const { summary, filter, setFilter, page, setPage, data, isLoading, countOf } = useOrdersList();
+  const { summary, filter, setFilter, page, setPage, pageSize, data, isLoading, countOf } = useOrdersList();
 
   const shown = data?.results ?? [];
   const pendingCount = summary?.by_status.PENDING ?? 0;
@@ -164,7 +166,7 @@ function OrdersV1() {
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 22 }}>
           <StatCard label={t("orders.pendingRequests")} value={String(pendingCount)} icon={Clock} accent="#E0A82E" />
           <StatCard label={t("orders.approvedOrders")} value={String(paidCount)} icon={CheckCircle2} accent="#3FB77E" />
-          <StatCard label={t("orders.totalRevenue")} value={money(revenue)} icon={Wallet} accent="#C99020" />
+          <StatCard label={t("orders.totalRevenue")} value={formatMoney(revenue)} icon={Wallet} accent="#C99020" />
         </div>
 
         {/* Filters */}
@@ -205,7 +207,7 @@ function OrdersV1() {
             {shown.map((order) => <OrderRow key={order.id} order={order} />)}
             {data && (
               <div className="ce-card" style={{ overflow: "hidden" }}>
-                <Pager page={data.page ?? page} total={data.count} onChange={setPage} label={t("orders.orders")} />
+                <Pager page={data.page ?? page} total={data.count} onChange={setPage} pageSize={pageSize} label={t("orders.orders")} />
               </div>
             )}
           </>

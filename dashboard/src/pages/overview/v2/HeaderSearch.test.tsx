@@ -145,7 +145,7 @@ describe("staff home header search: what it draws", () => {
     expect(options.map((o) => o.getAttribute("href"))).toEqual(["/students/11/profile", "/students/12/profile", "/courses/5", "/orders"]);
     expect(options[2]).toHaveTextContent("Active · 40 students"); // the course line is worded from its fields
     expect(options[3]).toHaveTextContent("Fixture Buyer · 01000000003");
-    expect(options[3]).toHaveTextContent("Pending");
+    expect(options[3]).toHaveTextContent("To activate");
   });
 
   it("no group for a section the answer leaves out (no access)", () => {

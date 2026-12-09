@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StaffMe } from "@/lib/access";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
+import { currentSearch, LocationProbe, nextPage, pager } from "@/test/pager";
 import { ExamsPage } from "../ExamsPage";
 
 /* The redesigned exam management (staff_ui_v2): the same queries and mutations with the same arguments as the
@@ -14,6 +15,7 @@ const h = vi.hoisted(() => {
     me: undefined as unknown,
     listArgs: [] as unknown[],
     assessments: [] as unknown[],
+    total: undefined as number | undefined,
     questions: [] as unknown[],
     fail: null as unknown,
     mutation: (name: string) => () => [(arg: unknown) => {
@@ -31,7 +33,7 @@ vi.mock("@/services/coursesApi", async (orig) => ({
   useGetCourseModulesQuery: (id: number, opts: { skip?: boolean }) => ({ data: opts?.skip ? [] : [{ id: 11, title: `Fixture unit of ${id}`, parent: null }], isFetching: false }),
   useGetAllAssessmentsQuery: (args: unknown) => {
     h.listArgs.push(args);
-    return { data: { count: h.assessments.length, next: null, previous: null, page: 1, results: h.assessments }, isLoading: false, isFetching: false };
+    return { data: { count: h.total ?? h.assessments.length, next: null, previous: null, page: (args as { page: number }).page, results: h.assessments }, isLoading: false, isFetching: false };
   },
   useGetAssessmentQuestionsQuery: () => ({ data: h.questions, isLoading: false }),
   useCreateAssessmentMutation: h.mutation("createAssessment"),
@@ -58,13 +60,13 @@ const assessment = (id: number, extra: Record<string, unknown> = {}) => ({
 });
 const question = (id: number, type: string, choices: unknown[] = []) => ({ id, assessment: 9, question_type: type, text: `Fixture q ${id}`, image: null, order: id, max_selections: null, choices });
 
-afterEach(() => { cleanup(); Object.assign(h, { me: undefined, listArgs: [], assessments: [], questions: [], fail: null }); h.calls.length = 0; });
+afterEach(() => { cleanup(); Object.assign(h, { me: undefined, listArgs: [], assessments: [], total: undefined, questions: [], fail: null }); h.calls.length = 0; });
 
 function renderPage(version: UiVersion = "v2", me: StaffMe = ALL, path = "/exams/manage") {
   h.me = me;
   return render(
     <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
-      <MemoryRouter initialEntries={[path]}><ExamsPage /></MemoryRouter>
+      <MemoryRouter initialEntries={[path]}><ExamsPage /><LocationProbe /></MemoryRouter>
     </StaffUiContext.Provider>,
   );
 }
@@ -200,5 +202,23 @@ describe("the redesigned exam management", () => {
     // delete a question after the confirmation
     fireEvent.click(within(items()[2]).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(calls()).toEqual([["deleteQuestion", 3]]));
+  });
+});
+
+describe("exam management v2: server pagination (demo feedback G)", () => {
+  it("the pager asks for page 2 (kept in the URL); a type or course filter goes back to page 1", () => {
+    h.assessments = [assessment(1), assessment(2)];
+    h.total = 45;
+    renderPage();
+    expect(pager()).toHaveTextContent("Page 1 of 3");
+    nextPage();
+    expect(h.listArgs.at(-1)).toEqual({ course: undefined, type: undefined, page: 2 });
+    expect(currentSearch().get("page")).toBe("2");
+    fireEvent.click(screen.getByRole("button", { name: "Quiz" }));
+    expect(h.listArgs.at(-1)).toEqual({ course: undefined, type: "QUIZ", page: 1 });
+    nextPage();
+    fireEvent.change(screen.getByRole("combobox", { name: "Course" }), { target: { value: "3" } });
+    expect(h.listArgs.at(-1)).toEqual({ course: 3, type: "QUIZ", page: 1 });
+    expect(currentSearch().get("page")).toBeNull();
   });
 });

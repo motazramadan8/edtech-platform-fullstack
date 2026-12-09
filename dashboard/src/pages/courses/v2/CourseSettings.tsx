@@ -7,13 +7,14 @@ import { useRef, useState } from "react";
 import { ImageIcon, Plus, Trash2, Upload } from "lucide-react";
 import { t } from "@/i18n";
 import { useConfirm } from "@/lib/confirm";
+import { currencyLabel, formatMoney } from "@/lib/money";
 import { useGetEducationSystemsQuery, useGetEnglishLevelsQuery } from "@/services/settingsApi";
 import { useUpdateCourseMutation, useUploadCourseThumbnailMutation } from "@/services/coursesApi";
 import { apiErrorMessage } from "@/services/libraryApi";
 import type { Course } from "@/types";
 import type { Audience } from "@/types/library";
 import { GRADES } from "@/types/library";
-import { formatPrice, IMAGE_TYPES, INPUT, MAX_IMAGE_MB } from "./styles";
+import { IMAGE_TYPES, INPUT, MAX_IMAGE_MB } from "./styles";
 import type { CourseDraft } from "./useCourseDraft";
 import { Alert, Btn, Card, CardTitle, Field, Muted, Status } from "./ui";
 
@@ -59,8 +60,8 @@ export function PriceTab({ d }: { d: CourseDraft }) {
     <Card className="max-w-xl">
       <CardTitle>{t("courseBuilderV2.tab.price")}</CardTitle>
       <div className="flex flex-col gap-4 p-5">
-        <Field label={t("courseBuilder.priceEgp")} error={d.priceError}
-          hint={d.priceNum > 0 ? t("courseBuilderV2.priceHintPaid", { price: formatPrice(d.priceNum) }) : t("courseBuilderV2.priceHintFree")}>
+        <Field label={t("common.priceLabel", { currency: currencyLabel() })} error={d.priceError}
+          hint={d.priceNum > 0 ? t("courseBuilderV2.priceHintPaid", { price: formatMoney(d.priceNum) }) : t("courseBuilderV2.priceHintFree")}>
           <input className={INPUT} type="number" min={0} step="0.01" inputMode="decimal" dir="ltr" value={d.draft.price}
             onChange={(e) => d.set({ price: e.target.value })} aria-invalid={!!d.priceError} />
         </Field>

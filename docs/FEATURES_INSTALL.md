@@ -158,6 +158,13 @@ higher-version file without it." This installer follows that exactly (Supervisor
   it. It never removes a marker on `unchanged`.
 - **The marker only ever raises the floor.** An older file, a junk file, an expired file or a deleted file never
   removes it.
+- **When a retry of the same file does not help** (all fail closed; the panel signs version N+1 to finish):
+  - a crash between writing the marker and renaming a suspended version N into place leaves marker N with the old
+    file installed: health already says `suspended: true`, and the same bytes are then refused
+    (`equal_version_differs`, 21) because the marker counts N;
+  - on the unsuspend path, exit 7 (`floor_update_failed`, the marker removal is not attempted) or exit 9
+    (`marker_update_failed`) leaves the server suspended, and the same file again answers `unchanged`, which never
+    removes a marker.
 - **Not built here:** the backend latch (§4.3 item 1) and the runtime's suspended pages and gates (§4.3 items 3
   and 4). The detailed health answer already reports `suspended: true` while the marker exists.
 

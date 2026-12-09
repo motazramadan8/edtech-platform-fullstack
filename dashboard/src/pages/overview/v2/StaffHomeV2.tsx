@@ -23,9 +23,9 @@ import {
   ArrowDown, ArrowUp, PlayCircle, Plus, Receipt, ShieldAlert, Sun, UserPlus, Users, Wallet, Wifi,
 } from "lucide-react";
 import { StaffSurface } from "@/components/StaffSurface";
-import { currentLanguage, t, uiLocale } from "@/i18n";
+import { currentLanguage, t } from "@/i18n";
 import { usePermissions } from "@/lib/permissions";
-import { currencyLabel } from "@/lib/money";
+import { currencyLabel, formatAmount, formatMoney, latinLocale } from "@/lib/money";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
 import { useGetOverviewQuery, type Kpi, type OverviewData } from "@/services/reportsApi";
@@ -56,17 +56,15 @@ function IconBox({ icon: Icon, tone, size = "md" }: { icon: ElementType; tone: T
 const NUM = "font-ui-display font-bold tabular-nums text-ui-ink";
 
 /* Latin digits on the staff home (owner's decision): the UI language's formats with the Latin numbering system. */
-const LATN = () => `${uiLocale()}-u-nu-latn`;
+const LATN = latinLocale;
 function num(n: number | null | undefined, digits = 0): string {
   if (n === null || n === undefined) return "—";
   return n.toLocaleString(LATN(), { maximumFractionDigits: digits });
 }
-/* Money in the client's currency (lib/money.ts): "15,600 ج.م" in Arabic, "EGP 15,600" in English. */
-function money(n: number): string {
-  return t("staffHomeV2.money", { amount: num(n, 2), currency: currencyLabel() });
-}
+/* Money in the client's currency, in formatMoney's order (lib/money.ts): the amount first in Arabic, the currency
+   first in English; the big figures set the currency smaller. */
 function Money({ value }: { value: number }) {
-  const amount = <span>{num(value, 2)}</span>;
+  const amount = <span>{formatAmount(value)}</span>;
   const currency = <span className="text-[0.6em] font-semibold text-ui-ink-muted">{currencyLabel()}</span>;
   return <span data-money>{currentLanguage() === "ar" ? <>{amount} {currency}</> : <>{currency} {amount}</>}</span>;
 }
@@ -142,7 +140,7 @@ function KpiTiles({ kpis }: { kpis: NonNullable<OverviewData["kpis"]> }) {
       {tiles.map((x) => {
         const k = kpis[x.key]!;
         const down = k.previous > 0 && k.value < k.previous;
-        const fmt = x.money ? money : (n: number) => num(n);
+        const fmt = x.money ? formatMoney : (n: number) => num(n);
         return (
           <div key={x.key} data-tile={x.key} className="rounded-2xl border border-ui-line bg-ui-card px-5 py-4">
             <p className="m-0 text-[13px] text-ui-ink-muted">{x.label}</p>
@@ -256,7 +254,7 @@ function SalesBlock({ today, pending }: { today: OverviewData["today"]; pending:
                 {pending.count > 0 && (
                   <p className="m-0 mt-0.5 text-xs text-ui-ink-muted">
                     {[pending.with_proof ? t("overview.proofsWaiting", { count: pending.with_proof }) : null,
-                      t("staffHomeV2.ordersAmount", { amount: money(pending.amount) })].filter(Boolean).join(" · ")}
+                      t("staffHomeV2.ordersAmount", { amount: formatMoney(pending.amount) })].filter(Boolean).join(" · ")}
                   </p>
                 )}
               </div>
@@ -418,7 +416,7 @@ function FeedBlock({ items, profileLinks, canOpenBehavior }: { items: OverviewDa
                       {f.repeat > 1 && <Chip tone="bad">×{f.repeat}</Chip>}
                     </div>
                     <div className="text-ui-ink-muted">
-                      {t(`overview.feedAction_${f.type}`, { amount: f.amount !== undefined ? num(f.amount) : "", defaultValue: f.type })}
+                      {t(`overview.feedAction_${f.type}`, { amount: f.amount !== undefined ? formatMoney(f.amount) : "", defaultValue: f.type })}
                       {f.title && <>{" "}<bdi className="text-ui-ink-soft">{f.title}</bdi></>}
                       {f.pct !== undefined && <>{" · "}<span className="tabular-nums text-ui-ink-soft">{Math.round(f.pct)}%</span></>}
                       {f.type === "exam_submitted" && f.pending && <span className="ms-1.5 inline-block"><Chip tone="warn">{t("overview.needsGrading")}</Chip></span>}

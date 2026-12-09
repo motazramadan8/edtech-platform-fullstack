@@ -174,12 +174,14 @@ describe("module keys", () => {
 describe("badges come only from the overview's counts", () => {
   it("maps the waiting counts to their items; missing or zero counts show nothing", () => {
     expect(navBadges(undefined)).toEqual({});
-    expect(navBadges({ pending_students: { count: 3, items: [] }, pending_orders: { count: 0, amount: 0, oldest: null },
+    expect(navBadges({ pending_students: { count: 3, items: [] }, pending_orders: { count: 4, amount: 0, oldest: null, with_proof: 0 },
       pending_grading: { count: 7, oldest_days: 1, items: [] } })).toEqual({ "/students": 3, "/exams": 7 });
+    // orders: what staff must act on (proofs to review), not every unpaid order
+    expect(navBadges({ pending_orders: { count: 4, amount: 0, oldest: null, with_proof: 2 } })).toEqual({ "/orders": 2 });
   });
 
   it("draws them on the nav, with the same polling as the staff home", () => {
-    h.overview = { attention: { pending_students: { count: 3, items: [] }, pending_orders: { count: 120, amount: 9, oldest: null } }, today: {}, feed: [] };
+    h.overview = { attention: { pending_students: { count: 3, items: [] }, pending_orders: { count: 130, amount: 9, oldest: null, with_proof: 120 } }, today: {}, feed: [] };
     render(<Provider store={store()}><MemoryRouter><StaffSideNav /></MemoryRouter></Provider>);
     const nav = screen.getByRole("navigation");
     expect(within(nav).getByRole("link", { name: /Students/ }).querySelector('[data-badge="/students"]')).toHaveTextContent("3");
