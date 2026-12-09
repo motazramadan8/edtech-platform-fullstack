@@ -77,6 +77,7 @@ class _Verdict:
     state: str = 'invalid'     # 'valid' (accepted), 'none' (no file configured or present) or 'invalid'
     trust_source: str | None = None          # the trust read with this verdict (health_block): the same cached read
     trusted_fingerprint: str | None = None
+    support_whatsapp_url: str | None = None  # the accepted file's allow-listed link (core/suspension.py), never logged
 
 
 _lock = threading.Lock()
@@ -261,7 +262,8 @@ def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, no
                            key, missing)
     _log(logging.INFO, f'features: flags file version {payload.version} accepted, enabled: '
                        f'{", ".join(sorted(enabled)) or "(none)"}; expires at {payload.expires_at}')
-    return _Verdict(identity, enabled, float(payload.expires_at), payload.version, now_mono, False, 'valid')
+    return _Verdict(identity, enabled, float(payload.expires_at), payload.version, now_mono, False, 'valid',
+                    support_whatsapp_url=payload.support_whatsapp_url)
 
 
 def _grace_alert(v: _Verdict, now: float) -> None:
@@ -335,6 +337,19 @@ def file_state() -> dict:
     return {'state': state, 'days_left': int(left // DAY)}
 
 
+def accepted_verdict() -> _Verdict | None:
+    """The verdict of the file this server accepts now: valid, or past expiry but inside its grace period. None for
+    no file, an invalid file, or a file past its grace. Refreshes the verdict first; never raises."""
+    enabled_features()   # refresh the verdict first (never raises)
+    with _lock:
+        v = _verdict
+    if v is None or v.state != 'valid' or v.expires_at is None or v.version is None:
+        return None
+    if _now() >= v.expires_at + GRACE_SECONDS:
+        return None
+    return v
+
+
 def installed_envelope() -> str | None:
     """The installed flags file exactly as it is on disk (UTF-8 text, at most feature_file.MAX_FILE_BYTES), for the
     control plane's hold release (phase-3 §3.5: it verifies the envelope with its own public key). Signed, not
@@ -368,10 +383,11 @@ def health_block(include_envelope: bool = False) -> dict:
                              period, for no file, and for any invalid file)
         version, expires_at  the accepted file's version and expiry (Unix seconds), also in the grace period;
                              None when no file is accepted
-        suspended            the accepted file enables suspended_mode, OR the host marker exists (phase-3 §4.3: the
-                             root installer writes <features folder>/suspended; a marker present wins over "no valid
+        suspended            core.suspension.is_suspended(), the one source every gate and page uses: the accepted
+                             file enables suspended_mode, OR the host marker exists (phase-3 §4.3: the root
+                             installer writes <features folder>/suspended; a marker present wins over "no valid
                              file", and an unreadable or symlinked marker counts as present). The backend latch of
-                             §4.3 item 1 does not exist yet; when it does, it joins this OR
+                             §4.3 item 1 does not exist yet; when it does, it joins that OR
         trusted_fingerprint  core.feature_file.fingerprint of the key the runtime verifies with
                              (core.feature_trust: trusted_key.pub, else FEATURES_PUBLIC_KEY); None when there is no
                              valid key or the trust files are inconsistent
@@ -386,19 +402,17 @@ def health_block(include_envelope: bool = False) -> dict:
     if include_envelope:
         block['envelope'] = installed_envelope()
     try:
-        block['suspended'] = suspended_marker_present()
+        from core.suspension import is_suspended
+        block['suspended'] = is_suspended()   # never raises
         enabled_features()   # refresh the verdict first (never raises)
         with _lock:
             v = _verdict
         if v is not None:   # the trust read with the verdict, so valid and the fingerprint never disagree
             block['trust_source'], block['trusted_fingerprint'] = v.trust_source, v.trusted_fingerprint
-        now = _now()
-        if v is None or v.state != 'valid' or v.expires_at is None or v.version is None:
+        v = accepted_verdict()
+        if v is None:
             return block
-        if now >= v.expires_at + GRACE_SECONDS:
-            return block
-        block.update(valid=now < v.expires_at, version=v.version, expires_at=int(v.expires_at),
-                     suspended=block['suspended'] or 'suspended_mode' in v.enabled)
+        block.update(valid=_now() < v.expires_at, version=v.version, expires_at=int(v.expires_at))
     except Exception:   # noqa: BLE001 — the health answer must never fail because of this block
         logger.exception('features: the health block could not be computed')
     return block
@@ -414,6 +428,8 @@ def reset_cache() -> None:
         _unknown_logged.clear()
         _unmet_logged.clear()
     feature_trust.reset_logged()
+    from core import suspension
+    suspension.reset_cache()
 
 
 def _on_setting_changed(setting, **kwargs):

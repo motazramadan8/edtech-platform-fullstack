@@ -171,7 +171,10 @@ higher-version file without it." This installer follows that exactly (Supervisor
     (`marker_update_failed`) leaves the server suspended, and the same file again answers `unchanged`, which never
     removes a marker.
 - **Not built here:** the backend latch (§4.3 item 1) and the runtime's suspended pages and gates (§4.3 items 3
-  and 4). The detailed health answer already reports `suspended: true` while the marker exists.
+  and 4). The runtime reads the marker through `core.suspension.is_suspended()` (marker OR the accepted file's
+  `suspended_mode`, cached 2 s; [FEATURE_ENTITLEMENTS.md](FEATURE_ENTITLEMENTS.md), "Suspended mode"): the detailed
+  health answer reports `suspended: true` while the marker exists, and so do `GET /api/status/` and the staff
+  `features-state`.
 
 
 ## Result line and exit codes
