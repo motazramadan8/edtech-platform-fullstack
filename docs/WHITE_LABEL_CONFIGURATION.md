@@ -92,7 +92,9 @@ client's names, slug, contact email and API domain, read from `clients/` (so the
 
 Release images: `clients/acme-academy/build.json` = `{"apiOrigin": "https://api.acme.example"}` (the API origin both SPAs
 bake in; `null` until the client has a server, then its images are skipped by releases but still built
-by the pull-request check `client-images.yml`). See docs/RELEASES.md.
+by the pull-request check `client-images.yml`). See docs/RELEASES.md. Its `"errorReportingDsn"` stays `null`
+(browser error reporting off, no SDK in the build) unless the client's reporting is turned on
+(docs/ERROR_MONITORING.md).
 Server `.env`: `CLIENT_SLUG=acme-academy`, `PUBLIC_API_URL=https://api.acme.example` (same origin).
 `backend/.env.prod`: `CLIENT_*`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`.
 Runtime config file (`client-config.json`, feature flags + non-secret settings): see `docs/FEATURE_FLAGS.md`.

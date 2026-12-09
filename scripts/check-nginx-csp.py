@@ -13,6 +13,8 @@ Run by scripts/check-nginx-templates.sh (CI job "nginx templates"). Checks, for 
   * no policy allows 'unsafe-eval';
   * the 'sha256-...' sources of the student/staff policy are exactly the hashes of the inline <script> blocks of
     frontend/index.html / dashboard/index.html (Vite copies them byte for byte into the build).
+  * the student/staff templates set the browser error-reporting slot empty (`set $csp_errors "";`: reporting is
+    off unless a client configures it, docs/ERROR_MONITORING.md) and use it in connect-src only.
 Standard library only; touches nothing.
 """
 import base64
@@ -28,6 +30,7 @@ SITES = {"frontend.conf": ROOT / "frontend" / "index.html",
          "api.conf": None}
 SPA_CONFS = [ROOT / "docker" / "frontend" / "nginx.spa.conf", ROOT / "docker" / "dashboard" / "nginx.spa.conf"]
 RO = "Content-Security-Policy"   # the enforcing header
+ERRORS_VAR = "$csp_errors"       # browser error-reporting origin: empty in the templates, connect-src only
 REPORT_ONLY = "Content-Security-Policy-Report-Only"
 
 errors: list[str] = []
@@ -138,6 +141,17 @@ def inline_script_hashes(html: Path) -> set[str]:
     return {csp_hash(b) for b in inline_scripts(html.read_text(encoding="utf-8"))}
 
 
+def check_errors_slot(where, srv, policy: str) -> None:
+    """The error-reporting slot of a web site's server block: set once, to "" (off), used in connect-src only."""
+    values = [unquote(a[1]) for n, a, c in srv if n == "set" and c is None and len(a) == 2 and a[0] == ERRORS_VAR]
+    if values != [""]:
+        errors.append(f'{where}: expected exactly one `set {ERRORS_VAR} "";` (empty: error reporting off by default, '
+                      f"docs/ERROR_MONITORING.md), found {values}")
+    used = [d.split()[0] for d in policy.split(";") if ERRORS_VAR in d.split()]
+    if used != ["connect-src"]:
+        errors.append(f"{where}: {ERRORS_VAR} must be used once, in connect-src only, found in {used or 'no directive'}")
+
+
 def main() -> int:
     check_sites()
     if errors:
@@ -145,7 +159,7 @@ def main() -> int:
             print("FAIL ", e)
         return 1
     print(f"nginx CSP: ok ({RO} (enforcing) in every server block of {', '.join(SITES)}; inline-script hashes "
-          "match frontend/index.html and dashboard/index.html; no report-only left)")
+          f"match frontend/index.html and dashboard/index.html; {ERRORS_VAR} empty, connect-src only; no report-only left)")
     return 0
 
 
@@ -165,6 +179,7 @@ def check_sites() -> None:
                 check_header(where, h, v)
             walk_locations(srv, where)
             if html is not None and ro:
+                check_errors_slot(where, srv, ro[0][0])
                 have = set(re.findall(r"'sha256-[A-Za-z0-9+/=]+'", ro[0][0]))
                 want = inline_script_hashes(html)
                 for h in sorted(want - have):

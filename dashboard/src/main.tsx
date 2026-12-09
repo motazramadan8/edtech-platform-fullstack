@@ -8,10 +8,11 @@ import { router } from "@/router";
 import { ConfirmProvider } from "@/components/lib/ConfirmDialog";
 import "./index.css";
 import { watchSessionAcrossTabs } from "@/lib/session";
+import { rootErrorOptions, startErrorReporting } from "@/lib/errorReporting";
 
 watchSessionAcrossTabs();
 
-createRoot(document.getElementById("root")!).render(
+createRoot(document.getElementById("root")!, rootErrorOptions()).render(
   <StrictMode>
     <Provider store={store}>
       <ConfirmProvider>
@@ -20,3 +21,6 @@ createRoot(document.getElementById("root")!).render(
     </Provider>
   </StrictMode>
 );
+
+// Off unless the build has a DSN (docs/ERROR_MONITORING.md); after the first render, off the critical path.
+startErrorReporting();

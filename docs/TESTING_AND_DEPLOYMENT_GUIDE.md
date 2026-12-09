@@ -390,6 +390,7 @@ auth, no DRF throttles, no tracking; each check is bounded (DB connect `DB_CONNE
 
 * Logs: `PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml logs -f django worker` — `security` logger lines (`event=login_failed …`).
 * Error tracking: set `SENTRY_DSN` in `backend/.env.prod` (`sentry-sdk` ships in the image; empty = off). No personal data is sent.
+  The web apps: `clients/<slug>/build.json` `errorReportingDsn` plus the nginx `$csp_errors` value (docs/ERROR_MONITORING.md).
 * Health: the `django` container runs `backend/healthcheck.py` (GET `/api/health/` with `Host` = first
   `ALLOWED_HOSTS` entry and `X-Forwarded-Proto: https`; see "Health endpoint" in §5). Add external uptime monitoring of
   the three domains, with `https://api.<domain>/api/health/` (expects 200) for the API.
