@@ -66,6 +66,13 @@ class RegistrationPasswordMixin(serializers.Serializer):
     accept_terms = serializers.BooleanField(write_only=True, required=True,
                                             error_messages={'required': ACCEPT_TERMS_ERROR})
 
+    def to_internal_value(self, data):
+        # Strict: only JSON true or the multipart string "true" count (DRF's BooleanField would also take 1, "on", "yes").
+        raw = data.get('accept_terms') if hasattr(data, 'get') else None
+        if raw is not None and raw is not True and raw != 'true':
+            raise serializers.ValidationError({'accept_terms': [ACCEPT_TERMS_ERROR]})
+        return super().to_internal_value(data)
+
     def validate_accept_terms(self, value):
         if value is not True:
             raise serializers.ValidationError(ACCEPT_TERMS_ERROR)

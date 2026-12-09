@@ -88,6 +88,7 @@ describe('the Markdown subset', () => {
     expect(parseInline('see [terms](/terms) now')).toEqual([{ text: 'see ' }, { text: 'terms', href: '/terms' }, { text: ' now' }])
     expect(parseInline('[a](https://x.example)')).toEqual([{ text: 'a', href: 'https://x.example' }])
     expect(parseInline('[a](javascript:alert(1))')[0]).toEqual({ text: 'a' })
+    expect(parseInline('[a](/\\evil.com)')[0]).toEqual({ text: 'a' })  // '/\host' is protocol-relative
     expect(parseInline('[a](//evil.example)')).toEqual([{ text: 'a' }])
   })
 })

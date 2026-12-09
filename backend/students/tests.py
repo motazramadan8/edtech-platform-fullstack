@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from django.contrib.auth import get_user_model
 
 from core.testing import STRONG_PASSWORD, BaseAPITest, Factory, image_upload
@@ -92,13 +93,16 @@ class TermsConsentTests(BaseAPITest):
 
     def test_registration_without_consent_is_refused(self):
         for track, payload, fmt, phone in self.tracks():
-            for value in ('missing', False):
+            for value in ('missing', False, '1', 'on', 'yes'):
                 with self.subTest(track=track, accept_terms=value):
+                    cache.clear()  # the registration throttle counts these refusals
                     data = payload()
                     if value == 'missing':
                         del data['accept_terms']
-                    else:
+                    elif value is False:
                         data['accept_terms'] = 'false' if fmt == 'multipart' else False
+                    else:  # loose truthy spellings DRF would accept: refused, only true / "true" count
+                        data['accept_terms'] = value
                     resp = self.client.post(f'/api/students/{track}/register/', data, format=fmt)
                     self.assertEqual(resp.status_code, 400, resp.content)
                     self.assertIn('accept_terms', resp.data)
