@@ -104,13 +104,19 @@ the trust the same way, in this order:
    Otherwise the trust is **inconsistent**: every feature OFF (`invalid`), one CRITICAL log line,
    `features_status` exit 1, health `trust_source: "inconsistent"`. `FEATURES_PUBLIC_KEY` is never a fallback.
 2. Only `trusted_key.pub` exists (a crash between the installer's two writes): that key, with one WARNING.
-3. Neither exists (never rotated): `FEATURES_PUBLIC_KEY`. That is why the installer also rewrites (or blanks)
-   `FEATURES_PUBLIC_KEY` on every rotation (P-ROT-b): deleting both trust files must never bring the old key back.
+3. Neither exists (never rotated): `FEATURES_PUBLIC_KEY`. That is why the installer also rewrites
+   `FEATURES_PUBLIC_KEY` to the new key on every rotation (P-ROT-b; the break-glass does the same): deleting both
+   trust files must never bring the old key back.
 
 A symlink, a folder, an unreadable or oversize file where a trust file should be is inconsistent too. Only these two
 exact names count (the installer's dot-prefixed temp files are ignored). A rotation is seen within the 2-second
 cache, with no restart. Once a rotation is installed, a features file signed by the old key no longer verifies,
-so the panel delivers the new key's file with the rotation (owner answer Q7).
+so the panel delivers the new key's file with the rotation (owner answer Q7): `ssh edtech-ops@<server> features
+rotate`, the rotation file then the paired file on stdin (FEATURES_INSTALL.md "Key rotation"). The installer
+keeps its own copy in `/var/lib/edtech/features/` (`trusted_key`, `rotated`, `rotation_state`; never mounted) as the
+source of truth, repairs the `/etc` pair from it, and refuses everything when the two disagree. A suspected leak is
+handled by the root-only break-glass `features-trust-reset.sh` (SERVER_CONTRACT.md §4.2), never by a file signed
+by the leaked key.
 
 The rotation file, `edtech-features-rotation/1` (`core.feature_file.verify_rotation`):
 
@@ -264,8 +270,9 @@ this backend's slug; re-signing needs a higher `--version` than the last one the
 - **DONE: control plane signer and key rotation.** The control plane signs every file (its `docs/design/signer.md`).
   Rotation is one trusted key at a time, moved by a signed rotation file (P-ROT, above). It replaces the earlier
   "key id plus a list of accepted keys" proposal (signer.md §9 S4). Platform side: P-ROT-a (the format, the
-  runtime trust, the in-image verifier, `features_sign.py --rotation`); P-ROT-b (the installer's `rotate` mode,
-  `deploy.sh`'s trust guard, the break-glass script).
+  runtime trust, the in-image verifier, `features_sign.py --rotation`); P-ROT-b (the installer's `rotate` mode and
+  `features rotate` verb, `deploy.sh`'s `features_trust` guard, the break-glass `features-trust-reset.sh`). The
+  panel's delivery of the pair over SSH (its 3h) is still to be built on its side.
 - **Rollback state and database restores.** Restoring a database backup lowers the stored version; an older file
   that has not expired could then be accepted again. Expiry bounds the window; keep lifetimes short.
 - **Maximum lifetime.** The server accepts any `expires_at`; the control plane should keep it short (days).

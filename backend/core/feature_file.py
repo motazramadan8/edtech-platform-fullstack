@@ -293,8 +293,8 @@ def rotation_fields(data: dict, *, client: str, trusted_key: Ed25519PublicKey | 
     (bad_new_key), a new key (same_key), issued_at <= not_before < expires_at (bad_payload). Raises FeatureFileError.
 
     `trusted_key` None: the payload of a file this server accepted before, re-read without its signature
-    (core.feature_rotation_verify's `unchanged`): stale_rotation and same_key are skipped, and old_fingerprint must
-    still be a well-formed fingerprint."""
+    (core.feature_rotation_verify's `unchanged`): stale_rotation is skipped, old_fingerprint must still be a
+    well-formed fingerprint, and same_key compares old_fingerprint with new_fingerprint (it always does)."""
     for name in ('client', 'old_fingerprint', 'new_public_key', 'new_fingerprint'):
         if not isinstance(data.get(name), str) or not data[name]:
             raise FeatureFileError('bad_payload', f'"{name}" must be a non-empty string')
@@ -317,6 +317,9 @@ def rotation_fields(data: dict, *, client: str, trusted_key: Ed25519PublicKey | 
         raise FeatureFileError('bad_new_key', 'new_fingerprint does not match new_public_key')
     if trusted_raw is not None and new_raw == trusted_raw:
         raise FeatureFileError('same_key')
+    # Also without a trusted key (the `unchanged` re-read): a rotation from a key to itself is never a rotation.
+    if data['old_fingerprint'] == data['new_fingerprint']:
+        raise FeatureFileError('same_key', 'old_fingerprint equals new_fingerprint')
     if not issued_at <= not_before < expires_at:
         raise FeatureFileError('bad_payload', 'issued_at <= not_before < expires_at does not hold')
     return RotationPayload(client=data['client'], old_fingerprint=data['old_fingerprint'], new_public_key=new_raw,

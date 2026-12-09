@@ -282,8 +282,8 @@ class CommandLineTests(SimpleTestCase):
 
     def test_the_installer_passes_every_verifier_option_in_equals_form(self):
         script = INSTALLER.read_text()
-        calls = re.findall(r'verifier (?:installed|check)[^<]*<', script, re.S)
-        self.assertEqual(len(calls), 2, calls)
+        calls = re.findall(r'verifier core\.feature_(?:rotation_)?verify (?:installed|check)[^)]*\)', script, re.S)
+        self.assertEqual(len(calls), 3, calls)   # installed, check, and the rotation's check (P-ROT-b)
         for call in calls:
             options = re.findall(r'--[a-z0-9-]+=?', call)
             self.assertTrue(options and all(o.endswith('=') for o in options), call)
@@ -297,7 +297,9 @@ class CommandLineTests(SimpleTestCase):
     def test_every_reason_has_its_own_exit_code_in_the_installer(self):
         script = INSTALLER.read_text()
         table = dict(re.findall(r'\b([a-z_]+)\) echo (\d+) ;;', script))
-        for reason in fv.REASONS:
+        from core import feature_rotation_verify as frv
+        for reason in fv.REASONS + frv.REASONS + ('trust_inconsistent', 'runtime_too_old', 'rotation_unpaired',
+                                                  'env_update_failed'):
             with self.subTest(reason):
                 self.assertIn(reason, table)
         codes = list(table.values())
