@@ -49,8 +49,8 @@ under `skipped_clients` in `release.json`. Set its origin, then run **build-clie
 `Dockerfile.prod` on each pull request, build only (no registry login, nothing pushed). A client with
 `"apiOrigin": null` is built there with the reserved origin `https://api.invalid` (RFC 6761, never resolves) and
 shown as "no apiOrigin yet"; that origin exists only in the check and never in a plan or `release.json`, so the
-client stays under `skipped_clients` until its real origin is in `build.json`. About 3-5 minutes per image, the
-images in parallel (one runner each), so the wall time stays near one image build.
+client stays under `skipped_clients` until its real origin is in `build.json`. About 2 minutes per image on a cold
+cache, the images in parallel (one runner each), so the workflow takes about 2 minutes and runs alongside CI.
 
 **No secrets in images.** `client-config.json`, `.env`, `.env.prod` and keys stay on the server; `.dockerignore`
 excludes them and `scripts/check-image.py` checks every built image before it is pushed: every layer (also files
