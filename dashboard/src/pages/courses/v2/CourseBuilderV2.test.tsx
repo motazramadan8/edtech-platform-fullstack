@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffMe } from "@/lib/access";
 import { ConfirmContext } from "@/lib/confirm";
+import { ReadOnlyContext } from "@/lib/suspension";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 import { CourseBuilderPage } from "../CourseBuilderPage";
 
@@ -55,7 +56,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); h.features = []; h.me = undefined; delete h.lib.useGetUsagesQuery; });
 
-function renderBuilder({ version = "v2", features = ALL_FLAGS, perms = EDITOR, entry = "/courses/3" }: { version?: UiVersion; features?: string[]; perms?: string[]; entry?: string } = {}) {
+function renderBuilder({ version = "v2", features = ALL_FLAGS, perms = EDITOR, entry = "/courses/3", paused = false }: { version?: UiVersion; features?: string[]; perms?: string[]; entry?: string; paused?: boolean } = {}) {
   h.features = features;
   h.me = staff(perms);
   const store = configureStore({ reducer: { none: () => 0 } });
@@ -63,9 +64,11 @@ function renderBuilder({ version = "v2", features = ALL_FLAGS, perms = EDITOR, e
     <Provider store={store}>
       <ConfirmContext.Provider value={() => Promise.resolve(true)}>
         <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
-          <MemoryRouter initialEntries={[entry]}>
-            <Routes><Route path="/courses/:courseId" element={<CourseBuilderPage />} /></Routes>
-          </MemoryRouter>
+          <ReadOnlyContext.Provider value={paused}>
+            <MemoryRouter initialEntries={[entry]}>
+              <Routes><Route path="/courses/:courseId" element={<CourseBuilderPage />} /></Routes>
+            </MemoryRouter>
+          </ReadOnlyContext.Provider>
         </StaffUiContext.Provider>
       </ConfirmContext.Provider>
     </Provider>,
@@ -198,6 +201,18 @@ describe("course builder v2", () => {
     fireEvent.dragOver(row("Fixture lecture A"), { dataTransfer });
     fireEvent.drop(row("Fixture lecture A"), { dataTransfer });
     expect(h.m.useReorderPlacementsMutation).toHaveBeenCalledWith({ course: undefined, parent_module: 5, ordered_ids: [13, 11, 12] });
+  });
+
+  it("service paused: no drag handles, nothing draggable, and a drop reorders nothing", () => {
+    renderBuilder({ paused: true });
+    const row = (title: string) => screen.getByText(title).closest("[role='treeitem']")!;
+    expect(document.querySelector("[draggable='true']")).toBeNull();
+    expect(document.querySelector(".cursor-grab")).toBeNull();
+    const dataTransfer = { setData: vi.fn(), effectAllowed: "" };
+    fireEvent.dragStart(row("Fixture exam"), { dataTransfer });
+    fireEvent.dragOver(row("Fixture lecture A"), { dataTransfer });
+    fireEvent.drop(row("Fixture lecture A"), { dataTransfer });
+    expect(h.m.useReorderPlacementsMutation).not.toHaveBeenCalled();
   });
 
   it("units at the course root reorder against the course", () => {

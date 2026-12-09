@@ -4,6 +4,7 @@ import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { fmtTime } from "../time";
 import { outlineTree } from "./layout";
+import { WriteAction } from "@/components/WriteAction";
 
 /**
  * The lecture outline: chapters (only when given, i.e. lecture_chapters is on) with their questions indented under
@@ -67,18 +68,18 @@ export function StudioOutline({ chapters, checkpoints, current, selectedId, onCh
       {(onEditChapters || onAddQuestion) && (
         <div className="mt-auto grid grid-cols-2 gap-2 pt-2">
           {onEditChapters && (
-            <button type="button" onClick={onEditChapters} data-action="edit-chapters"
+            <WriteAction><button type="button" onClick={onEditChapters} data-action="edit-chapters"
               className={cn("inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-ui-line-strong bg-ui-card text-[13px] font-semibold text-ui-primary-ink",
                 !onAddQuestion && "col-span-2")}>
               <Pencil size={13} /> {t("studio.v2.editChapters")}
-            </button>
+            </button></WriteAction>
           )}
           {onAddQuestion && (
-            <button type="button" onClick={onAddQuestion}
+            <WriteAction><button type="button" onClick={onAddQuestion}
               className={cn("inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-ui-primary text-[13px] font-semibold text-ui-on-primary hover:opacity-90",
                 !onEditChapters && "col-span-2")}>
               <Plus size={14} /> {t("studio.addQuestion")}
-            </button>
+            </button></WriteAction>
           )}
         </div>
       )}

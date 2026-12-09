@@ -22,6 +22,8 @@ import { useStaffUiVersion } from "@/lib/uiVersion";
 import { Empty, ErrorBox } from "@/components/lib/ui";
 import { apiErrorMessage } from "@/services/libraryApi";
 import { ExamsManageV2 } from "./v2/ExamsManageV2";
+import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 const Q_TYPES: { value: Question["question_type"]; label: string }[] = [
   { value: "MCQ", label: t("exams.multipleChoiceMcq") },
@@ -40,6 +42,7 @@ function ChoiceRow({
   onUpdate: (data: { id: number } & Partial<QuestionChoice>) => unknown;
   onDelete: (id: number) => unknown;
 }) {
+  const readOnly = useReadOnly();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(choice.text);
 
@@ -56,7 +59,7 @@ function ChoiceRow({
       border: `1px solid ${choice.is_correct ? "rgba(16,185,129,0.2)" : "#1A2E48"}`,
       marginBottom: 4,
     }}>
-      <button
+      <WriteAction><button
         title={choice.is_correct ? "Mark as wrong" : "Mark as correct"}
         onClick={() => onUpdate({ id: choice.id, is_correct: !choice.is_correct })}
         style={{
@@ -66,7 +69,7 @@ function ChoiceRow({
         }}
       >
         {choice.is_correct && <Check size={10} style={{ color: "white" }} />}
-      </button>
+      </button></WriteAction>
 
       {editing ? (
         <>
@@ -75,12 +78,12 @@ function ChoiceRow({
             className="ce-input"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setEditing(false); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !readOnly) save(); if (e.key === "Escape") setEditing(false); }}
             style={{ flex: 1, padding: "3px 8px", fontSize: 12 }}
           />
-          <button onClick={save} style={{ background: "none", border: "none", cursor: "pointer", color: "#10B981", display: "flex" }}>
+          <WriteAction><button onClick={save} style={{ background: "none", border: "none", cursor: "pointer", color: "#10B981", display: "flex" }}>
             <Check size={13} />
-          </button>
+          </button></WriteAction>
           <button onClick={() => setEditing(false)} style={{ background: "none", border: "none", cursor: "pointer", color: "#4A6480", display: "flex" }}>
             <X size={13} />
           </button>
@@ -90,12 +93,12 @@ function ChoiceRow({
           <span style={{ flex: 1, fontSize: 12, color: choice.is_correct ? "#34D399" : "#8FA8CC" }}>
             {choice.text}
           </span>
-          <button onClick={() => setEditing(true)} style={{ background: "none", border: "none", cursor: "pointer", color: "#4A6480", display: "flex", padding: "2px" }}>
+          <WriteAction><button onClick={() => setEditing(true)} style={{ background: "none", border: "none", cursor: "pointer", color: "#4A6480", display: "flex", padding: "2px" }}>
             <Pencil size={11} />
-          </button>
-          <button onClick={() => onDelete(choice.id)} style={{ background: "none", border: "none", cursor: "pointer", color: "#FCA5A5", display: "flex", padding: "2px" }}>
+          </button></WriteAction>
+          <WriteAction><button onClick={() => onDelete(choice.id)} style={{ background: "none", border: "none", cursor: "pointer", color: "#FCA5A5", display: "flex", padding: "2px" }}>
             <Trash2 size={11} />
-          </button>
+          </button></WriteAction>
         </>
       )}
     </div>
@@ -114,6 +117,7 @@ function QuestionBlock({
   onUpdate: (data: { id: number } & Partial<Question>) => unknown;
   onDelete: (id: number) => unknown;
 }) {
+  const readOnly = useReadOnly();
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState(question.text);
@@ -179,12 +183,12 @@ function QuestionBlock({
               className="ce-input"
               value={editText}
               onChange={(e) => setEditText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditing(false); }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !readOnly) saveEdit(); if (e.key === "Escape") setEditing(false); }}
               style={{ flex: 1, fontSize: 13, padding: "5px 10px" }}
             />
-            <button onClick={saveEdit} style={{ background: "none", border: "none", cursor: "pointer", color: "#10B981", display: "flex" }}>
+            <WriteAction><button onClick={saveEdit} style={{ background: "none", border: "none", cursor: "pointer", color: "#10B981", display: "flex" }}>
               <Check size={14} />
-            </button>
+            </button></WriteAction>
             <button onClick={() => setEditing(false)} style={{ background: "none", border: "none", cursor: "pointer", color: "#4A6480", display: "flex" }}>
               <X size={14} />
             </button>
@@ -205,18 +209,18 @@ function QuestionBlock({
         </span>
 
         <div style={{ display: "flex", gap: 4 }} onClick={(e) => e.stopPropagation()}>
-          <button
+          <WriteAction><button
             onClick={() => { setEditing(true); setEditText(question.text); setExpanded(true); }}
             style={{ padding: "3px 6px", borderRadius: 5, border: "none", background: "rgba(26,95,160,0.15)", color: "#3A8FE0", cursor: "pointer" }}
           >
             <Pencil size={11} />
-          </button>
-          <button
+          </button></WriteAction>
+          <WriteAction><button
             onClick={async () => { if (await confirm({ title: t("exams.deleteThisQuestion"), tone: "danger", confirmLabel: t("exams.delete") })) onDelete(question.id); }}
             style={{ padding: "3px 6px", borderRadius: 5, border: "none", background: "rgba(239,68,68,0.1)", color: "#FCA5A5", cursor: "pointer" }}
           >
             <Trash2 size={11} />
-          </button>
+          </button></WriteAction>
         </div>
 
         <div style={{ color: "#2E5080", flexShrink: 0 }}>
@@ -238,26 +242,26 @@ function QuestionBlock({
           <ErrorBox message={choiceError} />
 
           {question.question_type === "TRUE_FALSE" && (question.choices?.length ?? 0) === 0 ? (
-            <button
+            <WriteAction><button
               className="btn-secondary"
               style={{ fontSize: 11, marginTop: 6 }}
               onClick={addTrueFalse}
             >
               <Plus size={11} /> {t("exams.autoAddTrueFalseChoices")}
-            </button>
+            </button></WriteAction>
           ) : (
             <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
               <input
                 className="ce-input"
                 value={addChoiceText}
                 onChange={(e) => setAddChoiceText(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && addChoice()}
+                onKeyDown={(e) => e.key === "Enter" && !readOnly && addChoice()}
                 placeholder={t("exams.newChoiceText")}
                 style={{ flex: 1, padding: "5px 10px", fontSize: 12 }}
               />
-              <button className="btn-secondary" style={{ padding: "0 12px", fontSize: 11 }} onClick={addChoice}>
+              <WriteAction><button className="btn-secondary" style={{ padding: "0 12px", fontSize: 11 }} onClick={addChoice}>
                 <Plus size={11} /> {t("exams.add")}
-              </button>
+              </button></WriteAction>
             </div>
           )}
         </div>
@@ -328,9 +332,9 @@ function AssessmentQuestionsPanel({
               </div>
             </div>
             <div style={{ display: "flex", gap: 8 }}>
-              <button className="btn-primary" style={{ padding: "7px 14px", fontSize: 11 }} onClick={() => setShowAddQ(true)}>
+              <WriteAction><button className="btn-primary" style={{ padding: "7px 14px", fontSize: 11 }} onClick={() => setShowAddQ(true)}>
                 <Plus size={12} /> {t("exams.addQuestion")}
-              </button>
+              </button></WriteAction>
               <button className="btn-secondary" style={{ padding: "7px 10px" }} onClick={onClose}>
                 <X size={13} />
               </button>
@@ -360,9 +364,9 @@ function AssessmentQuestionsPanel({
                 >
                   {Q_TYPES.map((qt) => <option key={qt.value} value={qt.value}>{qt.label}</option>)}
                 </select>
-                <button className="btn-primary" style={{ padding: "0 16px", height: 38 }} onClick={handleAddQuestion}>
+                <WriteAction><button className="btn-primary" style={{ padding: "0 16px", height: 38 }} onClick={handleAddQuestion}>
                   {t("exams.add")}
-                </button>
+                </button></WriteAction>
                 <button className="btn-secondary" style={{ padding: "0 10px", height: 38 }} onClick={() => setShowAddQ(false)}>
                   <X size={13} />
                 </button>
@@ -511,9 +515,9 @@ function CreateAssessmentForm({ onClose }: { onClose: () => void }) {
       </div>
 
       <div style={{ display: "flex", gap: 8 }}>
-        <button className="btn-primary" onClick={handleCreate} disabled={!form.module || !form.title.trim()}>
+        <WriteAction><button className="btn-primary" onClick={handleCreate} disabled={!form.module || !form.title.trim()}>
           <Plus size={13} /> {t("exams.createAssessment")}
-        </button>
+        </button></WriteAction>
         <button className="btn-secondary" onClick={onClose}>{t("exams.cancel")}</button>
       </div>
     </div>
@@ -608,9 +612,9 @@ function ExamsV1() {
           </div>
 
           {can("courses.add_assessment") && (
-            <button className="btn-primary" onClick={() => setShowCreate(true)}>
+            <WriteAction><button className="btn-primary" onClick={() => setShowCreate(true)}>
               <Plus size={14} /> {t("exams.newAssessment")}
-            </button>
+            </button></WriteAction>
           )}
         </div>
 
@@ -683,19 +687,19 @@ function ExamsV1() {
                   >
                     <HelpCircle size={12} /> {t("exams.questions2")}
                   </button>
-                  {can("courses.change_assessment") && <button
+                  {can("courses.change_assessment") && <WriteAction><button
                     style={{ padding: "6px", borderRadius: 6, border: "none", background: "transparent", color: "#4A6480", cursor: "pointer" }}
                     onClick={() => updateAssessment({ id: a.id, is_active: !a.is_active })}
                     title={a.is_active ? "Hide" : "Show"}
                   >
                     {a.is_active ? <EyeOff size={14} /> : <Eye size={14} />}
-                  </button>}
-                  {can("courses.delete_assessment") && <button
+                  </button></WriteAction>}
+                  {can("courses.delete_assessment") && <WriteAction><button
                     style={{ padding: "6px", borderRadius: 6, border: "none", background: "transparent", color: "#4A6480", cursor: "pointer" }}
                     onClick={async () => { if (await confirm({ title: `Delete “${a.title}”?`, tone: "danger", confirmLabel: t("exams.delete") })) deleteAssessment(a.id); }}
                   >
                     <Trash2 size={14} />
-                  </button>}
+                  </button></WriteAction>}
                 </div>
               </div>
             ))}

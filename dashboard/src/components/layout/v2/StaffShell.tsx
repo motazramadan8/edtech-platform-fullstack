@@ -4,6 +4,7 @@ import { useStaffTheme } from "@/lib/uiVersion";
 import { OverlayLayerHost } from "@/components/OverlayLayer";
 import { LAYER_GONE_EVENT, OverlayLayerProvider } from "@/lib/overlayLayer";
 import { StaffSideNav } from "./StaffSideNav";
+import { ReadOnlyScope, SuspendedBanner } from "@/components/SuspendedBanner";
 
 /**
  * The redesigned staff shell (docs/design/redesign.md §3.2, plan PR 15): the v2 side nav and the page. AppLayout
@@ -24,6 +25,7 @@ export function StaffShell() {
   // the lecture studio is a full-screen editor (design fix plan PR 15): no side nav; its header leads back
   const fullScreen = !!useMatch("/studio/lectures/:lectureId");
   return (
+    <ReadOnlyScope>
     <div className="staff-v2 flex h-screen overflow-hidden bg-ui-page" data-staff-shell="v2" data-staff-theme={theme}
       data-full-screen={fullScreen || undefined}>
       <OverlayLayerProvider value={layer}>
@@ -33,10 +35,12 @@ export function StaffShell() {
           </div>
         )}
         <main className="flex min-w-0 flex-1 flex-col overflow-auto">
+          <SuspendedBanner look="v2" />
           <Outlet />
         </main>
       </OverlayLayerProvider>
       <OverlayLayerHost hostRef={setLayer} />
     </div>
+    </ReadOnlyScope>
   );
 }

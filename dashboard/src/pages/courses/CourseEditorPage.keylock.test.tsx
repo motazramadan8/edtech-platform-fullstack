@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Question } from "@/types";
+import { ReadOnlyContext } from "@/lib/suspension";
 import { QuestionItem } from "./CourseEditorPage";
 
 /* The legacy course editor (courses/:courseId/legacy): a change the server refuses (e.g. the answer-key lock once
@@ -87,5 +88,31 @@ describe("legacy course editor: refused question changes", () => {
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await screen.findByRole("alert")).toHaveTextContent(LOCKED);
     expect(box).toHaveValue("Fixture choice C");
+  });
+});
+
+describe("legacy course editor: service paused", () => {
+  const editChoice = (paused: boolean) => {
+    render(
+      <ReadOnlyContext.Provider value={paused}>
+        <QuestionItem question={question()} index={0} total={1} onUpdate={vi.fn()} onDelete={() => {}} onMoveUp={() => {}} onMoveDown={() => {}} />
+      </ReadOnlyContext.Provider>,
+    );
+    fireEvent.click(screen.getByText("Fixture question"));   // expand
+    fireEvent.click(screen.getByText("Fixture choice A"));   // inline edit
+    const input = screen.getByDisplayValue("Fixture choice A");
+    fireEvent.change(input, { target: { value: "Fixture choice A2" } });
+    fireEvent.blur(input);
+  };
+
+  it("leaving an edited choice saves it when not paused", () => {
+    editChoice(false);
+    expect(h.calls).toEqual([["updateChoice", { id: 51, text: "Fixture choice A2" }]]);
+  });
+
+  it("paused: leaving the edited choice (blur) closes the edit and saves nothing", () => {
+    editChoice(true);
+    expect(h.calls).toEqual([]);
+    expect(screen.queryByDisplayValue("Fixture choice A2")).toBeNull();
   });
 });

@@ -859,7 +859,16 @@ const staffQuestions = [
   staffQuestion(3, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', []),
 ]
 
+/**
+ * Service paused (backend core.suspension, design P2): features-state says so, with the client's support WhatsApp
+ * group link (a made-up code that passes the allow-list, never a real group) or without one.
+ */
+const featuresState = { state: 'valid', days_left: 20, suspended: false, support_whatsapp_url: null }
+const pausedState = (link) => [['GET', /^\/api\/dashboard\/features-state\/$/, { ...featuresState, suspended: true, support_whatsapp_url: link }]]
+const FIXTURE_SUPPORT_LINK = 'https://chat.whatsapp.com/FixtureGroupCode0000000'
+
 export const DASHBOARD = [
+  ['GET', /^\/api\/dashboard\/features-state\/$/, featuresState],
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
   ['GET', /^\/api\/auth\/me\/$/, staffUser],
   ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffMe],
@@ -1441,6 +1450,36 @@ export const SCREENS = {
         ready: '[data-header-search] [data-search-section="orders"] [aria-selected="true"], [data-header-search] [data-search-section="students"] [aria-selected="true"]',
       },
     },
+    // service paused (P2-4): the staff home with the read-only banner on top, with the support link and without
+    'overview-paused': {
+      path: '/', ready: 'main:has([data-screen="staff-home-v2"] [data-block="feed"]) > [data-suspended-banner][data-link="yes"]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ...pausedState(FIXTURE_SUPPORT_LINK)],
+    },
+    'overview-paused-nolink': {
+      path: '/', ready: 'main:has([data-screen="staff-home-v2"] [data-block="feed"]) > [data-suspended-banner][data-link="no"]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ...pausedState(null)],
+    },
+    // service paused (P2-4): the course builder is read only: no drag handles or draggable rows (the ready selector
+    // waits for none), the write buttons dimmed with the reason; then its students tab with the grant input disabled
+    'course-builder-paused': {
+      path: '/courses/3', widths: [1440],
+      ready: 'main:has([data-staff-ui="v2"] [role="tree"] [role="treeitem"]):not(:has([draggable="true"])) > [data-suspended-banner][data-link="yes"]',
+      fixtures: pausedState(FIXTURE_SUPPORT_LINK),
+    },
+    'course-builder-paused-students': {
+      path: '/courses/3', widths: [1440],
+      ready: 'main:has([data-staff-ui="v2"] [role="tree"]) > [data-suspended-banner][data-link="yes"]',
+      fixtures: [
+        ...pausedState(FIXTURE_SUPPORT_LINK),
+        ['GET', /^\/api\/dashboard\/enrollments\/$/, { count: 1, next: null, previous: null, page: 1, results: [
+          { id: 1, student_name: 'Fixture Student One', user_phone: '01000000031', source: 'PURCHASE', source_display: 'Purchase', order: 7, created_at: NOW },
+        ] }],
+      ],
+      before: {
+        script: `() => document.querySelector('[data-staff-ui="v2"] #cb-tab-students')?.click()`,
+        ready: '[data-staff-ui="v2"] #cb-panel-students input[inputmode="tel"]:disabled',
+      },
+    },
     // the same screen for a teacher: the endpoint leaves out the blocks the role may not see (no sales, no
     // trend, no student approvals), so the page shows fewer blocks
     staffHomeTeacher: {
@@ -1639,6 +1678,15 @@ export const SCREENS_V1 = {
   },
   dashboard: {
     overview: { path: '/', ready: 'main a[href="/exams/review/51?attempt=71"]' },
+    // service paused (P2-4): the same home with the read-only banner on top, with the support link and without
+    'overview-paused': {
+      path: '/', ready: 'main:has(a[href="/exams/review/51?attempt=71"]) > [data-suspended-banner][data-link="yes"]',
+      fixtures: pausedState(FIXTURE_SUPPORT_LINK),
+    },
+    'overview-paused-nolink': {
+      path: '/', ready: 'main:has(a[href="/exams/review/51?attempt=71"]) > [data-suspended-banner][data-link="no"]',
+      fixtures: pausedState(null),
+    },
     courses: { path: '/courses', ready: 'main h1', text: 'Fixture Course B', fixtures: [staffCoursesPaged] },
     courseBuilder: { path: '/courses/3', ready: 'main [role="tree"] [role="treeitem"]' },
     library: { path: '/library', ready: 'main a[href="/studio/lectures/1"]' },

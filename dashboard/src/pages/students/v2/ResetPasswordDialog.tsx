@@ -14,6 +14,7 @@ import { Dialog, Notice } from "@/components/kit/list";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { apiErrorMessage, useResetStudentPasswordMutation } from "@/services/academicApi";
+import { WriteAction } from "@/components/WriteAction";
 
 type Mode = "generate" | "type";
 type Step = "choose" | "confirm" | "shown";
@@ -23,9 +24,9 @@ export function ResetPasswordButton({ userId, name, disabled }: { userId: number
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Btn size="sm" data-action="reset-password" disabled={disabled} onClick={() => setOpen(true)}>
+      <WriteAction><Btn size="sm" data-action="reset-password" disabled={disabled} onClick={() => setOpen(true)}>
         <KeyRound size={14} aria-hidden="true" /> {t("resetPassword.action")}
-      </Btn>
+      </Btn></WriteAction>
       {open && <ResetPasswordDialog userId={userId} name={name} onClose={() => setOpen(false)} />}
     </>
   );
@@ -75,9 +76,9 @@ export function ResetPasswordDialog({ userId, name, onClose }: { userId: number;
           </Btn>
         </> : step === "confirm" ? <>
           <Btn onClick={() => setStep("choose")} disabled={isLoading}>{t("resetPassword.back")}</Btn>
-          <Btn tone="danger" data-action="confirm-reset" disabled={isLoading} onClick={submit}>
+          <WriteAction><Btn tone="danger" data-action="confirm-reset" disabled={isLoading} onClick={submit}>
             <KeyRound size={14} aria-hidden="true" /> {t("resetPassword.confirm")}
-          </Btn>
+          </Btn></WriteAction>
         </> : <Btn tone="primary" data-action="done" onClick={close}>{t("resetPassword.done")}</Btn>
       }>
       <div data-reset-password-dialog data-step={step} className="flex flex-col gap-4">

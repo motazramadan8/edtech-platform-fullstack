@@ -33,6 +33,7 @@ import { useCanEditBankQuestion } from "./staffMe";
 import { StudioOutline } from "./StudioOutline";
 import { TimelineV2 } from "./TimelineV2";
 import "./studio-v2.css";
+import { WriteAction } from "@/components/WriteAction";
 
 const SKIP = 5;
 /** the selected question's preview card shows over the video while the preview stands this close to its time */
@@ -73,12 +74,12 @@ function PublishButton({ lecture }: { lecture: StudioLecture }) {
   return (
     <>
       {error && <span role="alert" className="text-xs text-ui-bad">{t("studio.v2.publishFailed")}</span>}
-      <button type="button" onClick={toggle} disabled={isLoading}
+      <WriteAction><button type="button" onClick={toggle} disabled={isLoading}
         className={cn("inline-flex h-10 items-center gap-2 rounded-xl px-[18px] text-sm font-semibold disabled:opacity-60",
           published ? "border border-ui-line-strong text-ui-ink-soft hover:bg-ui-sunken" : "bg-ui-primary text-ui-on-primary")}>
         {isLoading && <Loader2 size={15} className="spin" />}
         {published ? t("studio.v2.unpublish") : t("studio.v2.publish")}
-      </button>
+      </button></WriteAction>
     </>
   );
 }
@@ -163,9 +164,9 @@ function NewLectureV2() {
             {t("studio.lectureTitle")}
             <input className="ce-input" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
           </label>
-          <button type="button" className="btn-primary self-start" disabled={!title.trim() || isLoading} onClick={submit}>
+          <WriteAction><button type="button" className="btn-primary self-start" disabled={!title.trim() || isLoading} onClick={submit}>
             {t("studio.createAndUpload")}
-          </button>
+          </button></WriteAction>
         </section>
       </div>
     </Surface>

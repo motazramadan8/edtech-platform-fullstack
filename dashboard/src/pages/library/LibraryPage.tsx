@@ -22,6 +22,7 @@ import { t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { useLibraryActions } from "./useLibraryActions";
 import { LibraryV2 } from "./v2/LibraryV2";
+import { WriteAction } from "@/components/WriteAction";
 
 const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.webm,video/mp4,video/quicktime,video/webm";
 const DOC_ACCEPT = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp,.mp3,.m4a";
@@ -71,8 +72,8 @@ function LibraryV1() {
         <Panel
           actions={<>
             <input className="ce-input" style={{ width: 240 }} placeholder={t("library.search")} value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-            {perm("add") && <button className="btn-primary" onClick={() => setEditing("new")}><Plus size={13} /> {t("library.new")}</button>}
-            {kind === "lecture" && perm("add") && <FeatureGate feature="lecture_studio"><Link to="/studio/lectures/new" className="btn-gold" style={{ textDecoration: "none" }}><Clapperboard size={13} /> {t("studio.newInStudio")}</Link></FeatureGate>}
+            {perm("add") && <WriteAction><button className="btn-primary" onClick={() => setEditing("new")}><Plus size={13} /> {t("library.new")}</button></WriteAction>}
+            {kind === "lecture" && perm("add") && <FeatureGate feature="lecture_studio"><WriteAction><Link to="/studio/lectures/new" className="btn-gold" style={{ textDecoration: "none" }}><Clapperboard size={13} /> {t("studio.newInStudio")}</Link></WriteAction></FeatureGate>}
           </>}
         >
           {isLoading && <Empty>{t("library.loading")}</Empty>}
@@ -88,9 +89,9 @@ function LibraryV1() {
               {kind === "assessment" && <span className="badge badge-gold">{(item as { total_marks: string }).total_marks} {t("library.marks")}</span>}
               <span className="badge badge-dim">{t("library.usedIn")}{" "}{item.usage_count}</span>
               {kind === "lecture" && <FeatureGate feature="lecture_studio"><Link to={`/studio/lectures/${item.id}`} className="btn-secondary" title={t("studio.openInStudio")} aria-label={t("studio.openInStudio")} style={{ textDecoration: "none" }}><Clapperboard size={12} /></Link></FeatureGate>}
-              {perm("change") && <button className="btn-secondary" disabled={!item.can_edit} title={item.can_edit ? t("library.edit") : t("library.onlyAuthorCanEdit")} onClick={() => setEditing(item)}><Pencil size={12} /></button>}
-              {perm("add") && <button className="btn-secondary" title={t("library.duplicateIndependentCopy")} aria-label={t("library.duplicate")} onClick={() => onDuplicate(item)}><Copy size={12} /></button>}
-              {perm("delete") && <button className="btn-danger" disabled={!item.can_edit} onClick={() => onDelete(item)} aria-label={t("library.delete")}><Trash2 size={12} /></button>}
+              {perm("change") && <WriteAction><button className="btn-secondary" disabled={!item.can_edit} title={item.can_edit ? t("library.edit") : t("library.onlyAuthorCanEdit")} onClick={() => setEditing(item)}><Pencil size={12} /></button></WriteAction>}
+              {perm("add") && <WriteAction><button className="btn-secondary" title={t("library.duplicateIndependentCopy")} aria-label={t("library.duplicate")} onClick={() => onDuplicate(item)}><Copy size={12} /></button></WriteAction>}
+              {perm("delete") && <WriteAction><button className="btn-danger" disabled={!item.can_edit} onClick={() => onDelete(item)} aria-label={t("library.delete")}><Trash2 size={12} /></button></WriteAction>}
             </div>
           ))}
           {data && <Pager page={page} total={data.count} onChange={setPage} label={t("library.items")} />}
@@ -220,7 +221,7 @@ export function EditDialog({ kind, item, onClose }: { kind: Kind; item: LibraryI
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> {t("library.activeVisibleToStudentsWhere")}
         </label>
-        <div><button className="btn-primary" disabled={busy} onClick={save}>{progress !== null ? t("library.uploadingProgress", { progress }) : busy ? t("library.saving") : t("library.save")}</button></div>
+        <div><WriteAction><button className="btn-primary" disabled={busy} onClick={save}>{progress !== null ? t("library.uploadingProgress", { progress }) : busy ? t("library.saving") : t("library.save")}</button></WriteAction></div>
       </div>
     </Modal>
   );

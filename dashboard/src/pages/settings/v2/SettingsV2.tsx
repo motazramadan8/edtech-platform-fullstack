@@ -15,6 +15,8 @@ import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import type { LookupResource, SettingItem } from "@/services/settingsApi";
 import { permOf, useLookupTable, type Draft, type FieldDef, type TabDef } from "../useLookupTable";
+import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 export function SettingsV2({ tabs: all }: { tabs: TabDef[] }) {
   const { can } = usePermissions();
@@ -42,6 +44,7 @@ export function SettingsV2({ tabs: all }: { tabs: TabDef[] }) {
 }
 
 function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; change: boolean; delete: boolean } }) {
+  const readOnly = useReadOnly();
   const {
     search, setSearch, page, setPage, data, isLoading, isFetching, creating, adding, setAdding, draft, setDraft,
     editing, setEditing, editDraft, setEditDraft, error, add, save, toggle, remove, startEdit, startAdd,
@@ -51,7 +54,7 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
   const input = (d: Draft, set: (d: Draft) => void, f: FieldDef, onEnter: () => void, autoFocus = false) => (
     <Input autoFocus={autoFocus} dir={f.dir} value={d[f.key] ?? ""} aria-label={f.label()}
       placeholder={`${f.label()}${f.required ? " *" : ""}`} maxLength={120} className="h-9"
-      onChange={(e) => set({ ...d, [f.key]: e.target.value })} onKeyDown={(e) => e.key === "Enter" && onEnter()} />
+      onChange={(e) => set({ ...d, [f.key]: e.target.value })} onKeyDown={(e) => e.key === "Enter" && !readOnly && onEnter()} />
   );
   const header = (f: FieldDef) => `${f.label()}${f.required ? " *" : ""}`;
   const isEditing = (item: SettingItem) => editing === item.id;
@@ -67,7 +70,7 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
       <span className={item.usage_count ? "text-ui-ink" : "text-ui-ink-muted"}>{item.usage_count ?? 0}</span>
     ) }] : []),
     { key: "active", header: t("settings.active"), cell: (item) => isEditing(item) ? null : (
-      <button type="button" onClick={() => toggle(item)} disabled={!allowed.change} aria-pressed={item.is_active}
+      <WriteAction><button type="button" onClick={() => toggle(item)} disabled={!allowed.change} aria-pressed={item.is_active}
         aria-label={t("settingsV2.activeOf", { name: item[f1.key] ?? "" })}
         title={item.is_active ? t("settings.active") : t("settings.inactive")}
         className={cn("inline-flex items-center gap-2 rounded-full disabled:cursor-default", FOCUS)}>
@@ -75,17 +78,17 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
           <span className={cn("absolute top-0.5 size-4 rounded-full bg-ui-card shadow-sm transition-all", item.is_active ? "end-0.5" : "start-0.5")} />
         </span>
         <span className="sr-only">{item.is_active ? t("settings.active") : t("settings.inactive")}</span>
-      </button>
+      </button></WriteAction>
     ) },
     { key: "actions", header: <span className="sr-only">{t("settingsV2.actions")}</span>, align: "end", cell: (item) => isEditing(item) ? (
       <div className="flex justify-end gap-1.5">
-        <Btn size="icon" tone="primary" onClick={() => save(item)} aria-label={t("settings.save")}><Check size={15} aria-hidden="true" /></Btn>
+        <WriteAction><Btn size="icon" tone="primary" onClick={() => save(item)} aria-label={t("settings.save")}><Check size={15} aria-hidden="true" /></Btn></WriteAction>
         <Btn size="icon" onClick={() => setEditing(null)} aria-label={t("settings.cancel")}><X size={15} aria-hidden="true" /></Btn>
       </div>
     ) : (
       <div className="flex justify-end gap-1.5">
-        {allowed.change && <Btn size="icon" aria-label={t("settings.edit")} onClick={() => startEdit(item)} data-action="edit"><Pencil size={15} aria-hidden="true" /></Btn>}
-        {allowed.delete && <Btn size="icon" tone="danger" aria-label={t("settings.delete")} onClick={() => remove(item)}><Trash2 size={15} aria-hidden="true" /></Btn>}
+        {allowed.change && <WriteAction><Btn size="icon" aria-label={t("settings.edit")} onClick={() => startEdit(item)} data-action="edit"><Pencil size={15} aria-hidden="true" /></Btn></WriteAction>}
+        {allowed.delete && <WriteAction><Btn size="icon" tone="danger" aria-label={t("settings.delete")} onClick={() => remove(item)}><Trash2 size={15} aria-hidden="true" /></Btn></WriteAction>}
       </div>
     ) },
   ];
@@ -105,7 +108,7 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
       <div className="flex flex-wrap items-center gap-3">
         <SearchInput label={t("settings.search")} className="w-full max-w-80" value={search} onChange={(e) => setSearch(e.target.value)} />
         {allowed.add && !adding && (
-          <Btn tone="primary" className="ms-auto" onClick={startAdd} data-action="add-item"><Plus size={16} aria-hidden="true" /> {t("settings.addItem")}</Btn>
+          <WriteAction><Btn tone="primary" className="ms-auto" onClick={startAdd} data-action="add-item"><Plus size={16} aria-hidden="true" /> {t("settings.addItem")}</Btn></WriteAction>
         )}
       </div>
 
@@ -116,7 +119,7 @@ function LookupTable({ tab, allowed }: { tab: TabDef; allowed: { add: boolean; c
           <span className="text-[13px] font-semibold text-ui-ink-soft">{t("settings.newEntry")}</span>
           <div className="min-w-48 flex-1">{input(draft, setDraft, f1, add, true)}</div>
           <div className="min-w-48 flex-1">{input(draft, setDraft, f2, add)}</div>
-          <Btn size="icon" tone="primary" disabled={creating} onClick={add} aria-label={t("settings.save")}><Check size={15} aria-hidden="true" /></Btn>
+          <WriteAction><Btn size="icon" tone="primary" disabled={creating} onClick={add} aria-label={t("settings.save")}><Check size={15} aria-hidden="true" /></Btn></WriteAction>
           <Btn size="icon" onClick={() => setAdding(false)} aria-label={t("settings.cancel")}><X size={15} aria-hidden="true" /></Btn>
         </Card>
       )}

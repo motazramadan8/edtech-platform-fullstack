@@ -18,6 +18,7 @@ import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { apiErrorMessage, useStudentActionMutation, type StudentAction, type StudentProfile } from "@/services/academicApi";
 import { ResetPasswordButton } from "./ResetPasswordDialog";
+import { WriteAction } from "@/components/WriteAction";
 
 /** Egyptian 01XXXXXXXXX → wa.me/201XXXXXXXXX (as the current panel) */
 const whatsapp = (phone: string) => `https://wa.me/${phone.startsWith("0") ? `2${phone}` : phone.replace(/^\+/, "")}`;
@@ -76,48 +77,48 @@ export function ProfileActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
 
         <div className="flex flex-wrap items-center gap-2">
           {a.approve && (
-            <Btn tone="primary" size="sm" disabled={isLoading}
+            <WriteAction><Btn tone="primary" size="sm" disabled={isLoading}
               onClick={() => act("approve", {}, { title: t("studentActions.approveTitle", { name }), message: t("studentActions.approveBody") })}>
               <CheckCircle2 size={14} aria-hidden="true" /> {t("studentActions.approve")}
-            </Btn>
+            </Btn></WriteAction>
           )}
           {a.reject && (
-            <Btn tone="danger" size="sm" disabled={isLoading}
+            <WriteAction><Btn tone="danger" size="sm" disabled={isLoading}
               onClick={() => act("reject", {}, { title: t("studentActions.rejectTitle", { name }), message: t("studentActions.rejectBody"), danger: true })}>
               <XCircle size={14} aria-hidden="true" /> {t("studentActions.reject")}
-            </Btn>
+            </Btn></WriteAction>
           )}
           {a.unsuspend && (
-            <Btn tone="primary" size="sm" disabled={isLoading}
+            <WriteAction><Btn tone="primary" size="sm" disabled={isLoading}
               onClick={() => act("unsuspend", {}, { title: t("studentActions.unsuspendTitle", { name }), message: t("studentActions.unsuspendBody") })}>
               <RotateCcw size={14} aria-hidden="true" /> {t("studentActions.unsuspend")}
-            </Btn>
+            </Btn></WriteAction>
           )}
           {a.grant_course && (
-            <Btn size="sm" disabled={isLoading} onClick={() => { setGranting(true); setCourse(""); }}>
+            <WriteAction><Btn size="sm" disabled={isLoading} onClick={() => { setGranting(true); setCourse(""); }}>
               <BookPlus size={14} aria-hidden="true" /> {t("studentActions.grantCourse")}
-            </Btn>
+            </Btn></WriteAction>
           )}
           {/* its own dialog: generate or type, confirm, then the password shown once (ResetPasswordDialog.tsx) */}
           {a.reset_password && <ResetPasswordButton userId={p.user_id} name={name} disabled={isLoading} />}
           {a.logout_all && (
-            <Btn size="sm" disabled={isLoading}
+            <WriteAction><Btn size="sm" disabled={isLoading}
               onClick={() => act("logout_all", {}, { title: t("studentActions.logoutTitle", { name }), message: t("studentActions.logoutBody") })}>
               <LogOut size={14} aria-hidden="true" /> {t("studentActions.logoutAll")}
-            </Btn>
+            </Btn></WriteAction>
           )}
           {a.suspend && (
-            <Btn tone="danger" size="sm" disabled={isLoading} onClick={() => { setSuspending(true); setReason(""); }}>
+            <WriteAction><Btn tone="danger" size="sm" disabled={isLoading} onClick={() => { setSuspending(true); setReason(""); }}>
               <ShieldOff size={14} aria-hidden="true" /> {t("studentActions.suspend")}
-            </Btn>
+            </Btn></WriteAction>
           )}
           {p.permissions.add_note && (
-            <Btn size="sm" onClick={onAddNote}><StickyNote size={14} aria-hidden="true" /> {t("studentActions.addNote")}</Btn>
+            <WriteAction><Btn size="sm" onClick={onAddNote}><StickyNote size={14} aria-hidden="true" /> {t("studentActions.addNote")}</Btn></WriteAction>
           )}
           {canArea("examReview") && pending > 0 && (
-            <Link to={`/exams/review/${p.user_id}`} className={btnClass("accent", "sm")}>
+            <WriteAction><Link to={`/exams/review/${p.user_id}`} className={btnClass("accent", "sm")}>
               <ClipboardCheck size={14} aria-hidden="true" /> {t("studentActions.gradeExams", { count: pending })}
-            </Link>
+            </Link></WriteAction>
           )}
           {!anyAccount && !a.grant_course && !p.permissions.add_note && <Muted>{t("studentActions.noActions")}</Muted>}
         </div>
@@ -138,9 +139,9 @@ export function ProfileActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
         <Dialog title={t("studentActions.suspendTitle", { name })} onClose={() => setSuspending(false)} width={480}
           footer={<>
             <Btn onClick={() => setSuspending(false)}>{t("studentActions.cancel")}</Btn>
-            <Btn tone="danger" disabled={isLoading} onClick={async () => { if (await act("suspend", { reason })) setSuspending(false); }}>
+            <WriteAction><Btn tone="danger" disabled={isLoading} onClick={async () => { if (await act("suspend", { reason })) setSuspending(false); }}>
               <ShieldOff size={14} aria-hidden="true" /> {t("studentActions.suspend")}
-            </Btn>
+            </Btn></WriteAction>
           </>}>
           <p className="m-0 text-[13px] text-ui-ink-soft">{t("studentActions.suspendBody")}</p>
           <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={1000}
@@ -152,10 +153,10 @@ export function ProfileActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
         <Dialog title={t("studentActions.grantTitle", { name })} onClose={() => setGranting(false)} width={480}
           footer={<>
             <Btn onClick={() => setGranting(false)}>{t("studentActions.cancel")}</Btn>
-            <Btn tone="primary" disabled={isLoading || course === ""}
+            <WriteAction><Btn tone="primary" disabled={isLoading || course === ""}
               onClick={async () => { if (course !== "" && await act("grant_course", { course })) setGranting(false); }}>
               <BookPlus size={14} aria-hidden="true" /> {t("studentActions.grant")}
-            </Btn>
+            </Btn></WriteAction>
           </>}>
           <p className="m-0 text-[13px] text-ui-ink-soft">{t("studentActions.grantBody")}</p>
           {p.grantable_courses?.length ? (
@@ -179,7 +180,7 @@ export function RevokeCourseButton({ p, courseId, title }: { p: StudentProfile; 
   const confirm = useConfirm();
   if (!p.actions.revoke_course) return null;
   return (
-    <button type="button" disabled={isLoading} title={t("studentActions.revokeCourse")} aria-label={`${t("studentActions.revokeCourse")}: ${title}`}
+    <WriteAction><button type="button" disabled={isLoading} title={t("studentActions.revokeCourse")} aria-label={`${t("studentActions.revokeCourse")}: ${title}`}
       className={cn("grid size-7 place-items-center rounded-lg text-ui-bad hover:bg-ui-bad-bg disabled:opacity-50", FOCUS)}
       onClick={async () => {
         if (await confirm({ title: t("studentActions.revokeTitle", { title }), message: t("studentActions.revokeBody"), tone: "danger", confirmLabel: t("studentActions.revokeCourse") })) {
@@ -187,6 +188,6 @@ export function RevokeCourseButton({ p, courseId, title }: { p: StudentProfile; 
         }
       }}>
       <XCircle size={14} aria-hidden="true" />
-    </button>
+    </button></WriteAction>
   );
 }

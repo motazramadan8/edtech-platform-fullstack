@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   reject: vi.fn(),
   confirm: vi.fn<(options: unknown) => Promise<boolean>>(async () => true),
 }));
+// the paused banner reads the store and features-state; this shell is drawn without a store: not paused here
+vi.mock("@/components/SuspendedBanner", () => ({ SuspendedBanner: () => null, ReadOnlyScope: ({ children }: { children: unknown }) => children }));
 vi.mock("@/lib/confirm", () => ({ useConfirm: () => h.confirm }));
 vi.mock("@/services/authApi", async (orig) => ({ ...(await orig()), useGetStaffMeQuery: () => ({ data: h.me, isLoading: false }) }));
 vi.mock("@/services/ordersApi", async (orig) => ({

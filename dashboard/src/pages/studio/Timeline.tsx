@@ -1,6 +1,7 @@
 import type { StudioChapter, StudioCheckpoint } from "@/services/studioApi";
 import { t } from "@/i18n";
 import { fmtTime } from "./time";
+import { WriteAction } from "@/components/WriteAction";
 
 /**
  * The whole lecture on one bar: chapters as alternating segments with their titles, questions as diamonds, the
@@ -43,14 +44,14 @@ export function Timeline({ duration, current, chapters, checkpoints, onSeek, onE
           );
         })}
         {checkpoints.map((cp) => (
-          <button key={cp.id} type="button"
+          <WriteAction><button key={cp.id} type="button"
             aria-label={t("studio.questionAt", { time: fmtTime(cp.at_seconds) })}
             title={`${fmtTime(cp.at_seconds)} · ${cp.question.text}`}
             onClick={(e) => { e.stopPropagation(); onEditCheckpoint?.(cp); }}
             style={{
               position: "absolute", bottom: 5, left: pct(cp.at_seconds), width: 13, height: 13, transform: "translateX(-50%) rotate(45deg)",
               background: cp.on_wrong === "retry" ? "var(--gold-500)" : "var(--gold-600)", border: "2px solid var(--navy-950)", borderRadius: 3, cursor: "pointer", padding: 0,
-            }} />
+            }} /></WriteAction>
         ))}
         <div aria-hidden style={{ position: "absolute", top: 0, bottom: 0, left: pct(current), width: 2, background: "var(--text-100)", boxShadow: "0 0 6px rgba(0,0,0,0.6)" }} />
       </div>

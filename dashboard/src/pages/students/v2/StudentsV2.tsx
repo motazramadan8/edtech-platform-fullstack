@@ -25,6 +25,7 @@ import type { PendingStudent, Student, StudentStatus } from "@/types";
 import { GRADES, initial, label, TRACKS } from "./labels";
 import { EditStudentDialog, SuspendDialog } from "./StudentDialogs";
 import { ActionButtons, StatusChip, StudentInspector, type StudentActions } from "./StudentInspector";
+import { WriteAction } from "@/components/WriteAction";
 
 type Tab = "all" | StudentStatus | "other";
 
@@ -58,8 +59,8 @@ function OtherTracksQueue() {
     { key: "actions", header: <span className="sr-only">{t("students.actions")}</span>, align: "end", cell: (r) =>
       can(r.track === "IG" ? "students.change_igstudent" : "students.change_adultlearner") ? (
         <div className="flex flex-wrap justify-end gap-2">
-          <Btn tone="primary" size="sm" disabled={deciding} onClick={() => act(r, "approve")}><CheckCircle2 size={14} aria-hidden="true" /> {t("students.approve")}</Btn>
-          <Btn tone="danger" size="sm" disabled={deciding} onClick={() => act(r, "reject")}><XCircle size={14} aria-hidden="true" /> {t("students.reject")}</Btn>
+          <WriteAction><Btn tone="primary" size="sm" disabled={deciding} onClick={() => act(r, "approve")}><CheckCircle2 size={14} aria-hidden="true" /> {t("students.approve")}</Btn></WriteAction>
+          <WriteAction><Btn tone="danger" size="sm" disabled={deciding} onClick={() => act(r, "reject")}><XCircle size={14} aria-hidden="true" /> {t("students.reject")}</Btn></WriteAction>
         </div>
       ) : null },
   ];

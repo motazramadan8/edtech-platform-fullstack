@@ -15,6 +15,7 @@ import { Empty } from "@/components/lib/ui";
 import { Pager } from "@/components/lib/Pagination";
 import { usePermissions } from "@/lib/permissions";
 import { t } from "@/i18n";
+import { WriteAction } from "@/components/WriteAction";
 
 const STATUS_META: Record<OrderStatus, { icon: typeof Clock; color: string; bg: string }> = {
   PENDING: { icon: Clock, color: "#E0A82E", bg: "rgba(224,168,46,0.12)" },
@@ -110,15 +111,15 @@ function OrderRow({ order }: { order: Order }) {
       {/* Actions */}
       {order.status === "PENDING" && canDecide && (
         <div style={{ display: "flex", gap: 8, marginTop: 14, paddingTop: 12, borderTop: "1px solid #1A2E48" }}>
-          <button
+          <WriteAction><button
             className="btn-primary"
             disabled={approving || cancelling}
             onClick={() => approve(order.id)}
           >
             {approving ? <Loader2 size={14} className="spin" /> : <BadgeCheck size={14} />}
             {t("orders.approveGrantLicense")}
-          </button>
-          <button
+          </button></WriteAction>
+          <WriteAction><button
             disabled={approving || cancelling}
             onClick={() => cancel(order.id)}
             style={{
@@ -129,7 +130,7 @@ function OrderRow({ order }: { order: Order }) {
             }}
           >
             <Ban size={14} /> {t("orders.cancel")}
-          </button>
+          </button></WriteAction>
         </div>
       )}
     </div>

@@ -23,6 +23,8 @@ import {
 } from "@/services/libraryApi";
 import type { AssessmentQuestionLink } from "@/types/library";
 import { QuestionForm } from "@/pages/questions/v2/QuestionForm";
+import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 type Side = "picker" | "new" | null;
 
@@ -32,6 +34,7 @@ export function AssessmentEditorV2() {
   const [side, setSide] = useState<Side>(null);
   const [error, setError] = useState<string | null>(null);
   const [updateLink] = useUpdateAssessmentQuestionMutation();
+  const readOnly = useReadOnly();
   const [removeLink] = useRemoveAssessmentQuestionMutation();
   const [reorder] = useReorderAssessmentQuestionsMutation();
   const [add] = useAddAssessmentQuestionMutation();
@@ -61,7 +64,7 @@ export function AssessmentEditorV2() {
       key: "marks", header: t("assessmentEditor.marks2"), align: "end",
       cell: (l) => (
         <Input type="number" min="0.01" step="0.5" defaultValue={l.marks} aria-label={t("questionBankV2.marksFor", { n: links.indexOf(l) + 1 })}
-          className="h-9 w-24 text-end" onBlur={(e) => e.target.value !== l.marks && wrap(updateLink({ id: l.id, marks: e.target.value }))} />
+          className="h-9 w-24 text-end" disabled={readOnly} onBlur={(e) => !readOnly && e.target.value !== l.marks && wrap(updateLink({ id: l.id, marks: e.target.value }))} />
       ),
     },
     {
@@ -70,10 +73,10 @@ export function AssessmentEditorV2() {
         const i = links.indexOf(l);
         return (
           <div className="flex justify-end gap-1.5">
-            <Btn size="icon" disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label={t("assessmentEditor.up")}><ArrowUp size={14} aria-hidden="true" /></Btn>
-            <Btn size="icon" disabled={i === links.length - 1} onClick={() => swap(i, i + 1)} aria-label={t("assessmentEditor.down")}><ArrowDown size={14} aria-hidden="true" /></Btn>
-            <Btn size="icon" tone="danger" onClick={() => wrap(removeLink(l.id))} aria-label={t("assessmentEditor.removeFromAssessment")}
-              title={t("assessmentEditor.removeFromThisAssessmentStays")}><Trash2 size={14} aria-hidden="true" /></Btn>
+            <WriteAction><Btn size="icon" disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label={t("assessmentEditor.up")}><ArrowUp size={14} aria-hidden="true" /></Btn></WriteAction>
+            <WriteAction><Btn size="icon" disabled={i === links.length - 1} onClick={() => swap(i, i + 1)} aria-label={t("assessmentEditor.down")}><ArrowDown size={14} aria-hidden="true" /></Btn></WriteAction>
+            <WriteAction><Btn size="icon" tone="danger" onClick={() => wrap(removeLink(l.id))} aria-label={t("assessmentEditor.removeFromAssessment")}
+              title={t("assessmentEditor.removeFromThisAssessmentStays")}><Trash2 size={14} aria-hidden="true" /></Btn></WriteAction>
           </div>
         );
       },
@@ -93,8 +96,8 @@ export function AssessmentEditorV2() {
         <StaffTopBar back={back} eyebrow={t("assessmentEditor.questionsMarksAndOrder")}
           title={data ? data.title : t("questionBankV2.assessment")}
           actions={data && <>
-            <Btn onClick={() => setSide("new")}><Plus size={16} aria-hidden="true" /> {t("assessmentEditor.newQuestion")}</Btn>
-            <Btn tone="primary" data-action="add-from-bank" onClick={() => setSide("picker")}><Plus size={16} aria-hidden="true" /> {t("assessmentEditor.addFromBank")}</Btn>
+            <WriteAction><Btn onClick={() => setSide("new")}><Plus size={16} aria-hidden="true" /> {t("assessmentEditor.newQuestion")}</Btn></WriteAction>
+            <WriteAction><Btn tone="primary" data-action="add-from-bank" onClick={() => setSide("picker")}><Plus size={16} aria-hidden="true" /> {t("assessmentEditor.addFromBank")}</Btn></WriteAction>
           </>} />
         <div className="flex flex-col gap-4 px-7 py-6">
           <Alert message={error} />
@@ -163,10 +166,10 @@ function BankPicker({ assessmentId }: { assessmentId: number }) {
               {q.issues.length > 0 && <span title={q.issues.join(" ")}><Chip tone="bad" dot>{t("assessmentEditor.needsFixing")}</Chip></span>}
               <Input type="number" min="0.01" step="0.5" placeholder={q.default_marks} value={marks[q.id] ?? ""} aria-label={t("assessmentEditor.marks2")}
                 onChange={(e) => setMarks({ ...marks, [q.id]: e.target.value })} className="ms-auto h-9 w-24" />
-              <Btn size="sm" tone="primary" disabled={q.issues.length > 0} title={q.issues.join(" ")}
+              <WriteAction><Btn size="sm" tone="primary" disabled={q.issues.length > 0} title={q.issues.join(" ")}
                 onClick={() => add({ assessment: assessmentId, question: q.id, marks: marks[q.id] || undefined }).unwrap().catch((e) => setError(apiErrorMessage(e)))}>
                 {t("assessmentEditor.add")}
-              </Btn>
+              </Btn></WriteAction>
             </div>
           </li>
         ))}

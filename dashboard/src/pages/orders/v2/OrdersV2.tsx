@@ -29,6 +29,7 @@ import { apiErrorMessage } from "@/services/academicApi";
 import { useApproveOrderMutation, useCancelOrderMutation, useRejectProofMutation } from "@/services/ordersApi";
 import type { Order, OrderStatus } from "@/types";
 import { FILTERS, fmtDate, orderStatusLabel, useOrdersList } from "../useOrdersList";
+import { WriteAction } from "@/components/WriteAction";
 
 const STATUS_TONE: Record<OrderStatus, { tone: ChipTone; icon: typeof Clock }> = {
   PENDING: { tone: "warn", icon: Clock },
@@ -208,10 +209,10 @@ function OrderInspector({ order, canDecide, onClose }: { order: Order; canDecide
 
         {order.status === "PENDING" && canDecide && (
           <div className="flex flex-wrap gap-2 border-t border-ui-line pt-4">
-            <Btn tone="primary" disabled={approving || cancelling} onClick={() => approve(order.id)}>
+            <WriteAction><Btn tone="primary" disabled={approving || cancelling} onClick={() => approve(order.id)}>
               {approving ? <Loader2 size={15} className="animate-spin" /> : <BadgeCheck size={15} />}{t("orders.approveGrantLicense")}
-            </Btn>
-            <Btn disabled={approving || cancelling} onClick={onCancel}><Ban size={15} /> {t("orders.cancel")}</Btn>
+            </Btn></WriteAction>
+            <WriteAction><Btn disabled={approving || cancelling} onClick={onCancel}><Ban size={15} /> {t("orders.cancel")}</Btn></WriteAction>
           </div>
         )}
       </div>
@@ -280,9 +281,9 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
       </dl>
 
       {canDecide && order.status === "PENDING" && order.proof_status === "SUBMITTED" && !rejecting && (
-        <Btn tone="danger" size="sm" className="w-fit" onClick={() => { setRejecting(true); setError(null); }}>
+        <WriteAction><Btn tone="danger" size="sm" className="w-fit" onClick={() => { setRejecting(true); setError(null); }}>
           <ShieldX size={14} /> {t("orders.rejectProof")}
-        </Btn>
+        </Btn></WriteAction>
       )}
 
       {rejecting && (
@@ -296,9 +297,9 @@ function ProofV2({ order, canDecide }: { order: Order; canDecide: boolean }) {
           <Alert message={error} />
           <div className="flex justify-end gap-2">
             <Btn size="sm" onClick={() => setRejecting(false)}>{t("orders.cancelAction")}</Btn>
-            <Btn size="sm" tone="danger" disabled={isLoading || !reason.trim()} onClick={submit}>
+            <WriteAction><Btn size="sm" tone="danger" disabled={isLoading || !reason.trim()} onClick={submit}>
               <ShieldX size={14} /> {t("orders.rejectProof")}
-            </Btn>
+            </Btn></WriteAction>
           </div>
         </div>
       )}

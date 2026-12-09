@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 import type { StaffMember } from "@/services/staffApi";
 import { FIX_FIELDS_MSG, generatePassword, ROLE_INFO, useResetPassword, useStaffEditor } from "../useStaffPage";
 import { PermissionGrid } from "./PermissionGrid";
+import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 const ICON_BTN = cn("grid size-8 place-items-center rounded-lg text-ui-ink-soft hover:bg-ui-sunken", FOCUS);
 const SECTION = "m-0 mt-1 text-xs font-bold uppercase tracking-wide text-ui-primary-ink";
@@ -33,9 +35,9 @@ export function StaffEditorDialog({ member, isSelf, onClose, onSaved }: {
       onClose={onClose} width={880}
       footer={<>
         <Btn onClick={onClose} disabled={busy}>{t("staff.cancel")}</Btn>
-        <Btn tone="primary" onClick={save} disabled={busy} data-action="save-staff">
+        <WriteAction><Btn tone="primary" onClick={save} disabled={busy} data-action="save-staff">
           {busy ? t("staffV2.saving") : member ? t("staffV2.saveChanges") : <><UserCog size={15} aria-hidden="true" /> {t("staff.createStaffUser")}</>}
-        </Btn>
+        </Btn></WriteAction>
       </>}>
       {/* The generic "fix the fields" banner disappears as soon as every field error is resolved. */}
       <Alert message={message === FIX_FIELDS_MSG && Object.keys(errors).length === 0 ? null : message} />
@@ -149,17 +151,18 @@ export function StaffEditorDialog({ member, isSelf, onClose, onSaved }: {
 }
 
 export function ResetPasswordDialog({ member, onClose, onDone }: { member: StaffMember; onClose: () => void; onDone: () => void }) {
+  const readOnly = useReadOnly();
   const { pw, setPw, show, setShow, error, save, isLoading } = useResetPassword({ member, onDone });
   return (
     <Dialog title={t("staffV2.resetTitle", { name: member.full_name || member.phone_number })} onClose={onClose} width={480}
       footer={<>
         <Btn onClick={onClose}>{t("staff.cancel")}</Btn>
-        <Btn tone="primary" disabled={isLoading} onClick={save}><KeyRound size={15} aria-hidden="true" /> {isLoading ? t("staffV2.saving") : t("staffV2.setPassword")}</Btn>
+        <WriteAction><Btn tone="primary" disabled={isLoading} onClick={save}><KeyRound size={15} aria-hidden="true" /> {isLoading ? t("staffV2.saving") : t("staffV2.setPassword")}</Btn></WriteAction>
       </>}>
       <Alert message={error} />
       <div className="flex flex-wrap gap-2">
         <div className="relative min-w-0 flex-1">
-          <Input type={show ? "text" : "password"} value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()}
+          <Input type={show ? "text" : "password"} value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !readOnly && save()}
             placeholder={t("staff.newPassword")} aria-label={t("staff.newPassword")} className="pe-11" />
           <button type="button" className={cn(ICON_BTN, "absolute end-1.5 top-1/2 -translate-y-1/2")} onClick={() => setShow(!show)}
             aria-label={show ? t("staffV2.hidePassword") : t("staffV2.showPassword")}>
