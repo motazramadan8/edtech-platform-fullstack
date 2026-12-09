@@ -66,12 +66,14 @@ vars with a value, and secret-named build arguments.
 | Workflow | Trigger | Does |
 | --- | --- | --- |
 | `ci.yml` | push to main, PRs, called by `release.yml` | tests, builds, client isolation, release guards (no server access in workflows, no client names in core release files, no `latest`, migration policy on PRs) |
-| `release.yml` | push of a tag `v*` | 1. the full `ci.yml` on the tag; 2. `_images.yml`: plan, then per image build, check identity, check secrets, check isolation, smoke test, push version + sha tags; 3. publish: `release.json` + GitHub release |
-| `build-client.yml` | manual (`client`, `version`) | one client's two images for an existing release, then its entry in that release's `release.json` |
+| `release.yml` | push of a tag `v*` | 1. the full `ci.yml` on the tag; 2. `_images.yml`: plan, then per image build, check identity, check secrets, check isolation, smoke test, push version + sha tags; 3. `manifest`: `release.json`; 4. `sign` (environment `release`, owner approval; only when the tag has `scripts/server/release-signing.pub`): `release.json.sig`; 5. publish: GitHub release with `release.json` (+ `release.json.sig`) |
+| `build-client.yml` | manual (`client`, `version`) | one client's two images for an existing release, then its entry in that release's `release.json`, signed again like `release.yml` (`release.json.sig` replaced) |
 | `_images.yml` | reusable | the image jobs above |
 | `client-images.yml` | PRs, manual | build check: the frontend + dashboard image of every client folder (`release.py check`), with the release image checks (identity, secrets, isolation, smoke test); never pushed |
 
-No workflow has SSH, server addresses, deploy jobs or any secret except the built-in `GITHUB_TOKEN`.
+No workflow has SSH, server addresses, deploy jobs or any secret except the built-in `GITHUB_TOKEN`, and the release
+signing key below, only in a `sign` job of the `release` environment without write permissions
+(`scripts/check-workflows.py` enforces both).
 
 **Stable release** = a tag on `main` whose `release.yml` run is green: the GitHub release (not marked
 pre-release) and its `release.json` asset are created in the last job, only after CI passed and every planned
@@ -105,6 +107,47 @@ release and the next run of the same tag overwrites them.
 ```
 
 Deploy by digest (`ref`) when possible: a tag can be re-pushed, a digest cannot change.
+
+## Signed `release.json` (P10)
+
+Each published `release.json` gets a detached SSH signature, the release asset **`release.json.sig`**, made with the
+release key so a server can check, on its own, that a release is genuine (control plane SECURITY_AND_PERMISSIONS.md
+§4.4, option B). The names are fixed:
+
+| Thing | Value |
+| --- | --- |
+| Key | OpenSSH Ed25519, `ssh-keygen -Y sign` / `-Y verify` |
+| Namespace / signer identity | `edtech-release-v1` / `edtech-release` |
+| Private key | GitHub environment **`release`** (the owner is its required reviewer), secret **`RELEASE_SIGNING_KEY`** |
+| Public key | `scripts/server/release-signing.pub` (one line); on servers `/etc/edtech/release_signers` (allowed_signers, root 0644, written by `edtech-ops-setup.sh`) |
+
+- **Signing.** `release.yml` builds `release.json` in the `manifest` job, then the `sign` job (environment `release`,
+  `contents: read`, checkout without credentials) runs `scripts/release_sign.py sign`: it checks the manifest is
+  schema 1 for the tag and that the secret's key matches the committed public key, writes the key to a 0600 file in a
+  0700 temporary folder, signs, removes the key whatever happens, and verifies the signature the way a server does.
+  `publish` verifies it again and uploads `release.json` and `release.json.sig` together. `build-client.yml` re-signs
+  the merged `release.json` the same way and replaces both assets.
+- **Approval.** The `release` environment's required reviewer approves the `sign` job of each release and each
+  build-client run.
+- **Fail closed.** With the public key committed, a missing or wrong secret fails `sign` and nothing is published.
+- **Transition.** Until `scripts/server/release-signing.pub` is committed, the `sign` job is skipped (a workflow
+  warning) and `release.json` is published unsigned, as before. Servers without a pinned key accept that with a
+  WARNING (`"release_signature":"not_pinned"`); once setup pinned a key, they refuse unsigned releases.
+- **Deploy.** The control plane passes `release.json` and `release.json.sig` byte for byte on deploy.sh's stdin after
+  the registry token (docs/DEPLOY_SCRIPT.md "Stdin"); deploy.sh verifies the signature, the version and its client,
+  and pulls the images by the listed digests. It also refuses any version older than the running one (P5), so an
+  older signed file cannot be replayed.
+- **build-client verifies before it re-signs.** With the key committed at the tag, `build-client.yml` downloads the
+  published `release.json.sig` too and `release.py merge-client --signature … --public-key …` verifies the existing
+  `release.json` first; a missing or bad signature stops the run, so a tampered asset is never re-signed.
+- **Same-version replay (accepted).** A server accepts any validly signed `release.json` of the version it is asked
+  for, including one a later build-client run superseded (owner decision: a same-version re-deploy is allowed). The
+  future fix is a signed monotonic field (a sequence number or `signed_at`) that deploy.sh records per version.
+- **Pinned servers need the registry:** the `docker load` fallback has no registry digest to check.
+- **Rotation / leak.** the owner's one-time key procedure (kept outside this repo): a new key, a new `release-signing.pub` in a PR, setup
+  re-run on every server. Deleting the secret stops all new signing at once.
+- **Check by hand:** `python3 scripts/release_sign.py verify --manifest release.json --signature release.json.sig
+  --public-key scripts/server/release-signing.pub`.
 
 ## Cutting a release (exact commands)
 
