@@ -20,6 +20,10 @@
  * the brand plugin uses. The API is answered from fixtures.mjs (made-up data); nothing leaves the machine except
  * the font request. Screens with a `watermark` kind also run the position checks of checks.mjs; any failure
  * makes the run exit 1.
+ *
+ * Every page is served with the app's ENFORCING Content-Security-Policy, read from its nginx site template
+ * (deploy/nginx/frontend.conf or dashboard.conf; $csp_api = this script's server, $csp_media empty, as with
+ * MEDIA_BACKEND=local). Any CSP violation Chrome logs is a page error: the screen fails.
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -54,6 +58,14 @@ const fixtures = [
   ...(app === 'student' ? STUDENT : DASHBOARD),
 ]
 const appDir = path.join(ROOT, app === 'student' ? 'frontend' : 'dashboard')
+
+// The enforcing policy the app's nginx template sends (docs/CONTENT_SECURITY_POLICY.md), with this server as the API.
+const CSP = (() => {
+  const conf = path.join(ROOT, 'deploy/nginx', app === 'student' ? 'frontend.conf' : 'dashboard.conf')
+  const found = [...readFileSync(conf, 'utf8').matchAll(/add_header\s+Content-Security-Policy\s+"([^"]+)"\s+always;/g)]
+  if (found.length !== 1) throw new Error(`${conf}: expected one enforcing Content-Security-Policy, found ${found.length}`)
+  return found[0][1].replace(/\$csp_api\b/g, `http://127.0.0.1:${port}`).replace(/\$csp_media\b/g, '').replace(/ {2,}/g, ' ').replace(/ ;/g, ';')
+})()
 
 // Test pairs only (never a client's colours): "template" is the build's own; "stress" is injected.
 const STRESS = deriveColors('#f4d35e', '#1b2a41')
@@ -125,9 +137,9 @@ const server = createServer((req, res) => {
   if (!file.startsWith(dist) || !existsSync(file) || url.pathname === '/') file = path.join(dist, 'index.html')
   try {
     const body = readFileSync(file)
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' }).end(body)
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'content-security-policy': CSP }).end(body)
   } catch {
-    res.writeHead(200, { 'content-type': 'text/html' }).end(readFileSync(path.join(dist, 'index.html')))
+    res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': CSP }).end(readFileSync(path.join(dist, 'index.html')))
   }
 })
 await new Promise((r) => server.listen(port, '127.0.0.1', r))
@@ -191,6 +203,8 @@ async function openTab(browser = chrome) {
     const d = JSON.parse(m.data)
     if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id) }
     else if (d.method === 'Runtime.exceptionThrown') errors.push(d.params.exceptionDetails.exception?.description?.split('\n')[0] ?? 'exception')
+    // a CSP violation (blocked script, style, font, image, frame, request, worker…) is logged, not thrown
+    else if (d.method === 'Log.entryAdded' && /Content Security Policy/i.test(d.params.entry.text)) errors.push(`CSP violation: ${d.params.entry.text.slice(0, 300)}`)
   }
   await new Promise((r) => { ws.onopen = r })
   const send = (method, params = {}) => new Promise((resolve, reject) => {
@@ -256,6 +270,7 @@ async function openScreen(browser, screen, { pair, mode, lang, width, height }) 
   const tab = await openTab(browser)
   await tab.send('Page.enable')
   await tab.send('Runtime.enable')
+  await tab.send('Log.enable')
   await tab.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 600 })
   await tab.send('Page.addScriptToEvaluateOnNewDocument', { source: bootScript({ mode, lang, pair, signedOut: screen.signedOut === true, storage: screen.storage }) })
   await tab.send('Page.navigate', { url: `http://127.0.0.1:${port}${screen.path}` })
