@@ -4,6 +4,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { useTranslation } from "react-i18next";
 import { usePublicUiV2 } from "@/lib/publicUiVersion";
 import { LegalLayoutV2 } from "./v2/LegalLayoutV2";
+import { LegalLinks } from "@/components/common/LegalLinks";
 
 interface LegalLayoutProps {
   title: string;
@@ -46,6 +47,8 @@ function LegalLayoutV1({ title, updatedAt, children }: LegalLayoutProps) {
         >
           {children}
         </div>
+
+        <LegalLinks className="mt-12 pt-6 border-t border-border text-sm text-(--lp-text-muted)" linkClassName="hover:text-gold" />
       </div>
     </div>
   );

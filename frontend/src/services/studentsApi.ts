@@ -25,6 +25,7 @@ function buildSchoolFormData(form: RegisterFormData): FormData {
   fd.append('preferred_contact_time', form.contactTimeId)
   fd.append('confirm_password', form.confirmPassword)
   fd.append('password', form.confirmPassword)
+  fd.append('accept_terms', String(form.acceptTerms))
   if (form.birthCertificate) fd.append('birth_certificate', form.birthCertificate)
   if (form.nationalIdCard) fd.append('national_id_card', form.nationalIdCard)
   if (form.residencePermit) fd.append('residence_permit', form.residencePermit)
@@ -44,6 +45,7 @@ function buildIGFormData(form: RegisterFormData): FormData {
   fd.append('whatsapp_number', form.whatsapp)
   fd.append('confirm_password', form.confirmPassword)
   fd.append('password', form.confirmPassword)
+  fd.append('accept_terms', String(form.acceptTerms))
   if (form.birthCertificate) fd.append('birth_certificate', form.birthCertificate)
   if (form.nationalIdCard) fd.append('national_id_card', form.nationalIdCard)
   return fd
@@ -91,6 +93,7 @@ export const studentsApi = baseApi.injectEndpoints({
           ...(form.occupation && { occupation: form.occupation }),
           confirm_password: form.confirmPassword,
           password: form.confirmPassword,
+          accept_terms: form.acceptTerms,
         },
       }),
     }),

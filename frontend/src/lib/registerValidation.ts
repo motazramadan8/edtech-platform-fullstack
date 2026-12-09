@@ -135,16 +135,16 @@ export const STEP_FIELDS: Record<Track, Record<number, FormKey[]>> = {
     2: [...NAMES4, 'age', 'gender'],
     3: ['nationalityId', 'governorateId', 'academicGrade', 'educationSystemId', 'schoolName', 'guardianOccupation'],
     4: ['personalPhone', 'fatherPhone', 'motherPhone', 'email', 'contactDay', 'contactTimeId'],
-    5: ['confirmPassword', ...DOCS],
+    5: ['confirmPassword', ...DOCS, 'acceptTerms'],
   },
   international: {
     2: [...NAMES4, 'nationalityId', 'age', 'whatsapp'],
-    3: ['confirmPassword', ...DOCS],
+    3: ['confirmPassword', ...DOCS, 'acceptTerms'],
   },
   adult: {
     2: ['firstName', 'lastName', 'age', 'gender', 'nationalityId', 'governorateId'],
     3: ['personalPhone', 'whatsapp', 'email', 'contactDay', 'contactTimeId', 'currentEnglishLevelId', 'learningGoal', 'occupation'],
-    4: ['confirmPassword'],
+    4: ['confirmPassword', 'acceptTerms'],
   },
 }
 
@@ -220,6 +220,8 @@ export function validateField(field: FormKey, form: RegisterFormData, ctx: Valid
       return form.email && !EMAIL_RE.test(form.email.trim()) ? i18n.t('validation.email') : undefined
     case 'confirmPassword':
       return passwordError(form.confirmPassword, loginPhone)
+    case 'acceptTerms':
+      return form.acceptTerms ? undefined : i18n.t('validation.acceptTerms')
     case 'birthCertificate':
     case 'nationalIdCard':
     case 'passportCopy':
@@ -265,7 +267,7 @@ const SERVER_FIELD: Record<string, FormKey> = {
   father_phone: 'fatherPhone', mother_phone: 'motherPhone', email: 'email', whatsapp_number: 'whatsapp',
   preferred_contact_day: 'contactDay', preferred_contact_time: 'contactTimeId',
   current_english_level: 'currentEnglishLevelId', learning_goal: 'learningGoal', occupation: 'occupation',
-  password: 'confirmPassword', confirm_password: 'confirmPassword',
+  password: 'confirmPassword', confirm_password: 'confirmPassword', accept_terms: 'acceptTerms',
   birth_certificate: 'birthCertificate', national_id_card: 'nationalIdCard', passport_copy: 'passportCopy',
   residence_permit: 'residencePermit', original_nationality_doc: 'originalNationalityDoc',
 }

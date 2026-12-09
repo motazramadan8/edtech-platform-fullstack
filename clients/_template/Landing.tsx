@@ -1,5 +1,6 @@
 /** Generic, config-driven landing page for new clients (replace with a bespoke one when needed). */
 import { Link, Navigate } from "react-router-dom";
+import { LegalLinks } from "@/components/common/LegalLinks";
 import { SocialLinks } from "@/components/common/SocialLinks";
 import { SITE_CONFIG } from "@/constants/siteConfig";
 import { BRAND } from "@client/brand";
@@ -23,6 +24,7 @@ export default function Landing() {
       <footer className="text-xs text-muted-foreground mt-10">
         {SITE_CONFIG.whatsappUrl && <a className="block" href={SITE_CONFIG.whatsappUrl}>واتساب</a>}
         <SocialLinks />
+        <LegalLinks className="my-2" />
         <div>© {BRAND.copy.rightsYear} {BRAND.legalName}</div>
       </footer>
     </main>
