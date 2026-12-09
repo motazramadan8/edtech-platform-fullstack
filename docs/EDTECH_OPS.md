@@ -48,6 +48,14 @@ as deploy.sh, and recreates the reporting agent if this server runs it (the base
 (`status` installed/refused/busy/failed, `agent` restarted/not_enabled/restart_failed) and never echoes or logs the
 token. The bootstrap installs the first token the same way. Refused: any other spelling, extra arguments, a second line.
 
+**`features install`** (exactly; control-plane phase-3 §3.6) delivers the signed flags file. The dispatcher `exec`s
+`sudo -n /usr/local/lib/edtech/features-install.sh` with no arguments (the sudoers rule's `""` refuses any), and
+stdin carries the file (at most 65 536 bytes). The installer verifies it inside the deployed backend image before it
+installs it, keeps a version floor in `/var/lib/edtech/features/floor`, and prints one JSON result line with a
+distinct exit code per refusal: [FEATURES_INSTALL.md](FEATURES_INSTALL.md). Its `--init-floor` mode is root-shell
+only (setup runs it); through sudo it is refused. Refused at the dispatcher: `features`, `features install x`,
+`features  install`, `features rotate` and every other spelling.
+
 **Argument contract: `--below-features-floor` is root-shell only.** `deploy.sh` also accepts it, to deploy a release
 below `.deploy/features_floor` (docs/DEPLOY_SCRIPT.md "Features gate and floor"). The dispatcher never passes it,
 and `deploy.sh` refuses it (exit 2) when run through sudo by `edtech-ops` (`SUDO_USER=edtech-ops`), so the control
@@ -56,8 +64,9 @@ shell, can.
 
 ## How deploy.sh gets root: a pinned sudoers rule, not the docker group
 
-**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly one root-owned file, `/usr/local/lib/edtech/deploy.sh`,
-as root, with no password. The rule pins the file's sha256: if the file changes, sudo refuses to run it until the
+**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly three root-owned files as root, with no password:
+`/usr/local/lib/edtech/deploy.sh`, and the two installers `report-token-install.sh` and `features-install.sh` (these
+two with no argument at all). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
 setup script runs again. The rule has no wildcard and names no other command. Its only input is a version that
 both the dispatcher and the script validate.
 

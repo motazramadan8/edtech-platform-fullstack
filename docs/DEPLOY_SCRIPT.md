@@ -111,6 +111,12 @@ override it only from the root shell: `/usr/local/lib/edtech/deploy.sh vX.Y.Z --
 line in `preflight`; the floor stays). The control plane cannot: its dispatcher accepts only
 `deploy vX.Y.Z [--dry-run]`, and `deploy.sh` refuses the flag when run through `edtech-ops`' sudo rule.
 
+**Not the same as the flags-file floor.** `.deploy/features_floor` is about *releases*. The *flags file's* version
+floor, `/var/lib/edtech/features/floor`, belongs to `features install` (`scripts/server/features-install.sh`,
+[FEATURES_INSTALL.md](FEATURES_INSTALL.md)). That installer verifies a signed flags file inside the deployed backend
+image and installs it under the same `deploy.lock`, so a file is never replaced while a deploy runs. `deploy.sh`
+never writes the flags file.
+
 ## Exit codes
 
 | Code | Meaning | Running version afterwards |
@@ -174,6 +180,7 @@ From the switch until the verification or the rollback has a result, the script 
 | `/etc/edtech/deploy.conf` | root 0600 | `APP_DIR`, `BACKUP_DIR`, `HEALTH_TIMEOUT` |
 | `$APP_DIR/.deploy/` | root 0700 | `current_version`, `previous_version`, `history.jsonl`, `deploy-log.jsonl`, `deploy.lock`; `in_progress` only while a switch is unfinished; `features_floor` once a release that gates modules has been deployed |
 | `$BACKUP_DIR/predeploy-<stamp>/` | root 0700 | the verified backup of each deploy |
+| `/var/lib/edtech/features/floor` | root 0600 | not deploy.sh's: the flags-file version floor of `features install` ([FEATURES_INSTALL.md](FEATURES_INSTALL.md)) |
 
 Running compose by hand on such a server:
 `cd $APP_DIR && PLATFORM_VERSION=$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml ps`.
@@ -193,4 +200,5 @@ included); with exam data and no file, an image gating since its own version is 
 one gating since an earlier version at `features_gate` (15, also as a dry-run and with an invalid file), nothing
 switched; with no exam data a gating release deploys and records the floor; a lower target is then refused (4, also
 as a dry-run), the flag is refused over SSH (126) and through edtech-ops' sudo (2), and a root-shell override
-deploys while the floor stays. It also tests the edtech-ops user (docs/EDTECH_OPS.md).
+deploys while the floor stays. It also tests the edtech-ops user (docs/EDTECH_OPS.md) and `features install`
+([FEATURES_INSTALL.md](FEATURES_INSTALL.md) "Tests").

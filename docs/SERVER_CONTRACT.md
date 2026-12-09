@@ -163,13 +163,25 @@ Target layout for a new server. Owner `root:root` unless stated.
 
 /usr/local/lib/edtech/                        root 0755
 ├── deploy.sh                                 root 0755   sudoers pins its sha256
+├── report-token-install.sh                   root 0755   sudoers pins its sha256 (no arguments)
+├── features-install.sh                       root 0755   sudoers pins its sha256 (no arguments); FEATURES_INSTALL.md
 └── edtech-ops-dispatch                       root 0755
 /etc/edtech/deploy.conf                       root 0600   APP_DIR=/opt/edtech/<slug>, BACKUP_DIR=/opt/edtech/<slug>/backups, HEALTH_TIMEOUT=300
                                                           optional REPORTING_AGENT=on|off (default off; §5.6)
 /etc/edtech/features/                         root 0755   signed flags folder (FEATURE_ENTITLEMENTS.md), mounted read-only into django and
 │                                                         worker at /run/edtech/features; created empty by compose if missing
-└── features.json                             root 0644   optional; signed, not secret. No file = every signed feature OFF
-/etc/sudoers.d/60-edtech-ops                  root 0440
+├── features.json                             root 0644   optional; signed, not secret. No file = every signed feature OFF.
+│                                                         Written only by features-install.sh (verify, temp file, rename)
+└── suspended                                 root 0644   phase-3 §4.3 suspended marker (a version): written by
+                                                          features-install.sh before a suspended file goes in,
+                                                          removed after a higher file without suspended_mode does;
+                                                          part of the floor. Root removing it is the only other way
+/var/lib/edtech/features/                     root 0700   installer state, never mounted into a container
+└── floor                                     root 0600   the features version floor (FEATURES_INSTALL.md): written at
+                                                          setup (0, or the verified installed file's version) and
+                                                          after each install; never recreated once removed
+/etc/sudoers.d/60-edtech-ops                  root 0440   edtech-ops: deploy.sh, report-token-install.sh "",
+                                                          features-install.sh "", each by sha256
 /etc/ssh/sshd_config.d/00-hardening.conf      root 0644
 /etc/ssh/sshd_config.d/60-edtech-ops.conf     root 0644
 /var/lib/edtech-ops/.ssh/authorized_keys      root 0644
@@ -479,7 +491,7 @@ The control plane polls from outside over HTTPS. It never polls over SSH (§3).
 | --- | --- | --- |
 | `GET https://api.<domain>/api/health/` | 60 s | HTTP 200, body `{"status": "ok"}`, within 10 s. Exempt from the nginx rate limit |
 | `GET https://<domain>/` and `https://dashboard.<domain>/` | 60 s | HTTP 200 within 10 s |
-| same health URL with header `X-Health-Token: <HEALTH_TOKEN>` | 5 min, and after every deploy | 200, `"status": "ok"`, `"version"` equals the version the control plane last deployed; `checks` lists database, Redis and pending migrations |
+| same health URL with header `X-Health-Token: <HEALTH_TOKEN>` | 5 min, and after every deploy | 200, `"status": "ok"`, `"version"` equals the version the control plane last deployed; `checks` lists database, Redis and pending migrations; `features` is `{valid, version, expires_at, suspended, trusted_fingerprint}` (below) |
 | TLS certificate of the four names | daily | expires in more than 14 days |
 | result line of the last `deploy.sh` run | per deploy | exit 0 |
 
@@ -489,6 +501,19 @@ server answers: the public 503 means the database, Redis or a pending migration 
 the detailed probe is **degraded** (a hand-run deploy or a rollback happened), not down. During a deploy
 (between the control plane's `deploy` call and its result line) failures are expected for about 15–25 s and are
 not alerted.
+
+**The `features` block of the detailed answer** (control-plane phase-3 §3.6 (2);
+`backend/core/feature_entitlements.py` `health_block`) is how the control plane confirms a file delivered with
+`features install` ([FEATURES_INSTALL.md](FEATURES_INSTALL.md)) and reads days left. It never changes the status
+code, and the public answer never has it.
+
+| Field | Value |
+| --- | --- |
+| `valid` | `true` while the runtime accepts the file and it is before `expires_at`. `false` in the grace period, with no file, and for any invalid file |
+| `version`, `expires_at` | the accepted file's version and expiry (Unix seconds), also during the grace period; `null` when no file is accepted |
+| `suspended` | the accepted file enables `suspended_mode`, **or** the host marker `suspended` exists in the mounted folder (any entry by that name counts: fail closed). It is `true` even with no valid file, because suspended wins (phase-3 §4.3 item 3). The backend latch (§4.3 item 1) is not built yet; when it is, it joins this rule |
+| `trusted_fingerprint` | `"sha256:" + hex(SHA-256(32 raw bytes))` of the key the runtime verifies with (today `FEATURES_PUBLIC_KEY`), the same form as the control plane's `SigningKey.fingerprint`; `null` when the key is unset or invalid. Never the key itself |
+| `envelope` | **only with a valid `X-Health-Token`** (never for in-container callers or the public): the installed `features.json` exactly as on disk, as a string, whatever its validity. At most 64 KiB; `null` when it is absent, larger, or not UTF-8. It is signed and not secret. The control plane verifies it with its own key for a hold release (phase-3 §3.5) |
 
 What the control plane cannot see without a shell: disk usage, backup success, fail2ban bans. Those are in the
 nightly backup log and the monthly drill (§9.4). A disk/backup probe would need a new forced command, which is
