@@ -9,8 +9,16 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ReadOnlyContext } from "@/lib/suspension";
 import { WriteAction } from "./WriteAction";
+import { Btn } from "./kit/ui";
+import { Button } from "./ui/button";
 
 afterEach(cleanup);
+
+// Vitest serves .css imports (?raw included) as empty modules: read from disk, as styles/tokens.contrast.test.ts does.
+const fs = (await import(/* @vite-ignore */ ["node", "fs"].join(":"))) as { readFileSync: (p: string, enc: string) => string };
+const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd(); // the dashboard app (npm test)
+const INDEX_CSS = fs.readFileSync(`${cwd}/src/index.css`, "utf8");
+const LEGACY_BRIDGE_CSS = fs.readFileSync(`${cwd}/src/styles/legacy-bridge.css`, "utf8");
 const REASON = "The platform is paused";
 
 function draw(paused: boolean, onClick = vi.fn(), onSubmit = vi.fn((e: { preventDefault: () => void }) => e.preventDefault())) {
@@ -67,6 +75,50 @@ describe("WriteAction", () => {
     const follow = screen.getByRole("button", { name: "Follow up" });
     expect(follow).not.toHaveAttribute("aria-disabled");
     expect(follow).not.toHaveAttribute("data-write");
+  });
+
+  // PR 177 follow-up: small bordered icon buttons at opacity 0.5 still read as active on dark.
+  it("paused only: drawn clearly disabled (data-paused, opacity 0.4, grayscale), on buttons, links and kit buttons", () => {
+    const kit = (paused: boolean) => render(
+      <ReadOnlyContext.Provider value={paused}>
+        <WriteAction><Btn tone="primary">Kit save</Btn></WriteAction>
+        <WriteAction><Button variant="outline">Ui save</Button></WriteAction>
+        <WriteAction><button type="button" className="opacity-100 hover:bg-ui-tint-primary">Icon</button></WriteAction>
+      </ReadOnlyContext.Provider>,
+    );
+    const names = [/Save/, /Create/, /Kit save/, /Ui save/, /Icon/];
+    const all = () => [...names.map((n) => screen.getByRole("button", { name: n })), screen.getByRole("link", { name: /New course/ })];
+
+    draw(false); kit(false);
+    for (const el of all()) {
+      expect(el, el.textContent!).not.toHaveAttribute("data-paused");
+      expect(el.className).not.toMatch(/\b(grayscale|opacity-40)\b/);
+      expect(el.style.opacity).toBe("");
+      expect(el.style.filter).toBe("");
+    }
+    expect(screen.getByRole("button", { name: /Icon/ }).className).toContain("opacity-100");
+    cleanup();
+
+    draw(true); kit(true);
+    for (const el of all()) {
+      expect(el, el.textContent!).toHaveAttribute("data-paused");
+      expect(el.className).toMatch(/\bgrayscale\b/);
+      expect(el.className).toMatch(/\bopacity-40\b/);
+      expect(el.style.opacity).toBe("0.4");
+      expect(el.style.filter).toBe("grayscale(1)");
+    }
+    const icon = screen.getByRole("button", { name: /Icon/ });
+    expect(icon.className).not.toContain("opacity-100"); // its own opacity cannot undo the paused look
+    expect(icon.className).toContain("hover:bg-ui-tint-primary"); // kept: switched off by CSS on [data-paused]
+    expect(screen.getByRole("button", { name: "Follow up" })).not.toHaveAttribute("data-paused"); // when={false}
+  });
+
+  it("index.css switches every hover: utility and the legacy button hovers off on [data-paused]", () => {
+    const css = INDEX_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).toMatch(/@custom-variant hover\s*\{\s*@media \(hover: hover\)\s*\{\s*&:hover:where\(:not\(\[data-paused\]\)\)\s*\{\s*@slot;/);
+    const ungated = [...(css + LEGACY_BRIDGE_CSS).matchAll(/^([^\n{]*\.(?:btn-[\w-]+|ce-icon-btn|inbox-cta|person-chip)):hover(?!:where\(:not\(\[data-paused\]\)\))/gm)]
+      .map((m) => m[1]);
+    expect(ungated, "gate a button hover with :hover:where(:not([data-paused]))").toEqual([]);
   });
 
   it("paused: a child disabled for another reason stays disabled; its own title is kept, the reason added", () => {
