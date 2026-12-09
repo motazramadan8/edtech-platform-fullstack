@@ -1101,11 +1101,13 @@ expect "no key pinned: the WARNING is in syslog too" sx "grep -q 'edtech-deploy.
 say "signed releases: edtech-ops-setup.sh pins the key from scripts/server/release-signing.pub"
 docker cp "$WORK/rel_key.pub" "$SRV:/tmp/setup/release-signing.pub"
 sx "chown root:root /tmp/setup/release-signing.pub"
-expect "setup with release-signing.pub: succeeds, release_signers changed" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-rel.out 2>&1 && grep -q 'changed: 1' /tmp/setup-rel.out && grep -qx '  /etc/edtech/release_signers' /tmp/setup-rel.out"
+# (setup also rewrites deploy.conf, whose HEALTH_TIMEOUT this section lowered: set it again after the setup runs)
+expect "setup with release-signing.pub: succeeds, release_signers listed as changed" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-rel.out 2>&1 && grep -qx '  /etc/edtech/release_signers' /tmp/setup-rel.out"
 expect "release_signers: root 0644, one allowed_signers line (identity edtech-release, namespace edtech-release-v1, the key)" sx "[ \"\$(stat -c '%U:%G %a' /etc/edtech/release_signers)\" = 'root:root 644' ] && [ \"\$(cat /etc/edtech/release_signers)\" = \"edtech-release namespaces=\\\"edtech-release-v1\\\" \$(cut -d' ' -f1,2 /tmp/setup/release-signing.pub)\" ]"
 expect "setup with release-signing.pub again: changes nothing" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
 sx "mv /tmp/setup/release-signing.pub /tmp/release-signing.pub.keep"
 expect "setup without release-signing.pub: the pinned key is kept (never removed)" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0' && grep -q '^edtech-release ' /etc/edtech/release_signers"
+sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=60/' /etc/edtech/deploy.conf"
 
 say "signed releases: refused while the key is pinned (exit 4 in preflight, nothing changed)"
 p10_refused() {  # p10_refused <name> <title> <expected text> : the run exited 4, release_signature refused, text in the output, v1.1.0 still recorded
@@ -1134,7 +1136,7 @@ rc=$(deploy_in p10other "deploy v1.1.2" "$WORK/other.in"); p10_refused p10other 
 cp "$WORK/r112.json" "$WORK/rns.json"; ksign rns "$WORK/rel_key" file; frame ns "$WORK/rns.json" "$WORK/rns.json.sig"
 rc=$(deploy_in p10ns "deploy v1.1.2" "$WORK/ns.in"); p10_refused p10ns "the right key, wrong namespace (file)" "signature NOT valid"
 mkrel r113 v1.1.3 v1.1.2 v1.1.2; rsign r113 v1.1.3; frame r113 "$WORK/r113.json" "$WORK/r113.json.sig"
-rc=$(deploy_in p10ver "deploy v1.1.2" "$WORK/r113.in"); p10_refused p10ver "a validly signed release.json for another version" 'release.json is for version "v1.1.3", not the requested v1.1.2'
+rc=$(deploy_in p10ver "deploy v1.1.2" "$WORK/r113.in"); p10_refused p10ver "a validly signed release.json for another version" 'release.json is for version \"v1.1.3\", not the requested v1.1.2'
 mkrel rslug v1.1.2 v1.1.2 v1.1.2 other-client; rsign rslug v1.1.2; frame slug "$WORK/rslug.json" "$WORK/rslug.json.sig"
 rc=$(deploy_in p10slug "deploy v1.1.2" "$WORK/slug.in"); p10_refused p10slug "this server's client not listed" "does not list this server's client '$C'"
 expect "the refused runs pulled nothing: no v1.1.2 image on the server" sx "! docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -q ':v1.1.2\$'"
