@@ -8,6 +8,7 @@ import { useMeQuery, useProfileQuery } from '@/services/authApi'
 import { useChangePasswordForm } from '@/hooks/useChangePasswordForm'
 import { useUiVersion } from '@/lib/uiVersion'
 import { AccountPageV2 } from './v2/AccountPageV2'
+import { NAME_KEYS, detailLabel } from './accountDetails'
 import { uiLocale } from '@/lib/format'
 import { useTranslation } from 'react-i18next'
 
@@ -118,9 +119,9 @@ function AccountPageV1() {
             <Row label={t('account.phoneUsername')} value={profile.phone_number} ltr />
             <Row label={t('account.joined')} value={formatDate(profile.date_joined)} />
             {profile.details
-              .filter((d) => !['first_name', 'second_name', 'third_name', 'last_name'].includes(d.key))
+              .filter((d) => !NAME_KEYS.includes(d.key))
               .map((d) => (
-                <Row key={d.key} label={d.label} value={d.value} ltr={d.key.endsWith('phone') || d.key.endsWith('number') || d.key === 'email'} />
+                <Row key={d.key} label={detailLabel(t, d)} value={d.value} ltr={d.key.endsWith('phone') || d.key.endsWith('number') || d.key === 'email'} />
               ))}
             {!isParent && (
               <p className="text-xs text-muted-foreground mt-4 flex items-center gap-1.5">

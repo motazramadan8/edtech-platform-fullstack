@@ -13,7 +13,7 @@ import { Alert, Btn, Chip, SearchInput, StaffTopBar, Table, TablePager, Tabs, ty
 import { EmptyState } from "@/components/kit/list";
 import { t } from "@/i18n";
 import { useConfirm } from "@/lib/confirm";
-import { usePage } from "@/lib/pagination";
+import { pageSizeParam, usePage, usePageSize } from "@/lib/pagination";
 import { useCan, usePermissions } from "@/lib/permissions";
 import { formatDate } from "@/lib/utils";
 import { apiErrorMessage } from "@/services/libraryApi";
@@ -79,7 +79,8 @@ function OtherTracksQueue() {
 export function StudentsV2() {
   const [tab, setTab] = useState<Tab>("all");
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = usePageSize();
+  const [page, setPage] = usePage(`${tab}|${search}|${pageSize}`);
   const [selected, setSelected] = useState<Student | null>(null);
 
   const confirm = useConfirm();
@@ -89,7 +90,7 @@ export function StudentsV2() {
   const [error, setError] = useState<string | null>(null);
 
   const { data, isLoading, isFetching } = useGetStudentsQuery({
-    page, search: search || undefined, status: tab === "all" || tab === "other" ? undefined : tab,
+    page, page_size: pageSizeParam(pageSize), search: search || undefined, status: tab === "all" || tab === "other" ? undefined : tab,
   }, { skip: tab === "other" });
   // page 1 is enough: the paginated response carries the total count
   const { data: otherPendingPage } = useGetPendingTracksPageQuery({ page: 1, tracks: "IG,ADULT" });
@@ -176,7 +177,7 @@ export function StudentsV2() {
     <EmptyState icon={<GraduationCap size={20} />}
       title={tab === "pending" && !searching ? t("studentsV2.queueEmpty") : t("students.noStudentsFound")}
       hint={searching ? t("studentsV2.noMatchHint") : undefined}
-      action={searching ? <Btn size="sm" onClick={() => { setSearch(""); setPage(1); }}>{t("studentsV2.clearSearch")}</Btn> : undefined} />
+      action={searching ? <Btn size="sm" onClick={() => setSearch("")}>{t("studentsV2.clearSearch")}</Btn> : undefined} />
   );
 
   return (
@@ -185,9 +186,9 @@ export function StudentsV2() {
         <StaffTopBar title={t("students.students")} eyebrow={t("students.reviewRegistrationsDocumentsAndAccount")} />
         <div className="flex flex-col gap-4 p-5 lg:p-7">
           <div className="flex flex-wrap items-center gap-3">
-            <Tabs label={t("studentsV2.filterByStatus")} tabs={tabs} value={tab} onChange={(k) => { setTab(k); setPage(1); }} />
+            <Tabs label={t("studentsV2.filterByStatus")} tabs={tabs} value={tab} onChange={setTab} />
             {tab !== "other" && (
-              <SearchInput label={t("students.searchByNameOrPhone")} className="w-full max-w-80" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+              <SearchInput label={t("students.searchByNameOrPhone")} className="w-full max-w-80" value={search} onChange={(e) => setSearch(e.target.value)} />
             )}
             {tab !== "other" && data && (
               <span className="ms-auto text-[13px] tabular-nums text-ui-ink-muted" aria-live="polite">
@@ -203,7 +204,8 @@ export function StudentsV2() {
               <Table caption={t("students.students")} columns={columns} rows={isLoading ? [] : data?.results ?? []}
                 rowKey={(s) => s.id} onRowClick={setSelected} selectedKey={selected?.id ?? null} rowLabel={(s) => s.full_name}
                 stickyHeader empty={empty} />
-              {data && <TablePager page={page} total={data.count} onChange={setPage} />}
+              {data && <TablePager page={data.page ?? page} total={data.count} onChange={setPage} busy={isFetching}
+                pageSize={pageSize} onPageSizeChange={setPageSize} />}
             </>
           )}
         </div>
