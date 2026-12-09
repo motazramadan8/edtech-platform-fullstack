@@ -148,7 +148,8 @@ jobs:
   ui-shots:
     # Redesign review (docs/design/redesign.md §6.1): the student and staff apps built for the neutral template
     # client with made-up fixture data, shot in light/dark x RTL/LTR x phone/desktop (staff: 1024/1440) x two
-    # non-client colour pairs. Blocking: a screen that never renders, a page error or a failed watermark position
+    # non-client colour pairs. Blocking: a screen that never renders, a page error, a Content-Security-Policy
+    # violation (pages are served with the app's enforcing policy from deploy/nginx/) or a failed watermark position
     # check fails the job. The images are attached to the run as the "ui-shots-<app>" artifact: this is where PR
     # screenshots come from (not local runs).
     # Flags off (ui: v1): the current screens, as every existing client runs them (ui_v2 and staff_ui_v2 off),

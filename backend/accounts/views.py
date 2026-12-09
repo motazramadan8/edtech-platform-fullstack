@@ -26,6 +26,7 @@ class LoginView(TokenObtainPairView):
     throttle_classes = [LoginIPThrottle]
 
     def post(self, request, *args, **kwargs):
+        refresh_cookie.check_origin(request)   # cookie mode: the app's own origin, before any password check
         if not isinstance(request.data, dict):
             raise ValidationError({'detail': 'يجب إرسال البيانات ككائن JSON.'})
         phone = request.data.get('phone_number', '')
@@ -80,6 +81,7 @@ class ThrottledTokenRefreshView(TokenRefreshView):
         return super().get_serializer(*args, **kwargs)
 
     def post(self, request, *args, **kwargs):
+        refresh_cookie.check_origin(request)
         return refresh_cookie.move_to_cookie(request, super().post(request, *args, **kwargs))
 
     def handle_exception(self, exc):
@@ -120,15 +122,19 @@ class LogoutView(APIView):
     authentication_classes = [_OptionalJWTAuthentication]  # no session auth / CSRF; bad access token ≠ 401
 
     def post(self, request):
-        refresh_token = request.data.get('refresh') or refresh_cookie.token_from_cookie(request)
+        refresh_cookie.check_origin(request)
+        # Cookie mode: revoke the app's cookie token too when a body token is also sent (both end with this logout).
+        body = request.data.get('refresh') if isinstance(request.data, dict) else None
+        candidates = [t for t in (body, refresh_cookie.token_from_cookie(request)) if t]
         owner_id = None
-        if refresh_token:
+        authed = request.user and request.user.is_authenticated
+        for raw in dict.fromkeys(candidates):
             try:
-                token = RefreshToken(refresh_token)
-                owner_id = token.get('user_id')
-                authed = request.user and request.user.is_authenticated
-                if not authed or str(owner_id) == str(request.user.pk):
+                token = RefreshToken(raw)
+                token_owner = token.get('user_id')
+                if not authed or str(token_owner) == str(request.user.pk):
                     token.blacklist()
+                owner_id = owner_id or token_owner
             except TokenError:
                 pass
         user = request.user if request.user and request.user.is_authenticated else (
@@ -203,6 +209,7 @@ class ChangePasswordView(APIView):
     throttle_classes = [PasswordChangeThrottle]
 
     def post(self, request):
+        refresh_cookie.check_origin(request)   # cookie mode: the app's own origin
         from django.contrib.auth.password_validation import validate_password
         from django.core.exceptions import ValidationError as DjangoValidationError
 

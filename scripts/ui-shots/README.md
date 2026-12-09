@@ -33,6 +33,12 @@ and fails if the layer moves, is remounted, or the tamper check fires. Headless 
 permission granted and allows one element fullscreen per process, so each native path runs in a Chrome of its own.
 The lecture's "video" is a silent fixture file the script serves (`MEDIA` in `fixtures.mjs`): no real media.
 
+**Content-Security-Policy.** Every page is served with the app's enforcing policy, read from its nginx site template
+(`deploy/nginx/frontend.conf` or `dashboard.conf`, `$csp_api` = the script's own server, `$csp_media` empty as with
+`MEDIA_BACKEND=local`). Any CSP violation Chrome logs (a blocked script, style, font, image, frame, request or
+worker) is a page error and fails the screen. A screen that needs a new source fails here first: add the source to
+the template (and `docs/CONTENT_SECURITY_POLICY.md`), not to the script.
+
 ## Flags-off shots (`--ui v1`): what existing clients see
 
 Every existing client runs with `ui_v2` and `staff_ui_v2` off. `--ui v1` shoots those current screens

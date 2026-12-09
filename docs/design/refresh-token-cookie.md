@@ -35,7 +35,21 @@ The cookie is sent only to `/api/auth/*` (Path) and only on same-site requests (
 
 - the request must carry `X-Auth-App` (a non-simple header: a cross-origin request needs a CORS preflight, which only
   `CORS_ALLOWED_ORIGINS` passes);
-- when an `Origin` header is present it must be in `CORS_ALLOWED_ORIGINS`.
+- **each app only from its own origin.** The request must carry an `Origin` header (browsers send one on these
+  cross-origin POSTs; a missing or `null` Origin is refused, 403), and it must be one of that app's origins:
+  `AUTH_COOKIE_STUDENT_ORIGINS` for `X-Auth-App: student`, `AUTH_COOKIE_STAFF_ORIGINS` for `staff`. The web hosts
+  are subdomains of one site, so `SameSite=Strict` does not separate them: without this, a script injected on the
+  student site could refresh with `X-Auth-App: staff` and read a staff access token. Login, refresh,
+  change-password and logout all check it (login before the password check). Requests without `X-Auth-App` (old
+  builds) are not checked and keep the body token.
+- **credentials only on `/api/auth/`.** `CORS_ALLOW_CREDENTIALS` is global in django-cors-headers, and
+  `CORS_URLS_REGEX` would turn off all CORS elsewhere, so `accounts/middleware.py` (installed only in cookie mode)
+  removes `Access-Control-Allow-Credentials` from every response outside `/api/auth/`: the Django admin's
+  `sessionid` and the rest of the API are never readable with credentials cross-origin. Plain CORS is unchanged.
+
+Startup refuses cookie mode (`ImproperlyConfigured`, `project/auth_cookie.py`) unless `CORS_ALLOWED_ORIGINS` is
+explicit, each app has at least one origin, every app origin is a bare origin listed in `CORS_ALLOWED_ORIGINS` and is
+https (unless DEBUG), and no origin serves both apps.
 
 What a forged request could do even so: refresh (the attacker cannot read the response) or log the user out
 (nuisance). Login sets the cookie only after a correct password.
@@ -51,7 +65,8 @@ today). On:
 - refresh and logout accept the token from the body (old builds) **or** from the app's cookie; logout clears the
   cookie.
 - `CORS_ALLOW_CREDENTIALS = True` (needed for `credentials: 'include'`), only with an explicit
-  `CORS_ALLOWED_ORIGINS` (never with `CORS_ALLOW_ALL_ORIGINS`); the settings refuse the combination.
+  `CORS_ALLOWED_ORIGINS` (never with `CORS_ALLOW_ALL_ORIGINS`), and effective on `/api/auth/` only (§2.2).
+- logout revokes the cookie's token and, when the request also sends one, the body token.
 
 Before login an app must know whether to send `credentials: 'include'`: a credentialed cross-origin request to a
 server that does not allow credentials fails in the browser. So `GET /api/client-config/` (already read by the
@@ -73,6 +88,14 @@ behave as today. So the server switch alone decides, per server, and can be turn
 3. **Rollout (owner)**: deploy both phases with the switch off; turn it on for a staging server, check login, reload,
    idle 30+ minutes, logout, two apps in one browser, then the client servers. Existing sessions keep working
    (their body tokens are accepted) until they next log in.
+
+### 3.1 Rolling back
+
+Set `AUTH_REFRESH_COOKIE=False` and restart the API. Nothing else is needed: client-config stops sending
+`auth_refresh_cookie`, the apps go back to the body token, and the server stops reading the cookies. Cost: a browser
+that signed in while cookie mode was on holds no body token, so its next refresh fails and that user **signs in once
+more**. Sessions from before cookie mode, or from old builds, are not affected. The leftover cookies expire on their
+own (30 days) and are never read while the switch is off.
 
 ## 4. Not changed
 
