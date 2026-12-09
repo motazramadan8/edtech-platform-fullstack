@@ -4,6 +4,7 @@ import { authApi, useChangePasswordMutation } from '@/services/authApi'
 import { setCredentials } from '@/features/auth/authSlice'
 import { useAppDispatch } from '@/store/hooks'
 import { passwordError } from '@/lib/registerValidation'
+import { storeRefresh } from '@/lib/authSession'
 
 export type PwErrors = Partial<Record<'current_password' | 'new_password' | 'confirm_password', string>>
 
@@ -41,7 +42,7 @@ export function useChangePasswordForm(phone: string) {
     try {
       const res = await changePassword({ current_password: current, new_password: next, confirm_password: confirm }).unwrap()
       // Other sessions were signed out; keep this one with the fresh tokens.
-      localStorage.setItem('refreshToken', res.refresh)
+      storeRefresh(res)
       dispatch(setCredentials({ token: res.access }))
       // the server cleared must_change_password: reload /me (with the fresh token) so AuthGuard lets the user go
       dispatch(authApi.util.invalidateTags(['Me']))
