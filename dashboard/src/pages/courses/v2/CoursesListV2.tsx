@@ -27,6 +27,8 @@ import {
   useCreateCourseMutation, useDeleteCourseMutation, useGetCoursesPageQuery, useGetCoursesQuery, useUpdateCourseMutation,
 } from "@/services/coursesApi";
 import type { Course } from "@/types";
+import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 const price = (c: Pick<Course, "price">) => Number(c.price)
 
@@ -61,8 +63,8 @@ function DeleteCourseDialog({ course, onClose }: { course: Course; onClose: () =
       footer={<>
         <Btn onClick={onClose}>{blocked ? t("coursesV2.close") : t("courses.cancel")}</Btn>
         {blocked
-          ? course.is_active && <Btn tone="primary" disabled={hiding} onClick={onHide}><EyeOff size={15} /> {t("courses.hideCourseInstead")}</Btn>
-          : <Btn tone="danger" disabled={deleting} onClick={onDelete}><Trash2 size={15} /> {t("courses.delete")}</Btn>}
+          ? course.is_active && <WriteAction><Btn tone="primary" disabled={hiding} onClick={onHide}><EyeOff size={15} /> {t("courses.hideCourseInstead")}</Btn></WriteAction>
+          : <WriteAction><Btn tone="danger" disabled={deleting} onClick={onDelete}><Trash2 size={15} /> {t("courses.delete")}</Btn></WriteAction>}
       </>}>
       {blocked
         ? <Notice tone="warn">{t("coursesV2.blockedBody", { count: blockedBy })}</Notice>
@@ -73,6 +75,7 @@ function DeleteCourseDialog({ course, onClose }: { course: Course; onClose: () =
 }
 
 function CreateCourseDialog({ onClose }: { onClose: () => void }) {
+  const readOnly = useReadOnly();
   const navigate = useNavigate()
   const [createCourse, { isLoading }] = useCreateCourseMutation()
   const { data: courses = [] } = useGetCoursesQuery()
@@ -95,11 +98,11 @@ function CreateCourseDialog({ onClose }: { onClose: () => void }) {
     <Dialog title={t("coursesV2.createTitle")} onClose={onClose}
       footer={<>
         <Btn onClick={onClose}>{t("courses.cancel")}</Btn>
-        <Btn tone="primary" disabled={isLoading || !title.trim() || invalid} onClick={create}><Plus size={15} /> {t("courses.createOpen")}</Btn>
+        <WriteAction><Btn tone="primary" disabled={isLoading || !title.trim() || invalid} onClick={create}><Plus size={15} /> {t("courses.createOpen")}</Btn></WriteAction>
       </>}>
       <Field label={t("courses.courseTitle")}>
         <Input value={title} placeholder={t("courses.eGGrammarEssentials")} onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && create()} />
+          onKeyDown={(e) => e.key === "Enter" && !readOnly && create()} />
       </Field>
       <Field label={t("courses.description")}>
         <Textarea rows={3} value={description} placeholder={t("courses.briefDescriptionOfWhatStudents")} onChange={(e) => setDescription(e.target.value)} />
@@ -151,20 +154,20 @@ function CourseCardV2({ course }: { course: Course }) {
           {enrolled > 0 && <><span aria-hidden="true" className="text-ui-line-strong">·</span><span className="text-ui-ink-muted">{t("coursesV2.enrolled", { count: enrolled })}</span></>}
         </div>
         <div className="mt-auto flex items-center gap-1.5 border-t border-ui-line pt-3">
-          <Link to={`/courses/${course.id}`} className={cn(btnClass("tint", "sm"), "me-auto")}><Pencil size={14} /> {t("courses.editCourse")}</Link>
+          <WriteAction><Link to={`/courses/${course.id}`} className={cn(btnClass("tint", "sm"), "me-auto")}><Pencil size={14} /> {t("courses.editCourse")}</Link></WriteAction>
           {can("courses.change_course") && (
-            <Btn size="icon" disabled={toggling} aria-label={course.is_active ? t("coursesV2.hide") : t("coursesV2.show")}
+            <WriteAction><Btn size="icon" disabled={toggling} aria-label={course.is_active ? t("coursesV2.hide") : t("coursesV2.show")}
               title={course.is_active ? t("coursesV2.hide") : t("coursesV2.show")}
               onClick={() => updateCourse({ id: course.id, is_active: !course.is_active })}>
               {course.is_active ? <EyeOff size={15} /> : <Eye size={15} />}
-            </Btn>
+            </Btn></WriteAction>
           )}
           {can("courses.delete_course") && (
-            <Btn size="icon" tone="danger" aria-label={t("coursesV2.delete")}
+            <WriteAction><Btn size="icon" tone="danger" aria-label={t("coursesV2.delete")}
               title={enrolled > 0 ? t("coursesV2.cantDelete", { count: enrolled }) : t("coursesV2.delete")}
               onClick={() => setConfirmDelete(true)}>
               <Trash2 size={15} />
-            </Btn>
+            </Btn></WriteAction>
           )}
         </div>
       </div>
@@ -197,7 +200,7 @@ export function CoursesListV2() {
     <StaffSurface className="flex flex-col">
       <div data-screen="courses-v2" className="contents">
         <StaffTopBar title={t("coursesV2.title")} eyebrow={t("coursesV2.eyebrow")}
-          actions={canAdd && <Btn tone="primary" onClick={() => setCreating(true)}><Plus size={15} /> {t("coursesV2.newCourse")}</Btn>} />
+          actions={canAdd && <WriteAction><Btn tone="primary" onClick={() => setCreating(true)}><Plus size={15} /> {t("coursesV2.newCourse")}</Btn></WriteAction>} />
 
         <div className="flex flex-col gap-5 p-6">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -216,7 +219,7 @@ export function CoursesListV2() {
               <EmptyState icon={<BookOpen size={20} />}
                 title={search.trim() ? t("coursesV2.noMatchTitle") : t("coursesV2.emptyTitle")}
                 hint={search.trim() ? t("coursesV2.noMatchHint") : t("coursesV2.emptyHint")}
-                action={!search.trim() && canAdd && <Btn tone="primary" className="mt-2" onClick={() => setCreating(true)}><Plus size={15} /> {t("courses.createFirstCourse")}</Btn>} />
+                action={!search.trim() && canAdd && <WriteAction><Btn tone="primary" className="mt-2" onClick={() => setCreating(true)}><Plus size={15} /> {t("courses.createFirstCourse")}</Btn></WriteAction>} />
             </div>
           )) : (
             <ul aria-label={t("coursesV2.coursesLabel")} className="m-0 grid list-none grid-cols-1 gap-4 p-0 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">

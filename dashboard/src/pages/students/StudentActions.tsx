@@ -12,6 +12,7 @@ import {
   apiErrorMessage, useResetStudentPasswordMutation, useStudentActionMutation, type StudentAction, type StudentProfile,
 } from "@/services/academicApi";
 import { t } from "@/i18n";
+import { WriteAction } from "@/components/WriteAction";
 
 /** Egyptian 01XXXXXXXXX → wa.me/201XXXXXXXXX */
 const whatsapp = (phone: string) => `https://wa.me/${phone.startsWith("0") ? `2${phone}` : phone.replace(/^\+/, "")}`;
@@ -87,52 +88,52 @@ export function StudentActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
         {a.approve && (
-          <button className="btn-primary" style={btn} disabled={isLoading}
+          <WriteAction><button className="btn-primary" style={btn} disabled={isLoading}
             onClick={() => act("approve", {}, { title: t("studentActions.approveTitle", { name }), message: t("studentActions.approveBody") })}>
             <CheckCircle2 size={13} /> {t("studentActions.approve")}
-          </button>
+          </button></WriteAction>
         )}
         {a.reject && (
-          <button className="btn-danger" style={btn} disabled={isLoading}
+          <WriteAction><button className="btn-danger" style={btn} disabled={isLoading}
             onClick={() => act("reject", {}, { title: t("studentActions.rejectTitle", { name }), message: t("studentActions.rejectBody"), danger: true })}>
             <XCircle size={13} /> {t("studentActions.reject")}
-          </button>
+          </button></WriteAction>
         )}
         {a.unsuspend && (
-          <button className="btn-primary" style={btn} disabled={isLoading}
+          <WriteAction><button className="btn-primary" style={btn} disabled={isLoading}
             onClick={() => act("unsuspend", {}, { title: t("studentActions.unsuspendTitle", { name }), message: t("studentActions.unsuspendBody") })}>
             <RotateCcw size={13} /> {t("studentActions.unsuspend")}
-          </button>
+          </button></WriteAction>
         )}
         {a.grant_course && (
-          <button className="btn-secondary" style={btn} disabled={isLoading} onClick={() => { setGranting(true); setCourse(""); }}>
+          <WriteAction><button className="btn-secondary" style={btn} disabled={isLoading} onClick={() => { setGranting(true); setCourse(""); }}>
             <BookPlus size={13} /> {t("studentActions.grantCourse")}
-          </button>
+          </button></WriteAction>
         )}
         {a.reset_password && (
-          <button className="btn-secondary" style={btn} disabled={isLoading}
+          <WriteAction><button className="btn-secondary" style={btn} disabled={isLoading}
             onClick={() => act("reset_password", {}, { title: t("studentActions.resetTitle", { name }), message: t("studentActions.resetBody") })}>
             <KeyRound size={13} /> {t("studentActions.resetPassword")}
-          </button>
+          </button></WriteAction>
         )}
         {a.logout_all && (
-          <button className="btn-secondary" style={btn} disabled={isLoading}
+          <WriteAction><button className="btn-secondary" style={btn} disabled={isLoading}
             onClick={() => act("logout_all", {}, { title: t("studentActions.logoutTitle", { name }), message: t("studentActions.logoutBody") })}>
             <LogOut size={13} /> {t("studentActions.logoutAll")}
-          </button>
+          </button></WriteAction>
         )}
         {a.suspend && (
-          <button className="btn-danger" style={btn} disabled={isLoading} onClick={() => { setSuspending(true); setReason(""); }}>
+          <WriteAction><button className="btn-danger" style={btn} disabled={isLoading} onClick={() => { setSuspending(true); setReason(""); }}>
             <ShieldOff size={13} /> {t("studentActions.suspend")}
-          </button>
+          </button></WriteAction>
         )}
         {p.permissions.add_note && (
-          <button className="btn-secondary" style={btn} onClick={onAddNote}><StickyNote size={13} /> {t("studentActions.addNote")}</button>
+          <WriteAction><button className="btn-secondary" style={btn} onClick={onAddNote}><StickyNote size={13} /> {t("studentActions.addNote")}</button></WriteAction>
         )}
         {canArea("examReview") && (p.overview.pending_reviews ?? 0) > 0 && (
-          <Link to={`/exams/review/${p.user_id}`} className="btn-gold" style={{ ...btn, textDecoration: "none" }}>
+          <WriteAction><Link to={`/exams/review/${p.user_id}`} className="btn-gold" style={{ ...btn, textDecoration: "none" }}>
             <ClipboardCheck size={13} /> {t("studentActions.gradeExams", { count: p.overview.pending_reviews ?? 0 })}
-          </Link>
+          </Link></WriteAction>
         )}
         {!anyAccount && !a.grant_course && !p.permissions.add_note && (
           <span style={{ fontSize: 12, color: "var(--text-500)" }}>{t("studentActions.noActions")}</span>
@@ -159,10 +160,10 @@ export function StudentActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
             placeholder={t("studentActions.reasonPlaceholder")} aria-label={t("studentActions.reason")} dir="auto" />
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
             <button className="btn-secondary" onClick={() => setSuspending(false)}>{t("studentActions.cancel")}</button>
-            <button className="btn-danger" disabled={isLoading}
+            <WriteAction><button className="btn-danger" disabled={isLoading}
               onClick={async () => { if (await act("suspend", { reason })) setSuspending(false); }}>
               <ShieldOff size={13} /> {t("studentActions.suspend")}
-            </button>
+            </button></WriteAction>
           </div>
         </Modal>
       )}
@@ -178,10 +179,10 @@ export function StudentActions({ p, onAddNote }: { p: StudentProfile; onAddNote:
           ) : <p style={{ fontSize: 12, color: "var(--text-500)" }}>{t("studentActions.noCoursesToGrant")}</p>}
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
             <button className="btn-secondary" onClick={() => setGranting(false)}>{t("studentActions.cancel")}</button>
-            <button className="btn-primary" disabled={isLoading || course === ""}
+            <WriteAction><button className="btn-primary" disabled={isLoading || course === ""}
               onClick={async () => { if (course !== "" && await act("grant_course", { course })) setGranting(false); }}>
               <BookPlus size={13} /> {t("studentActions.grant")}
-            </button>
+            </button></WriteAction>
           </div>
         </Modal>
       )}
@@ -210,7 +211,7 @@ export function RevokeCourseButton({ p, courseId, title }: { p: StudentProfile; 
   const confirm = useConfirm();
   if (!p.actions.revoke_course) return null;
   return (
-    <button className="ce-icon-btn" style={{ color: "#FCA5A5", fontSize: 11 }} disabled={isLoading}
+    <WriteAction><button className="ce-icon-btn" style={{ color: "#FCA5A5", fontSize: 11 }} disabled={isLoading}
       title={t("studentActions.revokeCourse")} aria-label={`${t("studentActions.revokeCourse")}: ${title}`}
       onClick={async () => {
         if (await confirm({ title: t("studentActions.revokeTitle", { title }), message: t("studentActions.revokeBody"), tone: "danger", confirmLabel: t("studentActions.revokeCourse") })) {
@@ -218,6 +219,6 @@ export function RevokeCourseButton({ p, courseId, title }: { p: StudentProfile; 
         }
       }}>
       <XCircle size={13} />
-    </button>
+    </button></WriteAction>
   );
 }

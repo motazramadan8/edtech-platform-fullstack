@@ -29,6 +29,7 @@ import { StudentsTab } from "./StudentsTab";
 import { indexTree, totals } from "./tree";
 import { btnClass, FOCUS } from "./styles";
 import { Alert, Btn, Chip, Muted, Status } from "./ui";
+import { WriteAction } from "@/components/WriteAction";
 
 type Tab = "content" | "details" | "price" | "students";
 
@@ -135,14 +136,14 @@ export function CourseBuilderV2() {
             {canArea("library") && <Link to="/library" className={btnClass("quiet")}>{t("courseBuilder.contentLibrary")}</Link>}
             {canArea("questionBank") && <Link to="/question-bank" className={btnClass("quiet")}>{t("courseBuilder.questionBank")}</Link>}
             {course && canEditCourse && (
-              <Btn disabled={!d.dirty || d.saving} onClick={saveDetails}>{d.saving ? t("courseBuilderV2.saving") : t("courseBuilderV2.save")}</Btn>
+              <WriteAction><Btn disabled={!d.dirty || d.saving} onClick={saveDetails}>{d.saving ? t("courseBuilderV2.saving") : t("courseBuilderV2.save")}</Btn></WriteAction>
             )}
             {course && canPublish && (
-              <Btn tone={course.is_active ? "quiet" : "primary"} onClick={() => run(updateCourse({ id: courseId, is_active: !course.is_active } as never))}>
+              <WriteAction><Btn tone={course.is_active ? "quiet" : "primary"} onClick={() => run(updateCourse({ id: courseId, is_active: !course.is_active } as never))}>
                 {course.is_active
                   ? <><EyeOff size={16} aria-hidden="true" /> {t("courseBuilder.hideFromStudents")}</>
                   : <><Eye size={16} aria-hidden="true" /> {t("courseBuilder.publish")}</>}
-              </Btn>
+              </Btn></WriteAction>
             )}
           </div>
         </header>
@@ -169,9 +170,9 @@ export function CourseBuilderV2() {
                 <div className="flex min-w-0 flex-col gap-4">
                   {canEditContent && (
                     <div className="flex justify-end">
-                      <Btn tone="primary" data-add-to-course onClick={() => setAddTo({ course: courseId, label: t("courseBuilder.courseRoot") })}>
+                      <WriteAction><Btn tone="primary" data-add-to-course onClick={() => setAddTo({ course: courseId, label: t("courseBuilder.courseRoot") })}>
                         <Plus size={16} aria-hidden="true" /> {t("courseBuilder.addToCourse")}
-                      </Btn>
+                      </Btn></WriteAction>
                     </div>
                   )}
                   {isLoading && <Muted>{t("courseBuilder.loading")}</Muted>}
@@ -186,10 +187,10 @@ export function CourseBuilderV2() {
                       canEditContent={canEditContent} onAdd={setAddTo} run={run} />
                   )}
                   {tree && canEditContent && (
-                    <button type="button" onClick={() => setAddTo({ course: courseId, label: t("courseBuilder.courseRoot") })}
+                    <WriteAction><button type="button" onClick={() => setAddTo({ course: courseId, label: t("courseBuilder.courseRoot") })}
                       className={cn("h-14 cursor-pointer rounded-2xl border-[1.5px] border-dashed border-ui-line-strong bg-transparent text-[14.5px] font-semibold text-ui-primary-ink hover:bg-ui-tint-primary", FOCUS)}>
                       + {t("courseBuilderV2.addUnitOrItem")}
-                    </button>
+                    </button></WriteAction>
                   )}
                 </div>
                 <Inspector entry={selected != null ? index.get(selected) : undefined} courseId={courseId} modules={modules}

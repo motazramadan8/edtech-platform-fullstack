@@ -22,6 +22,7 @@ import { apiErrorMessage, useDeleteQuestionMutation, useListQuestionsQuery, useL
 import type { BankQuestion } from "@/types/library";
 import { QuestionForm } from "./QuestionForm";
 import { DIFFICULTIES, TYPE_KEYS, topicLabel } from "./labels";
+import { WriteAction } from "@/components/WriteAction";
 
 const DIFFICULTY_TONE = { EASY: "good", MEDIUM: "neutral", HARD: "warn" } as const;
 
@@ -73,14 +74,14 @@ export function QuestionBankV2() {
       cell: (q) => (
         <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
           {canChange && (
-            <Btn size="icon" data-action="edit" disabled={!q.can_edit} onClick={() => setEditing(q)} aria-label={t("questionBank.edit")}>
+            <WriteAction><Btn size="icon" data-action="edit" disabled={!q.can_edit} onClick={() => setEditing(q)} aria-label={t("questionBank.edit")}>
               <Pencil size={14} aria-hidden="true" />
-            </Btn>
+            </Btn></WriteAction>
           )}
           {canDelete && (
-            <Btn size="icon" tone="danger" disabled={!q.can_edit} onClick={() => remove(q)} aria-label={t("questionBank.delete")}>
+            <WriteAction><Btn size="icon" tone="danger" disabled={!q.can_edit} onClick={() => remove(q)} aria-label={t("questionBank.delete")}>
               <Trash2 size={14} aria-hidden="true" />
-            </Btn>
+            </Btn></WriteAction>
           )}
         </div>
       ),
@@ -94,7 +95,7 @@ export function QuestionBankV2() {
       <div data-staff-ui="v2" data-screen="question-bank-v2" className="flex flex-1 flex-col">
         <StaffTopBar title={t("questionBank.questionBank")} eyebrow={t("questionBank.reusableQuestionsMarksAreSet")}
           actions={can("courses.add_question") ? (
-            <Btn tone="primary" onClick={() => setEditing("new")}><Plus size={16} aria-hidden="true" /> {t("questionBank.newQuestion")}</Btn>
+            <WriteAction><Btn tone="primary" onClick={() => setEditing("new")}><Plus size={16} aria-hidden="true" /> {t("questionBank.newQuestion")}</Btn></WriteAction>
           ) : undefined} />
         <div className="flex flex-col gap-4 px-7 py-6">
           <Alert message={error} />

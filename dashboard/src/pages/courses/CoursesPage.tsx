@@ -25,6 +25,8 @@ import { usePermissions } from "@/lib/permissions";
 import { t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
 import { CoursesListV2 } from "./v2/CoursesListV2";
+import { WriteAction } from "@/components/WriteAction";
+import { useReadOnly } from "@/lib/suspension";
 
 /** Explains why a course with enrolled students can't be deleted (server returns 409 with the count). */
 function blockedMessage(count: number) {
@@ -80,12 +82,12 @@ function DeleteCourseDialog({ course, open, onClose }: { course: Course; open: b
           <Button variant="ghost" size="sm" onClick={close}>{blocked ? "Close" : "Cancel"}</Button>
           {blocked ? (
             course.is_active && (
-              <Button variant="secondary" size="sm" onClick={onHide} loading={hiding}>
+              <WriteAction><Button variant="secondary" size="sm" onClick={onHide} loading={hiding}>
                 <EyeOff className="w-3.5 h-3.5" /> {t("courses.hideCourseInstead")}
-              </Button>
+              </Button></WriteAction>
             )
           ) : (
-            <Button variant="danger" size="sm" onClick={onDelete} loading={deleting}>{t("courses.delete")}</Button>
+            <WriteAction><Button variant="danger" size="sm" onClick={onDelete} loading={deleting}>{t("courses.delete")}</Button></WriteAction>
           )}
         </div>
       </DialogContent>
@@ -94,6 +96,7 @@ function DeleteCourseDialog({ course, open, onClose }: { course: Course; open: b
 }
 
 function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const readOnly = useReadOnly();
   const navigate = useNavigate();
   const [createCourse, { isLoading }] = useCreateCourseMutation();
   const { data: courses = [] } = useGetCoursesQuery();
@@ -124,7 +127,7 @@ function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => vo
             placeholder={t("courses.eGGrammarEssentials")}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleCreate()}
+            onKeyDown={(e) => e.key === "Enter" && !readOnly && handleCreate()}
             autoFocus
           />
           <Textarea
@@ -150,9 +153,9 @@ function CreateCourseModal({ open, onClose }: { open: boolean; onClose: () => vo
           </div>
           <div className="flex gap-3 justify-end pt-2">
             <Button variant="ghost" size="sm" onClick={onClose}>{t("courses.cancel")}</Button>
-            <Button size="sm" onClick={handleCreate} loading={isLoading} disabled={!title.trim() || priceInvalid}>
+            <WriteAction><Button size="sm" onClick={handleCreate} loading={isLoading} disabled={!title.trim() || priceInvalid}>
               <Plus className="w-3.5 h-3.5" /> {t("courses.createOpen")}
-            </Button>
+            </Button></WriteAction>
           </div>
         </div>
       </DialogContent>
@@ -217,23 +220,23 @@ function CourseCard({ course }: { course: Course }) {
 
             {/* Actions — subtle at rest, full on hover */}
             <div className="flex items-center gap-0.5 opacity-30 group-hover:opacity-100 transition-opacity" onClick={(e) => e.stopPropagation()}>
-              {can("courses.change_course") && <Button
+              {can("courses.change_course") && <WriteAction><Button
                 variant="ghost"
                 size="icon"
                 title={course.is_active ? "Hide course" : "Show course"}
                 onClick={() => updateCourse({ id: course.id, is_active: !course.is_active })}
               >
                 {course.is_active ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              </Button>}
-              <Button
+              </Button></WriteAction>}
+              <WriteAction><Button
                 variant="ghost"
                 size="icon"
                 title={t("courses.editCourse")}
                 onClick={() => navigate(`/courses/${course.id}`)}
               >
                 <Pencil className="w-3.5 h-3.5" />
-              </Button>
-              {can("courses.delete_course") && <Button
+              </Button></WriteAction>
+              {can("courses.delete_course") && <WriteAction><Button
                 variant="ghost"
                 size="icon"
                 title={(course.enrollment_count ?? 0) > 0 ? `Can't delete — ${course.enrollment_count} enrolled students` : "Delete course"}
@@ -241,7 +244,7 @@ function CourseCard({ course }: { course: Course }) {
                 onClick={() => setConfirmDelete(true)}
               >
                 <Trash2 className="w-3.5 h-3.5" />
-              </Button>}
+              </Button></WriteAction>}
             </div>
 
             <ChevronRight className="w-4 h-4 text-[#3A8DE8] shrink-0 self-center opacity-0 group-hover:opacity-60 transition-opacity" />
@@ -294,9 +297,9 @@ function CoursesPageBody() {
           </div>
 
           {canAdd && (
-            <Button className="ms-auto" onClick={() => setShowCreate(true)}>
+            <WriteAction><Button className="ms-auto" onClick={() => setShowCreate(true)}>
               <Plus className="w-4 h-4" /> {t("courses.newCourse")}
-            </Button>
+            </Button></WriteAction>
           )}
         </div>
 
@@ -332,9 +335,9 @@ function CoursesPageBody() {
               </p>
             </div>
             {!search && canAdd && (
-              <Button size="sm" onClick={() => setShowCreate(true)}>
+              <WriteAction><Button size="sm" onClick={() => setShowCreate(true)}>
                 <Plus className="w-3.5 h-3.5" /> {t("courses.createFirstCourse")}
-              </Button>
+              </Button></WriteAction>
             )}
           </div>
         ) : (

@@ -4,25 +4,158 @@ Off unless SENTRY_DSN is set: then nothing is initialised and nothing is sent an
 When on, no personal data leaves the server:
   - send_default_pii=False: no user, IP address, cookies or auth headers from the SDK itself;
   - max_request_body_size="never" and include_local_variables=False: no request bodies, no variable values;
-  - scrub() then keeps only the request method and the URL path of each event (no query string, headers,
-    cookies, body or env) and drops the user block, in case an integration or a future SDK adds them.
+  - scrub() then REBUILDS every event from an allowlist (_EVENT_KEEP): the request keeps only its method and URL;
+    extra (django.security loggers put the raw request repr there), tags, user, modules and every context but
+    runtime/os names and trace ids are dropped; breadcrumb data keeps only url, method and status_code; spans keep
+    their ids, op, status, times and a scrubbed description;
+  - every URL loses its query string and fragment, and tokens in its path are redacted (scrub_url): the HLS
+    playback and signed-file views are authorised by the token in their path, so the path alone would leak it;
+  - free text (messages, exception values, breadcrumb messages, span descriptions) is capped at 8 KB, its URLs
+    scrubbed, and e-mail addresses and phone-like digit runs replaced (scrub_text).
+Same rules as the browser apps' src/lib/errorReporting/scrub.ts (docs/ERROR_MONITORING.md): change both together.
 """
+import re
+
 from django.core.exceptions import ImproperlyConfigured
 
-# Request fields an event may keep. Everything else (query_string, headers, cookies, data, env) is dropped.
-_REQUEST_KEEP = ('method', 'url')
+REDACTED = '[redacted]'
+MAX_TEXT = 8192  # characters of free text kept (and scanned): bounds the regex work on the request thread
+_TOKEN_RUN = re.compile(r'^[A-Za-z0-9_-]{24,}$')
+_SIGNED = re.compile(r':|%3a', re.I)
+_JWT = re.compile(r'^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$')
+_ORIGIN = re.compile(r'^([a-z][a-z0-9+.-]{0,31}://[^/]*)(.*)$', re.I | re.S)
+# A URL inside free text: absolute ("https://host/p?x", the scheme bounded and not starting inside a word, so a
+# failed match costs at most 32 steps) or a path ("/api/x?y"), up to a space, quote or bracket.
+_URL_IN_TEXT = re.compile(
+    r'(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}://[^\s"\'`<>()\[\]{},;]+|/[^\s"\'`<>()\[\]{},;]+', re.I)
+_EMAIL = re.compile(r'(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+')
+# Nine or more digits, optionally after "+" and separated by single spaces or hyphens: Egyptian mobile and
+# landline numbers in any common spelling (not dates: 2026-12-09 has eight digits).
+_PHONE = re.compile(r'\+?\d(?:[\s-]?\d){8,}')
+
+
+def looks_like_token(segment):
+    """A long base64url run, a Django-signed value (':' or '%3A') or a JWT-like a.b.c."""
+    return bool(_TOKEN_RUN.match(segment) or _SIGNED.search(segment) or _JWT.match(segment))
+
+
+def _scrub_path(path):
+    parts = path.split('/')
+    out = []
+    for i, seg in enumerate(parts):
+        route_token = i >= 1 and (parts[i - 1] == 'hls' or (parts[i - 1] == 'f' and i >= 2 and parts[i - 2] == 'media'))
+        out.append(REDACTED if seg and (route_token or looks_like_token(seg)) else seg)
+    return '/'.join(out)
+
+
+def scrub_url(url):
+    """The URL without query string or fragment, with the token segments of its path redacted: the segment after
+    /hls/ (/api/courses/hls/<token>/...) and after /media/f/ (/api/media/f/<token>/), and any token-like one."""
+    bare = re.split(r'[?#]', url[:MAX_TEXT], maxsplit=1)[0]
+    origin = _ORIGIN.match(bare)
+    return origin.group(1) + _scrub_path(origin.group(2)) if origin else _scrub_path(bare)
+
+
+def scrub_text(text):
+    """Free text, at most MAX_TEXT characters, with every URL passed through scrub_url and every e-mail address
+    and phone-like number replaced by [redacted]. The rest of the text is kept as written."""
+    cut = len(text) > MAX_TEXT
+    text = _URL_IN_TEXT.sub(lambda m: scrub_url(m.group(0)), text[:MAX_TEXT])
+    text = _PHONE.sub(REDACTED, _EMAIL.sub(REDACTED, text))
+    return text + ' [truncated]' if cut else text
+
+
+def _pick(source, keys):
+    return {k: source[k] for k in keys if isinstance(source, dict) and source.get(k) is not None}
+
+
+def _breadcrumb(crumb):
+    out = _pick(crumb, ('type', 'category', 'level', 'timestamp'))
+    if isinstance(crumb.get('message'), str):
+        out['message'] = scrub_text(crumb['message'])
+    data = _pick(crumb.get('data'), ('url', 'method', 'status_code'))
+    if isinstance(data.get('url'), str):
+        data['url'] = scrub_url(data['url'])
+    if data:
+        out['data'] = data
+    return out
+
+
+def _breadcrumbs(crumbs):
+    values = crumbs.get('values') if isinstance(crumbs, dict) else crumbs
+    kept = [_breadcrumb(c) for c in (values if isinstance(values, list) else []) if isinstance(c, dict)]
+    return {'values': kept} if isinstance(crumbs, dict) else kept
+
+
+def _exception(exception):
+    values = []
+    for value in (exception.get('values') or []) if isinstance(exception, dict) else []:
+        if not isinstance(value, dict):
+            continue
+        out = _pick(value, ('type', 'module'))
+        if isinstance(value.get('value'), str):
+            out['value'] = scrub_text(value['value'])
+        mechanism = _pick(value.get('mechanism'), ('type', 'handled'))
+        if mechanism:
+            out['mechanism'] = mechanism
+        frames = (value.get('stacktrace') or {}).get('frames') if isinstance(value.get('stacktrace'), dict) else None
+        if isinstance(frames, list):
+            out['stacktrace'] = {'frames': [
+                {k: v for k, v in f.items() if k != 'vars'} for f in frames if isinstance(f, dict)]}
+        values.append(out)
+    return {'values': values}
+
+
+def _contexts(contexts):
+    out = {}
+    for name, keys in (('runtime', ('name', 'version')), ('os', ('name', 'version')),
+                       ('trace', ('trace_id', 'span_id', 'parent_span_id', 'op', 'status'))):
+        kept = _pick((contexts or {}).get(name), keys)
+        if kept:
+            out[name] = kept
+    return out
+
+
+def _span(span):
+    out = _pick(span, ('span_id', 'parent_span_id', 'trace_id', 'op', 'status', 'start_timestamp', 'timestamp',
+                       'same_process_as_parent', 'origin'))
+    if isinstance(span.get('description'), str):
+        out['description'] = scrub_text(span['description'])
+    return out
+
+
+# Top-level fields copied as they are; every other field is either rebuilt below or dropped.
+_EVENT_KEEP = ('event_id', 'timestamp', 'start_timestamp', 'level', 'platform', 'logger', 'release', 'environment',
+               'dist', 'sdk', 'type', 'fingerprint', 'transaction_info')
 
 
 def scrub(event, hint=None):
-    """before_send / before_send_transaction: strip request details and the user from every event."""
+    """before_send / before_send_transaction: a new event built from an allowlist. Dropped: user, extra, tags,
+    modules, server_name, threads, request headers/cookies/query/body/env, breadcrumb data other than url, method
+    and status_code (so http.query and http.fragment), span data and tags, contexts other than runtime/os/trace."""
+    out = _pick(event, _EVENT_KEEP)
     request = event.get('request')
     if isinstance(request, dict):
-        kept = {k: request[k] for k in _REQUEST_KEEP if k in request}
-        if 'url' in kept and isinstance(kept['url'], str):
-            kept['url'] = kept['url'].split('?', 1)[0]
-        event['request'] = kept
-    event.pop('user', None)
-    return event
+        out['request'] = _pick(request, ('method',))
+        if isinstance(request.get('url'), str):
+            out['request']['url'] = scrub_url(request['url'])
+    if isinstance(event.get('transaction'), str):
+        out['transaction'] = scrub_url(event['transaction'])
+    if isinstance(event.get('message'), str):
+        out['message'] = scrub_text(event['message'])
+    if isinstance(event.get('logentry'), dict):
+        out['logentry'] = {k: scrub_text(v) for k, v in event['logentry'].items()
+                           if k in ('message', 'formatted') and isinstance(v, str)}  # params (values) dropped
+    if 'exception' in event:
+        out['exception'] = _exception(event['exception'])
+    if 'breadcrumbs' in event:
+        out['breadcrumbs'] = _breadcrumbs(event['breadcrumbs'])
+    contexts = _contexts(event.get('contexts'))
+    if contexts:
+        out['contexts'] = contexts
+    if isinstance(event.get('spans'), list):
+        out['spans'] = [_span(s) for s in event['spans'] if isinstance(s, dict)]
+    return out
 
 
 def parse_rate(name, raw):
@@ -51,7 +184,7 @@ def init_error_tracking(dsn, *, environment, release, traces_sample_rate):
         max_request_body_size='never',
         include_local_variables=False,
         sample_rate=1.0,                       # every error: they are rare and each one matters
-        traces_sample_rate=traces_sample_rate,  # performance traces: a small share (SENTRY_TRACES_SAMPLE_RATE)
+        traces_sample_rate=traces_sample_rate,  # performance traces: none by default (SENTRY_TRACES_SAMPLE_RATE)
         before_send=scrub,
         before_send_transaction=scrub,
         integrations=[DjangoIntegration(), CeleryIntegration()],

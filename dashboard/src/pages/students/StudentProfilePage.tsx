@@ -21,6 +21,7 @@ import { currentLanguage, t } from "@/i18n";
 import { RevokeCourseButton, StudentActions } from "./StudentActions";
 import { InteractiveResultsTab } from "./InteractiveResultsTab";
 import { useFeature, useFeatureState, useModuleState } from "@/lib/features";
+import { WriteAction } from "@/components/WriteAction";
 
 type Tab = "overview" | "exams" | "interactive" | "activity" | "notes";
 
@@ -274,9 +275,9 @@ function ExamsTab({ p }: { p: StudentProfile }) {
         title={t("studentProfile.examHistory")}
         icon={<ClipboardCheck size={15} color="var(--blue-400)" />}
         actions={canReview && e.pending_reviews > 0 ? (
-          <Link to={`/exams/review/${p.user_id}`} className="btn-gold" style={{ padding: "6px 12px", fontSize: 12, textDecoration: "none" }}>
+          <WriteAction><Link to={`/exams/review/${p.user_id}`} className="btn-gold" style={{ padding: "6px 12px", fontSize: 12, textDecoration: "none" }}>
             {t("studentProfile.gradePending", { count: e.pending_reviews })}
-          </Link>
+          </Link></WriteAction>
         ) : undefined}
       >
         {!e.history.length ? <p style={{ fontSize: 12, color: "var(--text-500)" }}>{t("studentProfile.noExams")}</p> : (
@@ -303,9 +304,9 @@ function ExamsTab({ p }: { p: StudentProfile }) {
                     <td style={{ padding: "10px" }}>{reviewStatusBadge(a.review_status)}</td>
                     <td style={{ padding: "10px", textAlign: "end" }}>
                       {canReview && (
-                        <Link to={`/exams/review/${p.user_id}?attempt=${a.id}`} style={{ color: "var(--blue-400)", fontSize: 12 }}>
+                        <WriteAction when={a.review_status === "PENDING" && !!p.permissions.grade}><Link to={`/exams/review/${p.user_id}?attempt=${a.id}`} style={{ color: "var(--blue-400)", fontSize: 12 }}>
                           {a.review_status === "PENDING" && p.permissions.grade ? t("studentProfile.grade_action") : t("studentProfile.viewAnswers")}
-                        </Link>
+                        </Link></WriteAction>
                       )}
                     </td>
                   </tr>
@@ -444,13 +445,13 @@ function NoteItem({ note }: { note: StudentNote }) {
         </span>
         {note.can_edit && !editing && (
           <>
-            <button className="ce-icon-btn" aria-label={note.visible_to_family ? t("studentProfile.makePrivate") : t("studentProfile.share")}
+            <WriteAction><button className="ce-icon-btn" aria-label={note.visible_to_family ? t("studentProfile.makePrivate") : t("studentProfile.share")}
               title={note.visible_to_family ? t("studentProfile.makePrivate") : t("studentProfile.share")}
               onClick={() => update({ id: note.id, visible_to_family: !note.visible_to_family })}>
               {note.visible_to_family ? <EyeOff size={13} /> : <Eye size={13} />}
-            </button>
-            <button className="ce-icon-btn" aria-label={t("studentProfile.edit")} onClick={() => setEditing(true)}><Pencil size={13} /></button>
-            <button className="ce-icon-btn" aria-label={t("studentProfile.delete")} onClick={del}><Trash2 size={13} /></button>
+            </button></WriteAction>
+            <WriteAction><button className="ce-icon-btn" aria-label={t("studentProfile.edit")} onClick={() => setEditing(true)}><Pencil size={13} /></button></WriteAction>
+            <WriteAction><button className="ce-icon-btn" aria-label={t("studentProfile.delete")} onClick={del}><Trash2 size={13} /></button></WriteAction>
           </>
         )}
       </div>
@@ -460,7 +461,7 @@ function NoteItem({ note }: { note: StudentNote }) {
           <ErrorBox message={error} />
           <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 8 }}>
             <button className="btn-secondary" onClick={() => { setEditing(false); setBody(note.body); }}>{t("studentProfile.cancel")}</button>
-            <button className="btn-primary" disabled={isLoading || !body.trim()} onClick={save}>{t("studentProfile.save")}</button>
+            <WriteAction><button className="btn-primary" disabled={isLoading || !body.trim()} onClick={save}>{t("studentProfile.save")}</button></WriteAction>
           </div>
         </>
       ) : (
@@ -514,7 +515,7 @@ function NotesTab({ p }: { p: StudentProfile }) {
               <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
               {t("studentProfile.shareCheckbox")}
             </label>
-            <button className="btn-primary" disabled={saving || !body.trim()} onClick={add}>{t("studentProfile.addNote")}</button>
+            <WriteAction><button className="btn-primary" disabled={saving || !body.trim()} onClick={add}>{t("studentProfile.addNote")}</button></WriteAction>
           </div>
         </div>
       )}
@@ -581,9 +582,9 @@ function StudentProfileV1() {
             </Link>
           )}
           {exams && canArea("examReview") && (
-            <Link to={`/exams/review/${p.user_id}`} className="btn-secondary" style={{ display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none" }}>
+            <WriteAction><Link to={`/exams/review/${p.user_id}`} className="btn-secondary" style={{ display: "inline-flex", alignItems: "center", gap: 6, textDecoration: "none" }}>
               <ClipboardCheck size={13} /> {t("studentProfile.reviewExams")}
-            </Link>
+            </Link></WriteAction>
           )}
         </div>
 

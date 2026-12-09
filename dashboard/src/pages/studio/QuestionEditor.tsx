@@ -9,6 +9,7 @@ import { QuestionEditor as BankQuestionEditor } from "@/pages/questions/Question
 import { t } from "@/i18n";
 import { useCanCreateBankQuestion } from "./access";
 import { fmtTime, parseTime } from "./time";
+import { WriteAction } from "@/components/WriteAction";
 
 const TYPE_LABEL: Record<string, string> = {
   MCQ: t("studio.qType.MCQ"), MULTI_SELECT: t("studio.qType.MULTI_SELECT"), TRUE_FALSE: t("studio.qType.TRUE_FALSE"), SHORT_ANSWER: t("studio.qType.SHORT_ANSWER"),
@@ -87,7 +88,7 @@ export function QuestionEditor({ lectureId, at, checkpoint, duration, onClose }:
                 <input className="ce-input" style={{ paddingInlineStart: 30 }} placeholder={t("studio.searchBank")} value={search} onChange={(e) => setSearch(e.target.value)} />
               </div>
               {canCreateQuestion && (
-                <button type="button" className="btn-secondary" onClick={() => setCreatingQuestion(true)}><Plus size={12} /> {t("studio.newBankQuestion")}</button>
+                <WriteAction><button type="button" className="btn-secondary" onClick={() => setCreatingQuestion(true)}><Plus size={12} /> {t("studio.newBankQuestion")}</button></WriteAction>
               )}
             </div>
             <div role="listbox" aria-label={t("studio.questionBank")} style={{ display: "grid", gap: 6, maxHeight: 220, overflowY: "auto" }}>
@@ -118,7 +119,7 @@ export function QuestionEditor({ lectureId, at, checkpoint, duration, onClose }:
       <p style={{ fontSize: 11, color: "var(--text-500)", margin: "8px 0 14px" }}>{t("studio.feedbackHint")}</p>
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
         <button type="button" className="btn-secondary" onClick={onClose}>{t("studio.cancel")}</button>
-        <button type="button" className="btn-primary" disabled={creating || updating} onClick={save}>{creating || updating ? t("studio.saving") : t("studio.saveQuestion")}</button>
+        <WriteAction><button type="button" className="btn-primary" disabled={creating || updating} onClick={save}>{creating || updating ? t("studio.saving") : t("studio.saveQuestion")}</button></WriteAction>
       </div>
     </Modal>
     {/* a new bank question, written here and picked at once; it stays in the bank for reuse */}

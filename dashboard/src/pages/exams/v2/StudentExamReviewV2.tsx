@@ -29,6 +29,7 @@ import {
   type AnswerRecord, type AttemptDetail, type AttemptSummary,
 } from "@/services/academicApi";
 import { LateChip, PctChip, ReviewStatusChip } from "./chips";
+import { WriteAction } from "@/components/WriteAction";
 
 const TYPE_LABEL: Record<string, () => string> = {
   MCQ: () => t("exams.multipleChoiceMcq"),
@@ -174,8 +175,8 @@ function AnswerCard({ index, record, draft, onChange, editable }: {
               onChange={(e) => onChange({ ...draft, marks: e.target.value })} />
             {editable && (
               <>
-                <Btn size="sm" className="h-10" onClick={() => onChange({ ...draft, marks: "0" })} title={t("examReview.zero")}>0</Btn>
-                <Btn size="sm" className="h-10" onClick={() => onChange({ ...draft, marks: String(max) })} title={t("examReview.fullMarks")}>{t("examReview.full")}</Btn>
+                <WriteAction><Btn size="sm" className="h-10" onClick={() => onChange({ ...draft, marks: "0" })} title={t("examReview.zero")}>0</Btn></WriteAction>
+                <WriteAction><Btn size="sm" className="h-10" onClick={() => onChange({ ...draft, marks: String(max) })} title={t("examReview.fullMarks")}>{t("examReview.full")}</Btn></WriteAction>
               </>
             )}
           </div>
@@ -288,11 +289,11 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
         <Status>{saved}</Status>
         {editable && (
           <div className="flex flex-wrap justify-end gap-2.5">
-            <Btn disabled={isLoading} onClick={() => submit(false)}>{t("examReview.saveDraft")}</Btn>
-            <Btn tone="primary" disabled={isLoading || live.missing > 0 || live.invalid > 0} onClick={() => submit(true)}
+            <WriteAction><Btn disabled={isLoading} onClick={() => submit(false)}>{t("examReview.saveDraft")}</Btn></WriteAction>
+            <WriteAction><Btn tone="primary" disabled={isLoading || live.missing > 0 || live.invalid > 0} onClick={() => submit(true)}
               title={live.missing ? t("examReview.markAllFirst", { count: live.missing }) : undefined}>
               {isLoading ? t("examReview.saving") : attempt.review_status === "REVIEWED" ? t("examReview.updateGrade") : t("examReview.finalizeGrade")}
-            </Btn>
+            </Btn></WriteAction>
           </div>
         )}
       </Card>

@@ -44,6 +44,8 @@ core files never name a client (`scripts/check-workflows.py`). A client's images
 both SPAs bake in at build time, so it lives in the client folder: `clients/<slug>/build.json`
 `{"apiOrigin": "https://api.<domain>"}`. A client with `"apiOrigin": null` (no server yet) is skipped and listed
 under `skipped_clients` in `release.json`. Set its origin, then run **build-client** for the release it should start on.
+The same file has `"errorReportingDsn"` (default `null`): browser error reporting for that client's two web images,
+passed as the `VITE_SENTRY_DSN` build argument only when set (docs/ERROR_MONITORING.md).
 
 **Every client builds on every PR.** `client-images.yml` builds both web images of every client folder from
 `Dockerfile.prod` on each pull request, build only (no registry login, nothing pushed). A client with

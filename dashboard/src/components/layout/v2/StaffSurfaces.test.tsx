@@ -22,6 +22,8 @@ const SOURCES = Object.fromEntries(
 const stripComments = (code: string) => code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 const h = vi.hoisted(() => ({ me: { id: 1, roles: ["Teacher"], permissions: [], is_superuser: false } as unknown }));
+// the paused banner (SuspendedBanner) reads features-state: not paused here
+vi.mock("@/services/featuresStateApi", () => ({ FEATURES_STATE_POLL_MS: 60_000, useFeaturesStateQuery: () => ({ data: undefined, refetch: () => {} }) }));
 vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: { flags: {} } }) }));
 // the sidebar reads the installed modules (flags PR 5): every gated module ON, as on an --all install
 vi.mock("@/services/featuresApi", () => ({

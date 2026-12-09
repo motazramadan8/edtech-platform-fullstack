@@ -5,6 +5,7 @@ import { store } from "@/store";
 import { useGetUploadTicketMutation, studioErrorMessage, type UploadTicket } from "@/services/studioApi";
 import { t } from "@/i18n";
 import { uploadTarget } from "./uploadTarget";
+import { WriteAction } from "@/components/WriteAction";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
@@ -72,9 +73,9 @@ export function UploadPanel({ lectureId, replacing, onUploaded }: { lectureId: n
           <p style={{ fontSize: 12, color: "var(--text-300)", marginTop: 6 }}>{t("studio.uploadingPct", { pct: progress })}</p>
         </div>
       )}
-      <button type="button" className="btn-primary" style={{ marginTop: 12 }} disabled={!file || progress !== null} onClick={upload}>
+      <WriteAction><button type="button" className="btn-primary" style={{ marginTop: 12 }} disabled={!file || progress !== null} onClick={upload}>
         {progress !== null ? t("studio.uploadingPct", { pct: progress }) : t("studio.upload")}
-      </button>
+      </button></WriteAction>
     </div>
   );
 }

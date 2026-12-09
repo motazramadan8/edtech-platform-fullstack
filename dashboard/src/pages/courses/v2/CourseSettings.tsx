@@ -17,6 +17,7 @@ import { GRADES } from "@/types/library";
 import { IMAGE_TYPES, INPUT, MAX_IMAGE_MB } from "./styles";
 import type { CourseDraft } from "./useCourseDraft";
 import { Alert, Btn, Card, CardTitle, Field, Muted, Status } from "./ui";
+import { WriteAction } from "@/components/WriteAction";
 
 export function DetailsTab({ course, d }: { course: Course; d: CourseDraft }) {
   const { data: levels = [] } = useGetEnglishLevelsQuery();
@@ -101,27 +102,27 @@ function ImageCard({ courseId, thumbnail }: { courseId: number; thumbnail: strin
   return (
     <Card>
       <CardTitle actions={<>
-        <Btn size="sm" tone="primary" disabled={isLoading} onClick={() => inputRef.current?.click()}>
+        <WriteAction><Btn size="sm" tone="primary" disabled={isLoading} onClick={() => inputRef.current?.click()}>
           <Upload size={14} aria-hidden="true" /> {isLoading ? t("courseBuilderV2.uploading") : thumbnail ? t("courseBuilderV2.replaceImage") : t("courseBuilderV2.uploadImage")}
-        </Btn>
+        </Btn></WriteAction>
         {thumbnail && (
-          <Btn size="sm" tone="danger" disabled={isLoading} onClick={async () => {
+          <WriteAction><Btn size="sm" tone="danger" disabled={isLoading} onClick={async () => {
             if (await confirm({ title: t("courseBuilder.removeTheCourseImage"), message: t("courseBuilder.studentsWillSeeTheDefault"), confirmLabel: t("courseBuilder.removeImage"), tone: "danger" })) send("");
           }}>
             <Trash2 size={14} aria-hidden="true" /> {t("courseBuilder.remove")}
-          </Btn>
+          </Btn></WriteAction>
         )}
       </>}>{t("courseBuilder.courseImage")}</CardTitle>
       <div className="flex flex-col gap-3 p-5">
         <Alert message={error} />
         <div className="flex flex-wrap items-center gap-4">
-          <button type="button" onClick={() => inputRef.current?.click()} disabled={isLoading}
+          <WriteAction><button type="button" onClick={() => inputRef.current?.click()} disabled={isLoading}
             aria-label={thumbnail ? t("courseBuilderV2.replaceImage") : t("courseBuilderV2.uploadImage")}
             className="flex aspect-video w-56 cursor-pointer items-center justify-center overflow-hidden rounded-xl border border-dashed border-ui-line-strong bg-ui-tint-primary p-0 disabled:opacity-60">
             {thumbnail
               ? <img src={thumbnail} alt={t("courseBuilder.course")} className="block h-full w-full object-cover" />
               : <span className="flex flex-col items-center gap-1.5 text-xs text-ui-ink-muted"><ImageIcon size={22} aria-hidden="true" /> {t("courseBuilder.noImageYet")}</span>}
-          </button>
+          </button></WriteAction>
           <Muted className="max-w-xs leading-relaxed">{t("courseBuilderV2.imageHint", { mb: MAX_IMAGE_MB })}</Muted>
         </div>
       </div>
@@ -150,7 +151,7 @@ function AudienceCard({ courseId, initial, allSystems }: { courseId: number; ini
 
   return (
     <Card>
-      <CardTitle actions={<Btn size="sm" tone="primary" disabled={isLoading} onClick={save}>{t("courseBuilder.saveAudience")}</Btn>}>
+      <CardTitle actions={<WriteAction><Btn size="sm" tone="primary" disabled={isLoading} onClick={save}>{t("courseBuilder.saveAudience")}</Btn></WriteAction>}>
         {t("courseBuilder.audience")}
       </CardTitle>
       <div className="flex flex-col gap-3 p-5">
@@ -171,13 +172,13 @@ function AudienceCard({ courseId, initial, allSystems }: { courseId: number; ini
                   onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, academic_grade: e.target.value } : x))}>
                   {GRADES.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
                 </select>
-                <Btn size="icon" tone="danger" className="h-10 w-10" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={t("courseBuilder.removeAudience")}><Trash2 size={14} /></Btn>
+                <WriteAction><Btn size="icon" tone="danger" className="h-10 w-10" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label={t("courseBuilder.removeAudience")}><Trash2 size={14} /></Btn></WriteAction>
               </div>
             ))}
-            <Btn size="sm" className="self-start" disabled={!systems.length}
+            <WriteAction><Btn size="sm" className="self-start" disabled={!systems.length}
               onClick={() => setRows([...rows, { education_system: systems[0]?.id, academic_grade: "" }])}>
               <Plus size={14} aria-hidden="true" /> {t("courseBuilder.addSystemGrade")}
-            </Btn>
+            </Btn></WriteAction>
           </>
         )}
       </div>

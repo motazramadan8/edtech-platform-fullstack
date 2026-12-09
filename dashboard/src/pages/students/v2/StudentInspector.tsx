@@ -17,6 +17,7 @@ import { Z } from "@/lib/layers";
 import { Overlay } from "@/components/OverlayLayer";
 import type { Student } from "@/types";
 import { DAYS, GENDERS, GRADES, initial, label, mediaUrl, STATUS, studentStatus } from "./labels";
+import { WriteAction } from "@/components/WriteAction";
 
 export interface StudentActions {
   onApprove: () => void;
@@ -35,19 +36,19 @@ export function ActionButtons({ student, actions, size }: { student: Student; ac
     <>
       {st === "pending" && (
         <>
-          <Btn tone="primary" size={size} onClick={actions.onApprove}><CheckCircle2 size={icon} aria-hidden="true" /> {t("students.approve")}</Btn>
-          <Btn tone="danger" size={size} onClick={actions.onReject}><XCircle size={icon} aria-hidden="true" /> {t("students.reject")}</Btn>
+          <WriteAction><Btn tone="primary" size={size} onClick={actions.onApprove}><CheckCircle2 size={icon} aria-hidden="true" /> {t("students.approve")}</Btn></WriteAction>
+          <WriteAction><Btn tone="danger" size={size} onClick={actions.onReject}><XCircle size={icon} aria-hidden="true" /> {t("students.reject")}</Btn></WriteAction>
         </>
       )}
       {st === "approved" && (
-        <Btn tone="danger" size={size} onClick={actions.onSuspend} title={t("students.blockThisStudentFromLogging")}>
+        <WriteAction><Btn tone="danger" size={size} onClick={actions.onSuspend} title={t("students.blockThisStudentFromLogging")}>
           <Ban size={icon} aria-hidden="true" /> {t("students.suspend")}
-        </Btn>
+        </Btn></WriteAction>
       )}
       {st === "suspended" && (
-        <Btn size={size} onClick={actions.onUnsuspend} title={t("students.restoreThisStudentSAccess")}>
+        <WriteAction><Btn size={size} onClick={actions.onUnsuspend} title={t("students.restoreThisStudentSAccess")}>
           <RotateCcw size={icon} aria-hidden="true" /> {t("students.reactivate")}
-        </Btn>
+        </Btn></WriteAction>
       )}
     </>
   );
@@ -151,7 +152,7 @@ export function StudentInspector({ student, onClose, actions, onEdit }: {
             </div>
             <div className="flex flex-wrap gap-2">
               <ActionButtons student={student} actions={actions} size="md" />
-              {onEdit && <Btn onClick={onEdit}><Pencil size={15} aria-hidden="true" /> {t("students.editDetails")}</Btn>}
+              {onEdit && <WriteAction><Btn onClick={onEdit}><Pencil size={15} aria-hidden="true" /> {t("students.editDetails")}</Btn></WriteAction>}
               <ProfileLink userId={student.user} />
             </div>
             {student.is_suspended && (

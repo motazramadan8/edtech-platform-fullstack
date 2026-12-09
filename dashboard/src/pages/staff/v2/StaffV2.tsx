@@ -21,6 +21,7 @@ import { useStaffMeQuery, type CatalogApp, type Role, type StaffMember } from "@
 import { fmt, ROLE_INFO, useRoleEditor, useRolesList, useStaffUsers } from "../useStaffPage";
 import { PermissionGrid } from "./PermissionGrid";
 import { ResetPasswordDialog, StaffEditorDialog } from "./StaffDialogs";
+import { WriteAction } from "@/components/WriteAction";
 
 type Tab = "users" | "roles";
 
@@ -90,15 +91,15 @@ function UsersPanel() {
       <div className="flex flex-wrap justify-end gap-1.5">
         {manageable(s) && (
           <>
-            <Btn size="icon" title={t("staff.edit")} aria-label={t("staff.edit")} onClick={() => setEditing(s)}><Pencil size={15} aria-hidden="true" /></Btn>
-            <Btn size="icon" title={t("staff.setANewPassword")} aria-label={t("staff.resetPassword")} onClick={() => setResetFor(s)}><KeyRound size={15} aria-hidden="true" /></Btn>
-            <Btn size="icon" title={t("staff.signOutOfEveryDevice")} aria-label={t("staff.signOutEverywhere")} onClick={() => onLogout(s)}><LogOut size={15} aria-hidden="true" /></Btn>
-            <Btn size="sm" onClick={() => toggleActive(s)}>{s.is_active ? t("staffV2.disable") : t("staffV2.enable")}</Btn>
-            <Btn size="icon" tone="danger" title={t("staff.delete")} aria-label={t("staff.delete")} onClick={() => onDelete(s)}><Trash2 size={15} aria-hidden="true" /></Btn>
+            <WriteAction><Btn size="icon" title={t("staff.edit")} aria-label={t("staff.edit")} onClick={() => setEditing(s)}><Pencil size={15} aria-hidden="true" /></Btn></WriteAction>
+            <WriteAction><Btn size="icon" title={t("staff.setANewPassword")} aria-label={t("staff.resetPassword")} onClick={() => setResetFor(s)}><KeyRound size={15} aria-hidden="true" /></Btn></WriteAction>
+            <WriteAction><Btn size="icon" title={t("staff.signOutOfEveryDevice")} aria-label={t("staff.signOutEverywhere")} onClick={() => onLogout(s)}><LogOut size={15} aria-hidden="true" /></Btn></WriteAction>
+            <WriteAction><Btn size="sm" onClick={() => toggleActive(s)}>{s.is_active ? t("staffV2.disable") : t("staffV2.enable")}</Btn></WriteAction>
+            <WriteAction><Btn size="icon" tone="danger" title={t("staff.delete")} aria-label={t("staff.delete")} onClick={() => onDelete(s)}><Trash2 size={15} aria-hidden="true" /></Btn></WriteAction>
           </>
         )}
         {s.id === me?.id && me?.is_superuser && (
-          <Btn size="sm" title={t("staff.editYourNamePhone")} onClick={() => setEditing(s)}><Pencil size={14} aria-hidden="true" /> {t("staff.editMe")}</Btn>
+          <WriteAction><Btn size="sm" title={t("staff.editYourNamePhone")} onClick={() => setEditing(s)}><Pencil size={14} aria-hidden="true" /> {t("staff.editMe")}</Btn></WriteAction>
         )}
       </div>
     ) },
@@ -112,9 +113,9 @@ function UsersPanel() {
           {t("staffV2.counts", { count: data?.count ?? 0, superusers: t("staffV2.superusers", { count: data?.superusers ?? 0 }) })}
         </span>
         {canManage && (
-          <Btn tone="primary" className="ms-auto" onClick={() => setEditing("new")} data-action="add-staff">
+          <WriteAction><Btn tone="primary" className="ms-auto" onClick={() => setEditing("new")} data-action="add-staff">
             <Plus size={16} aria-hidden="true" /> {t("staff.addStaffUser")}
-          </Btn>
+          </Btn></WriteAction>
         )}
       </div>
       <Alert message={error} />
@@ -143,7 +144,7 @@ function RolesPanel() {
   return (
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(240px,300px)_1fr]">
       <Card className="flex flex-col gap-3 p-4">
-        <CardTitle actions={isSuper ? <Btn size="sm" tone="primary" onClick={() => setSelectedId("new")} data-action="new-role"><Plus size={14} aria-hidden="true" /> {t("staff.newRole")}</Btn> : undefined}>
+        <CardTitle actions={isSuper ? <WriteAction><Btn size="sm" tone="primary" onClick={() => setSelectedId("new")} data-action="new-role"><Plus size={14} aria-hidden="true" /> {t("staff.newRole")}</Btn></WriteAction> : undefined}>
           {t("staff.roles")}
         </CardTitle>
         {isLoading && <Muted>{t("staff.loading")}</Muted>}
@@ -181,12 +182,12 @@ function RoleEditor({ role, catalog, canEdit, onSelect }: { role: Role | null; c
 
   return (
     <InspectorPanel title={role ? role.name : t("staff.newRole")} actions={<>
-      {role && canEdit && <Btn size="sm" onClick={onDuplicate} title={t("staff.copyIntoANewEditable")}><Copy size={14} aria-hidden="true" /> {t("staff.duplicate")}</Btn>}
-      {role && canEdit && !role.is_builtin && <Btn size="sm" tone="danger" onClick={onDelete}><Trash2 size={14} aria-hidden="true" /> {t("staff.delete")}</Btn>}
+      {role && canEdit && <WriteAction><Btn size="sm" onClick={onDuplicate} title={t("staff.copyIntoANewEditable")}><Copy size={14} aria-hidden="true" /> {t("staff.duplicate")}</Btn></WriteAction>}
+      {role && canEdit && !role.is_builtin && <WriteAction><Btn size="sm" tone="danger" onClick={onDelete}><Trash2 size={14} aria-hidden="true" /> {t("staff.delete")}</Btn></WriteAction>}
       {!readOnly && (
-        <Btn size="sm" tone="primary" disabled={busy || !dirty} onClick={save}>
+        <WriteAction><Btn size="sm" tone="primary" disabled={busy || !dirty} onClick={save}>
           {busy ? t("staffV2.saving") : role ? t("staffV2.saveRole") : t("staffV2.createRole")}
-        </Btn>
+        </Btn></WriteAction>
       )}
     </>}>
       <Alert message={error} />

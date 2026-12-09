@@ -6,6 +6,7 @@ import { studioErrorMessage, type StudioCheckpoint, type StudioChoice } from "@/
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { fmtTime } from "../time";
+import { WriteAction } from "@/components/WriteAction";
 
 /**
  * The selected question, as the staff payload has it (staff already see the answers). "Edit" opens the studio's own
@@ -32,10 +33,10 @@ export function QuestionInspector({ checkpoint: cp, canEdit, canEditQuestion = f
         <h2 className="font-ui-display text-[15px] font-semibold">{t("studio.v2.selectedQuestion")}</h2>
         {canEdit && (
           <div className="flex items-center gap-1">
-            <button type="button" aria-label={t("studio.editQuestion")} onClick={onEdit} data-edit-question
-              className="grid size-9 place-items-center rounded-lg text-ui-ink-soft hover:bg-ui-sunken"><Pencil size={16} /></button>
-            <button type="button" aria-label={t("studio.removeQuestion")} onClick={onRemove}
-              className="grid size-9 place-items-center rounded-lg text-ui-bad hover:bg-ui-bad-bg"><Trash2 size={16} /></button>
+            <WriteAction><button type="button" aria-label={t("studio.editQuestion")} onClick={onEdit} data-edit-question
+              className="grid size-9 place-items-center rounded-lg text-ui-ink-soft hover:bg-ui-sunken"><Pencil size={16} /></button></WriteAction>
+            <WriteAction><button type="button" aria-label={t("studio.removeQuestion")} onClick={onRemove}
+              className="grid size-9 place-items-center rounded-lg text-ui-bad hover:bg-ui-bad-bg"><Trash2 size={16} /></button></WriteAction>
           </div>
         )}
       </div>
@@ -168,9 +169,9 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
       <p className="text-xs text-ui-ink-muted">{t("studio.v2.bankNote")}</p>
       <ErrorBox message={error} />
       <div className="flex items-center gap-2">
-        <button type="submit" className="btn-primary" disabled={!changed || isLoading}>
+        <WriteAction><button type="submit" className="btn-primary" disabled={!changed || isLoading}>
           {isLoading && <Loader2 size={13} className="spin" />} {t("studio.v2.saveQuestion")}
-        </button>
+        </button></WriteAction>
         {changed && (
           <button type="button" className="btn-secondary" disabled={isLoading}
             onClick={() => { setText(question.text); setChoices(initial); setError(null); }}>

@@ -40,6 +40,7 @@ const ALLOW: { file: string; text: string; why: string }[] = [
   { file: "pages/students/v2/ProfileActions.tsx", text: "WhatsApp", why: "brand name" },
   { file: "pages/students/v2/ProfileActions.tsx", text: "`WhatsApp ${phone}`", why: "brand name and a phone number" },
   { file: "pages/reports/v2/ReportTabsV2.tsx", text: "IDM ×", why: "product name (Internet Download Manager)" },
+  { file: "lib/suspension.ts", text: "Khatwa", why: "the platform vendor's name in Latin letters (PLATFORM_VENDOR.en; Arabic has its own)" },
 ];
 
 /* ── scope: the v2 entry files and everything they import ─────────────────────────────────────────────── */
