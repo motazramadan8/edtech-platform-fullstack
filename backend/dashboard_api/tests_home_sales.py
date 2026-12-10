@@ -9,7 +9,7 @@ from decimal import Decimal
 
 from django.utils import timezone
 
-from core.testing import BaseAPITest, Factory
+from core.testing import BaseAPITest, Factory, pin_clock_to_noon
 from interactive.testing import features
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
 from payments.models import Order
@@ -20,6 +20,8 @@ URL = '/api/dashboard/overview/'
 
 class HomeSalesTotalTests(BaseAPITest):
     def setUp(self):
+        # "this month" is decided at request time: a run crossing the month's last midnight would count none
+        pin_clock_to_noon(self)
         super().setUp()
         self.admin = Factory.staff(superuser=True)
         student = Factory.school_student()

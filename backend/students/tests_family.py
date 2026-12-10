@@ -1,6 +1,6 @@
 """Students and parents see exam grading, teacher feedback and shared notes — and nothing private."""
 from accounts.roles import ROLE_TEACHER
-from core.testing import BaseAPITest, Factory
+from core.testing import BaseAPITest, Factory, pin_clock_to_noon
 from courses.grading import apply_review, submit_attempt
 from students.models import ParentStudentLink, StudentNote
 
@@ -90,6 +90,7 @@ class FamilyViewTests(BaseAPITest):
         from courses.models import LectureProgress
         from payments.models import Enrollment
         from tracking.models import BehaviorSession
+        pin_clock_to_noon(self)   # the session must stay in this week: at Sunday 23:59 it is last week by the request
         course = Factory.course(price='100', title='Fixture course')
         first, second = Factory.lecture(title='Lesson one'), Factory.lecture(title='Lesson two')
         Factory.place(first, course=course, order=0)
