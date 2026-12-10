@@ -69,6 +69,60 @@ describe("scrubText: personal data and hostile input", () => {
     }
   });
 
+  it("drops user:password@ from URLs (PR 178 follow-up)", () => {
+    expect(scrubUrl("https://u:pw@site.example/a/b?x=1")).toBe("https://site.example/a/b");
+    expect(scrubUrl("https://u@site.example")).toBe("https://site.example");
+    expect(scrubUrl("https://site.example/a@b/c")).toBe("https://site.example/a@b/c"); // an @ in the path stays
+    for (const [text, want] of [
+      ["Error 111 connecting to redis://:secret@redis:6379/0.", "Error 111 connecting to redis://redis:6379/0."],
+      ["could not connect: postgres://app:secret@db/x failed", "could not connect: postgres://db/x failed"],
+      ["GET https://u:pw@site.example/a?b=1", "GET https://site.example/a"],
+    ]) {
+      expect(scrubText(text)).toBe(want);
+    }
+    // Passwords holding characters that end a URL in text (; , ( ) ' space) or start a path, query or fragment.
+    for (const password of ["S3cr;t", "pa,ss", "pa(ss)", "it's", "pa ss", "pa#ss", "pa?ss", "Ab3/xY+9=="]) {
+      expect(scrubText(`Error: connect postgres://app:${password}@db:5432/app refused`))
+        .toBe("Error: connect postgres://db:5432/app refused");
+      expect(scrubUrl(`postgres://app:${password}@db:5432/app?x=1`)).toBe("postgres://db:5432/app");
+    }
+    expect(scrubUrl("redis://:Ab3/xY+9==@redis:6379/0")).toBe("redis://redis:6379/0");
+    expect(scrubUrl("https://u:pa#ss@site.example/a")).toBe("https://site.example/a");
+    // An "@" after the host stays: in a path, a query, or later text.
+    expect(scrubUrl("http://127.0.0.1:8000/u/@me?m=a@b.example")).toBe("http://127.0.0.1:8000/u/@me");
+    expect(scrubText("see https://site.example/x?m=a@b.example and mail bob@x.example"))
+      .toBe(`see https://site.example/x and mail ${REDACTED}`);
+    expect(scrubText("redis://redis:6379 down, page ops@x.example")).toBe(`redis://redis:6379 down, page ${REDACTED}`);
+  });
+
+  it("redacts more phone spellings and Arabic-Indic digits, keeps UUIDs (PR 178 follow-up)", () => {
+    for (const [text, want] of [
+      ["call 010.1234.5678 now", `call ${REDACTED} now`],
+      ["call (010) 1234 5678 now", `call ${REDACTED} now`],
+      ["call (02)23456789", `call ${REDACTED}`],
+      ["+20 (10) 1234 5678", `+20 ${REDACTED}`],
+      ["رقم ٠١٠١٢٣٤٥٦٧٨ موجود", `رقم ${REDACTED} موجود`], // Arabic-Indic
+      ["رقم ۰۱۰۱۲۳۴۵۶۷۸ موجود", `رقم ${REDACTED} موجود`], // Extended Arabic-Indic
+      ["رقم ٠١٠-١٢٣٤-٥٦٧٨", `رقم ${REDACTED}`],
+      ["expires 2026.12.09, id 12345", "expires 2026.12.09, id 12345"],
+      ["expires ٢٠٢٦-١٢-٠٩", "expires ٢٠٢٦-١٢-٠٩"],
+      ["(see 12) page", "(see 12) page"],
+      ["lecture 550e8400-e29b-41d4-a716-446655440000 missing", "lecture 550e8400-e29b-41d4-a716-446655440000 missing"],
+      ["id 12345678-1234-4234-8234-123456789012", "id 12345678-1234-4234-8234-123456789012"],
+      ["cut ...a716-446655440000", "cut ...a716-446655440000"],
+      ["phone-01012345678", `phone-${REDACTED}`],
+      ["host 192.168.100.200 down", "host 192.168.100.200 down"], // IPv4
+      ["build 10.0.19045.3803, pi 3.14159265358", "build 10.0.19045.3803, pi 3.14159265358"], // not phone-shaped
+      ["at 2026-12-09 10:30:00", "at 2026-12-09 10:30:00"], // a date and hour
+      ["at 2026-12-09 01012345678", `at ${REDACTED}`],
+    ]) {
+      expect(scrubText(text)).toBe(want);
+    }
+    // Only ASCII, Arabic-Indic and Extended Arabic-Indic digits count, as on the backend.
+    const devanagari = "\u0966\u0967\u0966\u0967\u0968\u0969\u096a\u096b\u096c\u096d\u096e";
+    expect(scrubText(devanagari)).toBe(devanagari);
+  });
+
   it("caps text at MAX_TEXT and stays linear on 100 KB of hostile text", () => {
     const hostile = "a.".repeat(50_000); // made the unbounded scheme pattern backtrack quadratically
     const started = performance.now();
@@ -77,6 +131,19 @@ describe("scrubText: personal data and hostile input", () => {
     expect(performance.now() - started).toBeLessThan(500);
     expect(out).toHaveLength(MAX_TEXT + " [truncated]".length);
     expect(out.endsWith(" [truncated]")).toBe(true);
+  });
+
+  it("stays linear on 100 KB of hostile phone-like text", () => {
+    for (const hostile of [
+      "1.".repeat(50_000), "(010".repeat(25_000), "12345678x".repeat(11_112), "a716-".repeat(20_000),
+      "٠-".repeat(50_000), "(01) 234567x".repeat(8_334), "550e8400-e29b-41d4-a716-44665544000x".repeat(2_778),
+      "192.168.100.200.".repeat(6_250), "a://".repeat(25_000), "a://b;c ".repeat(12_500),
+      `p://${"x".repeat(100_000)}@`, `p://u:${"x;".repeat(50_000)}`,
+    ]) {
+      const started = performance.now();
+      scrubText(hostile);
+      expect(performance.now() - started).toBeLessThan(500);
+    }
   });
 
   it("keeps the character before an absolute URL", () => {
