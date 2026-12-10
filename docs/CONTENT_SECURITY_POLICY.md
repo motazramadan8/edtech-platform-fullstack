@@ -6,6 +6,29 @@ allow. No template sends `Content-Security-Policy-Report-Only` any more; CI fail
 block or a location with its own `add_header` lacks the enforcing header (`scripts/check-nginx-csp.py`,
 `scripts/check-nginx-templates.sh`).
 
+What `scripts/check-nginx-csp.py` checks (tests: `scripts/tests/test_nginx_csp.py`):
+
+- every server block of `frontend.conf`, `dashboard.conf` and `api.conf` sends exactly one enforcing
+  `Content-Security-Policy … always;`, and every location with its own `add_header` repeats one;
+- no template sends `Content-Security-Policy-Report-Only`; the SPA images' own nginx sends no CSP;
+- header names, directive names and keywords are compared case-insensitively, as browsers do (`'UNSAFE-INLINE'`
+  counts as `'unsafe-inline'`); "policy" below means every `Content-Security-Policy` header, at server **and**
+  location level;
+- no policy allows `'unsafe-eval'`;
+- no policy lets inline script run: `script-src`, `script-src-elem` and `script-src-attr` have no `'unsafe-inline'`.
+  Each is read as the browser reads it: `script-src-elem` and `script-src-attr` fall back to `script-src`, then
+  `default-src`; `script-src` falls back to `default-src`. Inline scripts go by hash. `'unsafe-inline'` in
+  `style-src` is allowed (below);
+- every policy has `object-src 'none'`, `base-uri 'self'` or `'none'`, and `frame-ancestors 'self'` or `'none'`.
+  A location with its own `add_header` sends its policy **instead of** the server's (nginx does not inherit
+  `add_header` into it), so a location policy must meet the same rules. One exception, matched by exact name:
+  api.conf `location /protected-media/` needs only a `frame-ancestors` directive, which names the web hosts
+  (below); the same location in another template gets no exception;
+- no `set $csp_* "…"` value contains `;` (it would add a directive to the policy);
+- the `'sha256-…'` sources of the student/staff policies are exactly the hashes of the inline scripts in
+  `frontend/index.html` / `dashboard/index.html`;
+- `$csp_errors` is set to `""` and used in `connect-src` only.
+
 The templates are bootstrap-only (SERVER_CONTRACT.md §8.1): a live site keeps whatever its site file sends until a
 human changes it. A live site goes to the enforcing header **only after** it ran the same policy as
 `-Report-Only` with a clean console (Rolling it out, below). A missed source breaks that part of the page.
@@ -56,8 +79,8 @@ connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; fram
 
 JSON needs nothing. `'self'` sources are only for the Django admin, which is served from the same host with its
 `/static/` files. `location /protected-media/` (the X-Accel target for signed files) has its own `add_header`
-lines. nginx does not inherit server-level `add_header` into such a location, so it repeats a policy:
-`frame-ancestors https://example.com https://www.example.com https://dashboard.example.com`. Signed PDFs are framed
+lines. nginx does not inherit server-level `add_header` into such a location, so its own policy **replaces** the
+server's there (it does not add to it): `frame-ancestors https://example.com https://www.example.com https://dashboard.example.com`. Signed PDFs are framed
 by the student site, and only the web hosts may frame them.
 
 ## Rolling it out to a server
