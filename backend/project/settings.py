@@ -301,6 +301,18 @@ UPLOAD_LIMITS_MB = {
 MEDIA_BACKEND = config('MEDIA_BACKEND', default='local')  # 'local' | 's3'
 MEDIA_SIGNED_URL_TTL = config('MEDIA_SIGNED_URL_TTL', default=900, cast=int)          # documents/images
 MEDIA_VIDEO_SIGNED_URL_TTL = config('MEDIA_VIDEO_SIGNED_URL_TTL', default=3600, cast=int)  # video playback (players renew it)
+# Bounds for both lifetimes (PR 174 review). The lecture players renew video URLs every 50 minutes
+# (frontend sourceRenewal.ts), so playback never needs more than about an hour; 24 h is a generous ceiling that
+# still caps how long a leaked URL works. The verifiers (media_access/signing.py, courses/hls.py) also refuse a
+# URL whose expiry lies further ahead than now + MEDIA_SIGNED_URL_TTL_MAX, in case one was minted under a bad value.
+MEDIA_SIGNED_URL_TTL_MIN = 60
+MEDIA_SIGNED_URL_TTL_MAX = 24 * 3600
+for _name, _ttl in (('MEDIA_SIGNED_URL_TTL', MEDIA_SIGNED_URL_TTL),
+                    ('MEDIA_VIDEO_SIGNED_URL_TTL', MEDIA_VIDEO_SIGNED_URL_TTL)):
+    if not MEDIA_SIGNED_URL_TTL_MIN <= _ttl <= MEDIA_SIGNED_URL_TTL_MAX:
+        raise ImproperlyConfigured(f'{_name} must be between {MEDIA_SIGNED_URL_TTL_MIN} and '
+                                   f'{MEDIA_SIGNED_URL_TTL_MAX} seconds (got {_ttl}).')
+del _name, _ttl
 # Local backend: in production Nginx serves files through an `internal` location.
 MEDIA_USE_X_ACCEL = config('MEDIA_USE_X_ACCEL', default=not DEBUG, cast=bool)
 MEDIA_X_ACCEL_PREFIX = config('MEDIA_X_ACCEL_PREFIX', default='/protected-media/')

@@ -25,7 +25,7 @@ from django.core import signing
 from django.core.files import File
 from django.core.files.storage import default_storage
 
-from media_access.signing import signed_name_url
+from media_access.signing import check_expiry, signed_name_url
 
 LADDER = [  # (height, video bitrate, audio bitrate)
     (360, '800k', '96k'),
@@ -131,8 +131,7 @@ def make_token(lecture, user, course_id):
 
 def read_token(token):
     data = signing.loads(token, salt=TOKEN_SALT)
-    if int(data.get('e', 0)) < time.time():
-        raise signing.BadSignature('expired')
+    check_expiry(int(data.get('e', 0)))
     return data
 
 

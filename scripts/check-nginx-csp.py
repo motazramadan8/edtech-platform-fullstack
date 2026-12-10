@@ -18,6 +18,9 @@ Run by scripts/check-nginx-templates.sh (CI job "nginx templates"). Checks, for 
     'self' or 'none'. One exception, matched exactly: api.conf `location /protected-media/` (its policy REPLACES
     the server's) needs only a frame-ancestors directive, which names the web hosts;
   * no `set $csp_* "..."` value contains ';' (it would inject a directive);
+  * no `if (...) { }` block and no `more_set_headers` / `more_clear_headers` directive mentions
+    Content-Security-Policy (any case): the checks above read only add_header at server and location level, so a
+    policy set any other way would go unchecked. Fail closed (PR 174 review);
   * the 'sha256-...' sources of the student/staff policy are exactly the hashes of the inline <script> blocks of
     frontend/index.html / dashboard/index.html (Vite copies them byte for byte into the build).
   * the student/staff templates set the browser error-reporting slot empty (`set $csp_errors "";`: reporting is
@@ -196,6 +199,28 @@ def check_csp_sets(where, children) -> None:
             errors.append(f"{where}: `set {a[0]}` contains ';' (it would inject a directive into the policy)")
 
 
+HEADERS_MORE = ("more_set_headers", "more_clear_headers")
+
+
+def mentions_csp(name, args, children) -> bool:
+    """True when the directive or anything inside its block names Content-Security-Policy (any case)."""
+    if any(RO.lower() in unquote(x).lower() for x in (name, *args)):
+        return True
+    return any(mentions_csp(n, a, c) for n, a, c in children or ())
+
+
+def check_csp_elsewhere(where, children) -> None:
+    """CSP only through add_header at server or location level: an `if` block or a headers-more directive that
+    mentions it is an error (the other checks would not see that policy)."""
+    for n, a, c in children:
+        here = f"{where} location {' '.join(a)}" if n == "location" else where
+        if (n == "if" and c is not None or n in HEADERS_MORE) and mentions_csp(n, a, c):
+            what = f"`if {' '.join(a)}` block" if n == "if" else f"`{n}`"
+            errors.append(f"{here}: {what} mentions {RO}; CSP must be set with add_header at server or location level")
+        elif c is not None:
+            check_csp_elsewhere(here, c)
+
+
 # Any <script ...>…</script> (attributes or not, any case). One with a src attribute is external, not inline: the
 # browser runs its file, never the (empty) body, so it needs no hash.
 SCRIPT_RE = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.S | re.I)
@@ -234,7 +259,8 @@ def main() -> int:
         return 1
     print(f"nginx CSP: ok ({RO} (enforcing) in every server block of {', '.join(SITES)}; inline-script hashes "
           f"match frontend/index.html and dashboard/index.html; no 'unsafe-inline' script (src, elem, attr); object-src 'none', base-uri and "
-          f"frame-ancestors 'self'/'none' in every policy; {ERRORS_VAR} empty, connect-src only; no report-only left)")
+          f"frame-ancestors 'self'/'none' in every policy; {ERRORS_VAR} empty, connect-src only; no report-only left; "
+          f"no CSP in if blocks or more_set_headers)")
     return 0
 
 
@@ -259,6 +285,7 @@ def check_sites() -> None:
                 check_header(where, h, v)
             walk_locations(srv, where, conf)
             check_csp_sets(where, srv)
+            check_csp_elsewhere(where, srv)
             if html is not None and ro:
                 check_errors_slot(where, srv, ro[0][0])
                 have = set(re.findall(r"'sha256-[A-Za-z0-9+/=]+'", ro[0][0]))
