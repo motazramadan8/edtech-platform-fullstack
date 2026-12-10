@@ -19,7 +19,13 @@
 #                    on a server that never had one (folder /var/lib/edtech/features root 0700): the highest of the
 #                    verified installed flags file and the suspended marker, or 0. A floor removed later is never
 #                    recreated here: this script then fails at the end (docs/FEATURES_INSTALL.md, restore by hand).
-#   /etc/edtech/deploy.conf                       root:root 0600  APP_DIR / BACKUP_DIR / HEALTH_TIMEOUT
+#   /etc/edtech/deploy.conf                       root:root 0600  only setup's own keys are written
+#                    (docs/SERVER_CONTRACT.md §4.3): APP_DIR and BACKUP_DIR from the arguments (BACKUP_DIR falls back
+#                    to /root/backups: pass --backup-dir on every run of a server that uses another folder);
+#                    HEALTH_TIMEOUT is KEPT when it is a whole number from 30 to 3600 (an operator may tune it),
+#                    else written as 300 (a reset is reported). Every other line is kept as it is: REPORTING_AGENT
+#                    (observability-setup.sh), unknown keys, comments; a line that is not KEY=value or a comment
+#                    is kept too, and reported. A second line of one of setup's keys is dropped, and reported.
 #   /etc/edtech/release_signers                   root:root 0644  the pinned release key (P10, docs/DEPLOY_SCRIPT.md
 #                    "Signed releases"), allowed_signers format, ONE line:
 #                      edtech-release namespaces="edtech-release-v1" ssh-ed25519 <base64>
@@ -97,8 +103,42 @@ put "$TOKEN_INSTALL" 0755 root:root < "$SRC/report-token-install.sh"
 put "$FEATURES_INSTALL" 0755 root:root < "$SRC/features-install.sh"
 put "$TRUST_RESET" 0700 root:root < "$SRC/features-trust-reset.sh"   # break-glass: root only, not in sudoers
 [ -d /etc/edtech/features ] || { install -d -o root -g root -m 0755 /etc/edtech/features; changed+=("/etc/edtech/features"); }
+# deploy.conf: setup owns APP_DIR and BACKUP_DIR (its arguments) and only fills HEALTH_TIMEOUT; every other line is
+# kept as it is (REPORTING_AGENT belongs to observability-setup.sh). docs/SERVER_CONTRACT.md §4.3 has the rules.
+CONF=/etc/edtech/deploy.conf
+HT_DEFAULT=300 HT_MIN=30 HT_MAX=3600
+ht=$HT_DEFAULT
+if [ -f "$CONF" ] && grep -q '^HEALTH_TIMEOUT=' "$CONF"; then
+  # The value deploy.sh reads: the last HEALTH_TIMEOUT= line, surrounding quotes removed (its conf_get).
+  old_ht=$(grep '^HEALTH_TIMEOUT=' "$CONF" | tail -n 1 | cut -d= -f2-)
+  old_ht=${old_ht%\"}; old_ht=${old_ht#\"}; old_ht=${old_ht%\'}; old_ht=${old_ht#\'}
+  if [[ $old_ht =~ ^[1-9][0-9]{0,3}$ ]] && [ "$old_ht" -ge $HT_MIN ] && [ "$old_ht" -le $HT_MAX ]; then
+    ht=$old_ht
+  else
+    echo "deploy.conf: HEALTH_TIMEOUT is not a whole number of seconds from $HT_MIN to $HT_MAX: reset to $HT_DEFAULT"
+  fi
+fi
+conf_new=""; seen=" "; n=0
+if [ -f "$CONF" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    case $line in
+      APP_DIR=*|BACKUP_DIR=*|HEALTH_TIMEOUT=*)   # setup's keys: one line each, at the first one's place
+        k=${line%%=*}
+        if [[ $seen == *" $k "* ]]; then echo "deploy.conf: line $n: a second $k line, dropped"; continue; fi
+        seen="$seen$k "
+        case $k in APP_DIR) line="APP_DIR=$APP_DIR" ;; BACKUP_DIR) line="BACKUP_DIR=$BACKUP_DIR" ;; *) line="HEALTH_TIMEOUT=$ht" ;; esac ;;
+      *) [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*=|[[:space:]]*#|[[:space:]]*$) ]] \
+           || echo "deploy.conf: line $n is not KEY=value or a comment: kept as it is (no script reads it)" ;;
+    esac
+    conf_new+="$line"$'\n'
+  done < "$CONF"
+fi
+[[ $seen == *" APP_DIR "* ]] || conf_new+="APP_DIR=$APP_DIR"$'\n'
+[[ $seen == *" BACKUP_DIR "* ]] || conf_new+="BACKUP_DIR=$BACKUP_DIR"$'\n'
+[[ $seen == *" HEALTH_TIMEOUT "* ]] || conf_new+="HEALTH_TIMEOUT=$ht"$'\n'
 # put never on the right of a pipe: that runs it in a subshell and its changed+= is lost (PR 172). Use < <(...).
-put /etc/edtech/deploy.conf 0600 root:root < <(printf 'APP_DIR=%s\nBACKUP_DIR=%s\nHEALTH_TIMEOUT=300\n' "$APP_DIR" "$BACKUP_DIR")
+put "$CONF" 0600 root:root < <(printf '%s' "$conf_new")
 # The release key (P10): pinned from the repo's scripts/server/release-signing.pub when it exists. A rotation is a new
 # file in the repo and a re-run here. Its absence never removes a pinned key: removing one is a root decision.
 RELEASE_PUB=$SRC/release-signing.pub
@@ -206,7 +246,9 @@ done
 [ "$(sshd -T -C user=deploy,host=check.invalid,addr=192.0.2.1 | sort)" = "$before_deploy" ] \
   && [ "$(sshd -T -C user=root,host=check.invalid,addr=192.0.2.1 | sort)" = "$before_root" ] \
   || { restore_dropin; die "the drop-in changed the effective sshd settings of deploy or root; reverted"; }
-if [ $RELOAD -eq 1 ] && printf '%s\n' "${changed[@]:-}" | grep -q "$SSHD_DROPIN"; then
+dropin_changed=0   # a loop, not `printf | grep -q`: under pipefail grep's early exit can fail printf (SIGPIPE)
+for c in "${changed[@]}"; do [ "$c" != "$SSHD_DROPIN" ] || dropin_changed=1; done
+if [ $RELOAD -eq 1 ] && [ $dropin_changed -eq 1 ]; then
   systemctl reload ssh 2>/dev/null || systemctl reload sshd || die "sshd reload failed (config was validated)"
 fi
 
