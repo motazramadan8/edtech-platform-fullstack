@@ -172,6 +172,10 @@ docker cp "$WORK/cp_key.pub" "$SRV:/tmp/setup/cp_key.pub"
 expect "setup: first run succeeds" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload"
 [ "${RESULTS[${#RESULTS[@]}-1]}" = "PASS  setup: first run succeeds" ] || { echo "setup failed: stopping (later checks would pass vacuously)"; exit 1; }
 expect "setup: second run changes nothing (idempotent)" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
+# A rewrite must be counted and listed. deploy.conf and authorized_keys were written through `... | put`, a pipeline
+# subshell that lost put's changed+= (reported "changed: 0" after rewriting them).
+expect "setup: a drifted deploy.conf is rewritten and reported (changed: 1, listed)" sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=299/' /etc/edtech/deploy.conf && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-conf.out 2>&1 && grep -qx 'HEALTH_TIMEOUT=300' /etc/edtech/deploy.conf && grep -q 'changed: 1\$' /tmp/setup-conf.out && grep -qx '  /etc/edtech/deploy.conf' /tmp/setup-conf.out"
+expect "setup: a drifted authorized_keys is rewritten and reported (changed: 1, listed)" sx "echo '# drift' >> /var/lib/edtech-ops/.ssh/authorized_keys && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-keys.out 2>&1 && ! grep -q drift /var/lib/edtech-ops/.ssh/authorized_keys && grep -q 'changed: 1\$' /tmp/setup-keys.out && grep -qx '  /var/lib/edtech-ops/.ssh/authorized_keys' /tmp/setup-keys.out"
 expect "setup: no scripts/server/release-signing.pub in this checkout -> no release key pinned (/etc/edtech/release_signers absent)" sx "[ ! -e /tmp/setup/release-signing.pub ] && [ ! -e /etc/edtech/release_signers ]"
 sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=150/' /etc/edtech/deploy.conf && /usr/sbin/sshd"
 sleep 1
@@ -1143,6 +1147,8 @@ sx "cp /tmp/setup/release-signing.pub /tmp/release-signing.pub.orig && cp /tmp/r
 expect "setup with a DIFFERENT release-signing.pub: exit 0, a loud REPLACED line old fp -> new fp, telling the owner to compare with Bitwarden" setup_rel setup-relswap "grep -qE '^!!! REPLACED pinned release key SHA256:[A-Za-z0-9+/]+ -> SHA256:[A-Za-z0-9+/]+\$' /tmp/setup-relswap.out && grep -q Bitwarden /tmp/setup-relswap.out"
 sx "cp /tmp/release-signing.pub.orig /tmp/setup/release-signing.pub && chown root:root /tmp/setup/release-signing.pub"
 expect "setup with the original release-signing.pub back: exit 0, REPLACED again, the original key pinned" setup_rel setup-relback "grep -q '^!!! REPLACED pinned release key' /tmp/setup-relback.out && grep -qF \"\$(cut -d' ' -f2 /tmp/release-signing.pub.orig)\" /etc/edtech/release_signers"
+sx "printf 'edtech-release not-a-key\\n' > /etc/edtech/release_signers"
+expect "setup over an unreadable pinned release key: exit 0, REPLACED unreadable -> new fp, the rewrite counted and listed" setup_rel setup-relbad "grep -qE '^!!! REPLACED pinned release key unreadable -> SHA256:[A-Za-z0-9+/]+\$' /tmp/setup-relbad.out && grep -q 'changed: 1\$' /tmp/setup-relbad.out && grep -qx '  /etc/edtech/release_signers' /tmp/setup-relbad.out && grep -qF \"\$(cut -d' ' -f2 /tmp/release-signing.pub.orig)\" /etc/edtech/release_signers"
 sx "mv /tmp/setup/release-signing.pub /tmp/release-signing.pub.keep"
 expect "setup without release-signing.pub: exit 0, the pinned key is kept (never removed)" setup_rel setup-rel3 "grep -q 'changed: 0' /tmp/setup-rel3.out && grep -q '^edtech-release ' /etc/edtech/release_signers"
 sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=60/' /etc/edtech/deploy.conf"
