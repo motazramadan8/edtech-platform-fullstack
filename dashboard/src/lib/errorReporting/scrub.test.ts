@@ -89,10 +89,50 @@ describe("scrubText: personal data and hostile input", () => {
     expect(scrubUrl("redis://:Ab3/xY+9==@redis:6379/0")).toBe("redis://redis:6379/0");
     expect(scrubUrl("https://u:pa#ss@site.example/a")).toBe("https://site.example/a");
     // An "@" after the host stays: in a path, a query, or later text.
-    expect(scrubUrl("http://127.0.0.1:8000/u/@me?m=a@b.example")).toBe("http://127.0.0.1:8000/u/@me");
+    expect(scrubUrl("http://127.0.0.1/u/@me?m=a@b.example")).toBe("http://127.0.0.1/u/@me");
     expect(scrubText("see https://site.example/x?m=a@b.example and mail bob@x.example"))
       .toBe(`see https://site.example/x and mail ${REDACTED}`);
     expect(scrubText("redis://redis:6379 down, page ops@x.example")).toBe(`redis://redis:6379 down, page ${REDACTED}`);
+  });
+
+  it("drops the userinfo residuals left after PR 188", () => {
+    // A password starting with / or a space, or all digits before / or a space: "app:" is no host and port.
+    for (const [url, want] of [
+      ["postgres://app:/abc@db/app", "postgres://db/app"],
+      ["postgres://app: abc@db/app", "postgres://db/app"],
+      ["postgres://u:1234/5@h/x", "postgres://h/x"],
+      ["redis://:1234 5678@r", "redis://r"],
+      ["redis://:123/abc@redis:6379", "redis://redis:6379"],
+      ["postgres://u:123456@db/x", "postgres://db/x"], // six digits are no port
+      // An unencoded "@" in a password: the last "@" before the first / ? # or space ends it.
+      ["https://u:p@ss@host.example/a", "https://host.example/a"],
+      ["https://u:p@s@s@host.example/a@b", "https://host.example/a@b"],
+    ]) {
+      expect(scrubUrl(url)).toBe(want);
+      expect(scrubText(`connect ${url} failed`)).toBe(`connect ${want} failed`);
+    }
+    // Kept: an "@" in the path or query of a URL without a port, a port followed by a space.
+    for (const url of ["https://site.example/users/@me", "https://site.example/x", "file:///x@y"]) {
+      expect(scrubUrl(`${url}?mail=a@b`)).toBe(url);
+      expect(scrubText(`GET ${url} failed`)).toBe(`GET ${url} failed`);
+    }
+    expect(scrubText("GET https://localhost:8000 failed for bob@x.example"))
+      .toBe(`GET https://localhost:8000 failed for ${REDACTED}`);
+    expect(scrubText("GET https://localhost:8000/x failed for bob@x.example"))
+      .toBe(`GET https://localhost:8000/x failed for ${REDACTED}`);
+    // The documented cost: an "@" in the path or query of a URL with a port reads as the end of a password.
+    for (const url of ["https://localhost:8000/x@y", "https://[::1]:80/x@y", "https://site.example:8443/?mail=a@y"]) {
+      expect(scrubUrl(url)).toBe("https://y");
+    }
+    // In text, ") " and ", " end the userinfo window: a later e-mail does not swallow the host.
+    for (const [text, want] of [
+      ["GET https://x.example) failed for a@b.example", `GET https://x.example) failed for ${REDACTED}`],
+      ["GET https://x.example/a, failed for a@b.example", `GET https://x.example/a, failed for ${REDACTED}`],
+      ["(postgres://u:pa)ss@db/x)", "(postgres://db/x)"], // ")" not followed by a space is a password's
+      ["postgres://u:pa,ss@db/x", "postgres://db/x"],
+    ]) {
+      expect(scrubText(text)).toBe(want);
+    }
   });
 
   it("redacts more phone spellings and Arabic-Indic digits, keeps UUIDs (PR 178 follow-up)", () => {
@@ -115,6 +155,14 @@ describe("scrubText: personal data and hostile input", () => {
       ["build 10.0.19045.3803, pi 3.14159265358", "build 10.0.19045.3803, pi 3.14159265358"], // not phone-shaped
       ["at 2026-12-09 10:30:00", "at 2026-12-09 10:30:00"], // a date and hour
       ["at 2026-12-09 01012345678", `at ${REDACTED}`],
+      // PR 188 follow-up: Egyptian-shaped runs that read as IPv4 or a dotted number.
+      ["call 010.12345678 now", `call ${REDACTED} now`],
+      ["call 010.123.456.78 now", `call ${REDACTED} now`],
+      ["call +20.10.1234.5678", `call ${REDACTED}`],
+      ["call ٠١٠.١٢٣.٤٥٦.٧٨", `call ${REDACTED}`],
+      ["host 10.123.456.78, 192.168.100.200", "host 10.123.456.78, 192.168.100.200"], // no leading 0
+      ["ratio 0.1234567890", "ratio 0.1234567890"],
+      ["host 010.1.2.3", "host 010.1.2.3"], // seven digits
     ]) {
       expect(scrubText(text)).toBe(want);
     }
@@ -139,9 +187,14 @@ describe("scrubText: personal data and hostile input", () => {
       "٠-".repeat(50_000), "(01) 234567x".repeat(8_334), "550e8400-e29b-41d4-a716-44665544000x".repeat(2_778),
       "192.168.100.200.".repeat(6_250), "a://".repeat(25_000), "a://b;c ".repeat(12_500),
       `p://${"x".repeat(100_000)}@`, `p://u:${"x;".repeat(50_000)}`,
+      // PR 188 follow-up: the ") " / ", " window, the last-"@" scan, the Egyptian check.
+      `p://u:${") ".repeat(50_000)}@`, `p://u:${"),".repeat(50_000)}@`, `p://:1@${"@".repeat(100_000)}`,
+      `p://:1@${"a@".repeat(50_000)}`, "p://:1/".repeat(14_286), `p://h:1/${"a".repeat(100_000)}@`,
+      "010.".repeat(25_000), "+20.1".repeat(20_000), "0".repeat(100_000),
     ]) {
       const started = performance.now();
       scrubText(hostile);
+      scrubUrl(hostile);
       expect(performance.now() - started).toBeLessThan(500);
     }
   });

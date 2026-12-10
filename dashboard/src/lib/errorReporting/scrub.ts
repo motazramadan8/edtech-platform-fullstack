@@ -47,19 +47,43 @@ function scrubPath(path: string): string {
     .join("/");
 }
 
-// user:password@ (PR 178 follow-up). A password may hold characters that end a URL in text (; , ( ) ' or a space)
-// or that start a path, query or fragment (/ ? #), so the userinfo is found from the "://" to the next "@", not
-// from the URL's parsed authority. What lies between is a userinfo unless its start reads as host[:port] followed
-// by / ? # or a space: then the "@" belongs to a path, a query or later text (/users/@me, ?mail=a@b, "... bob@x").
-// Residual: a password whose part before the first / ? # or space reads as host[:port] (all digits: "u:1234/5@h")
-// is kept, and so is anything after an unencoded "@" inside a password ("u:p@ss@h" keeps "ss@").
-const HOST_PORT = /^(?:\[[0-9A-Fa-f:.]*\]|[A-Za-z0-9.-]*)(?::[0-9]*)?$/;
+// user:password@ (PR 178 follow-up, PR 188 follow-up). A password may hold characters that end a URL in text
+// (; , ( ) ' or a space) or that start a path, query or fragment (/ ? #), so the userinfo is found from the "://" to
+// the next "@", not from the URL's parsed authority. What lies between is a userinfo unless its start reads as a
+// host, or a host and a real port, followed by / ? # or a space: then the "@" belongs to a path, a query or later
+// text (/users/@me, ?mail=a@b, "... bob@x"). A real port is 1-5 digits after a non-empty host, followed by a space,
+// or by / ? # with a space before the "@". So "app:" (an empty port), ":1234" (no host) and "u:1234/5@" (an "@"
+// before any space) are userinfo. The cost, chosen on purpose: an "@" in the path or query of a URL WITH a port is
+// read as the end of a password ("https://localhost:8000/x@y" becomes "https://y"); a URL without a port keeps it.
+// After a userinfo, every further "@" before the first / ? # or space is the password's too: the LAST one ends it
+// ("u:p@ss@host" drops "u:p@ss@").
+// Residual: a password of 1-5 digits followed by a space, after a non-empty user ("u:1234 5678@h"), is kept (a port
+// followed by a space is a real port: "localhost:8000 failed for bob@x").
+const HOST_PORT = /^(\[[0-9A-Fa-f:.]*\]|[A-Za-z0-9.-]*)(?::([0-9]{1,5}))?$/;
 const AUTHORITY_END = /[/?# \t\n\r\f\v]/;
+const WHITESPACE = /[ \t\n\r\f\v]/;
+const MORE_AT = /(?:[^/?#@ \t\n\r\f\v]*@)*/y;
 
-/** candidate: what lies between "://" and the next "@". A user:password, unless it reads as host[:port] first. */
+/**
+ * candidate: what lies between "://" and the next "@". A user:password, unless it reads as a host, or a host and a
+ * real port, followed by / ? # or a space (the "@" is then further on: a path, a query or later text).
+ */
 function isUserinfo(candidate: string): boolean {
   const end = candidate.search(AUTHORITY_END);
-  return end === -1 || !HOST_PORT.test(candidate.slice(0, end));
+  if (end === -1) return true;
+  const hostPort = HOST_PORT.exec(candidate.slice(0, end));
+  if (!hostPort) return true; // "app:" (an empty port), "u:secret"
+  if (hostPort[2] === undefined) return false; // a host alone: "site.example/users/@me"
+  if (!hostPort[1]) return true; // a port without a host is a password: ":1234/abc@", ":1234 5678@"
+  // A real port is followed by a space, or by / ? # and then a space before the "@".
+  return !WHITESPACE.test(candidate.slice(end));
+}
+
+/** The end of the userinfo that ends at `at`: the last "@" before the first / ? # or space after it. */
+function lastAt(text: string, at: number): number {
+  MORE_AT.lastIndex = at + 1;
+  MORE_AT.exec(text);
+  return MORE_AT.lastIndex;
 }
 
 /**
@@ -73,7 +97,7 @@ export function scrubUrl(url: string): string {
   if (scheme) {
     // user:password@ first: a password may hold / ? or #
     const at = rest.indexOf("@");
-    if (at !== -1 && isUserinfo(rest.slice(0, at))) rest = rest.slice(at + 1);
+    if (at !== -1 && isUserinfo(rest.slice(0, at))) rest = rest.slice(lastAt(rest, at));
   }
   const cut = rest.search(/[?#]/);
   const bare = cut === -1 ? rest : rest.slice(0, cut);
@@ -83,9 +107,12 @@ export function scrubUrl(url: string): string {
 }
 
 // In text: a scheme not starting inside a word (group 1, the character before it, as in URL_IN_TEXT), then at most
-// 256 characters up to an "@" on the same line: each "://" costs at most 256 steps, whatever the text.
+// 256 characters up to an "@" on the same line: each "://" costs at most 256 steps, whatever the text. A window
+// holding ") " or ", " (PR 188 follow-up), which end a URL in prose, is no userinfo, so a later e-mail's "@" does not
+// swallow the host ("GET https://x.com) failed for a@b.com"). Residual: a password holding ") " or ", " is kept in text.
 const SCHEME_IN_TEXT = /(^|[^a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}:\/\//gi;
 const UNTIL_AT = /[^@\n\r\t\f\v]{0,256}@/y;
+const PROSE_END = /[),] /;
 
 /**
  * Text with the user:password@ of every URL in it removed, before the URL pass (which ends a URL at ; , ( ) ' or a
@@ -100,9 +127,9 @@ function dropUserinfoInText(text: string): string {
     if (scheme.index + scheme[1].length < pos) continue;
     UNTIL_AT.lastIndex = end;
     const untilAt = UNTIL_AT.exec(text);
-    if (untilAt && isUserinfo(untilAt[0].slice(0, -1))) {
+    if (untilAt && !PROSE_END.test(untilAt[0]) && isUserinfo(untilAt[0].slice(0, -1))) {
       out += text.slice(pos, end);
-      pos = end + untilAt[0].length;
+      pos = lastAt(text, end + untilAt[0].length - 1);
     }
   }
   return out + text.slice(pos);
@@ -138,9 +165,17 @@ const DOTTED = new RegExp(`^${DIGIT}+(?:\\.${DIGIT}+)+$`);
 const DOTTED_PHONE = new RegExp(`^\\+?${DIGIT}{1,4}(?:\\.${DIGIT}{2,4}){2,3}$`);
 const DATE_HOUR = new RegExp(`^${DIGIT}{4}-${DIGIT}{2}-${DIGIT}{2} ${DIGIT}{2}$`);
 
+// Egyptian-shaped (PR 188 follow-up): a run starting with 0 and another digit, or with +20, and holding ten or more
+// digits is a phone even when it reads as an IPv4 address or a dotted number (010.123.456.78, 010.12345678). An
+// IPv4 address has at most twelve digits and does not start with 0 (192.168.100.200); 0.1234567890 starts with "0.".
+const EGYPT_START = new RegExp(`^(?:[0\\u0660\\u06F0]${DIGIT}|\\+[2\\u0662\\u06F2][0\\u0660\\u06F0])`);
+const ONE_DIGIT = new RegExp(DIGIT, "g");
+
 function phone(run: string, uuid: string | undefined): string {
+  if (uuid !== undefined) return run;
+  if (EGYPT_START.test(run) && (run.match(ONE_DIGIT)?.length ?? 0) >= 10) return REDACTED;
   const kept =
-    uuid !== undefined || IPV4.test(run) || DATE_HOUR.test(run) || (DOTTED.test(run) && !DOTTED_PHONE.test(run));
+    IPV4.test(run) || DATE_HOUR.test(run) || (DOTTED.test(run) && !DOTTED_PHONE.test(run));
   return kept ? run : REDACTED;
 }
 
