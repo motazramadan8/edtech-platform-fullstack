@@ -261,6 +261,20 @@ class ScrubTests(SimpleTestCase):
             with self.subTest(text=text):
                 self.assertEqual(scrub_text(text), want)
                 self.assertNotIn('secret', scrub_text(text))
+        # Passwords holding characters that end a URL in text (; , ( ) ' space) or start a path, query or fragment.
+        for password in ('S3cr;t', 'pa,ss', 'pa(ss)', "it's", 'pa ss', 'pa#ss', 'pa?ss', 'Ab3/xY+9=='):
+            with self.subTest(password=password):
+                self.assertEqual(scrub_text(f'Error: connect postgres://app:{password}@db:5432/app refused'),
+                                 'Error: connect postgres://db:5432/app refused')
+                self.assertEqual(scrub_url(f'postgres://app:{password}@db:5432/app?x=1'), 'postgres://db:5432/app')
+        self.assertEqual(scrub_url('redis://:Ab3/xY+9==@redis:6379/0'), 'redis://redis:6379/0')
+        self.assertEqual(scrub_url('https://u:pa#ss@site.example/a'), 'https://site.example/a')
+        # An "@" after the host stays: in a path, a query, or later text.
+        self.assertEqual(scrub_url('http://127.0.0.1:8000/u/@me?m=a@b.example'), 'http://127.0.0.1:8000/u/@me')
+        self.assertEqual(scrub_text('see https://site.example/x?m=a@b.example and mail bob@x.example'),
+                         f'see https://site.example/x and mail {REDACTED}')
+        self.assertEqual(scrub_text('redis://redis:6379 down, page ops@x.example'),
+                         f'redis://redis:6379 down, page {REDACTED}')
 
     def test_phone_spellings_and_digit_sets(self):  # PR 178 follow-up
         for text, want in [
@@ -279,6 +293,10 @@ class ScrubTests(SimpleTestCase):
             ('id 12345678-1234-4234-8234-123456789012', 'id 12345678-1234-4234-8234-123456789012'),
             ('cut ...a716-446655440000', 'cut ...a716-446655440000'),
             ('phone-01012345678', f'phone-{REDACTED}'),
+            ('host 192.168.100.200 down', 'host 192.168.100.200 down'),  # IPv4
+            ('build 10.0.19045.3803, pi 3.14159265358', 'build 10.0.19045.3803, pi 3.14159265358'),  # not phone-shaped
+            ('at 2026-12-09 10:30:00', 'at 2026-12-09 10:30:00'),  # a date and hour
+            ('at 2026-12-09 01012345678', f'at {REDACTED}'),
         ]:
             with self.subTest(text=text):
                 self.assertEqual(scrub_text(text), want)
@@ -294,13 +312,16 @@ class ScrubTests(SimpleTestCase):
         out = scrub_text(hostile)
         _URL_IN_TEXT.sub('', hostile)  # the regex itself, uncapped
         self.assertLess(time.perf_counter() - started, 0.5)
-        from core.error_tracking import _PHONE, _phone
+        from core.error_tracking import _PHONE, _drop_userinfo_in_text, _phone
         for hostile in ('1.' * 50_000, '(010' * 25_000, '12345678x' * 11_112, 'a716-' * 20_000,
-                        '٠-' * 50_000, '(01) 234567x' * 8_334, '550e8400-e29b-41d4-a716-44665544000x' * 2_778):
+                        '٠-' * 50_000, '(01) 234567x' * 8_334, '550e8400-e29b-41d4-a716-44665544000x' * 2_778,
+                        '192.168.100.200.' * 6_250, 'a://' * 25_000, 'a://b;c ' * 12_500,
+                        'p://' + 'x' * 100_000 + '@', 'p://u:' + 'x;' * 50_000):
             with self.subTest(hostile=hostile[:12]):
                 started = time.perf_counter()
                 scrub_text(hostile)
                 _PHONE.sub(_phone, hostile)  # the phone pattern itself, uncapped
+                _drop_userinfo_in_text(hostile)  # the userinfo pass, uncapped
                 self.assertLess(time.perf_counter() - started, 0.5)
         self.assertEqual(len(out), MAX_TEXT + len(' [truncated]'))
         self.assertTrue(out.endswith(' [truncated]'))

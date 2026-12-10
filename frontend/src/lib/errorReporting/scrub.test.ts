@@ -80,6 +80,19 @@ describe("scrubText: personal data and hostile input", () => {
     ]) {
       expect(scrubText(text)).toBe(want);
     }
+    // Passwords holding characters that end a URL in text (; , ( ) ' space) or start a path, query or fragment.
+    for (const password of ["S3cr;t", "pa,ss", "pa(ss)", "it's", "pa ss", "pa#ss", "pa?ss", "Ab3/xY+9=="]) {
+      expect(scrubText(`Error: connect postgres://app:${password}@db:5432/app refused`))
+        .toBe("Error: connect postgres://db:5432/app refused");
+      expect(scrubUrl(`postgres://app:${password}@db:5432/app?x=1`)).toBe("postgres://db:5432/app");
+    }
+    expect(scrubUrl("redis://:Ab3/xY+9==@redis:6379/0")).toBe("redis://redis:6379/0");
+    expect(scrubUrl("https://u:pa#ss@site.example/a")).toBe("https://site.example/a");
+    // An "@" after the host stays: in a path, a query, or later text.
+    expect(scrubUrl("http://127.0.0.1:8000/u/@me?m=a@b.example")).toBe("http://127.0.0.1:8000/u/@me");
+    expect(scrubText("see https://site.example/x?m=a@b.example and mail bob@x.example"))
+      .toBe(`see https://site.example/x and mail ${REDACTED}`);
+    expect(scrubText("redis://redis:6379 down, page ops@x.example")).toBe(`redis://redis:6379 down, page ${REDACTED}`);
   });
 
   it("redacts more phone spellings and Arabic-Indic digits, keeps UUIDs (PR 178 follow-up)", () => {
@@ -98,6 +111,10 @@ describe("scrubText: personal data and hostile input", () => {
       ["id 12345678-1234-4234-8234-123456789012", "id 12345678-1234-4234-8234-123456789012"],
       ["cut ...a716-446655440000", "cut ...a716-446655440000"],
       ["phone-01012345678", `phone-${REDACTED}`],
+      ["host 192.168.100.200 down", "host 192.168.100.200 down"], // IPv4
+      ["build 10.0.19045.3803, pi 3.14159265358", "build 10.0.19045.3803, pi 3.14159265358"], // not phone-shaped
+      ["at 2026-12-09 10:30:00", "at 2026-12-09 10:30:00"], // a date and hour
+      ["at 2026-12-09 01012345678", `at ${REDACTED}`],
     ]) {
       expect(scrubText(text)).toBe(want);
     }
@@ -120,6 +137,8 @@ describe("scrubText: personal data and hostile input", () => {
     for (const hostile of [
       "1.".repeat(50_000), "(010".repeat(25_000), "12345678x".repeat(11_112), "a716-".repeat(20_000),
       "٠-".repeat(50_000), "(01) 234567x".repeat(8_334), "550e8400-e29b-41d4-a716-44665544000x".repeat(2_778),
+      "192.168.100.200.".repeat(6_250), "a://".repeat(25_000), "a://b;c ".repeat(12_500),
+      `p://${"x".repeat(100_000)}@`, `p://u:${"x;".repeat(50_000)}`,
     ]) {
       const started = performance.now();
       scrubText(hostile);

@@ -9,10 +9,11 @@ When on, no personal data leaves the server:
     runtime/os names and trace ids are dropped; breadcrumb data keeps only url, method and status_code; spans keep
     their ids, op, status, times and a scrubbed description;
   - every URL loses its user:password@ part, its query string and fragment, and tokens in its path are redacted
-    (scrub_url): the HLS
-    playback and signed-file views are authorised by the token in their path, so the path alone would leak it;
-  - free text (messages, exception values, breadcrumb messages, span descriptions) is capped at 8 KB, its URLs
-    scrubbed, and e-mail addresses and phone-like digit runs replaced (scrub_text).
+    (scrub_url): the HLS playback and signed-file views are authorised by the token in their path, so the path
+    alone would leak it;
+  - free text (messages, exception values, breadcrumb messages, span descriptions) is capped at 8 KB, the
+    user:password@ of every URL in it dropped, its URLs scrubbed, and e-mail addresses and phone-like digit runs
+    replaced (scrub_text).
 Same rules as the browser apps' src/lib/errorReporting/scrub.ts (docs/ERROR_MONITORING.md): change both together.
 """
 import re
@@ -24,8 +25,19 @@ MAX_TEXT = 8192  # characters of free text kept (and scanned): bounds the regex 
 _TOKEN_RUN = re.compile(r'^[A-Za-z0-9_-]{24,}$')
 _SIGNED = re.compile(r':|%3a', re.I)
 _JWT = re.compile(r'^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}$')
-# scheme:// (group 1), an optional user:password@ (dropped: "redis://:secret@redis:6379/0"), host (group 2), rest.
-_ORIGIN = re.compile(r'^([a-z][a-z0-9+.-]{0,31}://)(?:[^/]*@)?([^/]*)(.*)$', re.I | re.S)
+_SCHEME = re.compile(r'(?:blob:)?[a-z][a-z0-9+.-]{0,31}://', re.I)
+# user:password@ (PR 178 follow-up). A password may hold characters that end a URL in text (; , ( ) ' or a space)
+# or that start a path, query or fragment (/ ? #), so the userinfo is found from the "://" to the next "@", not from
+# the URL's parsed authority. What lies between is a userinfo unless its start reads as host[:port] followed by
+# / ? # or a space: then the "@" belongs to a path, a query or later text (/users/@me, ?mail=a@b, "... bob@x").
+# Residual: a password whose part before the first / ? # or space reads as host[:port] (all digits: "u:1234/5@h")
+# is kept, and so is anything after an unencoded "@" inside a password ("u:p@ss@h" keeps "ss@").
+_HOST_PORT = re.compile(r'(?:\[[0-9A-Fa-f:.]*\]|[A-Za-z0-9.-]*)(?::[0-9]*)?')
+_AUTHORITY_END = re.compile(r'[/?# \t\n\r\f\v]')
+# In text: a scheme not starting inside a word (the URL pattern's guard), then at most 256 characters up to an "@"
+# on the same line: each "://" costs at most 256 steps, whatever the text.
+_SCHEME_IN_TEXT = re.compile(r'(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,31}://', re.I)
+_UNTIL_AT = re.compile(r'[^@\n\r\t\f\v]{0,256}@')
 # A URL inside free text: absolute ("https://host/p?x", the scheme bounded and not starting inside a word, so a
 # failed match costs at most 32 steps) or a path ("/api/x?y"), up to a space, quote or bracket.
 _URL_IN_TEXT = re.compile(
@@ -34,12 +46,14 @@ _EMAIL = re.compile(r'(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[
 # Phone-like numbers (PR 178 follow-up): nine or more digits, optionally after "+", separated by single spaces,
 # hyphens or dots, or a parenthesised leading group of 2-4 digits and at least seven more: Egyptian mobile and
 # landline numbers in any common spelling (01012345678, +20 101 234 5678, 010-1234-5678, 010.1234.5678,
-# (010) 1234 5678), not dates (2026-12-09 has eight digits). Digits are ASCII, Arabic-Indic (U+0660-0669) and
-# Extended Arabic-Indic (U+06F0-06F9) and nothing else: an explicit class under re.ASCII, the same class as the
-# browser's (JS \d is ASCII only, Python's is all of Unicode). Separators are explicit for the same reason.
-# A full UUID, or its last two groups (a UUID cut short: "…a716-446655440000"), is matched first (group 1)
-# and kept, so its digit groups are not cut. Every repetition is a digit after an optional separator, two
-# disjoint classes, and a failed attempt stops within nine digits or one UUID: no backtracking, linear time.
+# (010) 1234 5678). Kept (_phone): a date (2026-12-09 has eight digits) or a date and hour (2026-12-09 10:30:00),
+# an IPv4 address (192.168.100.200) and a dotted run that is not phone-shaped (10.0.19045.3803, 3.14159265358).
+# Digits are ASCII, Arabic-Indic (U+0660-0669) and Extended Arabic-Indic (U+06F0-06F9) and nothing else: an explicit
+# class under re.ASCII, the same class as the browser's (JS \d is ASCII only, Python's is all of Unicode). Separators
+# are explicit for the same reason. A full UUID, or its last two groups (a UUID cut short: "…a716-446655440000"), is
+# matched first (group 1) and kept, so its digit groups are not cut. Every repetition is a digit after an optional
+# separator, two disjoint classes, and a failed attempt stops within nine digits or one UUID: no backtracking, linear
+# time.
 _DIGIT = r'[0-9\u0660-\u0669\u06F0-\u06F9]'
 _SEP = r'[ \t\n\v\f\r.-]'
 _HEX = r'[0-9a-fA-F]'
@@ -49,8 +63,40 @@ _PHONE = re.compile(
     re.ASCII)
 
 
+_IPV4 = re.compile(rf'{_DIGIT}{{1,3}}(?:\.{_DIGIT}{{1,3}}){{3}}', re.ASCII)
+_DOTTED = re.compile(rf'{_DIGIT}+(?:\.{_DIGIT}+)+', re.ASCII)
+_DOTTED_PHONE = re.compile(rf'\+?{_DIGIT}{{1,4}}(?:\.{_DIGIT}{{2,4}}){{2,3}}', re.ASCII)
+_DATE_HOUR = re.compile(rf'{_DIGIT}{{4}}-{_DIGIT}{{2}}-{_DIGIT}{{2}} {_DIGIT}{{2}}', re.ASCII)
+
+
 def _phone(match):
-    return match.group(0) if match.group(1) else REDACTED
+    run = match.group(0)
+    if (match.group(1) or _IPV4.fullmatch(run) or _DATE_HOUR.fullmatch(run)
+            or (_DOTTED.fullmatch(run) and not _DOTTED_PHONE.fullmatch(run))):
+        return run
+    return REDACTED
+
+
+def _is_userinfo(candidate):
+    """candidate: what lies between "://" and the next "@". A user:password, unless it reads as host[:port]
+    followed by / ? # or a space (the "@" is then further on: a path, a query or later text)."""
+    end = _AUTHORITY_END.search(candidate)
+    return end is None or not _HOST_PORT.fullmatch(candidate, 0, end.start())
+
+
+def _drop_userinfo_in_text(text):
+    """Text with the user:password@ of every URL in it removed, before the URL pass (which ends a URL at ; , ( )
+    ' or a space, characters a password may hold)."""
+    out, pos = [], 0
+    for scheme in _SCHEME_IN_TEXT.finditer(text):
+        if scheme.start() < pos:
+            continue
+        until_at = _UNTIL_AT.match(text, scheme.end())
+        if until_at and _is_userinfo(until_at.group(0)[:-1]):
+            out.append(text[pos:scheme.end()])
+            pos = until_at.end()
+    out.append(text[pos:])
+    return ''.join(out)
 
 
 def looks_like_token(segment):
@@ -71,16 +117,26 @@ def scrub_url(url):
     """The URL without user:password@, query string or fragment, with the token segments of its path redacted: the
     segment after /hls/ (/api/courses/hls/<token>/...) and after /media/f/ (/api/media/f/<token>/), and any
     token-like one."""
-    bare = re.split(r'[?#]', url[:MAX_TEXT], maxsplit=1)[0]
-    origin = _ORIGIN.match(bare)
-    return origin.group(1) + origin.group(2) + _scrub_path(origin.group(3)) if origin else _scrub_path(bare)
+    capped = url[:MAX_TEXT]
+    scheme = _SCHEME.match(capped)
+    rest = capped[scheme.end():] if scheme else capped
+    if scheme:  # user:password@ first: a password may hold / ? or #
+        at = rest.find('@')
+        if at != -1 and _is_userinfo(rest[:at]):
+            rest = rest[at + 1:]
+    bare = re.split(r'[?#]', rest, maxsplit=1)[0]
+    if not scheme:
+        return _scrub_path(bare)
+    slash = bare.find('/')
+    return scheme.group(0) + (bare if slash == -1 else bare[:slash] + _scrub_path(bare[slash:]))
 
 
 def scrub_text(text):
-    """Free text, at most MAX_TEXT characters, with every URL passed through scrub_url and every e-mail address
-    and phone-like number replaced by [redacted]. The rest of the text is kept as written."""
+    """Free text, at most MAX_TEXT characters, without the user:password@ of any URL in it, with every URL passed
+    through scrub_url and every e-mail address and phone-like number replaced by [redacted]. The rest of the text
+    is kept as written."""
     cut = len(text) > MAX_TEXT
-    text = _URL_IN_TEXT.sub(lambda m: scrub_url(m.group(0)), text[:MAX_TEXT])
+    text = _URL_IN_TEXT.sub(lambda m: scrub_url(m.group(0)), _drop_userinfo_in_text(text[:MAX_TEXT]))
     text = _PHONE.sub(_phone, _EMAIL.sub(REDACTED, text))
     return text + ' [truncated]' if cut else text
 
