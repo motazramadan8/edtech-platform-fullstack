@@ -25,6 +25,9 @@ What `scripts/check-nginx-csp.py` checks (tests: `scripts/tests/test_nginx_csp.p
   api.conf `location /protected-media/` needs only a `frame-ancestors` directive, which names the web hosts
   (below); the same location in another template gets no exception;
 - no `set $csp_* "…"` value contains `;` (it would add a directive to the policy);
+- CSP must be set with `add_header` at server or location level: an `if (…) { }` block, or a `more_set_headers` /
+  `more_clear_headers` directive (headers-more module), that mentions `Content-Security-Policy` (any case) is an
+  error. The checks above read only those `add_header` lines, so a policy set any other way would go unchecked;
 - the `'sha256-…'` sources of the student/staff policies are exactly the hashes of the inline scripts in
   `frontend/index.html` / `dashboard/index.html`;
 - `$csp_errors` is set to `""` and used in `connect-src` only.
