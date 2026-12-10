@@ -133,5 +133,116 @@ class ErrorReportingSlot(unittest.TestCase):
             'set $csp_errors "";', "connect-src 'self' $csp_errors; script-src 'self' $csp_errors"))
 
 
+class RequiredDirectives(unittest.TestCase):
+    """No 'unsafe-inline' script; object-src 'none', base-uri 'self'/'none' and frame-ancestors in every server-level
+    policy. Each case feeds the checker a modified copy of a real template."""
+
+    def errors_with(self, conf, old, new):
+        real = csp.template_text
+        text = real(conf)
+        self.assertIn(old, text, f"{conf}: the test's anchor {old!r} is gone; update the test")
+        try:
+            csp.template_text = lambda c: text.replace(old, new) if c == conf else real(c)
+            csp.errors.clear()
+            csp.check_sites()
+            return list(csp.errors)
+        finally:
+            csp.template_text = real
+            csp.errors.clear()
+
+    def test_unsafe_inline_in_script_src_fails(self):
+        for conf in ("frontend.conf", "dashboard.conf", "api.conf"):
+            found = self.errors_with(conf, "script-src 'self'", "script-src 'self' 'unsafe-inline'")
+            self.assertTrue(any("'unsafe-inline'" in e for e in found), (conf, found))
+
+    def test_unsafe_inline_in_default_src_without_script_src_fails(self):
+        csp.errors.clear()
+        csp.check_header("t", csp.RO, ["default-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'", "always"])
+        found = list(csp.errors)
+        csp.errors.clear()
+        self.assertTrue(any("'unsafe-inline'" in e for e in found), found)
+
+    def test_unsafe_inline_in_style_src_still_passes(self):
+        csp.errors.clear()
+        csp.check_header("t", csp.RO, ["script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'", "always"])
+        found = list(csp.errors)
+        csp.errors.clear()
+        self.assertEqual(found, [])
+
+    def test_missing_or_weak_object_src_fails(self):
+        for conf in ("frontend.conf", "dashboard.conf", "api.conf"):
+            self.assertTrue(any("object-src" in e for e in self.errors_with(conf, " object-src 'none';", "")), conf)
+            self.assertTrue(any("object-src" in e for e in self.errors_with(
+                conf, "object-src 'none'", "object-src 'self'")), conf)
+
+    def test_missing_or_open_base_uri_fails(self):
+        for conf, value in (("frontend.conf", "'self'"), ("dashboard.conf", "'self'"), ("api.conf", "'none'")):
+            self.assertTrue(any("base-uri" in e for e in self.errors_with(conf, f" base-uri {value};", "")), conf)
+            self.assertTrue(any("base-uri" in e for e in self.errors_with(
+                conf, f"base-uri {value}", "base-uri *")), conf)
+
+    def test_missing_frame_ancestors_fails(self):
+        for conf in ("frontend.conf", "dashboard.conf", "api.conf"):
+            found = self.errors_with(conf, "; frame-ancestors 'none'\"", '"')
+            self.assertTrue(any("frame-ancestors" in e for e in found), (conf, found))
+
+    def test_unsafe_inline_in_script_src_elem_or_attr_fails(self):
+        for added in ("script-src-elem 'self' 'unsafe-inline'; ", "script-src-attr 'unsafe-inline'; "):
+            found = self.errors_with("frontend.conf", "style-src 'self'", added + "style-src 'self'")
+            self.assertTrue(any(added.split()[0] + " allows 'unsafe-inline'" in e for e in found), (added, found))
+
+    def test_elem_and_attr_fall_back_to_script_src_then_default_src(self):
+        for policy in ("default-src 'unsafe-inline'; script-src-elem 'self'",
+                       "script-src 'unsafe-inline'; script-src-elem 'self'; script-src-attr 'none'"):
+            self.assertTrue(self.policy_errors(policy), policy)
+        self.assertEqual(self.policy_errors(
+            "default-src 'unsafe-inline'; script-src 'self'; style-src 'self'"), [])
+
+    def test_upper_case_keywords_fail(self):
+        found = self.errors_with("frontend.conf", "script-src 'self'", "script-src 'self' 'UNSAFE-INLINE'")
+        self.assertTrue(any("'unsafe-inline'" in e for e in found), found)
+        found = self.errors_with("dashboard.conf", "script-src 'self'", "script-src 'self' 'Unsafe-Eval'")
+        self.assertTrue(any("'unsafe-eval'" in e for e in found), found)
+        found = self.errors_with("api.conf", "script-src 'self'", "SCRIPT-SRC 'self' 'UNSAFE-INLINE'")
+        self.assertTrue(any("'unsafe-inline'" in e for e in found), found)
+
+    def test_a_location_with_its_own_open_policy_fails(self):
+        loc = ('location /x/ { add_header Content-Security-Policy "default-src *; script-src *" always; }\n'
+               '    location / {')
+        found = self.errors_with("frontend.conf", "location / {", loc)
+        for need in ("object-src", "base-uri", "frame-ancestors"):
+            self.assertTrue(any("location /x/" in e and need in e for e in found), (need, found))
+
+    def test_protected_media_is_exempt_only_on_the_api(self):
+        loc = ('location /protected-media/ { add_header Content-Security-Policy '
+               '"frame-ancestors https://example.com" always; }\n    location / {')
+        found = self.errors_with("frontend.conf", "location / {", loc)
+        self.assertTrue(any("location /protected-media/" in e and "object-src" in e for e in found), found)
+        found = self.errors_with("api.conf", 'add_header Content-Security-Policy "frame-ancestors https://',
+                                 'add_header Content-Security-Policy "img-src https://')
+        self.assertTrue(any("protected-media" in e and "frame-ancestors" in e for e in found), found)
+
+    def test_frame_ancestors_naming_an_origin_fails_at_server_level(self):
+        for conf in ("frontend.conf", "dashboard.conf", "api.conf"):
+            found = self.errors_with(conf, "frame-ancestors 'none'\"", 'frame-ancestors https://evil.example"')
+            self.assertTrue(any("frame-ancestors" in e for e in found), (conf, found))
+
+    def test_a_semicolon_in_a_csp_variable_fails(self):
+        found = self.errors_with("frontend.conf", 'set $csp_media "";', 'set $csp_media "https://a.example; script-src *";')
+        self.assertTrue(any("$csp_media" in e and "';'" in e for e in found), found)
+
+    def test_lower_case_header_name_is_still_checked(self):
+        found = self.errors_with("dashboard.conf", "add_header Content-Security-Policy \"default-src 'self'; script-src 'self'",
+                                 "add_header content-security-policy \"default-src 'self'; script-src 'self' 'unsafe-inline'")
+        self.assertTrue(any("'unsafe-inline'" in e for e in found), found)
+
+    def policy_errors(self, policy):
+        csp.errors.clear()
+        csp.check_header("t", csp.RO, [policy + "; object-src 'none'; base-uri 'none'; frame-ancestors 'none'", "always"])
+        found = list(csp.errors)
+        csp.errors.clear()
+        return found
+
+
 if __name__ == "__main__":
     unittest.main()
