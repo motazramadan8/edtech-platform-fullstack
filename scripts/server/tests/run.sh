@@ -876,7 +876,9 @@ expect "setup re-run with the floor in place: changes nothing" sx "/tmp/setup/ed
 expect "sudo: a modified features-install.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/features-install.sh /tmp/fi.bak && echo '# tampered' >> /usr/local/lib/edtech/features-install.sh && ! (cat $FT/v101.json | su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh' > /dev/null 2>&1); rc=\$?; cp -a /tmp/fi.bak /usr/local/lib/edtech/features-install.sh; exit \$rc"
 # The installer stopped while a verifier container runs: its EXIT trap must remove that container. verifier() runs
 # inside $(...), so a name it set in a variable never reached the trap (the container stayed). The hook stands in for
-# a slow verifier: it starts a sleeping container under the name the installer chose, then returns after 5 s.
+# a slow verifier whose docker client is stopped by the same signal as the installer (a Ctrl-C or a dropped session
+# reaches the whole process group): it starts a sleeping container under the name the installer chose, then, after
+# 5 s, the "client" dies of SIGTERM while that container keeps running.
 sx "mv /usr/bin/docker /usr/bin/docker.real"
 docker exec -i "$SRV" sh -c 'cat > /usr/bin/docker && chmod 755 /usr/bin/docker' <<'HOOK'
 #!/bin/sh
@@ -888,7 +890,7 @@ case "$*" in
       name=; img=; prev=
       for a in "$@"; do [ "$prev" = --name ] && name=$a; [ "$a" = -m ] && img=$prev; prev=$a; done
       /usr/bin/docker.real run -d --name "$name" --network none --entrypoint python "$img" -c 'import time; time.sleep(300)' > /dev/null
-      touch /tmp/vhook-reached; sleep 5; exit 1
+      touch /tmp/vhook-reached; sleep 5; kill -TERM $$
     fi ;;
 esac
 exec /usr/bin/docker.real "$@"
@@ -896,6 +898,8 @@ HOOK
 sx "touch /tmp/vhook; /usr/local/lib/edtech/features-install.sh < $FT/v104.json > /tmp/vkill.out 2>&1 & p=\$!; for _ in \$(seq 1 60); do [ -e /tmp/vhook-reached ] && break; sleep 1; done; kill -TERM \$p; wait \$p; echo \$? > /tmp/vkill.rc"
 sx "mv -f /usr/bin/docker.real /usr/bin/docker"
 expect "features install stopped (TERM) while its verifier runs: exits non-zero, its EXIT trap removes the verifier container" sx "[ -e /tmp/vhook-reached ] && [ \"\$(cat /tmp/vkill.rc)\" != 0 ] && [ -z \"\$(docker ps -aq --filter name=edtech-features-verify-)\" ]"
+[ "${RESULTS[${#RESULTS[@]}-1]:0:4}" = PASS ] \
+  || sx "echo \"--- stopped installer: rc \$(cat /tmp/vkill.rc); hook reached: \$(ls /tmp/vhook-reached 2>&1); output:\"; cat /tmp/vkill.out; docker ps -a --filter name=edtech-features-verify-" 2>&1 | tee -a "$LOG" >&3
 sx "docker ps -aq --filter name=edtech-features-verify- | xargs -r docker rm -f > /dev/null; rm -f /tmp/vhook /tmp/vhook-reached"
 expect "features install: no temp folder left behind" sx "! ls -d /run/edtech-features.* > /dev/null 2>&1"
 expect "features install: accepted and refused installs are logged to syslog" sx "grep -q 'features install: installed' /var/log/auth.log && grep -q 'features install: refused (floor_missing)' /var/log/auth.log"
