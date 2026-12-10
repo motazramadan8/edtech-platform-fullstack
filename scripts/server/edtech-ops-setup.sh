@@ -97,7 +97,8 @@ put "$TOKEN_INSTALL" 0755 root:root < "$SRC/report-token-install.sh"
 put "$FEATURES_INSTALL" 0755 root:root < "$SRC/features-install.sh"
 put "$TRUST_RESET" 0700 root:root < "$SRC/features-trust-reset.sh"   # break-glass: root only, not in sudoers
 [ -d /etc/edtech/features ] || { install -d -o root -g root -m 0755 /etc/edtech/features; changed+=("/etc/edtech/features"); }
-printf 'APP_DIR=%s\nBACKUP_DIR=%s\nHEALTH_TIMEOUT=300\n' "$APP_DIR" "$BACKUP_DIR" | put /etc/edtech/deploy.conf 0600 root:root
+# put never on the right of a pipe: that runs it in a subshell and its changed+= is lost (PR 172). Use < <(...).
+put /etc/edtech/deploy.conf 0600 root:root < <(printf 'APP_DIR=%s\nBACKUP_DIR=%s\nHEALTH_TIMEOUT=300\n' "$APP_DIR" "$BACKUP_DIR")
 # The release key (P10): pinned from the repo's scripts/server/release-signing.pub when it exists. A rotation is a new
 # file in the repo and a re-run here. Its absence never removes a pinned key: removing one is a root decision.
 RELEASE_PUB=$SRC/release-signing.pub
@@ -110,12 +111,12 @@ if [ -f "$RELEASE_PUB" ]; then
   new_fp=$(ssh-keygen -l -f "$RELEASE_PUB" | cut -d' ' -f2)
   old_fp=""
   if [ -f /etc/edtech/release_signers ]; then
+    # pipefail: a pinned file ssh-keygen cannot read fails the pipeline, so old_fp is never empty here
     old_fp=$(awk '{ print $3, $4 }' /etc/edtech/release_signers | ssh-keygen -l -f - 2>/dev/null | cut -d' ' -f2) || old_fp=unreadable
   fi
-  # (not a pipe: put must run in this shell, or its changed+= is lost)
   put /etc/edtech/release_signers 0644 root:root < <(printf 'edtech-release namespaces="edtech-release-v1" %s %s\n' "$rtype" "$rb64")
   if [ -n "$old_fp" ] && [ "$old_fp" != "$new_fp" ]; then
-    echo "!!! REPLACED pinned release key ${old_fp:-unreadable} -> $new_fp"
+    echo "!!! REPLACED pinned release key $old_fp -> $new_fp"
     echo "!!! Compare $new_fp with the fingerprint stored in Bitwarden ('edtech release signing key') before trusting it."
     echo "!!! If they differ, this server now trusts a key that is not the owner's: restore the old key and stop."
   fi
@@ -147,7 +148,7 @@ ssh-keygen -l -f "$PUBKEY" > /dev/null || die "ssh-keygen cannot read the key"
 opts="restrict,command=\"$DISPATCH\""
 [ -z "$FROM" ] || opts="$opts,from=\"$FROM\""
 install -d -o root -g root -m 0755 "$HOME_DIR" "$HOME_DIR/.ssh"
-printf '%s %s\n' "$opts" "$key" | put "$HOME_DIR/.ssh/authorized_keys" 0644 root:root
+put "$HOME_DIR/.ssh/authorized_keys" 0644 root:root < <(printf '%s %s\n' "$opts" "$key")   # (not a pipe: see deploy.conf)
 
 # 4. sudoers: exactly deploy.sh and the two installers, each pinned by digest, no password, no other command.
 #    features-install.sh: no argument (features install) or exactly `rotate` (features rotate); never
