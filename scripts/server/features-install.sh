@@ -165,11 +165,16 @@ if [ "$UNPAIRED" = 1 ]; then
 fi
 
 TMPS=()       # every temp file this run creates outside $WORK; the EXIT trap removes what was not renamed
-VERIFIER_NAME=""
 cleanup() {
   local t
   for t in "${TMPS[@]}"; do [ -n "$t" ] && rm -f -- "$t"; done
-  [ -z "$VERIFIER_NAME" ] || docker rm -f "$VERIFIER_NAME" > /dev/null 2>&1 || true
+  # Verifier containers that may still exist: verifier() runs inside $(...) subshells, so it records each name as
+  # a file in $WORK (a variable set there would never reach this trap) and removes the file once the run is over.
+  if [ -n "${WORK:-}" ]; then
+    for t in "$WORK"/verifier.*; do
+      [ -e "$t" ] && docker rm -f "${t##*/verifier.}" > /dev/null 2>&1 || true
+    done
+  fi
   [ -z "${WORK:-}" ] || rm -rf -- "$WORK"
 }
 trap cleanup EXIT
@@ -260,14 +265,17 @@ lock_and_resolve() {
 }
 verifier() {  # verifier <module> <mode> [--opt=value...] < file : one line on stdout. Options ALWAYS in --opt=value
   # form: a base64url key may start with "-", which argparse would take for an option in the two-word form.
-  local rc module=$1; shift
-  VERIFIER_NAME=edtech-features-verify-$$-$RANDOM
-  timeout 120 docker run --rm -i --name "$VERIFIER_NAME" --pull never --network none --read-only --cap-drop ALL \
+  local rc name module=$1; shift
+  name=edtech-features-verify-$$-$BASHPID-$RANDOM
+  : > "$WORK/verifier.$name" || return 1   # recorded BEFORE the container exists: the EXIT trap removes it
+  timeout 120 docker run --rm -i --name "$name" --pull never --network none --read-only --cap-drop ALL \
     --security-opt no-new-privileges --user 65534:65534 --pids-limit 64 --memory 256m --ipc none \
     --log-driver none --entrypoint python -w /app "$IMAGE_ID" -m "$module" "$@" 2>/dev/null
   rc=$?
-  [ $rc -ne 124 ] || docker rm -f "$VERIFIER_NAME" > /dev/null 2>&1 || true
-  VERIFIER_NAME=""
+  [ $rc -ne 124 ] || docker rm -f "$name" > /dev/null 2>&1 || true
+  # Forgotten only when the container is certainly gone: it ran and exited (--rm removed it), or the timeout's rm.
+  # A docker error (125-127) or a signal (>128) leaves the record, and the EXIT trap removes the container.
+  [ $rc -gt 124 ] || rm -f -- "$WORK/verifier.$name"
   return $rc
 }
 

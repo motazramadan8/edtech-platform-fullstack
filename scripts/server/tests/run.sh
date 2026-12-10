@@ -174,7 +174,39 @@ expect "setup: first run succeeds" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /
 expect "setup: second run changes nothing (idempotent)" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
 # A rewrite must be counted and listed. deploy.conf and authorized_keys were written through `... | put`, a pipeline
 # subshell that lost put's changed+= (reported "changed: 0" after rewriting them).
-expect "setup: a drifted deploy.conf is rewritten and reported (changed: 1, listed)" sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=299/' /etc/edtech/deploy.conf && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-conf.out 2>&1 && grep -qx 'HEALTH_TIMEOUT=300' /etc/edtech/deploy.conf && grep -q 'changed: 1\$' /tmp/setup-conf.out && grep -qx '  /etc/edtech/deploy.conf' /tmp/setup-conf.out"
+expect "setup: a drifted deploy.conf is rewritten and reported (changed: 1, listed)" sx "sed -i 's|^BACKUP_DIR=.*|BACKUP_DIR=/drift|' /etc/edtech/deploy.conf && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-conf.out 2>&1 && grep -qx 'BACKUP_DIR=/root/backups' /etc/edtech/deploy.conf && grep -q 'changed: 1\$' /tmp/setup-conf.out && grep -qx '  /etc/edtech/deploy.conf' /tmp/setup-conf.out"
+# deploy.conf keys setup does not own survive a re-run (docs/SERVER_CONTRACT.md §4.3). Setup used to rebuild the file
+# from scratch: REPORTING_AGENT=on (observability-setup.sh) and a tuned HEALTH_TIMEOUT were lost on every re-run.
+conf_run() {  # conf_run <name> <deploy.conf before> <deploy.conf expected after> <check on /tmp/<name>.out> (printf formats)
+  sx "printf '$2' > /etc/edtech/deploy.conf && chmod 600 /etc/edtech/deploy.conf && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/$1.out 2>&1" \
+    && sx "printf '$3' | cmp -s - /etc/edtech/deploy.conf && [ \"\$(stat -c '%U:%G %a' /etc/edtech/deploy.conf)\" = 'root:root 600' ]" \
+    && sx "$4" && return 0
+  { echo "--- $1: deploy.conf after:"; sx "cat /etc/edtech/deploy.conf"; echo "--- setup output:"; sx "cat /tmp/$1.out"; } 2>&1 | tee -a "$LOG" >&3
+  return 1
+}
+CONF_OK="APP_DIR=$APP\nBACKUP_DIR=/root/backups\nHEALTH_TIMEOUT=300\n"
+expect "setup: re-run keeps REPORTING_AGENT=on (observability-setup.sh's key), changed: 0" \
+  conf_run conf-agent "${CONF_OK}REPORTING_AGENT=on\n" "${CONF_OK}REPORTING_AGENT=on\n" "grep -q 'changed: 0\$' /tmp/conf-agent.out"
+expect "setup: re-run keeps a tuned HEALTH_TIMEOUT (600) and every other line in its place, changed: 0" \
+  conf_run conf-tuned "# tuned by hand\nHEALTH_TIMEOUT=600\nAPP_DIR=$APP\nREPORTING_AGENT=on\n\nBACKUP_DIR=/root/backups\nOTHER_KEY=x\n" \
+  "# tuned by hand\nHEALTH_TIMEOUT=600\nAPP_DIR=$APP\nREPORTING_AGENT=on\n\nBACKUP_DIR=/root/backups\nOTHER_KEY=x\n" "grep -q 'changed: 0\$' /tmp/conf-tuned.out"
+expect "setup: a missing HEALTH_TIMEOUT is added (300), the other lines kept; changed: 1, listed" \
+  conf_run conf-missing "APP_DIR=$APP\nBACKUP_DIR=/root/backups\nREPORTING_AGENT=on\n" "APP_DIR=$APP\nBACKUP_DIR=/root/backups\nREPORTING_AGENT=on\nHEALTH_TIMEOUT=300\n" \
+  "grep -q 'changed: 1\$' /tmp/conf-missing.out && grep -qx '  /etc/edtech/deploy.conf' /tmp/conf-missing.out"
+for bad in abc 0 5 4000 99999 0300 ''; do
+  expect "setup: an invalid HEALTH_TIMEOUT ($bad) is reset to 300 and reported, REPORTING_AGENT kept; changed: 1" \
+    conf_run conf-bad "APP_DIR=$APP\nHEALTH_TIMEOUT=$bad\nBACKUP_DIR=/root/backups\nREPORTING_AGENT=on\n" \
+    "APP_DIR=$APP\nHEALTH_TIMEOUT=300\nBACKUP_DIR=/root/backups\nREPORTING_AGENT=on\n" \
+    "grep -qx 'deploy.conf: HEALTH_TIMEOUT is not a whole number of seconds from 30 to 3600: reset to 300' /tmp/conf-bad.out && grep -q 'changed: 1\$' /tmp/conf-bad.out"
+done
+expect "setup: two HEALTH_TIMEOUT lines: the last (deploy.sh reads it) is kept at the first one's place, the second dropped and reported" \
+  conf_run conf-dup "APP_DIR=$APP\nHEALTH_TIMEOUT=600\nBACKUP_DIR=/root/backups\nHEALTH_TIMEOUT=900\nREPORTING_AGENT=on\n" \
+  "APP_DIR=$APP\nHEALTH_TIMEOUT=900\nBACKUP_DIR=/root/backups\nREPORTING_AGENT=on\n" \
+  "grep -qx 'deploy.conf: line 4: a second HEALTH_TIMEOUT line, dropped' /tmp/conf-dup.out && grep -q 'changed: 1\$' /tmp/conf-dup.out"
+expect "setup: a line that is not KEY=value or a comment is kept and reported; changed: 0" \
+  conf_run conf-junk "${CONF_OK}HEALTH_TIMEOUT = 600\nREPORTING_AGENT=on\n" "${CONF_OK}HEALTH_TIMEOUT = 600\nREPORTING_AGENT=on\n" \
+  "grep -q '^deploy.conf: line 4 is not KEY=value or a comment: kept as it is' /tmp/conf-junk.out && grep -q 'changed: 0\$' /tmp/conf-junk.out"
+sx "printf 'APP_DIR=$APP\nBACKUP_DIR=/root/backups\nHEALTH_TIMEOUT=300\n' > /etc/edtech/deploy.conf && chmod 600 /etc/edtech/deploy.conf"   # the suite's file again
 expect "setup: a drifted authorized_keys is rewritten and reported (changed: 1, listed)" sx "echo '# drift' >> /var/lib/edtech-ops/.ssh/authorized_keys && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-keys.out 2>&1 && ! grep -q drift /var/lib/edtech-ops/.ssh/authorized_keys && grep -q 'changed: 1\$' /tmp/setup-keys.out && grep -qx '  /var/lib/edtech-ops/.ssh/authorized_keys' /tmp/setup-keys.out"
 expect "setup: no scripts/server/release-signing.pub in this checkout -> no release key pinned (/etc/edtech/release_signers absent)" sx "[ ! -e /tmp/setup/release-signing.pub ] && [ ! -e /etc/edtech/release_signers ]"
 sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=150/' /etc/edtech/deploy.conf && /usr/sbin/sshd"
@@ -842,6 +874,29 @@ sx "rm -rf /var/lib/edtech/features"
 expect "a server set up before the installer: --init-floor sets the floor from the verified installed file (104)" sx "/usr/local/lib/edtech/features-install.sh --init-floor | grep -q '\"status\":\"created\",\"floor\":104' && [ \"\$(cat /var/lib/edtech/features/floor)\" = 104 ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
 expect "setup re-run with the floor in place: changes nothing" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
 expect "sudo: a modified features-install.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/features-install.sh /tmp/fi.bak && echo '# tampered' >> /usr/local/lib/edtech/features-install.sh && ! (cat $FT/v101.json | su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh' > /dev/null 2>&1); rc=\$?; cp -a /tmp/fi.bak /usr/local/lib/edtech/features-install.sh; exit \$rc"
+# The installer stopped while a verifier container runs: its EXIT trap must remove that container. verifier() runs
+# inside $(...), so a name it set in a variable never reached the trap (the container stayed). The hook stands in for
+# a slow verifier: it starts a sleeping container under the name the installer chose, then returns after 5 s.
+sx "mv /usr/bin/docker /usr/bin/docker.real"
+docker exec -i "$SRV" sh -c 'cat > /usr/bin/docker && chmod 755 /usr/bin/docker' <<'HOOK'
+#!/bin/sh
+# test hook (run.sh): the first core.feature_verify run after /tmp/vhook appears becomes a container that keeps running
+case "$*" in
+  *core.feature_verify*)
+    if [ -e /tmp/vhook ]; then
+      rm -f /tmp/vhook
+      name=; img=; prev=
+      for a in "$@"; do [ "$prev" = --name ] && name=$a; [ "$a" = -m ] && img=$prev; prev=$a; done
+      /usr/bin/docker.real run -d --name "$name" --network none --entrypoint python "$img" -c 'import time; time.sleep(300)' > /dev/null
+      touch /tmp/vhook-reached; sleep 5; exit 1
+    fi ;;
+esac
+exec /usr/bin/docker.real "$@"
+HOOK
+sx "touch /tmp/vhook; /usr/local/lib/edtech/features-install.sh < $FT/v104.json > /tmp/vkill.out 2>&1 & p=\$!; for _ in \$(seq 1 60); do [ -e /tmp/vhook-reached ] && break; sleep 1; done; kill -TERM \$p; wait \$p; echo \$? > /tmp/vkill.rc"
+sx "mv -f /usr/bin/docker.real /usr/bin/docker"
+expect "features install stopped (TERM) while its verifier runs: exits non-zero, its EXIT trap removes the verifier container" sx "[ -e /tmp/vhook-reached ] && [ \"\$(cat /tmp/vkill.rc)\" != 0 ] && [ -z \"\$(docker ps -aq --filter name=edtech-features-verify-)\" ]"
+sx "docker ps -aq --filter name=edtech-features-verify- | xargs -r docker rm -f > /dev/null; rm -f /tmp/vhook /tmp/vhook-reached"
 expect "features install: no temp folder left behind" sx "! ls -d /run/edtech-features.* > /dev/null 2>&1"
 expect "features install: accepted and refused installs are logged to syslog" sx "grep -q 'features install: installed' /var/log/auth.log && grep -q 'features install: refused (floor_missing)' /var/log/auth.log"
 # ── features rotate: signed key rotation (P-ROT-b; control-plane signer.md §6; P-ROT.md §6, the 14 cases) ────────
@@ -1131,7 +1186,6 @@ rc=$(deploy_in p10framerun "deploy v1.1.0" "$WORK/r110.in")
 say "signed releases: edtech-ops-setup.sh pins the key from scripts/server/release-signing.pub"
 docker cp "$WORK/rel_key.pub" "$SRV:/tmp/setup/release-signing.pub"
 sx "chown root:root /tmp/setup/release-signing.pub"
-# (setup also rewrites deploy.conf, whose HEALTH_TIMEOUT this section lowered: set it again after the setup runs)
 setup_rel() {  # setup_rel <name> <check on its output> : edtech-ops-setup.sh must exit 0 and the check pass; else its output is shown
   local rc
   sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/$1.out 2>&1"; rc=$?

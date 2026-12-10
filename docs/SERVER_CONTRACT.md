@@ -170,7 +170,8 @@ Target layout for a new server. Owner `root:root` unless stated.
 │                                                         rule, not reachable through the dispatcher
 └── edtech-ops-dispatch                       root 0755
 /etc/edtech/deploy.conf                       root 0600   APP_DIR=/opt/edtech/<slug>, BACKUP_DIR=/opt/edtech/<slug>/backups, HEALTH_TIMEOUT=300
-                                                          optional REPORTING_AGENT=on|off (default off; §5.6)
+                                                          optional REPORTING_AGENT=on|off (default off; §5.6);
+                                                          who writes which key: §4.3
 /etc/edtech/release_signers                   root 0644   P10: the pinned release key, allowed_signers format, one line
                                                           `edtech-release namespaces="edtech-release-v1" ssh-ed25519 …`.
                                                           Written only by edtech-ops-setup.sh from the tag's
@@ -297,6 +298,27 @@ the old one). The installer never repairs `/var/lib` itself: it would trust a ke
 review of #169). The other windows mend themselves on the next `features install` or a resend of the same pair, but
 some turn every gated feature OFF meanwhile: FEATURES_INSTALL.md "The crash window" has the full table. So a crash
 can leave more than "a runtime that trusts the old key"; it never leaves two keys trusted at once.
+
+### 4.3 `/etc/edtech/deploy.conf`: who writes which key
+
+Plain `KEY=value` lines, root:root 0600, parsed by every reader (the last line of a key wins, surrounding quotes
+removed), never sourced. Each key has one owner; a script writes only its own keys and keeps every other line as it
+is. Both writers replace the file atomically (temporary file in `/etc/edtech`, then rename) with root:root 0600.
+
+| Key | Owner (writer) | Readers | Re-running the owner |
+| --- | --- | --- | --- |
+| `APP_DIR` | `edtech-ops-setup.sh` (`--app-dir`, required) | `deploy.sh`, `observability-setup.sh`, `report-token-install.sh`, `features-install.sh`, `features-trust-reset.sh`, the checker unit (`EnvironmentFile=`) | set to the argument |
+| `BACKUP_DIR` | `edtech-ops-setup.sh` (`--backup-dir`, default `/root/backups`) | `deploy.sh` | set to the argument, or to `/root/backups` when the option is left out: **a re-run on a server with `/opt/edtech/<slug>/backups` MUST pass `--backup-dir` again** |
+| `HEALTH_TIMEOUT` | `edtech-ops-setup.sh` fills the default 300; an operator MAY tune it by hand (whole seconds, 30 to 3600) | `deploy.sh` | **kept** when valid; written as 300 when missing, and reset to 300 with a report line (`deploy.conf: HEALTH_TIMEOUT is not a whole number of seconds from 30 to 3600: reset to 300`) when it is anything else (empty, not a number, out of range, a leading zero) |
+| `REPORTING_AGENT` | `observability-setup.sh on\|off` (§5.6) | `deploy.sh`, `observability-setup.sh` | `edtech-ops-setup.sh` never writes it and keeps the line as it is |
+
+`edtech-ops-setup.sh` on an existing file: each of its three keys is written once, in place of the first line that
+had it; a later line with the same key is dropped (`deploy.conf: line N: a second KEY line, dropped`). A missing one
+is added at the end. Every other line (another script's key, an unknown key, a comment, a blank line) is kept,
+byte for byte and in its place. A line that is not `KEY=value`, a comment or blank (`HEALTH_TIMEOUT = 600` with
+spaces, stray text) is also kept, never repaired or removed, and reported (`deploy.conf: line N is not KEY=value or
+a comment: kept as it is (no script reads it)`): no reader takes a value from it, and the operator decides. So a
+re-run that changes none of setup's values leaves the file byte-identical and does not count it in `changed:`.
 
 ## 5. Required environment keys
 
@@ -732,7 +754,7 @@ The decision column records closures, accepted exceptions and outstanding work.
 | C6 | `deploy.sh` preflight does not check the Compose version (≥ 2.17 for `--wait-timeout`) or that `PLATFORM_VERSION` is absent from `.env` | `deploy.sh` `step_preflight` | the bootstrap checks both (§1, §5.2) | **closed 2026-12-01 (G8):** `deploy.sh` preflight checks both (exit 4); tested in the throwaway-server suite |
 | C7 | Runbook transition after Captain’s first image deploy | TESTING_AND_DEPLOYMENT_GUIDE.md §§4–5, PLATFORM_HANDBOOK.md §§4–5 | Tagged image procedure is current; the prior procedure is archived. | **closed 2026-12-02 by this change (runbook rewritten for image-based deploys)** |
 | C8 | The nginx catch-all exists on Captain but not in the repo | `deploy/nginx/` | content given in §8.2 | **closed 2026-12-01 (G9):** template `deploy/nginx/00-default-deny.conf`, bootstrap steps in §8.2, `nginx -t` + behaviour check in CI. Captain comparison verified 2026-12-01 (§11 row 19) |
-| C9 | `edtech-ops-setup.sh` writes `HEALTH_TIMEOUT=300` and cannot set another value | `edtech-ops-setup.sh` | 300 s is the contract value | none unless a server needs more |
+| C9 | `edtech-ops-setup.sh` writes `HEALTH_TIMEOUT=300` and cannot set another value | `edtech-ops-setup.sh` | 300 s is the contract value. A server that needs more is tuned by hand in `deploy.conf` (30 to 3600 s); a setup re-run keeps a valid tuned value (§4.3). Until 2026-12 a re-run rewrote the whole file, resetting the value to 300 and dropping `REPORTING_AGENT` | none unless a server needs more |
 | C10 | Bootstrap: the control plane design bootstraps with the provider's root password, entered once in its UI, never logged, rotated afterwards. The manual way (SERVER_INSPECTION_CHECKLIST.md Part A + the owner's tmux root shell) turns root SSH off **before** anyone else gets access, and no automation ever sees a password | §2.1, SERVER_INSPECTION_CHECKLIST.md Part A, the control plane design | §2.1 defines the end state both ways must reach; the manual way is "today", the automated one "not built yet" | in the control plane design: who rotates the root password and when, and how root password login is turned off at the end of the automated bootstrap |
 | C11 | Sources conflict: handbook §7 (checked 2026-11-26 ≈18:09 UTC) says root can log in with a password (`permitrootlogin yes`, `passwordauthentication yes`), fail2ban is inactive and there is no nightly backup cron. The deploy log says all three were changed later that day | handbook §7, rows «Access: password», «Access: brute force» and «الـ backups: تلقائية», vs deploy log rows 2026-11-26 `f420211` "Server hardening" and 2026-11-26 `f420211` (no code change) | **handbook §7 is stale since the deploy-log entry 2026-11-26 `f420211` "Server hardening"** (backup `hardening-20261126-193509`, ≈18:35 UTC, after the §7 check). This contract follows the deploy log; neither was re-checked on the server | resolved 2026-12-01 (G7): handbook §7 updated to the deploy log |
 | C12 | HSTS covers the API host only: the student site and dashboard hosts (nginx, `deploy/nginx/frontend.conf`, `dashboard.conf`) send no `Strict-Transport-Security` header | `deploy/nginx/` | §5.3 rolls out HSTS for the API through `SECURE_HSTS_SECONDS`; the site hosts are not covered | open: an nginx `add_header Strict-Transport-Security` with the same two-step rollout, if wanted |
