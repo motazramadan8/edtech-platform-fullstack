@@ -51,6 +51,9 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 | `JWT_REFRESH_DAYS` | `30` | optional | `settings.py:168` | rotation + blacklist on | V |
 | `CORS_ALLOWED_ORIGINS` | `''` | **Yes** (SPAs fail without it when `DEBUG=False`) | `settings.py:178-179` | | V |
 | `CSRF_TRUSTED_ORIGINS` | `''` | **Yes** for `/admin` | `settings.py:180` | | V |
+| `AUTH_REFRESH_COOKIE` | `False` (off) | optional; turn on only after the web apps that support it are deployed (see below) | `settings.py` (`AUTH_REFRESH_COOKIE`) → `project/auth_cookie.py` | refresh token in an httpOnly cookie on the API host (SEC-6, PR 127/128, `docs/design/refresh-token-cookie.md`). Off: nothing changes and none of the cookie-mode settings exist. On: needs an explicit `CORS_ALLOWED_ORIGINS` and both origin lists below, or Django refuses to start; credentials are allowed on `/api/auth/` only (`accounts/middleware.py`); `/api/client-config/` sends `auth_refresh_cookie: true` only while it is on (`core/views.py`) | V |
+| `AUTH_COOKIE_STUDENT_ORIGINS` | `''` (empty list) | **Yes** when `AUTH_REFRESH_COOKIE` is on; not read when off | `settings.py` → `project/auth_cookie.py` | comma-separated student web origin(s). Each must be a bare origin (`scheme://host[:port]`), https (unless `DEBUG`), listed in `CORS_ALLOWED_ORIGINS`, and not also in `AUTH_COOKIE_STAFF_ORIGINS` | V |
+| `AUTH_COOKIE_STAFF_ORIGINS` | `''` (empty list) | **Yes** when `AUTH_REFRESH_COOKIE` is on; not read when off | `settings.py` → `project/auth_cookie.py` | comma-separated dashboard web origin(s); same rules as `AUTH_COOKIE_STUDENT_ORIGINS` | V |
 | `SECURE_SSL_REDIRECT` | `True` (False under tests) | optional | `settings.py:186` | only when `DEBUG=False` | V |
 | `SECURE_HSTS_SECONDS` | `0` (off) | recommended, in steps: `3600`, then `31536000` a week later (SERVER_CONTRACT §5.3) | `settings.py` (HTTPS hardening) | `DEBUG=False` only; negative or non-numeric stops startup | V |
 | `SECURE_HSTS_INCLUDE_SUBDOMAINS` | `False` | optional | `settings.py` (HTTPS hardening) | | V |
@@ -96,6 +99,21 @@ Labels: **V** = VERIFIED (read in code), **I** = INFERRED, **U** = UNKNOWN.
 Constants that are **not** configurable but differ in practice per client: `DATA_UPLOAD_MAX_MEMORY_SIZE` /
 `FILE_UPLOAD_MAX_MEMORY_SIZE` (`settings.py:200-201`), `PAGE_SIZE=20` (`settings.py:150`), password validators
 (`settings.py:111-116`), `PUBLIC_PREFIXES` (`media_access/storage.py:52-57`), the HLS ladder (`courses/hls.py:31-36`). V
+
+Refresh-token cookie mode (`AUTH_REFRESH_COOKIE`): with it on, `project/auth_cookie.py` refuses to start
+(`ImproperlyConfigured`) with one of these messages (`<KEY>` is `AUTH_COOKIE_STUDENT_ORIGINS` or
+`AUTH_COOKIE_STAFF_ORIGINS`):
+
+- `AUTH_REFRESH_COOKIE needs an explicit CORS_ALLOWED_ORIGINS list.`
+- `AUTH_REFRESH_COOKIE needs <KEY>: the student web origin(s).` (or `the staff web origin(s).`)
+- `<KEY>: '<origin>' must be a bare origin (scheme://host[:port]).`
+- `<KEY>: '<origin>' must be https when DEBUG is off.`
+- `<KEY>: '<origin>' is not in CORS_ALLOWED_ORIGINS.`
+- `An origin cannot serve both apps in cookie mode: [...].`
+
+Rollout order: deploy web images that support cookie mode first (PR 128; the release after v1.2.0), with the switch
+still off; then set `AUTH_REFRESH_COOKIE=True` and restart the API. Turning it back off needs only the switch and a
+restart (design doc §3.1). V
 
 ## 3. Compose variables (`./.env`)
 
