@@ -11,6 +11,9 @@ Run by scripts/check-nginx-templates.sh (CI job "nginx templates"). Checks, for 
     a live site runs the report-only form only during its rollout, docs/CONTENT_SECURITY_POLICY.md);
   * the SPA images' own nginx (docker/*/nginx.spa.conf) sends no CSP: the host site does;
   * no policy allows 'unsafe-eval';
+  * no policy lets inline script run: its script-src (or, without one, its default-src) has no 'unsafe-inline';
+  * every server-level policy (student, staff and API) has `object-src 'none'`, a `base-uri` of 'self' or 'none'
+    and a `frame-ancestors` directive (a location's extra policy, e.g. api.conf /protected-media/, is exempt);
   * the 'sha256-...' sources of the student/staff policy are exactly the hashes of the inline <script> blocks of
     frontend/index.html / dashboard/index.html (Vite copies them byte for byte into the build).
   * the student/staff templates set the browser error-reporting slot empty (`set $csp_errors "";`: reporting is
@@ -120,6 +123,31 @@ def check_header(where, name, values):
             errors.append(f"{where}: {RO} without 'always' (error responses would not carry it)")
         if "'unsafe-eval'" in policy:
             errors.append(f"{where}: policy allows 'unsafe-eval'")
+        d = directives(policy)
+        script = d.get("script-src", d.get("default-src", []))
+        if "'unsafe-inline'" in script:
+            errors.append(f"{where}: script-src allows 'unsafe-inline' (inline scripts go by 'sha256-...' hash)")
+
+
+def directives(policy: str) -> dict[str, list[str]]:
+    """A policy as {directive name (lower case): its sources}. The first occurrence wins, as in browsers."""
+    out: dict[str, list[str]] = {}
+    for part in policy.split(";"):
+        words = part.split()
+        if words:
+            out.setdefault(words[0].lower(), words[1:])
+    return out
+
+
+def check_required_directives(where, policy: str) -> None:
+    """A server-level policy: object-src 'none', base-uri 'self' or 'none', and a frame-ancestors directive."""
+    d = directives(policy)
+    if d.get("object-src") != ["'none'"]:
+        errors.append(f"{where}: policy needs object-src 'none', found {d.get('object-src')}")
+    if d.get("base-uri") not in (["'self'"], ["'none'"]):
+        errors.append(f"{where}: policy needs base-uri 'self' or 'none', found {d.get('base-uri')}")
+    if not d.get("frame-ancestors"):
+        errors.append(f"{where}: policy has no frame-ancestors directive (clickjacking)")
 
 
 # Any <script ...>…</script> (attributes or not, any case). One with a src attribute is external, not inline: the
@@ -159,13 +187,19 @@ def main() -> int:
             print("FAIL ", e)
         return 1
     print(f"nginx CSP: ok ({RO} (enforcing) in every server block of {', '.join(SITES)}; inline-script hashes "
-          f"match frontend/index.html and dashboard/index.html; {ERRORS_VAR} empty, connect-src only; no report-only left)")
+          f"match frontend/index.html and dashboard/index.html; no 'unsafe-inline' script; object-src 'none', base-uri, "
+          f"frame-ancestors set; {ERRORS_VAR} empty, connect-src only; no report-only left)")
     return 0
+
+
+def template_text(conf: str) -> str:
+    """The text of deploy/nginx/<conf> (a seam: the tests feed a modified template through it)."""
+    return (NGINX / conf).read_text(encoding="utf-8")
 
 
 def check_sites() -> None:
     for conf, html in SITES.items():
-        tree = parse((NGINX / conf).read_text(encoding="utf-8"))
+        tree = parse(template_text(conf))
         servers = [c for n, a, c in tree if n == "server" and c is not None]
         if not servers:
             errors.append(f"{conf}: no server block")
@@ -177,6 +211,8 @@ def check_sites() -> None:
                 errors.append(f"{where}: expected exactly one server-level add_header {RO}, found {len(ro)}")
             for h, v in hs:
                 check_header(where, h, v)
+            if ro:
+                check_required_directives(where, ro[0][0] if ro[0] else "")
             walk_locations(srv, where)
             if html is not None and ro:
                 check_errors_slot(where, srv, ro[0][0])

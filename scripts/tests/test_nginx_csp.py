@@ -133,5 +133,59 @@ class ErrorReportingSlot(unittest.TestCase):
             'set $csp_errors "";', "connect-src 'self' $csp_errors; script-src 'self' $csp_errors"))
 
 
+class RequiredDirectives(unittest.TestCase):
+    """No 'unsafe-inline' script; object-src 'none', base-uri 'self'/'none' and frame-ancestors in every server-level
+    policy. Each case feeds the checker a modified copy of a real template."""
+
+    def errors_with(self, conf, old, new):
+        real = csp.template_text
+        text = real(conf)
+        self.assertIn(old, text, f"{conf}: the test's anchor {old!r} is gone; update the test")
+        try:
+            csp.template_text = lambda c: text.replace(old, new) if c == conf else real(c)
+            csp.errors.clear()
+            csp.check_sites()
+            return list(csp.errors)
+        finally:
+            csp.template_text = real
+            csp.errors.clear()
+
+    def test_unsafe_inline_in_script_src_fails(self):
+        for conf in ("frontend.conf", "dashboard.conf", "api.conf"):
+            found = self.errors_with(conf, "script-src 'self'", "script-src 'self' 'unsafe-inline'")
+            self.assertTrue(any("'unsafe-inline'" in e for e in found), (conf, found))
+
+    def test_unsafe_inline_in_default_src_without_script_src_fails(self):
+        csp.errors.clear()
+        csp.check_header("t", csp.RO, ["default-src 'self' 'unsafe-inline'; object-src 'none'", "always"])
+        found = list(csp.errors)
+        csp.errors.clear()
+        self.assertTrue(any("'unsafe-inline'" in e for e in found), found)
+
+    def test_unsafe_inline_in_style_src_still_passes(self):
+        csp.errors.clear()
+        csp.check_header("t", csp.RO, ["script-src 'self'; style-src 'self' 'unsafe-inline'", "always"])
+        found = list(csp.errors)
+        csp.errors.clear()
+        self.assertEqual(found, [])
+
+    def test_missing_or_weak_object_src_fails(self):
+        for conf in ("frontend.conf", "dashboard.conf", "api.conf"):
+            self.assertTrue(any("object-src" in e for e in self.errors_with(conf, " object-src 'none';", "")), conf)
+            self.assertTrue(any("object-src" in e for e in self.errors_with(
+                conf, "object-src 'none'", "object-src 'self'")), conf)
+
+    def test_missing_or_open_base_uri_fails(self):
+        for conf, value in (("frontend.conf", "'self'"), ("dashboard.conf", "'self'"), ("api.conf", "'none'")):
+            self.assertTrue(any("base-uri" in e for e in self.errors_with(conf, f" base-uri {value};", "")), conf)
+            self.assertTrue(any("base-uri" in e for e in self.errors_with(
+                conf, f"base-uri {value}", "base-uri *")), conf)
+
+    def test_missing_frame_ancestors_fails(self):
+        for conf in ("frontend.conf", "dashboard.conf", "api.conf"):
+            found = self.errors_with(conf, "; frame-ancestors 'none'\"", '"')
+            self.assertTrue(any("frame-ancestors" in e for e in found), (conf, found))
+
+
 if __name__ == "__main__":
     unittest.main()

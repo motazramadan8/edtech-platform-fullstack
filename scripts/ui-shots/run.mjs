@@ -24,6 +24,8 @@
  * Every page is served with the app's ENFORCING Content-Security-Policy, read from its nginx site template
  * (deploy/nginx/frontend.conf or dashboard.conf; $csp_api = this script's server, $csp_media and $csp_errors empty,
  * as with MEDIA_BACKEND=local and no error reporting). Any CSP violation Chrome logs is a page error: the screen fails.
+ * The errors are read again after the screenshot and the checks, so a late one (the final paint, the full-height
+ * resize, a check) fails the screen too.
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -354,6 +356,7 @@ try {
       const { tab, ready, readySelector } = await openScreen(chrome, screen, combo)
       const file = `${name}__${pair}__${mode}__${lang}__${width}.png`
       const row = { screen: name, pair, mode, lang, width, file, ready, errors: [...tab.errors], failures: [] }
+      const seen = tab.errors.length
       if (ready && ui === 'v1') {
         // flags off must draw the current screens: any redesign root in the page is a failure
         const v2 = await evaluate(tab, `(() => { const el = document.querySelector(${JSON.stringify(V2_MARKUP)}); return el ? el.outerHTML.slice(0, 80) : '' })()`)
@@ -392,6 +395,11 @@ try {
       } else {
         row.failures.push(`not ready: ${readySelector} never appeared`)
       }
+      // final read, after the shot and the checks: a CSP violation or exception logged during the final paint is a
+      // page error too. A round trip on the tab's socket first: Chrome sends the events it logged before the reply.
+      await sleep(300)
+      await evaluate(tab, 'true').catch(() => {})
+      row.errors.push(...tab.errors.slice(seen))
       if (row.failures.length || row.errors.length) failed = true
       results.push(row)
       console.log(`${row.failures.length || row.errors.length ? 'FAIL' : 'ok  '} ${file}${row.failures.length ? ' — ' + row.failures.join('; ') : ''}${row.errors.length ? ' — page errors: ' + row.errors.join('; ') : ''}`)

@@ -6,6 +6,20 @@ allow. No template sends `Content-Security-Policy-Report-Only` any more; CI fail
 block or a location with its own `add_header` lacks the enforcing header (`scripts/check-nginx-csp.py`,
 `scripts/check-nginx-templates.sh`).
 
+What `scripts/check-nginx-csp.py` checks (tests: `scripts/tests/test_nginx_csp.py`):
+
+- every server block of `frontend.conf`, `dashboard.conf` and `api.conf` sends exactly one enforcing
+  `Content-Security-Policy … always;`, and every location with its own `add_header` repeats one;
+- no template sends `Content-Security-Policy-Report-Only`; the SPA images' own nginx sends no CSP;
+- no policy allows `'unsafe-eval'`;
+- no policy allows `'unsafe-inline'` in `script-src` (or in `default-src` when there is no `script-src`); inline
+  scripts go by hash. `'unsafe-inline'` in `style-src` is allowed (below);
+- every server-level policy (student, staff, API) has `object-src 'none'`, `base-uri 'self'` or `'none'`, and a
+  `frame-ancestors` directive. A location's extra policy (API `/protected-media/`) is exempt;
+- the `'sha256-…'` sources of the student/staff policies are exactly the hashes of the inline scripts in
+  `frontend/index.html` / `dashboard/index.html`;
+- `$csp_errors` is set to `""` and used in `connect-src` only.
+
 The templates are bootstrap-only (SERVER_CONTRACT.md §8.1): a live site keeps whatever its site file sends until a
 human changes it. A live site goes to the enforcing header **only after** it ran the same policy as
 `-Report-Only` with a clean console (Rolling it out, below). A missed source breaks that part of the page.
