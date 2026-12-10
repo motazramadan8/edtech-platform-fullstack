@@ -10,10 +10,14 @@ Run by scripts/check-nginx-templates.sh (CI job "nginx templates"). Checks, for 
   * no template still sends Content-Security-Policy-Report-Only (one policy per response, the enforcing one;
     a live site runs the report-only form only during its rollout, docs/CONTENT_SECURITY_POLICY.md);
   * the SPA images' own nginx (docker/*/nginx.spa.conf) sends no CSP: the host site does;
+  * header names, directive names and keywords are compared case-insensitively;
   * no policy allows 'unsafe-eval';
-  * no policy lets inline script run: its script-src (or, without one, its default-src) has no 'unsafe-inline';
-  * every server-level policy (student, staff and API) has `object-src 'none'`, a `base-uri` of 'self' or 'none'
-    and a `frame-ancestors` directive (a location's extra policy, e.g. api.conf /protected-media/, is exempt);
+  * no policy lets inline script run: script-src, script-src-elem and script-src-attr (each falling back to
+    script-src, then default-src, as browsers do) have no 'unsafe-inline';
+  * every policy, server or location, has `object-src 'none'`, `base-uri` 'self' or 'none' and `frame-ancestors`
+    'self' or 'none'. One exception, matched exactly: api.conf `location /protected-media/` (its policy REPLACES
+    the server's) needs only a frame-ancestors directive, which names the web hosts;
+  * no `set $csp_* "..."` value contains ';' (it would inject a directive);
   * the 'sha256-...' sources of the student/staff policy are exactly the hashes of the inline <script> blocks of
     frontend/index.html / dashboard/index.html (Vite copies them byte for byte into the build).
   * the student/staff templates set the browser error-reporting slot empty (`set $csp_errors "";`: reporting is
@@ -102,52 +106,94 @@ def headers(children):
     return [(unquote(a[0]), [unquote(x) for x in a[1:]]) for n, a, c in children if n == "add_header" and c is None]
 
 
-def walk_locations(children, where):
+# The one location whose policy may skip object-src/base-uri and name origins in frame-ancestors: the X-Accel target
+# of signed files on the API host, framed by the web hosts (docs/CONTENT_SECURITY_POLICY.md). Matched exactly.
+EXEMPT_LOCATIONS = {("api.conf", ("/protected-media/",))}
+
+
+def is_csp(name: str) -> bool:
+    return name.lower() == RO.lower()
+
+
+def walk_locations(children, where, conf=""):
     for n, a, c in children:
         if c is not None and n == "location":
             loc = f"{where} location {' '.join(a)}"
             hs = headers(c)
-            if hs and not any(h == RO for h, _ in hs):
+            if hs and not any(is_csp(h) for h, _ in hs):
                 errors.append(f"{loc}: has its own add_header but no {RO} (it would not inherit the server's)")
+            exempt = (conf, tuple(a)) in EXEMPT_LOCATIONS
             for h, v in hs:
-                check_header(loc, h, v)
-            walk_locations(c, loc)
+                check_header(loc, h, v, exempt=exempt)
+            walk_locations(c, loc, conf)
 
 
-def check_header(where, name, values):
+# Each script directive and the directives a browser falls back to when it is absent (CSP3).
+SCRIPT_DIRECTIVES = {"script-src": ("script-src", "default-src"),
+                     "script-src-elem": ("script-src-elem", "script-src", "default-src"),
+                     "script-src-attr": ("script-src-attr", "script-src", "default-src")}
+
+
+def effective(d: dict[str, list[str]], chain) -> list[str]:
+    for name in chain:
+        if name in d:
+            return d[name]
+    return []
+
+
+def check_header(where, name, values, exempt=False):
+    """One add_header. A Content-Security-Policy (any case) is checked in full; `exempt` relaxes only the required
+    directives (EXEMPT_LOCATIONS)."""
     if name.lower() == REPORT_ONLY.lower():
         errors.append(f"{where}: still sends {REPORT_ONLY}; the templates enforce ({RO})")
-    if name == RO:
+    if is_csp(name):
         policy = values[0] if values else ""
         if "always" not in values[1:]:
             errors.append(f"{where}: {RO} without 'always' (error responses would not carry it)")
-        if "'unsafe-eval'" in policy:
+        if "'unsafe-eval'" in policy.lower():
             errors.append(f"{where}: policy allows 'unsafe-eval'")
         d = directives(policy)
-        script = d.get("script-src", d.get("default-src", []))
-        if "'unsafe-inline'" in script:
-            errors.append(f"{where}: script-src allows 'unsafe-inline' (inline scripts go by 'sha256-...' hash)")
+        for directive, chain in SCRIPT_DIRECTIVES.items():
+            if "'unsafe-inline'" in effective(d, chain):
+                errors.append(f"{where}: {directive} allows 'unsafe-inline' (inline scripts go by 'sha256-...' hash)")
+        check_required_directives(where, policy, exempt)
 
 
 def directives(policy: str) -> dict[str, list[str]]:
-    """A policy as {directive name (lower case): its sources}. The first occurrence wins, as in browsers."""
+    """A policy as {directive name: its sources}, all lower case (CSP keywords and names are case-insensitive;
+    only for keyword checks, hashes are read from the raw policy). The first occurrence wins, as in browsers."""
     out: dict[str, list[str]] = {}
-    for part in policy.split(";"):
+    for part in policy.lower().split(";"):
         words = part.split()
         if words:
-            out.setdefault(words[0].lower(), words[1:])
+            out.setdefault(words[0], words[1:])
     return out
 
 
-def check_required_directives(where, policy: str) -> None:
-    """A server-level policy: object-src 'none', base-uri 'self' or 'none', and a frame-ancestors directive."""
+def check_required_directives(where, policy: str, exempt: bool = False) -> None:
+    """Every policy: object-src 'none', base-uri 'self' or 'none', frame-ancestors 'self' or 'none'. An exempt
+    location (EXEMPT_LOCATIONS) needs only a frame-ancestors directive, which may name origins."""
     d = directives(policy)
+    if exempt:
+        if not d.get("frame-ancestors"):
+            errors.append(f"{where}: policy has no frame-ancestors directive (clickjacking)")
+        return
     if d.get("object-src") != ["'none'"]:
         errors.append(f"{where}: policy needs object-src 'none', found {d.get('object-src')}")
     if d.get("base-uri") not in (["'self'"], ["'none'"]):
         errors.append(f"{where}: policy needs base-uri 'self' or 'none', found {d.get('base-uri')}")
-    if not d.get("frame-ancestors"):
-        errors.append(f"{where}: policy has no frame-ancestors directive (clickjacking)")
+    if d.get("frame-ancestors") not in (["'self'"], ["'none'"]):
+        errors.append(f"{where}: policy needs frame-ancestors 'self' or 'none' (clickjacking), "
+                      f"found {d.get('frame-ancestors')}")
+
+
+def check_csp_sets(where, children) -> None:
+    """A `set $csp_* "..."` value (anywhere in the block) must not contain ';': it would add a directive."""
+    for n, a, c in children:
+        if c is not None:
+            check_csp_sets(where, c)
+        elif n == "set" and a and a[0].startswith("$csp_") and any(";" in unquote(x) for x in a[1:]):
+            errors.append(f"{where}: `set {a[0]}` contains ';' (it would inject a directive into the policy)")
 
 
 # Any <script ...>…</script> (attributes or not, any case). One with a src attribute is external, not inline: the
@@ -187,8 +233,8 @@ def main() -> int:
             print("FAIL ", e)
         return 1
     print(f"nginx CSP: ok ({RO} (enforcing) in every server block of {', '.join(SITES)}; inline-script hashes "
-          f"match frontend/index.html and dashboard/index.html; no 'unsafe-inline' script; object-src 'none', base-uri, "
-          f"frame-ancestors set; {ERRORS_VAR} empty, connect-src only; no report-only left)")
+          f"match frontend/index.html and dashboard/index.html; no 'unsafe-inline' script (src, elem, attr); object-src 'none', base-uri and "
+          f"frame-ancestors 'self'/'none' in every policy; {ERRORS_VAR} empty, connect-src only; no report-only left)")
     return 0
 
 
@@ -206,14 +252,13 @@ def check_sites() -> None:
         for i, srv in enumerate(servers, 1):
             where = f"{conf} server #{i}"
             hs = headers(srv)
-            ro = [v for h, v in hs if h == RO]
+            ro = [v for h, v in hs if is_csp(h)]
             if len(ro) != 1:
                 errors.append(f"{where}: expected exactly one server-level add_header {RO}, found {len(ro)}")
             for h, v in hs:
                 check_header(where, h, v)
-            if ro:
-                check_required_directives(where, ro[0][0] if ro[0] else "")
-            walk_locations(srv, where)
+            walk_locations(srv, where, conf)
+            check_csp_sets(where, srv)
             if html is not None and ro:
                 check_errors_slot(where, srv, ro[0][0])
                 have = set(re.findall(r"'sha256-[A-Za-z0-9+/=]+'", ro[0][0]))
