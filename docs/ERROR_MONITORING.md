@@ -27,15 +27,27 @@ sides: cut to 8 KB (8192 characters, then ` [truncated]`), every URL in it scrub
 fragment and path tokens; the `user:password@` of `https://u:pw@host/…`, `redis://:secret@redis:6379/0` or
 `postgres://app:secret@db/x` is dropped, the scheme and host kept), e-mail addresses and phone-like numbers replaced
 by `[redacted]`. The userinfo is found from the `://` to the next `@` (in text: within 256 characters on the same
-line), so a password holding `; , ( ) '`, a space, `/`, `?` or `#` goes too; it is kept only when its start reads as
-`host[:port]` followed by `/ ? #` or a space (the `@` is then in a path, a query or later text), so an all-digit
-password before such a character (`u:1234/5@h`) stays, as does anything after an unencoded `@` in a password. A phone-like number is nine or more digits, optionally after `+`, separated by single spaces,
+line, and not past `) ` or `, `, which end a URL in prose: `GET https://x.com) failed for a@b.com` keeps its host),
+so a password holding `; , ( ) '`, a space, `/`, `?` or `#` goes too. Every further `@` before the first `/ ? #` or
+space belongs to the password too (`https://u:p@ss@host/a` becomes `https://host/a`). What lies before the `@` is
+kept only when its start reads as a host, or a host and a real port, followed by `/ ? #` or a space (the `@` is then
+in a path, a query or later text: `/users/@me`, `?mail=a@b`, `... failed for bob@x`). A real port is 1-5 digits after
+a non-empty host, followed by a space, or by `/ ? #` with a space before the `@`; so `app:/abc@db`, `app: abc@db`,
+`u:1234/5@h`, `:1234 5678@r` and `:123/abc@redis` are all dropped as userinfo. **The choice where the two meet:** a
+possible password wins over a path `@`, so an `@` in the path or query of a URL **with a port**, with no space
+before it, reads as the end of a password (`https://localhost:8000/x@y` and `https://[::1]:80/x@y` become
+`https://y`); a URL without a port keeps it (`https://site.example/users/@me`). Residuals: a password of 1-5 digits
+followed by a space after a non-empty user (`u:1234 5678@h`, the shape of `localhost:8000 failed for bob@x`), and in
+text a password holding `) ` or `, `, are kept. A phone-like number is nine or more digits, optionally after `+`, separated by single spaces,
 hyphens or dots, or with a parenthesised leading group of 2-4 digits (`01012345678`, `+20 101 234 5678`,
 `010-1234-5678`, `010.1234.5678`, `(010) 1234 5678`); a digit is ASCII `0-9`, Arabic-Indic `٠-٩` or Extended
 Arabic-Indic `۰-۹`, the same set on both sides and nothing else (`٠١٠١٢٣٤٥٦٧٨` is redacted). A date such as
 2026-12-09 (eight digits) or a date and hour (`2026-12-09 10:30:00`) is kept, and so is a UUID, whole or cut to
 its last two groups (`a716-446655440000`), an IPv4 address (`192.168.100.200`) and a dotted run that is not
-phone-shaped (`10.0.19045.3803`, `3.14159265358`; phone-shaped: 1-4 digits, then 2-3 groups of 2-4).
+phone-shaped (`10.0.19045.3803`, `3.14159265358`; phone-shaped: 1-4 digits, then 2-3 groups of 2-4). A run that
+starts with `0` and another digit, or with `+20`, and holds ten or more digits is a phone whatever its dots
+(`010.12345678`, `010.123.456.78`): an IPv4 address has at most twelve digits and no leading `0`, so
+`192.168.100.200` and `0.1234567890` stay.
 Everything else in the text is sent as written: code that puts other personal data (a name, an address) into an
 error message or a `console.error` call sends it. The patterns are bounded (no quadratic backtracking; 100 KB of hostile text is
 handled well under 0.5 s, tested), because `before_send` runs on the request thread.

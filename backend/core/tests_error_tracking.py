@@ -270,11 +270,50 @@ class ScrubTests(SimpleTestCase):
         self.assertEqual(scrub_url('redis://:Ab3/xY+9==@redis:6379/0'), 'redis://redis:6379/0')
         self.assertEqual(scrub_url('https://u:pa#ss@site.example/a'), 'https://site.example/a')
         # An "@" after the host stays: in a path, a query, or later text.
-        self.assertEqual(scrub_url('http://127.0.0.1:8000/u/@me?m=a@b.example'), 'http://127.0.0.1:8000/u/@me')
+        self.assertEqual(scrub_url('http://127.0.0.1/u/@me?m=a@b.example'), 'http://127.0.0.1/u/@me')
         self.assertEqual(scrub_text('see https://site.example/x?m=a@b.example and mail bob@x.example'),
                          f'see https://site.example/x and mail {REDACTED}')
         self.assertEqual(scrub_text('redis://redis:6379 down, page ops@x.example'),
                          f'redis://redis:6379 down, page {REDACTED}')
+
+    def test_userinfo_residuals_after_pr_188(self):
+        # A password starting with / or a space, or all digits before / or a space: "app:" is no host and port.
+        for url, want in [
+            ('postgres://app:/abc@db/app', 'postgres://db/app'),
+            ('postgres://app: abc@db/app', 'postgres://db/app'),
+            ('postgres://u:1234/5@h/x', 'postgres://h/x'),
+            ('redis://:1234 5678@r', 'redis://r'),
+            ('redis://:123/abc@redis:6379', 'redis://redis:6379'),
+            ('postgres://u:123456@db/x', 'postgres://db/x'),  # six digits are no port
+            # An unencoded "@" in a password: the last "@" before the first / ? # or space ends it.
+            ('https://u:p@ss@host.example/a', 'https://host.example/a'),
+            ('https://u:p@s@s@host.example/a@b', 'https://host.example/a@b'),
+        ]:
+            with self.subTest(url=url):
+                self.assertEqual(scrub_url(url), want)
+                self.assertEqual(scrub_text(f'connect {url} failed'), f'connect {want} failed')
+        # Kept: an "@" in the path or query of a URL without a port, a port followed by a space.
+        for url in ('https://site.example/users/@me', 'https://site.example/x', 'file:///x@y'):
+            with self.subTest(url=url):
+                self.assertEqual(scrub_url(url + '?mail=a@b'), url)
+                self.assertEqual(scrub_text(f'GET {url} failed'), f'GET {url} failed')
+        self.assertEqual(scrub_text('GET https://localhost:8000 failed for bob@x.example'),
+                         f'GET https://localhost:8000 failed for {REDACTED}')
+        self.assertEqual(scrub_text('GET https://localhost:8000/x failed for bob@x.example'),
+                         f'GET https://localhost:8000/x failed for {REDACTED}')
+        # The documented cost: an "@" in the path or query of a URL with a port reads as the end of a password.
+        for url in ('https://localhost:8000/x@y', 'https://[::1]:80/x@y', 'https://site.example:8443/?mail=a@y'):
+            with self.subTest(url=url):
+                self.assertEqual(scrub_url(url), 'https://y')
+        # In text, ") " and ", " end the userinfo window: a later e-mail does not swallow the host.
+        for text, want in [
+            ('GET https://x.example) failed for a@b.example', f'GET https://x.example) failed for {REDACTED}'),
+            ('GET https://x.example/a, failed for a@b.example', f'GET https://x.example/a, failed for {REDACTED}'),
+            ('(postgres://u:pa)ss@db/x)', '(postgres://db/x)'),  # ")" not followed by a space is a password's
+            ('postgres://u:pa,ss@db/x', 'postgres://db/x'),
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(scrub_text(text), want)
 
     def test_phone_spellings_and_digit_sets(self):  # PR 178 follow-up
         for text, want in [
@@ -297,6 +336,14 @@ class ScrubTests(SimpleTestCase):
             ('build 10.0.19045.3803, pi 3.14159265358', 'build 10.0.19045.3803, pi 3.14159265358'),  # not phone-shaped
             ('at 2026-12-09 10:30:00', 'at 2026-12-09 10:30:00'),  # a date and hour
             ('at 2026-12-09 01012345678', f'at {REDACTED}'),
+            # PR 188 follow-up: Egyptian-shaped runs that read as IPv4 or a dotted number.
+            ('call 010.12345678 now', f'call {REDACTED} now'),
+            ('call 010.123.456.78 now', f'call {REDACTED} now'),
+            ('call +20.10.1234.5678', f'call {REDACTED}'),
+            ('call ٠١٠.١٢٣.٤٥٦.٧٨', f'call {REDACTED}'),
+            ('host 10.123.456.78, 192.168.100.200', 'host 10.123.456.78, 192.168.100.200'),  # no leading 0
+            ('ratio 0.1234567890', 'ratio 0.1234567890'),
+            ('host 010.1.2.3', 'host 010.1.2.3'),  # seven digits
         ]:
             with self.subTest(text=text):
                 self.assertEqual(scrub_text(text), want)
@@ -316,12 +363,17 @@ class ScrubTests(SimpleTestCase):
         for hostile in ('1.' * 50_000, '(010' * 25_000, '12345678x' * 11_112, 'a716-' * 20_000,
                         '٠-' * 50_000, '(01) 234567x' * 8_334, '550e8400-e29b-41d4-a716-44665544000x' * 2_778,
                         '192.168.100.200.' * 6_250, 'a://' * 25_000, 'a://b;c ' * 12_500,
-                        'p://' + 'x' * 100_000 + '@', 'p://u:' + 'x;' * 50_000):
+                        'p://' + 'x' * 100_000 + '@', 'p://u:' + 'x;' * 50_000,
+                        # PR 188 follow-up: the ") " / ", " window, the last-"@" scan, the Egyptian check.
+                        'p://u:' + ') ' * 50_000 + '@', 'p://u:' + '),' * 50_000 + '@', 'p://:1@' + '@' * 100_000,
+                        'p://:1@' + 'a@' * 50_000, 'p://:1/' * 14_286, 'p://h:1/' + 'a' * 100_000 + '@',
+                        '010.' * 25_000, '+20.1' * 20_000, '0' * 100_000):
             with self.subTest(hostile=hostile[:12]):
                 started = time.perf_counter()
                 scrub_text(hostile)
                 _PHONE.sub(_phone, hostile)  # the phone pattern itself, uncapped
                 _drop_userinfo_in_text(hostile)  # the userinfo pass, uncapped
+                scrub_url(hostile)
                 self.assertLess(time.perf_counter() - started, 0.5)
         self.assertEqual(len(out), MAX_TEXT + len(' [truncated]'))
         self.assertTrue(out.endswith(' [truncated]'))
