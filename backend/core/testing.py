@@ -1,11 +1,15 @@
 """Shared test fixtures (plain factories — no extra dependency)."""
 import io
+import time
+from datetime import timedelta
 from decimal import Decimal
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
 from courses.models import (
@@ -123,6 +127,20 @@ class Factory:
     @staticmethod
     def audience(course, system, grade=''):
         return CourseAudience.objects.create(course=course, education_system=system, academic_grade=grade)
+
+
+def pin_clock_to_noon(test):
+    """Run the rest of `test` (setUp and/or body) at today's local noon, the clock still advancing in real time.
+
+    For tests that compare against "today", this week or this month: a run that crosses local midnight between
+    making the rows and asking for the figures otherwise sees them in yesterday's bucket (the PR 186 flake). The
+    clock keeps moving because a frozen one would leave rows stamped at exactly `now` out of `[since, now)` windows.
+    """
+    noon = timezone.localtime().replace(hour=12, minute=0, second=0, microsecond=0)
+    started = time.monotonic()
+    patcher = mock.patch('django.utils.timezone.now', lambda: noon + timedelta(seconds=time.monotonic() - started))
+    patcher.start()
+    test.addCleanup(patcher.stop)
 
 
 class BaseAPITest(APITestCase):

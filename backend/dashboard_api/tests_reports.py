@@ -4,7 +4,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from accounts.roles import ROLE_ADMINISTRATOR, ROLE_SALES, ROLE_STUDENT_AFFAIRS, ROLE_TEACHER
-from core.testing import BaseAPITest, Factory
+from core.testing import BaseAPITest, Factory, pin_clock_to_noon
 from courses.grading import submit_attempt
 from courses.models import LectureProgress
 from payments.models import Enrollment
@@ -15,6 +15,8 @@ R = '/api/dashboard/reports/'
 
 class ReportsBase(BaseAPITest):
     def setUp(self):
+        # the series' last point is today: rows made at 23:59 would land in yesterday's bucket after midnight
+        pin_clock_to_noon(self)
         super().setUp()
         self.course = Factory.course(title='Grammar')
         self.l1, self.l2 = Factory.lecture(title='L1'), Factory.lecture(title='L2')
