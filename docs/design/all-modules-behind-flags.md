@@ -223,7 +223,8 @@ name `exams`: Captain would lose exams on deploy. The rollout makes that impossi
    empty). Nothing reads them, so nothing changes for anyone. Release *N* also ships `manage.py features_gate`
    (in the image) and the new `deploy.sh` (in the tag).
 2. **Install the new `deploy.sh` on every server.** `deploy.sh` is not in the images: a deploy of release *N* does
-   not update it. On a server with edtech-ops, the owner re-runs `edtech-ops-setup.sh` from tag *N*, which installs
+   not update it. On a server with edtech-ops, the owner re-runs `edtech-ops-setup.sh` from tag *N* (with the same `--pubkey`, `--app-dir` and
+   `--backup-dir` as before: left out, `BACKUP_DIR` goes back to `/root/backups`), which installs
    it and updates the sudoers sha256 pin (a hand-copied `deploy.sh` would make `sudo -n` refuse every deploy). On
    Captain, which has no edtech-ops, it is installed by hand from the tag as for v1.1.0 (sha256 compared). Verified
    by `deploy.sh v<N> --dry-run` printing a `features_gate` line.

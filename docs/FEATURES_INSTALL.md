@@ -247,7 +247,7 @@ Servers running a release built before this installer answer `verifier_unavailab
 `io.edtech.features-verify=1` label. The rollout goes one server at a time:
 
 1. Deploy a release that carries the label (one with this change).
-2. Re-run that release's `edtech-ops-setup.sh` as root. It installs the installer, pins it in sudoers, and writes
+2. Re-run that release's `edtech-ops-setup.sh` as root, with the same `--pubkey`, `--app-dir` and `--backup-dir` as the first run (a run without `--backup-dir` sets `BACKUP_DIR` back to `/root/backups`; SERVER_CONTRACT.md §4.3). It installs the installer, pins it in sudoers, and writes
    the floor. On a server that already has a `features.json`, the floor needs the new image to verify that file.
 3. Only then deliver with `features install`.
 
@@ -453,7 +453,7 @@ nothing.
 ### Rollout
 
 `features rotate` needs a deployed release with `io.edtech.features-trust=1` (P-ROT-a) and this installer
-(re-run `edtech-ops-setup.sh` as root to install it and re-pin its sha256 for both sudoers entries). Once any
+(re-run `edtech-ops-setup.sh` as root, with the same `--pubkey`, `--app-dir` and `--backup-dir` as before, to install it and re-pin its sha256 for both sudoers entries). Once any
 server has rotated, `deploy.sh` refuses older releases there (DEPLOY_SCRIPT.md "Key-trust guard").
 
 ### Tests (P-ROT-b)
