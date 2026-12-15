@@ -20,7 +20,7 @@ from core.management.commands import seed_demo as demo
 from core.management.commands.seed_coverage import Coverage
 from core.models import DemoRecord
 from core.testing import Factory
-from courses.models import AssessmentAttempt, Course, Lecture
+from courses.models import AssessmentAttempt, ContentPlacement, Course, Lecture
 from interactive.testing import features
 from payments.models import Enrollment, Order
 from students.models import AdultLearner, GeneralSecondaryStudent
@@ -161,9 +161,50 @@ class SeedDemoTests(TestCase):
         self.assertEqual(set(demo.demo_ids(Course)), {grammar.pk})   # only the removed rows left the registry
         self.assertEqual(Course.objects.filter(pk__in=demo.demo_ids(Course)).count(), 1)
 
+    def test_remove_keeps_a_demo_lecture_placed_in_a_real_course(self):
+        lecture = Lecture.objects.filter(pk__in=demo.demo_ids(Lecture)).order_by('pk').first()
+        ContentPlacement.objects.create(course=self.real_course, lecture=lecture, order=1)
+        call_command('seed_demo', '--remove', stdout=StringIO())
+        self.assertTrue(Lecture.objects.filter(pk=lecture.pk).exists())
+        self.assertTrue(ContentPlacement.objects.filter(course=self.real_course, lecture=lecture).exists())
+        self.assertEqual(set(demo.demo_ids(Lecture)), {lecture.pk})   # kept: a later --remove retries
+        self.assertFalse(User.objects.filter(pk__in=demo.demo_user_ids()).exists())
+
+    def test_reset_with_a_real_account_on_a_demo_phone_removes_nothing(self):
+        # a demo staff phone now held by a real account (the demo one moved away, as a staff edit could do)
+        User.objects.filter(phone_number=demo.phone(5003)).update(phone_number=demo.phone(9003))
+        User.objects.create_user(demo.phone(5003), 'Real-Staff-Pw-1', user_type='ADMIN')
+        before = counts()
+        with self.assertRaisesMessage(CommandError, f'{demo.phone(5003)} belongs to a real (non-demo) account'):
+            with mock.patch.dict(os.environ, {'DEMO_PASSWORD': PASSWORD}):
+                call_command(*SEED, '--reset', stdout=StringIO())
+        self.assertEqual(counts(), before)   # the pre-flight refused before the removal
+
+    def test_reset_with_a_real_parent_on_a_demo_parent_phone_removes_nothing(self):
+        # the demo father of student 1 moved away (a staff edit could do it); a real parent now holds that phone
+        father = demo.phone(demo.FATHER_BASE + 1)
+        User.objects.filter(phone_number=father).update(phone_number=demo.phone(9201))
+        User.objects.create_user(father, 'Real-Parent-Pw-2', user_type='PARENT')
+        before = counts()
+        with self.assertRaisesMessage(CommandError, f'{father} belongs to a real (non-demo) account'):
+            with mock.patch.dict(os.environ, {'DEMO_PASSWORD': PASSWORD}):
+                call_command(*SEED, '--reset', stdout=StringIO())
+        self.assertEqual(counts(), before)
+
 
 @override_settings(DEBUG=True)
 class SeedDemoRealAccountTests(TestCase):
+    def test_a_real_staff_or_student_on_a_demo_phone_is_never_touched(self):
+        for ph, kind in ((demo.phone(5002), 'ADMIN'), (demo.phone(5105), 'STUDENT')):
+            with self.subTest(phone=ph):
+                real = User.objects.create_user(ph, 'Real-Pw-1', user_type=kind)
+                with self.assertRaisesMessage(CommandError, f'{ph} belongs to a real (non-demo) account'):
+                    seed(stdout=StringIO())
+                real.refresh_from_db()
+                self.assertTrue(real.check_password('Real-Pw-1'))
+                self.assertFalse(DemoRecord.objects.exists())
+                real.delete()
+
     def test_a_real_parent_on_a_demo_parent_phone_is_never_touched(self):
         parent = User.objects.create_user(demo.phone(demo.FATHER_BASE + 1), 'Real-Parent-Pw-1', user_type='PARENT')
         with self.assertRaisesMessage(CommandError, 'belongs to a real (non-demo) account'):
