@@ -243,7 +243,7 @@ class SignedUrlLifetimeTests(StreamFixture):
     def test_default_lifetime_is_one_hour(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(root, 'project', 'settings.py'), encoding='utf-8') as fh:
-            self.assertIn("config('MEDIA_VIDEO_SIGNED_URL_TTL', default=3600, cast=int)", fh.read())
+            self.assertIn("int(config('MEDIA_VIDEO_SIGNED_URL_TTL', default='').strip() or 3600)", fh.read())
         with open(os.path.join(root, '.env.prod.example'), encoding='utf-8') as fh:
             self.assertIn('\nMEDIA_VIDEO_SIGNED_URL_TTL=3600\n', fh.read())
 
