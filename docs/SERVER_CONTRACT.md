@@ -111,8 +111,8 @@ deploy log; none needs a secret in the repo:
 | Step | How it is done today | Later |
 | --- | --- | --- |
 | Set up `edtech-ops` on a new server | `edtech-ops-setup.sh` from the release's `scripts/server/`, as in "Today (manual)" above | control plane bootstrap |
-| Rotate or revoke the control plane's key | setup script again with the new `--pubkey`; revoke = delete `authorized_keys` (above) | control plane (rotation); revoking stays a human action |
-| Update the installed `deploy.sh` (and the dispatcher) to a new release | run the new release's `edtech-ops-setup.sh` again: it installs both files and rewrites the sudoers rule with the new file's sha256. Copying `deploy.sh` alone is refused by sudo (digest pin, [EDTECH_OPS.md](EDTECH_OPS.md)) | control plane, as part of a release rollout |
+| Rotate or revoke the control plane's key | setup script again with the new `--pubkey` (and the same `--app-dir` and `--backup-dir`); revoke = delete `authorized_keys` (above) | control plane (rotation); revoking stays a human action |
+| Update the installed `deploy.sh` (and the dispatcher) to a new release | run the new release's `edtech-ops-setup.sh` again, with the same `--pubkey`, `--app-dir` and `--backup-dir` (left out, `BACKUP_DIR` goes back to `/root/backups`, §4.3): it installs both files and rewrites the sudoers rule with the new file's sha256. Copying `deploy.sh` alone is refused by sudo (digest pin, [EDTECH_OPS.md](EDTECH_OPS.md)) | control plane, as part of a release rollout |
 | First onboarding of a server that ran build-on-server (Captain English) | one-time, owner-approved migration: the runbook's §4 "Captain English procedure" (pre-switch backup, files from the tag installed with owner/mode and sha256 compared, images by `docker save`/`docker load`, `deploy.sh` dry-run then run) and §5 for its manual rollback. On Captain `edtech-ops` is **not** installed yet (§11) | stays human: the control plane only deploys to servers that already meet this contract |
 | Supply images while the control plane registry does not exist | IMAGE_ACCESS.md (b), `docker save` / `docker load` by a human | control plane registry (§6) |
 
@@ -236,7 +236,7 @@ bootstrap (first install) or by a human in the root shell (a release whose notes
 server scripts changed; RELEASES.md: such a change is a **major** version). Install with `install -m 0644`
 (compose) / `0755` (scripts) from a checkout or `git archive` of the tag on the operator's machine, compared by
 sha256 at both ends. Re-running `edtech-ops-setup.sh` is the only way to update `deploy.sh` (it re-pins the
-sha256 in sudoers). See §12, C5. The same run pins the release key (`/etc/edtech/release_signers`, §6.1) from the
+sha256 in sudoers); pass the same `--backup-dir` as the first run (§4.3). See §12, C5. The same run pins the release key (`/etc/edtech/release_signers`, §6.1) from the
 tag's `scripts/server/release-signing.pub` when the tag has it; a bundle for a server update therefore carries that
 file next to `deploy.sh`, `edtech-ops-dispatch` and `edtech-ops-setup.sh`.
 Every `deploy.sh` run, dry-runs included, reports the sha256 of the installed `deploy.sh` and of
@@ -317,8 +317,14 @@ had it; a later line with the same key is dropped (`deploy.conf: line N: a secon
 is added at the end. Every other line (another script's key, an unknown key, a comment, a blank line) is kept,
 byte for byte and in its place. A line that is not `KEY=value`, a comment or blank (`HEALTH_TIMEOUT = 600` with
 spaces, stray text) is also kept, never repaired or removed, and reported (`deploy.conf: line N is not KEY=value or
-a comment: kept as it is (no script reads it)`): no reader takes a value from it, and the operator decides. So a
+a comment: kept as it is (no script reads it)`): no script takes a value from it (but see the systemd caveat below), and the operator decides. So a
 re-run that changes none of setup's values leaves the file byte-identical and does not count it in `changed:`.
+
+**Caveat: systemd reads more than the scripts do.** The checker unit loads this file with `EnvironmentFile=`, and
+systemd accepts `KEY = value` (it trims the spaces around `=` and the key). So a line the scripts skip and setup
+reports as "not KEY=value ... no script reads it", such as `APP_DIR = /opt/other`, still sets that key for the
+checker (once a server baseline installs it), and when it comes after setup's own line it wins. The checker would then name the wrong compose
+project while `deploy.sh` uses the right one. Treat every reported line as live: fix it to `KEY=value` or delete it.
 
 ## 5. Required environment keys
 

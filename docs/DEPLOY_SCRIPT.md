@@ -194,6 +194,17 @@ Otherwise, and on any run that stops before preflight passes (exit 4 in prefligh
 all, only an `arguments` line), it is `false`. A real first deploy's result line also says `"fresh":true`, as an audit
 of what the server was before it.
 
+`fresh` reads only `.deploy/` under `APP_DIR` and the compose project that `APP_DIR` names, so two deliberate manual
+actions can make a used server read `true`, and the panel cannot tell:
+
+- `docker compose down` **without** `-v` plus a hand-deleted `.deploy/`: the containers are gone, but the named
+  volumes (the database, media) still hold the old release's data, already migrated;
+- `APP_DIR` repointed in `/etc/edtech/deploy.conf` (a setup re-run with another `--app-dir`) to an empty folder: the
+  old project's containers and volumes live on under the old name.
+
+Neither happens in normal operation. To start a server over, run `docker compose down -v` and remove `.deploy/`
+together; never repoint `APP_DIR` on a server that has run a release.
+
 **`previous` on the result line.** On a dry-run with `exit_code` 0, `previous` is `.deploy/current_version`, or `none`
 when that file is missing or empty. deploy.sh sets it after preflight, the lock and any recovery, just before the
 dry-run branch (the dry-run outcomes 13, 15 and 12 carry it too); this ordering is pinned in `scripts/server/tests/run.sh`.
