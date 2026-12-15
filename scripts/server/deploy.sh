@@ -443,6 +443,8 @@ step_preflight() {
   # The features floor checks only the requested target (never deploy.sh's own rollback or recovery).
   local floor; floor=$(read_state features_floor)
   [[ -z $floor || $floor =~ $VERSION_RE ]] || { echo "state file features_floor is corrupt"; return 4; }
+  # Same as current_version: a non-empty file that strips to "" is corrupt, not "no floor" (it would lift the guard).
+  if [ -z "$floor" ] && [ -s "$STATE_DIR/features_floor" ]; then echo "state file features_floor is corrupt"; return 4; fi
   if [ -n "$floor" ] && version_lt "$TARGET" "$floor"; then
     if [ $BELOW_FLOOR -eq 0 ]; then
       echo "$TARGET is below the features floor $floor: releases before $floor run every module without a signed key. Refused; the owner may override from the root shell with --below-features-floor"
