@@ -334,8 +334,12 @@ sx "rm -rf $APP/.deploy && mkdir -m 700 $APP/.deploy && printf 'garbage\n' > $AP
 rc=$(deploy_rc freshC "deploy v1.0.0 --dry-run")
 [ "$rc" = 4 ] && grep -q 'state file current_version is corrupt' "$WORK/freshC.jsonl" && pass "state C (junk current_version): preflight exit 4, corrupt" || fail "state C junk current_version (rc=$rc)"
 expect "state C: result exit 4, fresh false" result_is "$WORK/freshC.jsonl" 4 true none false
+# D: a features_floor with no v, digit or dot strips to "" too: corrupt, never "no floor" (which would lift the guard).
+sx "rm -rf $APP/.deploy && mkdir -m 700 $APP/.deploy && printf 'garbage\n' > $APP/.deploy/features_floor"
+rc=$(deploy_rc freshD "deploy v1.0.0 --dry-run")
+[ "$rc" = 4 ] && grep -q 'state file features_floor is corrupt' "$WORK/freshD.jsonl" && pass "state D (junk features_floor): preflight exit 4, corrupt" || fail "state D junk features_floor (rc=$rc)"
 sx "rm -rf $APP/.deploy"
-expect "states A-C removed: the server is fresh again" sx "[ ! -e $APP/.deploy ]"
+expect "states A-D removed: the server is fresh again" sx "[ ! -e $APP/.deploy ]"
 
 # A docker wrapper ahead of /usr/bin/docker in deploy.sh's PATH: fakes the Compose version or a failing `image rm`
 # only while its flag file exists; otherwise it is transparent.

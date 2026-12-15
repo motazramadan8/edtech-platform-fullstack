@@ -213,7 +213,8 @@ dry-run branch (the dry-run outcomes 13, 15 and 12 carry it too); this ordering 
 > a recovery carries the running version. Use `fresh`.
 
 A `current_version` that is not empty but holds no `v`, digit or dot (which `read_state` would read as "no release")
-is corrupt: preflight exit 4, like any other corrupt state file.
+is corrupt: preflight exit 4, like any other corrupt state file. The same holds for `features_floor`: read as "" it
+would mean "no floor" and lift the guard against releases that run every module without a signed key.
 
 | # | Step | What it does | On failure |
 | --- | --- | --- | --- |
