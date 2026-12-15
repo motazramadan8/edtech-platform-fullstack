@@ -137,10 +137,11 @@ run_step() {  # run_step <name> <function> : runs the function, captures its out
 }
 planned() { step_line "$1" planned "$(now_iso)" "$(now_iso)" 0 0 "$2"; }
 PREVIOUS=""
+FRESH=false  # "fresh" on every result line: true only when preflight passed and found nothing ever deployed (fresh_server)
 GATE=""   # dry-run only: what the migration gate said (passed, blocked, error, or why it was not run)
 FGATE=""  # dry-run only: what the features gate said (passed, refused, error, skipped, or why it was not run)
 finish() {  # finish <status> <exit code> [message]
-  emit "{\"step\":\"result\",\"status\":\"$1\",\"version\":\"$TARGET\",\"previous\":\"${PREVIOUS:-none}\",\"exit_code\":$2,\"dry_run\":$([ $DRY_RUN -eq 1 ] && echo true || echo false)${GATE:+,\"gate\":$(json_str "$GATE")}${FGATE:+,\"features_gate\":$(json_str "$FGATE")},\"output\":$(json_str "${3:-}")}"
+  emit "{\"step\":\"result\",\"status\":\"$1\",\"version\":\"$TARGET\",\"previous\":\"${PREVIOUS:-none}\",\"exit_code\":$2,\"dry_run\":$([ $DRY_RUN -eq 1 ] && echo true || echo false),\"fresh\":$FRESH${GATE:+,\"gate\":$(json_str "$GATE")}${FGATE:+,\"features_gate\":$(json_str "$FGATE")},\"output\":$(json_str "${3:-}")}"
   exit "$2"
 }
 
@@ -437,6 +438,8 @@ step_preflight() {
   compose_v "$TARGET" config --quiet || { echo "compose config invalid for $TARGET"; return 4; }
   CURRENT=$(read_state current_version)
   [[ -z $CURRENT || $CURRENT =~ $VERSION_RE ]] || { echo "state file current_version is corrupt"; return 4; }
+  # read_state keeps only v, digits and dots: a non-empty file with none of them reads as "" (no release). Corrupt too.
+  if [ -z "$CURRENT" ] && [ -s "$STATE_DIR/current_version" ]; then echo "state file current_version is corrupt"; return 4; fi
   # The features floor checks only the requested target (never deploy.sh's own rollback or recovery).
   local floor; floor=$(read_state features_floor)
   [[ -z $floor || $floor =~ $VERSION_RE ]] || { echo "state file features_floor is corrupt"; return 4; }
@@ -461,7 +464,19 @@ step_preflight() {
   release_check; local rc=$?
   preflight_hashes
   [ $rc -eq 0 ] || return 4
-  echo "app=$APP_DIR client=$CLIENT_SLUG registry=$REGISTRY_HOST current=${CURRENT:-none} target=$TARGET${floor:+ features_floor=$floor} release_signature=$RELEASE_SIGNATURE"
+  fresh_server && FRESH=true
+  echo "app=$APP_DIR client=$CLIENT_SLUG registry=$REGISTRY_HOST current=${CURRENT:-none} target=$TARGET${floor:+ features_floor=$floor} release_signature=$RELEASE_SIGNATURE fresh=$FRESH"
+}
+
+# "fresh" (docs/DEPLOY_SCRIPT.md, "fresh on the result line"; the control panel's fresh-server signal): nothing was
+# ever deployed here. Read-only, in preflight, before a real run writes any state. True only when ALL hold: no
+# .deploy/current_version, no .deploy/in_progress, no .deploy/history.jsonl line (every finished or failed switch
+# writes one), and no container (running, stopped or created) of this compose project. `previous` is not this signal.
+fresh_server() {
+  [ ! -e "$STATE_DIR/current_version" ] && [ ! -e "$STATE_DIR/in_progress" ] || return 1
+  ! grep -q '[^[:space:]]' "$STATE_DIR/history.jsonl" 2>/dev/null || return 1
+  local ids; ids=$(compose_v "$TARGET" ps -a -q 2>/dev/null) || return 1
+  [ -z "$ids" ]
 }
 
 BACKUP_PATH=""
@@ -788,6 +803,9 @@ if [ -n "$R_TARGET" ] && [ $DRY_RUN -eq 0 ]; then
     logger -t edtech-deploy -p auth.warning -- "root-shell override for $TARGET: --allow-downgrade after the recovery of $R_TARGET" 2>/dev/null || true
   fi
 fi
+# Contract (docs/DEPLOY_SCRIPT.md, "previous on the result line"): PREVIOUS is set here, after preflight, the lock and
+# the recovery and before the dry-run branch, so a dry-run's result line with exit_code 0 carries current_version, or
+# "none" when there is none. "none" is NOT the fresh-server signal ("fresh" is). Runs that stop earlier print "none".
 PREVIOUS=$CURRENT
 
 if [ $DRY_RUN -eq 1 ]; then

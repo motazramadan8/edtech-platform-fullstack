@@ -51,6 +51,16 @@ deploy_rc() {  # deploy_rc <name> <ssh command> [token|none] : runs a deploy ove
   { echo "--- $name ($cmd) rc=$rc"; cat "$WORK/$name.jsonl" "$WORK/$name.err"; } >> "$LOG"
   echo "$rc"
 }
+result_is() {  # result_is <jsonl> <exit code> <dry_run true|false> <previous|-> <fresh true|false> : the last line is the
+  python3 - "$@" <<'PY'   # result with these values ("-": previous not checked)
+import json, sys
+f, code, dry, prev, fresh = sys.argv[1:]
+r = [json.loads(l) for l in open(f) if l.strip()][-1]
+assert r['step'] == 'result' and r['exit_code'] == int(code) and r['dry_run'] == (dry == 'true'), r
+assert prev == '-' or r['previous'] == prev, r
+assert r['fresh'] is (fresh == 'true'), r
+PY
+}
 root_rc() {  # root_rc <name> <deploy.sh arguments> [stdin file] : deploy.sh from the ROOT SHELL (no sudo), output saved, prints rc
   local name=$1 args=$2 in=${3:-/dev/null} rc
   docker exec -i "$SRV" bash -c "/usr/local/lib/edtech/deploy.sh $args" < "$in" > "$WORK/$name.jsonl" 2> "$WORK/$name.err"; rc=$?
@@ -297,6 +307,9 @@ say "dry-run changes nothing"
 rc=$(deploy_rc dryrun "deploy v1.0.0 --dry-run")
 [ "$rc" = 0 ] && grep -q '"status":"dry-run"' "$WORK/dryrun.jsonl" && pass "dry-run: exit 0, plan printed" || fail "dry-run (rc=$rc)"
 expect "dry-run: no state directory, no backup created" sx "[ ! -e $APP/.deploy ] && [ ! -e /root/backups ]"
+# Contract (DEPLOY_SCRIPT.md, "fresh on the result line"): the panel reads a fresh server from "fresh":true on a dry-run
+# result with exit 0. "previous":"none" is not that signal: states A and B below also print it while a release may run.
+expect "fresh server dry-run: exit 0, previous \"none\", fresh true" result_is "$WORK/dryrun.jsonl" 0 true none true
 expect "dry-run with images missing: exit 0, gate not run (images not local), result field gate" python3 - "$WORK/dryrun.jsonl" <<'PY2'
 import json, sys
 lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
@@ -305,6 +318,24 @@ assert gate and gate[0]['status'] == 'planned' and 'gate not run: images not loc
 assert lines[-1]['step'] == 'result' and lines[-1]['exit_code'] == 0 and lines[-1]['gate'] == 'not run: images not local', lines[-1]
 PY2
 expect "dry-run with images missing: nothing pulled (no edtech-* image of v1.0.0 on the server)" sx "! docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -q 'edtech-.*:v1.0.0'"
+
+say "fresh: never true when anything was deployed (states A, B, C written by hand, then removed)"
+# A: a first deploy interrupted after the switch (in_progress, empty previous, no current_version). A dry-run skips
+# the recovery and says previous "none"; fresh must be false.
+sx "mkdir -m 700 $APP/.deploy && printf 'target=v1.0.0\nprevious=\nbackup=\nphase=switch\nat=x\n' > $APP/.deploy/in_progress"
+rc=$(deploy_rc freshA "deploy v1.0.0 --dry-run")
+expect "state A (in_progress, target v1.0.0, empty previous, no current_version): exit 0, previous none, fresh false" result_is "$WORK/freshA.jsonl" 0 true none false
+# B: a first deploy that failed after the switch (exit 21): only history.jsonl records it.
+sx "rm -rf $APP/.deploy && mkdir -m 700 $APP/.deploy && printf '%s\n' '{\"at\":\"x\",\"from\":\"none\",\"to\":\"v1.0.0\",\"result\":\"failed_no_rollback\",\"backup\":\"\"}' > $APP/.deploy/history.jsonl"
+rc=$(deploy_rc freshB "deploy v1.0.0 --dry-run")
+expect "state B (history.jsonl with failed_no_rollback, no current_version): exit 0, previous none, fresh false" result_is "$WORK/freshB.jsonl" 0 true none false
+# C: a current_version with no v, digit or dot (read_state strips it to ""): corrupt, not "no release".
+sx "rm -rf $APP/.deploy && mkdir -m 700 $APP/.deploy && printf 'garbage\n' > $APP/.deploy/current_version"
+rc=$(deploy_rc freshC "deploy v1.0.0 --dry-run")
+[ "$rc" = 4 ] && grep -q 'state file current_version is corrupt' "$WORK/freshC.jsonl" && pass "state C (junk current_version): preflight exit 4, corrupt" || fail "state C junk current_version (rc=$rc)"
+expect "state C: result exit 4, fresh false" result_is "$WORK/freshC.jsonl" 4 true none false
+sx "rm -rf $APP/.deploy"
+expect "states A-C removed: the server is fresh again" sx "[ ! -e $APP/.deploy ]"
 
 # A docker wrapper ahead of /usr/bin/docker in deploy.sh's PATH: fakes the Compose version or a failing `image rm`
 # only while its flag file exists; otherwise it is transparent.
@@ -364,6 +395,7 @@ PY2
 say "first deploy v1.0.0 (registry pull with the token on stdin)"
 rc=$(deploy_rc first "deploy v1.0.0" token)
 [ "$rc" = 0 ] && pass "deploy v1.0.0: success (exit 0)" || fail "deploy v1.0.0 (rc=$rc)"
+expect "first real deploy: result dry_run false, exit 0, previous none, fresh true (audit: computed before any state)" result_is "$WORK/first.jsonl" 0 false none true
 expect "one JSON line per step, each with step/status/start/end/duration_ms/exit_code/output" python3 - "$WORK/first.jsonl" <<'PY'
 import json, sys
 lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
@@ -446,6 +478,7 @@ snapshot > "$WORK/snap-dry-after.txt"
 [ "$rc" = 0 ] && grep -q '"step":"migration_gate","status":"ok"' "$WORK/normaldry.jsonl" && grep -q '"gate":"passed"' "$WORK/normaldry.jsonl" \
   && pass "dry-run v1.0.1: exit 0, gate ran and passed (result gate=passed)" || fail "dry-run v1.0.1 (rc=$rc)"
 expect "dry-run v1.0.1: no container, image, state file or backup changed" diff "$WORK/snap-dry-before.txt" "$WORK/snap-dry-after.txt"
+expect "dry-run with a recorded release: exit 0, previous = current_version (v1.0.1), fresh false" result_is "$WORK/normaldry.jsonl" 0 true v1.0.1 false
 expect "dry-run v1.0.1: no new deploy-log line (a dry-run writes no log)" bash -c "! grep -q '\"dry_run\":true' <(docker exec $SRV cat $APP/.deploy/deploy-log.jsonl)"
 
 say "logout always runs: failed pull, wrong token"
@@ -479,6 +512,8 @@ rc=$(deploy_rc down "deploy v1.0.1")
   && pass "deploy v1.0.1 while v1.0.4 runs: preflight exit 4, the reason named, no backup" || fail "downgrade refused (rc=$rc)"
 rc=$(deploy_rc downdry "deploy v1.0.1 --dry-run")
 [ "$rc" = 4 ] && grep -q 'older than the running version v1.0.4' "$WORK/downdry.jsonl" && pass "dry-run of the downgrade: exit 4 too" || fail "dry-run downgrade (rc=$rc)"
+# Pinned, NOT a signal: preflight refuses before PREVIOUS is set, so a non-zero dry-run says "none" while v1.0.4 runs.
+expect "dry-run of the downgrade: exit 4, previous \"none\" although v1.0.4 runs, fresh false" result_is "$WORK/downdry.jsonl" 4 true none false
 expect "edtech-ops' sudo rule with --allow-downgrade: deploy.sh exit 2 (root shell only)" sx "su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/deploy.sh v1.0.1 --allow-downgrade' > /tmp/dg.out 2>&1; rc=\$?; [ \$rc = 2 ] && grep -q 'root shell only' /tmp/dg.out"
 expect "after the refusals: v1.0.4 still recorded" sx "[ \"\$(cat $APP/.deploy/current_version)\" = v1.0.4 ]"
 rc=$(deploy_rc same104 "deploy v1.0.4")
