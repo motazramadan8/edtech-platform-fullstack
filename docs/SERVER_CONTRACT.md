@@ -236,7 +236,7 @@ bootstrap (first install) or by a human in the root shell (a release whose notes
 server scripts changed; RELEASES.md: such a change is a **major** version). Install with `install -m 0644`
 (compose) / `0755` (scripts) from a checkout or `git archive` of the tag on the operator's machine, compared by
 sha256 at both ends. Re-running `edtech-ops-setup.sh` is the only way to update `deploy.sh` (it re-pins the
-sha256 in sudoers); pass the same `--backup-dir` as the first run (§4.3). See §12, C5. The same run pins the release key (`/etc/edtech/release_signers`, §6.1) from the
+sha256 in sudoers); pass the same `--pubkey`, `--app-dir` and `--backup-dir` as the first run (§4.3). See §12, C5. The same run pins the release key (`/etc/edtech/release_signers`, §6.1) from the
 tag's `scripts/server/release-signing.pub` when the tag has it; a bundle for a server update therefore carries that
 file next to `deploy.sh`, `edtech-ops-dispatch` and `edtech-ops-setup.sh`.
 Every `deploy.sh` run, dry-runs included, reports the sha256 of the installed `deploy.sh` and of
