@@ -788,6 +788,9 @@ if [ -n "$R_TARGET" ] && [ $DRY_RUN -eq 0 ]; then
     logger -t edtech-deploy -p auth.warning -- "root-shell override for $TARGET: --allow-downgrade after the recovery of $R_TARGET" 2>/dev/null || true
   fi
 fi
+# Contract (docs/DEPLOY_SCRIPT.md, "previous on a dry-run"): PREVIOUS is set here, after preflight, the lock and the
+# recovery and before the dry-run branch, so a dry-run's result line with exit_code 0 carries current_version (or
+# "none": no recorded release, the panel's fresh-server signal). Runs that stop earlier (exit 4 in preflight, 3) print "none" whatever runs.
 PREVIOUS=$CURRENT
 
 if [ $DRY_RUN -eq 1 ]; then

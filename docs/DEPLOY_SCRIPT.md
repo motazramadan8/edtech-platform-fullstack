@@ -178,6 +178,21 @@ A dry-run's result line also has `"gate"`: `passed`, `blocked`, `error`, `not ru
 `not run: database not running` (see below), and `"features_gate"`: `passed`, `refused`, `error`, `skipped: target
 image has no features gate`, `not run: images not local` or `not run: database not running`.
 
+**`previous` on a dry-run (contract).** On a result line with `"dry_run":true` and `"exit_code":0`, `previous` is
+the server's `.deploy/current_version`, or `none` when the server has no recorded release (the file is missing or
+empty). The control panel reads a fresh server (a first deploy, which also installs the signed features file) from
+exactly that line. deploy.sh sets `previous` after preflight, the lock and any recovery, just before the dry-run
+branch, so the dry-run outcomes 13, 15 and 12 (the gates) also carry `current_version`; this ordering is contract
+and is pinned in `scripts/server/tests/run.sh`.
+
+> **Warning: on any non-zero exit, `previous` may be `none` whatever the server runs, and is NOT a freshness
+> signal.** Runs that stop before that point print `none`: preflight refusals (exit 4: a downgrade, a corrupt
+> `current_version`, a signature refusal) and the lock (exit 3); bad arguments (exit 2) print no result line at
+> all, only an `arguments` line. Some later failures do carry a version (a downgrade refused after a recovery), so
+> on a non-zero exit `previous` means nothing either way. Example, pinned in the tests: a dry-run of a downgrade on
+> a server running v1.0.4 ends with exit 4 and `"previous":"none"`. Read freshness only from `dry_run:true` **and**
+> `exit_code:0`.
+
 | # | Step | What it does | On failure |
 | --- | --- | --- | --- |
 | 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, **Docker Compose ≥ 2.17.0** (`docker compose version --short`; `up --wait-timeout` needs it), **no `PLATFORM_VERSION` line in `.env`** (also `export PLATFORM_VERSION=`), `compose config` for the target, state files, **the requested target not below `.deploy/features_floor`** (unless `--below-features-floor` from the root shell), **not older than `.deploy/current_version`** (unless `--allow-downgrade` from the root shell; "Downgrade guard"), and last, with a release key pinned, **the signed `release.json` from stdin** ("Signed releases"). Its line carries `deploy_sh_sha256`, `compose_sha256` and `release_signature` (above) | exit 4 |
