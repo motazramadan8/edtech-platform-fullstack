@@ -180,6 +180,17 @@ class SeedDemoTests(TestCase):
                 call_command(*SEED, '--reset', stdout=StringIO())
         self.assertEqual(counts(), before)   # the pre-flight refused before the removal
 
+    def test_reset_with_a_real_parent_on_a_demo_parent_phone_removes_nothing(self):
+        # the demo father of student 1 moved away (a staff edit could do it); a real parent now holds that phone
+        father = demo.phone(demo.FATHER_BASE + 1)
+        User.objects.filter(phone_number=father).update(phone_number=demo.phone(9201))
+        User.objects.create_user(father, 'Real-Parent-Pw-2', user_type='PARENT')
+        before = counts()
+        with self.assertRaisesMessage(CommandError, f'{father} belongs to a real (non-demo) account'):
+            with mock.patch.dict(os.environ, {'DEMO_PASSWORD': PASSWORD}):
+                call_command(*SEED, '--reset', stdout=StringIO())
+        self.assertEqual(counts(), before)
+
 
 @override_settings(DEBUG=True)
 class SeedDemoRealAccountTests(TestCase):

@@ -47,6 +47,7 @@ from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import ProtectedError
+from django.db.models import Q as Qx
 from django.utils import timezone
 
 from core.dev_seed import refuse_in_production
@@ -265,7 +266,7 @@ class Command(BaseCommand):
     def handle(self, *args, **o):
         refuse_in_production('seed_demo')
         if not o['remove']:
-            self.preflight_phones()   # before any write, --reset's removal included
+            self.preflight_phones(reset=o['reset'])   # before any write, --reset's removal included
         if o['remove'] or o['reset']:
             self.remove()
             if o['remove']:
@@ -339,7 +340,6 @@ class Command(BaseCommand):
             for model, pks in kept.items():
                 ids[model] -= pks
             storage_files += [d.file for d in Document.objects.filter(pk__in=ids[Document]) if d.file]
-            from django.db.models import Q as Qx
             ContentPlacement.objects.filter(
                 Qx(course_id__in=ids[Course]) | Qx(parent_module_id__in=ids[CourseModule])
                 | Qx(module_id__in=ids[CourseModule]) | Qx(lecture_id__in=ids[Lecture])
@@ -373,7 +373,6 @@ class Command(BaseCommand):
         """{model: pks} of demo content to keep: every demo course a remaining (real) user is enrolled in, has
         progress, an exam start or a cart item on, with everything placed in it and the questions it uses; and any
         demo unit, lecture, document or assessment placed in a real (non-demo) course or unit, with what it holds."""
-        from django.db.models import Q as Qx
         from courses.models import (
             Assessment, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseModule, Document,
             Lecture, LectureProgress, Question, QuestionTopic,
@@ -469,10 +468,12 @@ class Command(BaseCommand):
                                'changed; free that phone or run on another database.')
 
     @classmethod
-    def preflight_phones(cls):
+    def preflight_phones(cls, reset=False):
         """Refuse before writing anything (a --reset removal, the lookups) when a phone the seed would create belongs
         to a real account. The per-account checks below stay: they also cover a database that changes meanwhile."""
-        demo_phones = set(User.objects.filter(pk__in=demo_user_ids()).values_list('phone_number', flat=True))
+        # --reset removes every demo user first, so every school student (and its parents) is created again
+        demo_phones = set() if reset else set(
+            User.objects.filter(pk__in=demo_user_ids()).values_list('phone_number', flat=True))
         planned = [ph for ph, _r, _n in STAFF]
         n = 0
         for track, count in STUDENT_PLAN:
