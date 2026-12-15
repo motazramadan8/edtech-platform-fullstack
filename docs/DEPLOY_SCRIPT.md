@@ -145,7 +145,7 @@ Each step prints one JSON line on stdout and appends it to `$APP_DIR/.deploy/dep
 removed. The last line is always the result:
 
 ```json
-{"step":"result","status":"deployed","version":"v1.1.0","previous":"v1.0.0","exit_code":0,"dry_run":false,"output":"..."}
+{"step":"result","status":"deployed","version":"v1.1.0","previous":"v1.0.0","exit_code":0,"dry_run":false,"fresh":false,"output":"..."}
 ```
 
 The `preflight` line (P4, control plane WORKFLOWS.md §5 and design/phase-3.md §5.3) also has the server's file hashes,
@@ -178,20 +178,42 @@ A dry-run's result line also has `"gate"`: `passed`, `blocked`, `error`, `not ru
 `not run: database not running` (see below), and `"features_gate"`: `passed`, `refused`, `error`, `skipped: target
 image has no features gate`, `not run: images not local` or `not run: database not running`.
 
-**`previous` on a dry-run (contract).** On a result line with `"dry_run":true` and `"exit_code":0`, `previous` is
-the server's `.deploy/current_version`, or `none` when the server has no recorded release (the file is missing or
-empty). The control panel reads a fresh server (a first deploy, which also installs the signed features file) from
-exactly that line. deploy.sh sets `previous` after preflight, the lock and any recovery, just before the dry-run
-branch, so the dry-run outcomes 13, 15 and 12 (the gates) also carry `current_version`; this ordering is contract
-and is pinned in `scripts/server/tests/run.sh`.
+**`fresh` on the result line (contract: the control panel's fresh-server signal).** Every result line has
+`"fresh":true|false`. The panel treats a server as fresh (a first deploy, which also installs the signed features
+file) only from `"fresh":true` on a result line with `"dry_run":true` **and** `"exit_code":0`. deploy.sh computes it
+at the end of preflight, read-only and before a real run writes any state; it is `true` only when **all** hold:
 
-> **Warning: on any non-zero exit, `previous` may be `none` whatever the server runs, and is NOT a freshness
-> signal.** Runs that stop before that point print `none`: preflight refusals (exit 4: a downgrade, a corrupt
-> `current_version`, a signature refusal) and the lock (exit 3); bad arguments (exit 2) print no result line at
-> all, only an `arguments` line. Some later failures do carry a version (a downgrade refused after a recovery), so
-> on a non-zero exit `previous` means nothing either way. Example, pinned in the tests: a dry-run of a downgrade on
-> a server running v1.0.4 ends with exit 4 and `"previous":"none"`. Read freshness only from `dry_run:true` **and**
-> `exit_code:0`.
+- no `.deploy/current_version`;
+- no `.deploy/in_progress`;
+- no `.deploy/history.jsonl`, or one with no non-blank line (every finished or failed switch appends a line:
+  `deployed`, `rolled_back`, `rollback_failed`, `failed_no_rollback`);
+- `docker compose ps -a -q` for this app's compose project (the same files and project as every other compose
+  command) lists no container, running, stopped or created; if that command fails, `fresh` is `false`.
+
+Otherwise, and on any run that stops before preflight passes (exit 4 in preflight; exit 2 prints no result line at
+all, only an `arguments` line), it is `false`. A real first deploy's result line also says `"fresh":true`, as an audit
+of what the server was before it.
+
+**`previous` on the result line.** On a dry-run with `exit_code` 0, `previous` is `.deploy/current_version`, or `none`
+when that file is missing or empty. deploy.sh sets it after preflight, the lock and any recovery, just before the
+dry-run branch (the dry-run outcomes 13, 15 and 12 carry it too); this ordering is pinned in `scripts/server/tests/run.sh`.
+
+> **Warning: `"previous":"none"` is NOT a freshness signal.** It means only "no `current_version`", and a release can
+> be running without one:
+>
+> - **A.** a first deploy interrupted after the switch: `in_progress` names the target with an empty previous; a
+>   dry-run skips the recovery (only a `planned recover` line hints at it) and ends with exit 0 and `none`;
+> - **B.** a first deploy that failed after the switch (`failed_no_rollback`, exit 21): containers run on a migrated
+>   database, `current_version` was never written and only `history.jsonl` records it; a later dry-run ends with
+>   exit 0 and `none`, with no hint. A real-run recovery of A with no previous version ends the same way.
+>
+> On a non-zero exit `previous` means nothing either way: preflight refusals (exit 4: a downgrade, a corrupt
+> `current_version`, a signature refusal) and the lock (exit 3) print `none` whatever the server runs (pinned: a
+> dry-run of a downgrade while v1.0.4 runs ends with exit 4 and `"previous":"none"`), while a downgrade refused after
+> a recovery carries the running version. Use `fresh`.
+
+A `current_version` that is not empty but holds no `v`, digit or dot (which `read_state` would read as "no release")
+is corrupt: preflight exit 4, like any other corrupt state file.
 
 | # | Step | What it does | On failure |
 | --- | --- | --- | --- |
