@@ -194,6 +194,21 @@ Otherwise, and on any run that stops before preflight passes (exit 4 in prefligh
 all, only an `arguments` line), it is `false`. A real first deploy's result line also says `"fresh":true`, as an audit
 of what the server was before it.
 
+`fresh` reads only `.deploy/` under `APP_DIR` and the compose project that `APP_DIR` names, so two deliberate manual
+actions can make a used server read `true`, and the panel cannot tell:
+
+- `docker compose down` **without** `-v` plus a hand-deleted `.deploy/`: the containers are gone, but the
+  `postgres_data` volume still holds the old release's database, already migrated (and media stays in the
+  `backend/media` bind mount under `APP_DIR`);
+- `APP_DIR` repointed in `/etc/edtech/deploy.conf` (a setup re-run with another `--app-dir`) to an empty folder
+  **with another name**: the compose project is named after the folder, so the old project's containers and volumes
+  live on under the old name. (A folder with the same name, `/opt/x` → `/srv/x`, keeps project `x`: the old
+  containers are seen, so `fresh` is `false`, but the old `x_postgres_data` volume would be reused.)
+
+Neither happens in normal operation. Starting a server over is irreversible: back up first, then run
+`docker compose down -v`, and remove `.deploy/` (including `features_floor` and `history.jsonl`) and
+`backend/media` together. Never repoint `APP_DIR` on a server that has run a release.
+
 **`previous` on the result line.** On a dry-run with `exit_code` 0, `previous` is `.deploy/current_version`, or `none`
 when that file is missing or empty. deploy.sh sets it after preflight, the lock and any recovery, just before the
 dry-run branch (the dry-run outcomes 13, 15 and 12 carry it too); this ordering is pinned in `scripts/server/tests/run.sh`.
