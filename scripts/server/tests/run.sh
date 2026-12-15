@@ -13,6 +13,8 @@
 #   v1.0.5, v1.0.6, v1.0.7  the catalog gates `exams` (from v1.0.5, v1.0.5, v1.0.7): the deploy features guards
 #   v1.1.0, v1.1.2          good releases for the signed release.json tests (P10) and the downgrade guard (P5)
 #   v1.1.1                  health check fails after the switch (a signed release rolls back as before)
+#   v1.1.2r1, v1.1.2r2      frontend/dashboard of v1.1.2 rebuilt (same version label, new digests; r2's frontend fails
+#                           its health check): the same-version image update (GAP 8b)
 # Signed releases use throwaway Ed25519 keys made in this run's work directory (never the real release key).
 # Starts an Ubuntu 24.04 "server" container with its own Docker daemon, sshd (with a `Match User deploy`
 # block at the end, like the live server), sudo and syslog; a registry with password auth inside it plays the control plane
@@ -141,6 +143,15 @@ derive v1.0.7 "$(gate_exams v1.0.7)"
 derive v1.1.0 ""
 derive v1.1.1 "echo 'import sys; sys.exit(\"broken release (test)\")' > /app/healthcheck.py"
 derive v1.1.2 ""
+rebuild() {  # rebuild <tag> [frontend extra RUN] : v1.1.2's frontend and dashboard rebuilt, version label unchanged
+  local app extra
+  for app in frontend dashboard; do
+    extra="echo $1 > /etc/edtech/REBUILD"; [ "$app" = frontend ] && [ -n "${2:-}" ] && extra="$extra && $2"
+    printf 'FROM %s\nRUN %s\n' "$REG/edtech-$app-$C:v1.1.2" "$extra" | build_image "$app-$1" -t "$REG/edtech-$app-$C:$1" - || exit 1
+  done
+}
+rebuild v1.1.2r1
+rebuild v1.1.2r2 "rm -rf /usr/share/nginx/html/*"
 for img in postgres:17.2 redis:7.4-alpine registry:2 httpd:2.4-alpine; do docker image inspect "$img" > /dev/null 2>&1 || docker pull -q "$img" >> "$LOG"; done
 
 # ── server ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -152,6 +163,7 @@ for _ in $(seq 1 90); do docker logs "$SRV" 2>&1 | grep -q "server ready" && bre
 # shellcheck disable=SC2046  # one word per image name, on purpose
 docker save postgres:17.2 redis:7.4-alpine registry:2 \
   $(for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3 v1.0.5 v1.0.6 v1.0.7 v1.1.0 v1.1.1 v1.1.2; do echo "$REG/edtech-backend:$v $REG/edtech-frontend-$C:$v $REG/edtech-dashboard-$C:$v"; done) \
+  $(for v in v1.1.2r1 v1.1.2r2; do echo "$REG/edtech-frontend-$C:$v $REG/edtech-dashboard-$C:$v"; done) \
   | docker exec -i "$SRV" docker load -q >> "$LOG" || exit 1
 
 say "registry with password auth (the client's pull account; password = this run's token)"
@@ -160,7 +172,8 @@ sleep 3
 # Each pushed image's registry digest goes to /root/digests ("<repository> <version> sha256:<hex>"): the signed
 # release.json files of the P10 tests list them, as release.py lists the digests the release workflow pushed.
 sx "for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3 v1.0.5 v1.0.6 v1.0.7 v1.1.0 v1.1.1 v1.1.2; do for i in edtech-backend edtech-frontend-$C edtech-dashboard-$C; do docker push -q $REG/\$i:\$v > /dev/null || exit 1; d=\$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' $REG/\$i:\$v | grep '^$REG/'\$i'@' | head -n 1); echo \$i \$v \${d#*@} >> /root/digests; docker rmi -f $REG/\$i:\$v > /dev/null; done; done" >> "$LOG" || exit 1
-expect "registry digests recorded for every pushed test image" sx "[ \$(grep -cE ' sha256:[0-9a-f]{64}\$' /root/digests) = 30 ]"
+sx "for v in v1.1.2r1 v1.1.2r2; do for i in edtech-frontend-$C edtech-dashboard-$C; do docker push -q $REG/\$i:\$v > /dev/null || exit 1; d=\$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' $REG/\$i:\$v | grep '^$REG/'\$i'@' | head -n 1); echo \$i \$v \${d#*@} >> /root/digests; docker rmi -f $REG/\$i:\$v > /dev/null; done; done" >> "$LOG" || exit 1
+expect "registry digests recorded for every pushed test image" sx "[ \$(grep -cE ' sha256:[0-9a-f]{64}\$' /root/digests) = 34 ]"
 printf '%s' "$TOKEN" | docker run --rm -i httpd:2.4-alpine htpasswd -niB "$C" | docker exec -i "$SRV" sh -c 'cat > /opt/registry/auth/htpasswd'
 sx "docker rm -f registry > /dev/null && docker run -d --name registry --restart always -p 127.0.0.1:5000:5000 -v /opt/registry/data:/var/lib/registry -v /opt/registry/auth:/auth:ro -e REGISTRY_AUTH=htpasswd -e REGISTRY_AUTH_HTPASSWD_REALM=test -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd registry:2" >> "$LOG"
 sleep 3
@@ -1374,6 +1387,63 @@ expect "signed v1.1.2: django, worker, frontend and dashboard run exactly the im
 rc=$(deploy_in p10same "deploy v1.1.2" "$WORK/r112.in")
 [ "$rc" = 0 ] && [ "$(sigfield p10same)" = verified ] && grep -q '"status":"unchanged"' "$WORK/p10same.jsonl" \
   && pass "same-version re-deploy with the signed release: exit 0, unchanged" || fail "same-version re-deploy (rc=$rc)"
+
+say "signed releases: same version, new signed frontend/dashboard digests (a verified client rebuild, GAP 8b)"
+svcimg() { sx "cd $APP && docker inspect -f '{{.Image}}' \$(PLATFORM_VERSION=v1.1.2 docker compose -f docker-compose.prod.yml ps -q $1)"; }
+digimg() { sx "d=\$(grep '^$1 $2 ' /root/digests | cut -d' ' -f3) && docker image inspect -f '{{.Id}}' $REG/$1@\$d"; }
+same_result() {  # same_result <name> <status> <exit> <dry true|false> <changed services, comma-separated, or ->
+  python3 - "$WORK/$1.jsonl" "$2" "$3" "$4" "$5" <<'PY3'
+import json, sys
+f, status, code, dry, changed = sys.argv[1:]
+r = [json.loads(l) for l in open(f) if l.strip()][-1]
+assert r['step'] == 'result' and r['status'] == status and r['exit_code'] == int(code) and r['dry_run'] == (dry == 'true'), r
+assert r['version'] == 'v1.1.2' and r['fresh'] is False, r
+if changed == '-':
+    assert 'changed_services' not in r, r
+else:
+    assert r['changed_services'] == changed.split(','), r
+PY3
+}
+mkrel rreb1 v1.1.2 v1.1.2 v1.1.2r1; rsign rreb1 v1.1.2; frame reb1 "$WORK/rreb1.json" "$WORK/rreb1.json.sig"
+mkrel rreb2 v1.1.2 v1.1.2 v1.1.2r2; rsign rreb2 v1.1.2; frame reb2 "$WORK/rreb2.json" "$WORK/rreb2.json.sig"
+B0=$(svcimg django); W0=$(svcimg worker); F0=$(svcimg frontend); D0=$(svcimg dashboard); DJ0=$(sx "cd $APP && PLATFORM_VERSION=v1.1.2 docker compose -f docker-compose.prod.yml ps -q django")
+H0=$(sx "wc -l < $APP/.deploy/history.jsonl"); BK0=$(sx "ls /root/backups | wc -l")
+rc=$(deploy_in sameverdry "deploy v1.1.2 --dry-run" "$WORK/reb1.in")
+[ "$rc" = 0 ] && same_result sameverdry dry-run 0 true frontend,dashboard && grep -q '"step":"update_images","status":"planned"' "$WORK/sameverdry.jsonl" \
+  && ! grep -q '"step":"unchanged"' "$WORK/sameverdry.jsonl" && sx "! docker image inspect $REG/edtech-frontend-$C@\$(grep '^edtech-frontend-$C v1.1.2r1 ' /root/digests | cut -d' ' -f3) > /dev/null 2>&1" \
+  && pass "same version, new signed web digests, dry-run: exit 0, changed_services [frontend, dashboard], update_images planned, nothing pulled" || fail "same-version dry-run (rc=$rc)"
+rc=$(deploy_in samever "deploy v1.1.2" "$WORK/reb1.in")
+[ "$rc" = 0 ] && [ "$(sigfield samever)" = verified ] && same_result samever updated_images 0 false frontend,dashboard \
+  && ! grep -qE '"step":"(backup|migrate|migration_gate|switch|prune)"' "$WORK/samever.jsonl" && grep -q '"step":"update_images","status":"ok"' "$WORK/samever.jsonl" && recorded v1.1.2 \
+  && pass "same version, new signed web digests: exit 0 updated_images, changed_services [frontend, dashboard]; no backup, migrate, switch or prune" || fail "same-version update (rc=$rc)"
+[ "$(svcimg frontend)" = "$(digimg edtech-frontend-$C v1.1.2r1)" ] && [ "$(svcimg dashboard)" = "$(digimg edtech-dashboard-$C v1.1.2r1)" ] && [ "$(svcimg frontend)" != "$F0" ] && [ "$(svcimg dashboard)" != "$D0" ] \
+  && [ "$(svcimg django)" = "$B0" ] && [ "$(svcimg worker)" = "$W0" ] && [ "$(sx "cd $APP && PLATFORM_VERSION=v1.1.2 docker compose -f docker-compose.prod.yml ps -q django")" = "$DJ0" ] \
+  && pass "after the update: frontend and dashboard run the new signed digests; django and worker untouched (same container)" || fail "same-version update: images"
+expect "after the update: the v1.1.2 tags point at the new signed digests; one history line updated_images; no backup" \
+  sx "[ \"\$(docker image inspect -f '{{.Id}}' $REG/edtech-frontend-$C:v1.1.2)\" = '$(digimg edtech-frontend-$C v1.1.2r1)' ] && [ \$(wc -l < $APP/.deploy/history.jsonl) = $((H0 + 1)) ] && tail -n 1 $APP/.deploy/history.jsonl | grep -q '\"result\":\"updated_images\",\"services\":\[\"frontend\",\"dashboard\"\]' && [ \$(ls /root/backups | wc -l) = $BK0 ]"
+rc=$(deploy_in samever2 "deploy v1.1.2" "$WORK/reb1.in")
+[ "$rc" = 0 ] && same_result samever2 unchanged 0 false - && pass "the same rebuild again: exit 0, unchanged" || fail "same rebuild again (rc=$rc)"
+rc=$(deploy_in samever2dry "deploy v1.1.2 --dry-run" "$WORK/reb1.in")
+[ "$rc" = 0 ] && same_result samever2dry dry-run 0 true - && grep -q '"step":"unchanged","status":"planned"' "$WORK/samever2dry.jsonl" \
+  && pass "the same rebuild again, dry-run: exit 0, unchanged planned, no changed_services" || fail "same rebuild again, dry-run (rc=$rc)"
+# A signed release.json of the same version with another backend (here v1.1.0's): refused, nothing changed.
+F1=$(svcimg frontend)
+rc=$(deploy_in samebedry "deploy v1.1.2 --dry-run" "$WORK/dig.in")
+[ "$rc" = 11 ] && grep -q '"step":"same_version_check","status":"failed"' "$WORK/samebedry.jsonl" \
+  && pass "same version, another signed backend, dry-run: exit 11 (the real run would refuse)" || fail "same version, other backend, dry-run (rc=$rc)"
+rc=$(deploy_in samebe "deploy v1.1.2" "$WORK/dig.in")
+[ "$rc" = 11 ] && grep -q '"step":"same_version_check","status":"failed"' "$WORK/samebe.jsonl" && ! grep -qE '"step":"(verify_images|update_images|backup)"' "$WORK/samebe.jsonl" \
+  && [ "$(svcimg django)" = "$B0" ] && [ "$(svcimg frontend)" = "$F1" ] && sx "[ \"\$(docker image inspect -f '{{.Id}}' $REG/edtech-frontend-$C:v1.1.2)\" = '$F1' ]" && recorded v1.1.2 \
+  && pass "same version, another signed backend: exit 11 at same_version_check, no tag moved, nothing recreated" || fail "same version, other backend (rc=$rc)"
+# A rebuild whose new frontend fails its health check: back on the images that ran before (r1), healthy.
+D1=$(svcimg dashboard)
+rc=$(deploy_in samebad "deploy v1.1.2" "$WORK/reb2.in")
+[ "$rc" = 20 ] && same_result samebad rolled_back 20 false frontend,dashboard && grep -q '"step":"rollback_verify","status":"ok"' "$WORK/samebad.jsonl" \
+  && [ "$(svcimg frontend)" = "$F1" ] && [ "$(svcimg dashboard)" = "$D1" ] && [ "$(svcimg django)" = "$B0" ] && recorded v1.1.2 \
+  && sx "[ \"\$(docker image inspect -f '{{.Id}}' $REG/edtech-frontend-$C:v1.1.2)\" = '$F1' ] && tail -n 1 $APP/.deploy/history.jsonl | grep -q '\"result\":\"rolled_back\",\"services\"'" \
+  && pass "same version, a failing rebuilt frontend: exit 20, frontend/dashboard back on the images that ran before, tags too, v1.1.2 recorded" || fail "same version, failing rebuild (rc=$rc)"
+rc=$(deploy_in samever3 "deploy v1.1.2" "$WORK/reb1.in")
+[ "$rc" = 0 ] && same_result samever3 unchanged 0 false - && pass "after that rollback, the accepted rebuild again: unchanged (healthy, on its signed images)" || fail "after the rollback (rc=$rc)"
 
 say "signed releases: the replay of an older, validly signed release.json is refused (P5)"
 rc=$(deploy_in p10replay "deploy v1.1.0" "$WORK/r110.in")

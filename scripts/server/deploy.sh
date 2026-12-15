@@ -49,6 +49,11 @@
 #         21 failed after the switch and the rollback failed or there is no previous version: a human decides
 #         (130 interrupted by SIGINT/SIGTERM, or by SIGHUP before the switch: see "Interruptions" below)
 # Never restores a database automatically. Safe to re-run: a version already running and healthy is a no-op.
+# Same version, new signed images (GAP 8b): with the release key pinned, a signed release.json for the version already
+# recorded whose frontend/dashboard digests differ from the running images (a verified single-client rebuild) is not a
+# no-op: the images are pulled by digest, only the changed services are recreated and health-checked, and the result is
+# "updated_images" with "changed_services"; on failure they go back to the images they ran before (exit 20 / 21). A
+# signed backend other than the running one is refused (exit 11, nothing changed). The dry-run reports the same plan.
 # Interruptions: from the switch until the verification or the rollback has finished, a lost session (SIGHUP,
 # SIGPIPE, closed stdout) does not stop the script: it finishes and logs to $APP_DIR/.deploy/deploy-log.jsonl.
 # While that section runs, .deploy/in_progress records it; if the script is killed anyway (SIGKILL, SIGTERM, power
@@ -138,10 +143,11 @@ run_step() {  # run_step <name> <function> : runs the function, captures its out
 planned() { step_line "$1" planned "$(now_iso)" "$(now_iso)" 0 0 "$2"; }
 PREVIOUS=""
 FRESH=false  # "fresh" on every result line: true only when preflight passed and found nothing ever deployed (fresh_server)
+CHANGED_JSON=""   # same-version image update only: "changed_services" on the result line, a JSON array
 GATE=""   # dry-run only: what the migration gate said (passed, blocked, error, or why it was not run)
 FGATE=""  # dry-run only: what the features gate said (passed, refused, error, skipped, or why it was not run)
 finish() {  # finish <status> <exit code> [message]
-  emit "{\"step\":\"result\",\"status\":\"$1\",\"version\":\"$TARGET\",\"previous\":\"${PREVIOUS:-none}\",\"exit_code\":$2,\"dry_run\":$([ $DRY_RUN -eq 1 ] && echo true || echo false),\"fresh\":$FRESH${GATE:+,\"gate\":$(json_str "$GATE")}${FGATE:+,\"features_gate\":$(json_str "$FGATE")},\"output\":$(json_str "${3:-}")}"
+  emit "{\"step\":\"result\",\"status\":\"$1\",\"version\":\"$TARGET\",\"previous\":\"${PREVIOUS:-none}\",\"exit_code\":$2,\"dry_run\":$([ $DRY_RUN -eq 1 ] && echo true || echo false),\"fresh\":$FRESH${CHANGED_JSON:+,\"changed_services\":$CHANGED_JSON}${GATE:+,\"gate\":$(json_str "$GATE")}${FGATE:+,\"features_gate\":$(json_str "$FGATE")},\"output\":$(json_str "${3:-}")}"
   exit "$2"
 }
 
@@ -653,9 +659,13 @@ wait_healthy() {  # wait_healthy <version> : every container running/healthy, on
   local want_backend want_frontend want_dashboard
   local rb=$REGISTRY_HOST/edtech-backend:$v rf=$REGISTRY_HOST/edtech-frontend-$CLIENT_SLUG:$v rd=$REGISTRY_HOST/edtech-dashboard-$CLIENT_SLUG:$v
   if [ $SIGNED -eq 1 ] && [ "$v" = "$TARGET" ]; then rb=$REF_BACKEND; rf=$REF_FRONTEND; rd=$REF_DASHBOARD; fi   # the signed images
-  want_backend=$(docker image inspect -f '{{ .Id }}' "$rb") || { echo "image for $v missing"; return 1; }
-  want_frontend=$(docker image inspect -f '{{ .Id }}' "$rf") || return 1
-  want_dashboard=$(docker image inspect -f '{{ .Id }}' "$rd") || return 1
+  if [ -n "$WANT_IDS" ]; then   # the same-version image update: the images running before it (or restored)
+    read -r want_backend want_frontend want_dashboard <<< "$WANT_IDS"
+  else
+    want_backend=$(docker image inspect -f '{{ .Id }}' "$rb") || { echo "image for $v missing"; return 1; }
+    want_frontend=$(docker image inspect -f '{{ .Id }}' "$rf") || return 1
+    want_dashboard=$(docker image inspect -f '{{ .Id }}' "$rd") || return 1
+  fi
   while :; do
     bad=""
     ids=$(compose_v "$v" ps -a -q)
@@ -688,6 +698,7 @@ wait_healthy() {  # wait_healthy <version> : every container running/healthy, on
   done
 }
 VERIFY_VERSION=""
+WANT_IDS=""   # "<backend> <frontend> <dashboard>" image IDs wait_healthy expects instead of the version's images
 step_verify() { wait_healthy "$VERIFY_VERSION"; }
 
 # Last step, after a healthy deploy only. Keeps the current and the previous version of this server's three
@@ -730,6 +741,92 @@ record_features_floor() {
   if [ -z "$old" ] || version_lt "$old" "$FGATE_FLOOR"; then
     printf '%s\n' "$FGATE_FLOOR" > "$STATE_DIR/features_floor.tmp" && mv "$STATE_DIR/features_floor.tmp" "$STATE_DIR/features_floor"
   fi
+}
+
+# ── same version, new signed images (GAP 8b; docs/DEPLOY_SCRIPT.md "Same version, new signed images") ─────────
+# A signed release.json for the version already recorded may list other frontend/dashboard digests than the images
+# running: a verified single-client rebuild the owner accepted. Signed runs only (SIGNED=1): the digests are the
+# reference. The backend never changes this way (a release's backend is fixed by its version): refused if it differs.
+RUN_BACKEND=""; RUN_FRONTEND=""; RUN_DASHBOARD=""   # image IDs of the running containers
+CHANGED=""          # frontend and/or dashboard: their running image is not the signed one (space-separated)
+BACKEND_SIGNED=""   # same | differs | not_local : the signed backend image against the running one
+svc_image() {  # svc_image <service> : the image ID of the service's running containers ("" when none, or mixed)
+  local ids id img out=""
+  ids=$(compose_v "$TARGET" ps -q "$1" 2>/dev/null) || return 0
+  for id in $ids; do
+    img=$(docker inspect -f '{{ .Image }}' "$id" 2>/dev/null) || return 0
+    if [ -n "$out" ] && [ "$out" != "$img" ]; then return 0; fi
+    out=$img
+  done
+  printf '%s' "$out"
+}
+drift_classify() {  # from the local images (never a pull): BACKEND_SIGNED and CHANGED
+  local id; id=$(image_id "$REF_BACKEND")
+  if [ -z "$id" ]; then BACKEND_SIGNED=not_local; elif [ "$id" = "$RUN_BACKEND" ]; then BACKEND_SIGNED=same; else BACKEND_SIGNED=differs; fi
+  CHANGED=""
+  [ "$(image_id "$REF_FRONTEND")" = "$RUN_FRONTEND" ] || CHANGED=frontend
+  [ "$(image_id "$REF_DASHBOARD")" = "$RUN_DASHBOARD" ] || CHANGED="${CHANGED:+$CHANGED }dashboard"
+}
+signed_tags_ok() {  # signed_tags_ok <before what> : the version tags still point at the signed digests (P10)
+  [ $SIGNED -eq 0 ] || digests_tagged \
+    || finish aborted 11 "the $TARGET tags no longer point at the signed digests before $1: refused (nothing switched)"
+}
+changed_json() { local s out=""; for s in $CHANGED; do out="${out:+$out,}\"$s\""; done; printf '[%s]' "$out"; }
+# image_drift: every app service runs (django and worker on one image), and the signed images are not all of them.
+# A stack that is not running whole is not this case: the normal re-deploy of the version repairs it.
+image_drift() {
+  local w
+  RUN_BACKEND=$(svc_image django); w=$(svc_image worker)
+  RUN_FRONTEND=$(svc_image frontend); RUN_DASHBOARD=$(svc_image dashboard)
+  [ -n "$RUN_BACKEND" ] && [ "$w" = "$RUN_BACKEND" ] && [ -n "$RUN_FRONTEND" ] && [ -n "$RUN_DASHBOARD" ] || return 1
+  drift_classify
+  [ "$BACKEND_SIGNED" != same ] || [ -n "$CHANGED" ]
+}
+step_same_version_check() {  # after the pull: the backend must be the running one; says what changes
+  drift_classify
+  if [ "$BACKEND_SIGNED" != same ]; then
+    echo "the signed release.json for $TARGET lists backend $DIG_BACKEND, not the backend image running ($RUN_BACKEND): a release of the same version may change only the frontend and dashboard images. Refused"
+    return 11
+  fi
+  echo "backend unchanged ($RUN_BACKEND); frontend: $RUN_FRONTEND -> $(image_id "$REF_FRONTEND"); dashboard: $RUN_DASHBOARD -> $(image_id "$REF_DASHBOARD"); recreate: ${CHANGED:-nothing}"
+}
+step_update_images() {  # $CHANGED only, on the version tags verify_images pointed at the signed digests
+  # shellcheck disable=SC2086  # one word per service, on purpose
+  compose_v "$TARGET" up -d --no-deps --no-build --pull never $CHANGED < /dev/null
+}
+OLD_FRONTEND=""; OLD_DASHBOARD=""
+step_restore_images() {  # the version tags back on the images that ran before, then those services recreated again
+  docker tag "$OLD_FRONTEND" "$IMG_FRONTEND" && docker tag "$OLD_DASHBOARD" "$IMG_DASHBOARD" \
+    || { echo "cannot point the $TARGET tags back at the previous images"; return 1; }
+  # shellcheck disable=SC2086
+  compose_v "$TARGET" up -d --no-deps --no-build --pull never $CHANGED < /dev/null
+}
+same_version_history() {  # same_version_history <result>
+  printf '{"at":"%s","from":"%s","to":"%s","result":"%s","services":%s,"backup":""}\n' "$(now_iso)" "$TARGET" "$TARGET" "$1" "$(changed_json)" >> "$STATE_DIR/history.jsonl"
+}
+same_version_update() {  # the real run, after the running stack was found healthy; always finishes
+  run_step images step_images || finish aborted 11 "$STEP_OUT"
+  run_step same_version_check step_same_version_check || finish aborted 11 "$STEP_OUT (nothing changed)"
+  run_step verify_images step_verify_images || finish aborted 11 "$STEP_OUT"
+  if [ -z "$CHANGED" ]; then
+    finish unchanged 0 "$TARGET already deployed and healthy; its running images are the signed ones"
+  fi
+  CHANGED_JSON=$(changed_json)
+  OLD_FRONTEND=$RUN_FRONTEND; OLD_DASHBOARD=$RUN_DASHBOARD
+  enter_critical
+  signed_tags_ok "the switch"
+  VERIFY_VERSION=$TARGET; WANT_IDS=""
+  if run_step update_images step_update_images && run_step verify step_verify; then
+    same_version_history updated_images
+    finish updated_images 0 "updated $CHANGED of $TARGET to the signed images (backend, database and state unchanged)"
+  fi
+  WANT_IDS="$RUN_BACKEND $OLD_FRONTEND $OLD_DASHBOARD"
+  if run_step rollback step_restore_images && run_step rollback_verify step_verify; then
+    same_version_history rolled_back
+    finish rolled_back 20 "the new $CHANGED images of $TARGET failed; back on the images that ran before, healthy. Nothing else changed"
+  fi
+  same_version_history rollback_failed
+  finish rollback_failed 21 "the new $CHANGED images of $TARGET failed and restoring the previous images failed: a human decides"
 }
 
 # ── main ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -819,6 +916,20 @@ if [ $DRY_RUN -eq 1 ]; then
   elif images_present; then planned images "all 3 images present locally: no registry login, no pull"
   else planned images "missing locally: would read the registry token from stdin, login to $LOGIN_HOST, pull, logout"; fi
   [ "$RELEASE_SIGNATURE" = not_provided ] && planned release_signature "release key pinned: the real run needs the signed release.json on stdin and refuses without it"
+  if [ "$CURRENT" = "$TARGET" ] && [ $SIGNED -eq 1 ] && image_drift; then   # same version, new signed images
+    CHANGED_JSON=$(changed_json)
+    if [ "$BACKEND_SIGNED" = differs ]; then
+      step_line same_version_check failed "$(now_iso)" "$(now_iso)" 0 11 "the signed release.json for $TARGET lists backend $DIG_BACKEND, not the backend image running: a release of the same version may change only the frontend and dashboard images"
+      finish dry-run 11 "the real run would refuse this release (see step same_version_check); nothing changed"
+    fi
+    planned verify "first, the running $TARGET stack must be healthy (else the normal re-deploy of $TARGET runs instead)"
+    planned same_version_check "$([ "$BACKEND_SIGNED" = not_local ] && echo 'the signed backend is not local: after the pull, the real run refuses it unless it is the running backend' || echo 'the signed backend is the running one')"
+    planned verify_images "labels: version $TARGET, client $CLIENT_SLUG${PUBLIC_API_URL:+, API origin $PUBLIC_API_URL}; then the version tags point at the signed digests"
+    planned update_images "same version $TARGET, new signed images: recreate only ${CHANGED:-<nothing: the signed images are the running ones>}; no backup, no migration, backend untouched"
+    planned verify "every container healthy on the signed images, detailed /api/health/ reports $TARGET (timeout ${HEALTH_TIMEOUT}s)"
+    planned rollback "on failure: the version tags back on the images that ran before, ${CHANGED:-nothing} recreated again"
+    finish dry-run 0 "nothing kept"
+  fi
   [ "$CURRENT" = "$TARGET" ] && planned unchanged "$TARGET is the recorded version: re-run checks health; a healthy stack is left as is"
   planned backup "verified DB dump + media + .env, .env.prod, client-config.json, compose into $BACKUP_DIR/predeploy-<stamp>"
   planned verify_images "labels: version $TARGET, client $CLIENT_SLUG${PUBLIC_API_URL:+, API origin $PUBLIC_API_URL}$([ $SIGNED -eq 1 ] && echo '; read from the signed digests, then the version tags point at them')"
@@ -875,11 +986,14 @@ fi
 
 if [ "$CURRENT" = "$TARGET" ]; then
   VERIFY_VERSION=$TARGET
-  if run_step verify step_verify; then
-    PREVIOUS=$(read_state previous_version)
+  PREVIOUS=$(read_state previous_version)   # unhealthy at the target: redeploy it; roll back to the one before
+  if [ $SIGNED -eq 1 ] && image_drift; then   # same version, new signed images: only if the running stack is healthy
+    WANT_IDS="$RUN_BACKEND $RUN_FRONTEND $RUN_DASHBOARD"
+    if run_step verify step_verify; then WANT_IDS=""; same_version_update; fi
+    WANT_IDS=""
+  elif run_step verify step_verify; then
     finish unchanged 0 "$TARGET already deployed and healthy"
   fi
-  PREVIOUS=$(read_state previous_version)   # unhealthy at the target: redeploy it; roll back to the one before
 fi
 
 run_step backup step_backup || finish aborted 10 "$STEP_OUT"
@@ -896,10 +1010,6 @@ if features_gate_supported; then
 else
   step_line features_gate skipped "$(now_iso)" "$(now_iso)" 0 0 "$IMG_BACKEND has no io.edtech.features-gate label (an older release): skipped"
 fi
-signed_tags_ok() {  # signed_tags_ok <before what> : the version tags still point at the signed digests (P10)
-  [ $SIGNED -eq 0 ] || digests_tagged \
-    || finish aborted 11 "the $TARGET tags no longer point at the signed digests before $1: refused (nothing switched)"
-}
 signed_tags_ok migrate
 run_step migrate step_migrate || finish aborted 14 "$STEP_OUT (nothing switched; database backup: $BACKUP_PATH)"
 
