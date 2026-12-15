@@ -82,6 +82,19 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(images), len(the_plan['images']))
 
 
+    def test_server_scripts_lists_every_file_with_its_sha256_at_the_commit(self):
+        import hashlib
+        sha = release.git('rev-parse', 'HEAD')
+        listed = release.server_scripts(sha)
+        self.assertIn('scripts/server/edtech-ops-setup.sh', listed)
+        self.assertIn('scripts/server/deploy.sh', listed)
+        self.assertFalse(any(p.startswith(('scripts/server/tests', 'scripts/server/systemd')) for p in listed))
+        for path, digest in listed.items():
+            blob = subprocess.check_output(['git', 'cat-file', 'blob', f'{sha}:{path}'], cwd=release.ROOT)
+            self.assertEqual(digest, hashlib.sha256(blob).hexdigest(), path)
+        self.assertEqual(list(listed), sorted(listed))
+
+
 def released_folders():
     return sorted(p.parent.name for p in release.CLIENTS.glob('*/brand.ts') if not p.parent.name.startswith('_'))
 

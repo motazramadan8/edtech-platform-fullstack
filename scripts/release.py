@@ -121,6 +121,23 @@ def git(*args: str) -> str:
     return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
 
 
+def server_scripts(sha: str) -> dict:
+    """{path: sha256 hex} of every file directly in scripts/server/ at `sha` (edtech-ops-setup.sh and the files it
+    installs; release-signing.pub when committed). A caller that fetches them from the tag (the control panel's
+    "prepare a new server") checks each one against this signed list before running anything."""
+    import hashlib
+    out = {}
+    for line in git('ls-tree', sha, 'scripts/server/').splitlines():
+        meta, path = line.split('\t', 1)
+        if meta.split()[1] != 'blob':
+            continue
+        blob = subprocess.check_output(['git', 'cat-file', 'blob', f'{sha}:{path}'], cwd=ROOT)
+        out[path] = hashlib.sha256(blob).hexdigest()
+    if 'scripts/server/edtech-ops-setup.sh' not in out:
+        fail(f'scripts/server/edtech-ops-setup.sh is missing at {sha}')
+    return dict(sorted(out.items()))
+
+
 def plan(version: str, client: str | None, namespace: str) -> dict:
     stable = check_version(version)
     if not NAMESPACE_RE.match(namespace):
@@ -237,6 +254,7 @@ def manifest(the_plan: dict, images_dir: Path, changelog: dict, inventory: list,
                         for c in sorted({i['client'] for i in images if i['client']})},
         },
         'skipped_clients': the_plan['skipped'],
+        'server_scripts': server_scripts(the_plan['git_sha']),
         'migrations': project + third_party,
         'migration_inventory': [m['name'] for m in inventory],
         'changes': changelog['changes'],

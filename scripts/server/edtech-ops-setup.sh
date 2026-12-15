@@ -5,6 +5,14 @@
 #   edtech-ops-setup.sh --pubkey /path/control-plane.pub --app-dir /opt/<app> [--backup-dir /root/backups]
 #                       [--from <cidr>] [--no-reload]
 # Idempotent: every file is rewritten only when its content differs; re-running changes nothing.
+# Unattended: every input is a flag, nothing is ever asked. The LAST line on stdout is always one JSON result line,
+# also on a refusal or a failure (an EXIT trap), for a caller over SSH such as the control panel's "prepare a new
+# server" (docs/EDTECH_OPS.md "Result line"):
+#   {"step":"result","tool":"edtech-ops-setup","status":"ok"|"failed","exit_code":N,"changed":N,
+#    "floor":"created"|"present"|"failed"|"not_run","release_key":"pinned"|"not_pinned",
+#    "app_dir":"...","backup_dir":"...","reason":"..."|null,
+#    "sha256":{"setup":"<hex>","deploy":"<hex>"|null,"dispatch":...,"features_install":...,"report_token_install":...}}
+# exit_code is the script's own exit code (0 ok, 1 refused or failed, 2 a bad argument).
 #
 # Result:
 #   /usr/local/lib/edtech/deploy.sh               root:root 0755  (copied from this folder)
@@ -61,6 +69,24 @@ SSHD_DROPIN=/etc/ssh/sshd_config.d/60-edtech-ops.conf
 SRC=$(cd "$(dirname "$0")" && pwd)
 
 PUBKEY=""; APP_DIR=""; BACKUP_DIR=/root/backups; FROM=""; RELOAD=1
+REASON=""; FLOOR=not_run; changed=()
+json_str() {  # a JSON string, or null when empty; control characters dropped, \ and " escaped
+  [ -n "$1" ] || { printf 'null'; return; }
+  printf '"%s"' "$(printf '%s' "$1" | tr -d '\000-\037\177' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
+file_sha() { if [ -f "$1" ]; then json_str "$(sha256sum "$1" | cut -d' ' -f1)"; else printf 'null'; fi; }
+result_line() {
+  local rc=$? status=ok key=not_pinned
+  [ $rc -eq 0 ] || status=failed
+  [ -s /etc/edtech/release_signers ] && key=pinned
+  printf '{"step":"result","tool":"edtech-ops-setup","status":"%s","exit_code":%d,"changed":%d,"floor":"%s","release_key":"%s","app_dir":%s,"backup_dir":%s,"reason":%s,"sha256":{"setup":%s,"deploy":%s,"dispatch":%s,"features_install":%s,"report_token_install":%s}}\n' \
+    "$status" "$rc" "${#changed[@]}" "$FLOOR" "$key" "$(json_str "$APP_DIR")" "$(json_str "$BACKUP_DIR")" \
+    "$(json_str "$REASON")" "$(file_sha "$0")" "$(file_sha /usr/local/lib/edtech/deploy.sh)" \
+    "$(file_sha /usr/local/lib/edtech/edtech-ops-dispatch)" "$(file_sha /usr/local/lib/edtech/features-install.sh)" \
+    "$(file_sha /usr/local/lib/edtech/report-token-install.sh)"
+  exit $rc
+}
+trap result_line EXIT
 while [ $# -gt 0 ]; do
   case $1 in
     --pubkey) PUBKEY=$2; shift 2 ;;
@@ -68,10 +94,10 @@ while [ $# -gt 0 ]; do
     --backup-dir) BACKUP_DIR=$2; shift 2 ;;
     --from) FROM=$2; shift 2 ;;
     --no-reload) RELOAD=0; shift ;;
-    *) echo "unknown argument: $1" >&2; exit 2 ;;
+    *) echo "unknown argument: $1" >&2; REASON="unknown argument"; exit 2 ;;
   esac
 done
-die() { echo "edtech-ops-setup: $*" >&2; exit 1; }
+die() { echo "edtech-ops-setup: $*" >&2; REASON=$*; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "run as root"
 [ -n "$PUBKEY" ] && [ -f "$PUBKEY" ] || die "--pubkey <file> is required"
 [[ $APP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $APP_DIR != *..* ]] || die "--app-dir must be an absolute path"
@@ -82,7 +108,6 @@ for tool in sshd sudo visudo ssh-keygen flock docker logger; do command -v "$too
   && [ -f "$SRC/features-install.sh" ] && [ -f "$SRC/features-trust-reset.sh" ] \
   || die "deploy.sh, edtech-ops-dispatch, report-token-install.sh, features-install.sh and features-trust-reset.sh must be next to this script"
 
-changed=()
 put() {  # put <dest> <mode> <owner:group> : stdin -> dest, only when the content or mode differs
   local dest=$1 mode=$2 owner=$3 tmp
   tmp=$(mktemp "$(dirname "$dest")/.edtech-setup.XXXXXX")
@@ -255,7 +280,8 @@ fi
 # 6. The features floor (phase-3 §3.6): written once, never recreated. Last, so a refusal leaves every other step done.
 floor_rc=0
 floor_out=$("$FEATURES_INSTALL" --init-floor < /dev/null) || floor_rc=$?
-case $floor_out in *'"status":"created"'*) changed+=("/var/lib/edtech/features/floor") ;; esac
+case $floor_out in *'"status":"created"'*) changed+=("/var/lib/edtech/features/floor"); FLOOR=created ;; esac
+if [ $floor_rc -ne 0 ]; then FLOOR=failed; elif [ $FLOOR != created ]; then FLOOR=present; fi
 
 # 7. Report.
 echo "edtech-ops-setup: ok; changed: ${#changed[@]}"
@@ -264,5 +290,6 @@ sudo -l -U "$USER_NAME" | sed -n '/may run the following/,$p'
 if [ $floor_rc -ne 0 ]; then
   echo "edtech-ops-setup: FAILED: the features floor: $floor_out" >&2
   echo "  see docs/FEATURES_INSTALL.md (the floor); every other step above is done" >&2
+  REASON="the features floor: $floor_out"
   exit 1
 fi
