@@ -20,7 +20,7 @@ from core.management.commands import seed_demo as demo
 from core.management.commands.seed_coverage import Coverage
 from core.models import DemoRecord
 from core.testing import Factory
-from courses.models import AssessmentAttempt, ContentPlacement, Course, Lecture
+from courses.models import AssessmentAttempt, ContentPlacement, Course, CourseModule, Lecture
 from interactive.testing import features
 from payments.models import Enrollment, Order
 from students.models import AdultLearner, GeneralSecondaryStudent
@@ -168,6 +168,22 @@ class SeedDemoTests(TestCase):
         self.assertTrue(Lecture.objects.filter(pk=lecture.pk).exists())
         self.assertTrue(ContentPlacement.objects.filter(course=self.real_course, lecture=lecture).exists())
         self.assertEqual(set(demo.demo_ids(Lecture)), {lecture.pk})   # kept: a later --remove retries
+        self.assertFalse(User.objects.filter(pk__in=demo.demo_user_ids()).exists())
+
+    def test_remove_keeps_a_demo_unit_placed_in_a_real_course_with_what_it_holds(self):
+        unit_ids = set(demo.demo_ids(CourseModule))
+        nested = ContentPlacement.objects.filter(parent_module_id__in=unit_ids).order_by('pk').first()
+        unit = nested.parent_module
+        held = list(ContentPlacement.objects.filter(parent_module=unit))
+        ContentPlacement.objects.create(course=self.real_course, module=unit, order=1)
+        call_command('seed_demo', '--remove', stdout=StringIO())
+        self.assertTrue(CourseModule.objects.filter(pk=unit.pk).exists())
+        self.assertTrue(ContentPlacement.objects.filter(course=self.real_course, module=unit).exists())
+        for p in held:   # the walk-down: everything placed in the unit stays, with its placement
+            self.assertTrue(ContentPlacement.objects.filter(pk=p.pk).exists(), p)
+            for item in (p.module, p.lecture, p.document, p.assessment):
+                if item is not None:
+                    self.assertTrue(type(item).objects.filter(pk=item.pk).exists(), item)
         self.assertFalse(User.objects.filter(pk__in=demo.demo_user_ids()).exists())
 
     def test_reset_with_a_real_account_on_a_demo_phone_removes_nothing(self):
