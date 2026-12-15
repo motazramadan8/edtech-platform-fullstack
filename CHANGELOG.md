@@ -77,7 +77,8 @@ Everything else in this release is behind `ui_v2` / `staff_ui_v2` (off by defaul
 ### Deploy notes
 
 - Remove `MEDIA_VIDEO_SIGNED_URL_TTL=14400` from the server env, if present (the default is now 3600).
-- Re-run `edtech-ops-setup.sh` on each server.
+- Re-run `edtech-ops-setup.sh` on each server, with the same `--pubkey`, `--app-dir` and `--backup-dir` as its first run
+  (a run without `--backup-dir` sets `BACKUP_DIR` back to `/root/backups`).
 - Optional env, safe defaults: `EXAM_SUBMIT_GRACE_SECONDS` (60), `INTERNAL_STATS_SECRET` (empty: internal stats off).
 - No module is gated yet, so the deploy features gate passes with the current flags file.
 
