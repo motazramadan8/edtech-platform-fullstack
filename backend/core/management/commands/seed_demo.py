@@ -264,6 +264,8 @@ class Command(BaseCommand):
     # ── entry ────────────────────────────────────────────────────────────────
     def handle(self, *args, **o):
         refuse_in_production('seed_demo')
+        if not o['remove']:
+            self.preflight_phones()   # before any write, --reset's removal included
         if o['remove'] or o['reset']:
             self.remove()
             if o['remove']:
@@ -369,7 +371,9 @@ class Command(BaseCommand):
     @staticmethod
     def _content_in_real_use(ids):
         """{model: pks} of demo content to keep: every demo course a remaining (real) user is enrolled in, has
-        progress, an exam start or a cart item on, with everything placed in it and the questions it uses."""
+        progress, an exam start or a cart item on, with everything placed in it and the questions it uses; and any
+        demo unit, lecture, document or assessment placed in a real (non-demo) course or unit, with what it holds."""
+        from django.db.models import Q as Qx
         from courses.models import (
             Assessment, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseModule, Document,
             Lecture, LectureProgress, Question, QuestionTopic,
@@ -379,7 +383,12 @@ class Command(BaseCommand):
         kept = defaultdict(set)
         for model in (Enrollment, LectureProgress, AssessmentStart, CartItem):
             kept[Course] |= set(model.objects.filter(course_id__in=ids[Course]).values_list('course_id', flat=True))
-        placements = list(ContentPlacement.objects.filter(course_id__in=kept[Course]))
+        # demo content placed (by staff) straight in a real course or a real unit stays too, with what it holds
+        demo_item = (Qx(module_id__in=ids[CourseModule]) | Qx(lecture_id__in=ids[Lecture])
+                     | Qx(document_id__in=ids[Document]) | Qx(assessment_id__in=ids[Assessment]))
+        in_real = (ContentPlacement.objects.filter(demo_item)
+                   .exclude(course_id__in=ids[Course]).exclude(parent_module_id__in=ids[CourseModule]))
+        placements = list(ContentPlacement.objects.filter(course_id__in=kept[Course])) + list(in_real)
         while placements:   # units nest: walk them down
             units = {p.module_id for p in placements if p.module_id}
             kept[CourseModule] |= units
@@ -458,6 +467,24 @@ class Command(BaseCommand):
         if User.objects.filter(phone_number=ph).exclude(pk__in=demo_user_ids()).exists():
             raise CommandError(f'{ph} belongs to a real (non-demo) account: refusing to touch it. Nothing was '
                                'changed; free that phone or run on another database.')
+
+    @classmethod
+    def preflight_phones(cls):
+        """Refuse before writing anything (a --reset removal, the lookups) when a phone the seed would create belongs
+        to a real account. The per-account checks below stay: they also cover a database that changes meanwhile."""
+        demo_phones = set(User.objects.filter(pk__in=demo_user_ids()).values_list('phone_number', flat=True))
+        planned = [ph for ph, _r, _n in STAFF]
+        n = 0
+        for track, count in STUDENT_PLAN:
+            for _ in range(count):
+                n += 1
+                planned.append(phone(5100 + n))
+                if track == 'SCHOOL' and phone(5100 + n) not in demo_phones:   # parents are linked on creation only
+                    planned += [phone(FATHER_BASE + n), phone(MOTHER_BASE + n)]
+        real = (User.objects.filter(phone_number__in=planned).exclude(pk__in=demo_user_ids())
+                .order_by('phone_number').values_list('phone_number', flat=True).first())
+        if real:
+            cls._refuse_real(real)
 
     def _demo_user(self, ph, **create):
         user = self.tracked(User, phone_number=ph)
