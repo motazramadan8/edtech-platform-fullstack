@@ -59,10 +59,19 @@ def public_url(field_file, request=None):
     return url
 
 
+def check_expiry(expires_at):
+    """Refuse an expired grant, and one that expires further ahead than the hard cap allows (minted under a
+    misconfigured TTL)."""
+    now = time.time()
+    if expires_at < now:
+        raise signing.BadSignature('expired')
+    if expires_at > now + settings.MEDIA_SIGNED_URL_TTL_MAX:
+        raise signing.BadSignature('expiry beyond the maximum lifetime')
+
+
 def load_token(token):
     data = signing.loads(token, salt=SALT)
-    if int(data.get('e', 0)) < time.time():
-        raise signing.BadSignature('expired')
+    check_expiry(int(data.get('e', 0)))
     return _clean_name(data['n']), bool(data.get('d'))
 
 

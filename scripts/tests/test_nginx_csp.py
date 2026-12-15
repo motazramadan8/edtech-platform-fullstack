@@ -236,6 +236,34 @@ class RequiredDirectives(unittest.TestCase):
                                  "add_header content-security-policy \"default-src 'self'; script-src 'self' 'unsafe-inline'")
         self.assertTrue(any("'unsafe-inline'" in e for e in found), found)
 
+    def test_csp_inside_an_if_block_fails(self):
+        for conf in ("frontend.conf", "dashboard.conf", "api.conf"):
+            for block in ('if ($http_x_debug) { add_header Content-Security-Policy "default-src *" always; }',
+                          'if ($arg_a = "1") { add_header content-security-policy "default-src *"; }'):
+                found = self.errors_with(conf, "location / {", block + "\n    location / {")
+                self.assertTrue(any("`if " in e and "CSP must be set with add_header at server or location level" in e
+                                    for e in found), (conf, block, found))
+
+    def test_csp_inside_an_if_in_a_location_fails(self):
+        found = self.errors_with("frontend.conf", "location / {",
+                                 "location / {\n        if ($x) { add_header CONTENT-SECURITY-POLICY \"default-src *\"; }")
+        self.assertTrue(any("location /" in e and "`if " in e for e in found), found)
+
+    def test_more_set_headers_or_more_clear_headers_with_csp_fails(self):
+        for conf in ("frontend.conf", "dashboard.conf", "api.conf"):
+            for line in ("more_set_headers \"Content-Security-Policy: default-src *\";",
+                         "more_set_headers -s 200 'content-security-policy: default-src *';",
+                         "more_clear_headers Content-Security-Policy;",
+                         "more_clear_headers 'CONTENT-SECURITY-POLICY';"):
+                found = self.errors_with(conf, "location / {", line + "\n    location / {")
+                self.assertTrue(any("more_" in e and "CSP must be set with add_header at server or location level" in e
+                                    for e in found), (conf, line, found))
+
+    def test_if_and_more_set_headers_without_csp_still_pass(self):
+        found = self.errors_with("frontend.conf", "location / {",
+                                 'if ($x) { return 404; }\n    more_set_headers "X-A: b";\n    location / {')
+        self.assertEqual(found, [])
+
     def policy_errors(self, policy):
         csp.errors.clear()
         csp.check_header("t", csp.RO, [policy + "; object-src 'none'; base-uri 'none'; frame-ancestors 'none'", "always"])
