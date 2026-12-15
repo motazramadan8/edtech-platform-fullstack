@@ -87,6 +87,9 @@ result_line() {
   exit $rc
 }
 trap result_line EXIT
+# an unexpected failure under set -e (a step that is not a `die`) still names itself; no command text (it could
+# carry a value)
+trap 'REASON=${REASON:-"a setup step failed at line $LINENO"}' ERR
 while [ $# -gt 0 ]; do
   case $1 in
     --pubkey) PUBKEY=$2; shift 2 ;;

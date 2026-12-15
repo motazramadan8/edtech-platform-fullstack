@@ -184,7 +184,8 @@ expect "setup: first run succeeds" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /
 expect "setup: second run changes nothing (idempotent)" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
 # The result line (GAP 4: the panel runs setup unattended over SSH): always the LAST stdout line, also on a failure.
 setup_result() {  # setup_result <name> <args...>: run setup, keep stdout only, check its last line is JSON
-  sx "/tmp/setup/edtech-ops-setup.sh $* 2>/dev/null; true" > "$WORK/$1.out"
+  local name=$1; shift
+  sx "/tmp/setup/edtech-ops-setup.sh $* 2>/dev/null; true" > "$WORK/$name.out"
 }
 check_result() {  # check_result <file> <status> <exit_code> <changed|-> <floor|-> [reason substring]
   python3 - "$@" <<'PY'
@@ -211,6 +212,11 @@ setup_result setup-badarg --bogus
 expect "setup result line: an unknown argument is failed, exit_code 2, still a JSON last line" check_result "$WORK/setup-badarg.out" failed 2 0 not_run "unknown argument"
 setup_result setup-nokey --app-dir $APP
 expect "setup result line: a refusal (no --pubkey) is failed, exit_code 1, with the reason" check_result "$WORK/setup-nokey.out" failed 1 0 not_run "--pubkey <file> is required"
+# a step with no `die` of its own: the final `sudo -l` report (pipefail) fails -> the ERR trap names it
+sx "mv /usr/bin/sudo /usr/bin/sudo.off && ln -s /bin/false /usr/bin/sudo"
+setup_result setup-errtrap --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload
+sx "rm /usr/bin/sudo && mv /usr/bin/sudo.off /usr/bin/sudo"
+expect "setup result line: a failing step is failed with a non-null reason" check_result "$WORK/setup-errtrap.out" failed 1 0 present "a setup step failed at line"
 setup_result setup-quote "--pubkey /tmp/setup/cp_key.pub --app-dir '/opt/a\"b\\c'"
 expect "setup result line: a quote and a backslash in an argument stay valid JSON (app_dir echoed back, refused)" \
   python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); assert d["status"]=="failed" and d["exit_code"]==1 and d["app_dir"]=="/opt/a\"b\\c" and "absolute path" in d["reason"], d' "$WORK/setup-quote.out"

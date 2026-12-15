@@ -37,7 +37,7 @@ human-readable report stays above it:
 
 | Field | Values |
 | --- | --- |
-| `status`, `exit_code` | `ok` with 0; `failed` with 1 (refused or failed: `reason` says why, the same text as on stderr) or 2 (an unknown argument) |
+| `status`, `exit_code` | `ok` with 0; `failed` with 1 (refused or failed: `reason` says why: the refusal text also on stderr, or "a setup step failed at line N" for an unexpected failure) or 2 (an unknown argument) |
 | `changed` | how many files or settings this run changed (0 on an idempotent re-run) |
 | `floor` | the features installer floor: `created` (this run), `present` (already there), `failed` (the run fails; FEATURES_INSTALL.md), `not_run` (the script stopped before that step) |
 | `release_key` | `pinned` when `/etc/edtech/release_signers` holds a key, else `not_pinned` |
