@@ -319,7 +319,7 @@ assert lines[-1]['step'] == 'result' and lines[-1]['exit_code'] == 0 and lines[-
 PY2
 expect "dry-run with images missing: nothing pulled (no edtech-* image of v1.0.0 on the server)" sx "! docker image ls --format '{{.Repository}}:{{.Tag}}' | grep -q 'edtech-.*:v1.0.0'"
 
-say "fresh: never true when anything was deployed (states A, B, C written by hand, then removed)"
+say "fresh: never true when anything was deployed (states A, B, C, D written by hand, then removed)"
 # A: a first deploy interrupted after the switch (in_progress, empty previous, no current_version). A dry-run skips
 # the recovery and says previous "none"; fresh must be false.
 sx "mkdir -m 700 $APP/.deploy && printf 'target=v1.0.0\nprevious=\nbackup=\nphase=switch\nat=x\n' > $APP/.deploy/in_progress"
@@ -338,6 +338,7 @@ expect "state C: result exit 4, fresh false" result_is "$WORK/freshC.jsonl" 4 tr
 sx "rm -rf $APP/.deploy && mkdir -m 700 $APP/.deploy && printf 'garbage\n' > $APP/.deploy/features_floor"
 rc=$(deploy_rc freshD "deploy v1.0.0 --dry-run")
 [ "$rc" = 4 ] && grep -q 'state file features_floor is corrupt' "$WORK/freshD.jsonl" && pass "state D (junk features_floor): preflight exit 4, corrupt" || fail "state D junk features_floor (rc=$rc)"
+expect "state D: result exit 4, fresh false" result_is "$WORK/freshD.jsonl" 4 true none false
 sx "rm -rf $APP/.deploy"
 expect "states A-D removed: the server is fresh again" sx "[ ! -e $APP/.deploy ]"
 
