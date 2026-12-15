@@ -99,6 +99,7 @@ release and the next run of the same tag overwrites them.
     "clients": {"<slug>": {"frontend": {"...": "..."}, "dashboard": {"...": "..."}}}
   },
   "skipped_clients": [{"client": "<slug>", "reason": "..."}],
+  "server_scripts": {"scripts/server/deploy.sh": "<sha256 hex>", "scripts/server/edtech-ops-setup.sh": "<sha256 hex>", "...": "every file directly in scripts/server/ at git_sha"},
   "migrations": [{"name": "app.0001_x", "source": "project", "path": "...",
                   "policy": "safe|compatible|incompatible|unreviewed", "operations": [], "reason": ""},
                  {"name": "auth.0013_x", "source": "third-party", "policy": "needs-review", "operations": [], "reason": "..."}],
@@ -109,6 +110,11 @@ release and the next run of the same tag overwrites them.
 ```
 
 Deploy by digest (`ref`) when possible: a tag can be re-pushed, a digest cannot change.
+
+`server_scripts` pins the server scripts of the release: `edtech-ops-setup.sh` and the files it installs, plus
+`release-signing.pub` when committed. A caller that installs them from the tag (the control panel's "prepare a new
+server", EDTECH_OPS.md "Unattended runs") checks every file against this list, which the release signature covers,
+before running anything. Releases before v1.3.0 have no `server_scripts`; a caller refuses them for that action.
 
 ## Signed `release.json` (P10)
 

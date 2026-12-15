@@ -14,6 +14,37 @@ edtech-ops-setup.sh --pubkey control-plane.pub --app-dir /opt/<app> --backup-dir
 
 Set the nightly cron’s `BACKUP_DIR` to the same directory. Captain keeps `/root/backups` for both.
 
+### Unattended runs and the result line (the panel's "prepare a new server", CP GAP 4)
+
+Every input is a flag and the script never asks anything, so it can run over SSH with no terminal. The panel:
+- fetches `scripts/server/*` from the **release tag**;
+- checks each file against `server_scripts` in that release's signed `release.json` (RELEASES.md): never `main`,
+  never "latest";
+- copies the files to one folder on the server, writes its own public key to a file there, and runs the script as
+  root with `--pubkey`, `--app-dir` and `--backup-dir`.
+
+Re-running after a failure is safe: the script is idempotent (each file is rewritten only when it differs; a second
+successful run reports `changed: 0`).
+
+The **last line on stdout** is always one JSON result line, also after a refusal or a failure (an EXIT trap). The
+human-readable report stays above it:
+
+```json
+{"step":"result","tool":"edtech-ops-setup","status":"ok","exit_code":0,"changed":9,"floor":"created",
+ "release_key":"not_pinned","app_dir":"/opt/edtech/<slug>","backup_dir":"/opt/edtech/<slug>/backups","reason":null,
+ "sha256":{"setup":"<hex>","deploy":"<hex>","dispatch":"<hex>","features_install":"<hex>","report_token_install":"<hex>"}}
+```
+
+| Field | Values |
+| --- | --- |
+| `status`, `exit_code` | `ok` with 0; `failed` with 1 (refused or failed: `reason` says why: the refusal text also on stderr, or "a setup step failed at line N" for an unexpected failure) or 2 (an unknown argument) |
+| `changed` | how many files or settings this run changed (0 on an idempotent re-run) |
+| `floor` | the features installer floor: `created` (this run), `present` (already there), `failed` (the run fails; FEATURES_INSTALL.md), `not_run` (the script stopped before that step) |
+| `release_key` | `pinned` when `/etc/edtech/release_signers` holds a key, else `not_pinned` |
+| `sha256` | the files installed under `/usr/local/lib/edtech/` as they are after the run (`null` when missing) and the script itself; compare them with `server_scripts` |
+
+A caller treats a missing or unparsable last line as a failure.
+
 ## What it sets up
 
 | Item | Setting | Why |

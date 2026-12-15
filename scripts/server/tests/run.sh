@@ -182,6 +182,44 @@ docker cp "$WORK/cp_key.pub" "$SRV:/tmp/setup/cp_key.pub"
 expect "setup: first run succeeds" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload"
 [ "${RESULTS[${#RESULTS[@]}-1]}" = "PASS  setup: first run succeeds" ] || { echo "setup failed: stopping (later checks would pass vacuously)"; exit 1; }
 expect "setup: second run changes nothing (idempotent)" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
+# The result line (GAP 4: the panel runs setup unattended over SSH): always the LAST stdout line, also on a failure.
+setup_result() {  # setup_result <name> <args...>: run setup, keep stdout only, check its last line is JSON
+  local name=$1; shift
+  sx "/tmp/setup/edtech-ops-setup.sh $* 2>/dev/null; true" > "$WORK/$name.out"
+}
+check_result() {  # check_result <file> <status> <exit_code> <changed|-> <floor|-> [reason substring]
+  python3 - "$@" <<'PY'
+import json, sys
+path, status, code, changed, floor = sys.argv[1:6]
+want = sys.argv[6] if len(sys.argv) > 6 else None
+d = json.loads(open(path).read().rstrip('\n').split('\n')[-1])
+assert d['step'] == 'result' and d['tool'] == 'edtech-ops-setup', d
+assert d['status'] == status and d['exit_code'] == int(code), d
+assert changed == '-' or d['changed'] == int(changed), d
+assert floor == '-' or d['floor'] == floor, d
+assert want is None or want in (d['reason'] or ''), d
+assert (d['reason'] is None) == (status == 'ok'), d
+for k in ('setup', 'deploy', 'dispatch', 'features_install', 'report_token_install'):
+    assert d['sha256'][k] is None or len(d['sha256'][k]) == 64, d
+PY
+}
+sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload" > "$WORK/setup-ok.out"
+expect "setup result line: an idempotent re-run is ok, changed 0, floor present, the installed hashes match the files" \
+  check_result "$WORK/setup-ok.out" ok 0 0 present
+h=$(sx "sha256sum /usr/local/lib/edtech/deploy.sh | cut -d' ' -f1")
+expect "setup result line: deploy.sh's hash is the installed file's" python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); assert d["sha256"]["deploy"]==sys.argv[2], d' "$WORK/setup-ok.out" "$h"
+setup_result setup-badarg --bogus
+expect "setup result line: an unknown argument is failed, exit_code 2, still a JSON last line" check_result "$WORK/setup-badarg.out" failed 2 0 not_run "unknown argument"
+setup_result setup-nokey --app-dir $APP
+expect "setup result line: a refusal (no --pubkey) is failed, exit_code 1, with the reason" check_result "$WORK/setup-nokey.out" failed 1 0 not_run "--pubkey <file> is required"
+# a step with no `die` of its own: the final `sudo -l` report (pipefail) fails -> the ERR trap names it
+sx "mv /usr/bin/sudo /usr/bin/sudo.off && ln -s /bin/false /usr/bin/sudo"
+setup_result setup-errtrap --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload
+sx "rm /usr/bin/sudo && mv /usr/bin/sudo.off /usr/bin/sudo"
+expect "setup result line: a failing step is failed with a non-null reason" check_result "$WORK/setup-errtrap.out" failed 1 0 present "a setup step failed at line"
+setup_result setup-quote "--pubkey /tmp/setup/cp_key.pub --app-dir '/opt/a\"b\\c'"
+expect "setup result line: a quote and a backslash in an argument stay valid JSON (app_dir echoed back, refused)" \
+  python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); assert d["status"]=="failed" and d["exit_code"]==1 and d["app_dir"]=="/opt/a\"b\\c" and "absolute path" in d["reason"], d' "$WORK/setup-quote.out"
 # A rewrite must be counted and listed. deploy.conf and authorized_keys were written through `... | put`, a pipeline
 # subshell that lost put's changed+= (reported "changed: 0" after rewriting them).
 expect "setup: a drifted deploy.conf is rewritten and reported (changed: 1, listed)" sx "sed -i 's|^BACKUP_DIR=.*|BACKUP_DIR=/drift|' /etc/edtech/deploy.conf && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-conf.out 2>&1 && grep -qx 'BACKUP_DIR=/root/backups' /etc/edtech/deploy.conf && grep -q 'changed: 1\$' /tmp/setup-conf.out && grep -qx '  /etc/edtech/deploy.conf' /tmp/setup-conf.out"
