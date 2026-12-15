@@ -299,8 +299,9 @@ UPLOAD_LIMITS_MB = {
 # ── Media storage (local filesystem or S3-compatible private bucket) ────────
 # See docs/MEDIA_STORAGE_ARCHITECTURE.md
 MEDIA_BACKEND = config('MEDIA_BACKEND', default='local')  # 'local' | 's3'
-MEDIA_SIGNED_URL_TTL = config('MEDIA_SIGNED_URL_TTL', default=900, cast=int)          # documents/images
-MEDIA_VIDEO_SIGNED_URL_TTL = config('MEDIA_VIDEO_SIGNED_URL_TTL', default=3600, cast=int)  # video playback (players renew it)
+# An empty value (`MEDIA_SIGNED_URL_TTL=` left blank in the env file) means the default, not a startup crash.
+MEDIA_SIGNED_URL_TTL = int(config('MEDIA_SIGNED_URL_TTL', default='').strip() or 900)          # documents/images
+MEDIA_VIDEO_SIGNED_URL_TTL = int(config('MEDIA_VIDEO_SIGNED_URL_TTL', default='').strip() or 3600)  # video playback (players renew it)
 # Bounds for both lifetimes (PR 174 review). The lecture players renew video URLs every 50 minutes
 # (frontend sourceRenewal.ts), so playback never needs more than about an hour; 24 h is a generous ceiling that
 # still caps how long a leaked URL works. The verifiers (media_access/signing.py, courses/hls.py) also refuse a

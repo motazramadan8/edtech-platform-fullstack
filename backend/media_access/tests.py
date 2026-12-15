@@ -64,6 +64,16 @@ class SignedUrlLifetimeBoundsTests(SimpleTestCase):
         self.assertEqual(r.returncode, 0, r.stderr[-2000:])
         self.assertIn('60 86400', r.stdout)
 
+    def test_an_empty_value_means_the_default(self):
+        r = self._start(MEDIA_SIGNED_URL_TTL='', MEDIA_VIDEO_SIGNED_URL_TTL='  ')
+        self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+        self.assertIn('900 3600', r.stdout)
+
+    def test_a_non_number_refuses_to_start(self):
+        r = self._start(MEDIA_SIGNED_URL_TTL='15m')
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('ValueError', r.stderr)
+
     def test_out_of_range_values_refuse_to_start(self):
         for name in ('MEDIA_SIGNED_URL_TTL', 'MEDIA_VIDEO_SIGNED_URL_TTL'):
             for value in ('0', '-5', '59', '86401', '604800'):
