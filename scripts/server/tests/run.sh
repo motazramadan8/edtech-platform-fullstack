@@ -665,6 +665,7 @@ BDUMP=$(sx "ls -d /root/nightly-build/nightly-* | tail -n 1")
 sx "$BPGQ \"CREATE TABLE restore_newer (id int PRIMARY KEY, old_id int REFERENCES old_t(id)); INSERT INTO old_t VALUES (2); INSERT INTO restore_newer VALUES (1, 2)\" && echo changed > /opt/buildapp/backend/media/x/b.txt" >> "$LOG" 2>&1
 out=$(sx "echo nope | BACKUP_DIR=/root/restore-build /opt/buildapp/deploy/restore.sh $BDUMP/db.dump 2>&1"); rc=$?
 if [ "$rc" = 1 ] && grep -q '^aborted' <<< "$out"; then pass "wrong confirmation: aborted (rc 1)"; else fail "wrong confirmation: rc=$rc ($out)"; fi
+expect "the aborted run changed nothing (newer table there, no safety dump, media unchanged)" sx "[ \"\$($BPGQ \"SELECT to_regclass('restore_newer') IS NOT NULL\")\" = t ] && ! ls -d /root/restore-build/prerestore-* > /dev/null 2>&1 && [ \"\$(cat /opt/buildapp/backend/media/x/b.txt)\" = changed ]"
 out=$(sx "echo lms2 | BACKUP_DIR=/root/restore-build /opt/buildapp/deploy/restore.sh $BDUMP/db.dump $BDUMP/media.tgz 2>&1"); rc=$?
 echo "$out" >> "$LOG"
 if [ "$rc" = 0 ] && grep -q '^restore complete' <<< "$out"; then pass "restore over the newer schema: exit 0"; else fail "restore over the newer schema: rc=$rc ($out)"; fi
