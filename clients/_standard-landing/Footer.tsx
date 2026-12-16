@@ -8,7 +8,8 @@ export function Footer() {
   const { content, ui, label } = useLanding();
   const linkCls = "sl-footer-link rounded-sm text-white/75 transition-colors hover:text-[var(--sl-accent)]";
   const legal = BRAND.meta.lang === "ar" ? BRAND.legalName : BRAND.legalNameEn ?? BRAND.legalName;
-  const big = BRAND.meta.lang === "ar" ? BRAND.legalName : BRAND.name.primary;
+  const big = content.footer?.bigName ?? (BRAND.meta.lang === "ar" ? BRAND.legalName : BRAND.name.primary);
+  const bigNameStyle = content.footer?.bigName ? "wrap-anywhere text-[9.75vw]" : "whitespace-nowrap text-[13vw]";
   return (
     <footer className="sl-footer text-white">
       <div className="mx-auto flex max-w-[1280px] flex-col gap-10 px-5 py-14 sm:px-8 md:flex-row md:items-start md:justify-between lg:px-12">
@@ -35,7 +36,7 @@ export function Footer() {
         </address>
       </div>
       <div className="overflow-hidden px-3 pb-[2.2vw]" aria-hidden="true">
-        <p data-footer-word className="sl-footer-word sl-headline select-none whitespace-nowrap text-center text-[13vw] leading-[1.3]">
+        <p data-footer-word dir="auto" className={`sl-footer-word sl-headline select-none text-center leading-[1.3] ${bigNameStyle}`}>
           {big}
         </p>
       </div>

@@ -139,9 +139,6 @@
   -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 18px 36px -22px var(--sl-shadow), inset 0 0 0 1px color-mix(in srgb, white 80%, transparent);
 }
-@media (min-width: 1024px) {
-  .sl-landing .sl-chip { inset-inline-end: calc((2 - var(--sl-i, 0)) * 1.3cqw); }
-}
 .sl-landing .sl-cta-soft { box-shadow: 0 16px 30px -14px var(--sl-shadow); }
 .sl-landing .sl-cta-soft:hover { box-shadow: 0 20px 34px -14px var(--sl-shadow); }
 

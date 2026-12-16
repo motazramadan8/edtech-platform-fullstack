@@ -87,7 +87,7 @@ export interface LandingContent {
   marquee?: string[] | null;
   sections: Section[];
   finale?: { title: string; body?: string };
-  footer?: { tagline?: string };
+  footer?: { tagline?: string; bigName?: string };
 }
 
 type Obj = Record<string, unknown>;
@@ -164,7 +164,7 @@ export function parseLanding(content: unknown): LandingContent {
   const palette = obj(root.palette, "palette");
   const hero = obj(root.hero, "hero");
   const layout = hero.layout === undefined ? "classic" : hero.layout;
-  if (layout !== "classic" && layout !== "showcase") fail("hero.layout", 'must be "classic" or "showcase"');
+  if (layout !== "classic" && layout !== "showcase") return fail("hero.layout", 'must be "classic" or "showcase"');
   const showcase = layout === "showcase";
   const portrait = obj(hero.portrait, "hero.portrait");
   const cta = obj(root.cta, "cta");
@@ -196,6 +196,6 @@ export function parseLanding(content: unknown): LandingContent {
     marquee,
     sections: list(root.sections, "sections", section, 1),
     finale: finale && { title: str(finale.title, "finale.title"), body: optStr(finale, "body", "finale") },
-    footer: footer && { tagline: optStr(footer, "tagline", "footer") },
+    footer: footer && { tagline: optStr(footer, "tagline", "footer"), bigName: optStr(footer, "bigName", "footer") },
   };
 }

@@ -55,7 +55,7 @@ function Accents() {
 
 /**
  * Hero, `showcase` layout. Desktop: a 1672:941 stage that scales with the page width (container units), text on the
- * reading-start side, portrait over a stepped block centre-left, glass chips and the overlay word on the other side.
+ * reading-start side with glass chips under the CTA, portrait over a stepped block with the overlay word.
  * Phone: the same parts stacked (text, CTA, features, portrait, chips). All placement uses logical properties, so
  * a left-to-right client gets the mirror image.
  */
@@ -122,11 +122,11 @@ export function ShowcaseHero() {
 
         {/* Chips */}
         {hero.chips.length > 0 && (
-          <ul className="relative z-20 mt-4 flex flex-wrap justify-center gap-2.5 lg:absolute lg:end-[3.6%] lg:top-[21.5%] lg:mt-0 lg:block lg:w-[24%] lg:space-y-[1.3cqw]">
-            {hero.chips.map((c, i) => (
-              <li key={c.text} data-hero-pillar className="sl-chip flex items-center gap-2.5 rounded-2xl px-4 py-2.5 lg:relative lg:gap-[1cqw] lg:rounded-[1.6cqw] lg:px-[1.5cqw] lg:py-[1.65cqw]" style={{ ["--sl-i" as string]: i }}>
-                <Icon name={c.icon} className="size-6 shrink-0 text-[var(--sl-brand-text)] lg:size-[2.7cqw]" />
-                <span className="sl-display text-[0.9rem] leading-snug text-[var(--sl-ink)] lg:text-[1.38cqw]">{c.text}</span>
+          <ul className="relative z-20 mt-4 flex flex-wrap justify-center gap-2.5 lg:absolute lg:start-[2.7%] lg:top-[83%] lg:mt-0 lg:w-[37%] lg:flex-nowrap lg:gap-[1cqw]">
+            {hero.chips.map((c) => (
+              <li key={c.text} data-hero-pillar className="sl-chip flex items-center gap-2.5 rounded-2xl px-4 py-2.5 lg:min-w-0 lg:flex-1 lg:gap-[0.65cqw] lg:rounded-[1.6cqw] lg:px-[1cqw] lg:py-[0.9cqw]">
+                <Icon name={c.icon} className="size-6 shrink-0 text-[var(--sl-brand-text)] lg:size-[1.9cqw]" />
+                <span className="sl-display text-[0.9rem] leading-snug text-[var(--sl-ink)] lg:text-[1.05cqw] lg:wrap-anywhere">{c.text}</span>
               </li>
             ))}
           </ul>

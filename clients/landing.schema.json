@@ -123,7 +123,7 @@
           "maxLength": 30
         },
         "chips": {
-          "description": "Showcase: glass chips beside the portrait, each with an icon from the fixed set.",
+          "description": "Showcase: glass chips under the CTA on desktop, each with an icon from the fixed set.",
           "type": "array",
           "minItems": 1,
           "maxItems": 4,
@@ -280,6 +280,10 @@
         "tagline": {
           "$ref": "#/$defs/text",
           "maxLength": 160
+        },
+        "bigName": {
+          "$ref": "#/$defs/text",
+          "maxLength": 40
         }
       }
     }

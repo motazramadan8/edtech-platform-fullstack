@@ -68,6 +68,17 @@ describe("StandardLanding", () => {
     expect(container.textContent).not.toMatch(/جلسة مجانية/);
   });
 
+  it.each([
+    ["uses the configured name", { ...awaad.footer, bigName: "AWAAD ENGLISH" }, "AWAAD ENGLISH"],
+    ["falls back to the Arabic legal name", { tagline: awaad.footer.tagline }, arabicBrand.legalName],
+  ])("renders the giant footer word and %s", (_name, footer, expected) => {
+    holder.brand = arabicBrand;
+    const { container } = show({ ...awaad, footer });
+    const word = container.querySelector("[data-footer-word]");
+    expect(word?.textContent).toBe(expected);
+    expect(word?.getAttribute("dir")).toBe("auto");
+  });
+
   it("renders the English example left to right, in the dark palette when the app is dark", () => {
     holder.brand = englishBrand;
     theme = { isDark: true, toggle: () => {} };
