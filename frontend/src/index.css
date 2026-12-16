@@ -37,6 +37,14 @@
 /* ── Class-based dark mode ── */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Khatwa platform signature palette. */
+:root {
+  --khatwa-indigo: #4F46E5;
+  --khatwa-indigo-mark: #4F36DB;
+  --khatwa-indigo-light: #A5B4FC;
+  --khatwa-indigo-gradient: #7274F0;
+}
+
 /* ── Project design tokens (static) ── */
 @theme {
   --color-chosen-blue: #021732;

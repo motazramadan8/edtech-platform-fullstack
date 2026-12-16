@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
 import { SocialLinks } from "@/components/common/SocialLinks";
 import { SITE_CONFIG } from "@/constants/siteConfig";
 import { BRAND } from "@client/brand";
@@ -40,6 +41,7 @@ export function Footer() {
           {big}
         </p>
       </div>
+      <PoweredByKhatwa />
       <div className="border-t border-white/10 py-6 text-center text-xs text-white/65">
         © {BRAND.copy.rightsYear} {(legal || label).replace(/\.$/, "")}. {ui.rights}
       </div>
