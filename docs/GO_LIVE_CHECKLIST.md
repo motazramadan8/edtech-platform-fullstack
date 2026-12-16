@@ -16,15 +16,16 @@ Items come from owner decisions; add new ones here, never remove one without a d
       *(Then merge the "refuse an insecure SECRET_KEY in production" change.)*
 
 ## Capacity (before the first busy day)
-- [ ] **Size Gunicorn to the server** (`backend/.env.prod`; `docker/backend/entrypoint.sh` explains each knob). A
-      starting point for a 4-core, 8 GB server: `GUNICORN_WORKERS=5`, `GUNICORN_THREADS=4` (each request waits
-      mostly on the database or storage), `GUNICORN_MAX_REQUESTS=1000`, `GUNICORN_MAX_REQUESTS_JITTER=100`
-      (workers recycle one at a time, so slow memory growth never builds up). Unset = 3 workers, 1 thread, no
-      recycling (the values before these settings existed).
+- [ ] **Size Gunicorn to the server** (`backend/.env.prod`; `docker/backend/entrypoint.sh` explains each knob). Unset,
+      the entrypoint measures it at start: `2 × CPUs + 1` workers (9 on a 4-core, 8 GB server), capped by memory
+      (300 MB a worker after 1.5 GB) and by the database (below), 1 thread, `GUNICORN_MAX_REQUESTS=1000` with
+      `GUNICORN_MAX_REQUESTS_JITTER=100` (workers recycle one at a time, so slow memory growth never builds up). The
+      backend's first log line says `gunicorn workers=N (measured|set)`. Set `GUNICORN_WORKERS` to pin a size (it is
+      not capped then); a server that shares its CPUs with other heavy work should pin a lower one.
 - [ ] **Database connections fit:** every Gunicorn thread keeps its own connection for `DB_CONN_MAX_AGE` (60 s),
       so `GUNICORN_WORKERS × GUNICORN_THREADS + CELERY_CONCURRENCY + 5` must stay under PostgreSQL's
-      `max_connections` (100 by default) with room for a deploy's one-off containers and the backup. With the
-      values above: 5 × 4 + 2 + 5 = 27. `DB_CONN_HEALTH_CHECKS` stays on (default): a dropped connection costs one
+      `max_connections` (100 by default) with room for a deploy's one-off containers and the backup. The measured size keeps
+      to it by itself (`DB_MAX_CONNECTIONS`, default 100); on 4 cores: 9 × 1 + 2 + 5 = 16. `DB_CONN_HEALTH_CHECKS` stays on (default): a dropped connection costs one
       reconnect, not a 500.
 - [ ] **Compression and caching work through the host nginx:** `curl -sI -H 'Accept-Encoding: gzip'
       https://<site>/assets/<a built .js file>` shows `content-encoding: gzip` and
