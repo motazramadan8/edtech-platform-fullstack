@@ -297,6 +297,83 @@ class ThirdPartyMigrationTests(unittest.TestCase):
         self.assertEqual(release.notes('## v1\n', [], False), '## v1\n')
 
 
+class BrandPreviewArtifactTests(unittest.TestCase):
+    """artifacts.brand_preview in release.json (CP contract W-1b v1): measured from the file, re-checked at publish."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.tar = self.dir / 'brand-preview-v1.2.3.tar.gz'
+        self.tar.write_bytes(b'preview bytes')
+
+    def expected(self):
+        import hashlib
+        return {'file': self.tar.name, 'sha256': hashlib.sha256(b'preview bytes').hexdigest(), 'size': 13}
+
+    def test_measured_from_the_file(self):
+        self.assertEqual(release.brand_preview(self.tar, 'v1.2.3'), self.expected())
+
+    def test_refuses_a_wrong_name_a_link_an_empty_or_oversized_file(self):
+        with self.assertRaises(SystemExit):
+            release.brand_preview(self.tar, 'v1.2.4')
+        link = self.dir / 'brand-preview-v9.9.9.tar.gz'
+        link.symlink_to(self.tar)
+        with self.assertRaises(SystemExit):
+            release.brand_preview(link, 'v9.9.9')
+        self.tar.write_bytes(b'')
+        with self.assertRaises(SystemExit):
+            release.brand_preview(self.tar, 'v1.2.3')
+        with mock.patch.object(release, 'BRAND_PREVIEW_MAX_BYTES', 4):
+            self.tar.write_bytes(b'12345')
+            with self.assertRaises(SystemExit):
+                release.brand_preview(self.tar, 'v1.2.3')
+
+    def manifest(self, preview):
+        sha = release.git('rev-parse', 'HEAD')
+        the_plan = {'version': 'v1.2.3', 'stable': True, 'git_sha': sha, 'skipped': [], 'images': []}
+        images = [{'app': 'backend', 'client': None, 'image': 'x/edtech-backend', 'digest': 'sha256:' + 'a' * 64}]
+        changelog_data = {'migrations': [], 'changes': [], 'markdown': '## v1.2.3\n', 'previous': None}
+        with mock.patch.object(release, 'resolve_images', return_value=images):
+            return release.manifest(the_plan, self.dir, changelog_data, [], {'migration_inventory': []}, preview)
+
+    def test_manifest_has_it_top_level_and_never_under_images(self):
+        result = self.manifest(self.tar)
+        self.assertEqual(result['artifacts'], {'brand_preview': self.expected()})
+        self.assertNotIn('brand_preview', json.dumps(result['images']))
+        self.assertNotIn('artifacts', self.manifest(None))
+
+    def test_merge_client_keeps_it(self):
+        existing = {'version': 'v1.2.3', 'git_sha': 'abc', 'images': {'clients': {}}, 'skipped_clients': [],
+                    'artifacts': {'brand_preview': self.expected()}}
+        image = {'app': 'frontend', 'client': 'some-client', 'image': 'x', 'digest': 'sha256:' + 'b' * 64}
+        with mock.patch.object(release, 'resolve_images', return_value=[image]):
+            merged = release.merge_client(existing, {'version': 'v1.2.3', 'git_sha': 'abc'}, self.dir)
+        self.assertEqual(merged['artifacts'], {'brand_preview': self.expected()})
+
+    def test_verify_artifacts_before_publish(self):
+        good = {'artifacts': {'brand_preview': self.expected()}}
+        self.assertEqual(release.verify_artifacts(good, self.dir), [str(self.tar)])
+        self.assertEqual(release.verify_artifacts({}, self.dir), [])
+        bad = [
+            {**self.expected(), 'sha256': 'c' * 64},
+            {**self.expected(), 'size': 14},
+            {**self.expected(), 'file': '../brand-preview-v1.2.3.tar.gz'},
+            {**self.expected(), 'file': 'release.json'},
+            {**self.expected(), 'size': True},
+            {**self.expected(), 'extra': 1},
+            {**self.expected(), 'file': 'brand-preview-v0.0.0.tar.gz'},
+        ]
+        for entry in bad:
+            with self.subTest(entry=entry), self.assertRaises(SystemExit):
+                release.verify_artifacts({'artifacts': {'brand_preview': entry}}, self.dir)
+        with self.assertRaises(SystemExit):
+            release.verify_artifacts({'artifacts': []}, self.dir)
+        self.tar.write_bytes(b'preview bytez')
+        with self.assertRaises(SystemExit):
+            release.verify_artifacts(good, self.dir)
+
+
 def fake_image(path, layers, env=('PATH=/usr/bin',), history=('RUN build',)):
     """A minimal `docker save` archive: manifest.json, config, one tar per layer."""
     with tarfile.open(path, 'w') as out:

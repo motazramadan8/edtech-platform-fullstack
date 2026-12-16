@@ -7,6 +7,9 @@
 # (GitHub environment `release`: the owner approves it) signs release.json with the RELEASE_SIGNING_KEY secret and
 # release.json.sig is published beside it; a signing failure publishes nothing. Before that file exists the release is
 # published unsigned, as before (servers without a pinned key accept it with a warning).
+# Brand preview (W-1b, docs/RELEASES.md): the manifest job builds the panel wizard's preview bundle from the tag,
+# release.json pins it as artifacts.brand_preview {file, sha256, size} (so the signature covers it), and publish
+# re-checks the tarball against release.json before uploading it beside release.json.
 name: release
 
 on:
@@ -67,7 +70,17 @@ jobs:
           if printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             grep -q "^## $VERSION (" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
           fi
-      - name: release.json (version, sha, image digests per client, migrations, changelog)
+      # No dependency cache in the release run: every package comes from the tag's lockfile.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Brand preview bundle for the panel wizard (scripts/build-brand-preview.mjs)
+        run: |
+          set -eu
+          npm ci --prefix frontend
+          mkdir -p "$RUNNER_TEMP/manifest"
+          node scripts/build-brand-preview.mjs "$VERSION" "$RUNNER_TEMP/manifest"
+      - name: release.json (version, sha, image digests per client, migrations, changelog, brand preview)
         run: |
           set -eu
           previous=$(python3 scripts/changelog.py --previous-of "$VERSION")
@@ -80,6 +93,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/manifest"
           python3 scripts/release.py manifest --plan "$RUNNER_TEMP/plan/plan.json" --images "$RUNNER_TEMP/images" \
             --changelog "$RUNNER_TEMP/changelog.json" --inventory "$RUNNER_TEMP/inventory/inventory.json" \
+            --brand-preview "$RUNNER_TEMP/manifest/brand-preview-$VERSION.tar.gz" \
             $prev_args --out "$RUNNER_TEMP/manifest/release.json"
           python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["changelog_markdown"])' "$RUNNER_TEMP/manifest/release.json" > "$RUNNER_TEMP/manifest/notes.md"
           cat "$RUNNER_TEMP/manifest/release.json"
@@ -157,10 +171,14 @@ jobs:
         with:
           name: release-signature
           path: ${{ runner.temp }}/manifest
-      - name: GitHub release with release.json (and release.json.sig when signed)
+      - name: GitHub release with release.json, its artifacts (brand preview) and release.json.sig when signed
         run: |
           set -eu
           assets="$RUNNER_TEMP/manifest/release.json"
+          # Every file release.json's artifacts name, with the size and sha256 release.json pins (fails otherwise).
+          artifact_files=$(python3 scripts/release.py verify-artifacts --manifest "$RUNNER_TEMP/manifest/release.json" \
+            --dir "$RUNNER_TEMP/manifest")
+          assets="$assets $artifact_files"
           if [ "$SIGNED" = true ]; then
             python3 scripts/release_sign.py verify --manifest "$RUNNER_TEMP/manifest/release.json" \
               --signature "$RUNNER_TEMP/manifest/release.json.sig" --public-key scripts/server/release-signing.pub
