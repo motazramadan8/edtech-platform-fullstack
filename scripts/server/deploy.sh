@@ -999,11 +999,14 @@ fi
 # The backup comes after the steps that only fetch and check the target's images (they never touch the running stack,
 # the database or the files it saves): a refused or unavailable release (11, 15) leaves no extra predeploy backup that
 # would push an older one out of retention (deploy-day rehearsal, 16 Dec). It stays before `dependencies`, the first
-# step that can recreate a container (pgdb/redis).
+# step that can recreate a container (pgdb/redis). Exception: a redeploy of the running version (an unhealthy stack at
+# TARGET) keeps the backup FIRST, because verify_images re-points the running version's tags; a backup refused after it
+# (e.g. pgdb down: exit 10) would leave them moved, and exit 10 promises "unchanged".
+if [ "$CURRENT" = "$TARGET" ]; then run_step backup step_backup || finish aborted 10 "$STEP_OUT"; fi
 run_step images step_images || finish aborted 11 "$STEP_OUT"
 run_step verify_images step_verify_images || finish aborted 11 "$STEP_OUT"
 run_step features_trust step_features_trust || finish aborted 15 "$STEP_OUT (nothing changed)"
-run_step backup step_backup || finish aborted 10 "$STEP_OUT"
+if [ "$CURRENT" != "$TARGET" ]; then run_step backup step_backup || finish aborted 10 "$STEP_OUT"; fi
 run_step dependencies step_dependencies || finish aborted 12 "$STEP_OUT"
 run_step check_deploy step_check_deploy || finish aborted 12 "$STEP_OUT"
 run_step migration_gate step_migration_gate; rc=$?

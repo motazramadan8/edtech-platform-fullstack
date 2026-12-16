@@ -522,6 +522,8 @@ gate = [l for l in lines if l['step'] == 'migration_gate']
 assert gate and gate[0]['status'] == 'failed' and gate[0]['exit_code'] == 13 and 'core.0002_gate_test' in gate[0]['output'], gate
 steps = {l['step']: l['status'] for l in lines}
 assert all(steps.get(s) in (None, 'planned') for s in ('backup', 'migrate', 'switch')), steps
+order = [l['step'] for l in lines]
+assert order.index('backup') > order.index('verify_images') and order.index('backup') > order.index('features_trust') and order.index('backup') < order.index('dependencies'), order
 assert lines[-1]['step'] == 'result' and lines[-1]['status'] == 'dry-run' and lines[-1]['exit_code'] == 13 and lines[-1]['gate'] == 'blocked', lines[-1]
 PY2
 expect "dry-run v1.0.3: no container, image, state file or backup changed (the one-off gate container was removed)" diff "$WORK/snap-gate-before.txt" "$WORK/snap-gate-after.txt"
