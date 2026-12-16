@@ -196,6 +196,8 @@ def svg_problem(data: bytes):
     return None
 
 
+MAX_SVG_BYTES = 100_000  # a logo or icon; a bigger SVG is an embedded photo: upload the photo itself
+MAX_IMAGE_BYTES = 1_500_000  # a hero photo at 880x1100 webp is ~100 KB, png ~300 KB
 MAGIC = {'.png': (b'\x89PNG\r\n\x1a\n',), '.jpg': (b'\xff\xd8\xff',), '.ico': (b'\x00\x00\x01\x00',)}
 
 
@@ -204,6 +206,9 @@ def asset_problem(path: Path):
     external reference or entity; raster: its bytes are what its name says (a page renamed .png is refused)."""
     data = path.read_bytes()
     suffix = path.suffix.lower()
+    limit = MAX_SVG_BYTES if suffix == '.svg' else MAX_IMAGE_BYTES
+    if len(data) > limit:
+        return f'larger than {limit // 1000} KB'
     if suffix == '.svg':
         try:
             return svg_problem(data)

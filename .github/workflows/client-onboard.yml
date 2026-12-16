@@ -1,0 +1,64 @@
+name: client onboarding guard
+
+# The server-side half of the panel's auto-merge exception for a new client (Supervisor 16 Dec 13:40). It runs on
+# every PR so it can be a REQUIRED check; it enforces only on an onboarding PR: labelled `onboard`, or opened by the
+# panel's bot (repository variable ONBOARD_BOT, its GitHub login). There it fails unless the PR only ADDS one new
+# clients/<slug>/ folder, byte for byte what scripts/new_client.py writes (scripts/check-onboard-pr.py).
+# `labeled`/`unlabeled`/`edited` re-run it, so a label added after a run is never covered by that earlier run.
+# The panel must auto-merge only when THIS job passed on the PR's current head with the label present.
+#
+# pull_request_target, on purpose: the workflow and the checker come from the BASE branch, so a PR that edits this
+# file or the checker is still judged by main's. It never runs the PR's code: the PR's files are read as data by
+# main's scripts (python -I: no import from the working folder), the token is read-only, no credentials are kept.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited, ready_for_review]
+
+concurrency:
+  group: client-onboard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  client-onboard-guard:
+    name: client-onboard-guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is this an onboarding PR?
+        id: kind
+        env:
+          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'onboard') }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BOT: ${{ vars.ONBOARD_BOT }}
+        run: |
+          if [ "$HAS_LABEL" = "true" ] || { [ -n "$BOT" ] && [ "$AUTHOR" = "$BOT" ]; }; then
+            echo "onboard=yes" >> "$GITHUB_OUTPUT"; echo "onboarding PR: enforcing"
+          else
+            echo "onboard=no" >> "$GITHUB_OUTPUT"; echo "not an onboarding PR: nothing to enforce"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.kind.outputs.onboard == 'yes'
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      # The guard's own code (this script, new_client.py, check-brand.py, the schemas, _template) comes from the BASE
+      # commit: a PR that rewrote the checker must still be judged by the one already on main.
+      - uses: actions/checkout@v4
+        if: steps.kind.outputs.onboard == 'yes'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .onboard-guard
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.kind.outputs.onboard == 'yes'
+        with:
+          python-version: "3.13"
+      - name: Only one new client folder, exactly as the generator writes it
+        if: steps.kind.outputs.onboard == 'yes'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 -I .onboard-guard/scripts/check-onboard-pr.py "$BASE_SHA" "$HEAD_SHA"
