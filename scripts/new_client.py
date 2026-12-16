@@ -96,6 +96,8 @@ def stage(src: Path, dest: Path, slug: str, existing: Path | None):
         write('Landing.tsx', (ROOT / 'clients' / '_template' / 'Landing.tsx').read_text(encoding='utf-8'))
     landing = json.loads((src / 'landing.json').read_text(encoding='utf-8')) if (src / 'landing.json').is_file() else None
     for rel in check_brand.listed_files(brand, landing):  # only the files the two documents name; nothing else
+        if any(part in ('', '.', '..') for part in rel.split('/')) or '\\' in rel:
+            die(1, f'public/{rel}: not a plain path inside public/ (nothing was copied)')  # before any copy
         path = src / 'public' / rel
         if path.is_file() and not path.is_symlink():
             (dest / 'public' / rel).parent.mkdir(parents=True, exist_ok=True)
