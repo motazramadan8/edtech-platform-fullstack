@@ -166,6 +166,8 @@ Target layout for a new server. Owner `root:root` unless stated.
 ├── report-token-install.sh                   root 0755   sudoers pins its sha256 (no arguments)
 ├── features-install.sh                       root 0755   sudoers pins its sha256 (no arguments, or exactly `rotate`);
 │                                                         FEATURES_INSTALL.md
+├── panel-endpoints.sh                        root 0755   sudoers pins its sha256 (exactly `show` or `set`); GAP 15,
+│                                                         EDTECH_OPS.md "Panel endpoints"
 ├── features-trust-reset.sh                   root 0700   the P-ROT break-glass (§4.2): root shell only, in no sudoers
 │                                                         rule, not reachable through the dispatcher
 └── edtech-ops-dispatch                       root 0755
@@ -205,7 +207,9 @@ Target layout for a new server. Owner `root:root` unless stated.
                                                           break-glass resets it to "<now> <64 zeros>"
 /etc/sudoers.d/60-edtech-ops                  root 0440   edtech-ops: deploy.sh, report-token-install.sh "",
                                                           features-install.sh "" and features-install.sh rotate,
-                                                          each by sha256
+                                                          panel-endpoints.sh show and set, each by sha256
+/etc/edtech/panel-endpoints.d/                root 0700   GAP 15: the values before each `panel-endpoints set`
+                                                          (<UTC time>.env, 0600, values only; the last 10 kept)
 /etc/ssh/sshd_config.d/00-hardening.conf      root 0644
 /etc/ssh/sshd_config.d/60-edtech-ops.conf     root 0644
 /var/lib/edtech-ops/.ssh/authorized_keys      root 0644

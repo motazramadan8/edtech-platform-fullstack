@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/server (deploy.sh, edtech-ops-setup.sh, edtech-ops-dispatch, report-token-install.sh,
-# features-install.sh) in
+# features-install.sh, panel-endpoints.sh over SSH; its own cases: tests/panel-endpoints.sh) in
 # throwaway containers.
 #
 #   scripts/server/tests/run.sh            needs Docker (privileged containers); about 35 minutes
@@ -212,7 +212,7 @@ assert changed == '-' or d['changed'] == int(changed), d
 assert floor == '-' or d['floor'] == floor, d
 assert want is None or want in (d['reason'] or ''), d
 assert (d['reason'] is None) == (status == 'ok'), d
-for k in ('setup', 'deploy', 'dispatch', 'features_install', 'report_token_install'):
+for k in ('setup', 'deploy', 'dispatch', 'features_install', 'report_token_install', 'panel_endpoints'):
     assert d['sha256'][k] is None or len(d['sha256'][k]) == 64, d
 PY
 }
@@ -275,12 +275,13 @@ sleep 1
 expect "user: no password (shadow '*'), login shell is the dispatcher" sx "[ \"\$(getent shadow edtech-ops | cut -d: -f2)\" = '*' ] && [ \"\$(getent passwd edtech-ops | cut -d: -f7)\" = /usr/local/lib/edtech/edtech-ops-dispatch ]"
 expect "user: in no group but its own (not docker, not sudo)" sx "[ \"\$(id -Gn edtech-ops)\" = edtech-ops ]"
 expect "authorized_keys: root-owned, restrict + forced command" sx "stat -c '%U %a' /var/lib/edtech-ops/.ssh/authorized_keys | grep -qx 'root 644' && grep -q '^restrict,command=\"/usr/local/lib/edtech/edtech-ops-dispatch\" ssh-ed25519 ' /var/lib/edtech-ops/.ssh/authorized_keys"
-expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh and features-install.sh (\"\" or rotate; each pinned by sha256)" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh rotate' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 4 ]"
+expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh, features-install.sh (\"\" or rotate) and panel-endpoints.sh (show or set), each pinned by sha256" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh rotate' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh show' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh set' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 6 ]"
 expect "P-ROT case 1: break-glass features-trust-reset.sh is root:root 0700 and in no sudoers rule; /etc/edtech/features is root 0755" sx "[ \"\$(stat -c '%U:%G %a' /usr/local/lib/edtech/features-trust-reset.sh)\" = 'root:root 700' ] && ! sudo -l -U edtech-ops | grep -q trust-reset && ! grep -rq trust-reset /etc/sudoers /etc/sudoers.d/ && [ \"\$(stat -c '%U %a' /etc/edtech/features)\" = 'root 755' ]"
 expect "sudo: features-install.sh rotate --without-paired-file is refused (root shell only)" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh rotate --without-paired-file' < /dev/null > /dev/null 2>&1"
 expect "sudo: the break-glass is refused for edtech-ops" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-trust-reset.sh --pubkey x --fingerprint y' < /dev/null > /dev/null 2>&1"
 expect "sudo: features-install.sh with any argument (--init-floor) is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh --init-floor' < /dev/null > /dev/null 2>&1"
 expect "setup: features floor written once at install: version 0, root:root 0600 in a root 0700 folder" sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 0 ] && [ \"\$(stat -c '%U:%G %a' /var/lib/edtech/features/floor)\" = 'root:root 600' ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
+expect "sudo: panel-endpoints.sh with another argument (or none, or two) is refused" sx "for a in '' x 'show x' 'set --force'; do ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/panel-endpoints.sh \$a\" < /dev/null > /dev/null 2>&1 || exit 1; done"
 expect "sudo: report-token-install.sh with any argument is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/report-token-install.sh x' < /dev/null > /dev/null 2>&1"
 expect "sudo: any other command is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /bin/id' 2>/dev/null"
 expect "sudo: a modified deploy.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/deploy.sh /tmp/d.bak && echo '# tampered' >> /usr/local/lib/edtech/deploy.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/deploy.sh v1.0.0 --dry-run' > /dev/null 2>&1; rc=\$?; cp -a /tmp/d.bak /usr/local/lib/edtech/deploy.sh; exit \$rc"
@@ -299,7 +300,9 @@ done
 for cmd in "report-token" "report-token install x" "report-token  install" "report-token install; id" \
            "report-token install --force" "report-token uninstall" "sudo -n /usr/local/lib/edtech/report-token-install.sh" \
            "features" "features install x" "features  install" "features install; id" "features install --init-floor" \
-           "features rotate x" "features  rotate" "features rotate --without-paired-file" "features rotate; id" "features trust-reset" "features reset" "sudo -n /usr/local/lib/edtech/features-trust-reset.sh" "features uninstall" "features status" "sudo -n /usr/local/lib/edtech/features-install.sh"; do
+           "features rotate x" "features  rotate" "features rotate --without-paired-file" "features rotate; id" "features trust-reset" "features reset" "sudo -n /usr/local/lib/edtech/features-trust-reset.sh" "features uninstall" "features status" "sudo -n /usr/local/lib/edtech/features-install.sh" \
+           "panel-endpoints" "panel-endpoints show x" "panel-endpoints  show" "panel-endpoints set; id" "panel-endpoints set --force" \
+           "panel-endpoints reset" "panel-endpoints restore" "panel-endpoints show set" "sudo -n /usr/local/lib/edtech/panel-endpoints.sh show"; do
   out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
   if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
 done
@@ -319,6 +322,22 @@ out=$(printf '%s\n%s\n' "$RTOKEN" "$RTOKEN" | ops "report-token install" 2>&1); 
 if [ $rc -eq 2 ] && sx "cmp -s /etc/edtech/agent.env /tmp/agent.env.before"; then pass "report-token: two lines refused, file unchanged"; else fail "report-token: two lines (rc=$rc: $out)"; fi
 expect "report-token: the token is in no log" sx "! grep -rqF '${RTOKEN#*.}' /var/log/ 2>/dev/null"
 expect "sudo: a modified report-token-install.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/report-token-install.sh /tmp/t.bak && echo '# tampered' >> /usr/local/lib/edtech/report-token-install.sh && ! (printf '%s\n' '$RTOKEN' | su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/report-token-install.sh' > /dev/null 2>&1); rc=\$?; cp -a /tmp/t.bak /usr/local/lib/edtech/report-token-install.sh; exit \$rc"
+say "panel-endpoints over SSH (GAP 15): show, set (the suite's own values: nothing it deploys from changes)"
+pe_field() { python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); print(r[sys.argv[2]])' "$@"; }
+ops "panel-endpoints show" < /dev/null > "$WORK/pe-show.out" 2>&1; rc=$?
+[ $rc -eq 0 ] && [ "$(pe_field "$WORK/pe-show.out" status)" = ok ] && [ "$(pe_field "$WORK/pe-show.out" registry_host)" = "$REG" ] \
+  && [ "$(pe_field "$WORK/pe-show.out" hooks_base_url)" = https://hooks.test.example ] && pass "panel-endpoints show: ok, the current values" || fail "panel-endpoints show (rc=$rc: $(cat "$WORK/pe-show.out"))"
+sx "cp -a $APP/.env /tmp/pe-env.before"
+PE_SAME="{\"registry_host\":\"$REG\",\"hooks_base_url\":\"https://hooks.test.example\"}"
+printf '%s\n' "$PE_SAME" | ops "panel-endpoints set" > "$WORK/pe-set.out" 2>&1; rc=$?
+[ $rc -eq 0 ] && [ "$(pe_field "$WORK/pe-set.out" status)" = updated ] && [ "$(pe_field "$WORK/pe-set.out" retagged)" = 0 ] \
+  && sx "cmp -s $APP/.env /tmp/pe-env.before && grep -qx 'EDTECH_MONTHLY_URL=https://hooks.test.example/hooks/monthly/' /etc/edtech/agent.env && grep -qx 'EDTECH_REPORT_TOKEN=$RTOKEN' /etc/edtech/agent.env && [ \"\$(stat -c '%U %a' /etc/edtech/agent.env)\" = 'root 600' ]" \
+  && pass "panel-endpoints set: the monthly URL added, the token kept, .env identical (same registry)" || fail "panel-endpoints set (rc=$rc: $(cat "$WORK/pe-set.out"))"
+printf '%s\n' "$PE_SAME" | ops "panel-endpoints set" > "$WORK/pe-set2.out" 2>&1; rc=$?
+[ $rc -eq 0 ] && [ "$(pe_field "$WORK/pe-set2.out" status)" = unchanged ] && pass "panel-endpoints set again: unchanged" || fail "panel-endpoints set again (rc=$rc)"
+printf '%s\n' '{"registry_host":"reg.example;id","hooks_base_url":"https://hooks.test.example"}' | ops "panel-endpoints set" > "$WORK/pe-bad.out" 2>&1; rc=$?
+[ $rc -eq 2 ] && [ "$(pe_field "$WORK/pe-bad.out" status)" = refused ] && sx "cmp -s $APP/.env /tmp/pe-env.before" && pass "panel-endpoints set: bad input over SSH refused (2), nothing changed" || fail "panel-endpoints bad input (rc=$rc)"
+expect "sudo: a modified panel-endpoints.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/panel-endpoints.sh /tmp/pe.bak && echo '# tampered' >> /usr/local/lib/edtech/panel-endpoints.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/panel-endpoints.sh show' < /dev/null > /dev/null 2>&1; rc=\$?; cp -a /tmp/pe.bak /usr/local/lib/edtech/panel-endpoints.sh; exit \$rc"
 expect "rejected requests are logged to syslog" sx "grep -c 'edtech-ops.*rejected' /var/log/auth.log | grep -qv '^0$'"
 out=$(ssh "${SSH_OPTS[@]}" -tt edtech-ops@127.0.0.1 'deploy v1.0.0 --dry-run' < /dev/null 2>&1)
 if grep -q 'PTY allocation request failed' <<< "$out"; then pass "pty request refused"; else fail "pty request refused ($out)"; fi
@@ -1532,6 +1551,23 @@ rc=$(deploy_in p10broken "deploy v1.1.1" "$WORK/r111.in")
 expect "after the rollback: v1.1.0 serving, healthy and recorded" sx "cd $APP && PLATFORM_VERSION=v1.1.0 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.1.0\"' && [ \"\$(cat .deploy/current_version)\" = v1.1.0 ]"
 expect "no release.json part left in RAM (/dev/shm, /run)" sx "! ls -d /dev/shm/edtech-release.* /run/edtech-release.* 2>/dev/null | grep -q ."
 sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=150/' /etc/edtech/deploy.conf"
+
+say "panel-endpoints set with a new registry host on a running stack (GAP 15): re-tagged, nothing restarted; and back"
+MOVED=registry.moved.example/edtech
+running() { sx "docker ps -q --no-trunc | sort"; }
+before_ids=$(running)
+printf '%s\n' "{\"registry_host\":\"$MOVED\",\"hooks_base_url\":\"https://hooks.moved.example\"}" | ops "panel-endpoints set" > "$WORK/pe-move.out" 2>&1; rc=$?
+[ $rc -eq 0 ] && [ "$(pe_field "$WORK/pe-move.out" status)" = updated ] && [ "$(pe_field "$WORK/pe-move.out" retagged)" -ge 3 ] \
+  && [ "$(pe_field "$WORK/pe-move.out" untagged)" = "$(pe_field "$WORK/pe-move.out" retagged)" ] && [ "$(running)" = "$before_ids" ] \
+  && sx "grep -qx 'REGISTRY_HOST=$MOVED' $APP/.env && [ -z \"\$(docker image ls -q $REG/edtech-backend)\" ] && for s in django frontend dashboard; do id=\$(cd $APP && PLATFORM_VERSION=v1.1.0 docker compose -f docker-compose.prod.yml ps -q \$s) && img=\$(docker inspect -f '{{.Image}}' \$id) && repo=edtech-\$s-$C && [ \$s != django ] || repo=edtech-backend; [ \"\$(docker image inspect -f '{{.Id}}' $MOVED/\$repo:v1.1.0)\" = \"\$img\" ] || exit 1; done" \
+  && pass "new registry host: every running service's image found under it (same ID), old tags gone, no container restarted" || fail "panel-endpoints move (rc=$rc: $(cat "$WORK/pe-move.out"))"
+expect "new registry host: the stack still answers on v1.1.0" sx "cd $APP && PLATFORM_VERSION=v1.1.0 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.1.0\"'"
+printf '%s\n' "$PE_SAME" | ops "panel-endpoints set" > "$WORK/pe-back.out" 2>&1; rc=$?
+[ $rc -eq 0 ] && [ "$(pe_field "$WORK/pe-back.out" status)" = updated ] && [ "$(running)" = "$before_ids" ] \
+  && sx "cmp -s $APP/.env /tmp/pe-env.before && [ -z \"\$(docker image ls -q $MOVED/edtech-backend)\" ] && docker image inspect $REG/edtech-backend:v1.1.0 > /dev/null" \
+  && pass "and back: .env byte-identical to before, images under the suite's registry again, no container restarted" || fail "panel-endpoints back (rc=$rc: $(cat "$WORK/pe-back.out"))"
+rc=$(deploy_in pe-after "deploy v1.1.2" "$WORK/r112.in")
+[ "$rc" = 0 ] && recorded v1.1.2 && pass "after the move and back: a signed deploy (v1.1.2) succeeds" || fail "deploy after panel-endpoints (rc=$rc)"
 
 rm -f "$WORK/sampling"; wait $SAMPLER 2>/dev/null
 say "the token never appears anywhere on the server"
