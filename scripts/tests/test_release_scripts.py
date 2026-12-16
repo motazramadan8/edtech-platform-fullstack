@@ -82,6 +82,23 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(len(images), len(the_plan['images']))
 
 
+    def test_manifest_refuses_duplicate_or_unplanned_fragments(self):
+        the_plan = self.plan('v1.2.3')
+        def write(d, name, item_id):
+            Path(d, name).write_text(json.dumps({'id': item_id, 'digest': 'sha256:' + 'a' * 64,
+                                                 'version': 'v1.2.3', 'git_sha': the_plan['git_sha']}))
+        with tempfile.TemporaryDirectory() as d:
+            for item in the_plan['images']:
+                write(d, item['id'] + '.json', item['id'])
+            self.assertEqual(len(release.resolve_images(the_plan, Path(d))), len(the_plan['images']))
+            write(d, 'zzz.json', the_plan['images'][0]['id'])
+            with self.assertRaises(SystemExit):
+                release.resolve_images(the_plan, Path(d))
+            Path(d, 'zzz.json').unlink()
+            write(d, 'zzz.json', 'not-planned')
+            with self.assertRaises(SystemExit):
+                release.resolve_images(the_plan, Path(d))
+
     def test_server_scripts_lists_every_file_with_its_sha256_at_the_commit(self):
         import hashlib
         sha = release.git('rev-parse', 'HEAD')

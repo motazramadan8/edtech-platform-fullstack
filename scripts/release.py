@@ -210,12 +210,17 @@ def load_fragments(directory: Path) -> dict:
     out = {}
     for path in sorted(directory.rglob('*.json')):
         frag = json.loads(path.read_text())
+        if frag['id'] in out:
+            fail(f'two image fragments for {frag["id"]} ({path.name}): refusing to pick one')
         out[frag['id']] = frag
     return out
 
 
 def resolve_images(the_plan: dict, directory: Path) -> list[dict]:
     fragments = load_fragments(directory)
+    unplanned = sorted(set(fragments) - {item['id'] for item in the_plan['images']})
+    if unplanned:
+        fail(f'image fragments not in the plan: {", ".join(unplanned)}')
     images, missing = [], []
     for item in the_plan['images']:
         frag = fragments.get(item['id'])
