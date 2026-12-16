@@ -13,11 +13,16 @@
 #   EDTECH_REPORT_URL   in /etc/edtech/agent.env (root 0600): <hooks base>/hooks/report/, the agent's only destination
 #   EDTECH_MONTHLY_URL  in /etc/edtech/agent.env: <hooks base>/hooks/monthly/, the signed monthly report (control-plane
 #                       design finance.md §2.1); written now so a panel move covers it, read by nothing yet
+#   EDTECH_SALES_URL    in /etc/edtech/agent.env: <hooks base>/hooks/sales/ when sales events are on, empty when off
+#                       (the agent's sales sender runs only when it is set; CP 16 Dec 13:40 (5))
 # Every other line of both files is kept as it is (the token, the server id, the stats secret, the app's settings).
 #
 # show: no stdin. Prints the current values; changes nothing.
 # set:  reads exactly ONE line from stdin (at most 512 bytes), compact JSON with exactly these keys in this order:
 #         {"registry_host":"<host[:port][/path]>","hooks_base_url":"https://<host>[:port]"}
+#       or, to turn real-time sales events on or off, the same with a third key:
+#         {"registry_host":"...","hooks_base_url":"...","sales":"on"|"off"}
+#       Without "sales" the current state is kept (on stays on, at the new base's /hooks/sales/; off stays off).
 #       registry_host: lower-case DNS labels, an optional port 1-65535, optional lower-case path segments
 #       ([a-z0-9._-], never . or ..), at most 200 characters (deploy.sh's REGISTRY_HOST rule, stricter).
 #       hooks_base_url: https only, a DNS host and an optional port, no path, query, user or trailing slash.
@@ -38,6 +43,7 @@
 # Output: one JSON line (the last line on stdout):
 #   {"step":"panel-endpoints","action":"show"|"set","status":"ok"|"unchanged"|"updated"|"refused"|"busy"|"failed",
 #    "registry_host":"..."|null,"hooks_base_url":"..."|null,"report_url":"..."|null,"monthly_url":"..."|null,
+#    "sales_url":"..."|null (null = off),
 #    "retagged":N,"untagged":N,"agent":"restarted"|"not_enabled"|"restart_failed"|"not_run",
 #    "backup":"<file>"|null,"exit_code":N}
 #   The values are the ones in force after the run (show: now; a refusal: unchanged). hooks_base_url is null when
@@ -60,18 +66,18 @@ DNS="$LABEL(\\.$LABEL)*"
 PORT='(:[0-9]{1,5})?'
 RH_RE="^$DNS$PORT(/[a-z0-9._-]+)*\$"
 URL_RE="^https://$DNS$PORT\$"
-LINE_RE='^\{"registry_host":"([^"\\]*)","hooks_base_url":"([^"\\]*)"\}$'
+LINE_RE='^\{"registry_host":"([^"\\]*)","hooks_base_url":"([^"\\]*)"(,"sales":"(on|off)")?\}$'
 
 ACTION=${1:-}
-REG=""; BASE=""; REPORT=""; MONTHLY=""; RETAGGED=0; UNTAGGED=0; AGENT=not_run; BACKUP=""
+REG=""; BASE=""; REPORT=""; MONTHLY=""; SALES=""; RETAGGED=0; UNTAGGED=0; AGENT=not_run; BACKUP=""
 js() { if [ -n "$1" ]; then printf '"%s"' "$1"; else printf 'null'; fi; }   # values are validated: no " or \
 out() {  # out <status> <exit>
   local base=$BASE
   [ -n "$base" ] || { [[ $REPORT == https://*/hooks/report/ ]] && base=${REPORT%/hooks/report/}; }
   [[ $base =~ $URL_RE ]] || base=""
-  printf '{"step":"panel-endpoints","action":%s,"status":"%s","registry_host":%s,"hooks_base_url":%s,"report_url":%s,"monthly_url":%s,"retagged":%d,"untagged":%d,"agent":"%s","backup":%s,"exit_code":%d}\n' \
+  printf '{"step":"panel-endpoints","action":%s,"status":"%s","registry_host":%s,"hooks_base_url":%s,"report_url":%s,"monthly_url":%s,"sales_url":%s,"retagged":%d,"untagged":%d,"agent":"%s","backup":%s,"exit_code":%d}\n' \
     "$(js "$( [[ $ACTION =~ ^(show|set)$ ]] && echo "$ACTION")")" "$1" "$(js "$(safe "$REG")")" "$(js "$base")" \
-    "$(js "$(safe "$REPORT")")" "$(js "$(safe "$MONTHLY")")" "$RETAGGED" "$UNTAGGED" "$AGENT" "$(js "$BACKUP")" "$2"
+    "$(js "$(safe "$REPORT")")" "$(js "$(safe "$MONTHLY")")" "$(js "$(safe "$SALES")")" "$RETAGGED" "$UNTAGGED" "$AGENT" "$(js "$BACKUP")" "$2"
   exit "$2"
 }
 safe() { [[ $1 =~ ^[A-Za-z0-9.:/_-]*$ ]] && printf '%s' "$1"; }   # a value read from a file is shown only when plain
@@ -82,9 +88,10 @@ safe() { [[ $1 =~ ^[A-Za-z0-9.:/_-]*$ ]] && printf '%s' "$1"; }   # a value read
 conf_get() { local v; v=$(grep -E "^$2=" "$1" 2>/dev/null | tail -n 1 | cut -d= -f2-); v=${v%\"}; v=${v#\"}; v=${v%\'}; v=${v#\'}; printf '%s' "$v"; }
 read_current() {
   REG=$(conf_get "$ENV_FILE" REGISTRY_HOST)
-  REPORT=""; MONTHLY=""
+  REPORT=""; MONTHLY=""; SALES=""
   if [ -f "$AGENT_ENV" ]; then
     REPORT=$(conf_get "$AGENT_ENV" EDTECH_REPORT_URL); MONTHLY=$(conf_get "$AGENT_ENV" EDTECH_MONTHLY_URL)
+    SALES=$(conf_get "$AGENT_ENV" EDTECH_SALES_URL)
   fi
 }
 [ -f "$CONF" ] || out failed 4
@@ -101,8 +108,8 @@ IFS= read -r -n 513 line || [ -n "${line:-}" ] || { read_current; out refused 2;
 if [ ${#line} -gt 512 ] || IFS= read -r -n 1 -t 1 _; then read_current; out refused 2; fi
 line=${line%$'\r'}
 valid_port() { local p=${1##*:}; [[ $1 != *:* ]] || { [[ $p =~ ^[1-9][0-9]{0,4}$ ]] && [ "$p" -le 65535 ]; }; }
-new_reg=""; new_base=""
-if [[ $line =~ $LINE_RE ]]; then new_reg=${BASH_REMATCH[1]}; new_base=${BASH_REMATCH[2]}; fi
+new_reg=""; new_base=""; want_sales=""
+if [[ $line =~ $LINE_RE ]]; then new_reg=${BASH_REMATCH[1]}; new_base=${BASH_REMATCH[2]}; want_sales=${BASH_REMATCH[4]}; fi
 reg_host=${new_reg%%/*}; base_host=${new_base#https://}
 if ! { [[ $new_reg =~ $RH_RE ]] && [ ${#new_reg} -le 200 ] && [[ ! $new_reg =~ /\.\.?(/|$) ]] && valid_port "$reg_host" \
        && [[ $new_base =~ $URL_RE ]] && [ ${#new_base} -le 200 ] && valid_port "$base_host"; }; then
@@ -122,7 +129,13 @@ fi
 read_current
 CLIENT_SLUG=$(conf_get "$ENV_FILE" CLIENT_SLUG)
 [[ $CLIENT_SLUG =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || out failed 4
-old_reg=$REG old_report=$REPORT old_monthly=$MONTHLY
+old_reg=$REG old_report=$REPORT old_monthly=$MONTHLY old_sales=$SALES
+# Sales: on -> <base>/hooks/sales/, off -> empty; not given -> as now (on follows the new base).
+case $want_sales in
+  on) new_sales=$new_base/hooks/sales/ ;;
+  off) new_sales="" ;;
+  *) if [ -n "$old_sales" ]; then new_sales=$new_base/hooks/sales/; else new_sales=""; fi ;;
+esac
 # An old host this script cannot re-tag from (deploy.sh's rule is looser) would leave the running and previous version
 # without a tag under the new host: refuse before anything is written (fix .env by hand first).
 if [ "$old_reg" != "$new_reg" ] && [ -n "$old_reg" ] && ! [[ $old_reg =~ $RH_RE ]]; then out failed 4; fi
@@ -148,7 +161,8 @@ restart_agent() {  # recreate the agent only where it is on (REPORTING_AGENT=on,
   AGENT=restart_failed; : > "$PENDING" 2>/dev/null; return 1
 }
 
-if [ "$old_reg" = "$new_reg" ] && [ "$old_report" = "$new_report" ] && [ "$old_monthly" = "$new_monthly" ]; then
+if [ "$old_reg" = "$new_reg" ] && [ "$old_report" = "$new_report" ] && [ "$old_monthly" = "$new_monthly" ] \
+   && [ "$old_sales" = "$new_sales" ]; then
   BASE=$new_base
   if [ -e "$PENDING" ]; then restart_agent || out unchanged 6; out unchanged 0; fi
   out unchanged 0
@@ -178,7 +192,7 @@ fi
 install -d -o root -g root -m 0700 "$BAK_DIR" || out failed 5
 BACKUP=$BAK_DIR/$(date -u +%Y%m%dT%H%M%SZ).env
 if [ -e "$BACKUP" ]; then sleep 1; BACKUP=$BAK_DIR/$(date -u +%Y%m%dT%H%M%SZ).env; fi   # never overwrite one
-printf 'REGISTRY_HOST=%s\nEDTECH_REPORT_URL=%s\nEDTECH_MONTHLY_URL=%s\n' "$old_reg" "$old_report" "$old_monthly" > "$BACKUP" \
+printf 'REGISTRY_HOST=%s\nEDTECH_REPORT_URL=%s\nEDTECH_MONTHLY_URL=%s\nEDTECH_SALES_URL=%s\n' "$old_reg" "$old_report" "$old_monthly" "$old_sales" > "$BACKUP" \
   && chmod 0600 "$BACKUP" || { rm -f "$BACKUP"; BACKUP=""; out failed 5; }
 kept=("$BAK_DIR"/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.env)   # sorted: oldest first
 [ ${#kept[@]} -le 10 ] || rm -f -- "${kept[@]:0:${#kept[@]}-10}"
@@ -207,13 +221,16 @@ env_owner=$(stat -c '%u:%g' "$ENV_FILE") env_mode=$(stat -c '%a' "$ENV_FILE")
 env_before=$(mktemp "$APP_DIR/.panel-endpoints.XXXXXX") && cp -p "$ENV_FILE" "$env_before" || out failed 5
 trap 'rm -f "$env_before"' EXIT
 replace_lines "$ENV_FILE" "REGISTRY_HOST=$new_reg" | write_like "$ENV_FILE" "$env_owner" "$env_mode" || out failed 5
-if ! replace_lines "$AGENT_ENV" "EDTECH_REPORT_URL=$new_report" "EDTECH_MONTHLY_URL=$new_monthly" \
+agent_pairs=("EDTECH_REPORT_URL=$new_report" "EDTECH_MONTHLY_URL=$new_monthly")
+# the sales line only when sales is on, or to turn it off where it is (a server that never had it gets none)
+if [ -n "$new_sales" ] || grep -q '^EDTECH_SALES_URL=' "$AGENT_ENV" 2>/dev/null; then agent_pairs+=("EDTECH_SALES_URL=$new_sales"); fi
+if ! replace_lines "$AGENT_ENV" "${agent_pairs[@]}" \
      | write_like "$AGENT_ENV" root:root 0600; then
   write_like "$ENV_FILE" "$env_owner" "$env_mode" < "$env_before" || true
   out failed 5
 fi
-REG=$new_reg REPORT=$new_report MONTHLY=$new_monthly BASE=$new_base
-logger -t edtech-ops -p auth.notice -- "panel endpoints set: registry $new_reg, hooks $new_base (old values in $BACKUP)" 2>/dev/null || true
+REG=$new_reg REPORT=$new_report MONTHLY=$new_monthly SALES=$new_sales BASE=$new_base
+logger -t edtech-ops -p auth.notice -- "panel endpoints set: registry $new_reg, hooks $new_base, sales ${new_sales:-off} (old values in $BACKUP)" 2>/dev/null || true
 
 # 4. The agent reads its env file only when it starts.
 agent_rc=0

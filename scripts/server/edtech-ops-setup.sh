@@ -10,7 +10,7 @@
 # server" (docs/EDTECH_OPS.md "Result line"):
 #   {"step":"result","tool":"edtech-ops-setup","status":"ok"|"failed","exit_code":N,"changed":N,
 #    "floor":"created"|"present"|"failed"|"not_run","release_key":"pinned"|"not_pinned",
-#    "app_dir":"...","backup_dir":"...","reason":"..."|null,
+#    "app_dir":"...","backup_dir":"...","reason":"..."|null,"report_key_fingerprint":"sha256:<64 hex>"|"" (CP 14:50),
 #    "sha256":{"setup":"<hex>","deploy":"<hex>"|null,"dispatch":...,"features_install":...,"report_token_install":...,
 #    "panel_endpoints":...}}
 # exit_code is the script's own exit code (0 ok, 1 refused or failed, 2 a bad argument).
@@ -43,6 +43,11 @@
 #                    written ONLY when release-signing.pub (one ssh-ed25519 public key line) is next to this script.
 #                    Without that file nothing is installed (the transition: deploy.sh then accepts unsigned
 #                    releases with a WARNING) and an existing pinned key is KEPT, never removed (fail closed).
+#   group edtech-report-key (gid 10931, system, no members) and
+#   /etc/edtech/report-signing/                   root:edtech-report-key 0750
+#   /etc/edtech/report-signing/ed25519.key        root:edtech-report-key 0640  the server's report-signing key
+#                    (OpenSSH Ed25519, no passphrase), made ONCE when missing and never replaced: it signs the reporting
+#                    agent's monthly reports and sales events (finance.md §2.3); mounted read-only into the agent only
 #   user edtech-ops: system user, no password ('*': none can match), login shell = the dispatcher,
 #                    in no extra group (never "docker", never "sudo")
 #   /var/lib/edtech-ops/.ssh/authorized_keys      root:root 0644, ONE line:
@@ -71,22 +76,41 @@ TRUST_RESET=$LIB/features-trust-reset.sh
 HOME_DIR=/var/lib/edtech-ops
 SUDOERS=/etc/sudoers.d/60-edtech-ops
 SSHD_DROPIN=/etc/ssh/sshd_config.d/60-edtech-ops.conf
+REPORT_KEY_DIR=/etc/edtech/report-signing
+REPORT_KEY=$REPORT_KEY_DIR/ed25519.key
+REPORT_KEY_GROUP=edtech-report-key
+REPORT_KEY_GID=10931  # fixed: docker-compose.agent.yml group_add names it
 SRC=$(cd "$(dirname "$0")" && pwd)
 
 PUBKEY=""; APP_DIR=""; BACKUP_DIR=/root/backups; FROM=""; RELOAD=1
-REASON=""; FLOOR=not_run; changed=()
+REASON=""; FLOOR=not_run; REPORT_KEY_FP=""; changed=()
 json_str() {  # a JSON string, or null when empty; control characters dropped, \ and " escaped
   [ -n "$1" ] || { printf 'null'; return; }
   printf '"%s"' "$(printf '%s' "$1" | tr -d '\000-\037\177' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
+report_key_public() {  # the key's public line, or nothing. ssh-keygen refuses a private key FILE more open than
+  # 0600 ("too open", root included) and the agent's group needs 0640: the key goes through a pipe instead (a pipe is
+  # root's own, 0600), so no second copy of it is ever written. -P '': never a passphrase prompt.
+  local pub
+  pub=$(cat "$REPORT_KEY" 2> /dev/null | ssh-keygen -y -P '' -f /dev/stdin 2> /dev/null) || pub=""
+  printf '%s' "$pub"
+}
+report_key_fingerprint() {  # sha256:<hex> of the raw 32-byte Ed25519 public key (the panel's form), or nothing
+  local b64
+  b64=$(report_key_public | awk '$1 == "ssh-ed25519" { print $2 }') || return 0
+  [ -n "$b64" ] || return 0
+  # the OpenSSH wire form is exactly 51 bytes: uint32 11, "ssh-ed25519", uint32 32, then the 32 key bytes
+  [ "$(printf '%s' "$b64" | base64 -d 2> /dev/null | wc -c)" -eq 51 ] || return 0
+  printf 'sha256:%s' "$(printf '%s' "$b64" | base64 -d | tail -c 32 | sha256sum | cut -d' ' -f1)"
 }
 file_sha() { if [ -f "$1" ]; then json_str "$(sha256sum "$1" | cut -d' ' -f1)"; else printf 'null'; fi; }
 result_line() {
   local rc=$? status=ok key=not_pinned
   [ $rc -eq 0 ] || status=failed
   [ -s /etc/edtech/release_signers ] && key=pinned
-  printf '{"step":"result","tool":"edtech-ops-setup","status":"%s","exit_code":%d,"changed":%d,"floor":"%s","release_key":"%s","app_dir":%s,"backup_dir":%s,"reason":%s,"sha256":{"setup":%s,"deploy":%s,"dispatch":%s,"features_install":%s,"report_token_install":%s,"panel_endpoints":%s}}\n' \
+  printf '{"step":"result","tool":"edtech-ops-setup","status":"%s","exit_code":%d,"changed":%d,"floor":"%s","release_key":"%s","app_dir":%s,"backup_dir":%s,"reason":%s,"report_key_fingerprint":%s,"sha256":{"setup":%s,"deploy":%s,"dispatch":%s,"features_install":%s,"report_token_install":%s,"panel_endpoints":%s}}\n' \
     "$status" "$rc" "${#changed[@]}" "$FLOOR" "$key" "$(json_str "$APP_DIR")" "$(json_str "$BACKUP_DIR")" \
-    "$(json_str "$REASON")" "$(file_sha "$0")" "$(file_sha /usr/local/lib/edtech/deploy.sh)" \
+    "$(json_str "$REASON")" "$(printf '"%s"' "$REPORT_KEY_FP")" "$(file_sha "$0")" "$(file_sha /usr/local/lib/edtech/deploy.sh)" \
     "$(file_sha /usr/local/lib/edtech/edtech-ops-dispatch)" "$(file_sha /usr/local/lib/edtech/features-install.sh)" \
     "$(file_sha /usr/local/lib/edtech/report-token-install.sh)" "$(file_sha /usr/local/lib/edtech/panel-endpoints.sh)"
   exit $rc
@@ -111,7 +135,7 @@ die() { echo "edtech-ops-setup: $*" >&2; REASON=$*; exit 1; }
 [[ $APP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $APP_DIR != *..* ]] || die "--app-dir must be an absolute path"
 [[ $BACKUP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $BACKUP_DIR != *..* ]] || die "--backup-dir must be an absolute path"
 [ -z "$FROM" ] || [[ $FROM =~ ^[0-9a-fA-F.:/,]+$ ]] || die "--from must be IP addresses / CIDRs"
-for tool in sshd sudo visudo ssh-keygen flock docker logger; do command -v "$tool" > /dev/null || die "missing $tool"; done
+for tool in sshd sudo visudo ssh-keygen flock docker logger base64 getent groupadd; do command -v "$tool" > /dev/null || die "missing $tool"; done
 [ -f "$SRC/deploy.sh" ] && [ -f "$SRC/edtech-ops-dispatch" ] && [ -f "$SRC/report-token-install.sh" ] \
   && [ -f "$SRC/features-install.sh" ] && [ -f "$SRC/features-trust-reset.sh" ] && [ -f "$SRC/panel-endpoints.sh" ] \
   || die "deploy.sh, edtech-ops-dispatch, report-token-install.sh, features-install.sh, features-trust-reset.sh and panel-endpoints.sh must be next to this script"
@@ -200,6 +224,55 @@ elif [ -e /etc/edtech/release_signers ]; then
 else
   echo "no release-signing.pub next to this script: no release key pinned (deploy.sh accepts unsigned releases, with a WARNING)"
 fi
+
+# The report-signing key (finance.md §2.3; owner 16 Dec 14:15b: the installer route). Made ONCE: an existing key is
+# never regenerated, replaced or removed here (a new key = the panel's "pending, trust it" step again). Readable only by
+# root and the group edtech-report-key (gid REPORT_KEY_GID, fixed: docker-compose.agent.yml gives exactly that gid to
+# the agent container, which mounts the folder read-only; no host user is in the group). The fingerprint goes into
+# the result line ("report_key_fingerprint", the panel's own form: sha256 of the raw 32-byte public key), so the
+# panel's "prepare" can trust this server's key without a person copying it.
+if getent group "$REPORT_KEY_GROUP" > /dev/null; then
+  [ "$(getent group "$REPORT_KEY_GROUP" | cut -d: -f3)" = "$REPORT_KEY_GID" ] \
+    || die "group $REPORT_KEY_GROUP exists with a gid other than $REPORT_KEY_GID: fix it by hand"
+elif getent group "$REPORT_KEY_GID" > /dev/null; then
+  die "gid $REPORT_KEY_GID is taken by group $(getent group "$REPORT_KEY_GID" | cut -d: -f1): fix it by hand"
+else
+  groupadd --system --gid "$REPORT_KEY_GID" "$REPORT_KEY_GROUP"; changed+=("group $REPORT_KEY_GROUP")
+fi
+[ -n "$(getent group "$REPORT_KEY_GROUP" | cut -d: -f4)" ] && die "group $REPORT_KEY_GROUP must have no members"
+[ -n "$(getent passwd | awk -F: -v g="$REPORT_KEY_GID" '$4 == g { print $1 }')" ] \
+  && die "a user has gid $REPORT_KEY_GID ($REPORT_KEY_GROUP) as its primary group: fix it by hand"
+if [ ! -d "$REPORT_KEY_DIR" ] || [ -L "$REPORT_KEY_DIR" ]; then
+  [ -L "$REPORT_KEY_DIR" ] && die "$REPORT_KEY_DIR is a symlink: fix it by hand"
+  install -d -o root -g "$REPORT_KEY_GROUP" -m 0750 "$REPORT_KEY_DIR"; changed+=("$REPORT_KEY_DIR")
+elif [ "$(stat -c '%U:%G %a' "$REPORT_KEY_DIR")" != "root:$REPORT_KEY_GROUP 750" ]; then
+  chown root:"$REPORT_KEY_GROUP" "$REPORT_KEY_DIR"; chmod 0750 "$REPORT_KEY_DIR"; changed+=("$REPORT_KEY_DIR")
+fi
+if [ -L "$REPORT_KEY" ]; then
+  die "$REPORT_KEY is a symlink: fix it by hand"
+elif [ -e "$REPORT_KEY" ]; then
+  # Kept as it is, whatever it holds: only checked. A key we cannot read is reported, never replaced.
+  existing_pub=$(report_key_public)""
+  [[ $existing_pub == "ssh-ed25519 "* ]] \
+    || die "$REPORT_KEY is not a readable Ed25519 key: it is never replaced here (restore it by hand, or remove it to make a new one and trust that in the panel)"
+else
+  tmp_key=$(mktemp "$REPORT_KEY_DIR/.new.XXXXXX")
+  rm -f "$tmp_key"  # ssh-keygen refuses to overwrite
+  if ! ssh-keygen -q -t ed25519 -N '' -C edtech-report -f "$tmp_key" > /dev/null; then
+    rm -f "$tmp_key" "$tmp_key.pub"; die "ssh-keygen could not make the report-signing key"
+  fi
+  rm -f "$tmp_key.pub"
+  chown root:"$REPORT_KEY_GROUP" "$tmp_key"; chmod 0640 "$tmp_key"
+  # ln, not mv: it never replaces a key another setup run put there meanwhile (that one wins; ours is dropped)
+  if ln "$tmp_key" "$REPORT_KEY" 2> /dev/null; then changed+=("$REPORT_KEY"); fi
+  rm -f "$tmp_key"
+fi
+if [ "$(stat -c '%U:%G %a' "$REPORT_KEY")" != "root:$REPORT_KEY_GROUP 640" ]; then
+  chown root:"$REPORT_KEY_GROUP" "$REPORT_KEY"; chmod 0640 "$REPORT_KEY"; changed+=("$REPORT_KEY (owner/mode)")
+fi
+REPORT_KEY_FP=$(report_key_fingerprint)
+[[ $REPORT_KEY_FP =~ ^sha256:[0-9a-f]{64}$ ]] || die "could not read the report-signing key's fingerprint"
+echo "report-signing key: $REPORT_KEY ($REPORT_KEY_FP)"
 
 # 2. The user: no password, the dispatcher as its shell, no extra groups.
 if ! id "$USER_NAME" > /dev/null 2>&1; then

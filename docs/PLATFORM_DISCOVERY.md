@@ -288,7 +288,7 @@ Rollback today = restore the pre-deploy dump (`docs/TESTING_AND_DEPLOYMENT_GUIDE
 Internet ─► host Nginx :80/:443 (Certbot TLS, limit_req 20 r/s/IP)
              ├─ <domain>, www  ─► 127.0.0.1:8080  frontend  (nginx:alpine, static SPA)
              ├─ dashboard.<d>  ─► 127.0.0.1:8081  dashboard (nginx:alpine, static SPA)
-             └─ api.<d>        ─► 127.0.0.1:8000  django (gunicorn, 3 workers default)
+             └─ api.<d>        ─► 127.0.0.1:8000  django (gunicorn, 2×CPU+1 workers default)
                                    /static/ and public /media/ prefixes from disk; /media/* else 404;
                                    /protected-media/ internal (X-Accel)
 Compose project: pgdb (postgres_data volume) · redis (no persistence) · django · worker (celery) · frontend · dashboard

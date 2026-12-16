@@ -221,6 +221,27 @@ expect "setup result line: an idempotent re-run is ok, changed 0, floor present,
   check_result "$WORK/setup-ok.out" ok 0 0 present
 h=$(sx "sha256sum /usr/local/lib/edtech/deploy.sh | cut -d' ' -f1")
 expect "setup result line: deploy.sh's hash is the installed file's" python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); assert d["sha256"]["deploy"]==sys.argv[2], d' "$WORK/setup-ok.out" "$h"
+# The report-signing key (finance.md §2.3, owner 14:15b): made once, root:edtech-report-key 0640 in a 0750 folder,
+# the fingerprint in the result line is sha256 of the raw public key, and a re-run never replaces it.
+expect "report key: made once, root:edtech-report-key 0640 in a 0750 folder, group gid 10931 with no members" \
+  sx "[ \"\$(stat -c '%U:%G %a' /etc/edtech/report-signing)\" = 'root:edtech-report-key 750' ] && [ \"\$(stat -c '%U:%G %a' /etc/edtech/report-signing/ed25519.key)\" = 'root:edtech-report-key 640' ] && [ \"\$(getent group edtech-report-key)\" = 'edtech-report-key:x:10931:' ] && [ \"\$(ls -A /etc/edtech/report-signing)\" = ed25519.key ]"
+pub=$(sx "cat /etc/edtech/report-signing/ed25519.key | ssh-keygen -y -P '' -f /dev/stdin")  # ssh-keygen refuses a 0640 key FILE
+expect "report key: the result line's report_key_fingerprint is sha256 of the raw 32-byte public key" \
+  python3 -c 'import base64,hashlib,json,sys; d=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); raw=base64.b64decode(sys.argv[2].split()[1])[-32:]; assert d["report_key_fingerprint"]=="sha256:"+hashlib.sha256(raw).hexdigest(), d' "$WORK/setup-ok.out" "$pub"
+expect "report key: a re-run keeps the same key (fingerprint unchanged, changed 0)" \
+  sx "a=\$(sha256sum /etc/edtech/report-signing/ed25519.key) && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0' && [ \"\$(sha256sum /etc/edtech/report-signing/ed25519.key)\" = \"\$a\" ]"
+expect "report key: a drifted mode is put back (0640) and reported, the key unchanged" \
+  sx "a=\$(sha256sum /etc/edtech/report-signing/ed25519.key) && chmod 0644 /etc/edtech/report-signing/ed25519.key && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 1' && [ \"\$(stat -c %a /etc/edtech/report-signing/ed25519.key)\" = 640 ] && [ \"\$(sha256sum /etc/edtech/report-signing/ed25519.key)\" = \"\$a\" ]"
+expect "report key: no .new.* file is left in the key folder" sx "[ -z \"\$(ls -A /etc/edtech/report-signing | grep -v '^ed25519.key\$')\" ]"
+expect "report key: a user whose primary group is 10931 is refused, naming it" \
+  sx "useradd -M -N -g 10931 rk-user && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/rk.out 2>&1; rc=\$?; userdel rk-user; [ \$rc = 1 ] && grep -q 'primary group' /tmp/rk.out"
+sx "cp -p /etc/edtech/report-signing/ed25519.key /tmp/report-key.bak && echo garbage > /etc/edtech/report-signing/ed25519.key"
+setup_result setup-badkey --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload
+expect "report key: an unreadable key is never replaced: setup fails naming it, the file is left as it was" \
+  sx "grep -qx garbage /etc/edtech/report-signing/ed25519.key"
+expect "report key: ... and the result line says failed with the reason, fingerprint \"\"" \
+  python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); assert d["status"]=="failed" and "never replaced" in d["reason"] and d["report_key_fingerprint"]=="", d' "$WORK/setup-badkey.out"
+sx "cp -p /tmp/report-key.bak /etc/edtech/report-signing/ed25519.key && rm /tmp/report-key.bak"
 setup_result setup-badarg --bogus
 expect "setup result line: an unknown argument is failed, exit_code 2, still a JSON last line" check_result "$WORK/setup-badarg.out" failed 2 0 not_run "unknown argument"
 setup_result setup-nokey --app-dir $APP

@@ -1,5 +1,8 @@
+import contextlib
+import contextvars
 import uuid
-from decimal import Decimal
+from datetime import timezone as dt_timezone
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 from django.db import models, transaction
@@ -123,7 +126,29 @@ class Order(models.Model):
     def save(self, *args, **kwargs):
         if not self.reference:
             self.reference = uuid.uuid4().hex[:10].upper()
-        super().save(*args, **kwargs)
+        # A change into or out of PAID records a SaleEvent in the same transaction (real-time sales events). The row is
+        # locked and its STORED status and total read, so a stale in-memory copy never decides: a save whose
+        # update_fields leave out `status` cannot change it (a proof upload racing an approval records nothing).
+        update_fields = kwargs.get('update_fields')
+        writes_status = update_fields is None or 'status' in update_fields
+        with transaction.atomic():
+            before = stored_total = None
+            if self.pk is not None and writes_status:
+                stored = (Order.objects.select_for_update().filter(pk=self.pk)
+                          .values_list('status', 'total_amount').first())
+                if stored:
+                    before, stored_total = stored
+            super().save(*args, **kwargs)
+            if not writes_status or SaleEvent.recording_off():
+                return
+            writes_total = update_fields is None or 'total_amount' in update_fields
+            total = self.total_amount if writes_total or stored_total is None else stored_total
+            if before != ORDER_STATUS_PAID and self.status == ORDER_STATUS_PAID:
+                SaleEvent.record(self, SaleEvent.KIND_PAID, self.paid_at or timezone.now(), total)
+            elif (before == ORDER_STATUS_PAID and self.status != ORDER_STATUS_PAID
+                  and self.sale_events.order_by('-id').values_list('kind', flat=True).first() == SaleEvent.KIND_PAID):
+                # only a sale the panel was told about is reversed (an order paid before the outbox existed is not)
+                SaleEvent.record(self, SaleEvent.KIND_REVERSED, timezone.now(), total)
 
     @transaction.atomic
     def mark_paid(self):
@@ -157,3 +182,91 @@ class OrderItem(models.Model):
 
     def __str__(self):
         return f'{self.title} ({self.price})'
+
+
+class SaleEvent(models.Model):
+    """The durable outbox of real-time sales events (Supervisor 16 Dec 11:40; control plane `edtech-sales/1`).
+
+    One row per change of an order into PAID ("paid") or out of it ("reversed"), written by ``Order.save`` in the
+    same transaction as the change: a rolled-back change records nothing, a committed one cannot lose its event.
+    Append-only and never deleted (the panel's data is never deleted either; ``delivered_at`` marks what the reporting
+    agent handed over). Only what commission needs: no user, name, phone, email or course.
+
+    The reporting agent reads the undelivered rows (``GET /internal/sales-events/``), sends them to the panel and acks
+    them by id (``POST /internal/sales-events/ack/``). ``event_id`` is the panel's idempotency key: a resend after a
+    crash between the panel's answer and the ack is a duplicate there, not a second sale.
+
+    ``seq`` is gapless and strictly increasing (the panel alerts on a gap). It is NOT the table id: PostgreSQL spends an
+    id on a rolled-back insert, and ids commit out of order. It is given at the first read (``assign_seq``), in commit
+    order as the reader sees it, under a row lock, and never changes afterwards.
+    """
+    KIND_PAID, KIND_REVERSED = 'paid', 'reversed'
+    KIND_CHOICES = [(KIND_PAID, 'paid'), (KIND_REVERSED, 'reversed')]
+    EXPONENT = 2  # Order.total_amount has 2 decimal places
+    SEQ_BATCH = 1000
+
+    id = models.BigAutoField(primary_key=True)
+    event_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    seq = models.BigIntegerField(null=True, blank=True, unique=True)
+    # SET_NULL: deleting a user (CASCADE to the order) or an order must keep working; the event keeps order_ref
+    order = models.ForeignKey(Order, on_delete=models.SET_NULL, null=True, blank=True, related_name='sale_events')
+    order_ref = models.CharField(max_length=12)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    amount_minor = models.BigIntegerField()
+    currency = models.CharField(max_length=3)
+    occurred_at = models.DateTimeField()
+    order_status = models.CharField(max_length=10)
+    created_at = models.DateTimeField(auto_now_add=True)
+    delivered_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        ordering = ['id']
+
+    _off = contextvars.ContextVar('sale_events_off', default=False)
+
+    @classmethod
+    @contextlib.contextmanager
+    def not_recorded(cls):
+        """Orders saved inside record no sales events: demo data (seed_demo) is never a sale for the panel."""
+        token = cls._off.set(True)
+        try:
+            yield
+        finally:
+            cls._off.reset(token)
+
+    @classmethod
+    def recording_off(cls):
+        return cls._off.get()
+
+    @classmethod
+    def record(cls, order, kind, occurred_at, total):
+        quantum = Decimal(1).scaleb(-cls.EXPONENT)
+        amount = Decimal(str(total)).quantize(quantum, rounding=ROUND_HALF_UP).scaleb(cls.EXPONENT)
+        return cls.objects.create(
+            order=order, order_ref=order.reference, kind=kind, amount_minor=int(amount),
+            currency=settings.CLIENT['CURRENCY'],
+            occurred_at=occurred_at, order_status=order.status,
+        )
+
+    @classmethod
+    def assign_seq(cls):
+        """Give the next seq numbers to every committed event that has none, oldest id first. Two readers at once
+        serialise on the row locks; the second re-reads the rows after the first commits and finds them numbered."""
+        with transaction.atomic():
+            # seq follows commit/read order, not occurred_at; at most SEQ_BATCH a call (a long agent outage never
+            # makes one huge lock and update: the next read numbers the rest)
+            fresh = list(cls.objects.select_for_update().filter(seq__isnull=True).order_by('id')[:cls.SEQ_BATCH])
+            if not fresh:
+                return
+            last = cls.objects.filter(seq__isnull=False).aggregate(m=models.Max('seq'))['m'] or 0
+            for n, row in enumerate(fresh, start=last + 1):
+                row.seq = n
+            cls.objects.bulk_update(fresh, ['seq'])
+
+    def as_event(self):
+        return {
+            'event_id': str(self.event_id), 'seq': self.seq, 'order_ref': self.order_ref, 'kind': self.kind,
+            'amount_minor': self.amount_minor, 'currency': self.currency, 'exponent': self.EXPONENT,
+            'occurred_at': self.occurred_at.astimezone(dt_timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'order_status': self.order_status,
+        }

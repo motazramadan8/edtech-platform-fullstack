@@ -125,11 +125,10 @@ Never point the script at a server you do not own or operate. It refuses any hos
 ### Before you start
 
 - **Server shape.** The current defaults come from `docker/backend/entrypoint.sh` and `docker-compose.prod.yml`:
-  - Gunicorn runs `GUNICORN_WORKERS=3` and `GUNICORN_THREADS=1` unless `backend/.env.prod` sets them. That is 3 requests at a time, with a 120 s timeout and no worker recycling.
-  - `docs/GO_LIVE_CHECKLIST.md` ("Capacity") recommends `GUNICORN_WORKERS=5`, `GUNICORN_THREADS=4`, `GUNICORN_MAX_REQUESTS=1000` and `GUNICORN_MAX_REQUESTS_JITTER=100` for a 4-core, 8 GB server.
+  - Gunicorn sizes itself at start unless `backend/.env.prod` sets `GUNICORN_WORKERS`: 2 × CPUs + 1 workers (capped by memory, `DB_MAX_CONNECTIONS` and 12; docs/GO_LIVE_CHECKLIST.md "Capacity"), 1 thread, a 120 s timeout, recycled after 1000 (+0..100) requests (docker/backend/entrypoint.sh).
   - Test with the values you will run in production.
   - The database is PostgreSQL 17.2 (`pgdb`), with `DB_CONN_MAX_AGE=60` and health checks on. Redis is the cache, so the throttles are shared across workers.
-- **Database connections.** Each Gunicorn thread keeps its own connection, so the total is `WORKERS × THREADS + CELERY_CONCURRENCY + 5`. That is 27 with the values above, and it must stay well under PostgreSQL's `max_connections`, which defaults to 100. While the test runs, watch:
+- **Database connections.** Each Gunicorn thread keeps its own connection, so the total is `WORKERS × THREADS + CELERY_CONCURRENCY + 5`. That is 16 with the measured default on 4 cores (9 × 1 + 2 + 5), and it must stay well under PostgreSQL's `max_connections`, which defaults to 100. While the test runs, watch:
 
   ```bash
   docker compose exec pgdb psql -U "$DB_USER" -d "$DB_NAME" -c "select count(*) from pg_stat_activity"

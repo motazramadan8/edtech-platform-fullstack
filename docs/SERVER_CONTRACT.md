@@ -211,6 +211,14 @@ Target layout for a new server. Owner `root:root` unless stated.
                                                           panel-endpoints.sh show and set, each by sha256
 /etc/edtech/panel-endpoints.d/                root 0700   GAP 15: the values before each `panel-endpoints set`
                                                           (<UTC time>.env, 0600, values only; the last 10 kept)
+/etc/edtech/report-signing/                   root:edtech-report-key 0750   the server's report-signing key
+│                                                         (finance.md §2.3; owner 16 Dec 14:15b): mounted read-only
+│                                                         into the reporting agent only (docker-compose.agent.yml,
+│                                                         group_add 10931); group edtech-report-key = gid 10931, no
+│                                                         members, no user's primary group
+└── ed25519.key                               root:edtech-report-key 0640   OpenSSH Ed25519, no passphrase; made ONCE
+                                                          by edtech-ops-setup.sh, never replaced (its fingerprint is
+                                                          in setup's result line); signs sales events, later monthly
 /etc/ssh/sshd_config.d/00-hardening.conf      root 0644
 /etc/ssh/sshd_config.d/60-edtech-ops.conf     root 0644
 /var/lib/edtech-ops/.ssh/authorized_keys      root 0644

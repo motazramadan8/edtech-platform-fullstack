@@ -58,3 +58,54 @@ def internal_stats(request):
     response = JsonResponse(stats.collect())
     add_never_cache_headers(response)
     return response
+
+
+# ── real-time sales events (payments.SaleEvent): read and acked by the reporting agent only ─────────────────────────
+SALES_BATCH = 50  # events per read; the agent sends one batch per request to the panel
+SALES_ACK_MAX = 200  # ids per ack
+
+
+@csrf_exempt
+def internal_sales_events(request):
+    """GET: the oldest undelivered sales events, at most SALES_BATCH, as the panel's event objects. Same controls as
+    /internal/stats/ (internal network, no proxy headers, the shared secret; any refusal is a plain 404)."""
+    if not authorized(request):
+        raise Http404
+    if request.method != 'GET':
+        return HttpResponseNotAllowed(['GET'])
+    from payments.models import SaleEvent  # observability imports payments only here
+
+    SaleEvent.assign_seq()
+    # seq__isnull=False: an event committed after assign_seq waits for the next read (never sent without its seq)
+    rows = (SaleEvent.objects.filter(delivered_at__isnull=True, seq__isnull=False)
+            .order_by('seq')[:SALES_BATCH])
+    # client: the slug the panel files the events under (the agent does not know it; settings.CLIENT does)
+    response = JsonResponse({'client': settings.CLIENT['SLUG'], 'events': [row.as_event() for row in rows]})
+    add_never_cache_headers(response)
+    return response
+
+
+@csrf_exempt
+def internal_sales_events_ack(request):
+    """POST {"event_ids": [uuid, ...]}: the panel accepted these events; marks them delivered (once: an ack of an
+    already delivered or unknown id changes nothing). The rows are never deleted."""
+    if not authorized(request):
+        raise Http404
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    import json
+    import uuid
+
+    from django.utils import timezone
+
+    from payments.models import SaleEvent
+
+    try:
+        ids = json.loads(request.body or b'{}').get('event_ids')
+        if not isinstance(ids, list) or not 0 < len(ids) <= SALES_ACK_MAX:
+            raise ValueError
+        ids = [uuid.UUID(str(i)) for i in ids]
+    except (ValueError, AttributeError, TypeError):
+        return JsonResponse({'code': 'bad_request'}, status=400)
+    marked = SaleEvent.objects.filter(event_id__in=ids, delivered_at__isnull=True).update(delivered_at=timezone.now())
+    return JsonResponse({'marked': marked})
