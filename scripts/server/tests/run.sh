@@ -646,13 +646,34 @@ expect "state file restored" sx "[ \"\$(cat $APP/.deploy/current_version)\" = v1
 say "deploy/backup.sh on a build-based server (no .deploy/): unchanged"
 printf '%s\n' 'services:' '  pgdb:' '    image: postgres:17.2' '    environment:' '      POSTGRES_DB: ${DB_NAME}' \
   '      POSTGRES_USER: ${DB_USER}' '      POSTGRES_PASSWORD: ${DB_PASSWORD}' '    healthcheck:' \
-  '      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]' '      interval: 2s' '      retries: 30' > "$WORK/build-compose.yml"
+  '      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]' '      interval: 2s' '      retries: 30' \
+  '  django:' '    image: postgres:17.2' '    entrypoint: ["sleep", "infinity"]' \
+  '  worker:' '    image: postgres:17.2' '    entrypoint: ["sleep", "infinity"]' > "$WORK/build-compose.yml"
 sx "mkdir -p /opt/buildapp/deploy /opt/buildapp/backend/media/x && echo build-media > /opt/buildapp/backend/media/x/b.txt && printf '%s\n' DB_NAME=lms2 DB_USER=lms2 DB_PASSWORD=test-only-build-pw > /opt/buildapp/.env && cp $APP/deploy/backup.sh /opt/buildapp/deploy/backup.sh"
 docker cp "$WORK/build-compose.yml" "$SRV:/opt/buildapp/docker-compose.prod.yml"
 sx "cd /opt/buildapp && docker compose -f docker-compose.prod.yml up -d --wait pgdb" >> "$LOG" 2>&1
+BPGQ="cd /opt/buildapp && docker compose -f docker-compose.prod.yml exec -T pgdb psql -U lms2 -d lms2 -tAc"
+sx "$BPGQ \"CREATE TABLE old_t (id int PRIMARY KEY); INSERT INTO old_t VALUES (1)\"" >> "$LOG" 2>&1
 expect "build-based layout: no .deploy/, compose file without PLATFORM_VERSION" sx "[ ! -e /opt/buildapp/.deploy ] && ! grep -q PLATFORM_VERSION /opt/buildapp/docker-compose.prod.yml"
 expect "nightly backup: exit 0 ('backup ok')" sx "BACKUP_DIR=/root/nightly-build /opt/buildapp/deploy/backup.sh > /tmp/nb-build.log 2>&1 && grep -q 'backup ok' /tmp/nb-build.log"
 expect "its dump restores as a list and media.tgz holds the media file" sx "d=\$(ls -d /root/nightly-build/nightly-* | tail -n 1) && cd /opt/buildapp && docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump > /dev/null && tar -tzf \$d/media.tgz | grep -qx 'media/x/b.txt'"
+
+say "deploy/restore.sh on a build-based server (no .deploy/): no version check, no deploy lock, same restore"
+sx "cp $APP/deploy/restore.sh /opt/buildapp/deploy/restore.sh && cd /opt/buildapp && docker compose -f docker-compose.prod.yml up -d django worker" >> "$LOG" 2>&1
+BDUMP=$(sx "ls -d /root/nightly-build/nightly-* | tail -n 1")
+# after the backup: a newer table with a foreign key on an old one, a new row, a changed media file
+sx "$BPGQ \"CREATE TABLE restore_newer (id int PRIMARY KEY, old_id int REFERENCES old_t(id)); INSERT INTO old_t VALUES (2); INSERT INTO restore_newer VALUES (1, 2)\" && echo changed > /opt/buildapp/backend/media/x/b.txt" >> "$LOG" 2>&1
+out=$(sx "echo nope | BACKUP_DIR=/root/restore-build /opt/buildapp/deploy/restore.sh $BDUMP/db.dump 2>&1"); rc=$?
+if [ "$rc" = 1 ] && grep -q '^aborted' <<< "$out"; then pass "wrong confirmation: aborted (rc 1)"; else fail "wrong confirmation: rc=$rc ($out)"; fi
+out=$(sx "echo lms2 | BACKUP_DIR=/root/restore-build /opt/buildapp/deploy/restore.sh $BDUMP/db.dump $BDUMP/media.tgz 2>&1"); rc=$?
+echo "$out" >> "$LOG"
+if [ "$rc" = 0 ] && grep -q '^restore complete' <<< "$out"; then pass "restore over the newer schema: exit 0"; else fail "restore over the newer schema: rc=$rc ($out)"; fi
+expect "no .deploy/ created (no version check, no deploy lock on a build-based server)" sx "[ ! -e /opt/buildapp/.deploy ]"
+expect "the newer table is gone and the old table holds the backup's row only" sx "[ \"\$($BPGQ \"SELECT to_regclass('restore_newer') IS NULL\")\" = t ] && [ \"\$($BPGQ 'SELECT count(*), max(id) FROM old_t')\" = '1|1' ]"
+expect "the safety dump holds the state before the restore (restore_newer) and is private" sx "d=\$(ls -d /root/restore-build/prerestore-*) && [ \"\$(stat -c %a \$d)\" = 700 ] && cd /opt/buildapp && docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump | grep -q 'TABLE public restore_newer'"
+expect "media restored (the old folder moved aside)" sx "[ \"\$(cat /opt/buildapp/backend/media/x/b.txt)\" = build-media ] && [ \"\$(cat /opt/buildapp/backend/media.before-restore.*/x/b.txt)\" = changed ]"
+expect "django and worker running again" sx "cd /opt/buildapp && [ \"\$(docker compose -f docker-compose.prod.yml ps --status running --services | grep -cx 'django\\|worker')\" = 2 ]"
+sx "rm -rf /root/restore-build /opt/buildapp/backend/media.before-restore.*"
 sx "cd /opt/buildapp && docker compose -f docker-compose.prod.yml down -v" >> "$LOG" 2>&1
 
 # ── interruptions: a lost SSH session or a signal at each point of a deploy ──────────────────────────────────
