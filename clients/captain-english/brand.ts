@@ -1,10 +1,10 @@
 import type { BrandConfig } from "../brand.types";
 
-/** Captain English — the default (and original) client. */
+/** Awaad English (slug captain-english) — the default (and original) client. */
 export const BRAND: BrandConfig = {
-  name: { primary: "Captain", accent: "English" },
-  legalName: "كابتن إنجلش",
-  legalNameEn: "Captain English",
+  name: { primary: "Awaad", accent: "English" },
+  legalName: "عواد إنجلش",
+  legalNameEn: "Awaad English",
   contact: {
     phone: "+20 100 000 0000",
     email: "awaad@gmail.com",
@@ -13,9 +13,9 @@ export const BRAND: BrandConfig = {
   },
   social: {},
   meta: {
-    title: "Captain English - منصة تعليم اللغة الإنجليزية للثانوية العامة",
-    description: "منصة Captain English لتعليم اللغة الإنجليزية لطلاب الثانوية العامة في مصر",
-    adminTitle: "Captain English — Admin",
+    title: "Awaad English - منصة تعليم اللغة الإنجليزية للثانوية العامة",
+    description: "منصة عواد إنجلش لتعليم اللغة الإنجليزية لطلاب الثانوية العامة في مصر",
+    adminTitle: "Awaad English — Admin",
     lang: "ar",
     dir: "rtl",
   },
@@ -24,7 +24,7 @@ export const BRAND: BrandConfig = {
     primary: "#194e6b",
     secondary: "#377ea3",
     accent: "#98b8d4",
-    // Captain English's exact current look (same values as the defaults in frontend/src/index.css).
+    // The client's exact current look (same values as the defaults in frontend/src/index.css).
     theme: {
       palette: {
         "chosen-blue": "#021732", atlantic: "#194e6b", astral: "#377ea3", "concrete-white": "#f2f2f2",
@@ -84,5 +84,5 @@ export const BRAND: BrandConfig = {
   },
   currency: { code: "EGP", symbolAr: "ج.م" },
   legal: { jurisdiction: "جمهورية مصر العربية", jurisdictionEn: "the Arab Republic of Egypt", effectiveDate: "2026-07" },
-  copy: { teamName: "Captain English", rightsYear: 2026 },
+  copy: { teamName: "Awaad English", rightsYear: 2026 },
 };
