@@ -18,7 +18,7 @@ Items come from owner decisions; add new ones here, never remove one without a d
 ## Capacity (before the first busy day)
 - [ ] **Size Gunicorn to the server** (`backend/.env.prod`; `docker/backend/entrypoint.sh` explains each knob). Unset,
       the entrypoint measures it at start: `2 × CPUs + 1` workers (9 on a 4-core, 8 GB server), capped by memory
-      (300 MB a worker after 1.5 GB) and by the database (below), 1 thread, `GUNICORN_MAX_REQUESTS=1000` with
+      (300 MB a worker after 1.5 GB), by the database (below) and at 12, 1 thread, `GUNICORN_MAX_REQUESTS=1000` with
       `GUNICORN_MAX_REQUESTS_JITTER=100` (workers recycle one at a time, so slow memory growth never builds up). The
       backend's first log line says `gunicorn workers=N (measured|set)`. Set `GUNICORN_WORKERS` to pin a size (it is
       not capped then); a server that shares its CPUs with other heavy work should pin a lower one.
