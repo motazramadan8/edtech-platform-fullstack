@@ -347,7 +347,7 @@ Captain-only commands: on another server `B`, the old commit and the anchor tags
 
 Then verify the old services and the public checks (six containers healthy on the `:rollback-3e415c8` image IDs, the §4 curl block). `backend/.env.prod` and `client-config.json` are not changed by an image deploy; if they ever were, restore them from the same folder. If `deploy.sh` stopped **before** the switch (exit 4/10/11/12/13/14), the running stack never changed: revert only the files (the `git checkout`, `cp -a` and `mv` lines), without `up`. Proposed (owner decision open for the anchors): keep the checkout and anchors through the next successful image release with a healthy previous image rollback point.
 
-**Database recovery.** An image rollback preserves the live DB. Restoring a dump loses registrations, payments and progress written afterwards. Only the owner decides on a specific verified dump and restore using `deploy/restore.sh` (supply PLATFORM_VERSION from current_version while using image Compose); the deploy script never restores the DB automatically. Older references to build-based §5 refer to the [archived rollback](#historical-rollback).
+**Database recovery.** An image rollback preserves the live DB. Restoring a dump loses registrations, payments and progress written afterwards. Only the owner decides on a specific verified dump and restore using `deploy/restore.sh <backup>/db.dump [<backup>/media.tgz]` (root shell inside tmux; for a predeploy dump roll the images back first, `deploy.sh <previous> --allow-downgrade`, because django runs `migrate` when it starts; it refuses while a deploy or a backup runs, reads PLATFORM_VERSION from `.deploy/current_version` like `backup.sh`, checks the dump before anything, asks for the database name, keeps a verified safety dump of the current database in `$BACKUP_DIR/prerestore-<stamp>/`, then restores into an emptied database, so a pre-release dump also restores after a newer release migrated; on a failure django and worker stay stopped: restore the safety dump the same way); the deploy script never restores the DB automatically. Older references to build-based §5 refer to the [archived rollback](#historical-rollback).
 
 ### Health endpoint: `GET /api/health/`
 
@@ -587,7 +587,7 @@ The Epic D health endpoint is available only on releases that contain it.
 **Database recovery is a separate last resort.** Code rollback preserves the current database. Restoring the
 predeploy dump erases all database changes since the backup, including registrations, payments and student
 progress. Stop, report the impact and obtain explicit owner approval for that specific restore before using
-the database recovery procedure.
+the database recovery procedure (`deploy/restore.sh`, §5 "Database recovery" above).
 
 * If the previous release's compose file used fixed `container_name`s or different services, run
   `docker compose -f docker-compose.prod.yml down` (no `-v`, which keeps the DB volume) before `up`, so two
