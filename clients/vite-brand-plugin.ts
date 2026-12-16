@@ -37,6 +37,14 @@ export function clientPublicDir(clientDir: string, brand: BrandConfig, variant: 
   return dir;
 }
 
+/**
+ * robots.txt for the student app: the public pages stay crawlable; the signed-in areas (router/index.tsx) are not.
+ * Prefix rules: /courses also covers every course, module, lecture and assessment page.
+ */
+const STUDENT_ROBOTS = ["User-agent: *", "Allow: /",
+  ...["/dashboard", "/results", "/courses", "/cart", "/checkout", "/orders", "/account", "/parent-dashboard",
+    "/pending-approval"].map((p) => `Disallow: ${p}`)].join("\n") + "\n";
+
 /** Minimal structural Vite plugin type for a virtual module. */
 interface ModulePlugin { name: string; resolveId: (id: string) => string | null; load: (id: string) => string | null }
 
@@ -135,7 +143,7 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
         type: "asset",
         fileName: "robots.txt",
         source: variant === "student"
-          ? "User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /admin\n"
+          ? STUDENT_ROBOTS
           : "User-agent: *\nDisallow: /\n",
       });
     },

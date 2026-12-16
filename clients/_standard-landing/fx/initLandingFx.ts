@@ -32,12 +32,13 @@ import { isLatin } from "../ui";
 gsap.registerPlugin(ScrollTrigger, SplitText, ScrambleTextPlugin, DrawSVGPlugin);
 
 /**
- * SplitText's default aria ("auto") puts aria-label on the split element, which ARIA allows on headings but not on
+ * SplitText's default aria ("auto") puts aria-label on the split element, which ARIA allows on headings (h1-h6 or
+ * role="heading") but not on
  * a plain <p>/<span>/<div>. "hidden" would hide the text from screen readers entirely (GSAP 3.15 makes no copy).
  * So: headings keep "auto"; anything else gets "none", where the split pieces stay ordinary readable inline text.
  */
 function splitAria(el: Element): "auto" | "none" {
-  return /^H[1-6]$/.test(el.tagName) ? "auto" : "none";
+  return /^H[1-6]$/.test(el.tagName) || el.getAttribute("role") === "heading" ? "auto" : "none";
 }
 
 const PIXEL_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&";

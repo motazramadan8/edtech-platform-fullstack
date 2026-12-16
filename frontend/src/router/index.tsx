@@ -11,6 +11,7 @@ import { TrackerBridge } from "@/components/TrackerBridge";
 import { FlagRoute } from "@/components/FlagRoute";
 import { UiVersionProvider } from "@/components/UiVersionProvider";
 import { SuspensionGate } from "@/components/SuspensionGate";
+import { LazyPages, PageLoading } from "@/components/PageLoading";
 
 const Login = lazy(() => import("@/pages/auth/Login"));
 const Register = lazy(() => import("@/pages/auth/Register"));
@@ -42,7 +43,8 @@ export default function Router() {
       <UiVersionProvider>
       {/* service paused: every route but the legal pages shows the paused page (components/SuspensionGate.tsx) */}
       <SuspensionGate>
-      <Suspense fallback={null}>
+      <LazyPages>
+      <Suspense fallback={<PageLoading />}>
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route
@@ -189,6 +191,7 @@ export default function Router() {
         <Route path="*" element={<PageNotFound />} />
       </Routes>
       </Suspense>
+      </LazyPages>
       </SuspensionGate>
       </UiVersionProvider>
     </BrowserRouter>
