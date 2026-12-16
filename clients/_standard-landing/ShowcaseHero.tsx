@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { Icon } from "./Icons";
 import { CtaButton, Portrait, useLanding } from "./primitives";
@@ -62,10 +62,69 @@ function Accents() {
 export function ShowcaseHero() {
   const { content } = useLanding();
   const { hero } = content;
+  const heroRef = useRef<HTMLElement>(null);
   const words = (hero.overlayWord ?? "").split(/\s+/).filter(Boolean);
+
+  useEffect(() => {
+    const section = heroRef.current;
+    if (!hero.parallax || !section || !window.matchMedia) return;
+
+    const motion = window.matchMedia("(min-width: 64rem) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+    let targetX = 0;
+    let targetY = 0;
+    let x = 0;
+    let y = 0;
+    let frame = 0;
+
+    const tick = () => {
+      const settled = Math.abs(targetX - x) < 0.05 && Math.abs(targetY - y) < 0.05;
+      x = settled ? targetX : x + (targetX - x) * 0.14;
+      y = settled ? targetY : y + (targetY - y) * 0.14;
+      section.style.setProperty("--sl-parallax-x", `${x}px`);
+      section.style.setProperty("--sl-parallax-y", `${y}px`);
+      frame = settled ? 0 : requestAnimationFrame(tick);
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(tick); };
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      const rect = section.getBoundingClientRect();
+      const offset = (position: number, size: number) => Math.max(-1, Math.min(1, (2 * position) / size - 1)) * 10;
+      targetX = offset(event.clientX - rect.left, rect.width);
+      targetY = offset(event.clientY - rect.top, rect.height);
+      schedule();
+    };
+    const leave = () => {
+      targetX = 0;
+      targetY = 0;
+      schedule();
+    };
+    const detach = () => {
+      section.removeEventListener("pointermove", move);
+      section.removeEventListener("pointerleave", leave);
+      cancelAnimationFrame(frame);
+      frame = targetX = targetY = x = y = 0;
+      section.style.removeProperty("--sl-parallax-x");
+      section.style.removeProperty("--sl-parallax-y");
+    };
+    const sync = () => {
+      if (motion.matches) {
+        section.addEventListener("pointermove", move, { passive: true });
+        section.addEventListener("pointerleave", leave);
+      } else {
+        detach();
+      }
+    };
+    motion.addEventListener("change", sync);
+    sync();
+    return () => {
+      motion.removeEventListener("change", sync);
+      detach();
+    };
+  }, [hero.parallax]);
+
   return (
-    <section data-hero aria-labelledby="sl-hero-title" className="sl-showcase relative isolate overflow-hidden">
-      <div className="sl-stage relative mx-auto flex max-w-[1920px] flex-col px-5 pb-8 pt-28 sm:px-10 lg:block lg:aspect-[1672/941] lg:p-0 lg:pt-0">
+    <section ref={heroRef} data-hero aria-labelledby="sl-hero-title" className="sl-showcase relative isolate overflow-hidden lg:flex lg:min-h-svh lg:items-end">
+      <div className="sl-stage relative mx-auto flex max-w-[1920px] flex-col px-5 pb-8 pt-28 sm:px-10 lg:block lg:aspect-[1672/941] lg:w-[min(100%,calc(100svh*1672/941))] lg:p-0">
         {/* Text block */}
         <div data-hero-intro className="relative z-20 lg:absolute lg:start-[2.7%] lg:top-[16.5%] lg:w-[40%]">
           <h1 id="sl-hero-title" data-hero-title className="sl-showcase-title text-[clamp(2.1rem,10.2vw,3.4rem)] leading-[1.25] lg:text-[5.35cqw] lg:leading-[1.28]">
@@ -98,12 +157,14 @@ export function ShowcaseHero() {
         {/* Art: stepped block + portrait + overlay word */}
         <div data-hero-portrait-wrap className="relative z-10 mt-4 aspect-[760/736] w-full lg:absolute lg:inset-0 lg:mt-0 lg:aspect-auto">
           <div className="absolute inset-x-0 bottom-0 top-[6%] lg:inset-x-auto lg:bottom-0 lg:end-[13.8%] lg:top-[21.8%] lg:w-[45.5%]">
-            <Stairs />
-            <div data-hero-portrait-box className="absolute inset-0">
+            <div className="sl-parallax-detail pointer-events-none absolute inset-0">
+              <Stairs />
+            </div>
+            <div data-hero-portrait-box className="sl-parallax-portrait absolute inset-0">
               <Portrait
                 eager
                 data-hero-portrait
-                className="absolute -bottom-[3%] left-1/2 h-[104%] w-auto max-w-none -translate-x-1/2 select-none object-contain lg:-bottom-[6.3%] lg:left-auto lg:end-[12.2%] lg:h-[130%] lg:translate-x-0"
+                className="absolute -bottom-[3%] left-1/2 h-[104%] w-auto max-w-none -translate-x-1/2 select-none object-contain lg:-bottom-[6.3%] lg:left-auto lg:end-[12.2%] lg:h-[123%] lg:translate-x-0"
               />
             </div>
           </div>
@@ -132,7 +193,11 @@ export function ShowcaseHero() {
           </ul>
         )}
 
-        {hero.pixelAccents && <Accents />}
+        {hero.pixelAccents && (
+          <div className="sl-parallax-detail pointer-events-none absolute inset-0 hidden lg:block">
+            <Accents />
+          </div>
+        )}
 
         {/* Decorative canvas: a failed or unavailable canvas must never blank the landing */}
         <ErrorBoundary>

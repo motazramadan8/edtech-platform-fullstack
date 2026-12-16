@@ -32,6 +32,16 @@
 .sl-landing .sl-display { font-family: var(--sl-font-display); font-weight: 700; font-optical-sizing: auto; }
 .sl-landing .sl-card { background: var(--sl-card); box-shadow: 0 20px 50px -35px var(--sl-shadow); }
 .sl-landing .sl-card-solid { background: var(--sl-card-solid); box-shadow: 0 24px 50px -40px var(--sl-shadow); }
+.sl-landing .sl-level-card {
+  background: color-mix(in srgb, color-mix(in srgb, var(--sl-surface-alt) 65%, white) 80%, transparent);
+  border-color: color-mix(in srgb, white 70%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 16px 36px -24px var(--sl-shadow);
+}
+.sl-landing[data-theme="dark"] .sl-level-card {
+  background: color-mix(in srgb, color-mix(in srgb, var(--sl-surface-alt) 90%, var(--sl-brand-text)) 85%, transparent);
+  border-color: var(--sl-line);
+}
 .sl-landing .sl-nav-btn { background: var(--sl-btn-bg); }
 .sl-landing .sl-menu-btn { box-shadow: 0 10px 24px -10px var(--sl-shadow); }
 .sl-landing .sl-menu { box-shadow: 0 30px 60px -20px var(--sl-shadow); }
@@ -87,6 +97,8 @@
   outline-offset: 3px;
   border-radius: 999px;
 }
+.sl-landing .sl-level-cta:focus-visible { outline-color: var(--sl-brand-text); }
+.sl-landing .sl-level-cta { padding-inline: 0.75rem; }
 
 /* Headline over the brand wash. Latin gets capitals and spacing; Arabic joins, so it gets neither. */
 .sl-landing .sl-headline {
@@ -111,8 +123,20 @@
       radial-gradient(62% 58% at 0% 100%, color-mix(in srgb, var(--sl-deep) 40%, var(--sl-brand)) 0%, color-mix(in srgb, var(--sl-brand) 55%, transparent) 45%, transparent 78%),
       linear-gradient(to bottom, var(--sl-surface) 0%, var(--sl-surface-alt) 62%, color-mix(in srgb, var(--sl-brand) 30%, var(--sl-surface-alt)) 82%, var(--sl-brand) 100%);
   }
+  .sl-landing[data-theme="dark"] .sl-chip {
+    background: var(--sl-glass);
+    box-shadow: 0 18px 36px -22px var(--sl-shadow), inset 0 0 0 1px var(--sl-line);
+  }
 }
 .sl-landing .sl-stage { container-type: inline-size; }
+@media (min-width: 64rem) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .sl-landing .sl-parallax-portrait {
+    transform: translate3d(var(--sl-parallax-x, 0px), var(--sl-parallax-y, 0px), 0);
+  }
+  .sl-landing .sl-parallax-detail {
+    transform: translate3d(calc(var(--sl-parallax-x, 0px) * 0.4), calc(var(--sl-parallax-y, 0px) * 0.4), 0);
+  }
+}
 .sl-landing .sl-showcase-title {
   font-family: var(--sl-font-display);
   font-weight: 900;

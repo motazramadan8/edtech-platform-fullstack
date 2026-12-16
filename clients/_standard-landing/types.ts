@@ -50,12 +50,22 @@ export interface CardsSection extends SectionBase {
   type: "cards";
   items: { title: string; body: string; cta?: string }[];
 }
+export interface LevelsSection extends SectionBase {
+  type: "levels";
+  items: {
+    image?: string;
+    title: string;
+    desc: string;
+    tags: string[];
+    cta: { text: string; href: string };
+  }[];
+}
 export interface TestimonialsSection extends SectionBase {
   type: "testimonials";
   rating?: { value: string; label: string };
   items: { quote: string; name: string; role?: string }[];
 }
-export type Section = PillarsSection | ChecklistSection | CardsSection | TestimonialsSection;
+export type Section = PillarsSection | ChecklistSection | CardsSection | LevelsSection | TestimonialsSection;
 
 /**
  * `classic` (the default): portrait centred, numbered pillars, the headline across the bottom (words + pillars).
@@ -75,12 +85,14 @@ export interface Hero {
   chips: IconText[];
   features: IconText[];
   pixelAccents: boolean;
+  parallax: boolean;
 }
 
 export interface LandingContent {
   schema: "edtech-landing/1";
   template: "standard/1";
   theme: "light" | "follow";
+  brand?: { navName?: string };
   palette: { light: Roles; dark?: Roles };
   hero: Hero;
   cta: { label: string; href: string; navLabel?: string };
@@ -99,11 +111,21 @@ const obj = (v: unknown, path: string): Obj =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : fail(path, "must be an object");
 const str = (v: unknown, path: string): string =>
   typeof v === "string" && v.length > 0 ? v : fail(path, "must be a non-empty string");
+function text(v: unknown, path: string, max: number): string {
+  const value = str(v, path);
+  const chars = Array.from(value);
+  if (chars.length > max) fail(path, `must be at most ${max} characters`);
+  if (chars.some((char) => char.charCodeAt(0) < 32 || "\x7f<>`".includes(char)) || value.includes("${")) {
+    fail(path, "must be plain text");
+  }
+  return value;
+}
 const optStr = (o: Obj, key: string, path: string): string | undefined =>
   o[key] === undefined ? undefined : str(o[key], `${path}.${key}`);
-const list = <T,>(v: unknown, path: string, each: (item: unknown, at: string) => T, min = 0): T[] => {
+const list = <T,>(v: unknown, path: string, each: (item: unknown, at: string) => T, min = 0, max = Infinity): T[] => {
   if (!Array.isArray(v)) return fail(path, "must be an array");
   if (v.length < min) fail(path, `needs at least ${min} item(s)`);
+  if (v.length > max) fail(path, `needs at most ${max} item(s)`);
   return v.map((item, i) => each(item, `${path}[${i}]`));
 };
 
@@ -126,6 +148,26 @@ function iconText(v: unknown, path: string): IconText {
   return { icon: icon as IconName, text: str(o.text, `${path}.text`) };
 }
 
+function level(v: unknown, path: string): LevelsSection["items"][number] {
+  const o = obj(v, path);
+  const image = optStr(o, "image", path);
+  if (image && (image.length > 120 || !/^\/[\w-]+(\/[\w-]+)*\.(png|webp|jpg|avif)$/.test(image))) {
+    fail(`${path}.image`, "must be a local image path");
+  }
+  const cta = obj(o.cta, `${path}.cta`);
+  const href = str(cta.href, `${path}.cta.href`);
+  if (!/^(\/(?!\/)[a-z0-9/-]*|#[a-z][a-z0-9-]*)$/.test(href)) {
+    fail(`${path}.cta.href`, "must be an app route or section anchor");
+  }
+  return {
+    image,
+    title: text(o.title, `${path}.title`, 60),
+    desc: text(o.desc, `${path}.desc`, 240),
+    tags: list(o.tags, `${path}.tags`, (tag, at) => text(tag, at, 24), 0, 3),
+    cta: { text: text(cta.text, `${path}.cta.text`, 30), href },
+  };
+}
+
 function section(v: unknown, path: string): Section {
   const o = obj(v, path);
   const base = { id: str(o.id, `${path}.id`), nav: optStr(o, "nav", path), kicker: optStr(o, "kicker", path), title: str(o.title, `${path}.title`) };
@@ -142,6 +184,9 @@ function section(v: unknown, path: string): Section {
       type,
       items: list(o.items, `${path}.items`, (i, at) => ({ title: str(obj(i, at).title, `${at}.title`), body: str(obj(i, at).body, `${at}.body`), cta: optStr(obj(i, at), "cta", at) }), 1),
     };
+  }
+  if (type === "levels") {
+    return { ...base, type, items: list(o.items, `${path}.items`, level, 1, 6) };
   }
   if (type === "testimonials") {
     const rating = o.rating === undefined ? undefined : obj(o.rating, `${path}.rating`);
@@ -166,8 +211,11 @@ export function parseLanding(content: unknown): LandingContent {
   const layout = hero.layout === undefined ? "classic" : hero.layout;
   if (layout !== "classic" && layout !== "showcase") return fail("hero.layout", 'must be "classic" or "showcase"');
   const showcase = layout === "showcase";
+  const { parallax = false } = hero;
+  if (typeof parallax !== "boolean") return fail("hero.parallax", "must be a boolean");
   const portrait = obj(hero.portrait, "hero.portrait");
   const cta = obj(root.cta, "cta");
+  const brand = root.brand === undefined ? undefined : obj(root.brand, "brand");
   const dark = palette.dark === undefined ? undefined : roles(palette.dark, "palette.dark");
   if (theme === "follow" && !dark) fail("palette.dark", 'is required when theme is "follow"');
   const finale = root.finale === undefined ? undefined : obj(root.finale, "finale");
@@ -177,6 +225,7 @@ export function parseLanding(content: unknown): LandingContent {
     schema: "edtech-landing/1",
     template: "standard/1",
     theme: theme as "light" | "follow",
+    brand: brand && { navName: brand.navName === undefined ? undefined : text(brand.navName, "brand.navName", 40) },
     palette: { light: roles(palette.light, "palette.light"), dark },
     hero: {
       layout,
@@ -191,6 +240,7 @@ export function parseLanding(content: unknown): LandingContent {
       chips: hero.chips === undefined && !showcase ? [] : list(hero.chips, "hero.chips", iconText, showcase ? 1 : 0),
       features: hero.features === undefined && !showcase ? [] : list(hero.features, "hero.features", iconText, showcase ? 1 : 0),
       pixelAccents: hero.pixelAccents === true,
+      parallax,
     },
     cta: { label: str(cta.label, "cta.label"), href: str(cta.href, "cta.href"), navLabel: optStr(cta, "navLabel", "cta") },
     marquee,

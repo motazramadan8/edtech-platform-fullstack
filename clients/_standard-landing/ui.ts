@@ -16,6 +16,7 @@ export interface UiText {
   rights: string;
   rated: string;
   marqueeLabel: string;
+  levelPlaceholder: string;
 }
 
 const AR: UiText = {
@@ -35,6 +36,7 @@ const AR: UiText = {
   rights: "جميع الحقوق محفوظة.",
   rated: "التقييم 5 من 5",
   marqueeLabel: "كلمات رئيسية",
+  levelPlaceholder: "صورة مؤقتة — استبدلها بصورة المستوى",
 };
 
 const EN: UiText = {
@@ -54,6 +56,7 @@ const EN: UiText = {
   rights: "All rights reserved.",
   rated: "Rated 5 out of 5",
   marqueeLabel: "Keywords",
+  levelPlaceholder: "Placeholder image — replace with the level photo",
 };
 
 export const uiText = (lang: string): UiText => (lang === "ar" ? AR : EN);

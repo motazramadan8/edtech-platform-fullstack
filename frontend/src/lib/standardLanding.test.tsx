@@ -1,5 +1,5 @@
 // The standard landing (clients/_standard-landing/): renders the two shipped landings, refuses a bad shape.
-import { render, screen, cleanup } from "@testing-library/react";
+import { render, screen, cleanup, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import awaad from "../../../clients/captain-english/landing.json";
@@ -14,6 +14,7 @@ const readExample = (name: string) =>
   JSON.parse(readFileSync(join(process.cwd(), "..", "scripts", "tests", "brand", "example", name), "utf8"));
 const example = readExample("landing.json");
 const exampleBrand = readExample("brand.json");
+const level = { title: "Level one", desc: "Build your foundation", tags: ["Starter"], cta: { text: "Enroll", href: "/register" } };
 
 // BRAND is whatever the test says: the Arabic client's own, or the English example's.
 const { holder, arabicBrand } = vi.hoisted(() => {
@@ -47,6 +48,47 @@ beforeAll(() => {
 afterEach(cleanup);
 
 describe("StandardLanding", () => {
+  it("shows the configured navbar name with automatic direction and keeps the footer name", () => {
+    holder.brand = arabicBrand;
+    const { container } = show({ ...awaad, brand: { navName: "Awaad English" } });
+    const navName = within(container.querySelector("header")!).getByText("Awaad English");
+    expect(navName.getAttribute("dir")).toBe("auto");
+    expect(within(container.querySelector("footer")!).getByText(arabicBrand.legalName)).toBeTruthy();
+  });
+
+  it("renders the four configured levels with tags, CTA destinations, and Arabic placeholders", () => {
+    holder.brand = arabicBrand;
+    show(awaad);
+    const levels = within(screen.getByRole("region", { name: "اختر مستواك" }));
+    const cards = levels.getAllByRole("article");
+    expect(cards).toHaveLength(4);
+    const grades = parseLanding(awaad).sections.find((section) => section.id === "grades");
+    if (grades?.type !== "levels") throw new Error("Expected a levels section");
+    grades.items.forEach((item, index) => {
+      const card = within(cards[index]);
+      expect(card.getByRole("heading", { name: item.title })).toBeTruthy();
+      item.tags.forEach((tag) => expect(card.getByText(tag)).toBeTruthy());
+      expect(card.getByRole("link", { name: item.cta.text }).getAttribute("href")).toBe(awaad.cta.href);
+      expect(card.getByRole("img", { name: "صورة مؤقتة — استبدلها بصورة المستوى" })).toBeTruthy();
+    });
+  });
+
+  it("supports an English placeholder, a supplied image, and distinct level CTA destinations", () => {
+    holder.brand = englishBrand;
+    show({
+      ...example,
+      sections: [{
+        type: "levels", id: "grades", title: "Levels", items: [
+          level,
+          { ...level, title: "Level two", image: "/level-two.webp", tags: [], cta: { text: "See levels", href: "#grades" } },
+        ],
+      }],
+    });
+    expect(screen.getByRole("img", { name: "Placeholder image — replace with the level photo" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Level two" }).getAttribute("src")).toBe("/level-two.webp");
+    expect(screen.getByRole("link", { name: "See levels" }).getAttribute("href")).toBe("#grades");
+  });
+
   it("renders the Arabic client's content right to left, with the theme toggle (follow)", () => {
     holder.brand = arabicBrand;
     const { container } = show(awaad);
@@ -123,6 +165,17 @@ describe("StandardLanding", () => {
 });
 
 describe("parseLanding", () => {
+  it("defaults hero parallax to false", () => {
+    expect(parseLanding(example).hero.parallax).toBe(false);
+    expect(parseLanding({ ...awaad, hero: { ...awaad.hero, parallax: undefined } }).hero.parallax).toBe(false);
+    expect(parseLanding(awaad).hero.parallax).toBe(true);
+  });
+
+  it("refuses a level with more than three tags", () => {
+    const sections = [{ type: "levels", id: "grades", title: "Levels", items: [{ ...level, tags: ["a", "b", "c", "d"] }] }];
+    expect(() => parseLanding({ ...example, sections })).toThrow(/items\[0\]\.tags/);
+  });
+
   it("accepts both shipped landings (showcase and classic)", () => {
     expect(parseLanding(awaad).hero.layout).toBe("showcase");
     expect(parseLanding(example).hero.layout).toBe("classic");

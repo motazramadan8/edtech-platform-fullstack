@@ -34,23 +34,24 @@ export function ActionLink({ to, className, children, ...rest }: { to: string; c
 }
 
 /** Brand lock-up: the icon mark plus the name. `light` for dark backgrounds. */
-export function Wordmark({ light = false, className = "" }: { light?: boolean; className?: string }) {
+export function Wordmark({ light = false, className = "", name }: { light?: boolean; className?: string; name?: string }) {
   const { label, ui } = useLanding();
+  const wordmark = name ?? label;
   return (
-    <Link to="/" aria-label={`${label} — ${ui.home}`} className={`flex items-center gap-3 rounded-md ${className}`}>
-      <img src={BRAND.assets.iconmark} alt="" className="h-9 w-auto max-w-[3.5rem] object-contain sm:h-11" draggable={false} />
-      <span className={`sl-display whitespace-nowrap text-[1.15rem] leading-none sm:text-[1.45rem] ${light ? "text-white" : "text-[var(--sl-ink)]"}`}>{label}</span>
+    <Link to="/" aria-label={`${wordmark} — ${ui.home}`} className={`flex items-center gap-3 rounded-md ${className}`}>
+      <img src={BRAND.assets.iconmark} alt="" className="h-9 w-auto max-w-[3.5rem] shrink-0 object-contain sm:h-11" draggable={false} />
+      <span dir="auto" className={`sl-display whitespace-nowrap text-[1.15rem] leading-none sm:text-[1.45rem] ${light ? "text-white" : "text-[var(--sl-ink)]"}`}>{wordmark}</span>
     </Link>
   );
 }
 
-export function CtaButton({ className = "" }: { className?: string }) {
+export function CtaButton({ className = "", action }: { className?: string; action?: { text: string; href: string } }) {
   const { content, rtl } = useLanding();
   const Arrow = rtl ? ArrowLeft : ArrowRight;
   return (
-    <ActionLink to={content.cta.href} data-magnetic className={`sl-cta px-6 py-3.5 text-[0.98rem] sm:px-7 sm:py-4 sm:text-[1.05rem] ${className}`}>
-      <span>{content.cta.label}</span>
-      <Arrow className="size-[1.1em]" strokeWidth={2.5} aria-hidden="true" />
+    <ActionLink to={action?.href ?? content.cta.href} data-magnetic className={`sl-cta px-6 py-3.5 text-[0.98rem] sm:px-7 sm:py-4 sm:text-[1.05rem] ${className}`}>
+      <span>{action?.text ?? content.cta.label}</span>
+      <Arrow className="size-[1.1em] shrink-0" strokeWidth={2.5} aria-hidden="true" />
     </ActionLink>
   );
 }

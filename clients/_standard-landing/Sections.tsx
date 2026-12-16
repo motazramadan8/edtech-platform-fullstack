@@ -1,6 +1,6 @@
-import { Check } from "lucide-react";
+import { Check, GraduationCap } from "lucide-react";
 import { BRAND } from "@client/brand";
-import type { CardsSection, ChecklistSection, PillarsSection, Section, TestimonialsSection } from "./types";
+import type { CardsSection, ChecklistSection, LevelsSection, PillarsSection, Section, TestimonialsSection } from "./types";
 import { ActionLink, CtaButton, Portrait, Reveal, Stars, useLanding } from "./primitives";
 
 const wrap = "mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12";
@@ -61,7 +61,7 @@ function Pillars({ s, index }: { s: PillarsSection; index: number }) {
 
 function Squiggle({ className = "" }: { className?: string }) {
   return (
-    <svg data-draw-once viewBox="0 0 90 70" className={className} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
+    <svg data-draw-once viewBox="4 4 77 64" className={className} fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
       <path d="M8 10c10 20 4 44 18 46 13 2 10-30 0-26-12 5 8 34 50 28" />
       <path d="M66 50l11 8-12 6" />
     </svg>
@@ -69,7 +69,7 @@ function Squiggle({ className = "" }: { className?: string }) {
 }
 
 function Checklist({ s, index, first }: { s: ChecklistSection; index: number; first: boolean }) {
-  const { content, rtl } = useLanding();
+  const { content } = useLanding();
   return (
     <section id={s.id} aria-labelledby={`sl-${s.id}-title`} className={`py-24 lg:py-28 ${tone(index)}`}>
       <div className={wrap}>
@@ -80,9 +80,9 @@ function Checklist({ s, index, first }: { s: ChecklistSection; index: number; fi
               {s.title}
             </h2>
             {s.lead && <p className="mt-4 max-w-[34rem] text-[1.1rem] leading-[1.8] text-[var(--sl-body)]">{s.lead}</p>}
-            <Reveal className="mt-10 flex items-center gap-4">
+            <Reveal className="mt-10 flex items-center gap-1">
               <CtaButton />
-              <Squiggle className={`hidden h-16 w-20 shrink-0 text-[var(--sl-brand-text)] sm:block ${rtl ? "-scale-x-100" : ""}`} />
+              <Squiggle className="hidden h-16 w-[77px] shrink-0 text-[var(--sl-brand-text)] sm:block ltr:-scale-x-100" />
             </Reveal>
           </div>
           <ul className="space-y-5 lg:justify-self-end">
@@ -96,7 +96,7 @@ function Checklist({ s, index, first }: { s: ChecklistSection; index: number; fi
             ))}
           </ul>
         </div>
-        {first && (
+        {first && content.hero.words.length > 0 && (
           <div className="mt-20 flex items-center justify-center gap-6">
             <span data-line-grow className="h-px w-10 bg-[var(--sl-brand-text)] sm:w-24" aria-hidden="true" />
             <p className="sl-display text-center text-[1.4rem] leading-[1.5] sm:text-[2rem]">{content.hero.words.join(" • ")}</p>
@@ -127,6 +127,48 @@ function Cards({ s, index }: { s: CardsSection; index: number }) {
                     {g.cta}
                   </ActionLink>
                 )}
+              </article>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+function Levels({ s, index }: { s: LevelsSection; index: number }) {
+  const { ui } = useLanding();
+  const imageLayout = "aspect-[4/3] w-full rounded-2xl";
+  return (
+    <section id={s.id} aria-labelledby={`sl-${s.id}-title`} className={`py-24 lg:py-28 ${tone(index)}`}>
+      <div className="mx-auto max-w-[1520px] px-5 sm:px-8 lg:px-12">
+        <h2 id={`sl-${s.id}-title`} className="sl-display text-center text-[2.2rem] sm:text-[3rem]">{s.title}</h2>
+        <span className="mx-auto mt-4 block h-1 w-14 rounded-full bg-[var(--sl-accent)]" aria-hidden="true" />
+        <ul className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {s.items.map((item) => (
+            <li key={item.title} className="min-w-0">
+              <article className="sl-level-card flex h-full flex-col rounded-3xl border p-4">
+                {item.image ? (
+                  <img src={item.image} alt={item.title} loading="lazy" className={`${imageLayout} object-cover`} />
+                ) : (
+                  <div role="img" aria-label={ui.levelPlaceholder} className={`${imageLayout} grid place-items-center bg-linear-to-br from-[var(--sl-brand)] to-[var(--sl-deep)] text-white`}>
+                    <GraduationCap className="size-12" strokeWidth={1.5} aria-hidden="true" />
+                  </div>
+                )}
+                <h3 className="sl-display mt-4 text-xl">{item.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-[var(--sl-body)]">{item.desc}</p>
+                {item.tags.length > 0 && (
+                  <ul className="mt-4 flex flex-wrap gap-2">
+                    {item.tags.map((tag, tagIndex) => (
+                      <li key={`${tag}-${tagIndex}`} dir="auto" className="rounded-full border border-[var(--sl-line)] px-2.5 py-1 text-xs font-semibold text-[var(--sl-brand-text)]">
+                        {tag}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="mt-auto pt-5">
+                  <CtaButton action={item.cta} className="sl-level-cta w-full justify-center text-center" />
+                </div>
               </article>
             </li>
           ))}
@@ -215,6 +257,8 @@ export function Sections() {
           }
           case "cards":
             return <Cards key={s.id} s={s} index={i} />;
+          case "levels":
+            return <Levels key={s.id} s={s} index={i} />;
           case "testimonials":
             return <Testimonials key={s.id} s={s} index={i} />;
         }
