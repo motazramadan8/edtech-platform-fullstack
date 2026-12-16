@@ -3,15 +3,17 @@ name: client onboarding guard
 # The server-side half of the panel's auto-merge exception for a new client (Supervisor 16 Dec 13:40). It runs on
 # every PR; it enforces on an onboarding PR (opened by the panel's bot, repository variable ONBOARD_BOT, or labelled
 # `onboard`). There scripts/check-onboard-pr.py fails unless the PR only ADDS one new clients/<slug>/ folder, byte for
-# byte what scripts/new_client.py writes.
+# byte what scripts/new_client.py writes, or (owner 16 Dec 17:11) EDITS one folder the generator made, from the head
+# branch panel/brand-<slug>-<n>, byte for byte what `new_client.py --update` writes. An onboarding PR from a fork is
+# refused.
 #
 # pull_request_target, on purpose: the workflow and the checker come from the BASE branch, so a PR that edits them
 # is still judged by main's. Only the base is checked out; the PR's head is fetched by its exact SHA and read as git
 # objects (never checked out), so no PR file is ever written by git and no PR code runs. The token can read the
 # repository and write commit statuses, nothing else; it is passed to one fetch and never stored.
 #
-# The result is posted as the commit status `client-onboard-guard/head` ON THE PR'S HEAD SHA, with "enforced" or
-# "not an onboarding PR" and "pr #N base <sha12>" in its description (under 140 characters). The panel auto-merges only a PR authored by ONBOARD_BOT from this
+# The result is posted as the commit status `client-onboard-guard/head` ON THE PR'S HEAD SHA, with "enforced: new
+# client" / "enforced: edit" or "not an onboarding PR" and, last, "pr #N base <sha12>" (under 140 characters). The panel auto-merges only a PR authored by ONBOARD_BOT from this
 # repository whose CURRENT head has that status = success with an "enforced" description (never on the label alone).
 on:
   pull_request_target:
@@ -61,15 +63,28 @@ jobs:
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -c "http.https://github.com/.extraheader=$auth" fetch --no-tags --quiet origin "$HEAD_SHA"
           git cat-file -e "$HEAD_SHA^{commit}"
-      - name: Only one new client folder, exactly as the generator writes it
+      - name: One client folder, new or edited, exactly as the generator writes it
         id: guard
         if: steps.kind.outputs.onboard == 'yes'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
         run: |
-          python3 -I scripts/check-onboard-pr.py "$BASE_SHA" "$HEAD_SHA" | tee guard.txt
-          exit "${PIPESTATUS[0]}"
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "refused: the PR comes from another repository ($HEAD_REPO); the panel's PRs are branches of $REPO"
+            exit 1
+          fi
+          python3 -I scripts/check-onboard-pr.py "$BASE_SHA" "$HEAD_SHA" --head-ref "$HEAD_REF" | tee guard.txt
+          status=${PIPESTATUS[0]}
+          if [ "$status" = 0 ] && grep -q '^check-onboard-pr: ok (an edit ' guard.txt; then
+            echo "kind=edit" >> "$GITHUB_OUTPUT"
+          else
+            echo "kind=new" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
       - name: Post the result on the PR's head commit
         if: always()
         env:
@@ -79,6 +94,7 @@ jobs:
           ONBOARD: ${{ steps.kind.outputs.onboard }}
           KIND_OUTCOME: ${{ steps.kind.outcome }}
           OUTCOME: ${{ steps.guard.outcome }}
+          GUARD_KIND: ${{ steps.guard.outputs.kind }}
           PR: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -88,7 +104,9 @@ jobs:
           where="pr #$PR base ${BASE_SHA:0:12}"
           if [ "$KIND_OUTCOME" != "success" ]; then state=error; desc="could not tell whether this is an onboarding PR; $where"
           elif [ "$ONBOARD" != "yes" ]; then state=success; desc="not an onboarding PR (nothing enforced); $where"
-          elif [ "$OUTCOME" = "success" ]; then state=success; desc="enforced: one new client folder, as generated; $where"
+          elif [ "$OUTCOME" = "success" ] && [ "$GUARD_KIND" = edit ]; then
+            state=success; desc="enforced: edit of one generated client folder, as generated; $where"
+          elif [ "$OUTCOME" = "success" ]; then state=success; desc="enforced: new client: one new client folder, as generated; $where"
           else state=failure; desc="enforced: refused (see the run); $where"; fi
           gh api "repos/$REPO/statuses/$HEAD_SHA" -f state="$state" -f context="client-onboard-guard/head" \
             -f description="$desc" -f target_url="$RUN_URL" >/dev/null

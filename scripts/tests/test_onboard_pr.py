@@ -53,10 +53,11 @@ class OnboardGuardTests(unittest.TestCase):
 
     def test_a_generated_folder_passes(self):
         self.assertEqual(self.commit(), [])
+        self.assertEqual(guard.KIND, 'new')
 
     def test_a_change_outside_the_folder_is_refused(self):
         (self.repo / 'README.md').write_text('changed\n')
-        self.assert_refused('README.md: outside clients/<slug>/')
+        self.assert_refused('README.md: outside clients/example-academy/')
 
     def test_a_workflow_or_checker_change_is_refused(self):
         (self.repo / '.github' / 'workflows').mkdir(parents=True)
@@ -67,10 +68,10 @@ class OnboardGuardTests(unittest.TestCase):
         shutil.copytree(self.folder, self.repo / 'clients' / 'second-client')
         self.assert_refused('exactly one client folder')
 
-    def test_editing_an_existing_client_is_refused(self):
+    def test_editing_a_hand_made_client_is_refused(self):
         (self.repo / 'clients' / 'existing-client' / 'brand.ts').write_text('// changed\n')
         shutil.rmtree(self.folder)
-        self.assert_refused('M (an onboarding PR only adds files)')
+        self.assert_refused('a hand-made client folder is never edited')
 
     def test_an_existing_slug_is_refused(self):
         git(self.repo, 'checkout', '-q', 'main')
@@ -81,7 +82,7 @@ class OnboardGuardTests(unittest.TestCase):
         self.base = git(self.repo, 'rev-parse', 'HEAD')
         git(self.repo, 'checkout', '-q', 'onboard')
         git(self.repo, 'rebase', '-q', 'main')
-        self.assert_refused('already exists on the base branch')
+        self.assert_refused('a hand-made client folder is never edited')  # it exists, without GENERATED
 
     def test_a_hand_edited_file_is_refused(self):
         (self.folder / 'Landing.tsx').write_text('export default function Landing() { return null; }\n')
@@ -128,7 +129,7 @@ class OnboardGuardTests(unittest.TestCase):
         git(self.repo, 'add', '-A')
         git(self.repo, 'commit', '-q', '-m', 'one')
         (self.repo / 'README.md').write_text('base\n')
-        self.assert_refused('README.md: outside clients/<slug>/ (M) in commit')
+        self.assert_refused('README.md: outside clients/example-academy/ (M) in commit')
 
     def test_a_submodule_is_refused(self):
         sha = git(self.repo, 'rev-parse', 'HEAD')
@@ -159,6 +160,127 @@ class OnboardGuardTests(unittest.TestCase):
         big = '<svg xmlns="http://www.w3.org/2000/svg">' + '<g/>' * 30000 + '</svg>'
         (self.folder / 'public' / 'student' / 'iconmark.svg').write_text(big)
         self.assert_refused('larger than 100 KB')
+
+
+
+class EditGuardTests(unittest.TestCase):
+    """Owner 16 Dec 17:11: a wizard edit of a client the generator made, from panel/brand-<slug>-<n>."""
+    BRANCH = f'panel/brand-{SLUG}-7'
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.repo = self.tmp / 'repo'
+        (self.repo / 'clients').mkdir(parents=True)
+        (self.repo / 'README.md').write_text('base\n')
+        self.src = self.tmp / 'src'
+        shutil.copytree(EXAMPLE, self.src)
+        (self.src / 'landing.json').unlink(missing_ok=True)
+        self.generate()
+        self.folder = self.repo / 'clients' / SLUG
+        (self.folder / 'i18n' / 'own.json').parent.mkdir(exist_ok=True)
+        (self.folder / 'i18n' / 'own.json').write_text('{"x": "the client\'s own text"}\n')
+        git(self.tmp, 'init', '-q', '-b', 'main', str(self.repo))
+        git(self.repo, 'config', 'user.email', 'ci@example.invalid')
+        git(self.repo, 'config', 'user.name', 'ci')
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'commit', '-q', '-m', 'base with a generated client')
+        self.base = git(self.repo, 'rev-parse', 'HEAD')
+        git(self.repo, 'checkout', '-q', '-b', self.BRANCH)
+
+    def generate(self, update=False):
+        args = [sys.executable, str(ROOT / 'scripts' / 'new_client.py'), SLUG, '--from', str(self.src),
+                '--clients-dir', str(self.repo / 'clients')]
+        subprocess.run(args + (['--update'] if update else []), check=True, capture_output=True)
+
+    def recolour(self):
+        original = (EXAMPLE / 'brand.json').read_text()
+        brand = original.replace('"#194e6b"', '"#0b4aa8"', 1)
+        self.assertNotEqual(brand, original)
+        (self.src / 'brand.json').write_text(brand)
+        self.generate(update=True)
+
+    def commit(self, ref=BRANCH):
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'commit', '-q', '--allow-empty', '-m', 'edit')
+        return guard.check(self.repo, self.base, git(self.repo, 'rev-parse', 'HEAD'), head_ref=ref)
+
+    def assert_refused(self, fragment, ref=BRANCH):
+        problems = self.commit(ref)
+        self.assertTrue(any(fragment in p for p in problems), problems)
+
+    def test_a_generated_edit_passes(self):
+        self.recolour()
+        self.assertEqual(self.commit(), [])
+        self.assertEqual(guard.KIND, 'edit')
+
+    def test_the_head_branch_must_be_the_panels(self):
+        self.recolour()
+        for ref in (None, 'main', f'panel/brand-{SLUG}-', 'panel/brand-other-slug-1', f'panel/brand-{SLUG}-1x'):
+            with self.subTest(ref):
+                problems = guard.check(self.repo, self.base, git(self.repo, 'rev-parse', 'HEAD') if ref else
+                                       self.commit_head(), head_ref=ref)
+                self.assertTrue(any('comes from panel/brand-' in p for p in problems), problems)
+
+    def commit_head(self):
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'commit', '-q', '--allow-empty', '-m', 'edit')
+        return git(self.repo, 'rev-parse', 'HEAD')
+
+    def test_what_the_wizard_does_not_own_stays(self):
+        cases = {
+            'i18n': lambda: (self.folder / 'i18n' / 'own.json').write_text('{"x": "changed"}\n'),
+            'dsn': lambda: (self.folder / 'build.json').write_text(
+                (self.folder / 'build.json').read_text().replace('null', '"https://k@o1.ingest.example.invalid/1"')),
+            'hand edit': lambda: (self.folder / 'brand.ts').write_text('export const BRAND = {};\n'),
+        }
+        clean = self.base
+        for name, change in cases.items():
+            with self.subTest(name):
+                git(self.repo, 'reset', '-q', '--hard', clean)
+                self.recolour()
+                change()
+                problems = self.commit()
+                self.assertTrue(any('differs from what the generator writes' in p for p in problems), problems)
+
+    def test_landing_content_is_refused(self):
+        self.recolour()
+        (self.folder / 'landing.json').write_text('{}')
+        self.assert_refused('landing.json: the wizard sends no landing content yet')
+
+    def test_the_slug_cannot_change(self):
+        brand = (self.folder / 'brand.json').read_text().replace(f'"{SLUG}"', '"other-academy"', 1)
+        (self.folder / 'brand.json').write_text(brand)
+        self.assert_refused('slug')
+
+    def test_a_named_asset_cannot_be_dropped(self):
+        self.recolour()
+        (self.folder / 'public' / 'student' / 'iconmark.svg').unlink()
+        self.assert_refused('iconmark.svg does not exist')
+
+    def test_removing_the_folder_is_refused(self):
+        shutil.rmtree(self.folder)
+        self.assert_refused('brand.json: missing')
+
+    def test_a_file_moved_out_of_the_folder_is_refused(self):
+        self.recolour()
+        os.rename(self.folder / 'i18n' / 'own.json', self.repo / 'clients' / 'own.json')
+        self.assert_refused('outside clients/example-academy/')
+
+    def test_a_second_client_touched_in_one_commit_is_refused(self):
+        self.recolour()
+        (self.repo / 'clients' / 'other-academy').mkdir()
+        (self.repo / 'clients' / 'other-academy' / 'x').write_text('x')
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'commit', '-q', '-m', 'two')
+        os.remove(self.repo / 'clients' / 'other-academy' / 'x')
+        self.assert_refused('in commit')
+
+    def test_a_symlink_in_an_edit_is_refused(self):
+        self.recolour()
+        os.symlink('/etc/hosts', self.folder / 'public' / 'student' / 'link')
+        self.assert_refused('not a plain file (mode 120000)')
 
 
 if __name__ == '__main__':
