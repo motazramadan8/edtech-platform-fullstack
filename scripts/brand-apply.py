@@ -55,9 +55,10 @@ def read_request(raw: bytes):
         return [f'the request is over {MAX_REQUEST} bytes']
     try:
         request = json.loads(raw.decode('utf-8'))
-    except (UnicodeDecodeError, ValueError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return ['the request is not UTF-8 JSON']
-    if not isinstance(request, dict) or request.get('v') != 1 or set(request) - {'v', 'brand', 'files'}:
+    if (not isinstance(request, dict) or type(request.get('v')) is not int or request['v'] != 1
+            or set(request) - {'v', 'brand', 'files'}):
         return ['the request must be {"v": 1, "brand": {...}, "files": {...}} and nothing else']
     if not isinstance(request.get('brand'), dict):
         return ['"brand" must be the brand.json object']
@@ -75,7 +76,11 @@ def read_request(raw: bytes):
             problems.append(f'files: {rel}: not base64')
     if problems:
         return problems
-    return json.dumps(request['brand'], ensure_ascii=False, indent=2).encode('utf-8') + b'\n', uploads
+    try:
+        brand = json.dumps(request['brand'], ensure_ascii=False, indent=2).encode('utf-8') + b'\n'
+    except (UnicodeEncodeError, RecursionError, ValueError):
+        return ['"brand" holds text that is not valid Unicode (a lone surrogate) or is nested too deep']
+    return brand, uploads
 
 
 def apply(repo: Path, slug: str, base: str, raw: bytes):
@@ -104,7 +109,9 @@ def apply(repo: Path, slug: str, base: str, raw: bytes):
     try:
         old_brand = json.loads(old['brand.json'])
     except ValueError:
-        return refused([f'clients/{slug}/brand.json on the base is not JSON'])
+        old_brand = None
+    if not isinstance(old_brand, dict):
+        return refused([f'clients/{slug}/brand.json on the base is not a JSON object'])
     if new_brand.get('slug') != slug:
         problems.append(f'brand.json: slug must stay "{slug}" (the folder name)')
     if new_brand.get('apiOrigin') != old_brand.get('apiOrigin'):

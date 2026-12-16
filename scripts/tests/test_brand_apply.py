@@ -139,6 +139,25 @@ class BrandApplyTests(unittest.TestCase):
                 self.assert_refused(self.run_apply(files={path: b64(b'<svg/>')}), 'not a public/student/')
         self.assert_refused(self.run_apply(files={'public/student/a.svg': 'not base64!'}), 'not base64')
 
+    def test_uploads_replace_drop_and_favicon_twice(self):
+        logo = (EXAMPLE / 'public' / 'student' / 'logo-dark.svg').read_bytes().replace(b'</svg>', b'<g/></svg>', 1)
+        result = self.run_apply(files={'public/student/logo-dark.svg': b64(logo),  # same name, new bytes
+                                       'public/student/unnamed.svg': b64(logo)})  # named by nothing: dropped
+        actions = {c['path'].removeprefix(f'clients/{SLUG}/'): c['action'] for c in result['changes']}
+        self.assertEqual(actions, {'public/student/logo-dark.svg': 'modify'})
+        fav = (EXAMPLE / 'public' / 'student' / 'favicon.svg').read_bytes().replace(b'</svg>', b'<g/></svg>', 1)
+        brand = dict(self.brand, assets=dict(self.brand['assets'], favicon='/fav2.svg'))
+        self.assert_refused(self.run_apply(brand, {'public/student/fav2.svg': b64(fav)}), 'dashboard/fav2.svg')
+        result = self.run_apply(brand, {'public/student/fav2.svg': b64(fav), 'public/dashboard/fav2.svg': b64(fav)})
+        self.assertEqual(result['status'], 'ok', result)
+        self.assertEqual(self.commit_changes(result), [])
+
+    def test_odd_json_is_a_refusal_not_an_error(self):
+        for raw in (b'{"v": 1, "brand": {"x": "\\ud800"}}', b'[' * 100000 + b']' * 100000,
+                    json.dumps({'v': True, 'brand': self.brand}).encode()):
+            with self.subTest(raw[:30]):
+                self.assertEqual(self.run_apply(request=raw)['status'], 'refused')
+
     def test_an_upload_the_checker_refuses_is_refused(self):
         brand = json.loads(json.dumps(self.brand))
         brand['assets']['logoDark'] = '/evil.svg'
