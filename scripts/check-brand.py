@@ -155,8 +155,11 @@ def svg_problem(data: bytes):
     #id; no @import; no entity and no DOCTYPE internal subset (refused before parsing)."""
     import xml.etree.ElementTree as ET
     text = data.decode('utf-8', errors='strict') if data else ''
-    if re.search(r'<!ENTITY|<!\[CDATA\[|<\?xml-stylesheet', text, re.IGNORECASE):
-        return 'an SVG with an entity, CDATA or a stylesheet instruction'
+    if re.search(r'<!ENTITY|<\?xml-stylesheet', text, re.IGNORECASE):
+        return 'an SVG with an entity or a stylesheet instruction'
+    declared = re.match(r'\ufeff?\s*<\?xml[^>]*encoding\s*=\s*[\'"]([^\'"]+)', text)
+    if declared and declared.group(1).lower().replace('_', '-') not in ('utf-8', 'utf8'):
+        return 'an SVG that declares an encoding other than UTF-8'  # a browser would decode it differently
     if '<!DOCTYPE' in text.upper() and not SVG_DOCTYPE.search(text):
         return 'an SVG whose DOCTYPE has an internal subset'
     try:
@@ -179,14 +182,16 @@ def svg_problem(data: bytes):
                 value = value.strip()
                 if not (value.startswith('#') or (name == 'image' and SVG_DATA_IMAGE.match(value))):
                     return 'an SVG that links outside itself'
-            if local == 'style' and '\\' in value:
-                return 'an SVG style with a CSS escape'  # u\\72l( is url( to CSS but not to the check below
+            if '\\' in value:  # presentation attributes are CSS too: u\\72l( is url( there
+                return 'an SVG attribute with a backslash escape'
+            if local == 'style' and '://' in value:
+                return 'an SVG style that names an outside address'
             for _, target in SVG_URL.findall(value):
                 if not target.startswith('#'):
                     return 'an SVG with a url() outside itself'
         if name == 'style':
             css = ''.join(element.itertext())
-            if '\\' in css or '@import' in css.lower() or any(not t.startswith('#') for _, t in SVG_URL.findall(css)):
+            if '\\' in css or '://' in css or '@import' in css.lower() or any(not t.startswith('#') for _, t in SVG_URL.findall(css)):
                 return 'an SVG stylesheet that reaches outside itself'
     return None
 

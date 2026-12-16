@@ -126,7 +126,7 @@ The control plane's onboarding wizard fills in the brand instead of a person han
 A wizard-made client's `public/` holds **only** the files `brand.json` and `landing.json` name (no robots.txt, web
 manifest or extra images): everything there is served from the app's own origin, so an upload must never be a page
 or a script. SVGs are parsed and must use SVG elements only (no script, foreignObject or event handler; links and
-`url()` only to `#id`; a base64 png/jpeg/webp only inside `<image>`); raster files must be what their name says. A
+`url()` only to `#id`; a base64 png/jpeg/webp only inside `<image>`); raster files must be what their name says. Export logos as plain SVG (Inkscape "Plain SVG", Illustrator "Export As SVG"): editor metadata such as `sodipodi:namedview` is refused. A
 hand-made client moved onto `brand.json` (no `GENERATED`) keeps its own committed files.
 
 To change a generated client, edit its `brand.json` (or the wizard's copy) and run `--update`; never edit its

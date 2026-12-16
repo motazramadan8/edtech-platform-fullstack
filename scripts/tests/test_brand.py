@@ -144,6 +144,10 @@ class CheckBrandTests(unittest.TestCase):
                      '<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://evil.example/c)</style></svg>',
                      '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:u\\72l(https://evil.example/x)"/></svg>',
                      '<svg xmlns="http://www.w3.org/2000/svg"><style>.a{fill:u\\72l(https://evil.example/x)}</style></svg>',
+                     '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="u\\72l(https://e.example/a.svg#b)"/></svg>',
+                     '<svg xmlns="http://www.w3.org/2000/svg"><style>rect{background-image:image-set('
+                     '"https://evil.example/p.png" 1x)}</style></svg>',
+                     '<?xml version="1.0" encoding="Shift_JIS"?><svg xmlns="http://www.w3.org/2000/svg"/>',
                      '<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,PHN2Zz4="/></svg>']
         for body in evil_svgs:
             with self.subTest(body):
@@ -169,6 +173,8 @@ class CheckBrandTests(unittest.TestCase):
             'style="enable-background:new 0 0 10 10;" xml:space="preserve"><style type="text/css">'
             '.st0{fill:url(#SVGID_1_);}</style><linearGradient id="SVGID_1_"><stop offset="0"/></linearGradient>'
             '<path class="st0" d="M0 0h10v10H0z"/></svg>',
+            '<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg"><style><![CDATA['
+            '.a{fill:#194e6b}]]></style><rect class="a" width="1" height="1"/></svg>',
         ]
         for body in ok:
             with self.subTest(body[:40]):
