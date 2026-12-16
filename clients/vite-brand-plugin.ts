@@ -13,6 +13,17 @@ import { assertBrandHex, brandColorVars, deriveColors } from "./brand-colors";
  * Each file is served from the site root (clients/<slug>/public/student/logo.svg → /logo.svg).
  * Fails fast when a path in brand.assets has no file (the dashboard only needs the favicon).
  */
+
+/** Brand text written into index.html: escaped for HTML text and double-quoted attributes. */
+export function esc(value: string): string {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/** A URL in a double-quoted attribute: & stays as is (valid there, and the fonts query string has several). */
+export function escUrl(value: string): string {
+  return value.replace(/</g, "%3C").replace(/>/g, "%3E").replace(/"/g, "%22");
+}
+
 export function clientPublicDir(clientDir: string, brand: BrandConfig, variant: "student" | "dashboard"): string {
   const dir = path.join(clientDir, "public", variant);
   const used = variant === "student" ? Object.entries(brand.assets) : [["favicon", brand.assets.favicon]];
@@ -113,14 +124,15 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
       const theme = variant === "student" ? `\n    <style id="brand-theme">${themeCss(brand)}</style>` : "";
       return html
         .replace(/^([ \t]*)%BRAND_FONTS%[ \t]*(\r?\n|$)/m, (_, indent, newline) =>
-          href ? `${indent}<link href="${href}" rel="stylesheet" />${newline}` : "",
+          href ? `${indent}<link href="${escUrl(href)}" rel="stylesheet" />${newline}` : "",
         )
-        .replace(/<html lang="[^"]*"/, `<html lang="${brand.meta.lang}"`)
-        .replace(/<title>.*<\/title>/, `<title>${title}</title>`)
-        .replace(/<link rel="icon"[^>]*>/, `<link rel="icon" href="${brand.assets.favicon}" />`)
+        // Function replacers only: a string replacement would expand $&, $', $1 found in brand text.
+        .replace(/<html lang="[^"]*"/, () => `<html lang="${esc(brand.meta.lang)}"`)
+        .replace(/<title>.*<\/title>/, () => `<title>${esc(title)}</title>`)
+        .replace(/<link rel="icon"[^>]*>/, () => `<link rel="icon" href="${esc(brand.assets.favicon)}" />`)
         .replace(
           "</head>",
-          `  <meta name="description" content="${brand.meta.description}" />\n` +
+          () => `  <meta name="description" content="${esc(brand.meta.description)}" />\n` +
             `    <style id="brand-tokens">html:root{--color-atlantic:${c.primary};--color-astral:${c.secondary};` +
             `--color-gold:${c.accent};${derivedVars}}</style>${theme}\n  </head>`,
         );

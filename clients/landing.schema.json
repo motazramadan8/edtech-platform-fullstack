@@ -1,0 +1,503 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "edtech-landing/1",
+  "title": "A client's landing page on the standard template (clients/<slug>/landing.json)",
+  "description": "Text, photo and colours of the standard landing (clients/_standard-landing/, the bespoke design first made for one client, made generic). Filled in the onboarding wizard; the generator writes it; clients/<slug>/Landing.tsx renders it. Contact details, names and fonts come from brand.json. Plain text only: no HTML, no markdown. Checked in CI by scripts/check-brand.py. Changing this file = edtech-landing/2.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "template",
+    "theme",
+    "palette",
+    "hero",
+    "cta",
+    "sections"
+  ],
+  "properties": {
+    "schema": {
+      "const": "edtech-landing/1"
+    },
+    "template": {
+      "const": "standard/1"
+    },
+    "theme": {
+      "description": "light = always the light palette (the page leaves the app's dark mode while shown); follow = the app's light/dark mode with a toggle in the navbar (palette.dark required).",
+      "enum": [
+        "light",
+        "follow"
+      ]
+    },
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "light"
+      ],
+      "properties": {
+        "light": {
+          "$ref": "#/$defs/roles"
+        },
+        "dark": {
+          "$ref": "#/$defs/roles"
+        }
+      }
+    },
+    "hero": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lead",
+        "line1",
+        "line2",
+        "words",
+        "portrait",
+        "pillars"
+      ],
+      "properties": {
+        "lead": {
+          "$ref": "#/$defs/text",
+          "maxLength": 240
+        },
+        "line1": {
+          "$ref": "#/$defs/text",
+          "maxLength": 40
+        },
+        "line2": {
+          "$ref": "#/$defs/text",
+          "maxLength": 40
+        },
+        "words": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/text",
+            "maxLength": 40
+          }
+        },
+        "portrait": {
+          "description": "The hero photo: a cut-out portrait (transparent background) under clients/<slug>/public/student/.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "src",
+            "alt"
+          ],
+          "properties": {
+            "src": {
+              "$ref": "#/$defs/image"
+            },
+            "fallback": {
+              "$ref": "#/$defs/image"
+            },
+            "alt": {
+              "$ref": "#/$defs/text",
+              "maxLength": 120
+            }
+          }
+        },
+        "pillars": {
+          "description": "Shown numbered (01, 02, ...) beside the portrait.",
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/text",
+            "maxLength": 60
+          }
+        }
+      }
+    },
+    "cta": {
+      "description": "The main button (navbar, hero, final section).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "href"
+      ],
+      "properties": {
+        "label": {
+          "$ref": "#/$defs/text",
+          "maxLength": 40
+        },
+        "href": {
+          "$ref": "#/$defs/route"
+        }
+      }
+    },
+    "marquee": {
+      "description": "Words that scroll under the hero; null or absent = no marquee.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/text",
+            "maxLength": 40
+          }
+        }
+      ]
+    },
+    "sections": {
+      "description": "In page order. A section with `nav` is linked from the navbar (at most 4).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 6,
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/pillarsSection"
+          },
+          {
+            "$ref": "#/$defs/checklistSection"
+          },
+          {
+            "$ref": "#/$defs/cardsSection"
+          },
+          {
+            "$ref": "#/$defs/testimonialsSection"
+          }
+        ]
+      }
+    },
+    "finale": {
+      "description": "The closing call to action (uses cta).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/text",
+          "maxLength": 80
+        },
+        "body": {
+          "$ref": "#/$defs/text",
+          "maxLength": 240
+        }
+      }
+    },
+    "footer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tagline": {
+          "$ref": "#/$defs/text",
+          "maxLength": 160
+        }
+      }
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\u0000-\\u001f\\u007f<>`]*$",
+      "not": {
+        "pattern": "\\$\\{"
+      }
+    },
+    "hex": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}$"
+    },
+    "image": {
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\\.(png|webp|jpg|avif)$"
+    },
+    "route": {
+      "type": "string",
+      "pattern": "^/(?!/)[a-z0-9/-]*$|^#[a-z][a-z0-9-]*$",
+      "description": "Inside the app only: a path (never protocol-relative //host) or a #section."
+    },
+    "sectionId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,30}$"
+    },
+    "roles": {
+      "description": "The template's colour roles. ink = headings on surface, body = paragraphs on surface (the checker requires contrast 7:1 and 4.5:1), onAccent = text on accent buttons (4.5:1), brandText = the brand colour used as text on surface (4.5:1); white text sits on brand and deep (4.5:1).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "brand",
+        "brandText",
+        "deep",
+        "accent",
+        "onAccent",
+        "surface",
+        "surfaceAlt",
+        "ink",
+        "body"
+      ],
+      "properties": {
+        "brand": {
+          "$ref": "#/$defs/hex"
+        },
+        "brandText": {
+          "$ref": "#/$defs/hex"
+        },
+        "deep": {
+          "$ref": "#/$defs/hex"
+        },
+        "accent": {
+          "$ref": "#/$defs/hex"
+        },
+        "onAccent": {
+          "$ref": "#/$defs/hex"
+        },
+        "surface": {
+          "$ref": "#/$defs/hex"
+        },
+        "surfaceAlt": {
+          "$ref": "#/$defs/hex"
+        },
+        "ink": {
+          "$ref": "#/$defs/hex"
+        },
+        "body": {
+          "$ref": "#/$defs/hex"
+        }
+      }
+    },
+    "pillarsSection": {
+      "description": "Numbered reasons, each a title and a short body.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "title",
+        "items"
+      ],
+      "properties": {
+        "type": {
+          "const": "pillars"
+        },
+        "id": {
+          "$ref": "#/$defs/sectionId"
+        },
+        "nav": {
+          "$ref": "#/$defs/text",
+          "maxLength": 30
+        },
+        "kicker": {
+          "$ref": "#/$defs/text",
+          "maxLength": 40
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "maxLength": 80
+        },
+        "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "body"
+            ],
+            "properties": {
+              "title": {
+                "$ref": "#/$defs/text",
+                "maxLength": 60
+              },
+              "body": {
+                "$ref": "#/$defs/text",
+                "maxLength": 240
+              }
+            }
+          }
+        }
+      }
+    },
+    "checklistSection": {
+      "description": "A titled list of short items (e.g. what every lesson contains).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "title",
+        "items"
+      ],
+      "properties": {
+        "type": {
+          "const": "checklist"
+        },
+        "id": {
+          "$ref": "#/$defs/sectionId"
+        },
+        "nav": {
+          "$ref": "#/$defs/text",
+          "maxLength": 30
+        },
+        "kicker": {
+          "$ref": "#/$defs/text",
+          "maxLength": 40
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "maxLength": 80
+        },
+        "lead": {
+          "$ref": "#/$defs/text",
+          "maxLength": 240
+        },
+        "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/text",
+            "maxLength": 80
+          }
+        }
+      }
+    },
+    "cardsSection": {
+      "description": "Cards with a title, a body and an optional button (e.g. grades or courses).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "title",
+        "items"
+      ],
+      "properties": {
+        "type": {
+          "const": "cards"
+        },
+        "id": {
+          "$ref": "#/$defs/sectionId"
+        },
+        "nav": {
+          "$ref": "#/$defs/text",
+          "maxLength": 30
+        },
+        "kicker": {
+          "$ref": "#/$defs/text",
+          "maxLength": 40
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "maxLength": 80
+        },
+        "items": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "body"
+            ],
+            "properties": {
+              "title": {
+                "$ref": "#/$defs/text",
+                "maxLength": 60
+              },
+              "body": {
+                "$ref": "#/$defs/text",
+                "maxLength": 240
+              },
+              "cta": {
+                "$ref": "#/$defs/text",
+                "maxLength": 30
+              }
+            }
+          }
+        }
+      }
+    },
+    "testimonialsSection": {
+      "description": "Real, consented student reviews only (the wizard asks for consent).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "id",
+        "title",
+        "items"
+      ],
+      "properties": {
+        "type": {
+          "const": "testimonials"
+        },
+        "id": {
+          "$ref": "#/$defs/sectionId"
+        },
+        "nav": {
+          "$ref": "#/$defs/text",
+          "maxLength": 30
+        },
+        "kicker": {
+          "$ref": "#/$defs/text",
+          "maxLength": 40
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "maxLength": 80
+        },
+        "rating": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "value",
+            "label"
+          ],
+          "properties": {
+            "value": {
+              "type": "string",
+              "pattern": "^[0-5](\\.[0-9])?$"
+            },
+            "label": {
+              "$ref": "#/$defs/text",
+              "maxLength": 40
+            }
+          }
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "quote",
+              "name"
+            ],
+            "properties": {
+              "quote": {
+                "$ref": "#/$defs/text",
+                "maxLength": 280
+              },
+              "name": {
+                "$ref": "#/$defs/text",
+                "maxLength": 60
+              },
+              "role": {
+                "$ref": "#/$defs/text",
+                "maxLength": 60
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

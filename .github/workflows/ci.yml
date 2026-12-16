@@ -31,6 +31,8 @@ jobs:
           python-version: "3.13"
       - name: Workflows build and publish only; core files name no client
         run: python3 scripts/check-workflows.py
+      - name: Client brand.json / landing.json (clients/brand.schema.json; generated clients only)
+        run: python3 scripts/check-brand.py
       - name: Release script tests
         run: python3 -m unittest discover -s scripts/tests -v
       - name: New migrations follow the expand/contract policy
@@ -229,6 +231,15 @@ jobs:
         run: VITE_CLIENT=_template npx vite build --outDir "$RUNNER_TEMP/template-build" --emptyOutDir
       - name: Template build carries no client's branding (names read from clients/)
         run: python3 ../scripts/check-template-neutral.py "$RUNNER_TEMP/template-build"
+      - name: A client generated from brand.json builds (scripts/new_client.py, the onboarding wizard's path)
+        run: |
+          set -eu
+          python3 ../scripts/new_client.py example-academy --from ../scripts/tests/brand/example
+          python3 ../scripts/check-brand.py ../clients/example-academy
+          bash ../scripts/check-client-types.sh "${{ matrix.app }}"   # the generated brand.ts type-checks
+          VITE_CLIENT=example-academy npx vite build --outDir "$RUNNER_TEMP/generated-build" --emptyOutDir
+          grep -q 'Example Academy' "$RUNNER_TEMP/generated-build/index.html"
+          rm -rf ../clients/example-academy
       - name: Lint (blocking; legacy landing visual effects excluded)
         # components/reactbits/ and the legacy default landing (components/landing/, pages/landing/) are excluded
         # until that landing is replaced; everything else must lint clean.
