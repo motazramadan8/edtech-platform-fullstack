@@ -10,6 +10,7 @@ import {
 } from './engines'
 import type { LectureVideo } from '@/types/api'
 import { PlaybackRenewalContext, createSourceRenewal } from './sourceRenewal'
+import { externalSource, isHlsUrl } from './externalHls'
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 2]
 
@@ -89,7 +90,9 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   const kind = engineKind(video)
   // signed upload URLs expire after an hour: renewed in place when the page provides PlaybackRenewal (SEC-7)
   const fetchFresh = useContext(PlaybackRenewalContext)
-  const renewable = video.source === 'UPLOAD' && fetchFresh !== null
+  // an external HLS playlist (e.g. a provider's signed stream) plays through hls.js and is renewed the same way
+  const externalHls = kind === 'html5' && video.source === 'EXTERNAL' && isHlsUrl(video.url)
+  const renewable = (video.source === 'UPLOAD' || externalHls) && fetchFresh !== null
 
   const emit = useCallback((patch: Partial<EngineState>) => setState((s) => ({ ...s, ...patch })), [])
   useVideoTracking(state) // play / pause / seek / complete → behaviour tracker, for every engine
@@ -98,14 +101,32 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   useEffect(() => {
     let engine: Engine | null = null
     let stopRenewal = () => {}
-    if (kind === 'html5' && videoRef.current && renewable && fetchFresh) {
+    if (kind === 'html5' && videoRef.current && renewable && fetchFresh && externalHls) {
+      // An external stream whose renewal brings back the same URL is not signed by the server: stop renewing (a
+      // refused request then retries as for any stream) instead of reloading the same playlist every 50 minutes.
+      let current = video.url
+      const renewal = createSourceRenewal({
+        fetchSource: fetchFresh,
+        apply: (src) => {
+          if (!src.hls || src.hls === current) { renewal.stop(); return false }
+          const swapped = engine?.swapSource?.(src) ?? false
+          if (swapped) current = src.hls
+          return swapped
+        },
+      })
+      engine = html5Engine(videoRef.current, externalSource(video.url), emit,
+        { onExpired: () => renewal.onFailure(), onRecovered: () => renewal.recovered() })
+      renewal.start()
+      stopRenewal = () => renewal.stop()
+    } else if (kind === 'html5' && videoRef.current && renewable && fetchFresh) {
       const renewal = createSourceRenewal({ fetchSource: fetchFresh, apply: (src) => engine?.swapSource?.(src) ?? false })
       engine = html5Engine(videoRef.current, { hls: video.hls, url: video.url }, emit,
         { onExpired: () => renewal.onFailure(), onRecovered: () => renewal.recovered() })
       renewal.start()
       stopRenewal = () => renewal.stop()
     } else if (kind === 'html5' && videoRef.current) {
-      engine = html5Engine(videoRef.current, { hls: video.hls, url: video.url }, emit)
+      engine = html5Engine(videoRef.current,
+        video.source === 'EXTERNAL' ? externalSource(video.url) : { hls: video.hls, url: video.url }, emit)
     } else if (kind === 'youtube' && hostRef.current) {
       engine = youtubeEngine(hostRef.current, video.external_id, emit)
     } else if (kind === 'vimeo' && hostRef.current) {
@@ -113,7 +134,7 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
     }
     engineRef.current = engine
     return () => { stopRenewal(); engine?.destroy(); engineRef.current = null }
-  }, [kind, video.hls, video.url, video.external_id, emit, renewable, fetchFresh])
+  }, [kind, video.source, video.hls, video.url, video.external_id, emit, renewable, externalHls, fetchFresh])
 
   // fullscreen bookkeeping (the wrapper is fullscreened so the watermark stays on top)
   useEffect(() => {
