@@ -1,15 +1,18 @@
 name: client onboarding guard
 
 # The server-side half of the panel's auto-merge exception for a new client (Supervisor 16 Dec 13:40). It runs on
-# every PR so it can be a REQUIRED check; it enforces only on an onboarding PR: labelled `onboard`, or opened by the
-# panel's bot (repository variable ONBOARD_BOT, its GitHub login). There it fails unless the PR only ADDS one new
-# clients/<slug>/ folder, byte for byte what scripts/new_client.py writes (scripts/check-onboard-pr.py).
-# `labeled`/`unlabeled`/`edited` re-run it, so a label added after a run is never covered by that earlier run.
-# The panel must auto-merge only when THIS job passed on the PR's current head with the label present.
+# every PR; it enforces on an onboarding PR (opened by the panel's bot, repository variable ONBOARD_BOT, or labelled
+# `onboard`). There scripts/check-onboard-pr.py fails unless the PR only ADDS one new clients/<slug>/ folder, byte for
+# byte what scripts/new_client.py writes.
 #
-# pull_request_target, on purpose: the workflow and the checker come from the BASE branch, so a PR that edits this
-# file or the checker is still judged by main's. It never runs the PR's code: the PR's files are read as data by
-# main's scripts (python -I: no import from the working folder), the token is read-only, no credentials are kept.
+# pull_request_target, on purpose: the workflow and the checker come from the BASE branch, so a PR that edits them
+# is still judged by main's. Only the base is checked out; the PR's head is fetched by its exact SHA and read as git
+# objects (never checked out), so no PR file is ever written by git and no PR code runs. The token can read the
+# repository and write commit statuses, nothing else; it is passed to one fetch and never stored.
+#
+# The result is posted as the commit status `client-onboard-guard/head` ON THE PR'S HEAD SHA, with "enforced" or
+# "not an onboarding PR" in its description. The panel auto-merges only a PR authored by ONBOARD_BOT from this
+# repository whose CURRENT head has that status = success with an "enforced" description (never on the label alone).
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, labeled, unlabeled, edited, ready_for_review]
@@ -20,6 +23,7 @@ concurrency:
 
 permissions:
   contents: read
+  statuses: write
 
 jobs:
   client-onboard-guard:
@@ -33,7 +37,7 @@ jobs:
           AUTHOR: ${{ github.event.pull_request.user.login }}
           BOT: ${{ vars.ONBOARD_BOT }}
         run: |
-          if [ "$HAS_LABEL" = "true" ] || { [ -n "$BOT" ] && [ "$AUTHOR" = "$BOT" ]; }; then
+          if { [ -n "$BOT" ] && [ "$AUTHOR" = "$BOT" ]; } || [ "$HAS_LABEL" = "true" ]; then
             echo "onboard=yes" >> "$GITHUB_OUTPUT"; echo "onboarding PR: enforcing"
           else
             echo "onboard=no" >> "$GITHUB_OUTPUT"; echo "not an onboarding PR: nothing to enforce"
@@ -41,24 +45,45 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.kind.outputs.onboard == 'yes'
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      # The guard's own code (this script, new_client.py, check-brand.py, the schemas, _template) comes from the BASE
-      # commit: a PR that rewrote the checker must still be judged by the one already on main.
-      - uses: actions/checkout@v4
-        if: steps.kind.outputs.onboard == 'yes'
-        with:
           ref: ${{ github.event.pull_request.base.sha }}
-          path: .onboard-guard
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
         if: steps.kind.outputs.onboard == 'yes'
         with:
           python-version: "3.13"
+      - name: Fetch the PR head as objects (not checked out)
+        if: steps.kind.outputs.onboard == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=$auth" fetch --no-tags --quiet origin "$HEAD_SHA"
+          git cat-file -e "$HEAD_SHA^{commit}"
       - name: Only one new client folder, exactly as the generator writes it
+        id: guard
         if: steps.kind.outputs.onboard == 'yes'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 -I .onboard-guard/scripts/check-onboard-pr.py "$BASE_SHA" "$HEAD_SHA"
+        run: |
+          python3 -I scripts/check-onboard-pr.py "$BASE_SHA" "$HEAD_SHA" | tee guard.txt
+          exit "${PIPESTATUS[0]}"
+      - name: Post the result on the PR's head commit
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ONBOARD: ${{ steps.kind.outputs.onboard }}
+          OUTCOME: ${{ steps.guard.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$ONBOARD" != "yes" ]; then state=success; desc="not an onboarding PR (nothing enforced)"
+          elif [ "$OUTCOME" = "success" ]; then state=success; desc="enforced: one new client folder, as generated"
+          else state=failure; desc="enforced: refused (see the run)"; fi
+          gh api "repos/$REPO/statuses/$HEAD_SHA" -f state="$state" -f context="client-onboard-guard/head" \
+            -f description="$desc" -f target_url="$RUN_URL" >/dev/null
+          { echo "head: $HEAD_SHA"; echo "status: $state — $desc"; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$state" = success ]

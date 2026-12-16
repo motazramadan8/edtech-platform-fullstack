@@ -95,11 +95,54 @@ class OnboardGuardTests(unittest.TestCase):
         (self.folder / 'public' / 'student' / 'x.html').write_text('<script>x</script>')
         self.assert_refused('x.html')
 
+    def test_names_a_folder_compare_would_ignore_are_refused(self):
+        # filecmp.dircmp skips these names by default; the guard compares exact path sets.
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'commit', '-q', '-m', 'client')
+        clean = git(self.repo, 'rev-parse', 'HEAD')
+        for rel in ('public/student/CVS/evil.html', 'public/student/tags', 'public/student/RCS/x.js',
+                    '__pycache__/x', 'public/dashboard/.hg/y.html'):
+            with self.subTest(rel):
+                target = self.folder / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text('<script>x</script>')
+                git(self.repo, 'add', '-f', '--', str(target))
+                git(self.repo, 'commit', '-q', '-m', 'extra')
+                problems = guard.check(self.repo, self.base, git(self.repo, 'rev-parse', 'HEAD'))
+                self.assertTrue(any(rel in p for p in problems), problems)
+                git(self.repo, 'reset', '-q', '--hard', clean)
+
+    def test_a_merge_commit_in_the_history_is_refused(self):
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'commit', '-q', '-m', 'client')
+        git(self.repo, 'checkout', '-q', '-b', 'side', self.base)
+        (self.repo / 'README.md').write_text('EVIL\n')
+        git(self.repo, 'commit', '-q', '-am', 'side')
+        git(self.repo, 'checkout', '-q', 'onboard')
+        git(self.repo, 'merge', '-q', '--no-ff', '-s', 'ours', '-m', 'merge', 'side')
+        problems = guard.check(self.repo, self.base, git(self.repo, 'rev-parse', 'HEAD'))
+        self.assertTrue(any('merge commit' in p for p in problems), problems)
+
+    def test_a_change_undone_in_a_later_commit_is_refused(self):
+        (self.repo / 'README.md').write_text('EVIL\n')
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'commit', '-q', '-m', 'one')
+        (self.repo / 'README.md').write_text('base\n')
+        self.assert_refused('README.md: outside clients/<slug>/ (M) in commit')
+
+    def test_a_submodule_is_refused(self):
+        sha = git(self.repo, 'rev-parse', 'HEAD')
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'update-index', '--add', '--cacheinfo', f'160000,{sha},clients/{SLUG}/sub')
+        git(self.repo, 'commit', '-q', '-m', 'head')
+        problems = guard.check(self.repo, self.base, git(self.repo, 'rev-parse', 'HEAD'))
+        self.assertTrue(any('not a plain file (mode 160000)' in p for p in problems), problems)
+
     def test_landing_content_is_refused_for_now(self):
         (self.folder / 'landing.json').write_text('{}')
         self.assert_refused('landing.json: the wizard sends no landing content yet')
 
-    def test_a_symlink_or_executable_is_refused(self):
+    def test_a_symlink_is_refused(self):
         os.symlink('/etc/hosts', self.folder / 'link')
         self.assert_refused('not a plain file (mode 120000)')
 
