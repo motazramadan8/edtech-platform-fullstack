@@ -592,6 +592,33 @@ docker cp "$ROOT/deploy/backup.sh" "$SRV:$APP/deploy/backup.sh"
 expect "nightly backup: exit 0 ('backup ok')" sx "BACKUP_DIR=/root/nightly-image $APP/deploy/backup.sh > /tmp/nb-image.log 2>&1 && grep -q 'backup ok' /tmp/nb-image.log"
 expect "its dump restores as a list (pg_restore --list, table data present) and media.tgz holds the media file" sx "d=\$(ls -d /root/nightly-image/nightly-* | tail -n 1) && cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump | grep -q 'TABLE DATA' && tar -tzf \$d/media.tgz | grep -qx 'media/lectures/a.txt'"
 
+say "deploy/restore.sh on an image-based server: the backup restores after a NEWER schema (rehearsal 16 Dec)"
+docker cp "$ROOT/deploy/restore.sh" "$SRV:$APP/deploy/restore.sh"
+RDUMP=$(sx "ls -d /root/nightly-image/nightly-* | tail -n 1")
+PGQ="cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T pgdb psql -U lms -d lms -tAc"
+m0=$(sx "$PGQ 'SELECT count(*) FROM django_migrations'")
+# what a newer release leaves behind: a table with a foreign key on an old table (the old --clean could not drop
+# accounts_user then, and stopped half-way) and a migration row
+sx "$PGQ \"CREATE TABLE restore_newer (id int PRIMARY KEY, user_id bigint REFERENCES accounts_user(id)); INSERT INTO django_migrations (app, name, applied) VALUES ('restore', '0001_newer', now())\"" >> "$LOG" 2>&1
+sx "echo junk > /tmp/junk.dump"
+out=$(sx "echo lms | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh /tmp/junk.dump 2>&1"); rc=$?
+if [ "$rc" -ne 0 ] && grep -q 'not a readable pg_dump archive; nothing changed' <<< "$out"; then pass "junk dump: refused before anything (rc $rc)"; else fail "junk dump: rc=$rc ($out)"; fi
+out=$(sx "echo nope | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh $RDUMP/db.dump 2>&1"); rc=$?
+if [ "$rc" = 1 ] && grep -q '^aborted' <<< "$out"; then pass "wrong confirmation: aborted (rc 1)"; else fail "wrong confirmation: rc=$rc ($out)"; fi
+sx "cp -a $APP/.deploy/current_version /tmp/rcv.bak && : > $APP/.deploy/current_version"
+out=$(sx "echo lms | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh $RDUMP/db.dump 2>&1"); rc=$?
+sx "cp -a /tmp/rcv.bak $APP/.deploy/current_version"
+if [ "$rc" = 2 ] && grep -q '^restore.sh: .*current_version' <<< "$out"; then pass "empty current_version: exit 2"; else fail "empty current_version: rc=$rc ($out)"; fi
+expect "the refused runs changed nothing (newer table there, no safety dump, django running)" sx "[ \"\$($PGQ \"SELECT to_regclass('restore_newer') IS NOT NULL\")\" = t ] && [ ! -e /root/restore-test ] && cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml ps --status running --services | grep -qx django"
+out=$(sx "echo lms | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh $RDUMP/db.dump $RDUMP/media.tgz 2>&1"); rc=$?
+echo "$out" >> "$LOG"
+if [ "$rc" = 0 ] && grep -q '^restore complete' <<< "$out"; then pass "restore over the newer schema: exit 0"; else fail "restore over the newer schema: rc=$rc ($out)"; fi
+expect "the newer table and its migration row are gone; django_migrations is the backup's ($m0)" sx "[ \"\$($PGQ \"SELECT to_regclass('restore_newer') IS NULL\")\" = t ] && [ \"\$($PGQ 'SELECT count(*) FROM django_migrations')\" = '$m0' ]"
+expect "the safety dump holds the state before the restore (restore_newer) and is private" sx "d=\$(ls -d /root/restore-test/prerestore-*) && [ \"\$(stat -c %a \$d)\" = 700 ] && cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump | grep -q 'TABLE public restore_newer'"
+expect "media restored (the old folder moved aside)" sx "[ \"\$(cat $APP/backend/media/lectures/a.txt)\" = test-media ] && ls -d $APP/backend/media.before-restore.* > /dev/null"
+expect "django healthy again after the restore" sx "cd $APP && for i in \$(seq 1 60); do PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py > /dev/null 2>&1 && exit 0; sleep 2; done; exit 1"
+sx "rm -rf $APP/backend/media.before-restore.* /root/restore-test /tmp/junk.dump /tmp/rcv.bak"
+
 say "deploy/backup.sh with a broken state file: loud failure, no backup"
 sx "cp -a $APP/.deploy/current_version /tmp/current_version.bak"
 for bad in "<empty>" "v1.0" "not-a-version" "<missing>"; do
