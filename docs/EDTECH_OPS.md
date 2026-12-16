@@ -72,7 +72,7 @@ runs only when needed, so a re-run reports `changed: 0`:
 3. the time zone (`--timezone`, default `Africa/Cairo`, SERVER_CONTRACT §1);
 4. the sshd `Include` line, when missing: added at the top (before any Match block), the old file kept as
    `/etc/ssh/sshd_config.before-baseline`, `sshd -t` checked. The drop-ins sshd then reads win over the main file, so
-   root's and `deploy`'s effective login settings (port, listen address, root login, password/key/keyboard auth,
+   root's and `deploy`'s effective login settings (port, listen address, root login, password/key/keyboard auth, authorized-keys source,
    allow/deny users and groups) are compared before and after: any change reverts the file byte for byte and fails
    the run, unless `--accept-dropins` (after checking the listed drop-ins). sshd is reloaded if running, unless
    `--no-reload`;

@@ -58,8 +58,12 @@ json_str() {  # a JSON string, or null when empty; control characters dropped, \
 }
 result_line() {
   local rc=$? status=ok list="" p
+  set +e   # nothing in here may end the script before the result line
   # an interrupted Include step: put sshd_config back as it was
-  if [ -n "$ORIG_SSHD" ] && [ -f "$ORIG_SSHD" ]; then mv -f "$ORIG_SSHD" "$SSHD_CONFIG"; SSH_INCLUDE=""; fi
+  if [ -n "$ORIG_SSHD" ] && [ -f "$ORIG_SSHD" ]; then
+    mv -f "$ORIG_SSHD" "$SSHD_CONFIG" || { REASON="${REASON:-a baseline step failed} (sshd_config restore FAILED: copy in $ORIG_SSHD)"; [ $rc -ne 0 ] || rc=1; }
+    SSH_INCLUDE=""
+  fi
   [ $rc -eq 0 ] || [ $rc -eq 2 ] || rc=1   # the contract: 0 ok, 1 refused or failed, 2 a bad argument
   [ $rc -eq 0 ] || status=failed
   for p in "${installed[@]}"; do list+="${list:+,}$(json_str "$p")"; done
@@ -172,7 +176,7 @@ else
     local u
     for u in root deploy; do
       sshd -T -C "user=$u,host=check.invalid,addr=192.0.2.1" 2>/dev/null \
-        | grep -Ei '^(port|listenaddress|permitrootlogin|passwordauthentication|pubkeyauthentication|kbdinteractiveauthentication|authenticationmethods|allowusers|allowgroups|denyusers|denygroups) ' \
+        | grep -Ei '^(port|listenaddress|permitrootlogin|passwordauthentication|pubkeyauthentication|kbdinteractiveauthentication|authenticationmethods|authorizedkeysfile|authorizedkeyscommand|allowusers|allowgroups|denyusers|denygroups) ' \
         | sed "s/^/$u: /" | sort
     done
   }
@@ -181,7 +185,9 @@ else
   { printf '%s\n' "# added by server-baseline.sh (the edtech-ops drop-in needs it); the file before: $backup" "$INCLUDE_LINE"
     cat "$SSHD_CONFIG"; } > "$tmp"
   chmod --reference="$SSHD_CONFIG" "$tmp"; chown --reference="$SSHD_CONFIG" "$tmp"
-  ORIG_SSHD=$(mktemp /etc/ssh/.sshd_config.orig.XXXXXX); cp -p "$SSHD_CONFIG" "$ORIG_SSHD"
+  o=$(mktemp /etc/ssh/.sshd_config.orig.XXXXXX)
+  cp -p "$SSHD_CONFIG" "$o" || { rm -f "$o" "$tmp"; die "could not copy $SSHD_CONFIG"; }
+  ORIG_SSHD=$o   # set only once the copy is complete: the EXIT trap restores from it
   mv -f "$tmp" "$SSHD_CONFIG"
   if ! sshd -t; then mv -f "$ORIG_SSHD" "$SSHD_CONFIG"; ORIG_SSHD=""; die "sshd -t failed with the Include line; $SSHD_CONFIG reverted"; fi
   if [ $ACCEPT_DROPINS -eq 0 ] && [ "$(logins)" != "$before_logins" ]; then
