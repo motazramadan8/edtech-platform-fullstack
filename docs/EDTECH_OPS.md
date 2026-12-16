@@ -46,6 +46,49 @@ human-readable report stays above it:
 
 A caller treats a missing or unparsable last line as a failure.
 
+### Baseline before setup (`server-baseline.sh`)
+
+Setup refuses a server without `sshd sudo visudo ssh-keygen flock docker logger` (`missing <tool>`, exit 1) or whose
+`/etc/ssh/sshd_config` does not Include `/etc/ssh/sshd_config.d/*.conf`. On a fresh VPS the panel's prepare runs
+`scripts/server/server-baseline.sh` first, as root, from the same checked folder (it is in `server_scripts` like
+every file directly in `scripts/server/`):
+
+```bash
+server-baseline.sh [--timezone Africa/Cairo] [--swap 4] [--no-reload]   # then edtech-ops-setup.sh as above
+```
+
+Ubuntu 24.04 x86_64 only (refused otherwise, before any change). Each step runs only when needed, so a re-run
+reports `changed: 0`:
+
+1. installs the missing packages of SERVER_CONTRACT §1 (Docker + Compose v2, openssh-server, sudo, util-linux,
+   rsyslog, nginx, certbot, ufw, fail2ban, unattended-upgrades, restic, curl, ca-certificates, jq, ...): nothing
+   already installed is upgraded; apt waits up to 5 minutes for a lock held by cloud-init or unattended-upgrades;
+2. Docker enabled and running at boot; Compose 2.17.0 or newer is required (exit 1 otherwise);
+3. the time zone (`--timezone`, default `Africa/Cairo`, SERVER_CONTRACT §1);
+4. the sshd `Include` line, when missing: added at the top (before any Match block), the old file kept as
+   `/etc/ssh/sshd_config.before-baseline`, `sshd -t` checked (reverted byte for byte on failure), sshd reloaded unless
+   `--no-reload`. The drop-ins sshd then reads are listed: one of them (such as cloud-init's) may now apply;
+5. unattended-upgrades on, `Automatic-Reboot "false"`, Docker packages held back
+   (`/etc/apt/apt.conf.d/20auto-upgrades`, `52edtech-unattended-upgrades`);
+6. `--swap <GB>` (1-16): a `/swapfile` when the server has no swap at all, plus `vm.swappiness=10`. Without the flag,
+   swap is not touched.
+
+It never touches users, root's or `deploy`'s SSH settings, the firewall, nginx sites or the app folder: hardening
+(SERVER_INSPECTION_CHECKLIST Part A), ufw and the fail2ban jail stay the owner's reviewed steps.
+
+Its last stdout line is a result line too (exit 0 ok, 1 refused or failed, 2 a bad argument):
+
+```json
+{"step":"result","tool":"server-baseline","status":"ok","exit_code":0,"changed":4,"installed":["docker.io","..."],
+ "docker":"active","compose":"2.27.1","ssh_include":"present","timezone":"Africa/Cairo","swap":"skipped",
+ "reason":null,"sha256":"<hex>"}
+```
+
+`docker` is `active`, or `not_systemd` (a container: the service and time zone are not managed); `ssh_include` is
+`present` or `added`; `swap` is `skipped` (no flag), `present` or `created`; a field is `null` when the run stopped
+before its step. Tested on a bare ubuntu:24.04 container, with setup run right after it:
+`scripts/server/tests/server-baseline.sh` (CI, server scripts job).
+
 ## What it sets up
 
 | Item | Setting | Why |

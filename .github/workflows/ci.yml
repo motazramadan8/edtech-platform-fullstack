@@ -58,6 +58,8 @@ jobs:
         run: scripts/server/tests/agent-switch.sh self
       - name: Panel endpoints (GAP 15; scripts/server/tests/panel-endpoints.sh)
         run: scripts/server/tests/panel-endpoints.sh
+      - name: Server baseline before setup (scripts/server/tests/server-baseline.sh)
+        run: scripts/server/tests/server-baseline.sh
       - id: changed
         name: Did this pull request change the server side?
         if: github.event_name == 'pull_request'
