@@ -458,7 +458,7 @@ lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
 keys = {'step', 'status', 'start', 'end', 'duration_ms', 'exit_code', 'output'}
 steps = [l for l in lines if l['step'] != 'result']
 assert steps and all(keys <= set(l) for l in steps), steps
-assert [l['step'] for l in steps][:4] == ['preflight', 'backup', 'images', 'verify_images'], [l['step'] for l in steps]
+assert [l['step'] for l in steps][:5] == ['preflight', 'images', 'verify_images', 'features_trust', 'backup'], [l['step'] for l in steps]
 assert lines[-1]['step'] == 'result' and lines[-1]['exit_code'] == 0
 PY
 expect "images step logged in, pulled and logged out" grep -q 'logged out; credential directory removed' "$WORK/first.jsonl"
@@ -522,6 +522,8 @@ gate = [l for l in lines if l['step'] == 'migration_gate']
 assert gate and gate[0]['status'] == 'failed' and gate[0]['exit_code'] == 13 and 'core.0002_gate_test' in gate[0]['output'], gate
 steps = {l['step']: l['status'] for l in lines}
 assert all(steps.get(s) in (None, 'planned') for s in ('backup', 'migrate', 'switch')), steps
+order = [l['step'] for l in lines]
+assert order.index('backup') > order.index('verify_images') and order.index('backup') > order.index('features_trust') and order.index('backup') < order.index('dependencies'), order
 assert lines[-1]['step'] == 'result' and lines[-1]['status'] == 'dry-run' and lines[-1]['exit_code'] == 13 and lines[-1]['gate'] == 'blocked', lines[-1]
 PY2
 expect "dry-run v1.0.3: no container, image, state file or backup changed (the one-off gate container was removed)" diff "$WORK/snap-gate-before.txt" "$WORK/snap-gate-after.txt"
@@ -538,12 +540,18 @@ expect "dry-run with a recorded release: exit 0, previous = current_version (v1.
 expect "dry-run v1.0.1: no new deploy-log line (a dry-run writes no log)" bash -c "! grep -q '\"dry_run\":true' <(docker exec $SRV cat $APP/.deploy/deploy-log.jsonl)"
 
 say "logout always runs: failed pull, wrong token"
+predeploys() {  # the predeploy-* folders and LATEST in deploy.sh's BACKUP_DIR (deploy.conf, else /root/backups)
+  sx "d=\$(sed -n 's/^BACKUP_DIR=//p' /etc/edtech/deploy.conf); d=\${d:-/root/backups}; ls -d \$d/predeploy-* 2>/dev/null | sort; echo \"LATEST: \$(cat \$d/LATEST 2>/dev/null)\""
+}
+predeploys > "$WORK/bk-before-11.txt"
 rc=$(deploy_rc missing "deploy v1.0.9" token)
 [ "$rc" = 11 ] && grep -q 'logged out; credential directory removed' "$WORK/missing.jsonl" && pass "pull failure: exit 11, logged out" || fail "pull failure (rc=$rc)"
 saved=$TOKEN; TOKEN=wrong-token-value-123456; rc=$(deploy_rc wrongtoken "deploy v1.0.9" token); TOKEN=$saved
 [ "$rc" = 11 ] && grep -q 'logged out' "$WORK/wrongtoken.jsonl" && pass "wrong token: exit 11, logged out" || fail "wrong token (rc=$rc)"
 rc=$(deploy_rc notoken "deploy v1.0.9")
 [ "$rc" = 11 ] && pass "missing images and no token: exit 11" || fail "no token (rc=$rc)"
+predeploys > "$WORK/bk-after-11.txt"
+expect "the three exit-11 runs took no predeploy backup (no backup step line, no new predeploy-*, LATEST unchanged)" bash -c "! grep -q '\"step\":\"backup\"' '$WORK/missing.jsonl' '$WORK/wrongtoken.jsonl' '$WORK/notoken.jsonl' && diff '$WORK/bk-before-11.txt' '$WORK/bk-after-11.txt'"
 expect "no credential directory left in /dev/shm or /run; root has no registry login" sx "! ls -d /dev/shm/edtech-deploy.* /run/edtech-deploy.* 2>/dev/null | grep -q . && ! grep -q localhost:5000 /root/.docker/config.json 2>/dev/null"
 
 say "docker load fallback: v1.0.4 loaded locally, deployed without any token"
@@ -1216,8 +1224,8 @@ for app in frontend dashboard; do
 done
 rc=$(deploy_rc trust108 "deploy v1.0.8")
 [ "$rc" = 15 ] && grep -q '"step":"features_trust","status":"failed"' "$WORK/trust108.jsonl" && grep -q 'no io.edtech.features-trust=1 label' "$WORK/trust108.jsonl" \
-  && ! grep -q '"step":"migrate"' "$WORK/trust108.jsonl" && ! grep -q '"step":"switch"' "$WORK/trust108.jsonl" \
-  && pass "deploy v1.0.8 (no trust label) after a rotation: exit 15 at features_trust, no migrate, no switch" || fail "deploy trust guard (rc=$rc)"
+  && ! grep -qE '"step":"(backup|migrate|switch)"' "$WORK/trust108.jsonl" \
+  && pass "deploy v1.0.8 (no trust label) after a rotation: exit 15 at features_trust, no backup, no migrate, no switch" || fail "deploy trust guard (rc=$rc)"
 rc=$(deploy_rc trust108dry "deploy v1.0.8 --dry-run")
 [ "$rc" = 15 ] && grep -q '"step":"features_trust","status":"failed"' "$WORK/trust108dry.jsonl" && pass "dry-run v1.0.8: exit 15 too" || fail "dry-run trust guard (rc=$rc)"
 expect "after the refusal: $CUR still serving and recorded" sx "[ \"\$(cat $APP/.deploy/current_version)\" = $CUR ]"
