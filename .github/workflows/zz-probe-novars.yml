@@ -1,0 +1,113 @@
+name: probe-novars
+
+# The server-side half of the panel's auto-merge exception for a new client (Supervisor 16 Dec 13:40). It runs on
+# every PR; it enforces on an onboarding PR (opened by the panel's bot, repository variable ONBOARD_BOT, or labelled
+# `onboard`). There scripts/check-onboard-pr.py fails unless the PR only ADDS one new clients/<slug>/ folder, byte for
+# byte what scripts/new_client.py writes, or (owner 16 Dec 17:11) EDITS one folder the generator made, from the head
+# branch panel/brand-<slug>-<n>, byte for byte what `new_client.py --update` writes. An onboarding PR from a fork is
+# refused.
+#
+# pull_request_target, on purpose: the workflow and the checker come from the BASE branch, so a PR that edits them
+# is still judged by main's. Only the base is checked out; the PR's head is fetched by its exact SHA and read as git
+# objects (never checked out), so no PR file is ever written by git and no PR code runs. The token can read the
+# repository and write commit statuses, nothing else; it is passed to one fetch and never stored.
+#
+# The result is posted as the commit status `client-onboard-guard/head` ON THE PR'S HEAD SHA, with "enforced: new
+# client" / "enforced: edit" or "not an onboarding PR" and, last, "pr #N base <sha12>" (under 140 characters). The panel auto-merges only a PR authored by ONBOARD_BOT from this
+# repository whose CURRENT head has that status = success with an "enforced" description (never on the label alone).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited, ready_for_review]
+
+concurrency:
+  group: probe-novars-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  client-onboard-guard:
+    name: client-onboard-guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is this an onboarding PR?
+        id: kind
+        env:
+          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'onboard') }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          if { [ -n "$BOT" ] && [ "$AUTHOR" = "$BOT" ]; } || [ "$HAS_LABEL" = "true" ]; then
+            echo "onboard=yes" >> "$GITHUB_OUTPUT"; echo "onboarding PR: enforcing"
+          else
+            echo "onboard=no" >> "$GITHUB_OUTPUT"; echo "not an onboarding PR: nothing to enforce"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.kind.outputs.onboard == 'yes'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: steps.kind.outputs.onboard == 'yes'
+        with:
+          python-version: "3.13"
+      - name: Fetch the PR head as objects (not checked out)
+        if: steps.kind.outputs.onboard == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=$auth" fetch --no-tags --quiet origin "$HEAD_SHA"
+          git cat-file -e "$HEAD_SHA^{commit}"
+      - name: One client folder, new or edited, exactly as the generator writes it
+        id: guard
+        if: steps.kind.outputs.onboard == 'yes'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "refused: the PR comes from another repository ($HEAD_REPO); the panel's PRs are branches of $REPO"
+            exit 1
+          fi
+          python3 -I scripts/check-onboard-pr.py "$BASE_SHA" "$HEAD_SHA" --head-ref "$HEAD_REF" | tee guard.txt
+          status=${PIPESTATUS[0]}
+          if [ "$status" = 0 ] && grep -qx 'kind=edit' guard.txt; then
+            echo "kind=edit" >> "$GITHUB_OUTPUT"
+          else
+            echo "kind=new" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$status"
+      - name: Post the result on the PR's head commit
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ONBOARD: ${{ steps.kind.outputs.onboard }}
+          KIND_OUTCOME: ${{ steps.kind.outcome }}
+          OUTCOME: ${{ steps.guard.outcome }}
+          GUARD_KIND: ${{ steps.guard.outputs.kind }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # The description names the PR and base it was checked against: a status lives on a SHA, and the same
+          # head can sit in another PR with another base. The panel requires its own PR number and main's base.
+          where="pr #$PR base ${BASE_SHA:0:12}"
+          if [ "$KIND_OUTCOME" != "success" ]; then state=error; desc="could not tell whether this is an onboarding PR; $where"
+          elif [ "$ONBOARD" != "yes" ]; then state=success; desc="not an onboarding PR (nothing enforced); $where"
+          elif [ "$OUTCOME" = "success" ] && [ "$GUARD_KIND" = edit ]; then
+            state=success; desc="enforced: edit of one generated client folder, as generated; $where"
+          elif [ "$OUTCOME" = "success" ]; then state=success; desc="enforced: new client: one new client folder, as generated; $where"
+          else state=failure; desc="enforced: refused (see the run); $where"; fi
+          gh api "repos/$REPO/statuses/$HEAD_SHA" -f state="$state" -f context="client-onboard-guard/head" \
+            -f description="$desc" -f target_url="$RUN_URL" >/dev/null
+          { echo "head: $HEAD_SHA"; echo "status: $state — $desc"; } >> "$GITHUB_STEP_SUMMARY"
+          [ "$state" = success ]
