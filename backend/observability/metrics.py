@@ -39,7 +39,7 @@ ROUTE_RE = re.compile(r'^/[a-z0-9/_<>:-]{0,120}$')         # the panel's schema 
 EXCEPTION_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_.]{0,80}$')
 UNMATCHED = '/<unmatched>'
 OTHER = '/<other>'
-SKIP_URL_NAMES = frozenset({'internal-stats'})             # the endpoint does not measure itself
+SKIP_URL_NAMES = frozenset({'internal-stats', 'internal-sales-events', 'internal-sales-events-ack'})  # the agent's own calls
 PREFIX = 'obs:req:'
 TASKFAIL_PREFIX = 'obs:taskfail:'
 

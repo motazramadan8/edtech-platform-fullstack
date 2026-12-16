@@ -12,6 +12,7 @@ from decimal import Decimal
 
 from django.db import transaction
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from core.testing import Factory
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
@@ -158,3 +159,57 @@ class SaleEventSeqTests(TestCase):
         third.mark_paid()
         again = [e['seq'] for e in self.client.get(LIST, **HEADER).json()['events']]
         self.assertEqual(again, [1, 2, 3])  # numbers given once never change
+
+
+class SaleEventReviewFixTests(TestCase):
+    """Review of PR 215: stale copies, orders paid before the outbox, deletions, demo data, the stored amount."""
+
+    def setUp(self):
+        self.student = Factory.school_student()
+
+    def order(self, amount='100'):
+        return Order.objects.create(user=self.student, payment_method='INSTAPAY', total_amount=Decimal(amount))
+
+    def test_a_stale_partial_save_records_nothing(self):
+        order = self.order()
+        stale = Order.objects.get(pk=order.pk)  # loaded PENDING (a proof upload in progress)
+        order.mark_paid()  # staff approve meanwhile
+        stale.proof_note = 'uploaded'
+        stale.save(update_fields=['proof_note'])  # status not written: no 'reversed'
+        self.assertEqual(list(SaleEvent.objects.values_list('kind', flat=True)), ['paid'])
+        self.assertEqual(Order.objects.get(pk=order.pk).status, ORDER_STATUS_PAID)
+
+    def test_an_order_paid_before_the_outbox_is_not_reversed(self):
+        order = self.order()
+        Order.objects.filter(pk=order.pk).update(status=ORDER_STATUS_PAID)  # paid before this release
+        order.refresh_from_db()
+        order.status = ORDER_STATUS_CANCELLED
+        order.save()
+        self.assertEqual(SaleEvent.objects.count(), 0)
+
+    def test_deleting_the_user_keeps_the_event(self):
+        order = self.order('42.50')
+        order.mark_paid()
+        reference = order.reference
+        self.student.delete()  # CASCADE to the order
+        event = SaleEvent.objects.get()
+        self.assertIsNone(event.order_id)
+        self.assertEqual((event.order_ref, event.amount_minor), (reference, 4250))
+        self.assertEqual(event.as_event()['order_ref'], reference)
+
+    def test_demo_orders_record_nothing(self):
+        order = self.order()
+        with SaleEvent.not_recorded():
+            order.mark_paid()
+        self.assertEqual(SaleEvent.objects.count(), 0)
+        order.status = ORDER_STATUS_CANCELLED
+        order.save()  # no 'paid' was ever told: no 'reversed' either
+        self.assertEqual(SaleEvent.objects.count(), 0)
+
+    def test_the_amount_is_the_stored_one_rounded_half_up(self):
+        order = self.order('10.00')
+        Order.objects.filter(pk=order.pk).update(total_amount=Decimal('12.34'))  # in memory: stale 10.00
+        order.status = ORDER_STATUS_PAID
+        order.save(update_fields=['status', 'paid_at'])  # total not written: the stored total counts
+        self.assertEqual(SaleEvent.objects.get().amount_minor, 1234)
+        self.assertEqual(SaleEvent.record(order, 'paid', timezone.now(), Decimal('0.125')).amount_minor, 13)

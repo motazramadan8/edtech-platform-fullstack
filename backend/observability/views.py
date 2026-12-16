@@ -76,7 +76,7 @@ def internal_sales_events(request):
     from payments.models import SaleEvent  # observability imports payments only here
 
     SaleEvent.assign_seq()
-    rows = (SaleEvent.objects.filter(delivered_at__isnull=True).select_related('order')
+    rows = (SaleEvent.objects.filter(delivered_at__isnull=True)
             .order_by('seq')[:SALES_BATCH])
     response = JsonResponse({'events': [row.as_event() for row in rows]})
     add_never_cache_headers(response)
