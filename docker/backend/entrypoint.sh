@@ -63,11 +63,12 @@ case "$1" in
     int GUNICORN_THREADS "$threads"; int GUNICORN_TIMEOUT "$timeout"
     int GUNICORN_MAX_REQUESTS "$max_requests"; int GUNICORN_MAX_REQUESTS_JITTER "$jitter"
     [ "$threads" -ge 1 ] || { echo "entrypoint: GUNICORN_THREADS must be at least 1" >&2; exit 2; }
-    max_conn=${DB_MAX_CONNECTIONS:-100}; int DB_MAX_CONNECTIONS "$max_conn"
-    celery=${CELERY_CONCURRENCY:-2}; int CELERY_CONCURRENCY "$celery"
     if [ -n "${GUNICORN_WORKERS:-}" ]; then
       workers=$GUNICORN_WORKERS; int GUNICORN_WORKERS "$workers"; how="set"
     else
+      # checked only here: a pinned size never reads them (a value the worker role accepts stays harmless)
+      max_conn=${DB_MAX_CONNECTIONS:-100}; int DB_MAX_CONNECTIONS "$max_conn"
+      celery=${CELERY_CONCURRENCY:-2}; int CELERY_CONCURRENCY "$celery"
       workers=$(measured_workers "$threads"); int GUNICORN_WORKERS "$workers"; how="measured"
     fi
     echo "entrypoint: gunicorn workers=$workers ($how) threads=$threads max_requests=$max_requests+0..$jitter" >&2

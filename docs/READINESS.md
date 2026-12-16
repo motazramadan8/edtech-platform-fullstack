@@ -128,7 +128,7 @@ Never point the script at a server you do not own or operate. It refuses any hos
   - Gunicorn sizes itself at start unless `backend/.env.prod` sets `GUNICORN_WORKERS`: 2 × CPUs + 1 workers (capped by memory, `DB_MAX_CONNECTIONS` and 12; docs/GO_LIVE_CHECKLIST.md "Capacity"), 1 thread, a 120 s timeout, recycled after 1000 (+0..100) requests (docker/backend/entrypoint.sh).
   - Test with the values you will run in production.
   - The database is PostgreSQL 17.2 (`pgdb`), with `DB_CONN_MAX_AGE=60` and health checks on. Redis is the cache, so the throttles are shared across workers.
-- **Database connections.** Each Gunicorn thread keeps its own connection, so the total is `WORKERS × THREADS + CELERY_CONCURRENCY + 5`. That is 27 with the values above, and it must stay well under PostgreSQL's `max_connections`, which defaults to 100. While the test runs, watch:
+- **Database connections.** Each Gunicorn thread keeps its own connection, so the total is `WORKERS × THREADS + CELERY_CONCURRENCY + 5`. That is 16 with the measured default on 4 cores (9 × 1 + 2 + 5), and it must stay well under PostgreSQL's `max_connections`, which defaults to 100. While the test runs, watch:
 
   ```bash
   docker compose exec pgdb psql -U "$DB_USER" -d "$DB_NAME" -c "select count(*) from pg_stat_activity"
