@@ -24,6 +24,15 @@ sudo /usr/local/lib/edtech/deploy.sh vX.Y.Z [--dry-run]   # what the edtech-ops 
 
 Nothing else is input: no free-form command, no environment variable (sudo resets the environment).
 
+**By hand (root shell, no panel: the manual fallback).** stdin matters here too. With the images not yet on the server,
+a run with an empty stdin (`< /dev/null`, or a terminal left alone for 30 s) ends with exit 11 ("images missing locally
+and no valid registry token on stdin"; a token outside `[A-Za-z0-9._~+/=:-]`, 8–4096 chars, ends the same way). Either pipe the pull token without putting it in argv or the shell history
+(`read -rs TOKEN; printf '%s\n' "$TOKEN" | /usr/local/lib/edtech/deploy.sh vX.Y.Z; unset TOKEN`), or `docker load`
+the three images first; the `images` step then logs "images present locally (loaded): no registry login". Both apply only
+without a release key. With one pinned, stdin must carry the signed `release.json` (see "Stdin"), loaded images
+or not; a bare token or an empty stdin is refused in `preflight` with exit 4: use the panel instead
+(deploy-day rehearsal, 16 Dec, correction C1).
+
 ## Stdin
 
 The control plane writes stdin and closes it. Byte-exact framing (the panel adopts exactly this; P10, control plane
@@ -186,7 +195,8 @@ at the end of preflight, read-only and before a real run writes any state; it is
 - no `.deploy/current_version`;
 - no `.deploy/in_progress`;
 - no `.deploy/history.jsonl`, or one with no non-blank line (every finished or failed switch appends a line:
-  `deployed`, `rolled_back`, `rollback_failed`, `failed_no_rollback`);
+  `deployed`, `rolled_back`, `rollback_failed`, `failed_no_rollback`, and `updated_images` from the same-version
+  image update);
 - `docker compose ps -a -q` for this app's compose project (the same files and project as every other compose
   command) lists no container, running, stopped or created; if that command fails, `fresh` is `false`.
 
@@ -235,10 +245,10 @@ would mean "no floor" and lift the guard against releases that run every module 
 | --- | --- | --- | --- |
 | 1 | `preflight` | root, config, files (`docker-compose.prod.yml`, `.env`, `backend/.env.prod`, client config), docker + compose, **Docker Compose ≥ 2.17.0** (`docker compose version --short`; `up --wait-timeout` needs it), **no `PLATFORM_VERSION` line in `.env`** (also `export PLATFORM_VERSION=`), `compose config` for the target, state files, **the requested target not below `.deploy/features_floor`** (unless `--below-features-floor` from the root shell), **not older than `.deploy/current_version`** (unless `--allow-downgrade` from the root shell; "Downgrade guard"), and last, with a release key pinned, **the signed `release.json` from stdin** ("Signed releases"). Its line carries `deploy_sh_sha256`, `compose_sha256` and `release_signature` (above) | exit 4 |
 | — | lock | `flock` on `$APP_DIR/.deploy/deploy.lock`, non-blocking | exit 3 |
-| 2 | `backup` | `predeploy-<stamp>` in `BACKUP_DIR` (700, files 600): `db.dump` (pg_dump custom format) **verified with `pg_restore --list`**, `media.tgz` (verified readable), `.env`, `.env.prod`, `client-config.json`, the compose file, `previous_version`, `target_version`; `LATEST` points to it. Same folder pattern as the runbook, so `deploy/backup.sh` keeps the newest 3 (the nightly `deploy/backup.sh` reads the running version from `.deploy/current_version`, SERVER_CONTRACT §9.2). | exit 10 |
-| 3 | `images` | the 3 images (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` at the version; signed: at the signed digests) present locally → no login. Else: the token (stdin line 1), `docker login --password-stdin` into a throwaway `DOCKER_CONFIG` in RAM (`/dev/shm`), pull, `docker logout`, directory removed. The EXIT trap logs out again whatever happens. | exit 11 |
-| 4 | `verify_images` | labels: version = target, client = `CLIENT_SLUG`, API origin = `PUBLIC_API_URL` (when set). Signed: read from the digest references, then the version tags are pointed at them | exit 11 |
-| 4b | `features_trust` | the key-trust guard (P-ROT.md §4.6, owner Q5): once a signed key rotation happened on this server (`/etc/edtech/features/rotated` or `/var/lib/edtech/features/rotated` exists), the NEW backend image must carry `io.edtech.features-trust=1`. Without a rotation it passes (`not required`). See "Key-trust guard" | exit 15 |
+| 2 | `images` | the 3 images (`edtech-backend`, `edtech-frontend-<slug>`, `edtech-dashboard-<slug>` at the version; signed: at the signed digests) present locally → no login. Else: the token (stdin line 1), `docker login --password-stdin` into a throwaway `DOCKER_CONFIG` in RAM (`/dev/shm`), pull, `docker logout`, directory removed. The EXIT trap logs out again whatever happens. | exit 11 |
+| 3 | `verify_images` | labels: version = target, client = `CLIENT_SLUG`, API origin = `PUBLIC_API_URL` (when set). Signed: read from the digest references, then the version tags are pointed at them | exit 11 |
+| 3b | `features_trust` | the key-trust guard (P-ROT.md §4.6, owner Q5): once a signed key rotation happened on this server (`/etc/edtech/features/rotated` or `/var/lib/edtech/features/rotated` exists), the NEW backend image must carry `io.edtech.features-trust=1`. Without a rotation it passes (`not required`). See "Key-trust guard" | exit 15 |
+| 4 | `backup` | `predeploy-<stamp>` in `BACKUP_DIR` (700, files 600): `db.dump` (pg_dump custom format) **verified with `pg_restore --list`**, `media.tgz` (verified readable), `.env`, `.env.prod`, `client-config.json`, the compose file, `previous_version`, `target_version`; `LATEST` points to it. Same folder pattern as the runbook, so `deploy/backup.sh` keeps the newest 3 (the nightly `deploy/backup.sh` reads the running version from `.deploy/current_version`, SERVER_CONTRACT §9.2). After the image steps (a refused or unavailable release leaves no extra backup), before the first step that can recreate a container. A redeploy of the running version (unhealthy stack) takes it first instead, before `verify_images` re-points that version's tags. Pulled images stay on disk after an exit 10 (prune runs only after a healthy deploy): count them when checking space. | exit 10 |
 | 5 | `dependencies` | `up -d --wait pgdb redis` (no-op when already running unchanged) | exit 12 |
 | 6 | `check_deploy` | one-off container of the NEW backend image: `manage.py check --deploy --fail-level ERROR` | exit 12 |
 | 7 | `migration_gate` | one-off NEW image: `manage.py release_gate`, expand/contract policy on the pending migrations (docs/MIGRATION_POLICY.md). Blocked → **abort before the switch** | exit 13 |
@@ -271,13 +281,66 @@ A dry-run **keeps nothing**: no directory, backup, log line, state change, pull,
 gate's one-off container is removed). It is not a guarantee: the real run repeats every check, the gate
 included, right before migrating.
 
+## Same version, new signed images (GAP 8b)
+
+A verified single-client rebuild (build-client.yml) republishes the signed `release.json` of a version with that
+client's `frontend`/`dashboard` digests changed. When the owner accepts it, the panel sends the new signed pair on
+the next deploy of that version. A server that already runs that version must then take the new images, so the run
+is not `unchanged`. This happens only with the release key pinned (a verified `release.json`: the digests are the
+reference). Unsigned servers keep the plain re-run.
+
+When the requested version equals `.deploy/current_version`, deploy.sh compares, without pulling, the image of every
+running `django`, `worker`, `frontend` and `dashboard` container with the signed digests. A digest that is not local
+counts as different:
+
+- **All the same:** the plain re-run, `unchanged` (exit 0) when healthy.
+- **A service not running, or `django` and `worker` on different images:** not this case. The plain re-run
+  checks health and re-deploys the version when it is unhealthy.
+- **Something differs, the stack is whole:** first `verify` (the running images must be healthy; if they are not,
+  the normal re-deploy of the version runs instead), then:
+
+| Step | What | On failure |
+| --- | --- | --- |
+| `images` | pull by digest (token line, RAM-only login, logout), skipped when all 3 are local | exit 11 |
+| `same_version_check` | the signed **backend** must be the image `django`/`worker` run: a release's backend is fixed by its version. The output names the old → new frontend/dashboard images and what is recreated | **exit 11, nothing changed** |
+| `verify_images` | labels (version, client, API origin) from the signed digests, then the version tags point at them | exit 11 |
+| `update_images` | `up -d --no-deps --no-build --pull never` for the changed services only (`frontend`, `dashboard` or both) | rollback |
+| `verify` | as any deploy: every container healthy on the signed images, health reports the version | rollback |
+| `rollback`, `rollback_verify` | the version tags back on the images that ran before, those services recreated again, checked healthy on them | exit 20 if healthy, else 21 |
+
+There is no backup, migration gate, migrate, features gate, switch of the backend, state change or prune. The old
+images stay on the server untagged, so a manual rollback is possible; `docker image prune` clears them later.
+No `.deploy/in_progress` is written (nothing about the version changes). If a run is killed anyway, the next deploy of
+the same signed release compares the running images again: it updates what still differs, or is `unchanged`, or
+re-deploys the version when the stack is not healthy.
+The result line carries `"changed_services"`, a JSON array of `"frontend"`/`"dashboard"`:
+
+```json
+{"step":"result","status":"updated_images","version":"v1.3.0","previous":"v1.2.0","exit_code":0,"dry_run":false,"fresh":false,"changed_services":["frontend"],"output":"..."}
+```
+
+- `updated_images`, exit 0: the new images run and are healthy. `history.jsonl` gets
+  `{"result":"updated_images","services":[...]}`.
+- `rolled_back`, exit 20 (with `changed_services`): the new images failed; the previous ones run again, healthy.
+- `rollback_failed`, exit 21: a human decides.
+- `aborted`, exit 11 at `same_version_check`: the signed backend is another image. Nothing changed.
+- `unchanged`, exit 0, **no** `changed_services`: nothing differed, or (after the pull) only the backend was missing
+  locally and it is the running one.
+
+**Dry-run:** the same decision without a pull. When something differs, the result line (`dry-run`, exit 0) carries
+`changed_services`, and the plan lists `verify`, `same_version_check`, `verify_images`, `update_images`, `verify`,
+`rollback`, with no `unchanged` line. A signed backend that is local and differs ends the dry-run with exit 11 (a
+failed `same_version_check` line). A signed backend that is not local is checked by the real run after the pull. The
+panel's precheck can show "images will change: frontend, dashboard" from `changed_services` on a dry-run result
+line with exit 0.
+
 ## Key-trust guard (P-ROT)
 
 After a signed key rotation (FEATURES_INSTALL.md "Key rotation"), the runtime must read the trust files
 `/etc/edtech/features/{trusted_key.pub,rotated}`. A release built before P-ROT reads only `FEATURES_PUBLIC_KEY` and
 has no `io.edtech.features-trust=1` label: deploying it would mean every features file signed by the new key is
-refused (every feature OFF), and a re-trust of whatever the env says. So step 4b refuses such a target with **exit 15,
-nothing changed** (no migrate, no switch; the backup of step 2 is kept), and a dry-run with the images local reports
+refused (every feature OFF), and a re-trust of whatever the env says. So step 3b refuses such a target with **exit 15,
+nothing changed** (no backup, no migrate, no switch), and a dry-run with the images local reports
 the same. Without the images local, a dry-run lists the step as `planned`.
 
 - There is **no override flag**: unlike the features floor, a root-shell `--below-features-floor`-style escape would
@@ -326,17 +389,17 @@ never writes the flags file.
 
 | Code | Meaning | Running version afterwards |
 | --- | --- | --- |
-| 0 | deployed, or already running and healthy (`unchanged`), or dry-run ok (gate passed or not run) | target (or unchanged) |
+| 0 | deployed, or already running and healthy (`unchanged`), or the same version's new signed frontend/dashboard images running and healthy (`updated_images`), or dry-run ok (gate passed or not run) | target (or unchanged) |
 | 2 | bad arguments | unchanged |
 | 3 | another deploy is running | unchanged |
 | 4 | preflight failed (config, files, docker, compose, Compose older than 2.17.0, `PLATFORM_VERSION` in `.env`, requested target below `.deploy/features_floor`, requested target older than `.deploy/current_version`, a release key pinned and the signed `release.json` missing, malformed, badly signed, or for another version or client) | unchanged |
 | 10 | backup failed | unchanged |
-| 11 | images missing/unpullable, no or wrong token, or wrong labels | unchanged |
+| 11 | images missing/unpullable, no or wrong token, or wrong labels; or a signed `release.json` of the running version that lists another backend image (`same_version_check`) | unchanged |
 | 12 | database/Redis not healthy, `check --deploy` failed, or the gate errored (also in a dry-run) | unchanged |
 | 13 | migration gate: a pending migration is `incompatible` or `unreviewed` (a dry-run reports the same when its gate ran) | unchanged, nothing migrated |
 | 14 | `migrate` failed | unchanged images; some compatible migrations may be applied |
 | 15 | features gate: this release newly gates a module that has data here and the signed flags file does not cover it; or the key-trust guard (`features_trust`): a key rotation happened here and the target backend image lacks `io.edtech.features-trust=1` (a dry-run reports the same when the step ran) | unchanged, nothing migrated |
-| 20 | failed after the switch; rolled back to the previous version, which is healthy | previous |
+| 20 | failed after the switch; rolled back to the previous version, which is healthy (same-version image update: back on the images that ran before) | previous |
 | 21 | failed after the switch; rollback failed or there was no previous version: **a human decides** | unknown, check |
 | 130 | interrupted by SIGINT/SIGTERM (or SIGHUP before the switch). If it happened after the switch, `.deploy/in_progress` is left and the next run finishes it first | unchanged before the switch; after it, see "Interruptions" |
 
@@ -417,7 +480,10 @@ signature, eight malformed length lines, a length longer than the data, a bad si
 another key, another namespace, another version and an unlisted client are each refused (4, nothing pulled); a
 dry-run reports `not_provided`, `verified` or refuses; a signed digest of another release's image is refused at
 `verify_images` (11, no tag moved); a good signed release deploys with every container on the signed digests; the
-same version again is `unchanged`; the replay of an older signed file is refused (4, also as a dry-run); the root
+same version again is `unchanged`. A signed release of the same version with new frontend/dashboard digests updates
+only those (dry-run first: `changed_services`, nothing pulled; then `updated_images` with no backup, migrate or
+switch, django and worker untouched). The same rebuild again is `unchanged`. Another signed backend is refused (11,
+also as a dry-run). A rebuild whose frontend fails health goes back to the images that ran before (20). The replay of an older signed file is refused (4, also as a dry-run); the root
 override deploys it with the signed file and is audited, and without a signed file even the root shell is refused;
 a signed broken release rolls back (20). It also tests the edtech-ops user (docs/EDTECH_OPS.md) and `features install`
 ([FEATURES_INSTALL.md](FEATURES_INSTALL.md) "Tests").

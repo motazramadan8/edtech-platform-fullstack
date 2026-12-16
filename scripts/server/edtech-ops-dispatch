@@ -12,10 +12,13 @@
 #   features install              runs the root-owned features-install.sh through sudo (phase-3 §3.6)
 #   features rotate               runs `features-install.sh rotate` through sudo (P-ROT-b: a signed key rotation and
 #                                 its paired new-key features file, on stdin; never without the paired file)
-# (a sudoers rule allows those three files, each pinned by sha256, and nothing else; features-install.sh only with no
-# argument or with exactly `rotate`). The root-only break-glass features-trust-reset.sh is never reachable from here.
+#   panel-endpoints show          runs `panel-endpoints.sh show` through sudo (GAP 15: the values that point at the
+#                                 panel; changes nothing)
+#   panel-endpoints set           runs `panel-endpoints.sh set` through sudo (the new values as one JSON line on stdin)
+# (a sudoers rule allows those four files, each pinned by sha256, and nothing else; features-install.sh only with no
+# argument or with exactly `rotate`; panel-endpoints.sh only with exactly `show` or `set`). The root-only break-glass features-trust-reset.sh is never reachable from here.
 # stdin (the registry token for deploy.sh, the reporting token for report-token-install.sh, the signed flags file
-# or the rotation pair for features-install.sh) is passed straight through, never read here.
+# or the rotation pair for features-install.sh, the endpoints line for panel-endpoints.sh) is passed straight through, never read here.
 # Everything else (a shell, scp/sftp, other commands, `deploy v1.0.0; id`, extra spaces) is rejected with
 # exit 126 and logged to syslog (tag edtech-ops) with the request's length and a sanitized prefix.
 set -u
@@ -23,6 +26,7 @@ export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
 readonly DEPLOY=/usr/local/lib/edtech/deploy.sh
 readonly TOKEN_INSTALL=/usr/local/lib/edtech/report-token-install.sh
 readonly FEATURES_INSTALL=/usr/local/lib/edtech/features-install.sh
+readonly PANEL_ENDPOINTS=/usr/local/lib/edtech/panel-endpoints.sh
 readonly RE='^deploy (v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))( --dry-run)?$'
 
 request=${SSH_ORIGINAL_COMMAND-}
@@ -53,13 +57,18 @@ if [ "$request" = "features rotate" ]; then
   exec sudo -n "$FEATURES_INSTALL" rotate
 fi
 
+if [ "$request" = "panel-endpoints show" ] || [ "$request" = "panel-endpoints set" ]; then
+  logger -t edtech-ops -p auth.notice -- "accepted: $request from ${client:-local}"
+  exec sudo -n "$PANEL_ENDPOINTS" "${request#panel-endpoints }"
+fi
+
 # Log what was refused without echoing it raw: printable ASCII only, first 80 characters.
 shown=$(printf '%s' "$request" | tr -c '[:alnum:] ._/:=-' '?' | cut -c1-80)
 if [ -z "${SSH_ORIGINAL_COMMAND+x}" ]; then
   why="interactive session or subsystem without a command"
 else
-  why="not 'deploy <vX.Y.Z> [--dry-run]', 'report-token install', 'features install' or 'features rotate'"
+  why="not 'deploy <vX.Y.Z> [--dry-run]', 'report-token install', 'features install', 'features rotate' or 'panel-endpoints show|set'"
 fi
 logger -t edtech-ops -p auth.warning -- "rejected from ${client:-local}: $why (length ${#request}): $shown"
-printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run] | report-token install | features install | features rotate"}\n'
+printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run] | report-token install | features install | features rotate | panel-endpoints show | panel-endpoints set"}\n'
 exit 126

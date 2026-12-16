@@ -31,6 +31,8 @@ jobs:
           python-version: "3.13"
       - name: Workflows build and publish only; core files name no client
         run: python3 scripts/check-workflows.py
+      - name: Client brand.json / landing.json (clients/brand.schema.json; generated clients only)
+        run: python3 scripts/check-brand.py
       - name: Release script tests
         run: python3 -m unittest discover -s scripts/tests -v
       - name: New migrations follow the expand/contract policy
@@ -40,7 +42,7 @@ jobs:
         run: python3 scripts/check-migrations.py "$BASE_SHA"
 
   server-scripts:
-    # Blocking: shellcheck on the server scripts and deploy/backup.sh; on pull requests that change them (or the prod compose, the
+    # Blocking: shellcheck on the server scripts and deploy/backup.sh + restore.sh; on pull requests that change them (or the prod compose, the
     # release Dockerfiles or the migration gate), the full throwaway-server suite (scripts/server/tests/run.sh:
     # its own Docker daemon, sshd and registry inside a privileged container; nothing outside the runner).
     name: server scripts
@@ -53,21 +55,26 @@ jobs:
       - name: shellcheck
         run: |
           docker run --rm -v "$PWD/scripts/server:/s:ro" -v "$PWD/deploy:/d:ro" --entrypoint sh koalaman/shellcheck-alpine:v0.10.0 \
-            -c 'shellcheck -S warning /s/*.sh /s/edtech-ops-dispatch /s/tests/*.sh /d/backup.sh'
+            -c 'shellcheck -S warning /s/*.sh /s/edtech-ops-dispatch /s/tests/*.sh /d/backup.sh /d/restore.sh'
       - name: Reporting-agent switch (off = the stack as before; scripts/server/tests/agent-switch.sh)
         run: scripts/server/tests/agent-switch.sh self
+      - name: Panel endpoints (GAP 15; scripts/server/tests/panel-endpoints.sh)
+        run: scripts/server/tests/panel-endpoints.sh
       - id: changed
         name: Did this pull request change the server side?
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git diff --name-only "$BASE_SHA"...HEAD | grep -Eq '^(scripts/server/|deploy/backup\.sh|docker-compose\.prod\.yml|docker/|backend/core/management/commands/release_gate\.py|backend/core/migration_policy\.py)'; then
+          if git diff --name-only "$BASE_SHA"...HEAD | grep -Eq '^(scripts/server/|deploy/(backup|restore)\.sh|docker-compose\.prod\.yml|docker/|backend/core/management/commands/release_gate\.py|backend/core/migration_policy\.py)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Throwaway-server tests
         if: steps.changed.outputs.run == 'true'
         run: scripts/server/tests/run.sh
+      - name: Server baseline before setup (scripts/server/tests/server-baseline.sh)
+        if: steps.changed.outputs.run == 'true'
+        run: scripts/server/tests/server-baseline.sh
 
   nginx-templates:
     # Blocking: deploy/nginx/ templates pass `nginx -t` together (nginx 1.24, as on Ubuntu 24.04), and the catch-all
@@ -224,6 +231,15 @@ jobs:
         run: VITE_CLIENT=_template npx vite build --outDir "$RUNNER_TEMP/template-build" --emptyOutDir
       - name: Template build carries no client's branding (names read from clients/)
         run: python3 ../scripts/check-template-neutral.py "$RUNNER_TEMP/template-build"
+      - name: A client generated from brand.json builds (scripts/new_client.py, the onboarding wizard's path)
+        run: |
+          set -eu
+          python3 ../scripts/new_client.py example-academy --from ../scripts/tests/brand/example
+          python3 ../scripts/check-brand.py ../clients/example-academy
+          bash ../scripts/check-client-types.sh "${{ matrix.app }}"   # the generated brand.ts type-checks
+          VITE_CLIENT=example-academy npx vite build --outDir "$RUNNER_TEMP/generated-build" --emptyOutDir
+          grep -q 'Example Academy' "$RUNNER_TEMP/generated-build/index.html"
+          rm -rf ../clients/example-academy
       - name: Lint (blocking; legacy landing visual effects excluded)
         # components/reactbits/ and the legacy default landing (components/landing/, pages/landing/) are excluded
         # until that landing is replaced; everything else must lint clean.

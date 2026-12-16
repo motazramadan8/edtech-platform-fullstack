@@ -2,8 +2,9 @@
 
 Every 60 s it reads the host (hostinfo.py), the checker's snapshot (scripts/server/edtech-checker.sh, A2) and the
 backend's internal stats (GET /internal/stats/, A1), builds one `edtech-report/2` report and POSTs it to the
-panel with this server's token. Standard library only; no Django import; runs as a non-root user in its own
-container (docker-compose.agent.yml) with no Docker socket.
+panel with this server's token. Standard library only (the sales sender, sales.py, also imports `cryptography`
+to sign, CP 13:40 (6)); no Django import; runs as a non-root user in its own container (docker-compose.agent.yml)
+with no Docker socket. When EDTECH_SALES_URL is set, sales.py sends the backend's sales events in a thread of its own.
 
 - Aggregates only: the report is assembled field by field from the vendored schema (report_schema.py, a copy of
   the panel's; see VENDORED.md), so a key the schema does not have is never sent, and every value that does not
@@ -22,6 +23,7 @@ import os
 import re
 import secrets
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -345,4 +347,13 @@ def main():
         log.warning('event=not_configured setting=%s', missing)
         while True:
             time.sleep(3600)
+    from .sales import sales_from_env
+
+    try:
+        sales = sales_from_env(cfg)
+    except Exception as exc:  # noqa: BLE001 - the sales sender never takes the reports down with it
+        log.warning('event=sales_not_configured why=%s', type(exc).__name__)
+        sales = None
+    if sales is not None:
+        threading.Thread(target=sales.run, name='sales', daemon=True).start()
     Agent(cfg).run()

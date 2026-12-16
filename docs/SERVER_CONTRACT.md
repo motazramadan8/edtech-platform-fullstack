@@ -35,7 +35,7 @@ document disagree, the Epic E document describes what the code does today, and �
 | OS | **Ubuntu 24.04 LTS, x86_64** (MUST). | the throwaway-server tests run on 24.04 (`scripts/server/tests/Dockerfile.server`); images are `linux/amd64` only (RELEASES.md), so ARM VPSes cannot run them |
 | Docker Engine | MUST be running and enabled at boot (`systemctl is-enabled docker`). Source: Ubuntu's `docker.io` package (what the test suite uses) or Docker's own apt repository. | `deploy.sh` preflight: `docker info` |
 | Docker Compose | **Compose v2 plugin, version ≥ 2.17.0** (MUST): `deploy.sh` runs `up -d --wait --wait-timeout` (step `dependencies`), and `--wait-timeout` first shipped in Compose 2.17.0. Tested: Ubuntu 24.04's `docker-compose-v2` package. The standalone `docker-compose` v1 is not supported. | `docker compose version`. `deploy.sh` preflight refuses an older Compose with exit 4 before anything changes (§12, C6 closed) |
-| Required packages | `docker.io` (or `docker-ce`), `docker-compose-v2` (or `docker-compose-plugin`), `nginx`, `certbot`, `python3-certbot-nginx`, `ufw`, `fail2ban`, `unattended-upgrades`, `restic`, `openssh-server`, `sudo`, `util-linux` (`flock`), `rsyslog` (or another syslog for `logger`), `curl`, `ca-certificates`, `tar`, `gzip`, `coreutils` | `edtech-ops-setup.sh` refuses to run without `sshd sudo visudo ssh-keygen flock docker logger` |
+| Required packages | `docker.io` (or `docker-ce`), `docker-compose-v2` (or `docker-compose-plugin`), `nginx`, `certbot`, `python3-certbot-nginx`, `ufw`, `fail2ban`, `unattended-upgrades`, `restic`, `openssh-server`, `sudo`, `util-linux` (`flock`), `rsyslog` (or another syslog for `logger`), `curl`, `ca-certificates`, `tar`, `gzip`, `coreutils` | `edtech-ops-setup.sh` refuses to run without `sshd sudo visudo ssh-keygen flock docker logger`; `scripts/server/server-baseline.sh` installs them (EDTECH_OPS.md "Baseline before setup") |
 | Not required | `git`. With release images, the server needs no repository checkout (§4). No language runtimes (Python/Node) on the host. | — |
 | Swap | SHOULD be a 2–4 GB swap file (`/swapfile`, in `/etc/fstab`), `vm.swappiness=10`. | a 4-way gunicorn + Celery + Postgres stack with no swap gets OOM-killed under a spike instead of slowing down |
 | Unattended upgrades | MUST be on for security updates (`/etc/apt/apt.conf.d/20auto-upgrades`: `Update-Package-Lists "1"`, `Unattended-Upgrade "1"`). `Automatic-Reboot "false"`. Docker packages (`docker.io`, `docker-ce`, `containerd*`, `docker-compose*`) SHOULD be in `Unattended-Upgrade::Package-Blacklist`: an upgrade restarts the daemon and with it every container, so it belongs in a planned window. | reboots and daemon restarts are planned operations, recorded in the deploy log |
@@ -110,6 +110,7 @@ deploy log; none needs a secret in the repo:
 
 | Step | How it is done today | Later |
 | --- | --- | --- |
+| §1 baseline on a new server | `server-baseline.sh` from the release's `scripts/server/` (EDTECH_OPS.md "Baseline before setup"), or the runbook's manual package steps | control plane prepare, before setup |
 | Set up `edtech-ops` on a new server | `edtech-ops-setup.sh` from the release's `scripts/server/`, as in "Today (manual)" above | control plane bootstrap |
 | Rotate or revoke the control plane's key | setup script again with the new `--pubkey` (and the same `--app-dir` and `--backup-dir`); revoke = delete `authorized_keys` (above) | control plane (rotation); revoking stays a human action |
 | Update the installed `deploy.sh` (and the dispatcher) to a new release | run the new release's `edtech-ops-setup.sh` again, with the same `--pubkey`, `--app-dir` and `--backup-dir` (left out, `BACKUP_DIR` goes back to `/root/backups`, §4.3): it installs both files and rewrites the sudoers rule with the new file's sha256. Copying `deploy.sh` alone is refused by sudo (digest pin, [EDTECH_OPS.md](EDTECH_OPS.md)) | control plane, as part of a release rollout |
@@ -166,6 +167,8 @@ Target layout for a new server. Owner `root:root` unless stated.
 ├── report-token-install.sh                   root 0755   sudoers pins its sha256 (no arguments)
 ├── features-install.sh                       root 0755   sudoers pins its sha256 (no arguments, or exactly `rotate`);
 │                                                         FEATURES_INSTALL.md
+├── panel-endpoints.sh                        root 0755   sudoers pins its sha256 (exactly `show` or `set`); GAP 15,
+│                                                         EDTECH_OPS.md "Panel endpoints"
 ├── features-trust-reset.sh                   root 0700   the P-ROT break-glass (§4.2): root shell only, in no sudoers
 │                                                         rule, not reachable through the dispatcher
 └── edtech-ops-dispatch                       root 0755
@@ -205,7 +208,17 @@ Target layout for a new server. Owner `root:root` unless stated.
                                                           break-glass resets it to "<now> <64 zeros>"
 /etc/sudoers.d/60-edtech-ops                  root 0440   edtech-ops: deploy.sh, report-token-install.sh "",
                                                           features-install.sh "" and features-install.sh rotate,
-                                                          each by sha256
+                                                          panel-endpoints.sh show and set, each by sha256
+/etc/edtech/panel-endpoints.d/                root 0700   GAP 15: the values before each `panel-endpoints set`
+                                                          (<UTC time>.env, 0600, values only; the last 10 kept)
+/etc/edtech/report-signing/                   root:edtech-report-key 0750   the server's report-signing key
+│                                                         (finance.md §2.3; owner 16 Dec 14:15b): mounted read-only
+│                                                         into the reporting agent only (docker-compose.agent.yml,
+│                                                         group_add 10931); group edtech-report-key = gid 10931, no
+│                                                         members, no user's primary group
+└── ed25519.key                               root:edtech-report-key 0640   OpenSSH Ed25519, no passphrase; made ONCE
+                                                          by edtech-ops-setup.sh, never replaced (its fingerprint is
+                                                          in setup's result line); signs sales events, later monthly
 /etc/ssh/sshd_config.d/00-hardening.conf      root 0644
 /etc/ssh/sshd_config.d/60-edtech-ops.conf     root 0644
 /var/lib/edtech-ops/.ssh/authorized_keys      root 0644

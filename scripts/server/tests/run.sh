@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for scripts/server (deploy.sh, edtech-ops-setup.sh, edtech-ops-dispatch, report-token-install.sh,
-# features-install.sh) in
+# features-install.sh, panel-endpoints.sh over SSH; its own cases: tests/panel-endpoints.sh) in
 # throwaway containers.
 #
 #   scripts/server/tests/run.sh            needs Docker (privileged containers); about 35 minutes
@@ -13,6 +13,8 @@
 #   v1.0.5, v1.0.6, v1.0.7  the catalog gates `exams` (from v1.0.5, v1.0.5, v1.0.7): the deploy features guards
 #   v1.1.0, v1.1.2          good releases for the signed release.json tests (P10) and the downgrade guard (P5)
 #   v1.1.1                  health check fails after the switch (a signed release rolls back as before)
+#   v1.1.2r1, v1.1.2r2      frontend/dashboard of v1.1.2 rebuilt (same version label, new digests; r2's frontend fails
+#                           its health check): the same-version image update (GAP 8b)
 # Signed releases use throwaway Ed25519 keys made in this run's work directory (never the real release key).
 # Starts an Ubuntu 24.04 "server" container with its own Docker daemon, sshd (with a `Match User deploy`
 # block at the end, like the live server), sudo and syslog; a registry with password auth inside it plays the control plane
@@ -141,6 +143,15 @@ derive v1.0.7 "$(gate_exams v1.0.7)"
 derive v1.1.0 ""
 derive v1.1.1 "echo 'import sys; sys.exit(\"broken release (test)\")' > /app/healthcheck.py"
 derive v1.1.2 ""
+rebuild() {  # rebuild <tag> [frontend extra RUN] : v1.1.2's frontend and dashboard rebuilt, version label unchanged
+  local app extra
+  for app in frontend dashboard; do
+    extra="echo $1 > /etc/edtech/REBUILD"; [ "$app" = frontend ] && [ -n "${2:-}" ] && extra="$extra && $2"
+    printf 'FROM %s\nRUN %s\n' "$REG/edtech-$app-$C:v1.1.2" "$extra" | build_image "$app-$1" -t "$REG/edtech-$app-$C:$1" - || exit 1
+  done
+}
+rebuild v1.1.2r1
+rebuild v1.1.2r2 "rm -rf /usr/share/nginx/html/*"
 for img in postgres:17.2 redis:7.4-alpine registry:2 httpd:2.4-alpine; do docker image inspect "$img" > /dev/null 2>&1 || docker pull -q "$img" >> "$LOG"; done
 
 # ── server ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -152,6 +163,7 @@ for _ in $(seq 1 90); do docker logs "$SRV" 2>&1 | grep -q "server ready" && bre
 # shellcheck disable=SC2046  # one word per image name, on purpose
 docker save postgres:17.2 redis:7.4-alpine registry:2 \
   $(for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3 v1.0.5 v1.0.6 v1.0.7 v1.1.0 v1.1.1 v1.1.2; do echo "$REG/edtech-backend:$v $REG/edtech-frontend-$C:$v $REG/edtech-dashboard-$C:$v"; done) \
+  $(for v in v1.1.2r1 v1.1.2r2; do echo "$REG/edtech-frontend-$C:$v $REG/edtech-dashboard-$C:$v"; done) \
   | docker exec -i "$SRV" docker load -q >> "$LOG" || exit 1
 
 say "registry with password auth (the client's pull account; password = this run's token)"
@@ -160,7 +172,8 @@ sleep 3
 # Each pushed image's registry digest goes to /root/digests ("<repository> <version> sha256:<hex>"): the signed
 # release.json files of the P10 tests list them, as release.py lists the digests the release workflow pushed.
 sx "for v in v1.0.0 v1.0.1 v1.0.2 v1.0.3 v1.0.5 v1.0.6 v1.0.7 v1.1.0 v1.1.1 v1.1.2; do for i in edtech-backend edtech-frontend-$C edtech-dashboard-$C; do docker push -q $REG/\$i:\$v > /dev/null || exit 1; d=\$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' $REG/\$i:\$v | grep '^$REG/'\$i'@' | head -n 1); echo \$i \$v \${d#*@} >> /root/digests; docker rmi -f $REG/\$i:\$v > /dev/null; done; done" >> "$LOG" || exit 1
-expect "registry digests recorded for every pushed test image" sx "[ \$(grep -cE ' sha256:[0-9a-f]{64}\$' /root/digests) = 30 ]"
+sx "for v in v1.1.2r1 v1.1.2r2; do for i in edtech-frontend-$C edtech-dashboard-$C; do docker push -q $REG/\$i:\$v > /dev/null || exit 1; d=\$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' $REG/\$i:\$v | grep '^$REG/'\$i'@' | head -n 1); echo \$i \$v \${d#*@} >> /root/digests; docker rmi -f $REG/\$i:\$v > /dev/null; done; done" >> "$LOG" || exit 1
+expect "registry digests recorded for every pushed test image" sx "[ \$(grep -cE ' sha256:[0-9a-f]{64}\$' /root/digests) = 34 ]"
 printf '%s' "$TOKEN" | docker run --rm -i httpd:2.4-alpine htpasswd -niB "$C" | docker exec -i "$SRV" sh -c 'cat > /opt/registry/auth/htpasswd'
 sx "docker rm -f registry > /dev/null && docker run -d --name registry --restart always -p 127.0.0.1:5000:5000 -v /opt/registry/data:/var/lib/registry -v /opt/registry/auth:/auth:ro -e REGISTRY_AUTH=htpasswd -e REGISTRY_AUTH_HTPASSWD_REALM=test -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd registry:2" >> "$LOG"
 sleep 3
@@ -182,6 +195,65 @@ docker cp "$WORK/cp_key.pub" "$SRV:/tmp/setup/cp_key.pub"
 expect "setup: first run succeeds" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload"
 [ "${RESULTS[${#RESULTS[@]}-1]}" = "PASS  setup: first run succeeds" ] || { echo "setup failed: stopping (later checks would pass vacuously)"; exit 1; }
 expect "setup: second run changes nothing (idempotent)" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0'"
+# The result line (GAP 4: the panel runs setup unattended over SSH): always the LAST stdout line, also on a failure.
+setup_result() {  # setup_result <name> <args...>: run setup, keep stdout only, check its last line is JSON
+  local name=$1; shift
+  sx "/tmp/setup/edtech-ops-setup.sh $* 2>/dev/null; true" > "$WORK/$name.out"
+}
+check_result() {  # check_result <file> <status> <exit_code> <changed|-> <floor|-> [reason substring]
+  python3 - "$@" <<'PY'
+import json, sys
+path, status, code, changed, floor = sys.argv[1:6]
+want = sys.argv[6] if len(sys.argv) > 6 else None
+d = json.loads(open(path).read().rstrip('\n').split('\n')[-1])
+assert d['step'] == 'result' and d['tool'] == 'edtech-ops-setup', d
+assert d['status'] == status and d['exit_code'] == int(code), d
+assert changed == '-' or d['changed'] == int(changed), d
+assert floor == '-' or d['floor'] == floor, d
+assert want is None or want in (d['reason'] or ''), d
+assert (d['reason'] is None) == (status == 'ok'), d
+for k in ('setup', 'deploy', 'dispatch', 'features_install', 'report_token_install', 'panel_endpoints'):
+    assert d['sha256'][k] is None or len(d['sha256'][k]) == 64, d
+PY
+}
+sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload" > "$WORK/setup-ok.out"
+expect "setup result line: an idempotent re-run is ok, changed 0, floor present, the installed hashes match the files" \
+  check_result "$WORK/setup-ok.out" ok 0 0 present
+h=$(sx "sha256sum /usr/local/lib/edtech/deploy.sh | cut -d' ' -f1")
+expect "setup result line: deploy.sh's hash is the installed file's" python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); assert d["sha256"]["deploy"]==sys.argv[2], d' "$WORK/setup-ok.out" "$h"
+# The report-signing key (finance.md §2.3, owner 14:15b): made once, root:edtech-report-key 0640 in a 0750 folder,
+# the fingerprint in the result line is sha256 of the raw public key, and a re-run never replaces it.
+expect "report key: made once, root:edtech-report-key 0640 in a 0750 folder, group gid 10931 with no members" \
+  sx "[ \"\$(stat -c '%U:%G %a' /etc/edtech/report-signing)\" = 'root:edtech-report-key 750' ] && [ \"\$(stat -c '%U:%G %a' /etc/edtech/report-signing/ed25519.key)\" = 'root:edtech-report-key 640' ] && [ \"\$(getent group edtech-report-key)\" = 'edtech-report-key:x:10931:' ] && [ \"\$(ls -A /etc/edtech/report-signing)\" = ed25519.key ]"
+pub=$(sx "cat /etc/edtech/report-signing/ed25519.key | ssh-keygen -y -P '' -f /dev/stdin")  # ssh-keygen refuses a 0640 key FILE
+expect "report key: the result line's report_key_fingerprint is sha256 of the raw 32-byte public key" \
+  python3 -c 'import base64,hashlib,json,sys; d=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); raw=base64.b64decode(sys.argv[2].split()[1])[-32:]; assert d["report_key_fingerprint"]=="sha256:"+hashlib.sha256(raw).hexdigest(), d' "$WORK/setup-ok.out" "$pub"
+expect "report key: a re-run keeps the same key (fingerprint unchanged, changed 0)" \
+  sx "a=\$(sha256sum /etc/edtech/report-signing/ed25519.key) && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 0' && [ \"\$(sha256sum /etc/edtech/report-signing/ed25519.key)\" = \"\$a\" ]"
+expect "report key: a drifted mode is put back (0640) and reported, the key unchanged" \
+  sx "a=\$(sha256sum /etc/edtech/report-signing/ed25519.key) && chmod 0644 /etc/edtech/report-signing/ed25519.key && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload | grep -q 'changed: 1' && [ \"\$(stat -c %a /etc/edtech/report-signing/ed25519.key)\" = 640 ] && [ \"\$(sha256sum /etc/edtech/report-signing/ed25519.key)\" = \"\$a\" ]"
+expect "report key: no .new.* file is left in the key folder" sx "[ -z \"\$(ls -A /etc/edtech/report-signing | grep -v '^ed25519.key\$')\" ]"
+expect "report key: a user whose primary group is 10931 is refused, naming it" \
+  sx "useradd -M -N -g 10931 rk-user && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/rk.out 2>&1; rc=\$?; userdel rk-user; [ \$rc = 1 ] && grep -q 'primary group' /tmp/rk.out"
+sx "cp -p /etc/edtech/report-signing/ed25519.key /tmp/report-key.bak && echo garbage > /etc/edtech/report-signing/ed25519.key"
+setup_result setup-badkey --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload
+expect "report key: an unreadable key is never replaced: setup fails naming it, the file is left as it was" \
+  sx "grep -qx garbage /etc/edtech/report-signing/ed25519.key"
+expect "report key: ... and the result line says failed with the reason, fingerprint \"\"" \
+  python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); assert d["status"]=="failed" and "never replaced" in d["reason"] and d["report_key_fingerprint"]=="", d' "$WORK/setup-badkey.out"
+sx "cp -p /tmp/report-key.bak /etc/edtech/report-signing/ed25519.key && rm /tmp/report-key.bak"
+setup_result setup-badarg --bogus
+expect "setup result line: an unknown argument is failed, exit_code 2, still a JSON last line" check_result "$WORK/setup-badarg.out" failed 2 0 not_run "unknown argument"
+setup_result setup-nokey --app-dir $APP
+expect "setup result line: a refusal (no --pubkey) is failed, exit_code 1, with the reason" check_result "$WORK/setup-nokey.out" failed 1 0 not_run "--pubkey <file> is required"
+# a step with no `die` of its own: the final `sudo -l` report (pipefail) fails -> the ERR trap names it
+sx "mv /usr/bin/sudo /usr/bin/sudo.off && ln -s /bin/false /usr/bin/sudo"
+setup_result setup-errtrap --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload
+sx "rm /usr/bin/sudo && mv /usr/bin/sudo.off /usr/bin/sudo"
+expect "setup result line: a failing step is failed with a non-null reason" check_result "$WORK/setup-errtrap.out" failed 1 0 present "a setup step failed at line"
+setup_result setup-quote "--pubkey /tmp/setup/cp_key.pub --app-dir '/opt/a\"b\\c'"
+expect "setup result line: a quote and a backslash in an argument stay valid JSON (app_dir echoed back, refused)" \
+  python3 -c 'import json,sys; d=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); assert d["status"]=="failed" and d["exit_code"]==1 and d["app_dir"]=="/opt/a\"b\\c" and "absolute path" in d["reason"], d' "$WORK/setup-quote.out"
 # A rewrite must be counted and listed. deploy.conf and authorized_keys were written through `... | put`, a pipeline
 # subshell that lost put's changed+= (reported "changed: 0" after rewriting them).
 expect "setup: a drifted deploy.conf is rewritten and reported (changed: 1, listed)" sx "sed -i 's|^BACKUP_DIR=.*|BACKUP_DIR=/drift|' /etc/edtech/deploy.conf && /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload > /tmp/setup-conf.out 2>&1 && grep -qx 'BACKUP_DIR=/root/backups' /etc/edtech/deploy.conf && grep -q 'changed: 1\$' /tmp/setup-conf.out && grep -qx '  /etc/edtech/deploy.conf' /tmp/setup-conf.out"
@@ -224,12 +296,13 @@ sleep 1
 expect "user: no password (shadow '*'), login shell is the dispatcher" sx "[ \"\$(getent shadow edtech-ops | cut -d: -f2)\" = '*' ] && [ \"\$(getent passwd edtech-ops | cut -d: -f7)\" = /usr/local/lib/edtech/edtech-ops-dispatch ]"
 expect "user: in no group but its own (not docker, not sudo)" sx "[ \"\$(id -Gn edtech-ops)\" = edtech-ops ]"
 expect "authorized_keys: root-owned, restrict + forced command" sx "stat -c '%U %a' /var/lib/edtech-ops/.ssh/authorized_keys | grep -qx 'root 644' && grep -q '^restrict,command=\"/usr/local/lib/edtech/edtech-ops-dispatch\" ssh-ed25519 ' /var/lib/edtech-ops/.ssh/authorized_keys"
-expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh and features-install.sh (\"\" or rotate; each pinned by sha256)" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh rotate' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 4 ]"
+expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh, features-install.sh (\"\" or rotate) and panel-endpoints.sh (show or set), each pinned by sha256" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh rotate' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh show' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh set' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 6 ]"
 expect "P-ROT case 1: break-glass features-trust-reset.sh is root:root 0700 and in no sudoers rule; /etc/edtech/features is root 0755" sx "[ \"\$(stat -c '%U:%G %a' /usr/local/lib/edtech/features-trust-reset.sh)\" = 'root:root 700' ] && ! sudo -l -U edtech-ops | grep -q trust-reset && ! grep -rq trust-reset /etc/sudoers /etc/sudoers.d/ && [ \"\$(stat -c '%U %a' /etc/edtech/features)\" = 'root 755' ]"
 expect "sudo: features-install.sh rotate --without-paired-file is refused (root shell only)" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh rotate --without-paired-file' < /dev/null > /dev/null 2>&1"
 expect "sudo: the break-glass is refused for edtech-ops" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-trust-reset.sh --pubkey x --fingerprint y' < /dev/null > /dev/null 2>&1"
 expect "sudo: features-install.sh with any argument (--init-floor) is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh --init-floor' < /dev/null > /dev/null 2>&1"
 expect "setup: features floor written once at install: version 0, root:root 0600 in a root 0700 folder" sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 0 ] && [ \"\$(stat -c '%U:%G %a' /var/lib/edtech/features/floor)\" = 'root:root 600' ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
+expect "sudo: panel-endpoints.sh with another argument (or none, or two) is refused" sx "for a in '' x 'show x' 'set --force'; do ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/panel-endpoints.sh \$a\" < /dev/null > /dev/null 2>&1 || exit 1; done"
 expect "sudo: report-token-install.sh with any argument is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/report-token-install.sh x' < /dev/null > /dev/null 2>&1"
 expect "sudo: any other command is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /bin/id' 2>/dev/null"
 expect "sudo: a modified deploy.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/deploy.sh /tmp/d.bak && echo '# tampered' >> /usr/local/lib/edtech/deploy.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/deploy.sh v1.0.0 --dry-run' > /dev/null 2>&1; rc=\$?; cp -a /tmp/d.bak /usr/local/lib/edtech/deploy.sh; exit \$rc"
@@ -248,7 +321,9 @@ done
 for cmd in "report-token" "report-token install x" "report-token  install" "report-token install; id" \
            "report-token install --force" "report-token uninstall" "sudo -n /usr/local/lib/edtech/report-token-install.sh" \
            "features" "features install x" "features  install" "features install; id" "features install --init-floor" \
-           "features rotate x" "features  rotate" "features rotate --without-paired-file" "features rotate; id" "features trust-reset" "features reset" "sudo -n /usr/local/lib/edtech/features-trust-reset.sh" "features uninstall" "features status" "sudo -n /usr/local/lib/edtech/features-install.sh"; do
+           "features rotate x" "features  rotate" "features rotate --without-paired-file" "features rotate; id" "features trust-reset" "features reset" "sudo -n /usr/local/lib/edtech/features-trust-reset.sh" "features uninstall" "features status" "sudo -n /usr/local/lib/edtech/features-install.sh" \
+           "panel-endpoints" "panel-endpoints show x" "panel-endpoints  show" "panel-endpoints set; id" "panel-endpoints set --force" \
+           "panel-endpoints reset" "panel-endpoints restore" "panel-endpoints show set" "sudo -n /usr/local/lib/edtech/panel-endpoints.sh show"; do
   out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
   if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
 done
@@ -268,6 +343,22 @@ out=$(printf '%s\n%s\n' "$RTOKEN" "$RTOKEN" | ops "report-token install" 2>&1); 
 if [ $rc -eq 2 ] && sx "cmp -s /etc/edtech/agent.env /tmp/agent.env.before"; then pass "report-token: two lines refused, file unchanged"; else fail "report-token: two lines (rc=$rc: $out)"; fi
 expect "report-token: the token is in no log" sx "! grep -rqF '${RTOKEN#*.}' /var/log/ 2>/dev/null"
 expect "sudo: a modified report-token-install.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/report-token-install.sh /tmp/t.bak && echo '# tampered' >> /usr/local/lib/edtech/report-token-install.sh && ! (printf '%s\n' '$RTOKEN' | su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/report-token-install.sh' > /dev/null 2>&1); rc=\$?; cp -a /tmp/t.bak /usr/local/lib/edtech/report-token-install.sh; exit \$rc"
+say "panel-endpoints over SSH (GAP 15): show, set (the suite's own values: nothing it deploys from changes)"
+pe_field() { python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); print(r[sys.argv[2]])' "$@"; }
+ops "panel-endpoints show" < /dev/null > "$WORK/pe-show.out" 2>&1; rc=$?
+[ $rc -eq 0 ] && [ "$(pe_field "$WORK/pe-show.out" status)" = ok ] && [ "$(pe_field "$WORK/pe-show.out" registry_host)" = "$REG" ] \
+  && [ "$(pe_field "$WORK/pe-show.out" hooks_base_url)" = https://hooks.test.example ] && pass "panel-endpoints show: ok, the current values" || fail "panel-endpoints show (rc=$rc: $(cat "$WORK/pe-show.out"))"
+sx "cp -a $APP/.env /tmp/pe-env.before"
+PE_SAME="{\"registry_host\":\"$REG\",\"hooks_base_url\":\"https://hooks.test.example\"}"
+printf '%s\n' "$PE_SAME" | ops "panel-endpoints set" > "$WORK/pe-set.out" 2>&1; rc=$?
+[ $rc -eq 0 ] && [ "$(pe_field "$WORK/pe-set.out" status)" = updated ] && [ "$(pe_field "$WORK/pe-set.out" retagged)" = 0 ] \
+  && sx "cmp -s $APP/.env /tmp/pe-env.before && grep -qx 'EDTECH_MONTHLY_URL=https://hooks.test.example/hooks/monthly/' /etc/edtech/agent.env && grep -qx 'EDTECH_REPORT_TOKEN=$RTOKEN' /etc/edtech/agent.env && [ \"\$(stat -c '%U %a' /etc/edtech/agent.env)\" = 'root 600' ]" \
+  && pass "panel-endpoints set: the monthly URL added, the token kept, .env identical (same registry)" || fail "panel-endpoints set (rc=$rc: $(cat "$WORK/pe-set.out"))"
+printf '%s\n' "$PE_SAME" | ops "panel-endpoints set" > "$WORK/pe-set2.out" 2>&1; rc=$?
+[ $rc -eq 0 ] && [ "$(pe_field "$WORK/pe-set2.out" status)" = unchanged ] && pass "panel-endpoints set again: unchanged" || fail "panel-endpoints set again (rc=$rc)"
+printf '%s\n' '{"registry_host":"reg.example;id","hooks_base_url":"https://hooks.test.example"}' | ops "panel-endpoints set" > "$WORK/pe-bad.out" 2>&1; rc=$?
+[ $rc -eq 2 ] && [ "$(pe_field "$WORK/pe-bad.out" status)" = refused ] && sx "cmp -s $APP/.env /tmp/pe-env.before" && pass "panel-endpoints set: bad input over SSH refused (2), nothing changed" || fail "panel-endpoints bad input (rc=$rc)"
+expect "sudo: a modified panel-endpoints.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/panel-endpoints.sh /tmp/pe.bak && echo '# tampered' >> /usr/local/lib/edtech/panel-endpoints.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/panel-endpoints.sh show' < /dev/null > /dev/null 2>&1; rc=\$?; cp -a /tmp/pe.bak /usr/local/lib/edtech/panel-endpoints.sh; exit \$rc"
 expect "rejected requests are logged to syslog" sx "grep -c 'edtech-ops.*rejected' /var/log/auth.log | grep -qv '^0$'"
 out=$(ssh "${SSH_OPTS[@]}" -tt edtech-ops@127.0.0.1 'deploy v1.0.0 --dry-run' < /dev/null 2>&1)
 if grep -q 'PTY allocation request failed' <<< "$out"; then pass "pty request refused"; else fail "pty request refused ($out)"; fi
@@ -407,7 +498,7 @@ lines = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
 keys = {'step', 'status', 'start', 'end', 'duration_ms', 'exit_code', 'output'}
 steps = [l for l in lines if l['step'] != 'result']
 assert steps and all(keys <= set(l) for l in steps), steps
-assert [l['step'] for l in steps][:4] == ['preflight', 'backup', 'images', 'verify_images'], [l['step'] for l in steps]
+assert [l['step'] for l in steps][:5] == ['preflight', 'images', 'verify_images', 'features_trust', 'backup'], [l['step'] for l in steps]
 assert lines[-1]['step'] == 'result' and lines[-1]['exit_code'] == 0
 PY
 expect "images step logged in, pulled and logged out" grep -q 'logged out; credential directory removed' "$WORK/first.jsonl"
@@ -471,6 +562,8 @@ gate = [l for l in lines if l['step'] == 'migration_gate']
 assert gate and gate[0]['status'] == 'failed' and gate[0]['exit_code'] == 13 and 'core.0002_gate_test' in gate[0]['output'], gate
 steps = {l['step']: l['status'] for l in lines}
 assert all(steps.get(s) in (None, 'planned') for s in ('backup', 'migrate', 'switch')), steps
+order = [l['step'] for l in lines]
+assert order.index('backup') > order.index('verify_images') and order.index('backup') > order.index('features_trust') and order.index('backup') < order.index('dependencies'), order
 assert lines[-1]['step'] == 'result' and lines[-1]['status'] == 'dry-run' and lines[-1]['exit_code'] == 13 and lines[-1]['gate'] == 'blocked', lines[-1]
 PY2
 expect "dry-run v1.0.3: no container, image, state file or backup changed (the one-off gate container was removed)" diff "$WORK/snap-gate-before.txt" "$WORK/snap-gate-after.txt"
@@ -487,12 +580,18 @@ expect "dry-run with a recorded release: exit 0, previous = current_version (v1.
 expect "dry-run v1.0.1: no new deploy-log line (a dry-run writes no log)" bash -c "! grep -q '\"dry_run\":true' <(docker exec $SRV cat $APP/.deploy/deploy-log.jsonl)"
 
 say "logout always runs: failed pull, wrong token"
+predeploys() {  # the predeploy-* folders and LATEST in deploy.sh's BACKUP_DIR (deploy.conf, else /root/backups)
+  sx "d=\$(sed -n 's/^BACKUP_DIR=//p' /etc/edtech/deploy.conf); d=\${d:-/root/backups}; ls -d \$d/predeploy-* 2>/dev/null | sort; echo \"LATEST: \$(cat \$d/LATEST 2>/dev/null)\""
+}
+predeploys > "$WORK/bk-before-11.txt"
 rc=$(deploy_rc missing "deploy v1.0.9" token)
 [ "$rc" = 11 ] && grep -q 'logged out; credential directory removed' "$WORK/missing.jsonl" && pass "pull failure: exit 11, logged out" || fail "pull failure (rc=$rc)"
 saved=$TOKEN; TOKEN=wrong-token-value-123456; rc=$(deploy_rc wrongtoken "deploy v1.0.9" token); TOKEN=$saved
 [ "$rc" = 11 ] && grep -q 'logged out' "$WORK/wrongtoken.jsonl" && pass "wrong token: exit 11, logged out" || fail "wrong token (rc=$rc)"
 rc=$(deploy_rc notoken "deploy v1.0.9")
 [ "$rc" = 11 ] && pass "missing images and no token: exit 11" || fail "no token (rc=$rc)"
+predeploys > "$WORK/bk-after-11.txt"
+expect "the three exit-11 runs took no predeploy backup (no backup step line, no new predeploy-*, LATEST unchanged)" bash -c "! grep -q '\"step\":\"backup\"' '$WORK/missing.jsonl' '$WORK/wrongtoken.jsonl' '$WORK/notoken.jsonl' && diff '$WORK/bk-before-11.txt' '$WORK/bk-after-11.txt'"
 expect "no credential directory left in /dev/shm or /run; root has no registry login" sx "! ls -d /dev/shm/edtech-deploy.* /run/edtech-deploy.* 2>/dev/null | grep -q . && ! grep -q localhost:5000 /root/.docker/config.json 2>/dev/null"
 
 say "docker load fallback: v1.0.4 loaded locally, deployed without any token"
@@ -541,6 +640,41 @@ docker cp "$ROOT/deploy/backup.sh" "$SRV:$APP/deploy/backup.sh"
 expect "nightly backup: exit 0 ('backup ok')" sx "BACKUP_DIR=/root/nightly-image $APP/deploy/backup.sh > /tmp/nb-image.log 2>&1 && grep -q 'backup ok' /tmp/nb-image.log"
 expect "its dump restores as a list (pg_restore --list, table data present) and media.tgz holds the media file" sx "d=\$(ls -d /root/nightly-image/nightly-* | tail -n 1) && cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump | grep -q 'TABLE DATA' && tar -tzf \$d/media.tgz | grep -qx 'media/lectures/a.txt'"
 
+say "deploy/restore.sh on an image-based server: the backup restores after a NEWER schema (rehearsal 16 Dec)"
+docker cp "$ROOT/deploy/restore.sh" "$SRV:$APP/deploy/restore.sh"
+RDUMP=$(sx "ls -d /root/nightly-image/nightly-* | tail -n 1")
+PGQ="cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T pgdb psql -U lms -d lms -tAc"
+m0=$(sx "$PGQ 'SELECT count(*) FROM django_migrations'")
+# what a newer release leaves behind: a table with a foreign key on an old table (the old --clean could not drop
+# accounts_user then, and stopped half-way) and a migration row
+sx "$PGQ \"CREATE TABLE restore_newer (id int PRIMARY KEY, user_id bigint REFERENCES accounts_user(id)); INSERT INTO django_migrations (app, name, applied) VALUES ('restore', '0001_newer', now())\"" >> "$LOG" 2>&1
+sx "echo junk > /tmp/junk.dump"
+out=$(sx "echo lms | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh /tmp/junk.dump 2>&1"); rc=$?
+if [ "$rc" -ne 0 ] && grep -q 'not a readable pg_dump archive; nothing changed' <<< "$out"; then pass "junk dump: refused before anything (rc $rc)"; else fail "junk dump: rc=$rc ($out)"; fi
+out=$(sx "echo nope | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh $RDUMP/db.dump 2>&1"); rc=$?
+if [ "$rc" = 1 ] && grep -q '^aborted' <<< "$out"; then pass "wrong confirmation: aborted (rc 1)"; else fail "wrong confirmation: rc=$rc ($out)"; fi
+sx "cp -a $APP/.deploy/current_version /tmp/rcv.bak && : > $APP/.deploy/current_version"
+out=$(sx "echo lms | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh $RDUMP/db.dump 2>&1"); rc=$?
+sx "cp -a /tmp/rcv.bak $APP/.deploy/current_version"
+if [ "$rc" = 2 ] && grep -q '^restore.sh: .*current_version' <<< "$out"; then pass "empty current_version: exit 2"; else fail "empty current_version: rc=$rc ($out)"; fi
+expect "the refused runs changed nothing (newer table there, no safety dump, django running)" sx "[ \"\$($PGQ \"SELECT to_regclass('restore_newer') IS NOT NULL\")\" = t ] && ! ls -d /root/restore-test/prerestore-* > /dev/null 2>&1 && cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml ps --status running --services | grep -qx django"
+out=$(sx "echo lms | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh $RDUMP/db.dump $RDUMP/media.tgz 2>&1"); rc=$?
+echo "$out" >> "$LOG"
+if [ "$rc" = 0 ] && grep -q '^restore complete' <<< "$out"; then pass "restore over the newer schema: exit 0"; else fail "restore over the newer schema: rc=$rc ($out)"; fi
+expect "the newer table and its migration row are gone; django_migrations is the backup's ($m0)" sx "[ \"\$($PGQ \"SELECT to_regclass('restore_newer') IS NULL\")\" = t ] && [ \"\$($PGQ 'SELECT count(*) FROM django_migrations')\" = '$m0' ]"
+expect "the safety dump holds the state before the restore (restore_newer) and is private" sx "d=\$(ls -d /root/restore-test/prerestore-*) && [ \"\$(stat -c %a \$d)\" = 700 ] && cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump | grep -q 'TABLE public restore_newer'"
+expect "media restored (the old folder moved aside)" sx "[ \"\$(cat $APP/backend/media/lectures/a.txt)\" = test-media ] && ls -d $APP/backend/media.before-restore.* > /dev/null"
+expect "django healthy again after the restore" sx "cd $APP && for i in \$(seq 1 60); do PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py > /dev/null 2>&1 && exit 0; sleep 2; done; exit 1"
+out=$(sx "flock $APP/.deploy/deploy.lock bash -c 'echo lms | BACKUP_DIR=/root/restore-lock $APP/deploy/restore.sh $RDUMP/db.dump' 2>&1"); rc=$?
+if [ "$rc" = 3 ] && grep -q 'a deploy is running' <<< "$out" && sx "[ ! -e /root/restore-lock/prerestore-* ]"; then pass "a running deploy (deploy.lock held): refused, exit 3, nothing changed"; else fail "deploy lock: rc=$rc ($out)"; fi
+# an earlier run that died between DROP and the restore: the database is gone; the script must still bring it back
+sx "cd $APP && export PLATFORM_VERSION=\$(cat .deploy/current_version) && docker compose -f docker-compose.prod.yml stop django worker && docker compose -f docker-compose.prod.yml exec -T pgdb psql -U lms -d postgres -c 'DROP DATABASE lms WITH (FORCE)'" >> "$LOG" 2>&1
+out=$(sx "echo lms | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh $RDUMP/db.dump 2>&1"); rc=$?
+echo "$out" >> "$LOG"
+if [ "$rc" = 0 ] && grep -q "^no safety dump: database 'lms' does not exist" <<< "$out" && sx "[ \"\$($PGQ 'SELECT count(*) FROM django_migrations')\" = '$m0' ]"; then pass "database already dropped: restored without a safety dump (exit 0)"; else fail "database already dropped: rc=$rc ($out)"; fi
+expect "django healthy again after the second restore" sx "cd $APP && for i in \$(seq 1 60); do PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py > /dev/null 2>&1 && exit 0; sleep 2; done; exit 1"
+sx "rm -rf $APP/backend/media.before-restore.* /root/restore-test /root/restore-lock /tmp/junk.dump /tmp/rcv.bak"
+
 say "deploy/backup.sh with a broken state file: loud failure, no backup"
 sx "cp -a $APP/.deploy/current_version /tmp/current_version.bak"
 for bad in "<empty>" "v1.0" "not-a-version" "<missing>"; do
@@ -560,13 +694,35 @@ expect "state file restored" sx "[ \"\$(cat $APP/.deploy/current_version)\" = v1
 say "deploy/backup.sh on a build-based server (no .deploy/): unchanged"
 printf '%s\n' 'services:' '  pgdb:' '    image: postgres:17.2' '    environment:' '      POSTGRES_DB: ${DB_NAME}' \
   '      POSTGRES_USER: ${DB_USER}' '      POSTGRES_PASSWORD: ${DB_PASSWORD}' '    healthcheck:' \
-  '      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]' '      interval: 2s' '      retries: 30' > "$WORK/build-compose.yml"
+  '      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]' '      interval: 2s' '      retries: 30' \
+  '  django:' '    image: postgres:17.2' '    entrypoint: ["sleep", "infinity"]' \
+  '  worker:' '    image: postgres:17.2' '    entrypoint: ["sleep", "infinity"]' > "$WORK/build-compose.yml"
 sx "mkdir -p /opt/buildapp/deploy /opt/buildapp/backend/media/x && echo build-media > /opt/buildapp/backend/media/x/b.txt && printf '%s\n' DB_NAME=lms2 DB_USER=lms2 DB_PASSWORD=test-only-build-pw > /opt/buildapp/.env && cp $APP/deploy/backup.sh /opt/buildapp/deploy/backup.sh"
 docker cp "$WORK/build-compose.yml" "$SRV:/opt/buildapp/docker-compose.prod.yml"
 sx "cd /opt/buildapp && docker compose -f docker-compose.prod.yml up -d --wait pgdb" >> "$LOG" 2>&1
+BPGQ="cd /opt/buildapp && docker compose -f docker-compose.prod.yml exec -T pgdb psql -U lms2 -d lms2 -tAc"
+sx "$BPGQ \"CREATE TABLE old_t (id int PRIMARY KEY); INSERT INTO old_t VALUES (1)\"" >> "$LOG" 2>&1
 expect "build-based layout: no .deploy/, compose file without PLATFORM_VERSION" sx "[ ! -e /opt/buildapp/.deploy ] && ! grep -q PLATFORM_VERSION /opt/buildapp/docker-compose.prod.yml"
 expect "nightly backup: exit 0 ('backup ok')" sx "BACKUP_DIR=/root/nightly-build /opt/buildapp/deploy/backup.sh > /tmp/nb-build.log 2>&1 && grep -q 'backup ok' /tmp/nb-build.log"
 expect "its dump restores as a list and media.tgz holds the media file" sx "d=\$(ls -d /root/nightly-build/nightly-* | tail -n 1) && cd /opt/buildapp && docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump > /dev/null && tar -tzf \$d/media.tgz | grep -qx 'media/x/b.txt'"
+
+say "deploy/restore.sh on a build-based server (no .deploy/): no version check, no deploy lock, same restore"
+sx "cp $APP/deploy/restore.sh /opt/buildapp/deploy/restore.sh && cd /opt/buildapp && docker compose -f docker-compose.prod.yml up -d django worker" >> "$LOG" 2>&1
+BDUMP=$(sx "ls -d /root/nightly-build/nightly-* | tail -n 1")
+# after the backup: a newer table with a foreign key on an old one, a new row, a changed media file
+sx "$BPGQ \"CREATE TABLE restore_newer (id int PRIMARY KEY, old_id int REFERENCES old_t(id)); INSERT INTO old_t VALUES (2); INSERT INTO restore_newer VALUES (1, 2)\" && echo changed > /opt/buildapp/backend/media/x/b.txt" >> "$LOG" 2>&1
+out=$(sx "echo nope | BACKUP_DIR=/root/restore-build /opt/buildapp/deploy/restore.sh $BDUMP/db.dump 2>&1"); rc=$?
+if [ "$rc" = 1 ] && grep -q '^aborted' <<< "$out"; then pass "wrong confirmation: aborted (rc 1)"; else fail "wrong confirmation: rc=$rc ($out)"; fi
+expect "the aborted run changed nothing (newer table there, no safety dump, media unchanged)" sx "[ \"\$($BPGQ \"SELECT to_regclass('restore_newer') IS NOT NULL\")\" = t ] && ! ls -d /root/restore-build/prerestore-* > /dev/null 2>&1 && [ \"\$(cat /opt/buildapp/backend/media/x/b.txt)\" = changed ]"
+out=$(sx "echo lms2 | BACKUP_DIR=/root/restore-build /opt/buildapp/deploy/restore.sh $BDUMP/db.dump $BDUMP/media.tgz 2>&1"); rc=$?
+echo "$out" >> "$LOG"
+if [ "$rc" = 0 ] && grep -q '^restore complete' <<< "$out"; then pass "restore over the newer schema: exit 0"; else fail "restore over the newer schema: rc=$rc ($out)"; fi
+expect "no .deploy/ created (no version check, no deploy lock on a build-based server)" sx "[ ! -e /opt/buildapp/.deploy ]"
+expect "the newer table is gone and the old table holds the backup's row only" sx "[ \"\$($BPGQ \"SELECT to_regclass('restore_newer') IS NULL\")\" = t ] && [ \"\$($BPGQ 'SELECT count(*), max(id) FROM old_t')\" = '1|1' ]"
+expect "the safety dump holds the state before the restore (restore_newer) and is private" sx "d=\$(ls -d /root/restore-build/prerestore-*) && [ \"\$(stat -c %a \$d)\" = 700 ] && cd /opt/buildapp && docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump | grep -q 'TABLE public restore_newer'"
+expect "media restored (the old folder moved aside)" sx "[ \"\$(cat /opt/buildapp/backend/media/x/b.txt)\" = build-media ] && [ \"\$(cat /opt/buildapp/backend/media.before-restore.*/x/b.txt)\" = changed ]"
+expect "django and worker running again" sx "cd /opt/buildapp && [ \"\$(docker compose -f docker-compose.prod.yml ps --status running --services | grep -cx 'django\\|worker')\" = 2 ]"
+sx "rm -rf /root/restore-build /opt/buildapp/backend/media.before-restore.*"
 sx "cd /opt/buildapp && docker compose -f docker-compose.prod.yml down -v" >> "$LOG" 2>&1
 
 # ── interruptions: a lost SSH session or a signal at each point of a deploy ──────────────────────────────────
@@ -1108,8 +1264,8 @@ for app in frontend dashboard; do
 done
 rc=$(deploy_rc trust108 "deploy v1.0.8")
 [ "$rc" = 15 ] && grep -q '"step":"features_trust","status":"failed"' "$WORK/trust108.jsonl" && grep -q 'no io.edtech.features-trust=1 label' "$WORK/trust108.jsonl" \
-  && ! grep -q '"step":"migrate"' "$WORK/trust108.jsonl" && ! grep -q '"step":"switch"' "$WORK/trust108.jsonl" \
-  && pass "deploy v1.0.8 (no trust label) after a rotation: exit 15 at features_trust, no migrate, no switch" || fail "deploy trust guard (rc=$rc)"
+  && ! grep -qE '"step":"(backup|migrate|switch)"' "$WORK/trust108.jsonl" \
+  && pass "deploy v1.0.8 (no trust label) after a rotation: exit 15 at features_trust, no backup, no migrate, no switch" || fail "deploy trust guard (rc=$rc)"
 rc=$(deploy_rc trust108dry "deploy v1.0.8 --dry-run")
 [ "$rc" = 15 ] && grep -q '"step":"features_trust","status":"failed"' "$WORK/trust108dry.jsonl" && pass "dry-run v1.0.8: exit 15 too" || fail "dry-run trust guard (rc=$rc)"
 expect "after the refusal: $CUR still serving and recorded" sx "[ \"\$(cat $APP/.deploy/current_version)\" = $CUR ]"
@@ -1337,6 +1493,63 @@ rc=$(deploy_in p10same "deploy v1.1.2" "$WORK/r112.in")
 [ "$rc" = 0 ] && [ "$(sigfield p10same)" = verified ] && grep -q '"status":"unchanged"' "$WORK/p10same.jsonl" \
   && pass "same-version re-deploy with the signed release: exit 0, unchanged" || fail "same-version re-deploy (rc=$rc)"
 
+say "signed releases: same version, new signed frontend/dashboard digests (a verified client rebuild, GAP 8b)"
+svcimg() { sx "cd $APP && docker inspect -f '{{.Image}}' \$(PLATFORM_VERSION=v1.1.2 docker compose -f docker-compose.prod.yml ps -q $1)"; }
+digimg() { sx "d=\$(grep '^$1 $2 ' /root/digests | cut -d' ' -f3) && docker image inspect -f '{{.Id}}' $REG/$1@\$d"; }
+same_result() {  # same_result <name> <status> <exit> <dry true|false> <changed services, comma-separated, or ->
+  python3 - "$WORK/$1.jsonl" "$2" "$3" "$4" "$5" <<'PY3'
+import json, sys
+f, status, code, dry, changed = sys.argv[1:]
+r = [json.loads(l) for l in open(f) if l.strip()][-1]
+assert r['step'] == 'result' and r['status'] == status and r['exit_code'] == int(code) and r['dry_run'] == (dry == 'true'), r
+assert r['version'] == 'v1.1.2' and r['fresh'] is False, r
+if changed == '-':
+    assert 'changed_services' not in r, r
+else:
+    assert r['changed_services'] == changed.split(','), r
+PY3
+}
+mkrel rreb1 v1.1.2 v1.1.2 v1.1.2r1; rsign rreb1 v1.1.2; frame reb1 "$WORK/rreb1.json" "$WORK/rreb1.json.sig"
+mkrel rreb2 v1.1.2 v1.1.2 v1.1.2r2; rsign rreb2 v1.1.2; frame reb2 "$WORK/rreb2.json" "$WORK/rreb2.json.sig"
+B0=$(svcimg django); W0=$(svcimg worker); F0=$(svcimg frontend); D0=$(svcimg dashboard); DJ0=$(sx "cd $APP && PLATFORM_VERSION=v1.1.2 docker compose -f docker-compose.prod.yml ps -q django")
+H0=$(sx "wc -l < $APP/.deploy/history.jsonl"); BK0=$(sx "ls /root/backups | wc -l")
+rc=$(deploy_in sameverdry "deploy v1.1.2 --dry-run" "$WORK/reb1.in")
+[ "$rc" = 0 ] && same_result sameverdry dry-run 0 true frontend,dashboard && grep -q '"step":"update_images","status":"planned"' "$WORK/sameverdry.jsonl" \
+  && ! grep -q '"step":"unchanged"' "$WORK/sameverdry.jsonl" && sx "! docker image inspect $REG/edtech-frontend-$C@\$(grep '^edtech-frontend-$C v1.1.2r1 ' /root/digests | cut -d' ' -f3) > /dev/null 2>&1" \
+  && pass "same version, new signed web digests, dry-run: exit 0, changed_services [frontend, dashboard], update_images planned, nothing pulled" || fail "same-version dry-run (rc=$rc)"
+rc=$(deploy_in samever "deploy v1.1.2" "$WORK/reb1.in")
+[ "$rc" = 0 ] && [ "$(sigfield samever)" = verified ] && same_result samever updated_images 0 false frontend,dashboard \
+  && ! grep -qE '"step":"(backup|migrate|migration_gate|switch|prune)"' "$WORK/samever.jsonl" && grep -q '"step":"update_images","status":"ok"' "$WORK/samever.jsonl" && recorded v1.1.2 \
+  && pass "same version, new signed web digests: exit 0 updated_images, changed_services [frontend, dashboard]; no backup, migrate, switch or prune" || fail "same-version update (rc=$rc)"
+[ "$(svcimg frontend)" = "$(digimg edtech-frontend-$C v1.1.2r1)" ] && [ "$(svcimg dashboard)" = "$(digimg edtech-dashboard-$C v1.1.2r1)" ] && [ "$(svcimg frontend)" != "$F0" ] && [ "$(svcimg dashboard)" != "$D0" ] \
+  && [ "$(svcimg django)" = "$B0" ] && [ "$(svcimg worker)" = "$W0" ] && [ "$(sx "cd $APP && PLATFORM_VERSION=v1.1.2 docker compose -f docker-compose.prod.yml ps -q django")" = "$DJ0" ] \
+  && pass "after the update: frontend and dashboard run the new signed digests; django and worker untouched (same container)" || fail "same-version update: images"
+expect "after the update: the v1.1.2 tags point at the new signed digests; one history line updated_images; no backup" \
+  sx "[ \"\$(docker image inspect -f '{{.Id}}' $REG/edtech-frontend-$C:v1.1.2)\" = '$(digimg edtech-frontend-$C v1.1.2r1)' ] && [ \$(wc -l < $APP/.deploy/history.jsonl) = $((H0 + 1)) ] && tail -n 1 $APP/.deploy/history.jsonl | grep -q '\"result\":\"updated_images\",\"services\":\[\"frontend\",\"dashboard\"\]' && [ \$(ls /root/backups | wc -l) = $BK0 ]"
+rc=$(deploy_in samever2 "deploy v1.1.2" "$WORK/reb1.in")
+[ "$rc" = 0 ] && same_result samever2 unchanged 0 false - && pass "the same rebuild again: exit 0, unchanged" || fail "same rebuild again (rc=$rc)"
+rc=$(deploy_in samever2dry "deploy v1.1.2 --dry-run" "$WORK/reb1.in")
+[ "$rc" = 0 ] && same_result samever2dry dry-run 0 true - && grep -q '"step":"unchanged","status":"planned"' "$WORK/samever2dry.jsonl" \
+  && pass "the same rebuild again, dry-run: exit 0, unchanged planned, no changed_services" || fail "same rebuild again, dry-run (rc=$rc)"
+# A signed release.json of the same version with another backend (here v1.1.0's): refused, nothing changed.
+F1=$(svcimg frontend)
+rc=$(deploy_in samebedry "deploy v1.1.2 --dry-run" "$WORK/dig.in")
+[ "$rc" = 11 ] && grep -q '"step":"same_version_check","status":"failed"' "$WORK/samebedry.jsonl" \
+  && pass "same version, another signed backend, dry-run: exit 11 (the real run would refuse)" || fail "same version, other backend, dry-run (rc=$rc)"
+rc=$(deploy_in samebe "deploy v1.1.2" "$WORK/dig.in")
+[ "$rc" = 11 ] && grep -q '"step":"same_version_check","status":"failed"' "$WORK/samebe.jsonl" && ! grep -qE '"step":"(verify_images|update_images|backup)"' "$WORK/samebe.jsonl" \
+  && [ "$(svcimg django)" = "$B0" ] && [ "$(svcimg frontend)" = "$F1" ] && sx "[ \"\$(docker image inspect -f '{{.Id}}' $REG/edtech-frontend-$C:v1.1.2)\" = '$F1' ]" && recorded v1.1.2 \
+  && pass "same version, another signed backend: exit 11 at same_version_check, no tag moved, nothing recreated" || fail "same version, other backend (rc=$rc)"
+# A rebuild whose new frontend fails its health check: back on the images that ran before (r1), healthy.
+D1=$(svcimg dashboard)
+rc=$(deploy_in samebad "deploy v1.1.2" "$WORK/reb2.in")
+[ "$rc" = 20 ] && same_result samebad rolled_back 20 false frontend,dashboard && grep -q '"step":"rollback_verify","status":"ok"' "$WORK/samebad.jsonl" \
+  && [ "$(svcimg frontend)" = "$F1" ] && [ "$(svcimg dashboard)" = "$D1" ] && [ "$(svcimg django)" = "$B0" ] && recorded v1.1.2 \
+  && sx "[ \"\$(docker image inspect -f '{{.Id}}' $REG/edtech-frontend-$C:v1.1.2)\" = '$F1' ] && tail -n 1 $APP/.deploy/history.jsonl | grep -q '\"result\":\"rolled_back\",\"services\"'" \
+  && pass "same version, a failing rebuilt frontend: exit 20, frontend/dashboard back on the images that ran before, tags too, v1.1.2 recorded" || fail "same version, failing rebuild (rc=$rc)"
+rc=$(deploy_in samever3 "deploy v1.1.2" "$WORK/reb1.in")
+[ "$rc" = 0 ] && same_result samever3 unchanged 0 false - && pass "after that rollback, the accepted rebuild again: unchanged (healthy, on its signed images)" || fail "after the rollback (rc=$rc)"
+
 say "signed releases: the replay of an older, validly signed release.json is refused (P5)"
 rc=$(deploy_in p10replay "deploy v1.1.0" "$WORK/r110.in")
 [ "$rc" = 4 ] && grep -q 'v1.1.0 is older than the running version v1.1.2' "$WORK/p10replay.jsonl" && recorded v1.1.2 \
@@ -1359,6 +1572,23 @@ rc=$(deploy_in p10broken "deploy v1.1.1" "$WORK/r111.in")
 expect "after the rollback: v1.1.0 serving, healthy and recorded" sx "cd $APP && PLATFORM_VERSION=v1.1.0 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.1.0\"' && [ \"\$(cat .deploy/current_version)\" = v1.1.0 ]"
 expect "no release.json part left in RAM (/dev/shm, /run)" sx "! ls -d /dev/shm/edtech-release.* /run/edtech-release.* 2>/dev/null | grep -q ."
 sx "sed -i 's/^HEALTH_TIMEOUT=.*/HEALTH_TIMEOUT=150/' /etc/edtech/deploy.conf"
+
+say "panel-endpoints set with a new registry host on a running stack (GAP 15): re-tagged, nothing restarted; and back"
+MOVED=registry.moved.example/edtech
+running() { sx "docker ps -q --no-trunc | sort"; }
+before_ids=$(running)
+printf '%s\n' "{\"registry_host\":\"$MOVED\",\"hooks_base_url\":\"https://hooks.moved.example\"}" | ops "panel-endpoints set" > "$WORK/pe-move.out" 2>&1; rc=$?
+[ $rc -eq 0 ] && [ "$(pe_field "$WORK/pe-move.out" status)" = updated ] && [ "$(pe_field "$WORK/pe-move.out" retagged)" -ge 3 ] \
+  && [ "$(pe_field "$WORK/pe-move.out" untagged)" = "$(pe_field "$WORK/pe-move.out" retagged)" ] && [ "$(running)" = "$before_ids" ] \
+  && sx "grep -qx 'REGISTRY_HOST=$MOVED' $APP/.env && [ -z \"\$(docker image ls -q $REG/edtech-backend)\" ] && for s in django frontend dashboard; do id=\$(cd $APP && PLATFORM_VERSION=v1.1.0 docker compose -f docker-compose.prod.yml ps -q \$s) && img=\$(docker inspect -f '{{.Image}}' \$id) && repo=edtech-\$s-$C && [ \$s != django ] || repo=edtech-backend; [ \"\$(docker image inspect -f '{{.Id}}' $MOVED/\$repo:v1.1.0)\" = \"\$img\" ] || exit 1; done" \
+  && pass "new registry host: every running service's image found under it (same ID), old tags gone, no container restarted" || fail "panel-endpoints move (rc=$rc: $(cat "$WORK/pe-move.out"))"
+expect "new registry host: the stack still answers on v1.1.0" sx "cd $APP && PLATFORM_VERSION=v1.1.0 docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py --show | grep -q '\"version\": \"v1.1.0\"'"
+printf '%s\n' "$PE_SAME" | ops "panel-endpoints set" > "$WORK/pe-back.out" 2>&1; rc=$?
+[ $rc -eq 0 ] && [ "$(pe_field "$WORK/pe-back.out" status)" = updated ] && [ "$(running)" = "$before_ids" ] \
+  && sx "cmp -s $APP/.env /tmp/pe-env.before && [ -z \"\$(docker image ls -q $MOVED/edtech-backend)\" ] && docker image inspect $REG/edtech-backend:v1.1.0 > /dev/null" \
+  && pass "and back: .env byte-identical to before, images under the suite's registry again, no container restarted" || fail "panel-endpoints back (rc=$rc: $(cat "$WORK/pe-back.out"))"
+rc=$(deploy_in pe-after "deploy v1.1.2" "$WORK/r112.in")
+[ "$rc" = 0 ] && recorded v1.1.2 && pass "after the move and back: a signed deploy (v1.1.2) succeeds" || fail "deploy after panel-endpoints (rc=$rc)"
 
 rm -f "$WORK/sampling"; wait $SAMPLER 2>/dev/null
 say "the token never appears anywhere on the server"

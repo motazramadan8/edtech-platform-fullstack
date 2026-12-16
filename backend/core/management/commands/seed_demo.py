@@ -799,7 +799,7 @@ class Command(BaseCommand):
         self._delete_files(files)
 
     def _order(self, user, courses, when, *, status='PAID', method=None, proof=None, reason=''):
-        from payments.models import Enrollment, Order, OrderItem
+        from payments.models import Enrollment, Order, OrderItem, SaleEvent
         method = method or self.rng.choice(['DUMMY_CARD', 'DUMMY_WALLET', 'INSTAPAY'])
         o = Order.objects.create(user=user, payment_method=method, total_amount=sum(c.price for c in courses),
                                  status='PENDING' if status == 'PAID' else status)
@@ -816,7 +816,8 @@ class Command(BaseCommand):
                 upd.update(proof_rejection_reason=reason or 'صورة التحويل غير واضحة — يرجى إعادة الرفع.',
                            reviewed_by=sales, reviewed_at=when + timedelta(hours=5))
         if status == 'PAID':
-            o.mark_paid()
+            with SaleEvent.not_recorded():  # demo orders are never sales for the panel
+                o.mark_paid()
             upd.update(paid_at=when + timedelta(hours=3), reviewed_by=sales, reviewed_at=when + timedelta(hours=3))
             Enrollment.objects.filter(order=o).update(created_at=when + timedelta(hours=3))
         Order.objects.filter(pk=o.pk).update(**upd)
