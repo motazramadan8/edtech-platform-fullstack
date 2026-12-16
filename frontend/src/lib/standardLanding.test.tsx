@@ -3,10 +3,17 @@ import { render, screen, cleanup } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import awaad from "../../../clients/captain-english/landing.json";
-import example from "../../../scripts/tests/brand/example/landing.json";
-import exampleBrand from "../../../scripts/tests/brand/example/brand.json";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { StandardLanding } from "../../../clients/_standard-landing/StandardLanding";
 import { parseLanding } from "../../../clients/_standard-landing/types";
+
+// The English example client lives under scripts/ (the onboarding tests' fixture), which the image build's context does
+// not have: read it at test time, never import it (an import is type-checked by `npm run build`).
+const readExample = (name: string) =>
+  JSON.parse(readFileSync(join(process.cwd(), "..", "scripts", "tests", "brand", "example", name), "utf8"));
+const example = readExample("landing.json");
+const exampleBrand = readExample("brand.json");
 
 // BRAND is whatever the test says: the Arabic client's own, or the English example's.
 const { holder, arabicBrand } = vi.hoisted(() => {
