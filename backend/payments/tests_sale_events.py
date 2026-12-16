@@ -12,6 +12,7 @@ import uuid
 from decimal import Decimal
 
 from django.db import transaction
+from django.conf import settings
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -106,7 +107,10 @@ class SaleEventEndpointTests(TestCase):
             self.assertEqual(self.client.get(LIST, HTTP_X_INTERNAL_STATS_SECRET='').status_code, 404)
 
     def test_list_gives_the_undelivered_events_oldest_first_without_personal_data(self):
-        events = self.client.get(LIST, **HEADER).json()['events']
+        body = self.client.get(LIST, **HEADER).json()
+        self.assertEqual(set(body), {'client', 'events'})
+        self.assertEqual(body['client'], settings.CLIENT['SLUG'])  # the agent puts it in the signed payload
+        events = body['events']
         self.assertEqual([e['order_ref'] for e in events], [o.reference for o in self.orders])
         self.assertEqual(set(events[0]), {'event_id', 'seq', 'order_ref', 'kind', 'amount_minor', 'currency',
                                           'exponent', 'occurred_at', 'order_status'})

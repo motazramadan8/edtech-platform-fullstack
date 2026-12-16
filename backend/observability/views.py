@@ -79,7 +79,8 @@ def internal_sales_events(request):
     # seq__isnull=False: an event committed after assign_seq waits for the next read (never sent without its seq)
     rows = (SaleEvent.objects.filter(delivered_at__isnull=True, seq__isnull=False)
             .order_by('seq')[:SALES_BATCH])
-    response = JsonResponse({'events': [row.as_event() for row in rows]})
+    # client: the slug the panel files the events under (the agent does not know it; settings.CLIENT does)
+    response = JsonResponse({'client': settings.CLIENT['SLUG'], 'events': [row.as_event() for row in rows]})
     add_never_cache_headers(response)
     return response
 
