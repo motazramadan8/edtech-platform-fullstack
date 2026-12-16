@@ -1,5 +1,4 @@
 import { Check, GraduationCap } from "lucide-react";
-import { BRAND } from "@client/brand";
 import type { CardsSection, ChecklistSection, LevelsSection, PillarsSection, Section, TestimonialsSection } from "./types";
 import { ActionLink, CtaButton, Portrait, Reveal, Stars, useLanding } from "./primitives";
 
@@ -25,11 +24,12 @@ function Kicker({ text }: { text?: string }) {
 }
 
 function Pillars({ s, index }: { s: PillarsSection; index: number }) {
+  const { brand } = useLanding();
   const g = grid(s.items.length);
   return (
     <section id={s.id} aria-labelledby={`sl-${s.id}-title`} className={`relative overflow-hidden py-24 lg:py-32 ${tone(index)}`}>
       <img
-        src={BRAND.assets.iconmark}
+        src={brand.assets.iconmark || undefined}
         alt=""
         aria-hidden="true"
         loading="lazy"
@@ -269,7 +269,7 @@ export function Sections() {
 
 /** The closing call to action (content.finale). */
 export function Finale() {
-  const { content, ui } = useLanding();
+  const { brand, content, ui } = useLanding();
   const f = content.finale;
   if (!f) return null;
   return (
@@ -280,7 +280,7 @@ export function Finale() {
       className="sl-spotlight sl-finale relative isolate overflow-hidden py-28 text-center text-white lg:py-40"
     >
       <img
-        src={BRAND.assets.iconmark}
+        src={brand.assets.iconmark || undefined}
         alt=""
         aria-hidden="true"
         loading="lazy"

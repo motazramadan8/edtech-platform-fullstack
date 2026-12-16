@@ -1,13 +1,12 @@
 /** Page-level FX chrome: intro loader, scroll progress bar and custom cursor. Driven by initLandingFx. */
-import { BRAND } from "@client/brand";
 import { useLanding } from "../primitives";
 
 export function Loader() {
-  const { label } = useLanding();
+  const { brand, label } = useLanding();
   return (
     <div data-loader aria-hidden="true" className="fixed inset-0 z-[90] grid place-items-center bg-[var(--sl-deep)]">
       <div className="flex flex-col items-center gap-6">
-        <img data-loader-mark src={BRAND.assets.iconmark} alt="" className="h-28 w-auto max-w-[10rem] object-contain sm:h-32" />
+        <img data-loader-mark src={brand.assets.iconmark || undefined} alt="" className="h-28 w-auto max-w-[10rem] object-contain sm:h-32" />
         <p className="sl-display flex items-center gap-4 text-lg text-white/80">
           <span>{label}</span>
           <span data-loader-count dir="ltr" className="text-[var(--sl-accent)]">000</span>
