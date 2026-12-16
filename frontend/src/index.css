@@ -43,6 +43,228 @@
   --khatwa-indigo-mark: #4F36DB;
   --khatwa-indigo-light: #A5B4FC;
   --khatwa-indigo-gradient: #7274F0;
+  --khatwa-violet: #7C3AED;
+  --khatwa-violet-light: #C4B5FD;
+  --khatwa-violet-ink: #5B21B6;
+  --khatwa-ink: #241D49;
+  --khatwa-muted-on-light: #494461;
+  --khatwa-muted-on-dark: #C5C8E1;
+  --khatwa-tile: #E4E5FF;
+}
+
+.khatwa-signature {
+  --khatwa-text: white;
+  --khatwa-muted: var(--khatwa-muted-on-dark);
+  --khatwa-mark-main: var(--khatwa-indigo-light);
+  --khatwa-mark-end: var(--khatwa-violet-light);
+  --khatwa-engraving: linear-gradient(100deg in srgb, var(--khatwa-indigo-light), var(--khatwa-violet-light));
+  --khatwa-rule: color-mix(in srgb, var(--khatwa-indigo-light) 27%, transparent);
+  --khatwa-glass: color-mix(in srgb, black 22%, transparent);
+  --khatwa-band: color-mix(in srgb, white 4%, transparent);
+  --khatwa-band-hover: color-mix(in srgb, white 8%, transparent);
+  --khatwa-sheen: color-mix(in srgb, white 9%, transparent);
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--khatwa-text);
+}
+
+.khatwa-signature[data-tone="onLight"] {
+  --khatwa-text: var(--khatwa-ink);
+  --khatwa-muted: var(--khatwa-muted-on-light);
+  --khatwa-mark-main: var(--khatwa-indigo-mark);
+  --khatwa-mark-end: var(--khatwa-violet);
+  --khatwa-engraving: linear-gradient(100deg in srgb, var(--khatwa-indigo-mark), var(--khatwa-violet-ink));
+  --khatwa-rule: color-mix(in srgb, var(--khatwa-indigo-mark) 25%, transparent);
+  --khatwa-glass: color-mix(in srgb, white 64%, transparent);
+  --khatwa-band: color-mix(in srgb, var(--khatwa-indigo-mark) 4%, transparent);
+  --khatwa-band-hover: color-mix(in srgb, white 24%, transparent);
+}
+
+.khatwa-signature:focus-visible {
+  outline: 2px solid var(--khatwa-mark-main);
+  outline-offset: 3px;
+}
+
+.khatwa-signature-label {
+  color: var(--khatwa-muted);
+}
+
+.khatwa-signature[lang="en"],
+.khatwa-signature [lang="en"] {
+  font-family: var(--font-sans);
+}
+
+.khatwa-signature-wordmark {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.khatwa-signature-A {
+  position: relative;
+  overflow: hidden;
+  width: fit-content;
+  min-height: 2.75rem;
+  margin-bottom: 1rem;
+  padding-inline: 0.5rem 0.875rem;
+  gap: 0.625rem;
+  border-radius: 999px;
+  background: var(--khatwa-glass);
+  backdrop-filter: blur(8px);
+}
+
+.khatwa-signature-A::before {
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(110deg, var(--khatwa-indigo), var(--khatwa-violet));
+  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  content: "";
+}
+
+.khatwa-signature-tile {
+  background: var(--khatwa-tile);
+}
+
+.khatwa-signature-A .khatwa-signature-mark {
+  width: 1rem;
+}
+
+.khatwa-signature-arrow {
+  font-size: 0.875rem;
+  color: var(--khatwa-mark-main);
+  opacity: 0;
+}
+
+a.khatwa-signature-A:is(:hover, :focus-visible) {
+  box-shadow: 0 0 20px color-mix(in srgb, var(--khatwa-indigo) 32%, transparent);
+}
+
+a.khatwa-signature-A:is(:hover, :focus-visible) .khatwa-signature-arrow {
+  opacity: 1;
+}
+
+.khatwa-signature-B {
+  min-height: 2.75rem;
+  margin-bottom: 1rem;
+  gap: clamp(0.5rem, 2vw, 0.875rem);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+
+.khatwa-signature-B .khatwa-signature-label {
+  font-variant-caps: all-small-caps;
+}
+
+.khatwa-signature-B::before,
+.khatwa-signature-B::after {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--khatwa-rule));
+  content: "";
+}
+
+.khatwa-signature-B::after {
+  background: linear-gradient(90deg, var(--khatwa-rule), transparent);
+}
+
+.khatwa-signature-B .khatwa-signature-mark {
+  width: 1.125rem;
+}
+
+.khatwa-signature-B .khatwa-signature-wordmark {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+@supports (background-clip: text) {
+  .khatwa-signature-B .khatwa-signature-wordmark {
+    background-image: var(--khatwa-engraving);
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+.khatwa-signature-C {
+  min-height: 3.25rem;
+  padding: 0.5rem 1rem;
+  gap: 0.75rem;
+  background: var(--khatwa-band);
+}
+
+.khatwa-signature-C .khatwa-signature-mark {
+  width: 1.75rem;
+}
+
+.khatwa-signature-C .khatwa-signature-label {
+  border-color: var(--khatwa-rule);
+}
+
+a.khatwa-signature-C:is(:hover, :focus-visible) {
+  background-color: var(--khatwa-band-hover);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  a.khatwa-signature-A {
+    transition: box-shadow 250ms ease;
+  }
+
+  a.khatwa-signature-A::after {
+    position: absolute;
+    inset: 1px;
+    border-radius: inherit;
+    background: linear-gradient(110deg, transparent 38%, var(--khatwa-sheen) 50%, transparent 62%) 100% 0 / 300% 100%;
+    pointer-events: none;
+    content: "";
+  }
+
+  a.khatwa-signature-A:is(:hover, :focus-visible)::after {
+    animation: khatwa-sheen 1.6s ease-out;
+  }
+
+  a.khatwa-signature-A .khatwa-signature-arrow {
+    transform: translate(-0.2rem, 0.2rem);
+    transition: opacity 220ms ease, transform 220ms ease;
+  }
+
+  a.khatwa-signature-A:is(:hover, :focus-visible) .khatwa-signature-arrow {
+    transform: translate(0);
+  }
+
+  a.khatwa-signature-C {
+    transition: background-color 220ms ease;
+  }
+
+  a.khatwa-signature-C .khatwa-signature-mark {
+    transition: transform 220ms ease;
+  }
+
+  a.khatwa-signature-C:is(:hover, :focus-visible) .khatwa-signature-mark {
+    transform: rotate(-8deg);
+  }
+
+  @keyframes khatwa-sheen {
+    from { background-position: 100% 0; }
+    to { background-position: 0 0; }
+  }
+}
+
+@media (forced-colors: active) {
+  .khatwa-signature-A {
+    border: 1px solid CanvasText;
+  }
+
+  .khatwa-signature-B .khatwa-signature-wordmark {
+    background: none;
+    color: CanvasText;
+  }
 }
 
 /* ── Project design tokens (static) ── */
