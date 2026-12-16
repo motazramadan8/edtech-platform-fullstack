@@ -1,0 +1,47 @@
+import { Link } from "react-router-dom";
+import { SocialLinks } from "@/components/common/SocialLinks";
+import { SITE_CONFIG } from "@/constants/siteConfig";
+import { BRAND } from "@client/brand";
+import { ActionLink, Wordmark, useLanding } from "./primitives";
+
+export function Footer() {
+  const { content, ui, label } = useLanding();
+  const linkCls = "sl-footer-link rounded-sm text-white/75 transition-colors hover:text-[var(--sl-accent)]";
+  const legal = BRAND.meta.lang === "ar" ? BRAND.legalName : BRAND.legalNameEn ?? BRAND.legalName;
+  const big = BRAND.meta.lang === "ar" ? BRAND.legalName : BRAND.name.primary;
+  return (
+    <footer className="sl-footer text-white">
+      <div className="mx-auto flex max-w-[1280px] flex-col gap-10 px-5 py-14 sm:px-8 md:flex-row md:items-start md:justify-between lg:px-12">
+        <div>
+          <Wordmark light />
+          {content.footer?.tagline && <p className="mt-5 max-w-xs text-sm leading-[1.8] text-white/70">{content.footer.tagline}</p>}
+        </div>
+        <nav aria-label={ui.footerLabel} className="grid grid-cols-2 gap-x-14 gap-y-3 text-sm">
+          <ActionLink to={content.cta.href} className={linkCls}>{content.cta.label}</ActionLink>
+          <Link to="/terms" className={linkCls}>{ui.terms}</Link>
+          <Link to="/login" className={linkCls}>{ui.studentLogin}</Link>
+          <Link to="/return-policy" className={linkCls}>{ui.returns}</Link>
+          <Link to="/privacy" className={linkCls}>{ui.privacy}</Link>
+        </nav>
+        <address className="space-y-1 text-sm not-italic text-white/75">
+          <a href={`tel:${BRAND.contact.phone.replace(/\s/g, "")}`} className={`block ${linkCls}`} dir="ltr">
+            {BRAND.contact.phone}
+          </a>
+          <a href={`mailto:${BRAND.contact.email}`} className={`block ${linkCls}`}>
+            {BRAND.contact.email}
+          </a>
+          {SITE_CONFIG.whatsappUrl && <a className={`block ${linkCls}`} href={SITE_CONFIG.whatsappUrl}>WhatsApp</a>}
+          <SocialLinks />
+        </address>
+      </div>
+      <div className="overflow-hidden px-3" aria-hidden="true">
+        <p data-footer-word className="sl-footer-word sl-headline select-none whitespace-nowrap text-center text-[13vw] leading-[1.3]">
+          {big}
+        </p>
+      </div>
+      <div className="border-t border-white/10 py-6 text-center text-xs text-white/65">
+        © {BRAND.copy.rightsYear} {(legal || label).replace(/\.$/, "")}. {ui.rights}
+      </div>
+    </footer>
+  );
+}

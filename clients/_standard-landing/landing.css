@@ -1,0 +1,133 @@
+/* The standard landing. Scoped to .sl-landing so it never leaks into the LMS app.
+   No colour literals: the root element carries the client's nine colour roles (landing.json palette) as
+   --sl-brand, --sl-brand-text, --sl-deep, --sl-accent, --sl-on-accent, --sl-surface, --sl-surface-alt, --sl-ink,
+   --sl-body and the two fonts (brand.json) as --sl-font-body / --sl-font-display. Everything else is derived. */
+
+.sl-landing {
+  --sl-line: color-mix(in srgb, var(--sl-brand-text) 20%, transparent);
+  --sl-card: color-mix(in srgb, white 30%, var(--sl-surface));
+  --sl-card-solid: white;
+  --sl-shadow: color-mix(in srgb, black 55%, transparent);
+  --sl-footer: color-mix(in srgb, black 40%, var(--sl-deep));
+  --sl-glass: color-mix(in srgb, var(--sl-surface) 80%, transparent);
+  --sl-btn-bg: color-mix(in srgb, var(--sl-surface) 50%, transparent);
+  --sl-pixel-light: white;
+
+  font-family: var(--sl-font-body);
+  color: var(--sl-ink);
+  background: var(--sl-surface);
+  overflow-x: clip; /* off-screen animation start states must not widen the page */
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+.sl-landing[data-theme="dark"] {
+  --sl-card: color-mix(in srgb, white 7%, var(--sl-surface));
+  --sl-card-solid: color-mix(in srgb, white 9%, var(--sl-surface));
+  --sl-footer: color-mix(in srgb, black 55%, var(--sl-deep));
+}
+
+.sl-landing h1, .sl-landing h2, .sl-landing h3 { line-height: 1.25; }
+.sl-landing .sl-display { font-family: var(--sl-font-display); font-weight: 700; font-optical-sizing: auto; }
+.sl-landing .sl-card { background: var(--sl-card); box-shadow: 0 20px 50px -35px var(--sl-shadow); }
+.sl-landing .sl-card-solid { background: var(--sl-card-solid); box-shadow: 0 24px 50px -40px var(--sl-shadow); }
+.sl-landing .sl-nav-btn { background: var(--sl-btn-bg); }
+.sl-landing .sl-menu-btn { box-shadow: 0 10px 24px -10px var(--sl-shadow); }
+.sl-landing .sl-menu { box-shadow: 0 30px 60px -20px var(--sl-shadow); }
+.sl-landing .sl-strip-brand { box-shadow: 0 20px 50px -25px var(--sl-shadow); }
+.sl-landing .sl-footer { background: var(--sl-footer); }
+.sl-landing .sl-footer-word { color: color-mix(in srgb, var(--sl-accent) 90%, transparent); text-shadow: none; }
+.sl-landing .sl-portrait-card {
+  background: radial-gradient(90% 70% at 70% 20%, color-mix(in srgb, var(--sl-brand) 80%, white) 0%, var(--sl-brand) 55%, var(--sl-deep) 100%);
+}
+.sl-landing .sl-finale {
+  background: radial-gradient(80% 120% at 50% 0%, var(--sl-brand) 0%, color-mix(in srgb, var(--sl-deep) 80%, var(--sl-brand)) 60%, var(--sl-deep) 100%);
+}
+.sl-landing .sl-hero {
+  background: radial-gradient(120% 80% at 50% 0%, var(--sl-surface) 0%, var(--sl-surface-alt) 55%, color-mix(in srgb, var(--sl-brand) 14%, var(--sl-surface-alt)) 100%);
+}
+.sl-landing .sl-wash {
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--sl-brand) 0%, transparent) 0%,
+    color-mix(in srgb, var(--sl-brand) 50%, transparent) 28%,
+    color-mix(in srgb, var(--sl-brand) 90%, transparent) 55%,
+    var(--sl-deep) 78%,
+    var(--sl-deep) 100%);
+}
+.sl-landing .sl-rule { transform-origin: left; }
+.sl-landing[dir="rtl"] .sl-rule { transform-origin: right; }
+.sl-landing .sl-tilt:hover .sl-rule { scale: 1; }
+
+/* Gold pill CTA with the hard drop-shadow of the design */
+.sl-landing .sl-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 999px;
+  background: var(--sl-accent);
+  color: var(--sl-on-accent);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  box-shadow: 0 4px 0 0 var(--sl-deep), 0 12px 28px -10px var(--sl-shadow);
+  transition: box-shadow 0.2s ease, background 0.2s ease;
+}
+.sl-landing .sl-cta:hover {
+  background: color-mix(in srgb, white 12%, var(--sl-accent));
+  box-shadow: 0 6px 0 0 var(--sl-deep), 0 18px 34px -12px var(--sl-shadow);
+}
+.sl-landing .sl-cta:active { box-shadow: 0 2px 0 0 var(--sl-deep); }
+.sl-landing .sl-cta svg { transition: transform 0.2s ease; }
+.sl-landing .sl-cta:hover svg { transform: translateX(3px); }
+.sl-landing[dir="rtl"] .sl-cta:hover svg { transform: translateX(-3px); }
+
+.sl-landing :focus-visible {
+  outline: 2px solid var(--sl-accent);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+
+/* Headline over the brand wash. Latin gets capitals and spacing; Arabic joins, so it gets neither. */
+.sl-landing .sl-headline {
+  font-family: var(--sl-font-display);
+  font-weight: 700;
+  color: white;
+  line-height: 1.1;
+  text-shadow: 0 2px 0 color-mix(in srgb, black 30%, transparent);
+}
+.sl-landing[lang="en"] .sl-headline { line-height: 0.95; letter-spacing: 0.01em; text-transform: uppercase; }
+.sl-landing[lang="ar"] .sl-headline { line-height: 1.25; }
+
+/* ── FX ── */
+.sl-landing .sl-nav-bar { transition: background 0.4s, box-shadow 0.4s, padding 0.4s, margin 0.4s, border-radius 0.4s, max-width 0.5s; }
+.sl-landing [data-nav][data-scrolled="true"] .sl-nav-bar {
+  max-width: min(1120px, calc(100% - 24px));
+  margin-top: 12px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-radius: 999px;
+  background: var(--sl-glass);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow: 0 10px 40px -20px var(--sl-shadow), inset 0 0 0 1px var(--sl-line);
+}
+.sl-landing .sl-cursor-ring { transition: scale 0.35s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s; }
+.sl-landing .sl-cursor-ring.is-hot { scale: 1.9; background: color-mix(in srgb, var(--sl-accent) 18%, transparent); }
+.sl-landing .sl-tilt { transform-style: preserve-3d; }
+.sl-landing .sl-tilt::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--sl-accent) 20%, transparent), transparent 65%);
+  transition: opacity 0.35s;
+}
+.sl-landing .sl-tilt:hover::before { opacity: 1; }
+.sl-landing .sl-spotlight::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(520px circle at var(--sx, 50%) var(--sy, 40%), color-mix(in srgb, var(--sl-accent) 16%, transparent), transparent 70%);
+}
+.sl-landing .sl-orb { animation: sl-float 9s ease-in-out infinite; }
+@keyframes sl-float { 50% { translate: 30px 40px; scale: 1.15; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-landing *, .sl-landing *::before, .sl-landing *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

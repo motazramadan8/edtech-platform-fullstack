@@ -19,11 +19,11 @@
     "youtube": "https://youtube.example/@example"
   },
   "meta": {
-    "title": "Example Academy — منصة تعليمية",
-    "description": "Example Academy: منصة تعليمية أونلاين",
+    "title": "Example Academy — online learning",
+    "description": "Example Academy: an online learning platform",
     "adminTitle": "Example Academy — Admin",
-    "lang": "ar",
-    "dir": "rtl"
+    "lang": "en",
+    "dir": "ltr"
   },
   "assets": {
     "logoDark": "/logo-dark.svg",
@@ -51,9 +51,9 @@
     }
   },
   "fonts": {
-    "googleFontsHref": "https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@300;400;500;600;700;900&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap",
-    "body": "\"Noto Sans Arabic\", system-ui, -apple-system, sans-serif",
-    "display": "\"Noto Naskh Arabic\", \"Noto Sans Arabic\", serif"
+    "googleFontsHref": "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Arabic:wght@400;700&display=swap",
+    "body": "\"Inter\", \"Noto Sans Arabic\", system-ui, sans-serif",
+    "display": "\"Inter\", \"Noto Sans Arabic\", system-ui, sans-serif"
   },
   "currency": {
     "code": "EGP",

@@ -1,0 +1,110 @@
+// The standard landing (clients/_standard-landing/): renders the two shipped landings, refuses a bad shape.
+import { render, screen, cleanup } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import awaad from "../../../clients/captain-english/landing.json";
+import example from "../../../scripts/tests/brand/example/landing.json";
+import exampleBrand from "../../../scripts/tests/brand/example/brand.json";
+import { StandardLanding } from "../../../clients/_standard-landing/StandardLanding";
+import { parseLanding } from "../../../clients/_standard-landing/types";
+
+// BRAND is whatever the test says: the Arabic client's own, or the English example's.
+const { holder, arabicBrand } = vi.hoisted(() => {
+  // jsdom has no matchMedia (gsap needs it when its plugins register); a browser without motion preference = none.
+  window.matchMedia ??= ((query: string) => ({
+    matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false, onchange: null,
+  })) as unknown as typeof window.matchMedia;
+  const arabicBrand = {
+    name: { primary: "Awaad", accent: "English" }, legalName: "عواد إنجلش", legalNameEn: "Awaad English",
+    contact: { phone: "+20 100 000 0000", email: "a@b.example", address: "x" }, social: {},
+    meta: { lang: "ar", dir: "rtl" }, assets: { iconmark: "/logos/iconmark.png" },
+    fonts: { body: "sans-serif", display: "serif" }, copy: { rightsYear: 2026 },
+  };
+  return { holder: { brand: arabicBrand as unknown }, arabicBrand };
+});
+vi.mock("@client/brand", () => ({
+  BRAND: new Proxy({}, { get: (_t, key) => (holder.brand as Record<string | symbol, unknown>)[key] }),
+}));
+let theme = { isDark: false, toggle: () => {} };
+vi.mock("@/hooks/useTheme", () => ({ useTheme: () => theme }));
+
+const englishBrand = { ...arabicBrand, ...exampleBrand, assets: { ...exampleBrand.assets, iconmark: "/iconmark.svg" } };
+
+const show = (content: unknown) =>
+  render(<MemoryRouter><StandardLanding content={content} /></MemoryRouter>);
+
+beforeAll(() => {
+  localStorage.clear();
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null); // jsdom has no canvas: the landing must cope
+});
+afterEach(cleanup);
+
+describe("StandardLanding", () => {
+  it("renders the Arabic client's content right to left, with the theme toggle (follow)", () => {
+    holder.brand = arabicBrand;
+    const { container } = show(awaad);
+    const root = container.querySelector(".sl-landing") as HTMLElement;
+    expect(root.getAttribute("dir")).toBe("rtl");
+    expect(root.getAttribute("lang")).toBe("ar");
+    for (const s of awaad.sections) expect(container.querySelector(`#${s.id}`)).not.toBeNull();
+    expect(container.querySelector("#sl-finale-title")).not.toBeNull();
+    expect(screen.getAllByText(awaad.hero.line1).length).toBeGreaterThan(0);
+    expect(container.querySelector("[data-theme-toggle]")).not.toBeNull();
+    expect(container.querySelectorAll("#sl-menu a, header a[href^='#']").length).toBeLessThanOrEqual(4);
+    expect(root.style.getPropertyValue("--sl-brand")).toBe(awaad.palette.light.brand);
+  });
+
+  it("renders the English example left to right, in the dark palette when the app is dark", () => {
+    holder.brand = englishBrand;
+    theme = { isDark: true, toggle: () => {} };
+    const { container } = show(example);
+    const root = container.querySelector(".sl-landing") as HTMLElement;
+    expect(root.getAttribute("dir")).toBe("ltr");
+    expect(root.dataset.theme).toBe("dark");
+    expect(root.style.getPropertyValue("--sl-surface")).toBe(example.palette.dark.surface);
+    for (const s of example.sections) expect(container.querySelector(`#${s.id}`)).not.toBeNull();
+    expect(container.querySelectorAll("[data-marquee]")).toHaveLength(1);
+    theme = { isDark: false, toggle: () => {} };
+  });
+
+  it("has no theme toggle and no dark palette use when the theme is light", () => {
+    holder.brand = englishBrand;
+    theme = { isDark: true, toggle: () => {} };
+    const { container } = show({ ...example, theme: "light" });
+    expect(container.querySelector("[data-theme-toggle]")).toBeNull();
+    expect((container.querySelector(".sl-landing") as HTMLElement).dataset.theme).toBe("light");
+    theme = { isDark: false, toggle: () => {} };
+  });
+
+  it("omits the marquee and the finale when the landing has none", () => {
+    holder.brand = englishBrand;
+    const { container } = show({ ...example, marquee: null, finale: undefined });
+    expect(container.querySelector("[data-marquee]")).toBeNull();
+    expect(container.querySelector("#sl-finale-title")).toBeNull();
+  });
+
+  it("does not crash without a canvas context (no 2D, no WebGL)", () => {
+    holder.brand = englishBrand;
+    expect(() => show(example)).not.toThrow();
+    expect(document.querySelector("[data-pixel-field]")).not.toBeNull();
+  });
+});
+
+describe("parseLanding", () => {
+  it("accepts both shipped landings", () => {
+    expect(parseLanding(awaad).sections).toHaveLength(awaad.sections.length);
+    expect(parseLanding(example).hero.portrait.src).toBe("/portrait.png");
+  });
+
+  it.each([
+    ["not an object", 5],
+    ["a wrong schema", { ...example, schema: "edtech-landing/2" }],
+    ["a missing hero", { ...example, hero: undefined }],
+    ["a colour that is not hex", { ...example, palette: { light: { ...example.palette.light, brand: "red" } } }],
+    ["follow without a dark palette", { ...example, palette: { light: example.palette.light } }],
+    ["an unknown section type", { ...example, sections: [{ type: "video", id: "v", title: "t" }] }],
+    ["an empty section list", { ...example, sections: [] }],
+  ])("refuses %s", (_name, bad) => {
+    expect(() => parseLanding(bad)).toThrow(/landing\.json/);
+  });
+});

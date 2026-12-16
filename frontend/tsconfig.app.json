@@ -25,7 +25,8 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
-      "@client/*": ["../clients/captain-english/*"]
+      "@client/*": ["../clients/captain-english/*"],
+      "*": ["./node_modules/@types/*", "./node_modules/*"]
     }
   },
   "include": ["src"]

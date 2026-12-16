@@ -227,6 +227,8 @@ class NewClientTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.clients = Path(tmp.name)
+        (self.clients / '_standard-landing').mkdir()  # stands in for the template the generator looks for
+        (self.clients / '_standard-landing' / 'StandardLanding.tsx').write_text('export {};')
         self.src = Folder(self, setter(('slug',), 'example-academy')).path
 
     def run_tool(self, *args):
@@ -254,6 +256,18 @@ class NewClientTests(unittest.TestCase):
         self.assertEqual(json.loads((made / 'build.json').read_text()), {'apiOrigin': None, 'errorReportingDsn': None})
         self.assertEqual(list(self.clients.glob('.new-*')), [])  # the temporary folder is gone
 
+    def test_a_landing_json_gives_the_standard_landing(self):
+        self.assertEqual(self.run_tool('example-academy', '--from', str(self.src))[0], 0)
+        made = self.clients / 'example-academy'
+        self.assertTrue((made / 'landing.json').is_file())
+        self.assertIn('StandardLanding content={content}', (made / 'Landing.tsx').read_text())
+        self.assertIn('../_standard-landing/StandardLanding', (made / 'Landing.tsx').read_text())
+        self.assertEqual(json.loads((made / 'GENERATED').read_text())['landing'], 'edtech-landing/1')
+
+    def test_without_the_template_a_landing_json_is_refused(self):
+        (self.clients / '_standard-landing' / 'StandardLanding.tsx').unlink()
+        self.assertEqual(self.run_tool('example-academy', '--from', str(self.src))[0], 2)
+
     def test_bad_input_writes_nothing(self):
         brand = json.loads((self.src / 'brand.json').read_text())
         brand['colors']['primary'] = 'red'
@@ -261,7 +275,7 @@ class NewClientTests(unittest.TestCase):
         code, _, err = self.run_tool('example-academy', '--from', str(self.src))
         self.assertEqual(code, 1)
         self.assertIn('colors.primary', err)
-        self.assertEqual(list(self.clients.iterdir()), [])
+        self.assertEqual([p.name for p in self.clients.iterdir()], ['_standard-landing'])  # only the stub: no client folder
 
     def test_slug_mismatch_and_bad_slug_are_refused(self):
         self.assertEqual(self.run_tool('another-one', '--from', str(self.src))[0], 1)
