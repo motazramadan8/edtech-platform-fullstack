@@ -103,6 +103,29 @@ Data: `python manage.py seed_choices` (then adjust lookups in the dashboard), cr
 
 CI builds the `_template` client on every push to prove a second client compiles without code changes.
 
+## 2a. A client from the onboarding wizard (brand.json)
+
+The control plane's onboarding wizard fills in the brand instead of a person hand-writing `brand.ts`:
+
+- **`clients/brand.schema.json`** (`edtech-brand/1`): everything `BrandConfig` holds, plus `schema`, `slug` and
+  `apiOrigin`. Public data only, plain text (no HTML, no `${`), https links, hex colours (`colors.theme` tokens are
+  hex too; shadows keep their defaults), assets under `public/student/`.
+- **`clients/landing.schema.json`** (`edtech-landing/1`): the standard landing's text, photo, colour roles and
+  sections (pillars, checklist, cards, testimonials). Rendered by `clients/_standard-landing/` (a later PR).
+- **`scripts/check-brand.py`** checks a folder against both schemas (it reads the schema files themselves, standard
+  library only) and what a schema cannot: slug = folder, assets exist, `build.json` and the generated `brand.ts` agree
+  with `brand.json`, unique section ids, at most 4 navbar links, and the landing palette's contrast (ink 7:1; body,
+  brand text and text on the accent 4.5:1). CI runs it on every `clients/*/brand.json`.
+- **`scripts/new_client.py <slug> --from <dir>`** writes `clients/<slug>/` from the wizard's `brand.json`,
+  optional `landing.json` and `public/` files: `brand.ts` (the values written out: `vite.config.ts` loads it with
+  Node's own loader, so it imports nothing at run time), `build.json`, `Landing.tsx`, the assets, `i18n/` from
+  `_template` and a `GENERATED` marker. It checks everything before touching the folder and creates it by one rename.
+  `--update` rewrites only a folder it made, keeping `i18n/` and `build.json`'s `errorReportingDsn`.
+- Hand-made clients (`brand.ts` written by a person) keep building exactly as before until they are moved.
+
+To change a generated client, edit its `brand.json` (or the wizard's copy) and run `--update`; never edit its
+`brand.ts` (CI refuses one that differs from `brand.json`).
+
 ## 3. Colour tokens
 
 `brand.colors.{primary, secondary, accent}` are injected as
