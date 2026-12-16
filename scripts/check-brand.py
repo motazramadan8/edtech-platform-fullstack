@@ -132,10 +132,63 @@ def _same(a, b):
     return type(a) is type(b) and a == b
 
 
-SVG_FORBIDDEN = re.compile(r'<\s*(script|foreignobject|iframe|embed|object|handler|set|animate)\b|\bon[a-z]+\s*=|'
-                           r'javascript:|data:|<!\s*(entity|doctype)|<\?xml-stylesheet|@import|url\s*\(\s*[\'"]?(?!#)',
-                           re.IGNORECASE)
-SVG_HREF = re.compile(r'\b(?:xlink:)?href\s*=\s*[\'"]\s*([^\'"]*)', re.IGNORECASE)
+SVG_NS = '{http://www.w3.org/2000/svg}'
+XLINK_HREF = '{http://www.w3.org/1999/xlink}href'
+SVG_ELEMENTS = frozenset({
+    'svg', 'g', 'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text', 'tspan', 'textPath',
+    'defs', 'linearGradient', 'radialGradient', 'stop', 'clipPath', 'mask', 'pattern', 'use', 'image', 'symbol',
+    'title', 'desc', 'style', 'filter', 'metadata', 'switch',
+    'feBlend', 'feColorMatrix', 'feComponentTransfer', 'feComposite', 'feConvolveMatrix', 'feDiffuseLighting',
+    'feDisplacementMap', 'feDistantLight', 'feDropShadow', 'feFlood', 'feFuncA', 'feFuncB', 'feFuncG', 'feFuncR',
+    'feGaussianBlur', 'feImage', 'feMerge', 'feMergeNode', 'feMorphology', 'feOffset', 'fePointLight',
+    'feSpecularLighting', 'feSpotLight', 'feTile', 'feTurbulence',
+})
+SVG_DATA_IMAGE = re.compile(r'^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=\s]+$')
+SVG_URL = re.compile(r'url\(\s*([\'"]?)\s*([^)\'"\s]*)', re.IGNORECASE)
+SVG_DOCTYPE = re.compile(r'<!DOCTYPE\b[^>\[]*>', re.IGNORECASE)  # a DOCTYPE without an internal subset
+
+
+def svg_problem(data: bytes):
+    """Why an uploaded SVG could run something or reach outside itself on the app's origin, or None. Parsed, then
+    checked against an allowlist (pattern matching missed namespace-prefixed <s:script>): every element in the SVG
+    namespace and on SVG_ELEMENTS; no on* attribute; href only #id, or a base64 png/jpeg/webp on <image>; url() only
+    #id; no @import; no entity and no DOCTYPE internal subset (refused before parsing)."""
+    import xml.etree.ElementTree as ET
+    text = data.decode('utf-8', errors='strict') if data else ''
+    if re.search(r'<!ENTITY|<!\[CDATA\[|<\?xml-stylesheet', text, re.IGNORECASE):
+        return 'an SVG with an entity, CDATA or a stylesheet instruction'
+    if '<!DOCTYPE' in text.upper() and not SVG_DOCTYPE.search(text):
+        return 'an SVG whose DOCTYPE has an internal subset'
+    try:
+        root = ET.fromstring(SVG_DOCTYPE.sub('', text))
+    except ET.ParseError:
+        return 'not a well-formed SVG'
+    if root.tag != SVG_NS + 'svg':
+        return 'not an SVG'
+    for element in root.iter():
+        if not isinstance(element.tag, str) or not element.tag.startswith(SVG_NS):
+            return f'an SVG with a non-SVG element ({element.tag})'
+        name = element.tag[len(SVG_NS):]
+        if name not in SVG_ELEMENTS:
+            return f'an SVG with a <{name}> element'
+        for attr, value in element.attrib.items():
+            local = attr.rsplit('}', 1)[-1]
+            if local.lower().startswith('on'):
+                return f'an SVG with an event handler ({local})'
+            if local == 'href' or attr == XLINK_HREF:
+                value = value.strip()
+                if not (value.startswith('#') or (name == 'image' and SVG_DATA_IMAGE.match(value))):
+                    return 'an SVG that links outside itself'
+            for _, target in SVG_URL.findall(value):
+                if not target.startswith('#'):
+                    return 'an SVG with a url() outside itself'
+        if name == 'style':
+            css = ''.join(element.itertext())
+            if '@import' in css.lower() or any(not t.startswith('#') for _, t in SVG_URL.findall(css)):
+                return 'an SVG stylesheet that reaches outside itself'
+    return None
+
+
 MAGIC = {'.png': (b'\x89PNG\r\n\x1a\n',), '.jpg': (b'\xff\xd8\xff',), '.ico': (b'\x00\x00\x01\x00',)}
 
 
@@ -145,12 +198,10 @@ def asset_problem(path: Path):
     data = path.read_bytes()
     suffix = path.suffix.lower()
     if suffix == '.svg':
-        text = data.decode('utf-8', errors='replace')
-        if '<svg' not in text.lower() or SVG_FORBIDDEN.search(text):
-            return 'an SVG with a script, event handler, external reference or entity (or not an SVG)'
-        if any(not href.startswith('#') for href in SVG_HREF.findall(text)):
-            return 'an SVG that links outside itself'
-        return None
+        try:
+            return svg_problem(data)
+        except UnicodeDecodeError:
+            return 'not a UTF-8 SVG'
     if suffix == '.webp':
         ok = data[:4] == b'RIFF' and data[8:12] == b'WEBP'
     elif suffix == '.avif':

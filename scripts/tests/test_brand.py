@@ -134,7 +134,15 @@ class CheckBrandTests(unittest.TestCase):
         evil_svgs = ['<svg><script>alert(1)</script></svg>', '<svg onload="x()"></svg>',
                      '<svg><a href="https://evil.example">x</a></svg>', '<svg><foreignObject/></svg>',
                      '<!DOCTYPE svg [<!ENTITY x "y">]><svg/>', '<svg><use href="data:image/svg+xml,x"/></svg>',
-                     '<html><script>x</script></html>']
+                     '<html><script>x</script></html>',
+                     '<svg xmlns="http://www.w3.org/2000/svg" xmlns:s="http://www.w3.org/2000/svg">'
+                     '<s:script>alert(document.domain)</s:script></svg>',
+                     '<svg xmlns="http://www.w3.org/2000/svg" xmlns:h="http://www.w3.org/1999/xhtml">'
+                     '<h:script>alert(1)</h:script></svg>',
+                     '<svg xmlns="http://www.w3.org/2000/svg"><set attributeName="x" to="1"/></svg>',
+                     '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:url(https://evil.example/x)"/></svg>',
+                     '<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://evil.example/c)</style></svg>',
+                     '<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,PHN2Zz4="/></svg>']
         for body in evil_svgs:
             with self.subTest(body):
                 folder = Folder(self)
@@ -143,6 +151,28 @@ class CheckBrandTests(unittest.TestCase):
         folder = Folder(self, landing=LANDING)
         (folder.path / 'public' / 'student' / 'iconmark.png').write_text('<html><script>x</script></html>')
         self.assertIn('is not a png file', '\n'.join(folder.problems()))
+
+    def test_normal_logos_pass(self):
+        ok = [
+            # Figma: gradients, clip paths, url(#id), an embedded bitmap behind a pattern
+            '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" '
+            'height="10"><defs><linearGradient id="g"><stop offset="0" stop-color="#194e6b"/></linearGradient>'
+            '<clipPath id="c"><rect width="10" height="10"/></clipPath><pattern id="p" width="1" height="1">'
+            '<use xlink:href="#i"/></pattern><image id="i" xlink:href="data:image/png;base64,iVBORw0KGgo="/></defs>'
+            '<g clip-path="url(#c)"><rect fill="url(#g)" width="10" height="10"/><rect fill="url(#p)"/></g></svg>',
+            # Illustrator "Save As SVG 1.1": XML declaration, DOCTYPE without a subset, <style> with url(#id)
+            '<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" '
+            '"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">\n<svg version="1.1" '
+            'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+            'style="enable-background:new 0 0 10 10;" xml:space="preserve"><style type="text/css">'
+            '.st0{fill:url(#SVGID_1_);}</style><linearGradient id="SVGID_1_"><stop offset="0"/></linearGradient>'
+            '<path class="st0" d="M0 0h10v10H0z"/></svg>',
+        ]
+        for body in ok:
+            with self.subTest(body[:40]):
+                folder = Folder(self)
+                (folder.path / 'public' / 'student' / 'favicon.svg').write_text(body)
+                self.assertEqual(folder.problems(), [])
 
     def test_a_generated_client_holds_only_named_files(self):
         folder = Folder(self)
