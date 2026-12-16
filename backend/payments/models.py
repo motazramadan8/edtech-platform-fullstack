@@ -1,4 +1,5 @@
 import uuid
+from datetime import timezone as dt_timezone
 from decimal import Decimal
 
 from django.conf import settings
@@ -123,7 +124,18 @@ class Order(models.Model):
     def save(self, *args, **kwargs):
         if not self.reference:
             self.reference = uuid.uuid4().hex[:10].upper()
-        super().save(*args, **kwargs)
+        # A change into or out of PAID records a SaleEvent in the same transaction (real-time sales events): the row
+        # is locked and its stored status read, so two concurrent approvals record one "paid", never two.
+        with transaction.atomic():
+            before = None
+            if self.pk is not None:
+                before = (Order.objects.select_for_update().filter(pk=self.pk)
+                          .values_list('status', flat=True).first())
+            super().save(*args, **kwargs)
+            if before != ORDER_STATUS_PAID and self.status == ORDER_STATUS_PAID:
+                SaleEvent.record(self, SaleEvent.KIND_PAID, self.paid_at or timezone.now())
+            elif before == ORDER_STATUS_PAID and self.status != ORDER_STATUS_PAID:
+                SaleEvent.record(self, SaleEvent.KIND_REVERSED, timezone.now())
 
     @transaction.atomic
     def mark_paid(self):
@@ -157,3 +169,68 @@ class OrderItem(models.Model):
 
     def __str__(self):
         return f'{self.title} ({self.price})'
+
+
+class SaleEvent(models.Model):
+    """The durable outbox of real-time sales events (Supervisor 16 Dec 11:40; control plane `edtech-sales/1`).
+
+    One row per change of an order into PAID ("paid") or out of it ("reversed"), written by ``Order.save`` in the
+    same transaction as the change: a rolled-back change records nothing, a committed one cannot lose its event.
+    Append-only and never deleted (the panel's data is never deleted either; ``delivered_at`` marks what the reporting
+    agent handed over). Only what commission needs: no user, name, phone, email or course.
+
+    The reporting agent reads the undelivered rows (``GET /internal/sales-events/``), sends them to the panel and acks
+    them by id (``POST /internal/sales-events/ack/``). ``event_id`` is the panel's idempotency key: a resend after a
+    crash between the panel's answer and the ack is a duplicate there, not a second sale.
+
+    ``seq`` is gapless and strictly increasing (the panel alerts on a gap). It is NOT the table id: PostgreSQL spends an
+    id on a rolled-back insert, and ids commit out of order. It is given at the first read (``assign_seq``), in commit
+    order as the reader sees it, under a row lock, and never changes afterwards.
+    """
+    KIND_PAID, KIND_REVERSED = 'paid', 'reversed'
+    KIND_CHOICES = [(KIND_PAID, 'paid'), (KIND_REVERSED, 'reversed')]
+    EXPONENT = 2  # Order.total_amount has 2 decimal places
+
+    id = models.BigAutoField(primary_key=True)
+    event_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    seq = models.BigIntegerField(null=True, blank=True, unique=True)
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name='sale_events')
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    amount_minor = models.BigIntegerField()
+    currency = models.CharField(max_length=3)
+    occurred_at = models.DateTimeField()
+    order_status = models.CharField(max_length=10)
+    created_at = models.DateTimeField(auto_now_add=True)
+    delivered_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        ordering = ['id']
+
+    @classmethod
+    def record(cls, order, kind, occurred_at):
+        amount = (Decimal(order.total_amount) * 10 ** cls.EXPONENT).to_integral_value()
+        return cls.objects.create(
+            order=order, kind=kind, amount_minor=int(amount), currency=settings.CLIENT['CURRENCY'],
+            occurred_at=occurred_at, order_status=order.status,
+        )
+
+    @classmethod
+    def assign_seq(cls):
+        """Give the next seq numbers to every committed event that has none, oldest id first. Two readers at once
+        serialise on the row locks; the second re-reads the rows after the first commits and finds them numbered."""
+        with transaction.atomic():
+            fresh = list(cls.objects.select_for_update().filter(seq__isnull=True).order_by('id'))
+            if not fresh:
+                return
+            last = cls.objects.filter(seq__isnull=False).aggregate(m=models.Max('seq'))['m'] or 0
+            for n, row in enumerate(fresh, start=last + 1):
+                row.seq = n
+            cls.objects.bulk_update(fresh, ['seq'])
+
+    def as_event(self):
+        return {
+            'event_id': str(self.event_id), 'seq': self.seq, 'order_ref': self.order.reference, 'kind': self.kind,
+            'amount_minor': self.amount_minor, 'currency': self.currency, 'exponent': self.EXPONENT,
+            'occurred_at': self.occurred_at.astimezone(dt_timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'order_status': self.order_status,
+        }

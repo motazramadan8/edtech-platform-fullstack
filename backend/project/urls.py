@@ -30,6 +30,9 @@ urlpatterns = [
     path('api/status/', core_views.service_status, name='service-status'),
     # Internal only (observability/views.py): never proxied by the host Nginx; 404 without the shared secret.
     path('internal/stats/', observability_views.internal_stats, name='internal-stats'),
+    path('internal/sales-events/', observability_views.internal_sales_events, name='internal-sales-events'),
+    path('internal/sales-events/ack/', observability_views.internal_sales_events_ack,
+         name='internal-sales-events-ack'),
 ]
 
 if settings.DEBUG and settings.MEDIA_BACKEND == 'local':
