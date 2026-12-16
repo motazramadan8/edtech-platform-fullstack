@@ -32,7 +32,8 @@ human-readable report stays above it:
 ```json
 {"step":"result","tool":"edtech-ops-setup","status":"ok","exit_code":0,"changed":9,"floor":"created",
  "release_key":"not_pinned","app_dir":"/opt/edtech/<slug>","backup_dir":"/opt/edtech/<slug>/backups","reason":null,
- "sha256":{"setup":"<hex>","deploy":"<hex>","dispatch":"<hex>","features_install":"<hex>","report_token_install":"<hex>"}}
+ "sha256":{"setup":"<hex>","deploy":"<hex>","dispatch":"<hex>","features_install":"<hex>","report_token_install":"<hex>",
+ "panel_endpoints":"<hex>"}}
 ```
 
 | Field | Values |
@@ -53,8 +54,8 @@ A caller treats a missing or unparsable last line as a failure.
 | login shell | `/usr/local/lib/edtech/edtech-ops-dispatch` | even `su edtech-ops` or a session without a command only reaches the dispatcher |
 | `~edtech-ops/.ssh/authorized_keys` | root-owned 0644, one line: `restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cp-ip>"] <key>` | `restrict` = no pty, no port/agent/X11 forwarding, no `~/.ssh/rc`; the key can only start the dispatcher; the user cannot edit the file |
 | `/etc/ssh/sshd_config.d/60-edtech-ops.conf` | `Match User edtech-ops`: publickey only, `PermitTTY no`, no TCP/stream/agent/X11 forwarding, no tunnel, `ForceCommand` = the dispatcher | the same limits again at the sshd level, independent of the key line; also covers sftp/scp subsystems |
-| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""` and `… features-install.sh rotate` (exactly that one argument) | the privileged actions, see below |
-| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass, in no sudoers rule) | edtech-ops cannot change what it runs, and cannot run the break-glass at all |
+| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""`, `… features-install.sh rotate` (exactly that one argument), `… panel-endpoints.sh show` and `… panel-endpoints.sh set` | the privileged actions, see below |
+| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`, `panel-endpoints.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass, in no sudoers rule) | edtech-ops cannot change what it runs, and cannot run the break-glass at all |
 | `/etc/edtech/features/` | root 0755, created when missing | the signed flags folder the stack mounts read-only |
 | `/etc/edtech/deploy.conf` | root 0600 | deploy.sh's server-specific values, not caller input |
 | `/etc/edtech/release_signers` | root 0644, one `allowed_signers` line `edtech-release namespaces="edtech-release-v1" ssh-ed25519 <base64>`, **only when `scripts/server/release-signing.pub` is next to the script** (one `ssh-ed25519` key line; checked with `ssh-keygen -l`) | the pinned release key (P10): deploy.sh then requires a release.json signed by it (DEPLOY_SCRIPT.md "Signed releases"). Without the file nothing is pinned (the transition: unsigned deploys with a WARNING). A run without the file never removes a pinned key; a new file (a rotation) replaces it |
@@ -99,6 +100,12 @@ through sudo that form is refused too. FEATURES_INSTALL.md "Key rotation" has th
 codes. Refused at the dispatcher: `features rotate x`, `features  rotate`, `features rotate --without-paired-file`,
 `features trust-reset` and every other spelling.
 
+**`panel-endpoints show`** and **`panel-endpoints set`** (exactly; GAP 15) read and change the values on the server
+that point at the control panel, so a panel move needs no hand edit per server. The dispatcher `exec`s
+`sudo -n /usr/local/lib/edtech/panel-endpoints.sh show|set` (the sudoers rules allow exactly those two arguments).
+See "Panel endpoints" below. Refused at the dispatcher: `panel-endpoints`, `panel-endpoints show x`,
+`panel-endpoints  show`, `panel-endpoints set; id`, `panel-endpoints reset` and every other spelling.
+
 **The break-glass is never reachable from here.** `features-trust-reset.sh` (a suspected leak of the trusted key,
 signer.md §6.3) is root 0700, named in no sudoers rule and in no dispatcher verb: only the owner in the root shell
 can run it (FEATURES_INSTALL.md "Break-glass").
@@ -115,11 +122,75 @@ deploy.sh exit 2 through `edtech-ops`' sudo). So the control plane can never rol
 nor replay an older signed `release.json` (P10). A used override is audited: an `override` line in
 `deploy-log.jsonl` and syslog (tag `edtech-deploy`).
 
+## Panel endpoints (GAP 15)
+
+Shipped with v1.3.0 (`server_scripts` in its release.json pins `scripts/server/panel-endpoints.sh`). A server set up
+from an older release answers `panel-endpoints …` with the dispatcher's rejection (exit 126,
+`{"step":"dispatch","status":"rejected",…}`): re-run `edtech-ops-setup.sh` from v1.3.0 or later first.
+
+| Value | File | Written as |
+| --- | --- | --- |
+| `REGISTRY_HOST` | `$APP_DIR/.env` (owner and mode kept) | `registry_host` as sent |
+| `EDTECH_REPORT_URL` | `/etc/edtech/agent.env` (root 0600) | `<hooks_base_url>/hooks/report/` |
+| `EDTECH_MONTHLY_URL` | `/etc/edtech/agent.env` | `<hooks_base_url>/hooks/monthly/` (the signed monthly report; nothing on the server reads it yet) |
+
+Every other line of both files is kept byte for byte (the reporting token, the server id, the app settings).
+
+**`show`** (no stdin) prints the result line with the current values and changes nothing.
+
+**`set`** reads exactly one line on stdin, at most 512 bytes, compact JSON with exactly these two keys in this order:
+
+```json
+{"registry_host":"registry.example.com/edtech","hooks_base_url":"https://hooks.example.com"}
+```
+
+- `registry_host`: lower-case DNS labels, an optional port (1–65535), optional lower-case path segments
+  (`[a-z0-9._-]`, never `.` or `..`, no trailing `/`), at most 200 characters.
+- `hooks_base_url`: `https://` + a DNS host + an optional port; no path, query, fragment, user or trailing `/`.
+- Anything else (spaces, other keys or order, escapes, a second line) is refused with exit 2 and changes nothing.
+
+Same values as now: `unchanged`, nothing written. New values, under deploy.sh's lock (never during a deploy; an
+unfinished deploy is refused): when `REGISTRY_HOST` changes, every local tag of `edtech-backend`,
+`edtech-frontend-<client>` and `edtech-dashboard-<client>` under the old host gets the same tag under the new one
+(same image, nothing pulled), so compose, a rollback and the health check still find the running and the previous
+version (a failure removes the tags it created: exit 7); the old values are saved to
+`/etc/edtech/panel-endpoints.d/<UTC time>.env` (root 0600, values only, the last 10 kept); both files are replaced
+atomically; the reporting agent's container, if it exists and `REPORTING_AGENT=on`, is recreated alone
+(`--no-deps --force-recreate`, it reads its env file only at start); then the old host's tags are removed. Nothing
+else restarts: the app does not read these values, and deploy.sh reads `REGISTRY_HOST` at its next run (pulling
+from the new registry, which must hold the release's images and accept the server's pull account). The running
+containers keep their images; because their image name changed, the next deploy recreates them as part of its normal
+switch (same image IDs for an unchanged version).
+
+The result line (last line on stdout):
+
+```json
+{"step":"panel-endpoints","action":"set","status":"updated","registry_host":"registry.example.com/edtech",
+ "hooks_base_url":"https://hooks.example.com","report_url":"https://hooks.example.com/hooks/report/",
+ "monthly_url":"https://hooks.example.com/hooks/monthly/","retagged":6,"untagged":6,"agent":"restarted",
+ "backup":"/etc/edtech/panel-endpoints.d/20261216T090000Z.env","exit_code":0}
+```
+
+| `exit_code` | `status` | Meaning |
+| --- | --- | --- |
+| 0 | `ok` (show), `unchanged`, `updated` | done |
+| 2 | `refused` | bad argument or input; nothing changed |
+| 3 | `busy` | a deploy holds the lock (waited 120 s); nothing changed; retry later |
+| 4 | `failed` (`refused` when not root) | configuration problem (no deploy.conf / APP_DIR / .env / CLIENT_SLUG; an old `REGISTRY_HOST` it cannot re-tag from: fix `.env` by hand), or an unfinished deploy; nothing changed |
+| 5 | `failed` | a file could not be written; nothing changed |
+| 6 | `updated` (`unchanged` on a retry) | the values are written but the agent restart failed (`agent`: `restart_failed`); the next `set` with the same values retries it |
+| 7 | `failed` | an image could not be re-tagged; the tags this run created are removed again, no backup is taken, neither file changed |
+
+The values in the line are the ones in force after the run (on a refusal: the current ones). `hooks_base_url` is
+`null` when the report URL is missing or not `<base>/hooks/report/`; `agent` is `restarted`, `not_enabled` (no agent
+container), `restart_failed` or `not_run`. Undo = `set` with the old values (in the backup file).
+
 ## How deploy.sh gets root: a pinned sudoers rule, not the docker group
 
-**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly three root-owned files as root, with no password:
-`/usr/local/lib/edtech/deploy.sh`, and the two installers `report-token-install.sh` and `features-install.sh` (these
-two with no argument at all, and `features-install.sh` also with exactly `rotate`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
+**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly four root-owned files as root, with no password:
+`/usr/local/lib/edtech/deploy.sh`, the two installers `report-token-install.sh` and `features-install.sh` (these
+two with no argument at all, and `features-install.sh` also with exactly `rotate`), and `panel-endpoints.sh` (with
+exactly `show` or `set`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
 setup script runs again. The rule has no wildcard and names no other command. Its only input is a version that
 both the dispatcher and the script validate.
 
@@ -155,4 +226,10 @@ over real SSH:
 - the sudo rule lists `features-install.sh ""` and `features-install.sh rotate` and nothing else for it;
   `rotate --without-paired-file` and the break-glass are refused through sudo; the break-glass is root 0700 and in no
   sudoers file; `features rotate x`, `features rotate --without-paired-file` and `features trust-reset` are refused
-  over SSH (126).
+  over SSH (126);
+- `panel-endpoints show`/`set` over SSH: the sudo rules list exactly `show` and `set`, other arguments and a modified
+  copy are refused; set adds the monthly URL and keeps the token, a second set is `unchanged`, bad input is refused;
+  on a running stack a new registry host re-tags every running image (same IDs, old tags gone, no container
+  restarted), setting it back restores `.env` byte for byte, and a signed deploy works afterwards. The input rules,
+  the agent restart, the backups and every failure code have their own fast test:
+  `scripts/server/tests/panel-endpoints.sh` (a fake `docker`, about a minute plus a 120 s lock wait).

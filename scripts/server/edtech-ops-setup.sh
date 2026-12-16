@@ -11,7 +11,8 @@
 #   {"step":"result","tool":"edtech-ops-setup","status":"ok"|"failed","exit_code":N,"changed":N,
 #    "floor":"created"|"present"|"failed"|"not_run","release_key":"pinned"|"not_pinned",
 #    "app_dir":"...","backup_dir":"...","reason":"..."|null,
-#    "sha256":{"setup":"<hex>","deploy":"<hex>"|null,"dispatch":...,"features_install":...,"report_token_install":...}}
+#    "sha256":{"setup":"<hex>","deploy":"<hex>"|null,"dispatch":...,"features_install":...,"report_token_install":...,
+#    "panel_endpoints":...}}
 # exit_code is the script's own exit code (0 ok, 1 refused or failed, 2 a bad argument).
 #
 # Result:
@@ -19,6 +20,8 @@
 #   /usr/local/lib/edtech/edtech-ops-dispatch     root:root 0755  (forced command AND login shell)
 #   /usr/local/lib/edtech/report-token-install.sh root:root 0755  (copied from this folder; observability A4)
 #   /usr/local/lib/edtech/features-install.sh     root:root 0755  (copied from this folder; phase-3 §3.6, P-ROT-b)
+#   /usr/local/lib/edtech/panel-endpoints.sh      root:root 0755  (copied from this folder; GAP 15: show/set the values
+#                    that point at the control panel)
 #   /usr/local/lib/edtech/features-trust-reset.sh root:root 0700  (copied from this folder; the P-ROT break-glass:
 #                    ROOT SHELL ONLY, never in sudoers, never reachable through the dispatcher)
 #   /etc/edtech/features                          root:root 0755  the signed flags folder (mounted read-only into
@@ -45,9 +48,10 @@
 #   /var/lib/edtech-ops/.ssh/authorized_keys      root:root 0644, ONE line:
 #                    restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cidr>"] <key>
 #   /etc/sudoers.d/60-edtech-ops                  root:root 0440: edtech-ops may run exactly
-#                    /usr/local/lib/edtech/deploy.sh, /usr/local/lib/edtech/report-token-install.sh and
-#                    /usr/local/lib/edtech/features-install.sh, each pinned by its sha256, as root, without a
-#                    password (the two installers with no argument; features-install.sh also with exactly `rotate`)
+#                    /usr/local/lib/edtech/deploy.sh, /usr/local/lib/edtech/report-token-install.sh,
+#                    /usr/local/lib/edtech/features-install.sh and /usr/local/lib/edtech/panel-endpoints.sh, each
+#                    pinned by its sha256, as root, without a password (the two installers with no argument;
+#                    features-install.sh also with exactly `rotate`; panel-endpoints.sh with exactly `show` or `set`)
 #   /etc/ssh/sshd_config.d/60-edtech-ops.conf     Match User edtech-ops: publickey only, no tty, no forwarding of
 #                    any kind, ForceCommand = the dispatcher. Checked with `sshd -t` and `sshd -T` (the
 #                    `deploy` user and root must be unaffected) before sshd is reloaded.
@@ -62,6 +66,7 @@ DISPATCH=$LIB/edtech-ops-dispatch
 DEPLOY=$LIB/deploy.sh
 TOKEN_INSTALL=$LIB/report-token-install.sh
 FEATURES_INSTALL=$LIB/features-install.sh
+PANEL_ENDPOINTS=$LIB/panel-endpoints.sh
 TRUST_RESET=$LIB/features-trust-reset.sh
 HOME_DIR=/var/lib/edtech-ops
 SUDOERS=/etc/sudoers.d/60-edtech-ops
@@ -79,11 +84,11 @@ result_line() {
   local rc=$? status=ok key=not_pinned
   [ $rc -eq 0 ] || status=failed
   [ -s /etc/edtech/release_signers ] && key=pinned
-  printf '{"step":"result","tool":"edtech-ops-setup","status":"%s","exit_code":%d,"changed":%d,"floor":"%s","release_key":"%s","app_dir":%s,"backup_dir":%s,"reason":%s,"sha256":{"setup":%s,"deploy":%s,"dispatch":%s,"features_install":%s,"report_token_install":%s}}\n' \
+  printf '{"step":"result","tool":"edtech-ops-setup","status":"%s","exit_code":%d,"changed":%d,"floor":"%s","release_key":"%s","app_dir":%s,"backup_dir":%s,"reason":%s,"sha256":{"setup":%s,"deploy":%s,"dispatch":%s,"features_install":%s,"report_token_install":%s,"panel_endpoints":%s}}\n' \
     "$status" "$rc" "${#changed[@]}" "$FLOOR" "$key" "$(json_str "$APP_DIR")" "$(json_str "$BACKUP_DIR")" \
     "$(json_str "$REASON")" "$(file_sha "$0")" "$(file_sha /usr/local/lib/edtech/deploy.sh)" \
     "$(file_sha /usr/local/lib/edtech/edtech-ops-dispatch)" "$(file_sha /usr/local/lib/edtech/features-install.sh)" \
-    "$(file_sha /usr/local/lib/edtech/report-token-install.sh)"
+    "$(file_sha /usr/local/lib/edtech/report-token-install.sh)" "$(file_sha /usr/local/lib/edtech/panel-endpoints.sh)"
   exit $rc
 }
 trap result_line EXIT
@@ -108,8 +113,8 @@ die() { echo "edtech-ops-setup: $*" >&2; REASON=$*; exit 1; }
 [ -z "$FROM" ] || [[ $FROM =~ ^[0-9a-fA-F.:/,]+$ ]] || die "--from must be IP addresses / CIDRs"
 for tool in sshd sudo visudo ssh-keygen flock docker logger; do command -v "$tool" > /dev/null || die "missing $tool"; done
 [ -f "$SRC/deploy.sh" ] && [ -f "$SRC/edtech-ops-dispatch" ] && [ -f "$SRC/report-token-install.sh" ] \
-  && [ -f "$SRC/features-install.sh" ] && [ -f "$SRC/features-trust-reset.sh" ] \
-  || die "deploy.sh, edtech-ops-dispatch, report-token-install.sh, features-install.sh and features-trust-reset.sh must be next to this script"
+  && [ -f "$SRC/features-install.sh" ] && [ -f "$SRC/features-trust-reset.sh" ] && [ -f "$SRC/panel-endpoints.sh" ] \
+  || die "deploy.sh, edtech-ops-dispatch, report-token-install.sh, features-install.sh, features-trust-reset.sh and panel-endpoints.sh must be next to this script"
 
 put() {  # put <dest> <mode> <owner:group> : stdin -> dest, only when the content or mode differs
   local dest=$1 mode=$2 owner=$3 tmp
@@ -129,6 +134,7 @@ put "$DEPLOY" 0755 root:root < "$SRC/deploy.sh"
 put "$DISPATCH" 0755 root:root < "$SRC/edtech-ops-dispatch"
 put "$TOKEN_INSTALL" 0755 root:root < "$SRC/report-token-install.sh"
 put "$FEATURES_INSTALL" 0755 root:root < "$SRC/features-install.sh"
+put "$PANEL_ENDPOINTS" 0755 root:root < "$SRC/panel-endpoints.sh"
 put "$TRUST_RESET" 0700 root:root < "$SRC/features-trust-reset.sh"   # break-glass: root only, not in sudoers
 [ -d /etc/edtech/features ] || { install -d -o root -g root -m 0755 /etc/edtech/features; changed+=("/etc/edtech/features"); }
 # deploy.conf: setup owns APP_DIR and BACKUP_DIR (its arguments) and only fills HEALTH_TIMEOUT; every other line is
@@ -218,24 +224,29 @@ opts="restrict,command=\"$DISPATCH\""
 install -d -o root -g root -m 0755 "$HOME_DIR" "$HOME_DIR/.ssh"
 put "$HOME_DIR/.ssh/authorized_keys" 0644 root:root < <(printf '%s %s\n' "$opts" "$key")   # (not a pipe: see deploy.conf)
 
-# 4. sudoers: exactly deploy.sh and the two installers, each pinned by digest, no password, no other command.
+# 4. sudoers: exactly deploy.sh, the two installers and panel-endpoints.sh, each pinned by digest, no password, no other command.
 #    features-install.sh: no argument (features install) or exactly `rotate` (features rotate); never
 #    --init-floor or `rotate --without-paired-file` (root shell only). features-trust-reset.sh is never listed.
+#    panel-endpoints.sh: exactly `show` or `set` (the values come on stdin).
 digest=$(sha256sum "$DEPLOY" | cut -d' ' -f1)
 token_digest=$(sha256sum "$TOKEN_INSTALL" | cut -d' ' -f1)
 features_digest=$(sha256sum "$FEATURES_INSTALL" | cut -d' ' -f1)
+endpoints_digest=$(sha256sum "$PANEL_ENDPOINTS" | cut -d' ' -f1)
 sudo_tmp=$(mktemp)
 cat > "$sudo_tmp" <<EOF
 # Managed by scripts/server/edtech-ops-setup.sh (docs/EDTECH_OPS.md). Do not edit by hand.
-# edtech-ops may run exactly the root-owned deploy script, the reporting-token installer and the flags-file
-# installer (this content, by sha256) and nothing else. deploy.sh accepts only "vX.Y.Z [--dry-run]"; the two
+# edtech-ops may run exactly the root-owned deploy script, the reporting-token installer, the flags-file
+# installer and the panel-endpoints script (this content, by sha256) and nothing else. deploy.sh accepts only "vX.Y.Z [--dry-run]"; the two
 # installers take no arguments (the token or the signed file comes on stdin), except features-install.sh "rotate"
-# (a signed key rotation and its paired file on stdin). No password is involved anywhere.
+# (a signed key rotation and its paired file on stdin), and panel-endpoints.sh exactly "show" or "set" (its values
+# on stdin). No password is involved anywhere.
 Defaults:$USER_NAME !requiretty, env_reset, !lecture
 $USER_NAME ALL=(root) NOPASSWD: sha256:$digest $DEPLOY
 $USER_NAME ALL=(root) NOPASSWD: sha256:$token_digest $TOKEN_INSTALL ""
 $USER_NAME ALL=(root) NOPASSWD: sha256:$features_digest $FEATURES_INSTALL ""
 $USER_NAME ALL=(root) NOPASSWD: sha256:$features_digest $FEATURES_INSTALL rotate
+$USER_NAME ALL=(root) NOPASSWD: sha256:$endpoints_digest $PANEL_ENDPOINTS show
+$USER_NAME ALL=(root) NOPASSWD: sha256:$endpoints_digest $PANEL_ENDPOINTS set
 EOF
 visudo -cqf "$sudo_tmp" || { rm -f "$sudo_tmp"; die "generated sudoers file is invalid"; }
 put "$SUDOERS" 0440 root:root < "$sudo_tmp"; rm -f "$sudo_tmp"
