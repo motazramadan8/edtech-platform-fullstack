@@ -10,7 +10,7 @@
 # server" (docs/EDTECH_OPS.md "Result line"):
 #   {"step":"result","tool":"edtech-ops-setup","status":"ok"|"failed","exit_code":N,"changed":N,
 #    "floor":"created"|"present"|"failed"|"not_run","release_key":"pinned"|"not_pinned",
-#    "app_dir":"...","backup_dir":"...","reason":"..."|null,"report_key_fingerprint":"sha256:<64 hex>"|null,
+#    "app_dir":"...","backup_dir":"...","reason":"..."|null,"report_key_fingerprint":"sha256:<64 hex>"|"" (CP 14:50),
 #    "sha256":{"setup":"<hex>","deploy":"<hex>"|null,"dispatch":...,"features_install":...,"report_token_install":...,
 #    "panel_endpoints":...}}
 # exit_code is the script's own exit code (0 ok, 1 refused or failed, 2 a bad argument).
@@ -88,11 +88,19 @@ json_str() {  # a JSON string, or null when empty; control characters dropped, \
   [ -n "$1" ] || { printf 'null'; return; }
   printf '"%s"' "$(printf '%s' "$1" | tr -d '\000-\037\177' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
 }
+report_key_public() {  # the key's public line, or nothing. ssh-keygen refuses a private key FILE more open than
+  # 0600 ("too open", root included) and the agent's group needs 0640: the key goes through a pipe instead (a pipe is
+  # root's own, 0600), so no second copy of it is ever written. -P '': never a passphrase prompt.
+  local pub
+  pub=$(cat "$REPORT_KEY" 2> /dev/null | ssh-keygen -y -P '' -f /dev/stdin 2> /dev/null) || pub=""
+  printf '%s' "$pub"
+}
 report_key_fingerprint() {  # sha256:<hex> of the raw 32-byte Ed25519 public key (the panel's form), or nothing
   local b64
-  b64=$(ssh-keygen -y -f "$REPORT_KEY" 2> /dev/null | awk '$1 == "ssh-ed25519" { print $2 }') || return 0
+  b64=$(report_key_public | awk '$1 == "ssh-ed25519" { print $2 }') || return 0
   [ -n "$b64" ] || return 0
-  # the OpenSSH wire form ends with the 32 key bytes: string "ssh-ed25519", then string <32 bytes>
+  # the OpenSSH wire form is exactly 51 bytes: uint32 11, "ssh-ed25519", uint32 32, then the 32 key bytes
+  [ "$(printf '%s' "$b64" | base64 -d 2> /dev/null | wc -c)" -eq 51 ] || return 0
   printf 'sha256:%s' "$(printf '%s' "$b64" | base64 -d | tail -c 32 | sha256sum | cut -d' ' -f1)"
 }
 file_sha() { if [ -f "$1" ]; then json_str "$(sha256sum "$1" | cut -d' ' -f1)"; else printf 'null'; fi; }
@@ -102,7 +110,7 @@ result_line() {
   [ -s /etc/edtech/release_signers ] && key=pinned
   printf '{"step":"result","tool":"edtech-ops-setup","status":"%s","exit_code":%d,"changed":%d,"floor":"%s","release_key":"%s","app_dir":%s,"backup_dir":%s,"reason":%s,"report_key_fingerprint":%s,"sha256":{"setup":%s,"deploy":%s,"dispatch":%s,"features_install":%s,"report_token_install":%s,"panel_endpoints":%s}}\n' \
     "$status" "$rc" "${#changed[@]}" "$FLOOR" "$key" "$(json_str "$APP_DIR")" "$(json_str "$BACKUP_DIR")" \
-    "$(json_str "$REASON")" "$(json_str "$REPORT_KEY_FP")" "$(file_sha "$0")" "$(file_sha /usr/local/lib/edtech/deploy.sh)" \
+    "$(json_str "$REASON")" "$(printf '"%s"' "$REPORT_KEY_FP")" "$(file_sha "$0")" "$(file_sha /usr/local/lib/edtech/deploy.sh)" \
     "$(file_sha /usr/local/lib/edtech/edtech-ops-dispatch)" "$(file_sha /usr/local/lib/edtech/features-install.sh)" \
     "$(file_sha /usr/local/lib/edtech/report-token-install.sh)" "$(file_sha /usr/local/lib/edtech/panel-endpoints.sh)"
   exit $rc
@@ -232,6 +240,8 @@ else
   groupadd --system --gid "$REPORT_KEY_GID" "$REPORT_KEY_GROUP"; changed+=("group $REPORT_KEY_GROUP")
 fi
 [ -n "$(getent group "$REPORT_KEY_GROUP" | cut -d: -f4)" ] && die "group $REPORT_KEY_GROUP must have no members"
+[ -n "$(getent passwd | awk -F: -v g="$REPORT_KEY_GID" '$4 == g { print $1 }')" ] \
+  && die "a user has gid $REPORT_KEY_GID ($REPORT_KEY_GROUP) as its primary group: fix it by hand"
 if [ ! -d "$REPORT_KEY_DIR" ] || [ -L "$REPORT_KEY_DIR" ]; then
   [ -L "$REPORT_KEY_DIR" ] && die "$REPORT_KEY_DIR is a symlink: fix it by hand"
   install -d -o root -g "$REPORT_KEY_GROUP" -m 0750 "$REPORT_KEY_DIR"; changed+=("$REPORT_KEY_DIR")
@@ -242,16 +252,20 @@ if [ -L "$REPORT_KEY" ]; then
   die "$REPORT_KEY is a symlink: fix it by hand"
 elif [ -e "$REPORT_KEY" ]; then
   # Kept as it is, whatever it holds: only checked. A key we cannot read is reported, never replaced.
-  existing_pub=$(ssh-keygen -y -f "$REPORT_KEY" 2> /dev/null) || existing_pub=""
+  existing_pub=$(report_key_public)""
   [[ $existing_pub == "ssh-ed25519 "* ]] \
     || die "$REPORT_KEY is not a readable Ed25519 key: it is never replaced here (restore it by hand, or remove it to make a new one and trust that in the panel)"
 else
   tmp_key=$(mktemp "$REPORT_KEY_DIR/.new.XXXXXX")
   rm -f "$tmp_key"  # ssh-keygen refuses to overwrite
-  ssh-keygen -q -t ed25519 -N '' -C edtech-report -f "$tmp_key" > /dev/null
+  if ! ssh-keygen -q -t ed25519 -N '' -C edtech-report -f "$tmp_key" > /dev/null; then
+    rm -f "$tmp_key" "$tmp_key.pub"; die "ssh-keygen could not make the report-signing key"
+  fi
   rm -f "$tmp_key.pub"
   chown root:"$REPORT_KEY_GROUP" "$tmp_key"; chmod 0640 "$tmp_key"
-  mv -f "$tmp_key" "$REPORT_KEY"; changed+=("$REPORT_KEY")
+  # ln, not mv: it never replaces a key another setup run put there meanwhile (that one wins; ours is dropped)
+  if ln "$tmp_key" "$REPORT_KEY" 2> /dev/null; then changed+=("$REPORT_KEY"); fi
+  rm -f "$tmp_key"
 fi
 if [ "$(stat -c '%U:%G %a' "$REPORT_KEY")" != "root:$REPORT_KEY_GROUP 640" ]; then
   chown root:"$REPORT_KEY_GROUP" "$REPORT_KEY"; chmod 0640 "$REPORT_KEY"; changed+=("$REPORT_KEY (owner/mode)")

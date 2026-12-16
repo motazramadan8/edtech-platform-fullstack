@@ -349,7 +349,11 @@ def main():
             time.sleep(3600)
     from .sales import sales_from_env
 
-    sales = sales_from_env(cfg)
+    try:
+        sales = sales_from_env(cfg)
+    except Exception as exc:  # noqa: BLE001 - the sales sender never takes the reports down with it
+        log.warning('event=sales_not_configured why=%s', type(exc).__name__)
+        sales = None
     if sales is not None:
         threading.Thread(target=sales.run, name='sales', daemon=True).start()
     Agent(cfg).run()

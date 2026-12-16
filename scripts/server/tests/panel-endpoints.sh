@@ -219,6 +219,16 @@ check "sales off: the line emptied, sales_url null, the old URL in the backup" b
   "[ $rc = 0 ] && grep -qx 'EDTECH_SALES_URL=' /etc/edtech/agent.env && [ '$(field sales_url <<< "$o")' = null ] && grep -lx 'EDTECH_SALES_URL=https://hooks.b.example/hooks/sales/' /etc/edtech/panel-endpoints.d/*.env | grep -q ."
 o=$(printf '{"registry_host":"%s","hooks_base_url":"https://hooks.b.example","sales":"off"}\n' "$NEW" | bash $S set); rc=$?
 check "sales off again: unchanged" test "$rc $(field status <<< "$o")" = "0 unchanged"
+o=$(bash $S show); rc=$?
+check "show: sales_url is shown (null while off)" bash -c "[ $rc = 0 ] && [ '$(field sales_url <<< "$o")' = null ]"
+reset
+o=$(printf '{"registry_host":"%s","hooks_base_url":"https://hooks.khatwahq.com"}\n' "$NEW" | bash $S set); rc=$?
+cp /etc/edtech/agent.env /tmp/agent.nosales
+o=$(printf '{"registry_host":"%s","hooks_base_url":"https://hooks.khatwahq.com","sales":"off"}\n' "$NEW" | bash $S set); rc=$?
+check "sales off on a server that never had it: unchanged, agent.env byte-identical (no sales line added)" bash -c \
+  "[ $rc = 0 ] && [ '$(field status <<< "$o")' = unchanged ] && cmp -s /etc/edtech/agent.env /tmp/agent.nosales && ! grep -q '^EDTECH_SALES_URL' /etc/edtech/agent.env"
+o=$(printf '{"sales":"on","registry_host":"%s","hooks_base_url":"https://hooks.khatwahq.com"}\n' "$NEW" | bash $S set); rc=$?
+check "sales: the key before the others is refused (2)" test $rc = 2
 for bad in '"sales":"yes"' '"sales":"ON"' '"sales":""' '"sales":"on","x":"y"' '"sales_url":"https://evil.example/x/"'; do
   o=$(printf '{"registry_host":"%s","hooks_base_url":"https://hooks.b.example",%s}\n' "$NEW" "$bad" | bash $S set); rc=$?
   check "sales: $bad refused (2)" test $rc = 2

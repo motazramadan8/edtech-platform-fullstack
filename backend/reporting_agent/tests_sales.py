@@ -7,9 +7,11 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -90,9 +92,18 @@ class SalesTests(unittest.TestCase):
             self.assertEqual(unb64(env['public']), self.signer.public)
         return json.loads(payload), 'public' in env
 
-    def test_fingerprint_matches_the_installer(self):
-        # edtech-ops-setup.sh: sha256 of the last 32 bytes of the OpenSSH wire form of the public key
+    def test_fingerprint_matches_ssh_keygen(self):
         pub = subprocess.run(['ssh-keygen', '-y', '-f', self.key], check=True, capture_output=True, text=True).stdout
+        raw = base64.b64decode(pub.split()[1])[-32:]
+        self.assertEqual(self.signer.fingerprint, 'sha256:' + hashlib.sha256(raw).hexdigest())
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'a pipe is 0600 on Linux (the servers); macOS pipes are not')
+    def test_fingerprint_matches_the_installer(self):
+        # edtech-ops-setup.sh's own pipeline on a 0640 key (ssh-keygen refuses such a FILE: the key goes via a pipe),
+        # then sha256 of the last 32 bytes of the OpenSSH wire form
+        os.chmod(self.key, 0o640)
+        pub = subprocess.run(['bash', '-c', 'cat "$1" | ssh-keygen -y -P "" -f /dev/stdin', '_', self.key],
+                             check=True, capture_output=True, text=True).stdout
         raw = base64.b64decode(pub.split()[1])[-32:]
         self.assertEqual(self.signer.fingerprint, 'sha256:' + hashlib.sha256(raw).hexdigest())
 
@@ -142,11 +153,67 @@ class SalesTests(unittest.TestCase):
         self.assertLessEqual(len(panel.bodies[0]), sl.BODY_MAX)
 
     def test_an_oversized_batch_is_split(self):
-        big = [dict(event(i), order_ref='x' * 900) for i in range(1, 51)]
-        outbox, panel = FakeOutbox(big), FakePanel()
-        self.sender(outbox, panel).tick()
-        self.assertLessEqual(len(panel.bodies[0]), sl.BODY_MAX)
+        outbox, panel = FakeOutbox([event(i) for i in range(1, 51)]), FakePanel()
+        with mock.patch.object(sl, 'BODY_MAX', 4000):
+            self.sender(outbox, panel).tick()
+        self.assertLessEqual(len(panel.bodies[0]), 4000)
         self.assertLess(len(self.verify(panel.bodies[0])[0]['events']), 50)
+
+    def test_a_single_event_too_big_is_never_sent(self):
+        outbox, panel = FakeOutbox([event(1)]), FakePanel()
+        sender = self.sender(outbox, panel)
+        with mock.patch.object(sl, 'BODY_MAX', 100):
+            sender.tick()
+        self.assertEqual((sender.stopped, panel.bodies), ('bad_outbox_row:size', []))
+
+    def test_a_malformed_outbox_row_is_never_signed(self):
+        rows = {
+            'keys': [{'seq': 1}], 'not_dict': ['x'],
+            'bool_seq': [dict(event(1), seq=True)], 'str_seq': [dict(event(1), seq='1')],
+            'nan': [dict(event(1), amount_minor=float('nan'))], 'event_id': [dict(event(1), event_id='x')],
+            'stamp': [dict(event(1), occurred_at='2026-12-16 10:00')], 'order': [event(2), event(1)],
+            'dup': [event(1), event(1)],
+        }
+        for name, batch in rows.items():
+            with self.subTest(name):
+                outbox, panel = FakeOutbox(), FakePanel()
+                outbox.events = batch
+                outbox.read = lambda b=batch: ('awaad-english', b)
+                sender = self.sender(outbox, panel)
+                sender.tick()
+                self.assertTrue(sender.stopped and sender.stopped.startswith('bad_outbox_row'), sender.stopped)
+                self.assertEqual(panel.bodies, [])
+
+    def test_no_progress_backs_off(self):
+        outbox, panel = FakeOutbox([event(5)]), FakePanel((200, {'accepted_through': 3}))
+        self.assertEqual(self.sender(outbox, panel).tick(), 10)
+        self.assertEqual(outbox.acked, [])
+
+    def test_a_forgotten_key_is_presented_again(self):
+        for code in ('key_pending', 'unknown_key'):
+            with self.subTest(code):
+                state = sl.SalesState(self.dir)
+                state.accepted_key = self.signer.fingerprint
+                state.save()
+                outbox, panel = FakeOutbox([event(1)]), FakePanel((422, {'code': code}))
+                sender = self.sender(outbox, panel)
+                self.assertEqual(sender.tick(), sl.KEY_PENDING_RETRY_S)
+                self.assertFalse(self.verify(panel.bodies[0])[1])  # sent without public (it was accepted) ...
+                self.assertIsNone(sl.SalesState(self.dir).accepted_key)  # ... so it is forgotten here too
+                self.clock.t += sl.KEY_PENDING_RETRY_S
+                panel.answers = [(422, {'code': code})]
+                sender.tick()
+                self.assertTrue(self.verify(panel.bodies[1])[1])  # and presented again
+                self.assertIsNone(sender.stopped)
+
+    def test_a_refused_key_waits_hourly_never_stops(self):
+        for code in ('key_retired', 'key_revoked', 'key_limit', 'key_mismatch'):
+            with self.subTest(code):
+                outbox, panel = FakeOutbox([event(1)]), FakePanel((422, {'code': code}))
+                sender = self.sender(outbox, panel)
+                with self.assertLogs('reporting_agent.sales', 'ERROR'):
+                    self.assertEqual(sender.tick(), sl.KEY_PENDING_RETRY_S)
+                self.assertIsNone(sender.stopped)
 
     def test_unreachable_backs_off_and_keeps_everything(self):
         outbox, panel = FakeOutbox([event(1)]), FakePanel((None, {}), (503, {}), (429, {}))
@@ -207,6 +274,20 @@ class SalesTests(unittest.TestCase):
         first = sl.SalesState(self.dir).stream
         self.assertRegex(first, sl.STREAM_RE)
         self.assertEqual(sl.SalesState(self.dir).stream, first)
+
+
+class AgentStartTests(unittest.TestCase):
+    def test_a_sales_setup_crash_never_stops_the_reports(self):
+        from reporting_agent import agent as ag
+        for exc in (OSError('read-only volume'), ImportError('cryptography')):
+            with self.subTest(type(exc).__name__):
+                ran = []
+                with mock.patch.object(ag, 'config_from_env', return_value=(dict(CFG, state_dir='/x'), None)), \
+                        mock.patch.object(sl, 'sales_from_env', side_effect=exc), \
+                        mock.patch.object(ag, 'Agent') as agent_cls:
+                    agent_cls.return_value.run.side_effect = lambda: ran.append(1)
+                    ag.main()
+                self.assertEqual(ran, [1])
 
 
 class ConfigTests(unittest.TestCase):

@@ -43,7 +43,7 @@ human-readable report stays above it:
 | `changed` | how many files or settings this run changed (0 on an idempotent re-run) |
 | `floor` | the features installer floor: `created` (this run), `present` (already there), `failed` (the run fails; FEATURES_INSTALL.md), `not_run` (the script stopped before that step) |
 | `release_key` | `pinned` when `/etc/edtech/release_signers` holds a key, else `not_pinned` |
-| `report_key_fingerprint` | the server's report-signing key, `sha256:` + the hex sha256 of its raw 32-byte Ed25519 public key (the panel's own form, control-plane `report_signature.fingerprint`); `null` when the run stopped before that step. The panel's prepare stores it and trusts the key whose envelopes carry this fingerprint (owner 16 Dec 14:15b, the installer route; finance.md §2.3) |
+| `report_key_fingerprint` | the server's report-signing key, `sha256:` + the hex sha256 of its raw 32-byte Ed25519 public key (the panel's own form, control-plane `report_signature.fingerprint`); `""` when the run stopped before that step (CP's contract). The panel's prepare stores it and trusts the key whose envelopes carry this fingerprint (owner 16 Dec 14:15b, the installer route; finance.md §2.3) |
 | `sha256` | the files installed under `/usr/local/lib/edtech/` as they are after the run (`null` when missing) and the script itself; compare them with `server_scripts` |
 
 A caller treats a missing or unparsable last line as a failure.

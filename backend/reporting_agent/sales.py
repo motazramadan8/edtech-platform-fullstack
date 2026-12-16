@@ -51,6 +51,35 @@ STOPPED_LOG_S = 3600
 STREAM_RE = re.compile(r'^[A-Za-z0-9_-]{16,64}$')
 CODE_RE = re.compile(r'^[a-z_]{1,40}$')
 SLUG_RE = re.compile(r'^[a-z0-9][a-z0-9-]{0,62}$')
+UUID_RE = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+STAMP_RE = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$')
+EVENT_KEYS = ('event_id', 'seq', 'order_ref', 'kind', 'amount_minor', 'currency', 'exponent', 'occurred_at',
+              'order_status')
+# The panel has forgotten or not yet trusted this key: send `public` again and retry hourly (F2's codes).
+KEY_UNKNOWN = {'key_pending', 'unknown_key'}
+# The key is refused for now (a person acts in the panel): retry hourly, logged as an error, never a permanent stop.
+KEY_REFUSED = {'key_retired', 'key_revoked', 'key_limit', 'key_mismatch'}
+
+
+def _is_int(value):
+    return type(value) is int  # noqa: E721 - bool is an int subclass and must not pass
+
+
+def bad_event(event):
+    """Why one outbox row must not be signed, or None. The outbox is local, but what is signed is money data."""
+    if not isinstance(event, dict) or tuple(event) != EVENT_KEYS:
+        return 'keys'
+    if not isinstance(event['event_id'], str) or not UUID_RE.match(event['event_id']):
+        return 'event_id'
+    if not (_is_int(event['seq']) and event['seq'] > 0 and _is_int(event['amount_minor'])
+            and _is_int(event['exponent'])):
+        return 'numbers'
+    if not isinstance(event['occurred_at'], str) or not STAMP_RE.match(event['occurred_at']):
+        return 'occurred_at'
+    if not all(isinstance(event[k], str) and 0 < len(event[k]) <= 40 for k in ('order_ref', 'kind', 'currency',
+                                                                               'order_status')):
+        return 'text'
+    return None
 
 
 def report_key_path(env=os.environ):
@@ -191,7 +220,8 @@ class SalesSender:
 
     def payload(self, client, events):
         return json.dumps({'schema': SCHEMA, 'server': self.server, 'client': client, 'stream': self.state.stream,
-                           'events': events}, separators=(',', ':'), ensure_ascii=True).encode('ascii')
+                           'events': events}, separators=(',', ':'), ensure_ascii=True,
+                          allow_nan=False).encode('ascii')
 
     def _back_off(self, now, why):
         delay = BACKOFF_S[min(self.failures, len(BACKOFF_S) - 1)]
@@ -218,11 +248,23 @@ class SalesSender:
         if not events:
             self.failures = 0
             return IDLE_S
+        last = 0
+        for event in events:  # nothing malformed is ever signed: stop, a bug on this server
+            why = bad_event(event)
+            if why is None and event['seq'] <= last:
+                why = 'seq_order'
+            if why:
+                self.stopped, self.stopped_logged = f'bad_outbox_row:{why}', 0.0
+                return self.tick()
+            last = event['seq']
         with_public = self.state.accepted_key != self.signer.fingerprint
         body = self.signer.envelope(self.payload(client, events), with_public=with_public)
         while len(body) > BODY_MAX and len(events) > 1:
             events = events[:len(events) // 2]
             body = self.signer.envelope(self.payload(client, events), with_public=with_public)
+        if len(body) > BODY_MAX:
+            self.stopped, self.stopped_logged = 'bad_outbox_row:size', 0.0
+            return self.tick()
         status, answer = self.panel.post(body)
         code = answer.get('code') if isinstance(answer.get('code'), str) and CODE_RE.match(answer['code']) else None
         if status == 200:
@@ -234,8 +276,10 @@ class SalesSender:
                 self.state.accepted_key = self.signer.fingerprint
                 self.state.save()
                 log.info('event=sales_key_accepted fingerprint=%s', self.signer.fingerprint)
-            done = [e['event_id'] for e in events if isinstance(e.get('seq'), int) and e['seq'] <= through]
-            if done and not self.outbox.ack(done):
+            done = [e['event_id'] for e in events if e['seq'] <= through]
+            if not done:
+                return self._back_off(now, 'no_progress')  # the panel accepted none of them: never a tight loop
+            if not self.outbox.ack(done):
                 return self._back_off(now, 'ack_failed')  # resent next time: the panel takes a duplicate as accepted
             self.failures = 0
             log.info('event=sales_delivered count=%s through=%s', len(done), through)
@@ -244,9 +288,16 @@ class SalesSender:
             self.not_before = now + AUTH_RETRY_S
             log.warning('event=sales_not_authorised status=%s code=%s', status, code)
             return AUTH_RETRY_S
-        if status == 422 and code == 'key_pending':
+        if status == 422 and code in KEY_UNKNOWN:
+            if self.state.accepted_key is not None:  # the panel forgot it (a move, a trust reset): present it again
+                self.state.accepted_key = None
+                self.state.save()
             self.not_before = now + KEY_PENDING_RETRY_S
-            log.info('event=sales_key_pending fingerprint=%s', self.signer.fingerprint)
+            log.info('event=sales_key_pending code=%s fingerprint=%s', code, self.signer.fingerprint)
+            return KEY_PENDING_RETRY_S
+        if status == 422 and code in KEY_REFUSED:
+            self.not_before = now + KEY_PENDING_RETRY_S
+            log.error('event=sales_key_refused code=%s fingerprint=%s', code, self.signer.fingerprint)
             return KEY_PENDING_RETRY_S
         if status == 410:
             self.not_before = now + DISABLED_RETRY_S
