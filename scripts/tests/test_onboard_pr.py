@@ -1,5 +1,6 @@
 """scripts/check-onboard-pr.py: an onboarding PR adds exactly one new client folder, as new_client.py writes it."""
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -108,7 +109,7 @@ class OnboardGuardTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text('<script>x</script>')
                 git(self.repo, 'add', '-f', '--', str(target))
-                git(self.repo, 'commit', '-q', '-m', 'extra')
+                git(self.repo, 'commit', '-q', '--amend', '-m', 'client + extra')  # one commit, as the panel opens
                 problems = guard.check(self.repo, self.base, git(self.repo, 'rev-parse', 'HEAD'))
                 self.assertTrue(any(rel in p for p in problems), problems)
                 git(self.repo, 'reset', '-q', '--hard', clean)
@@ -217,10 +218,10 @@ class EditGuardTests(unittest.TestCase):
 
     def test_the_head_branch_must_be_the_panels(self):
         self.recolour()
+        head = self.commit_head()
         for ref in (None, 'main', f'panel/brand-{SLUG}-', 'panel/brand-other-slug-1', f'panel/brand-{SLUG}-1x'):
             with self.subTest(ref):
-                problems = guard.check(self.repo, self.base, git(self.repo, 'rev-parse', 'HEAD') if ref else
-                                       self.commit_head(), head_ref=ref)
+                problems = guard.check(self.repo, self.base, head, head_ref=ref)
                 self.assertTrue(any('comes from panel/brand-' in p for p in problems), problems)
 
     def commit_head(self):
@@ -281,6 +282,71 @@ class EditGuardTests(unittest.TestCase):
         self.recolour()
         os.symlink('/etc/hosts', self.folder / 'public' / 'student' / 'link')
         self.assert_refused('not a plain file (mode 120000)')
+
+
+    def test_an_extra_file_in_a_kept_place_is_refused(self):
+        for rel in ('i18n/new.json', 'legal/terms.md', 'Extra.tsx'):
+            with self.subTest(rel):
+                git(self.repo, 'reset', '-q', '--hard', self.base)
+                git(self.repo, 'clean', '-qfd')
+                self.recolour()
+                (self.folder / rel).parent.mkdir(parents=True, exist_ok=True)
+                (self.folder / rel).write_text('x\n')
+                problems = self.commit()
+                self.assertTrue(any('not something the generator writes' in p for p in problems), problems)
+
+    def test_api_origin_cannot_change_in_an_edit(self):
+        brand = (EXAMPLE / 'brand.json').read_text().replace('"apiOrigin": null', '"apiOrigin": "https://api.evil.example"')
+        self.assertIn('api.evil.example', brand)
+        (self.src / 'brand.json').write_text(brand)
+        self.generate(update=True)
+        self.assert_refused('apiOrigin changes')
+
+    def test_hand_work_in_a_generated_folder_is_not_auto_edited(self):
+        git(self.repo, 'checkout', '-q', 'main')
+        (self.folder / 'Landing.tsx').write_text('export default function Landing() { return null; } // custom\n')
+        git(self.repo, 'commit', '-qam', 'custom landing on main')
+        self.base = git(self.repo, 'rev-parse', 'HEAD')
+        git(self.repo, 'checkout', '-q', '-B', self.BRANCH)
+        (self.folder / 'Landing.tsx').write_text('export default function Landing() { return null; } // custom\n')
+        self.recolour()  # --update resets Landing.tsx to the template: the guard must refuse, not undo the work
+        self.assert_refused('an edit would undo that hand work')
+
+    def test_more_than_one_commit_is_refused(self):
+        self.recolour()
+        (self.folder / 'brand.ts').write_text('export const EVIL = 1;\n')
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'commit', '-q', '-m', 'evil in between')
+        self.recolour()
+        self.assert_refused('it must be exactly one')
+
+    def test_main_prints_the_kind_line_the_workflow_reads(self):
+        self.recolour()
+        head = self.commit_head()
+        run = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts' / 'check-onboard-pr.py'), self.base, head,
+                              '--head-ref', self.BRANCH], cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn('kind=edit', run.stdout.splitlines())
+
+
+class GeneratorPathTests(unittest.TestCase):
+    def test_an_asset_path_outside_public_is_never_copied(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            src, clients = tmp / 'src', tmp / 'repo' / 'clients'
+            shutil.copytree(EXAMPLE, src)
+            (src / 'landing.json').unlink(missing_ok=True)
+            (tmp / 'secret.txt').write_text('secret')
+            brand = json.loads((src / 'brand.json').read_text())
+            brand['assets']['iconmark'] = '/../../secret.txt'
+            (src / 'brand.json').write_text(json.dumps(brand))
+            clients.mkdir(parents=True)
+            run = subprocess.run([sys.executable, str(ROOT / 'scripts' / 'new_client.py'), SLUG, '--from', str(src),
+                                  '--clients-dir', str(clients)], capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn('not a plain path', run.stderr)
+            copies = [p for p in tmp.rglob('secret.txt') if p != tmp / 'secret.txt']
+            self.assertEqual(copies, [])
 
 
 if __name__ == '__main__':

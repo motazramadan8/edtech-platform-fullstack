@@ -79,7 +79,7 @@ jobs:
           fi
           python3 -I scripts/check-onboard-pr.py "$BASE_SHA" "$HEAD_SHA" --head-ref "$HEAD_REF" | tee guard.txt
           status=${PIPESTATUS[0]}
-          if [ "$status" = 0 ] && grep -q '^check-onboard-pr: ok (an edit ' guard.txt; then
+          if [ "$status" = 0 ] && grep -qx 'kind=edit' guard.txt; then
             echo "kind=edit" >> "$GITHUB_OUTPUT"
           else
             echo "kind=new" >> "$GITHUB_OUTPUT"

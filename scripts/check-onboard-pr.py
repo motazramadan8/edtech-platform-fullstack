@@ -17,8 +17,12 @@ A PR the control plane opens touches exactly ONE client folder, clients/<slug>/,
         folder must be exactly what `new_client.py <slug> --update` makes from the BASE folder plus the PR's
         brand.json and public files. So what the wizard does not own (i18n/, legal texts, build.json's error
         reporting DSN, landing.json) stays byte for byte as on <base>, and brand.json's slug stays the folder's.
+        The base folder itself must be exactly what the generator makes from its own files (hand-made changes in a
+        GENERATED folder would be silently undone by --update, so such a folder is not auto-edited), and
+        brand.json's apiOrigin cannot change (a live client's apps would talk to another host: that is the owner's).
 Either kind fails when:
-  - the PR history has a merge commit, or any commit changes anything outside clients/<slug>/ (so a rebase-merge,
+  - the PR is not exactly ONE commit (a rebase-merge replays every commit: an intermediate one is never checked
+    for content), or any commit changes anything outside clients/<slug>/ (so a rebase-merge,
     which replays the commits, cannot bring in more than the final tree shows), or uses a status its kind forbids;
   - more than one slug, or a reserved or bad slug;
   - an entry is not a plain file (symlink, submodule, executable);
@@ -27,6 +31,7 @@ Either kind fails when:
     schema, asset types, SVG allowlist, sizes, nothing unlisted in public/). Exact path sets: no ignore list.
 Exit 0 ok, 1 refused (reasons on stdout, one per line), 2 bad arguments or an error.
 """
+import json
 import os
 import re
 import shutil
@@ -81,7 +86,10 @@ def plain_files(repo, commit, prefix, problems):
         if mode != PLAIN_FILE or kind != 'blob':
             problems.append(f'{show(path)}: not a plain file (mode {mode})')
             continue
-        files[path[len(prefix):]] = sha
+        rel = path[len(prefix):]
+        if rel in files:
+            problems.append(f'{show(path)}: listed twice in the tree')
+        files[rel] = sha
     return files
 
 
@@ -119,9 +127,11 @@ def check(repo: Path, base: str, head: str, head_ref: str | None = None):
     repo = repo.resolve()
     if git(repo, 'rev-list', '--merges', f'{base}..{head}').strip():
         return ['the PR history has a merge commit (rebase it onto the base branch)']
-    final = changes(repo, git(repo, 'merge-base', base, head).strip(), head)
+    fork = git(repo, 'merge-base', base, head).strip()
+    final = changes(repo, fork, head)
     if not final:
         return ['the PR changes nothing']
+    commits = int(git(repo, 'rev-list', '--count', f'{fork}..{head}').strip())
     slugs = {path.split('/')[1] for _, path in final if path.startswith('clients/') and path.count('/') >= 2}
     if len(slugs) != 1:
         outside = [f'{show(path)}: outside clients/<slug>/ ({status})' for status, path in final
@@ -133,7 +143,7 @@ def check(repo: Path, base: str, head: str, head_ref: str | None = None):
     prefix = f'clients/{slug}/'
     edit = bool(git(repo, 'ls-tree', base, f'clients/{slug}').strip())
 
-    problems = []
+    problems = [] if commits == 1 else [f'the PR has {commits} commits: it must be exactly one (squash them)']
     for status, path in final:
         reason = folder_problem(path, status, prefix, edit)
         if reason:
@@ -168,28 +178,27 @@ def check(repo: Path, base: str, head: str, head_ref: str | None = None):
     pr, old = blobs(repo, files, prefix), blobs(repo, base_files, prefix)
     if pr is None or old is None:
         return [f'{prefix}: a path that is not a plain relative path']
-    with tempfile.TemporaryDirectory() as tmp:
-        src = Path(tmp) / 'input'
-        (src / 'public').mkdir(parents=True)
-        (src / 'brand.json').write_bytes(pr['brand.json'])
-        if 'landing.json' in old:  # an edit keeps the base's landing; a new client has none
-            (src / 'landing.json').write_bytes(old['landing.json'])
-        write_tree(src, {rel: data for rel, data in pr.items() if rel.startswith('public/')})
-        clients = Path(tmp) / 'clients'
-        clients.mkdir()
-        template = ROOT / 'clients' / '_standard-landing'
-        if template.is_dir():  # new_client.py needs it beside the folder for a landing.json
-            shutil.copytree(template, clients / '_standard-landing')
-        args = [sys.executable, '-I', str(ROOT / 'scripts' / 'new_client.py'), slug, '--from', str(src),
-                '--clients-dir', str(clients)]
-        if edit:
-            write_tree(clients / slug, old)
-            args.append('--update')
-        made = subprocess.run(args, capture_output=True, text=True)
-        if made.returncode != 0:
-            reasons = [line for line in made.stderr.splitlines() if line.strip()]
-            return [f'clients/{slug}: {line}' for line in reasons] or [f'clients/{slug}: the generator refused it']
-        expected = tree_files(clients / slug)
+    if edit:
+        try:
+            old_origin = json.loads(old['brand.json']).get('apiOrigin') if 'brand.json' in old else None
+            new_origin = json.loads(pr['brand.json']).get('apiOrigin')
+        except (ValueError, AttributeError):
+            old_origin, new_origin = None, object()
+        if old_origin != new_origin:
+            return [f'{prefix}brand.json: apiOrigin changes (a live client would call another host): '
+                    'that goes to the owner, never auto-merged']
+        if 'brand.json' not in old:
+            return [f'clients/{slug} on the base has no brand.json: not a folder the wizard can edit']
+        made, base_again = generate(slug, old, old, old)
+        if made is not None:
+            return [f'clients/{slug} on the base: {line}' for line in made]
+        drift = sorted(rel for rel in base_again.keys() | old.keys() if base_again.get(rel) != old.get(rel))
+        if drift:
+            return [f'clients/{slug} on the base is not exactly what the generator writes ({", ".join(map(show, drift[:5]))}'
+                    f'{" …" if len(drift) > 5 else ""}): an edit would undo that hand work, so it is not auto-merged']
+    made, expected = generate(slug, pr, old, old if edit else None)
+    if made is not None:
+        return [f'clients/{slug}: {line}' for line in made]
     problems += [f'{prefix}{rel}: missing (the generator writes it)' for rel in sorted(expected.keys() - pr.keys())]
     problems += [f'{prefix}{show(rel)}: not something the generator writes' for rel in sorted(pr.keys() - expected.keys())]
     problems += [f'{prefix}{rel}: differs from what the generator writes'
@@ -200,6 +209,32 @@ def check(repo: Path, base: str, head: str, head_ref: str | None = None):
 
 
 KIND = None
+
+
+def generate(slug, inputs, landing_from, base_folder):
+    """Run new_client.py (with --update over base_folder when given) from inputs' brand.json and public/ files and
+    landing_from's landing.json. Returns (None, {relative path: bytes}) or ([reasons], None)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / 'input'
+        (src / 'public').mkdir(parents=True)
+        (src / 'brand.json').write_bytes(inputs['brand.json'])
+        if 'landing.json' in landing_from:  # an edit keeps the base's landing; a new client has none
+            (src / 'landing.json').write_bytes(landing_from['landing.json'])
+        write_tree(src, {rel: data for rel, data in inputs.items() if rel.startswith('public/')})
+        clients = Path(tmp) / 'clients'
+        clients.mkdir()
+        template = ROOT / 'clients' / '_standard-landing'
+        if template.is_dir():  # new_client.py needs it beside the folder for a landing.json
+            shutil.copytree(template, clients / '_standard-landing')
+        args = [sys.executable, '-I', str(ROOT / 'scripts' / 'new_client.py'), slug, '--from', str(src),
+                '--clients-dir', str(clients)]
+        if base_folder is not None:
+            write_tree(clients / slug, base_folder)
+            args.append('--update')
+        made = subprocess.run(args, capture_output=True, text=True)
+        if made.returncode != 0:
+            return [line for line in made.stderr.splitlines() if line.strip()] or ['the generator refused it'], None
+        return None, tree_files(clients / slug)
 
 
 def main(argv):
@@ -216,6 +251,8 @@ def main(argv):
         return 2
     for line in problems:
         print(line)
+    if not problems:
+        print(f'kind={KIND}')  # the workflow reads this line
     if not problems and KIND == 'edit':
         print('check-onboard-pr: ok (an edit of one generated client folder, exactly as new_client.py --update writes it)')
     elif not problems:
