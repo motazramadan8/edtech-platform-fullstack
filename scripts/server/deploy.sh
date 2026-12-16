@@ -931,7 +931,6 @@ if [ $DRY_RUN -eq 1 ]; then
     finish dry-run 0 "nothing kept"
   fi
   [ "$CURRENT" = "$TARGET" ] && planned unchanged "$TARGET is the recorded version: re-run checks health; a healthy stack is left as is"
-  planned backup "verified DB dump + media + .env, .env.prod, client-config.json, compose into $BACKUP_DIR/predeploy-<stamp>"
   planned verify_images "labels: version $TARGET, client $CLIENT_SLUG${PUBLIC_API_URL:+, API origin $PUBLIC_API_URL}$([ $SIGNED -eq 1 ] && echo '; read from the signed digests, then the version tags point at them')"
   if images_present; then
     run_step features_trust step_features_trust \
@@ -939,6 +938,7 @@ if [ $DRY_RUN -eq 1 ]; then
   else
     planned features_trust "images not local: the real run checks io.edtech.features-trust=1 once a key rotation happened"
   fi
+  planned backup "verified DB dump + media + .env, .env.prod, client-config.json, compose into $BACKUP_DIR/predeploy-<stamp>"
   planned dependencies "docker compose up -d --wait pgdb redis (no-op when already running)"
   planned check_deploy "one-off $IMG_BACKEND: manage.py check --deploy"
   # The gate itself, when it can run without changing anything: the 3 images already local (a dry-run never pulls)
@@ -996,10 +996,14 @@ if [ "$CURRENT" = "$TARGET" ]; then
   fi
 fi
 
-run_step backup step_backup || finish aborted 10 "$STEP_OUT"
+# The backup comes after the steps that only fetch and check the target's images (they never touch the running stack,
+# the database or the files it saves): a refused or unavailable release (11, 15) leaves no extra predeploy backup that
+# would push an older one out of retention (deploy-day rehearsal, 16 Dec). It stays before `dependencies`, the first
+# step that can recreate a container (pgdb/redis).
 run_step images step_images || finish aborted 11 "$STEP_OUT"
 run_step verify_images step_verify_images || finish aborted 11 "$STEP_OUT"
 run_step features_trust step_features_trust || finish aborted 15 "$STEP_OUT (nothing changed)"
+run_step backup step_backup || finish aborted 10 "$STEP_OUT"
 run_step dependencies step_dependencies || finish aborted 12 "$STEP_OUT"
 run_step check_deploy step_check_deploy || finish aborted 12 "$STEP_OUT"
 run_step migration_gate step_migration_gate; rc=$?

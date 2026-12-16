@@ -404,7 +404,7 @@ Kept as the operating record. Do not use this procedure on image-based servers.
 
 > **Epic E (2026-12-01): image-based deploys.** `docker-compose.prod.yml` now runs release images
 > (`${REGISTRY_HOST}/edtech-*:${PLATFORM_VERSION}`) and no longer builds on the server. Releases and their images:
-> docs/RELEASES.md. The deploy itself is `scripts/server/deploy.sh vX.Y.Z` (backup, images, gate, migrate,
+> docs/RELEASES.md. The deploy itself is `scripts/server/deploy.sh vX.Y.Z` (images, backup, gate, migrate,
 > switch, health, automatic rollback): docs/DEPLOY_SCRIPT.md. How the server gets images: docs/IMAGE_ACCESS.md.
 > The Captain examples in historical §§4–5 use its existing paths. The build-on-server procedure applies only to a server still on a commit before Epic E. The first
 > image-based deploy of a server is a one-time, owner-approved migration to that model.
