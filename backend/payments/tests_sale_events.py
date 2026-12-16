@@ -7,6 +7,7 @@ no personal data in what the agent gets; delivery tracked per row (never deleted
 /internal/stats/.
 """
 import json
+from unittest import mock
 import uuid
 from decimal import Decimal
 
@@ -213,3 +214,27 @@ class SaleEventReviewFixTests(TestCase):
         order.save(update_fields=['status', 'paid_at'])  # total not written: the stored total counts
         self.assertEqual(SaleEvent.objects.get().amount_minor, 1234)
         self.assertEqual(SaleEvent.record(order, 'paid', timezone.now(), Decimal('0.125')).amount_minor, 13)
+
+
+@override_settings(INTERNAL_STATS_SECRET=SECRET)
+class SaleEventReadTests(TestCase):
+    def test_an_event_without_seq_is_never_sent(self):
+        student = Factory.school_student()
+        order = Order.objects.create(user=student, payment_method='INSTAPAY', total_amount=Decimal('5'))
+        order.mark_paid()
+        with mock.patch.object(SaleEvent, 'assign_seq'):  # an event committed after the numbering, before the read
+            self.assertEqual(self.client.get(LIST, **HEADER).json()['events'], [])
+        self.assertEqual([e['seq'] for e in self.client.get(LIST, **HEADER).json()['events']], [1])
+
+    def test_reversed_only_when_the_last_told_event_is_paid(self):
+        student = Factory.school_student()
+        order = Order.objects.create(user=student, payment_method='INSTAPAY', total_amount=Decimal('5'))
+        order.mark_paid()
+        order.status = ORDER_STATUS_CANCELLED
+        order.save()
+        with SaleEvent.not_recorded():
+            order.status = ORDER_STATUS_PAID
+            order.save()
+        order.status = ORDER_STATUS_CANCELLED
+        order.save()  # the panel's last word is 'reversed': no second reversal
+        self.assertEqual(list(SaleEvent.objects.values_list('kind', flat=True)), ['paid', 'reversed'])

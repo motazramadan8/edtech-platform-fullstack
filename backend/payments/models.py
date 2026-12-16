@@ -146,7 +146,7 @@ class Order(models.Model):
             if before != ORDER_STATUS_PAID and self.status == ORDER_STATUS_PAID:
                 SaleEvent.record(self, SaleEvent.KIND_PAID, self.paid_at or timezone.now(), total)
             elif (before == ORDER_STATUS_PAID and self.status != ORDER_STATUS_PAID
-                  and self.sale_events.filter(kind=SaleEvent.KIND_PAID).exists()):
+                  and self.sale_events.order_by('-id').values_list('kind', flat=True).first() == SaleEvent.KIND_PAID):
                 # only a sale the panel was told about is reversed (an order paid before the outbox existed is not)
                 SaleEvent.record(self, SaleEvent.KIND_REVERSED, timezone.now(), total)
 
@@ -243,7 +243,8 @@ class SaleEvent(models.Model):
         quantum = Decimal(1).scaleb(-cls.EXPONENT)
         amount = Decimal(str(total)).quantize(quantum, rounding=ROUND_HALF_UP).scaleb(cls.EXPONENT)
         return cls.objects.create(
-            order=order, order_ref=order.reference, kind=kind, amount_minor=int(amount), currency=settings.CLIENT['CURRENCY'],
+            order=order, order_ref=order.reference, kind=kind, amount_minor=int(amount),
+            currency=settings.CLIENT['CURRENCY'],
             occurred_at=occurred_at, order_status=order.status,
         )
 
