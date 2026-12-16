@@ -15,8 +15,9 @@
 #                      root 0700 and stays unreadable). It lies on the host's root filesystem, so it also gives
 #                      the root filesystem's size and use.
 #   internal_stats     GET /internal/stats/ on the backend (A1), the only other container it can reach there
+#   /run/edtech-report-signing  the report-signing key (read-only; group edtech-report-key, gid 10931)
 # What it can write: its own state volume (stream, sequence, spool of up to 60 reports).
-# Its only outbound call is EDTECH_REPORT_URL (the panel's hooks host, https, no redirects or proxies), through
+# Its only outbound calls are EDTECH_REPORT_URL and, when set, EDTECH_SALES_URL (the panel's hooks host, https, no redirects or proxies), through
 # its own network `agent_out`; it is not on the stack's default network, so it cannot reach the database or Redis.
 #
 # /etc/edtech/agent.env (root 0600; compose reads it as root and passes the values in):
@@ -25,6 +26,8 @@
 #   EDTECH_SERVER_ID=<the server's id in the panel>
 #   INTERNAL_STATS_SECRET=<the same value as backend/.env.prod>
 #   EDTECH_STATS_HOST=<an ALLOWED_HOSTS entry, e.g. api.example.com>
+#   EDTECH_SALES_URL=https://<panel hooks host>/hooks/sales/   optional: sales events are sent only when it is set
+#                  (panel-endpoints set, once the panel's receiver is live) and the key above loads
 
 services:
   agent:
@@ -40,6 +43,9 @@ services:
     command: []
     working_dir: /app
     user: "1000:1000"
+    # gid 10931 = edtech-report-key, made by scripts/server/edtech-ops-setup.sh with no members: only this container
+    # gets it, so only the agent (and root) can read the report-signing key below.
+    group_add: ["10931"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -68,6 +74,10 @@ services:
       - /etc/os-release:/host/os-release:ro
       - /var/lib/edtech/checker:/checker:ro
       - agent_state:/var/lib/edtech-agent
+      # The server's report-signing key (root:edtech-report-key 0640, made once by edtech-ops-setup.sh; finance.md
+      # §2.3). Signs sales events (sales.py) and, later, the monthly reports. A server whose setup predates the key
+      # gets an empty folder here: the sender stays off (logged) and reports go on unchanged.
+      - /etc/edtech/report-signing:/run/edtech-report-signing:ro
     networks:
       - internal_stats
       - agent_out

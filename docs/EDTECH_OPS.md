@@ -32,6 +32,7 @@ human-readable report stays above it:
 ```json
 {"step":"result","tool":"edtech-ops-setup","status":"ok","exit_code":0,"changed":9,"floor":"created",
  "release_key":"not_pinned","app_dir":"/opt/edtech/<slug>","backup_dir":"/opt/edtech/<slug>/backups","reason":null,
+ "report_key_fingerprint":"sha256:<64 hex>",
  "sha256":{"setup":"<hex>","deploy":"<hex>","dispatch":"<hex>","features_install":"<hex>","report_token_install":"<hex>",
  "panel_endpoints":"<hex>"}}
 ```
@@ -42,13 +43,14 @@ human-readable report stays above it:
 | `changed` | how many files or settings this run changed (0 on an idempotent re-run) |
 | `floor` | the features installer floor: `created` (this run), `present` (already there), `failed` (the run fails; FEATURES_INSTALL.md), `not_run` (the script stopped before that step) |
 | `release_key` | `pinned` when `/etc/edtech/release_signers` holds a key, else `not_pinned` |
+| `report_key_fingerprint` | the server's report-signing key, `sha256:` + the hex sha256 of its raw 32-byte Ed25519 public key (the panel's own form, control-plane `report_signature.fingerprint`); `null` when the run stopped before that step. The panel's prepare stores it and trusts the key whose envelopes carry this fingerprint (owner 16 Dec 14:15b, the installer route; finance.md §2.3) |
 | `sha256` | the files installed under `/usr/local/lib/edtech/` as they are after the run (`null` when missing) and the script itself; compare them with `server_scripts` |
 
 A caller treats a missing or unparsable last line as a failure.
 
 ### Baseline before setup (`server-baseline.sh`)
 
-Setup refuses a server without `sshd sudo visudo ssh-keygen flock docker logger` (`missing <tool>`, exit 1) or whose
+Setup refuses a server without `sshd sudo visudo ssh-keygen flock docker logger base64 getent groupadd` (`missing <tool>`, exit 1) or whose
 `/etc/ssh/sshd_config` does not Include `/etc/ssh/sshd_config.d/*.conf`. On a fresh VPS the panel's prepare runs
 `scripts/server/server-baseline.sh` first, as root, from the same checked folder (it is in `server_scripts` like
 every file directly in `scripts/server/`):
@@ -186,12 +188,14 @@ from an older release answers `panel-endpoints …` with the dispatcher's reject
 | `REGISTRY_HOST` | `$APP_DIR/.env` (owner and mode kept) | `registry_host` as sent |
 | `EDTECH_REPORT_URL` | `/etc/edtech/agent.env` (root 0600) | `<hooks_base_url>/hooks/report/` |
 | `EDTECH_MONTHLY_URL` | `/etc/edtech/agent.env` | `<hooks_base_url>/hooks/monthly/` (the signed monthly report; nothing on the server reads it yet) |
+| `EDTECH_SALES_URL` | `/etc/edtech/agent.env` | `<hooks_base_url>/hooks/sales/` when sales events are on, empty when turned off; absent on a server that never had them (the agent sends sales events only when it is set) |
 
 Every other line of both files is kept byte for byte (the reporting token, the server id, the app settings).
 
 **`show`** (no stdin) prints the result line with the current values and changes nothing.
 
-**`set`** reads exactly one line on stdin, at most 512 bytes, compact JSON with exactly these two keys in this order:
+**`set`** reads exactly one line on stdin, at most 512 bytes, compact JSON with exactly these two keys in this order
+(and the optional `sales` key below):
 
 ```json
 {"registry_host":"registry.example.com/edtech","hooks_base_url":"https://hooks.example.com"}
@@ -200,6 +204,9 @@ Every other line of both files is kept byte for byte (the reporting token, the s
 - `registry_host`: lower-case DNS labels, an optional port (1–65535), optional lower-case path segments
   (`[a-z0-9._-]`, never `.` or `..`, no trailing `/`), at most 200 characters.
 - `hooks_base_url`: `https://` + a DNS host + an optional port; no path, query, fragment, user or trailing `/`.
+- Optionally a third key, `"sales":"on"` or `"sales":"off"`, to turn real-time sales events on or off:
+  `{"registry_host":"…","hooks_base_url":"…","sales":"on"}`. Without it the current state is kept (on stays on and
+  follows a new `hooks_base_url`). The URL itself is never sent: it is always `<hooks_base_url>/hooks/sales/`.
 - Anything else (spaces, other keys or order, escapes, a second line) is refused with exit 2 and changes nothing.
 
 Same values as now: `unchanged`, nothing written. New values, under deploy.sh's lock (never during a deploy; an
@@ -220,7 +227,7 @@ The result line (last line on stdout):
 ```json
 {"step":"panel-endpoints","action":"set","status":"updated","registry_host":"registry.example.com/edtech",
  "hooks_base_url":"https://hooks.example.com","report_url":"https://hooks.example.com/hooks/report/",
- "monthly_url":"https://hooks.example.com/hooks/monthly/","retagged":6,"untagged":6,"agent":"restarted",
+ "monthly_url":"https://hooks.example.com/hooks/monthly/","sales_url":null,"retagged":6,"untagged":6,"agent":"restarted",
  "backup":"/etc/edtech/panel-endpoints.d/20261216T090000Z.env","exit_code":0}
 ```
 

@@ -206,6 +206,24 @@ printf '%s\n' '{"registry_host":"registry.old.example/edtech","hooks_base_url":"
 check "backups: two sets within a second never overwrite one another" bash -c "grep -lx 'EDTECH_REPORT_URL=https://hooks.b.example/hooks/report/' /etc/edtech/panel-endpoints.d/*.env | grep -q ."
 check "backups: the last 10 kept" bash -c "[ \$(ls /etc/edtech/panel-endpoints.d/*.env | wc -l) = 10 ] && [ ! -e /etc/edtech/panel-endpoints.d/20260101T000000Z.env ]"
 
+# Sales events (CP 16 Dec 13:40 (5)): an optional "sales":"on"|"off"; the URL is always <base>/hooks/sales/.
+reset
+o=$(printf '{"registry_host":"%s","hooks_base_url":"https://hooks.khatwahq.com","sales":"on"}\n' "$NEW" | bash $S set); rc=$?
+check "sales on: exit 0, sales_url = <base>/hooks/sales/ in the result and in agent.env (once)" bash -c \
+  "[ $rc = 0 ] && [ '$(field sales_url <<< "$o")' = https://hooks.khatwahq.com/hooks/sales/ ] && grep -qx 'EDTECH_SALES_URL=https://hooks.khatwahq.com/hooks/sales/' /etc/edtech/agent.env && [ \$(grep -c '^EDTECH_SALES_URL=' /etc/edtech/agent.env) = 1 ]"
+o=$(printf '{"registry_host":"%s","hooks_base_url":"https://hooks.b.example"}\n' "$NEW" | bash $S set); rc=$?
+check "sales not given: kept on, following the new base" bash -c \
+  "[ $rc = 0 ] && grep -qx 'EDTECH_SALES_URL=https://hooks.b.example/hooks/sales/' /etc/edtech/agent.env && [ '$(field sales_url <<< "$o")' = https://hooks.b.example/hooks/sales/ ]"
+o=$(printf '{"registry_host":"%s","hooks_base_url":"https://hooks.b.example","sales":"off"}\n' "$NEW" | bash $S set); rc=$?
+check "sales off: the line emptied, sales_url null, the old URL in the backup" bash -c \
+  "[ $rc = 0 ] && grep -qx 'EDTECH_SALES_URL=' /etc/edtech/agent.env && [ '$(field sales_url <<< "$o")' = null ] && grep -lx 'EDTECH_SALES_URL=https://hooks.b.example/hooks/sales/' /etc/edtech/panel-endpoints.d/*.env | grep -q ."
+o=$(printf '{"registry_host":"%s","hooks_base_url":"https://hooks.b.example","sales":"off"}\n' "$NEW" | bash $S set); rc=$?
+check "sales off again: unchanged" test "$rc $(field status <<< "$o")" = "0 unchanged"
+for bad in '"sales":"yes"' '"sales":"ON"' '"sales":""' '"sales":"on","x":"y"' '"sales_url":"https://evil.example/x/"'; do
+  o=$(printf '{"registry_host":"%s","hooks_base_url":"https://hooks.b.example",%s}\n' "$NEW" "$bad" | bash $S set); rc=$?
+  check "sales: $bad refused (2)" test $rc = 2
+done
+
 echo "failures: $FAILS"
 [ $FAILS -eq 0 ]
 INNER
