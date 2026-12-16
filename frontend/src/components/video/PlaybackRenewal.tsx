@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { useLazyGetLecturePlaybackQuery } from '@/services/coursesApi'
 import { PlaybackRenewalContext } from './sourceRenewal'
+import { isHlsUrl } from './externalHls'
 
 /**
  * Lets the lecture's player renew its signed video URLs while the student watches (components/video/sourceRenewal.ts).
@@ -13,7 +14,11 @@ export function PlaybackRenewal({ courseId, lectureId, children }: { courseId: n
   useEffect(() => { latest.current = trigger }, [trigger])
   const fetchSource = useCallback(async () => {
     const { video } = await latest.current({ courseId, lectureId }, false).unwrap()
-    return video.source === 'UPLOAD' ? { hls: video.hls ?? null, url: video.url } : null
+    if (video.source === 'UPLOAD') return { hls: video.hls ?? null, url: video.url }
+    // an external HLS playlist: the server's current URL (unchanged today: the player then stops renewing; a fresh
+    // URL once the server signs a provider's streams)
+    if (video.source === 'EXTERNAL' && isHlsUrl(video.url)) return { hls: video.url, url: null }
+    return null
   }, [courseId, lectureId])
   return <PlaybackRenewalContext.Provider value={fetchSource}>{children}</PlaybackRenewalContext.Provider>
 }
