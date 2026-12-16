@@ -1,0 +1,150 @@
+/* Awaad English landing — scoped to .aw-landing so it never leaks into the LMS app.
+   Colour roles follow the El-Saeed design (brand fill, brand text, gold accent, two surfaces, ink/body);
+   values come from clients/captain-english/brand.ts. Dark mode is driven by data-theme on the root. */
+
+.aw-landing {
+  --aw-navy: #194e6b;        /* brand fill (buttons, chips, marquee strip) */
+  --aw-navy-deep: #0d2d40;   /* pressed/shadow tone, loader, menu */
+  --aw-navy-text: #194e6b;   /* brand-coloured text on the page surface */
+  --aw-blue: #377ea3;
+  --aw-sky: #98b8d4;
+  --aw-gold: #c9922a;
+  --aw-gold-hot: #d9a23a;
+  --aw-gold-deep: #a97712;   /* gold lines/outline on the light surface */
+  --aw-cream: #f0f7ff;
+  --aw-cream-2: #e3eff9;
+  --aw-card: rgba(255, 255, 255, 0.78);
+  --aw-card-solid: #ffffff;
+  --aw-ink: #021732;
+  --aw-body: #3b566b;
+  --aw-line: rgba(25, 78, 107, 0.16);
+  --aw-hero-a: #f6faff;
+  --aw-hero-b: #e8f2fb;
+  --aw-hero-c: #cfe2f2;
+  --aw-wash-rgb: 25, 78, 107;
+  --aw-wash-end: #0f3248;
+  --aw-headline: #eaf4fc;
+  --aw-footer: #06182c;
+  --aw-nav-glass: rgba(240, 247, 255, 0.8);
+  --aw-nav-btn-bg: rgba(255, 255, 255, 0.5);
+  --aw-shadow: 2, 23, 50;
+
+  --aw-serif: "Noto Naskh Arabic", "Noto Sans Arabic", serif;
+  --aw-sans: "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  font-family: var(--aw-sans);
+  color: var(--aw-ink);
+  background: var(--aw-cream);
+  overflow-x: clip; /* off-screen animation start states must not widen the page */
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.aw-landing[data-theme="dark"] {
+  --aw-navy: #194e6b;
+  --aw-navy-deep: #031c35;
+  --aw-navy-text: #8cc3e4;
+  --aw-gold: #d29a2c;
+  --aw-gold-hot: #e3ac45;
+  --aw-gold-deep: #d29a2c;
+  --aw-cream: #021732;
+  --aw-cream-2: #06223f;
+  --aw-card: rgba(13, 37, 67, 0.82);
+  --aw-card-solid: #0d2543;
+  --aw-ink: #f2f6fa;
+  --aw-body: #b2cade;
+  --aw-line: rgba(156, 203, 230, 0.18);
+  --aw-hero-a: #04204a;
+  --aw-hero-b: #031a3a;
+  --aw-hero-c: #021732;
+  --aw-wash-rgb: 3, 28, 53;
+  --aw-wash-end: #021326;
+  --aw-footer: #010f20;
+  --aw-nav-glass: rgba(2, 23, 50, 0.78);
+  --aw-nav-btn-bg: rgba(13, 37, 67, 0.6);
+  --aw-shadow: 0, 0, 0;
+}
+
+.aw-landing .aw-serif { font-family: var(--aw-serif); font-weight: 700; }
+.aw-landing h1, .aw-landing h2, .aw-landing h3 { line-height: 1.25; }
+
+/* Gold pill CTA with the hard drop-shadow from the design */
+.aw-landing .aw-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 999px;
+  background: var(--aw-gold);
+  color: #021732;
+  font-weight: 700;
+  box-shadow: 0 4px 0 0 var(--aw-navy-deep), 0 12px 28px -10px rgba(var(--aw-shadow), 0.55);
+  transition: box-shadow 0.2s ease, background 0.2s ease;
+}
+.aw-landing .aw-cta:hover {
+  background: var(--aw-gold-hot);
+  box-shadow: 0 6px 0 0 var(--aw-navy-deep), 0 18px 34px -12px rgba(var(--aw-shadow), 0.6);
+}
+.aw-landing .aw-cta:active { box-shadow: 0 2px 0 0 var(--aw-navy-deep); }
+.aw-landing .aw-cta svg { transition: transform 0.2s ease; }
+.aw-landing .aw-cta:hover svg { transform: translateX(-3px); }
+
+.aw-landing :focus-visible {
+  outline: 2px solid var(--aw-gold);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+
+/* Headline over the navy wash (Arabic joins, so no letter-splitting and no uppercase) */
+.aw-landing .aw-pixel-headline {
+  font-family: var(--aw-serif);
+  font-weight: 700;
+  color: var(--aw-headline);
+  line-height: 1.25;
+  text-shadow: 0 2px 0 rgba(2, 23, 50, 0.3);
+}
+
+/* ── FX ── */
+.aw-landing .aw-nav-bar { transition: background 0.4s, box-shadow 0.4s, padding 0.4s, margin 0.4s, border-radius 0.4s, max-width 0.5s; }
+.aw-landing [data-nav][data-scrolled="true"] .aw-nav-bar {
+  max-width: min(1120px, calc(100% - 24px));
+  margin-top: 12px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  border-radius: 999px;
+  background: var(--aw-nav-glass);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow: 0 10px 40px -20px rgba(var(--aw-shadow), 0.45), inset 0 0 0 1px var(--aw-line);
+}
+.aw-landing .aw-cursor-ring { transition: scale 0.35s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s; }
+.aw-landing .aw-cursor-ring.is-hot { scale: 1.9; background: rgba(201, 146, 42, 0.18); }
+.aw-landing .aw-tilt { transform-style: preserve-3d; }
+.aw-landing .aw-tilt::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(201, 146, 42, 0.2), transparent 65%);
+  transition: opacity 0.35s;
+}
+.aw-landing .aw-tilt:hover::before { opacity: 1; }
+.aw-landing .aw-spotlight::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(520px circle at var(--sx, 50%) var(--sy, 40%), rgba(201, 146, 42, 0.16), transparent 70%);
+}
+.aw-landing .aw-shimmer { color: #e8b84b; animation: aw-glow 3.2s ease-in-out infinite; }
+@keyframes aw-glow {
+  0%, 100% { text-shadow: 0 0 0 rgba(232, 184, 75, 0); }
+  50% { text-shadow: 0 0 28px rgba(232, 184, 75, 0.55); }
+}
+.aw-landing .aw-orb { animation: aw-float 9s ease-in-out infinite; }
+@keyframes aw-float { 50% { translate: 30px 40px; scale: 1.15; } }
+.aw-landing .aw-badge-pulse { animation: aw-pulse 2.4s ease-out infinite; }
+@keyframes aw-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(201, 146, 42, 0.55); }
+  100% { box-shadow: 0 0 0 16px rgba(201, 146, 42, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aw-landing *, .aw-landing *::before, .aw-landing *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
