@@ -85,7 +85,7 @@ export function PoweredByKhatwa({
             {wordmark}
           </span>{" "}
           <span className="khatwa-signature-label border-s ps-3 text-xs leading-relaxed sm:ps-4 sm:text-sm">
-            {arabic ? "منصات تعليمية باسمك" : "Your brand. Our platform."}
+            {arabic ? "منصات تعليمية باسمك" : "Your academy. Our platform."}
           </span>
         </>
       );

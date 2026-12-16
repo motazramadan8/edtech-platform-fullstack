@@ -57,7 +57,7 @@ it("renders the Arabic tagline with Arabic direction and language", () => {
 it("uses the English tagline for an English brand", () => {
   site.lang = "en";
   render(<PoweredByKhatwa variant="C" />);
-  const tagline = screen.getByText("Your brand. Our platform.");
+  const tagline = screen.getByText("Your academy. Our platform.");
   expect(tagline.closest('[lang="en"]')?.getAttribute("dir")).toBe("ltr");
 });
 
