@@ -7,8 +7,11 @@
 # Proves: a bad argument is exit 2 with a JSON last line and changes nothing; the first run installs every missing
 # package and edtech-ops-setup.sh then succeeds on the same server (the panel's "prepare" is baseline + setup); a
 # second run changes nothing; a missing sshd Include line is added at the top (before any Match block), backed up
-# and accepted by sshd -t; a drop-in that sshd -t refuses reverts sshd_config byte for byte (exit 1); another OS is
-# refused before anything changes.
+# and accepted by sshd -t; a drop-in that sshd -t refuses, or one that would change root's or deploy's login settings
+# (unless --accept-dropins), reverts sshd_config byte for byte (exit 1); a held package counts as installed; a
+# package conflict fails the run and removes nothing (--no-remove); Docker CE counts as Docker (docker.io is not
+# installed over it); another OS is refused before anything changes. Not covered here (no systemd in the
+# container): the Docker service, time zone, sshd reload, cloud-init wait and swap creation.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 C=edtech-baseline-test-$$
@@ -68,7 +71,35 @@ cx "cp -p /tmp/sshd_config.noinclude /etc/ssh/sshd_config && echo 'NoSuchOption 
 run --no-reload
 check "a drop-in sshd -t refuses: failed, exit 1, reason names the revert" last 'd["status"]=="failed" and d["exit_code"]==1 and "reverted" in d["reason"] and d["ssh_include"] is None'
 check "a drop-in sshd -t refuses: sshd_config byte-identical to before the run" cx 'cmp -s /etc/ssh/sshd_config /tmp/sshd_config.noinclude && ! ls /etc/ssh/.sshd_config* > /dev/null 2>&1'
-cx 'rm -f /etc/ssh/sshd_config.d/99-bad.conf && cp -p /tmp/sshd_config.orig /etc/ssh/sshd_config'
+cx 'rm -f /etc/ssh/sshd_config.d/99-bad.conf'
+
+# A drop-in that would change a login setting (cloud-init's PasswordAuthentication no): refused unless accepted.
+cx "cp -p /tmp/sshd_config.noinclude /etc/ssh/sshd_config && printf 'PasswordAuthentication no\n' > /etc/ssh/sshd_config.d/50-cloud-init.conf"
+run --no-reload
+check "a drop-in that changes deploy's password login: failed, exit 1, reverted, --accept-dropins named" last 'd["status"]=="failed" and d["exit_code"]==1 and "--accept-dropins" in d["reason"]'
+check "a drop-in that changes a login setting: sshd_config byte-identical" cx 'cmp -s /etc/ssh/sshd_config /tmp/sshd_config.noinclude && ! ls /etc/ssh/.sshd_config* > /dev/null 2>&1'
+run --no-reload --accept-dropins
+check "--accept-dropins: the Include line is added" last 'd["status"]=="ok" and d["ssh_include"]=="added"'
+cx 'rm -f /etc/ssh/sshd_config.d/50-cloud-init.conf && cp -p /tmp/sshd_config.orig /etc/ssh/sshd_config'
+
+# A held package is installed (apt-mark hold): a re-run changes nothing.
+cx 'apt-mark hold jq > /dev/null'
+run --no-reload
+check "a held package counts as installed: changed 0" last 'd["status"]=="ok" and d["changed"]==0 and d["installed"]==[]'
+cx 'apt-mark unhold jq > /dev/null'
+
+dummy() {  # dummy <name> <control lines> [docker]: build and install a fake package
+  cx "rm -rf /tmp/dd && mkdir -p /tmp/dd/DEBIAN && printf 'Package: $1\nVersion: 1.0\nArchitecture: all\nMaintainer: test <t@example.invalid>\nDescription: test\n$2' > /tmp/dd/DEBIAN/control && if [ '${3:-}' = docker ]; then mkdir -p /tmp/dd/usr/bin && printf '#!/bin/sh\necho 2.30.0\n' > /tmp/dd/usr/bin/docker && chmod 755 /tmp/dd/usr/bin/docker; fi && dpkg-deb -b /tmp/dd /tmp/dd.deb > /dev/null && dpkg -i /tmp/dd.deb > /dev/null"
+}
+# A missing package that conflicts with an installed one: apt must not remove it.
+cx 'dpkg -r jq > /dev/null 2>&1'
+dummy edtech-conflict 'Conflicts: jq\n'
+run --no-reload
+check "a conflict: failed, exit 1, 'nothing was removed'" last 'd["status"]=="failed" and d["exit_code"]==1 and "nothing was removed" in d["reason"]'
+check "a conflict: the installed package is still installed, jq not" cx 'dpkg -s edtech-conflict > /dev/null 2>&1 && ! dpkg -s jq > /dev/null 2>&1'
+cx 'dpkg -r edtech-conflict > /dev/null'
+run --no-reload
+check "conflict gone: jq installed again" last 'd["status"]=="ok" and d["installed"]==["jq"]'
 
 # Another OS: refused before any step.
 cx "cp /etc/os-release /tmp/os-release && sed -i 's/^VERSION_ID=.*/VERSION_ID=\"22.04\"/' /etc/os-release && rm -f /etc/apt/apt.conf.d/20auto-upgrades"
@@ -76,6 +107,16 @@ run --no-reload
 check "Ubuntu 22.04: refused (exit 1), nothing written" last 'd["status"]=="failed" and d["exit_code"]==1 and "24.04" in d["reason"]'
 check "Ubuntu 22.04: 20auto-upgrades not recreated" cx '[ ! -e /etc/apt/apt.conf.d/20auto-upgrades ]'
 cx 'cp /tmp/os-release /etc/os-release'
+
+# Docker CE (here a fake docker-ce with a docker that reports Compose 2.30.0) satisfies Docker: docker.io is not
+# installed over it (on a real server that would remove docker-ce/containerd.io and stop every container).
+cx 'dpkg -r --force-depends docker.io > /dev/null 2>&1'
+dummy docker-ce '' docker
+run --no-reload
+check "Docker CE present: ok, nothing installed, docker.io not installed over it" \
+  last 'd["status"]=="ok" and d["installed"]==[] and d["compose"]=="2.30.0"'
+check "Docker CE present: docker-ce still installed, docker.io not (only its config files, from the removal above)" \
+  cx "dpkg-query -W -f='\${Status}' docker-ce | grep -q ' ok installed' && ! dpkg-query -W -f='\${Status}' docker.io | grep -q ' ok installed'"
 
 echo
 if [ $FAILS -eq 0 ]; then echo "server-baseline: all checks passed"; else echo "server-baseline: $FAILS check(s) FAILED"; exit 1; fi

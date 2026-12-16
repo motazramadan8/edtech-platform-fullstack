@@ -110,6 +110,7 @@ deploy log; none needs a secret in the repo:
 
 | Step | How it is done today | Later |
 | --- | --- | --- |
+| §1 baseline on a new server | `server-baseline.sh` from the release's `scripts/server/` (EDTECH_OPS.md "Baseline before setup"), or the runbook's manual package steps | control plane prepare, before setup |
 | Set up `edtech-ops` on a new server | `edtech-ops-setup.sh` from the release's `scripts/server/`, as in "Today (manual)" above | control plane bootstrap |
 | Rotate or revoke the control plane's key | setup script again with the new `--pubkey` (and the same `--app-dir` and `--backup-dir`); revoke = delete `authorized_keys` (above) | control plane (rotation); revoking stays a human action |
 | Update the installed `deploy.sh` (and the dispatcher) to a new release | run the new release's `edtech-ops-setup.sh` again, with the same `--pubkey`, `--app-dir` and `--backup-dir` (left out, `BACKUP_DIR` goes back to `/root/backups`, §4.3): it installs both files and rewrites the sudoers rule with the new file's sha256. Copying `deploy.sh` alone is refused by sudo (digest pin, [EDTECH_OPS.md](EDTECH_OPS.md)) | control plane, as part of a release rollout |
