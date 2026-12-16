@@ -24,14 +24,15 @@
 #       Nothing else is accepted (other keys, spaces, escapes, a second line): exit 2, nothing changed.
 #   Same values as now: "unchanged", nothing written (idempotent; a pending agent restart is retried).
 #   New values, in this order, under deploy.sh's lock (never during a deploy):
-#     1. the old values are saved to /etc/edtech/panel-endpoints.d/<UTC time>.env (root 0600; the last 10 kept);
-#     2. when REGISTRY_HOST changes: every local tag of this server's three repositories (edtech-backend,
+#     1. when REGISTRY_HOST changes: every local tag of this server's three repositories (edtech-backend,
 #        edtech-frontend-<client>, edtech-dashboard-<client>) under the old host gets the same tag under the new host
 #        (the same image, no pull), so compose, a rollback and the health check still find the running and the
-#        previous version; nothing is restarted;
+#        previous version; nothing is restarted (a failure removes the tags it created: exit 7);
+#     2. the old values are saved to /etc/edtech/panel-endpoints.d/<UTC time>.env (root 0600; the last 10 kept);
 #     3. both files are replaced atomically (a failure on the second puts the first back);
-#     4. the reporting agent's container, if it exists, is recreated so it reads the new URLs (nothing else is
-#        restarted: the app does not read these values; deploy.sh reads REGISTRY_HOST at its next run);
+#     4. the reporting agent's container, if it exists and REPORTING_AGENT=on in deploy.conf, is recreated so it
+#        reads the new URLs (nothing else is restarted: the app does not read these values; deploy.sh reads
+#        REGISTRY_HOST at its next run);
 #     5. the old host's tags of those repositories are removed (only tags that now also exist under the new host).
 #
 # Output: one JSON line (the last line on stdout):
@@ -41,9 +42,11 @@
 #    "backup":"<file>"|null,"exit_code":N}
 #   The values are the ones in force after the run (show: now; a refusal: unchanged). hooks_base_url is null when
 #   the report URL is missing or not <base>/hooks/report/.
-# Exit: 0 ok / unchanged / updated; 2 bad arguments or input; 3 a deploy holds the lock; 4 configuration problem
-#       (no deploy.conf, APP_DIR, .env or CLIENT_SLUG; an unfinished deploy); 5 a file could not be written (nothing
-#       changed); 6 "updated", but the agent restart failed (it keeps the old URLs until it restarts: run set again);
+# Exit: 0 ok / unchanged / updated; 2 bad arguments or input; 3 a deploy holds the lock; 4 not root, or a configuration
+#       problem (no deploy.conf, APP_DIR, .env or CLIENT_SLUG; an old REGISTRY_HOST it cannot re-tag from; an unfinished
+#       deploy); 5 a file could not be written (nothing
+#       changed); 6 "updated" (or "unchanged" on a retry), but the agent restart failed (it keeps the old URLs until it
+#       restarts: run set again);
 #       7 an image could not be re-tagged (nothing changed).
 set -uo pipefail
 umask 077
@@ -120,6 +123,9 @@ read_current
 CLIENT_SLUG=$(conf_get "$ENV_FILE" CLIENT_SLUG)
 [[ $CLIENT_SLUG =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || out failed 4
 old_reg=$REG old_report=$REPORT old_monthly=$MONTHLY
+# An old host this script cannot re-tag from (deploy.sh's rule is looser) would leave the running and previous version
+# without a tag under the new host: refuse before anything is written (fix .env by hand first).
+if [ "$old_reg" != "$new_reg" ] && [ -n "$old_reg" ] && ! [[ $old_reg =~ $RH_RE ]]; then out failed 4; fi
 PENDING=$BAK_DIR/agent-restart-pending
 
 AGENT_VERSION=""
@@ -128,9 +134,10 @@ compose_agent() {
   PLATFORM_VERSION=$AGENT_VERSION docker compose --project-directory "$APP_DIR" -f "$APP_DIR/docker-compose.prod.yml" \
     -f "$APP_DIR/docker-compose.agent.yml" "$@"
 }
-restart_agent() {  # recreate the agent only where it runs (its container exists); sets AGENT
+AGENT_SWITCH=$(conf_get "$CONF" REPORTING_AGENT)
+restart_agent() {  # recreate the agent only where it is on (REPORTING_AGENT=on, as deploy.sh) and its container exists
   local id
-  if [ ! -f "$APP_DIR/docker-compose.agent.yml" ] || ! [[ $AGENT_VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  if [ "$AGENT_SWITCH" != on ] || [ ! -f "$APP_DIR/docker-compose.agent.yml" ] || ! [[ $AGENT_VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     AGENT=not_enabled; rm -f "$PENDING"; return 0
   fi
   id=$(compose_agent ps -a -q agent 2>/dev/null) || id=unknown   # cannot tell: try the restart
@@ -143,33 +150,38 @@ restart_agent() {  # recreate the agent only where it runs (its container exists
 
 if [ "$old_reg" = "$new_reg" ] && [ "$old_report" = "$new_report" ] && [ "$old_monthly" = "$new_monthly" ]; then
   BASE=$new_base
-  if [ -e "$PENDING" ]; then restart_agent || out updated 6; out updated 0; fi
+  if [ -e "$PENDING" ]; then restart_agent || out unchanged 6; out unchanged 0; fi
   out unchanged 0
 fi
 
-# 1. The old values, kept (never the token or any other line).
-install -d -o root -g root -m 0700 "$BAK_DIR" || out failed 5
-BACKUP=$BAK_DIR/$(date -u +%Y%m%dT%H%M%SZ).env
-printf 'REGISTRY_HOST=%s\nEDTECH_REPORT_URL=%s\nEDTECH_MONTHLY_URL=%s\n' "$old_reg" "$old_report" "$old_monthly" > "$BACKUP" \
-  && chmod 0600 "$BACKUP" || { rm -f "$BACKUP"; BACKUP=""; out failed 5; }
-kept=("$BAK_DIR"/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.env)   # sorted: oldest first
-[ ${#kept[@]} -le 10 ] || rm -f -- "${kept[@]:0:${#kept[@]}-10}"
-
-# 2. The local images under the new host (same image IDs; nothing pulled, nothing restarted).
+# 1. The local images under the new host (same image IDs; nothing pulled, nothing restarted). On a failure the tags
+#    this run created are removed again, so nothing is left behind (exit 7).
 REPOS="edtech-backend edtech-frontend-$CLIENT_SLUG edtech-dashboard-$CLIENT_SLUG"
-moved=()
-if [ "$old_reg" != "$new_reg" ] && [[ $old_reg =~ $RH_RE ]]; then
+moved=(); created=()
+retag_failed() { local t; for t in "${created[@]}"; do docker image rm "$t" > /dev/null 2>&1; done; RETAGGED=0; out failed 7; }
+if [ "$old_reg" != "$new_reg" ] && [ -n "$old_reg" ]; then
   for repo in $REPOS; do
-    tags=$(docker image ls --format '{{.Tag}}' "$old_reg/$repo") || out failed 7
+    tags=$(docker image ls --format '{{.Tag}}' "$old_reg/$repo") || retag_failed
     for tag in $tags; do
       [ "$tag" != "<none>" ] || continue
-      docker tag "$old_reg/$repo:$tag" "$new_reg/$repo:$tag" > /dev/null 2>&1 \
-        && [ "$(docker image inspect -f '{{ .Id }}' "$old_reg/$repo:$tag" 2>/dev/null)" = "$(docker image inspect -f '{{ .Id }}' "$new_reg/$repo:$tag" 2>/dev/null)" ] \
-        || out failed 7
+      existed=0; docker image inspect "$new_reg/$repo:$tag" > /dev/null 2>&1 && existed=1
+      docker tag "$old_reg/$repo:$tag" "$new_reg/$repo:$tag" > /dev/null 2>&1 || retag_failed
+      [ $existed -eq 1 ] || created+=("$new_reg/$repo:$tag")
+      [ "$(docker image inspect -f '{{ .Id }}' "$old_reg/$repo:$tag" 2>/dev/null)" = "$(docker image inspect -f '{{ .Id }}' "$new_reg/$repo:$tag" 2>/dev/null)" ] \
+        || retag_failed
       RETAGGED=$((RETAGGED + 1)); moved+=("$repo:$tag")
     done
   done
 fi
+
+# 2. The old values, kept (never the token or any other line).
+install -d -o root -g root -m 0700 "$BAK_DIR" || out failed 5
+BACKUP=$BAK_DIR/$(date -u +%Y%m%dT%H%M%SZ).env
+if [ -e "$BACKUP" ]; then sleep 1; BACKUP=$BAK_DIR/$(date -u +%Y%m%dT%H%M%SZ).env; fi   # never overwrite one
+printf 'REGISTRY_HOST=%s\nEDTECH_REPORT_URL=%s\nEDTECH_MONTHLY_URL=%s\n' "$old_reg" "$old_report" "$old_monthly" > "$BACKUP" \
+  && chmod 0600 "$BACKUP" || { rm -f "$BACKUP"; BACKUP=""; out failed 5; }
+kept=("$BAK_DIR"/[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.env)   # sorted: oldest first
+[ ${#kept[@]} -le 10 ] || rm -f -- "${kept[@]:0:${#kept[@]}-10}"
 
 # 3. Both files, atomically; the first is put back if the second fails.
 replace_lines() {  # replace_lines <file> <KEY=value>... : the new content on stdout, each KEY once, at its first place

@@ -9,7 +9,8 @@
 # agent.env (root 0600, the token and every other line kept), saves the old values, re-tags the local images of the
 # three repositories under the new host and removes the old tags, recreates the agent only when its container
 # exists, and restarts nothing else; a second identical set is "unchanged" with no docker call; a failed agent
-# restart is exit 6 and is retried by the next set; a re-tag failure (exit 7) and an unfinished deploy (exit 4)
+# restart is exit 6 and is retried by the next set; the agent is left alone unless REPORTING_AGENT=on; a re-tag
+# failure (exit 7, its new tags removed again), an old host it cannot re-tag from and an unfinished deploy (exit 4)
 # change neither file; a held deploy lock is exit 3.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
@@ -34,7 +35,9 @@ case "$1 $2" in
   "image rm") ref=${!#}; grep -q "^$ref " /tmp/images || exit 1; grep -v "^$ref " /tmp/images > /tmp/images.n; mv /tmp/images.n /tmp/images; exit 0 ;;
 esac
 case "$1" in
-  tag) [ -e /tmp/tag-fails ] && exit 1; id=$(grep "^$2 " /tmp/images | cut -d' ' -f2); [ -n "$id" ] || exit 1
+  tag) [ -e /tmp/tag-fails ] && exit 1
+       if [ -e /tmp/tag-fails-after ]; then n=$(cat /tmp/tag-fails-after); [ "$n" -le 0 ] && exit 1; echo $((n - 1)) > /tmp/tag-fails-after; fi
+       id=$(grep "^$2 " /tmp/images | cut -d' ' -f2); [ -n "$id" ] || exit 1
        grep -v "^$3 " /tmp/images > /tmp/images.n; echo "$3 $id" >> /tmp/images.n; mv /tmp/images.n /tmp/images; exit 0 ;;
   compose)
     case "$*" in
@@ -60,7 +63,7 @@ reset() {
   printf '%s\n' "$OLD/edtech-backend:v1.3.0 sha256:b13" "$OLD/edtech-backend:v1.2.0 sha256:b12" \
     "$OLD/edtech-frontend-demo:v1.3.0 sha256:f13" "$OLD/edtech-dashboard-demo:v1.3.0 sha256:d13" "postgres:16 sha256:pg" \
     "$OLD/edtech-frontend-other:v1.3.0 sha256:o13" > /tmp/images
-  rm -rf /etc/edtech/panel-endpoints.d /tmp/agent-exists /tmp/up-fails /tmp/tag-fails; : > /tmp/docker.log
+  rm -rf /etc/edtech/panel-endpoints.d /tmp/agent-exists /tmp/up-fails /tmp/tag-fails /tmp/tag-fails-after; : > /tmp/docker.log
   cp -p /opt/app/.env /tmp/env.before; cp -p /etc/edtech/agent.env /tmp/agent.before
 }
 GOOD='{"registry_host":"registry.khatwahq.com:5000/edtech","hooks_base_url":"https://hooks.khatwahq.com"}'
@@ -150,23 +153,34 @@ check "show after set: the new values" test "$(field registry_host <<< "$o") $(f
 # ── the agent ──
 reset; touch /opt/app/docker-compose.agent.yml /tmp/agent-exists
 o=$(printf '%s\n' "$GOOD" | bash $S set); rc=$?
+check "agent container exists but REPORTING_AGENT is not on: not touched (not_enabled)" bash -c \
+  "[ $rc = 0 ] && [ '$(field agent <<< "$o")' = not_enabled ] && ! grep -q ' up ' /tmp/docker.log"
+reset; touch /opt/app/docker-compose.agent.yml /tmp/agent-exists; echo REPORTING_AGENT=on >> /etc/edtech/deploy.conf
+o=$(printf '%s\n' "$GOOD" | bash $S set); rc=$?
 check "agent running: recreated alone (--no-deps --force-recreate agent, no pull, no build)" bash -c \
   "[ $rc = 0 ] && [ '$(field agent <<< "$o")' = restarted ] && [ \$(grep -c ' up ' /tmp/docker.log) = 1 ] && grep -q 'compose .* up -d --no-deps --no-build --pull never --force-recreate agent\$' /tmp/docker.log"
-reset; touch /opt/app/docker-compose.agent.yml /tmp/agent-exists /tmp/up-fails
+reset; touch /opt/app/docker-compose.agent.yml /tmp/agent-exists /tmp/up-fails; echo REPORTING_AGENT=on >> /etc/edtech/deploy.conf
 o=$(printf '%s\n' "$GOOD" | bash $S set); rc=$?
 check "agent restart fails: exit 6, status updated, agent restart_failed, files written" bash -c \
   "[ $rc = 6 ] && [ '$(field status <<< "$o")' = updated ] && [ '$(field agent <<< "$o")' = restart_failed ] && grep -q 'REGISTRY_HOST=$NEW' /opt/app/.env"
 rm -f /tmp/up-fails; : > /tmp/docker.log
 o=$(printf '%s\n' "$GOOD" | bash $S set); rc=$?
-check "the next identical set retries the pending restart (0, restarted), nothing else" bash -c \
-  "[ $rc = 0 ] && [ '$(field agent <<< "$o")' = restarted ] && [ \$(grep -c ' up ' /tmp/docker.log) = 1 ] && ! grep -q ' tag ' /tmp/docker.log"
+check "the next identical set retries the pending restart (0, unchanged, restarted), nothing else" bash -c \
+  "[ $rc = 0 ] && [ '$(field status <<< "$o")' = unchanged ] && [ '$(field agent <<< "$o")' = restarted ] && [ \$(grep -c ' up ' /tmp/docker.log) = 1 ] && ! grep -q ' tag ' /tmp/docker.log"
 o=$(printf '%s\n' "$GOOD" | bash $S set)
 check "and the one after it is unchanged" test "$(field status <<< "$o")" = unchanged
 
 # ── failures that change nothing ──
 reset; touch /tmp/tag-fails
 o=$(printf '%s\n' "$GOOD" | bash $S set); rc=$?
-check "a re-tag failure: exit 7, neither file changed" bash -c "[ $rc = 7 ] && cmp -s /opt/app/.env /tmp/env.before && cmp -s /etc/edtech/agent.env /tmp/agent.before"
+check "a re-tag failure: exit 7, neither file changed, no backup taken" bash -c "[ $rc = 7 ] && cmp -s /opt/app/.env /tmp/env.before && cmp -s /etc/edtech/agent.env /tmp/agent.before && [ -z \"\$(ls -A /etc/edtech/panel-endpoints.d 2>/dev/null)\" ]"
+reset; echo 2 > /tmp/tag-fails-after; cp /tmp/images /tmp/images.before
+o=$(printf '%s\n' "$GOOD" | bash $S set); rc=$?
+check "a re-tag failing on the 3rd image: exit 7, the 2 tags it created removed again, images as before, files unchanged" bash -c \
+  "[ $rc = 7 ] && [ '$(field retagged <<< "$o")' = 0 ] && cmp -s <(sort /tmp/images) <(sort /tmp/images.before) && cmp -s /opt/app/.env /tmp/env.before"
+reset; sed -i 's#^REGISTRY_HOST=.*#REGISTRY_HOST=reg..example/edtech#' /opt/app/.env; cp -p /opt/app/.env /tmp/env.before
+o=$(printf '%s\n' "$GOOD" | bash $S set); rc=$?
+check "an old REGISTRY_HOST it cannot re-tag from: exit 4, nothing changed, no docker call" bash -c "[ $rc = 4 ] && cmp -s /opt/app/.env /tmp/env.before && [ ! -s /tmp/docker.log ] && [ ! -e /etc/edtech/panel-endpoints.d ]"
 reset; touch /opt/app/.deploy/in_progress
 o=$(printf '%s\n' "$GOOD" | bash $S set); rc=$?
 check "an unfinished deploy: exit 4, nothing changed" bash -c "[ $rc = 4 ] && cmp -s /opt/app/.env /tmp/env.before && cmp -s /etc/edtech/agent.env /tmp/agent.before && [ ! -s /tmp/docker.log ]"
@@ -187,6 +201,9 @@ reset
 mkdir -p -m 700 /etc/edtech/panel-endpoints.d
 for i in $(seq 1 12); do printf 'x\n' > "/etc/edtech/panel-endpoints.d/202601$(printf %02d "$i")T000000Z.env"; done
 printf '%s\n' "$GOOD" | bash $S set > /dev/null
+printf '%s\n' '{"registry_host":"registry.old.example/edtech","hooks_base_url":"https://hooks.b.example"}' | bash $S set > /dev/null
+printf '%s\n' '{"registry_host":"registry.old.example/edtech","hooks_base_url":"https://hooks.c.example"}' | bash $S set > /dev/null
+check "backups: two sets within a second never overwrite one another" bash -c "grep -lx 'EDTECH_REPORT_URL=https://hooks.b.example/hooks/report/' /etc/edtech/panel-endpoints.d/*.env | grep -q ."
 check "backups: the last 10 kept" bash -c "[ \$(ls /etc/edtech/panel-endpoints.d/*.env | wc -l) = 10 ] && [ ! -e /etc/edtech/panel-endpoints.d/20260101T000000Z.env ]"
 
 echo "failures: $FAILS"

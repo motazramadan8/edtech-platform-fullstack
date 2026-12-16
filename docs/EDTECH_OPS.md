@@ -150,11 +150,12 @@ Every other line of both files is kept byte for byte (the reporting token, the s
 - Anything else (spaces, other keys or order, escapes, a second line) is refused with exit 2 and changes nothing.
 
 Same values as now: `unchanged`, nothing written. New values, under deploy.sh's lock (never during a deploy; an
-unfinished deploy is refused): the old values are saved to `/etc/edtech/panel-endpoints.d/<UTC time>.env` (root 0600,
-values only, the last 10 kept); when `REGISTRY_HOST` changes, every local tag of `edtech-backend`,
+unfinished deploy is refused): when `REGISTRY_HOST` changes, every local tag of `edtech-backend`,
 `edtech-frontend-<client>` and `edtech-dashboard-<client>` under the old host gets the same tag under the new one
 (same image, nothing pulled), so compose, a rollback and the health check still find the running and the previous
-version; both files are replaced atomically; the reporting agent's container, if it exists, is recreated alone
+version (a failure removes the tags it created: exit 7); the old values are saved to
+`/etc/edtech/panel-endpoints.d/<UTC time>.env` (root 0600, values only, the last 10 kept); both files are replaced
+atomically; the reporting agent's container, if it exists and `REPORTING_AGENT=on`, is recreated alone
 (`--no-deps --force-recreate`, it reads its env file only at start); then the old host's tags are removed. Nothing
 else restarts: the app does not read these values, and deploy.sh reads `REGISTRY_HOST` at its next run (pulling
 from the new registry, which must hold the release's images and accept the server's pull account). The running
@@ -175,10 +176,10 @@ The result line (last line on stdout):
 | 0 | `ok` (show), `unchanged`, `updated` | done |
 | 2 | `refused` | bad argument or input; nothing changed |
 | 3 | `busy` | a deploy holds the lock (waited 120 s); nothing changed; retry later |
-| 4 | `failed` | configuration problem (no deploy.conf / APP_DIR / .env / CLIENT_SLUG) or an unfinished deploy; nothing changed |
+| 4 | `failed` (`refused` when not root) | configuration problem (no deploy.conf / APP_DIR / .env / CLIENT_SLUG; an old `REGISTRY_HOST` it cannot re-tag from: fix `.env` by hand), or an unfinished deploy; nothing changed |
 | 5 | `failed` | a file could not be written; nothing changed |
-| 6 | `updated` | the values are written but the agent restart failed (`agent`: `restart_failed`); the next `set` with the same values retries it |
-| 7 | `failed` | an image could not be re-tagged; neither file changed |
+| 6 | `updated` (`unchanged` on a retry) | the values are written but the agent restart failed (`agent`: `restart_failed`); the next `set` with the same values retries it |
+| 7 | `failed` | an image could not be re-tagged; the tags this run created are removed again, no backup is taken, neither file changed |
 
 The values in the line are the ones in force after the run (on a refusal: the current ones). `hooks_base_url` is
 `null` when the report URL is missing or not `<base>/hooks/report/`; `agent` is `restarted`, `not_enabled` (no agent
