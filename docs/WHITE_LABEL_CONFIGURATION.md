@@ -132,6 +132,19 @@ hand-made client moved onto `brand.json` (no `GENERATED`) keeps its own committe
 To change a generated client, edit its `brand.json` (or the wizard's copy) and run `--update`; never edit its
 `brand.ts` (CI refuses one that differs from `brand.json`).
 
+The control panel's "Edit brand" (W-2) uses `scripts/brand-apply.py <slug> --base <main tip>`. It runs in a checkout of this repository and reads the request JSON on stdin:
+- the edited `brand.json` object;
+- only the new or replaced uploads, as base64.
+
+Its output is the exact list of files to add, modify or delete under `clients/<slug>/`. The panel commits that as one commit on `panel/brand-<slug>-<n>`, and the onboarding guard (`check-onboard-pr.py`, EDIT kind) accepts it, because both run the same `generate()`.
+
+It refuses before any push what the guard would refuse:
+- a changed slug or `apiOrigin`;
+- a hand-made folder (no `GENERATED`);
+- a generated folder with hand work in it;
+- an upload outside `public/student/` or `public/dashboard/`;
+- an asset the checker refuses.
+
 ## 3. Colour tokens
 
 `brand.colors.{primary, secondary, accent}` are injected as
