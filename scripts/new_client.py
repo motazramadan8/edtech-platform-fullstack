@@ -3,7 +3,7 @@
 
   python3 scripts/new_client.py <slug> --from <dir> [--update] [--clients-dir clients]
 
-<dir> holds what the wizard produced:
+<dir> holds what the wizard produced (only the files brand.json and landing.json name are copied):
   brand.json                 edtech-brand/1 (clients/brand.schema.json); its slug must be <slug>
   landing.json               optional, edtech-landing/1 (clients/landing.schema.json): the standard landing.
                              Without it the client gets the generic landing of clients/_template/.
@@ -94,12 +94,13 @@ def stage(src: Path, dest: Path, slug: str, existing: Path | None):
         write('Landing.tsx', LANDING_TS)
     else:
         write('Landing.tsx', (ROOT / 'clients' / '_template' / 'Landing.tsx').read_text(encoding='utf-8'))
-    for path in sorted((src / 'public').rglob('*')):
+    landing = json.loads((src / 'landing.json').read_text(encoding='utf-8')) if (src / 'landing.json').is_file() else None
+    for rel in check_brand.listed_files(brand, landing):  # only the files the two documents name; nothing else
+        path = src / 'public' / rel
         if path.is_file() and not path.is_symlink():
-            rel = path.relative_to(src)
-            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, dest / rel)
-            written.append(str(rel))
+            (dest / 'public' / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest / 'public' / rel)
+            written.append(f'public/{rel}')
     write(MARKER, dump({'by': 'scripts/new_client.py', 'brand': brand['schema'],
                         'landing': 'edtech-landing/1' if (src / 'landing.json').is_file() else None}))
     return written
@@ -120,7 +121,7 @@ def main(argv=None):
     for path in src.rglob('*'):
         if path.is_symlink():
             die(2, f'{path} is a link: copy real files')
-    if (src / 'landing.json').is_file() and not (ROOT / 'clients' / '_standard-landing' / 'StandardLanding.tsx').is_file():
+    if (src / 'landing.json').is_file() and not (clients / '_standard-landing' / 'StandardLanding.tsx').is_file():
         die(2, 'landing.json needs the standard landing (clients/_standard-landing/), which this checkout does not have')
     target = clients / slug
     existing = target if target.exists() else None
@@ -148,9 +149,15 @@ def main(argv=None):
             os.rename(staged, target)  # same filesystem (inside clients/): the folder appears whole or not at all
             action = 'created'
         else:
+            # public/ is the generator's own: swapped whole, so a file the wizard dropped never stays behind
+            old_public = Path(tmp) / 'old-public'
+            if (target / 'public').exists():
+                os.rename(target / 'public', old_public)
+            if (staged / 'public').exists():
+                os.rename(staged / 'public', target / 'public')
             for rel in written:
-                (target / rel).parent.mkdir(parents=True, exist_ok=True)
-                os.replace(staged / rel, target / rel)
+                if not rel.startswith('public/'):
+                    os.replace(staged / rel, target / rel)
             if 'landing.json' not in written:
                 (target / 'landing.json').unlink(missing_ok=True)  # back to the generic landing
             action = 'updated'

@@ -120,13 +120,13 @@
   },
   "$defs": {
     "line": {
-      "description": "One line of plain text: no control characters, no angle brackets, no backticks or ${ (it ends up in HTML and JavaScript).",
-      "type": "string", "pattern": "^[^\\u0000-\\u001f\\u007f<>`]*$", "not": { "pattern": "\\$\\{" }
+      "description": "One line of plain text: no control characters, no angle brackets, no double quotes, no backticks or ${ (it ends up in HTML attributes and JavaScript; the build also escapes it).",
+      "type": "string", "pattern": "^[^\\u0000-\\u001f\\u007f<>`\"]*$", "not": { "pattern": "\\$\\{" }
     },
-    "https": { "type": "string", "maxLength": 300, "pattern": "^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._~%/?#=&+@:-]*)?$" },
+    "https": { "type": "string", "maxLength": 300, "pattern": "^https://[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+(/[A-Za-z0-9._~%/?#=&+@:-]*)?$" },
     "hex": { "type": "string", "pattern": "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$" },
     "asset": { "type": "string", "maxLength": 120, "pattern": "^/[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*\\.(svg|png|webp|jpg|ico)$" },
-    "fontStack": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[A-Za-z0-9 ,\"'-]+$" },
+    "fontStack": { "description": "Comma-separated family names, each bare or fully double-quoted (an open quote would swallow the theme CSS).", "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^(\"[A-Za-z0-9 -]+\"|[A-Za-z0-9-]+( [A-Za-z0-9-]+)*)(, ?(\"[A-Za-z0-9 -]+\"|[A-Za-z0-9-]+( [A-Za-z0-9-]+)*))*$" },
     "tokens": { "description": "Hex colours (alpha allowed: #rrggbbaa); shadow tokens are not set from brand.json.", "type": "object", "additionalProperties": { "type": "string", "pattern": "^#([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$" } },
     "paletteColor": { "enum": ["chosen-blue", "atlantic", "astral", "concrete-white", "gold", "gold-light", "cover-1", "cover-2", "cover-3"] },
     "sharedToken": { "enum": ["btn-from", "btn-via", "btn-fg", "btn-hover-from", "btn-hover-via", "status-good", "status-warn", "status-bad"] },

@@ -10,7 +10,9 @@ supported here (a keyword this checker does not know is an error, so the schemas
 schema cannot say:
   - slug = the folder name (for a folder under clients/), build.json's apiOrigin = brand.json's, and a generated
     brand.ts says exactly what brand.json says;
-  - every asset and image named exists under public/student/ (the favicon also under public/dashboard/);
+  - every asset and image named exists under public/student/ (the favicon also under public/dashboard/), an SVG holds
+    no script, handler, external reference or entity, a raster file's bytes match its extension, and a generated
+    client's public/ holds nothing else (it is served from the app's own origin);
   - landing: section ids unique, at most 4 navbar links, `follow` theme needs a dark palette, `#id` links point at
     a section, and the colour contrast of each palette (ink 7:1, body, brandText, onAccent 4.5:1).
 Exit 0 = all good; 1 = problems, one line each ("<file>: <where>: <what>").
@@ -26,7 +28,7 @@ SCHEMAS = {'brand.json': CLIENTS / 'brand.schema.json', 'landing.json': CLIENTS 
 KNOWN = {'$schema', '$id', 'title', 'description', 'type', 'const', 'enum', 'pattern', 'minLength', 'maxLength',
          'minimum', 'maximum', 'required', 'properties', 'additionalProperties', 'propertyNames', 'items',
          'minItems', 'maxItems', 'oneOf', 'not', '$ref', '$defs'}
-TYPES = {'object': dict, 'array': list, 'string': str, 'null': type(None)}
+TYPES = {'object': dict, 'array': list, 'string': str, 'null': type(None), 'boolean': bool}
 
 
 class Checker:
@@ -57,15 +59,23 @@ class Checker:
             out += self.errors(self.resolve(schema['$ref']), value, where)
         if 'type' in schema:
             kind = schema['type']
-            ok = (isinstance(value, int) and not isinstance(value, bool)) if kind == 'integer' else \
-                isinstance(value, TYPES[kind])
+            if kind in ('integer', 'number'):
+                ok = isinstance(value, (int, float) if kind == 'number' else int) and not isinstance(value, bool)
+            else:
+                ok = isinstance(value, TYPES[kind])
             if not ok:
                 return out + [f'{where}: must be {kind}']
-        if 'const' in schema and value != schema['const']:
+        if 'const' in schema and not _same(value, schema['const']):
             out.append(f'{where}: must be {json.dumps(schema["const"])}')
-        if 'enum' in schema and value not in schema['enum']:
+        if 'enum' in schema and not any(_same(value, option) for option in schema['enum']):
             out.append(f'{where}: must be one of {schema["enum"]}')
         if isinstance(value, str):
+            try:
+                value.encode('utf-8')
+            except UnicodeEncodeError:
+                return out + [f'{where}: has a character that is not allowed']
+            if 'pattern' in schema and ('\n' in value or '\r' in value):
+                out.append(f'{where}: has a line break')  # Python's $ also matches before a final newline
             if len(value) < schema.get('minLength', 0):
                 out.append(f'{where}: is empty or too short')
             if 'maxLength' in schema and len(value) > schema['maxLength']:
@@ -103,16 +113,51 @@ class Checker:
         if 'oneOf' in schema:
             results = [self.errors(option, value, where) for option in schema['oneOf']]
             passing = [r for r in results if not r]
-            if len(passing) != 1:
+            if len(passing) > 1:
+                out.append(f'{where}: matches more than one form')
+            elif not passing:
                 # report the option that matched the object's own "type" field, else the closest one
                 typed = [r for option, r in zip(schema['oneOf'], results)
                          if isinstance(value, dict) and self._const_type(option) == value.get('type')]
-                out += typed[0] if typed else min(results, key=len) if not passing else [f'{where}: ambiguous']
+                out += typed[0] if typed else min(results, key=len)
         return out
 
     def _const_type(self, option):
         option = self.resolve(option['$ref']) if '$ref' in option else option
         return option.get('properties', {}).get('type', {}).get('const')
+
+
+def _same(a, b):
+    """JSON equality: True is not 1, 1 is not 1.0 for const/enum."""
+    return type(a) is type(b) and a == b
+
+
+SVG_FORBIDDEN = re.compile(r'<\s*(script|foreignobject|iframe|embed|object|handler|set|animate)\b|\bon[a-z]+\s*=|'
+                           r'javascript:|data:|<!\s*(entity|doctype)|<\?xml-stylesheet|@import|url\s*\(\s*[\'"]?(?!#)',
+                           re.IGNORECASE)
+SVG_HREF = re.compile(r'\b(?:xlink:)?href\s*=\s*[\'"]\s*([^\'"]*)', re.IGNORECASE)
+MAGIC = {'.png': (b'\x89PNG\r\n\x1a\n',), '.jpg': (b'\xff\xd8\xff',), '.ico': (b'\x00\x00\x01\x00',)}
+
+
+def asset_problem(path: Path):
+    """Why this uploaded file must not be served from the app's own origin, or None. SVG: no script, handler,
+    external reference or entity; raster: its bytes are what its name says (a page renamed .png is refused)."""
+    data = path.read_bytes()
+    suffix = path.suffix.lower()
+    if suffix == '.svg':
+        text = data.decode('utf-8', errors='replace')
+        if '<svg' not in text.lower() or SVG_FORBIDDEN.search(text):
+            return 'an SVG with a script, event handler, external reference or entity (or not an SVG)'
+        if any(not href.startswith('#') for href in SVG_HREF.findall(text)):
+            return 'an SVG that links outside itself'
+        return None
+    if suffix == '.webp':
+        ok = data[:4] == b'RIFF' and data[8:12] == b'WEBP'
+    elif suffix == '.avif':
+        ok = data[4:8] == b'ftyp' and data[8:12] in (b'avif', b'avis')
+    else:
+        ok = any(data.startswith(m) for m in MAGIC.get(suffix, ()))
+    return None if ok else f'not a {suffix[1:]} file'
 
 
 def _luminance(hex_colour):
@@ -128,6 +173,17 @@ def contrast(a, b):
 
 CONTRAST_RULES = (('ink', 'surface', 7.0), ('body', 'surface', 4.5), ('brandText', 'surface', 4.5),
                   ('onAccent', 'accent', 4.5), ('ink', 'surfaceAlt', 4.5))
+
+
+def listed_files(brand, landing=None):
+    """public/-relative path -> (file, field) for every file brand.json and landing.json name."""
+    files = {f'student{asset}': ('brand.json', f'assets.{key}') for key, asset in brand['assets'].items()}
+    files[f'dashboard{brand["assets"]["favicon"]}'] = ('brand.json', 'assets.favicon')
+    if landing:
+        for key in ('src', 'fallback'):
+            if key in landing['hero']['portrait']:
+                files[f'student{landing["hero"]["portrait"][key]}'] = ('landing.json', f'hero.portrait.{key}')
+    return files
 
 
 def check_client(folder: Path):
@@ -166,13 +222,27 @@ def check_client(folder: Path):
         if brand_ts.read_text(encoding='utf-8') != generator.brand_ts(brand):
             problem('brand.ts', 'differs from brand.json (edit brand.json, then run scripts/new_client.py --update)')
     build = folder / 'build.json'
-    if build.is_file() and json.loads(build.read_text()).get('apiOrigin') != brand['apiOrigin']:
-        problem('build.json', 'apiOrigin differs from brand.json (the generator writes both; regenerate)')
-    for key, asset in brand['assets'].items():
-        if not (public / 'student' / asset.lstrip('/')).is_file():
-            problem('brand.json', f'assets.{key}: public/student{asset} does not exist')
-    if not (public / 'dashboard' / brand['assets']['favicon'].lstrip('/')).is_file():
-        problem('brand.json', f'assets.favicon: public/dashboard{brand["assets"]["favicon"]} does not exist')
+    if build.is_file():
+        try:
+            origin = json.loads(build.read_text(encoding='utf-8')).get('apiOrigin')
+        except (ValueError, UnicodeDecodeError, AttributeError):
+            problem('build.json', 'not valid JSON')
+        else:
+            if origin != brand['apiOrigin']:
+                problem('build.json', 'apiOrigin differs from brand.json (the generator writes both; regenerate)')
+    for rel, where in listed_files(brand, data.get('landing.json')).items():
+        path = public / rel
+        if not path.is_file() or path.is_symlink():
+            problem(where[0], f'{where[1]}: public/{rel} does not exist')
+        elif asset_problem(path):
+            problem(where[0], f'{where[1]}: public/{rel} is {asset_problem(path)}')
+    if (folder / 'GENERATED').is_file() and public.is_dir():
+        # a generated client's public/ holds exactly the files brand.json and landing.json name: nothing else an
+        # upload could slip onto the app's origin (an .html page, a script)
+        listed = set(listed_files(brand, data.get('landing.json')))
+        for path in sorted(public.rglob('*')):
+            if (path.is_file() or path.is_symlink()) and str(path.relative_to(public)) not in listed:
+                problem('public', f'{path.relative_to(public)} is not named by brand.json or landing.json')
 
     landing = data.get('landing.json')
     if landing:
@@ -186,10 +256,6 @@ def check_client(folder: Path):
         href = landing['cta']['href']
         if href.startswith('#') and href[1:] not in ids:
             problem('landing.json', f'cta.href {href} names no section')
-        portrait = landing['hero']['portrait']
-        for key in ('src', 'fallback'):
-            if key in portrait and not (public / 'student' / portrait[key].lstrip('/')).is_file():
-                problem('landing.json', f'hero.portrait.{key}: public/student{portrait[key]} does not exist')
         for mode, roles in landing['palette'].items():
             for fg, bg, need in CONTRAST_RULES:
                 ratio = contrast(roles[fg], roles[bg])

@@ -26,6 +26,8 @@ def load(name, file):
 check_brand = load('check_brand', 'check-brand.py')
 new_client = load('new_client', 'new_client.py')
 
+PNG = b'\x89PNG\r\n\x1a\n' + b'\x00' * 16
+
 LANDING = {
     'schema': 'edtech-landing/1', 'template': 'standard/1', 'theme': 'follow',
     'palette': {
@@ -60,9 +62,9 @@ class Folder:
         brand = json.loads((self.path / 'brand.json').read_text())
         if brand_change:
             brand_change(brand)
-        (self.path / 'brand.json').write_text(json.dumps(brand, ensure_ascii=False))
+        (self.path / 'brand.json').write_text(json.dumps(brand))  # escaped: how a lone surrogate arrives
         if landing is not None:
-            (self.path / 'public' / 'student' / 'iconmark.png').write_bytes(b'\x89PNG')
+            (self.path / 'public' / 'student' / 'iconmark.png').write_bytes(PNG)
             (self.path / 'landing.json').write_text(json.dumps(landing, ensure_ascii=False))
 
     def problems(self):
@@ -111,6 +113,13 @@ class CheckBrandTests(unittest.TestCase):
             'bad lang': (('meta', 'lang'), 'fr'),
             'year as string': (('copy', 'rightsYear'), '2026'),
             'bool as year': (('copy', 'rightsYear'), True),
+            'quote breaks an attribute': (('meta', 'description'), '0;url=https://evil.example" http-equiv="refresh'),
+            'trailing newline in origin': (('apiOrigin',), 'https://api.example.com\n'),
+            'trailing newline in a title': (('meta', 'title'), 'Title\n'),
+            'trailing newline in an asset': (('assets', 'favicon'), '/favicon.svg\n'),
+            'unbalanced font quote': (('fonts', 'body'), '"Noto, sans-serif'),
+            'https without a host': (('supportUrl',), 'https://...'),
+            'lone surrogate': (('legalName',), '\ud800'),
         }
         for name, (path, value) in cases.items():
             with self.subTest(name):
@@ -120,6 +129,26 @@ class CheckBrandTests(unittest.TestCase):
         folder = Folder(self)
         (folder.path / 'public' / 'dashboard' / 'favicon.svg').unlink()
         self.assertIn('public/dashboard/favicon.svg does not exist', '\n'.join(folder.problems()))
+
+    def test_uploads_that_could_run_on_the_origin_are_refused(self):
+        evil_svgs = ['<svg><script>alert(1)</script></svg>', '<svg onload="x()"></svg>',
+                     '<svg><a href="https://evil.example">x</a></svg>', '<svg><foreignObject/></svg>',
+                     '<!DOCTYPE svg [<!ENTITY x "y">]><svg/>', '<svg><use href="data:image/svg+xml,x"/></svg>',
+                     '<html><script>x</script></html>']
+        for body in evil_svgs:
+            with self.subTest(body):
+                folder = Folder(self)
+                (folder.path / 'public' / 'student' / 'favicon.svg').write_text(body)
+                self.assertIn('favicon', '\n'.join(folder.problems()))
+        folder = Folder(self, landing=LANDING)
+        (folder.path / 'public' / 'student' / 'iconmark.png').write_text('<html><script>x</script></html>')
+        self.assertIn('is not a png file', '\n'.join(folder.problems()))
+
+    def test_a_generated_client_holds_only_named_files(self):
+        folder = Folder(self)
+        (folder.path / 'GENERATED').write_text('{}')
+        (folder.path / 'public' / 'student' / 'x.html').write_text('<script>x</script>')
+        self.assertIn('x.html is not named', '\n'.join(folder.problems()))
 
     def test_slug_must_be_the_folder_name_under_clients(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -145,6 +174,7 @@ class CheckBrandTests(unittest.TestCase):
             'unknown section type': lambda d: d['sections'].append({'type': 'video', 'id': 'v', 'title': 't'}),
             'html in a section': lambda d: d['sections'][0].update(title='<b>x</b>'),
             'external cta': lambda d: d['cta'].update(href='https://evil.example/'),
+            'protocol-relative cta': lambda d: d['cta'].update(href='//1572395042'),
         }
         for name, change in cases.items():
             with self.subTest(name):
@@ -213,6 +243,20 @@ class NewClientTests(unittest.TestCase):
         self.assertEqual(json.loads((made / 'brand.json').read_text())['legalName'], 'اسم جديد')
         self.assertEqual((made / 'i18n' / 'ar.json').read_text(), '{"own": "text"}')  # the client's own text kept
         self.assertEqual(json.loads((made / 'build.json').read_text())['errorReportingDsn'], 'https://k@e.example/1')
+
+    def test_only_named_files_are_copied_and_update_drops_stale_ones(self):
+        (self.src / 'public' / 'student' / 'x.html').write_text('<script>x</script>')
+        self.assertEqual(self.run_tool('example-academy', '--from', str(self.src))[0], 0)
+        made = self.clients / 'example-academy'
+        self.assertFalse((made / 'public' / 'student' / 'x.html').exists())
+        brand = json.loads((self.src / 'brand.json').read_text())
+        (self.src / 'public' / 'student' / 'logo-dark.svg').rename(self.src / 'public' / 'student' / 'logo-2.svg')
+        brand['assets']['logoDark'] = '/logo-2.svg'
+        (self.src / 'brand.json').write_text(json.dumps(brand, ensure_ascii=False))
+        self.assertEqual(self.run_tool('example-academy', '--from', str(self.src), '--update')[0], 0)
+        self.assertFalse((made / 'public' / 'student' / 'logo-dark.svg').exists())  # the old logo is gone
+        self.assertTrue((made / 'public' / 'student' / 'logo-2.svg').is_file())
+        self.assertEqual(check_brand.check_client(made), [])
 
     def test_a_hand_made_folder_is_never_overwritten(self):
         hand = self.clients / 'example-academy'

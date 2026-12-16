@@ -1,11 +1,23 @@
 {
   "schema": "edtech-brand/1",
   "slug": "example-academy",
-  "name": { "primary": "Example", "accent": "Academy" },
+  "name": {
+    "primary": "Example",
+    "accent": "Academy"
+  },
   "legalName": "أكاديمية المثال",
   "legalNameEn": "Example Academy Ltd.",
-  "contact": { "phone": "+00 000 000 0000", "email": "hello@example.com", "address": "العنوان، المدينة", "addressEn": "Street, City" },
-  "social": {},
+  "contact": {
+    "phone": "+00 000 000 0000",
+    "email": "hello@example.com",
+    "address": "العنوان، المدينة",
+    "addressEn": "Street, City",
+    "whatsapp": "+00 000 000 0000"
+  },
+  "social": {
+    "facebook": "https://facebook.example/example",
+    "youtube": "https://youtube.example/@example"
+  },
   "meta": {
     "title": "Example Academy — منصة تعليمية",
     "description": "Example Academy: منصة تعليمية أونلاين",
@@ -13,15 +25,49 @@
     "lang": "ar",
     "dir": "rtl"
   },
-  "assets": { "logoDark": "/logo-dark.svg", "iconmark": "/iconmark.svg", "favicon": "/favicon.svg" },
-  "colors": { "primary": "#194e6b", "secondary": "#377ea3", "accent": "#c9922a" },
+  "assets": {
+    "logoDark": "/logo-dark.svg",
+    "iconmark": "/iconmark.svg",
+    "favicon": "/favicon.svg"
+  },
+  "colors": {
+    "primary": "#194e6b",
+    "secondary": "#377ea3",
+    "accent": "#c9922a",
+    "theme": {
+      "palette": {
+        "gold-light": "#e8c27a"
+      },
+      "shared": {
+        "status-good": "#2e7d32"
+      },
+      "light": {
+        "background": "#f7fafc",
+        "glass-bg": "#ffffffcc"
+      },
+      "dark": {
+        "background": "#021732"
+      }
+    }
+  },
   "fonts": {
     "googleFontsHref": "https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@300;400;500;600;700;900&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap",
     "body": "\"Noto Sans Arabic\", system-ui, -apple-system, sans-serif",
     "display": "\"Noto Naskh Arabic\", \"Noto Sans Arabic\", serif"
   },
-  "currency": { "code": "EGP", "symbolAr": "جنيه" },
-  "legal": { "jurisdiction": "جمهورية مصر العربية", "jurisdictionEn": "the Arab Republic of Egypt", "effectiveDate": "2026-12" },
-  "copy": { "teamName": "Example Academy", "rightsYear": 2026 },
-  "apiOrigin": null
+  "currency": {
+    "code": "EGP",
+    "symbolAr": "جنيه"
+  },
+  "legal": {
+    "jurisdiction": "جمهورية مصر العربية",
+    "jurisdictionEn": "the Arab Republic of Egypt",
+    "effectiveDate": "2026-12"
+  },
+  "copy": {
+    "teamName": "Example Academy",
+    "rightsYear": 2026
+  },
+  "apiOrigin": null,
+  "supportUrl": "https://support.example.com/help"
 }

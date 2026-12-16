@@ -215,7 +215,8 @@
     },
     "route": {
       "type": "string",
-      "pattern": "^/[a-z0-9/-]*$|^#[a-z][a-z0-9-]*$"
+      "pattern": "^/(?!/)[a-z0-9/-]*$|^#[a-z][a-z0-9-]*$",
+      "description": "Inside the app only: a path (never protocol-relative //host) or a #section."
     },
     "sectionId": {
       "type": "string",

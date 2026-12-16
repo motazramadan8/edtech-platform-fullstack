@@ -236,6 +236,7 @@ jobs:
           set -eu
           python3 ../scripts/new_client.py example-academy --from ../scripts/tests/brand/example
           python3 ../scripts/check-brand.py ../clients/example-academy
+          bash ../scripts/check-client-types.sh "${{ matrix.app }}"   # the generated brand.ts type-checks
           VITE_CLIENT=example-academy npx vite build --outDir "$RUNNER_TEMP/generated-build" --emptyOutDir
           grep -q 'Example Academy' "$RUNNER_TEMP/generated-build/index.html"
           rm -rf ../clients/example-academy
