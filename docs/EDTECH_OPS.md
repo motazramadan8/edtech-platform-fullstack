@@ -157,7 +157,9 @@ values only, the last 10 kept); when `REGISTRY_HOST` changes, every local tag of
 version; both files are replaced atomically; the reporting agent's container, if it exists, is recreated alone
 (`--no-deps --force-recreate`, it reads its env file only at start); then the old host's tags are removed. Nothing
 else restarts: the app does not read these values, and deploy.sh reads `REGISTRY_HOST` at its next run (pulling
-from the new registry, which must hold the release's images and accept the server's pull account).
+from the new registry, which must hold the release's images and accept the server's pull account). The running
+containers keep their images; because their image name changed, the next deploy recreates them as part of its normal
+switch (same image IDs for an unchanged version).
 
 The result line (last line on stdout):
 
