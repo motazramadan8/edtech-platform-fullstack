@@ -617,7 +617,15 @@ expect "the newer table and its migration row are gone; django_migrations is the
 expect "the safety dump holds the state before the restore (restore_newer) and is private" sx "d=\$(ls -d /root/restore-test/prerestore-*) && [ \"\$(stat -c %a \$d)\" = 700 ] && cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T pgdb pg_restore --list < \$d/db.dump | grep -q 'TABLE public restore_newer'"
 expect "media restored (the old folder moved aside)" sx "[ \"\$(cat $APP/backend/media/lectures/a.txt)\" = test-media ] && ls -d $APP/backend/media.before-restore.* > /dev/null"
 expect "django healthy again after the restore" sx "cd $APP && for i in \$(seq 1 60); do PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py > /dev/null 2>&1 && exit 0; sleep 2; done; exit 1"
-sx "rm -rf $APP/backend/media.before-restore.* /root/restore-test /tmp/junk.dump /tmp/rcv.bak"
+out=$(sx "flock $APP/.deploy/deploy.lock bash -c 'echo lms | BACKUP_DIR=/root/restore-lock $APP/deploy/restore.sh $RDUMP/db.dump' 2>&1"); rc=$?
+if [ "$rc" = 3 ] && grep -q 'a deploy is running' <<< "$out" && sx "[ ! -e /root/restore-lock/prerestore-* ]"; then pass "a running deploy (deploy.lock held): refused, exit 3, nothing changed"; else fail "deploy lock: rc=$rc ($out)"; fi
+# an earlier run that died between DROP and the restore: the database is gone; the script must still bring it back
+sx "cd $APP && export PLATFORM_VERSION=\$(cat .deploy/current_version) && docker compose -f docker-compose.prod.yml stop django worker && docker compose -f docker-compose.prod.yml exec -T pgdb psql -U lms -d postgres -c 'DROP DATABASE lms WITH (FORCE)'" >> "$LOG" 2>&1
+out=$(sx "echo lms | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh $RDUMP/db.dump 2>&1"); rc=$?
+echo "$out" >> "$LOG"
+if [ "$rc" = 0 ] && grep -q "^no safety dump: database 'lms' does not exist" <<< "$out" && sx "[ \"\$($PGQ 'SELECT count(*) FROM django_migrations')\" = '$m0' ]"; then pass "database already dropped: restored without a safety dump (exit 0)"; else fail "database already dropped: rc=$rc ($out)"; fi
+expect "django healthy again after the second restore" sx "cd $APP && for i in \$(seq 1 60); do PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml exec -T django python /app/healthcheck.py > /dev/null 2>&1 && exit 0; sleep 2; done; exit 1"
+sx "rm -rf $APP/backend/media.before-restore.* /root/restore-test /root/restore-lock /tmp/junk.dump /tmp/rcv.bak"
 
 say "deploy/backup.sh with a broken state file: loud failure, no backup"
 sx "cp -a $APP/.deploy/current_version /tmp/current_version.bak"
