@@ -60,7 +60,14 @@ export function brandIconmark(clientDir: string, brand: BrandConfig): ModulePlug
 }
 
 /** Minimal structural Vite plugin type (avoids resolving `vite` from this shared folder). */
-interface HtmlPlugin { name: string; transformIndexHtml: (html: string) => string }
+interface HtmlPlugin {
+  name: string;
+  configResolved: (config: { publicDir: string }) => void;
+  transformIndexHtml: (html: string) => string;
+  generateBundle(this: {
+    emitFile: (asset: { type: "asset"; fileName: string; source: string }) => string;
+  }): void;
+}
 
 /** A brand value is written into a <style> block, so it must stay a plain CSS value. */
 function cssValue(key: string, value: string): string {
@@ -116,10 +123,25 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
   const derived = deriveColors(c.primary, c.accent);
   for (const note of derived.adjusted) console.warn(`[brand colours] ${note}`);
   const derivedVars = Object.entries(brandColorVars(derived)).map(([k, v]) => `${k}:${v};`).join("");
+  let publicDir = "";
   return {
     name: "white-label-brand-html",
+    configResolved(config) {
+      publicDir = config.publicDir;
+    },
+    generateBundle() {
+      if (publicDir && existsSync(path.join(publicDir, "robots.txt"))) return;
+      this.emitFile({
+        type: "asset",
+        fileName: "robots.txt",
+        source: variant === "student"
+          ? "User-agent: *\nAllow: /\nDisallow: /dashboard\nDisallow: /admin\n"
+          : "User-agent: *\nDisallow: /\n",
+      });
+    },
     transformIndexHtml(html: string) {
       const title = variant === "admin" ? brand.meta.adminTitle : brand.meta.title;
+      const locale = brand.meta.lang.startsWith("ar") ? "ar_EG" : "en_US";
       // The staff dashboard has its own design system (and its own --background etc.): no theme there.
       const theme = variant === "student" ? `\n    <style id="brand-theme">${themeCss(brand)}</style>` : "";
       return html
@@ -133,6 +155,13 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
         .replace(
           "</head>",
           () => `  <meta name="description" content="${esc(brand.meta.description)}" />\n` +
+            `    <meta name="theme-color" content="${esc(c.primary)}" />\n` +
+            `    <meta property="og:type" content="${esc("website")}" />\n` +
+            `    <meta property="og:title" content="${esc(title)}" />\n` +
+            `    <meta property="og:description" content="${esc(brand.meta.description)}" />\n` +
+            `    <meta property="og:site_name" content="${esc(brand.meta.title)}" />\n` +
+            `    <meta property="og:locale" content="${esc(locale)}" />\n` +
+            `    <meta name="twitter:card" content="${esc("summary")}" />\n` +
             `    <style id="brand-tokens">html:root{--color-atlantic:${c.primary};--color-astral:${c.secondary};` +
             `--color-gold:${c.accent};${derivedVars}}</style>${theme}\n  </head>`,
         );

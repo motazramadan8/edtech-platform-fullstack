@@ -31,6 +31,15 @@ import { isLatin } from "../ui";
 
 gsap.registerPlugin(ScrollTrigger, SplitText, ScrambleTextPlugin, DrawSVGPlugin);
 
+/**
+ * SplitText's default aria ("auto") puts aria-label on the split element, which ARIA allows on headings but not on
+ * a plain <p>/<span>/<div>. "hidden" would hide the text from screen readers entirely (GSAP 3.15 makes no copy).
+ * So: headings keep "auto"; anything else gets "none", where the split pieces stay ordinary readable inline text.
+ */
+function splitAria(el: Element): "auto" | "none" {
+  return /^H[1-6]$/.test(el.tagName) ? "auto" : "none";
+}
+
 const PIXEL_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&";
 const latin = (text: string) => isLatin(text);
 const DRAWABLE = "path, line, circle, rect";
@@ -133,7 +142,7 @@ function buildIntro(root: HTMLElement, loader: HTMLElement | null, lenis: Lenis)
 
   const title = root.querySelector<HTMLElement>("[data-hero-title]");
   if (title) {
-    const split = SplitText.create(title, { type: "lines", mask: "lines" });
+    const split = SplitText.create(title, { type: "lines", mask: "lines", aria: splitAria(title) });
     tl.from(split.lines, { yPercent: 115, duration: 1.3, stagger: 0.12 }, t + 0.1);
   }
   tl.from("[data-hero-copy]", { y: 24, autoAlpha: 0, duration: 1.1 }, t + 0.45);
@@ -217,7 +226,7 @@ function buildScroll(root: HTMLElement, disposers: Disposer[], sign: number) {
 
   // Headlines: words rise out of line masks
   qa("[data-split]").forEach((el) => {
-    const split = SplitText.create(el, { type: "lines,words", mask: "lines" });
+    const split = SplitText.create(el, { type: "lines,words", mask: "lines", aria: splitAria(el) });
     gsap.from(split.words, {
       yPercent: 120,
       rotate: 4 * sign,
@@ -230,7 +239,7 @@ function buildScroll(root: HTMLElement, disposers: Disposer[], sign: number) {
 
   // Words fill in as you read
   qa("[data-scrub-words]").forEach((el) => {
-    const split = SplitText.create(el, { type: "words" });
+    const split = SplitText.create(el, { type: "words", aria: splitAria(el) });
     gsap.fromTo(split.words, { opacity: 0.12 }, {
       opacity: 1,
       stagger: 0.08,
@@ -326,7 +335,7 @@ function buildScroll(root: HTMLElement, disposers: Disposer[], sign: number) {
   // Footer giant wordmark
   qa("[data-footer-word]").forEach((el) => {
     const chars = latin(el.textContent ?? "");
-    const split = SplitText.create(el, { type: chars ? "chars" : "words" });
+    const split = SplitText.create(el, { type: chars ? "chars" : "words", aria: splitAria(el) });
     gsap.from(chars ? split.chars : split.words, {
       yPercent: 110,
       ease: "none",

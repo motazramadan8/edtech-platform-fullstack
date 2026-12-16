@@ -1,26 +1,7 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { FeatureRoute } from "@/components/FeatureRoute";
 import LandingPage from "@client/Landing"; // client-specific marketing page (white-label)
-import Login from "@/pages/auth/Login";
-import Register from "@/pages/auth/Register";
-import PendingApproval from "@/pages/auth/PendingApproval";
-import Dashboard from "@/pages/dashboard/Dashboard";
-import CoursesPage from "@/pages/dashboard/CoursesPage";
-import CourseDetail from "@/pages/dashboard/CourseDetail";
-import ModuleDetail from "@/pages/dashboard/ModuleDetail";
-import LecturePage from "@/pages/dashboard/LecturePage";
-import DocumentPage from "@/pages/dashboard/DocumentPage";
-import AssessmentPage from "@/pages/dashboard/AssessmentPage";
-import CartPage from "@/pages/dashboard/CartPage";
-import CheckoutPage from "@/pages/dashboard/CheckoutPage";
-import OrdersPage from "@/pages/dashboard/OrdersPage";
-import AccountPage from "@/pages/dashboard/AccountPage";
-import ResultsPage from "@/pages/dashboard/ResultsPage";
-import ParentDashboard from "@/pages/dashboard/ParentDashboard";
-import PageNotFound from "@/pages/layout/PageNotFound";
-import TermsAndConditions from "@/pages/legal/TermsAndConditions";
-import ReturnPolicy from "@/pages/legal/ReturnPolicy";
-import PrivacyPolicy from "@/pages/legal/PrivacyPolicy";
 import { PendingGuard } from "@/components/auth/PendingGuard";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { ParentGuard } from "@/components/auth/ParentGuard";
@@ -31,6 +12,27 @@ import { FlagRoute } from "@/components/FlagRoute";
 import { UiVersionProvider } from "@/components/UiVersionProvider";
 import { SuspensionGate } from "@/components/SuspensionGate";
 
+const Login = lazy(() => import("@/pages/auth/Login"));
+const Register = lazy(() => import("@/pages/auth/Register"));
+const PendingApproval = lazy(() => import("@/pages/auth/PendingApproval"));
+const Dashboard = lazy(() => import("@/pages/dashboard/Dashboard"));
+const CoursesPage = lazy(() => import("@/pages/dashboard/CoursesPage"));
+const CourseDetail = lazy(() => import("@/pages/dashboard/CourseDetail"));
+const ModuleDetail = lazy(() => import("@/pages/dashboard/ModuleDetail"));
+const LecturePage = lazy(() => import("@/pages/dashboard/LecturePage"));
+const DocumentPage = lazy(() => import("@/pages/dashboard/DocumentPage"));
+const AssessmentPage = lazy(() => import("@/pages/dashboard/AssessmentPage"));
+const CartPage = lazy(() => import("@/pages/dashboard/CartPage"));
+const CheckoutPage = lazy(() => import("@/pages/dashboard/CheckoutPage"));
+const OrdersPage = lazy(() => import("@/pages/dashboard/OrdersPage"));
+const AccountPage = lazy(() => import("@/pages/dashboard/AccountPage"));
+const ResultsPage = lazy(() => import("@/pages/dashboard/ResultsPage"));
+const ParentDashboard = lazy(() => import("@/pages/dashboard/ParentDashboard"));
+const PageNotFound = lazy(() => import("@/pages/layout/PageNotFound"));
+const TermsAndConditions = lazy(() => import("@/pages/legal/TermsAndConditions"));
+const ReturnPolicy = lazy(() => import("@/pages/legal/ReturnPolicy"));
+const PrivacyPolicy = lazy(() => import("@/pages/legal/PrivacyPolicy"));
+
 export default function Router() {
   return (
     <BrowserRouter>
@@ -40,6 +42,7 @@ export default function Router() {
       <UiVersionProvider>
       {/* service paused: every route but the legal pages shows the paused page (components/SuspensionGate.tsx) */}
       <SuspensionGate>
+      <Suspense fallback={null}>
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route
@@ -185,6 +188,7 @@ export default function Router() {
 
         <Route path="*" element={<PageNotFound />} />
       </Routes>
+      </Suspense>
       </SuspensionGate>
       </UiVersionProvider>
     </BrowserRouter>
