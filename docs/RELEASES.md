@@ -68,7 +68,7 @@ vars with a value, and secret-named build arguments.
 | Workflow | Trigger | Does |
 | --- | --- | --- |
 | `ci.yml` | push to main, PRs, called by `release.yml` | tests, builds, client isolation, release guards (no server access in workflows, no client names in core release files, no `latest`, migration policy on PRs) |
-| `release.yml` | push of a tag `v*` | 1. the full `ci.yml` on the tag; 2. `_images.yml`: plan, then per image build, check identity, check secrets, check isolation, smoke test, push version + sha tags; 3. `manifest`: the brand preview bundle, then `release.json`; 4. `sign` (environment `release`, owner approval; only when the tag has `scripts/server/release-signing.pub`): `release.json.sig`; 5. publish: GitHub release with `release.json`, the brand preview tarball (checked against `release.json`) (+ `release.json.sig`) |
+| `release.yml` | push of a tag `v*` | 1. the full `ci.yml` on the tag; 2. `_images.yml`: plan, then per image build, check identity, check secrets, check isolation, smoke test, push version + sha tags; 3. `brand-preview`: the wizard's preview tarball, then `manifest`: `release.json`; 4. `sign` (environment `release`, owner approval; only when the tag has `scripts/server/release-signing.pub`): `release.json.sig`; 5. publish: GitHub release with `release.json`, the brand preview tarball (checked against `release.json`) (+ `release.json.sig`) |
 | `build-client.yml` | manual (`client`, `version`) | one client's two images for an existing release, then its entry in that release's `release.json`, signed again like `release.yml` (`release.json.sig` replaced) |
 | `_images.yml` | reusable | the image jobs above |
 | `client-images.yml` | PRs, manual | build check: the frontend + dashboard image of every client folder (`release.py check`), with the release image checks (identity, secrets, isolation, smoke test); never pushed |
@@ -119,8 +119,9 @@ before running anything. Releases before v1.3.0 have no `server_scripts`; a call
 
 `artifacts` lists the other files published beside `release.json`, each pinned by name, size and sha256 so the
 release signature covers them. Today there is one: `brand_preview`, the control panel wizard's preview bundle
-(`scripts/build-brand-preview.mjs`; the panel contract is W-1b v1). The `manifest` job builds it from the tag
-(`npm ci`, no dependency cache), `release.py manifest --brand-preview` measures the tarball itself (it must be named
+(`scripts/build-brand-preview.mjs`; the panel contract is W-1b v1). The `brand-preview` job builds it from the tag
+(`npm ci`, no dependency cache, no token in its environment; npm and Vite never run in the job that writes
+`release.json`, `scripts/check-workflows.py` enforces that), `release.py manifest --brand-preview` measures the tarball itself (it must be named
 `brand-preview-<version>.tar.gz`, 1 byte to 15 MB), and `publish` runs `release.py verify-artifacts` before uploading
 it, so a tarball that changed between jobs stops the release. The panel downloads it with `release.json`, checks
 size and sha256 against the signed `release.json`, and applies its own unpack limits (40 MB, 400 files, regular

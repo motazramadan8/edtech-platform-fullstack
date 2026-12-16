@@ -7,8 +7,8 @@
 # (GitHub environment `release`: the owner approves it) signs release.json with the RELEASE_SIGNING_KEY secret and
 # release.json.sig is published beside it; a signing failure publishes nothing. Before that file exists the release is
 # published unsigned, as before (servers without a pinned key accept it with a warning).
-# Brand preview (W-1b, docs/RELEASES.md): the manifest job builds the panel wizard's preview bundle from the tag,
-# release.json pins it as artifacts.brand_preview {file, sha256, size} (so the signature covers it), and publish
+# Brand preview (W-1b, docs/RELEASES.md): the brand-preview job builds the panel wizard's preview bundle from the
+# tag (its own job: npm never runs where release.json is written), release.json pins it as artifacts.brand_preview {file, sha256, size} (so the signature covers it), and publish
 # re-checks the tarball against release.json before uploading it beside release.json.
 name: release
 
@@ -36,8 +36,39 @@ jobs:
     with:
       version: ${{ github.ref_name }}
 
+  brand-preview:
+    # The panel wizard's preview bundle (scripts/build-brand-preview.mjs), built apart from `manifest`: npm install
+    # scripts and Vite plugins run only here, with no token in the environment and no other job's files, so a bad
+    # dependency can never touch the release.json that `sign` signs. `manifest` only measures the uploaded tarball
+    # (release.py manifest --brand-preview). No dependency cache: every package comes from the tag's lockfile.
+    needs: ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: refs/tags/${{ github.ref_name }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Build the brand preview tarball
+        run: |
+          set -eu
+          npm ci --prefix frontend
+          mkdir -p "$RUNNER_TEMP/brand-preview"
+          node scripts/build-brand-preview.mjs "$VERSION" "$RUNNER_TEMP/brand-preview"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: brand-preview
+          path: ${{ runner.temp }}/brand-preview/brand-preview-${{ github.ref_name }}.tar.gz
+          if-no-files-found: error
+
   manifest:
-    needs: images
+    needs: [images, brand-preview]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -70,16 +101,10 @@ jobs:
           if printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             grep -q "^## $VERSION (" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $VERSION"; exit 1; }
           fi
-      # No dependency cache in the release run: every package comes from the tag's lockfile.
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          node-version: 24
-      - name: Brand preview bundle for the panel wizard (scripts/build-brand-preview.mjs)
-        run: |
-          set -eu
-          npm ci --prefix frontend
-          mkdir -p "$RUNNER_TEMP/manifest"
-          node scripts/build-brand-preview.mjs "$VERSION" "$RUNNER_TEMP/manifest"
+          name: brand-preview
+          path: ${{ runner.temp }}/manifest
       - name: release.json (version, sha, image digests per client, migrations, changelog, brand preview)
         run: |
           set -eu
