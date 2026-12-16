@@ -60,71 +60,74 @@ export function Navbar({ isDark, onToggleTheme }: { isDark: boolean; onToggleThe
 
   return (
     <header ref={headerRef} data-nav className="fixed inset-x-0 top-0 z-50">
-      <div data-hero-nav className="sl-nav-bar mx-auto flex max-w-[1520px] items-center justify-between gap-2 px-5 py-5 sm:px-8 lg:px-[5%] lg:py-8">
-        <Wordmark name={content.brand?.navName} className="min-w-0 max-sm:gap-2 [&>span]:truncate [&>span]:leading-tight max-sm:[&>span]:text-sm" />
-        {showcase ? (
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            {menuButton}
-            {themeToggle}
-            <Link to="/login" className="sl-nav-btn hidden items-center whitespace-nowrap sm:inline-flex rounded-full border-[1.5px] border-[var(--sl-brand-text)] px-3.5 py-2 text-[0.85rem] font-bold text-[var(--sl-brand-text)] backdrop-blur-sm transition-colors hover:bg-[var(--sl-brand)] hover:text-white sm:px-5 sm:py-2.5 sm:text-[0.95rem]">
-              {ui.login}
-            </Link>
-            <ActionLink
-              to={content.cta.href}
-              data-magnetic
-              className="sl-nav-join inline-flex items-center whitespace-nowrap rounded-full bg-[var(--sl-brand)] px-3.5 py-2 text-[0.85rem] font-bold text-white transition-opacity hover:opacity-90 sm:px-5 sm:py-2.5 sm:text-[0.95rem]"
-            >
-              {content.cta.navLabel ?? content.cta.label}
-            </ActionLink>
-          </div>
-        ) : (
-          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
-            <ActionLink
-              to={content.cta.href}
-              data-magnetic
-              className="sl-nav-btn hidden items-center rounded-full border-[1.5px] border-[var(--sl-brand-text)] px-5 py-2.5 text-[0.95rem] font-semibold text-[var(--sl-brand-text)] backdrop-blur-sm transition-colors hover:bg-[var(--sl-brand)] hover:text-white sm:inline-flex"
-            >
-              {content.cta.label}
-            </ActionLink>
-            {themeToggle}
-            {menuButton}
-          </div>
-        )}
-      </div>
-
-      <AnimatePresence>
-        {open && (
-          <motion.nav
-            id="sl-menu"
-            aria-label={ui.menuLabel}
-            initial={{ opacity: 0, y: -12, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -8, scale: 0.98 }}
-            transition={{ duration: 0.22, ease: "easeOut" }}
-            className="sl-menu absolute end-5 top-[5.25rem] w-[min(20rem,calc(100vw-2.5rem))] origin-top overflow-hidden rounded-3xl bg-[var(--sl-deep)] p-3 text-white ring-1 ring-white/10 sm:end-8 lg:end-[5%] lg:top-[6.75rem]"
-          >
-            {links.length > 0 && (
-              <ul>
-                {links.map((l) => (
-                  <li key={l.href}>
-                    <a href={l.href} onClick={() => setOpen(false)} className="block rounded-2xl px-4 py-3 text-[1.05rem] font-medium transition-colors hover:bg-white/10">
-                      {l.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className={`grid grid-cols-2 gap-2 pt-3 ${links.length > 0 ? "mt-2 border-t border-white/10" : ""}`}>
-              <Link to="/login" className="rounded-2xl px-4 py-3 text-center font-semibold ring-1 ring-white/20 transition-colors hover:bg-white/10">
+      <div data-hero-nav className="sl-nav-bar relative mx-auto flex max-w-[1520px] items-center justify-between gap-2 px-5 py-5 sm:px-8 lg:px-[5%] lg:py-8">
+        <Wordmark name={content.brand?.navName} className="min-w-0 max-sm:gap-2 [&>span]:leading-tight max-sm:[&>span]:whitespace-normal max-sm:[&>span]:text-sm" />
+        <div className={`flex shrink-0 items-center sm:gap-3 md:relative ${showcase ? "gap-2" : "gap-2.5"}`}>
+          {showcase ? (
+            <>
+              {menuButton}
+              {themeToggle}
+              <Link to="/login" className="sl-nav-btn hidden items-center whitespace-nowrap sm:inline-flex rounded-full border-[1.5px] border-[var(--sl-brand-text)] px-3.5 py-2 text-[0.85rem] font-bold text-[var(--sl-brand-text)] backdrop-blur-sm transition-colors hover:bg-[var(--sl-brand)] hover:text-white sm:px-5 sm:py-2.5 sm:text-[0.95rem]">
                 {ui.login}
               </Link>
-              <ActionLink to={content.cta.href} className="sl-menu-cta rounded-2xl bg-[var(--sl-accent)] px-4 py-3 text-center font-bold text-[var(--sl-on-accent)] transition-opacity hover:opacity-90">
+              <ActionLink
+                to={content.cta.href}
+                data-magnetic
+                className="sl-nav-join inline-flex items-center whitespace-nowrap rounded-full bg-[var(--sl-brand)] px-3.5 py-2 text-[0.85rem] font-bold text-white transition-opacity hover:opacity-90 sm:px-5 sm:py-2.5 sm:text-[0.95rem]"
+              >
+                {content.cta.navLabel ?? content.cta.label}
+              </ActionLink>
+            </>
+          ) : (
+            <>
+              <ActionLink
+                to={content.cta.href}
+                data-magnetic
+                className="sl-nav-btn hidden items-center rounded-full border-[1.5px] border-[var(--sl-brand-text)] px-5 py-2.5 text-[0.95rem] font-semibold text-[var(--sl-brand-text)] backdrop-blur-sm transition-colors hover:bg-[var(--sl-brand)] hover:text-white sm:inline-flex"
+              >
                 {content.cta.label}
               </ActionLink>
-            </div>
-          </motion.nav>
-        )}
-      </AnimatePresence>
+              {themeToggle}
+              {menuButton}
+            </>
+          )}
+
+          {/* The showcase trigger is the first 3rem-wide action on desktop. */}
+          <AnimatePresence>
+            {open && (
+              <motion.nav
+                id="sl-menu"
+                aria-label={ui.menuLabel}
+                initial={{ opacity: 0, y: -12, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -8, scale: 0.98 }}
+                transition={{ duration: 0.22, ease: "easeOut" }}
+                className={`sl-menu absolute top-full origin-top overflow-hidden rounded-3xl bg-[var(--sl-deep)] p-3 text-white ring-1 ring-white/10 max-md:inset-x-5 md:mt-2 md:w-80 ${showcase ? "md:end-[calc(100%-3rem)]" : "md:end-0"}`}
+              >
+                {links.length > 0 && (
+                  <ul>
+                    {links.map((l) => (
+                      <li key={l.href}>
+                        <a href={l.href} onClick={() => setOpen(false)} className="block rounded-2xl px-4 py-3 text-[1.05rem] font-medium transition-colors hover:bg-white/10">
+                          {l.label}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className={`grid grid-cols-2 gap-2 pt-3 ${links.length > 0 ? "mt-2 border-t border-white/10" : ""}`}>
+                  <Link to="/login" className="rounded-2xl px-4 py-3 text-center font-semibold ring-1 ring-white/20 transition-colors hover:bg-white/10">
+                    {ui.login}
+                  </Link>
+                  <ActionLink to={content.cta.href} className="sl-menu-cta rounded-2xl bg-[var(--sl-accent)] px-4 py-3 text-center font-bold text-[var(--sl-on-accent)] transition-opacity hover:opacity-90">
+                    {content.cta.label}
+                  </ActionLink>
+                </div>
+              </motion.nav>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
     </header>
   );
 }
