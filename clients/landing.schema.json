@@ -50,11 +50,16 @@
         "lead",
         "line1",
         "line2",
-        "words",
-        "portrait",
-        "pillars"
+        "portrait"
       ],
       "properties": {
+        "layout": {
+          "description": "classic (default) or showcase.",
+          "enum": [
+            "classic",
+            "showcase"
+          ]
+        },
         "lead": {
           "$ref": "#/$defs/text",
           "maxLength": 240
@@ -98,7 +103,7 @@
           }
         },
         "pillars": {
-          "description": "Shown numbered (01, 02, ...) beside the portrait.",
+          "description": "Classic layout: shown numbered (01, 02, ...) beside the portrait.",
           "type": "array",
           "minItems": 0,
           "maxItems": 3,
@@ -106,8 +111,87 @@
             "$ref": "#/$defs/text",
             "maxLength": 60
           }
+        },
+        "underline": {
+          "description": "Showcase: a phrase of line2 that gets the accent-colour swash under it.",
+          "$ref": "#/$defs/text",
+          "maxLength": 40
+        },
+        "overlayWord": {
+          "description": "Showcase: the large italic word(s) over the bottom of the portrait, split into lines at spaces (Latin letters).",
+          "$ref": "#/$defs/text",
+          "maxLength": 30
+        },
+        "chips": {
+          "description": "Showcase: glass chips beside the portrait, each with an icon from the fixed set.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "icon",
+              "text"
+            ],
+            "properties": {
+              "icon": {
+                "enum": [
+                  "play",
+                  "bolt",
+                  "chart",
+                  "target",
+                  "layers",
+                  "steps",
+                  "book",
+                  "check"
+                ]
+              },
+              "text": {
+                "$ref": "#/$defs/text",
+                "maxLength": 40
+              }
+            }
+          }
+        },
+        "features": {
+          "description": "Showcase: short icon features under the lead (typically 3).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "icon",
+              "text"
+            ],
+            "properties": {
+              "icon": {
+                "enum": [
+                  "play",
+                  "bolt",
+                  "chart",
+                  "target",
+                  "layers",
+                  "steps",
+                  "book",
+                  "check"
+                ]
+              },
+              "text": {
+                "$ref": "#/$defs/text",
+                "maxLength": 30
+              }
+            }
+          }
+        },
+        "pixelAccents": {
+          "description": "Showcase: little squares of the brand blue around the portrait.",
+          "type": "boolean"
         }
-      }
+      },
+      "description": "layout classic (default): portrait centred, `words` and `pillars` required. layout showcase: a bright hero with the headline beside the portrait; `overlayWord`, `chips` and `features` required, `words` and `pillars` unused (scripts/check-brand.py checks both forms)."
     },
     "cta": {
       "description": "The main button (navbar, hero, final section).",
@@ -124,6 +208,11 @@
         },
         "href": {
           "$ref": "#/$defs/route"
+        },
+        "navLabel": {
+          "description": "Optional shorter label for the navbar button (the main label stays on the hero and final section).",
+          "$ref": "#/$defs/text",
+          "maxLength": 24
         }
       }
     },

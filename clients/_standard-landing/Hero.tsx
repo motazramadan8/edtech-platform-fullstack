@@ -2,13 +2,20 @@ import ErrorBoundary from "@/components/ErrorBoundary";
 import { CtaButton, Portrait, useLanding } from "./primitives";
 import { PixelField } from "./fx/PixelField";
 import { isLatin } from "./ui";
+import { ShowcaseHero } from "./ShowcaseHero";
+
+/** `hero.layout` in landing.json picks the hero: "classic" (default) or "showcase" (ShowcaseHero.tsx). */
+export function Hero() {
+  const { content } = useLanding();
+  return content.hero.layout === "showcase" ? <ShowcaseHero /> : <ClassicHero />;
+}
 
 /**
- * Hero. Desktop: portrait centred, intro on the reading-start side (right), numbered pillars on the left, a wash
+ * Classic hero. Desktop: portrait centred, intro on the reading-start side (right), numbered pillars on the left, a wash
  * of the brand colour and the headline at the bottom. Mobile: intro, portrait, headline + CTA, stacked.
  * Wrappers are layered on purpose: scroll parallax, mouse parallax and the intro each own a different element.
  */
-export function Hero() {
+function ClassicHero() {
   const { content, label } = useLanding();
   const { hero } = content;
   const pad = (n: number) => String(n).padStart(2, "0");

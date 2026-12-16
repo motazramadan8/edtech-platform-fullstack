@@ -54,6 +54,20 @@ describe("StandardLanding", () => {
     expect(root.style.getPropertyValue("--sl-brand")).toBe(awaad.palette.light.brand);
   });
 
+  it("renders the showcase hero: chips, features, overlay word, navbar join button, and no free-session wording", () => {
+    holder.brand = arabicBrand;
+    const { container } = show(awaad);
+    expect(awaad.hero.layout).toBe("showcase");
+    for (const c of awaad.hero.chips) expect(screen.getAllByText(c.text).length).toBeGreaterThan(0);
+    for (const f of awaad.hero.features) expect(screen.getAllByText(f.text).length).toBeGreaterThan(0);
+    expect(container.querySelectorAll("[data-pixel-line]")).toHaveLength(awaad.hero.overlayWord.split(" ").length);
+    expect(screen.getAllByText(awaad.cta.navLabel).length).toBeGreaterThan(0);
+    expect(container.querySelector("[data-hero-pixel]")).toBeNull(); // the classic hero's headline band is absent
+    expect(container.querySelector("[data-footer-word]")).not.toBeNull(); // the giant client name stays in every footer
+    expect(JSON.stringify(awaad)).not.toMatch(/جلسة|trial|تجريب/);
+    expect(container.textContent).not.toMatch(/جلسة مجانية/);
+  });
+
   it("renders the English example left to right, in the dark palette when the app is dark", () => {
     holder.brand = englishBrand;
     theme = { isDark: true, toggle: () => {} };
@@ -91,7 +105,9 @@ describe("StandardLanding", () => {
 });
 
 describe("parseLanding", () => {
-  it("accepts both shipped landings", () => {
+  it("accepts both shipped landings (showcase and classic)", () => {
+    expect(parseLanding(awaad).hero.layout).toBe("showcase");
+    expect(parseLanding(example).hero.layout).toBe("classic");
     expect(parseLanding(awaad).sections).toHaveLength(awaad.sections.length);
     expect(parseLanding(example).hero.portrait.src).toBe("/portrait.png");
   });
@@ -104,6 +120,11 @@ describe("parseLanding", () => {
     ["follow without a dark palette", { ...example, palette: { light: example.palette.light } }],
     ["an unknown section type", { ...example, sections: [{ type: "video", id: "v", title: "t" }] }],
     ["an empty section list", { ...example, sections: [] }],
+    ["a showcase hero without chips", { ...awaad, hero: { ...awaad.hero, chips: undefined } }],
+    ["a showcase hero without its overlay word", { ...awaad, hero: { ...awaad.hero, overlayWord: undefined } }],
+    ["an icon outside the fixed set", { ...awaad, hero: { ...awaad.hero, chips: [{ icon: "rocket", text: "x" }] } }],
+    ["an unknown layout", { ...example, hero: { ...example.hero, layout: "wide" } }],
+    ["a classic hero without words", { ...example, hero: { ...example.hero, words: undefined } }],
   ])("refuses %s", (_name, bad) => {
     expect(() => parseLanding(bad)).toThrow(/landing\.json/);
   });

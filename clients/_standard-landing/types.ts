@@ -17,6 +17,14 @@ export interface Roles {
   body: string;
 }
 
+/** The fixed set of icons a landing may name (drawn by the template, see Icons.tsx): no client uploads for icons. */
+export const ICON_NAMES = ["play", "bolt", "chart", "target", "layers", "steps", "book", "check"] as const;
+export type IconName = (typeof ICON_NAMES)[number];
+export interface IconText {
+  icon: IconName;
+  text: string;
+}
+
 export interface Portrait {
   src: string;
   fallback?: string;
@@ -49,13 +57,33 @@ export interface TestimonialsSection extends SectionBase {
 }
 export type Section = PillarsSection | ChecklistSection | CardsSection | TestimonialsSection;
 
+/**
+ * `classic` (the default): portrait centred, numbered pillars, the headline across the bottom (words + pillars).
+ * `showcase`: a bright hero with the headline beside the portrait, an optional underlined phrase, icon features, glass
+ * chips, a large overlay word and pixel accents (chips + features + overlayWord).
+ */
+export interface Hero {
+  layout: "classic" | "showcase";
+  lead: string;
+  line1: string;
+  line2: string;
+  words: string[];
+  portrait: Portrait;
+  pillars: string[];
+  underline?: string;
+  overlayWord?: string;
+  chips: IconText[];
+  features: IconText[];
+  pixelAccents: boolean;
+}
+
 export interface LandingContent {
   schema: "edtech-landing/1";
   template: "standard/1";
   theme: "light" | "follow";
   palette: { light: Roles; dark?: Roles };
-  hero: { lead: string; line1: string; line2: string; words: string[]; portrait: Portrait; pillars: string[] };
-  cta: { label: string; href: string };
+  hero: Hero;
+  cta: { label: string; href: string; navLabel?: string };
   marquee?: string[] | null;
   sections: Section[];
   finale?: { title: string; body?: string };
@@ -89,6 +117,13 @@ function roles(v: unknown, path: string): Roles {
     out[key] = value;
   }
   return out;
+}
+
+function iconText(v: unknown, path: string): IconText {
+  const o = obj(v, path);
+  const icon = o.icon;
+  if (!(ICON_NAMES as readonly unknown[]).includes(icon)) fail(`${path}.icon`, `must be one of ${ICON_NAMES.join(", ")}`);
+  return { icon: icon as IconName, text: str(o.text, `${path}.text`) };
 }
 
 function section(v: unknown, path: string): Section {
@@ -128,6 +163,9 @@ export function parseLanding(content: unknown): LandingContent {
   if (theme !== "light" && theme !== "follow") fail("theme", 'must be "light" or "follow"');
   const palette = obj(root.palette, "palette");
   const hero = obj(root.hero, "hero");
+  const layout = hero.layout === undefined ? "classic" : hero.layout;
+  if (layout !== "classic" && layout !== "showcase") fail("hero.layout", 'must be "classic" or "showcase"');
+  const showcase = layout === "showcase";
   const portrait = obj(hero.portrait, "hero.portrait");
   const cta = obj(root.cta, "cta");
   const dark = palette.dark === undefined ? undefined : roles(palette.dark, "palette.dark");
@@ -141,14 +179,20 @@ export function parseLanding(content: unknown): LandingContent {
     theme: theme as "light" | "follow",
     palette: { light: roles(palette.light, "palette.light"), dark },
     hero: {
+      layout,
       lead: str(hero.lead, "hero.lead"),
       line1: str(hero.line1, "hero.line1"),
       line2: str(hero.line2, "hero.line2"),
-      words: list(hero.words, "hero.words", str, 1),
+      words: showcase && hero.words === undefined ? [] : list(hero.words, "hero.words", str, 1),
       portrait: { src: str(portrait.src, "hero.portrait.src"), fallback: optStr(portrait, "fallback", "hero.portrait"), alt: str(portrait.alt, "hero.portrait.alt") },
-      pillars: list(hero.pillars, "hero.pillars", str),
+      pillars: showcase && hero.pillars === undefined ? [] : list(hero.pillars, "hero.pillars", str),
+      underline: optStr(hero, "underline", "hero"),
+      overlayWord: showcase ? str(hero.overlayWord, "hero.overlayWord") : optStr(hero, "overlayWord", "hero"),
+      chips: hero.chips === undefined && !showcase ? [] : list(hero.chips, "hero.chips", iconText, showcase ? 1 : 0),
+      features: hero.features === undefined && !showcase ? [] : list(hero.features, "hero.features", iconText, showcase ? 1 : 0),
+      pixelAccents: hero.pixelAccents === true,
     },
-    cta: { label: str(cta.label, "cta.label"), href: str(cta.href, "cta.href") },
+    cta: { label: str(cta.label, "cta.label"), href: str(cta.href, "cta.href"), navLabel: optStr(cta, "navLabel", "cta") },
     marquee,
     sections: list(root.sections, "sections", section, 1),
     finale: finale && { title: str(finale.title, "finale.title"), body: optStr(finale, "body", "finale") },

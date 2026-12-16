@@ -34,7 +34,7 @@ export function Footer() {
           <SocialLinks />
         </address>
       </div>
-      <div className="overflow-hidden px-3" aria-hidden="true">
+      <div className="overflow-hidden px-3 pb-[2.2vw]" aria-hidden="true">
         <p data-footer-word className="sl-footer-word sl-headline select-none whitespace-nowrap text-center text-[13vw] leading-[1.3]">
           {big}
         </p>

@@ -34,39 +34,69 @@ export function Navbar({ isDark, onToggleTheme }: { isDark: boolean; onToggleThe
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
+  const showcase = content.hero.layout === "showcase";
   const round = "sl-nav-btn grid size-11 place-items-center rounded-full border-[1.5px] border-[var(--sl-brand-text)] text-[var(--sl-brand-text)] backdrop-blur-sm transition-colors hover:bg-[var(--sl-brand)] hover:text-white sm:size-12";
+
+  const themeToggle =
+    content.theme === "follow" ? (
+      <button type="button" data-theme-toggle onClick={onToggleTheme} aria-label={isDark ? ui.lightMode : ui.darkMode} className={round}>
+        {isDark ? <Sun className="size-5" aria-hidden="true" /> : <Moon className="size-5" aria-hidden="true" />}
+      </button>
+    ) : null;
+  const menuButton = (
+    <button
+      ref={buttonRef}
+      data-magnetic
+      type="button"
+      onClick={() => setOpen((v) => !v)}
+      aria-expanded={open}
+      aria-controls="sl-menu"
+      aria-label={open ? ui.menuClose : ui.menuOpen}
+      className="sl-menu-btn grid size-11 place-items-center rounded-full bg-[var(--sl-brand)] text-white transition-[scale] hover:scale-105 sm:size-12"
+    >
+      {open ? <X className="size-5" aria-hidden="true" /> : <Menu className="size-6" strokeWidth={2.25} aria-hidden="true" />}
+    </button>
+  );
 
   return (
     <header ref={headerRef} data-nav className="fixed inset-x-0 top-0 z-50">
       <div data-hero-nav className="sl-nav-bar mx-auto flex max-w-[1520px] items-center justify-between px-5 py-5 sm:px-8 lg:px-[5%] lg:py-8">
-        <Wordmark />
-
-        <div className="flex items-center gap-2.5 sm:gap-3">
-          <ActionLink
-            to={content.cta.href}
-            data-magnetic
-            className="sl-nav-btn hidden items-center rounded-full border-[1.5px] border-[var(--sl-brand-text)] px-5 py-2.5 text-[0.95rem] font-semibold text-[var(--sl-brand-text)] backdrop-blur-sm transition-colors hover:bg-[var(--sl-brand)] hover:text-white sm:inline-flex"
-          >
-            {content.cta.label}
-          </ActionLink>
-          {content.theme === "follow" && (
-            <button type="button" data-theme-toggle onClick={onToggleTheme} aria-label={isDark ? ui.lightMode : ui.darkMode} className={round}>
-              {isDark ? <Sun className="size-5" aria-hidden="true" /> : <Moon className="size-5" aria-hidden="true" />}
-            </button>
-          )}
-          <button
-            ref={buttonRef}
-            data-magnetic
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            aria-controls="sl-menu"
-            aria-label={open ? ui.menuClose : ui.menuOpen}
-            className="sl-menu-btn grid size-11 place-items-center rounded-full bg-[var(--sl-brand)] text-white transition-[scale] hover:scale-105 sm:size-12"
-          >
-            {open ? <X className="size-5" aria-hidden="true" /> : <Menu className="size-6" strokeWidth={2.25} aria-hidden="true" />}
-          </button>
-        </div>
+        {showcase ? (
+          <>
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <Link to="/login" className="sl-nav-btn hidden items-center whitespace-nowrap sm:inline-flex rounded-full border-[1.5px] border-[var(--sl-brand-text)] px-3.5 py-2 text-[0.85rem] font-bold text-[var(--sl-brand-text)] backdrop-blur-sm transition-colors hover:bg-[var(--sl-brand)] hover:text-white sm:px-5 sm:py-2.5 sm:text-[0.95rem]">
+                {ui.login}
+              </Link>
+              <ActionLink
+                to={content.cta.href}
+                data-magnetic
+                className="sl-nav-join inline-flex items-center whitespace-nowrap rounded-full bg-[var(--sl-brand)] px-3.5 py-2 text-[0.85rem] font-bold text-white transition-opacity hover:opacity-90 sm:px-5 sm:py-2.5 sm:text-[0.95rem]"
+              >
+                {content.cta.navLabel ?? content.cta.label}
+              </ActionLink>
+              {themeToggle}
+            </div>
+            <div className="flex items-center gap-2.5 sm:gap-4">
+              {menuButton}
+              <Wordmark />
+            </div>
+          </>
+        ) : (
+          <>
+            <Wordmark />
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <ActionLink
+                to={content.cta.href}
+                data-magnetic
+                className="sl-nav-btn hidden items-center rounded-full border-[1.5px] border-[var(--sl-brand-text)] px-5 py-2.5 text-[0.95rem] font-semibold text-[var(--sl-brand-text)] backdrop-blur-sm transition-colors hover:bg-[var(--sl-brand)] hover:text-white sm:inline-flex"
+              >
+                {content.cta.label}
+              </ActionLink>
+              {themeToggle}
+              {menuButton}
+            </div>
+          </>
+        )}
       </div>
 
       <AnimatePresence>

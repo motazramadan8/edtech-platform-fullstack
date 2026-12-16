@@ -232,6 +232,7 @@ def contrast(a, b):
 WHITE = '#ffffff'  # the standard landing writes white text on the brand and deep fills
 CONTRAST_RULES = (('ink', 'surface', 7.0), ('body', 'surface', 4.5), ('brandText', 'surface', 4.5),
                   ('onAccent', 'accent', 4.5), ('ink', 'surfaceAlt', 4.5), (WHITE, 'brand', 4.5), (WHITE, 'deep', 4.5))
+SHOWCASE_RULES = (('brandText', 'surfaceAlt', 4.5), ('body', 'surfaceAlt', 4.5))  # text sits on the sky gradient
 
 
 def listed_files(brand, landing=None):
@@ -316,8 +317,24 @@ def check_client(folder: Path):
         href = landing['cta']['href']
         if href.startswith('#') and href[1:] not in ids:
             problem('landing.json', f'cta.href {href} names no section')
+        hero = landing['hero']
+        showcase = hero.get('layout', 'classic') == 'showcase'
+        if showcase:
+            for key in ('overlayWord', 'chips', 'features'):
+                if key not in hero:
+                    problem('landing.json', f'hero.{key} is required when hero.layout is "showcase"')
+            if 'underline' in hero and hero['underline'] not in hero['line2']:
+                problem('landing.json', 'hero.underline must be a phrase of hero.line2')
+        else:
+            for key in ('words', 'pillars'):
+                if key not in hero:
+                    problem('landing.json', f'hero.{key} is required unless hero.layout is "showcase"')
+            for key in ('underline', 'overlayWord', 'chips', 'features', 'pixelAccents'):
+                if key in hero:
+                    problem('landing.json', f'hero.{key} needs hero.layout "showcase"')
+        rules = CONTRAST_RULES + (SHOWCASE_RULES if showcase else ())
         for mode, roles in landing['palette'].items():
-            for fg, bg, need in CONTRAST_RULES:
+            for fg, bg, need in rules:
                 ratio = contrast(roles.get(fg, fg), roles[bg])
                 if ratio < need:
                     problem('landing.json', f'palette.{mode}: {fg} on {bg} has contrast {ratio:.2f}:1, needs {need}:1')

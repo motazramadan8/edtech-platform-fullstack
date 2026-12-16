@@ -39,7 +39,7 @@ export function Wordmark({ light = false, className = "" }: { light?: boolean; c
   return (
     <Link to="/" aria-label={`${label} — ${ui.home}`} className={`flex items-center gap-3 rounded-md ${className}`}>
       <img src={BRAND.assets.iconmark} alt="" className="h-9 w-auto max-w-[3.5rem] object-contain sm:h-11" draggable={false} />
-      <span className={`sl-display text-[1.15rem] leading-none sm:text-[1.45rem] ${light ? "text-white" : "text-[var(--sl-ink)]"}`}>{label}</span>
+      <span className={`sl-display whitespace-nowrap text-[1.15rem] leading-none sm:text-[1.45rem] ${light ? "text-white" : "text-[var(--sl-ink)]"}`}>{label}</span>
     </Link>
   );
 }

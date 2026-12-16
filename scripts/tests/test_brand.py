@@ -200,6 +200,32 @@ class CheckBrandTests(unittest.TestCase):
                 check_brand.CLIENTS = old
         self.assertIn('is not the folder name', '\n'.join(problems))
 
+    def test_showcase_hero_rules(self):
+        showcase = {'layout': 'showcase', 'overlayWord': 'GO NOW', 'pixelAccents': True, 'underline': 'من هنا.',
+                    'chips': [{'icon': 'play', 'text': 'Lectures'}], 'features': [{'icon': 'target', 'text': 'Plan'}]}
+
+        def make(**changes):
+            landing = copy.deepcopy(LANDING)
+            for key in ('words', 'pillars'):
+                landing['hero'].pop(key)
+            landing['hero'].update(showcase)
+            landing['hero'].update(changes)
+            return landing
+
+        self.assertEqual(Folder(self, landing=make()).problems(), [])
+        for name, landing in {
+            'no chips': make(chips=None),
+            'underline not in line2': make(underline='elsewhere'),
+            'icon outside the set': make(chips=[{'icon': 'rocket', 'text': 'x'}]),
+        }.items():
+            with self.subTest(name):
+                if landing['hero'].get('chips') is None:
+                    del landing['hero']['chips']
+                self.assertNotEqual(Folder(self, landing=landing).problems(), [], name)
+        classic = copy.deepcopy(LANDING)
+        classic['hero']['chips'] = showcase['chips']
+        self.assertNotEqual(Folder(self, landing=classic).problems(), [], 'showcase fields need the showcase layout')
+
     def test_landing_rules(self):
         cases = {
             'follow without dark': lambda d: d['palette'].pop('dark'),

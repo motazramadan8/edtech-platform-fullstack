@@ -4,51 +4,74 @@
   "theme": "follow",
   "palette": {
     "light": {
-      "brand": "#194e6b",
-      "brandText": "#194e6b",
-      "deep": "#0d2d40",
-      "accent": "#c9922a",
-      "onAccent": "#021732",
-      "surface": "#f0f7ff",
-      "surfaceAlt": "#e3eff9",
-      "ink": "#021732",
-      "body": "#3b566b"
+      "brand": "#0b4aa8",
+      "brandText": "#0b4aa8",
+      "deep": "#082a6b",
+      "accent": "#fdc01f",
+      "onAccent": "#0a1f55",
+      "surface": "#eef6fd",
+      "surfaceAlt": "#d9e9f8",
+      "ink": "#0a1f55",
+      "body": "#2f4270"
     },
     "dark": {
-      "brand": "#194e6b",
-      "brandText": "#8cc3e4",
-      "deep": "#031c35",
-      "accent": "#d29a2c",
-      "onAccent": "#021732",
-      "surface": "#021732",
-      "surfaceAlt": "#06223f",
-      "ink": "#f2f6fa",
-      "body": "#b2cade"
+      "brand": "#1a5fd1",
+      "brandText": "#8fb8f5",
+      "deep": "#06143a",
+      "accent": "#fdc01f",
+      "onAccent": "#0a1f55",
+      "surface": "#081533",
+      "surfaceAlt": "#0c1d44",
+      "ink": "#f2f6fc",
+      "body": "#b4c6e4"
     }
   },
   "hero": {
-    "lead": "منصة متكاملة لطلاب الثانوية العامة في مصر — فيديوهات، تمارين تفاعلية، واختبارات.",
-    "line1": "رحلتك مع الإنجليزي",
-    "line2": "تبدأ من هنا.",
-    "words": [
-      "استوعب المنهج",
-      "وفّر في الوقت",
-      "احصل على الدرجة النهائية"
-    ],
+    "layout": "showcase",
+    "lead": "منصة تعليمية متكاملة لطلاب الثانوية العامة، بشرح مبسط، وتدريبات تفاعلية، ومتابعة حقيقية.",
+    "line1": "أتقن الإنجليزية",
+    "line2": "مع عواد إنجلش",
+    "underline": "عواد إنجلش",
+    "overlayWord": "MASTER ENGLISH.",
     "portrait": {
       "src": "/awaad.webp",
       "fallback": "/awaad.png",
       "alt": "مدرّس اللغة الإنجليزية — عواد إنجلش"
     },
-    "pillars": [
-      "شرح بسيط ومفهوم",
-      "تمارين تفاعلية + اختبارات مستمرة",
-      "مرونة كاملة في المذاكرة"
-    ]
+    "chips": [
+      {
+        "icon": "play",
+        "text": "محاضرات عالية الجودة"
+      },
+      {
+        "icon": "bolt",
+        "text": "تدريبات تفاعلية"
+      },
+      {
+        "icon": "chart",
+        "text": "متابعة وتقييم مستمر"
+      }
+    ],
+    "features": [
+      {
+        "icon": "target",
+        "text": "خطة واضحة"
+      },
+      {
+        "icon": "layers",
+        "text": "محتوى متكامل"
+      },
+      {
+        "icon": "steps",
+        "text": "تقدمك خطوة بخطوة"
+      }
+    ],
+    "pixelAccents": true
   },
   "cta": {
     "label": "سجّل مجاناً الآن",
-    "href": "/register"
+    "href": "/register",
+    "navLabel": "انضم الآن"
   },
   "marquee": [
     "استوعب المنهج",

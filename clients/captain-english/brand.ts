@@ -113,9 +113,9 @@ export const BRAND: BrandConfig = {
     }
   },
   "fonts": {
-    "googleFontsHref": "https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@300;400;500;600;700;900&family=Noto+Naskh+Arabic:wght@400;500;600;700&display=swap",
-    "body": "\"Noto Sans Arabic\", system-ui, -apple-system, sans-serif",
-    "display": "\"Noto Naskh Arabic\", \"Noto Sans Arabic\", serif"
+    "googleFontsHref": "https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Montserrat:ital,wght@0,800;1,800&display=swap",
+    "body": "\"Cairo\", system-ui, -apple-system, sans-serif",
+    "display": "\"Montserrat\", \"Cairo\", system-ui, sans-serif"
   },
   "currency": {
     "code": "EGP",
