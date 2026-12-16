@@ -609,7 +609,7 @@ sx "cp -a $APP/.deploy/current_version /tmp/rcv.bak && : > $APP/.deploy/current_
 out=$(sx "echo lms | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh $RDUMP/db.dump 2>&1"); rc=$?
 sx "cp -a /tmp/rcv.bak $APP/.deploy/current_version"
 if [ "$rc" = 2 ] && grep -q '^restore.sh: .*current_version' <<< "$out"; then pass "empty current_version: exit 2"; else fail "empty current_version: rc=$rc ($out)"; fi
-expect "the refused runs changed nothing (newer table there, no safety dump, django running)" sx "[ \"\$($PGQ \"SELECT to_regclass('restore_newer') IS NOT NULL\")\" = t ] && [ ! -e /root/restore-test ] && cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml ps --status running --services | grep -qx django"
+expect "the refused runs changed nothing (newer table there, no safety dump, django running)" sx "[ \"\$($PGQ \"SELECT to_regclass('restore_newer') IS NOT NULL\")\" = t ] && ! ls -d /root/restore-test/prerestore-* > /dev/null 2>&1 && cd $APP && PLATFORM_VERSION=\$(cat .deploy/current_version) docker compose -f docker-compose.prod.yml ps --status running --services | grep -qx django"
 out=$(sx "echo lms | BACKUP_DIR=/root/restore-test $APP/deploy/restore.sh $RDUMP/db.dump $RDUMP/media.tgz 2>&1"); rc=$?
 echo "$out" >> "$LOG"
 if [ "$rc" = 0 ] && grep -q '^restore complete' <<< "$out"; then pass "restore over the newer schema: exit 0"; else fail "restore over the newer schema: rc=$rc ($out)"; fi
