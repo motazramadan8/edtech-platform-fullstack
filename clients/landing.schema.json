@@ -223,7 +223,7 @@
       "pattern": "^[a-z][a-z0-9-]{1,30}$"
     },
     "roles": {
-      "description": "The template's colour roles. ink = headings on surface, body = paragraphs on surface (the checker requires contrast 7:1 and 4.5:1), onAccent = text on accent buttons (4.5:1), brandText = the brand colour used as text on surface (4.5:1).",
+      "description": "The template's colour roles. ink = headings on surface, body = paragraphs on surface (the checker requires contrast 7:1 and 4.5:1), onAccent = text on accent buttons (4.5:1), brandText = the brand colour used as text on surface (4.5:1); white text sits on brand and deep (4.5:1).",
       "type": "object",
       "additionalProperties": false,
       "required": [

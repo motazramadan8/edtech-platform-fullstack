@@ -171,8 +171,9 @@ def contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
+WHITE = '#ffffff'  # the standard landing writes white text on the brand and deep fills
 CONTRAST_RULES = (('ink', 'surface', 7.0), ('body', 'surface', 4.5), ('brandText', 'surface', 4.5),
-                  ('onAccent', 'accent', 4.5), ('ink', 'surfaceAlt', 4.5))
+                  ('onAccent', 'accent', 4.5), ('ink', 'surfaceAlt', 4.5), (WHITE, 'brand', 4.5), (WHITE, 'deep', 4.5))
 
 
 def listed_files(brand, landing=None):
@@ -214,7 +215,7 @@ def check_client(folder: Path):
     if folder.parent.resolve() == CLIENTS.resolve() and brand['slug'] != folder.name:
         problem('brand.json', f'slug "{brand["slug"]}" is not the folder name "{folder.name}"')
     brand_ts = folder / 'brand.ts'
-    if brand_ts.is_file() and (folder / 'GENERATED').is_file():
+    if brand_ts.is_file():  # any folder with a brand.json: its brand.ts is the generated one (a moved client too)
         import importlib.util
         spec = importlib.util.spec_from_file_location('new_client', ROOT / 'scripts' / 'new_client.py')
         generator = importlib.util.module_from_spec(spec)
@@ -237,8 +238,9 @@ def check_client(folder: Path):
         elif asset_problem(path):
             problem(where[0], f'{where[1]}: public/{rel} is {asset_problem(path)}')
     if (folder / 'GENERATED').is_file() and public.is_dir():
-        # a generated client's public/ holds exactly the files brand.json and landing.json name: nothing else an
-        # upload could slip onto the app's origin (an .html page, a script)
+        # a client the wizard made (GENERATED) holds in public/ exactly the files brand.json and landing.json name:
+        # nothing else an upload could slip onto the app's origin. A hand-made client moved onto brand.json keeps
+        # its people-committed files (no GENERATED; new_client.py --update refuses it).
         listed = set(listed_files(brand, data.get('landing.json')))
         for path in sorted(public.rglob('*')):
             if (path.is_file() or path.is_symlink()) and str(path.relative_to(public)) not in listed:
@@ -258,7 +260,7 @@ def check_client(folder: Path):
             problem('landing.json', f'cta.href {href} names no section')
         for mode, roles in landing['palette'].items():
             for fg, bg, need in CONTRAST_RULES:
-                ratio = contrast(roles[fg], roles[bg])
+                ratio = contrast(roles.get(fg, fg), roles[bg])
                 if ratio < need:
                     problem('landing.json', f'palette.{mode}: {fg} on {bg} has contrast {ratio:.2f}:1, needs {need}:1')
     return problems

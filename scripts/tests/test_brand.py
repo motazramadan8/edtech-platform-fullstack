@@ -166,6 +166,7 @@ class CheckBrandTests(unittest.TestCase):
         cases = {
             'follow without dark': lambda d: d['palette'].pop('dark'),
             'low contrast': lambda d: d['palette']['light'].update(body='#c0c8d0'),
+            'white on a pale brand': lambda d: d['palette']['light'].update(brand='#9fc5e8'),
             'duplicate ids': lambda d: d['sections'][1].update(id='learn'),
             'five navs': lambda d: d['sections'].extend(
                 {'type': 'checklist', 'id': f's{i}', 'nav': 'x', 'title': 't', 'items': ['a', 'b']} for i in range(4)),
