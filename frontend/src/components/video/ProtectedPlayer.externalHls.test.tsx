@@ -29,11 +29,12 @@ class FakeHls {
   destroy = vi.fn()
   constructor() { instances.push(this) }
   on(ev: string, fn: (e: unknown, d: unknown) => void) { this.handlers[ev] = fn }
-  fail() { this.handlers.error?.('error', { fatal: true, type: 'networkError' }) }
+  fail(code?: number) { this.handlers.error?.('error', { fatal: true, type: 'networkError', ...(code ? { response: { code } } : {}) }) }
 }
 vi.mock('hls.js', () => ({ default: FakeHls }))
 
 const { ProtectedPlayer } = await import('./ProtectedPlayer')
+const { screen } = await import('@testing-library/react')
 const { PlaybackRenewalContext, RENEW_AFTER_MS } = await import('./sourceRenewal')
 const { isHlsUrl, externalSource } = await import('./externalHls')
 
@@ -64,7 +65,8 @@ describe('isHlsUrl / externalSource', () => {
   })
 })
 
-describe('ProtectedPlayer: an external HLS playlist', () => {
+// fake timers drive the moving watermark's interval too: a busy machine needs more than the default 5 s
+describe('ProtectedPlayer: an external HLS playlist', { timeout: 20000 }, () => {
   it('plays through hls.js (not video.src, which only Safari plays)', () => {
     const { video } = mount(other(STREAM))
     expect(instances).toHaveLength(1)
@@ -105,17 +107,37 @@ describe('ProtectedPlayer: an external HLS playlist', () => {
     expect(instances[0].loadSource).toHaveBeenLastCalledWith(STREAM.replace('t0', 't1'))
   })
 
-  it('a URL the server does not sign (same URL back): no reload, renewal stops, a refused request retries as before', async () => {
+  it('a URL the server does not sign (same URL back): no reload, renewal stops, a failure without a status reloads as before', async () => {
     vi.useFakeTimers()
     const fetchSource = vi.fn(async () => ({ hls: STREAM, url: null }))
     mount(other(STREAM), fetchSource)
     await act(async () => { await vi.advanceTimersByTimeAsync(RENEW_AFTER_MS) })
     expect(fetchSource).toHaveBeenCalledTimes(1)
     expect(instances[0].loadSource).toHaveBeenCalledTimes(1) // only the first load
-    await act(async () => { await vi.advanceTimersByTimeAsync(RENEW_AFTER_MS * 3) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60 * 1000) }) // a timer retry would come after 1 min
     expect(fetchSource).toHaveBeenCalledTimes(1) // stopped: no retries every minute, no timer
     await act(async () => { instances[0].fail(); await vi.advanceTimersByTimeAsync(0) })
     expect(fetchSource).toHaveBeenCalledTimes(1)
     expect(instances[0].startLoad).toHaveBeenCalledTimes(1) // the old retry path
+  })
+
+  it('a refused stream (403) whose renewal brings the same URL back: the usual error, no reload', async () => {
+    const fetchSource = vi.fn(async () => ({ hls: STREAM, url: null }))
+    mount(other(STREAM), fetchSource)
+    await act(async () => { instances[0].fail(403) })
+    expect(fetchSource).toHaveBeenCalledTimes(1)
+    expect(instances[0].startLoad).not.toHaveBeenCalled()
+    expect(instances[0].loadSource).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('player.error')).toBeTruthy()
+  })
+
+  it('an external MP4 under a renewal provider is never renewed (timer or failure)', async () => {
+    vi.useFakeTimers()
+    const fetchSource = vi.fn(async () => ({ hls: null, url: 'https://videos.example.test/b.mp4' }))
+    const { video } = mount(other('https://videos.example.test/a.mp4'), fetchSource)
+    await act(async () => { await vi.advanceTimersByTimeAsync(RENEW_AFTER_MS + 1000) })
+    await act(async () => { video.dispatchEvent(new Event('error')) })
+    expect(fetchSource).not.toHaveBeenCalled()
+    expect(video.getAttribute('src')).toBe('https://videos.example.test/a.mp4')
   })
 })

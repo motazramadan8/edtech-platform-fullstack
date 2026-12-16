@@ -15,7 +15,8 @@ export function PlaybackRenewal({ courseId, lectureId, children }: { courseId: n
   const fetchSource = useCallback(async () => {
     const { video } = await latest.current({ courseId, lectureId }, false).unwrap()
     if (video.source === 'UPLOAD') return { hls: video.hls ?? null, url: video.url }
-    // an external HLS playlist (a provider's signed stream): the server's fresh URL, played through hls.js
+    // an external HLS playlist: the server's current URL (unchanged today: the player then stops renewing; a fresh
+    // URL once the server signs a provider's streams)
     if (video.source === 'EXTERNAL' && isHlsUrl(video.url)) return { hls: video.url, url: null }
     return null
   }, [courseId, lectureId])

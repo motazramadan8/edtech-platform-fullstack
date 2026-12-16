@@ -90,7 +90,9 @@ export function ProtectedPlayer({ video, watermark, interactive, raisedWatermark
   const kind = engineKind(video)
   // signed upload URLs expire after an hour: renewed in place when the page provides PlaybackRenewal (SEC-7)
   const fetchFresh = useContext(PlaybackRenewalContext)
-  // an external HLS playlist (e.g. a provider's signed stream) plays through hls.js and is renewed the same way
+  // an external HLS playlist (a provider's stream) plays through hls.js. Renewal is wired for the day the server
+  // signs external URLs (a provider integration); today get_video returns the stored URL, so the first renewal gets
+  // the same URL back and renewal stops (one /playback/ call, nothing reloaded).
   const externalHls = kind === 'html5' && video.source === 'EXTERNAL' && isHlsUrl(video.url)
   const renewable = (video.source === 'UPLOAD' || externalHls) && fetchFresh !== null
 
