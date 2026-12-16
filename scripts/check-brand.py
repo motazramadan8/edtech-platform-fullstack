@@ -179,12 +179,14 @@ def svg_problem(data: bytes):
                 value = value.strip()
                 if not (value.startswith('#') or (name == 'image' and SVG_DATA_IMAGE.match(value))):
                     return 'an SVG that links outside itself'
+            if local == 'style' and '\\' in value:
+                return 'an SVG style with a CSS escape'  # u\\72l( is url( to CSS but not to the check below
             for _, target in SVG_URL.findall(value):
                 if not target.startswith('#'):
                     return 'an SVG with a url() outside itself'
         if name == 'style':
             css = ''.join(element.itertext())
-            if '@import' in css.lower() or any(not t.startswith('#') for _, t in SVG_URL.findall(css)):
+            if '\\' in css or '@import' in css.lower() or any(not t.startswith('#') for _, t in SVG_URL.findall(css)):
                 return 'an SVG stylesheet that reaches outside itself'
     return None
 

@@ -142,6 +142,8 @@ class CheckBrandTests(unittest.TestCase):
                      '<svg xmlns="http://www.w3.org/2000/svg"><set attributeName="x" to="1"/></svg>',
                      '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:url(https://evil.example/x)"/></svg>',
                      '<svg xmlns="http://www.w3.org/2000/svg"><style>@import url(https://evil.example/c)</style></svg>',
+                     '<svg xmlns="http://www.w3.org/2000/svg"><rect style="fill:u\\72l(https://evil.example/x)"/></svg>',
+                     '<svg xmlns="http://www.w3.org/2000/svg"><style>.a{fill:u\\72l(https://evil.example/x)}</style></svg>',
                      '<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/svg+xml;base64,PHN2Zz4="/></svg>']
         for body in evil_svgs:
             with self.subTest(body):
