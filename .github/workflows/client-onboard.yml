@@ -11,7 +11,7 @@ name: client onboarding guard
 # repository and write commit statuses, nothing else; it is passed to one fetch and never stored.
 #
 # The result is posted as the commit status `client-onboard-guard/head` ON THE PR'S HEAD SHA, with "enforced" or
-# "not an onboarding PR" in its description. The panel auto-merges only a PR authored by ONBOARD_BOT from this
+# "not an onboarding PR" and "pr #N base <sha12>" in its description (under 140 characters). The panel auto-merges only a PR authored by ONBOARD_BOT from this
 # repository whose CURRENT head has that status = success with an "enforced" description (never on the label alone).
 on:
   pull_request_target:
@@ -77,12 +77,19 @@ jobs:
           REPO: ${{ github.repository }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           ONBOARD: ${{ steps.kind.outputs.onboard }}
+          KIND_OUTCOME: ${{ steps.kind.outcome }}
           OUTCOME: ${{ steps.guard.outcome }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ "$ONBOARD" != "yes" ]; then state=success; desc="not an onboarding PR (nothing enforced)"
-          elif [ "$OUTCOME" = "success" ]; then state=success; desc="enforced: one new client folder, as generated"
-          else state=failure; desc="enforced: refused (see the run)"; fi
+          # The description names the PR and base it was checked against: a status lives on a SHA, and the same
+          # head can sit in another PR with another base. The panel requires its own PR number and main's base.
+          where="pr #$PR base ${BASE_SHA:0:12}"
+          if [ "$KIND_OUTCOME" != "success" ]; then state=error; desc="could not tell whether this is an onboarding PR; $where"
+          elif [ "$ONBOARD" != "yes" ]; then state=success; desc="not an onboarding PR (nothing enforced); $where"
+          elif [ "$OUTCOME" = "success" ]; then state=success; desc="enforced: one new client folder, as generated; $where"
+          else state=failure; desc="enforced: refused (see the run); $where"; fi
           gh api "repos/$REPO/statuses/$HEAD_SHA" -f state="$state" -f context="client-onboard-guard/head" \
             -f description="$desc" -f target_url="$RUN_URL" >/dev/null
           { echo "head: $HEAD_SHA"; echo "status: $state — $desc"; } >> "$GITHUB_STEP_SUMMARY"
