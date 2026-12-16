@@ -24,6 +24,15 @@ sudo /usr/local/lib/edtech/deploy.sh vX.Y.Z [--dry-run]   # what the edtech-ops 
 
 Nothing else is input: no free-form command, no environment variable (sudo resets the environment).
 
+**By hand (root shell, no panel: the manual fallback).** stdin matters here too. With the images not yet on the server,
+a run with an empty stdin (`< /dev/null`, or a terminal left alone for 30 s) ends with exit 11 ("images missing locally
+and no valid registry token on stdin"; a token outside `[A-Za-z0-9._~+/=:-]`, 8–4096 chars, ends the same way). Either pipe the pull token without putting it in argv or the shell history
+(`read -rs TOKEN; printf '%s\n' "$TOKEN" | /usr/local/lib/edtech/deploy.sh vX.Y.Z; unset TOKEN`), or `docker load`
+the three images first; the `images` step then logs "images present locally (loaded): no registry login". Both apply only
+without a release key. With one pinned, stdin must carry the signed `release.json` (see "Stdin"), loaded images
+or not; a bare token or an empty stdin is refused in `preflight` with exit 4: use the panel instead
+(deploy-day rehearsal, 16 Dec, correction C1).
+
 ## Stdin
 
 The control plane writes stdin and closes it. Byte-exact framing (the panel adopts exactly this; P10, control plane
