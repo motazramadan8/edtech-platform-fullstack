@@ -3,77 +3,57 @@ import { afterEach, expect, it, vi } from "vitest";
 import { KHATWA_SITE_URL } from "@/constants/khatwa";
 import { PoweredByKhatwa } from "./PoweredByKhatwa";
 
-const site = vi.hoisted(() => ({ live: false, lang: "ar" }));
+const site = vi.hoisted(() => ({ live: false }));
 vi.mock("@/constants/khatwa", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/constants/khatwa")>(),
   get KHATWA_SITE_LIVE() { return site.live; },
 }));
-vi.mock("@client/brand", async (importOriginal) => {
-  const { BRAND } = await importOriginal<typeof import("@client/brand")>();
-  return { BRAND: { ...BRAND, meta: { ...BRAND.meta, get lang() { return site.lang; } } } };
-});
 
 afterEach(() => {
   cleanup();
   site.live = false;
-  site.lang = "ar";
   vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
 });
 
-const variants = [
-  { variant: "A", copy: "Powered by" },
-  { variant: "B", copy: "Crafted by" },
-  { variant: "C", copy: "منصات تعليمية باسمك" },
-] as const;
+const variants = ["pill", "text"] as const;
 
-it.each(variants)("renders variant $variant as plain text before launch", ({ variant, copy }) => {
+it.each(variants)("renders the %s as plain text before launch", (variant) => {
   const { container } = render(<div dir="rtl" lang="ar"><PoweredByKhatwa variant={variant} /></div>);
 
-  const wordmark = screen.getByText("Khatwa");
-  expect(wordmark.closest('[lang="en"]')?.getAttribute("dir")).toBe("ltr");
-  expect(screen.getByText(copy)).toBeTruthy();
+  const signature = screen.getByText("Khatwa").closest('[lang="en"]');
+  expect(signature?.getAttribute("dir")).toBe("ltr");
+  expect(signature?.textContent).toBe("Powered by Khatwa");
+  expect(signature?.classList.contains(`khatwa-signature-${variant}`)).toBe(true);
   expect(container.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
   expect(container.querySelector("[href]")).toBeNull();
 });
 
-it.each(variants)("links all of variant $variant after launch", ({ variant, copy }) => {
+it.each(variants)("links the %s after launch", (variant) => {
   site.live = true;
   render(<PoweredByKhatwa variant={variant} tone="onLight" />);
 
-  const link = screen.getByRole("link", { name: /Khatwa/i });
-  expect(link.contains(screen.getByText(copy))).toBe(true);
+  const link = screen.getByRole("link", { name: "Powered by Khatwa" });
   expect(link.getAttribute("href")).toBe(KHATWA_SITE_URL);
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel")).toBe("noopener");
+  expect(link.textContent?.includes("↗")).toBe(variant === "pill");
 });
 
-it("renders the Arabic tagline with Arabic direction and language", () => {
-  render(<PoweredByKhatwa variant="C" />);
-  const tagline = screen.getByText("منصات تعليمية باسمك");
-  expect(tagline.closest('[lang="ar"]')?.getAttribute("dir")).toBe("rtl");
-});
-
-it("uses the English tagline for an English brand", () => {
-  site.lang = "en";
-  render(<PoweredByKhatwa variant="C" />);
-  const tagline = screen.getByText("Your academy. Our platform.");
-  expect(tagline.closest('[lang="en"]')?.getAttribute("dir")).toBe("ltr");
-});
-
-it("defaults to the glass badge", () => {
+it("defaults to the pill", () => {
   render(<PoweredByKhatwa />);
-  expect(screen.getByText("Powered by")).toBeTruthy();
+  expect(screen.getByText("Khatwa").closest(".khatwa-signature-pill")).toBeTruthy();
 });
 
 it.each([
-  { dev: true, query: "B", copy: "Crafted by" },
-  { dev: true, query: "invalid", copy: "Powered by" },
-  { dev: false, query: "B", copy: "Powered by" },
-])("renders '$copy' with DEV=$dev and khatwaSig=$query", ({ dev, query, copy }) => {
+  { dev: true, query: "text", variant: "pill", expected: "text" },
+  { dev: true, query: "pill", variant: "text", expected: "pill" },
+  { dev: true, query: "B", variant: "pill", expected: "pill" },
+  { dev: false, query: "text", variant: "pill", expected: "pill" },
+] as const)("renders $expected with DEV=$dev and khatwaSig=$query", ({ dev, query, variant, expected }) => {
   vi.stubEnv("DEV", dev);
   window.history.replaceState(null, "", `/?khatwaSig=${query}`);
 
-  render(<PoweredByKhatwa variant="A" />);
-  expect(screen.getByText(copy)).toBeTruthy();
+  render(<PoweredByKhatwa variant={variant} />);
+  expect(screen.getByText("Khatwa").closest(`.khatwa-signature-${expected}`)).toBeTruthy();
 });

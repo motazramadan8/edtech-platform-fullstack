@@ -56,13 +56,15 @@ describe("StandardLanding", () => {
     expect(within(container.querySelector("footer")!).getByText(arabicBrand.legalName)).toBeTruthy();
   });
 
-  it("renders the Khatwa signature directly below the giant footer name", () => {
+  it("renders the Khatwa signature after the copyright in the footer bottom bar", () => {
     holder.brand = arabicBrand;
     const { container } = show(awaad);
     const footer = container.querySelector("footer")!;
     const signature = within(footer).getByText("Powered by").closest('[lang="en"]');
     expect(signature?.textContent).toBe("Powered by Khatwa");
-    expect(signature?.previousElementSibling?.querySelector("[data-footer-word]")).toBeTruthy();
+    expect(signature?.previousElementSibling?.textContent).toMatch(/^© 2026 .*جميع الحقوق محفوظة/);
+    expect(footer.lastElementChild?.contains(signature)).toBe(true);
+    expect(footer.lastElementChild?.previousElementSibling?.firstElementChild?.hasAttribute("data-footer-word")).toBe(true);
   });
 
   it("renders the four configured levels with tags, CTA destinations, and Arabic placeholders", () => {

@@ -41,9 +41,11 @@ export function Footer() {
           {big}
         </p>
       </div>
-      <PoweredByKhatwa />
-      <div className="border-t border-white/10 py-6 text-center text-xs text-white/65">
-        © {BRAND.copy.rightsYear} {(legal || label).replace(/\.$/, "")}. {ui.rights}
+      <div className="border-t border-white/10">
+        <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3 px-5 py-6 text-center sm:flex-row sm:justify-between sm:px-8 sm:text-start lg:px-12">
+          <p className="text-xs text-white/65">© {BRAND.copy.rightsYear} {(legal || label).replace(/\.$/, "")}. {ui.rights}</p>
+          <PoweredByKhatwa />
+        </div>
       </div>
     </footer>
   );
