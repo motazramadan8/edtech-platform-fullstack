@@ -223,6 +223,8 @@ EXEMPT: dict[str, str] = {
     'protection-status': 'content protection state of the signed-in student (no list)',
     'api-root': "DRF router root (lists the router's routes)",
     'internal-stats': 'ops metrics for the control panel (another session), never a platform page',
+    'internal-sales-events': 'the reporting agent\'s outbox read (internal network + shared secret), never a page',
+    'internal-sales-events-ack': 'the reporting agent\'s outbox ack (POST, internal), never a page',
     'media-signed-file': 'a private file behind a signed link',
     'hls-master': 'HLS playlist of an uploaded video (the demo lectures use an external player)',
     'hls-variant': 'HLS playlist of an uploaded video (the demo lectures use an external player)',
