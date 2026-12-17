@@ -200,6 +200,50 @@ and 2 for bad arguments.
 `ok`, `failed`, `not_checked` when Compose v2 is unavailable, or `null` if the run stopped before the check.
 `sha256` is the hash of the running script. The Docker suite is `scripts/server/tests/server-env.sh`.
 
+### server-harden.sh (Prepare stage S6)
+
+Run `scripts/server/server-harden.sh` as root on Ubuntu 24.04 after the panel has verified an `edtech-ops` SSH
+login. This is the last Prepare stage. The panel keeps its root session open and removes its root key after S6.
+
+```bash
+server-harden.sh [--adopt] [--no-reload]
+```
+
+1. The lockout guard requires a `deploy` account with a usable login shell and at least one public key accepted by
+   `ssh-keygen -l -f` in `/home/deploy/.ssh/authorized_keys`. The file must be regular, owned by `deploy`, and have
+   mode `0600` or stricter. A symlink or a failed owner check gives exit 5 and reason `no_owner_key`. A missing
+   `edtech-ops` account gives exit 5 and reason `no_ops_user`. An sshd that listens on any port but 22 gives exit 5
+   and reason `ssh_port_not_22: <ports>` (the firewall opens only the OpenSSH profile, 22/tcp), and a configuration
+   that `sshd -t` already refuses gives exit 1. All of these refusals leave sshd and ufw untouched.
+2. UFW denies incoming traffic by default and allows outgoing traffic. It limits `OpenSSH` and allows
+   `Nginx Full`. The script checks both application profiles before changing the firewall, skips settings
+   already in place, and enables UFW. `--adopt` preserves existing firewall rules and refuses a required
+   application rule that would replace one. `--no-reload` leaves an inactive firewall inactive while staging
+   its configuration.
+3. The script installs `/etc/ssh/sshd_config.d/00-hardening.conf` as root:root, mode `0644`. It sets
+   `PermitRootLogin no`, `PasswordAuthentication no`, and `KbdInteractiveAuthentication no`. It validates
+   syntax and effective settings, including a loopback connection for root and one for `deploy`. The owner
+   must still have public-key authentication enabled. A failed check restores the previous hardening file
+   or removes a newly installed one. `--adopt` retains an existing file byte for byte and still validates its
+   effective settings. A changed configuration is reloaded on systemd unless `--no-reload` is passed.
+
+The script never changes the root password, any user's `authorized_keys`, the `edtech-ops` SSH drop-in
+(`60-edtech-ops.conf`), or fail2ban. Only one run can hold the lock in `/run`.
+
+The last stdout line is JSON on success and failure. Exit codes are 0 for success, 1 for other failures, 2
+for an unknown argument, and 5 for the lockout guard.
+
+```json
+{"step":"result","tool":"server-harden","status":"ok","exit_code":0,"changed":4,"reason":null,
+ "ufw":"enabled","sshd":"hardened","owner_keys":1,"reload":"done","sha256":"<hex>"}
+```
+
+`changed` counts completed changes. `reason` gives the failure message. `ufw` is `enabled` when the run
+changes an active firewall or activates it, and `kept` when it is already active with the required settings.
+`sshd` is `hardened` for a changed file or `kept` for an existing validated file. `owner_keys` counts accepted
+key lines. `reload` is `done` or `skipped`. Fields without a result are `null`. `sha256` is the script's SHA-256
+digest.
+
 ## What it sets up
 
 | Item | Setting | Why |
