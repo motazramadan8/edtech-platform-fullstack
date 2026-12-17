@@ -33,11 +33,15 @@ export function contrastRatio(a: Rgba, b: Rgba): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-/** The opaque background behind `el`: ancestors' background colours composited, white if none is opaque. */
-export function backdropOf(el: Element): Rgba {
+/** The opaque background behind `el`: ancestors' background colours composited, white if none is opaque.
+ *  Null when it cannot be known: an image or gradient, or a colour format this file does not read. */
+export function backdropOf(el: Element): Rgba | null {
   const layers: Rgba[] = [];
   for (let node: Element | null = el; node; node = node.parentElement) {
-    const c = parseCssColor(getComputedStyle(node).backgroundColor);
+    const style = getComputedStyle(node);
+    if (style.backgroundImage && style.backgroundImage !== "none") return null;
+    const c = parseCssColor(style.backgroundColor);
+    if (!c) return null;
     if (c && c[3] > 0) {
       layers.push(c);
       if (c[3] >= 1) break;

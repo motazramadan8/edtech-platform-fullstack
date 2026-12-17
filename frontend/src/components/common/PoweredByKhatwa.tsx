@@ -27,13 +27,14 @@ function KhatwaMark() {
   );
 }
 
-/** True when the client's accent, as the signature shows it at rest, fails AA on the footer behind it. */
+/** True when the client's accent, as the signature shows it at rest, fails AA on the footer behind it.
+ *  Fails safe: an accent or footer that cannot be measured counts as failing (footer text colour is used). */
 function accentFailsAA(root: HTMLElement): boolean {
   const word = root.querySelector(".khatwa-signature-wordmark");
   if (!word) return false;
   const accent = parseCssColor(getComputedStyle(word).color);
-  if (!accent) return false;
   const backdrop = backdropOf(root);
+  if (!accent || !backdrop) return true;
   const shown = over([accent[0], accent[1], accent[2], accent[3] * REST_OPACITY], backdrop);
   return contrastRatio(shown, backdrop) < AA;
 }

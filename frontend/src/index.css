@@ -143,6 +143,11 @@ a.khatwa-signature:is(:hover, :focus-visible) .khatwa-signature-wordmark::after 
   .khatwa-signature-pill {
     border-color: CanvasText;
   }
+
+  a.khatwa-signature .khatwa-signature-wordmark::after {
+    background: LinkText;
+    forced-color-adjust: none;
+  }
 }
 
 /* ── Project design tokens (static) ── */

@@ -71,15 +71,16 @@ it("draws the mark in one colour, the text's own", () => {
 it.each([
   { name: "gold on maroon (El-Saeed)", footer: "rgb(44, 3, 10)", accent: "rgb(245, 181, 46)", low: false },
   { name: "yellow on a light footer", footer: "rgb(205, 218, 234)", accent: "rgb(253, 192, 31)", low: true },
+  { name: "a gradient footer (cannot be measured)", footer: "rgb(255, 255, 255)", accent: "rgb(20, 83, 45)", low: true, image: "linear-gradient(red, blue)" },
   { name: "dark green on white", footer: "rgb(255, 255, 255)", accent: "rgb(20, 83, 45)", low: false },
   // 5.0:1 at full strength, but 3.5:1 as shown at rest (80%): AA is judged on what is shown
   { name: "mid green on white", footer: "rgb(255, 255, 255)", accent: "rgb(21, 128, 61)", low: true },
-])("$name: accent kept unless it fails AA (low=$low)", ({ footer, accent, low }) => {
+] as { name: string; footer: string; accent: string; low: boolean; image?: string }[])("$name: accent kept unless it fails AA (low=$low)", ({ footer, accent, low, image }) => {
   const style = document.createElement("style");
   style.textContent = `.khatwa-signature-wordmark { color: ${accent}; }`;
   document.head.append(style);
   try {
-    const { container } = render(<footer style={{ backgroundColor: footer }}><PoweredByKhatwa /></footer>);
+    const { container } = render(<footer style={{ backgroundColor: footer, backgroundImage: image }}><PoweredByKhatwa /></footer>);
     const root = container.querySelector(".khatwa-signature");
     expect(root?.getAttribute("data-contrast")).toBe(low ? "low" : null);
   } finally {
