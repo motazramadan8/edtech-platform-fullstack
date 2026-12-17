@@ -57,7 +57,7 @@ export function TopBar({ title, subtitle }: TopBarProps) {
         </div>
 
         {/* Notifications */}
-        <button style={{
+        <button type="button" aria-label={t("topBar.notifications")} style={{
           width: 34, height: 34, borderRadius: 8, border: "1px solid #1A2E48",
           background: "#0F1E34", display: "flex", alignItems: "center",
           justifyContent: "center", cursor: "pointer", position: "relative",

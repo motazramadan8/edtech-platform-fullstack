@@ -142,7 +142,9 @@ describe("full height (finding #10): a surface grows with its content, never shr
 describe("every routed screen has a surface under staff_ui_v2", () => {
   const router = stripComments(SOURCES["router/index.tsx"]);
   const imports = Object.fromEntries([...router.matchAll(/import \{ ([^}]+) \} from "@\/([^"]+)"/g)]
-    .flatMap(([, names, from]) => names.split(",").map((n) => [n.trim(), from])));
+    .flatMap(([, names, from]) => names.split(",").map((n) => [n.trim(), from]))
+    // the per-route chunks: const X = page(() => import("@/pages/..."), "X")
+    .concat([...router.matchAll(/const (\w+) = page\(\(\) => import\("@\/([^"]+)"\), "\1"\)/g)].map(([, n, from]) => [n, from])));
   const elements = [...router.matchAll(/element:\s*(.+?)\s*\},?\s*$/gm)].map(([, el]) => el)
     .filter((el) => !el.includes("<Navigate") && !el.includes("<LoginPage"));
   const screens = elements.map((el) => [...el.matchAll(/<([A-Z]\w+)/g)].map(([, n]) => n)
