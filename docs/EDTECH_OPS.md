@@ -137,6 +137,69 @@ after processing the supplied file), `media_owner` (`1000:1000` when verified), 
 or confirmed identical). `kept` and `added` list role names, app-relative directory paths and `client-config.json`
 as applicable. Exit 0 means success, 1 means refusal or failure, and 2 means a bad argument.
 
+### server-env.sh (Prepare stage S4)
+
+The panel runs `scripts/server/server-env.sh` as root over SSH with stdin closed, after `server-app.sh` has created
+`/opt/edtech/<slug>` and its `backend/` directory. A lock in `/run` allows one run at a time.
+
+```text
+server-env.sh --app-dir <abs> --slug <slug> --domain <fqdn> --features-key <key> \
+  --registry-host <host/path> [--seal-to <file>] [--adopt]
+```
+
+Pass the lowercase apex domain, the panel's 43-character base64url Ed25519 public key, and the registry host
+with its optional port and namespace. The app directory must be `/opt/edtech/<slug>`. Both it and its
+`backend/` directory must be real directories owned by UID 0 with group and world write permissions disabled.
+The script stages files in private directories within their destination directories and cleans up on exit.
+At startup it removes root-owned `.edtech-env.*` entries older than one hour from the app and backend directories.
+
+| File | Keys in creation order |
+| --- | --- |
+| `.env` | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `CLIENT_SLUG`, `REGISTRY_HOST`, `PUBLIC_API_URL`, `CLIENT_CONFIG_FILE` |
+| `backend/.env.prod` | `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `NUM_PROXIES`, `SECURE_HSTS_SECONDS`, `LOG_LEVEL`, `HEALTH_TOKEN`, `FEATURES_PUBLIC_KEY` |
+
+In a normal run, the stage creates missing files as root:root with mode 0600 and generates the database password, Django secret
+key, and health token on the server. Existing values are kept. The stage checks both files for missing or
+duplicate keys and repairs ownership or mode in a normal run. With `--adopt`, a missing env file stops the run
+before either env file changes, and both files must already be root:root with mode 0600.
+Compose v2, when available, validates `docker-compose.prod.yml` with `PLATFORM_VERSION=v0.0.0`. The
+script suppresses Compose output and logs env key names only.
+
+On a four-CPU server, `--adopt` atomically appends any missing entries from this allow-list to
+`backend/.env.prod`.
+
+- `GUNICORN_WORKERS=9`
+- `GUNICORN_THREADS=1`
+- `GUNICORN_MAX_REQUESTS=1000`
+- `GUNICORN_MAX_REQUESTS_JITTER=100`
+
+Other CPU counts leave the Gunicorn settings alone and report `nproc=<n>: gunicorn keys not added` on success.
+`EDTECH_TEST_NPROC` is a test-only CPU count override.
+
+`--seal-to` takes a file containing one `ssh-ed25519` public key or one age recipient. The script validates and
+uses one private copy of that file. It uses `age` (installed through non-interactive apt if needed) to encrypt
+a deterministic tar containing the two relative env paths. The app's archive is `/root/edtech-env-<slug>.age`.
+Its `.age.meta` sidecar contains two SHA-256 hashes, one per line, for the recipient line and the tar input in
+that order. Both files are root:root with mode 0600. A seal request writes a fresh archive when the archive or
+sidecar is missing, the recipient changes, or the tar input changes, including when `--adopt` appends Gunicorn
+settings. Otherwise it keeps the archive.
+
+The last stdout line is JSON on success and failure. Exit codes are 0 for success, 1 for failure or refusal,
+and 2 for bad arguments.
+
+```json
+{"step":"result","tool":"server-env","status":"ok","exit_code":0,"changed":2,"reason":null,
+ "env":"created","env_prod":"created","added":[],"kept":[],"sealed_sha256":null,
+ "nproc":4,"compose_config":"ok","sha256":"<script hash>"}
+```
+
+`env` and `env_prod` report `created`, `kept`, or `null` if the run stopped before handling that file.
+`added` lists appended Gunicorn key names and `kept` lists pre-existing env files by relative path.
+`changed` counts file creations, permission repairs, appends, package installation, and archive writes.
+`sealed_sha256` reports the new or reused archive's hash when sealing is requested. `compose_config` is
+`ok`, `failed`, `not_checked` when Compose v2 is unavailable, or `null` if the run stopped before the check.
+`sha256` is the hash of the running script. The Docker suite is `scripts/server/tests/server-env.sh`.
+
 ## What it sets up
 
 | Item | Setting | Why |
