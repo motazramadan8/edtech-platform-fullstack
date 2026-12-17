@@ -1924,7 +1924,8 @@
     }
   },
   "topBar": {
-    "quickSearch": "Quick search..."
+    "quickSearch": "Quick search...",
+    "notifications": "Notifications"
   },
   "ui": {
     "close": "Close"
@@ -2037,5 +2038,9 @@
     "refused": "Not saved: the platform is paused. You can view data but not change it.",
     "label": "Platform paused",
     "writeDisabled": "The platform is paused"
+  },
+  "pageOutlet": {
+    "loading": "Loading…",
+    "loadFailed": "This page didn't load. Check your connection and try again."
   }
 }
