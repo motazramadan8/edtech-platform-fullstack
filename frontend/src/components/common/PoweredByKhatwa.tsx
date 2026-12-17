@@ -13,7 +13,7 @@ import { backdropOf, contrastRatio, over, type Rgba } from "@/lib/contrast";
 // whichever contrasts more with the footer as measured (data-tone, set here, never by React, so a re-render cannot
 // undo it). A footer that cannot be measured (a gradient or image) leaves the footer's own text colour.
 const WHITE: Rgba = [1, 1, 1, 1];
-const CARBON: Rgba = [16 / 255, 18 / 255, 23 / 255, 1]; // brand-tokens.json "carbon" #101217
+const CARBON: Rgba = [16 / 255, 18 / 255, 23 / 255, 1]; // brand-tokens.json "carbon"
 const REST_OPACITY = 0.8;
 // the Captain footer fades its background on a theme switch (Footer.tsx, 0.4 s): measure again after it
 const THEME_FADE_MS = 450;

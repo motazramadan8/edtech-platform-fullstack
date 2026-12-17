@@ -39,7 +39,7 @@
 
 /* The Khatwa platform signature (components/common/PoweredByKhatwa.tsx), Khatwa brand v1 (owner approved
    17 Dec 18:45). ALWAYS monochrome in a client footer: never Khatwa blue, never the client's accent. The component
-   measures the footer and sets data-tone: "light" = white ink (a dark footer), "dark" = carbon #101217 ink (a light
+   measures the footer and sets data-tone: "light" = white ink (a dark footer), "dark" = carbon ink, brand-tokens.json (a light
    footer). Without data-tone (a footer that cannot be measured) the ink is the footer's own text colour. */
 .khatwa-signature {
   --khatwa-ink: currentColor;
