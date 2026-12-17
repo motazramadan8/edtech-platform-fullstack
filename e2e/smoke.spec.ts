@@ -39,6 +39,10 @@ async function staffToken(api: APIRequestContext): Promise<string> {
 }
 
 async function login(page: Page, phone: string, password: string) {
+  // a fresh sign-in: a session left from an earlier step would send /login straight on
+  await page.context().clearCookies()
+  await page.goto('/login')
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear() })
   await page.goto('/login')
   await page.locator('input[type=tel]').fill(phone)
   await page.locator('input[type=password]').fill(password)
