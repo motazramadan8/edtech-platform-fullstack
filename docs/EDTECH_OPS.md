@@ -148,17 +148,21 @@ server-env.sh --app-dir <abs> --slug <slug> --domain <fqdn> --features-key <key>
 ```
 
 Pass the lowercase apex domain, the panel's 43-character base64url Ed25519 public key, and the registry host
-with its optional port and namespace. The app directory must be `/opt/edtech/<slug>`.
+with its optional port and namespace. The app directory must be `/opt/edtech/<slug>`. Both it and its
+`backend/` directory must be real directories owned by UID 0 with group and world write permissions disabled.
+The script stages files in private directories within their destination directories and cleans up on exit.
+At startup it removes root-owned `.edtech-env.*` entries older than one hour from the app and backend directories.
 
 | File | Keys in creation order |
 | --- | --- |
 | `.env` | `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `CLIENT_SLUG`, `REGISTRY_HOST`, `PUBLIC_API_URL`, `CLIENT_CONFIG_FILE` |
 | `backend/.env.prod` | `SECRET_KEY`, `DEBUG`, `ALLOWED_HOSTS`, `CORS_ALLOWED_ORIGINS`, `CSRF_TRUSTED_ORIGINS`, `NUM_PROXIES`, `SECURE_HSTS_SECONDS`, `LOG_LEVEL`, `HEALTH_TOKEN`, `FEATURES_PUBLIC_KEY` |
 
-The stage creates missing files as root:root with mode 0600 and generates the database password, Django secret
+In a normal run, the stage creates missing files as root:root with mode 0600 and generates the database password, Django secret
 key, and health token on the server. Existing values are kept. The stage checks both files for missing or
-duplicate keys and repairs ownership or mode in a normal run. With `--adopt`, incorrect ownership or mode fails
-the check. Compose v2, when available, validates `docker-compose.prod.yml` with `PLATFORM_VERSION=v0.0.0`. The
+duplicate keys and repairs ownership or mode in a normal run. With `--adopt`, a missing env file stops the run
+before either env file changes, and both files must already be root:root with mode 0600.
+Compose v2, when available, validates `docker-compose.prod.yml` with `PLATFORM_VERSION=v0.0.0`. The
 script suppresses Compose output and logs env key names only.
 
 On a four-CPU server, `--adopt` atomically appends any missing entries from this allow-list to
@@ -172,11 +176,13 @@ On a four-CPU server, `--adopt` atomically appends any missing entries from this
 Other CPU counts leave the Gunicorn settings alone and report `nproc=<n>: gunicorn keys not added` on success.
 `EDTECH_TEST_NPROC` is a test-only CPU count override.
 
-`--seal-to` takes a file containing one `ssh-ed25519` public key or one age recipient. When either env file
-was created in this run or the sealed file is missing, the script uses `age` (installed through non-interactive
-apt if needed) to encrypt a tar containing the two relative env paths. The result is
-`/root/edtech-env-sealed.age`, owned by root:root with mode 0600. A later seal request reuses that archive if
-both env files were kept.
+`--seal-to` takes a file containing one `ssh-ed25519` public key or one age recipient. The script validates and
+uses one private copy of that file. It uses `age` (installed through non-interactive apt if needed) to encrypt
+a deterministic tar containing the two relative env paths. The app's archive is `/root/edtech-env-<slug>.age`.
+Its `.age.meta` sidecar contains two SHA-256 hashes, one per line, for the recipient line and the tar input in
+that order. Both files are root:root with mode 0600. A seal request writes a fresh archive when the archive or
+sidecar is missing, the recipient changes, or the tar input changes, including when `--adopt` appends Gunicorn
+settings. Otherwise it keeps the archive.
 
 The last stdout line is JSON on success and failure. Exit codes are 0 for success, 1 for failure or refusal,
 and 2 for bad arguments.

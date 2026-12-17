@@ -4,26 +4,29 @@
 # Run as root, AFTER server-app.sh, by the control panel's "prepare a new server" (S4) over SSH or in a root shell:
 #   server-env.sh --app-dir <abs> --slug <slug> --domain <fqdn> --features-key <key> \
 #     --registry-host <host/path> [--seal-to <file>] [--adopt]
-# The app directory must be /opt/edtech/<slug> and contain backend/. The domain is the lowercase apex domain.
+# The app directory must be /opt/edtech/<slug> and contain backend/. Both directories must be real,
+# owned by UID 0, and writable only by their owner. The domain is the lowercase apex domain.
 # --features-key is the panel's 43-character base64url Ed25519 public key. --seal-to takes a file with one
 # ssh-ed25519 or age public recipient.
-#   1. Creates missing .env and backend/.env.prod as root:root 0600, with new OpenSSL-generated secrets.
-#      Existing contents are kept. Without --adopt, incorrect ownership or mode is repaired.
+#   1. In a normal run, creates missing .env and backend/.env.prod as root:root 0600 with new secrets,
+#      and repairs incorrect file ownership or mode. With --adopt, both files must already exist.
 #   2. Checks for required keys and duplicates. With --adopt on four CPUs, appends only missing Gunicorn
 #      defaults to backend/.env.prod: WORKERS=9, THREADS=1, MAX_REQUESTS=1000, MAX_REQUESTS_JITTER=100.
 #   3. Checks the production Compose file when Compose v2 is available, suppressing its output.
-#   4. With --seal-to, installs age if needed and seals a tar of both env files in /root/edtech-env-sealed.age
-#      (root:root 0600). An existing archive is reused when this run created neither env file.
+#   4. With --seal-to, snapshots the recipient file for validation and encryption, installs age if needed,
+#      and seals a deterministic tar in /root/edtech-env-<slug>.age. Its .meta sidecar records the recipient
+#      line and tar SHA-256 hashes. Both files are root:root 0600. An archive is reused when both hashes match.
 # One run at a time (a lock in /run). Logs include key names only. Secret-bearing temporary files are private
-# and cleaned up on exit. EDTECH_TEST_NPROC overrides nproc for the test suite only.
+# and cleaned up on exit. Startup removes root-owned .edtech-env.* entries older than an hour in the app
+# directories. EDTECH_TEST_NPROC overrides nproc for the test suite only.
 # The LAST line on stdout is always one JSON result line, also on a refusal or a failure (an EXIT trap):
 #   {"step":"result","tool":"server-env","status":"ok"|"failed","exit_code":N,"changed":N,"reason":"..."|null,
 #    "env":"created"|"kept"|null,"env_prod":"created"|"kept"|null,"added":[...],"kept":[...],
 #    "sealed_sha256":"<hex>"|null,"nproc":N,"compose_config":"ok"|"failed"|"not_checked"|null,"sha256":"<this script>"}
 # "added" lists Gunicorn keys, "kept" lists pre-existing env files by relative path.
 # exit_code: 0 ok, 1 refused or failed, 2 a bad argument.
-set -euo pipefail
-umask 022
+set -Eeuo pipefail
+umask 077
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive \
   NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1
 
@@ -34,7 +37,6 @@ ENV_KEYS=(DB_NAME DB_USER DB_PASSWORD CLIENT_SLUG REGISTRY_HOST PUBLIC_API_URL C
 PROD_KEYS=(SECRET_KEY DEBUG ALLOWED_HOSTS CORS_ALLOWED_ORIGINS CSRF_TRUSTED_ORIGINS NUM_PROXIES
            SECURE_HSTS_SECONDS LOG_LEVEL HEALTH_TOKEN FEATURES_PUBLIC_KEY)
 GUNICORN_DEFAULTS=(GUNICORN_WORKERS=9 GUNICORN_THREADS=1 GUNICORN_MAX_REQUESTS=1000 GUNICORN_MAX_REQUESTS_JITTER=100)
-SEALED=/root/edtech-env-sealed.age
 
 json_str() {  # a JSON string, or null when empty; control characters dropped, \ and " escaped
   [ -n "$1" ] || { printf 'null'; return; }
@@ -50,9 +52,10 @@ json_list() {
 }
 result_line() {
   local rc=$? status=ok
+  trap - ERR
   set +e   # nothing in here may end the script before the result line
   if [ "${#temps[@]}" -gt 0 ]; then
-    rm -f -- "${temps[@]}" || { REASON="temporary file cleanup failed"; rc=1; }
+    rm -rf -- "${temps[@]}" || { REASON="temporary file cleanup failed"; rc=1; }
   fi
   [ $rc -eq 0 ] || [ $rc -eq 2 ] || rc=1   # the contract: 0 ok, 1 refused or failed, 2 a bad argument
   [ $rc -eq 0 ] || status=failed
@@ -114,23 +117,46 @@ validate_recipient() {
   [[ $line =~ ^ssh-ed25519[[:blank:]]+[A-Za-z0-9+/]+={0,2}([[:blank:]][[:print:][:blank:]]*)?$ ]] \
     && ssh-keygen -l -f "$file" > /dev/null
 }
-if [ -n "$SEAL_TO" ]; then
-  [[ $SEAL_TO = /* ]] || SEAL_TO=$PWD/$SEAL_TO
-  validate_recipient "$SEAL_TO" || bad_arg "invalid --seal-to: expected one ssh-ed25519 or age recipient"
-fi
+make_temp() {
+  tmp=$(mktemp -d -- "$1/.edtech-env.XXXXXX")
+  temps+=("$tmp")
+  chown 0:0 -- "$tmp"
+  chmod u=rwx,go=,a-s -- "$tmp"
+}
+check_directory() {
+  local path=$1 owner mode
+  [[ ! -L $path ]] || die "unsafe directory $path"
+  [ -d "$path" ] || return 0
+  owner=$(stat -c %u -- "$path")
+  mode=$(stat -c %a -- "$path")
+  [[ $owner == 0 ]] && (( (8#$mode & 022) == 0 )) || die "unsafe directory $path"
+}
 
 [ "$(id -u)" -eq 0 ] || die "run as root"
-exec 9> /run/edtech-env.lock
-flock -n 9 || die "another server-env run is in progress"
-[[ -d $APP && -d $APP/backend ]] || die "app dir missing: run server-app.sh first"
-[[ ! -L $APP && ! -L $APP/backend ]] || die "app dir and backend must be real directories"
+check_directory "$APP"
+check_directory "$APP/backend"
 
-umask 077
-make_temp() {
-  tmp=$(mktemp -- "$1/.edtech-env.XXXXXX")
-  temps+=("$tmp")
-  chown 0:0 "$tmp"
-}
+if [ "$ADOPT" -eq 1 ]; then
+  for relative in .env backend/.env.prod; do
+    [[ -e $APP/$relative || -L $APP/$relative ]] ||
+      die "adopt: $relative missing (refusing to generate new secrets on a live server)"
+  done
+fi
+RECIPIENT=""
+if [ -n "$SEAL_TO" ]; then
+  make_temp /run
+  RECIPIENT=$tmp/recipient
+  if ! { [ -f "$SEAL_TO" ] && cat -- "$SEAL_TO" > "$RECIPIENT" &&
+    validate_recipient "$RECIPIENT"; }; then
+    bad_arg "invalid --seal-to: expected one ssh-ed25519 or age recipient"
+  fi
+fi
+[[ -d $APP && -d $APP/backend ]] || die "app dir missing: run server-app.sh first"
+exec 9>> /run/edtech-env.lock
+flock -n 9 || die "another server-env run is in progress"
+find "$APP" "$APP/backend" -mindepth 1 -maxdepth 1 -name '.edtech-env.*' -uid 0 \
+  ! -newermt '1 hour ago' -exec rm -rf -- {} +
+
 write_env() {
   local password
   password=$(openssl rand -hex 24) || die "could not generate DB_PASSWORD"
@@ -149,15 +175,14 @@ write_prod() {
 create_env() {
   local relative=$1 writer=$2 result=$3 file=$APP/$1 tmp
   if [[ ! -e $file && ! -L $file ]]; then
+    [ "$ADOPT" -eq 0 ] || die "adopt: $relative missing (refusing to generate new secrets on a live server)"
     make_temp "${file%/*}"
-    "$writer" > "$tmp"
-    if ln -T -- "$tmp" "$file"; then
+    "$writer" > "$tmp/env"
+    if ln -T -- "$tmp/env" "$file"; then
       changed+=("$relative")
       printf -v "$result" created
-      rm -f -- "$tmp"
       return
     fi
-    rm -f -- "$tmp"
     [[ -e $file || -L $file ]] || die "could not create $relative"
   fi
   kept+=("$relative")
@@ -215,11 +240,11 @@ adopt_prod() {
   [ "${#additions[@]}" -gt 0 ] || return 0
 
   make_temp "$APP/backend"
-  cat -- "$file" > "$tmp"
+  cat -- "$file" > "$tmp/env"
   # Preserve the original bytes, with a line separator before the first addition if needed.
-  if [ "$(tail -c 1 -- "$file" | wc -l)" -eq 0 ]; then printf '\n' >> "$tmp"; fi
-  printf '%s\n' "${additions[@]}" >> "$tmp"
-  mv -fT -- "$tmp" "$file"
+  if [ "$(tail -c 1 -- "$tmp/env" | wc -l)" -eq 0 ]; then printf '\n' >> "$tmp/env"; fi
+  printf '%s\n' "${additions[@]}" >> "$tmp/env"
+  mv -fT -- "$tmp/env" "$file"
   added=("${keys[@]}")
   changed+=("backend/.env.prod Gunicorn defaults")
 }
@@ -259,31 +284,51 @@ log_keys .env "$env_names" "${ENV_KEYS[@]}"
 log_keys backend/.env.prod "$prod_names" "${PROD_KEYS[@]}" "${gunicorn_keys[@]}"
 
 COMPOSE_CONFIG=not_checked
-if command -v docker > /dev/null && compose_version=$(docker compose version --short) \
+if command -v docker > /dev/null && compose_version=$(docker compose version --short 8>&- 9>&-) \
   && [[ $compose_version =~ ^v?2\. ]]; then
   COMPOSE_CONFIG=failed
-  (cd "$APP" && PLATFORM_VERSION=v0.0.0 docker compose -f docker-compose.prod.yml config --quiet) > /dev/null \
+  (cd "$APP" && PLATFORM_VERSION=v0.0.0 docker compose -f docker-compose.prod.yml config --quiet 8>&- 9>&-) > /dev/null \
     || die "compose config failed"
   COMPOSE_CONFIG=ok
 fi
 
-if [ -n "$SEAL_TO" ]; then
-  if [ -L "$SEALED" ] || { [ -e "$SEALED" ] && [ ! -f "$SEALED" ]; }; then
-    die "sealed archive must be a regular file"
-  fi
-  if [ "$ENV" = created ] || [ "$ENV_PROD" = created ] || [ ! -e "$SEALED" ]; then
+seal_env() {
+  local archive=/root/edtech-env-$SLUG.age meta file tmp snapshot recipient_hash tar_hash
+  local -a apt_options=(-o DPkg::Lock::Timeout=300 -o Acquire::Retries=3)
+  meta=$archive.meta
+  for file in "$archive" "$meta"; do
+    if [[ -L $file || ( -e $file && ! -f $file ) ]]; then
+      die "sealed archive and sidecar must be regular files"
+    fi
+    if [ -e "$file" ] && [ "$(stat -c '%u:%g:%a' -- "$file")" != 0:0:600 ]; then
+      die "sealed archive and sidecar must be root:root 0600"
+    fi
+  done
+
+  make_temp "$APP"
+  snapshot=$tmp
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+    -C "$APP" -cf "$snapshot/env.tar" -- .env backend/.env.prod 8>&- 9>&-
+  recipient_hash=$(printf '%s\n' "$(< "$RECIPIENT")" | sha256sum | cut -d' ' -f1)
+  tar_hash=$(sha256sum -- "$snapshot/env.tar" | cut -d' ' -f1)
+  printf '%s\n' "$recipient_hash" "$tar_hash" > "$snapshot/meta"
+
+  if [[ ! -f $archive || ! -f $meta ]] || ! cmp -s -- "$snapshot/meta" "$meta"; then
     if ! command -v age > /dev/null; then
-      APT=(-o DPkg::Lock::Timeout=300 -o Acquire::Retries=3)
-      apt-get "${APT[@]}" -qq update > /dev/null &&
-        apt-get "${APT[@]}" -qq install -y --no-install-recommends --no-remove age > /dev/null ||
+      apt-get "${apt_options[@]}" -qq update > /dev/null 8>&- 9>&- &&
+        apt-get "${apt_options[@]}" -qq install -y --no-install-recommends --no-remove age > /dev/null 8>&- 9>&- ||
         die "could not install age"
       changed+=("age")
     fi
     make_temp /root
-    tar -C "$APP" -cf - -- .env backend/.env.prod | age -R "$SEAL_TO" > "$tmp" || die "could not seal env files"
-    mv -fT -- "$tmp" "$SEALED"
+    age -R "$RECIPIENT" < "$snapshot/env.tar" > "$tmp/archive.age" 8>&- 9>&- || die "could not seal env files"
+    cp -- "$snapshot/meta" "$tmp/meta"
+    # A partial publish must force the next run to reseal.
+    rm -f -- "$meta"
+    mv -fT -- "$tmp/archive.age" "$archive"
     changed+=("sealed archive")
+    mv -fT -- "$tmp/meta" "$meta"
   fi
-  [ "$(stat -c '%u:%g:%a' -- "$SEALED")" = 0:0:600 ] || die "sealed archive must be root:root 0600"
-  SEALED_SHA256=$(sha256sum -- "$SEALED" | cut -d' ' -f1)
-fi
+  SEALED_SHA256=$(sha256sum -- "$archive" | cut -d' ' -f1)
+}
+if [ -n "$RECIPIENT" ]; then seal_env; fi

@@ -8,16 +8,25 @@ umask 077
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 C=edtech-env-test-$$
 APP=/opt/edtech/demo
+SEALED=/root/edtech-env-demo.age
 FEATURES=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq
 ARGS=(--app-dir "$APP" --slug demo --domain example.test --features-key "$FEATURES" --registry-host ghcr.io/edtech)
 FAILS=0
 ERR=$(mktemp) || exit 1
+SECRETS=()
 ok() { echo "PASS  $1"; }
 no() { echo "FAIL  $1"; FAILS=$((FAILS + 1)); }
 cx() { docker exec "$C" bash -c "$1"; }
 run() {  # run <args>: capture stdout and stderr separately, without displaying either
   OUT=$(docker exec -e EDTECH_TEST_NPROC="${TEST_NPROC:-}" "$C" /repo/scripts/server/server-env.sh "$@" </dev/null 2>"$ERR")
   RC=$?
+  if [ "${#SECRETS[@]}" -gt 0 ]; then
+    grep -Fq -f <(printf '%s\n' "${SECRETS[@]}") "$ERR" - <<< "$OUT"
+    [ "$?" -eq 1 ] || no "run keeps generated secrets out of stdout and stderr (exit $RC)"
+  fi
+  if ! cx 'set -e; app_temps=$(find /opt -maxdepth 4 -name ".edtech-env.*"); root_temps=$(find /root /run -maxdepth 1 -name ".edtech-env.*"); [[ -z $app_temps && -z $root_temps ]]'; then
+    no "run leaves no .edtech-env.* entries (exit $RC)"
+  fi
 }
 last() {  # last <python expression on d>; require the JSON exit code to match the process
   printf '%s\n' "$OUT" | tail -n 1 | python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); sys.exit(0 if d["step"]=="result" and d["tool"]=="server-env" and d["exit_code"]==int(sys.argv[2]) and eval(sys.argv[1]) else 1)' "$1" "$RC"
@@ -53,6 +62,15 @@ bad "recipient file must exist" --seal-to /root/no-key
 run "${ARGS[@]}"
 check "missing app directory" last 'd["exit_code"]==1 and d["reason"]=="app dir missing: run server-app.sh first"'
 cx "mkdir -p '$APP/backend' && cp /repo/docker-compose.prod.yml '$APP/'" || exit 1
+
+run "${ARGS[@]}" --adopt
+check "adopt refuses a missing .env" last 'd["exit_code"]==1 and d["changed"]==0 and d["reason"]=="adopt: .env missing (refusing to generate new secrets on a live server)"'
+check "adopt creates no env files" cx "[[ ! -e '$APP/.env' && ! -e '$APP/backend/.env.prod' ]]"
+cx "chmod 0777 '$APP/backend'" || exit 1
+run "${ARGS[@]}"
+check "world-writable backend is refused" last "d['exit_code']==1 and d['changed']==0 and d['reason']=='unsafe directory $APP/backend'"
+check "unsafe directory refusal creates no env files" cx "[[ ! -e '$APP/.env' && ! -e '$APP/backend/.env.prod' ]]"
+cx "chmod 0755 '$APP/backend' && mkdir '$APP/backend/.edtech-env.stale' && touch -d '2 hours ago' '$APP/backend/.edtech-env.stale' '$APP/.edtech-env.stale'" || exit 1
 run "${ARGS[@]}"
 check "first run creates both files and skips Compose" last 'd["status"]=="ok" and d["exit_code"]==0 and d["env"]==d["env_prod"]=="created" and d["changed"]==2 and d["compose_config"]=="not_checked" and d["added"]==d["kept"]==[]'
 SCRIPT_SHA=$(cx "sha256sum /repo/scripts/server/server-env.sh | cut -d' ' -f1")
@@ -65,24 +83,41 @@ check "URLs and origins use the supplied domain" cx "cd '$APP' &&
   grep -Fxq 'ALLOWED_HOSTS=api.example.test' backend/.env.prod &&
   grep -Fxq 'CORS_ALLOWED_ORIGINS=https://example.test,https://www.example.test,https://dashboard.example.test' backend/.env.prod &&
   grep -Fxq 'CSRF_TRUSTED_ORIGINS=https://api.example.test,https://dashboard.example.test' backend/.env.prod"
-secret_is_private() {
-  local key=$1 length=$2 file=$3 value
-  value=$(cx "sed -n 's/^$key=//p' '$APP/$file'") || return 1
+record_secret() {
+  local key=$1 length=$2 file=$3 app=${4:-$APP} value
+  value=$(cx "sed -n 's/^$key=//p' '$app/$file'") || return 1
   [[ $value =~ ^[0-9a-f]{$length}$ ]] || return 1
+  SECRETS+=("$value")
   if grep -Fq -f <(printf '%s\n' "$value") "$ERR" - <<< "$OUT"; then
     return 1
   else
     [ "$?" -eq 1 ]
   fi
 }
-check "DB_PASSWORD is 48 hex characters and private" secret_is_private DB_PASSWORD 48 .env
-check "SECRET_KEY is 64 hex characters and private" secret_is_private SECRET_KEY 64 backend/.env.prod
-check "HEALTH_TOKEN is 48 hex characters and private" secret_is_private HEALTH_TOKEN 48 backend/.env.prod
+check "DB_PASSWORD is 48 hex characters and private" record_secret DB_PASSWORD 48 .env
+check "SECRET_KEY is 64 hex characters and private" record_secret SECRET_KEY 64 backend/.env.prod
+check "HEALTH_TOKEN is 48 hex characters and private" record_secret HEALTH_TOKEN 48 backend/.env.prod
 
 cx "cd '$APP' && cp -p .env /root/env-first && cp -p backend/.env.prod /root/prod-first" || exit 1
 run "${ARGS[@]}"
 check "second run keeps both files with zero changes" last 'd["exit_code"]==0 and d["changed"]==0 and d["env"]==d["env_prod"]=="kept" and d["kept"]==[".env","backend/.env.prod"]'
 check "second run leaves bytes intact" cx "cd '$APP' && cmp -s .env /root/env-first && cmp -s backend/.env.prod /root/prod-first"
+
+cx "mv '$APP/backend/.env.prod' /root/prod-saved" || exit 1
+run "${ARGS[@]}" --adopt
+check "adopt refuses a missing backend/.env.prod" last 'd["exit_code"]==1 and d["changed"]==0 and d["reason"]=="adopt: backend/.env.prod missing (refusing to generate new secrets on a live server)"'
+check "adopt leaves a missing .env.prod absent" cx "[[ ! -e '$APP/backend/.env.prod' ]] && cmp -s '$APP/.env' /root/env-first"
+
+cx "mkdir '$APP/backend/.env.prod'" || exit 1
+run "${ARGS[@]}"
+check "env metadata check rejects a directory with a reason" last 'd["exit_code"]==1 and d["reason"]=="backend/.env.prod must be a regular file"'
+cx "rmdir '$APP/backend/.env.prod' && mv /root/prod-saved '$APP/backend/.env.prod'" || exit 1
+
+# Force an unexpected error inside temp creation and give its diagnostic a real secret.
+cx "printf '%s\n' '#!/bin/sh' \"sed -n 's/^DB_PASSWORD=//p' '$APP/.env' >&2\" 'exit 1' > /usr/local/bin/mktemp && chmod 0755 /usr/local/bin/mktemp" || exit 1
+run "${ARGS[@]}" --seal-to /root/recipient
+check "unexpected function failure reports a fixed reason" last 'd["exit_code"]==1 and (d["reason"] or "").startswith("an env step failed at line ")'
+cx 'rm /usr/local/bin/mktemp' || exit 1
 
 cx "cd '$APP' && sed -i 's/^DB_NAME=.*/DB_NAME=existing/' .env && cp -p .env /root/env-existing" || exit 1
 run "${ARGS[@]}"
@@ -121,20 +156,54 @@ run "${ARGS[@]}"
 check "missing key fails validation" last 'd["exit_code"]==1 and d["reason"]=="missing keys: DB_USER"'
 cx "cat /root/env-existing > '$APP/.env'" || exit 1
 
-run "${ARGS[@]}" --seal-to /root/recipient
-SEALED_SHA=$(cx "sha256sum /root/edtech-env-sealed.age 2>/dev/null | cut -d' ' -f1")
-check "seal reports the archive hash" last "d['exit_code']==0 and d['sealed_sha256']=='$SEALED_SHA' and len(d['sealed_sha256'])==64"
-check "sealed file is root:root 0600" cx "[[ \$(stat -c '%u:%g:%a' /root/edtech-env-sealed.age) == 0:0:600 ]]"
-check "sealed tar contains exactly the two env files, byte-identical" cx "
+seal_hash() { cx "sha256sum '$SEALED' 2>/dev/null | cut -d' ' -f1"; }
+sealed_env_matches() {
+  cx "
   set -euo pipefail
   cd '$APP'
-  archive() { age -d -i /root/identity /root/edtech-env-sealed.age; }
+  archive() { age -d -i '$1' '$SEALED'; }
   [[ \$(archive | tar -tf -) == \$'.env\\nbackend/.env.prod' ]]
   archive | tar -xOf - .env | cmp -s - .env
   archive | tar -xOf - backend/.env.prod | cmp -s - backend/.env.prod"
+}
+
+cx "cat /root/prod-first > '$APP/backend/.env.prod'" || exit 1
 run "${ARGS[@]}" --seal-to /root/recipient
-check "second seal request reuses the archive" last "d['exit_code']==0 and d['changed']==0 and d['sealed_sha256']=='$SEALED_SHA'"
-check "sealed bytes unchanged" cx "[[ \$(sha256sum /root/edtech-env-sealed.age | cut -d' ' -f1) == '$SEALED_SHA' ]]"
+SEALED_SHA=$(seal_hash)
+check "seal reports the archive hash" last "d['exit_code']==0 and d['sealed_sha256']=='$SEALED_SHA' and len(d['sealed_sha256'])==64"
+check "archive and sidecar are root:root 0600" cx "[[ \$(stat -c '%u:%g:%a' '$SEALED' '$SEALED.meta') == \$'0:0:600\n0:0:600' ]]"
+check "sealed tar contains exactly the two env files, byte-identical" sealed_env_matches /root/identity
+check "sidecar contains the recipient and decrypted tar hashes in order" cx "
+  set -euo pipefail
+  recipient_hash=\$(sha256sum /root/recipient | cut -d' ' -f1)
+  tar_hash=\$(age -d -i /root/identity '$SEALED' | sha256sum | cut -d' ' -f1)
+  printf '%s\n' \"\$recipient_hash\" \"\$tar_hash\" | cmp -s - '$SEALED.meta'"
+
+cx "touch -d '2 hours ago' '$APP/.env' '$APP/backend/.env.prod'" || exit 1
+run "${ARGS[@]}" --seal-to /root/recipient
+check "env mtime changes still reuse the archive" last "d['exit_code']==0 and d['changed']==0 and d['sealed_sha256']=='$SEALED_SHA'"
+check "sealed bytes unchanged" test "$(seal_hash)" = "$SEALED_SHA"
+
+cx 'age-keygen -o /root/identity-new 2>/dev/null && age-keygen -y /root/identity-new > /root/recipient-new' || exit 1
+run "${ARGS[@]}" --seal-to /root/recipient-new
+check "changing recipients reseals the archive" last "d['exit_code']==0 and d['changed']==1 and d['sealed_sha256']!='$SEALED_SHA'"
+check "the rotated archive decrypts with the new identity" sealed_env_matches /root/identity-new
+SEALED_SHA=$(seal_hash)
+
+TEST_NPROC=4
+run "${ARGS[@]}" --adopt --seal-to /root/recipient-new
+check "adopting Gunicorn defaults reseals the archive" last "d['exit_code']==0 and d['changed']==2 and len(d['added'])==4 and d['sealed_sha256']!='$SEALED_SHA'"
+check "the resealed archive includes the appended defaults" sealed_env_matches /root/identity-new
+unset TEST_NPROC
+SEALED_SHA=$(seal_hash)
+cx "cp '$SEALED.meta' /root/demo-meta && mkdir -p /opt/edtech/other/backend" || exit 1
+run "${ARGS[@]}" --app-dir /opt/edtech/other --slug other --seal-to /root/recipient
+OTHER_SHA=$(cx "sha256sum /root/edtech-env-other.age 2>/dev/null | cut -d' ' -f1")
+check "another slug gets its own archive" last "d['exit_code']==0 and d['sealed_sha256']=='$OTHER_SHA' and len(d['sealed_sha256'])==64"
+check "the first slug's archive and sidecar stay intact" cx "[[ \$(sha256sum '$SEALED' | cut -d' ' -f1) == '$SEALED_SHA' ]] && cmp -s '$SEALED.meta' /root/demo-meta"
+check "the second DB_PASSWORD is private" record_secret DB_PASSWORD 48 .env /opt/edtech/other
+check "the second SECRET_KEY is private" record_secret SECRET_KEY 64 backend/.env.prod /opt/edtech/other
+check "the second HEALTH_TOKEN is private" record_secret HEALTH_TOKEN 48 backend/.env.prod /opt/edtech/other
 
 echo "$FAILS failure(s)"
 [ "$FAILS" -eq 0 ]
