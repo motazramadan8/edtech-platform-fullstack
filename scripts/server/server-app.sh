@@ -221,7 +221,11 @@ def prepare_home():
     uid, gid = map(int, deploy_ids)
     metadata = os.fstat(home)
     mode = stat.S_IMODE(metadata.st_mode)
-    if metadata.st_uid in (0, uid) and not mode & 0o022:
+    # StrictModes: owned by deploy or root, not group/world-writable; a root-owned home must still let deploy in
+    # (sshd reads authorized_keys as the user)
+    deploy_can_enter = metadata.st_uid == uid or (
+        metadata.st_uid == 0 and (mode & 0o001 or (metadata.st_gid == gid and mode & 0o010)))
+    if deploy_can_enter and not mode & 0o022:
         return home, False
     if adopt == "1":
         raise ValueError("unsafe /home/deploy (StrictModes)")

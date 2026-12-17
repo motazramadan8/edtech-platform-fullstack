@@ -182,6 +182,11 @@ check "adopt preserves unsafe home metadata" cx '[ "$(stat -c %u:%g:%a /home/dep
 run "${args[@]}"
 check "ordinary run records the home repair" last 'd["exit_code"]==0 and d["changed"]==1'
 check "ordinary run repairs the home using the primary gid" cx '[ "$(stat -c %u:%g:%a /home/deploy)" = 1000:1200:755 ]'
+cx 'chown root:root /home/deploy && chmod 0750 /home/deploy' || exit 1
+run "${args[@]}" --adopt
+check "adopt refuses a root-owned 0750 home deploy cannot enter" last 'd["exit_code"]==1 and d["reason"]=="unsafe /home/deploy (StrictModes)"'
+run "${args[@]}"
+check "ordinary run hands a root-owned 0750 home back to deploy" cx '[ "$(stat -c %u /home/deploy)" = 1000 ]'
 run "${args[@]}" --owner-keys /tmp/adopt.pub
 check "ordinary run repairs the key file metadata" last 'd["exit_code"]==0 and d["changed"]>=1 and d["owner_keys"]==2'
 check "owner keys use the primary gid" cx '[ "$(stat -c %u:%g:%a /home/deploy/.ssh/authorized_keys)" = 1000:1200:600 ]'
