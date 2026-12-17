@@ -101,6 +101,33 @@ before its step. Tested on a bare ubuntu:24.04 container with setup run right af
 (`scripts/server/tests/server-baseline.sh`, CI server-scripts job when the server side changes). Not covered there (no
 systemd in a container): the Docker service, time zone, sshd reload, cloud-init wait and swap creation.
 
+### server-app.sh (Prepare stage S3)
+
+The panel runs this stage as root on the prepared VPS. The app directory must be `/opt/edtech/<slug>`.
+
+```bash
+server-app.sh --app-dir /opt/edtech/<slug> --slug <slug> --files <abs-dir> [--owner-keys <file>] [--adopt]
+```
+
+1. Verify the ten release role files against `SHA256SUMS` and validate all supplied owner keys before changing
+   the account or app. Owner keys can be Ed25519, ECDSA or RSA (at least 3072 bits). Key handling uses `python3`
+   and `ssh-keygen`.
+2. Create `deploy` with UID/GID 1000, a locked password and membership in `sudo` if the account is missing.
+   An existing account must have UID 1000. If an owner key file is supplied, append any missing keys to
+   `/home/deploy/.ssh/authorized_keys`. The owner controls sudo policy.
+3. Prepare the app tree with private backups and media and staticfiles directories owned by `1000:1000`.
+   Install the release files and seed `client-config.json` once. The nginx files are stored for the later
+   `server-sites.sh` stage.
+
+`--adopt` preserves existing app files and directory metadata while filling in missing items. Missing owner keys
+are appended in either mode. An unchanged re-run reports `changed: 0`. A lock in `/run` allows one run at a time.
+
+The last stdout line is a JSON object with `step`, `tool`, `status`, `exit_code`, `changed`, `reason` and the script's
+`sha256`. It also reports `deploy_user` (created or present), `sudo` (group), `owner_keys` (valid key lines present
+after processing the supplied file), `media_owner` (`1000:1000` when verified), and `files` (role files installed
+or confirmed identical). `kept` and `added` list role names, app-relative directory paths and `client-config.json`
+as applicable. Exit 0 means success, 1 means refusal or failure, and 2 means a bad argument.
+
 ## What it sets up
 
 | Item | Setting | Why |
