@@ -247,7 +247,8 @@
   "errors": {
     "network": "Couldn't reach the server. Check your internet connection and try again.",
     "server": "Something went wrong on the server. Please try again shortly.",
-    "throttled": "Too many attempts. Please wait a moment and try again."
+    "throttled": "Too many attempts. Please wait a moment and try again.",
+    "pageLoadFailed": "This page could not load. Check your connection, then try again."
   },
   "header": {
     "cart": "Shopping cart",

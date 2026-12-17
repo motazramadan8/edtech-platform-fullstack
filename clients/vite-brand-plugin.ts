@@ -37,6 +37,14 @@ export function clientPublicDir(clientDir: string, brand: BrandConfig, variant: 
   return dir;
 }
 
+/**
+ * robots.txt for the student app: the public pages stay crawlable; the signed-in areas (router/index.tsx) are not.
+ * Prefix rules: /courses also covers every course, module, lecture and assessment page.
+ */
+const STUDENT_ROBOTS = ["User-agent: *", "Allow: /",
+  ...["/dashboard", "/results", "/courses", "/cart", "/checkout", "/orders", "/account", "/parent-dashboard",
+    "/pending-approval"].map((p) => `Disallow: ${p}`)].join("\n") + "\n";
+
 /** Minimal structural Vite plugin type for a virtual module. */
 interface ModulePlugin { name: string; resolveId: (id: string) => string | null; load: (id: string) => string | null }
 
@@ -60,7 +68,14 @@ export function brandIconmark(clientDir: string, brand: BrandConfig): ModulePlug
 }
 
 /** Minimal structural Vite plugin type (avoids resolving `vite` from this shared folder). */
-interface HtmlPlugin { name: string; transformIndexHtml: (html: string) => string }
+interface HtmlPlugin {
+  name: string;
+  configResolved: (config: { publicDir: string }) => void;
+  transformIndexHtml: (html: string) => string;
+  generateBundle(this: {
+    emitFile: (asset: { type: "asset"; fileName: string; source: string }) => string;
+  }): void;
+}
 
 export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): HtmlPlugin {
   const href = brand.fonts.googleFontsHref;
@@ -77,10 +92,25 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
   }
   const css = buildBrandCss(brand, variant === "student");
   for (const note of css.warnings) console.warn(`[brand colours] ${note}`);
+  let publicDir = "";
   return {
     name: "white-label-brand-html",
+    configResolved(config) {
+      publicDir = config.publicDir;
+    },
+    generateBundle() {
+      if (publicDir && existsSync(path.join(publicDir, "robots.txt"))) return;
+      this.emitFile({
+        type: "asset",
+        fileName: "robots.txt",
+        source: variant === "student"
+          ? STUDENT_ROBOTS
+          : "User-agent: *\nDisallow: /\n",
+      });
+    },
     transformIndexHtml(html: string) {
       const title = variant === "admin" ? brand.meta.adminTitle : brand.meta.title;
+      const locale = brand.meta.lang.startsWith("ar") ? "ar_EG" : "en_US";
       // The staff dashboard has its own design system (and its own --background etc.): no theme there.
       const theme = css.theme ? `\n    <style id="brand-theme">${css.theme}</style>` : "";
       return html
@@ -94,6 +124,13 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
         .replace(
           "</head>",
           () => `  <meta name="description" content="${esc(brand.meta.description)}" />\n` +
+            `    <meta name="theme-color" content="${esc(brand.colors.primary)}" />\n` +
+            `    <meta property="og:type" content="${esc("website")}" />\n` +
+            `    <meta property="og:title" content="${esc(title)}" />\n` +
+            `    <meta property="og:description" content="${esc(brand.meta.description)}" />\n` +
+            `    <meta property="og:site_name" content="${esc(brand.meta.title)}" />\n` +
+            `    <meta property="og:locale" content="${esc(locale)}" />\n` +
+            `    <meta name="twitter:card" content="${esc("summary")}" />\n` +
             `    <style id="brand-tokens">${css.tokens}</style>${theme}\n  </head>`,
         );
     },
