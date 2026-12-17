@@ -1,7 +1,7 @@
 // WCAG contrast between two computed CSS colours, as getComputedStyle reports them
 // ("rgb(…)", "rgba(…)" or "color(srgb …)"). Unknown formats return null.
 
-type Rgba = [number, number, number, number];
+export type Rgba = [number, number, number, number];
 
 export function parseCssColor(value: string): Rgba | null {
   const v = value.trim();
