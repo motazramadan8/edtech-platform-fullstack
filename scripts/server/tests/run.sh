@@ -195,6 +195,7 @@ say "edtech-ops-setup.sh (run twice: the second run must change nothing)"
 ssh-keygen -q -t ed25519 -N '' -C edtech-control-plane-test -f "$WORK/cp_key"
 sx "mkdir -p /tmp/setup"
 docker cp "$ROOT/scripts/server/." "$SRV:/tmp/setup/"
+sx "rm -f /tmp/setup/release-signing.pub"   # the committed release key never enters the suite: it brings its own test key (below)
 docker cp "$WORK/cp_key.pub" "$SRV:/tmp/setup/cp_key.pub"
 expect "setup: first run succeeds" sx "/tmp/setup/edtech-ops-setup.sh --pubkey /tmp/setup/cp_key.pub --app-dir $APP --no-reload"
 [ "${RESULTS[${#RESULTS[@]}-1]}" = "PASS  setup: first run succeeds" ] || { echo "setup failed: stopping (later checks would pass vacuously)"; exit 1; }

@@ -68,7 +68,7 @@ vars with a value, and secret-named build arguments.
 | Workflow | Trigger | Does |
 | --- | --- | --- |
 | `ci.yml` | push to main, PRs, called by `release.yml` | tests, builds, client isolation, release guards (no server access in workflows, no client names in core release files, no `latest`, migration policy on PRs) |
-| `release.yml` | push of a tag `v*` | 1. the full `ci.yml` on the tag; 2. `_images.yml`: plan, then per image build, check identity, check secrets, check isolation, smoke test, push version + sha tags; 3. `manifest`: `release.json`; 4. `sign` (environment `release`, owner approval; only when the tag has `scripts/server/release-signing.pub`): `release.json.sig`; 5. publish: GitHub release with `release.json` (+ `release.json.sig`) |
+| `release.yml` | push of a tag `v*` | 1. the full `ci.yml` on the tag; 2. `_images.yml`: plan, then per image build, check identity, check secrets, check isolation, smoke test, push version + sha tags; 3. `brand-preview`: the wizard's preview tarball, then `manifest`: `release.json`; 4. `sign` (environment `release`, owner approval; only when the tag has `scripts/server/release-signing.pub`): `release.json.sig`; 5. publish: GitHub release with `release.json`, the brand preview tarball (checked against `release.json`) (+ `release.json.sig`) |
 | `build-client.yml` | manual (`client`, `version`) | one client's two images for an existing release, then its entry in that release's `release.json`, signed again like `release.yml` (`release.json.sig` replaced) |
 | `_images.yml` | reusable | the image jobs above |
 | `client-images.yml` | PRs, manual | build check: the frontend + dashboard image of every client folder (`release.py check`), with the release image checks (identity, secrets, isolation, smoke test); never pushed |
@@ -105,7 +105,8 @@ release and the next run of the same tag overwrites them.
                  {"name": "auth.0013_x", "source": "third-party", "policy": "needs-review", "operations": [], "reason": "..."}],
   "migration_inventory": ["contenttypes.0001_initial", "...every migration the backend image ships, in order"],
   "changes": [{"sha": "abc1234", "pr": 18, "title": "..."}],
-  "changelog_markdown": "## v1.0.0 (...)\n..."
+  "changelog_markdown": "## v1.0.0 (...)\n...",
+  "artifacts": {"brand_preview": {"file": "brand-preview-v1.0.0.tar.gz", "sha256": "<64 hex>", "size": 181105}}
 }
 ```
 
@@ -115,6 +116,18 @@ Deploy by digest (`ref`) when possible: a tag can be re-pushed, a digest cannot 
 `release-signing.pub` when committed. A caller that installs them from the tag (the control panel's "prepare a new
 server", EDTECH_OPS.md "Unattended runs") checks every file against this list, which the release signature covers,
 before running anything. Releases before v1.3.0 have no `server_scripts`; a caller refuses them for that action.
+
+`artifacts` lists the other files published beside `release.json`, each pinned by name, size and sha256 so the
+release signature covers them. Today there is one: `brand_preview`, the control panel wizard's preview bundle
+(`scripts/build-brand-preview.mjs`; the panel contract is W-1b v1). The `brand-preview` job builds it from the tag
+(`npm ci`, no dependency cache, no token in its environment; npm and Vite never run in the job that writes
+`release.json`, `scripts/check-workflows.py` enforces that), `release.py manifest --brand-preview` measures the tarball itself (it must be named
+`brand-preview-<version>.tar.gz`, 1 byte to 15 MB), and `publish` runs `release.py verify-artifacts` before uploading
+it, so a tarball that changed between jobs stops the release. The panel downloads it with `release.json`, checks
+size and sha256 against the signed `release.json`, and applies its own unpack limits (40 MB, 400 files, regular
+files and dirs only). `build-client.yml` keeps `artifacts` unchanged when it merges a client. A release without
+`artifacts.brand_preview` (older than this) simply has no preview in the wizard. `artifacts` is top level on purpose:
+`images` holds container references only.
 
 ## Signed `release.json` (P10)
 
@@ -128,6 +141,7 @@ release key so a server can check, on its own, that a release is genuine (contro
 | Namespace / signer identity | `edtech-release-v1` / `edtech-release` |
 | Private key | GitHub environment **`release`** (the owner is its required reviewer), secret **`RELEASE_SIGNING_KEY`** |
 | Public key | `scripts/server/release-signing.pub` (one line); on servers `/etc/edtech/release_signers` (allowed_signers, root 0644, written by `edtech-ops-setup.sh`) |
+| Committed key | 17 Dec 2026, made by the owner off any Claude machine: `SHA256:99VLpFrlPMBVZBIlXf/UnlPQ6bHCm9Ef8b+ueczrxJM` (`ssh-keygen -lf scripts/server/release-signing.pub`) |
 
 - **Signing.** `release.yml` builds `release.json` in the `manifest` job, then the `sign` job (environment `release`,
   `contents: read`, checkout without credentials) runs `scripts/release_sign.py sign`: it checks the manifest is

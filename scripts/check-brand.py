@@ -248,6 +248,12 @@ def listed_files(brand, landing=None):
         for key in ('src', 'fallback'):
             if key in landing['hero']['portrait']:
                 files[f'student{landing["hero"]["portrait"][key]}'] = ('landing.json', f'hero.portrait.{key}')
+        # one photo slot per levels card (the wizard's upload; without it the card shows the brand-colour placeholder)
+        for i, section in enumerate(landing['sections']):
+            if section.get('type') == 'levels':
+                for j, item in enumerate(section['items']):
+                    if 'image' in item:
+                        files.setdefault(f'student{item["image"]}', ('landing.json', f'sections[{i}].items[{j}].image'))
     return files
 
 

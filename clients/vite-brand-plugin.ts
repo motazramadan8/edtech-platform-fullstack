@@ -4,8 +4,8 @@
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
-import type { BrandConfig, BrandTheme } from "./brand.types";
-import { assertBrandHex, brandColorVars, deriveColors } from "./brand-colors";
+import type { BrandConfig } from "./brand.types";
+import { buildBrandCss } from "./brand-css";
 
 /**
  * The selected client's static files: clients/<slug>/public/student/ (student app) or .../dashboard/ (staff
@@ -77,40 +77,6 @@ interface HtmlPlugin {
   }): void;
 }
 
-/** A brand value is written into a <style> block, so it must stay a plain CSS value. */
-function cssValue(key: string, value: string): string {
-  if (/[<>{};]/.test(value)) throw new Error(`brand theme value for "${key}" contains <, >, {, } or ;: ${value}`);
-  return value;
-}
-
-function declarations(vars: Record<string, string | undefined> | undefined, prefix: string): string {
-  return Object.entries(vars ?? {})
-    .filter((entry): entry is [string, string] => typeof entry[1] === "string")
-    .map(([k, v]) => `--${prefix}${k}:${cssValue(k, v)};`)
-    .join("");
-}
-
-/**
- * Student-app theme: fonts plus every `colors.theme` override. Light tokens go on the root only when it is
- * not dark; dark tokens on html.dark and on any .dark subtree. Both beat the defaults in index.css by
- * specificity. Only defined keys are written, so a brand without `theme` keeps the index.css defaults.
- */
-function themeCss(brand: BrandConfig): string {
-  const t: BrandTheme = brand.colors.theme ?? {};
-  const root =
-    `--font-body:${cssValue("fonts.body", brand.fonts.body)};` +
-    `--font-display:${cssValue("fonts.display", brand.fonts.display)};` +
-    declarations(t.palette, "color-") +
-    declarations(t.shared, "");
-  const light = declarations(t.light, "");
-  const dark = declarations(t.dark, "");
-  return (
-    `html:root{${root}}` +
-    (light ? `html:root:not(.dark){${light}}` : "") +
-    (dark ? `html.dark,html .dark{${dark}}` : "")
-  );
-}
-
 export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): HtmlPlugin {
   const href = brand.fonts.googleFontsHref;
   if (href !== undefined && (!href.startsWith("https://fonts.googleapis.com/") || /["<>]/.test(href))) {
@@ -124,13 +90,8 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
   if (brand.contact.whatsapp !== undefined && !/^\+?[0-9 ]{8,20}$/.test(brand.contact.whatsapp)) {
     throw new Error("brand.contact.whatsapp must match an optional + followed by 8–20 digits or spaces");
   }
-  const c = brand.colors;
-  for (const field of ["primary", "secondary", "accent"] as const) assertBrandHex(field, c[field]);
-  // Redesigned screens (docs/design/redesign.md §1): every tint derives from primary + accent; the contrast
-  // values are computed here, once per build. New variable names only: the current screens read none of them.
-  const derived = deriveColors(c.primary, c.accent);
-  for (const note of derived.adjusted) console.warn(`[brand colours] ${note}`);
-  const derivedVars = Object.entries(brandColorVars(derived)).map(([k, v]) => `${k}:${v};`).join("");
+  const css = buildBrandCss(brand, variant === "student");
+  for (const note of css.warnings) console.warn(`[brand colours] ${note}`);
   let publicDir = "";
   return {
     name: "white-label-brand-html",
@@ -151,7 +112,7 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
       const title = variant === "admin" ? brand.meta.adminTitle : brand.meta.title;
       const locale = brand.meta.lang.startsWith("ar") ? "ar_EG" : "en_US";
       // The staff dashboard has its own design system (and its own --background etc.): no theme there.
-      const theme = variant === "student" ? `\n    <style id="brand-theme">${themeCss(brand)}</style>` : "";
+      const theme = css.theme ? `\n    <style id="brand-theme">${css.theme}</style>` : "";
       return html
         .replace(/^([ \t]*)%BRAND_FONTS%[ \t]*(\r?\n|$)/m, (_, indent, newline) =>
           href ? `${indent}<link href="${escUrl(href)}" rel="stylesheet" />${newline}` : "",
@@ -163,15 +124,14 @@ export function brandHtml(brand: BrandConfig, variant: "student" | "admin"): Htm
         .replace(
           "</head>",
           () => `  <meta name="description" content="${esc(brand.meta.description)}" />\n` +
-            `    <meta name="theme-color" content="${esc(c.primary)}" />\n` +
+            `    <meta name="theme-color" content="${esc(brand.colors.primary)}" />\n` +
             `    <meta property="og:type" content="${esc("website")}" />\n` +
             `    <meta property="og:title" content="${esc(title)}" />\n` +
             `    <meta property="og:description" content="${esc(brand.meta.description)}" />\n` +
             `    <meta property="og:site_name" content="${esc(brand.meta.title)}" />\n` +
             `    <meta property="og:locale" content="${esc(locale)}" />\n` +
             `    <meta name="twitter:card" content="${esc("summary")}" />\n` +
-            `    <style id="brand-tokens">html:root{--color-atlantic:${c.primary};--color-astral:${c.secondary};` +
-            `--color-gold:${c.accent};${derivedVars}}</style>${theme}\n  </head>`,
+            `    <style id="brand-tokens">${css.tokens}</style>${theme}\n  </head>`,
         );
     },
   };

@@ -17,6 +17,7 @@ backend/venv/
 *.py[cod]
 **/node_modules/
 frontend/dist/
+frontend/dist-preview/
 dashboard/dist/
 backups/
 

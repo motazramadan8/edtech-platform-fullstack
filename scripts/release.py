@@ -12,13 +12,22 @@
       --client selects one client (build-client workflow): its frontend + dashboard, no backend.
 
   release.py manifest --plan plan.json --images DIR --changelog changelog.json --inventory inventory.json
-                      [--previous-manifest previous-release.json] --out release.json
+                      [--previous-manifest previous-release.json] [--brand-preview brand-preview-<version>.tar.gz]
+                      --out release.json
       Joins the plan, one JSON fragment per pushed image (written by the image job), the changelog and the
       backend image's migration inventory (`manage.py migration_inventory`) into release.json. Fails unless
       EVERY planned image has a digest: a partial release is never published.
       Migrations: the project migrations from the changelog (source "project", classified), plus the Django and
       library migrations this release adds compared with the previous release's inventory (source
       "third-party", policy "needs-review": listed for review, never blocking a deploy; docs/MIGRATION_POLICY.md).
+      --brand-preview (the panel wizard's preview bundle, scripts/build-brand-preview.mjs) adds the top-level
+      artifacts.brand_preview = {"file", "sha256", "size"}, measured here from the file itself, so the signed
+      release.json pins the exact tarball the panel downloads beside it. It must be named
+      brand-preview-<version>.tar.gz and be a regular file of 1 byte to 15 MB.
+
+  release.py verify-artifacts --manifest release.json --dir DIR
+      Publish job: every file release.json's "artifacts" names is in DIR with that size and sha256 (re-checked
+      after the artifact hand-over between jobs, right before upload). Exits non-zero on any mismatch.
 
   release.py merge-client --manifest release.json --plan plan.json --images DIR --out release.json
                           [--signature release.json.sig --public-key scripts/server/release-signing.pub]
@@ -40,6 +49,7 @@ One repository per client image, so a registry can grant a client's pull account
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -64,6 +74,11 @@ APPS = ('frontend', 'dashboard')
 CHECK_VERSION = 'v0.0.0-check'
 CHECK_NAMESPACE = 'ci.local'
 CHECK_ORIGIN = 'https://api.invalid'
+
+
+# The panel's limit for the brand preview tarball (CP contract W-1b v1, addition a), checked again here at release time.
+BRAND_PREVIEW_MAX_BYTES = 15_000_000
+SHA256_RE = re.compile(r'^[0-9a-f]{64}$')
 
 
 def fail(msg: str):
@@ -195,12 +210,17 @@ def load_fragments(directory: Path) -> dict:
     out = {}
     for path in sorted(directory.rglob('*.json')):
         frag = json.loads(path.read_text())
+        if frag['id'] in out:
+            fail(f'two image fragments for {frag["id"]} ({path.name}): refusing to pick one')
         out[frag['id']] = frag
     return out
 
 
 def resolve_images(the_plan: dict, directory: Path) -> list[dict]:
     fragments = load_fragments(directory)
+    unplanned = sorted(set(fragments) - {item['id'] for item in the_plan['images']})
+    if unplanned:
+        fail(f'image fragments not in the plan: {", ".join(unplanned)}')
     images, missing = [], []
     for item in the_plan['images']:
         frag = fragments.get(item['id'])
@@ -237,11 +257,57 @@ def notes(markdown: str, third_party: list, first: bool) -> str:
     return markdown.rstrip('\n') + '\n' + '\n'.join(lines) + '\n'
 
 
-def manifest(the_plan: dict, images_dir: Path, changelog: dict, inventory: list, previous: dict | None) -> dict:
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open('rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def brand_preview(path: Path, version: str) -> dict:
+    """artifacts.brand_preview, measured from the tarball itself (never copied from the builder's output)."""
+    name = f'brand-preview-{version}.tar.gz'
+    if path.name != name:
+        fail(f'brand preview must be named {name}, got {path.name}')
+    if path.is_symlink() or not path.is_file():
+        fail(f'{path}: brand preview is not a regular file')
+    size = path.stat().st_size
+    if not 0 < size <= BRAND_PREVIEW_MAX_BYTES:
+        fail(f'{path}: brand preview is {size} bytes (allowed: 1 to {BRAND_PREVIEW_MAX_BYTES})')
+    return {'file': name, 'sha256': sha256_of(path), 'size': size}
+
+
+def verify_artifacts(the_manifest: dict, directory: Path) -> list[str]:
+    """The files release.json's artifacts name, checked in `directory`; returns their paths for upload."""
+    artifacts = the_manifest.get('artifacts', {})
+    if not isinstance(artifacts, dict):
+        fail('release.json: artifacts is not an object')
+    paths = []
+    for key, entry in sorted(artifacts.items()):
+        if not isinstance(entry, dict) or set(entry) != {'file', 'sha256', 'size'}:
+            fail(f'release.json: artifacts.{key} must have exactly file, sha256 and size')
+        name, sha, size = entry['file'], entry['sha256'], entry['size']
+        if not isinstance(name, str) or not re.match(r'^[A-Za-z0-9][A-Za-z0-9._-]*$', name) or name.endswith('.json'):
+            fail(f'release.json: artifacts.{key}.file is not a plain asset name: {name!r}')
+        if not isinstance(sha, str) or not SHA256_RE.match(sha) or type(size) is not int or size <= 0:
+            fail(f'release.json: artifacts.{key} has a bad sha256 or size')
+        path = directory / name
+        if path.is_symlink() or not path.is_file():
+            fail(f'{path}: missing (release.json artifacts.{key})')
+        if path.stat().st_size != size or sha256_of(path) != sha:
+            fail(f'{path}: size or sha256 differs from release.json artifacts.{key}')
+        paths.append(str(path))
+    return paths
+
+
+def manifest(the_plan: dict, images_dir: Path, changelog: dict, inventory: list, previous: dict | None,
+             preview: Path | None = None) -> dict:
     images = resolve_images(the_plan, images_dir)
     third_party = third_party_added(inventory, previous)
     project = [{**m, 'source': 'project'} for m in changelog['migrations']]
-    return {
+    artifacts = {'brand_preview': brand_preview(preview, the_plan['version'])} if preview else {}
+    result = {
         'schema': SCHEMA,
         'version': the_plan['version'],
         'stable': the_plan['stable'],
@@ -260,6 +326,9 @@ def manifest(the_plan: dict, images_dir: Path, changelog: dict, inventory: list,
         'changes': changelog['changes'],
         'changelog_markdown': notes(changelog['markdown'], third_party, previous is None),
     }
+    if artifacts:
+        result['artifacts'] = artifacts
+    return result
 
 
 def verify_existing(manifest: Path, signature: Path | None, public_key: Path):
@@ -303,6 +372,7 @@ def main(argv=None):
     sm.add_argument('--changelog', required=True, type=Path)
     sm.add_argument('--inventory', required=True, type=Path)
     sm.add_argument('--previous-manifest', type=Path)
+    sm.add_argument('--brand-preview', type=Path)
     sm.add_argument('--out', required=True, type=Path)
     sc = sub.add_parser('merge-client')
     sc.add_argument('--manifest', required=True, type=Path)
@@ -311,6 +381,9 @@ def main(argv=None):
     sc.add_argument('--out', required=True, type=Path)
     sc.add_argument('--signature', type=Path)
     sc.add_argument('--public-key', type=Path)
+    sv = sub.add_parser('verify-artifacts')
+    sv.add_argument('--manifest', required=True, type=Path)
+    sv.add_argument('--dir', required=True, type=Path)
     sk = sub.add_parser('check')
     sk.add_argument('--github-output')
     a = p.parse_args(argv)
@@ -327,8 +400,10 @@ def main(argv=None):
     elif a.cmd == 'manifest':
         previous = json.loads(a.previous_manifest.read_text()) if a.previous_manifest else None
         result = manifest(json.loads(a.plan.read_text()), a.images, json.loads(a.changelog.read_text()),
-                          json.loads(a.inventory.read_text()), previous)
+                          json.loads(a.inventory.read_text()), previous, a.brand_preview)
         a.out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n')
+    elif a.cmd == 'verify-artifacts':
+        print('\n'.join(verify_artifacts(json.loads(a.manifest.read_text()), a.dir)))
     else:
         if a.public_key is not None:
             verify_existing(a.manifest, a.signature, a.public_key)

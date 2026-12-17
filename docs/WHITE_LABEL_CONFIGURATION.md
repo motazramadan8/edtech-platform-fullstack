@@ -129,6 +129,14 @@ or a script. SVGs are parsed and must use SVG elements only (no script, foreignO
 `url()` only to `#id`; a base64 png/jpeg/webp only inside `<image>`); raster files must be what their name says. Export logos as plain SVG (Inkscape "Plain SVG", Illustrator "Export As SVG"): editor metadata such as `sodipodi:namedview` is refused. A
 hand-made client moved onto `brand.json` (no `GENERATED`) keeps its own committed files.
 
+The files `landing.json` names are:
+- the hero photo (`hero.portrait.src` and `fallback`);
+- one optional photo per levels card (`sections[i].items[j].image`, for example `/levels/first-year.webp` under `public/student/`).
+
+A levels card without `image` shows the brand-colour placeholder, so the wizard can add the photos later with an
+edit (`--update`). Two cards may name the same file. Each photo is checked like any other upload: it must exist
+and be what its name says.
+
 To change a generated client, edit its `brand.json` (or the wizard's copy) and run `--update`; never edit its
 `brand.ts` (CI refuses one that differs from `brand.json`).
 

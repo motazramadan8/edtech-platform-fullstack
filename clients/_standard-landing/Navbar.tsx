@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Menu, Moon, Sun, X } from "lucide-react";
 import { ActionLink, Wordmark, useLanding } from "./primitives";
 
-export function Navbar({ isDark, onToggleTheme }: { isDark: boolean; onToggleTheme: () => void }) {
+export function Navbar({ isDark, onToggleTheme }: { isDark: boolean; onToggleTheme?: () => void }) {
   const { content, ui } = useLanding();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -38,7 +38,7 @@ export function Navbar({ isDark, onToggleTheme }: { isDark: boolean; onToggleThe
   const round = "sl-nav-btn grid size-11 place-items-center rounded-full border-[1.5px] border-[var(--sl-brand-text)] text-[var(--sl-brand-text)] backdrop-blur-sm transition-colors hover:bg-[var(--sl-brand)] hover:text-white sm:size-12";
 
   const themeToggle =
-    content.theme === "follow" ? (
+    content.theme === "follow" && onToggleTheme ? (
       <button type="button" data-theme-toggle onClick={onToggleTheme} aria-label={isDark ? ui.lightMode : ui.darkMode} className={round}>
         {isDark ? <Sun className="size-5" aria-hidden="true" /> : <Moon className="size-5" aria-hidden="true" />}
       </button>
