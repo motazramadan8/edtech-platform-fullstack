@@ -28,6 +28,7 @@ const prefix = (key: string) => t(key).split('{{')[0].trim()
 const n = String(Date.now()).slice(-6)
 const student = { phone: `0100${n}1`.slice(0, 11), password: `E2e-smoke-${n}!Kx` }
 const father = `0101${n}2`.slice(0, 11)
+const mother = `0102${n}3`.slice(0, 11)
 // 1x1 PNG for the two registration documents
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 
@@ -63,7 +64,7 @@ test('student journey: register, buy, lecture + in-video question, exam; parent 
         nationality: String(await first('nationalities', (x) => x.is_local === true)),
         governorate: String(await first('governorates')), academic_grade: '2',
         education_system: String(await first('education-systems')), school_name: 'E2E school',
-        personal_phone: student.phone, father_phone: father, guardian_occupation: 'x',
+        personal_phone: student.phone, father_phone: father, mother_phone: mother, guardian_occupation: 'x',
         preferred_contact_day: 'sun', preferred_contact_time: String(await first('contact-time-slots')),
         password: student.password, confirm_password: student.password, accept_terms: 'true',
         birth_certificate: { name: 'b.png', mimeType: 'image/png', buffer: PNG },
@@ -97,9 +98,11 @@ test('student journey: register, buy, lecture + in-video question, exam; parent 
     const order = await (await placed).json()
     orderId = order.id
     await expect(page.getByText(t('checkout.placed.title'))).toBeVisible()
-    const proof = page.waitForResponse((res) => res.url().includes(`/orders/${orderId}/proof/`))
     await page.locator('input[type=file]').first().setInputFiles({ name: 'proof.png', mimeType: 'image/png', buffer: PNG })
+    const proof = page.waitForResponse((res) => res.url().includes(`/orders/${orderId}/proof/`))
+    await page.getByRole('button', { name: t('payment.send') }).click()
     expect((await proof).ok()).toBeTruthy()
+    await expect(page.getByText(t('payment.underReview'))).toBeVisible()
   })
 
   await test.step('staff accepts the payment (staff API): the course opens', async () => {
@@ -132,13 +135,15 @@ test('student journey: register, buy, lecture + in-video question, exam; parent 
       await page.getByText(q.correct, { exact: true }).click()
       if (i < seed.exam.length - 1) await page.getByRole('button', { name: new RegExp(prefix('quiz.next')) }).click()
     }
+    // on the last question the button is "submit" (quiz.submitShort); with every question answered it submits at once
     const submitted = page.waitForResponse((res) => res.url().includes(`/assessments/${seed.exam_id}/submit/`))
-    await page.getByRole('button', { name: new RegExp(prefix('quiz.submit')) }).first().click()
-    const confirm = page.getByRole('button', { name: new RegExp(prefix('quiz.submitShort')) })
-    if (await confirm.isVisible().catch(() => false)) await confirm.click()
-    const result = await (await submitted).json()
-    expect(Number(result.score_pct ?? result.attempt?.score_pct)).toBe(100)
-    await expect(page.getByText(/100\s*%/).first()).toBeVisible()
+    await page.getByRole('button', { name: t('quiz.submitShort'), exact: true }).click()
+    const res = await submitted
+    expect(res.ok(), await res.text()).toBeTruthy()
+    const result = await res.json()
+    expect(Number(result.gradable_marks)).toBeGreaterThan(0)
+    expect(Number(result.marks_awarded)).toBe(Number(result.gradable_marks))
+    await expect(page.getByText(t('quiz.score', { awarded: String(Number(result.marks_awarded)), total: String(Number(result.gradable_marks)) }))).toBeVisible()
   })
 
   await test.step('the parent (auto-created at registration) sees the exam result', async () => {
@@ -146,8 +151,23 @@ test('student journey: register, buy, lecture + in-video question, exam; parent 
     const parent = await ctx.newPage()
     await login(parent, father, father) // business rule: a parent's first password is their phone
     await expect(parent).toHaveURL(/\/parent-dashboard/)
-    await expect(parent.getByText(t('parent.title')).first()).toBeVisible()
-    await expect(parent.getByText(/100\s*%/).first()).toBeVisible()
+    // the attempt as the parent API reports it, then the same attempt on the page
+    const parentLogin = await request.post(`${API}/api/auth/login/`, { data: { phone_number: father, password: father } })
+    const token = (await parentLogin.json()).access
+    const dash = await (await request.get(`${API}/api/parent/dashboard/`, { headers: { Authorization: `Bearer ${token}` } })).json()
+    const attempts: Record<string, unknown>[] = []
+    const walk = (o: unknown) => {
+      if (Array.isArray(o)) o.forEach(walk)
+      else if (o && typeof o === 'object') {
+        const r = o as Record<string, unknown>
+        if ((r.assessment_id ?? r.assessment) === seed.exam_id && 'title' in r) attempts.push(r)
+        Object.values(r).forEach(walk)
+      }
+    }
+    walk(dash)
+    expect(attempts.length, JSON.stringify(dash).slice(0, 600)).toBeGreaterThan(0)
+    expect(Number(attempts[0].grade_pct ?? attempts[0].score_pct)).toBe(100)
+    await expect(parent.getByText(String(attempts[0].title)).first()).toBeVisible()
     await ctx.close()
   })
 })
