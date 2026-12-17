@@ -5,7 +5,8 @@
 #
 # Proves: argument, checksum, key and UID refusals leave the app and deploy account untouched; install uses the
 # release's actual files and requested metadata; re-runs are idempotent; adopt preserves existing data and
-# appends missing keys once. Every invocation checks its last stdout line against the real exit code.
+# appends missing keys once. Also checks account reporting, unsafe directory handling and failure reasons.
+# Every invocation checks its last stdout line against the real exit code.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 C=edtech-app-test-$$
@@ -65,7 +66,7 @@ check "bad slug" last 'd["exit_code"]==2 and "--slug" in d["reason"]'
 run --app-dir "$APP" --slug test-app --files tmp/files
 check "relative files directory" last 'd["exit_code"]==2 and "--files" in d["reason"]'
 run --bogus
-check "unknown argument" last 'd["exit_code"]==2 and d["reason"]=="unknown argument"'
+check "unknown argument" last 'd["exit_code"]==2 and d["reason"]=="unknown argument" and d["password"] is None'
 
 untouched() { cx '[ ! -e /opt/edtech ] && ! getent passwd deploy >/dev/null'; }
 check "bad arguments change nothing" untouched
@@ -103,8 +104,14 @@ run "${args[@]}"
 check "existing deploy with the wrong UID refused" last 'd["exit_code"]==1 and d["reason"]=="deploy is uid 1200, not 1000"'
 cx 'userdel deploy' || exit 1
 
+cx 'useradd -u 1000 -g users -d /home/other-deploy deploy' || exit 1
+run "${args[@]}"
+check "existing deploy with the wrong home refused" last 'd["exit_code"]==1 and d["reason"]=="deploy home is /home/other-deploy, not /home/deploy"'
+check "home path refusal leaves the app untouched" cx '[ ! -e /opt/edtech ]'
+cx 'userdel deploy' || exit 1
+
 run "${args[@]}" --owner-keys /tmp/owner.pub
-check "first run creates deploy and installs all roles plus the client config" last 'd["exit_code"]==0 and d["changed"]>0 and d["deploy_user"]=="created" and d["sudo"]=="group" and d["owner_keys"]==1 and d["files"]==10 and d["media_owner"]=="1000:1000" and "compose" in d["added"] and "client-config.json" in d["added"] and d["kept"]==[]'
+check "first run creates deploy and installs all roles plus the client config" last 'd["exit_code"]==0 and d["changed"]>0 and d["deploy_user"]=="created" and d["sudo"]=="group" and d["password"]=="locked" and d["owner_keys"]==1 and d["files"]==10 and d["media_owner"]=="1000:1000" and "compose" in d["added"] and "client-config.json" in d["added"] and d["kept"]==[]'
 check "deploy account UID, GID, shell, home, locked password and sudo group" cx '
   [ "$(id -u deploy):$(id -g deploy)" = "1000:1000" ] &&
   getent passwd deploy | grep -q ":/home/deploy:/bin/bash$" &&
@@ -158,6 +165,46 @@ check "adopt appends the missing key once and preserves the existing key line" c
   [ "$(stat -c %a /home/deploy/.ssh/authorized_keys)" = 640 ]'
 run "${args[@]}" --owner-keys /tmp/adopt.pub --adopt
 check "adopt re-run adds nothing" last 'd["exit_code"]==0 and d["changed"]==0 and d["owner_keys"]==2 and d["added"]==[]'
+
+cx 'gpasswd -d deploy sudo && echo "deploy:fixture-password" | chpasswd && getent shadow deploy >/tmp/shadow-before' || exit 1
+run "${args[@]}" --adopt
+check "adopt reports deploy outside sudo and a set password" last 'd["exit_code"]==0 and d["changed"]==0 and d["sudo"]=="none" and d["password"]=="set"'
+check "adopt leaves deploy outside sudo" cx 'groups=$(id -nG deploy) && ! grep -qw sudo <<< "$groups"'
+run "${args[@]}"
+check "ordinary run reports adding deploy to sudo" last 'd["exit_code"]==0 and d["changed"]>=1 and d["sudo"]=="group" and d["password"]=="set"'
+check "ordinary run adds sudo membership and preserves the password" cx 'id -nG deploy | grep -qw sudo && getent shadow deploy | cmp -s /tmp/shadow-before -'
+
+cx 'groupadd -g 1200 deploy-primary && usermod -g deploy-primary deploy &&
+  chgrp deploy /home/deploy/.ssh/authorized_keys && chown root:root /home/deploy && chmod 0777 /home/deploy' || exit 1
+run "${args[@]}" --adopt
+check "adopt refuses an unsafe deploy home even without owner keys" last 'd["exit_code"]==1 and d["reason"]=="unsafe /home/deploy (StrictModes)" and d["changed"]==0'
+check "adopt preserves unsafe home metadata" cx '[ "$(stat -c %u:%g:%a /home/deploy)" = 0:0:777 ]'
+run "${args[@]}"
+check "ordinary run records the home repair" last 'd["exit_code"]==0 and d["changed"]==1'
+check "ordinary run repairs the home using the primary gid" cx '[ "$(stat -c %u:%g:%a /home/deploy)" = 1000:1200:755 ]'
+run "${args[@]}" --owner-keys /tmp/adopt.pub
+check "ordinary run repairs the key file metadata" last 'd["exit_code"]==0 and d["changed"]>=1 and d["owner_keys"]==2'
+check "owner keys use the primary gid" cx '[ "$(stat -c %u:%g:%a /home/deploy/.ssh/authorized_keys)" = 1000:1200:600 ]'
+
+cx "chown -R 1000 $APP/deploy && chmod g+w $APP/deploy &&
+  echo custom > $APP/deploy/backup.sh && rm $APP/deploy/nginx/api.conf $APP/docker-compose.prod.yml" || exit 1
+run "${args[@]}" --adopt
+check "adopt refuses an unsafe app parent" last 'd["exit_code"]==1 and d["reason"]=="unsafe directory /opt/edtech/test-app/deploy: owner/mode" and d["changed"]==0'
+check "adopt preserves the existing role and installs no missing role" cx "
+  grep -qx custom $APP/deploy/backup.sh && [ ! -e $APP/deploy/nginx/api.conf ] && [ ! -e $APP/docker-compose.prod.yml ]"
+run "${args[@]}"
+check "ordinary run repairs unsafe app parents and installs the roles" last 'd["exit_code"]==0 and d["changed"]>=2 and d["files"]==10'
+check "deploy and nginx are root-owned mode 0755 again" cx "
+  [ \$(stat -c %u:%a $APP/deploy) = 0:755 ] && [ \$(stat -c %u:%a $APP/deploy/nginx) = 0:755 ] &&
+  cmp -s /tmp/files/backup $APP/deploy/backup.sh && cmp -s /tmp/files/nginx_site_api $APP/deploy/nginx/api.conf"
+
+cx "chmod 2755 $APP/deploy" || exit 1
+run "${args[@]}"
+check "setgid on a correctly configured directory causes no repeat change" last 'd["exit_code"]==0 and d["changed"]==0'
+
+cx "rm $APP/deploy/backup.sh && mkdir $APP/deploy/backup.sh" || exit 1
+run "${args[@]}"
+check "a role install failure inside put has a fixed reason" last 'd["exit_code"]==1 and d["reason"].startswith("an app step failed at line ") and d["reason"].split()[-1].isdigit()'
 
 echo
 if [ "$FAILS" -eq 0 ]; then echo "server-app: all checks passed"; else echo "server-app: $FAILS check(s) FAILED"; exit 1; fi

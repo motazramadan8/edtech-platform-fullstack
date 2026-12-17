@@ -8,19 +8,24 @@
 #   1. checks the ten release roles against SHA256SUMS and validates all supplied public key lines before
 #      changing the deploy account or app folder;
 #   2. creates deploy with uid/gid 1000, a locked password, /bin/bash, /home/deploy and sudo group membership.
-#      An existing deploy account must have uid 1000. Sudo policy stays the owner's decision;
-#   3. when --owner-keys is supplied, appends missing public keys to /home/deploy/.ssh/authorized_keys;
-#   4. prepares /opt/edtech/<slug>, including private backups and media/staticfiles owned by uid/gid 1000;
+#      An existing deploy account must have uid 1000 and home /home/deploy. Its password is preserved.
+#      An ordinary run adds missing sudo group membership. Sudo policy stays the owner's decision.
+#   3. checks the app's install directories for root ownership and no group or world write access;
+#   4. checks the deploy home's StrictModes metadata and, with --owner-keys, appends missing public keys
+#      to /home/deploy/.ssh/authorized_keys. Prepares private backups and media/staticfiles owned by 1000:1000;
 #   5. installs the ten release files and seeds client-config.json once. The nginx files are stored for
 #      server-sites.sh to install later.
 # --adopt preserves existing files and directory metadata, and still appends missing owner keys.
+# It preserves existing sudo membership and refuses unsafe directories. Ordinary runs repair unsafe metadata.
 # One run at a time (a lock in /run).
 # The LAST line on stdout is always one JSON result line, also on a refusal or a failure (an EXIT trap):
 #   {"step":"result","tool":"server-app","status":"ok"|"failed","exit_code":N,"changed":N,"reason":"..."|null,
-#    "deploy_user":"created"|"present"|null,"sudo":"group"|null,"owner_keys":N|null,"media_owner":"1000:1000"|null,
+#    "deploy_user":"created"|"present"|null,"sudo":"group"|"none"|null,"password":"locked"|"empty"|"set"|null,
+#    "owner_keys":N|null,"media_owner":"1000:1000"|null,
 #    "files":N|null,"kept":[...],"added":[...],"sha256":"<this script>"}
 # exit_code: 0 ok, 1 refused or failed, 2 a bad argument.
-set -euo pipefail
+set -Eeuo pipefail
+exec 8>&-
 umask 022
 export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -39,7 +44,7 @@ readonly ROLES=(
 )
 
 APP=""; SLUG=""; FILES_DIR=""; OWNER_KEYS_FILE=""; OWNER_KEYS_SET=0; ADOPT=0
-REASON=""; changed=(); kept=(); added=(); DEPLOY_USER=""; SUDO=""; OWNER_KEYS=null; MEDIA_OWNER=""; FILES=null
+REASON=""; changed=(); kept=(); added=(); DEPLOY_USER=""; SUDO=""; PASSWORD=""; OWNER_KEYS=null; MEDIA_OWNER=""; FILES=null
 WORK=""; INSTALL_TMP=""
 json_str() {  # a JSON string, or null when empty; control characters dropped, \ and " escaped
   [ -n "$1" ] || { printf 'null'; return; }
@@ -57,9 +62,9 @@ result_line() {
   [ -z "$WORK" ] || rm -rf -- "$WORK"
   [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ] || rc=1   # the contract: 0 ok, 1 refused or failed, 2 a bad argument
   [ "$rc" -eq 0 ] || status=failed
-  printf '{"step":"result","tool":"server-app","status":"%s","exit_code":%d,"changed":%d,"reason":%s,"deploy_user":%s,"sudo":%s,"owner_keys":%s,"media_owner":%s,"files":%s,"kept":%s,"added":%s,"sha256":%s}\n' \
+  printf '{"step":"result","tool":"server-app","status":"%s","exit_code":%d,"changed":%d,"reason":%s,"deploy_user":%s,"sudo":%s,"password":%s,"owner_keys":%s,"media_owner":%s,"files":%s,"kept":%s,"added":%s,"sha256":%s}\n' \
     "$status" "$rc" "${#changed[@]}" "$(json_str "$REASON")" "$(json_str "$DEPLOY_USER")" "$(json_str "$SUDO")" \
-    "$OWNER_KEYS" "$(json_str "$MEDIA_OWNER")" "$FILES" "$(json_array "${kept[@]}")" "$(json_array "${added[@]}")" \
+    "$(json_str "$PASSWORD")" "$OWNER_KEYS" "$(json_str "$MEDIA_OWNER")" "$FILES" "$(json_array "${kept[@]}")" "$(json_array "${added[@]}")" \
     "$(json_str "$(sha256sum "$0" 2>/dev/null | cut -d' ' -f1)")"
   exit "$rc"
 }
@@ -114,8 +119,9 @@ done
 (cd "$WORK" && sha256sum --check --strict --status SHA256SUMS) || die "files: checksum verification failed"
 
 # Keep SSH operations on open file descriptors so root never follows links in deploy's writable home.
-owner_keys() {
-  python3 - "$WORK" "$ADOPT" "$@" <<'PY'
+deploy_ssh() {
+  python3 - "$WORK" "$ADOPT" "$@" 9>&- <<'PY'
+import errno
 import os
 import re
 import stat
@@ -126,6 +132,7 @@ from pathlib import Path
 
 work, adopt, source, *deploy_ids = sys.argv[1:]
 work = Path(work)
+dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 key_types = {
     b"ssh-ed25519": (b"ED25519", 256),
     b"ecdsa-sha2-nistp256": (b"ECDSA", 256),
@@ -181,7 +188,7 @@ def validate():
             try:
                 key_identity(line)
             except ValueError as error:
-                raise ValueError(f"line {number}: {error}") from None
+                raise ValueError(f"owner_keys: line {number}: {error}") from None
             validated.write(line + b"\n")
 
 def set_metadata(fd, mode, created):
@@ -197,23 +204,38 @@ def set_metadata(fd, mode, created):
         os.fchmod(fd, mode)
     return created or ownership_differs or mode_differs
 
-def install_keys():
-    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+def prepare_home():
+    parent = os.open("/home", dir_flags)
     try:
-        os.mkdir("/home/deploy", 0o750)
-        created_home = True
-    except FileExistsError:
-        created_home = False
-    home = os.open("/home/deploy", dir_flags)
-    if created_home:
-        set_metadata(home, 0o750, True)
+        try:
+            os.mkdir("deploy", 0o750, dir_fd=parent)
+            created = True
+        except FileExistsError:
+            created = False
+        home = os.open("deploy", dir_flags, dir_fd=parent)
+    finally:
+        os.close(parent)
+    if created:
+        return home, set_metadata(home, 0o750, True)
+
+    uid, gid = map(int, deploy_ids)
+    metadata = os.fstat(home)
+    mode = stat.S_IMODE(metadata.st_mode)
+    if metadata.st_uid in (0, uid) and not mode & 0o022:
+        return home, False
+    if adopt == "1":
+        raise ValueError("unsafe /home/deploy (StrictModes)")
+    os.fchown(home, uid, gid)
+    os.fchmod(home, mode & ~0o022)
+    return home, True
+
+def install_keys(home):
     try:
         os.mkdir(".ssh", 0o700, dir_fd=home)
         created_dir = True
     except FileExistsError:
         created_dir = False
     ssh = os.open(".ssh", dir_flags, dir_fd=home)
-    os.close(home)
     directory_changed = set_metadata(ssh, 0o700, created_dir)
 
     flags = os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -226,7 +248,7 @@ def install_keys():
     os.close(ssh)
     metadata = os.fstat(fd)
     if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
-        raise ValueError("authorized_keys must be a regular file with one link")
+        raise ValueError("owner_keys: authorized_keys must be a regular file with one link")
 
     with os.fdopen(fd, "a+b") as authorized:
         authorized.seek(0)
@@ -250,31 +272,44 @@ def install_keys():
             if contents and not contents.endswith(b"\n"):
                 authorized.write(b"\n")
             authorized.writelines(missing)
-        print(count + len(missing), int(created_home), int(directory_changed), int(file_changed or bool(missing)))
+        return count + len(missing), int(directory_changed), int(file_changed or bool(missing))
 
+error_prefix = "owner_keys: "
 try:
     if deploy_ids:
-        install_keys()
+        error_prefix = "deploy home: "
+        home, home_changed = prepare_home()
+        try:
+            error_prefix = "owner_keys: "
+            count, ssh_changed, keys_changed = install_keys(home) if source else ("null", 0, 0)
+        finally:
+            os.close(home)
+        print(count, int(home_changed), ssh_changed, keys_changed)
     else:
         validate()
 except ValueError as error:
     print(error)
     sys.exit(1)
 except OSError as error:
-    print(error.strerror or "could not process the file")
+    if error_prefix == "deploy home: " and error.errno in (errno.ENOTDIR, errno.ELOOP):
+        print("unsafe /home/deploy (StrictModes)")
+    else:
+        print(error_prefix + (error.strerror or "could not process the file"))
     sys.exit(1)
 PY
 }
 
+command -v python3 >/dev/null || die "python3 is required to check /home/deploy"
 if [ "$OWNER_KEYS_SET" -eq 1 ]; then
-  command -v python3 >/dev/null && command -v ssh-keygen >/dev/null || die "owner_keys: python3 and ssh-keygen are required"
-  key_result=$(owner_keys "$OWNER_KEYS_FILE") || die "owner_keys: $key_result"
+  command -v ssh-keygen >/dev/null || die "owner_keys: ssh-keygen is required"
+  key_result=$(deploy_ssh "$OWNER_KEYS_FILE") || die "${key_result:-owner_keys: validation failed}"
 fi
 
-# 2. The deploy account. Leave an existing account as-is.
+# 2. The deploy account. Only a newly created account gets its password locked.
 if deploy_entry=$(getent passwd deploy); then
-  IFS=: read -r _ _ uid _ <<< "$deploy_entry"
+  IFS=: read -r _ _ uid _ _ deploy_home _ <<< "$deploy_entry"
   [ "$uid" = 1000 ] || die "deploy is uid $uid, not 1000"
+  [ "$deploy_home" = /home/deploy ] || die "deploy home is $deploy_home, not /home/deploy"
   DEPLOY_USER=present
 else
   if occupied=$(getent passwd 1000); then die "uid 1000 is taken by ${occupied%%:*}"; fi
@@ -284,53 +319,74 @@ else
     [ "$gid" = 1000 ] || die "deploy group is gid $gid, not 1000"
   else
     if occupied=$(getent group 1000); then die "gid 1000 is taken by ${occupied%%:*}"; fi
-    groupadd -g 1000 deploy || die "could not create deploy group"
+    groupadd -g 1000 deploy 9>&- || die "could not create deploy group"
     changed+=(deploy_group)
   fi
-  useradd -u 1000 -g 1000 -G sudo -s /bin/bash -d /home/deploy -m deploy || die "could not create deploy"
+  useradd -u 1000 -g 1000 -G sudo -s /bin/bash -d /home/deploy -m deploy 9>&- || die "could not create deploy"
   changed+=(deploy_user)
   DEPLOY_USER=created
-  passwd -l deploy >/dev/null || die "could not lock deploy's password"
-fi
-SUDO=group
-
-# 3. Append only missing owner keys.
-if [ "$OWNER_KEYS_SET" -eq 1 ]; then
-  key_gid=$(id -g deploy)
-  if deploy_group=$(getent group deploy); then
-    IFS=: read -r _ _ key_gid _ <<< "$deploy_group"
-  fi
-  key_result=$(owner_keys "$OWNER_KEYS_FILE" 1000 "$key_gid") || die "owner_keys: $key_result"
-  read -r OWNER_KEYS home_created ssh_changed keys_changed <<< "$key_result"
-  [ "$home_created" = 0 ] || changed+=(/home/deploy)
-  [ "$ssh_changed" = 0 ] || changed+=(.ssh)
-  [ "$keys_changed" = 0 ] || changed+=(authorized_keys)
+  passwd -l deploy 9>&- >/dev/null || die "could not lock deploy's password"
 fi
 
-# 4. App directories. Report relative paths for the directories inside the app.
+if password_info=$(passwd -S deploy 9>&- 2>/dev/null); then
+  read -r _ password_status _ <<< "$password_info"
+  case $password_status in
+    L) PASSWORD=locked ;;
+    NP) PASSWORD=empty ;;
+    P) PASSWORD="set" ;;
+  esac
+fi
+deploy_groups=$(id -nG deploy)
+SUDO=none
+if [[ " $deploy_groups " != *" sudo "* ]] && [ "$DEPLOY_USER" = present ] && [ "$ADOPT" -eq 0 ]; then
+  usermod -aG sudo deploy 9>&- || die "could not add deploy to sudo"
+  changed+=(deploy_sudo)
+  deploy_groups=$(id -nG deploy)
+fi
+if [[ " $deploy_groups " == *" sudo "* ]]; then SUDO=group; fi
+
+# 3. Secure all install directories before publishing any files.
 ensure_dir() {
-  local path=$1 owner=$2 mode=$3 label=${4:-}
+  local path=$1 owner=$2 mode=$3 label=${4:-} require_root=${5:-0} metadata uid gid permissions
   [ ! -L "$path" ] || die "$path must be a directory, not a symlink"
   if [ -d "$path" ]; then
+    if [ "$ADOPT" -eq 1 ] && [ "$require_root" -eq 0 ]; then
+      kept+=("$label")
+      return
+    fi
+    metadata=$(stat -c '%u:%g:%a' -- "$path")
+    IFS=: read -r uid gid permissions <<< "$metadata"
     if [ "$ADOPT" -eq 1 ]; then
+      if [ "$uid" != 0 ] || (( (8#$permissions & 022) != 0 )); then
+        die "unsafe directory $path: owner/mode"
+      fi
       [ -z "$label" ] || kept+=("$label")
-    elif [ "$(stat -c '%u:%g:%a' -- "$path")" != "$owner:$mode" ]; then
+    elif [ "$uid:$gid:${permissions: -3}" != "$owner:$mode" ]; then
       chown "$owner" -- "$path"
       chmod "$mode" -- "$path"
       changed+=("$path")
     fi
   else
     [ ! -e "$path" ] || die "$path must be a directory"
-    install -d -o "${owner%:*}" -g "${owner#*:}" -m "$mode" -- "$path"
+    install -d -o "${owner%:*}" -g "${owner#*:}" -m "$mode" -- "$path" 9>&-
     changed+=("$path")
     [ -z "$label" ] || added+=("$label")
   fi
 }
-ensure_dir /opt/edtech 0:0 755
-ensure_dir "$APP" 0:0 755
-ensure_dir "$APP/backend" 0:0 755 backend
-ensure_dir "$APP/deploy" 0:0 755 deploy
-ensure_dir "$APP/deploy/nginx" 0:0 755 deploy/nginx
+ensure_dir /opt/edtech 0:0 755 "" 1
+ensure_dir "$APP" 0:0 755 "" 1
+ensure_dir "$APP/backend" 0:0 755 backend 1
+ensure_dir "$APP/deploy" 0:0 755 deploy 1
+ensure_dir "$APP/deploy/nginx" 0:0 755 deploy/nginx 1
+
+# 4. Check the deploy home, append missing owner keys and prepare app storage.
+key_gid=$(id -g deploy)
+key_result=$(deploy_ssh "$OWNER_KEYS_FILE" 1000 "$key_gid") || die "${key_result:-could not prepare /home/deploy}"
+read -r OWNER_KEYS home_changed ssh_changed keys_changed <<< "$key_result"
+[ "$home_changed" = 0 ] || changed+=(/home/deploy)
+[ "$ssh_changed" = 0 ] || changed+=(.ssh)
+[ "$keys_changed" = 0 ] || changed+=(authorized_keys)
+
 ensure_dir "$APP/backups" 0:0 700 backups
 ensure_dir "$APP/backend/media" 1000:1000 755 backend/media
 ensure_dir "$APP/backend/staticfiles" 1000:1000 755 backend/staticfiles
@@ -340,7 +396,7 @@ if [ "$(stat -c '%u:%g' -- "$APP/backend/media")" = 1000:1000 ]; then MEDIA_OWNE
 put() {
   local source=$1 target=$2 mode=$3 move=$4
   INSTALL_TMP=$(mktemp "${target%/*}/.edtech-app.XXXXXX")
-  install -o root -g root -m "$mode" -- "$source" "$INSTALL_TMP"
+  install -o root -g root -m "$mode" -- "$source" "$INSTALL_TMP" 9>&-
   mv "$move" -T -- "$INSTALL_TMP" "$target"
   [ ! -e "$INSTALL_TMP" ] || die "$target appeared during installation; re-run"
   INSTALL_TMP=""

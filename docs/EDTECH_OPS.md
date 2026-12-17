@@ -110,20 +110,29 @@ server-app.sh --app-dir /opt/edtech/<slug> --slug <slug> --files <abs-dir> [--ow
 ```
 
 1. Verify the ten release role files against `SHA256SUMS` and validate all supplied owner keys before changing
-   the account or app. Owner keys can be Ed25519, ECDSA or RSA (at least 3072 bits). Key handling uses `python3`
-   and `ssh-keygen`.
+   the account or app. Owner keys can be Ed25519, ECDSA or RSA (at least 3072 bits). The home check uses
+   `python3` and key handling also uses `ssh-keygen`.
 2. Create `deploy` with UID/GID 1000, a locked password and membership in `sudo` if the account is missing.
-   An existing account must have UID 1000. If an owner key file is supplied, append any missing keys to
-   `/home/deploy/.ssh/authorized_keys`. The owner controls sudo policy.
-3. Prepare the app tree with private backups and media and staticfiles directories owned by `1000:1000`.
-   Install the release files and seed `client-config.json` once. The nginx files are stored for the later
-   `server-sites.sh` stage.
+   An existing account must have UID 1000 and its home set to `/home/deploy`. Its password is preserved.
+   An ordinary run adds missing `sudo` group membership. The owner controls sudo policy.
+3. Before installing files, require `/opt/edtech`, the app directory and its `backend`, `deploy` and
+   `deploy/nginx` directories to be root-owned with no group or world write access. An ordinary run
+   repairs unsafe ownership and permissions. With `--adopt`, unsafe metadata causes a refusal.
+4. For SSH StrictModes, require `/home/deploy` to be owned by root or UID 1000 with no group or world write
+   access. An ordinary run repairs unsafe metadata using deploy's UID and primary GID. With `--adopt`,
+   unsafe metadata causes a refusal. If an owner key file is supplied, append any missing keys to
+   `/home/deploy/.ssh/authorized_keys` and use deploy's primary GID when setting ownership.
+5. Prepare private backups and media and staticfiles directories owned by `1000:1000`. Install the release
+   files and seed `client-config.json` once. The nginx files are stored for the later `server-sites.sh` stage.
 
-`--adopt` preserves existing app files and directory metadata while filling in missing items. Missing owner keys
-are appended in either mode. An unchanged re-run reports `changed: 0`. A lock in `/run` allows one run at a time.
+`--adopt` preserves existing app files, directory metadata and sudo membership while filling in missing items.
+Missing owner keys are appended in either mode. An unchanged re-run reports `changed: 0`. A lock in `/run`
+allows one run at a time.
 
 The last stdout line is a JSON object with `step`, `tool`, `status`, `exit_code`, `changed`, `reason` and the script's
-`sha256`. It also reports `deploy_user` (created or present), `sudo` (group), `owner_keys` (valid key lines present
+`sha256`. It also reports `deploy_user` (`created` or `present`), `sudo` (`group` for membership in `sudo`,
+`none` otherwise, or `null` if unchecked), `password` (`locked` for `L`, `empty` for `NP` (an empty password: fix it by hand), `set` for `P`, or `null` if
+unavailable), `owner_keys` (valid key lines present
 after processing the supplied file), `media_owner` (`1000:1000` when verified), and `files` (role files installed
 or confirmed identical). `kept` and `added` list role names, app-relative directory paths and `client-config.json`
 as applicable. Exit 0 means success, 1 means refusal or failure, and 2 means a bad argument.
