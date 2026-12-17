@@ -112,6 +112,7 @@ case $1 in
     fi
     install_tls ;;
   install)
+    if [ -f /tmp/certbot.installnoop ]; then exit 0; fi
     install_tls ;;
   renew)
     [ "$2" = --dry-run ] && [ ! -f /tmp/certbot.renewfail ] ;;
@@ -196,7 +197,10 @@ check "failed issue-time installation wrote a cert but no TLS directives" cx "
 "
 run
 check "a failed install retry reports install_failed" last 'd["exit_code"] == 4 and d["reason"] == "acme_retry: install_failed" and d["changed"] == 0'
-setup 'rm /tmp/certbot.installfail'
+setup 'rm /tmp/certbot.installfail; touch /tmp/certbot.installnoop'
+run
+check "an install that exits 0 but leaves a site without TLS is install_incomplete" last 'd["exit_code"] == 4 and d["reason"] == "acme_retry: install_incomplete"'
+setup 'rm /tmp/certbot.installnoop'
 run
 check "retry installs the existing cert and completes renewal checks" last '
 d["exit_code"] == 0 and d["dns"] == "ok" and d["cert"] == "installed" and d["changed"] == 1 and d["renew_dry_run"] == "ok"

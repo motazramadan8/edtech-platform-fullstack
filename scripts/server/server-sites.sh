@@ -306,21 +306,28 @@ if awk -v domain="$DOMAIN" -v min_days="$min_days" '
   }
   END { exit !valid }
 ' <<< "$inventory"; then
-  for name in "${site_names[@]}"; do
-    if ! awk -v chain="$cert_dir/fullchain.pem" '
-      $1 == "listen" && $2 ~ /^443(;|$)/ { https = 1 }
-      $1 == "ssl_certificate" {
-        sub(/;$/, "", $2)
-        if ($2 == chain || $2 == "\"" chain "\"") cert = 1
-      }
-      END { exit !(https && cert) }
-    ' "$NGINX/sites-available/$name"; then
-      output=$(certbot install --nginx -n --cert-name "$DOMAIN" --redirect 2>&1) || acme_retry "$output" install_failed
-      CERT=installed
-      changed+=("certificate installation $DOMAIN")
-      break
-    fi
-  done
+  # every site must serve the named certificate over 443 (certbot adds these lines; "# managed by Certbot" comments
+  # land in later fields); a listen of 443, 0.0.0.0:443 or [::]:443 counts
+  sites_serve_cert() {
+    local name
+    for name in "${site_names[@]}"; do
+      awk -v chain="$cert_dir/fullchain.pem" '
+        $1 == "listen" && $2 ~ /(^|:)443(;|$)/ { https = 1 }
+        $1 == "ssl_certificate" {
+          sub(/;$/, "", $2)
+          if ($2 == chain || $2 == "\"" chain "\"") cert = 1
+        }
+        END { exit !(https && cert) }
+      ' "$NGINX/sites-available/$name" || return 1
+    done
+  }
+  if ! sites_serve_cert; then
+    output=$(certbot install --nginx -n --cert-name "$DOMAIN" --redirect 2>&1) || acme_retry "$output" install_failed
+    # certbot can exit 0 without touching a site: check again, so a re-run is not an endless reinstall
+    sites_serve_cert || acme_retry "" install_incomplete
+    CERT=installed
+    changed+=("certificate installation $DOMAIN")
+  fi
   CERT=${CERT:-kept}
 else
   before_cert=""
