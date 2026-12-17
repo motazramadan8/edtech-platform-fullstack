@@ -100,6 +100,7 @@ release and the next run of the same tag overwrites them.
   },
   "skipped_clients": [{"client": "<slug>", "reason": "..."}],
   "server_scripts": {"scripts/server/deploy.sh": "<sha256 hex>", "scripts/server/edtech-ops-setup.sh": "<sha256 hex>", "...": "every file directly in scripts/server/ at git_sha"},
+  "server_files": [{"path": "docker-compose.prod.yml", "sha256": "<sha256 hex>", "mode": "0644", "dest": "compose"}, "...one per fixed role"],
   "migrations": [{"name": "app.0001_x", "source": "project", "path": "...",
                   "policy": "safe|compatible|incompatible|unreviewed", "operations": [], "reason": ""},
                  {"name": "auth.0013_x", "source": "third-party", "policy": "needs-review", "operations": [], "reason": "..."}],
@@ -116,6 +117,24 @@ Deploy by digest (`ref`) when possible: a tag can be re-pushed, a digest cannot 
 `release-signing.pub` when committed. A caller that installs them from the tag (the control panel's "prepare a new
 server", EDTECH_OPS.md "Unattended runs") checks every file against this list, which the release signature covers,
 before running anything. Releases before v1.3.0 have no `server_scripts`; a caller refuses them for that action.
+
+`server_files` (v1.3.1 on; R15, the control panel's Prepare stages) pins the other files a server needs, each under a
+fixed role that the server scripts map to a fixed path: no free paths. The table is `SERVER_FILES` in
+`scripts/release.py`; the manifest fails if one is missing at the tag:
+
+| `dest` | `path` | `mode` |
+| --- | --- | --- |
+| `compose` | `docker-compose.prod.yml` | 0644 |
+| `backup` | `deploy/backup.sh` | 0755 |
+| `offsite_backup` | `deploy/offsite-restic.sh` | 0755 |
+| `restore` | `deploy/restore.sh` | 0755 |
+| `client_config_example` | `deploy/client-config.example.json` | 0644 |
+| `nginx_site_frontend` / `nginx_site_dashboard` / `nginx_site_api` | `deploy/nginx/{frontend,dashboard,api}.conf` | 0644 |
+| `nginx_rate_limit` | `deploy/nginx/rate-limit.conf` | 0644 |
+| `nginx_default_deny` | `deploy/nginx/00-default-deny.conf` | 0644 |
+
+A caller that installs them from the tag checks each file against this list, which the release signature covers.
+Releases before v1.3.1 have no `server_files`; a caller refuses them for the stages that need them.
 
 `artifacts` lists the other files published beside `release.json`, each pinned by name, size and sha256 so the
 release signature covers them. Today there is one: `brand_preview`, the control panel wizard's preview bundle

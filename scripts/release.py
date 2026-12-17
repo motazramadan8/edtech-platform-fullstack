@@ -136,6 +136,44 @@ def git(*args: str) -> str:
     return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
 
 
+# The non-script files a server needs (R15, the control panel's Prepare stages; docs/RELEASES.md "server_files").
+# Each has a FIXED role that the server scripts map to a fixed path on the server: no free paths, ever.
+SERVER_FILES = (
+    ('docker-compose.prod.yml', 'compose', '0644'),
+    ('deploy/backup.sh', 'backup', '0755'),
+    ('deploy/offsite-restic.sh', 'offsite_backup', '0755'),
+    ('deploy/restore.sh', 'restore', '0755'),
+    ('deploy/client-config.example.json', 'client_config_example', '0644'),
+    ('deploy/nginx/frontend.conf', 'nginx_site_frontend', '0644'),
+    ('deploy/nginx/dashboard.conf', 'nginx_site_dashboard', '0644'),
+    ('deploy/nginx/api.conf', 'nginx_site_api', '0644'),
+    ('deploy/nginx/rate-limit.conf', 'nginx_rate_limit', '0644'),
+    ('deploy/nginx/00-default-deny.conf', 'nginx_default_deny', '0644'),
+)
+
+
+def server_files(sha: str) -> list:
+    """[{path, sha256, mode, dest}] of SERVER_FILES at `sha`, in table order. A caller that installs them from the
+    tag checks each one against this signed list; `dest` is the role, never a path."""
+    out = []
+    for path, dest, mode in SERVER_FILES:
+        # a regular file only, whose git mode matches the table (a symlink would pin its target text, a submodule
+        # nothing; an executable flag that changed would install with the wrong mode)
+        entry = subprocess.run(['git', 'ls-tree', sha, '--', path], cwd=ROOT, capture_output=True, text=True).stdout
+        git_mode = entry.split(None, 1)[0] if entry else ''
+        if not git_mode:
+            fail(f'{path} (server_files role {dest}) is missing at {sha}')
+        if git_mode != {'0644': '100644', '0755': '100755'}[mode]:
+            fail(f'{path} (server_files role {dest}) is git mode {git_mode} at {sha}, the table wants a regular {mode} file')
+        try:
+            blob = subprocess.check_output(['git', 'cat-file', 'blob', f'{sha}:{path}'], cwd=ROOT,
+                                           stderr=subprocess.DEVNULL)
+        except subprocess.CalledProcessError:
+            fail(f'{path} (server_files role {dest}) is missing at {sha}')
+        out.append({'path': path, 'sha256': hashlib.sha256(blob).hexdigest(), 'mode': mode, 'dest': dest})
+    return out
+
+
 def server_scripts(sha: str) -> dict:
     """{path: sha256 hex} of every file directly in scripts/server/ at `sha` (edtech-ops-setup.sh and the files it
     installs; release-signing.pub when committed). A caller that fetches them from the tag (the control panel's
@@ -321,6 +359,7 @@ def manifest(the_plan: dict, images_dir: Path, changelog: dict, inventory: list,
         },
         'skipped_clients': the_plan['skipped'],
         'server_scripts': server_scripts(the_plan['git_sha']),
+        'server_files': server_files(the_plan['git_sha']),
         'migrations': project + third_party,
         'migration_inventory': [m['name'] for m in inventory],
         'changes': changelog['changes'],
