@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Outlet, useMatch } from "react-router-dom";
+import { useMatch } from "react-router-dom";
+import { PageOutlet } from "@/components/layout/PageOutlet";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { OverlayLayerHost } from "@/components/OverlayLayer";
 import { LAYER_GONE_EVENT, OverlayLayerProvider } from "@/lib/overlayLayer";
@@ -36,7 +37,7 @@ export function StaffShell() {
         )}
         <main className="flex min-w-0 flex-1 flex-col overflow-auto">
           <SuspendedBanner look="v2" />
-          <Outlet />
+          <PageOutlet />
         </main>
       </OverlayLayerProvider>
       <OverlayLayerHost hostRef={setLayer} />

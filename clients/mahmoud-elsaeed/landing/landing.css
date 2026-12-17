@@ -85,6 +85,7 @@
   -webkit-backdrop-filter: blur(16px) saturate(1.4);
   box-shadow: 0 10px 40px -20px rgba(79, 7, 17, 0.45), inset 0 0 0 1px rgba(122, 12, 28, 0.08);
 }
+@media (prefers-reduced-motion: reduce) { .me-landing .me-nav-bar { transition: none; } }
 .me-landing .me-cursor-ring { mix-blend-mode: multiply; transition: scale 0.35s cubic-bezier(0.22, 1, 0.36, 1), background 0.35s; }
 .me-landing .me-cursor-ring.is-hot { scale: 1.9; background: rgba(245, 181, 46, 0.18); }
 .me-landing .me-tilt { transform-style: preserve-3d; }
@@ -115,5 +116,6 @@
   .me-landing *, .me-landing *::before, .me-landing *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important; /* else infinite loops keep cycling every 0.01 ms */
   }
 }

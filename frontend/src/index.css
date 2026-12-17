@@ -37,6 +37,119 @@
 /* ── Class-based dark mode ── */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* The Khatwa platform signature (components/common/PoweredByKhatwa.tsx). It carries NO colour of its own: the mark
+   and "Khatwa" take the client's accent (the standard landing's --sl-accent, else the brand accent --color-gold),
+   "Powered by" takes the footer's own text colour, muted. When the accent would fail AA (4.5:1) on the footer, the
+   component sets data-contrast="low" and everything takes the footer text colour (owner 17 Dec 08:43). */
+.khatwa-signature {
+  --khatwa-accent: var(--sl-accent, var(--color-gold));
+  --khatwa-muted: color-mix(in srgb, currentColor 65%, transparent);
+  --khatwa-brand: var(--khatwa-accent);
+
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.4375rem;
+  white-space: nowrap;
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  opacity: 0.8;
+  text-decoration: none;
+}
+
+.khatwa-signature[data-contrast="low"] {
+  --khatwa-brand: currentColor;
+}
+
+.khatwa-signature:focus-visible {
+  outline: 2px solid var(--khatwa-brand);
+  outline-offset: 3px;
+}
+
+.khatwa-signature-mark {
+  width: 1.0625rem;
+  height: 1.0625rem;
+  color: var(--khatwa-brand);
+}
+
+.khatwa-signature-label {
+  color: var(--khatwa-muted);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.khatwa-signature-wordmark {
+  position: relative;
+  color: var(--khatwa-brand);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.khatwa-signature-pill {
+  min-height: 2rem;
+  padding-inline: 0.5rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--khatwa-brand) 35%, transparent);
+  border-radius: 999px;
+}
+
+.khatwa-signature-arrow {
+  color: var(--khatwa-brand);
+}
+
+a.khatwa-signature:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+
+/* the underline sweep, in the accent, only on the live link */
+a.khatwa-signature .khatwa-signature-wordmark::after {
+  position: absolute;
+  inset-inline: 0;
+  bottom: -0.125rem;
+  height: 1px;
+  background: var(--khatwa-brand);
+  transform: scaleX(0);
+  transform-origin: left;
+  content: "";
+}
+
+a.khatwa-signature:is(:hover, :focus-visible) .khatwa-signature-wordmark::after {
+  transform: scaleX(1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  a.khatwa-signature {
+    transition: opacity 200ms ease, transform 200ms ease;
+  }
+
+  a.khatwa-signature:is(:hover, :focus-visible) {
+    transform: translateY(-1px);
+  }
+
+  a.khatwa-signature .khatwa-signature-wordmark::after {
+    transition: transform 260ms ease;
+  }
+}
+
+@media (forced-colors: active) {
+  .khatwa-signature {
+    --khatwa-brand: CanvasText;
+    --khatwa-muted: CanvasText;
+    opacity: 1;
+  }
+
+  .khatwa-signature-pill {
+    border-color: CanvasText;
+  }
+
+  a.khatwa-signature .khatwa-signature-wordmark::after {
+    background: LinkText;
+    forced-color-adjust: none;
+  }
+}
+
 /* ── Project design tokens (static) ── */
 @theme {
   --color-chosen-blue: #021732;

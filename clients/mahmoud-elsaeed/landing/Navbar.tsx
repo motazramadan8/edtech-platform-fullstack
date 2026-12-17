@@ -8,6 +8,21 @@ import { Wordmark } from "./primitives";
 export function Navbar() {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+
+  // The glass pill behind the bar once the page has scrolled. A plain listener, not the GSAP layer:
+  // with reduced motion (or if the effects fail) the ink wordmark must still sit on the cream pill,
+  // never on the dark-red sections underneath.
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const update = () => {
+      header.dataset.scrolled = String(window.scrollY > 40);
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -22,7 +37,7 @@ export function Navbar() {
   }, [open]);
 
   return (
-    <header data-nav className="fixed inset-x-0 top-0 z-50">
+    <header ref={headerRef} data-nav className="fixed inset-x-0 top-0 z-50">
       <div data-hero-nav className="me-nav-bar mx-auto flex max-w-[1520px] items-center justify-between px-5 py-5 sm:px-8 lg:px-[5%] lg:py-8">
         <Wordmark />
 

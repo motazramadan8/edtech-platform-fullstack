@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
 import { SocialLinks } from "@/components/common/SocialLinks";
 import { SITE_CONFIG } from "@/constants/siteConfig";
 import { BRAND } from "@client/brand";
@@ -42,8 +43,11 @@ export function Footer() {
           El-Saeed
         </p>
       </div>
-      <div className="border-t border-white/10 py-6 text-center text-xs text-white/50">
-        © {BRAND.copy.rightsYear} Mahmoud El-Saeed. All rights reserved.
+      <div className="border-t border-white/10">
+        <div className="mx-auto flex max-w-[1280px] flex-col items-center gap-3 px-5 py-6 text-center sm:flex-row sm:justify-between sm:px-8 sm:text-start lg:px-12">
+          <p className="text-xs text-white/50">© {BRAND.copy.rightsYear} Mahmoud El-Saeed. All rights reserved.</p>
+          <PoweredByKhatwa />
+        </div>
       </div>
     </footer>
   );

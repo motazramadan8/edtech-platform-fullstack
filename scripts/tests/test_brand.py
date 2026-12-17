@@ -51,6 +51,20 @@ LANDING = {
 }
 
 
+def with_levels(*images):
+    """The example's landing.json plus a levels section: one card per entry, with that photo path (None: none)."""
+    landing = json.loads((EXAMPLE / 'landing.json').read_text(encoding='utf-8'))
+    landing['sections'] = [s for s in landing['sections'] if s['type'] != 'levels']
+    items = []
+    for n, image in enumerate(images):
+        item = {'title': f'الصف {n}', 'desc': 'وصف', 'tags': ['أساس'], 'cta': {'text': 'اشترك', 'href': '/register'}}
+        if image:
+            item['image'] = image
+        items.append(item)
+    landing['sections'].append({'type': 'levels', 'id': 'grades', 'title': 'اختر مستواك', 'items': items})
+    return landing
+
+
 class Folder:
     """A writable copy of the example client, optionally changed."""
 
@@ -200,6 +214,47 @@ class CheckBrandTests(unittest.TestCase):
                 check_brand.CLIENTS = old
         self.assertIn('is not the folder name', '\n'.join(problems))
 
+    def test_showcase_hero_rules(self):
+        showcase = {'layout': 'showcase', 'overlayWord': 'GO NOW', 'pixelAccents': True, 'underline': 'من هنا.',
+                    'chips': [{'icon': 'play', 'text': 'Lectures'}], 'features': [{'icon': 'target', 'text': 'Plan'}]}
+
+        def make(**changes):
+            landing = copy.deepcopy(LANDING)
+            for key in ('words', 'pillars'):
+                landing['hero'].pop(key)
+            landing['hero'].update(showcase)
+            landing['hero'].update(changes)
+            return landing
+
+        self.assertEqual(Folder(self, landing=make()).problems(), [])
+        for name, landing in {
+            'no chips': make(chips=None),
+            'underline not in line2': make(underline='elsewhere'),
+            'icon outside the set': make(chips=[{'icon': 'rocket', 'text': 'x'}]),
+        }.items():
+            with self.subTest(name):
+                if landing['hero'].get('chips') is None:
+                    del landing['hero']['chips']
+                self.assertNotEqual(Folder(self, landing=landing).problems(), [], name)
+        classic = copy.deepcopy(LANDING)
+        classic['hero']['chips'] = showcase['chips']
+        self.assertNotEqual(Folder(self, landing=classic).problems(), [], 'showcase fields need the showcase layout')
+
+    def test_level_photos_are_named_files(self):
+        landing = with_levels('/levels/first.png', None, '/levels/first.png')
+        folder = Folder(self, landing=landing)
+        (folder.path / 'public' / 'student' / 'iconmark.png').unlink()  # Folder's extra file; the example names none
+        at = len(landing['sections']) - 1
+        self.assertEqual(folder.problems(), [
+            f'example/landing.json: sections[{at}].items[0].image: public/student/levels/first.png does not exist'])
+        (folder.path / 'public' / 'student' / 'levels').mkdir()
+        (folder.path / 'public' / 'student' / 'levels' / 'first.png').write_bytes(PNG)
+        self.assertEqual(folder.problems(), [])
+        (folder.path / 'GENERATED').write_text('')  # a generated client may hold it: landing.json names it
+        self.assertEqual(folder.problems(), [])
+        self.assertIn('student/levels/first.png', check_brand.listed_files(
+            json.loads((folder.path / 'brand.json').read_text()), with_levels('/levels/first.png')))
+
     def test_landing_rules(self):
         cases = {
             'follow without dark': lambda d: d['palette'].pop('dark'),
@@ -227,6 +282,8 @@ class NewClientTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.clients = Path(tmp.name)
+        (self.clients / '_standard-landing').mkdir()  # stands in for the template the generator looks for
+        (self.clients / '_standard-landing' / 'StandardLanding.tsx').write_text('export {};')
         self.src = Folder(self, setter(('slug',), 'example-academy')).path
 
     def run_tool(self, *args):
@@ -254,6 +311,18 @@ class NewClientTests(unittest.TestCase):
         self.assertEqual(json.loads((made / 'build.json').read_text()), {'apiOrigin': None, 'errorReportingDsn': None})
         self.assertEqual(list(self.clients.glob('.new-*')), [])  # the temporary folder is gone
 
+    def test_a_landing_json_gives_the_standard_landing(self):
+        self.assertEqual(self.run_tool('example-academy', '--from', str(self.src))[0], 0)
+        made = self.clients / 'example-academy'
+        self.assertTrue((made / 'landing.json').is_file())
+        self.assertIn('StandardLanding content={content}', (made / 'Landing.tsx').read_text())
+        self.assertIn('../_standard-landing/StandardLanding', (made / 'Landing.tsx').read_text())
+        self.assertEqual(json.loads((made / 'GENERATED').read_text())['landing'], 'edtech-landing/1')
+
+    def test_without_the_template_a_landing_json_is_refused(self):
+        (self.clients / '_standard-landing' / 'StandardLanding.tsx').unlink()
+        self.assertEqual(self.run_tool('example-academy', '--from', str(self.src))[0], 2)
+
     def test_bad_input_writes_nothing(self):
         brand = json.loads((self.src / 'brand.json').read_text())
         brand['colors']['primary'] = 'red'
@@ -261,7 +330,7 @@ class NewClientTests(unittest.TestCase):
         code, _, err = self.run_tool('example-academy', '--from', str(self.src))
         self.assertEqual(code, 1)
         self.assertIn('colors.primary', err)
-        self.assertEqual(list(self.clients.iterdir()), [])
+        self.assertEqual([p.name for p in self.clients.iterdir()], ['_standard-landing'])  # only the stub: no client folder
 
     def test_slug_mismatch_and_bad_slug_are_refused(self):
         self.assertEqual(self.run_tool('another-one', '--from', str(self.src))[0], 1)
@@ -295,6 +364,18 @@ class NewClientTests(unittest.TestCase):
         self.assertEqual(self.run_tool('example-academy', '--from', str(self.src), '--update')[0], 0)
         self.assertFalse((made / 'public' / 'student' / 'logo-dark.svg').exists())  # the old logo is gone
         self.assertTrue((made / 'public' / 'student' / 'logo-2.svg').is_file())
+        self.assertEqual(check_brand.check_client(made), [])
+
+    def test_level_photos_are_copied(self):
+        landing = with_levels('/levels/a.png', None)
+        (self.src / 'landing.json').write_text(json.dumps(landing, ensure_ascii=False))
+        (self.src / 'public' / 'student' / 'levels').mkdir()
+        (self.src / 'public' / 'student' / 'levels' / 'a.png').write_bytes(PNG)
+        (self.src / 'public' / 'student' / 'levels' / 'unnamed.png').write_bytes(PNG)
+        self.assertEqual(self.run_tool('example-academy', '--from', str(self.src))[0], 0)
+        made = self.clients / 'example-academy'
+        self.assertTrue((made / 'public' / 'student' / 'levels' / 'a.png').is_file())
+        self.assertFalse((made / 'public' / 'student' / 'levels' / 'unnamed.png').exists())
         self.assertEqual(check_brand.check_client(made), [])
 
     def test_a_hand_made_folder_is_never_overwritten(self):

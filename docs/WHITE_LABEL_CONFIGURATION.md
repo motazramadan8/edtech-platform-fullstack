@@ -111,7 +111,7 @@ The control plane's onboarding wizard fills in the brand instead of a person han
   `apiOrigin`. Public data only, plain text (no HTML, no `${`), https links, hex colours (`colors.theme` tokens are
   hex too; shadows keep their defaults), assets under `public/student/`.
 - **`clients/landing.schema.json`** (`edtech-landing/1`): the standard landing's text, photo, colour roles and
-  sections (pillars, checklist, cards, testimonials). Rendered by `clients/_standard-landing/` (a later PR).
+  sections (pillars, checklist, cards, testimonials). Rendered by `clients/_standard-landing/`. `hero.layout` is `classic` (default; `words` + `pillars`) or `showcase` (bright hero: `overlayWord`, `chips[]` and `features[]` with an `icon` from the fixed set play/bolt/chart/target/layers/steps/book/check, optional `underline`, `pixelAccents`; `cta.navLabel` for the navbar button). The footer with the giant client name is part of the template for every client.
 - **`scripts/check-brand.py`** checks a folder against both schemas (it reads the schema files themselves, standard
   library only) and what a schema cannot: slug = folder, assets exist, `build.json` and the generated `brand.ts` agree
   with `brand.json`, unique section ids, at most 4 navbar links, and the landing palette's contrast (ink 7:1; body,
@@ -129,8 +129,29 @@ or a script. SVGs are parsed and must use SVG elements only (no script, foreignO
 `url()` only to `#id`; a base64 png/jpeg/webp only inside `<image>`); raster files must be what their name says. Export logos as plain SVG (Inkscape "Plain SVG", Illustrator "Export As SVG"): editor metadata such as `sodipodi:namedview` is refused. A
 hand-made client moved onto `brand.json` (no `GENERATED`) keeps its own committed files.
 
+The files `landing.json` names are:
+- the hero photo (`hero.portrait.src` and `fallback`);
+- one optional photo per levels card (`sections[i].items[j].image`, for example `/levels/first-year.webp` under `public/student/`).
+
+A levels card without `image` shows the brand-colour placeholder, so the wizard can add the photos later with an
+edit (`--update`). Two cards may name the same file. Each photo is checked like any other upload: it must exist
+and be what its name says.
+
 To change a generated client, edit its `brand.json` (or the wizard's copy) and run `--update`; never edit its
 `brand.ts` (CI refuses one that differs from `brand.json`).
+
+The control panel's "Edit brand" (W-2) uses `scripts/brand-apply.py <slug> --base <main tip>`. It runs in a checkout of this repository and reads the request JSON on stdin:
+- the edited `brand.json` object;
+- only the new or replaced uploads, as base64.
+
+Its output is the exact list of files to add, modify or delete under `clients/<slug>/`. The panel commits that as one commit on `panel/brand-<slug>-<n>`, and the onboarding guard (`check-onboard-pr.py`, EDIT kind) accepts it, because both run the same `generate()`.
+
+It refuses before any push what the guard would refuse:
+- a changed slug or `apiOrigin`;
+- a hand-made folder (no `GENERATED`);
+- a generated folder with hand work in it;
+- an upload outside `public/student/` or `public/dashboard/`;
+- an asset the checker refuses.
 
 ## 3. Colour tokens
 

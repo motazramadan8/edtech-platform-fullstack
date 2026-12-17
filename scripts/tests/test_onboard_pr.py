@@ -39,6 +39,7 @@ class OnboardGuardTests(unittest.TestCase):
         git(self.repo, 'checkout', '-q', '-b', 'onboard')
         src = Path(tmp.name) / 'src'
         shutil.copytree(EXAMPLE, src)
+        (src / 'landing.json').unlink(missing_ok=True)  # the wizard sends no landing content yet (owner 13:36)
         subprocess.run([sys.executable, str(ROOT / 'scripts' / 'new_client.py'), SLUG, '--from', str(src),
                         '--clients-dir', str(self.repo / 'clients')], check=True, capture_output=True)
         self.folder = self.repo / 'clients' / SLUG

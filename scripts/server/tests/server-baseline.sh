@@ -51,7 +51,7 @@ check "second run: ok, changed 0, nothing installed (idempotent)" last 'd["statu
 
 # The panel's prepare: baseline, then setup on the same server, nothing by hand in between (except /run/sshd, which
 # systemd makes on a real server).
-cx 'mkdir -p /run/sshd && ssh-keygen -q -t ed25519 -N "" -f /tmp/cp_key && mkdir -p /tmp/setup && cp /repo/scripts/server/* /tmp/setup/ 2>/dev/null; true'
+cx 'mkdir -p /run/sshd && ssh-keygen -q -t ed25519 -N "" -f /tmp/cp_key && mkdir -p /tmp/setup && cp /repo/scripts/server/* /tmp/setup/ 2>/dev/null; rm -f /tmp/setup/release-signing.pub; true'   # the committed release key never enters a test container
 SETUP=$(docker exec "$C" /tmp/setup/edtech-ops-setup.sh --pubkey /tmp/cp_key.pub --app-dir /opt/testapp --no-reload 2>&1); SRC=$?
 printf '%s\n' "$SETUP" | tail -n 3 | sed 's/^/    /'
 check "edtech-ops-setup.sh succeeds right after the baseline" [ $SRC -eq 0 ]

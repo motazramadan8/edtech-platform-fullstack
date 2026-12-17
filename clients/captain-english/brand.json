@@ -1,0 +1,136 @@
+{
+  "schema": "edtech-brand/1",
+  "slug": "captain-english",
+  "name": {
+    "primary": "Awaad",
+    "accent": "English"
+  },
+  "legalName": "عواد إنجلش",
+  "legalNameEn": "Awaad English",
+  "contact": {
+    "phone": "+20 100 000 0000",
+    "email": "awaad@gmail.com",
+    "address": "القاهرة، جمهورية مصر العربية",
+    "addressEn": "Cairo, Arab Republic of Egypt"
+  },
+  "social": {},
+  "meta": {
+    "title": "Awaad English - منصة تعليم اللغة الإنجليزية للثانوية العامة",
+    "description": "منصة عواد إنجلش لتعليم اللغة الإنجليزية لطلاب الثانوية العامة في مصر",
+    "adminTitle": "Awaad English — Admin",
+    "lang": "ar",
+    "dir": "rtl"
+  },
+  "assets": {
+    "logoDark": "/logo-dark.svg",
+    "iconmark": "/logos/iconmark.png",
+    "favicon": "/favicon.svg"
+  },
+  "colors": {
+    "primary": "#0b4aa8",
+    "secondary": "#1a5fd1",
+    "accent": "#fdc01f",
+    "theme": {
+      "palette": {
+        "chosen-blue": "#0a1f55",
+        "atlantic": "#0b4aa8",
+        "astral": "#1a5fd1",
+        "concrete-white": "#f2f6fc",
+        "gold": "#fdc01f",
+        "gold-light": "#ffd75a",
+        "cover-1": "#082a6b",
+        "cover-2": "#0b4aa8",
+        "cover-3": "#06143a"
+      },
+      "shared": {
+        "btn-from": "#d9a106",
+        "btn-via": "#fdc01f",
+        "btn-fg": "#0a1f55",
+        "btn-hover-from": "#fdc01f",
+        "btn-hover-via": "#ffd75a",
+        "status-good": "#22c55e",
+        "status-warn": "#c9922a",
+        "status-bad": "#ef4444"
+      },
+      "light": {
+        "maya": "#0b4aa8",
+        "background": "#eef6fd",
+        "foreground": "#0a1f55",
+        "card": "#ffffff",
+        "card-foreground": "#0a1f55",
+        "popover": "#ffffff",
+        "popover-foreground": "#0a1f55",
+        "primary": "#fdc01f",
+        "primary-foreground": "#0a1f55",
+        "secondary": "#d9e9f8",
+        "secondary-foreground": "#0b4aa8",
+        "muted": "#e5f0fb",
+        "muted-foreground": "#2f4270",
+        "accent": "#d9e9f8",
+        "accent-foreground": "#0b4aa8",
+        "destructive": "#ef4444",
+        "border": "#c5dbf3",
+        "input": "#e5f0fb",
+        "ring": "#1a5fd1",
+        "accent-text-edge": "#a87800",
+        "accent-text-mid": "#c99400",
+        "accent-text-peak": "#e0a800",
+        "btn-outline-fg": "#0b4aa8",
+        "btn-outline-hover-fg": "#a87800",
+        "adaptive-text": "#0b4aa8",
+        "adaptive-text-soft": "#174a91",
+        "adaptive-border": "#1a5fd1",
+        "adaptive-solid-bg": "#0b4aa8",
+        "adaptive-solid-fg": "#ffffff",
+        "sidebar-accent-text-edge": "#d9a106",
+        "sidebar-accent-text-mid": "#fdc01f",
+        "sidebar-accent-text-peak": "#ffd75a"
+      },
+      "dark": {
+        "maya": "#8fb8f5",
+        "background": "#081533",
+        "foreground": "#f2f6fc",
+        "card": "#0c1d44",
+        "card-foreground": "#f2f6fc",
+        "popover": "#0c1d44",
+        "popover-foreground": "#f2f6fc",
+        "primary": "#fdc01f",
+        "primary-foreground": "#0a1f55",
+        "secondary": "#082a6b",
+        "secondary-foreground": "#f2f6fc",
+        "muted": "#0c1d44",
+        "muted-foreground": "#b4c6e4",
+        "accent": "#1a5fd1",
+        "accent-foreground": "#f2f6fc",
+        "destructive": "#ef4444",
+        "border": "#22437e",
+        "input": "#10234f",
+        "ring": "#8fb8f5",
+        "accent-text-edge": "#d9a106",
+        "accent-text-mid": "#fdc01f",
+        "accent-text-peak": "#ffd75a",
+        "btn-outline-fg": "#8fb8f5",
+        "btn-outline-hover-fg": "#fdc01f"
+      }
+    }
+  },
+  "fonts": {
+    "googleFontsHref": "https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Montserrat:ital,wght@0,800;1,800&display=swap",
+    "body": "\"Cairo\", system-ui, -apple-system, sans-serif",
+    "display": "\"Montserrat\", \"Cairo\", system-ui, sans-serif"
+  },
+  "currency": {
+    "code": "EGP",
+    "symbolAr": "ج.م"
+  },
+  "legal": {
+    "jurisdiction": "جمهورية مصر العربية",
+    "jurisdictionEn": "the Arab Republic of Egypt",
+    "effectiveDate": "2026-07"
+  },
+  "copy": {
+    "teamName": "Awaad English",
+    "rightsYear": 2026
+  },
+  "apiOrigin": "https://api.awaad-english.com"
+}
