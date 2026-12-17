@@ -121,7 +121,7 @@ test('student journey: register, buy, lecture + in-video question, exam; parent 
     await page.goto(`/courses/${seed.course_id}/lectures/${seed.lecture_id}`)
     const video = page.locator('video').first()
     await expect(video).toBeVisible()
-    await video.evaluate((v: HTMLVideoElement) => { v.muted = true; return v.play() }).catch(() => {})
+    await video.evaluate((v: HTMLVideoElement) => { v.muted = true; return v.play() })
     const dialog = page.getByRole('dialog').filter({ hasText: seed.checkpoint.prompt })
     await expect(dialog).toBeVisible({ timeout: 60_000 })
     expect(hls.some((u) => u.includes('master.m3u8'))).toBeTruthy()

@@ -15,7 +15,8 @@ export default defineConfig({
     baseURL: process.env.E2E_WEB,
     // system Chrome: Playwright's own Chromium has no H.264, and the lecture is H.264 HLS
     channel: process.env.CHROME_PATH ? undefined : 'chrome',
-    launchOptions: process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {},
+    // the lecture is started by script: no autoplay block may turn into a silent 60 s wait for the question
+    launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'], ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) },
     locale: 'ar-EG',
     viewport: { width: 1280, height: 900 },
     trace: 'retain-on-failure',

@@ -41,6 +41,7 @@ say "seed: staff accounts (seed_demo, 14 days) and the e2e course (seed_e2e, HLS
 ffmpeg -v error -f lavfi -i testsrc=duration=12:size=640x360:rate=25 -f lavfi -i sine=frequency=440:duration=12 \
   -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest -y "$WORK/clip.mp4"
 "$PY" manage.py seed_e2e --video "$WORK/clip.mp4" | tail -n 1 > "$WORK/seed.json"
+"$PY" -c 'import json,sys;json.load(open(sys.argv[1]))' "$WORK/seed.json" || { echo "seed_e2e printed no JSON line"; exit 1; }
 cat "$WORK/seed.json"
 
 say "backend on 127.0.0.1:$API_PORT"
