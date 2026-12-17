@@ -259,6 +259,56 @@ when the firewall settings are already in place and the run makes no change to U
 key lines. `reload` is `done` or `skipped`. Fields without a result are `null`. `sha256` is the script's SHA-256
 digest.
 
+### server-sites.sh (Prepare stage S5)
+
+The panel runs this stage as root after `server-app.sh` has placed the five release templates in
+`<app-dir>/deploy/nginx/`. The script runs non-interactively and takes a lock in `/run`.
+
+```bash
+server-sites.sh --app-dir /opt/edtech/school --domain school.example.org \
+  --email admin@example.org --public-ip 203.0.113.10 [--adopt] [--no-reload] [--staging]
+```
+
+Use a 3–40 character lowercase slug under `/opt/edtech/`, a lowercase apex domain, a plain email address,
+and a public IPv4 address. Each of the apex, `www`, `dashboard`, and `api` names must resolve to at least one
+IPv4 address, and every answer must match `--public-ip`. If any name fails, the script exits 3 before making
+changes and reports `dns_not_ready: <comma-separated names>`. A public IP absent from the server's interfaces
+produces a warning because the server may be behind 1:1 NAT.
+
+The script renders the three sites with the supplied domain and app path and checks that the placeholders
+are gone. The frontend and dashboard templates must each render exactly one enforcing CSP header. It saves
+`sites-available`, `sites-enabled`, and `conf.d` in a root-owned 0600 archive at
+`/root/edtech-nginx-backup-<UTC timestamp>.tar` before changing nginx files.
+
+- The catch-all closes requests to unknown hosts on port 80 with nginx status 444 and rejects unknown TLS
+  handshakes on 443. The script removes the stock enabled default symlink if present and preserves any
+  real file at that path.
+- Existing site files are kept, including Certbot's TLS and redirect edits. Identical catch-all and
+  rate-limit files are kept. Differing catch-all and rate-limit files are replaced by default and kept with
+  `--adopt`. The script creates missing symlinks.
+- If the first `nginx -t` fails, the script restores the backup and exits 1. After a successful check it
+  reloads nginx through systemd. With `--no-reload`, it signals nginx directly if its PID is live and skips
+  the reload if nginx is stopped.
+
+Certbot uses the apex as the certificate name. The script keeps a certificate covering all four names if
+it has more than 30 days left, or more than 0 days with `--adopt`. Otherwise it requests the certificate and
+HTTPS redirects through the nginx plugin. `--staging` selects the staging CA for issuance. The script then
+runs a renewal dry run, reads the live certificate's expiry, and checks `nginx -t` again. Certbot failures
+exit 4 with an `acme_retry` reason (`rate_limited`, `network`, `certbot_failed`, or `renew_dry_run`).
+The installed nginx configuration is available for a retry, and the script never revokes certificates.
+
+The last stdout line is JSON on success and failure. Exit codes are 0 for success, 1 for a setup or
+configuration failure, 2 for invalid arguments, 3 for DNS, and 4 for Certbot.
+
+| Result keys | Meaning |
+| --- | --- |
+| `step`, `tool`, `status`, `exit_code`, `reason` | `result`, `server-sites`, `ok` or `failed`, the process exit code, and a short failure reason or `null` |
+| `changed` | Count of nginx path changes and successful certificate issuance. Backup, reload, and renewal checks do not count. |
+| `dns`, `sites` | `ok` after the DNS check, otherwise `null`. `sites` lists the three site names after the first nginx validation, otherwise it is empty. |
+| `kept`, `added` | Config basenames kept and config basenames installed or replaced. Symlink changes contribute to `changed`. |
+| `cert`, `cert_expiry` | `issued` or `kept`, and the live certificate's UTC expiry as `YYYY-MM-DD`. Each is `null` until determined. |
+| `renew_dry_run`, `reload`, `sha256` | `ok` after a successful renewal check, `done` or `skipped` for reload, and the SHA-256 of the script. Pending checks are `null`. |
+
 ## What it sets up
 
 | Item | Setting | Why |

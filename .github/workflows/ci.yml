@@ -86,6 +86,9 @@ jobs:
       - name: Server hardening (R15 S6; scripts/server/tests/server-harden.sh)
         if: steps.changed.outputs.run == 'true'
         run: scripts/server/tests/server-harden.sh
+      - name: Server nginx sites and certificates (R15 S5; scripts/server/tests/server-sites.sh)
+        if: steps.changed.outputs.run == 'true'
+        run: scripts/server/tests/server-sites.sh
 
   nginx-templates:
     # Blocking: deploy/nginx/ templates pass `nginx -t` together (nginx 1.24, as on Ubuntu 24.04), and the catch-all
