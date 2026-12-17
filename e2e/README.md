@@ -21,5 +21,5 @@ ffmpeg/ffprobe (the lecture is transcoded by the backend's own HLS task). It cre
 temp folder by default): SQLite, media, and a throwaway feature-signing key that turns every released feature on
 (`manage.py features_dev`). Data: `seed_demo --days 14` (staff accounts) and `seed_e2e` (the course: HLS lecture,
 in-video question, auto-graded exam). Ports: `E2E_API_PORT` (8231) and `E2E_WEB_PORT` (4231); client:
-`E2E_CLIENT` (captain-english). On failure, the trace, screenshot and video are in `$E2E_WORK/artifacts`
+`E2E_CLIENT` (captain-english). On failure, the trace (with its screencast) and screenshot are in `$E2E_WORK/artifacts`
 (`E2E_ARTIFACTS`). CI: the "e2e smoke" job (`.github/workflows/ci.yml`).

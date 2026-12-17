@@ -20,7 +20,7 @@ export default defineConfig({
     viewport: { width: 1280, height: 900 },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: 'off', // recording needs Playwright's own ffmpeg download; the trace has the screencast
     actionTimeout: 20_000,
   },
 })
