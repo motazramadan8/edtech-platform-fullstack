@@ -18,11 +18,16 @@ export function PageLoadFailed() {
 }
 
 /** Catches only a page chunk that failed to load; every other error goes on to the router as before. */
-export class ChunkBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+// Reset by `resetKey` (the location) rather than a React key: a key would remount every page on a param-only
+// navigation (courseId A -> B) and drop the router's keep-the-old-page transition.
+export class ChunkBoundary extends Component<{ children: ReactNode; resetKey?: string }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError(error: unknown) {
     if (!isChunkLoadError(error)) throw error;
     return { failed: true };
+  }
+  componentDidUpdate(prev: { resetKey?: string }) {
+    if (this.state.failed && prev.resetKey !== this.props.resetKey) this.setState({ failed: false });
   }
   render() {
     return this.state.failed ? <PageLoadFailed /> : this.props.children;
@@ -33,7 +38,7 @@ export class ChunkBoundary extends Component<{ children: ReactNode }, { failed: 
 export function PageOutlet() {
   const { pathname } = useLocation();
   return (
-    <ChunkBoundary key={pathname}>
+    <ChunkBoundary resetKey={pathname}>
       <Suspense fallback={<PageLoading />}><Outlet /></Suspense>
     </ChunkBoundary>
   );
