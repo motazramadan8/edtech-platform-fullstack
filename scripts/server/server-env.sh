@@ -1,0 +1,289 @@
+#!/usr/bin/env bash
+# server-env.sh: prepare the production env files for one app on Ubuntu 24.04 (docs/EDTECH_OPS.md).
+#
+# Run as root, AFTER server-app.sh, by the control panel's "prepare a new server" (S4) over SSH or in a root shell:
+#   server-env.sh --app-dir <abs> --slug <slug> --domain <fqdn> --features-key <key> \
+#     --registry-host <host/path> [--seal-to <file>] [--adopt]
+# The app directory must be /opt/edtech/<slug> and contain backend/. The domain is the lowercase apex domain.
+# --features-key is the panel's 43-character base64url Ed25519 public key. --seal-to takes a file with one
+# ssh-ed25519 or age public recipient.
+#   1. Creates missing .env and backend/.env.prod as root:root 0600, with new OpenSSL-generated secrets.
+#      Existing contents are kept. Without --adopt, incorrect ownership or mode is repaired.
+#   2. Checks for required keys and duplicates. With --adopt on four CPUs, appends only missing Gunicorn
+#      defaults to backend/.env.prod: WORKERS=9, THREADS=1, MAX_REQUESTS=1000, MAX_REQUESTS_JITTER=100.
+#   3. Checks the production Compose file when Compose v2 is available, suppressing its output.
+#   4. With --seal-to, installs age if needed and seals a tar of both env files in /root/edtech-env-sealed.age
+#      (root:root 0600). An existing archive is reused when this run created neither env file.
+# One run at a time (a lock in /run). Logs include key names only. Secret-bearing temporary files are private
+# and cleaned up on exit. EDTECH_TEST_NPROC overrides nproc for the test suite only.
+# The LAST line on stdout is always one JSON result line, also on a refusal or a failure (an EXIT trap):
+#   {"step":"result","tool":"server-env","status":"ok"|"failed","exit_code":N,"changed":N,"reason":"..."|null,
+#    "env":"created"|"kept"|null,"env_prod":"created"|"kept"|null,"added":[...],"kept":[...],
+#    "sealed_sha256":"<hex>"|null,"nproc":N,"compose_config":"ok"|"failed"|"not_checked"|null,"sha256":"<this script>"}
+# "added" lists Gunicorn keys, "kept" lists pre-existing env files by relative path.
+# exit_code: 0 ok, 1 refused or failed, 2 a bad argument.
+set -euo pipefail
+umask 022
+export LC_ALL=C PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive \
+  NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1
+
+APP=""; SLUG=""; DOMAIN=""; FEATURES_KEY=""; REGISTRY_HOST=""; SEAL_TO=""; ADOPT=0
+REASON=""; ENV=""; ENV_PROD=""; SEALED_SHA256=""; NPROC=0; COMPOSE_CONFIG=""
+changed=(); added=(); kept=(); temps=()
+ENV_KEYS=(DB_NAME DB_USER DB_PASSWORD CLIENT_SLUG REGISTRY_HOST PUBLIC_API_URL CLIENT_CONFIG_FILE)
+PROD_KEYS=(SECRET_KEY DEBUG ALLOWED_HOSTS CORS_ALLOWED_ORIGINS CSRF_TRUSTED_ORIGINS NUM_PROXIES
+           SECURE_HSTS_SECONDS LOG_LEVEL HEALTH_TOKEN FEATURES_PUBLIC_KEY)
+GUNICORN_DEFAULTS=(GUNICORN_WORKERS=9 GUNICORN_THREADS=1 GUNICORN_MAX_REQUESTS=1000 GUNICORN_MAX_REQUESTS_JITTER=100)
+SEALED=/root/edtech-env-sealed.age
+
+json_str() {  # a JSON string, or null when empty; control characters dropped, \ and " escaped
+  [ -n "$1" ] || { printf 'null'; return; }
+  printf '"%s"' "$(printf '%s' "$1" | tr -d '\000-\037\177' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
+json_list() {
+  local separator="" item
+  for item in "$@"; do
+    printf '%s' "$separator"
+    json_str "$item"
+    separator=,
+  done
+}
+result_line() {
+  local rc=$? status=ok
+  set +e   # nothing in here may end the script before the result line
+  if [ "${#temps[@]}" -gt 0 ]; then
+    rm -f -- "${temps[@]}" || { REASON="temporary file cleanup failed"; rc=1; }
+  fi
+  [ $rc -eq 0 ] || [ $rc -eq 2 ] || rc=1   # the contract: 0 ok, 1 refused or failed, 2 a bad argument
+  [ $rc -eq 0 ] || status=failed
+  printf '{"step":"result","tool":"server-env","status":"%s","exit_code":%d,"changed":%d,"reason":%s,"env":%s,"env_prod":%s,"added":[%s],"kept":[%s],"sealed_sha256":%s,"nproc":%d,"compose_config":%s,"sha256":%s}\n' \
+    "$status" "$rc" "${#changed[@]}" "$(json_str "$REASON")" "$(json_str "$ENV")" "$(json_str "$ENV_PROD")" \
+    "$(json_list "${added[@]}")" "$(json_list "${kept[@]}")" "$(json_str "$SEALED_SHA256")" "$NPROC" \
+    "$(json_str "$COMPOSE_CONFIG")" "$(json_str "$(sha256sum "$0" 2>/dev/null | cut -d' ' -f1)")"
+  exit $rc
+}
+trap result_line EXIT
+trap 'REASON="an env step failed at line $LINENO"; exit 1' ERR
+trap 'REASON="interrupted"; exit 1' HUP INT TERM
+# Subprocess and shell diagnostics can contain input from the env files or the recipient file.
+# Only die emits a diagnostic, using messages assembled from fixed strings and validated numbers or key names.
+exec 8>&2 2>/dev/null
+die() { echo "server-env: $*" >&8; REASON=$*; exit 1; }
+bad_arg() { REASON=$1; exit 2; }
+
+cpu_count() {  # EDTECH_TEST_NPROC is used only by the test suite.
+  if [[ ${EDTECH_TEST_NPROC:-} =~ ^[1-9][0-9]{0,8}$ ]]; then
+    printf '%s\n' "$EDTECH_TEST_NPROC"
+  else
+    nproc
+  fi
+}
+NPROC=$(cpu_count)
+while [ $# -gt 0 ]; do
+  case $1 in
+    --app-dir) [ $# -ge 2 ] || bad_arg "--app-dir needs a value"; APP=$2; shift 2 ;;
+    --slug) [ $# -ge 2 ] || bad_arg "--slug needs a value"; SLUG=$2; shift 2 ;;
+    --domain) [ $# -ge 2 ] || bad_arg "--domain needs a value"; DOMAIN=$2; shift 2 ;;
+    --features-key) [ $# -ge 2 ] || bad_arg "--features-key needs a value"; FEATURES_KEY=$2; shift 2 ;;
+    --registry-host) [ $# -ge 2 ] || bad_arg "--registry-host needs a value"; REGISTRY_HOST=$2; shift 2 ;;
+    --seal-to) [ $# -ge 2 ] && [ -n "$2" ] || bad_arg "--seal-to needs a value"; SEAL_TO=$2; shift 2 ;;
+    --adopt) ADOPT=1; shift ;;
+    *) bad_arg "unknown argument" ;;
+  esac
+done
+[[ $SLUG =~ ^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$ ]] || bad_arg "invalid --slug"
+[ "$APP" = "/opt/edtech/$SLUG" ] || bad_arg "invalid --app-dir"
+label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+[[ ${#DOMAIN} -le 253 && $DOMAIN =~ ^$label(\.$label)+$ && $DOMAIN != www.* && $DOMAIN != api.* && $DOMAIN != dashboard.* ]] \
+  || bad_arg "invalid --domain"
+[[ $FEATURES_KEY =~ ^[A-Za-z0-9_-]{43}$ ]] || bad_arg "invalid --features-key"
+[[ ${#REGISTRY_HOST} -le 200 && $REGISTRY_HOST =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9._-]+)*$ ]] \
+  || bad_arg "invalid --registry-host"
+
+validate_recipient() {
+  local file=$1 bytes line
+  local -a recipients=()
+  [ -f "$file" ] && mapfile -tn 2 recipients < "$file" && [ "${#recipients[@]}" -eq 1 ] || return 1
+  line=${recipients[0]}
+  bytes=$(stat -c %s -- "$file") || return 1
+  # mapfile drops NUL bytes. Permit only the bytes in the line and an optional final newline.
+  if [ "$bytes" -ne "${#line}" ]; then
+    [ "$bytes" -eq "$((${#line} + 1))" ] && [ "$(wc -l < "$file")" -eq 1 ] || return 1
+  fi
+  if [[ $line =~ ^age1[0-9a-z]{58}$ ]]; then return 0; fi
+  [[ $line =~ ^ssh-ed25519[[:blank:]]+[A-Za-z0-9+/]+={0,2}([[:blank:]][[:print:][:blank:]]*)?$ ]] \
+    && ssh-keygen -l -f "$file" > /dev/null
+}
+if [ -n "$SEAL_TO" ]; then
+  [[ $SEAL_TO = /* ]] || SEAL_TO=$PWD/$SEAL_TO
+  validate_recipient "$SEAL_TO" || bad_arg "invalid --seal-to: expected one ssh-ed25519 or age recipient"
+fi
+
+[ "$(id -u)" -eq 0 ] || die "run as root"
+exec 9> /run/edtech-env.lock
+flock -n 9 || die "another server-env run is in progress"
+[[ -d $APP && -d $APP/backend ]] || die "app dir missing: run server-app.sh first"
+[[ ! -L $APP && ! -L $APP/backend ]] || die "app dir and backend must be real directories"
+
+umask 077
+make_temp() {
+  tmp=$(mktemp -- "$1/.edtech-env.XXXXXX")
+  temps+=("$tmp")
+  chown 0:0 "$tmp"
+}
+write_env() {
+  local password
+  password=$(openssl rand -hex 24) || die "could not generate DB_PASSWORD"
+  printf '%s\n' "DB_NAME=lms" "DB_USER=lms" "DB_PASSWORD=$password" "CLIENT_SLUG=$SLUG" \
+    "REGISTRY_HOST=$REGISTRY_HOST" "PUBLIC_API_URL=https://api.$DOMAIN" "CLIENT_CONFIG_FILE=./client-config.json"
+}
+write_prod() {
+  local secret token
+  secret=$(openssl rand -hex 32) || die "could not generate SECRET_KEY"
+  token=$(openssl rand -hex 24) || die "could not generate HEALTH_TOKEN"
+  printf '%s\n' "SECRET_KEY=$secret" "DEBUG=False" "ALLOWED_HOSTS=api.$DOMAIN" \
+    "CORS_ALLOWED_ORIGINS=https://$DOMAIN,https://www.$DOMAIN,https://dashboard.$DOMAIN" \
+    "CSRF_TRUSTED_ORIGINS=https://api.$DOMAIN,https://dashboard.$DOMAIN" \
+    "NUM_PROXIES=1" "SECURE_HSTS_SECONDS=0" "LOG_LEVEL=INFO" "HEALTH_TOKEN=$token" "FEATURES_PUBLIC_KEY=$FEATURES_KEY"
+}
+create_env() {
+  local relative=$1 writer=$2 result=$3 file=$APP/$1 tmp
+  if [[ ! -e $file && ! -L $file ]]; then
+    make_temp "${file%/*}"
+    "$writer" > "$tmp"
+    if ln -T -- "$tmp" "$file"; then
+      changed+=("$relative")
+      printf -v "$result" created
+      rm -f -- "$tmp"
+      return
+    fi
+    rm -f -- "$tmp"
+    [[ -e $file || -L $file ]] || die "could not create $relative"
+  fi
+  kept+=("$relative")
+  printf -v "$result" kept
+}
+check_metadata() {
+  local relative=$1 file=$APP/$1 metadata
+  [[ -f $file && ! -L $file ]] || die "$relative must be a regular file"
+  metadata=$(stat -c '%u:%g:%a' -- "$file")
+  if [ "$metadata" != 0:0:600 ]; then
+    [ "$ADOPT" -eq 0 ] || die "$relative must be root:root 0600"
+    chmod 600 -- "$file"
+    chown 0:0 -- "$file"
+    changed+=("$relative permissions")
+  fi
+}
+read_keys() {
+  awk '
+    {
+      line = $0
+      sub(/^[[:blank:]]*/, "", line)
+      sub(/^export[[:blank:]]+/, "", line)
+      if (match(line, /^[[:alnum:]_.-]+[[:blank:]]*[=:]/)) {
+        key = substr(line, 1, RLENGTH)
+        sub(/[[:blank:]]*[=:]$/, "", key)
+        if (++seen[key] > 1) duplicate = 1
+        print key
+      }
+    }
+    END { if (duplicate) exit 1 }
+  ' "$1"
+}
+has_key() { [[ $1 == *$'\n'"$2"$'\n'* ]]; }
+check_required() {
+  local names=$1 key
+  shift
+  for key in "$@"; do
+    if ! has_key "$names" "$key"; then missing+=("$key"); fi
+  done
+}
+adopt_prod() {
+  local file=$APP/backend/.env.prod tmp assignment key
+  local -a additions=() keys=()
+  if [ "$NPROC" -ne 4 ]; then
+    REASON="nproc=$NPROC: gunicorn keys not added"
+    return
+  fi
+  for assignment in "${GUNICORN_DEFAULTS[@]}"; do
+    key=${assignment%%=*}
+    if ! has_key "$prod_names" "$key"; then
+      additions+=("$assignment")
+      keys+=("$key")
+    fi
+  done
+  [ "${#additions[@]}" -gt 0 ] || return 0
+
+  make_temp "$APP/backend"
+  cat -- "$file" > "$tmp"
+  # Preserve the original bytes, with a line separator before the first addition if needed.
+  if [ "$(tail -c 1 -- "$file" | wc -l)" -eq 0 ]; then printf '\n' >> "$tmp"; fi
+  printf '%s\n' "${additions[@]}" >> "$tmp"
+  mv -fT -- "$tmp" "$file"
+  added=("${keys[@]}")
+  changed+=("backend/.env.prod Gunicorn defaults")
+}
+log_keys() {
+  local relative=$1 names=$2 key
+  shift 2
+  printf '%s:' "$relative"
+  for key in "$@"; do
+    if has_key "$names" "$key"; then printf ' %s' "$key"; fi
+  done
+  printf '\n'
+}
+
+create_env .env write_env ENV
+create_env backend/.env.prod write_prod ENV_PROD
+check_metadata .env
+check_metadata backend/.env.prod
+env_names=$(read_keys "$APP/.env") || die "duplicate keys"
+prod_names=$(read_keys "$APP/backend/.env.prod") || die "duplicate keys"
+env_names=$'\n'"${env_names}"$'\n'
+prod_names=$'\n'"${prod_names}"$'\n'
+missing=()
+check_required "$env_names" "${ENV_KEYS[@]}"
+check_required "$prod_names" "${PROD_KEYS[@]}"
+[ "${#missing[@]}" -eq 0 ] || die "missing keys: ${missing[*]}"
+if [ "$ADOPT" -eq 1 ]; then adopt_prod; fi
+if [ "${#added[@]}" -gt 0 ]; then
+  check_metadata backend/.env.prod
+  prod_names=$(read_keys "$APP/backend/.env.prod") || die "duplicate keys"
+  prod_names=$'\n'"${prod_names}"$'\n'
+  check_required "$prod_names" "${PROD_KEYS[@]}" "${added[@]}"
+  [ "${#missing[@]}" -eq 0 ] || die "missing keys: ${missing[*]}"
+fi
+gunicorn_keys=()
+for assignment in "${GUNICORN_DEFAULTS[@]}"; do gunicorn_keys+=("${assignment%%=*}"); done
+log_keys .env "$env_names" "${ENV_KEYS[@]}"
+log_keys backend/.env.prod "$prod_names" "${PROD_KEYS[@]}" "${gunicorn_keys[@]}"
+
+COMPOSE_CONFIG=not_checked
+if command -v docker > /dev/null && compose_version=$(docker compose version --short) \
+  && [[ $compose_version =~ ^v?2\. ]]; then
+  COMPOSE_CONFIG=failed
+  (cd "$APP" && PLATFORM_VERSION=v0.0.0 docker compose -f docker-compose.prod.yml config --quiet) > /dev/null \
+    || die "compose config failed"
+  COMPOSE_CONFIG=ok
+fi
+
+if [ -n "$SEAL_TO" ]; then
+  if [ -L "$SEALED" ] || { [ -e "$SEALED" ] && [ ! -f "$SEALED" ]; }; then
+    die "sealed archive must be a regular file"
+  fi
+  if [ "$ENV" = created ] || [ "$ENV_PROD" = created ] || [ ! -e "$SEALED" ]; then
+    if ! command -v age > /dev/null; then
+      APT=(-o DPkg::Lock::Timeout=300 -o Acquire::Retries=3)
+      apt-get "${APT[@]}" -qq update > /dev/null &&
+        apt-get "${APT[@]}" -qq install -y --no-install-recommends --no-remove age > /dev/null ||
+        die "could not install age"
+      changed+=("age")
+    fi
+    make_temp /root
+    tar -C "$APP" -cf - -- .env backend/.env.prod | age -R "$SEAL_TO" > "$tmp" || die "could not seal env files"
+    mv -fT -- "$tmp" "$SEALED"
+    changed+=("sealed archive")
+  fi
+  [ "$(stat -c '%u:%g:%a' -- "$SEALED")" = 0:0:600 ] || die "sealed archive must be root:root 0600"
+  SEALED_SHA256=$(sha256sum -- "$SEALED" | cut -d' ' -f1)
+fi

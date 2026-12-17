@@ -80,6 +80,9 @@ jobs:
       - name: Server app folder (R15 S3; scripts/server/tests/server-app.sh)
         if: steps.changed.outputs.run == 'true'
         run: scripts/server/tests/server-app.sh
+      - name: Server env files (R15 S4; scripts/server/tests/server-env.sh)
+        if: steps.changed.outputs.run == 'true'
+        run: scripts/server/tests/server-env.sh
 
   nginx-templates:
     # Blocking: deploy/nginx/ templates pass `nginx -t` together (nginx 1.24, as on Ubuntu 24.04), and the catch-all
