@@ -1,7 +1,6 @@
 import { Link } from "react-router-dom";
 import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
 import { SITE_CONFIG } from "@/constants/siteConfig";
-import { useTheme } from "@/hooks/useTheme";
 import { useTranslation } from "react-i18next";
 import { BRAND } from "@client/brand";
 
@@ -53,7 +52,6 @@ const links = [
 
 export default function Footer() {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   return (
     <footer className="relative py-14 px-4 overflow-hidden" style={{ background: "var(--lp-bg-footer)", transition: 'background 0.4s ease' }}>
       {/* Gold top rule */}
@@ -178,7 +176,7 @@ export default function Footer() {
           <p className="text-xs" style={{ color: 'var(--lp-text-muted)' }}>
             © {BRAND.copy.rightsYear} Captain English. {t('landing.footer.rights')}
           </p>
-          <PoweredByKhatwa tone={isDark ? "onDark" : "onLight"} />
+          <PoweredByKhatwa />
         </div>
       </div>
     </footer>

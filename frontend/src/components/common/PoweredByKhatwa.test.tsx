@@ -31,7 +31,7 @@ it.each(variants)("renders the %s as plain text before launch", (variant) => {
 
 it.each(variants)("links the %s after launch", (variant) => {
   site.live = true;
-  render(<PoweredByKhatwa variant={variant} tone="onLight" />);
+  render(<PoweredByKhatwa variant={variant} />);
 
   const link = screen.getByRole("link", { name: "Powered by Khatwa" });
   expect(link.getAttribute("href")).toBe(KHATWA_SITE_URL);
@@ -46,14 +46,43 @@ it("defaults to the pill", () => {
 });
 
 it.each([
+  { dev: true, query: "mono-text", variant: "pill", expected: "text" },
+  { dev: true, query: "mono-pill", variant: "text", expected: "pill" },
   { dev: true, query: "text", variant: "pill", expected: "text" },
-  { dev: true, query: "pill", variant: "text", expected: "pill" },
   { dev: true, query: "B", variant: "pill", expected: "pill" },
-  { dev: false, query: "text", variant: "pill", expected: "pill" },
+  { dev: false, query: "mono-text", variant: "pill", expected: "pill" },
 ] as const)("renders $expected with DEV=$dev and khatwaSig=$query", ({ dev, query, variant, expected }) => {
   vi.stubEnv("DEV", dev);
   window.history.replaceState(null, "", `/?khatwaSig=${query}`);
 
   render(<PoweredByKhatwa variant={variant} />);
   expect(screen.getByText("Khatwa").closest(`.khatwa-signature-${expected}`)).toBeTruthy();
+});
+
+it("draws the mark in one colour, the text's own", () => {
+  const { container } = render(<PoweredByKhatwa />);
+  const svg = container.querySelector("svg");
+  expect(svg?.getAttribute("fill")).toBe("currentColor");
+  expect(container.querySelector("linearGradient, [fill^='url(']")).toBeNull();
+  expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+});
+
+// jsdom resolves no custom properties: the footer and the accent are given as the colours the browser would compute
+it.each([
+  { name: "gold on maroon (El-Saeed)", footer: "rgb(44, 3, 10)", accent: "rgb(245, 181, 46)", low: false },
+  { name: "yellow on a light footer", footer: "rgb(205, 218, 234)", accent: "rgb(253, 192, 31)", low: true },
+  { name: "dark green on white", footer: "rgb(255, 255, 255)", accent: "rgb(20, 83, 45)", low: false },
+  // 5.0:1 at full strength, but 3.5:1 as shown at rest (80%): AA is judged on what is shown
+  { name: "mid green on white", footer: "rgb(255, 255, 255)", accent: "rgb(21, 128, 61)", low: true },
+])("$name: accent kept unless it fails AA (low=$low)", ({ footer, accent, low }) => {
+  const style = document.createElement("style");
+  style.textContent = `.khatwa-signature-wordmark { color: ${accent}; }`;
+  document.head.append(style);
+  try {
+    const { container } = render(<footer style={{ backgroundColor: footer }}><PoweredByKhatwa /></footer>);
+    const root = container.querySelector(".khatwa-signature");
+    expect(root?.getAttribute("data-contrast")).toBe(low ? "low" : null);
+  } finally {
+    style.remove();
+  }
 });
