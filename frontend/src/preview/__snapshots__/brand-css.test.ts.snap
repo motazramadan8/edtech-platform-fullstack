@@ -1,0 +1,8 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`brand stylesheet compatibility > preserves the original admin style blocks byte for byte 1`] = `"<style id="brand-tokens">html:root{--color-atlantic:#194e6b;--color-astral:#377ea3;--color-gold:#c9922a;--brand-primary:#194e6b;--brand-accent:#c9922a;--on-primary:#ffffff;--on-accent:#0f172a;--primary-ink-light:#194e6b;--accent-ink-light:#835f1b;--primary-ink-dark:#8ca7b5;--accent-ink-dark:#dfbe7f;}</style>"`;
+
+exports[`brand stylesheet compatibility > preserves the original student style blocks byte for byte 1`] = `
+"<style id="brand-tokens">html:root{--color-atlantic:#194e6b;--color-astral:#377ea3;--color-gold:#c9922a;--brand-primary:#194e6b;--brand-accent:#c9922a;--on-primary:#ffffff;--on-accent:#0f172a;--primary-ink-light:#194e6b;--accent-ink-light:#835f1b;--primary-ink-dark:#8ca7b5;--accent-ink-dark:#dfbe7f;}</style>
+<style id="brand-theme">html:root{--font-body:"Inter", "Noto Sans Arabic", system-ui, sans-serif;--font-display:"Inter", "Noto Sans Arabic", system-ui, sans-serif;--color-gold-light:#e8c27a;--status-good:#2e7d32;}html:root:not(.dark){--background:#f7fafc;--glass-bg:#ffffffcc;}html.dark,html .dark{--background:#021732;}</style>"
+`;

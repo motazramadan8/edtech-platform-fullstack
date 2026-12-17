@@ -1,13 +1,14 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { BRAND } from "@client/brand";
-import { displayName } from "../brand.types";
+import { displayName, type BrandConfig } from "../brand.types";
 import type { LandingContent } from "./types";
 import { uiText, type UiText } from "./ui";
 
 interface Ctx {
   content: LandingContent;
+  brand: BrandConfig;
+  effects: boolean;
   ui: UiText;
   rtl: boolean;
   /** The brand's name as the page reads it: the Arabic legal name in Arabic, the Latin name otherwise. */
@@ -16,9 +17,9 @@ interface Ctx {
 const LandingCtx = createContext<Ctx | null>(null);
 export const LandingProvider = LandingCtx.Provider;
 
-export function makeCtx(content: LandingContent): Ctx {
-  const rtl = BRAND.meta.dir === "rtl";
-  return { content, ui: uiText(BRAND.meta.lang), rtl, label: BRAND.meta.lang === "ar" ? BRAND.legalName : displayName(BRAND) };
+export function makeCtx(content: LandingContent, brand: BrandConfig, effects: boolean): Ctx {
+  const rtl = brand.meta.dir === "rtl";
+  return { content, brand, effects, ui: uiText(brand.meta.lang), rtl, label: brand.meta.lang === "ar" ? brand.legalName : displayName(brand) };
 }
 
 export function useLanding(): Ctx {
@@ -35,11 +36,11 @@ export function ActionLink({ to, className, children, ...rest }: { to: string; c
 
 /** Brand lock-up: the icon mark plus the name. `light` for dark backgrounds. */
 export function Wordmark({ light = false, className = "", name }: { light?: boolean; className?: string; name?: string }) {
-  const { label, ui } = useLanding();
+  const { brand, label, ui } = useLanding();
   const wordmark = name ?? label;
   return (
     <Link to="/" aria-label={`${wordmark} — ${ui.home}`} className={`flex items-center gap-3 rounded-md ${className}`}>
-      <img src={BRAND.assets.iconmark} alt="" className="h-9 w-auto max-w-[3.5rem] shrink-0 object-contain sm:h-11" draggable={false} />
+      <img src={brand.assets.iconmark || undefined} alt="" className="h-9 w-auto max-w-[3.5rem] shrink-0 object-contain sm:h-11" draggable={false} />
       <span dir="auto" className={`sl-display whitespace-nowrap text-[1.15rem] leading-none sm:text-[1.45rem] ${light ? "text-white" : "text-[var(--sl-ink)]"}`}>{wordmark}</span>
     </Link>
   );

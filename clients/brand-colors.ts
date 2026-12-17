@@ -1,8 +1,8 @@
 /**
  * Derived brand colours for the redesigned screens (docs/design/redesign.md §1.3). Pure functions, no imports:
- * used by the brand plugin at build time and by the screenshot script (scripts/ui-shots), never at runtime.
+ * used by platform builds, the onboarding preview and the screenshot script (scripts/ui-shots).
  *
- * A client supplies two colours, primary and accent. CSS cannot measure contrast, so this computes, once per build:
+ * A client supplies two colours, primary and accent. CSS cannot measure contrast, so these helpers compute:
  *   on-primary / on-accent   text on a filled colour: white or near-black, whichever reaches 4.5:1 (black if neither)
  *   primary-ink / accent-ink the colour used AS TEXT on a light card (darkened until 4.5:1)
  *   *-ink-dark               the same on a dark card (lightened until 4.5:1)

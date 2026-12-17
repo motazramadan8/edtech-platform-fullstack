@@ -1,0 +1,18 @@
+.preview-home {
+  background: var(--ui-surface-page);
+  color: var(--ui-ink);
+  font-family: var(--ui-font-body);
+  --ui-font-body: var(--font-body), system-ui, sans-serif;
+  --ui-font-display: var(--font-display), system-ui, sans-serif;
+}
+
+/* Content-sized iframes must not make the hero taller every time the parent applies a size message. */
+.preview-landing .sl-landing {
+  min-height: 0;
+}
+
+@media (min-width: 64rem) {
+  .preview-landing .sl-hero {
+    height: clamp(780px, 60vw, 1080px);
+  }
+}

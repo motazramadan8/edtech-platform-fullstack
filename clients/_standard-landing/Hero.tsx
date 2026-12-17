@@ -16,7 +16,7 @@ export function Hero() {
  * Wrappers are layered on purpose: scroll parallax, mouse parallax and the intro each own a different element.
  */
 function ClassicHero() {
-  const { content, label } = useLanding();
+  const { content, label, effects } = useLanding();
   const { hero } = content;
   const pad = (n: number) => String(n).padStart(2, "0");
   return (
@@ -72,9 +72,9 @@ function ClassicHero() {
       </div>
 
       {/* Decorative canvas: a failed or unavailable canvas must never blank the landing */}
-      <ErrorBoundary>
+      {effects && <ErrorBoundary>
         <PixelField className="pointer-events-none absolute inset-0 z-[5] size-full" />
-      </ErrorBoundary>
+      </ErrorBoundary>}
 
       {/* Headline + CTA */}
       <div
