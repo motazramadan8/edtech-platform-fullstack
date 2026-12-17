@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import {
+  KHATWA_SIGNATURE_ENABLED,
   KHATWA_SIGNATURE_VARIANT,
   KHATWA_SITE_LIVE,
   KHATWA_SITE_URL,
@@ -49,8 +50,13 @@ function previewVariant(): KhatwaSignatureVariant | null {
 
 type PoweredByKhatwaProps = { variant?: KhatwaSignatureVariant };
 
-export function PoweredByKhatwa({ variant = KHATWA_SIGNATURE_VARIANT }: PoweredByKhatwaProps) {
-  const shape = previewVariant() ?? variant;
+export function PoweredByKhatwa(props: PoweredByKhatwaProps) {
+  const preview = previewVariant();
+  if (!KHATWA_SIGNATURE_ENABLED && !preview) return null;
+  return <Signature variant={preview ?? props.variant ?? KHATWA_SIGNATURE_VARIANT} />;
+}
+
+function Signature({ variant: shape }: { variant: KhatwaSignatureVariant }) {
   const ref = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {

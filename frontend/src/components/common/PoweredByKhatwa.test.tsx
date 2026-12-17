@@ -3,15 +3,17 @@ import { afterEach, expect, it, vi } from "vitest";
 import { KHATWA_SITE_URL } from "@/constants/khatwa";
 import { PoweredByKhatwa } from "./PoweredByKhatwa";
 
-const site = vi.hoisted(() => ({ live: false }));
+const site = vi.hoisted(() => ({ live: false, enabled: true }));
 vi.mock("@/constants/khatwa", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/constants/khatwa")>(),
   get KHATWA_SITE_LIVE() { return site.live; },
+  get KHATWA_SIGNATURE_ENABLED() { return site.enabled; },
 }));
 
 afterEach(() => {
   cleanup();
   site.live = false;
+  site.enabled = true;
   vi.unstubAllEnvs();
   window.history.replaceState(null, "", "/");
 });
@@ -86,4 +88,19 @@ it.each([
   } finally {
     style.remove();
   }
+});
+
+it("renders nothing while the signature is off", () => {
+  site.enabled = false;
+  vi.stubEnv("DEV", false);
+  const { container } = render(<PoweredByKhatwa />);
+  expect(container.innerHTML).toBe("");
+});
+
+it("still shows the dev preview while the signature is off", () => {
+  site.enabled = false;
+  vi.stubEnv("DEV", true);
+  window.history.replaceState(null, "", "/?khatwaSig=mono-text");
+  render(<PoweredByKhatwa />);
+  expect(screen.getByText("Khatwa").closest(".khatwa-signature-text")).toBeTruthy();
 });
