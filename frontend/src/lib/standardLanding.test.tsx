@@ -74,7 +74,8 @@ describe("StandardLanding", () => {
     const { container } = show(awaad);
     const footer = container.querySelector("footer")!;
     const signature = within(footer).getByText("Powered by").closest('[lang="en"]');
-    expect(signature?.textContent).toBe("Powered by Khatwa");
+    expect(signature?.textContent).toBe("Powered by ");
+    expect(within(signature as HTMLElement).getByRole("img", { name: "Khatwa" })).toBeTruthy();
     expect(signature?.previousElementSibling?.textContent).toMatch(/^© 2026 .*جميع الحقوق محفوظة/);
     expect(footer.lastElementChild?.contains(signature)).toBe(true);
     expect(footer.lastElementChild?.previousElementSibling?.firstElementChild?.hasAttribute("data-footer-word")).toBe(true);
