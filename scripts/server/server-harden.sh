@@ -117,6 +117,8 @@ check_ssh_ports() {
     sockets=$(ss -Hltnp) || refuse "ssh_port_not_22: unknown"
     ports+=$'\n'"$(awk '/users:\(.*\("sshd(-session)?",/ {
       endpoint = ($1 == "LISTEN" ? $4 : $3)
+      # a session forward (ssh -X, -R) listens on loopback only and is not a way in from outside
+      if (endpoint ~ /^(127\.|\[::1\]:|::1:)/) next
       sub(/^.*:/, "", endpoint); print endpoint
     }' <<< "$sockets")"
   fi

@@ -124,6 +124,12 @@ check "effective sshd settings" cx 'sshd -T > /tmp/sshd.out
   sshd -T -C user=deploy,host=check.invalid,addr=192.0.2.1 | grep -Fx "pubkeyauthentication yes"'
 run
 check "inactive rerun: changed 0" last 'd["exit_code"]==0 and d["changed"]==0 and d["sshd"]=="kept" and d["ufw"]=="kept"'
+# a session forward (ssh -X / -R) listens on loopback only: it must not trip the port guard
+setup '/usr/sbin/sshd -o PidFile=/run/test-sshd-lo.pid -o ListenAddress=127.0.0.1:6010
+for _ in {1..50}; do test -s /run/test-sshd-lo.pid && exit 0; sleep 0.1; done; exit 1'
+run
+check "a loopback-only sshd listener (a session forward) is not refused" last 'd["exit_code"]==0 and d["changed"]==0'
+setup 'kill "$(cat /run/test-sshd-lo.pid)"'
 
 setup 'ufw --force reset
 rm /etc/ssh/sshd_config.d/00-hardening.conf
