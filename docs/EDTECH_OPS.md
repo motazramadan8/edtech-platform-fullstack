@@ -209,12 +209,25 @@ login. This is the last Prepare stage. The panel keeps its root session open and
 server-harden.sh [--adopt] [--no-reload]
 ```
 
-1. The lockout guard requires a `deploy` account with a usable login shell and at least one public key accepted by
-   `ssh-keygen -l -f` in `/home/deploy/.ssh/authorized_keys`. The file must be regular, owned by `deploy`, and have
-   mode `0600` or stricter. A symlink or a failed owner check gives exit 5 and reason `no_owner_key`. A missing
-   `edtech-ops` account gives exit 5 and reason `no_ops_user`. An sshd that listens on any port but 22 gives exit 5
-   and reason `ssh_port_not_22: <ports>` (the firewall opens only the OpenSSH profile, 22/tcp), and a configuration
-   that `sshd -t` already refuses gives exit 1. All of these refusals leave sshd and ufw untouched.
+1. The lockout guard runs before any firewall or SSH configuration change. It exits 5 with one of these reasons.
+
+   - `no_owner_key` means `deploy` needs a usable login shell and at least one qualifying key in
+     `/home/deploy/.ssh/authorized_keys`. The file must be regular, owned by `deploy`, and mode `0600` or stricter.
+     Both `/home/deploy` and `/home/deploy/.ssh` must be owned by `deploy` or root and disallow group and world
+     writes. A key must pass `ssh-keygen` and use an algorithm in deploy's effective `PubkeyAcceptedAlgorithms`.
+     An RSA key can use `ssh-rsa` or an RSA SHA-2 algorithm. DSA keys are excluded. A key may be plain or have
+     only `no-port-forwarding`, `no-agent-forwarding`, `no-X11-forwarding`, and `no-user-rc` options.
+   - `no_ops_user` means the `edtech-ops` account is missing. The guard assumes the panel has proven an
+     `edtech-ops` login immediately before this run and only checks that the user exists.
+   - `ssh_port_not_22: <ports>` means the configured or live SSH listeners could use a port other than TCP 22.
+     The guard checks effective `Port` and `ListenAddress` settings, the active systemd `ssh.socket` where
+     applicable, and live sshd TCP listeners when `ss` is available. The OpenSSH firewall profile opens TCP 22.
+   - `deploy_cannot_login: <why>` means the effective deploy settings do not permit the expected public-key
+     login. The guard checks `PubkeyAuthentication`, a publickey-only path through `AuthenticationMethods`,
+     the user and group allowlists and denylists, and an `AuthorizedKeysFile` entry for `.ssh/authorized_keys`
+     or `%h/.ssh/authorized_keys`.
+
+   An existing configuration that fails `sshd -t` gives exit 1 before any firewall or SSH configuration change.
 2. UFW denies incoming traffic by default and allows outgoing traffic. It limits `OpenSSH` and allows
    `Nginx Full`. The script checks both application profiles before changing the firewall, skips settings
    already in place, and enables UFW. `--adopt` preserves existing firewall rules and refuses a required
@@ -222,10 +235,11 @@ server-harden.sh [--adopt] [--no-reload]
    its configuration.
 3. The script installs `/etc/ssh/sshd_config.d/00-hardening.conf` as root:root, mode `0644`. It sets
    `PermitRootLogin no`, `PasswordAuthentication no`, and `KbdInteractiveAuthentication no`. It validates
-   syntax and effective settings, including a loopback connection for root and one for `deploy`. The owner
-   must still have public-key authentication enabled. A failed check restores the previous hardening file
-   or removes a newly installed one. `--adopt` retains an existing file byte for byte and still validates its
-   effective settings. A changed configuration is reloaded on systemd unless `--no-reload` is passed.
+   syntax and effective settings globally and for root and `deploy` using `host=check.invalid,addr=192.0.2.1`
+   for the connection-specific checks. It repeats the deploy login checks against the resulting configuration.
+   A failed check exits 1 and restores the previous hardening file or removes a newly installed one.
+   `--adopt` retains an existing file byte for byte and still validates its effective settings. A changed
+   configuration is reloaded on systemd unless `--no-reload` is passed.
 
 The script never changes the root password, any user's `authorized_keys`, the `edtech-ops` SSH drop-in
 (`60-edtech-ops.conf`), or fail2ban. Only one run can hold the lock in `/run`.
@@ -238,8 +252,9 @@ for an unknown argument, and 5 for the lockout guard.
  "ufw":"enabled","sshd":"hardened","owner_keys":1,"reload":"done","sha256":"<hex>"}
 ```
 
-`changed` counts completed changes. `reason` gives the failure message. `ufw` is `enabled` when the run
-changes an active firewall or activates it, and `kept` when it is already active with the required settings.
+`changed` counts completed changes. `reason` gives the failure message. `ufw` is `enabled` when the run makes
+any firewall change, including a policy-only change or configuration staged while inactive. It is `kept`
+when the firewall settings are already in place and the run makes no change to UFW.
 `sshd` is `hardened` for a changed file or `kept` for an existing validated file. `owner_keys` counts accepted
 key lines. `reload` is `done` or `skipped`. Fields without a result are `null`. `sha256` is the script's SHA-256
 digest.

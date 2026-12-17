@@ -4,8 +4,7 @@
 #   scripts/server/tests/server-harden.sh
 #
 # Proves: argument and lockout refusals, ufw and sshd settings, idempotence, sshd rollback, and adoption.
-# Each invocation checks the last stdout line and its exit code. The container enables ufw explicitly after
-# testing --no-reload so the live firewall can be checked without asking the script to reload sshd.
+# Each invocation checks the last stdout line and its exit code. Tests cover both staged and live ufw changes.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 C=edtech-harden-test-$$
@@ -14,7 +13,10 @@ ok() { echo "PASS  $1"; }
 no() { echo "FAIL  $1"; FAILS=$((FAILS + 1)); }
 cx() { docker exec "$C" bash -e -o pipefail -c "$1"; }
 run() {  # run <args>: hardening stdout, with the exit code in $RC
-  OUT=$(docker exec "$C" /repo/scripts/server/server-harden.sh --no-reload "$@"); RC=$?
+  run_hardening --no-reload "$@"
+}
+run_hardening() {
+  OUT=$(docker exec "$C" /repo/scripts/server/server-harden.sh "$@"); RC=$?
   printf '%s\n' "$OUT" | sed 's/^/    /'
 }
 last() {  # last <python expression on d, the last stdout line as JSON>
@@ -38,7 +40,7 @@ check "unknown argument: exit 2" last 'd["exit_code"]==2 and d["status"]=="faile
 
 setup 'export DEBIAN_FRONTEND=noninteractive
 apt-get -qq update
-apt-get -qq install -y --no-install-recommends openssh-server ufw nginx sudo > /dev/null
+apt-get -qq install -y --no-install-recommends openssh-server ufw nginx sudo iproute2 > /dev/null
 mkdir -p /run/sshd
 useradd -m -s /bin/bash edtech-ops
 ssh-keygen -q -t ed25519 -N "" -f /tmp/owner
@@ -63,8 +65,42 @@ setup 'usermod -s /bin/bash deploy; userdel -r edtech-ops'
 guard "no edtech-ops user" no_ops_user
 setup 'useradd -m -s /bin/bash edtech-ops; printf "Port 2222\n" > /etc/ssh/sshd_config.d/00-aport.conf'
 guard "sshd on port 2222" "ssh_port_not_22: 2222"
+setup 'printf "ListenAddress 0.0.0.0:2222\n" > /etc/ssh/sshd_config.d/00-aport.conf'
+guard "sshd ListenAddress on port 2222" "ssh_port_not_22: 22,2222"
 setup 'rm /etc/ssh/sshd_config.d/00-aport.conf
+/usr/sbin/sshd -o PidFile=/run/test-sshd.pid -p 2222
+for _ in {1..50}; do
+  if test -s /run/test-sshd.pid; then exit 0; fi
+  sleep 0.1
+done
+exit 1'
+guard "running sshd on port 2222" "ssh_port_not_22: 22,2222"
+setup 'kill "$(cat /run/test-sshd.pid)"
+printf "Match User deploy\n    PasswordAuthentication yes\n    AuthenticationMethods publickey,password\n" > /etc/ssh/sshd_config.d/99-bad.conf'
+guard "deploy needs password after publickey" "deploy_cannot_login: AuthenticationMethods has no publickey-only option"
+setup 'printf "AllowUsers root edtech-ops\n" > /etc/ssh/sshd_config.d/99-bad.conf'
+guard "AllowUsers excludes deploy" "deploy_cannot_login: AllowUsers excludes deploy"
+setup 'usermod -aG sudo deploy
+printf "DenyGroups sudo\n" > /etc/ssh/sshd_config.d/99-bad.conf'
+guard "DenyGroups matches deploy" "deploy_cannot_login: DenyGroups matches deploy"
+setup 'printf "Match Address 127.0.0.0/8\n    PubkeyAuthentication yes\nMatch User deploy\n    PubkeyAuthentication no\n" > /etc/ssh/sshd_config.d/99-bad.conf'
+guard "loopback exception cannot mask disabled deploy publickey" "deploy_cannot_login: PubkeyAuthentication is not yes"
+setup 'rm /etc/ssh/sshd_config.d/99-bad.conf
+ssh-keygen -q -t dsa -N "" -f /tmp/dsa
+cat /tmp/dsa.pub > /home/deploy/.ssh/authorized_keys'
+guard "only a DSA key" no_owner_key
+setup '{ printf "command=\"/bin/true\" "; cat /tmp/owner.pub; } > /home/deploy/.ssh/authorized_keys'
+guard "only a forced-command key" no_owner_key
+setup '{ printf "no-agent-forwarding,command=\"echo a,b\" "; cat /tmp/owner.pub; } > /home/deploy/.ssh/authorized_keys'
+guard "only a forced-command key with a quoted comma" no_owner_key
+setup 'cat /tmp/owner.pub > /home/deploy/.ssh/authorized_keys
+printf "PubkeyAcceptedAlgorithms rsa-sha2-512\n" > /etc/ssh/sshd_config.d/99-bad.conf'
+guard "owner key algorithm disabled" no_owner_key
+setup 'rm /etc/ssh/sshd_config.d/99-bad.conf; chmod 0777 /home/deploy/.ssh'
+guard "writable .ssh directory" no_owner_key
+setup 'chmod 0700 /home/deploy/.ssh
 printf "# owner key below\n" > /home/deploy/.ssh/authorized_keys
+printf "no-agent-forwarding " >> /home/deploy/.ssh/authorized_keys
 cat /tmp/owner.pub >> /home/deploy/.ssh/authorized_keys
 printf "%s\n" "PermitRootLogin no" "PasswordAuthentication no" "KbdInteractiveAuthentication no" > /tmp/hardening.want'
 
@@ -77,7 +113,7 @@ ufw default allow incoming
 ufw default deny outgoing'
 
 run
-check "first run: ok, one owner key, hardening installed, activation and reload skipped" last 'd["status"]=="ok" and d["exit_code"]==0 and d["owner_keys"]==1 and d["sshd"]=="hardened" and d["reload"]=="skipped" and d["ufw"] is None and len(d["sha256"])==64'
+check "first run: forwarding-restricted owner key counts, hardening installed, ufw staged" last 'd["status"]=="ok" and d["exit_code"]==0 and d["owner_keys"]==1 and d["sshd"]=="hardened" and d["reload"]=="skipped" and d["ufw"]=="enabled" and len(d["sha256"])==64'
 check "no-reload leaves ufw inactive" cx 'ufw status verbose | grep -Fx "Status: inactive"'
 check "hardening file contents and metadata" cx 'cmp /tmp/hardening.want /etc/ssh/sshd_config.d/00-hardening.conf &&
   test "$(stat -c "%u:%g:%a" /etc/ssh/sshd_config.d/00-hardening.conf)" = 0:0:644'
@@ -85,11 +121,15 @@ check "effective sshd settings" cx 'sshd -T > /tmp/sshd.out
   grep -Fx "permitrootlogin no" /tmp/sshd.out
   grep -Fx "passwordauthentication no" /tmp/sshd.out
   grep -Fx "kbdinteractiveauthentication no" /tmp/sshd.out
-  sshd -T -C user=deploy,host=x,addr=127.0.0.1 | grep -Fx "pubkeyauthentication yes"'
+  sshd -T -C user=deploy,host=check.invalid,addr=192.0.2.1 | grep -Fx "pubkeyauthentication yes"'
 run
-check "inactive rerun: changed 0" last 'd["exit_code"]==0 and d["changed"]==0 and d["sshd"]=="kept"'
+check "inactive rerun: changed 0" last 'd["exit_code"]==0 and d["changed"]==0 and d["sshd"]=="kept" and d["ufw"]=="kept"'
 
-setup 'ufw --force enable'
+setup 'ufw --force reset
+rm /etc/ssh/sshd_config.d/00-hardening.conf
+ufw status | grep -Fx "Status: inactive"'
+run_hardening
+check "default run activates inactive ufw and skips sshd reload without systemd" last 'd["exit_code"]==0 and d["ufw"]=="enabled" and d["sshd"]=="hardened" and d["reload"]=="skipped"'
 check "live firewall has both defaults and both app rules" cx 'ufw status verbose | tee /tmp/ufw.status
   grep -Fx "Status: active" /tmp/ufw.status
   grep -E "^Default: deny \(incoming\), allow \(outgoing\)" /tmp/ufw.status
@@ -97,18 +137,16 @@ check "live firewall has both defaults and both app rules" cx 'ufw status verbos
   grep -E "^(80,443/tcp \(Nginx Full\)|Nginx Full) +ALLOW IN +Anywhere *$" /tmp/ufw.status'
 run
 check "active rerun: changed 0, ufw kept, sshd kept" last 'd["exit_code"]==0 and d["changed"]==0 and d["ufw"]=="kept" and d["sshd"]=="kept"'
+setup 'ufw default allow incoming'
+run
+check "policy-only change reports ufw enabled" last 'd["exit_code"]==0 and d["changed"]==1 and d["ufw"]=="enabled" and d["sshd"]=="kept"'
 
 setup 'cd /etc/ssh/sshd_config.d; rm 00-hardening.conf; echo "PasswordAuthentication yes" > 00-aaa.conf'
 run
 check "earlier drop-in: exit 1 with source" last 'd["exit_code"]==1 and d["reason"]=="sshd still allows password authentication: /etc/ssh/sshd_config.d/00-aaa.conf"'
 check "new hardening drop-in reverted" cx 'test ! -e /etc/ssh/sshd_config.d/00-hardening.conf'
 setup 'rm /etc/ssh/sshd_config.d/00-aaa.conf
-echo "Match User deploy" > /etc/ssh/sshd_config.d/99-bad.conf
-echo "    PubkeyAuthentication no" >> /etc/ssh/sshd_config.d/99-bad.conf'
-run
-check "deploy publickey disabled by Match: exit 1" last 'd["exit_code"]==1 and d["reason"]=="deploy could not log in"'
-check "new hardening drop-in reverted after Match failure" cx 'test ! -e /etc/ssh/sshd_config.d/00-hardening.conf'
-setup 'printf "%s\n" "Match User root" "    PermitRootLogin yes" > /etc/ssh/sshd_config.d/99-bad.conf'
+printf "%s\n" "Match User root Address 192.0.2.0/24" "    PermitRootLogin yes" > /etc/ssh/sshd_config.d/99-bad.conf'
 run
 check "root login enabled by Match: exit 1" last 'd["exit_code"]==1 and d["reason"]=="sshd still allows root login: /etc/ssh/sshd_config.d/99-bad.conf"'
 check "new hardening drop-in reverted after root Match failure" cx 'test ! -e /etc/ssh/sshd_config.d/00-hardening.conf'
@@ -120,6 +158,14 @@ cp -p 00-hardening.conf /tmp/previous-hardening'
 run
 check "invalid drop-in: exit 1 before any change" last 'd["exit_code"]==1 and d["reason"]=="sshd -t refuses the current configuration (nothing changed)" and d["changed"]==0'
 check "previous hardening file restored" cx 'cmp /tmp/previous-hardening /etc/ssh/sshd_config.d/00-hardening.conf'
+
+setup 'cd /etc/ssh/sshd_config.d
+printf "AllowUsers root edtech-ops\n" > 99-bad.conf
+printf "AllowUsers dep*@*\n" > 00-hardening.conf
+cp -p 00-hardening.conf /tmp/previous-hardening'
+run
+check "staging that removes deploy from AllowUsers: exit 1" last 'd["exit_code"]==1 and d["reason"]=="deploy_cannot_login: AllowUsers excludes deploy"'
+check "previous allowlist restored" cx 'cmp /tmp/previous-hardening /etc/ssh/sshd_config.d/00-hardening.conf'
 
 setup 'cd /etc/ssh/sshd_config.d; rm 99-bad.conf
 cp /tmp/hardening.want 00-hardening.conf
