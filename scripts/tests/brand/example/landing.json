@@ -1,0 +1,146 @@
+{
+  "schema": "edtech-landing/1",
+  "template": "standard/1",
+  "theme": "follow",
+  "palette": {
+    "light": {
+      "brand": "#1f4e8c",
+      "brandText": "#1f4e8c",
+      "deep": "#10294d",
+      "accent": "#f2b632",
+      "onAccent": "#1a1a1a",
+      "surface": "#f6f8fc",
+      "surfaceAlt": "#e8eef7",
+      "ink": "#111827",
+      "body": "#4b5563"
+    },
+    "dark": {
+      "brand": "#2a5fa8",
+      "brandText": "#9cc0f0",
+      "deep": "#0a1a33",
+      "accent": "#f2b632",
+      "onAccent": "#1a1a1a",
+      "surface": "#0e1726",
+      "surfaceAlt": "#142138",
+      "ink": "#f3f6fb",
+      "body": "#b6c2d4"
+    }
+  },
+  "hero": {
+    "lead": "A made-up academy used to test the standard landing template in English, left to right.",
+    "line1": "Learn at your",
+    "line2": "own pace.",
+    "words": [
+      "Learn",
+      "Practice",
+      "Succeed"
+    ],
+    "portrait": {
+      "src": "/portrait.png",
+      "alt": "A placeholder portrait of a teacher"
+    },
+    "pillars": [
+      "Clear lessons",
+      "Weekly practice",
+      "Real exams"
+    ]
+  },
+  "cta": {
+    "label": "Join for free",
+    "href": "/register"
+  },
+  "marquee": [
+    "Learn",
+    "Practice",
+    "Succeed",
+    "Lessons",
+    "Exams"
+  ],
+  "sections": [
+    {
+      "type": "pillars",
+      "id": "why",
+      "nav": "Why us",
+      "kicker": "Why Example Academy",
+      "title": "Everything you need in one place",
+      "items": [
+        {
+          "title": "Clear lessons",
+          "body": "Short videos with notes, built to be followed without any background."
+        },
+        {
+          "title": "Weekly practice",
+          "body": "Exercises after every lesson so the new words stay with you."
+        },
+        {
+          "title": "Real exams",
+          "body": "Timed papers that look like the real thing, with answers explained."
+        }
+      ]
+    },
+    {
+      "type": "checklist",
+      "id": "lesson",
+      "nav": "Each lesson",
+      "title": "Every lesson comes complete",
+      "lead": "Video, notes, a quiz and the worked answers.",
+      "items": [
+        "Explanation video",
+        "Summary notes",
+        "Quiz on the lesson",
+        "Worked answers"
+      ]
+    },
+    {
+      "type": "cards",
+      "id": "levels",
+      "nav": "Levels",
+      "title": "Pick your level",
+      "items": [
+        {
+          "title": "Beginner",
+          "body": "Start from the basics with simple, friendly lessons.",
+          "cta": "Join now"
+        },
+        {
+          "title": "Intermediate",
+          "body": "Build fluency with longer practice and speaking tasks.",
+          "cta": "Join now"
+        },
+        {
+          "title": "Advanced",
+          "body": "Sharpen exam skills and polish every detail.",
+          "cta": "Join now"
+        }
+      ]
+    },
+    {
+      "type": "testimonials",
+      "id": "reviews",
+      "title": "What students say",
+      "rating": {
+        "value": "4.8",
+        "label": "Student rating"
+      },
+      "items": [
+        {
+          "quote": "The lessons are short and clear, and I never get lost.",
+          "name": "Sample Student",
+          "role": "Placeholder"
+        },
+        {
+          "quote": "The practice papers made the exam feel familiar.",
+          "name": "Another Student",
+          "role": "Placeholder"
+        }
+      ]
+    }
+  ],
+  "finale": {
+    "title": "Ready when you are",
+    "body": "Create a free account and start your first lesson today."
+  },
+  "footer": {
+    "tagline": "A made-up academy for testing the standard landing."
+  }
+}

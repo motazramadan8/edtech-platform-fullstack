@@ -111,7 +111,7 @@ The control plane's onboarding wizard fills in the brand instead of a person han
   `apiOrigin`. Public data only, plain text (no HTML, no `${`), https links, hex colours (`colors.theme` tokens are
   hex too; shadows keep their defaults), assets under `public/student/`.
 - **`clients/landing.schema.json`** (`edtech-landing/1`): the standard landing's text, photo, colour roles and
-  sections (pillars, checklist, cards, testimonials). Rendered by `clients/_standard-landing/` (a later PR).
+  sections (pillars, checklist, cards, testimonials). Rendered by `clients/_standard-landing/`. `hero.layout` is `classic` (default; `words` + `pillars`) or `showcase` (bright hero: `overlayWord`, `chips[]` and `features[]` with an `icon` from the fixed set play/bolt/chart/target/layers/steps/book/check, optional `underline`, `pixelAccents`; `cta.navLabel` for the navbar button). The footer with the giant client name is part of the template for every client.
 - **`scripts/check-brand.py`** checks a folder against both schemas (it reads the schema files themselves, standard
   library only) and what a schema cannot: slug = folder, assets exist, `build.json` and the generated `brand.ts` agree
   with `brand.json`, unique section ids, at most 4 navbar links, and the landing palette's contrast (ink 7:1; body,

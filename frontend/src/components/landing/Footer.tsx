@@ -1,6 +1,8 @@
 import { Link } from "react-router-dom";
+import { PoweredByKhatwa } from "@/components/common/PoweredByKhatwa";
 import { SITE_CONFIG } from "@/constants/siteConfig";
 import { useTranslation } from "react-i18next";
+import { BRAND } from "@client/brand";
 
 const socialLinks = [
   {
@@ -170,17 +172,11 @@ export default function Footer() {
         />
 
         {/* Bottom row */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="text-xs" style={{ color: 'var(--lp-text-muted)' }}>
-            © 2025 Captain English. {t('landing.footer.rights')}
-          </div>
-          <div className="flex items-center gap-2">
-            <span
-              className="w-1.5 h-1.5 rounded-full"
-              style={{ background: "rgba(201,146,42,0.5)" }}
-            />
-            <span className="text-xs" style={{ color: 'var(--lp-text-muted)' }}>{t('landing.footer.madeWith')}</span>
-          </div>
+        <div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:justify-between sm:text-start">
+          <p className="text-xs" style={{ color: 'var(--lp-text-muted)' }}>
+            © {BRAND.copy.rightsYear} Captain English. {t('landing.footer.rights')}
+          </p>
+          <PoweredByKhatwa />
         </div>
       </div>
     </footer>

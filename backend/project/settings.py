@@ -400,7 +400,7 @@ if not _client_slug:
         )
 CLIENT = {
     'SLUG': _client_slug,
-    'BRAND_NAME': _setting('brand_name', 'CLIENT_BRAND_NAME', 'Captain English'),
+    'BRAND_NAME': _setting('brand_name', 'CLIENT_BRAND_NAME', 'Awaad English'),
     'LEGAL_NAME': _setting('legal_name', 'CLIENT_LEGAL_NAME', 'كابتن إنجلش'),
     'CURRENCY': _setting('currency', 'CLIENT_CURRENCY', 'EGP'),
     'PHONE_COUNTRY': _setting('phone_country', 'CLIENT_PHONE_COUNTRY', 'EG'),

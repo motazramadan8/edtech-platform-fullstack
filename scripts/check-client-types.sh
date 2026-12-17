@@ -8,6 +8,8 @@
 # folder with @client/* pointed at it. Files under clients/ live outside the app, so bare imports there
 # (react, motion, ...) resolve from the app's node_modules, as Vite does at build time.
 # Also fails when a folder under clients/ has no brand.ts: every client folder must be built and checked.
+# Folders whose name starts with _ and hold no brand.ts (clients/_standard-landing/, shared code) are not clients;
+# they are type-checked through every client that imports them.
 set -euo pipefail
 
 app=${1:?usage: check-client-types.sh <frontend|dashboard>}
@@ -16,6 +18,7 @@ cd "$root/$app"
 
 missing=0
 for d in "$root"/clients/*/; do
+  case "$(basename "$d")" in _*) [ -f "$d/brand.ts" ] || continue ;; esac
   if [ ! -f "$d/brand.ts" ]; then
     echo "::error::clients/$(basename "$d") has no brand.ts (every folder under clients/ must be a client)"
     missing=1
