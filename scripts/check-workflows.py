@@ -14,6 +14,9 @@ Workflows, the production compose file, the release Dockerfiles and scripts/ mus
 client's slug, names (clients/<slug>/brand.ts) and API host (clients/<slug>/build.json) are forbidden there,
 because the client list always comes from the clients/ folder. Production compose and workflows never use
 the `latest` tag.
+Release artifacts (docs/RELEASES.md, `artifacts`): no job that writes release.json (`release.py manifest` or
+`merge-client`) runs npm, npx, node or vite, so a dependency's install script or build plugin can never edit the
+manifest before it is signed; and release.yml's `gh release create` job runs `release.py verify-artifacts` first.
 """
 import re
 import sys
@@ -96,6 +99,33 @@ def secret_errors(rel, text: str) -> list[str]:
     return errors
 
 
+MANIFEST_WRITER = re.compile(r'release\.py\s+(manifest|merge-client)\b')
+JS_TOOLING = re.compile(r'\bnpm\b|\bnpx\b|\bnode\b|\bvite\b|setup-node')
+
+
+def artifact_errors(rel, text: str, release_workflow: bool) -> list[str]:
+    """No JS tooling in a job that writes release.json; release.yml verifies artifacts before creating the release."""
+    lines = text.splitlines()
+    owner = jobs_of(lines)
+    code = [line.split(' #', 1)[0] if not line.lstrip().startswith('#') else '' for line in lines]
+    errors = []
+    writers = {owner[i] for i, c in enumerate(code) if owner[i] and MANIFEST_WRITER.search(c)}
+    for i, c in enumerate(code):
+        if owner[i] in writers and JS_TOOLING.search(c):
+            errors.append(f'{rel}:{i + 1}: npm/node/vite in job "{owner[i]}", which writes release.json: '
+                          f'{lines[i].strip()}')
+    if release_workflow:
+        create = [i for i, c in enumerate(code) if re.search(r'\bgh\s+release\s+create\b', c)]
+        if not create:
+            errors.append(f'{rel}: no `gh release create`')
+        for i in create:
+            verified = [j for j in range(i) if owner[j] == owner[i] and 'release.py verify-artifacts' in code[j]]
+            if not verified:
+                errors.append(f'{rel}:{i + 1}: `gh release create` without `release.py verify-artifacts` before it '
+                              f'in job "{owner[i]}"')
+    return errors
+
+
 def main() -> int:
     errors = []
     terms = client_terms()
@@ -103,6 +133,7 @@ def main() -> int:
         rel = path.relative_to(ROOT)
         text = path.read_text()
         errors += secret_errors(rel, text)
+        errors += artifact_errors(rel, text, path.name == 'release.yml')
         for number, line in enumerate(text.splitlines(), 1):
             code = line.split(' #', 1)[0] if not line.lstrip().startswith('#') else ''
             for pattern, why in SERVER_ACCESS:

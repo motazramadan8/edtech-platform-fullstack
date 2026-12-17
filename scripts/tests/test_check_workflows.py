@@ -31,6 +31,45 @@ jobs:
 '''
 
 
+class ReleaseArtifactRuleTests(unittest.TestCase):
+    GOOD = (
+        'jobs:\n'
+        '  brand-preview:\n'
+        '    steps:\n'
+        '      - run: npm ci --prefix frontend && node scripts/build-brand-preview.mjs v1 out\n'
+        '  manifest:\n'
+        '    steps:\n'
+        '      - run: python3 scripts/release.py manifest --brand-preview x --out release.json\n'
+        '  publish:\n'
+        '    steps:\n'
+        '      - run: |\n'
+        '          files=$(python3 scripts/release.py verify-artifacts --manifest m --dir d)\n'
+        '          gh release create v1 release.json $files\n'
+    )
+
+    def errors(self, text, release_workflow=True):
+        return check_workflows.artifact_errors('w.yml', text, release_workflow)
+
+    def test_build_in_its_own_job_and_verified_publish_pass(self):
+        self.assertEqual(self.errors(self.GOOD), [])
+
+    def test_js_tooling_in_a_job_that_writes_release_json_is_refused(self):
+        for tool in ('npm ci', 'npx vite build', 'node build.mjs', 'vite build'):
+            text = self.GOOD.replace('      - run: python3 scripts/release.py manifest',
+                                     f'      - run: {tool}\n      - run: python3 scripts/release.py manifest')
+            with self.subTest(tool=tool):
+                self.assertEqual(len(self.errors(text)), 1)
+        merge = 'jobs:\n  add:\n    steps:\n      - uses: actions/setup-node@v4\n      - run: python3 scripts/release.py merge-client\n'
+        self.assertEqual(len(self.errors(merge, False)), 1)
+
+    def test_publish_without_verify_artifacts_first_is_refused(self):
+        dropped = self.GOOD.replace('          files=$(python3 scripts/release.py verify-artifacts --manifest m --dir d)\n', '')
+        self.assertEqual(len(self.errors(dropped)), 1)
+        after = dropped + '      - run: python3 scripts/release.py verify-artifacts --manifest m --dir d\n'
+        self.assertEqual(len(self.errors(after)), 1)
+        self.assertEqual(self.errors(dropped, release_workflow=False), [])
+
+
 class SigningSecretRuleTests(unittest.TestCase):
     def errors(self, text):
         return check_workflows.secret_errors('w.yml', text)
