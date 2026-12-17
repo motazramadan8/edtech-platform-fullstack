@@ -133,15 +133,7 @@ check_directory() {
 }
 
 [ "$(id -u)" -eq 0 ] || die "run as root"
-check_directory "$APP"
-check_directory "$APP/backend"
 
-if [ "$ADOPT" -eq 1 ]; then
-  for relative in .env backend/.env.prod; do
-    [[ -e $APP/$relative || -L $APP/$relative ]] ||
-      die "adopt: $relative missing (refusing to generate new secrets on a live server)"
-  done
-fi
 RECIPIENT=""
 if [ -n "$SEAL_TO" ]; then
   make_temp /run
@@ -152,6 +144,14 @@ if [ -n "$SEAL_TO" ]; then
   fi
 fi
 [[ -d $APP && -d $APP/backend ]] || die "app dir missing: run server-app.sh first"
+check_directory "$APP"
+check_directory "$APP/backend"
+if [ "$ADOPT" -eq 1 ]; then
+  for relative in .env backend/.env.prod; do
+    [[ -e $APP/$relative || -L $APP/$relative ]] ||
+      die "adopt: $relative missing (refusing to generate new secrets on a live server)"
+  done
+fi
 exec 9>> /run/edtech-env.lock
 flock -n 9 || die "another server-env run is in progress"
 find "$APP" "$APP/backend" -mindepth 1 -maxdepth 1 -name '.edtech-env.*' -uid 0 \
@@ -293,7 +293,7 @@ if command -v docker > /dev/null && compose_version=$(docker compose version --s
 fi
 
 seal_env() {
-  local archive=/root/edtech-env-$SLUG.age meta file tmp snapshot recipient_hash tar_hash
+  local archive=/root/edtech-env-$SLUG.age meta file tmp recipient_hash tar_hash
   local -a apt_options=(-o DPkg::Lock::Timeout=300 -o Acquire::Retries=3)
   meta=$archive.meta
   for file in "$archive" "$meta"; do
@@ -305,15 +305,15 @@ seal_env() {
     fi
   done
 
-  make_temp "$APP"
-  snapshot=$tmp
-  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
-    -C "$APP" -cf "$snapshot/env.tar" -- .env backend/.env.prod 8>&- 9>&-
+  # Never a plaintext copy on disk: the deterministic tar is only ever a stream, hashed here and piped into age below.
+  env_tar() {
+    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+      -C "$APP" -cf - -- .env backend/.env.prod 8>&- 9>&-
+  }
   recipient_hash=$(printf '%s\n' "$(< "$RECIPIENT")" | sha256sum | cut -d' ' -f1)
-  tar_hash=$(sha256sum -- "$snapshot/env.tar" | cut -d' ' -f1)
-  printf '%s\n' "$recipient_hash" "$tar_hash" > "$snapshot/meta"
+  tar_hash=$(env_tar | sha256sum | cut -d' ' -f1)
 
-  if [[ ! -f $archive || ! -f $meta ]] || ! cmp -s -- "$snapshot/meta" "$meta"; then
+  if [[ ! -f $archive || ! -f $meta ]] || ! cmp -s -- <(printf '%s\n' "$recipient_hash" "$tar_hash") "$meta"; then
     if ! command -v age > /dev/null; then
       apt-get "${apt_options[@]}" -qq update > /dev/null 8>&- 9>&- &&
         apt-get "${apt_options[@]}" -qq install -y --no-install-recommends --no-remove age > /dev/null 8>&- 9>&- ||
@@ -321,8 +321,10 @@ seal_env() {
       changed+=("age")
     fi
     make_temp /root
-    age -R "$RECIPIENT" < "$snapshot/env.tar" > "$tmp/archive.age" 8>&- 9>&- || die "could not seal env files"
-    cp -- "$snapshot/meta" "$tmp/meta"
+    env_tar | age -R "$RECIPIENT" > "$tmp/archive.age" 8>&- 9>&- || die "could not seal env files"
+    # the files are fixed under the lock; prove the sealed stream is the one hashed
+    [ "$(env_tar | sha256sum | cut -d' ' -f1)" = "$tar_hash" ] || die "env files changed while sealing"
+    printf '%s\n' "$recipient_hash" "$tar_hash" > "$tmp/meta"
     # A partial publish must force the next run to reseal.
     rm -f -- "$meta"
     mv -fT -- "$tmp/archive.age" "$archive"

@@ -168,7 +168,20 @@ sealed_env_matches() {
 }
 
 cx "cat /root/prod-first > '$APP/backend/.env.prod'" || exit 1
+# a wrapper age, first on the script's PATH: while sealing, no file but the two env files may hold a secret value
+cx "cat > /usr/local/bin/age <<'AGE'
+#!/usr/bin/env bash
+A=/opt/edtech/demo
+for key in SECRET_KEY DB_PASSWORD; do
+  value=\$(grep -h \"^\$key=\" \"\$A/.env\" \"\$A/backend/.env.prod\" | cut -d= -f2-)
+  [ -n \"\$value\" ] || continue
+  grep -rlF -- \"\$value\" \"\$A\" /root /run /tmp 2>/dev/null | grep -vxF -e \"\$A/.env\" -e \"\$A/backend/.env.prod\" -e /root/env-first -e /root/prod-first -e /root/env-existing >> /tmp/age-leak
+done
+exec /usr/bin/age \"\$@\"
+AGE
+chmod 0755 /usr/local/bin/age; rm -f /tmp/age-leak" || exit 1
 run "${ARGS[@]}" --seal-to /root/recipient
+check "sealing leaves no plaintext copy of a secret anywhere (checked while age runs)" cx "[ -f /tmp/age-leak ] && [ ! -s /tmp/age-leak ] || { cat /tmp/age-leak; false; }"
 SEALED_SHA=$(seal_hash)
 check "seal reports the archive hash" last "d['exit_code']==0 and d['sealed_sha256']=='$SEALED_SHA' and len(d['sealed_sha256'])==64"
 check "archive and sidecar are root:root 0600" cx "[[ \$(stat -c '%u:%g:%a' '$SEALED' '$SEALED.meta') == \$'0:0:600\n0:0:600' ]]"
