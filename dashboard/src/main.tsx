@@ -9,8 +9,10 @@ import { ConfirmProvider } from "@/components/lib/ConfirmDialog";
 import "./index.css";
 import { watchSessionAcrossTabs } from "@/lib/session";
 import { rootErrorOptions, startErrorReporting } from "@/lib/errorReporting";
+import { installChunkReload } from "@/lib/chunkReload";
 
 watchSessionAcrossTabs();
+installChunkReload();
 
 createRoot(document.getElementById("root")!, rootErrorOptions()).render(
   <StrictMode>
