@@ -7,7 +7,7 @@
   brand.json                 edtech-brand/1 (clients/brand.schema.json); its slug must be <slug>
   landing.json               optional, edtech-landing/1 (clients/landing.schema.json): the standard landing.
                              Without it the client gets the generic landing of clients/_template/.
-  public/student/...         the assets brand.json and landing.json name (logo, iconmark, favicon, hero photo)
+  public/student/...         the assets brand.json and landing.json name (logo, iconmark, favicon, hero photo, level photos)
   public/dashboard/...       the staff app's favicon
 
 It writes clients/<slug>/: brand.json and landing.json (as given, re-serialised), build.json (apiOrigin from
