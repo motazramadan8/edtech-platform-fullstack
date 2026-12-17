@@ -11,9 +11,9 @@ name: client onboarding guard
 # workflow_run after "client onboarding check" (client-onboard-check.yml, on pull_request). workflow_run always runs
 # THIS file from the default branch, with this file's token. Nothing from that run is trusted (a PR can edit its
 # copy of the check): the PR is found from GitHub's API by the run's head SHA (set by GitHub), and its author,
-# labels, base and head come from the API too. Only the PR's base is checked out, after proving it is a commit of
-# the default branch; the PR's head is fetched by its exact SHA and read as git objects (never checked out), so no
-# PR file is ever written by git and no PR code runs. The token can read the repository and pull requests and write commit statuses, nothing else; it is
+# labels, base and head come from the API too. Only the default branch is checked out, and the checker runs from
+# its current code; the PR's base must be a commit of it. The PR's head is fetched by its exact SHA and read as git
+# objects (never checked out), so no PR file is ever written by git and no PR code runs. The token can read the repository and pull requests and write commit statuses, nothing else; it is
 # passed to the API and one fetch, never stored.
 # workflow_dispatch (pr) re-judges one open PR by hand; only people with write access can start it.
 #
@@ -62,7 +62,10 @@ jobs:
           else
             [ "$RUN_EVENT" = pull_request ] || { echo "the check ran for '$RUN_EVENT', not a pull request: nothing to judge"; echo "count=0" >> "$GITHUB_OUTPUT"; exit 0; }
             [[ "$RUN_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "refused: bad head sha"; exit 1; }
-            prs=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" | jq -cs --arg sha "$RUN_HEAD_SHA" '[.[][] | select(.head.sha == $sha)]')
+            # A fork can open a PR on the same head SHA; only this repository's PRs count, so it cannot turn a panel
+            # PR's status into "in 2 open PRs". A fork PR alone is still judged (and refused if it is an onboarding PR).
+            all=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" | jq -cs --arg sha "$RUN_HEAD_SHA" '[.[][] | select(.head.sha == $sha)]')
+            prs=$(jq -c --arg repo "$REPO" 'if any(.[]; .head.repo.full_name == $repo) then [.[] | select(.head.repo.full_name == $repo)] else . end' <<< "$all")
           fi
           count=$(jq 'length' <<< "$prs")
           echo "count=$count" >> "$GITHUB_OUTPUT"
@@ -71,9 +74,8 @@ jobs:
           jq -r '.[0] | "number=\(.number)", "head_sha=\(.head.sha)", "base_sha=\(.base.sha)", "base_ref=\(.base.ref)",
                  "head_repo=\(.head.repo.full_name // "")", "author=\(.user.login)",
                  "labelled=\([.labels[].name] | index("onboard") != null)"' <<< "$prs" >> "$GITHUB_OUTPUT"
-          echo "head_ref<<GUARD_EOF_7f3c" >> "$GITHUB_OUTPUT"
-          jq -r '.[0].head.ref' <<< "$prs" >> "$GITHUB_OUTPUT"
-          echo "GUARD_EOF_7f3c" >> "$GITHUB_OUTPUT"
+          eof="EOF_$(openssl rand -hex 16)"
+          { echo "head_ref<<$eof"; jq -r '.[0].head.ref' <<< "$prs"; echo "$eof"; } >> "$GITHUB_OUTPUT"
       - name: Is this an onboarding PR?
         id: kind
         if: steps.pr.outputs.count == '1'
@@ -110,11 +112,11 @@ jobs:
             || git -c "http.https://github.com/.extraheader=$auth" fetch --no-tags --quiet origin "refs/pull/$PR/head" "$BASE_SHA"
           git cat-file -e "$HEAD_SHA^{commit}"
           git cat-file -e "$BASE_SHA^{commit}"
-          # The checker runs from the PR's base, as the generator made the PR from it; the base must be a commit of
-          # the default branch, so its code is the repository's own.
+          # The base must be a commit of the default branch. The checker itself always runs from the default branch's
+          # CURRENT code (this checkout): an older commit's weaker rules never judge a PR. A PR made from an older
+          # base that today's generator would write differently is refused; the panel rebases it.
           git merge-base --is-ancestor "$BASE_SHA" "origin/$DEFAULT_BRANCH" \
             || { echo "refused: the PR's base $BASE_SHA is not on $DEFAULT_BRANCH"; exit 1; }
-          git checkout --quiet --detach "$BASE_SHA"
       - name: One client folder, new or edited, exactly as the generator writes it
         id: guard
         if: steps.kind.outputs.onboard == 'yes'
