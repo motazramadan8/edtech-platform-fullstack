@@ -15,7 +15,7 @@ mirror=${HUB_MIRROR:-mirror.gcr.io}
 rc=0
 for image in "$@"; do
   case $image in
-    */*/*|*@*|"") echo "hub-pull: not a Docker Hub name:tag: '$image'" >&2; rc=2; continue ;;
+    */*/*|*@*|""|*.*/*|*:*/*|localhost/*) echo "hub-pull: not a Docker Hub name:tag: '$image'" >&2; rc=2; continue ;;
     */*) path=$image ;;
     *) path=library/$image ;;
   esac
