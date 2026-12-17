@@ -128,6 +128,7 @@ release key so a server can check, on its own, that a release is genuine (contro
 | Namespace / signer identity | `edtech-release-v1` / `edtech-release` |
 | Private key | GitHub environment **`release`** (the owner is its required reviewer), secret **`RELEASE_SIGNING_KEY`** |
 | Public key | `scripts/server/release-signing.pub` (one line); on servers `/etc/edtech/release_signers` (allowed_signers, root 0644, written by `edtech-ops-setup.sh`) |
+| Committed key | 17 Dec 2026, made by the owner off any Claude machine: `SHA256:99VLpFrlPMBVZBIlXf/UnlPQ6bHCm9Ef8b+ueczrxJM` (`ssh-keygen -lf scripts/server/release-signing.pub`) |
 
 - **Signing.** `release.yml` builds `release.json` in the `manifest` job, then the `sign` job (environment `release`,
   `contents: read`, checkout without credentials) runs `scripts/release_sign.py sign`: it checks the manifest is
