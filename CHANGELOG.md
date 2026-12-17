@@ -24,13 +24,13 @@ None: rolling back the images needs no database change.
 ### Deploy notes
 
 - **No app change:** nothing under `backend/`, `frontend/`, `dashboard/`, `clients/` or `docker/` changed since v1.3.0, so the images behave as in v1.3.0. Deploying v1.3.1 to a running client changes no screen and runs no migration.
-- **`release.json` lists `server_files`** (#235): the ten files a server installs from the release, each with its path, role, mode and SHA-256. Covered by the signature, like the rest of `release.json`. `release.py` refuses to build if a file's git mode doesn't match the table.
-- **New Prepare stages for a fresh VPS** (R15). They are run by the panel as root over SSH, and each ends with one JSON line on stdout. Flags, results and exit codes are in `docs/EDTECH_OPS.md`.
+- **`release.json` lists `server_files`** (#235): the ten files a server installs from the release, each with its path, role (`dest`), mode and SHA-256. Covered by the signature, like the rest of `release.json`. `release.py` refuses to build if a file's git mode doesn't match the table.
+- **New Prepare stages for a fresh VPS** (R15). They run as root, normally by the panel over SSH, and each ends with one JSON line on stdout. Flags, results and exit codes are in `docs/EDTECH_OPS.md`.
   - `server-app.sh` (S3): the `deploy` user, the app folder and the release files.
   - `server-env.sh` (S4): the two env files, with secrets generated on the server, and an optional age-sealed copy.
   - `server-sites.sh` (S5): the nginx sites and the Let's Encrypt certificate, after a DNS check.
   - `server-harden.sh` (S6): ufw, no root or password SSH, and a refusal if the change would lock `deploy` out.
-  - Each has a non-destructive `--adopt` mode for servers already in service.
+  - Each has an `--adopt` mode for servers already in service: it keeps existing files and rules and changes only what is missing.
 - **The `edtech-ops` dispatcher answers `ping`** (#235). A server whose dispatcher is older refuses it with exit 126; re-run `edtech-ops-setup.sh` there.
 - **CI only:** the client onboarding guard now runs as `pull_request` and reports its status through `workflow_run` (#233), so it works on a public repository.
 
