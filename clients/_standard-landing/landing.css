@@ -199,5 +199,6 @@
   .sl-landing *, .sl-landing *::before, .sl-landing *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important; /* else infinite loops keep cycling every 0.01 ms */
   }
 }

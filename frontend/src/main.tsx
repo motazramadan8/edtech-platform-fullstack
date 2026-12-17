@@ -6,6 +6,10 @@ import './index.css'
 import '@/i18n'
 import App from './App.tsx'
 import { startErrorReporting } from '@/lib/errorReporting'
+import { installChunkReload } from '@/lib/chunkReload'
+
+// Lazy page chunks: a tab older than the last deploy reloads once instead of going blank (lib/chunkReload.ts).
+installChunkReload()
 
 createRoot(document.getElementById('root')!).render(
   <Provider store={store}>
