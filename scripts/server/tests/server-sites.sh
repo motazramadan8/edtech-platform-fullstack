@@ -36,6 +36,15 @@ check() { local name=$1; shift; if "$@"; then ok "$name"; else no "$name"; fi; }
 setup() { cx "$1" || { echo "cannot prepare test case" >&2; exit 1; }; }
 snapshot() { docker exec "$C" /tmp/nginx-snapshot; }
 same_nginx() { local after; after=$(snapshot) && [ "$before" = "$after" ]; }
+sites_have_tls() {
+  cx "
+    for name in '$D' 'dashboard.$D' 'api.$D'; do
+      grep -Fq 'listen 443 ssl;' \"/etc/nginx/sites-available/\$name\"
+      grep -Fq 'ssl_certificate /etc/letsencrypt/live/$D/fullchain.pem;' \"/etc/nginx/sites-available/\$name\"
+    done
+    nginx -t
+  "
+}
 trap 'docker rm -f "$C" > /dev/null 2>&1' EXIT
 
 docker run -d --platform linux/amd64 --name "$C" -v "$ROOT:/repo:ro" ubuntu:24.04 sleep infinity > /dev/null || { echo "cannot start ubuntu:24.04"; exit 1; }
@@ -50,6 +59,7 @@ sed -i 's/^hosts:.*/hosts: files/' /etc/nsswitch.conf
 printf 'multi on\n' > /etc/host.conf
 cat >> /etc/hosts <<'HOSTS'
 203.0.113.10 school.example.test www.school.example.test dashboard.school.example.test
+203.0.113.10 myexample.com www.myexample.com dashboard.myexample.com api.myexample.com
 HOSTS
 cat > /usr/local/bin/certbot <<'CERTBOT'
 #!/usr/bin/env bash
@@ -60,10 +70,32 @@ domain=""
 for i in "${!args[@]}"; do
   if [ "${args[i]}" = --cert-name ]; then domain=${args[i+1]}; break; fi
 done
-[ "$domain" = school.example.test ]
+[ -n "$domain" ]
+dir=/etc/letsencrypt/live/$domain
+install_tls() {
+  [ ! -f /tmp/certbot.installfail ] || exit 1
+  for name in "$domain" "dashboard.$domain" "api.$domain"; do
+    site=/etc/nginx/sites-available/$name
+    if grep -Fq "ssl_certificate $dir/fullchain.pem;" "$site"; then continue; fi
+    server_names=$name
+    if [ "$name" = "$domain" ]; then server_names+=" www.$domain"; fi
+    cat >> "$site" <<TLS
+
+server {
+    listen 443 ssl;
+    server_name $server_names;
+    ssl_certificate $dir/fullchain.pem;
+    ssl_certificate_key $dir/privkey.pem;
+}
+TLS
+  done
+  nginx -t
+  if [ -s /run/nginx.pid ] && kill -0 "$(cat /run/nginx.pid)" 2>/dev/null; then nginx -s reload; fi
+}
 case $1 in
   certificates)
-    if [ -f /tmp/certbot.exists ]; then
+    [ ! -f /tmp/certbot.certsfail ] || exit 1
+    if [ -f /tmp/certbot.exists ] && [ -f "$dir/cert.pem" ]; then
       days=$(cat /tmp/certbot.exists)
       printf 'Found the following certs:\n  Certificate Name: %s\n' "$domain"
       printf '    Domains: %s www.%s dashboard.%s api.%s\n' "$domain" "$domain" "$domain" "$domain"
@@ -71,11 +103,16 @@ case $1 in
     fi ;;
   --nginx)
     if [ -f /tmp/certbot.fail ]; then cat /tmp/certbot.fail >&2; exit 1; fi
-    dir=/etc/letsencrypt/live/$domain
-    mkdir -p "$dir"
-    openssl req -x509 -nodes -newkey rsa:2048 -days 90 -subj "/CN=$domain" \
-      -keyout "$dir/privkey.pem" -out "$dir/cert.pem" > /dev/null 2>&1
-    echo 90 > /tmp/certbot.exists ;;
+    if [ ! -f /tmp/certbot.noissue ]; then
+      mkdir -p "$dir"
+      openssl req -x509 -nodes -newkey rsa:2048 -days 90 -subj "/CN=$domain" \
+        -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem" > /dev/null 2>&1
+      cp "$dir/fullchain.pem" "$dir/cert.pem"
+      echo 90 > /tmp/certbot.exists
+    fi
+    install_tls ;;
+  install)
+    install_tls ;;
   renew)
     [ "$2" = --dry-run ] && [ ! -f /tmp/certbot.renewfail ] ;;
   *) exit 1 ;;
@@ -103,7 +140,7 @@ for domain in "School.example.test" "one-label" "-school.example.test" "www.$D" 
 done
 run --email admin@example
 check "bad email is exit 2" last 'd["exit_code"] == 2 and "--email" in d["reason"]'
-for address in 203.0.0113.10 203.0.113.256 10.0.0.5 100.64.0.5 127.0.0.1 169.254.0.5 172.16.0.5 192.168.0.5 0.0.0.5; do
+for address in 203.0.0113.10 203.0.113.256 10.0.0.5 100.64.0.5 127.0.0.1 169.254.0.5 172.16.0.5 192.168.0.5 0.0.0.5 198.18.0.1 198.19.255.254 224.0.0.1 255.255.255.255; do
   run --public-ip "$address"
   check "invalid public IPv4 $address is exit 2" last 'd["exit_code"] == 2 and "--public-ip" in d["reason"]'
 done
@@ -119,11 +156,20 @@ check "missing DNS creates no backup and never calls certbot" cx '! compgen -G "
 setup "printf '%s\n' '203.0.113.10 api.$D' '203.0.113.20 api.$D' >> /etc/hosts"
 check "DNS fixture returns both API addresses" cx "getent ahostsv4 api.$D | awk '{print \$1}' | sort -u | diff - <(printf '%s\n' 203.0.113.10 203.0.113.20)"
 run
-check "a wrong IP among multiple answers is exit 3" last 'd["exit_code"] == 3 and d["reason"] == "dns_not_ready: api.school.example.test" and d["dns"] is None'
+check "a conflicting hosts entry among multiple answers is exit 3" last 'd["exit_code"] == 3 and d["reason"] == "dns_not_ready: /etc/hosts maps api.school.example.test to 203.0.113.20" and d["dns"] is None'
 check "mismatched DNS leaves nginx untouched" same_nginx
 check "mismatched DNS creates no backup and never calls certbot" cx '! compgen -G "/root/edtech-nginx-backup-*.tar" && [ ! -e /tmp/certbot.calls ]'
 # Docker bind-mounts /etc/hosts, so replace its contents without renaming it.
 setup "sed '/^203\.0\.113\.20 /d' /etc/hosts > /tmp/right-hosts && cat /tmp/right-hosts > /etc/hosts"
+setup "printf '%s\n' '127.0.1.1 $D # cloud-init' >> /etc/hosts"
+run
+check "loopback override is exit 3 with a hosts diagnostic" last 'd["exit_code"] == 3 and d["reason"] == "dns_not_ready: /etc/hosts maps school.example.test to 127.0.1.1" and d["changed"] == 0'
+setup "cat /tmp/right-hosts > /etc/hosts; printf '%s\n' '2001:db8::99 api.$D' >> /etc/hosts"
+run
+check "non-local AAAA is exit 3" last 'd["exit_code"] == 3 and d["reason"] == "dns_not_ready: api.school.example.test (AAAA not on this server)" and d["changed"] == 0'
+check "hosts and AAAA refusals leave nginx untouched" same_nginx
+check "hosts and AAAA refusals create no backup and never call certbot" cx '! compgen -G "/root/edtech-nginx-backup-*.tar" && [ ! -e /tmp/certbot.calls ]'
+setup 'cat /tmp/right-hosts > /etc/hosts'
 
 setup "sed 's/add_header Content-Security-Policy /add_header Content-Security-Policy-Report-Only /' '$APP/deploy/nginx/frontend.conf' > /tmp/report-only && cp /tmp/report-only '$APP/deploy/nginx/frontend.conf'"
 run
@@ -141,12 +187,23 @@ check "rollback backup is root-owned 0600 and certbot was never called" \
   cx '[ "$(stat -c "%a:%u:%g" /root/edtech-nginx-backup-*.tar)" = 600:0:0 ] && [ ! -e /tmp/certbot.calls ]'
 setup 'rm /etc/nginx/conf.d/conflict.conf'
 
+setup 'touch /tmp/certbot.installfail'
 run --staging
-check "first run installs sites, reloads nginx and issues a cert" last '
-d["exit_code"] == 0 and d["dns"] == "ok" and d["cert"] == "issued" and d["renew_dry_run"] == "ok"
+check "a failed issue-time installation leaves a certificate and HTTP-only sites" last 'd["exit_code"] == 4 and d["reason"] == "acme_retry: certbot_failed"'
+check "failed issue-time installation wrote a cert but no TLS directives" cx "
+  test -s '/etc/letsencrypt/live/$D/cert.pem'
+  ! grep -E 'listen[[:blank:]]+443|ssl_certificate' /etc/nginx/sites-available/{'$D','dashboard.$D','api.$D'}
+"
+run
+check "a failed install retry reports install_failed" last 'd["exit_code"] == 4 and d["reason"] == "acme_retry: install_failed" and d["changed"] == 0'
+setup 'rm /tmp/certbot.installfail'
+run
+check "retry installs the existing cert and completes renewal checks" last '
+d["exit_code"] == 0 and d["dns"] == "ok" and d["cert"] == "installed" and d["changed"] == 1 and d["renew_dry_run"] == "ok"
 and d["reload"] == "done" and d["sites"] == ["school.example.test", "dashboard.school.example.test", "api.school.example.test"]
 and 89 <= (datetime.date.fromisoformat(d["cert_expiry"]) - datetime.datetime.now(datetime.timezone.utc).date()).days <= 90
 '
+check "retry adds working TLS directives to all three sites" sites_have_tls
 check "sites have no placeholders, and frontend and dashboard have one enforcing CSP each" cx "
   cd /etc/nginx/sites-available
   test -f '$D'
@@ -170,6 +227,7 @@ check "sites are enabled, the stock symlink is gone, and nginx accepts the confi
 check "certbot requested redirects, staging and all four names, then tested renewal" cx "
   grep -Fx -- '--nginx -n --agree-tos -m admin@example.test --no-eff-email --redirect --cert-name $D -d $D -d www.$D -d dashboard.$D -d api.$D --staging' /tmp/certbot.calls
   grep -Fx -- 'renew --dry-run --cert-name $D' /tmp/certbot.calls
+  grep -Fx -- 'install --nginx -n --cert-name $D --redirect' /tmp/certbot.calls
   test \"\$(grep -c '^--nginx ' /tmp/certbot.calls)\" = 1
 "
 
@@ -182,6 +240,16 @@ d["exit_code"] == 0 and d["changed"] == 0 and d["cert"] == "kept" and d["added"]
 and set(d["kept"]) == {"00-default-deny", "lms-rate-limit.conf", *d["sites"]}'
 check "re-run leaves nginx byte-identical and never reissues" same_nginx
 check "only one issuance across both runs" cx 'test "$(grep -c "^--nginx " /tmp/certbot.calls)" = 1'
+
+setup "rm '/etc/nginx/sites-available/api.$D'; : > /tmp/certbot.calls"
+run
+check "a deleted site is re-added and the existing certificate is installed" last '
+d["exit_code"] == 0 and d["added"] == ["api.school.example.test"] and d["cert"] == "installed" and d["changed"] == 2'
+check "repair calls certbot install without issuing" cx "
+  grep -Fx -- 'install --nginx -n --cert-name $D --redirect' /tmp/certbot.calls
+  ! grep -q '^--nginx ' /tmp/certbot.calls
+"
+check "all three sites have HTTPS listeners and the live certificate after repair" sites_have_tls
 
 setup "echo '# Certbot edit' >> '/etc/nginx/sites-available/$D' && cp '/etc/nginx/sites-available/$D' /tmp/edited-site
   printf 'server { listen 80; server_name custom.example.test; return 200; }\n' > /etc/nginx/sites-enabled/default
@@ -206,6 +274,25 @@ check "normal mode preserves the edited site and the real-file default" cx "
   cmp -s /etc/nginx/conf.d/lms-rate-limit.conf /repo/deploy/nginx/rate-limit.conf
 "
 
+setup "cp '/etc/nginx/sites-available/api.$D' /tmp/operator-api.conf
+  ln -sfn /tmp/operator-api.conf '/etc/nginx/sites-enabled/api.$D'
+  echo '# custom rate limit for rollback' >> /etc/nginx/conf.d/lms-rate-limit.conf"
+before=$(snapshot) || exit 1
+run --adopt
+check "adopt reports the differing enabled symlink as kept" last '
+d["exit_code"] == 0 and d["changed"] == 0 and d["kept"].count("api.school.example.test") == 2'
+check "adopt keeps the outside symlink and nginx config" same_nginx
+run
+check "normal mode refuses an outside symlink and rolls back" last '
+d["exit_code"] == 1 and d["reason"] == "sites-enabled/api.school.example.test points outside sites-available" and d["changed"] == 0'
+check "outside symlink refusal restores files and symlinks" same_nginx
+setup "cp /repo/deploy/nginx/rate-limit.conf /etc/nginx/conf.d/lms-rate-limit.conf
+  cp '/etc/nginx/sites-available/api.$D' /etc/nginx/sites-available/operator-api
+  ln -sfn ../sites-available/operator-api '/etc/nginx/sites-enabled/api.$D'"
+run
+check "normal mode replaces a differing symlink within sites-available" last 'd["exit_code"] == 0 and d["changed"] == 1'
+check "the inside symlink was replaced with the managed target" cx "test \"\$(readlink /etc/nginx/sites-enabled/api.$D)\" = /etc/nginx/sites-available/api.$D"
+
 setup "rm '/etc/nginx/sites-enabled/api.$D' && nginx -s quit
   for attempt in {1..50}; do
     if [ ! -e /run/nginx.pid ]; then exit 0; fi
@@ -216,6 +303,18 @@ run
 check "recreates a missing symlink and skips reload when nginx is stopped" last '
 d["exit_code"] == 0 and d["changed"] == 1 and d["reload"] == "skipped"'
 check "missing api symlink was restored" cx "test \"\$(readlink /etc/nginx/sites-enabled/api.$D)\" = /etc/nginx/sites-available/api.$D"
+
+setup 'touch /tmp/certbot.certsfail'
+run
+check "failed certificate inventory is a local exit 1" last 'd["exit_code"] == 1 and d["reason"] == "certbot certificates failed"'
+setup 'rm /tmp/certbot.certsfail; mv /usr/local/bin/certbot /tmp/certbot-stub'
+run
+check "missing certbot is a local exit 1" last 'd["exit_code"] == 1 and d["reason"] == "certbot missing"'
+setup 'mv /tmp/certbot-stub /usr/local/bin/certbot; echo 30 > /tmp/certbot.exists; touch /tmp/certbot.noissue; : > /tmp/certbot.calls'
+run
+check "a successful issue command with the same cert reports kept" last 'd["exit_code"] == 0 and d["cert"] == "kept" and d["changed"] == 0'
+check "the issue command was attempted" cx 'grep -q "^--nginx " /tmp/certbot.calls'
+setup 'rm /tmp/certbot.noissue'
 
 setup "rm /tmp/certbot.exists && echo 'too many certificates' > /tmp/certbot.fail"
 run
@@ -229,6 +328,14 @@ check "unclassified certbot failure is retryable" last 'd["exit_code"] == 4 and 
 setup 'rm /tmp/certbot.fail && echo 90 > /tmp/certbot.exists && touch /tmp/certbot.renewfail'
 run
 check "dry-run failure is retryable" last 'd["exit_code"] == 4 and d["reason"] == "acme_retry: renew_dry_run" and d["cert"] == "kept" and d["renew_dry_run"] is None'
+
+setup 'rm /tmp/certbot.renewfail'
+run --domain myexample.com
+check "a domain containing the placeholder text renders successfully" last '
+d["exit_code"] == 0 and d["cert"] == "issued" and d["sites"] == ["myexample.com", "dashboard.myexample.com", "api.myexample.com"]'
+check "rendered server names include the full domain" cx '
+  grep -Eq "server_name[[:blank:]]+myexample\.com[[:blank:]]+www\.myexample\.com;" /etc/nginx/sites-available/myexample.com
+'
 
 echo
 if [ $FAILS -eq 0 ]; then echo "server-sites: all checks passed"; else echo "server-sites: $FAILS check(s) FAILED"; exit 1; fi
