@@ -174,7 +174,7 @@ function buildScroll(root: HTMLElement, disposers: Disposer[]) {
     scrollTrigger: { trigger: root, start: "top top", end: "bottom bottom", scrub: 0.3 },
   });
 
-  // Navbar: glass pill once scrolled, hides on the way down, returns on the way up
+  // Navbar: hides on the way down, returns on the way up (the glass pill itself is set by Navbar.tsx)
   const header = root.querySelector<HTMLElement>("[data-nav]");
   if (header) {
     const shift = gsap.quickTo(header, "yPercent", { duration: 0.5, ease: "power3.out" });
@@ -183,7 +183,6 @@ function buildScroll(root: HTMLElement, disposers: Disposer[]) {
       end: "max",
       onUpdate: (self) => {
         const y = self.scroll();
-        header.dataset.scrolled = String(y > 40);
         const menuOpen = !!header.querySelector("[aria-expanded='true']");
         shift(!menuOpen && self.direction === 1 && y > 260 ? -140 : 0);
       },

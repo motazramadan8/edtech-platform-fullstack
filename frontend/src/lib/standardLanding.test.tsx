@@ -1,7 +1,7 @@
 // The standard landing (clients/_standard-landing/): renders the two shipped landings, refuses a bad shape.
 import { render, screen, cleanup, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import awaad from "../../../clients/captain-english/landing.json";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -35,6 +35,11 @@ vi.mock("@client/brand", () => ({
 }));
 let theme = { isDark: false, toggle: () => {} };
 vi.mock("@/hooks/useTheme", () => ({ useTheme: () => theme }));
+const khatwaFlag = vi.hoisted(() => ({ enabled: false }));
+vi.mock("@/constants/khatwa", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/constants/khatwa")>(),
+  get KHATWA_SIGNATURE_ENABLED() { return khatwaFlag.enabled; },
+}));
 
 const englishBrand = { ...arabicBrand, ...exampleBrand, assets: { ...exampleBrand.assets, iconmark: "/iconmark.svg" } };
 
@@ -56,7 +61,15 @@ describe("StandardLanding", () => {
     expect(within(container.querySelector("footer")!).getByText(arabicBrand.legalName)).toBeTruthy();
   });
 
+  it("shows no Khatwa signature while it waits for the new brand", () => {
+    holder.brand = arabicBrand;
+    const { container } = show(awaad);
+    expect(within(container.querySelector("footer")!).queryByText("Powered by")).toBeNull();
+  });
+
   it("renders the Khatwa signature after the copyright in the footer bottom bar", () => {
+    khatwaFlag.enabled = true;
+    onTestFinished(() => { khatwaFlag.enabled = false; });
     holder.brand = arabicBrand;
     const { container } = show(awaad);
     const footer = container.querySelector("footer")!;

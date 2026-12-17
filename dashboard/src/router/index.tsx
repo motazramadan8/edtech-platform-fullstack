@@ -1,29 +1,37 @@
+import { lazy, type ComponentType } from "react";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { StaffUiVersionProvider } from "@/components/StaffUiVersionProvider";
 import { LoginPage } from "@/pages/auth/LoginPage";
-import { OverviewPage } from "@/pages/overview/OverviewPage";
-import { CoursesPage } from "@/pages/courses/CoursesPage";
-import { CourseEditorPage } from "@/pages/courses/CourseEditorPage";
-import { StudentsPage } from "@/pages/students/StudentsPage";
-import { OrdersPage } from "@/pages/orders/OrdersPage";
-import { StaffPage } from "@/pages/staff/StaffPage";
-import { ReportsPage } from "@/pages/reports/ReportsPage";
-import { BehaviorPage } from "@/pages/behavior/BehaviorPage";
-import { SettingsPage } from "@/pages/settings/SettingsPage";
 import { FeatureRoute } from "@/components/FeatureRoute";
-import { ExamsPage } from "@/pages/exams/ExamsPage";
-import { ExamsHome, ExamReviewStudentsPage } from "@/pages/exams/ExamReviewStudentsPage";
-import { StudentExamReviewPage } from "@/pages/exams/StudentExamReviewPage";
-import { StudentProfilePage } from "@/pages/students/StudentProfilePage";
-import { CourseBuilderPage } from "@/pages/courses/CourseBuilderPage";
-import { LibraryPage } from "@/pages/library/LibraryPage";
-import { QuestionBankPage } from "@/pages/questions/QuestionBankPage";
-import { AssessmentEditorPage } from "@/pages/assessments/AssessmentEditorPage";
 import { AuthGuard } from "@/components/AuthGuard";
 import { RequireArea } from "@/components/RequireArea";
 import { FlagRoute } from "@/components/FlagRoute";
 import { StudioRoute } from "@/pages/studio/LazyLectureStudio";
+
+// Every page is its own chunk, loaded on its first visit (PageOutlet shows the loading line and catches a chunk that
+// fails). The login page and the guards stay in the first bundle.
+function page<K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) {
+  return lazy(() => load().then((m) => ({ default: m[name] })));
+}
+const OverviewPage = page(() => import("@/pages/overview/OverviewPage"), "OverviewPage");
+const CoursesPage = page(() => import("@/pages/courses/CoursesPage"), "CoursesPage");
+const CourseEditorPage = page(() => import("@/pages/courses/CourseEditorPage"), "CourseEditorPage");
+const StudentsPage = page(() => import("@/pages/students/StudentsPage"), "StudentsPage");
+const OrdersPage = page(() => import("@/pages/orders/OrdersPage"), "OrdersPage");
+const StaffPage = page(() => import("@/pages/staff/StaffPage"), "StaffPage");
+const ReportsPage = page(() => import("@/pages/reports/ReportsPage"), "ReportsPage");
+const BehaviorPage = page(() => import("@/pages/behavior/BehaviorPage"), "BehaviorPage");
+const SettingsPage = page(() => import("@/pages/settings/SettingsPage"), "SettingsPage");
+const ExamsPage = page(() => import("@/pages/exams/ExamsPage"), "ExamsPage");
+const ExamsHome = page(() => import("@/pages/exams/ExamReviewStudentsPage"), "ExamsHome");
+const ExamReviewStudentsPage = page(() => import("@/pages/exams/ExamReviewStudentsPage"), "ExamReviewStudentsPage");
+const StudentExamReviewPage = page(() => import("@/pages/exams/StudentExamReviewPage"), "StudentExamReviewPage");
+const StudentProfilePage = page(() => import("@/pages/students/StudentProfilePage"), "StudentProfilePage");
+const CourseBuilderPage = page(() => import("@/pages/courses/CourseBuilderPage"), "CourseBuilderPage");
+const LibraryPage = page(() => import("@/pages/library/LibraryPage"), "LibraryPage");
+const QuestionBankPage = page(() => import("@/pages/questions/QuestionBankPage"), "QuestionBankPage");
+const AssessmentEditorPage = page(() => import("@/pages/assessments/AssessmentEditorPage"), "AssessmentEditorPage");
 
 export const router = createBrowserRouter([
   {

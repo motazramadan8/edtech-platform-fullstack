@@ -1,6 +1,6 @@
 """Production guard for dev-only seed commands (SEC-2; owner rule: production is never seeded).
 
-`seed_demo`, `seed_coverage`, `seed_behavior` and `createtestdata` create (or read as) test users and fake data.
+`seed_demo`, `seed_e2e`, `seed_coverage`, `seed_behavior` and `createtestdata` create or read test data.
 They refuse to run, and no flag overrides it:
 - with DEBUG=False;
 - on a deployed stack: DEPLOY_CLIENT_SLUG is set (docker-compose.prod.yml always sets it), whatever DEBUG says.
