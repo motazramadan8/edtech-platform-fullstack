@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Outlet } from "react-router-dom";
+import { PageOutlet } from "./PageOutlet";
 import { Sidebar } from "./Sidebar";
 import { StaffShell } from "./v2/StaffShell";
 import { lastVersion, useStaffTheme, useStaffUiVersion } from "@/lib/uiVersion";
@@ -62,7 +62,7 @@ export function AppLayout() {
       {/* flex-1 + overflow-auto: normal pages scroll freely; editor uses h-full internally */}
       <main className="flex-1 flex flex-col overflow-auto" style={{ marginInlineStart: 220 }}>
         <SuspendedBanner look="v1" />
-        <Outlet />
+        <PageOutlet />
       </main>
     </div>
     </ReadOnlyScope>
