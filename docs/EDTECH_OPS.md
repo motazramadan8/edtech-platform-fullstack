@@ -130,7 +130,11 @@ the length and a sanitized 80-character prefix. Refused examples: a shell, `id`,
 `deploy $(id)`, `deploy  v1.0.0` (two spaces), `deploy v1.0.0-test.1`, `deploy v1.0.0 --force`,
 `deploy v1.0.0 --below-features-floor`, `deploy v1.0.0 --allow-downgrade`, scp, sftp. deploy.sh validates its arguments again (second line of defence).
 
-**`report-token install`** (exactly; observability A4) is the only other command. The dispatcher `exec`s
+**`ping`** (exactly; R15, the control panel's Prepare) runs nothing: no sudo, stdin is not read. It prints one result line,
+`{"step":"result","tool":"edtech-ops-dispatch","status":"ok","exit_code":0,"changed":0,"reason":null,"verb":"ping"}`,
+and exits 0, so the panel can prove the edtech-ops login before it removes its root access.
+
+**`report-token install`** (exactly; observability A4) is another command. The dispatcher `exec`s
 `sudo -n /usr/local/lib/edtech/report-token-install.sh` with no arguments (the sudoers rule's `""` refuses any), and
 stdin carries the server's reporting token, `<key_id>.<secret>`, one line. The script checks the token's shape, writes
 `/etc/edtech/agent.env` (root 0600) atomically with only its `EDTECH_REPORT_TOKEN` line replaced, under the same lock

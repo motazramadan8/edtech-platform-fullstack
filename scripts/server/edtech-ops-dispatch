@@ -15,6 +15,8 @@
 #   panel-endpoints show          runs `panel-endpoints.sh show` through sudo (GAP 15: the values that point at the
 #                                 panel; changes nothing)
 #   panel-endpoints set           runs `panel-endpoints.sh set` through sudo (the new values as one JSON line on stdin)
+#   ping                          runs nothing: prints one JSON result line (the control panel's proof that the
+#                                 edtech-ops login works, R15 Prepare); no sudo, stdin not read
 # (a sudoers rule allows those four files, each pinned by sha256, and nothing else; features-install.sh only with no
 # argument or with exactly `rotate`; panel-endpoints.sh only with exactly `show` or `set`). The root-only break-glass features-trust-reset.sh is never reachable from here.
 # stdin (the registry token for deploy.sh, the reporting token for report-token-install.sh, the signed flags file
@@ -62,13 +64,19 @@ if [ "$request" = "panel-endpoints show" ] || [ "$request" = "panel-endpoints se
   exec sudo -n "$PANEL_ENDPOINTS" "${request#panel-endpoints }"
 fi
 
+if [ "$request" = "ping" ]; then
+  logger -t edtech-ops -p auth.notice -- "accepted: ping from ${client:-local}"
+  printf '{"step":"result","tool":"edtech-ops-dispatch","status":"ok","exit_code":0,"changed":0,"reason":null,"verb":"ping"}\n'
+  exit 0
+fi
+
 # Log what was refused without echoing it raw: printable ASCII only, first 80 characters.
 shown=$(printf '%s' "$request" | tr -c '[:alnum:] ._/:=-' '?' | cut -c1-80)
 if [ -z "${SSH_ORIGINAL_COMMAND+x}" ]; then
   why="interactive session or subsystem without a command"
 else
-  why="not 'deploy <vX.Y.Z> [--dry-run]', 'report-token install', 'features install', 'features rotate' or 'panel-endpoints show|set'"
+  why="not 'deploy <vX.Y.Z> [--dry-run]', 'report-token install', 'features install', 'features rotate', 'panel-endpoints show|set' or 'ping'"
 fi
 logger -t edtech-ops -p auth.warning -- "rejected from ${client:-local}: $why (length ${#request}): $shown"
-printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run] | report-token install | features install | features rotate | panel-endpoints show | panel-endpoints set"}\n'
+printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run] | report-token install | features install | features rotate | panel-endpoints show | panel-endpoints set | ping"}\n'
 exit 126

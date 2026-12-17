@@ -111,6 +111,29 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(digest, hashlib.sha256(blob).hexdigest(), path)
         self.assertEqual(list(listed), sorted(listed))
 
+    def test_server_files_pin_each_fixed_role_with_its_sha256_at_the_commit(self):
+        import hashlib
+        sha = release.git('rev-parse', 'HEAD')
+        listed = release.server_files(sha)
+        self.assertEqual([f['path'] for f in listed], [path for path, _, _ in release.SERVER_FILES])
+        roles = [f['dest'] for f in listed]
+        self.assertEqual(len(roles), len(set(roles)), 'one path per role')
+        for f in listed:
+            self.assertEqual(set(f), {'path', 'sha256', 'mode', 'dest'})
+            self.assertRegex(f['dest'], r'^[a-z][a-z_]*$', 'a role name, never a path')
+            self.assertIn(f['mode'], ('0644', '0755'))
+            blob = subprocess.check_output(['git', 'cat-file', 'blob', f'{sha}:{f["path"]}'], cwd=release.ROOT)
+            self.assertEqual(f['sha256'], hashlib.sha256(blob).hexdigest(), f['path'])
+        # the scripts are executable in git, so the role's mode matches what the repository ships
+        for f in listed:
+            git_mode = release.git('ls-tree', sha, f['path']).split()[0]
+            self.assertEqual(f['mode'] == '0755', git_mode == '100755', f['path'])
+
+    def test_server_files_refuses_a_commit_without_one_of_them(self):
+        first = release.git('rev-list', '--max-parents=0', 'HEAD').split()[0]
+        with self.assertRaises(SystemExit):
+            release.server_files(first)
+
 
 def released_folders():
     return sorted(p.parent.name for p in release.CLIENTS.glob('*/brand.ts') if not p.parent.name.startswith('_'))
