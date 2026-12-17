@@ -202,9 +202,9 @@ check_disabled() {  # check_disabled <keyword> <reason label> <effective setting
   if [ "$adopted" -eq 1 ]; then
     die "sshd still allows $label (adopt: existing config kept)"
   fi
-  source=$(grep -EHi "^[[:blank:]]*$setting[[:blank:]]+[^[:blank:]#]+" \
+  source=$(grep -EHi "^[[:blank:]]*${setting}[[:blank:]]+[^[:blank:]#]+" \
     /etc/ssh/sshd_config.d/*.conf "$SSHD_CONFIG" 2>/dev/null |
-    grep -Eiv "^[^:]+:[[:blank:]]*$setting[[:blank:]]+no([[:blank:]#]|$)" |
+    grep -Eiv "^[^:]+:[[:blank:]]*${setting}[[:blank:]]+no([[:blank:]#]|$)" |
     cut -d: -f1 | sed -n '1p') || true
   die "sshd still allows $label${source:+: $source}"
 }
@@ -227,7 +227,7 @@ if [ "$RESTORE_SSHD" -eq 1 ]; then
   fi
   if [ "$RELOAD" -eq 1 ] && [ -d /run/systemd/system ]; then
     systemctl reload ssh || systemctl reload sshd || die "sshd reload failed"
-    RELOAD_DONE=done
+    RELOAD_DONE="done"
   fi
   RESTORE_SSHD=0
   SSHD=hardened; changed+=("$HARDENING")
