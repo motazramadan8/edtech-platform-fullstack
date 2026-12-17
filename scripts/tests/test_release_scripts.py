@@ -130,9 +130,17 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(f['mode'] == '0755', git_mode == '100755', f['path'])
 
     def test_server_files_refuses_a_commit_without_one_of_them(self):
-        first = release.git('rev-list', '--max-parents=0', 'HEAD').split()[0]
-        with self.assertRaises(SystemExit):
-            release.server_files(first)
+        sha = release.git('rev-parse', 'HEAD')
+        table = release.SERVER_FILES + (('deploy/nginx/no-such-file.conf', 'nginx_missing', '0644'),)
+        with mock.patch.object(release, 'SERVER_FILES', table), self.assertRaises(SystemExit):
+            release.server_files(sha)
+
+    def test_server_files_refuses_a_git_mode_that_differs_from_the_table(self):
+        # deploy/backup.sh is 100755 in git: a table saying 0644 (or a symlink, 120000) must stop the manifest
+        sha = release.git('rev-parse', 'HEAD')
+        table = tuple((p, d, '0644' if p == 'deploy/backup.sh' else m) for p, d, m in release.SERVER_FILES)
+        with mock.patch.object(release, 'SERVER_FILES', table), self.assertRaises(SystemExit):
+            release.server_files(sha)
 
 
 def released_folders():

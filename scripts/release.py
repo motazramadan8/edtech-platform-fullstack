@@ -155,9 +155,16 @@ SERVER_FILES = (
 def server_files(sha: str) -> list:
     """[{path, sha256, mode, dest}] of SERVER_FILES at `sha`, in table order. A caller that installs them from the
     tag checks each one against this signed list; `dest` is the role, never a path."""
-    import hashlib
     out = []
     for path, dest, mode in SERVER_FILES:
+        # a regular file only, whose git mode matches the table (a symlink would pin its target text, a submodule
+        # nothing; an executable flag that changed would install with the wrong mode)
+        entry = subprocess.run(['git', 'ls-tree', sha, '--', path], cwd=ROOT, capture_output=True, text=True).stdout
+        git_mode = entry.split(None, 1)[0] if entry else ''
+        if not git_mode:
+            fail(f'{path} (server_files role {dest}) is missing at {sha}')
+        if git_mode != {'0644': '100644', '0755': '100755'}[mode]:
+            fail(f'{path} (server_files role {dest}) is git mode {git_mode} at {sha}, the table wants a regular {mode} file')
         try:
             blob = subprocess.check_output(['git', 'cat-file', 'blob', f'{sha}:{path}'], cwd=ROOT,
                                            stderr=subprocess.DEVNULL)

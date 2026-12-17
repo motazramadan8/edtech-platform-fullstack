@@ -133,6 +133,8 @@ the length and a sanitized 80-character prefix. Refused examples: a shell, `id`,
 **`ping`** (exactly; R15, the control panel's Prepare) runs nothing: no sudo, stdin is not read. It prints one result line,
 `{"step":"result","tool":"edtech-ops-dispatch","status":"ok","exit_code":0,"changed":0,"reason":null,"verb":"ping"}`,
 and exits 0, so the panel can prove the edtech-ops login before it removes its root access.
+A server set up before this verb existed has the older dispatcher (its sha256 is in setup's result line) and refuses
+`ping` with exit 126: the panel treats that as "re-run edtech-ops-setup.sh from the current release", not as a failed login.
 
 **`report-token install`** (exactly; observability A4) is another command. The dispatcher `exec`s
 `sudo -n /usr/local/lib/edtech/report-token-install.sh` with no arguments (the sudoers rule's `""` refuses any), and

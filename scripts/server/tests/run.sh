@@ -329,7 +329,7 @@ for cmd in "report-token" "report-token install x" "report-token  install" "repo
            "features rotate x" "features  rotate" "features rotate --without-paired-file" "features rotate; id" "features trust-reset" "features reset" "sudo -n /usr/local/lib/edtech/features-trust-reset.sh" "features uninstall" "features status" "sudo -n /usr/local/lib/edtech/features-install.sh" \
            "panel-endpoints" "panel-endpoints show x" "panel-endpoints  show" "panel-endpoints set; id" "panel-endpoints set --force" \
            "panel-endpoints reset" "panel-endpoints restore" "panel-endpoints show set" "sudo -n /usr/local/lib/edtech/panel-endpoints.sh show" \
-           "ping x" "ping; id" " ping" "ping " "Ping" "ping --sudo"; do
+           "ping x" "ping; id" " ping" "ping " "Ping" "ping --sudo" $'ping\n'; do
   out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
   if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
 done
@@ -350,8 +350,8 @@ if [ $rc -eq 2 ] && sx "cmp -s /etc/edtech/agent.env /tmp/agent.env.before"; the
 expect "report-token: the token is in no log" sx "! grep -rqF '${RTOKEN#*.}' /var/log/ 2>/dev/null"
 expect "sudo: a modified report-token-install.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/report-token-install.sh /tmp/t.bak && echo '# tampered' >> /usr/local/lib/edtech/report-token-install.sh && ! (printf '%s\n' '$RTOKEN' | su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/report-token-install.sh' > /dev/null 2>&1); rc=\$?; cp -a /tmp/t.bak /usr/local/lib/edtech/report-token-install.sh; exit \$rc"
 say "ping over SSH (R15: the panel's proof that the edtech-ops login works)"
-out=$(ops "ping" < /dev/null 2>&1); rc=$?
-if [ $rc -eq 0 ] && python3 -c 'import json,sys; r=json.loads(sys.argv[1].rstrip().split("\n")[-1]); assert r=={"step":"result","tool":"edtech-ops-dispatch","status":"ok","exit_code":0,"changed":0,"reason":None,"verb":"ping"}, r' "$out"; then
+out=$(ops "ping" < /dev/null 2>/dev/null); rc=$?   # stdout only: the whole of it must be the one result line
+if [ $rc -eq 0 ] && python3 -c 'import json,sys; assert sys.argv[1].count("\n")==0, "more than one line"; r=json.loads(sys.argv[1]); assert r=={"step":"result","tool":"edtech-ops-dispatch","status":"ok","exit_code":0,"changed":0,"reason":None,"verb":"ping"}, r' "$out"; then
   pass "ping: exit 0, one result line"; else fail "ping (rc=$rc: $out)"; fi
 say "panel-endpoints over SSH (GAP 15): show, set (the suite's own values: nothing it deploys from changes)"
 pe_field() { python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); print(r[sys.argv[2]])' "$@"; }
