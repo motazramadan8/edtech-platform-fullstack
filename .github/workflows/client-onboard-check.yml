@@ -1,0 +1,26 @@
+name: client onboarding check
+
+# The trigger half of the onboarding guard (client-onboard.yml), owner R14 (17 Dec): GitHub blocks
+# pull_request_target on this public repository, so the guard runs on workflow_run after this workflow.
+#
+# On `pull_request` GitHub runs the PR's OWN copy of this file, so a PR can change what it does. Nothing it produces
+# is trusted: it uploads no verdict and the guard reads none. It only has to run, read-only, so that the guard
+# (workflow_run, main's file, main's code) starts and judges the PR itself from GitHub's API and git objects. A PR
+# that breaks or renames this workflow gets no status at all, and the panel never merges without one.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  client-onboard-check:
+    name: client-onboard-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hand over to the guard
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: echo "PR #$PR head $HEAD_SHA: client-onboard.yml (workflow_run, main's code) judges it and posts client-onboard-guard/head"

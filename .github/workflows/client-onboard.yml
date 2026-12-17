@@ -1,30 +1,43 @@
 name: client onboarding guard
 
-# The server-side half of the panel's auto-merge exception for a new client (Supervisor 16 Dec 13:40). It runs on
-# every PR; it enforces on an onboarding PR (opened by the panel's bot, repository variable ONBOARD_BOT, or labelled
-# `onboard`). There scripts/check-onboard-pr.py fails unless the PR only ADDS one new clients/<slug>/ folder, byte for
-# byte what scripts/new_client.py writes, or (owner 16 Dec 17:11) EDITS one folder the generator made, from the head
-# branch panel/brand-<slug>-<n>, byte for byte what `new_client.py --update` writes. An onboarding PR from a fork is
-# refused.
+# The server-side half of the panel's auto-merge exception for a new client (Supervisor 16 Dec 13:40). It judges
+# every open PR; it enforces on an onboarding PR (opened by the panel's bot, repository variable ONBOARD_BOT, or
+# labelled `onboard`). There scripts/check-onboard-pr.py fails unless the PR only ADDS one new clients/<slug>/ folder,
+# byte for byte what scripts/new_client.py writes, or (owner 16 Dec 17:11) EDITS one folder the generator made, from
+# the head branch panel/brand-<slug>-<n>, byte for byte what `new_client.py --update` writes. An onboarding PR from a
+# fork, or against any branch but the default one, is refused.
 #
-# pull_request_target, on purpose: the workflow and the checker come from the BASE branch, so a PR that edits them
-# is still judged by main's. Only the base is checked out; the PR's head is fetched by its exact SHA and read as git
-# objects (never checked out), so no PR file is ever written by git and no PR code runs. The token can read the
-# repository and write commit statuses, nothing else; it is passed to one fetch and never stored.
+# Trigger (owner R14, 17 Dec): GitHub blocks pull_request_target on this public repository, so this runs on
+# workflow_run after "client onboarding check" (client-onboard-check.yml, on pull_request). workflow_run always runs
+# THIS file from the default branch, with this file's token. Nothing from that run is trusted (a PR can edit its
+# copy of the check): the PR is found from GitHub's API by the run's head SHA (set by GitHub), and its author,
+# labels, base and head come from the API too. Only the PR's base is checked out, after proving it is a commit of
+# the default branch; the PR's head is fetched by its exact SHA and read as git objects (never checked out), so no
+# PR file is ever written by git and no PR code runs. The token can read the repository and pull requests and write commit statuses, nothing else; it is
+# passed to the API and one fetch, never stored.
+# workflow_dispatch (pr) re-judges one open PR by hand; only people with write access can start it.
 #
 # The result is posted as the commit status `client-onboard-guard/head` ON THE PR'S HEAD SHA, with "enforced: new
-# client" / "enforced: edit" or "not an onboarding PR" and, last, "pr #N base <sha12>" (under 140 characters). The panel auto-merges only a PR authored by ONBOARD_BOT from this
-# repository whose CURRENT head has that status = success with an "enforced" description (never on the label alone).
+# client" / "enforced: edit" or "not an onboarding PR" and, last, "pr #N base <sha12>" (under 140 characters). The
+# panel auto-merges only a PR authored by ONBOARD_BOT from this repository whose CURRENT head has that status =
+# success with an "enforced" description (never on the label alone).
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, labeled, unlabeled, edited, ready_for_review]
+  workflow_run:
+    workflows: ["client onboarding check"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Number of the open PR to judge again"
+        required: true
 
 concurrency:
-  group: client-onboard-${{ github.event.pull_request.number }}
+  group: client-onboard-${{ github.event.workflow_run.head_sha || inputs.pr }}
   cancel-in-progress: true
 
 permissions:
   contents: read
+  pull-requests: read
   statuses: write
 
 jobs:
@@ -32,11 +45,41 @@ jobs:
     name: client-onboard-guard
     runs-on: ubuntu-latest
     steps:
+      - name: Which PR (from GitHub's API, never from the check run's output)
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          INPUT_PR: ${{ inputs.pr }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = workflow_dispatch ]; then
+            [[ "$INPUT_PR" =~ ^[1-9][0-9]{0,6}$ ]] || { echo "refused: pr must be a PR number"; exit 1; }
+            prs=$(gh api "repos/$REPO/pulls/$INPUT_PR" | jq -c '[select(.state == "open")]')
+          else
+            [ "$RUN_EVENT" = pull_request ] || { echo "the check ran for '$RUN_EVENT', not a pull request: nothing to judge"; echo "count=0" >> "$GITHUB_OUTPUT"; exit 0; }
+            [[ "$RUN_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "refused: bad head sha"; exit 1; }
+            prs=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" | jq -cs --arg sha "$RUN_HEAD_SHA" '[.[][] | select(.head.sha == $sha)]')
+          fi
+          count=$(jq 'length' <<< "$prs")
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "open PRs with this head: $count"
+          [ "$count" = 1 ] || exit 0
+          jq -r '.[0] | "number=\(.number)", "head_sha=\(.head.sha)", "base_sha=\(.base.sha)", "base_ref=\(.base.ref)",
+                 "head_repo=\(.head.repo.full_name // "")", "author=\(.user.login)",
+                 "labelled=\([.labels[].name] | index("onboard") != null)"' <<< "$prs" >> "$GITHUB_OUTPUT"
+          echo "head_ref<<GUARD_EOF_7f3c" >> "$GITHUB_OUTPUT"
+          jq -r '.[0].head.ref' <<< "$prs" >> "$GITHUB_OUTPUT"
+          echo "GUARD_EOF_7f3c" >> "$GITHUB_OUTPUT"
       - name: Is this an onboarding PR?
         id: kind
+        if: steps.pr.outputs.count == '1'
         env:
-          HAS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'onboard') }}
-          AUTHOR: ${{ github.event.pull_request.user.login }}
+          HAS_LABEL: ${{ steps.pr.outputs.labelled }}
+          AUTHOR: ${{ steps.pr.outputs.author }}
           BOT: ${{ vars.ONBOARD_BOT }}
         run: |
           if { [ -n "$BOT" ] && [ "$AUTHOR" = "$BOT" ]; } || [ "$HAS_LABEL" = "true" ]; then
@@ -47,7 +90,6 @@ jobs:
       - uses: actions/checkout@v4
         if: steps.kind.outputs.onboard == 'yes'
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -58,23 +100,39 @@ jobs:
         if: steps.kind.outputs.onboard == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          BASE_SHA: ${{ steps.pr.outputs.base_sha }}
+          PR: ${{ steps.pr.outputs.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=$auth" fetch --no-tags --quiet origin "$HEAD_SHA"
+          git -c "http.https://github.com/.extraheader=$auth" fetch --no-tags --quiet origin "$HEAD_SHA" "$BASE_SHA" \
+            || git -c "http.https://github.com/.extraheader=$auth" fetch --no-tags --quiet origin "refs/pull/$PR/head" "$BASE_SHA"
           git cat-file -e "$HEAD_SHA^{commit}"
+          git cat-file -e "$BASE_SHA^{commit}"
+          # The checker runs from the PR's base, as the generator made the PR from it; the base must be a commit of
+          # the default branch, so its code is the repository's own.
+          git merge-base --is-ancestor "$BASE_SHA" "origin/$DEFAULT_BRANCH" \
+            || { echo "refused: the PR's base $BASE_SHA is not on $DEFAULT_BRANCH"; exit 1; }
+          git checkout --quiet --detach "$BASE_SHA"
       - name: One client folder, new or edited, exactly as the generator writes it
         id: guard
         if: steps.kind.outputs.onboard == 'yes'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_SHA: ${{ steps.pr.outputs.base_sha }}
+          BASE_REF: ${{ steps.pr.outputs.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          HEAD_REF: ${{ steps.pr.outputs.head_ref }}
+          HEAD_REPO: ${{ steps.pr.outputs.head_repo }}
           REPO: ${{ github.repository }}
         run: |
           if [ "$HEAD_REPO" != "$REPO" ]; then
             echo "refused: the PR comes from another repository ($HEAD_REPO); the panel's PRs are branches of $REPO"
+            exit 1
+          fi
+          if [ "$BASE_REF" != "$DEFAULT_BRANCH" ]; then
+            echo "refused: the PR targets $BASE_REF; the panel's PRs target $DEFAULT_BRANCH"
             exit 1
           fi
           python3 -I scripts/check-onboard-pr.py "$BASE_SHA" "$HEAD_SHA" --head-ref "$HEAD_REF" | tee guard.txt
@@ -86,23 +144,28 @@ jobs:
           fi
           exit "$status"
       - name: Post the result on the PR's head commit
-        if: always()
+        if: always() && steps.pr.outputs.count != '0' && steps.pr.outcome != 'skipped'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha || github.event.workflow_run.head_sha }}
+          COUNT: ${{ steps.pr.outputs.count }}
+          PR_OUTCOME: ${{ steps.pr.outcome }}
           ONBOARD: ${{ steps.kind.outputs.onboard }}
           KIND_OUTCOME: ${{ steps.kind.outcome }}
           OUTCOME: ${{ steps.guard.outcome }}
           GUARD_KIND: ${{ steps.guard.outputs.kind }}
-          PR: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR: ${{ steps.pr.outputs.number }}
+          BASE_SHA: ${{ steps.pr.outputs.base_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # The description names the PR and base it was checked against: a status lives on a SHA, and the same
           # head can sit in another PR with another base. The panel requires its own PR number and main's base.
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "no head sha to post on"; exit 1; }
           where="pr #$PR base ${BASE_SHA:0:12}"
-          if [ "$KIND_OUTCOME" != "success" ]; then state=error; desc="could not tell whether this is an onboarding PR; $where"
+          if [ "$PR_OUTCOME" != "success" ]; then state=error; desc="could not read the PR from GitHub; see the run"
+          elif [ "$COUNT" != "1" ]; then state=error; desc="this head is in $COUNT open PRs: not judged"
+          elif [ "$KIND_OUTCOME" != "success" ]; then state=error; desc="could not tell whether this is an onboarding PR; $where"
           elif [ "$ONBOARD" != "yes" ]; then state=success; desc="not an onboarding PR (nothing enforced); $where"
           elif [ "$OUTCOME" = "success" ] && [ "$GUARD_KIND" = edit ]; then
             state=success; desc="enforced: edit of one generated client folder, as generated; $where"
