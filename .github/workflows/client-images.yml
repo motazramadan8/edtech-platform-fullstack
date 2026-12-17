@@ -52,7 +52,15 @@ jobs:
           persist-credentials: false
       - run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
         id: start
+      # Check builds only (never pushed): BuildKit itself and the Dockerfiles' Docker Hub bases come through Google's
+      # public cache, mirror.gcr.io, which BuildKit falls back from to Docker Hub. The release images
+      # (_images.yml) still resolve their bases on Docker Hub.
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
+          buildkitd-config-inline: |
+            [registry."docker.io"]
+              mirrors = ["mirror.gcr.io"]
       - name: Build linux/amd64 (not pushed)
         uses: docker/build-push-action@v6
         with:

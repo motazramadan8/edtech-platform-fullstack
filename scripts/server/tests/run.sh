@@ -108,6 +108,10 @@ build_image() {  # build_image <name> <docker build args...> : full build log ke
   tail -n 200 "$WORK/build-$name.log" | tee -a "$LOG"
   return 1
 }
+# The Dockerfiles' Docker Hub bases, through the mirror (scripts/hub-pull.sh), so the builds below find them locally.
+BASES=$(awk 'toupper($1) == "FROM" && $2 ~ /:/ { print $2 }' "$ROOT"/docker/*/Dockerfile.prod "$HERE/Dockerfile.server" | sort -u)
+# shellcheck disable=SC2086  # one name:tag per word
+"$ROOT/scripts/hub-pull.sh" $BASES >> "$LOG" || exit 1
 say "build release images v1.0.0 and derived test versions"
 build_image backend -f "$ROOT/docker/backend/Dockerfile.prod" --build-arg PLATFORM_VERSION=v1.0.0 --build-arg GIT_SHA="$SHA" \
   -t "$REG/edtech-backend:v1.0.0" "$ROOT" || exit 1
@@ -152,7 +156,7 @@ rebuild() {  # rebuild <tag> [frontend extra RUN] : v1.1.2's frontend and dashbo
 }
 rebuild v1.1.2r1
 rebuild v1.1.2r2 "rm -rf /usr/share/nginx/html/*"
-for img in postgres:17.2 redis:7.4-alpine registry:2 httpd:2.4-alpine; do docker image inspect "$img" > /dev/null 2>&1 || docker pull -q "$img" >> "$LOG"; done
+"$ROOT/scripts/hub-pull.sh" postgres:17.2 redis:7.4-alpine registry:2 httpd:2.4-alpine >> "$LOG" || exit 1
 
 # ── server ───────────────────────────────────────────────────────────────────────────────────────────────────
 say "start the throwaway server"
