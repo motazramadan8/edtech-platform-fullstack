@@ -23,4 +23,5 @@ jobs:
         env:
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: echo "PR #$PR head $HEAD_SHA: client-onboard.yml (workflow_run, main's code) judges it and posts client-onboard-guard/head"
+        run: |
+          echo "PR #$PR head $HEAD_SHA: client-onboard.yml (workflow_run, main's code) judges it and posts client-onboard-guard/head"
