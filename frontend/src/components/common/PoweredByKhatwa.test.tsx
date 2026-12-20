@@ -23,11 +23,10 @@ const variants = ["pill", "text"] as const;
 it.each(variants)("renders the %s as plain text before launch", (variant) => {
   const { container } = render(<div dir="rtl" lang="ar"><PoweredByKhatwa variant={variant} /></div>);
 
-  const signature = screen.getByText("Khatwa").closest('[lang="en"]');
+  const signature = screen.getByRole("img", { name: "Khatwa" }).closest('[lang="en"]');
   expect(signature?.getAttribute("dir")).toBe("ltr");
-  expect(signature?.textContent).toBe("Powered by Khatwa");
+  expect(signature?.textContent).toBe("Powered by ");
   expect(signature?.classList.contains(`khatwa-signature-${variant}`)).toBe(true);
-  expect(container.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
   expect(container.querySelector("[href]")).toBeNull();
 });
 
@@ -44,7 +43,7 @@ it.each(variants)("links the %s after launch", (variant) => {
 
 it("defaults to the pill", () => {
   render(<PoweredByKhatwa />);
-  expect(screen.getByText("Khatwa").closest(".khatwa-signature-pill")).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Khatwa" }).closest(".khatwa-signature-pill")).toBeTruthy();
 });
 
 it.each([
@@ -58,36 +57,42 @@ it.each([
   window.history.replaceState(null, "", `/?khatwaSig=${query}`);
 
   render(<PoweredByKhatwa variant={variant} />);
-  expect(screen.getByText("Khatwa").closest(`.khatwa-signature-${expected}`)).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Khatwa" }).closest(`.khatwa-signature-${expected}`)).toBeTruthy();
 });
 
-it("draws the mark in one colour, the text's own", () => {
+it("draws the brand-v1 wordmark in one colour, never a colour of its own", () => {
   const { container } = render(<PoweredByKhatwa />);
   const svg = container.querySelector("svg");
+  expect(svg?.getAttribute("viewBox")).toBe("0 0 550 125");
   expect(svg?.getAttribute("fill")).toBe("currentColor");
-  expect(container.querySelector("linearGradient, [fill^='url(']")).toBeNull();
-  expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+  expect(svg?.querySelectorAll("path")).toHaveLength(1);
+  expect(container.querySelector("linearGradient, [fill^='url('], [style]")).toBeNull();
+  // no Khatwa blue (#1476EF), no hex or rgb() anywhere in the markup
+  expect(container.innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);
 });
 
-// jsdom resolves no custom properties: the footer and the accent are given as the colours the browser would compute
+// jsdom resolves no custom properties: footers are given as the colours the browser would compute
 it.each([
-  { name: "gold on maroon (El-Saeed)", footer: "rgb(44, 3, 10)", accent: "rgb(245, 181, 46)", low: false },
-  { name: "yellow on a light footer", footer: "rgb(205, 218, 234)", accent: "rgb(253, 192, 31)", low: true },
-  { name: "a gradient footer (cannot be measured)", footer: "rgb(255, 255, 255)", accent: "rgb(20, 83, 45)", low: true, image: "linear-gradient(red, blue)" },
-  { name: "dark green on white", footer: "rgb(255, 255, 255)", accent: "rgb(20, 83, 45)", low: false },
-  // 5.0:1 at full strength, but 3.5:1 as shown at rest (80%): AA is judged on what is shown
-  { name: "mid green on white", footer: "rgb(255, 255, 255)", accent: "rgb(21, 128, 61)", low: true },
-] as { name: string; footer: string; accent: string; low: boolean; image?: string }[])("$name: accent kept unless it fails AA (low=$low)", ({ footer, accent, low, image }) => {
-  const style = document.createElement("style");
-  style.textContent = `.khatwa-signature-wordmark { color: ${accent}; }`;
-  document.head.append(style);
-  try {
-    const { container } = render(<footer style={{ backgroundColor: footer, backgroundImage: image }}><PoweredByKhatwa /></footer>);
-    const root = container.querySelector(".khatwa-signature");
-    expect(root?.getAttribute("data-contrast")).toBe(low ? "low" : null);
-  } finally {
-    style.remove();
-  }
+  { name: "El-Saeed maroon", footer: "rgb(44, 3, 10)", tone: "light" },
+  { name: "Awaad dark navy", footer: "rgb(2, 23, 50)", tone: "light" },
+  { name: "a light footer", footer: "rgb(244, 245, 247)", tone: "dark" },
+  { name: "white", footer: "rgb(255, 255, 255)", tone: "dark" },
+  { name: "a mid grey that favours white", footer: "rgb(90, 90, 90)", tone: "light" },
+  { name: "a gradient footer (cannot be measured)", footer: "rgb(255, 255, 255)", tone: null, image: "linear-gradient(red, blue)" },
+] as { name: string; footer: string; tone: "light" | "dark" | null; image?: string }[])("$name: ink tone $tone", ({ footer, tone, image }) => {
+  const { container } = render(<footer style={{ backgroundColor: footer, backgroundImage: image }}><PoweredByKhatwa /></footer>);
+  expect(container.querySelector(".khatwa-signature")?.getAttribute("data-tone")).toBe(tone);
+});
+
+it("re-measures after a theme switch", async () => {
+  const { container } = render(<footer style={{ backgroundColor: "rgb(255, 255, 255)" }}><PoweredByKhatwa /></footer>);
+  const footer = container.querySelector("footer") as HTMLElement;
+  expect(container.querySelector(".khatwa-signature")?.getAttribute("data-tone")).toBe("dark");
+  footer.style.backgroundColor = "rgb(10, 10, 12)";
+  document.documentElement.classList.add("dark");
+  await new Promise((r) => setTimeout(r, 0));
+  expect(container.querySelector(".khatwa-signature")?.getAttribute("data-tone")).toBe("light");
+  document.documentElement.classList.remove("dark");
 });
 
 it("renders nothing while the signature is off", () => {
@@ -102,5 +107,5 @@ it("still shows the dev preview while the signature is off", () => {
   vi.stubEnv("DEV", true);
   window.history.replaceState(null, "", "/?khatwaSig=mono-text");
   render(<PoweredByKhatwa />);
-  expect(screen.getByText("Khatwa").closest(".khatwa-signature-text")).toBeTruthy();
+  expect(screen.getByRole("img", { name: "Khatwa" }).closest(".khatwa-signature-text")).toBeTruthy();
 });
