@@ -18,3 +18,13 @@ describe('exam locks on the student side', () => {
     expect(screen.getByRole('link')).toHaveAttribute('href', '/courses/3/assessments/9')
   })
 })
+
+describe('locked notice colours', () => {
+  it('the redesigned screens get the ui-* tokens, the current ones keep theirs', () => {
+    const by = { assessment_id: 9, title: 'Gate exam', min_score_pct: null }
+    const { container, rerender } = render(<MemoryRouter><LockedNotice courseId={3} by={by} v2 /></MemoryRouter>)
+    expect(container.querySelector('[data-locked]')?.className).toContain('text-ui-ink-muted')
+    rerender(<MemoryRouter><LockedNotice courseId={3} by={by} /></MemoryRouter>)
+    expect(container.querySelector('[data-locked]')?.className).toContain('text-muted-foreground')
+  })
+})
