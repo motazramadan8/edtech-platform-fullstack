@@ -4,11 +4,13 @@ from datetime import timedelta
 
 from django.utils import timezone
 
+from core.feature_flags import flags
 from core.testing import BaseAPITest, Factory
 from courses import locks
 from courses.models import ContentLockOverride, ContentLockRule, ContentLockTarget
 
 
+@flags(content_locks=True)
 class LockTests(BaseAPITest):
     def setUp(self):
         super().setUp()
@@ -210,3 +212,21 @@ class LockStaffApiTests(LockTests):
     def test_students_cannot_use_the_staff_api(self):
         url = f'/api/dashboard/courses/{self.course.pk}/locks/'
         self.assertEqual(self.client.get(url).status_code, 403)
+
+
+class LocksOffTests(BaseAPITest):
+    """content_locks is OFF by default: rules are ignored, nothing is locked and the staff API answers 404."""
+    def test_flag_off_ignores_rules_and_hides_the_staff_api(self):
+        from courses.models import ContentLockRule
+        course = Factory.course()
+        exam = Factory.assessment()
+        Factory.place(exam, course=course, order=0)
+        lec = Factory.lecture('L')
+        Factory.place(lec, course=course, order=1)
+        rule = ContentLockRule.objects.create(course=course, assessment=exam)
+        rule.targets.create(lecture=lec)
+        student = Factory.school_student()
+        self.client = self.auth(student)
+        self.assertEqual(self.client.get(f'/api/courses/{course.pk}/lectures/{lec.pk}/').status_code, 200)
+        self.client = self.auth(Factory.staff(superuser=True))
+        self.assertEqual(self.client.get(f'/api/dashboard/courses/{course.pk}/locks/').status_code, 404)

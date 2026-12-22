@@ -11,6 +11,7 @@
 from django.utils import timezone
 from rest_framework.exceptions import APIException
 
+from core.feature_flags import is_enabled
 from core.permissions import is_content_staff
 
 from . import tree
@@ -58,7 +59,7 @@ def _unlocked(user, rule, now):
 
 def locked_map(user, course_id):
     """{(kind, id): info} of the items still locked for `user` in the course; {} for staff or a course with no rule."""
-    if not (user and user.is_authenticated) or is_content_staff(user):
+    if not is_enabled('content_locks') or not (user and user.is_authenticated) or is_content_staff(user):
         return {}
     rules = list(ContentLockRule.objects.filter(course_id=course_id, is_active=True)
                  .select_related('assessment').prefetch_related('targets__module'))
