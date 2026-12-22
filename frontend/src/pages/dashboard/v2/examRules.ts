@@ -24,3 +24,12 @@ export function closesLine(iso: string | null | undefined, now: Date = new Date(
   if (at.getTime() <= now.getTime()) return { key: "quiz.closedOn", date, time };
   return { key: day(at) === day(now) ? "quiz.closesToday" : "quiz.closesOn", date, time };
 }
+
+/** The pieces of "your last result" on a start screen, from the server's `last_attempt` (courses/serializers.py). */
+export function lastResultView(a: { grade_pct: number; marks_awarded: string; gradable_marks: string | null; total_marks: string | null;
+  submitted_at: string; pending_count: number }, locale: string = uiLocale()) {
+  const total = a.gradable_marks ?? a.total_marks ?? "";
+  const when = new Date(a.submitted_at);
+  const date = Number.isNaN(when.getTime()) ? "" : when.toLocaleDateString(`${locale}-u-nu-latn`, { day: "numeric", month: "long", year: "numeric", timeZone: EXAM_TIME_ZONE });
+  return { awarded: Number(a.marks_awarded), total: total === "" ? null : Number(total), pct: Math.round(a.grade_pct), date, pending: a.pending_count > 0 };
+}

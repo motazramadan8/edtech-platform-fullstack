@@ -655,6 +655,21 @@
     "closesToday": "Closes today at {{time}}",
     "closesOn": "Closes {{date}} at {{time}}",
     "closedOn": "Closed {{date}} at {{time}}",
+    "last": {
+      "title": "Your last result",
+      "score": "Score {{awarded}} / {{total}} ({{pct}}%)",
+      "pending": "Some written answers are still waiting for your teacher, so this score may change.",
+      "passed": "Passed",
+      "failed": "Not passed",
+      "left_zero": "{{count}} attempts left",
+      "left_one": "{{count}} attempt left",
+      "left_two": "{{count}} attempts left",
+      "left_few": "{{count}} attempts left",
+      "left_many": "{{count}} attempts left",
+      "left_other": "{{count}} attempts left",
+      "again": "Try again",
+      "date": "Submitted {{date}}"
+    },
     "blocked": {
       "closed": "This exam has closed; it can't be started.",
       "attemptsUsedUp": "You have used all the attempts for this exam."

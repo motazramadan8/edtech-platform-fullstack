@@ -51,6 +51,15 @@ class ConfigFileTests(SimpleTestCase):
         self.assertEqual({k: v for k, v in got_flags.items() if k != 'cart'}, {k: v for k, v in defaults().items() if k != 'cart'})
         self.assertEqual(got_settings, {'brand_name': 'Acme', 'payment': {'instapay': 'acme@instapay'}})
 
+    def test_staff_ui_v2_is_on_unless_the_file_says_otherwise(self):
+        # Owner decision 22 Dec 2026: the redesigned staff screens are the default. A file without the key (Captain
+        # English, Awaad) gets them; an explicit false keeps the previous screens; El-Saeed's hand-set true is unchanged.
+        self.assertTrue(defaults()['staff_ui_v2'])
+        self.assertTrue(validate({'flags': {}})[0]['staff_ui_v2'])
+        self.assertFalse(validate({'flags': {'staff_ui_v2': False}})[0]['staff_ui_v2'])
+        self.assertTrue(validate({'flags': {'staff_ui_v2': True}})[0]['staff_ui_v2'])
+        self.assertFalse(defaults()['ui_v2'])   # the student app is not part of this decision
+
     def test_invalid_content_is_refused(self):
         bad = [
             [],                                                  # not an object

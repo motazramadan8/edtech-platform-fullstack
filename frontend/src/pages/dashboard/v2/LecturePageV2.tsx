@@ -50,6 +50,8 @@ export default function LecturePageV2() {
   const opened = new Set(tree?.opened_lecture_ids ?? [])
   // lessons done (watched or marked, §24); null with an older API, which then counts the opened lectures
   const done = tree?.completed_lecture_ids ? new Set(tree.completed_lecture_ids) : null
+  // quizzes / exams finished (a submitted attempt): the same done mark as a finished lecture; absent with an older API
+  const doneAssessments = new Set(tree?.completed_assessment_ids ?? [])
   const unit = tree && lecture ? unitOf(tree, lecture.id) : null
   const unitTitle = unit?.kind === 'module' ? unit.item.title : null
   const chaptersOn = useFeature('lecture_chapters')
@@ -135,7 +137,7 @@ export default function LecturePageV2() {
 
             <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-4 lg:max-w-[400px]">
               {tree && tree.items.length > 0 && (
-                <Outline tree={tree} courseId={cId} lectureId={lecture.id} opened={opened} done={done} openUnit={unit?.placement_id ?? null} />
+                <Outline tree={tree} courseId={cId} lectureId={lecture.id} opened={opened} done={done} doneAssessments={doneAssessments} openUnit={unit?.placement_id ?? null} />
               )}
               {tree && <NextUp courseId={cId} next={nextAfter(tree, lecture.id)} />}
               {!tree && course && course.modules.length > 0 && (
@@ -236,9 +238,11 @@ function OutlineRow({ courseId, leaf, current, opened, done }: {
         : opened
           ? <span className="block h-7 w-7 rounded-full border-2 border-ui-primary-ink/50" />
           : <span className="block h-7 w-7 rounded-full border-2 border-ui-line-strong" />
-    : <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-ui-tint-accent text-ui-accent-ink">
-        {leaf.kind === 'assessment' ? <ClipboardCheck className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
-      </span>
+    : leaf.kind === 'assessment' && done
+      ? <span className="flex h-7 w-7 items-center justify-center rounded-full bg-ui-good-bg text-ui-good"><Check className="h-4 w-4" /></span>
+      : <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-ui-tint-accent text-ui-accent-ink">
+          {leaf.kind === 'assessment' ? <ClipboardCheck className="h-4 w-4" /> : <FileText className="h-4 w-4" />}
+        </span>
   return (
     <li>
       <Link to={leafPath(courseId, leaf)} aria-current={current ? 'page' : undefined}
@@ -261,9 +265,9 @@ function OutlineRow({ courseId, leaf, current, opened, done }: {
 }
 
 /** "محتوى الكورس": each unit folds open; the lecture's own unit is open, with lectures opened / all. */
-function Outline({ tree, courseId, lectureId, opened, done, openUnit }: {
+function Outline({ tree, courseId, lectureId, opened, done, doneAssessments, openUnit }: {
   tree: CourseTree; courseId: number; lectureId: number; opened: ReadonlySet<number>; done: ReadonlySet<number> | null
-  openUnit: number | null
+  doneAssessments: ReadonlySet<number>; openUnit: number | null
 }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(openUnit === null ? [] : [openUnit]))
@@ -275,7 +279,7 @@ function Outline({ tree, courseId, lectureId, opened, done, openUnit }: {
   })
   const row = (l: Leaf) => (
     <OutlineRow key={l.placement_id} courseId={courseId} leaf={l} opened={l.kind === 'lecture' && opened.has(l.item.id)}
-      done={done ? l.kind === 'lecture' && done.has(l.item.id) : null}
+      done={done ? (l.kind === 'lecture' ? done.has(l.item.id) : l.kind === 'assessment' && doneAssessments.has(l.item.id)) : null}
       current={l.kind === 'lecture' && l.item.id === lectureId} />
   )
   const unitRow = (u: TreeNode, i: number) => {

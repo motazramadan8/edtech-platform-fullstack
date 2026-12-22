@@ -617,6 +617,23 @@ the API site). Changing a zone's **key or size** under the same name passes `ngi
 silently. So any change to the `limit_req_zone` line MUST use the next name (`lms_api_v3`) in both files,
 installed together. Only `burst`/`nodelay` in the site's `limit_req` may change in place.
 
+### 8.6 Behind Cloudflare: the real client address
+
+`conf.d/lms-rate-limit.conf` also carries Cloudflare's published ranges as `set_real_ip_from` lines plus
+`real_ip_header CF-Connecting-IP`. A request whose TCP peer is a Cloudflare address gets the client address from
+that header, so the rate limit (`$binary_remote_addr`) and the `X-Real-IP` / `X-Forwarded-For` sent to Django see the
+student, not Cloudflare. A request from any other address keeps its own address and its `CF-Connecting-IP` is
+ignored, so a domain that is not proxied behaves exactly as before and nothing can spoof the key. There is no
+`real_ip_recursive` and never a wide range. Without this, a proxied domain would put every student behind a few
+Cloudflare addresses and the limit would block everyone together.
+
+The key is still `$binary_remote_addr`, so the zone name does not change (§8.5). The reload check in §8.4 applies.
+Keeping the list current: `python3 scripts/cloudflare-ips.py` compares it with Cloudflare's lists (exit 1 if they
+differ), `--write` rewrites the block, and the change goes through a normal PR (a new file hash in `release.json`).
+`scripts/check-nginx-templates.sh` proves, with a probe site, that a forged header is ignored from a non-Cloudflare
+address and honoured from a trusted one (IPv4 and IPv6). Cloudflare itself (zone, DNS, SSL Full strict, no cache for
+API paths) is separate work (R25).
+
 ## 9. Backups
 
 ### 9.1 Layout

@@ -94,6 +94,7 @@ export const coursesApi = baseApi.injectEndpoints({
     >({
       query: ({ courseId, assessmentId }) =>
         `/api/courses/${courseId}/assessments/${assessmentId}/`,
+      providesTags: (_r, _e, { courseId, assessmentId }) => [{ type: 'Assessment', id: `${courseId}-${assessmentId}` }],
     }),
     getAssessment: builder.query<
       Assessment,
@@ -126,6 +127,11 @@ export const coursesApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
+      // a submitted attempt changes this exam's last result / attempts left and the course outline's done mark
+      invalidatesTags: (_r, _e, { courseId, assessmentId }) => [
+        { type: 'Assessment', id: `${courseId}-${assessmentId}` },
+        { type: 'CourseModule', id: courseId },
+      ],
     }),
   }),
 });

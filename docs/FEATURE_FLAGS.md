@@ -26,7 +26,7 @@ The only place a flag is declared: `name`, `description`, `default`, `apps`
 | `registration_track_ig` | on | backend, student | Same for `/api/students/ig/…`. |
 | `registration_track_adult` | on | backend, student | Same for `/api/students/adult/…`. If no track is open, /register shows "Self-registration is not available right now". |
 | `ui_v2` | off | student | The redesigned student screens ([design](design/redesign.md)). Off: today's screens, unchanged. Chosen once above the shell after the config loads (failure: off), kept while a lecture or exam is open. |
-| `staff_ui_v2` | off | dashboard | The redesigned staff screens (phase 2 of the same design). Off: today's screens, unchanged. Kept while the lecture studio or the course builder is open. |
+| `staff_ui_v2` | **on** | dashboard | The redesigned staff screens (phase 2 of the same design). **On by default since 22 Dec 2026** (owner decision): a server whose `client-config.json` has no `staff_ui_v2` key shows them after its next update. A server that sets `"staff_ui_v2": false` keeps the previous screens, and one that sets `true` (El-Saeed, by hand) is unchanged. Kept while the lecture studio or the course builder is open. |
 
 **Defaults.** Flags migrated from the old switches default to the behaviour the platform already had, so a
 process with `CLIENT_CONFIG_PATH` unset uses the registry defaults. **Every new feature's flag defaults to OFF.**
@@ -134,3 +134,12 @@ comment `flag-check: ignore`.
 3. Deploy as usual, then confirm `GET /api/client-config/` → `flags` shows the expected values.
 
 First rollout on a server whose payment values are not final: put only `flags` in the file, no `settings`, so `backend/.env.prod` stays the source.
+
+### Release note: `staff_ui_v2` default flipped to ON (22 Dec 2026)
+
+From the first release after v1.3.1, the staff dashboard shows the redesigned screens on every server whose
+`client-config.json` does not set `staff_ui_v2` (Captain English, Awaad). The file is never overwritten by a deploy, so
+nothing else changes: `"staff_ui_v2": false` in that file keeps the previous screens for a client that is not ready,
+and El-Saeed's hand-set `true` stays valid. The student app is not affected (`ui_v2` stays off). If the staff config
+request fails, the dashboard still falls back to the previous screens. Put this paragraph in that release's notes
+under "Visible to an existing client".

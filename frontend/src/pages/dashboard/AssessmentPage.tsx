@@ -12,7 +12,8 @@ import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
 import { useUiVersion } from "@/lib/uiVersion";
-import type { AssessmentAttemptResult } from "@/types/api";
+import type { AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
+import { lastResultView } from "./v2/examRules";
 import type { Question } from "@/types/api";
 import { isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
 import { examDraftKey, loadExamDraft, pruneExamDrafts, removeExamDraft, saveExamDraft } from "@/lib/examDraft";
@@ -464,6 +465,9 @@ function StartScreen({
   type,
   questionCount,
   timeLimit,
+  lastAttempt,
+  attemptsLeft,
+  blocked,
   onStart,
 }: {
   title: string;
@@ -471,10 +475,16 @@ function StartScreen({
   type: string;
   questionCount: number;
   timeLimit: number | null;
+  /** coming back to a finished exam: the last result and the attempts left (null: no limit) */
+  lastAttempt?: AssessmentLastAttempt | null;
+  attemptsLeft?: number | null;
+  /** the server refuses a new start (attempts used up, or closed) */
+  blocked?: boolean;
   onStart: () => void;
 }) {
   const isExam = type === "EXAM";
   const { t } = useTranslation();
+  const last = lastAttempt ? lastResultView(lastAttempt) : null;
   return (
     <div className="flex flex-col items-center justify-center py-12 px-4 max-w-md mx-auto text-center space-y-6">
       <div className={`w-20 h-20 rounded-2xl flex items-center justify-center ${isExam ? "bg-red-100 dark:bg-red-950/50" : "bg-astral/10"}`}>
@@ -490,6 +500,23 @@ function StartScreen({
           <p className="text-sm text-muted-foreground mt-2 leading-relaxed">{description}</p>
         )}
       </div>
+
+      {lastAttempt && last && (
+        <div data-last-result className="w-full rounded-xl bg-accent px-4 py-3 space-y-1">
+          <p className="text-xs text-muted-foreground">{t('quiz.last.title')}</p>
+          <p className="text-lg font-bold text-foreground">
+            {last.total !== null ? t('quiz.last.score', { awarded: last.awarded, total: last.total, pct: last.pct }) : `${last.pct}%`}
+          </p>
+          {lastAttempt.passed !== null && (
+            <p className={`text-xs font-bold ${lastAttempt.passed ? "text-[var(--status-good)]" : "text-[var(--status-bad)]"}`}>{t(lastAttempt.passed ? 'quiz.last.passed' : 'quiz.last.failed')}</p>
+          )}
+          {last.pending && <p className="text-xs text-muted-foreground">{t('quiz.last.pending')}</p>}
+          {last.date && <p className="text-xs text-muted-foreground">{t('quiz.last.date', { date: last.date })}</p>}
+          {attemptsLeft !== null && attemptsLeft !== undefined && (
+            <p data-attempts-left={attemptsLeft} className="text-sm font-semibold text-foreground">{t('quiz.last.left', { count: attemptsLeft })}</p>
+          )}
+        </div>
+      )}
 
       <div className="flex items-center gap-6 text-sm">
         <div className="flex flex-col items-center gap-1">
@@ -513,11 +540,13 @@ function StartScreen({
         <p>{t('quiz.rule.mark')}</p>
       </div>
 
+      {blocked && lastAttempt && <p className="text-xs text-muted-foreground">{t('quiz.blocked.attemptsUsedUp')}</p>}
       <button
         onClick={onStart}
-        className="w-full py-3.5 rounded-xl bg-atlantic text-concrete-white font-bold text-base hover:bg-astral transition-colors duration-200 cursor-pointer shadow-md shadow-atlantic/20"
+        disabled={blocked}
+        className="w-full py-3.5 rounded-xl bg-atlantic text-concrete-white font-bold text-base hover:bg-astral transition-colors duration-200 cursor-pointer shadow-md shadow-atlantic/20 disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        {t('quiz.start')}
+        {lastAttempt ? t('quiz.last.again') : t('quiz.start')}
       </button>
     </div>
   );
@@ -834,6 +863,8 @@ export default function AssessmentPage() {
               closesAt={assessment.closes_at}
               blockedReason={assessment.availability && !assessment.availability.can_start
                 ? assessment.availability.blocked_reason ?? "closed" : null}
+              lastAttempt={assessment.last_attempt}
+              attemptsLeft={assessment.availability?.attempts_left}
               onStart={handleStart}
             />
           )}
@@ -927,6 +958,9 @@ export default function AssessmentPage() {
           type={assessment.assessment_type}
           questionCount={questions.length}
           timeLimit={assessment.time_limit}
+          lastAttempt={assessment.last_attempt}
+          attemptsLeft={assessment.availability?.attempts_left}
+          blocked={!!assessment.last_attempt && !!assessment.availability && !assessment.availability.can_start}
           onStart={handleStart}
         />
       )}
