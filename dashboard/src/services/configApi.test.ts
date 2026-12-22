@@ -92,7 +92,7 @@ describe("client config: timeout and one retry", () => {
     await vi.advanceTimersByTimeAsync(10);
     await ok.done();
     expect(calls).toHaveLength(1);
-    expect(ok.version()).toBe("v1");
+    expect(ok.version()).toBe("v2"); // no staff_ui_v2 key: the registry default is on (22 Dec 2026)
     ok.unsubscribe();
   });
 });
