@@ -30,7 +30,7 @@ export function SettingsV2({ tabs: all }: { tabs: TabDef[] }) {
         <StaffTopBar title={t("settings.settings")} eyebrow={t("settings.managePlatformLookupTables")} />
         <div className="flex flex-col gap-4 p-5 lg:p-7">
           {tab && (
-            <Tabs label={t("settingsV2.tables")} value={tab.key} onChange={setActive}
+            <Tabs label={t("settingsV2.tables")} value={tab.key} onChange={setActive} className="flex-wrap"
               tabs={tabs.map(({ key, label, icon: Icon }) => ({ id: key, label: <><Icon size={15} aria-hidden="true" /> {label()}</> }))} />
           )}
           {tab ? (

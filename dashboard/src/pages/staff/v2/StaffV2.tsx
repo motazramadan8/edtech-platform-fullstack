@@ -85,10 +85,10 @@ function UsersPanel() {
       <Chip tone={s.is_active ? "good" : "bad"} dot>{s.is_active ? t("staffV2.active") : t("staffV2.disabled")}</Chip>
     ) },
     { key: "login", header: t("staffV2.lastLogin"), cell: (s) => (
-      <bdi className="whitespace-nowrap text-ui-ink-muted">{s.last_login ? fmt(s.last_login) : t("staffV2.never")}</bdi>
+      <bdi className="text-ui-ink-muted">{s.last_login ? fmt(s.last_login) : t("staffV2.never")}</bdi>
     ) },
     { key: "actions", header: <span className="sr-only">{t("staffV2.actions")}</span>, align: "end", cell: (s) => (
-      <div className="flex flex-wrap justify-end gap-1.5">
+      <div className="flex min-w-[7.5rem] flex-wrap justify-end gap-1.5">
         {manageable(s) && (
           <>
             <WriteAction><Btn size="icon" title={t("staff.edit")} aria-label={t("staff.edit")} onClick={() => setEditing(s)}><Pencil size={15} aria-hidden="true" /></Btn></WriteAction>
