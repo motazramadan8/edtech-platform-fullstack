@@ -100,7 +100,7 @@ export default function LecturePageV2() {
           </div>
         )}
 
-        {isError && lockedBy && <LockedNotice courseId={cId} by={lockedBy} />}
+        {isError && lockedBy && <LockedNotice courseId={cId} by={lockedBy} v2 />}
         {isError && !lockedBy && (
           <EmptyState
             icon={<BookOpen className="h-7 w-7" />}

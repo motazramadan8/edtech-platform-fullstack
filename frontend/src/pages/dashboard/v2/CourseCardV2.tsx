@@ -2,12 +2,16 @@ import { Link, useNavigate } from 'react-router-dom'
 import { BookOpen, Loader2, ShoppingCart } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Card, Chip, ProgressBar, buttonClass } from '@/components/kit'
-import { mediaUrl } from '@/lib/format'
+import { mediaUrl, uiLocale } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useAddToCartMutation } from '@/services/paymentsApi'
 import { useFeature } from '@/lib/features'
 import type { CourseList, ParentCourseProgress } from '@/types/api'
 import { CourseStatusChip } from './shared'
+
+function shortDate(iso: string | null | undefined): string {
+  return iso ? new Date(iso).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' }) : ''
+}
 
 /**
  * The course grid card of the redesign (§2.2 CourseCard). Same link and the same subscribe path as the current
@@ -68,6 +72,12 @@ export function CourseCardV2({ course, progress, active = false }: {
             {t('course.units', { count: course.module_count })}
             {course.lecture_count > 0 && <> · {t('course.videos', { count: course.lecture_count })}</>}
           </span>
+          {course.access_expired && (
+            <span data-access-expired><Chip tone="bad" className="mt-1">{t('course.accessEnded', { date: shortDate(course.access_expires_at) })}</Chip></span>
+          )}
+          {!course.access_expired && course.access_expires_at && (
+            <span data-access-until><Chip tone="neutral" className="mt-1">{t('course.accessUntil', { date: shortDate(course.access_expires_at) })}</Chip></span>
+          )}
           {course.english_level_name && (
             <span><Chip tone="neutral" className="mt-1">{course.english_level_name}</Chip></span>
           )}

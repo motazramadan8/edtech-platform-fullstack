@@ -236,7 +236,7 @@ class LibraryAssessmentViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
         question = get_object_or_404(Question, pk=request.data.get('question'))
         if AssessmentQuestion.objects.filter(assessment=assessment, question=question).exists():
             raise ValidationError({'question': 'هذا السؤال موجود بالفعل في التقييم.'})
-        if question.checkpoints.filter(is_active=True).exists():
+        if question.checkpoints.filter(Q(is_active=True) | Q(attempts__isnull=False)).exists():
             # The reverse of the in-video rule (interactive.services.validate_checkpoint): students may already
             # have seen this question, and its answer, inside a lecture video.
             raise ValidationError({'question': 'هذا السؤال مستخدم داخل فيديو محاضرة، ولا يمكن إضافته إلى امتحان. '
