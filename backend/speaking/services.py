@@ -253,11 +253,17 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
         drop_audio(sa)
         if created:
             sa.delete()   # refused: it neither counts as an attempt nor costs minutes
+        else:   # a re-send of an earlier attempt: keep the row, but it is final
+            sa.status, sa.error = STATUS_FAILED, 'minutes_used_up'
+            sa.save()
         raise SpeakingError('minutes_used_up', 'انتهت دقائقك المتاحة لأسئلة النطق.') from None
     except reviewer.AudioRejected as exc:
         drop_audio(sa)
         if created:
             sa.delete()
+        else:
+            sa.status, sa.error = STATUS_FAILED, f'audio_rejected_{exc.status}'
+            sa.save()
         code, msg, st = {413: ('audio_too_large', 'حجم التسجيل أكبر من المسموح.', 413),
                          415: ('unsupported_audio', 'صيغة التسجيل غير مدعومة.', 415)}.get(
             exc.status, ('bad_audio_format', 'التسجيل لازم يكون WAV بتردد 16 كيلو هرتز، mono.', 400))
@@ -307,8 +313,8 @@ def refresh_pending(limit=200, client=None):
                 drop_audio(sa)
                 sa.save()
             except reviewer.ReviewerError as exc:
-                if exc.transient:
-                    break   # the service is down: try again on the next run
+                if exc.transient or str(exc) in ('status 401', 'status 403'):
+                    break   # the service is down or the key is wrong: every row would fail alike, try next run
                 logger.warning('speaking recording %s skipped by sync: %s', sa.pk, exc)   # one bad row never blocks the rest
     for sa in SpeakingAttempt.objects.filter(status=STATUS_PENDING).exclude(remote_id='').order_by('id')[:limit]:
         checked += 1

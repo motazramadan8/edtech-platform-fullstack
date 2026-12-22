@@ -650,6 +650,29 @@ class StaffNetworkAndSettingsTests(_Base):
         self.assertEqual((first.status, first.audio_path), ('failed', ''))
         self.assertTrue(second.remote_id)
 
+    def test_a_resend_that_is_refused_is_marked_failed(self):
+        for exc, error in ((reviewer.AudioRejected(415), 'audio_rejected_415'),
+                           (reviewer.QuotaExhausted('student_quota_exceeded'), 'minutes_used_up')):
+            SpeakingAttempt.objects.all().delete()
+            self.fake.fail_with = reviewer.ReviewerError('down')
+            self.record()
+            sa = SpeakingAttempt.objects.get()
+            self.fake.fail_with = exc
+            r = self.record(attempt_no=sa.attempt_no)   # the student re-sends the same attempt
+            self.assertIn(r.status_code, (403, 415))
+            sa.refresh_from_db()
+            self.assertEqual((sa.status, sa.error, sa.audio_path), ('failed', error, ''))
+            self.fake.fail_with = None
+
+    def test_a_wrong_key_stops_the_batch(self):
+        self.fake.fail_with = reviewer.ReviewerError('down')
+        self.record()
+        self.record()
+        self.fake.fail_with = None
+        with mock.patch.object(self.fake, 'submit', side_effect=reviewer.ReviewerError('status 401')) as sub:
+            call_command('sync_speaking', stdout=StringIO())
+        self.assertEqual(sub.call_count, 1)
+
     def test_only_transient_errors_stop_the_batch(self):
         self.fake.fail_with = reviewer.ReviewerError('down')
         self.record()
@@ -659,7 +682,7 @@ class StaffNetworkAndSettingsTests(_Base):
 
         def submit(**kw):
             if kw['attempt_id'] == first.attempt_key:
-                raise reviewer.ReviewerError('status 401')   # transient is False
+                raise reviewer.ReviewerError('status 409')   # not transient, not a key problem
             return real(**kw)
         self.fake.fail_with = None
         with mock.patch.object(self.fake, 'submit', side_effect=submit):
