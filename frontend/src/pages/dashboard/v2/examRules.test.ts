@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closesLine } from "./examRules";
+import { closesLine, lastResultView } from "./examRules";
 
 // Instants in UTC; Africa/Cairo is UTC+2 in December. NOW = 7 Dec 2026, 10:00 in Cairo.
 const NOW = new Date("2026-12-07T08:00:00Z");
@@ -23,3 +23,18 @@ describe("exam closing line (design fix plan PR 11, #105 rules), in Africa/Cairo
     expect(closesLine("2026-12-07T22:30:00Z", NOW, "en-GB")).toMatchObject({ key: "quiz.closesOn", date: "Tuesday 8 December", time: "0:30" });
   });
 });
+
+describe('lastResultView denominators', () => {
+  const base = { grade_pct: 71.4, marks_awarded: '5.00', submitted_at: '2026-12-01T10:00:00Z' }
+  it('a fully graded (teacher-reviewed) attempt is out of ALL marks', () => {
+    // real case: 5 of 7 = 71.4%, the auto-graded part alone was 5 marks
+    expect(lastResultView({ ...base, total_marks: '7.00', gradable_marks: '5.00', pending_count: 0 }).total).toBe(7)
+  })
+  it('an attempt with essays still waiting is out of the auto-graded marks', () => {
+    expect(lastResultView({ ...base, grade_pct: 100, total_marks: '7.00', gradable_marks: '5.00', pending_count: 1 }).total).toBe(5)
+  })
+  it('falls back to whichever total exists', () => {
+    expect(lastResultView({ ...base, total_marks: null, gradable_marks: '5.00', pending_count: 0 }).total).toBe(5)
+    expect(lastResultView({ ...base, total_marks: null, gradable_marks: null, pending_count: 0 }).total).toBeNull()
+  })
+})
