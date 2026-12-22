@@ -6,6 +6,7 @@ filtered by ?course / ?module / ?assessment) are kept for compatibility; their w
 synchronised into ContentPlacement / AssessmentQuestion so both views stay consistent.
 New UI uses the /library/*, /placements/ and /courses/{id}/tree/ endpoints.
 """
+from courses.question_types import speaking_enabled
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Avg, Count, F, Q, Sum
@@ -29,7 +30,7 @@ from courses.models import (
     QuestionChoice, QuestionTopic,
 )
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
-from payments.models import Enrollment, Order
+from payments.models import Enrollment, Order, OrderCourseClosed
 from payments.queries import QUEUES, awaiting_activation, to_review
 from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
 from students.models import GeneralSecondaryStudent
@@ -327,6 +328,8 @@ class DashboardQuestionViewSet(NoPagination, StaffModelViewSet):
 
     def get_queryset(self):
         qs = Question.objects.prefetch_related('choices')
+        if not speaking_enabled():   # a SPEAKING question belongs to its signed feature
+            qs = qs.exclude(question_type='SPEAKING')
         assessment_pk = self.request.query_params.get('assessment')
         if assessment_pk:
             qs = qs.filter(assessment_links__assessment_id=assessment_pk).annotate(
@@ -584,7 +587,12 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
         order = self.get_object()
-        order.mark_paid()
+        try:
+            order.mark_paid()
+        except OrderCourseClosed as closed:
+            return Response({'detail': 'انتهى موعد الاشتراك في: ' + '، '.join(closed.titles)
+                                       + '. حدّد تاريخ انتهاء جديداً للكورس أو تعامل مع الطلب يدوياً.',
+                             'code': 'course_closed'}, status=status.HTTP_409_CONFLICT)
         if order.proof_status == Order.PROOF_SUBMITTED:
             order.proof_status = Order.PROOF_ACCEPTED
         order.reviewed_by, order.reviewed_at = request.user, timezone.now()

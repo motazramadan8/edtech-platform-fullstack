@@ -9,6 +9,7 @@ from rest_framework import serializers
 from media_access.signing import public_url, signed_url, video_url
 from .models import Assessment, Course, CourseModule, Document, Lecture
 from .question_types import TYPE_RULES, normalize_question_type
+from .question_types import speaking_enabled as is_speaking_on
 
 
 def _request(ctx):
@@ -27,7 +28,7 @@ def serialize_student_question(link, request):
     q = link.question
     qtype = normalize_question_type(q.question_type)
     rules = TYPE_RULES.get(qtype, {})
-    return {
+    data = {
         'id': q.id,
         'question_type': qtype,
         'text': q.text,
@@ -40,6 +41,10 @@ def serialize_student_question(link, request):
         'choices': StudentQuestionChoiceSerializer(q.choices.all(), many=True).data if rules.get('uses_choices')
         else [],
     }
+    if qtype == 'SPEAKING' and hasattr(q, 'speaking_config'):   # only offered while `ai_speaking` is on (get_questions)
+        from speaking.services import question_student_payload
+        data['speaking'] = question_student_payload(q, link.assessment_id, getattr(request, 'user', None), request)
+    return data
 
 
 class AssessmentListSerializer(serializers.ModelSerializer):
@@ -109,6 +114,10 @@ class StudentAssessmentSerializer(AssessmentListSerializer):
     def get_questions(self, obj):
         links = (obj.assessment_questions.select_related('question')
                  .prefetch_related('question__choices').filter(question__is_active=True))
+        if is_speaking_on():
+            links = links.select_related('question__speaking_config')
+        else:   # a SPEAKING question is invisible while its feature is off
+            links = links.exclude(question__question_type='SPEAKING')
         return [serialize_student_question(link, _request(self.context)) for link in links]
 
 
@@ -245,6 +254,7 @@ class CourseAccessMixin(serializers.Serializer):
     in_cart = serializers.SerializerMethodField()
     access_expires_at = serializers.SerializerMethodField()
     access_expired = serializers.SerializerMethodField()
+    access_limit = serializers.SerializerMethodField()
 
     def _flags(self):
         return self.context.get('flags', {})
@@ -265,6 +275,12 @@ class CourseAccessMixin(serializers.Serializer):
     def get_access_expires_at(self, obj):
         """When this student's access ends (null: lifetime, or no enrollment)."""
         return self._flags().get('expiry', {}).get(obj.pk)
+
+    def get_access_limit(self, obj):
+        """The course's time limit for the purchase panel (null = lifetime, or the flag is off): {days, until}."""
+        if not obj.has_access_limit:
+            return None
+        return {'days': obj.access_days, 'until': obj.access_until.isoformat() if obj.access_until else None}
 
     def get_access_expired(self, obj):
         """Their access ended (data stays; buying again renews it at the current price)."""
@@ -295,7 +311,7 @@ class CourseBaseSerializer(CourseAccessMixin, serializers.ModelSerializer):
         model = Course
         fields = (
             'id', 'title', 'description', 'thumbnail',
-            'price', 'is_free', 'has_access', 'is_enrolled', 'in_cart', 'access_expires_at', 'access_expired',
+            'price', 'is_free', 'has_access', 'is_enrolled', 'in_cart', 'access_expires_at', 'access_expired', 'access_limit',
             'is_for_all_systems', 'education_systems', 'audiences', 'english_level', 'english_level_name',
             'order', 'module_count', 'top_module_count', 'lecture_count', 'modules_preview', 'created_at',
         )
