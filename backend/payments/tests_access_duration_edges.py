@@ -115,6 +115,15 @@ class LockAddedWhileRunningTests(Base):
         self.assertEqual(r.status_code, 201, r.data)
 
 
+class RevokedWhileRunningTests(Base):
+    def test_revoked_student_cannot_submit_a_running_exam(self):
+        enr = Enrollment.objects.create(user=self.student, course=self.course)
+        self.assertEqual(self.client.post(self.url(f'assessments/{self.exam.pk}/start/'), {}, format='json').status_code, 201)
+        enr.delete()   # staff revoked the licence
+        r = self.client.post(self.url(f'assessments/{self.exam.pk}/submit/'), {'answers': {}}, format='json')
+        self.assertEqual(r.status_code, 403, r.data)
+
+
 class AtomicAndStaleStartTests(Base):
     def test_mark_paid_is_atomic(self):
         """An error after the first grant rolls the status and the first enrollment back."""

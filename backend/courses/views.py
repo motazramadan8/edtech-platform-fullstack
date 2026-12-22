@@ -310,6 +310,10 @@ def _submittable(request, course_pk, pk, submitting=False):
     the student's answers are never lost (the time limit and the attempt rules still apply in submit_attempt)."""
     course = get_object_or_404(Course, pk=course_pk)
     running = submitting and _attempt_still_running(request.user, pk, course)
+    if running and not has_course_access(request.user, course):
+        # Only an EXPIRED licence keeps the running attempt alive (the row stays); a revoked one (row deleted) does not.
+        from payments.models import Enrollment
+        running = Enrollment.objects.filter(user=request.user, course=course).exists()
     if not running and not has_course_access(request.user, course):
         raise access_denied(request.user, course.pk, 'يجب شراء هذا الكورس لتقديم هذا الاختبار.')
     if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
