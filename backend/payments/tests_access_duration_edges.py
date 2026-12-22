@@ -98,3 +98,18 @@ class EdgeTests(Base):
         rows = listing['results'] if isinstance(listing, dict) else listing
         card = next(x for x in rows if x['id'] == self.course.pk)
         self.assertEqual(card['access_limit'], {'days': 30, 'until': None})
+
+
+@flags(content_locks=True)
+class LockAddedWhileRunningTests(Base):
+    """F7 for locks: a teacher adds a lock on an exam a student is taking: the running attempt is still submitted."""
+    def test_rule_added_while_an_exam_is_running_keeps_the_answers(self):
+        from courses.models import ContentLockRule
+        Enrollment.objects.create(user=self.student, course=self.course)
+        other = Factory.assessment([(Factory.question('MCQ', correct=(1,)), 1)], title='Other')
+        Factory.place(other, course=self.course, order=5)
+        self.assertEqual(self.client.post(self.url(f'assessments/{other.pk}/start/'), {}, format='json').status_code, 201)
+        rule = ContentLockRule.objects.create(course=self.course, assessment=self.exam)
+        rule.targets.create(assessment=other)
+        r = self.client.post(self.url(f'assessments/{other.pk}/submit/'), {'answers': {}}, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
