@@ -131,8 +131,9 @@ const server = createServer((req, res) => {
       return
     }
     const [, re, body, status = 200] = hit
-    const value = typeof body === 'function' ? body(url.pathname.match(re), url) : body
-    res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+    const value = typeof body === 'function' ? body(url.pathname.match(re), url, req) : body
+    // a status may depend on the request (a screen that shows a refused upload: the multipart PATCH is refused)
+    res.writeHead(typeof status === 'function' ? status(req) : status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
     return
   }
   let file = path.join(dist, decodeURIComponent(url.pathname))

@@ -77,7 +77,7 @@ export function QuestionImageField({ url, change, onChange, error, disabled = fa
         <input ref={input} type="file" accept={IMAGE_TYPES.join(",")} hidden tabIndex={-1} aria-labelledby={labelId} data-testid="question-image-input"
           onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
       </div>
-      <span className={message ? "text-xs text-ui-bad" : "text-xs text-ui-ink-muted"} role={message ? "alert" : undefined}>
+      <span dir="auto" className={message ? "text-xs text-ui-bad" : "text-xs text-ui-ink-muted"} role={message ? "alert" : undefined}>
         {message ?? t("questionImage.hint", { mb: IMAGE_MAX_MB })}
       </span>
     </div>

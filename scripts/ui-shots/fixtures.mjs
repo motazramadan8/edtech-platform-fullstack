@@ -694,6 +694,26 @@ const bankQuestion = (id, type, text, extra = {}) => ({
     : [0, 1, 2, 3].map((i) => ({ id: id * 10 + i, text: `Fixture choice ${i + 1}`, is_correct: i === 1, order: i })),
   ...extra,
 })
+// A refused question photo (the server's own message): the multipart PATCH of `image` alone answers 400, the
+// JSON save before it answers as usual. Used by the photo error screens.
+const isUpload = (req) => String(req.headers['content-type'] ?? '').startsWith('multipart/')
+const PHOTO_REFUSED = { image: ['الملف ليس صورة صالحة.'] }
+const photoRefusal = (question) => ['PATCH', /^\/api\/dashboard\/library\/questions\/\d+\/$/, (_m, _u, req) => (isUpload(req) ? PHOTO_REFUSED : question), (req) => (isUpload(req) ? 400 : 200)]
+// the page script: pick a made-up file in the photo field, then press the editor's save
+const pickPhotoAndSave = (open, formSelector) => `async () => {
+  const wait = async (f) => { for (let i = 0; i < 60; i++) { const v = f(); if (v) return v; await new Promise((r) => setTimeout(r, 100)) } return null }
+  ${open}
+  const input = await wait(() => document.querySelector('[data-testid="question-image-input"]'))
+  const canvas = document.createElement('canvas'); canvas.width = 280; canvas.height = 200
+  const ctx = canvas.getContext('2d'); ctx.fillStyle = '#cfd8e3'; ctx.fillRect(0, 0, 280, 200); ctx.fillStyle = '#6c8aa8'; ctx.fillRect(0, 120, 280, 80)
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'))
+  const dt = new DataTransfer(); dt.items.add(new File([blob], 'lesson-photo.png', { type: 'image/png' }))
+  input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }))
+  await new Promise((r) => setTimeout(r, 300))
+  const save = [...document.querySelectorAll('${formSelector} button')].find((b) => b.textContent.includes('Save question') || b.textContent.includes('حفظ السؤال'))
+  save.click()
+}`
+
 const bankQuestions = [
   bankQuestion(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { usage_count: 3, image_url: PHOTO }),
   bankQuestion(2, 'MULTI_SELECT', 'Fixture question: select every sentence in the past tense.', { difficulty: 'HARD', default_marks: '2.00', max_selections: 2 }),
@@ -1294,6 +1314,15 @@ export const SCREENS = {
       path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
       click: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
     },
+    // a photo the server refuses, in the selected question's panel: the message and the chosen file stay
+    studioQuestionPhotoError: {
+      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
+      fixtures: [photoRefusal(bankQuestions[0])],
+      before: {
+        script: pickPhotoAndSave(`document.querySelector('[data-testid="studio-v2-question-track"] > button:nth-child(2)').click()`, 'form[aria-label]'),
+        ready: '[data-question-image] [role="alert"]',
+      },
+    },
     // "Edit chapters" pressed in the outline: the chapter editor in view, its first title focused and highlighted
     studioEditChapters: {
       path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]',
@@ -1501,6 +1530,15 @@ export const SCREENS = {
       path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-screen="question-bank-v2"] [data-action="edit"]',
+    },
+    // a photo the server refuses: the editor stays open with the server's message and the chosen file
+    questionBankPhotoError: {
+      path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], photoRefusal(bankQuestions[0])],
+      before: {
+        script: pickPhotoAndSave(`document.querySelector('[data-screen="question-bank-v2"] [data-action="edit"]').click()`, '[data-question-form]'),
+        ready: '[data-question-image] [role="alert"]',
+      },
     },
     questionBankTeacher: { path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]' },
     questionBankEmpty: {
