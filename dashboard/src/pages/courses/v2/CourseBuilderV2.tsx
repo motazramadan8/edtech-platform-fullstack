@@ -44,8 +44,8 @@ export function CourseBuilderV2() {
   const canSeeStudents = can("payments.view_enrollment");
   const courseId = Number(useParams().courseId);
   // exam locks belong to the exams module: when it is OFF the endpoint answers 404 and the tab is not shown
-  const { isError: noLocks } = useGetCourseLocksQuery(courseId, { skip: !can("courses.view_course") });
-  const examsOn = !noLocks;
+  // shown only once the endpoint ANSWERED (never while loading, never on 403/404/500), so flag/exams OFF is identical
+  const { isSuccess: examsOn } = useGetCourseLocksQuery(courseId, { skip: !can("courses.view_course") });
   const { data: course } = useGetCourseQuery(courseId);
   const { data: tree, isLoading, isError } = useGetCourseTreeQuery(courseId);
   const [updateCourse] = useUpdateCourseMutation();

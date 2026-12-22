@@ -3,7 +3,7 @@
  * courses/locks.py). Off by default: a course with no rule is unchanged. A rule can be switched off any time, and a
  * single student can be let through with an exception that needs a reason and is kept as a log.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Lock, Trash2 } from "lucide-react";
 import { t } from "@/i18n";
 import { formatDate } from "@/lib/dates";
@@ -138,7 +138,9 @@ function Overrides({ rule, courseId, onError }: { rule: LockRule; courseId: numb
   const [revoke] = useRevokeLockOverrideMutation();
   const readOnly = useReadOnly();
   const [search, setSearch] = useState("");
-  const { data: found } = useGetEnrollmentsQuery({ course: courseId, search: search || undefined, page: 1 });
+  const [debounced, setDebounced] = useState("");
+  useEffect(() => { const id = setTimeout(() => setDebounced(search.trim()), 300); return () => clearTimeout(id); }, [search]);
+  const { data: found } = useGetEnrollmentsQuery({ course: courseId, search: debounced || undefined, page: 1 });
   const [student, setStudent] = useState("");
   const [reason, setReason] = useState("");
   const [days, setDays] = useState("");
@@ -172,7 +174,7 @@ function Overrides({ rule, courseId, onError }: { rule: LockRule; courseId: numb
               <span className="flex-1 text-ui-ink-muted" dir="auto">{o.reason}</span>
               <span className="text-xs text-ui-ink-muted">{o.created_by ?? "—"} · {formatDate(o.created_at)}{o.expires_at ? ` → ${formatDate(o.expires_at)}` : ""}</span>
               <Chip tone={o.active ? "good" : "neutral"}>{o.revoked_at ? t("locks.revoked") : o.active ? t("locks.active") : t("locks.expired")}</Chip>
-              {o.active && <WriteAction><Btn onClick={() => revoke({ id: rule.id, overrideId: o.id })}>{t("locks.revoke")}</Btn></WriteAction>}
+              {o.active && <WriteAction><Btn disabled={readOnly} onClick={async () => { onError(null); try { await revoke({ id: rule.id, overrideId: o.id }).unwrap(); } catch (e) { onError(apiErrorMessage(e)); } }}>{t("locks.revoke")}</Btn></WriteAction>}
             </li>
           ))}
         </ul>
