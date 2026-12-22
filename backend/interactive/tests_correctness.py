@@ -44,6 +44,7 @@ class BlankShortAnswerTests(_Setup):
         for text in ('', '   ', '\n\t '):
             r = self.answer(self.scp, text=text)
             self.assertEqual(r.status_code, 400, text)
+            self.assertEqual(r.data['code'], 'blank_answer')   # a plain value, not DRF's one-item list
         self.assertEqual(CheckpointAttempt.objects.count(), 0)
         self.assertNotIn(self.scp.pk, services.completed_ids(self.student, [self.scp]))
 

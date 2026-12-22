@@ -138,7 +138,7 @@ class FreshGrantOnClosedCourseTests(Base):
 @flags(course_access_duration=True)
 class TimedExamLateAfterAccessEndedTests(Base):
     def test_timed_exam_submitted_after_its_deadline_gets_late_handling_not_403(self):
-        from courses.models import AssessmentStart
+        from courses.models import AssessmentAttempt, AssessmentStart
         self.course.access_days = 30
         self.course.save()
         Enrollment.objects.create(user=self.student, course=self.course)
@@ -149,6 +149,7 @@ class TimedExamLateAfterAccessEndedTests(Base):
         Enrollment.objects.update(expires_at=timezone.now() - timedelta(minutes=5))
         r = self.client.post(self.url(f'assessments/{self.exam.pk}/submit/'), {'answers': {}}, format='json')
         self.assertEqual(r.status_code, 201, r.data)
+        self.assertTrue(r.data.get('late') or AssessmentAttempt.objects.get().is_late, r.data)   # normal late handling
 
 
 class RevokedWhileRunningTests(Base):
