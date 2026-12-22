@@ -146,7 +146,9 @@ class _CourseContentMixin:
         if not tree.course_contains(self.kwargs['course_pk'], kind, obj_id,
                                     active_only=not is_content_staff(self.request.user)):
             raise NotFound
-        locks.ensure_open(self.request.user, self.kwargs['course_pk'], kind, obj_id)  # exam locks (courses/locks.py)
+        # exam locks (courses/locks.py): computed once per request and kept for the serializer
+        self.lock_map = locks.locked_map(self.request.user, self.kwargs['course_pk'])
+        locks.ensure_open(self.request.user, self.kwargs['course_pk'], kind, obj_id, locks=self.lock_map)
 
 
 class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
@@ -164,7 +166,7 @@ class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
         placement = ContentPlacement(order=0)
         node = {'placement': placement, 'kind': 'module', 'obj': module, 'children': children}
         return Response(serialize_legacy_module(node, {'request': request,
-                                                       'locks': locks.locked_map(request.user, int(course_pk))}))
+                                                       'locks': self.lock_map}))
 
 
 class PlaybackRenewThrottle(UserRateThrottle):

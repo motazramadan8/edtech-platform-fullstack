@@ -54,13 +54,12 @@ def _unlocked(user, rule, now):
     attempts = AssessmentAttempt.objects.filter(user=user, assessment_id=rule.assessment_id, course_id=rule.course_id)
     if rule.min_score_pct is None:
         return attempts.exists()
-    from .grading import family_attempt_summary
     # a minimum score counts only once the attempt is fully graded: essays still waiting for the teacher do not unlock
-    return any(attempt_grade(a) >= rule.min_score_pct and family_attempt_summary(a)['pending_count'] == 0
+    return any(a.review_status != AssessmentAttempt.REVIEW_PENDING and attempt_grade(a) >= rule.min_score_pct
                for a in attempts)
 
 
-def _exam_reachable(user, rule, keys, now):
+def _exam_reachable(rule, keys, now, reach):
     """Can this student actually take the controlling exam? A lock whose exam is hidden, removed from the course,
     closed, moved inside the items it locks, or whose module is off would never open: such a rule is ignored."""
     exam = rule.assessment
@@ -68,7 +67,7 @@ def _exam_reachable(user, rule, keys, now):
         return False
     if exam.closes_at and now > exam.closes_at:
         return False
-    return tree.course_contains(rule.course_id, 'assessment', exam.pk, active_only=True)
+    return exam.pk in reach.ids('assessment')
 
 
 def locked_map(user, course_id):
@@ -84,11 +83,16 @@ def locked_map(user, course_id):
         return {}
     now = timezone.now()
     out = {}
+    reach = None   # the course tree is read ONCE, and only when some rule is still locking this student
     for rule in rules:
         keys = set()
         for target in rule.targets.all():
             keys |= _target_keys(target)
-        if _unlocked(user, rule, now) or not _exam_reachable(user, rule, keys, now):
+        if _unlocked(user, rule, now):
+            continue
+        if reach is None:
+            reach = tree.reachable(course_id, active_only=True)
+        if not _exam_reachable(rule, keys, now, reach):
             continue
         info = {'assessment_id': rule.assessment_id, 'title': rule.assessment.title, 'min_score_pct': rule.min_score_pct}
         for key in keys:

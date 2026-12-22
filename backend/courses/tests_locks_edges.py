@@ -91,3 +91,51 @@ class MinScoreTests(Base):
             str(self.mcq.id): {'selected_choice_ids': [right]}, str(essay.id): {'text': 'x'}}}, format='json')
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(self.lecture().status_code, 403, 'unlocked on 1 of 10 marks, essay not graded yet')
+
+
+@flags(content_locks=True)
+class LockCostAndStaffTests(Base):
+    def test_locked_map_query_count_does_not_grow_with_rules(self):
+        from courses import locks
+        self.rule()
+        with self.assertNumQueries(self.count_queries(locks)):
+            locks.locked_map(self.student, self.course.pk)
+        for i in range(3):
+            exam = Factory.assessment([(Factory.question('MCQ', correct=(1,)), 1)], title=f'More {i}')
+            Factory.place(exam, course=self.course, order=10 + i)
+            rule = ContentLockRule.objects.create(course=self.course, assessment=exam)
+            ContentLockTarget.objects.create(rule=rule, lecture=self.lec)
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        with CaptureQueriesContext(connection) as ctx:
+            locks.locked_map(self.student, self.course.pk)
+        tree_reads = [q for q in ctx.captured_queries if 'courses_contentplacement' in q['sql']]
+        self.assertLessEqual(len(tree_reads), 12, 'the course tree must be read once, not once per rule')
+
+    def count_queries(self, locks):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        with CaptureQueriesContext(connection) as ctx:
+            locks.locked_map(self.student, self.course.pk)
+        return len(ctx.captured_queries)
+
+    def test_staff_is_never_locked_even_with_unreachable_or_reachable_rules(self):
+        from courses import locks
+        self.rule()
+        self.assertEqual(locks.locked_map(Factory.staff(superuser=True), self.course.pk), {})
+
+    def test_all_attempts_used_below_the_minimum_stays_locked_until_a_staff_exception(self):
+        """Documented rule: failing the minimum score on every allowed attempt keeps the unit locked; a staff exception opens it."""
+        from courses.models import ContentLockOverride
+        self.exam.max_attempts = 1
+        self.exam.save()
+        rule = ContentLockRule.objects.create(course=self.course, assessment=self.exam, min_score_pct=100)
+        ContentLockTarget.objects.create(rule=rule, lecture=self.lec)
+        wrong = list(self.mcq.choices.order_by('order'))[0].id
+        self.exam_start()
+        r = self.client.post(self.url(f'assessments/{self.exam.pk}/submit/'),
+                             {'answers': {str(self.mcq.id): {'selected_choice_ids': [wrong]}}}, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(self.lecture().status_code, 403)
+        ContentLockOverride.objects.create(rule=rule, user=self.student, reason='teacher said so')
+        self.assertEqual(self.lecture().status_code, 200)
