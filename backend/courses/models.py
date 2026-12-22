@@ -70,6 +70,11 @@ class Course(models.Model):
         related_name='courses', verbose_name='مستوى اللغة الإنجليزية'
     )
     is_active = models.BooleanField(default=True, verbose_name='نشط')
+    # Access duration (both empty = lifetime, as before). Counted from the enrollment's approval; or a fixed end date
+    # for everyone (end of term). Never both. Free courses are never time-limited.
+    access_days = models.PositiveIntegerField(null=True, blank=True, validators=[MinValueValidator(1)],
+                                              verbose_name='مدة الوصول (أيام)')
+    access_until = models.DateField(null=True, blank=True, verbose_name='ينتهي الوصول في (تاريخ ثابت)')
     order = models.PositiveIntegerField(default=0, verbose_name='الترتيب')
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
@@ -93,6 +98,27 @@ class Course(models.Model):
     @property
     def is_free(self):
         return self.price is None or self.price <= 0
+
+    @property
+    def has_access_limit(self):
+        return not self.is_free and bool(self.access_days or self.access_until)
+
+    def access_end(self, start=None):
+        """When access granted at `start` (default now) ends under this course's rule, or None for lifetime.
+        A fixed end date means the end of that day (server time zone), the same for every student."""
+        if self.is_free:
+            return None
+        if self.access_until:
+            from datetime import datetime, time
+            return timezone.make_aware(datetime.combine(self.access_until, time(23, 59, 59)))
+        if self.access_days:
+            from datetime import timedelta
+            return (start or timezone.now()) + timedelta(days=self.access_days)
+        return None
+
+    def access_closed(self):
+        """A fixed end date that has passed: nobody can be granted or buy access any more (the teacher sets a new one)."""
+        return bool(not self.is_free and self.access_until and self.access_end() <= timezone.now())
 
 
 class CourseAudience(models.Model):

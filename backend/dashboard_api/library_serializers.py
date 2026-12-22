@@ -420,7 +420,7 @@ class DashCourseSerializer(serializers.ModelSerializer):
     class Meta:
         model = Course
         fields = ['id', 'title', 'description', 'thumbnail', 'thumbnail_url', 'price', 'is_active',
-                  'is_for_all_systems', 'education_systems', 'audiences', 'english_level',
+                  'access_days', 'access_until', 'is_for_all_systems', 'education_systems', 'audiences', 'english_level',
                   'order', 'module_count', 'lecture_count', 'enrollment_count', 'created_by', 'created_at', 'updated_at']
         read_only_fields = ('created_by', 'created_at', 'updated_at')
         extra_kwargs = {'thumbnail': {'required': False}}
@@ -464,6 +464,10 @@ class DashCourseSerializer(serializers.ModelSerializer):
             current = self.instance.is_active if self.instance else False
             if attrs['is_active'] != current:
                 raise serializers.ValidationError({'is_active': 'ليس لديك صلاحية نشر/إخفاء الكورسات.'})
+        days = attrs.get('access_days', self.instance.access_days if self.instance else None)
+        until = attrs.get('access_until', self.instance.access_until if self.instance else None)
+        if days and until:
+            raise serializers.ValidationError({'access_until': 'اختر مدة بالأيام أو تاريخ انتهاء ثابت، وليس الاثنين معاً.'})
         audiences = attrs.get('audiences')
         if audiences is not None:
             keys = [(a['education_system'].pk, a.get('academic_grade', '')) for a in audiences]

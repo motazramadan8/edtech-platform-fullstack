@@ -210,7 +210,9 @@
     "videos_one": "فيديو واحد",
     "videos_other": "{{count}} فيديو",
     "videos_two": "فيديوهان",
-    "videos_zero": "لا توجد فيديوهات"
+    "videos_zero": "لا توجد فيديوهات",
+    "accessEnded": "اشتراكك خلص في {{date}}. جدّد عشان تكمّل، ونتايجك محفوظة.",
+    "accessUntil": "الاشتراك لحد {{date}}"
   },
   "courses": {
     "available_few": "{{count}} كورسات متاحة",

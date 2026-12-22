@@ -386,12 +386,13 @@ class DashEnrollmentSerializer(serializers.ModelSerializer):
     course_title = serializers.CharField(source='course.title', read_only=True)
     source_display = serializers.CharField(source='get_source_display', read_only=True)
     phone = serializers.CharField(write_only=True)
+    is_expired = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Enrollment
         fields = ['id', 'user', 'user_phone', 'student_name', 'phone', 'course', 'course_title', 'source',
-                  'source_display', 'order', 'created_at']
-        read_only_fields = ['user', 'source', 'order', 'created_at']
+                  'source_display', 'order', 'created_at', 'expires_at', 'is_expired']
+        read_only_fields = ['user', 'source', 'order', 'created_at', 'expires_at']
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 
 from core.feature_flags import is_enabled
 from courses.models import Course
+from .access import valid_enrollments
 from .models import Cart, CartItem, Order, OrderItem, Enrollment
 from .serializers import CartSerializer, OrderSerializer, EnrollmentSerializer
 from .choices import PAYMENT_METHOD_CHOICES
@@ -54,11 +55,14 @@ class AddToCartView(APIView):
                 {'detail': 'هذا الكورس مجاني ومتاح بالفعل دون شراء.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if Enrollment.objects.filter(user=request.user, course=course).exists():
+        if valid_enrollments(user=request.user, course=course).exists():
             return Response(
                 {'detail': 'أنت تمتلك هذا الكورس بالفعل.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        if course.access_closed():
+            return Response({'detail': 'انتهى موعد الاشتراك في هذا الكورس.', 'code': 'course_closed'},
+                            status=status.HTTP_400_BAD_REQUEST)
 
         cart = get_or_create_cart(request.user)
         if not is_enabled('cart'):
@@ -114,12 +118,11 @@ class CheckoutView(APIView):
         items = list(cart.items.select_related('course').all())
 
         # Only bill courses that are payable and not already owned.
-        owned_ids = set(
-            Enrollment.objects.filter(user=request.user).values_list('course_id', flat=True)
-        )
+        owned_ids = set(valid_enrollments(user=request.user).values_list('course_id', flat=True))
         payable = [
             it for it in items
             if it.course and not it.course.is_free and it.course_id not in owned_ids
+            and not it.course.access_closed()
         ]
 
         if not payable:

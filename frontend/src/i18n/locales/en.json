@@ -210,7 +210,9 @@
     "videos_one": "1 video",
     "videos_other": "{{count}} videos",
     "videos_two": "{{count}} videos",
-    "videos_zero": "{{count}} videos"
+    "videos_zero": "{{count}} videos",
+    "accessEnded": "Your access ended on {{date}}. Renew to continue; your results are kept.",
+    "accessUntil": "Access until {{date}}"
   },
   "courses": {
     "available_few": "{{count}} courses available",

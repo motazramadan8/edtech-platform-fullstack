@@ -16,7 +16,7 @@ interface Props {
 // Max module titles shown on a card before collapsing into "+N وحدة أخرى".
 const MAX_MODULES = 4
 
-function formatDate(iso: string | undefined): string {
+function formatDate(iso: string | null | undefined): string {
   if (!iso) return ''
   return new Date(iso).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'long', year: 'numeric' })
 }
@@ -155,10 +155,17 @@ export function CourseCard({ course }: Props) {
           {t('course.enter')}
         </Link>
 
+        {course.access_expired && (
+          <p data-access-expired className="m-0 text-center text-xs font-semibold text-destructive">
+            {t('course.accessEnded', { date: formatDate(course.access_expires_at) })}
+          </p>
+        )}
         {owned ? (
-          <div className="flex items-center justify-center gap-2 h-11 rounded-xl text-sm font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-            <Check className="w-4 h-4" />
-            {t('course.enrolled')}
+          <div className="flex flex-col items-center justify-center gap-0.5 min-h-11 rounded-xl text-sm font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+            <span className="flex items-center gap-2"><Check className="w-4 h-4" />{t('course.enrolled')}</span>
+            {course.access_expires_at && (
+              <span className="text-xs font-medium opacity-80">{t('course.accessUntil', { date: formatDate(course.access_expires_at) })}</span>
+            )}
           </div>
         ) : locked && salesOn ? (
           <button

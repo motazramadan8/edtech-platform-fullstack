@@ -211,6 +211,8 @@ class CourseAccessMixin(serializers.Serializer):
     has_access = serializers.SerializerMethodField()
     is_enrolled = serializers.SerializerMethodField()
     in_cart = serializers.SerializerMethodField()
+    access_expires_at = serializers.SerializerMethodField()
+    access_expired = serializers.SerializerMethodField()
 
     def _flags(self):
         return self.context.get('flags', {})
@@ -227,6 +229,15 @@ class CourseAccessMixin(serializers.Serializer):
 
     def get_in_cart(self, obj):
         return obj.pk in self._flags().get('cart', set())
+
+    def get_access_expires_at(self, obj):
+        """When this student's access ends (null: lifetime, or no enrollment)."""
+        return self._flags().get('expiry', {}).get(obj.pk)
+
+    def get_access_expired(self, obj):
+        """Their access ended (data stays; buying again renews it at the current price)."""
+        flags = self._flags()
+        return obj.pk in flags.get('expiry', {}) and obj.pk not in flags.get('enrolled', set()) and not obj.is_free
 
     def get_fields(self):
         # `in_cart` is online-sales data: left out while that module is OFF (all-modules-behind-flags.md §8.1 row 3;
@@ -252,7 +263,7 @@ class CourseBaseSerializer(CourseAccessMixin, serializers.ModelSerializer):
         model = Course
         fields = (
             'id', 'title', 'description', 'thumbnail',
-            'price', 'is_free', 'has_access', 'is_enrolled', 'in_cart',
+            'price', 'is_free', 'has_access', 'is_enrolled', 'in_cart', 'access_expires_at', 'access_expired',
             'is_for_all_systems', 'education_systems', 'audiences', 'english_level', 'english_level_name',
             'order', 'module_count', 'top_module_count', 'lecture_count', 'modules_preview', 'created_at',
         )

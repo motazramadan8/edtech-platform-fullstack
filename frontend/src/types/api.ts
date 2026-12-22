@@ -269,6 +269,10 @@ export interface CourseList {
   is_enrolled: boolean
   /** Absent while the online_sales module is off for this client. */
   in_cart?: boolean
+  /** when this student's access ends (null = lifetime / not enrolled) */
+  access_expires_at?: string | null
+  /** access ended: content closed, data kept; buying again renews at the current price */
+  access_expired?: boolean
   is_for_all_systems: boolean
   education_systems: EducationSystemRef[]
   english_level: number | null

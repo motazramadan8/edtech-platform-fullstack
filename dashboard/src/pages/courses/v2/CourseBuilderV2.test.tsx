@@ -163,6 +163,7 @@ describe("course builder v2", () => {
     fireEvent.click(save);
     await waitFor(() => expect(h.m.useUpdateCourseMutation).toHaveBeenCalledWith({
       id: 3, title: "Fixture course renamed", description: "Fixture description", price: "300.00", english_level: null, order: 1,
+      access_days: null, access_until: null,   // no time limit: lifetime, as before
     }));
   });
 

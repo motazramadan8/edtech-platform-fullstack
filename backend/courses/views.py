@@ -11,7 +11,7 @@ from rest_framework.views import APIView
 
 from accounts.access import IsApprovedStudentOrStaff
 from core.permissions import is_content_staff
-from payments.access import HasCourseAccess, has_course_access
+from payments.access import HasCourseAccess, access_denied, has_course_access, valid_enrollments
 from . import tree
 from . import progress
 from .assessment_rules import passed as rule_passed
@@ -48,7 +48,11 @@ def access_flags(user):
     from payments.models import CartItem, Enrollment
     return {
         'is_staff': is_content_staff(user),
-        'enrolled': set(Enrollment.objects.filter(user=user).values_list('course_id', flat=True)),
+        # access that has not ended; `expiry` = every enrollment's end date (None = lifetime): the course cards show
+        # "expires on" / "expired, renew"
+        'enrolled': set(valid_enrollments(user=user).values_list('course_id', flat=True)),
+        'expiry': dict(Enrollment.objects.filter(user=user, expires_at__isnull=False)
+                       .values_list('course_id', 'expires_at')),
         # the cart is online_sales data: not read while that module is OFF (§8.1 row 3)
         'cart': set(module_items('online_sales', CartItem.objects.filter(cart__user=user))
                     .values_list('course_id', flat=True)),
@@ -271,7 +275,7 @@ def _submittable(request, course_pk, pk):
     """The course and assessment a student may start/submit, or an error Response (same checks for both)."""
     course = get_object_or_404(Course, pk=course_pk)
     if not has_course_access(request.user, course):
-        raise PermissionDenied('يجب شراء هذا الكورس لتقديم هذا الاختبار.')
+        raise access_denied(request.user, course.pk, 'يجب شراء هذا الكورس لتقديم هذا الاختبار.')
     if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
         return None, None, Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
     return course, get_object_or_404(Assessment, pk=pk), None
