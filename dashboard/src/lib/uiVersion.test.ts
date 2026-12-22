@@ -4,10 +4,10 @@ import { isHoldRoute, liveVersion, nextHeld, savedTheme, THEME_KEY } from "./uiV
 afterEach(() => localStorage.removeItem(THEME_KEY));
 
 describe("staff_ui_v2 switch", () => {
-  it("waits for the config, falls back to v1 on failure, follows the flag (default off)", () => {
+  it("waits for the config, falls back to v1 on failure, follows the flag (default on)", () => {
     expect(liveVersion({ isError: false, isSuccess: false })).toBe("loading");
     expect(liveVersion({ isError: true, isSuccess: false })).toBe("v1");
-    expect(liveVersion({ isError: false, isSuccess: true, flags: {} })).toBe("v1");
+    expect(liveVersion({ isError: false, isSuccess: true, flags: {} })).toBe("v2");
     expect(liveVersion({ isError: false, isSuccess: true, flags: { staff_ui_v2: true } })).toBe("v2");
   });
 

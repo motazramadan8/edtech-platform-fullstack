@@ -61,9 +61,10 @@ _FLAGS = (
          'Chosen once above the shell and kept while a lecture or exam is open.',
          default=False, apps=('student',)),
     Flag('staff_ui_v2',
-         'Staff dashboard: the redesigned screens (docs/design/redesign.md, phase 2). Off: the current screens, '
-         'unchanged. Kept while the lecture studio or the course builder is open.',
-         default=False, apps=('dashboard',)),
+         'Staff dashboard: the redesigned screens (docs/design/redesign.md, phase 2). On by default (owner decision '
+         '22 Dec 2026); a server can still set it to false in its client-config.json. Off: the previous screens. '
+         'Kept while the lecture studio or the course builder is open.',
+         default=True, apps=('dashboard',)),
 )
 
 REGISTRY: dict[str, Flag] = {f.name: f for f in _FLAGS}

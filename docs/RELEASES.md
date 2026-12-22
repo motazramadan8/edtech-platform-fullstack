@@ -214,7 +214,7 @@ enables it (`deploy.sh` refuses the release otherwise: `features_gate`, docs/FEA
 
 ### Screenshot proof for existing clients (flags off)
 
-Existing clients run with `ui_v2` and `staff_ui_v2` off. Every CI run (PRs, main, release tags) attaches the
+Existing clients run with `ui_v2` off, and with `staff_ui_v2` off until the release that turns it on by default (the one after v1.3.1: its notes must say so). Every CI run (PRs, main, release tags) attaches the
 current screens shot with both flags off as the `ui-shots-student-v1` and `ui-shots-dashboard-v1` artifacts,
 kept 90 days (`scripts/ui-shots/README.md`, "Flags-off shots"). Before merging the release PR, compare them with
 the previous release's and attach the result to the release PR:
