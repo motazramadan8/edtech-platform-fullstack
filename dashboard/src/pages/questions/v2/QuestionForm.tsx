@@ -3,15 +3,17 @@
  * editor (QuestionEditor in ../QuestionBankPage.tsx, which the studio and the current screens keep using): an
  * optional new topic first (createTopic), then saveQuestion with the same body, field for field.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Alert, Btn, Field, Input, Muted, Select, Textarea } from "@/components/kit/ui";
-import { apiErrorMessage, useCreateTopicMutation, useListTopicsQuery, useSaveQuestionMutation } from "@/services/libraryApi";
+import { apiErrorMessage, imageErrorMessage, useCreateTopicMutation, useListTopicsQuery, useSaveQuestionMutation } from "@/services/libraryApi";
 import type { BankChoice, BankQuestion, QuestionType } from "@/types/library";
 import { DIFFICULTIES, TYPE_KEYS, topicLabel } from "./labels";
 import { WriteAction } from "@/components/WriteAction";
+import { QuestionImageField } from "./QuestionImageField";
+import { imageBody, NO_IMAGE_CHANGE, type ImageChange } from "./imageChange";
 
 export function QuestionForm({ question, onClose, onSaved }: {
   question: BankQuestion | null;
@@ -28,6 +30,9 @@ export function QuestionForm({ question, onClose, onSaved }: {
   const [maxSel, setMaxSel] = useState(String(question?.max_selections ?? ""));
   const [choices, setChoices] = useState<BankChoice[]>(question?.choices ?? [{ text: "", is_correct: true }, { text: "", is_correct: false }]);
   const [error, setError] = useState<string | null>(null);
+  const [image, setImage] = useState<ImageChange>(NO_IMAGE_CHANGE);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const savedRef = useRef<BankQuestion | null>(null); // the question once its text is saved, so a photo retry never duplicates it
   const { data: topics = [] } = useListTopicsQuery();
   const [save, { isLoading }] = useSaveQuestionMutation();
   const [createTopic] = useCreateTopicMutation();
@@ -45,6 +50,7 @@ export function QuestionForm({ question, onClose, onSaved }: {
 
   async function submit() {
     setError(null);
+    setImageError(null);
     let topicId = topic ? Number(topic) : null;
     try {
       if (newTopic.trim()) topicId = (await createTopic(newTopic.trim()).unwrap()).id;
@@ -54,7 +60,12 @@ export function QuestionForm({ question, onClose, onSaved }: {
         max_selections: type === "MULTI_SELECT" && maxSel ? Number(maxSel) : null,
         choices: type === "SHORT_ANSWER" ? [] : choices.map((c, i) => ({ ...c, order: i })),
       };
-      const saved = await save({ id: question?.id, body }).unwrap();
+      let saved = await save({ id: question?.id ?? savedRef.current?.id, body }).unwrap();
+      savedRef.current = saved;
+      if (image.file || image.removed) {
+        try { saved = await save({ id: saved.id, body: imageBody(image.file) }).unwrap(); }
+        catch (e) { setImageError(imageErrorMessage(e)); setError(t("questionImage.saveFailed")); return; }
+      }
       onSaved?.(saved);
       onClose();
     } catch (e) { setError(apiErrorMessage(e)); }
@@ -100,6 +111,7 @@ export function QuestionForm({ question, onClose, onSaved }: {
           <Input value={newTopic} onChange={(e) => setNewTopic(e.target.value)} />
         </Field>
       </div>
+      <QuestionImageField url={question?.image_url} change={image} onChange={setImage} error={imageError} />
       {type === "MULTI_SELECT" && (
         <Field label={t("questionBank.maxSelectionsOptional")}>
           <Input type="number" min={1} value={maxSel} onChange={(e) => setMaxSel(e.target.value)} />

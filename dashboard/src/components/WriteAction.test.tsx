@@ -215,6 +215,7 @@ const GUARDS: Record<string, number> = {
   "pages/questions/QuestionBankPage.tsx": 6,
   "pages/questions/v2/QuestionBankV2.tsx": 3,
   "pages/questions/v2/QuestionForm.tsx": 3,
+  "pages/questions/v2/QuestionImageField.tsx": 2,
   "pages/settings/SettingsPage.tsx": 6,
   "pages/settings/v2/SettingsV2.tsx": 6,
   "pages/staff/StaffPage.tsx": 13,

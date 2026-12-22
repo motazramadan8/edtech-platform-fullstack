@@ -350,10 +350,12 @@ const studioLecture = {
   has_video: true, preview: { kind: 'file', src: '/fixture-media/silence.wav' }, can_edit: true, out_of_range: { chapters: 0, checkpoints: 0 },
   published: false, metadata_status: 'READY', hls_status: 'READY', duration_seconds: 1085, renditions: [360, 720], video_source: 'UPLOAD',
 }
+// A made-up question photo (a plain drawn picture as a data: url, allowed by the apps' img-src; no network).
+const PHOTO = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="280" height="200"><rect width="280" height="200" fill="#cfd8e3"/><circle cx="90" cy="70" r="28" fill="#f2c94c"/><path d="M0 200 L110 90 L180 160 L220 120 L280 200 Z" fill="#6c8aa8"/></svg>')}`
 const checkpoint = (id, at, text, choices, extra = {}) => ({
   id, at_seconds: at, on_wrong: 'retry', is_active: true, past_end: false, attempts: 3,
   feedback_correct: 'Fixture feedback when correct.', feedback_wrong: 'Fixture feedback when wrong.',
-  question: { id: 100 + id, question_type: 'MCQ', text, max_selections: null,
+  question: { id: 100 + id, question_type: 'MCQ', text, max_selections: null, image_url: id === 2 ? PHOTO : null,
     choices: choices.map((c, i) => ({ id: id * 10 + i, text: c, order: i, is_correct: i === 2 })) },
   ...extra,
 })
@@ -692,8 +694,28 @@ const bankQuestion = (id, type, text, extra = {}) => ({
     : [0, 1, 2, 3].map((i) => ({ id: id * 10 + i, text: `Fixture choice ${i + 1}`, is_correct: i === 1, order: i })),
   ...extra,
 })
+// A refused question photo (the server's own message): the multipart PATCH of `image` alone answers 400, the
+// JSON save before it answers as usual. Used by the photo error screens.
+const isUpload = (req) => String(req.headers['content-type'] ?? '').startsWith('multipart/')
+const PHOTO_REFUSED = { image: ['الملف ليس صورة صالحة.'] }
+const photoRefusal = (question) => ['PATCH', /^\/api\/dashboard\/library\/questions\/\d+\/$/, (_m, _u, req) => (isUpload(req) ? PHOTO_REFUSED : question), (req) => (isUpload(req) ? 400 : 200)]
+// the page script: pick a made-up file in the photo field, then press the editor's save
+const pickPhotoAndSave = (open, formSelector) => `async () => {
+  const wait = async (f) => { for (let i = 0; i < 60; i++) { const v = f(); if (v) return v; await new Promise((r) => setTimeout(r, 100)) } return null }
+  ${open}
+  const input = await wait(() => document.querySelector('[data-testid="question-image-input"]'))
+  const canvas = document.createElement('canvas'); canvas.width = 280; canvas.height = 200
+  const ctx = canvas.getContext('2d'); ctx.fillStyle = '#cfd8e3'; ctx.fillRect(0, 0, 280, 200); ctx.fillStyle = '#6c8aa8'; ctx.fillRect(0, 120, 280, 80)
+  const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'))
+  const dt = new DataTransfer(); dt.items.add(new File([blob], 'lesson-photo.png', { type: 'image/png' }))
+  input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }))
+  await new Promise((r) => setTimeout(r, 300))
+  const save = [...document.querySelectorAll('${formSelector} button')].find((b) => b.textContent.includes('Save question') || b.textContent.includes('حفظ السؤال'))
+  save.click()
+}`
+
 const bankQuestions = [
-  bankQuestion(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { usage_count: 3 }),
+  bankQuestion(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { usage_count: 3, image_url: PHOTO }),
   bankQuestion(2, 'MULTI_SELECT', 'Fixture question: select every sentence in the past tense.', { difficulty: 'HARD', default_marks: '2.00', max_selections: 2 }),
   bankQuestion(3, 'TRUE_FALSE', 'Fixture question: the sentence is correct.', { difficulty: 'EASY', topic: null, topic_name: null }),
   bankQuestion(4, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', { default_marks: '5.00', usage_count: 0 }),
@@ -1292,6 +1314,15 @@ export const SCREENS = {
       path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
       click: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
     },
+    // a photo the server refuses, in the selected question's panel: the message and the chosen file stay
+    studioQuestionPhotoError: {
+      path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"] > button:nth-child(2)',
+      fixtures: [photoRefusal(bankQuestions[0])],
+      before: {
+        script: pickPhotoAndSave(`document.querySelector('[data-testid="studio-v2-question-track"] > button:nth-child(2)').click()`, 'form[aria-label]'),
+        ready: '[data-question-image] [role="alert"]',
+      },
+    },
     // "Edit chapters" pressed in the outline: the chapter editor in view, its first title focused and highlighted
     studioEditChapters: {
       path: '/studio/lectures/4', ready: '[data-testid="studio-v2-question-track"]',
@@ -1499,6 +1530,15 @@ export const SCREENS = {
       path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-screen="question-bank-v2"] [data-action="edit"]',
+    },
+    // a photo the server refuses: the editor stays open with the server's message and the chosen file
+    questionBankPhotoError: {
+      path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], photoRefusal(bankQuestions[0])],
+      before: {
+        script: pickPhotoAndSave(`document.querySelector('[data-screen="question-bank-v2"] [data-action="edit"]').click()`, '[data-question-form]'),
+        ready: '[data-question-image] [role="alert"]',
+      },
     },
     questionBankTeacher: { path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]' },
     questionBankEmpty: {
