@@ -163,6 +163,9 @@ class DocumentSerializer(serializers.ModelSerializer):
 def serialize_node(node, ctx):
     """Generic ordered node (new API): {placement_id, kind, order, item:{...}, children:[...]}"""
     kind, obj, p = node['kind'], node['obj'], node['placement']
+    locked = (ctx.get('locks') or {}).get((kind, obj.pk))
+    if locked is not None:   # exam lock (courses/locks.py): the item is listed, its content is not sent
+        ctx = dict(ctx, include_content=False)
     if kind == 'module':
         item = {'id': obj.id, 'title': obj.title, 'description': obj.description,
                 'image': public_url(obj.image, _request(ctx))}
@@ -172,10 +175,18 @@ def serialize_node(node, ctx):
         item = DocumentSerializer(obj, context=ctx).data
     else:
         item = AssessmentListSerializer(obj, context=ctx).data
-    return {
+    out = {
         'placement_id': p.pk, 'kind': kind, 'order': p.order, 'item': item,
         'children': [serialize_node(child, ctx) for child in node['children']],
     }
+    if locked is not None:
+        out['locked'] = locked   # {assessment_id, title, min_score_pct}: the exam to finish first
+    return out
+
+
+def _no_content(ctx, kind, obj):
+    """`ctx`, without content URLs when the item is locked by an exam (courses/locks.py)."""
+    return dict(ctx, include_content=False) if (kind, obj.pk) in (ctx.get('locks') or {}) else ctx
 
 
 def serialize_legacy_module(node, ctx):
@@ -195,8 +206,8 @@ def serialize_legacy_module(node, ctx):
         'lecture_count': len(lectures),
         'document_count': len(documents),
         'assessment_count': len(assessments),
-        'lectures': LectureSerializer(lectures, many=True, context=child_ctx).data,
-        'documents': DocumentSerializer(documents, many=True, context=child_ctx).data,
+        'lectures': [LectureSerializer(l, context=_no_content(child_ctx, 'lecture', l)).data for l in lectures],
+        'documents': [DocumentSerializer(d, context=_no_content(child_ctx, 'document', d)).data for d in documents],
         'assessments': AssessmentListSerializer(assessments, many=True, context=child_ctx).data,
         'children': [serialize_legacy_module(m, ctx) for m in modules],
         'items': [serialize_node(c, ctx) for c in node['children']],

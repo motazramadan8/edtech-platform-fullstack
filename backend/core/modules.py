@@ -33,6 +33,7 @@ MODULES: dict[str, Module] = {
             'my-results', 'my-result-detail', 'question-types', 'module-assessment-list',
             'module-assessment-detail', 'course-assessment-detail', 'course-assessment-start',
             'course-assessment-submit',
+            'course-locks', 'course-lock-rule', 'course-lock-overrides', 'course-lock-override-revoke',
             'lib-assessment', 'lib-assessment-question', 'dash-assessment',
             'dash-question', 'dash-choice', 'dash-exam-review-attempt', 'dashboard-exam-review-students',
         ),
@@ -41,7 +42,8 @@ MODULES: dict[str, Module] = {
         # question-topics) is core (design §2.1, §8.1): interactive lecture questions read and edit it with exams OFF.
         # Only the assessment-scoped editor endpoints (dash-question, dash-choice) belong to exams.
         models=('courses.Assessment', 'courses.AssessmentQuestion', 'courses.AssessmentAttempt',
-                'courses.AnswerReview', 'courses.AssessmentStart'),
+                'courses.AnswerReview', 'courses.AssessmentStart',
+                'courses.ContentLockRule', 'courses.ContentLockTarget', 'courses.ContentLockOverride'),
     ),
     'online_sales': Module(
         routes=('cart', 'cart-add', 'cart-remove', 'cart-clear', 'checkout', 'order-list', 'order-detail',

@@ -317,6 +317,13 @@
     "notFound": "Lecture not found",
     "length": "Length"
   },
+  "locked": {
+    "title": "This lesson is locked",
+    "body": "Finish “{{title}}” first to open it.",
+    "bodyMin": "Finish “{{title}}” with at least {{pct}}% to open it.",
+    "go": "Go to the exam",
+    "badge": "Locked"
+  },
   "lectureV2": {
     "about": "About this lesson",
     "courseProgress": "Your course progress",

@@ -17,7 +17,7 @@
 import { useParams, Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useState } from 'react'
-import { BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Clock, FileText, Layers, Play } from 'lucide-react'
+import { BookOpen, Check, Lock, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, Clock, FileText, Layers, Play } from 'lucide-react'
 import { useGetLectureQuery, useGetCourseQuery, useGetCourseTreeQuery } from '@/services/coursesApi'
 import { useMeQuery } from '@/services/authApi'
 import { FocusShellV2 } from '@/components/dashboard/v2/FocusShellV2'
@@ -31,6 +31,8 @@ import { formatClock } from '@/lib/format'
 import { useFeature } from '@/lib/features'
 import { InteractiveLecturePlayer } from '@/components/interactive/InteractiveLecturePlayer'
 import { MarkDoneV2 } from './MarkDoneV2'
+import { LockedNotice } from '@/components/LockedNotice'
+import { lockedByOf } from '@/lib/lockedBy'
 import { Card, Chip, EmptyState, ListRow, PageHeader, ProgressBar, Skeleton, buttonClass, type Crumb } from '@/components/kit'
 
 export default function LecturePageV2() {
@@ -40,7 +42,8 @@ export default function LecturePageV2() {
   const lId = Number(lectureId)
 
   const { data: course } = useGetCourseQuery(cId)
-  const { data: lecture, isLoading, isError } = useGetLectureQuery({ courseId: cId, lectureId: lId })
+  const { data: lecture, isLoading, isError, error } = useGetLectureQuery({ courseId: cId, lectureId: lId })
+  const lockedBy = lockedByOf(error)
   const { data: me } = useMeQuery()
   // the course tree (outline, opened marks, next item): only once the lecture opened (same licence check)
   const { data: tree } = useGetCourseTreeQuery(cId, { skip: !lecture })
@@ -85,7 +88,7 @@ export default function LecturePageV2() {
             </>}
           />
         ) : (
-          <PageHeader title={isError ? t('lecture.notFound') : '…'} />
+          <PageHeader title={lockedBy ? t('locked.title') : isError ? t('lecture.notFound') : '…'} />
         )}
 
         {isLoading && (
@@ -95,7 +98,8 @@ export default function LecturePageV2() {
           </div>
         )}
 
-        {isError && (
+        {isError && lockedBy && <LockedNotice courseId={cId} by={lockedBy} />}
+        {isError && !lockedBy && (
           <EmptyState
             icon={<BookOpen className="h-7 w-7" />}
             title={t('lecture.notFound')}
@@ -208,6 +212,10 @@ const minutesOf = (l: Leaf) => {
   return l.item.duration ?? null
 }
 
+function leafLocked(leaf: Leaf): boolean {
+  return !!(leaf as TreeNode).locked
+}
+
 /** One row of the outline: done mark / opened / current / not yet, files and exams with their own icon. `done` is
  * null with an older API: the opened lectures then carry the check, as before. */
 function OutlineRow({ courseId, leaf, current, opened, done }: {
@@ -217,7 +225,10 @@ function OutlineRow({ courseId, leaf, current, opened, done }: {
   const minutes = leaf.kind === 'lecture' ? minutesOf(leaf) : null
   const checked = done ?? opened
   const state = current ? 'current' : done ? 'done' : opened ? 'opened' : 'todo'
-  const mark = leaf.kind === 'lecture'
+  const locked = leafLocked(leaf)
+  const mark = locked
+    ? <span className="flex h-7 w-7 items-center justify-center rounded-full bg-ui-sunken text-ui-ink-muted"><Lock className="h-4 w-4" /></span>
+    : leaf.kind === 'lecture'
     ? current
       ? <span className="flex h-7 w-7 items-center justify-center rounded-full bg-ui-primary text-ui-on-primary"><Play className="h-3 w-3 fill-current" /></span>
       : checked
@@ -231,11 +242,12 @@ function OutlineRow({ courseId, leaf, current, opened, done }: {
   return (
     <li>
       <Link to={leafPath(courseId, leaf)} aria-current={current ? 'page' : undefined}
-        data-outline-row={leaf.kind} data-state={state}
+        data-outline-row={leaf.kind} data-state={locked ? 'locked' : state}
         className={cn('flex items-center gap-3 rounded-2xl px-3 py-2.5 text-[14.5px] transition-colors hover:bg-ui-sunken',
           current && 'bg-ui-sunken font-semibold text-ui-primary-ink')}>
         <span aria-hidden="true" className="flex-none">{mark}</span>
         <span className="min-w-0 flex-1 truncate" dir="auto">{leaf.item.title}</span>
+        {locked && <span className="sr-only">{t('locked.badge')}</span>}
         {current && <span className="sr-only">{t('lectureV2.current')}</span>}
         {!current && done && <span className="sr-only">{t('lectureV2.done')}</span>}
         {!current && !done && opened && <span className="sr-only">{t('lectureV2.opened')}</span>}

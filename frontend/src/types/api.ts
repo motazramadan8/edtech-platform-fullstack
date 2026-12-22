@@ -235,6 +235,8 @@ export interface TreeNode {
   item: { id: number; title: string; description?: string; image?: string | null } & Partial<Lecture> &
     Partial<Document> & Partial<AssessmentList>
   children: TreeNode[]
+  /** exam lock (backend courses/locks.py): the exam to finish first; absent = open */
+  locked?: { assessment_id: number; title: string; min_score_pct: number | null }
 }
 
 export interface CourseTree {

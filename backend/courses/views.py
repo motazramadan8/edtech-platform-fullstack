@@ -13,7 +13,7 @@ from accounts.access import IsApprovedStudentOrStaff
 from core.permissions import is_content_staff
 from payments.access import HasCourseAccess, has_course_access
 from . import tree
-from . import progress
+from . import locks, progress
 from .assessment_rules import passed as rule_passed
 from .grading import StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt
 from .models import (
@@ -104,7 +104,8 @@ class CourseViewSet(viewsets.ModelViewSet):
         """Full ordered nested tree. Content URLs are included only for users with access."""
         course = self.get_object()
         nodes = tree.load_tree(course=course, active_only=not is_content_staff(request.user))
-        ctx = dict(self.get_serializer_context(), include_content=has_course_access(request.user, course))
+        lock_map = locks.locked_map(request.user, course.pk)   # {} for staff and for a course without lock rules
+        ctx = dict(self.get_serializer_context(), include_content=has_course_access(request.user, course), locks=lock_map)
         # the lectures this student has opened in this course (their "done" marks on the v2 lecture page; additive)
         rows = (list(LectureProgress.objects.filter(user=request.user, course=course)
                      .values_list('lecture_id', 'completed_at')) if request.user.is_authenticated else [])
@@ -133,13 +134,14 @@ class _CourseContentMixin:
         if not tree.course_contains(self.kwargs['course_pk'], kind, obj_id,
                                     active_only=not is_content_staff(self.request.user)):
             raise NotFound
+        locks.ensure_open(self.request.user, self.kwargs['course_pk'], kind, obj_id)  # exam locks (courses/locks.py)
 
 
 class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
     def list(self, request, course_pk=None):
         course = self.course()
         nodes = tree.load_tree(course=course, active_only=not is_content_staff(request.user))
-        ctx = {'request': request}
+        ctx = {'request': request, 'locks': locks.locked_map(request.user, course.pk)}
         return Response([serialize_legacy_module(n, ctx) for n in nodes if n['kind'] == 'module'])
 
     def retrieve(self, request, course_pk=None, pk=None):
@@ -149,7 +151,8 @@ class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
         children = tree.load_tree(module=module, active_only=not is_content_staff(request.user))
         placement = ContentPlacement(order=0)
         node = {'placement': placement, 'kind': 'module', 'obj': module, 'children': children}
-        return Response(serialize_legacy_module(node, {'request': request}))
+        return Response(serialize_legacy_module(node, {'request': request,
+                                                       'locks': locks.locked_map(request.user, int(course_pk))}))
 
 
 class PlaybackRenewThrottle(UserRateThrottle):
@@ -252,6 +255,8 @@ class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
         qs = Assessment.objects.filter(pk__in=list(ids))
         if not is_content_staff(request.user):
             qs = qs.filter(is_active=True)
+            hidden = [oid for kind, oid in locks.locked_map(request.user, course_pk) if kind == 'assessment']
+            qs = qs.exclude(pk__in=hidden)   # a locked exam's questions are not listed (courses/locks.py)
         return Response(StudentAssessmentSerializer(qs, many=True, context={
             'request': request, 'course_id': self.kwargs['course_pk']}).data)
 
@@ -274,6 +279,7 @@ def _submittable(request, course_pk, pk):
         raise PermissionDenied('يجب شراء هذا الكورس لتقديم هذا الاختبار.')
     if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
         return None, None, Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
+    locks.ensure_open(request.user, course.pk, 'assessment', pk)
     return course, get_object_or_404(Assessment, pk=pk), None
 
 
