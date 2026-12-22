@@ -133,6 +133,19 @@ class TotalsTests(unittest.TestCase):
             sender.tick()
             self.assertEqual(len(panel.bodies), 1)  # nothing more is sent until a restart
 
+    def test_time_refusals_retry_in_an_hour_and_never_stop(self):
+        for code in ('bad_period', 'period_too_old', 'future_time'):
+            panel = FakePanel((422, {'code': code}))
+            sender = self.sender(FakeSource(), panel)
+            self.assertEqual(sender.tick(), st.RETRY_KEY_S, code)
+            self.assertIsNone(sender.stopped)
+            self.assertEqual(sender.not_before, self.clock.t + 3600)
+            self.assertEqual(sender.next_due['2026-12'], self.clock.t + 3600)
+        panel = FakePanel((422, {'code': 'bad_shape'}))
+        sender = self.sender(FakeSource(), panel)
+        sender.tick()
+        self.assertTrue(sender.stopped)
+
     def test_a_conflict_goes_on_at_the_next_due_send(self):
         panel = FakePanel((409, {'code': 'conflict'}))
         sender = self.sender(FakeSource(), panel)

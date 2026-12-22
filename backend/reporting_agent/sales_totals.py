@@ -13,6 +13,7 @@ until the panel has accepted something signed by this key).
   A report is a snapshot: a newer one replaces the older at the panel, a resend is safe (204).
 - Answers: 204 → next due send in 6 h; 401 / 403 / 429 blocked → 10 min; 410 / 404 → 6 h; 422 key_pending /
   unknown_key → present `public` again, 1 h; 422 key_retired / revoked / limit / mismatch / test_key → error, 1 h;
+  422 bad_period / period_too_old / future_time (the panel's clock or month edge) → 1 h, never a stop;
   409 conflict → error, next due send; 400 / 411 / 413 / 415 / other 422 → STOP THIS sender until restart (the events
   sender goes on); 429 busy / too_many, 5xx, unreachable → back off 10 s → 5 min.
 """
@@ -47,6 +48,7 @@ CHECK_KEYS = ('paid_without_event', 'event_without_paid_order', 'amount_mismatch
               'oldest_undelivered_age_s')
 KEY_UNKNOWN = {'key_pending', 'unknown_key'}
 KEY_REFUSED = {'key_retired', 'key_revoked', 'key_limit', 'key_mismatch', 'test_key'}
+TIME_REFUSED = {'bad_period', 'period_too_old', 'future_time'}  # clock / period edge at the panel: retry, never stop
 AUTH = {'wrong_source', 'blocked'}
 
 
@@ -211,6 +213,9 @@ class TotalsSender:
         if status == 422 and code in KEY_REFUSED:
             log.error('event=sales_totals_key_refused code=%s fingerprint=%s', code, self.signer.fingerprint)
             return self._later(now, RETRY_KEY_S)
+        if status == 422 and code in TIME_REFUSED:
+            log.warning('event=sales_totals_time_refused code=%s period=%s', code, period)
+            return self._later(now, RETRY_KEY_S, period)
         if status == 409:
             log.error('event=sales_totals_conflict period=%s', period)
             self.next_due[period] = now + EVERY_S
