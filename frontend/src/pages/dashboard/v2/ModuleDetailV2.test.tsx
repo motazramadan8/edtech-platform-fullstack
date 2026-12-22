@@ -122,6 +122,16 @@ describe('unit page v2 (/courses/:courseId/modules/:moduleId)', () => {
     expect(screen.getByText('1 sub-unit')).toBeInTheDocument()
   })
 
+  it('a finished quiz / exam is done in the unit list, like a finished lesson (completed_assessment_ids)', () => {
+    state.tree = { ...TREE, completed_assessment_ids: [91] }
+    const { container } = at()
+    const assessment = container.querySelector('[data-item="assessment"]')!
+    expect(assessment.getAttribute('data-state')).toBe('done')
+    state.tree = TREE   // no attempt: not done
+    cleanup()
+    expect(at().container.querySelector('[data-item="assessment"]')!.getAttribute('data-state')).toBe('todo')
+  })
+
   it('an older API without completed_lecture_ids: no done marks and no progress, nothing made up', () => {
     state.tree = { ...TREE, completed_lecture_ids: undefined }
     const { container } = at()

@@ -17,7 +17,8 @@ from . import progress
 from .assessment_rules import passed as rule_passed
 from .grading import StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt
 from .models import (
-    Assessment, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture, LectureProgress,
+    Assessment, AssessmentAttempt, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture,
+    LectureProgress,
 )
 from .question_types import QUESTION_TYPE_CHOICES, TYPE_RULES
 from .serializers import (
@@ -111,11 +112,17 @@ class CourseViewSet(viewsets.ModelViewSet):
         if not is_content_staff(request.user):  # a hidden lecture (is_active off) is not named to students either
             shown = tree.lecture_ids(nodes)
             rows = [(lid, done) for lid, done in rows if lid in shown]   # opened AND completed (§18 × §24)
+        # the quizzes / exams this student has finished (a submitted attempt in this course): their "done" mark in the
+        # course outline, like a finished lecture (additive)
+        finished = (set(AssessmentAttempt.objects.filter(user=request.user, course=course)
+                        .values_list('assessment_id', flat=True)) if request.user.is_authenticated else set())
+        if not is_content_staff(request.user):
+            finished &= tree.assessment_ids(nodes)
         opened = sorted(lid for lid, _ in rows)
         completed = sorted(lid for lid, done in rows if done)  # done: the student's mark or watched (§24; additive)
         return Response({'course_id': course.pk, 'has_access': ctx['include_content'],
                          'items': [serialize_node(n, ctx) for n in nodes], 'opened_lecture_ids': opened,
-                         'completed_lecture_ids': completed})
+                         'completed_lecture_ids': completed, 'completed_assessment_ids': sorted(finished)})
 
 
 class _CourseContentMixin:

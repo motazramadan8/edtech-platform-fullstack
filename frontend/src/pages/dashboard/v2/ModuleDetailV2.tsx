@@ -29,6 +29,7 @@ export function ModuleDetailV2() {
   const { data: tree } = useGetCourseTreeQuery(cId, { skip: !module })
   // lessons done (watched or marked, §24); null with an older API: no marks rather than made-up ones
   const done = tree?.completed_lecture_ids ? new Set(tree.completed_lecture_ids) : null
+  const doneAssessments = new Set(tree?.completed_assessment_ids ?? [])
 
   const locked = (error as { status?: number } | undefined)?.status === 403
   const items = module?.items ?? []
@@ -104,8 +105,8 @@ export function ModuleDetailV2() {
               <section aria-labelledby="module-content" className="flex flex-col gap-3">
                 <h2 id="module-content" className="m-0 font-ui-display text-[20px] font-bold text-ui-ink">{t('module.lessons')}</h2>
                 {items.map((n) => (n.kind === 'module'
-                  ? <SubUnit key={n.placement_id} node={n} courseId={cId} done={done} />
-                  : <ItemRow key={n.placement_id} leaf={n as Leaf} courseId={cId} done={done} />))}
+                  ? <SubUnit key={n.placement_id} node={n} courseId={cId} done={done} doneAssessments={doneAssessments} />
+                  : <ItemRow key={n.placement_id} leaf={n as Leaf} courseId={cId} done={done} doneAssessments={doneAssessments} />))}
               </section>
             )}
           </>
@@ -116,7 +117,7 @@ export function ModuleDetailV2() {
 }
 
 /** A sub-unit: its title, its lessons done, then every item under it in course order. */
-function SubUnit({ node, courseId, done }: { node: TreeNode; courseId: number; done: ReadonlySet<number> | null }) {
+function SubUnit({ node, courseId, done, doneAssessments }: { node: TreeNode; courseId: number; done: ReadonlySet<number> | null; doneAssessments: ReadonlySet<number> }) {
   const { t } = useTranslation()
   const all = leaves(node.children)
   const lectures = all.filter((l) => l.kind === 'lecture')
@@ -130,13 +131,13 @@ function SubUnit({ node, courseId, done }: { node: TreeNode; courseId: number; d
       </div>
       {all.length === 0
         ? <p className="m-0 rounded-[20px] bg-ui-card px-4 py-3.5 text-sm text-ui-ink-muted shadow-ui-card">{t('module.empty')}</p>
-        : all.map((l) => <ItemRow key={l.placement_id} leaf={l} courseId={courseId} done={done} />)}
+        : all.map((l) => <ItemRow key={l.placement_id} leaf={l} courseId={courseId} done={done} doneAssessments={doneAssessments} />)}
     </section>
   )
 }
 
 /** One lecture, file or exam: the same link as the current page; a lecture carries its done mark. */
-function ItemRow({ leaf, courseId, done }: { leaf: Leaf; courseId: number; done: ReadonlySet<number> | null }) {
+function ItemRow({ leaf, courseId, done, doneAssessments }: { leaf: Leaf; courseId: number; done: ReadonlySet<number> | null; doneAssessments: ReadonlySet<number> }) {
   const { t } = useTranslation()
   const item = leaf.item
   if (leaf.kind === 'lecture') {
@@ -170,10 +171,13 @@ function ItemRow({ leaf, courseId, done }: { leaf: Leaf; courseId: number; done:
     item.time_limit ? t('lectureV2.minutes', { count: item.time_limit }) : null,
     item.question_count !== undefined ? t('lectureV2.questions', { count: item.question_count }) : null,
   ].filter(Boolean)
+  const isDone = doneAssessments.has(item.id)
   return (
-    <div data-item="assessment">
-      <ListRow to={leafPath(courseId, leaf)} tone="accent" icon={<ClipboardCheck className="h-5 w-5" />}
-        title={<span dir="auto">{item.title}</span>} subtitle={parts.join(' · ')} />
+    <div data-item="assessment" data-state={isDone ? 'done' : 'todo'}>
+      <ListRow to={leafPath(courseId, leaf)} tone="accent" done={isDone}
+        icon={isDone ? <Check className="h-5 w-5" /> : <ClipboardCheck className="h-5 w-5" />}
+        title={<span dir="auto">{item.title}</span>}
+        subtitle={<>{isDone && <span className="sr-only">{t('lectureV2.done')} </span>}{parts.join(' · ')}</>} />
     </div>
   )
 }

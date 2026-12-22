@@ -127,8 +127,11 @@ export const coursesApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      // a submitted attempt changes this exam's last result and attempts left: refetch it when the student returns
-      invalidatesTags: (_r, _e, { courseId, assessmentId }) => [{ type: 'Assessment', id: `${courseId}-${assessmentId}` }],
+      // a submitted attempt changes this exam's last result / attempts left and the course outline's done mark
+      invalidatesTags: (_r, _e, { courseId, assessmentId }) => [
+        { type: 'Assessment', id: `${courseId}-${assessmentId}` },
+        { type: 'CourseModule', id: courseId },
+      ],
     }),
   }),
 });

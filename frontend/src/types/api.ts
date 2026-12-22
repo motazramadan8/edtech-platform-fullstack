@@ -263,6 +263,8 @@ export interface CourseTree {
   opened_lecture_ids?: number[]
   /** lectures the signed-in student completed: watched or marked done (newer API, §24; absent before) */
   completed_lecture_ids?: number[]
+  /** quizzes / exams the signed-in student finished (a submitted attempt): their done mark in the outline (newer API; absent before) */
+  completed_assessment_ids?: number[]
 }
 
 export interface CourseModuleSummary {

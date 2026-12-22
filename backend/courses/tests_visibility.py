@@ -302,7 +302,8 @@ class StudentShapeTests(VisibilityFixture):
     def test_v1_shapes_unchanged(self):
         """The student API does not add any visibility key: hidden items are simply absent."""
         data = self.tree()
-        self.assertEqual(set(data), {'course_id', 'has_access', 'items', 'opened_lecture_ids', 'completed_lecture_ids'})
+        self.assertEqual(set(data), {'course_id', 'has_access', 'items', 'opened_lecture_ids', 'completed_lecture_ids',
+                                    'completed_assessment_ids'})
         node = data['items'][0]
         self.assertEqual(set(node), {'placement_id', 'kind', 'order', 'item', 'children'})
         self.assertNotIn('is_active', node['item'])
