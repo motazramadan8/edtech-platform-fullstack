@@ -428,6 +428,10 @@ class DashCourseSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         data['education_systems'] = sorted({a.education_system_id for a in instance.audiences.all()})
+        from core.feature_flags import is_enabled
+        if not is_enabled('course_access_duration'):
+            data.pop('access_days', None)        # flag OFF: the staff UI sees no duration fields at all
+            data.pop('access_until', None)
         data['thumbnail'] = data.pop('thumbnail_url')
         data['thumbnail_url'] = data['thumbnail']
         return data
@@ -464,6 +468,10 @@ class DashCourseSerializer(serializers.ModelSerializer):
             current = self.instance.is_active if self.instance else False
             if attrs['is_active'] != current:
                 raise serializers.ValidationError({'is_active': 'ليس لديك صلاحية نشر/إخفاء الكورسات.'})
+        from core.feature_flags import is_enabled
+        if not is_enabled('course_access_duration'):
+            attrs.pop('access_days', None)       # flag OFF: the duration fields are not accepted (ignored, lifetime)
+            attrs.pop('access_until', None)
         days = attrs.get('access_days', self.instance.access_days if self.instance else None)
         until = attrs.get('access_until', self.instance.access_until if self.instance else None)
         if days and until:

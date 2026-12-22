@@ -40,7 +40,9 @@ export function useCourseDraft(course: Course | undefined) {
   const accessError = !draft ? null
     : draft.accessMode === "days" && !(Number.isInteger(Number(draft.accessDays)) && Number(draft.accessDays) >= 1) ? t("courseBuilderV2.accessDaysInvalid")
       : draft.accessMode === "until" && !draft.accessUntil ? t("courseBuilderV2.accessUntilInvalid") : null;
-  const accessDirty = !!course && !!draft && JSON.stringify(accessFields(draft)) !== JSON.stringify({ access_days: course.access_days ?? null, access_until: course.access_until ?? null });
+  // the server leaves the duration fields out while flag course_access_duration is OFF: then there is nothing to show or send
+  const accessAvailable = !!course && "access_days" in course;
+  const accessDirty = accessAvailable && !!draft && JSON.stringify(accessFields(draft)) !== JSON.stringify({ access_days: course.access_days ?? null, access_until: course.access_until ?? null });
   const dirty = !!course && !!draft && (accessDirty || draft.title !== course.title || draft.description !== (course.description ?? "")
     || priceNum !== Number(course.price ?? 0) || draft.level !== (course.english_level ? String(course.english_level) : "")
     || draft.order !== String(course.order ?? 0));
@@ -52,18 +54,18 @@ export function useCourseDraft(course: Course | undefined) {
     if (!course || !draft) return;
     if (!draft.title.trim()) throw new Error(t("courseBuilder.titleIsRequired"));
     if (priceError) throw new Error(priceError);
-    if (accessError) throw new Error(accessError);
+    if (accessAvailable && accessError) throw new Error(accessError);
     try {
       await update({
         id: course.id, title: draft.title.trim(), description: draft.description, price: priceNum.toFixed(2),
-        english_level: draft.level ? Number(draft.level) : null, order: Number(draft.order) || 0, ...accessFields(draft),
+        english_level: draft.level ? Number(draft.level) : null, order: Number(draft.order) || 0, ...(accessAvailable ? accessFields(draft) : {}),
       } as never).unwrap();
     } catch (e) {
       throw new Error(apiErrorMessage(e), { cause: e });
     }
   }
 
-  return { draft, set, dirty, saving, save, priceError, priceNum, accessError };
+  return { draft, set, dirty, saving, save, priceError, priceNum, accessError, accessAvailable };
 }
 
 export type CourseDraft = ReturnType<typeof useCourseDraft>;

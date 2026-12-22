@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('courses', '0015_lecture_completed_by'),
+        ('courses', '0016_content_locks'),
     ]
 
     operations = [

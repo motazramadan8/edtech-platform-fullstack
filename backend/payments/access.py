@@ -9,7 +9,10 @@ from .models import Enrollment
 
 
 def valid_enrollments(**filters):
-    """Enrollments whose access has not ended (no end date = lifetime)."""
+    """Enrollments whose access has not ended (no end date = lifetime). Flag course_access_duration OFF: all of them."""
+    from core.feature_flags import is_enabled
+    if not is_enabled('course_access_duration'):
+        return Enrollment.objects.filter(**filters)
     return Enrollment.objects.filter(Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()), **filters)
 
 
@@ -17,6 +20,9 @@ def access_denied(user, course_id, default=None):
     """The 403 for a student without access: with `code: access_expired` when their access ended (their data stays,
     only content is closed), otherwise `default` (the caller's existing message) or the permission's own text."""
     expired = Enrollment.objects.filter(user=user, course_id=course_id, expires_at__lte=timezone.now()).first()
+    from core.feature_flags import is_enabled
+    if not is_enabled('course_access_duration'):
+        expired = None
     if expired is not None:
         return PermissionDenied(detail={'detail': 'انتهت مدة وصولك لهذا الكورس. جدّد اشتراكك لتكمل.',
                                         'code': 'access_expired', 'expired_at': expired.expires_at.isoformat()})

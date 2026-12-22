@@ -66,7 +66,7 @@ export function PriceTab({ d }: { d: CourseDraft }) {
           <input className={INPUT} type="number" min={0} step="0.01" inputMode="decimal" dir="ltr" value={d.draft.price}
             onChange={(e) => d.set({ price: e.target.value })} aria-invalid={!!d.priceError} />
         </Field>
-        {d.priceNum > 0 && (
+        {d.accessAvailable && d.priceNum > 0 && (
           <Field label={t("courseBuilderV2.accessLabel")} error={d.accessError ?? undefined} hint={t("courseBuilderV2.accessHint")}>
             <div className="flex flex-col gap-2" data-access-limit>
               <select className={INPUT} value={d.draft.accessMode} onChange={(e) => d.set({ accessMode: e.target.value as typeof d.draft.accessMode })}>

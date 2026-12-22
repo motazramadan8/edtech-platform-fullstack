@@ -57,7 +57,8 @@ class Enrollment(models.Model):
 
     @property
     def is_expired(self):
-        return self.expires_at is not None and self.expires_at <= timezone.now()
+        from core.feature_flags import is_enabled
+        return is_enabled('course_access_duration') and self.expires_at is not None and self.expires_at <= timezone.now()
 
     def renew(self, order=None):
         """A new purchase of an expired course: a fresh period under the course's CURRENT rule."""

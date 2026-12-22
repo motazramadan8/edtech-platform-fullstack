@@ -10,6 +10,7 @@ from rest_framework.throttling import UserRateThrottle
 from rest_framework.views import APIView
 
 from accounts.access import IsApprovedStudentOrStaff
+from core.feature_flags import is_enabled
 from core.permissions import is_content_staff
 from payments.access import HasCourseAccess, access_denied, has_course_access, valid_enrollments
 from . import tree
@@ -53,7 +54,7 @@ def access_flags(user):
         # "expires on" / "expired, renew"
         'enrolled': set(valid_enrollments(user=user).values_list('course_id', flat=True)),
         'expiry': dict(Enrollment.objects.filter(user=user, expires_at__isnull=False)
-                       .values_list('course_id', 'expires_at')),
+                       .values_list('course_id', 'expires_at')) if is_enabled('course_access_duration') else {},
         # the cart is online_sales data: not read while that module is OFF (§8.1 row 3)
         'cart': set(module_items('online_sales', CartItem.objects.filter(cart__user=user))
                     .values_list('course_id', flat=True)),

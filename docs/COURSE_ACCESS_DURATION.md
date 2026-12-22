@@ -2,6 +2,9 @@
 
 Owner decision, 22 Dec 2026. A paid course can have a time limit. **Default: none (lifetime)** for every existing and new course, so nothing changes until a teacher sets one.
 
+## Flag
+`course_access_duration` (default **OFF**, backend/core/flags.py). Off: every enrollment is lifetime (an old end date is ignored), the staff API leaves the duration fields out and ignores them, `extend/` answers 404, the course builder shows no duration field or extend action. Turn it on per client in that server's client-config.
+
 ## Rules
 - **Start**: the moment the enrollment exists (the team approves the order, or staff grants it). The limit is read from the course at that moment.
 - **Teacher sets one of**: *N days* (`Course.access_days`) or a *fixed end date* for everyone, e.g. end of term (`Course.access_until`, ends 23:59:59 that day, server time zone). Never both (the staff API refuses). Free courses are never limited.

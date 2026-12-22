@@ -656,8 +656,12 @@ class DashboardEnrollmentViewSet(NoPagination, StaffModelViewSet):
         Days are added to the later of now and the current end (an expired student gets N days from today). No grace
         period exists by default: this is how a teacher gives one. Logged."""
         from datetime import timedelta
+        from django.http import Http404
         from django.utils import timezone
         from django.utils.dateparse import parse_datetime
+        from core.feature_flags import is_enabled
+        if not is_enabled('course_access_duration'):
+            raise Http404()
         from accounts.security_log import log_event
         enrollment = self.get_object()
         data = request.data

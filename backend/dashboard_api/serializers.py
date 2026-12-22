@@ -396,6 +396,10 @@ class DashEnrollmentSerializer(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        from core.feature_flags import is_enabled
+        if not is_enabled('course_access_duration'):
+            data.pop('expires_at', None)
+            data.pop('is_expired', None)
         if not is_feature_enabled('online_sales'):
             data.pop('order', None)     # the order an enrollment came from belongs to online_sales (READS)
         return data

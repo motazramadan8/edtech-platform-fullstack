@@ -5,12 +5,14 @@ from decimal import Decimal
 
 from django.utils import timezone
 
+from core.feature_flags import flags
 from core.testing import BaseAPITest, Factory
 from courses.models import AssessmentAttempt
 from payments.access import has_course_access
 from payments.models import Enrollment, Order, OrderItem
 
 
+@flags(course_access_duration=True)
 class AccessDurationTests(BaseAPITest):
     def setUp(self):
         super().setUp()
@@ -132,3 +134,25 @@ class AccessDurationTests(BaseAPITest):
         self.assertEqual(g.status_code, 201, g.data)
         self.assertIsNotNone(g.data['expires_at'])
         self.assertFalse(g.data['is_expired'])
+
+
+class AccessDurationOffTests(BaseAPITest):
+    """course_access_duration is OFF by default: every enrollment is lifetime, the fields and extend action are inert."""
+    def test_off_means_lifetime_even_for_a_course_with_a_limit(self):
+        student = Factory.school_student()
+        staff = Factory.staff(superuser=True)
+        course = Factory.course(price='300')
+        course.access_days = 30
+        course.save()
+        e = Enrollment.objects.create(user=student, course=course)
+        self.assertIsNone(e.expires_at)
+        Enrollment.objects.filter(pk=e.pk).update(expires_at=timezone.now() - timedelta(days=1))   # left over from when it was on
+        e.refresh_from_db()
+        self.assertFalse(e.is_expired)
+        self.assertTrue(has_course_access(student, course))
+        self.client = self.auth(staff)
+        self.assertEqual(self.client.post(f'/api/dashboard/enrollments/{e.pk}/extend/', {'days': 5}, format='json').status_code, 404)
+        r = self.client.patch(f'/api/dashboard/courses/{course.pk}/', {'access_days': 90}, format='json')
+        self.assertEqual(r.status_code, 200, r.data)
+        course.refresh_from_db()
+        self.assertEqual(course.access_days, 30)   # ignored while the flag is off

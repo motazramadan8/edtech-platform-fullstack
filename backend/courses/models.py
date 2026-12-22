@@ -101,12 +101,14 @@ class Course(models.Model):
 
     @property
     def has_access_limit(self):
-        return not self.is_free and bool(self.access_days or self.access_until)
+        from core.feature_flags import is_enabled
+        return is_enabled('course_access_duration') and not self.is_free and bool(self.access_days or self.access_until)
 
     def access_end(self, start=None):
         """When access granted at `start` (default now) ends under this course's rule, or None for lifetime.
         A fixed end date means the end of that day (server time zone), the same for every student."""
-        if self.is_free:
+        from core.feature_flags import is_enabled
+        if self.is_free or not is_enabled('course_access_duration'):   # flag OFF: every enrollment is lifetime
             return None
         if self.access_until:
             from datetime import datetime, time
