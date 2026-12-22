@@ -144,15 +144,15 @@ def submit_answer(*, user, course, checkpoint, data) -> dict:
                 # Grade only AFTER the lock, from the question as stored now: two simultaneous submits cannot
                 # both be graded against a stale copy, and a staff edit in flight is never graded around.
                 question = Question.objects.prefetch_related('choices').get(pk=checkpoint.question_id)
+                if not TYPE_RULES[normalize_question_type(question.question_type)]['uses_choices'] and not text.strip():
+                    # A blank / whitespace-only short answer is not an answer: rejected (400) BEFORE any grading, no
+                    # attempt row, nothing sent to teacher review. The student can still answer afterwards.
+                    raise ValidationError({'text_answer': 'اكتب إجابتك قبل الإرسال.', 'code': 'blank_answer'})
                 g = grade_one(question, selected)
                 if g['rules']['uses_choices']:
                     a_selected, a_text = g['selected'], ''
                 else:
                     a_selected, a_text = [], text
-                    if not a_text.strip():
-                        # A blank / whitespace-only short answer is not an answer: rejected (400), no attempt row,
-                        # nothing graded or sent to teacher review. The student can still answer afterwards.
-                        raise ValidationError({'text_answer': 'اكتب إجابتك قبل الإرسال.', 'code': 'blank_answer'})
                 existing = list(CheckpointAttempt.objects.select_for_update()
                                 .filter(user=user, checkpoint=checkpoint).values_list('is_correct', flat=True))
                 if any(completes(checkpoint.on_wrong, c) for c in existing):

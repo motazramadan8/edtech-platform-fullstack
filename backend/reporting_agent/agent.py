@@ -356,4 +356,12 @@ def main():
         sales = None
     if sales is not None:
         threading.Thread(target=sales.run, name='sales', daemon=True).start()
+    try:  # signed monthly sales totals: on exactly when the sales sender is on, a thread of its own
+        from .sales_totals import totals_from_env
+        totals = totals_from_env(cfg, sales)
+    except Exception as exc:  # noqa: BLE001 - never takes the reports or the sales events down
+        log.warning('event=sales_totals_not_configured why=%s', type(exc).__name__)
+        totals = None
+    if totals is not None:
+        threading.Thread(target=totals.run, name='sales-totals', daemon=True).start()
     Agent(cfg).run()

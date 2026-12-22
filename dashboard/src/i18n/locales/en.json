@@ -156,7 +156,10 @@
     "removeFromThisAssessmentStays": "Remove from this assessment (stays in the bank)",
     "search": "Search…",
     "searching": "Searching…",
-    "up": "Up"
+    "up": "Up",
+    "removeConfirmTitle": "Remove this question from the assessment?",
+    "removeConfirmMessage": "The question stays in the question bank, but it will no longer appear in this assessment. If students have already taken it, their results may be affected.",
+    "removeConfirmLabel": "Remove from assessment"
   },
   "behavior": {
     "active": "Active",
@@ -237,7 +240,12 @@
     "listSeparator": ", ",
     "money": "{{currency}} {{amount}}",
     "priceLabel": "Price ({{currency}})",
-    "switchLanguage": "Switch to Arabic"
+    "switchLanguage": "Switch to Arabic",
+    "unitHour": "h",
+    "unitMinute": "m",
+    "unitSecond": "s",
+    "typeQuiz": "Quiz",
+    "typeExam": "Exam"
   },
   "confirmDialog": {
     "checkingWhereThisIsUsed": "Checking where this is used…",
@@ -1297,7 +1305,8 @@
     "staffPermissions": "Staff & Permissions",
     "students": "Students",
     "superuser": "Superuser",
-    "aiSpeaking": "AI Speaking Reviewer"
+    "aiSpeaking": "AI Speaking Reviewer",
+    "superuserV2": "Superuser"
   },
   "staffShell": {
     "darkMode": "Dark mode",
@@ -1467,7 +1476,14 @@
     "userUpdated": "Staff user updated.",
     "userCreated": "Staff user created. Share the password with them securely — they can change it after logging in.",
     "deleteRoleNamed": "Delete the role “{{name}}”?",
-    "noUserHasRole": "No staff user has this role."
+    "noUserHasRole": "No staff user has this role.",
+    "roleNames": {
+      "administrator": "Administrator",
+      "contentManager": "Content Manager",
+      "teacher": "Teacher",
+      "studentAffairs": "Student Affairs",
+      "sales": "Sales"
+    }
   },
   "studentActions": {
     "addNote": "Add note",

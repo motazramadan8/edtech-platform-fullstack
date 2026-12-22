@@ -27,7 +27,9 @@
 #   INTERNAL_STATS_SECRET=<the same value as backend/.env.prod>
 #   EDTECH_STATS_HOST=<an ALLOWED_HOSTS entry, e.g. api.example.com>
 #   EDTECH_SALES_URL=https://<panel hooks host>/hooks/sales/   optional: sales events are sent only when it is set
-#                  (panel-endpoints set, once the panel's receiver is live) and the key above loads
+#                  (panel-endpoints set, once the panel's receiver is live) and the key above loads.
+#                  With it the agent also posts signed monthly sales totals to the same URL with /hooks/sales/ replaced by
+#                  /hooks/sales-totals/ (current month, and the previous one through day 7, every 6 h; no new setting).
 
 services:
   agent:

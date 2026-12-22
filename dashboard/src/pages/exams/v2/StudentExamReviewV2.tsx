@@ -172,7 +172,7 @@ function AnswerCard({ index, record, draft, onChange, editable, userId, attemptI
         </div>
       )}
 
-      <div className="grid items-start gap-3 sm:grid-cols-[minmax(160px,220px)_1fr]">
+      <div className="grid items-start gap-3 xl:grid-cols-[minmax(160px,220px)_1fr]">
         <Field label={t("examReview.marksOutOf", { max: record.marks })} error={invalid ? t("examReview.marksRange", { max: record.marks }) : null}>
           <div className="flex gap-1.5">
             <Input type="number" inputMode="decimal" min={0} max={max} step="0.25" value={draft.marks} disabled={!editable}

@@ -114,10 +114,10 @@ function TrendChart({ points }: { points: { title: string; submitted_at: string;
           <text x={P.l - 8} y={y(v) + 3} textAnchor="end" fontSize={10} className="fill-ui-ink-muted">{v}%</text>
         </g>
       ))}
-      <path d={d} fill="none" className="stroke-ui-primary" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+      <path d={d} fill="none" className="stroke-ui-chart-primary" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
       {points.map((p, i) => (
         <g key={i}>
-          <circle cx={x(i)} cy={y(p.pct)} r={4} className="fill-ui-primary stroke-ui-card" strokeWidth={2} />
+          <circle cx={x(i)} cy={y(p.pct)} r={4} className="fill-ui-chart-primary stroke-ui-card" strokeWidth={2} />
           <circle cx={x(i)} cy={y(p.pct)} r={12} fill="transparent">
             <title>{`${p.title} — ${Math.round(p.pct)}% · ${formatDate(p.submitted_at, false)}`}</title>
           </circle>
@@ -341,7 +341,7 @@ function ActivityTab({ p }: { p: StudentProfile }) {
           {a.weekly_activity.map((d) => (
             <div key={d.date} title={t("studentProfile.dayTooltip", { sessions: d.sessions, views: d.page_views })} className="text-center">
               <div className="flex h-[70px] items-end justify-center border-b border-ui-line">
-                <div className="w-[18px] rounded-t bg-ui-primary" style={{ height: `${(d.sessions / max) * 100}%`, minHeight: d.sessions ? 4 : 0 }} />
+                <div className="w-[18px] rounded-t bg-ui-chart-primary" style={{ height: `${(d.sessions / max) * 100}%`, minHeight: d.sessions ? 4 : 0 }} />
               </div>
               <div className={cn("mt-1.5 text-xs font-semibold", d.sessions ? "text-ui-ink" : "text-ui-ink-muted")}>{d.sessions}</div>
               <div className="text-[11px] text-ui-ink-muted">{formatDate(d.date, false, false)}</div>

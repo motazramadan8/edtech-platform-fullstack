@@ -25,6 +25,7 @@ import type { AssessmentQuestionLink } from "@/types/library";
 import { QuestionForm } from "@/pages/questions/v2/QuestionForm";
 import { WriteAction } from "@/components/WriteAction";
 import { useReadOnly } from "@/lib/suspension";
+import { useConfirm } from "@/lib/confirm";
 
 type Side = "picker" | "new" | null;
 
@@ -35,12 +36,22 @@ export function AssessmentEditorV2() {
   const [error, setError] = useState<string | null>(null);
   const [updateLink] = useUpdateAssessmentQuestionMutation();
   const readOnly = useReadOnly();
+  const confirm = useConfirm();
   const [removeLink] = useRemoveAssessmentQuestionMutation();
   const [reorder] = useReorderAssessmentQuestionsMutation();
   const [add] = useAddAssessmentQuestionMutation();
 
   const links = data?.questions ?? [];
   const wrap = (p: { unwrap: () => Promise<unknown> }) => { setError(null); p.unwrap().catch((e) => setError(apiErrorMessage(e))); };
+
+  async function remove(l: AssessmentQuestionLink) {
+    // the question stays in the bank, but students' attempts may already hold it: ask first, as the other deletes do
+    if (!(await confirm({
+      title: t("assessmentEditor.removeConfirmTitle"), message: t("assessmentEditor.removeConfirmMessage"),
+      tone: "danger", confirmLabel: t("assessmentEditor.removeConfirmLabel"),
+    }))) return;
+    wrap(removeLink(l.id));
+  }
 
   function swap(i: number, j: number) {
     const ids = links.map((l) => l.id);
@@ -75,7 +86,7 @@ export function AssessmentEditorV2() {
           <div className="flex justify-end gap-1.5">
             <WriteAction><Btn size="icon" disabled={i === 0} onClick={() => swap(i, i - 1)} aria-label={t("assessmentEditor.up")}><ArrowUp size={14} aria-hidden="true" /></Btn></WriteAction>
             <WriteAction><Btn size="icon" disabled={i === links.length - 1} onClick={() => swap(i, i + 1)} aria-label={t("assessmentEditor.down")}><ArrowDown size={14} aria-hidden="true" /></Btn></WriteAction>
-            <WriteAction><Btn size="icon" tone="danger" onClick={() => wrap(removeLink(l.id))} aria-label={t("assessmentEditor.removeFromAssessment")}
+            <WriteAction><Btn size="icon" tone="danger" onClick={() => remove(l)} aria-label={t("assessmentEditor.removeFromAssessment")}
               title={t("assessmentEditor.removeFromThisAssessmentStays")}><Trash2 size={14} aria-hidden="true" /></Btn></WriteAction>
           </div>
         );
