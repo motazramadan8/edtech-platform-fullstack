@@ -338,3 +338,30 @@ describe("ui_v2 exam start: the assessment's rules (#105), each only when set", 
     expect(container.querySelector("[data-closes]")).toBeNull();
   });
 });
+
+describe("ui_v2 exam start: coming back to a finished exam shows the last result", () => {
+  const last = { id: 5, submitted_at: "2026-12-20T10:00:00Z", grade_pct: 80, marks_awarded: "4.00", gradable_marks: "5.00",
+    total_marks: "5.00", review_status: "AUTO", pending_count: 0, passed: true };
+  it("last score, attempts left and a Try again button that still starts a new attempt", () => {
+    rules = { max_attempts: 3, last_attempt: last, availability: { can_start: true, blocked_reason: null, attempts_left: 2, attempts_used: 1 } };
+    const { container } = render(quiz());
+    expect(container.querySelector("[data-last-result]")).toHaveTextContent("quiz.last.score");
+    expect(container.querySelector("[data-attempts-left]")).toHaveAttribute("data-attempts-left", "2");
+    const again = screen.getByRole("button", { name: "quiz.last.again" });
+    expect(again).toBeEnabled();
+    fireEvent.click(again);
+    expect(startCalls).toHaveLength(1);
+  });
+  it("attempts used up: the result stays visible, Try again is disabled with the reason", () => {
+    rules = { max_attempts: 1, last_attempt: last, availability: { can_start: false, blocked_reason: "attempts_used_up", attempts_left: 0, attempts_used: 1 } };
+    const { container } = render(quiz());
+    expect(container.querySelector("[data-last-result]")).not.toBeNull();
+    expect(container.querySelector("[data-blocked]")).toHaveAttribute("data-blocked", "attempts_used_up");
+    expect(screen.getByRole("button", { name: "quiz.last.again" })).toBeDisabled();
+  });
+  it("no earlier attempt: the plain start screen, as before", () => {
+    const { container } = render(quiz());
+    expect(container.querySelector("[data-last-result]")).toBeNull();
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeEnabled();
+  });
+});

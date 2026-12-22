@@ -68,6 +68,39 @@ for host in example.com dashboard.example.com; do
     "curl -s -D - -o /dev/null -H 'Host: $host' http://127.0.0.1/ | grep -i '^content-security-policy:' | grep -q \"connect-src 'self' https://api.example.com \""
 done
 
+# ── Cloudflare real client IP (R25, deploy/nginx/rate-limit.conf) ───────────────────────────────────────────
+# A probe site answers with the address nginx took as the client ($remote_addr), next to the real rate-limit file.
+# The header is believed only from a Cloudflare address: from the container's own address (not Cloudflare) it is
+# ignored, so a domain that is not proxied (or a direct hit on the origin) cannot spoof the rate-limit key. A copy
+# that also trusts 127.0.0.1 stands in for "the request came from Cloudflare".
+python3 "$root/scripts/cloudflare-ips.py" --check-format
+rip=edtech-nginx-realip-check-$$
+ripconf=$(mktemp -d)
+trap 'docker rm -f "$name" "$spa" "$rip" "$rip-cf" > /dev/null 2>&1 || true; rm -rf -- "$conf" "$site" "$ripconf"' EXIT
+mkdir -p "$ripconf/direct" "$ripconf/cf"
+printf 'server { listen 80 default_server; location / { return 200 "$remote_addr"; } }\n' > "$ripconf/probe.conf"
+cp "$root/deploy/nginx/rate-limit.conf" "$ripconf/direct/"; cp "$ripconf/probe.conf" "$ripconf/direct/"
+cp "$root/deploy/nginx/rate-limit.conf" "$ripconf/cf/"; cp "$ripconf/probe.conf" "$ripconf/cf/"
+sed -i.bak 's|^real_ip_header CF-Connecting-IP;|set_real_ip_from 127.0.0.1;\nreal_ip_header CF-Connecting-IP;|' "$ripconf/cf/rate-limit.conf"; rm -f "$ripconf/cf/rate-limit.conf.bak"
+chmod -R a+rX "$ripconf"
+docker run --rm -v "$ripconf/direct:/etc/nginx/conf.d:ro" "$image" nginx -t
+docker run -d --name "$rip" -v "$ripconf/direct:/etc/nginx/conf.d:ro" "$image" > /dev/null
+docker run -d --name "$rip-cf" -v "$ripconf/cf:/etc/nginx/conf.d:ro" "$image" > /dev/null
+for c in "$rip" "$rip-cf"; do
+  for _ in $(seq 1 20); do docker exec "$c" sh -c 'nc -z 127.0.0.1 80' 2> /dev/null && break; sleep 0.5; done
+  docker exec "$c" sh -c 'apk add -q --no-cache curl > /dev/null'
+done
+rip_check() {  # rip_check <description> <container> <header or ""> <expected body>
+  got=$(docker exec "$2" sh -c "curl -s ${3:+-H '$3'} http://127.0.0.1/" 2> /dev/null || true)
+  if [ "$got" = "$4" ]; then echo "ok    $1"; else echo "FAIL  $1 (got '$got', want '$4')"; fails=$((fails + 1)); fi
+}
+rip_check "not proxied: no header -> the connection's own address" "$rip" "" 127.0.0.1
+rip_check "not proxied: a forged CF-Connecting-IP from a non-Cloudflare address is ignored (no spoofing)" "$rip" "CF-Connecting-IP: 203.0.113.9" 127.0.0.1
+rip_check "from a Cloudflare address: CF-Connecting-IP becomes the client address (IPv4)" "$rip-cf" "CF-Connecting-IP: 203.0.113.9" 203.0.113.9
+rip_check "from a Cloudflare address: IPv6 client address" "$rip-cf" "CF-Connecting-IP: 2001:db8::7" 2001:db8::7
+rip_check "from a Cloudflare address without the header: its own address (nothing breaks)" "$rip-cf" "" 127.0.0.1
+rip_check "X-Forwarded-For alone is never believed" "$rip-cf" "X-Forwarded-For: 203.0.113.9" 127.0.0.1
+
 # ── the web images' own nginx (docker/{frontend,dashboard}/nginx.spa.conf, behind the host nginx) ─────────
 # Same file in both images (checked here). gzip for text assets, never for already-compressed media; hashed
 # /assets/ cached for a year; index.html and the SPA fallback never cached.

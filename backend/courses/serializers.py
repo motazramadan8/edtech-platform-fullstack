@@ -72,9 +72,10 @@ class StudentAssessmentSerializer(AssessmentListSerializer):
     """Assessment with questions for taking it. No answer keys."""
     questions = serializers.SerializerMethodField()
     availability = serializers.SerializerMethodField()
+    last_attempt = serializers.SerializerMethodField()
 
     class Meta(AssessmentListSerializer.Meta):
-        fields = AssessmentListSerializer.Meta.fields + ('questions', 'reveal_answers', 'availability')
+        fields = AssessmentListSerializer.Meta.fields + ('questions', 'reveal_answers', 'availability', 'last_attempt')
 
     def get_availability(self, obj):
         """This student's view of the rules in this course (courses.assessment_rules); None without a course."""
@@ -84,6 +85,26 @@ class StudentAssessmentSerializer(AssessmentListSerializer):
         from .assessment_rules import availability
         from .models import Course
         return availability(request.user, obj, Course(pk=int(course_id)))
+
+    def get_last_attempt(self, obj):
+        """This student's most recent submitted attempt in this course (null if none): what the start screen shows
+        when they come back to a finished exam. The grade follows the teacher's review when there is one."""
+        request, course_id = self.context.get('request'), self.context.get('course_id')
+        if request is None or course_id is None or not request.user.is_authenticated:
+            return None
+        from .assessment_rules import passed
+        from .grading import family_attempt_summary, fmt
+        from .models import AssessmentAttempt
+        attempt = (AssessmentAttempt.objects.filter(user=request.user, assessment=obj, course_id=int(course_id))
+                   .select_related('assessment', 'course', 'reviewed_by').order_by('-submitted_at', '-id').first())
+        if attempt is None:
+            return None
+        row = family_attempt_summary(attempt)
+        return {'id': attempt.pk, 'submitted_at': row['submitted_at'], 'grade_pct': row['grade_pct'],
+                'marks_awarded': row['marks_awarded'], 'total_marks': row['total_marks'],
+                'gradable_marks': fmt(attempt.gradable_marks) if attempt.gradable_marks is not None else None,
+                'review_status': row['review_status'], 'pending_count': row['pending_count'],
+                'passed': passed(obj, row['grade_pct'])}
 
     def get_questions(self, obj):
         links = (obj.assessment_questions.select_related('question')

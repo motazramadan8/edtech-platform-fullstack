@@ -14,7 +14,8 @@ import { Button, Card, Chip, IconBox, ProgressBar, buttonClass, type Crumb } fro
 import { cn } from "@/lib/utils";
 import { isQuestionAnswered, scoreQuestion } from "@/lib/assessment";
 import type { Question } from "@/types/api";
-import { closesLine } from "./examRules";
+import type { AssessmentLastAttempt } from "@/types/api";
+import { closesLine, lastResultView } from "./examRules";
 
 export interface ExamAnswer {
   selectedIds: number[];
@@ -67,7 +68,29 @@ function Tile({ value, label, name }: { value: ReactNode; label: string; name: s
   );
 }
 
-export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, blockedReason, onStart }: {
+/** Coming back to a finished exam: the last result, the attempts left, and (below) the Start button as "Try again". */
+function LastResultV2({ last, attemptsLeft }: { last: AssessmentLastAttempt; attemptsLeft?: number | null }) {
+  const { t } = useTranslation();
+  const v = lastResultView(last);
+  return (
+    <section data-last-result aria-label={t("quiz.last.title")} className="flex w-full flex-col items-center gap-2 rounded-[18px] bg-ui-tint-primary px-5 py-4 text-center">
+      <h2 className="m-0 text-[14px] font-semibold text-ui-ink-soft">{t("quiz.last.title")}</h2>
+      <p className="m-0 font-ui-display text-[22px] font-bold text-ui-ink">
+        {v.total !== null ? t("quiz.last.score", { awarded: v.awarded, total: v.total, pct: v.pct }) : `${v.pct}%`}
+      </p>
+      {last.passed !== null && (
+        <Chip tone={last.passed ? "good" : "bad"} className="rounded-full px-3.5">{t(last.passed ? "quiz.last.passed" : "quiz.last.failed")}</Chip>
+      )}
+      {v.pending && <p className="m-0 text-[13px] text-ui-ink-muted">{t("quiz.last.pending")}</p>}
+      {v.date && <p className="m-0 text-[13px] text-ui-ink-muted">{t("quiz.last.date", { date: v.date })}</p>}
+      {attemptsLeft !== null && attemptsLeft !== undefined && (
+        <p data-attempts-left={attemptsLeft} className="m-0 text-[14px] font-semibold text-ui-ink">{t("quiz.last.left", { count: attemptsLeft })}</p>
+      )}
+    </section>
+  );
+}
+
+export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, blockedReason, lastAttempt, attemptsLeft, onStart }: {
   title: string;
   /** the unit that holds it (Exam board: "امتحان · الوحدة الأولى"); absent at the course root or without the tree */
   unit?: string | null;
@@ -81,6 +104,9 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
   closesAt?: string | null;
   /** the server's availability for this student (PR 105): when set, Start is disabled and the reason shown */
   blockedReason?: "closed" | "attempts_used_up" | null;
+  /** the student's last submitted attempt here, and how many attempts remain (null: no limit) */
+  lastAttempt?: AssessmentLastAttempt | null;
+  attemptsLeft?: number | null;
   onStart: () => void;
 }) {
   const { t } = useTranslation();
@@ -104,6 +130,7 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
       <h1 className="m-0 text-center font-ui-display text-[26px] font-bold leading-snug text-ui-ink sm:text-[30px]">{title}</h1>
       {description && <p className="m-0 text-center text-[15px] leading-relaxed text-ui-ink-soft">{description}</p>}
 
+      {lastAttempt && <LastResultV2 last={lastAttempt} attemptsLeft={attemptsLeft} />}
       <div className={`grid w-full gap-3 ${TILE_COLS[tiles.length]}`}>{tiles}</div>
 
       <ul className="m-0 flex w-full list-none flex-col gap-2.5 rounded-[18px] bg-ui-tint-primary px-5 py-4 text-[14.5px] text-ui-ink-soft">
@@ -121,7 +148,7 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
         </p>
       )}
       <Button onClick={onStart} disabled={!!blockedReason} className="w-full rounded-[18px] py-4 text-[17px]">
-        {isExam ? t("quiz.startExam") : t("quiz.start")}
+        {lastAttempt ? t("quiz.last.again") : isExam ? t("quiz.startExam") : t("quiz.start")}
         <ChevronLeft aria-hidden="true" className="h-5 w-5 ltr:rotate-180" />
       </Button>
       {closes && (
