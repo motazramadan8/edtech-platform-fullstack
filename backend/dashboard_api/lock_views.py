@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import User
+from core.feature_flags import requires_flag
 from core.permissions import StaffPermission
 from courses import locks, tree
 from courses.models import (
@@ -99,7 +100,7 @@ DEADLOCK_TEXT = 'هذا القفل يجعل الاختبار نفسه مقفول
 
 
 class CourseLocksView(APIView):
-    permission_classes = [LockPermission]
+    permission_classes = [requires_flag('content_locks'), LockPermission]
 
     def get(self, request, course_id):
         get_object_or_404(Course, pk=course_id)
@@ -127,7 +128,7 @@ class CourseLocksView(APIView):
 
 
 class LockRuleView(APIView):
-    permission_classes = [LockPermission]
+    permission_classes = [requires_flag('content_locks'), LockPermission]
 
     @transaction.atomic
     def patch(self, request, pk):
@@ -165,7 +166,7 @@ def _override_payload(o):
 
 
 class LockOverridesView(APIView):
-    permission_classes = [LockPermission]
+    permission_classes = [requires_flag('content_locks'), LockPermission]
 
     def get(self, request, pk):
         rule = get_object_or_404(ContentLockRule, pk=pk)
@@ -191,7 +192,7 @@ class LockOverridesView(APIView):
 
 
 class LockOverrideRevokeView(APIView):
-    permission_classes = [LockPermission]
+    permission_classes = [requires_flag('content_locks'), LockPermission]
 
     def post(self, request, pk, override_id):
         o = get_object_or_404(ContentLockOverride, pk=override_id, rule_id=pk)
