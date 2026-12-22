@@ -50,8 +50,10 @@ describe.each([true, false])("behavior_tracking = %s", (on) => {
   });
 });
 
-it("staff_ui_v2 is off by default: the current staff screens, unchanged", () => {
-  expect(FLAG_DEFAULTS.staff_ui_v2).toBe(false);
+it("staff_ui_v2 is on by default (owner decision 22 Dec 2026); a server can still turn it off", () => {
+  expect(FLAG_DEFAULTS.staff_ui_v2).toBe(true);
+  expect(isFlagOn(undefined, "staff_ui_v2")).toBe(true);
+  expect(isFlagOn({ staff_ui_v2: false }, "staff_ui_v2")).toBe(false);
 });
 
 it("every dashboard flag in the registry is covered by this file", () => {
