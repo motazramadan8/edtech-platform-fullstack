@@ -34,6 +34,7 @@ def fmt(value):
 
 from .models import AnswerReview, AssessmentAttempt, AssessmentStart
 from .question_types import TYPE_RULES, normalize_question_type
+from .question_types import speaking_enabled as is_speaking_on
 
 MAX_TEXT_ANSWER = 5000
 MAX_DURATION_SECONDS = 24 * 3600
@@ -65,6 +66,7 @@ def parse_submission(data):
         parsed[str(qid)] = {
             'selected': [_to_int(v, 'selected_choice_ids') for v in selected],
             'text': text[:MAX_TEXT_ANSWER],
+            'recording_id': answer.get('recording_id'),   # a SPEAKING answer (speaking/services.py)
         }
     return parsed, duration
 
@@ -176,9 +178,20 @@ class StartRefused(Exception):
 
 def submit_attempt(*, user, assessment, course, data):
     parsed, duration = parse_submission(data)
-    links = list(assessment.assessment_questions.select_related('question')
-                 .prefetch_related('question__choices').filter(question__is_active=True))
+    links = assessment.assessment_questions.select_related('question').prefetch_related('question__choices') \
+        .filter(question__is_active=True)
+    speaking_on = is_speaking_on()
+    if not speaking_on:   # a SPEAKING question is invisible (and ungraded) while its feature is off
+        links = links.exclude(question__question_type='SPEAKING')
+    links = list(links)
     result = grade(assessment, links, parsed)
+    speaking_plan = []
+    if speaking_on:
+        from speaking import services as speaking
+        try:
+            speaking_plan = speaking.prepare_records(user, assessment, result, parsed)
+        except speaking.SpeakingError as exc:
+            raise ValidationError({'answers': exc.message})
     with transaction.atomic():
         now = timezone.now()
         # Lock the current start so two simultaneous submits cannot both claim it.
@@ -226,6 +239,8 @@ def submit_attempt(*, user, assessment, course, data):
             if late:
                 logger.info('late exam submission accepted and marked late: attempt=%s start=%s',
                             attempt.pk, start.pk)
+    if speaking_plan:
+        speaking.settle_after_submit(attempt, speaking_plan)
     result['late'] = late
     return attempt, result
 
@@ -396,6 +411,9 @@ def family_records(attempt):
     """
     hide = attempt.assessment.reveal_answers == 'NEVER'
     records = effective_records(attempt)
+    if is_speaking_on():
+        from speaking import services as speaking
+        speaking.enrich_records(attempt, records, staff=False)
     if hide:
         for r in records:
             r['correct_ids'] = []
