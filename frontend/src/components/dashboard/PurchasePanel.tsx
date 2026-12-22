@@ -4,6 +4,7 @@ import { useAddToCartMutation } from '@/services/paymentsApi'
 import { useFlag } from '@/lib/flags'
 import { useFeature } from '@/lib/features'
 import { formatPrice } from '@/lib/format'
+import { accessText } from '@/lib/accessText'
 import type { Course } from '@/types/api'
 import { useTranslation } from 'react-i18next'
 
@@ -56,7 +57,7 @@ export function PurchasePanel({ course }: Props) {
         </span>
       </div>
       <p className="text-sm text-muted-foreground mb-5">
-        {t('purchase.fullAccess')}
+        {accessText(t, course.access_limit)}
       </p>
 
       <div className="flex flex-col gap-2.5">

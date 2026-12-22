@@ -6,6 +6,7 @@ import { useFlag } from '@/lib/flags'
 import { useFeature } from '@/lib/features'
 import { formatPrice } from '@/lib/format'
 import { useAddToCartMutation } from '@/services/paymentsApi'
+import { accessText } from '@/lib/accessText'
 import type { Course } from '@/types/api'
 
 /**
@@ -49,7 +50,7 @@ export function PurchasePanelV2({ course }: { course: Course }) {
       <span><Chip tone="accent"><Lock aria-hidden="true" className="h-3.5 w-3.5" />{t('purchase.paid')}</Chip></span>
       <div className="flex flex-col gap-1">
         <b className="font-ui-display text-[30px] leading-tight tabular-nums text-ui-ink">{formatPrice(course.price)}</b>
-        <p className="m-0 text-sm text-ui-ink-soft">{t('purchase.fullAccess')}</p>
+        <p className="m-0 text-sm text-ui-ink-soft">{accessText(t, course.access_limit)}</p>
       </div>
       <div className="flex flex-col gap-2.5">
         <Button variant="accent" onClick={handleBuyNow} disabled={isLoading} className="w-full">

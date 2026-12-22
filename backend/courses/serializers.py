@@ -245,6 +245,7 @@ class CourseAccessMixin(serializers.Serializer):
     in_cart = serializers.SerializerMethodField()
     access_expires_at = serializers.SerializerMethodField()
     access_expired = serializers.SerializerMethodField()
+    access_limit = serializers.SerializerMethodField()
 
     def _flags(self):
         return self.context.get('flags', {})
@@ -265,6 +266,12 @@ class CourseAccessMixin(serializers.Serializer):
     def get_access_expires_at(self, obj):
         """When this student's access ends (null: lifetime, or no enrollment)."""
         return self._flags().get('expiry', {}).get(obj.pk)
+
+    def get_access_limit(self, obj):
+        """The course's time limit for the purchase panel (null = lifetime, or the flag is off): {days, until}."""
+        if not obj.has_access_limit:
+            return None
+        return {'days': obj.access_days, 'until': obj.access_until.isoformat() if obj.access_until else None}
 
     def get_access_expired(self, obj):
         """Their access ended (data stays; buying again renews it at the current price)."""
@@ -295,7 +302,7 @@ class CourseBaseSerializer(CourseAccessMixin, serializers.ModelSerializer):
         model = Course
         fields = (
             'id', 'title', 'description', 'thumbnail',
-            'price', 'is_free', 'has_access', 'is_enrolled', 'in_cart', 'access_expires_at', 'access_expired',
+            'price', 'is_free', 'has_access', 'is_enrolled', 'in_cart', 'access_expires_at', 'access_expired', 'access_limit',
             'is_for_all_systems', 'education_systems', 'audiences', 'english_level', 'english_level_name',
             'order', 'module_count', 'top_module_count', 'lecture_count', 'modules_preview', 'created_at',
         )
