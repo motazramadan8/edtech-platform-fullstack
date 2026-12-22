@@ -1,7 +1,8 @@
 """The separate "Interactive questions" category. Reads only CheckpointAttempt: it never touches an exam total."""
 from collections import OrderedDict
 
-from .models import ON_WRONG_CONTINUE, CheckpointAttempt, LectureCheckpoint
+from .models import CheckpointAttempt, LectureCheckpoint
+from .services import completes
 
 
 def results_for_user(user, *, staff_view=False, limit=2000):
@@ -31,7 +32,7 @@ def results_for_user(user, *, staff_view=False, limit=2000):
         items = list(group.pop('checkpoints').values())
         for item in items:
             tries = item['attempts']
-            item['completed'] = item['on_wrong'] == ON_WRONG_CONTINUE or any(t['is_correct'] is True for t in tries)
+            item['completed'] = any(completes(item['on_wrong'], t['is_correct']) for t in tries)
             item['first_try_correct'] = tries[0]['is_correct'] is True
             item['pending_review'] = any(t['is_correct'] is None for t in tries)
             totals['checkpoints'] += 1
@@ -50,7 +51,7 @@ def results_for_lecture(lecture):
         attempts = list(cp.attempts.values_list('user_id', 'attempt_number', 'is_correct'))
         users = {u for u, _, _ in attempts}
         first = [ok for _, n, ok in attempts if n == 1]
-        done = {u for u, _, ok in attempts if cp.on_wrong == ON_WRONG_CONTINUE or ok is True}
+        done = {u for u, _, ok in attempts if completes(cp.on_wrong, ok)}
         rows.append({'checkpoint_id': cp.pk, 'at_seconds': cp.at_seconds, 'is_active': cp.is_active,
                      'question_text': cp.question.text, 'on_wrong': cp.on_wrong,
                      'students': len(users), 'completed': len(done), 'attempts': len(attempts),
