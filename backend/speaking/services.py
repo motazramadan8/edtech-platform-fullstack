@@ -210,6 +210,50 @@ def refresh_pending(limit=200, client=None):
     return checked, changed, dropped
 
 
+def student_context(request, user):
+    """{minutes_used_up, resets_on, out_of_minutes_policy} for a student, computed once per request (cached on it).
+    The service is asked only when the student has any recording at all (a student with none cannot have used minutes
+    here); unreachable or unconfigured = not used up (the POST still refuses when the service says so)."""
+    cached = getattr(request, '_speaking_ctx', None)
+    if cached is not None:
+        return cached
+    ctx = {'minutes_used_up': False, 'resets_on': None,
+           'out_of_minutes_policy': SpeakingSettings.load().out_of_minutes_policy}
+    client = reviewer.get_client() if SpeakingAttempt.objects.filter(user=user).exists() else None
+    if client is not None:
+        try:
+            st = client.student_quota(student_ref(user))
+            ctx.update(minutes_used_up=st.get('student_remaining_ms', 1) <= 0, resets_on=_resets_on(st))
+        except reviewer.ReviewerError:
+            pass
+    if request is not None:
+        request._speaking_ctx = ctx
+    return ctx
+
+
+def question_student_payload(question, user, request):
+    """The `speaking` object of a student's question: the config plus this student's own progress."""
+    cfg = question.speaking_config
+    out = {'reference_text': cfg.reference_text, 'language': cfg.language,
+           'max_recording_seconds': cfg.max_recording_seconds, 'max_attempts': cfg.max_attempts,
+           'criteria_points': {k: str(v) for k, v in cfg.criteria_points.items()},
+           'attempts_made': 0, 'latest_recording_id': None}
+    if user is not None and getattr(user, 'is_authenticated', False):
+        rows = SpeakingAttempt.objects.filter(user=user, question_id=question.pk)
+        out['attempts_made'] = rows.count()
+        out['latest_recording_id'] = rows.order_by('-attempt_no').values_list('pk', flat=True).first()
+        out.update(student_context(request, user))
+    else:
+        out.update(minutes_used_up=False, resets_on=None, out_of_minutes_policy=SpeakingSettings.load().out_of_minutes_policy)
+    return out
+
+
+def recent_recordings(user, limit=10):
+    rows = SpeakingAttempt.objects.filter(user=user).select_related('assessment').order_by('-created_at', '-id')[:limit]
+    return [{'id': r.pk, 'question_id': r.question_id, 'exam_title': r.assessment.title, 'created_at': r.created_at,
+             'status': r.status, 'recording_seconds': r.recording_seconds} for r in rows]
+
+
 def recording_payload(sa, config, *, attempts_left_=None):
     out = {'id': sa.pk, 'status': sa.status, 'attempt_no': sa.attempt_no, 'recording_seconds': sa.recording_seconds,
            'created_at': sa.created_at}
@@ -218,7 +262,10 @@ def recording_payload(sa, config, *, attempts_left_=None):
     if sa.status == STATUS_READY:
         out.update(points=sa.result.get('points', {}), total_points=str(_q(total_points(sa.result.get('points', {})))),
                    max_points=str(_q(total_points(config.criteria_points))),
-                   evaluation=sa.result.get('evaluation', ''), transcript=sa.result.get('transcript', ''))
+                   evaluation=sa.result.get('evaluation', ''), transcript=sa.result.get('transcript', ''),
+                   word_errors=sa.result.get('word_errors', []))
+    elif sa.status == STATUS_FAILED:
+        out['error'] = sa.error
     return out
 
 

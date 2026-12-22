@@ -31,7 +31,13 @@ Student (approved student, course licence, exam visible and not locked):
   to retry the same request safely, `duration_seconds`): `201 {id, status, attempt_no, attempts_left}`;
   `403 {code: 'max_attempts' | 'minutes_used_up' | 'exam_closed'}`, `415`, `413`, `503`.
 - `GET .../recordings/<id>/`: status, and when ready points per criterion + evaluation (asks the service while pending).
-- `GET /api/students/me/speaking-usage/`: `{used_minutes, remaining_minutes, allowance_minutes, resets_on}`; 404 when hidden.
+- Student question (`Question.speaking`): `{reference_text, language, max_recording_seconds, max_attempts, criteria_points, attempts_made,
+  latest_recording_id, minutes_used_up, out_of_minutes_policy, resets_on}`. The service standing is read once per request and only
+  when the student has any recording (fail open: unreachable = `minutes_used_up: false`).
+- Recording: `{id, status, attempt_no, recording_seconds, created_at, attempts_left?}` + when ready `points, total_points, max_points,
+  evaluation, transcript, word_errors`; when failed `error`.
+- `GET /api/students/me/speaking-usage/`: `{used_minutes, remaining_minutes, allowance_minutes, resets_on, recent_recordings:
+  [{id, question_id, exam_title, created_at, status, recording_seconds}]}` (last 10, no audio); 404 when hidden.
 - Exam submit: a SPEAKING answer is `{"<question id>": {"recording_id": <id>}}` (default: the latest recording). Pending =
   an essay awaiting review; when the result is ready the marks are written as `AnswerReview(reviewed_by=None)` and the
   attempt is finalized once nothing else needs a person. A review by a person always wins (never overwritten).

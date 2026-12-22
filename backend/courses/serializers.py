@@ -42,9 +42,8 @@ def serialize_student_question(link, request):
         else [],
     }
     if qtype == 'SPEAKING' and hasattr(q, 'speaking_config'):   # only offered while `ai_speaking` is on (get_questions)
-        cfg = q.speaking_config
-        data['speaking'] = {'reference_text': cfg.reference_text, 'language': cfg.language,
-                            'max_recording_seconds': cfg.max_recording_seconds, 'max_attempts': cfg.max_attempts}
+        from speaking.services import question_student_payload
+        data['speaking'] = question_student_payload(q, getattr(request, 'user', None), request)
     return data
 
 

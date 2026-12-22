@@ -469,3 +469,45 @@ class SyncCommandTests(_Base):
         with OFF:
             call_command('sync_speaking', stdout=out)
         self.assertIn('off', out.getvalue())
+
+
+@ON
+class StudentShapeTests(_Base):
+    def question(self):
+        self.client.force_authenticate(self.student)
+        qs = self.client.get(f'{self.base}/').json()['questions']
+        return next(x for x in qs if x['id'] == self.q.pk)['speaking']
+
+    def test_question_payload_and_one_service_call(self):
+        sp = self.question()   # no recordings: the service is not asked at all
+        self.assertEqual((sp['attempts_made'], sp['latest_recording_id'], sp['minutes_used_up'], sp['resets_on']),
+                         (0, None, False, None))
+        self.assertEqual(sp['out_of_minutes_policy'], 'remove_from_total')
+        self.assertEqual(sp['criteria_points'], POINTS)
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        with mock.patch.object(self.fake, 'student_quota', wraps=self.fake.student_quota) as quota:
+            sp = self.question()
+            self.assertEqual(quota.call_count, 1)
+        self.assertEqual((sp['attempts_made'], sp['latest_recording_id'], sp['resets_on']), (1, sa.pk, '2027-01-01'))
+        self.fake.used_ms[f'u{self.student.pk}'] = 20 * 60_000
+        self.assertTrue(self.question()['minutes_used_up'])
+        self.fake.fail_with = reviewer.ReviewerError('down')
+        self.assertFalse(self.question()['minutes_used_up'])   # fail open
+
+    def test_recording_payload_extras_and_recent(self):
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        self.finish(sa, status='failed', error='boom')
+        got = self.client.get(f'{self.rec_url}{sa.pk}/').json()
+        self.assertEqual((got['status'], got['error']), ('failed', 'boom'))
+        self.assertNotIn('word_errors', got)
+        self.client.post(self.rec_url, {'audio': audio()}, format='multipart')
+        sa2 = SpeakingAttempt.objects.get(attempt_no=2)
+        self.finish(sa2)
+        self.assertEqual(self.client.get(f'{self.rec_url}{sa2.pk}/').json()['word_errors'][0]['word'], 'studying')
+        self.assertNotIn('error', self.client.get(f'{self.rec_url}{sa2.pk}/').json())
+        usage = self.client.get('/api/students/me/speaking-usage/').json()
+        self.assertEqual([r['id'] for r in usage['recent_recordings']], [sa2.pk, sa.pk])
+        self.assertEqual(sorted(usage['recent_recordings'][0]),
+                         ['created_at', 'exam_title', 'id', 'question_id', 'recording_seconds', 'status'])

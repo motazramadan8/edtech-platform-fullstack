@@ -131,7 +131,8 @@ class MyUsageView(APIView):
         if client is None:
             return _unconfigured()
         try:
-            return Response(services.usage_payload(request.user, client))
+            return Response({**services.usage_payload(request.user, client),
+                             'recent_recordings': services.recent_recordings(request.user)})
         except reviewer.ReviewerError:
             return _unavailable()
 
