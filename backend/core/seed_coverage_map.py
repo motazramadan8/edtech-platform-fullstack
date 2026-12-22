@@ -227,6 +227,7 @@ EXEMPT: dict[str, str] = {
     'internal-stats': 'ops metrics for the control panel (another session), never a platform page',
     'internal-sales-events': 'the reporting agent\'s outbox read (internal network + shared secret), never a page',
     'internal-sales-events-ack': 'the reporting agent\'s outbox ack (POST, internal), never a page',
+    'internal-sales-totals': 'the reporting agent\'s signed monthly sales totals read (internal, GET), never a page',
     'media-signed-file': 'a private file behind a signed link',
     'hls-master': 'HLS playlist of an uploaded video (the demo lectures use an external player)',
     'hls-variant': 'HLS playlist of an uploaded video (the demo lectures use an external player)',
