@@ -20,3 +20,10 @@ Expand-only migrations: `courses 0016` (two nullable columns on Course), `paymen
 
 ## Not included
 Reminders before expiry (email/SMS) and an automatic extend-on-renew-before-expiry rule; ask if wanted.
+
+## A running exam when access ends
+An exam the student already started keeps working past the end of their access: the submit is accepted (a timed
+exam past its deadline gets the normal late handling and is marked late). The window is bounded: more than
+`RUNNING_UNTIMED_HOURS` (3 h) after the deadline (or after the start of an untimed exam) with access already
+ended, the submit is refused with 403 `access_expired`. Only an EXPIRED licence keeps a running attempt alive; a
+revoked one (enrollment row deleted) never does.
