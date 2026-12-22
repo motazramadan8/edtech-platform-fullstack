@@ -214,6 +214,8 @@ PROBES: tuple[Probe, ...] = (
 # GET routes that no page lists as a table, chart or card: identity, plumbing, single-object details, media, and
 # API-only reads. One line of reason each.
 EXEMPT: dict[str, str] = {
+    'course-locks': "a course's exam-lock rules (staff builder panel; no seeded locks: off by default for every course)",
+    'course-lock-overrides': 'exceptions of one lock rule (staff panel detail; none by default)',
     'auth-me': 'identity of the signed-in user (no list)',
     'dash-staff:me': 'identity and permissions of the signed-in staff member (no list)',
     'client-config': 'platform plumbing',

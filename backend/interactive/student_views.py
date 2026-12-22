@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from accounts.access import IsApprovedStudentOrStaff
 from core.feature_entitlements import requires_feature
 from core.permissions import is_content_staff
-from courses import tree
+from courses import locks, tree
 from courses.models import Course, Lecture
 from courses.views import visible_courses
 from payments.access import HasCourseAccess
@@ -33,6 +33,7 @@ class _LectureInCourse(APIView):
             raise NotFound
         if not tree.course_contains(course.pk, 'lecture', self.kwargs['lecture_pk'], active_only=not staff):
             raise NotFound
+        locks.ensure_open(user, course.pk, 'lecture', self.kwargs['lecture_pk'])
         return course, get_object_or_404(Lecture, pk=self.kwargs['lecture_pk'])
 
 

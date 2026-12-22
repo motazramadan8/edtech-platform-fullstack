@@ -140,6 +140,16 @@ function SubUnit({ node, courseId, done, doneAssessments }: { node: TreeNode; co
 function ItemRow({ leaf, courseId, done, doneAssessments }: { leaf: Leaf; courseId: number; done: ReadonlySet<number> | null; doneAssessments: ReadonlySet<number> }) {
   const { t } = useTranslation()
   const item = leaf.item
+  const lockedBy = (leaf as TreeNode).locked
+  if (lockedBy) {   // an exam lock (backend courses/locks.py): listed, opens the explanation page
+    return (
+      <div data-item={leaf.kind} data-state="locked">
+        <ListRow to={leafPath(courseId, leaf)} tone="neutral" icon={<Lock className="h-5 w-5" />}
+          title={<span dir="auto">{item.title}</span>}
+          subtitle={t('locked.body', { title: lockedBy.title })} />
+      </div>
+    )
+  }
   if (leaf.kind === 'lecture') {
     const isDone = done?.has(item.id) ?? false
     const length = item.duration_seconds

@@ -20,7 +20,7 @@ from core import suspension
 from core.permissions import is_content_staff
 from media_access.views import MediaThrottle
 from payments.access import has_course_access
-from . import hls, tree
+from . import locks, hls, tree
 from .models import Lecture
 
 PLAYLIST_TYPE = 'application/vnd.apple.mpegurl'
@@ -58,6 +58,8 @@ def _resolve(token, *, check_access):
         if not (staff or is_approved_student(user)) or not has_course_access(user, data['c']):
             raise Http404
         if not tree.course_contains(data['c'], 'lecture', lecture.pk, active_only=not staff):
+            raise Http404
+        if not locks.is_open(user, data['c'], 'lecture', lecture.pk):   # an exam lock set after the token was issued
             raise Http404
     return lecture
 
