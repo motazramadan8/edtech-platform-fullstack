@@ -149,9 +149,27 @@ export interface AssessmentAvailability {
   blocked_reason: 'closed' | 'attempts_used_up' | null
 }
 
+/** The student's most recent submitted attempt in this course (null/absent: none yet). */
+export interface AssessmentLastAttempt {
+  id: number
+  submitted_at: string
+  /** percentage; the teacher's final one when reviewed */
+  grade_pct: number
+  marks_awarded: string
+  gradable_marks: string | null
+  total_marks: string | null
+  review_status: 'AUTO' | 'PENDING' | 'REVIEWED'
+  /** written answers still waiting for a teacher */
+  pending_count: number
+  /** against the pass mark; null without one */
+  passed: boolean | null
+}
+
 export interface Assessment extends AssessmentList {
   description: string
   questions: Question[]
+  /** coming back to a finished exam: the last result (courses/serializers.py) */
+  last_attempt?: AssessmentLastAttempt | null
   /** this student's view of the rules in this course; null without a course */
   availability?: AssessmentAvailability | null
 }
