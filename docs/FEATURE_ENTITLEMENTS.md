@@ -33,7 +33,7 @@ add one: add it there, run `python3 scripts/flags.py gen` (writes
 | `interactive_questions` | questions that pause a lecture video until the student answers |
 | `lecture_chapters` | chapter markers and a chapter list on lecture videos |
 | `lecture_studio` | the staff lecture studio: upload with progress, processing status, preview, chapter and question editors |
-| `ai_speaking` | AI review of a student's recorded speaking answer (requires `exams`) |
+| `ai_speaking` | AI review of a student's recorded speaking answer (requires `exams`; built: [AI_SPEAKING_LMS.md](AI_SPEAKING_LMS.md); env `AISR_URL` / `AISR_API_KEY`) |
 | `payment_gateway` | online card / wallet payment at checkout (requires `online_sales`) |
 | `exams` | platform module: exams and quizzes (released; nothing gated yet) |
 | `online_sales` | platform module: cart, checkout, orders, payment proofs, the staff Orders page (released; gated since v1.3.0: OFF without it; enrollments stay core) |

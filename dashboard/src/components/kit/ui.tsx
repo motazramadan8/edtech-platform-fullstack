@@ -50,9 +50,9 @@ const CHIPS: Record<ChipTone, string> = {
   bad: "bg-ui-bad-bg text-ui-bad",
 };
 
-export function Chip({ tone = "neutral", dot, children }: { tone?: ChipTone; dot?: boolean; children: ReactNode }) {
+export function Chip({ tone = "neutral", dot, wrap, children }: { tone?: ChipTone; dot?: boolean; /** let a long label wrap inside a narrow cell instead of being cut off */ wrap?: boolean; children: ReactNode }) {
   return (
-    <span className={cn("inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-0.5 text-xs font-semibold", CHIPS[tone])}>
+    <span className={cn("inline-flex items-center gap-1.5 rounded-lg px-2.5 py-0.5 text-xs font-semibold", wrap ? "whitespace-normal text-start" : "whitespace-nowrap", CHIPS[tone])}>
       {dot && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" />}
       {children}
     </span>
@@ -180,7 +180,7 @@ export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, se
         <thead>
           <tr className="border-b border-ui-line bg-ui-sunken text-xs text-ui-ink-muted">
             {columns.map((c) => (
-              <th key={c.key} scope="col" className={cn("px-4 py-2.5 font-semibold", c.align === "end" ? "text-end" : "text-start",
+              <th key={c.key} scope="col" className={cn("px-3 py-2.5 font-semibold xl:px-4", c.align === "end" ? "text-end" : "text-start",
                 stickyHeader && cn("sticky top-0 bg-ui-sunken shadow-[inset_0_-1px_0_var(--ui-line)]", Z.tableHead), c.className)}>
                 {c.header}
               </th>
@@ -201,7 +201,7 @@ export function Table<R>({ columns, rows, rowKey, caption, empty, onRowClick, se
                 className={cn("border-b border-ui-line last:border-b-0",
                   onRowClick && cn("cursor-pointer hover:bg-ui-sunken", FOCUS), key === selectedKey && "bg-ui-tint-primary")}>
                 {columns.map((c) => (
-                  <td key={c.key} className={cn("px-4 py-3", c.align === "end" ? "text-end tabular-nums" : "text-start", c.className)}>{c.cell(r)}</td>
+                  <td key={c.key} className={cn("px-3 py-3 xl:px-4", c.align === "end" ? "text-end tabular-nums" : "text-start", c.className)}>{c.cell(r)}</td>
                 ))}
               </tr>
             );

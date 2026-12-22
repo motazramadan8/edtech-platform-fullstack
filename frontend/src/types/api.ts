@@ -318,6 +318,8 @@ export interface CourseList {
   access_expires_at?: string | null
   /** access ended: content closed, data kept; buying again renews at the current price */
   access_expired?: boolean
+  /** the course's time limit (null = lifetime): N days from approval, or a fixed end date */
+  access_limit?: { days: number | null; until: string | null } | null
   is_for_all_systems: boolean
   education_systems: EducationSystemRef[]
   english_level: number | null

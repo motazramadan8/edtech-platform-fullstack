@@ -213,7 +213,7 @@ function Row({ node, selected, onSelect, canEditContent, canDrag, drag, onToggle
         <span className={cn("flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px]", isSelected && node.kind === "lecture" ? "bg-ui-primary text-ui-on-primary" : ICON_TILE[node.kind])}>
           <Icon size={17} aria-hidden="true" />
         </span>
-        <span className={cn("min-w-0 flex-1 truncate text-[14.5px]", isSelected && "font-semibold", node.item.is_active ? "text-ui-ink" : "text-ui-ink-muted")}>
+        <span className={cn("min-w-0 flex-1 break-words text-[14.5px] [overflow-wrap:anywhere] line-clamp-2", isSelected && "font-semibold", node.item.is_active ? "text-ui-ink" : "text-ui-ink-muted")}>
           {node.item.title}
         </span>
         {!node.item.is_active && <Chip tone="warn">{t("courseBuilderV2.hiddenFromStudents")}</Chip>}

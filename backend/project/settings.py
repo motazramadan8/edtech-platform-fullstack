@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     # Local
     'core',
     'interactive',
+    'speaking',
     'accounts',
     'students',
     'settings_app',
@@ -286,6 +287,14 @@ REST_FRAMEWORK['NUM_PROXIES'] = NUM_PROXIES
 # ── Exams ───────────────────────────────────────────────────────────────────
 # Seconds after an assessment's time limit before a submission is marked late (courses.grading, SEC-3).
 EXAM_SUBMIT_GRACE_SECONDS = config('EXAM_SUBMIT_GRACE_SECONDS', default=60, cast=int)
+
+# AI Speaking Reviewer service (speaking/client.py, docs/AI_SPEAKING_LMS.md). Used only while the signed feature
+# `ai_speaking` is on. Empty URL or key = not configured: the speaking endpoints answer 503, nothing else changes.
+AI_SPEAKING = {
+    'URL': config('AISR_URL', default=''),
+    'API_KEY': config('AISR_API_KEY', default=''),
+    'TIMEOUT': config('AISR_TIMEOUT', default=8, cast=int),
+}
 
 # ── Uploads ─────────────────────────────────────────────────────────────────
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024

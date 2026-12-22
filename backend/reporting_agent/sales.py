@@ -30,6 +30,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -109,9 +110,10 @@ class Signer:
         self.public = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         self.fingerprint = 'sha256:' + hashlib.sha256(self.public).hexdigest()
 
-    def envelope(self, payload: bytes, *, with_public: bool) -> bytes:
+    def envelope(self, payload: bytes, *, with_public: bool, prefix: bytes = PREFIX) -> bytes:
+        """`prefix` is the domain separation: a signature over one prefix never verifies under another."""
         body = {'payload': b64url(payload), 'signed_by': self.fingerprint,
-                'sig': b64url(self._key.sign(PREFIX + payload))}
+                'sig': b64url(self._key.sign(prefix + payload))}
         if with_public:
             body['public'] = b64url(self.public)
         return json.dumps(body, separators=(',', ':')).encode('ascii')
@@ -186,6 +188,7 @@ class SalesState:
     """sales.json on the agent's state volume: the sales stream and the fingerprint the panel has accepted."""
 
     def __init__(self, directory):
+        self.lock = threading.Lock()  # the events sender and the totals sender share this state (two threads)
         self.path = os.path.join(directory, 'sales.json')
         try:
             with open(self.path, encoding='utf-8') as f:
@@ -203,10 +206,11 @@ class SalesState:
             self.save()
 
     def save(self):
-        tmp = self.path + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump({'stream': self.stream, 'accepted_key': self.accepted_key}, f)
-        os.replace(tmp, self.path)
+        with self.lock:
+            tmp = self.path + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump({'stream': self.stream, 'accepted_key': self.accepted_key}, f)
+            os.replace(tmp, self.path)
 
 
 class SalesSender:

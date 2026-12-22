@@ -221,6 +221,9 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
         summary = summary or summarize(records)
         profile = student_profile(attempt.user)
         data = AttemptListSerializer(attempt).data
+        if is_feature_enabled('ai_speaking'):
+            from speaking import services as speaking
+            records = speaking.enrich_records(attempt, records, staff=True, request=self.request)
         data.update({
             'student': {
                 'user_id': attempt.user_id, 'name': _display_name(attempt.user, profile),
@@ -236,14 +239,23 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
         return data
 
     def retrieve(self, request, *args, **kwargs):
-        return Response(self._detail(self.get_object()))
+        attempt = self.get_object()
+        if is_feature_enabled('ai_speaking'):
+            from speaking import services as speaking
+            speaking.refresh_for_attempt(attempt)   # a result that arrived since the last visit is applied first
+            attempt = self.get_queryset().get(pk=attempt.pk)
+        return Response(self._detail(attempt))
 
     @action(detail=True, methods=['post'])
     def grade(self, request, pk=None):
         attempt = self.get_object()
         if attempt.user.is_staff:
             raise ValidationError({'detail': 'لا يمكن تصحيح محاولات حسابات الموظفين.'})
-        attempt, records, summary = apply_review(attempt, request.user, request.data)
+        data = request.data
+        if is_feature_enabled('ai_speaking') and isinstance(data, dict) and isinstance(data.get('answers'), list):
+            from speaking import services as speaking
+            data = {**data, 'answers': speaking.apply_override(attempt, data['answers'])}   # per-criterion points
+        attempt, records, summary = apply_review(attempt, request.user, data)
         attempt = self.get_queryset().get(pk=attempt.pk)
         return Response(self._detail(attempt, records, summary))
 
@@ -549,10 +561,17 @@ class StudentActionView(APIView):
             if course is None:
                 raise ValidationError({'course': 'اختر كورساً.'})
             if action == 'grant_course':
+                held = Enrollment.objects.filter(user=student, course=course).first()
+                if (held is None or held.is_expired) and course.access_closed():
+                    raise ValidationError({'course': 'انتهى موعد الاشتراك في هذا الكورس. حدّد تاريخ انتهاء جديداً أولاً.'})
                 enrollment, created = Enrollment.objects.get_or_create(
                     user=student, course=course, defaults={'source': 'ADMIN'})
                 if not created:
-                    raise ValidationError({'course': 'الطالب مشترك بالفعل في هذا الكورس.'})
+                    if not enrollment.is_expired:
+                        raise ValidationError({'course': 'الطالب مشترك بالفعل في هذا الكورس.'})
+                    if course.access_closed():
+                        raise ValidationError({'course': 'انتهى موعد الاشتراك في هذا الكورس. حدّد تاريخ انتهاء جديداً أولاً.'})
+                    enrollment.renew()    # expired: granting again = a new period from today
                 log_event('enrollment_granted', request, user=student, by=request.user.pk, course=course.pk)
             else:
                 deleted, _ = Enrollment.objects.filter(user=student, course=course).delete()

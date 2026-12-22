@@ -17,9 +17,10 @@ import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
 import { fmt, shortDate } from "./chartTheme";
 
-/** Chart colour name → the redesign variable it reads (styles/tokens.css). */
+/** Chart colour name → the redesign variable it reads (styles/tokens.css). Chart marks read --ui-chart-*: the brand colours in light, the
+ *  dark ink steps in dark (styles/staff-tokens.css), where the raw brand fill sinks into the card (1.56:1). */
 const VARS = {
-  primary: "--ui-brand-primary", accent: "--ui-brand-accent", good: "--ui-good", warn: "--ui-warn", bad: "--ui-bad",
+  primary: "--ui-chart-primary", accent: "--ui-chart-accent", good: "--ui-good", warn: "--ui-warn", bad: "--ui-bad",
   "ink-soft": "--ui-ink-soft", "ink-muted": "--ui-ink-muted", line: "--ui-line", card: "--ui-surface-card",
 } as const;
 type Token = keyof typeof VARS;
@@ -41,7 +42,7 @@ function useTokenColors() {
 
 /** Categorical series, in order (one colour per violation type, legend always shown). */
 const SERIES_TOKENS: Token[] = ["primary", "accent", "good", "warn", "bad", "ink-soft"];
-const SERIES_CLASS = ["bg-ui-primary", "bg-ui-accent", "bg-ui-good", "bg-ui-warn", "bg-ui-bad", "bg-ui-ink-soft"] as const;
+const SERIES_CLASS = ["bg-ui-chart-primary", "bg-ui-chart-accent", "bg-ui-good", "bg-ui-warn", "bg-ui-bad", "bg-ui-ink-soft"] as const;
 
 const tooltipProps = {
   contentStyle: {
@@ -225,12 +226,12 @@ export function BarListV2({ rows, max = 100, unit = "%", empty }: {
       {rows.map((r) => (
         <div key={r.key} className="grid grid-cols-[minmax(0,1.4fr)_minmax(80px,1fr)_56px] items-center gap-3">
           <div className="min-w-0">
-            <div className="truncate text-[13px] text-ui-ink" title={r.label}><bdi>{r.label}</bdi></div>
+            <div dir="auto" className="truncate text-[13px] text-ui-ink" title={r.label}><bdi>{r.label}</bdi></div>
             {r.sub && <div className="text-[11px] text-ui-ink-muted">{r.sub}</div>}
           </div>
           <div role="meter" aria-valuemin={0} aria-valuemax={max} aria-valuenow={r.value ?? 0} aria-label={r.label}
             className="h-2 overflow-hidden rounded-full bg-ui-sunken">
-            <span className="block h-full rounded-full bg-ui-primary"
+            <span className="block h-full rounded-full bg-ui-chart-primary"
               style={{ width: `${Math.max(0, Math.min(100, ((r.value ?? 0) / max) * 100))}%` }} />
           </div>
           <span className="text-end text-[13px] tabular-nums text-ui-ink">{r.value === null ? "—" : `${fmt(r.value, 1)}${unit}`}</span>
@@ -244,7 +245,7 @@ export function BarListV2({ rows, max = 100, unit = "%", empty }: {
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7]; // ISO: Monday = 1
 const STEPS = 7;
 const shade = (step: number) => (step === 0 ? "var(--ui-surface-sunken)"
-  : `color-mix(in srgb, var(--ui-brand-primary) ${Math.round(12 + (step / (STEPS - 1)) * 88)}%, var(--ui-surface-sunken))`);
+  : `color-mix(in srgb, var(--ui-chart-primary) ${Math.round(12 + (step / (STEPS - 1)) * 88)}%, var(--ui-surface-sunken))`);
 
 export function HeatmapV2({ cells }: { cells: { weekday: number; hour: number; count: number }[] }) {
   const grid = new Map(cells.map((c) => [`${c.weekday}-${c.hour}`, c.count]));

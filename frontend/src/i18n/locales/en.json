@@ -573,6 +573,8 @@
     "addToCart": "Add to cart",
     "afterOrder": "Once your order is completed, your license is activated and the course unlocks.",
     "buyNow": "Buy now",
+    "accessDays": "Access to every unit, lecture and exercise for {{count}} days from the day your enrollment is approved.",
+    "accessUntil": "Access to every unit, lecture and exercise until {{date}}.",
     "fullAccess": "Full, lifetime access to every unit, lecture and exercise in this course.",
     "inCart": "In your cart — go to cart",
     "paid": "Paid content"
