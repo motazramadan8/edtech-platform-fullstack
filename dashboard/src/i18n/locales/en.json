@@ -392,7 +392,8 @@
       "content": "Content",
       "details": "Details",
       "price": "Price",
-      "students": "Students"
+      "students": "Students",
+      "locks": "Exam locks"
     },
     "published": "Published",
     "hiddenCourse": "Hidden from students",
@@ -2042,5 +2043,48 @@
   "pageOutlet": {
     "loading": "Loading…",
     "loadFailed": "This page didn't load. Check your connection and try again."
+  },
+  "locks": {
+    "title": "Exam locks",
+    "intro": "Choose which exam opens which content. A student sees the locked items with the exam to finish first. Courses with no rule are unchanged. Turn a rule off at any time.",
+    "none": "No locks in this course.",
+    "add": "Add a lock",
+    "noExams": "This course has no exams to lock with.",
+    "allUsed": "Every exam in this course already has a lock rule.",
+    "exam": "The exam that unlocks",
+    "pickExam": "Choose an exam",
+    "minScore": "Minimum score to unlock (optional)",
+    "minScoreHint": "Empty = just submitting is enough",
+    "items": "Items to lock",
+    "pickItems": "Choose at least one item to lock.",
+    "create": "Create lock",
+    "kind": {
+      "module": "Unit",
+      "lecture": "Lecture",
+      "document": "File",
+      "assessment": "Exam"
+    },
+    "on": "On",
+    "off": "Off",
+    "needsScore": "needs {{pct}}%",
+    "needsSubmit": "needs the exam submitted",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "exceptions": "Exceptions ({{count}})",
+    "delete": "Delete lock",
+    "deleteTitle": "Delete the lock of “{{exam}}”?",
+    "deleteBody": "The items open for everyone again. Exceptions given so far are removed with it.",
+    "exceptionsHelp": "Let one student through before they pass the exam. A reason is required and every exception is logged.",
+    "searchStudent": "Search enrolled students",
+    "student": "Student",
+    "reason": "Reason",
+    "days": "Days (optional)",
+    "addException": "Add exception",
+    "needStudentReason": "Choose a student and write the reason.",
+    "noExceptions": "No exceptions yet.",
+    "revoked": "Revoked",
+    "active": "Active",
+    "expired": "Ended",
+    "revoke": "Revoke"
   }
 }

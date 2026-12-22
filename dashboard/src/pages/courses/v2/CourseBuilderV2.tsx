@@ -14,6 +14,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowRight, BookOpen, Eye, EyeOff, Moon, Plus, Sun } from "lucide-react";
 import { t } from "@/i18n";
 import { usePermissions } from "@/lib/permissions";
+import { useGetCourseLocksQuery } from "@/services/locksApi";
 import { collectModules } from "@/lib/tree";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
@@ -26,12 +27,13 @@ import { DetailsTab, PriceTab } from "./CourseSettings";
 import { useCourseDraft } from "./useCourseDraft";
 import { Inspector } from "./Inspector";
 import { StudentsTab } from "./StudentsTab";
+import { LocksTab } from "./LocksTab";
 import { indexTree, totals } from "./tree";
 import { btnClass, FOCUS } from "./styles";
 import { Alert, Btn, Chip, Muted, Status } from "./ui";
 import { WriteAction } from "@/components/WriteAction";
 
-type Tab = "content" | "details" | "price" | "students";
+type Tab = "content" | "details" | "price" | "students" | "locks";
 
 export function CourseBuilderV2() {
   const { can, canArea } = usePermissions();
@@ -41,6 +43,9 @@ export function CourseBuilderV2() {
   const canEditContent = can("courses.change_contentplacement");
   const canSeeStudents = can("payments.view_enrollment");
   const courseId = Number(useParams().courseId);
+  // exam locks belong to the exams module: when it is OFF the endpoint answers 404 and the tab is not shown
+  const { isError: noLocks } = useGetCourseLocksQuery(courseId, { skip: !can("courses.view_course") });
+  const examsOn = !noLocks;
   const { data: course } = useGetCourseQuery(courseId);
   const { data: tree, isLoading, isError } = useGetCourseTreeQuery(courseId);
   const [updateCourse] = useUpdateCourseMutation();
@@ -98,6 +103,7 @@ export function CourseBuilderV2() {
     { id: "details", label: t("courseBuilderV2.tab.details") },
     { id: "price", label: t("courseBuilderV2.tab.price") },
     ...(course && canSeeStudents ? [{ id: "students" as Tab, label: t("courseBuilderV2.tab.students") }] : []),
+    ...(course && examsOn && can("courses.view_course") ? [{ id: "locks" as Tab, label: t("courseBuilderV2.tab.locks") }] : []),
   ];
   const totalsLine = [
     t("courseBuilderV2.units", { count: sum.module }),
@@ -205,6 +211,9 @@ export function CourseBuilderV2() {
               <fieldset disabled={!canEditCourse} className="m-0 min-w-0 border-0 p-0"><PriceTab d={d} /></fieldset>
             )}
             {tab === "students" && course && canSeeStudents && <StudentsTab course={course} />}
+            {tab === "locks" && course && examsOn && (
+              canEditCourse ? <LocksTab courseId={course.id} /> : <fieldset disabled className="m-0 min-w-0 border-0 p-0"><LocksTab courseId={course.id} /></fieldset>
+            )}
           </div>
         </div>
       </div>
