@@ -21,6 +21,7 @@ import {
   Alert, Btn, Card, Chip, Field, InspectorPanel, Muted, StaffTopBar, Table, TablePager, Tabs, Textarea, type ChipTone, type Column,
 } from "@/components/kit/ui";
 import { t } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/dates";
 import { useConfirm } from "@/lib/confirm";
 import { formatMoney } from "@/lib/money";
@@ -91,9 +92,9 @@ export function OrdersV2() {
     },
     { key: "total", header: t("ordersV2.total"), align: "end", cell: (o) => <span className="font-semibold">{formatMoney(o.total_amount)}</span> },
     {
-      key: "proof", header: t("ordersV2.proof"),
+      key: "proof", header: t("ordersV2.proof"), className: "min-w-[8.5rem]",
       cell: (o) => (o.status === "CANCELLED" && o.proof_status === "NONE" ? <span className="text-ui-ink-muted">—</span>
-        : <Chip tone={(PROOF[o.proof_status] ?? PROOF.NONE).tone}>{(PROOF[o.proof_status] ?? PROOF.NONE).label()}</Chip>),
+        : <Chip wrap tone={(PROOF[o.proof_status] ?? PROOF.NONE).tone}>{(PROOF[o.proof_status] ?? PROOF.NONE).label()}</Chip>),
     },
     { key: "date", header: t("ordersV2.date"), align: "end", cell: (o) => <span className="whitespace-nowrap text-ui-ink-soft">{fmtDate(o.created_at)}</span> },
   ];
@@ -113,8 +114,9 @@ export function OrdersV2() {
           <Tabs label={t("ordersV2.table")} value={filter} onChange={(f) => { setFilter(f); setSelectedId(null); }}
             tabs={FILTERS.map((f) => ({ id: f.value, label: f.label, count: countOf(f.value) }))} />
 
-          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_380px]">
+          <div className={cn("grid grid-cols-1 items-start gap-5", selected && "xl:grid-cols-[minmax(0,1fr)_380px]")}>
             <div className="flex min-w-0 flex-col gap-3">
+              {!selected && rows.length > 0 && <Muted>{t("ordersV2.pickOne")}</Muted>}
               {isLoading ? (
                 <div aria-busy="true" className="rounded-2xl border border-ui-line bg-ui-card px-4 py-10 text-center text-[13px] text-ui-ink-muted">
                   {t("orders.loadingOrders")}
@@ -134,9 +136,7 @@ export function OrdersV2() {
                 // back to the order's own button, so keyboard focus is not lost
                 requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-order-ref="${id}"]`)?.focus());
               }} />
-            ) : rows.length > 0 && (
-              <Card className="hidden p-5 xl:block"><Muted>{t("ordersV2.pickOne")}</Muted></Card>
-            )}
+            ) : null}
           </div>
         </div>
       </div>
