@@ -11,10 +11,12 @@ from courses.models import (
     Question, QuestionChoice, QuestionTopic,
 )
 from courses.answer_key import ensure_key_unchanged, ensure_shape_unchanged
-from courses.question_types import TYPE_RULES, normalize_question_type, question_issues
+from courses.question_types import TYPE_RULES, normalize_question_type, question_issues, speaking_enabled
 from courses.tasks import clear_hls, schedule_video_metadata
 from courses.video import apply_video_source, validate_video_source
 from media_access.signing import public_url, signed_url, video_url
+from speaking.models import SpeakingConfig
+from speaking.serializers import SpeakingConfigSerializer
 from media_access.validators import validate_document_upload, validate_image_upload, validate_video_upload
 
 
@@ -257,12 +259,14 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
     topic_name = serializers.CharField(source='topic.name', read_only=True, default=None)
     issues = serializers.SerializerMethodField()
     usage_count = serializers.IntegerField(read_only=True, default=0)
+    # SPEAKING questions only (and only while `ai_speaking` is on): see speaking/serializers.py
+    speaking = SpeakingConfigSerializer(source='speaking_config', required=False)
 
     class Meta:
         model = Question
         fields = ('id', 'question_type', 'text', 'image', 'image_url', 'topic', 'topic_name', 'difficulty',
                   'default_marks', 'expected_time_seconds', 'max_selections', 'is_active', 'choices', 'issues',
-                  'usage_count', 'created_by', 'created_by_phone', 'can_edit', 'created_at', 'updated_at')
+                  'usage_count', 'speaking', 'created_by', 'created_by_phone', 'can_edit', 'created_at', 'updated_at')
         read_only_fields = ('created_by', 'created_at', 'updated_at')
         extra_kwargs = {'image': {'write_only': True, 'required': False}}
 
@@ -277,6 +281,8 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
             data['question_type'] = normalize_question_type(data['question_type'])
         if not is_feature_enabled('exams'):   # left out, never a 0 that would read as "in no assessment"
             data.pop('usage_count', None)
+        if not speaking_enabled():
+            data.pop('speaking', None)
         return data
 
     def get_issues(self, obj):
@@ -295,6 +301,16 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
 
     def validate(self, attrs):
         qtype = attrs.get('question_type') or (self.instance and self.instance.question_type)
+        speaking = attrs.get('speaking_config')
+        if qtype == 'SPEAKING':
+            if not speaking_enabled():
+                raise serializers.ValidationError({'question_type': 'نوع السؤال غير متاح.'})
+            if speaking is None and (self.instance is None or not hasattr(self.instance, 'speaking_config')):
+                raise serializers.ValidationError({'speaking': 'إعدادات سؤال النطق مطلوبة.'})
+            if speaking is not None:   # the question's marks are the sum of its criteria points
+                attrs['default_marks'] = sum((Decimal(v) for v in speaking['criteria_points'].values()), Decimal('0'))
+        elif speaking is not None:
+            raise serializers.ValidationError({'speaking': 'إعدادات النطق لسؤال من نوع نطق فقط.'})
         choices = attrs.get('choices')
         if choices is not None:
             issues = question_issues(qtype, self._effective_choices(choices))
@@ -335,15 +351,21 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
     @transaction.atomic
     def create(self, validated_data):
         choices = validated_data.pop('choices', None)
+        speaking = validated_data.pop('speaking_config', None)
         question = Question.objects.create(**validated_data)
         self._write_choices(question, choices)
+        if speaking is not None:
+            SpeakingConfig.objects.create(question=question, **speaking)
         return question
 
     @transaction.atomic
     def update(self, instance, validated_data):
         choices = validated_data.pop('choices', None)
+        speaking = validated_data.pop('speaking_config', None)
         instance = super().update(instance, validated_data)
         self._write_choices(instance, choices)
+        if speaking is not None:
+            SpeakingConfig.objects.update_or_create(question=instance, defaults=speaking)
         return instance
 
 

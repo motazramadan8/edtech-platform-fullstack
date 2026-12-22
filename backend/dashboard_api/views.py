@@ -6,6 +6,7 @@ filtered by ?course / ?module / ?assessment) are kept for compatibility; their w
 synchronised into ContentPlacement / AssessmentQuestion so both views stay consistent.
 New UI uses the /library/*, /placements/ and /courses/{id}/tree/ endpoints.
 """
+from courses.question_types import speaking_enabled
 from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Avg, Count, F, Q, Sum
@@ -327,6 +328,8 @@ class DashboardQuestionViewSet(NoPagination, StaffModelViewSet):
 
     def get_queryset(self):
         qs = Question.objects.prefetch_related('choices')
+        if not speaking_enabled():   # a SPEAKING question belongs to its signed feature
+            qs = qs.exclude(question_type='SPEAKING')
         assessment_pk = self.request.query_params.get('assessment')
         if assessment_pk:
             qs = qs.filter(assessment_links__assessment_id=assessment_pk).annotate(
