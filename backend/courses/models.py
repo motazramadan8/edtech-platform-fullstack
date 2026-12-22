@@ -628,3 +628,69 @@ class StudyGoal(models.Model):
 
     def __str__(self):
         return f'{self.user_id}: {self.weekly_minutes} min/week'
+
+
+class ContentLockRule(models.Model):
+    """A teacher's rule in one course: an exam that controls (locks) chosen items until the student has submitted it
+    (optionally with at least `min_score_pct`). Default for every course: no rule = nothing locked (courses/locks.py)."""
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='lock_rules')
+    assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, related_name='lock_rules',
+                                   verbose_name='الاختبار المتحكم')
+    min_score_pct = models.PositiveSmallIntegerField(null=True, blank=True,
+                                                     validators=[MinValueValidator(1), MaxValueValidator(100)],
+                                                     verbose_name='الحد الأدنى للدرجة (%)')
+    is_active = models.BooleanField(default=True, verbose_name='القفل مفعّل')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'قاعدة قفل المحتوى'
+        verbose_name_plural = 'قواعد قفل المحتوى'
+        constraints = [models.UniqueConstraint(fields=['course', 'assessment'], name='uniq_lock_rule_course_exam')]
+
+    def __str__(self):
+        return f'{self.assessment_id} locks content in course {self.course_id}'
+
+
+class ContentLockTarget(models.Model):
+    """One item (unit, lecture, document or assessment) that a rule locks. A unit locks everything inside it."""
+    rule = models.ForeignKey(ContentLockRule, on_delete=models.CASCADE, related_name='targets')
+    module = models.ForeignKey(CourseModule, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    lecture = models.ForeignKey(Lecture, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    document = models.ForeignKey(Document, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    assessment = models.ForeignKey(Assessment, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+
+    class Meta:
+        constraints = [models.CheckConstraint(
+            name='lock_target_exactly_one',
+            condition=(models.Q(module__isnull=False, lecture__isnull=True, document__isnull=True, assessment__isnull=True)
+                       | models.Q(module__isnull=True, lecture__isnull=False, document__isnull=True, assessment__isnull=True)
+                       | models.Q(module__isnull=True, lecture__isnull=True, document__isnull=False, assessment__isnull=True)
+                       | models.Q(module__isnull=True, lecture__isnull=True, document__isnull=True, assessment__isnull=False)))]
+
+    @property
+    def kind_id(self):
+        for kind in ('module', 'lecture', 'document', 'assessment'):
+            value = getattr(self, f'{kind}_id')
+            if value:
+                return kind, value
+        return None, None
+
+
+class ContentLockOverride(models.Model):
+    """A teacher's exception for one student on one rule: the student is not held by it. Optional end time; a reason
+    is required; revoking sets `revoked_at` (rows are never deleted: this is the log)."""
+    rule = models.ForeignKey(ContentLockRule, on_delete=models.CASCADE, related_name='overrides')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='lock_overrides')
+    reason = models.CharField(max_length=300)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+
+    class Meta:
+        ordering = ['-created_at']

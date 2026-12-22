@@ -1,4 +1,6 @@
 import { useParams, Link } from 'react-router-dom'
+import { LockedNotice } from '@/components/LockedNotice'
+import { lockedByOf } from '@/lib/lockedBy'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight, Clock, Video, BookOpen } from 'lucide-react'
 import { useGetLectureQuery, useGetCourseQuery } from '@/services/coursesApi'
@@ -24,7 +26,8 @@ function LecturePageV1() {
   const lId = Number(lectureId)
 
   const { data: course } = useGetCourseQuery(cId)
-  const { data: lecture, isLoading, isError } = useGetLectureQuery({ courseId: cId, lectureId: lId })
+  const { data: lecture, isLoading, isError, error } = useGetLectureQuery({ courseId: cId, lectureId: lId })
+  const lockedBy = lockedByOf(error)
   const { data: me } = useMeQuery()
   const chaptersOn = useFeature('lecture_chapters')
   const questionsOn = useFeature('interactive_questions')
@@ -53,7 +56,8 @@ function LecturePageV1() {
         </div>
       )}
 
-      {isError && (
+      {isError && lockedBy && <LockedNotice courseId={cId} by={lockedBy} />}
+      {isError && !lockedBy && (
         <div className="flex flex-col items-center justify-center py-24 border border-dashed border-border rounded-2xl text-muted-foreground">
           <BookOpen className="w-12 h-12 mb-4 opacity-30" />
           <p className="font-medium">{t('lecture.notFound')}</p>

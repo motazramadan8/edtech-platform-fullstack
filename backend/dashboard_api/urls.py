@@ -7,6 +7,7 @@ from .academic_views import (
     ExamReviewAttemptViewSet, ExamReviewStudentsView, StudentActionView, StudentNoteViewSet, StudentPasswordResetView,
     StudentProfileView,
 )
+from .lock_views import CourseLocksView, LockOverrideRevokeView, LockOverridesView, LockRuleView
 from .overview_views import OverviewView
 from .search_views import DashboardSearchView
 from .reports_views import (
@@ -73,6 +74,12 @@ urlpatterns = [
     path('students/<int:user_id>/reset-password/', StudentPasswordResetView.as_view(),
          name='dashboard-student-reset-password'),
 ] + router.urls + [
+    # exam locks (courses/locks.py): module `exams` (an exam controls what is locked)
+    path('courses/<int:course_id>/locks/', gated('exams', CourseLocksView.as_view()), name='course-locks'),
+    path('course-locks/<int:pk>/', gated('exams', LockRuleView.as_view()), name='course-lock-rule'),
+    path('course-locks/<int:pk>/overrides/', gated('exams', LockOverridesView.as_view()), name='course-lock-overrides'),
+    path('course-locks/<int:pk>/overrides/<int:override_id>/revoke/',
+         gated('exams', LockOverrideRevokeView.as_view()), name='course-lock-override-revoke'),
     path('stats/', DashboardStatsView.as_view(), name='dashboard-stats'),
     path('overview/', OverviewView.as_view(), name='dashboard-overview'),
     path('search/', DashboardSearchView.as_view(), name='dashboard-search'),
