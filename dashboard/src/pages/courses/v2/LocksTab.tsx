@@ -15,22 +15,11 @@ import {
   useAddLockOverrideMutation, useCreateLockMutation, useDeleteLockMutation, useGetCourseLocksQuery,
   useGetLockOverridesQuery, useRevokeLockOverrideMutation, useUpdateLockMutation, type LockKind, type LockRule,
 } from "@/services/locksApi";
-import type { StaffTreeNode } from "@/types/library";
 import { WriteAction } from "@/components/WriteAction";
 import { useReadOnly } from "@/lib/suspension";
 import { INPUT } from "./styles";
+import { flattenTree, type Flat } from "./lockTree";
 import { Alert, Btn, Card, CardTitle, Chip, Muted } from "./ui";
-
-interface Flat { kind: LockKind; id: number; title: string; depth: number }
-
-/** Every item of the course tree in reading order, with its depth (units keep their children under them). */
-export function flattenTree(nodes: StaffTreeNode[], depth = 0, out: Flat[] = []): Flat[] {
-  for (const n of nodes) {
-    out.push({ kind: n.kind, id: n.item.id, title: n.item.title, depth });
-    if (n.kind === "module") flattenTree(n.children, depth + 1, out);
-  }
-  return out;
-}
 
 const key = (k: { kind: LockKind; id: number }) => `${k.kind}:${k.id}`;
 

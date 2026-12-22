@@ -25,7 +25,8 @@ vi.mock("@/services/locksApi", () => ({
 vi.mock("@/lib/suspension", () => ({ useReadOnly: () => false }));
 vi.mock("@/components/WriteAction", () => ({ WriteAction: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 
-import { flattenTree, LocksTab } from "./LocksTab";
+import { LocksTab } from "./LocksTab";
+import { flattenTree } from "./lockTree";
 
 afterEach(cleanup);
 
