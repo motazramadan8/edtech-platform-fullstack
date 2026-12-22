@@ -981,7 +981,8 @@
     "tryAgain_two": "Try again · {{count}} left",
     "tryAgain_few": "Try again · {{count}} left",
     "tryAgain_many": "Try again · {{count}} left",
-    "tryAgain_other": "Try again · {{count}} left"
+    "tryAgain_other": "Try again · {{count}} left",
+    "encodeFailed": "We could not prepare this recording. Please record it again."
   },
   "usage": {
     "title": "My usage",

@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next'
 import { Info, Mic, Pause, Play, Square } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/kit'
-import { markWords, pointsPct } from '@/lib/speaking'
-import type { SpeakingResult } from '@/services/speakingApi'
+import { criterionRows, markWords, pointsPct, pointsText } from '@/lib/speaking'
+import type { SpeakingRecording } from '@/services/speakingApi'
 
 /** Fixed bar heights (px) of the board's waveform: a calm pseudo-wave, not the audio itself. */
 const BARS = Array.from({ length: 64 }, (_, i) => 6 + ((i * 17 + (i >> 2) * 11) % 31))
@@ -89,28 +89,41 @@ export function Pending() {
 
 const CRITERION_KEY: Record<string, string> = { accuracy: 'speaking.criteria.accuracy', fluency: 'speaking.criteria.fluency', completeness: 'speaking.criteria.completeness' }
 
-export function ResultView({ result, referenceText, isRtl, children }: { result: SpeakingResult; referenceText: string; isRtl: boolean; children?: ReactNode }) {
+export function ResultView({ recording, caps, referenceText, isRtl, children }: {
+  recording: SpeakingRecording
+  /** the question's points per criterion, when known: gives each row its bar and maximum */
+  caps?: Record<string, string | number>
+  referenceText: string
+  isRtl: boolean
+  children?: ReactNode
+}) {
   const { t } = useTranslation()
-  const words = markWords(referenceText, result.word_errors)
+  const rows = criterionRows(recording.points, caps)
+  const words = markWords(referenceText, recording.word_errors)
   const hasErrors = words.some((w) => w.bad)
   return (
     <div data-speaking-result className="flex flex-col gap-4">
       <div className="grid gap-x-7 gap-y-3 sm:grid-cols-[minmax(0,1fr)_150px] sm:items-center">
         <div className="flex flex-col">
-          {result.criteria.map((c) => (
-            <div key={c.key} className="grid min-h-9 grid-cols-[96px_minmax(0,1fr)_48px] items-center gap-x-3.5 sm:grid-cols-[110px_minmax(0,1fr)_48px]">
-              <span className="text-[13.5px] text-ui-ink-soft">{CRITERION_KEY[c.key] ? t(CRITERION_KEY[c.key]) : c.key}</span>
-              <span role="progressbar" aria-label={CRITERION_KEY[c.key] ? t(CRITERION_KEY[c.key]) : c.key} aria-valuemin={0} aria-valuemax={c.max_points} aria-valuenow={c.points}
-                className="block h-2 w-full overflow-hidden rounded-lg bg-ui-line">
-                <span className="block h-2 rounded-lg bg-ui-primary-ink" style={{ width: `${pointsPct(c.points, c.max_points)}%` }} />
-              </span>
-              <span className="text-end"><span dir="ltr" className="isolate text-[13.5px] font-semibold tabular-nums text-ui-ink">{c.points}/{c.max_points}</span></span>
+          {rows.map((c) => (
+            <div key={c.key} className={cn('grid min-h-9 items-center gap-x-3.5',
+              c.max !== null ? 'grid-cols-[96px_minmax(0,1fr)_48px] sm:grid-cols-[110px_minmax(0,1fr)_48px]' : 'grid-cols-[minmax(0,1fr)_auto]')}>
+              <span className="text-[13.5px] text-ui-ink-soft">{t(CRITERION_KEY[c.key])}</span>
+              {c.max !== null && (
+                <span role="progressbar" aria-label={t(CRITERION_KEY[c.key])} aria-valuemin={0} aria-valuemax={c.max} aria-valuenow={c.points}
+                  className="block h-2 w-full overflow-hidden rounded-lg bg-ui-line">
+                  <span className="block h-2 rounded-lg bg-ui-primary-ink" style={{ width: `${pointsPct(c.points, c.max)}%` }} />
+                </span>
+              )}
+              <span className="text-end"><span dir="ltr" className="isolate text-[13.5px] font-semibold tabular-nums text-ui-ink">
+                {pointsText(c.points)}{c.max !== null ? `/${pointsText(c.max)}` : ''}</span></span>
             </div>
           ))}
         </div>
         <div className="flex flex-col items-center gap-0.5 border-ui-line sm:border-s">
           <span className="text-[12.5px] text-ui-ink-muted">{t('speaking.score')}</span>
-          <span dir="ltr" data-speaking-score className="isolate font-ui-display text-[34px] font-bold tabular-nums text-ui-ink">{result.total}/{result.max_total}</span>
+          <span dir="ltr" data-speaking-score className="isolate font-ui-display text-[34px] font-bold tabular-nums text-ui-ink">
+            {pointsText(Number(recording.total_points))}/{pointsText(Number(recording.max_points))}</span>
         </div>
       </div>
       {hasErrors && (
@@ -126,8 +139,8 @@ export function ResultView({ result, referenceText, isRtl, children }: { result:
           </span>
         </div>
       )}
-      {result.evaluation && (
-        <p dir="rtl" lang="ar" data-speaking-evaluation className="m-0 rounded-xl bg-ui-sunken px-4 py-3.5 text-[14.5px] leading-[1.9] text-ui-ink">{result.evaluation}</p>
+      {recording.evaluation && (
+        <p dir="rtl" lang="ar" data-speaking-evaluation className="m-0 rounded-xl bg-ui-sunken px-4 py-3.5 text-[14.5px] leading-[1.9] text-ui-ink">{recording.evaluation}</p>
       )}
       {children}
     </div>

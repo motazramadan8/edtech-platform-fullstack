@@ -120,6 +120,8 @@ export interface SpeakingQuestionConfig {
   /** 5..30, the recording cap in seconds */
   max_recording_seconds: number
   max_attempts: number
+  /** points per criterion the teacher set; the per-criterion maximum, when the backend sends it */
+  criteria_points?: Record<string, string | number>
   /** attempts already used and the newest recording (to resume after a reload); optional until the backend lands */
   attempts_made?: number
   latest_recording_id?: number | null

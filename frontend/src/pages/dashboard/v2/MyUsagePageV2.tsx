@@ -74,9 +74,9 @@ export function MyUsagePageV2() {
                     <tbody>
                       {rows.map((r) => (
                         <tr key={r.id} data-usage-row className="border-t border-ui-line">
-                          <td className="px-4 py-4 font-bold text-ui-ink">{r.question_title}</td>
+                          <td className="px-4 py-4 font-bold text-ui-ink">{r.exam_title}</td>
                           <td className="px-4 py-4 text-ui-ink-muted">{shortDate(r.created_at, month)}</td>
-                          <td className="px-4 py-4 text-ui-ink-soft"><span dir="ltr" className="isolate tabular-nums">{clock(r.seconds)}</span></td>
+                          <td className="px-4 py-4 text-ui-ink-soft"><span dir="ltr" className="isolate tabular-nums">{clock(r.recording_seconds ?? 0)}</span></td>
                         </tr>
                       ))}
                     </tbody>

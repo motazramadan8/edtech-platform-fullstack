@@ -31,10 +31,24 @@ export function isRtlLanguage(language: string | undefined): boolean {
 const stripWord = (w: string) => w.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
 
 /** The reference text split into words, each flagged when the reviewer listed it as a word to practise. */
-export function markWords(reference: string, errors: string[] | undefined): { word: string; bad: boolean }[] {
-  const bad = new Set((errors ?? []).map(stripWord).filter(Boolean))
+export function markWords(reference: string, errors: { word: string }[] | undefined): { word: string; bad: boolean }[] {
+  const bad = new Set((errors ?? []).map((e) => stripWord(e.word)).filter(Boolean))
   return reference.split(/\s+/).filter(Boolean).map((word) => ({ word, bad: bad.has(stripWord(word)) }))
 }
+
+export const CRITERIA = ['accuracy', 'fluency', 'completeness'] as const
+
+/** Rows of the result: the points of each criterion present, with its maximum only when the question says it. */
+export function criterionRows(points: Record<string, string | undefined> | undefined, caps: Record<string, string | number> | undefined) {
+  return CRITERIA.filter((k) => points?.[k] !== undefined).map((key) => {
+    const got = Number(points![key])
+    const max = caps?.[key] !== undefined ? Number(caps[key]) : null
+    return { key, points: got, max: max !== null && Number.isFinite(max) ? max : null }
+  })
+}
+
+/** "3" / "3.5": backend decimals without trailing zeros. */
+export const pointsText = (n: number) => String(Math.round(n * 100) / 100)
 
 /** The share of a criterion's points, 0..100, for its bar. */
 export function pointsPct(points: number, max: number): number {
@@ -83,27 +97,59 @@ export function encodeWav(samples: Float32Array, rate: number): Blob {
   return new Blob([buf], { type: 'audio/wav' })
 }
 
+export const WAV_RATE = 16000
+/** The service takes WAV only, 16 kHz mono PCM, at most 2 MiB. */
+export const MAX_WAV_BYTES = 2 * 1024 * 1024
+
+/** Average the channels into one. */
+export function toMono(channels: Float32Array[]): Float32Array {
+  if (channels.length === 1) return channels[0]
+  const out = new Float32Array(channels[0].length)
+  for (const ch of channels) for (let i = 0; i < out.length; i++) out[i] += ch[i] / channels.length
+  return out
+}
+
+/** Linear-interpolation resample (with a box average when going down, so high tones do not alias). */
+export function resample(samples: Float32Array, from: number, to: number): Float32Array {
+  if (from === to) return samples
+  const n = Math.max(1, Math.floor((samples.length * to) / from))
+  const out = new Float32Array(n)
+  const ratio = from / to
+  for (let i = 0; i < n; i++) {
+    const start = i * ratio
+    const end = Math.min(samples.length, Math.max(start + 1, (i + 1) * ratio))
+    let sum = 0
+    let count = 0
+    for (let j = Math.floor(start); j < Math.ceil(end) && j < samples.length; j++) { sum += samples[j]; count++ }
+    out[i] = count ? sum / count : 0
+  }
+  return out
+}
+
+export class EncodeError extends Error {}
+
 /**
- * Decode the recording in the browser, cut the silence at both ends and return a small WAV. Any failure (no
- * AudioContext, an undecodable blob) returns the original recording: the service trims as well.
+ * Decode the recording in the browser, cut the silence at both ends, and encode 16 kHz mono 16-bit PCM WAV (the
+ * only format the service accepts). There is no fallback to the original blob: any failure (no AudioContext, an
+ * undecodable recording, more than 2 MiB) throws EncodeError and the student records again.
  */
-export async function trimRecording(blob: Blob): Promise<{ blob: Blob; filename: string; seconds: number | null }> {
-  const ext = blob.type.includes('ogg') ? 'ogg' : blob.type.includes('wav') ? 'wav' : 'webm'
-  const original = { blob, filename: `answer.${ext}`, seconds: null }
+export async function encodeRecording(blob: Blob): Promise<{ blob: Blob; filename: string; seconds: number }> {
   try {
     const Ctx: typeof AudioContext | undefined = window.AudioContext
-    if (!Ctx) return original
+    if (!Ctx) throw new EncodeError('no AudioContext')
     const ctx = new Ctx()
     try {
       const decoded = await ctx.decodeAudioData(await blob.arrayBuffer())
-      const data = decoded.getChannelData(0)
-      const [a, b] = trimRange(data, decoded.sampleRate)
-      const out = encodeWav(data.slice(a, b), decoded.sampleRate)
-      return { blob: out, filename: 'answer.wav', seconds: (b - a) / decoded.sampleRate }
+      const mono = toMono(Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i)))
+      const [a, b] = trimRange(mono, decoded.sampleRate)
+      const pcm = resample(mono.slice(a, b), decoded.sampleRate, WAV_RATE)
+      const out = encodeWav(pcm, WAV_RATE)
+      if (out.size > MAX_WAV_BYTES) throw new EncodeError('too large')
+      return { blob: out, filename: 'answer.wav', seconds: pcm.length / WAV_RATE }
     } finally {
       void ctx.close()
     }
-  } catch {
-    return original
+  } catch (e) {
+    throw e instanceof EncodeError ? e : new EncodeError(e instanceof Error ? e.message : 'encode failed')
   }
 }

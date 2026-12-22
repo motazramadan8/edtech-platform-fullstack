@@ -7,29 +7,27 @@ import { baseApi } from './baseApi'
 
 export type RecordingStatus = 'pending' | 'ready' | 'failed'
 
-export interface SpeakingCriterion {
-  /** accuracy | fluency | completeness (prosody is not in V1) */
-  key: string
-  points: number
-  max_points: number
-}
+/** Points per criterion, as strings (backend speaking/services.py recording_payload). */
+export type SpeakingPoints = Partial<Record<'accuracy' | 'fluency' | 'completeness', string>>
 
-export interface SpeakingResult {
-  criteria: SpeakingCriterion[]
-  total: number
-  max_total: number
-  /** the short Arabic evaluation written for the student */
-  evaluation: string
-  /** words of the reference text that need practice */
-  word_errors?: string[]
-}
-
+/** The real recording payload. The result fields are present only when `status` is `ready`. */
 export interface SpeakingRecording {
   id: number
   status: RecordingStatus
   attempt_no: number
-  attempts_left: number
-  result?: SpeakingResult | null
+  recording_seconds: number | null
+  created_at: string
+  attempts_left?: number
+  points?: SpeakingPoints
+  total_points?: string
+  max_points?: string
+  /** the short Arabic evaluation written for the student */
+  evaluation?: string
+  transcript?: string
+  /** words of the reference text that need practice */
+  word_errors?: { word: string; issue?: string }[]
+  /** why a failed recording failed */
+  error?: string
 }
 
 export interface SpeakingRecordingRef {
@@ -44,8 +42,8 @@ export interface SpeakingUsage {
   allowance_minutes: number
   /** ISO date the allowance renews */
   resets_on: string | null
-  /** not in the contract yet: the page shows the table only when the API sends it */
-  recent_recordings?: { id: number; question_title: string; created_at: string; seconds: number }[]
+  /** the page shows the table only when the API sends it */
+  recent_recordings?: { id: number; question_id: number; exam_title: string; created_at: string; status: RecordingStatus; recording_seconds: number | null }[]
 }
 
 const base = ({ courseId, assessmentId, questionId }: SpeakingRecordingRef) =>

@@ -18,6 +18,10 @@ const h = vi.hoisted(() => ({
 }))
 vi.mock('@/services/featuresApi', () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }))
 vi.mock('@/components/dashboard/DashboardLayout', () => ({ DashboardLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
+vi.mock('@/lib/speaking', async (orig) => {
+  const real = await orig<typeof import('@/lib/speaking')>()
+  return { ...real, encodeRecording: vi.fn(async () => ({ blob: new Blob(['wav'], { type: 'audio/wav' }), filename: 'answer.wav', seconds: 14 })) }
+})
 vi.mock('./useRecorder', () => ({ useRecorder: () => h.recorder }))
 
 import i18n from '@/i18n'
@@ -27,14 +31,12 @@ import { MyUsagePageV2 } from '../MyUsagePageV2'
 const QUESTION: Question = {
   id: 7, question_type: 'SPEAKING', text: 'Read this sentence aloud', image: null, order: 2, max_selections: null, marks: '10.00',
   expected_time_seconds: null, choices: [],
-  speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', max_recording_seconds: 30, max_attempts: 3, attempts_made: 0 },
+  speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', max_recording_seconds: 30, max_attempts: 3, attempts_made: 0, criteria_points: { accuracy: '4', fluency: '3', completeness: '3' } },
 }
 const RESULT = {
-  id: 91, status: 'ready', attempt_no: 1, attempts_left: 2,
-  result: {
-    criteria: [{ key: 'accuracy', points: 3, max_points: 4 }, { key: 'fluency', points: 2, max_points: 3 }, { key: 'completeness', points: 3, max_points: 3 }],
-    total: 8, max_total: 10, evaluation: 'قراءتك واضحة.', word_errors: ['table', 'please'],
-  },
+  id: 91, status: 'ready', attempt_no: 1, recording_seconds: 14, created_at: '2026-12-20T10:00:00Z', attempts_left: 2,
+  points: { accuracy: '3.00', fluency: '2.00', completeness: '3.00' }, total_points: '8.00', max_points: '10.00',
+  evaluation: 'قراءتك واضحة.', transcript: 'I would like to book a table for two please', word_errors: [{ word: 'table', issue: 'mispronunciation' }, { word: 'please', issue: 'mispronunciation' }],
 }
 
 type Call = { method: string; url: string }
@@ -122,8 +124,8 @@ describe('recorder', () => {
     h.recorder.seconds = 14
     h.recorder.blob = new Blob(['x'], { type: 'audio/webm' })
     h.recorder.url = 'blob:fixture'
-    answers[`POST ${BASE}`] = { status: 201, body: { id: 91, status: 'pending', attempt_no: 1, attempts_left: 2 } }
-    answers[`GET ${BASE}91/`] = { status: 200, body: { id: 91, status: 'pending', attempt_no: 1, attempts_left: 2 } }
+    answers[`POST ${BASE}`] = { status: 201, body: { id: 91, status: 'pending', attempt_no: 1, recording_seconds: 14, created_at: '2026-12-20T10:00:00Z', attempts_left: 2 } }
+    answers[`GET ${BASE}91/`] = { status: 200, body: { id: 91, status: 'pending', attempt_no: 1, recording_seconds: 14, created_at: '2026-12-20T10:00:00Z', attempts_left: 2 } }
     const onChange = vi.fn()
     card(QUESTION, onChange)
     fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
@@ -133,20 +135,43 @@ describe('recorder', () => {
   })
 })
 
+describe('encoding', () => {
+  it('a recording that cannot be encoded shows a friendly error, sends nothing, and can be recorded again', async () => {
+    const { EncodeError, encodeRecording } = await import('@/lib/speaking')
+    vi.mocked(encodeRecording).mockRejectedValueOnce(new EncodeError('no AudioContext'))
+    h.recorder.state = 'recorded'
+    h.recorder.seconds = 9
+    h.recorder.blob = new Blob(['x'], { type: 'audio/webm' })
+    card()
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    expect(await screen.findByText(/could not prepare this recording/)).toBeTruthy()
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([])
+    expect(screen.getByRole('button', { name: 'Record again' })).toBeEnabled()
+  })
+})
+
 describe('result', () => {
   it('ready: points per criterion, the score, words to practise, the Arabic evaluation and tries left', async () => {
     answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
     card({ ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91, attempts_made: 1 } })
     expect(await screen.findByText('Accuracy')).toBeTruthy()
-    expect(screen.getByText('3/4')).toBeTruthy()
+    expect(screen.getByText('3/4')).toBeTruthy() // the maximum comes from the question's criteria_points
+    expect(screen.getAllByRole('progressbar')).toHaveLength(3)
     expect(document.querySelector('[data-speaking-score]')).toHaveTextContent('8/10')
     expect(screen.getByText('قراءتك واضحة.')).toBeTruthy()
     expect(screen.getByText('table')).toHaveClass('text-ui-bad')
     expect(screen.getByRole('button', { name: 'Try again · 2 left' })).toBeTruthy()
   })
 
+  it('without criteria_points the rows show points only, no bar', async () => {
+    answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
+    card({ ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91, criteria_points: undefined } })
+    expect((await screen.findAllByText('3')).length).toBe(2)
+    expect(screen.queryAllByRole('progressbar')).toHaveLength(0)
+  })
+
   it('failed: says so and offers to record again', async () => {
-    answers[`GET ${BASE}91/`] = { status: 200, body: { id: 91, status: 'failed', attempt_no: 1, attempts_left: 2 } }
+    answers[`GET ${BASE}91/`] = { status: 200, body: { id: 91, status: 'failed', attempt_no: 1, recording_seconds: 14, created_at: '2026-12-20T10:00:00Z', attempts_left: 2, error: 'provider' } }
     card({ ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91 } })
     expect(await screen.findByText(/could not review this recording/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Record again' })).toBeTruthy()
@@ -199,7 +224,7 @@ describe('My usage page', () => {
   it('shows the minutes used, left, the renewal date and the recent recordings', async () => {
     answers[`GET ${USAGE}`] = { status: 200, body: {
       used_minutes: 12, remaining_minutes: 8, allowance_minutes: 20, resets_on: '2027-01-14',
-      recent_recordings: [{ id: 1, question_title: 'Ordering at a restaurant', created_at: '2026-12-20T10:00:00Z', seconds: 14 }],
+      recent_recordings: [{ id: 1, question_id: 7, exam_title: 'Ordering at a restaurant', created_at: '2026-12-20T10:00:00Z', status: 'ready', recording_seconds: 14 }],
     } }
     page()
     expect(await screen.findByText('of 20 min used this month')).toBeTruthy()

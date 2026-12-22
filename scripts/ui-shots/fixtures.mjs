@@ -976,26 +976,26 @@ const speakingExam = (speaking) => {
   const a = assessment(9)
   a.questions = a.questions.map((q) => q.id !== 502 ? q : {
     id: 502, question_type: 'SPEAKING', text: 'Read this sentence aloud', image: null, order: 2, max_selections: null, marks: '10.00', expected_time_seconds: null, choices: [],
-    speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', max_recording_seconds: 30, max_attempts: 3, attempts_made: 0, ...speaking },
+    speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', max_recording_seconds: 30, max_attempts: 3, attempts_made: 0, criteria_points: { accuracy: '4', fluency: '3', completeness: '3' }, ...speaking },
   })
   return a
 }
 const speakingUsage = (extra = {}) => ({
   used_minutes: 12, remaining_minutes: 8, allowance_minutes: 20, resets_on: '2027-01-14',
   recent_recordings: [
-    { id: 1, question_title: 'Ordering at a restaurant', created_at: '2026-12-20T10:00:00Z', seconds: 14 },
-    { id: 2, question_title: 'Ordering at a restaurant', created_at: '2026-12-20T09:50:00Z', seconds: 12 },
-    { id: 3, question_title: 'Introducing yourself', created_at: '2026-12-18T10:00:00Z', seconds: 22 },
-    { id: 4, question_title: 'Asking for directions', created_at: '2026-12-17T10:00:00Z', seconds: 19 },
+    { id: 1, question_id: 502, exam_title: 'Ordering at a restaurant', created_at: '2026-12-20T10:00:00Z', status: 'ready', recording_seconds: 14 },
+    { id: 2, question_id: 502, exam_title: 'Ordering at a restaurant', created_at: '2026-12-20T09:50:00Z', status: 'ready', recording_seconds: 12 },
+    { id: 3, question_id: 502, exam_title: 'Introducing yourself', created_at: '2026-12-18T10:00:00Z', status: 'ready', recording_seconds: 22 },
+    { id: 4, question_id: 502, exam_title: 'Asking for directions', created_at: '2026-12-17T10:00:00Z', status: 'ready', recording_seconds: 19 },
   ], ...extra,
 })
 const speakingRecording = (status) => ({
-  id: 91, status, attempt_no: 1, attempts_left: 2,
-  result: status !== 'ready' ? null : {
-    criteria: [{ key: 'accuracy', points: 3, max_points: 4 }, { key: 'fluency', points: 2, max_points: 3 }, { key: 'completeness', points: 3, max_points: 3 }],
-    total: 8, max_total: 10, word_errors: ['table', 'please'],
+  id: 91, status, attempt_no: 1, recording_seconds: 14, created_at: '2026-12-20T10:00:00Z', attempts_left: 2,
+  ...(status !== 'ready' ? {} : {
+    points: { accuracy: '3.00', fluency: '2.00', completeness: '3.00' }, total_points: '8.00', max_points: '10.00',
+    transcript: 'I would like to book a table for two please', word_errors: [{ word: 'table', issue: 'mispronunciation' }, { word: 'please', issue: 'mispronunciation' }],
     evaluation: 'قراءتك واضحة وسرعتك مناسبة. حاول تنطق كلمة table بشكل أوضح، وركّز على آخر كلمة please. كمّل كده، إنت قريب جدًا.',
-  },
+  }),
 })
 /** Start the exam and open question 2 (the Speaking one). */
 const OPEN_SPEAKING = `async () => {
