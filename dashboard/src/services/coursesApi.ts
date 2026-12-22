@@ -39,6 +39,11 @@ export const coursesApi = baseApi.injectEndpoints({
       query: (body) => ({ url: "dashboard/enrollments/", method: "POST", body }),
       invalidatesTags: ["Order"],
     }),
+    /** Staff extension: days added to the later of now and the current end, or lifetime. Logged server-side. */
+    extendEnrollment: build.mutation<Enrollment, { id: number; days?: number; lifetime?: boolean }>({
+      query: ({ id, ...body }) => ({ url: `dashboard/enrollments/${id}/extend/`, method: "POST", body }),
+      invalidatesTags: ["Order"],
+    }),
     revokeEnrollment: build.mutation<void, number>({
       query: (id) => ({ url: `dashboard/enrollments/${id}/`, method: "DELETE" }),
       invalidatesTags: ["Order"],
@@ -172,7 +177,7 @@ export const coursesApi = baseApi.injectEndpoints({
 export const {
   useGetCoursesQuery, useGetCoursesPageQuery, useGetCourseQuery, useCreateCourseMutation, useUpdateCourseMutation, useDeleteCourseMutation,
   useUploadCourseThumbnailMutation,
-  useGetEnrollmentsQuery, useGrantEnrollmentMutation, useRevokeEnrollmentMutation,
+  useGetEnrollmentsQuery, useGrantEnrollmentMutation, useRevokeEnrollmentMutation, useExtendEnrollmentMutation,
   useGetCourseModulesQuery, useCreateModuleMutation, useUpdateModuleMutation, useDeleteModuleMutation, useUploadModuleImageMutation,
   useGetModuleLecturesQuery, useCreateLectureMutation, useUploadLectureMutation, useUpdateLectureMutation, useDeleteLectureMutation,
   useGetModuleDocumentsQuery, useCreateDocumentMutation, useDeleteDocumentMutation,

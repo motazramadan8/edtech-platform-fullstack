@@ -75,7 +75,8 @@ class OrderSerializer(serializers.ModelSerializer):
 
 class EnrollmentSerializer(serializers.ModelSerializer):
     course = CartCourseSerializer(read_only=True)
+    is_expired = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Enrollment
-        fields = ('id', 'course', 'source', 'created_at')
+        fields = ('id', 'course', 'source', 'created_at', 'expires_at', 'is_expired')

@@ -23,6 +23,9 @@ export interface Course {
   is_for_all_systems: boolean;
   education_systems: number[];
   english_level?: number | null;
+  /** access time limit (both empty = lifetime): N days from approval, or a fixed end date */
+  access_days?: number | null;
+  access_until?: string | null;
   order: number;
   created_at: string;
   updated_at: string;
@@ -238,6 +241,9 @@ export interface Enrollment {
   /** the order it came from; absent while the online_sales module is OFF */
   order?: number | null;
   created_at: string;
+  /** access end; null = lifetime */
+  expires_at?: string | null;
+  is_expired?: boolean;
 }
 
 export interface PendingStudent {
