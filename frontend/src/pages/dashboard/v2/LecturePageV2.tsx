@@ -31,8 +31,8 @@ import { formatClock } from '@/lib/format'
 import { useFeature } from '@/lib/features'
 import { InteractiveLecturePlayer } from '@/components/interactive/InteractiveLecturePlayer'
 import { MarkDoneV2 } from './MarkDoneV2'
-import { LockedNotice } from '@/components/LockedNotice'
-import { lockedByOf } from '@/lib/lockedBy'
+import { AccessProblem } from '@/components/LockedNotice'
+import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy'
 import { Card, Chip, EmptyState, ListRow, PageHeader, ProgressBar, Skeleton, buttonClass, type Crumb } from '@/components/kit'
 
 export default function LecturePageV2() {
@@ -44,6 +44,7 @@ export default function LecturePageV2() {
   const { data: course } = useGetCourseQuery(cId)
   const { data: lecture, isLoading, isError, error } = useGetLectureQuery({ courseId: cId, lectureId: lId })
   const lockedBy = lockedByOf(error)
+  const refused = !!lockedBy || accessExpiredOf(error)
   const { data: me } = useMeQuery()
   // the course tree (outline, opened marks, next item): only once the lecture opened (same licence check)
   const { data: tree } = useGetCourseTreeQuery(cId, { skip: !lecture })
@@ -90,7 +91,7 @@ export default function LecturePageV2() {
             </>}
           />
         ) : (
-          <PageHeader title={lockedBy ? t('locked.title') : isError ? t('lecture.notFound') : '…'} />
+          <PageHeader title={lockedBy ? t('locked.title') : accessExpiredOf(error) ? t('expired.title') : isError ? t('lecture.notFound') : '…'} />
         )}
 
         {isLoading && (
@@ -100,8 +101,8 @@ export default function LecturePageV2() {
           </div>
         )}
 
-        {isError && lockedBy && <LockedNotice courseId={cId} by={lockedBy} v2 />}
-        {isError && !lockedBy && (
+        {isError && <AccessProblem courseId={cId} error={error} v2 />}
+        {isError && !refused && (
           <EmptyState
             icon={<BookOpen className="h-7 w-7" />}
             title={t('lecture.notFound')}

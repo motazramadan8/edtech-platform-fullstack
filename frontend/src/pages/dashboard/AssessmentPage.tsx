@@ -1,4 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { AccessProblem } from '@/components/LockedNotice';
+import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy';
 import { watermarkText } from "@/lib/watermark";
 import { useParams, Link } from "react-router-dom";
 import {
@@ -630,7 +632,7 @@ export default function AssessmentPage() {
   const { data: course } = useGetCourseQuery(cId);
   const { data: me } = useMeQuery();
   const { t } = useTranslation();
-  const { data: assessment, isLoading, isError } = useGetAssessmentDirectQuery({ courseId: cId, assessmentId: aId });
+  const { data: assessment, isLoading, isError, error: loadError } = useGetAssessmentDirectQuery({ courseId: cId, assessmentId: aId });
   const [submitAssessment] = useSubmitAssessmentMutation();
   const [startAssessment] = useStartAssessmentMutation();
 
@@ -799,6 +801,10 @@ export default function AssessmentPage() {
         </div>
       </DashboardLayout>
     );
+  }
+
+  if ((isError || !assessment) && (lockedByOf(loadError) || accessExpiredOf(loadError))) {
+    return <DashboardLayout><AccessProblem courseId={cId} error={loadError} v2={v2} /></DashboardLayout>;
   }
 
   if ((isError || !assessment) && v2) {

@@ -54,12 +54,29 @@ def _unlocked(user, rule, now):
     attempts = AssessmentAttempt.objects.filter(user=user, assessment_id=rule.assessment_id, course_id=rule.course_id)
     if rule.min_score_pct is None:
         return attempts.exists()
-    return any(attempt_grade(a) >= rule.min_score_pct for a in attempts)
+    from .grading import family_attempt_summary
+    # a minimum score counts only once the attempt is fully graded: essays still waiting for the teacher do not unlock
+    return any(attempt_grade(a) >= rule.min_score_pct and family_attempt_summary(a)['pending_count'] == 0
+               for a in attempts)
+
+
+def _exam_reachable(user, rule, keys, now):
+    """Can this student actually take the controlling exam? A lock whose exam is hidden, removed from the course,
+    closed, moved inside the items it locks, or whose module is off would never open: such a rule is ignored."""
+    exam = rule.assessment
+    if not exam.is_active or ('assessment', exam.pk) in keys:
+        return False
+    if exam.closes_at and now > exam.closes_at:
+        return False
+    return tree.course_contains(rule.course_id, 'assessment', exam.pk, active_only=True)
 
 
 def locked_map(user, course_id):
     """{(kind, id): info} of the items still locked for `user` in the course; {} for staff or a course with no rule."""
-    if not is_enabled('content_locks') or not (user and user.is_authenticated) or is_content_staff(user):
+    from core.feature_entitlements import is_feature_enabled
+    # no `exams` module = no exam to finish: nothing is locked (the exam and lock endpoints answer 404 then)
+    if (not is_enabled('content_locks') or not is_feature_enabled('exams')
+            or not (user and user.is_authenticated) or is_content_staff(user)):
         return {}
     rules = list(ContentLockRule.objects.filter(course_id=course_id, is_active=True)
                  .select_related('assessment').prefetch_related('targets__module'))
@@ -68,12 +85,14 @@ def locked_map(user, course_id):
     now = timezone.now()
     out = {}
     for rule in rules:
-        if _unlocked(user, rule, now):
+        keys = set()
+        for target in rule.targets.all():
+            keys |= _target_keys(target)
+        if _unlocked(user, rule, now) or not _exam_reachable(user, rule, keys, now):
             continue
         info = {'assessment_id': rule.assessment_id, 'title': rule.assessment.title, 'min_score_pct': rule.min_score_pct}
-        for target in rule.targets.all():
-            for key in _target_keys(target):
-                out.setdefault(key, info)
+        for key in keys:
+            out.setdefault(key, info)
     return out
 
 
