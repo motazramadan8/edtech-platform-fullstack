@@ -302,7 +302,7 @@ export function ExamsV2({ filters }: { filters: Filters }) {
       cell: (r) => (
         <span className="flex flex-wrap items-center gap-1.5">
           <PickButton label={r.title} picked={assessment === r.assessment_id} onPick={() => setAssessment(r)}><bdi>{r.title}</bdi></PickButton>
-          <Chip>{r.type}</Chip>
+          <Chip>{r.type.toUpperCase() === "QUIZ" ? t("common.typeQuiz") : r.type.toUpperCase() === "EXAM" ? t("common.typeExam") : r.type}</Chip>
         </span>
       ),
     },

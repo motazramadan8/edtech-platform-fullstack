@@ -15,6 +15,7 @@ import iconmark from "virtual:brand-iconmark";
 import { FOCUS } from "@/components/kit/styles";
 import { currentLanguage, switchLanguage, t } from "@/i18n";
 import { isFlagOn } from "@/lib/flags";
+import { roleLabel } from "@/lib/roles";
 import { usePermissions } from "@/lib/permissions";
 import { endSession } from "@/lib/session";
 import { useStaffTheme } from "@/lib/uiVersion";
@@ -52,7 +53,10 @@ export function StaffSideNav() {
     && !isOff(item.feature));
   const dark = theme === "dark";
   const nextLang = currentLanguage() === "ar" ? "en" : "ar";
-  const role = me?.is_superuser ? t("sidebar.superuser") : me?.roles.join(t("common.listSeparator")) || t("sidebar.staff");
+  // the signed-in user: the auth slice only holds the phone right after a login, so after a reload the profile
+  // (staff/me) names them; until it arrives the role line stays empty instead of showing a placeholder "Staff"
+  const who = user?.phone_number ?? me?.full_name ?? t("sidebar.staff");
+  const role = !me ? "" : me.is_superuser ? t("sidebar.superuserV2") : me.roles.map(roleLabel).join(t("common.listSeparator")) || t("sidebar.staff");
   const footBtn = cn("flex h-10 w-full items-center gap-3 rounded-xl px-3 text-[13.5px] text-ui-ink-soft hover:bg-ui-sunken", FOCUS,
     collapsed && "justify-center px-0");
 
@@ -109,11 +113,11 @@ export function StaffSideNav() {
       <div className="flex flex-col gap-1 border-t border-ui-line px-3 py-3">
         <div className={cn("mb-1 flex items-center gap-2.5 rounded-xl bg-ui-sunken px-2.5 py-2", collapsed && "justify-center px-0")}>
           <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg bg-ui-primary text-xs font-bold text-ui-on-primary">
-            {user?.phone_number?.[0] ?? "S"}
+            {who.trim().charAt(0).toUpperCase() || "S"}
           </span>
           {!collapsed && (
             <div className="min-w-0">
-              <div dir="ltr" className="truncate text-start text-[13px] font-semibold">{user?.phone_number ?? t("sidebar.staff")}</div>
+              <div dir="auto" className="truncate text-start text-[13px] font-semibold">{who}</div>
               <div className="truncate text-[11px] text-ui-ink-muted">{role}</div>
             </div>
           )}

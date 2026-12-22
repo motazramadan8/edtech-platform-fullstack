@@ -13,7 +13,7 @@ import { Chip, SearchInput, Select, StaffTopBar, Table, TablePager, Tabs, type C
 import { t } from "@/i18n";
 import { formatDate } from "@/lib/academic";
 import { usePermissions } from "@/lib/permissions";
-import { cn, formatDuration } from "@/lib/utils";
+import { cn, formatDurationV2 } from "@/lib/utils";
 import type { BehaviorEvent, BehaviorSession } from "@/types";
 import { ALL_TYPES, GROUPS, VIOLATIONS, describe, label, useBehavior } from "../useBehavior";
 
@@ -60,7 +60,7 @@ export function BehaviorV2() {
       key: "idle", header: t("behavior.idleTime"), align: "end",
       cell: (s) => (
         <Chip tone={s.total_idle_seconds > 300 ? "bad" : s.total_idle_seconds > 60 ? "warn" : "neutral"}>
-          <Clock size={11} aria-hidden="true" /> {formatDuration(s.total_idle_seconds)}
+          <Clock size={11} aria-hidden="true" /> {formatDurationV2(s.total_idle_seconds)}
         </Chip>
       ),
     },

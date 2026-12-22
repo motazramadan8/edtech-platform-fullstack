@@ -1,0 +1,12 @@
+/*
+ * Chart marks (lines, bars, dots): the brand colours in light, unchanged. In dark the brand fills sink into the dark
+ * card (1.56:1 measured on Reports), so marks take the dark ink steps, which are computed against that card.
+ */
+.staff-v2 {
+  --ui-chart-primary: var(--ui-brand-primary);
+  --ui-chart-accent: var(--ui-brand-accent);
+}
+.staff-v2[data-staff-theme="dark"] {
+  --ui-chart-primary: var(--ui-primary-ink);
+  --ui-chart-accent: var(--ui-accent-ink);
+}

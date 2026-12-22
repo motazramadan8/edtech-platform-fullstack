@@ -149,7 +149,10 @@
     "removeFromThisAssessmentStays": "إزالة من هذا التقييم (يبقى في البنك)",
     "search": "بحث…",
     "searching": "جارٍ البحث…",
-    "up": "لأعلى"
+    "up": "لأعلى",
+    "removeConfirmTitle": "تشيل السؤال ده من التقييم؟",
+    "removeConfirmMessage": "السؤال هيفضل موجود في بنك الأسئلة، لكن مش هيظهر في التقييم ده. لو فيه طلاب حلّوا التقييم قبل كده، ممكن تتأثر نتايجهم.",
+    "removeConfirmLabel": "شيل من التقييم"
   },
   "behavior": {
     "active": "نشطة",
@@ -228,7 +231,12 @@
     "listSeparator": "، ",
     "money": "{{amount}} {{currency}}",
     "priceLabel": "السعر ({{currency}})",
-    "switchLanguage": "التبديل إلى الإنجليزية"
+    "switchLanguage": "التبديل إلى الإنجليزية",
+    "unitHour": "س",
+    "unitMinute": "د",
+    "unitSecond": "ث",
+    "typeQuiz": "كويز",
+    "typeExam": "امتحان"
   },
   "confirmDialog": {
     "checkingWhereThisIsUsed": "جارٍ التحقق من أماكن الاستخدام…",
@@ -1266,7 +1274,8 @@
     "staff": "موظف",
     "staffPermissions": "الموظفون والصلاحيات",
     "students": "الطلاب",
-    "superuser": "مدير نظام"
+    "superuser": "مدير نظام",
+    "superuserV2": "مدير النظام"
   },
   "staffShell": {
     "darkMode": "الوضع الداكن",
@@ -1435,7 +1444,14 @@
     "userUpdated": "تم تحديث بيانات الموظف.",
     "userCreated": "تم إنشاء حساب الموظف. شارك كلمة المرور معه بطريقة آمنة، ويمكنه تغييرها بعد تسجيل الدخول.",
     "deleteRoleNamed": "حذف الدور «{{name}}»؟",
-    "noUserHasRole": "لا يوجد موظف بهذا الدور."
+    "noUserHasRole": "لا يوجد موظف بهذا الدور.",
+    "roleNames": {
+      "administrator": "مدير",
+      "contentManager": "مسؤول المحتوى",
+      "teacher": "مدرّس",
+      "studentAffairs": "شؤون الطلاب",
+      "sales": "المبيعات"
+    }
   },
   "studentActions": {
     "addNote": "إضافة ملاحظة",

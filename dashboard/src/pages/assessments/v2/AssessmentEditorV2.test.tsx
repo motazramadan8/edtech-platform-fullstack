@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ConfirmContext } from "@/lib/confirm";
 import { StaffUiContext, type UiVersion } from "@/lib/uiVersion";
 import { AssessmentEditorPage } from "../AssessmentEditorPage";
 
@@ -48,13 +49,15 @@ vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: stri
 
 afterEach(() => { cleanup(); h.calls = []; h.bankArgs = []; });
 
-function renderEditor(version: UiVersion = "v2") {
+function renderEditor(version: UiVersion = "v2", confirm: () => Promise<boolean> = () => Promise.resolve(true)) {
   return render(
-    <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
-      <MemoryRouter initialEntries={["/assessments/9"]}>
-        <Routes><Route path="/assessments/:assessmentId" element={<AssessmentEditorPage />} /></Routes>
-      </MemoryRouter>
-    </StaffUiContext.Provider>,
+    <ConfirmContext.Provider value={confirm}>
+      <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}>
+        <MemoryRouter initialEntries={["/assessments/9"]}>
+          <Routes><Route path="/assessments/:assessmentId" element={<AssessmentEditorPage />} /></Routes>
+        </MemoryRouter>
+      </StaffUiContext.Provider>
+    </ConfirmContext.Provider>,
   );
 }
 
@@ -83,7 +86,7 @@ describe("the redesigned assessment editor", () => {
     expect(screen.getByRole("link", { name: "Back to the library" })).toHaveAttribute("href", "/library");
   });
 
-  it("saves marks on blur only when changed, reorders by swapping, and removes the link", () => {
+  it("saves marks on blur only when changed, reorders by swapping, and removes the link after a confirm", async () => {
     renderEditor();
     const marks = screen.getByRole("spinbutton", { name: "Marks for question 2" });
     fireEvent.blur(marks);
@@ -98,7 +101,15 @@ describe("the redesigned assessment editor", () => {
     expect(h.calls).toEqual([["reorder", { assessment: 9, ordered_ids: [2, 1, 3] }]]);
     h.calls = [];
     fireEvent.click(screen.getAllByRole("button", { name: "Remove from assessment" })[2]);
-    expect(h.calls).toEqual([["remove", 3]]);
+    await waitFor(() => expect(h.calls).toEqual([["remove", 3]]));
+  });
+
+  it("removes nothing when the confirm is declined", async () => {
+    const ask = vi.fn(() => Promise.resolve(false));
+    renderEditor("v2", ask);
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove from assessment" })[0]);
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    expect(h.calls).toEqual([]);
   });
 
   it("adds from the bank with the same search arguments and optional marks", () => {
