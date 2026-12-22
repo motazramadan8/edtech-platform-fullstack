@@ -18,6 +18,7 @@ import { FOCUS } from "@/components/kit/styles";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useStaffMeQuery, type CatalogApp, type Role, type StaffMember } from "@/services/staffApi";
+import { roleLabel } from "@/lib/roles";
 import { fmt, ROLE_INFO, useRoleEditor, useRolesList, useStaffUsers } from "../useStaffPage";
 import { PermissionGrid } from "./PermissionGrid";
 import { ResetPasswordDialog, StaffEditorDialog } from "./StaffDialogs";
@@ -74,7 +75,7 @@ function UsersPanel() {
         {s.is_superuser
           ? <Chip tone="accent"><ShieldCheck size={12} aria-hidden="true" /> {t("staff.superuserAllPermissions")}</Chip>
           : s.roles.length
-            ? s.roles.map((r) => <Chip key={r} tone="primary">{r}</Chip>)
+            ? s.roles.map((r) => <Chip key={r} tone="primary">{roleLabel(r)}</Chip>)
             : <Chip>{t("staff.noRole")}</Chip>}
         {!s.is_superuser && s.direct_permissions.length > 0 && (
           <span title={s.direct_permissions.join("\n")}><Chip>{t("staffV2.extraCount", { count: s.direct_permissions.length })}</Chip></span>
@@ -155,7 +156,7 @@ function RolesPanel() {
                 className={cn("flex w-full flex-col gap-0.5 rounded-xl border px-3 py-2.5 text-start", FOCUS,
                   selectedId === r.id ? "border-ui-primary-ink/50 bg-ui-tint-primary" : "border-ui-line hover:bg-ui-sunken")}>
                 <span className="flex items-center gap-2 text-[13.5px] font-semibold text-ui-ink">
-                  <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{roleLabel(r.name)}</span>
                   <Chip tone={r.is_builtin ? "neutral" : "primary"}>{r.is_builtin ? t("staffV2.builtIn") : t("staffV2.custom")}</Chip>
                 </span>
                 <span className="text-xs tabular-nums text-ui-ink-muted">
@@ -181,7 +182,7 @@ function RoleEditor({ role, catalog, canEdit, onSelect }: { role: Role | null; c
   });
 
   return (
-    <InspectorPanel title={role ? role.name : t("staff.newRole")} actions={<>
+    <InspectorPanel title={role ? roleLabel(role.name) : t("staff.newRole")} actions={<>
       {role && canEdit && <WriteAction><Btn size="sm" onClick={onDuplicate} title={t("staff.copyIntoANewEditable")}><Copy size={14} aria-hidden="true" /> {t("staff.duplicate")}</Btn></WriteAction>}
       {role && canEdit && !role.is_builtin && <WriteAction><Btn size="sm" tone="danger" onClick={onDelete}><Trash2 size={14} aria-hidden="true" /> {t("staff.delete")}</Btn></WriteAction>}
       {!readOnly && (
