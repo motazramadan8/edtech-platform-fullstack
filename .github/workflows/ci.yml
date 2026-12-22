@@ -145,7 +145,10 @@ jobs:
       - name: Deploy checks
         run: python manage.py check --deploy --fail-level ERROR
       - name: Dependency audit (blocking; what the release image installs, requirements-prod.txt includes requirements.txt)
-        run: pip install pip-audit && pip-audit -r requirements-prod.txt
+        # Ignored on purpose (22 Dec 2026, owner + Supervisor): GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, Pillow 13.0.0
+        # ImageMath INT32_MIN / -1 crash (moderate, CWE-190). No fixed version exists yet and the backend never uses
+        # ImageMath. REMOVE this ignore when Pillow > 13.0.0 ships. Review by 31 Jan 2027.
+        run: pip install pip-audit && pip-audit -r requirements-prod.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   color-check:
     # Blocking: every student-app colour must come from a brand-overridable variable.
