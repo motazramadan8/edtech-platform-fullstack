@@ -101,7 +101,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
 
   const attemptsLeft = rec?.attempts_left ?? uploaded?.attempts_left ?? Math.max(0, cfg.max_attempts - (cfg.attempts_made ?? 0))
   const attemptNo = Math.min(cfg.max_attempts, cfg.max_attempts - attemptsLeft + 1)
-  const lockedByUsage = !!usage && usage.remaining_minutes <= 0
+  const lockedByUsage = typeof usage?.remaining_minutes === 'number' && usage.remaining_minutes <= 0
   const locked = !settled && !rec && (!!cfg.minutes_used_up || usedUp !== null || lockedByUsage)
   const date = renewDate(usedUp?.resets_on ?? cfg.resets_on ?? usage?.resets_on)
   const policy = usedUp?.out_of_minutes_policy ?? cfg.out_of_minutes_policy

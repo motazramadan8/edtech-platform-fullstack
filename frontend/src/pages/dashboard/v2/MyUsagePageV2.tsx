@@ -24,7 +24,10 @@ export function MyUsagePageV2() {
   const { data, isLoading, isError } = useGetSpeakingUsageQuery()
   const month = currentLanguage() === 'ar' ? 'long' : 'short'
   if (isError) return <Navigate to="/dashboard" replace />
-  const pct = data && data.allowance_minutes > 0 ? Math.max(0, Math.min(100, (data.used_minutes / data.allowance_minutes) * 100)) : 0
+  const used = data?.used_minutes ?? 0
+  const allowance = data?.allowance_minutes ?? 0
+  const left = data?.remaining_minutes ?? Math.max(0, allowance - used)
+  const pct = allowance > 0 ? Math.max(0, Math.min(100, (used / allowance) * 100)) : 0
   const renews = shortDate(data?.resets_on, month)
   const rows = data?.recent_recordings ?? []
 
@@ -42,15 +45,15 @@ export function MyUsagePageV2() {
           <>
             <Card className="flex flex-col gap-4 p-6 sm:px-6 sm:py-7">
               <p className="m-0 flex flex-wrap items-baseline gap-x-3 text-ui-ink">
-                <b data-usage-used dir="ltr" className="isolate font-ui-display text-[44px] font-bold leading-none tabular-nums">{minutesText(data.used_minutes)}</b>
-                <span className="text-[15px] text-ui-ink-soft">{t('usage.usedOf', { allowance: minutesText(data.allowance_minutes) })}</span>
+                <b data-usage-used dir="ltr" className="isolate font-ui-display text-[44px] font-bold leading-none tabular-nums">{minutesText(used)}</b>
+                <span className="text-[15px] text-ui-ink-soft">{t('usage.usedOf', { allowance: minutesText(allowance) })}</span>
               </p>
-              <div role="progressbar" aria-label={t('usage.progress')} aria-valuemin={0} aria-valuemax={data.allowance_minutes} aria-valuenow={data.used_minutes}
+              <div role="progressbar" aria-label={t('usage.progress')} aria-valuemin={0} aria-valuemax={allowance} aria-valuenow={used}
                 className="h-2 w-full overflow-hidden rounded-full bg-ui-line">
                 <div className="h-full rounded-full bg-ui-primary-ink" style={{ width: `${pct}%` }} />
               </div>
               <p className="m-0 flex flex-wrap gap-x-6 gap-y-1 text-[14px] text-ui-ink-soft">
-                <span data-usage-left className="text-ui-ink"><Trans i18nKey="usage.left" values={{ n: minutesText(data.remaining_minutes) }} components={{ b: <b /> }} /></span>
+                <span data-usage-left className="text-ui-ink"><Trans i18nKey="usage.left" values={{ n: minutesText(left) }} components={{ b: <b /> }} /></span>
                 {renews && <span data-usage-renews>{t('usage.renews', { date: renews })}</span>}
               </p>
             </Card>

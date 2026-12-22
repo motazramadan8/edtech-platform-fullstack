@@ -25,7 +25,7 @@ export interface SpeakingRecording {
   evaluation?: string
   transcript?: string
   /** words of the reference text that need practice */
-  word_errors?: { word: string; issue?: string }[]
+  word_errors?: { word: string; type?: string; index?: number }[]
   /** why a failed recording failed */
   error?: string
 }
@@ -37,9 +37,10 @@ export interface SpeakingRecordingRef {
 }
 
 export interface SpeakingUsage {
-  used_minutes: number
-  remaining_minutes: number
-  allowance_minutes: number
+  /** null when the reviewer service did not report the figure (backend `_minutes`) */
+  used_minutes: number | null
+  remaining_minutes: number | null
+  allowance_minutes: number | null
   /** ISO date the allowance renews */
   resets_on: string | null
   /** the page shows the table only when the API sends it */

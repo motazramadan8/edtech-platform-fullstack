@@ -36,7 +36,7 @@ const QUESTION: Question = {
 const RESULT = {
   id: 91, status: 'ready', attempt_no: 1, recording_seconds: 14, created_at: '2026-12-20T10:00:00Z', attempts_left: 2,
   points: { accuracy: '3.00', fluency: '2.00', completeness: '3.00' }, total_points: '8.00', max_points: '10.00',
-  evaluation: 'قراءتك واضحة.', transcript: 'I would like to book a table for two please', word_errors: [{ word: 'table', issue: 'mispronunciation' }, { word: 'please', issue: 'mispronunciation' }],
+  evaluation: 'قراءتك واضحة.', transcript: 'I would like to book a table for two please', word_errors: [{ word: 'table', type: 'mispronunciation' }, { word: 'please', type: 'mispronunciation' }],
 }
 
 type Call = { method: string; url: string }
