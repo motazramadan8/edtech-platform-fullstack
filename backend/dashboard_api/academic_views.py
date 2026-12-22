@@ -552,7 +552,11 @@ class StudentActionView(APIView):
                 enrollment, created = Enrollment.objects.get_or_create(
                     user=student, course=course, defaults={'source': 'ADMIN'})
                 if not created:
-                    raise ValidationError({'course': 'الطالب مشترك بالفعل في هذا الكورس.'})
+                    if not enrollment.is_expired:
+                        raise ValidationError({'course': 'الطالب مشترك بالفعل في هذا الكورس.'})
+                    if course.access_closed():
+                        raise ValidationError({'course': 'انتهى موعد الاشتراك في هذا الكورس. حدّد تاريخ انتهاء جديداً أولاً.'})
+                    enrollment.renew()    # expired: granting again = a new period from today
                 log_event('enrollment_granted', request, user=student, by=request.user.pk, course=course.pk)
             else:
                 deleted, _ = Enrollment.objects.filter(user=student, course=course).delete()

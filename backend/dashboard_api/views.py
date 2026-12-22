@@ -29,7 +29,7 @@ from courses.models import (
     QuestionChoice, QuestionTopic,
 )
 from payments.choices import ORDER_STATUS_CANCELLED, ORDER_STATUS_PAID, ORDER_STATUS_PENDING
-from payments.models import Enrollment, Order
+from payments.models import Enrollment, Order, OrderCourseClosed
 from payments.queries import QUEUES, awaiting_activation, to_review
 from settings_app.models import ContactTimeSlot, EducationSystem, EnglishLevel, Governorate, Nationality
 from students.models import GeneralSecondaryStudent
@@ -584,7 +584,12 @@ class DashboardOrderViewSet(NoPagination, StaffModelViewSet):
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
         order = self.get_object()
-        order.mark_paid()
+        try:
+            order.mark_paid()
+        except OrderCourseClosed as closed:
+            return Response({'detail': 'انتهى موعد الاشتراك في: ' + '، '.join(closed.titles)
+                                       + '. حدّد تاريخ انتهاء جديداً للكورس أو تعامل مع الطلب يدوياً.',
+                             'code': 'course_closed'}, status=status.HTTP_409_CONFLICT)
         if order.proof_status == Order.PROOF_SUBMITTED:
             order.proof_status = Order.PROOF_ACCEPTED
         order.reviewed_by, order.reviewed_at = request.user, timezone.now()

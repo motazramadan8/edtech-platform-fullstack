@@ -16,6 +16,13 @@ from .choices import (
 )
 
 
+class OrderCourseClosed(Exception):
+    """Approving the order would grant access to a course whose fixed end date has passed."""
+    def __init__(self, titles):
+        super().__init__(', '.join(titles))
+        self.titles = titles
+
+
 class Enrollment(models.Model):
     """A granted license: this user may access this course's content."""
     user = models.ForeignKey(
@@ -174,6 +181,11 @@ class Order(models.Model):
                 SaleEvent.record(self, SaleEvent.KIND_REVERSED, timezone.now(), total)
 
     @transaction.atomic
+    def closed_courses(self):
+        """Titles of courses in this order whose fixed end date has already passed: an approval now would grant
+        access that is already over (the teacher sets a new date, or the order is handled by hand)."""
+        return [i.course.title for i in self.items.select_related('course') if i.course and i.course.access_closed()]
+
     def mark_paid(self):
         """Grant licenses for every course in the order and mark it paid.
 
@@ -182,6 +194,9 @@ class Order(models.Model):
         """
         if self.status == ORDER_STATUS_PAID:
             return
+        closed = self.closed_courses()
+        if closed:
+            raise OrderCourseClosed(closed)
         self.status = ORDER_STATUS_PAID
         self.paid_at = timezone.now()
         self.save(update_fields=['status', 'paid_at'])

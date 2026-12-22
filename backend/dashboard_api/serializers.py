@@ -418,11 +418,18 @@ class DashEnrollmentSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'phone': 'لا يوجد حساب بهذا الرقم.'})
         if user.user_type != 'STUDENT':
             raise serializers.ValidationError({'phone': 'هذا الرقم ليس لحساب طالب.'})
-        if Enrollment.objects.filter(user=user, course=attrs['course']).exists():
+        existing = Enrollment.objects.filter(user=user, course=attrs['course']).first()
+        if existing is not None and not existing.is_expired:
             raise serializers.ValidationError({'phone': 'هذا الطالب مشترك بالفعل في هذا الكورس.'})
+        if existing is not None and attrs['course'].access_closed():
+            raise serializers.ValidationError({'phone': 'انتهى موعد الاشتراك في هذا الكورس. حدّد تاريخ انتهاء جديداً أولاً.'})
         attrs['user'] = user
         return attrs
 
     def create(self, validated_data):
         from payments.choices import ENROLLMENT_SOURCE_ADMIN
+        existing = Enrollment.objects.filter(user=validated_data['user'], course=validated_data['course']).first()
+        if existing is not None:      # an expired one: granting again = a new period from today under the course's rule
+            existing.renew()
+            return existing
         return Enrollment.objects.create(source=ENROLLMENT_SOURCE_ADMIN, **validated_data)
