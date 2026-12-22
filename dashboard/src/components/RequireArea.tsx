@@ -45,7 +45,7 @@ export function RequireArea({ area, children }: { area: Area; children: ReactNod
           <Lock size={28} style={{ color: "#4A6480", margin: "0 auto 12px", display: "block" }} />
           <p style={{ fontSize: 14, color: "#EDF2FA", fontWeight: 600 }}>{t("requireArea.youDonTHavePermission")}</p>
           <p style={{ fontSize: 12, color: "#4A6480", marginTop: 6 }}>
-            {t("requireArea.yourRole")}{me.roles.length > 1 ? "s" : ""}: {(v2 ? me.roles.map(roleLabel) : me.roles).join(", ") || "—"}{t("requireArea.askAnAdministratorIfYou")}
+            {t("requireArea.yourRole")}{me.roles.length > 1 ? "s" : ""}: {me.roles.join(", ") || "—"}{t("requireArea.askAnAdministratorIfYou")}
           </p>
           <Link to="/" className="btn-secondary" style={{ display: "inline-flex", marginTop: 16 }}>{t("requireArea.backToOverview")}</Link>
         </div>

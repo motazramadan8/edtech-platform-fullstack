@@ -144,7 +144,10 @@ def submit_answer(*, user, course, checkpoint, data) -> dict:
                 # Grade only AFTER the lock, from the question as stored now: two simultaneous submits cannot
                 # both be graded against a stale copy, and a staff edit in flight is never graded around.
                 question = Question.objects.prefetch_related('choices').get(pk=checkpoint.question_id)
-                if not TYPE_RULES[normalize_question_type(question.question_type)]['uses_choices'] and not text.strip():
+                rules = TYPE_RULES.get(normalize_question_type(question.question_type))
+                if rules is None:   # a question type this build does not know: a clear 400, never a 500
+                    raise ValidationError({'detail': 'نوع السؤال غير مدعوم.', 'code': 'unsupported_question_type'})
+                if not rules['uses_choices'] and not text.strip():
                     # A blank / whitespace-only short answer is not an answer: rejected (400) BEFORE any grading, no
                     # attempt row, nothing sent to teacher review. The student can still answer afterwards.
                     raise ValidationError({'text_answer': 'اكتب إجابتك قبل الإرسال.', 'code': 'blank_answer'})
