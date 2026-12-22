@@ -120,7 +120,8 @@ class Course(models.Model):
 
     def access_closed(self):
         """A fixed end date that has passed: nobody can be granted or buy access any more (the teacher sets a new one)."""
-        return bool(not self.is_free and self.access_until and self.access_end() <= timezone.now())
+        end = self.access_end()    # None while the flag is off, for a free course, or with no fixed date
+        return bool(self.access_until and end is not None and end <= timezone.now())
 
 
 class CourseAudience(models.Model):

@@ -12,6 +12,7 @@ from accounts.security_log import log_event
 from core.feature_entitlements import is_feature_enabled
 from core.permissions import ContentOwnershipPermission, StaffPermission, can_manage_object
 from courses import tree
+from courses.question_types import speaking_enabled
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
     QuestionTopic,
@@ -235,7 +236,7 @@ class LibraryAssessmentViewSet(LibraryViewSetMixin, viewsets.ModelViewSet):
         question = get_object_or_404(Question, pk=request.data.get('question'))
         if AssessmentQuestion.objects.filter(assessment=assessment, question=question).exists():
             raise ValidationError({'question': 'هذا السؤال موجود بالفعل في التقييم.'})
-        if question.checkpoints.filter(is_active=True).exists():
+        if question.checkpoints.filter(Q(is_active=True) | Q(attempts__isnull=False)).exists():
             # The reverse of the in-video rule (interactive.services.validate_checkpoint): students may already
             # have seen this question, and its answer, inside a lecture video.
             raise ValidationError({'question': 'هذا السؤال مستخدم داخل فيديو محاضرة، ولا يمكن إضافته إلى امتحان. '
@@ -298,6 +299,10 @@ class QuestionBankViewSet(viewsets.ModelViewSet):
         qs = Question.objects.select_related('topic', 'created_by').prefetch_related('choices')
         if is_feature_enabled('exams'):   # the bank is core; how many assessments use a question is exam data
             qs = qs.annotate(usage_count=Count('assessment_links', distinct=True))
+        if not speaking_enabled():   # a SPEAKING question belongs to its signed feature: invisible while it is off
+            qs = qs.exclude(question_type='SPEAKING')
+        else:
+            qs = qs.select_related('speaking_config')
         p = self.request.query_params
         if p.get('search'):
             qs = qs.filter(text__icontains=p['search'])
