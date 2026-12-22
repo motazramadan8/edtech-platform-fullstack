@@ -867,6 +867,47 @@ const featuresState = { state: 'valid', days_left: 20, suspended: false, support
 const pausedState = (link) => [['GET', /^\/api\/dashboard\/features-state\/$/, { ...featuresState, suspended: true, support_whatsapp_url: link }]]
 const FIXTURE_SUPPORT_LINK = 'https://chat.whatsapp.com/FixtureGroupCode0000000'
 
+/**
+ * AI Speaking Reviewer (ai_speaking, off by default: only these screens list the feature). Made-up numbers; the
+ * pool, packs and prices follow the contract's shapes (wt/AI_SPEAKING_LMS_CONTRACT.md).
+ */
+const SPEAKING_ON = [
+  ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+  ['GET', /^\/api\/features\/$/, ['ai_speaking', 'exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales', 'student_tracking']],
+]
+const speakingStudent = (id, name, used, limit, over = {}) => ({ user_id: id, name, used_minutes: used, limit_minutes: limit, paused: used >= limit, ...over })
+const SPEAKING_API = [
+  ['GET', /^\/api\/dashboard\/speaking\/settings\/$/, { default_student_minutes: 20, show_usage_page: true, out_of_minutes_policy: 'remove_from_total' }],
+  ['GET', /^\/api\/dashboard\/speaking\/pool\/$/, { total_minutes: 20000, used_minutes: 7420, remaining_minutes: 12580, renews_on: '2027-01-14', students_count: 1000 }],
+  ['GET', /^\/api\/dashboard\/speaking\/students\/$/, [
+    speakingStudent(61, 'Fixture Student A', 20, 20), speakingStudent(62, 'Fixture Student B', 20, 20),
+    speakingStudent(63, 'Fixture Student C', 30, 30, { has_extra: true }), speakingStudent(64, 'Fixture Student D', 6, 20),
+  ]],
+  ['GET', /^\/api\/dashboard\/speaking\/extra-requests\/$/, [{ id: 1, minutes: 5000, status: 'pending', requested_at: '2026-12-20T10:00:00Z' }]],
+  ['GET', /^\/api\/dashboard\/speaking\/packs\/$/, [{ id: 1, minutes: 1000, price: '30.00', currency: 'USD' }, { id: 2, minutes: 5000, price: '150.00', currency: 'USD' }]],
+  ['GET', /^\/api\/dashboard\/speaking\/estimate\/$/, { questions: 11, seconds_per_student: 300, default_student_minutes: 20 }],
+]
+const speakingAttempt = {
+  ...attemptDetail,
+  records: [reviewAnswer(5, 'SPEAKING', 'Fixture question: read this sentence aloud.', {
+    marks: '10', marks_awarded: '8', auto_marks_awarded: '8', needs_review: false, outcome: 'partial',
+    speaking: {
+      audio_url: '/fixture-media/silence.wav', duration_seconds: 14, transcript: 'I would like to book a tabel for two, pleas',
+      reference_text: 'I would like to book a table for two, please.', unclear_words: ['table', 'please'],
+      word_errors: [
+        { word: 'table', message: 'Heard “tabel”. The “a” sound is short.', criterion: 'accuracy' },
+        { word: 'please', message: 'The ending was cut.', criterion: 'completeness' },
+      ],
+      evaluation: 'قراءتك واضحة وسرعتك مناسبة. حاول تنطق كلمة table بشكل أوضح، وركّز على آخر كلمة please. كمّل كده، إنت قريب جدّا.',
+      criteria_max: { accuracy: 4, fluency: 3, completeness: 3 }, ai_points: { accuracy: 3, fluency: 2, completeness: 3 },
+      override_points: { accuracy: 4, fluency: 2, completeness: 3 }, teacher_note: 'The accent is clear. Accuracy should be 4.',
+      attempt_no: 2, max_attempts: 3, attempts: [{ attempt_no: 1, points: 6 }, { attempt_no: 2, points: 8 }, { attempt_no: 3, points: null }],
+      seconds_used: 41, assessment_title: 'Exam 3', question_no: 2, question_count: 5, needs_decision: true, decision: null,
+      prev: { user_id: 50, attempt_id: 70, record_id: 4 }, next: { user_id: 52, attempt_id: 72, record_id: 6 },
+    },
+  })],
+}
+
 export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/features-state\/$/, featuresState],
   ['POST', /^\/api\/auth\/token\/refresh\/$/, { access: 'fixture-access', refresh: 'fixture-refresh' }],
@@ -1504,6 +1545,55 @@ export const SCREENS = {
     questionBankEmpty: {
       path: '/question-bank', ready: '[data-screen="question-bank-v2"] table',
       fixtures: [['GET', /^\/api\/dashboard\/library\/questions\/$/, bankPage([])]],
+    },
+    // AI Speaking Reviewer (ai_speaking on): screen 56, the Speaking question in the editor (a new question: type
+    // Speaking, the board's text and 3 attempts), screen 57, screen 58 (the request dialog, the 5,000 pack picked), screen 59
+    speakingQuestion: {
+      path: '/question-bank', ready: '[data-screen="question-bank-v2"] [data-question-text]',
+      fixtures: [...SPEAKING_ON, ...SPEAKING_API],
+      before: {
+        script: `async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+          const until = async (find) => { for (let i = 0; i < 200; i++) { const el = find(); if (el) return el; await sleep(25) } throw new Error('speaking form: not ready') }
+          const set = (el, proto, value, type) => { Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value); el.dispatchEvent(new Event(type, { bubbles: true })) }
+          const ar = document.documentElement.lang === 'ar'
+          document.querySelector('[data-screen="question-bank-v2"] header button').click()
+          const type = await until(() => document.querySelector('[data-question-form] select option[value="SPEAKING"]')?.parentElement)
+          set(type, HTMLSelectElement.prototype, 'SPEAKING', 'change')
+          const areas = await until(() => { const a = document.querySelectorAll('[data-question-form] textarea'); return a.length === 2 ? a : null })
+          set(areas[0], HTMLTextAreaElement.prototype, ar ? 'اقرا الجملة دي بصوت عالي' : 'Read this sentence aloud', 'input')
+          set(areas[1], HTMLTextAreaElement.prototype, 'I would like to book a table for two, please.', 'input')
+          set(document.querySelectorAll('[data-question-form] select')[1], HTMLSelectElement.prototype, '3', 'change')
+          await sleep(300)
+        }`,
+        ready: '[data-question-form] [data-estimate]',
+      },
+    },
+    aiMinutes: {
+      path: '/speaking', ready: '[data-screen="ai-speaking-v2"] [data-student]',
+      fixtures: [...SPEAKING_ON, ...SPEAKING_API],
+    },
+    aiMinutesRequest: {
+      path: '/speaking', ready: '[data-screen="ai-speaking-v2"] [data-student]',
+      fixtures: [...SPEAKING_ON, ...SPEAKING_API],
+      before: {
+        script: `async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+          const until = async (find) => { for (let i = 0; i < 200; i++) { const el = find(); if (el) return el; await sleep(25) } throw new Error('request dialog: not ready') }
+          document.querySelector('[data-action="request-minutes"]').click()
+          const pack = await until(() => document.querySelector('[data-pack="5000"] input'))
+          pack.click()
+          const note = document.querySelector('[data-request-dialog] textarea')
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(note, document.documentElement.lang === 'ar' ? 'الامتحانات النهائية بتبدأ الأسبوع الجاي.' : 'The final exams start next week.')
+          note.dispatchEvent(new Event('input', { bubbles: true }))
+          await sleep(200)
+        }`,
+        ready: '[data-request-dialog] [data-selected]',
+      },
+    },
+    speakingReview: {
+      path: '/exams/review/51/speaking/5?attempt=71', ready: '[data-screen="speaking-review-v2"] [data-reference]',
+      fixtures: [...SPEAKING_ON, ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, speakingAttempt]],
     },
     assessmentEditor: { path: '/assessments/9', ready: '[data-screen="assessment-editor-v2"] [data-assessment-summary]' },
     assessmentEditorPicker: {

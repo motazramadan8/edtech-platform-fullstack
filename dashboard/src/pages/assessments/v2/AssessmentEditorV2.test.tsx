@@ -44,6 +44,8 @@ vi.mock("@/services/libraryApi", async (orig) => ({
   useSaveQuestionMutation: h.mutation("save"),
   useCreateTopicMutation: h.mutation("topic"),
 }));
+// the AI Speaking Reviewer is a separate feature (its own tests): off here, as for a client without it
+vi.mock("@/pages/speaking/useSpeakingEnabled", () => ({ useSpeakingEnabled: () => false }));
 vi.mock("@/components/layout/TopBar", () => ({ TopBar: ({ title }: { title: string }) => <h1 data-testid="v1-topbar">{title}</h1> }));
 
 afterEach(() => { cleanup(); h.calls = []; h.bankArgs = []; });

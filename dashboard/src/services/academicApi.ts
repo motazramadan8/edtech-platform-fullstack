@@ -1,5 +1,6 @@
 import { baseApi } from "./baseApi";
 import type { PaginatedResponse } from "@/types";
+import type { SpeakingReview } from "./speakingApi";
 
 /* ── Types (mirror backend dashboard_api/academic_views.py) ───────────── */
 export type ReviewStatus = "AUTO" | "PENDING" | "REVIEWED";
@@ -61,6 +62,8 @@ export interface AnswerRecord {
   feedback: string;
   needs_review: boolean;
   outcome: Outcome;
+  /** a SPEAKING answer's review payload (ai_speaking): audio, transcript, points per criterion, AI evaluation */
+  speaking?: SpeakingReview;
 }
 
 export interface AttemptDetail extends AttemptSummary {

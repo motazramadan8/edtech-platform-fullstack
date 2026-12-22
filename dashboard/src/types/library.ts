@@ -2,7 +2,16 @@
 import { t } from "@/i18n";
 
 export type Kind = "module" | "lecture" | "document" | "assessment";
-export type QuestionType = "MCQ" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER";
+export type QuestionType = "MCQ" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER" | "SPEAKING";
+
+/** A Speaking question's setup (ai_speaking; contract SpeakingConfig). Only present on SPEAKING questions. */
+export interface SpeakingConfig {
+  reference_text: string;
+  language: string;
+  max_recording_seconds: number;
+  max_attempts: number;
+  criteria_points: { accuracy: number; fluency: number; completeness: number };
+}
 
 export interface LibraryBase {
   id: number;
@@ -80,6 +89,7 @@ export interface BankQuestion {
   issues: string[];
   usage_count: number;
   can_edit: boolean;
+  speaking?: SpeakingConfig;
 }
 export interface AssessmentQuestionLink {
   id: number;
