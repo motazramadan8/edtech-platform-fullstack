@@ -158,4 +158,17 @@ describe("Studio question inspector photo", () => {
     expect(h.saves[0].id).toBe(7);
     expect(h.saves[0].body).toBeInstanceOf(FormData);
   });
+
+  it("text changed + photo upload fails: the error and the chosen file stay visible, the lecture is not refetched", async () => {
+    h.failImage = { status: 400, data: { image: ["الملف ليس صورة."] } };
+    const onSaved = vi.fn();
+    render(<QuestionInspector checkpoint={cp(null)} canEdit canEditQuestion onEdit={vi.fn()} onRemove={vi.fn()} onJump={vi.fn()} onQuestionSaved={onSaved} />);
+    fireEvent.change(screen.getByDisplayValue("Fixture"), { target: { value: "Fixture edited" } });
+    fireEvent.change(input(), { target: { files: [png()] } });
+    fireEvent.click(screen.getByRole("button", { name: /Save question/ }));
+    await waitFor(() => expect(h.saves).toHaveLength(2));
+    expect(onSaved).not.toHaveBeenCalled();
+    expect((await screen.findAllByText(/الملف ليس صورة/)).length).toBeGreaterThan(0);
+    expect(screen.getByDisplayValue("Fixture edited")).toBeTruthy();
+  });
 });

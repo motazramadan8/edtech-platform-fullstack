@@ -152,7 +152,7 @@ function QuestionForm({ question, onSaved }: { question: StudioCheckpoint["quest
       }
       if (imageChanged) {
         try { await save({ id: question.id, body: imageBody(image.file) }).unwrap(); }
-        catch (e) { setImageError(imageErrorMessage(e)); setError(t("questionImage.saveFailed")); onSaved?.(); return; }
+        catch (e) { setImageError(imageErrorMessage(e)); setError(t("questionImage.saveFailed")); return; }   // no onSaved: the refetch would remount the form and drop the error and the chosen file
       }
       onSaved?.();
     } catch (e) { setError(studioErrorMessage(e, t("studio.saveFailed"))); }
