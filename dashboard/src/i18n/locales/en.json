@@ -1247,8 +1247,7 @@
     "noAccess": "No access",
     "youDonTHavePermission": "You don't have permission to view this page.",
     "yourRole": "Your role",
-    "yourRoleDoesnTInclude": "Your role doesn't include this section",
-    "yourRoles": "Your roles"
+    "yourRoleDoesnTInclude": "Your role doesn't include this section"
   },
   "settings": {
     "active": "Active",
@@ -1304,7 +1303,8 @@
     "staff": "Staff",
     "staffPermissions": "Staff & Permissions",
     "students": "Students",
-    "superuser": "Superuser"
+    "superuser": "Superuser",
+    "superuserV2": "Superuser"
   },
   "staffShell": {
     "darkMode": "Dark mode",

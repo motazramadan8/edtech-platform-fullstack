@@ -56,7 +56,7 @@ export function StaffSideNav() {
   // the signed-in user: the auth slice only holds the phone right after a login, so after a reload the profile
   // (staff/me) names them; until it arrives the role line stays empty instead of showing a placeholder "Staff"
   const who = user?.phone_number ?? me?.full_name ?? t("sidebar.staff");
-  const role = !me ? "" : me.is_superuser ? t("sidebar.superuser") : me.roles.map(roleLabel).join(t("common.listSeparator")) || t("sidebar.staff");
+  const role = !me ? "" : me.is_superuser ? t("sidebar.superuserV2") : me.roles.map(roleLabel).join(t("common.listSeparator")) || t("sidebar.staff");
   const footBtn = cn("flex h-10 w-full items-center gap-3 rounded-xl px-3 text-[13.5px] text-ui-ink-soft hover:bg-ui-sunken", FOCUS,
     collapsed && "justify-center px-0");
 

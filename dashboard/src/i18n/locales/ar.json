@@ -1218,8 +1218,7 @@
     "noAccess": "لا يوجد وصول",
     "youDonTHavePermission": "ليس لديك صلاحية لعرض هذه الصفحة.",
     "yourRole": "دورك",
-    "yourRoleDoesnTInclude": "دورك لا يشمل هذا القسم",
-    "yourRoles": "أدوارك"
+    "yourRoleDoesnTInclude": "دورك لا يشمل هذا القسم"
   },
   "settings": {
     "active": "نشط",
@@ -1275,7 +1274,8 @@
     "staff": "موظف",
     "staffPermissions": "الموظفون والصلاحيات",
     "students": "الطلاب",
-    "superuser": "مدير النظام"
+    "superuser": "مدير نظام",
+    "superuserV2": "مدير النظام"
   },
   "staffShell": {
     "darkMode": "الوضع الداكن",

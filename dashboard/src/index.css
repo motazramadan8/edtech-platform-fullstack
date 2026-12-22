@@ -3,6 +3,8 @@
 @import "./styles/tokens.css";
 /* Staff-only adjustments over the shared tokens (dark --ui-bad on its tint): styles/staff-tokens.css. */
 @import "./styles/staff-tokens.css";
+/* Chart mark colours (brand in light, dark ink in dark): styles/chart-tokens.css. */
+@import "./styles/chart-tokens.css";
 /* The v1 dialogs drawn in the v2 overlay layer read those tokens; v2 scrollbars (styles/legacy-bridge.css). */
 @import "./styles/legacy-bridge.css";
 
@@ -32,6 +34,8 @@
   --color-ui-on-accent: var(--ui-on-accent);
   --color-ui-primary-ink: var(--ui-primary-ink);
   --color-ui-accent-ink: var(--ui-accent-ink);
+  --color-ui-chart-primary: var(--ui-chart-primary);
+  --color-ui-chart-accent: var(--ui-chart-accent);
   --color-ui-tint-primary: var(--ui-tint-primary);
   --color-ui-tint-accent: var(--ui-tint-accent);
   --color-ui-good: var(--ui-good);

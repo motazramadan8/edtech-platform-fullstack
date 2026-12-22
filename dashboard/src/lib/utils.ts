@@ -16,7 +16,16 @@ export function formatDuration(seconds: number) {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;
-  // Latin digits with the unit in the dashboard language: "4m 5s" / "4د 5ث"
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+/** formatDuration for the redesigned staff screens: the same Latin digits, the unit in the dashboard language ("4m 5s" / "4د 5ث"). */
+export function formatDurationV2(seconds: number) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
   const hu = t("common.unitHour"), mu = t("common.unitMinute"), su = t("common.unitSecond");
   if (h > 0) return `${h}${hu} ${m}${mu}`;
   if (m > 0) return `${m}${mu} ${s}${su}`;
