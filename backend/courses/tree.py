@@ -203,6 +203,16 @@ def lecture_ids(nodes):
     return out
 
 
+def assessment_ids(nodes):
+    """Ids of every assessment (quiz or exam) in a load_tree() result (any depth)."""
+    out = set()
+    for node in nodes:
+        if node['kind'] == 'assessment':
+            out.add(node['obj'].pk)
+        out |= assessment_ids(node['children'])
+    return out
+
+
 def count_kind(nodes, kind):
     total = 0
     for node in nodes:

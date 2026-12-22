@@ -152,3 +152,12 @@ class AssessmentRulesTests(BaseAPITest):
         data = self.client.get(self.url()).data
         self.assertIsNotNone(data['last_attempt'])
         self.assertEqual(data['availability']['blocked_reason'], 'attempts_used_up')
+
+    def test_the_course_tree_lists_finished_assessments_for_the_outline(self):
+        # a finished quiz / exam shows as done in the course outline, like a finished lecture
+        url = f'/api/courses/{self.course.pk}/tree/'
+        self.assertEqual(self.client.get(url).data['completed_assessment_ids'], [])
+        self.start(); self.submit()
+        self.assertEqual(self.client.get(url).data['completed_assessment_ids'], [self.exam.pk])
+        self.client = self.auth(Factory.school_student())   # another student: not done for them
+        self.assertEqual(self.client.get(url).data['completed_assessment_ids'], [])
