@@ -36,6 +36,7 @@ urlpatterns = [
     # Internal only (observability/views.py): never proxied by the host Nginx; 404 without the shared secret.
     path('internal/stats/', observability_views.internal_stats, name='internal-stats'),
     path('internal/sales-events/', observability_views.internal_sales_events, name='internal-sales-events'),
+    path('internal/sales-totals/', observability_views.internal_sales_totals, name='internal-sales-totals'),
     path('internal/sales-events/ack/', observability_views.internal_sales_events_ack,
          name='internal-sales-events-ack'),
 ]
