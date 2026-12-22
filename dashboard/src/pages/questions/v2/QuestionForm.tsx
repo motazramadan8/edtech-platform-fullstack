@@ -128,7 +128,7 @@ export function QuestionForm({ question, onClose, onSaved }: {
           <Input type="number" min={1} value={maxSel} onChange={(e) => setMaxSel(e.target.value)} />
         </Field>
       )}
-      {isSpeaking ? <SpeakingBottom draft={speaking} onChange={setSpeaking} questionId={question?.id} /> : type !== "SHORT_ANSWER" ? (
+      {isSpeaking ? <SpeakingBottom draft={speaking} onChange={setSpeaking}/> : type !== "SHORT_ANSWER" ? (
         <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend className="mb-2 p-0 text-[13px] font-semibold text-ui-ink-soft">
             {single ? t("questionBankV2.choicesOne") : t("questionBankV2.choicesMany")}

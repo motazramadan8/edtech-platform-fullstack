@@ -31,6 +31,8 @@ import {
 import { LateChip, PctChip, ReviewStatusChip } from "./chips";
 import { WriteAction } from "@/components/WriteAction";
 import { SpeakingAnswerSummary } from "@/pages/speaking/SpeakingAnswerSummary";
+import { useSpeakingEnabled } from "@/pages/speaking/useSpeakingEnabled";
+import { hasRecording } from "@/pages/speaking/reviewData";
 
 const TYPE_LABEL: Record<string, () => string> = {
   MCQ: () => t("exams.multipleChoiceMcq"),
@@ -123,9 +125,10 @@ function AttemptList({ userId, studentName, selected, onSelect, onLoaded }: {
 /* ── One answer ─────────────────────────────────────────────────────── */
 interface Draft { marks: string; feedback: string }
 
-function AnswerCard({ index, record, draft, onChange, editable, speakingHref }: {
-  index: number; record: AnswerRecord; draft: Draft; onChange: (d: Draft) => void; editable: boolean; speakingHref: string;
+function AnswerCard({ index, record, draft, onChange, editable, userId, attemptId }: {
+  index: number; record: AnswerRecord; draft: Draft; onChange: (d: Draft) => void; editable: boolean; userId: number; attemptId: number;
 }) {
+  const speaking = useSpeakingEnabled() && hasRecording(record.speaking) ? record.speaking : null;
   const max = Number(record.marks);
   const value = draft.marks === "" ? NaN : Number(draft.marks);
   const invalid = draft.marks !== "" && (Number.isNaN(value) || value < 0 || value > max);
@@ -145,7 +148,7 @@ function AnswerCard({ index, record, draft, onChange, editable, speakingHref }: 
         </div>
       </div>
 
-      {record.speaking ? <SpeakingAnswerSummary review={record.speaking} href={speakingHref} /> : record.choices.length > 0 ? (
+      {speaking ? <SpeakingAnswerSummary review={speaking} userId={userId} attemptId={attemptId} questionId={record.id} /> : record.choices.length > 0 ? (
         <ul className="m-0 grid list-none gap-1.5 p-0">
           {record.choices.map((c) => {
             const chosen = record.selected_ids.includes(c.id);
@@ -278,7 +281,7 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
       </Card>
 
       {attempt.records.map((r, i) => (
-        <AnswerCard key={r.id} index={i} record={r} editable={editable} speakingHref={`/exams/review/${attempt.student.user_id}/speaking/${r.id}?attempt=${attempt.id}`} draft={drafts[r.id] ?? { marks: "", feedback: "" }}
+        <AnswerCard key={r.id} index={i} record={r} editable={editable} userId={attempt.student.user_id} attemptId={attempt.id} draft={drafts[r.id] ?? { marks: "", feedback: "" }}
           onChange={(d) => { setSaved(null); setDrafts((prev) => ({ ...prev, [r.id]: d })); }} />
       ))}
 

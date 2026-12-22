@@ -15,12 +15,13 @@ import { useCreateSpeakingExtraRequestMutation, useGetSpeakingPacksQuery } from 
 import { fmt, priceText } from "./format";
 
 export function RequestMinutesDialog({ onClose, onSent }: { onClose: () => void; onSent: () => void }) {
-  const { data: packs = [], isLoading } = useGetSpeakingPacksQuery();
+  const { data, isLoading } = useGetSpeakingPacksQuery();
+  const packs = data?.results ?? [];
   const [send, { isLoading: sending }] = useCreateSpeakingExtraRequestMutation();
   const [picked, setPicked] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const pack = packs.find((p) => String(p.id) === picked) ?? packs[0];
+  const pack = packs.find((p) => String(p.minutes) === picked) ?? packs[0];
 
   async function submit() {
     if (!pack) return;
@@ -46,13 +47,13 @@ export function RequestMinutesDialog({ onClose, onSent }: { onClose: () => void;
         {isLoading ? <p className="m-0 text-[13px] text-ui-ink-muted">{t("aiSpeaking.loading")}</p> : (
           <div role="radiogroup" aria-label={t("aiSpeaking.packs")} className="grid gap-3 sm:grid-cols-2">
             {packs.map((p) => {
-              const on = pack && String(p.id) === String(pack.id);
+              const on = pack && p.minutes === pack.minutes;
               const price = priceText(p);
               return (
-                <label key={p.id} data-pack={p.minutes}
+                <label key={p.minutes} data-pack={p.minutes}
                   className={cn("flex cursor-pointer items-center gap-3 rounded-xl border-[1.5px] px-3.5 py-3.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ui-primary-ink",
                     on ? "border-ui-primary-ink bg-ui-tint-primary" : "border-ui-line bg-ui-card hover:bg-ui-sunken")}>
-                  <input type="radio" name="pack" value={String(p.id)} checked={!!on} onChange={() => setPicked(String(p.id))} className="sr-only" />
+                  <input type="radio" name="pack" value={String(p.minutes)} checked={!!on} onChange={() => setPicked(String(p.minutes))} className="sr-only" />
                   <span aria-hidden="true" className={cn("grid size-5 shrink-0 place-items-center rounded-full border-[1.5px]", on ? "border-ui-primary-ink" : "border-ui-line-strong")}>
                     {on && <span className="size-[9px] rounded-full bg-ui-primary-ink" />}
                   </span>
@@ -60,11 +61,15 @@ export function RequestMinutesDialog({ onClose, onSent }: { onClose: () => void;
                     <bdi dir="ltr" className="font-ui-display text-xl font-bold tabular-nums text-ui-ink">{fmt(p.minutes)}</bdi>
                     <span className="text-xs text-ui-ink-muted">{t("aiSpeaking.minutes")}</span>
                   </span>
-                  <span aria-hidden="true" className="h-9 w-px bg-ui-line" />
-                  <span className="flex min-w-[56px] flex-col items-end text-end">
-                    <bdi dir="ltr" className="font-ui-display text-xl font-bold tabular-nums text-ui-ink">{price.big}</bdi>
-                    <span className="text-xs text-ui-ink-muted">{price.sub}</span>
-                  </span>
+                  {price && (
+                    <>
+                      <span aria-hidden="true" className="h-9 w-px bg-ui-line" />
+                      <span className="flex min-w-[56px] flex-col items-end text-end">
+                        <bdi dir="ltr" className="font-ui-display text-xl font-bold tabular-nums text-ui-ink">{price.big}</bdi>
+                        <span className="text-xs text-ui-ink-muted">{price.sub}</span>
+                      </span>
+                    </>
+                  )}
                 </label>
               );
             })}
@@ -72,7 +77,7 @@ export function RequestMinutesDialog({ onClose, onSent }: { onClose: () => void;
         )}
         {pack && (
           <p className="m-0 text-[13px] text-ui-ink-muted" data-selected>
-            {t("aiSpeaking.packsNote")} <b className="font-semibold text-ui-ink">{t("aiSpeaking.packSelected", { minutes: fmt(pack.minutes), price: priceText(pack).whole })}</b>
+            {t("aiSpeaking.packsNote")} <b className="font-semibold text-ui-ink">{priceText(pack) ? t("aiSpeaking.packSelected", { minutes: fmt(pack.minutes), price: priceText(pack)!.whole }) : t("aiSpeaking.packSelectedNoPrice", { minutes: fmt(pack.minutes) })}</b>
           </p>
         )}
         <Field label={t("aiSpeaking.noteLabel")}>

@@ -222,7 +222,7 @@ const GUARDS: Record<string, number> = {
   "pages/staff/v2/StaffV2.tsx": 11,
   "pages/speaking/AiMinutesPage.tsx": 6,
   "pages/speaking/RequestMinutesDialog.tsx": 1,
-  "pages/speaking/SpeakingReviewPage.tsx": 2,
+  "pages/speaking/SpeakingReviewPage.tsx": 1,
   "pages/students/StudentActions.tsx": 12,
   "pages/students/StudentProfilePage.tsx": 8,
   "pages/students/StudentsPage.tsx": 9,

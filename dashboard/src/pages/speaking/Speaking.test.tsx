@@ -11,6 +11,7 @@ import { attemptSeconds, readingSeconds, roundMinutes, wordCount } from "./estim
 import { priceText } from "./format";
 import { AiMinutesPage } from "./AiMinutesPage";
 import { SpeakingReviewPage } from "./SpeakingReviewPage";
+import { SpeakingAnswerSummary } from "./SpeakingAnswerSummary";
 
 /* AI Speaking Reviewer, staff screens 56-59, against stubbed hooks (no store, no network). Made-up data only. */
 const h = vi.hoisted(() => ({
@@ -22,8 +23,7 @@ const h = vi.hoisted(() => ({
   updates: [] as unknown[],
   limits: [] as unknown[],
   requests: [] as unknown[],
-  overrides: [] as unknown[],
-  decisions: [] as unknown[],
+  grades: [] as unknown[],
   attempt: undefined as unknown,
 }));
 
@@ -35,25 +35,28 @@ vi.mock("@/services/libraryApi", async (orig) => ({
   useSaveQuestionMutation: () => [(arg: unknown) => { h.saves.push(arg); return { unwrap: async () => ({ id: 99 }) }; }, { isLoading: false }],
   useCreateTopicMutation: () => [async () => ({ unwrap: async () => ({ id: 77 }) })],
 }));
-vi.mock("@/services/academicApi", async (orig) => ({ ...(await orig()), useGetAttemptQuery: () => ({ data: h.attempt, isError: false }) }));
+vi.mock("@/services/academicApi", async (orig) => ({
+  ...(await orig()),
+  useGetAttemptQuery: () => ({ data: h.attempt, isError: false }),
+  useGradeAttemptMutation: () => [(b: unknown) => { h.grades.push(b); return { unwrap: async () => ({}) }; }, { isLoading: false }],
+}));
 vi.mock("@/services/speakingApi", async (orig) => {
   const real = await orig<Record<string, unknown>>();
   return stubHooks(real, {
+    // the REAL shapes of backend/speaking (views.py, services.py), copied from its tests and serializers
     useGetSpeakingEstimateQuery: undefined,
-    useGetSpeakingPoolQuery: { total_minutes: 20000, used_minutes: 7420, remaining_minutes: 12580, renews_on: "2027-01-14", students_count: 1000 },
+    useGetSpeakingPoolQuery: { limit_minutes: 20000, used_minutes: 7420, remaining_minutes: 12580, resets_on: "2027-01-14" },
     useGetSpeakingSettingsQuery: h.settings,
-    useListSpeakingStudentsQuery: [
-      { user_id: 1, name: "Mona Ali", used_minutes: 20, limit_minutes: 20, paused: true },
-      { user_id: 2, name: "Omar Fixture", used_minutes: 5, limit_minutes: 20, paused: false },
-    ],
-    useListSpeakingExtraRequestsQuery: [{ id: 1, minutes: 5000, status: "pending", requested_at: "2026-12-20T10:00:00Z" }],
-    useGetSpeakingPacksQuery: [{ id: 1, minutes: 1000, price: "30.00", currency: "USD" }, { id: 2, minutes: 5000, price: "150.00", currency: "USD" }],
+    useListSpeakingStudentsQuery: { count: 2, page: 1, total_pages: 1, results: [
+      { user_id: 1, name: "Mona Ali", used_minutes: 20, limit_minutes: 20, remaining_minutes: 0 },
+      { user_id: 2, name: "Omar Fixture", used_minutes: 5, limit_minutes: 20, remaining_minutes: 15 },
+    ] },
+    useListSpeakingExtraRequestsQuery: { results: [{ id: "6f1c", ms: 300000000, status: "pending", note: "", cycle_start: null, created_at: "2026-12-20T10:00:00Z", decided_at: null }] },
+    useGetSpeakingPacksQuery: { results: [{ minutes: 1000, price_usd: 30 }, { minutes: 5000, price_usd: 150 }] },
   }, {
     useUpdateSpeakingSettingsMutation: vi.fn((b: unknown) => { h.updates.push(b); return { unwrap: async () => ({}) }; }),
     useSetSpeakingStudentLimitMutation: vi.fn((b: unknown) => { h.limits.push(b); return { unwrap: async () => ({}) }; }),
     useCreateSpeakingExtraRequestMutation: vi.fn((b: unknown) => { h.requests.push(b); return { unwrap: async () => ({}) }; }),
-    useOverrideSpeakingAnswerMutation: vi.fn((b: unknown) => { h.overrides.push(b); return { unwrap: async () => ({}) }; }),
-    useDecideSpeakingAnswerMutation: vi.fn((b: unknown) => { h.decisions.push(b); return { unwrap: async () => ({}) }; }),
   });
 });
 
@@ -61,7 +64,7 @@ const TEACHER: StaffMe = { id: 2, full_name: "Fixture Teacher", is_superuser: fa
 const wrap = (ui: React.ReactNode, version: UiVersion = "v2", path = "/") => render(
   <StaffUiContext.Provider value={{ version, theme: "light", toggleTheme: () => {} }}><MemoryRouter initialEntries={[path]}>{ui}</MemoryRouter></StaffUiContext.Provider>,
 );
-afterEach(() => { cleanup(); h.enabled = true; h.me = TEACHER; h.saves = []; h.updates = []; h.limits = []; h.requests = []; h.overrides = []; h.decisions = []; h.attempt = undefined; });
+afterEach(() => { cleanup(); h.enabled = true; h.me = TEACHER; h.saves = []; h.updates = []; h.limits = []; h.requests = []; h.grades = []; h.attempt = undefined; });
 
 describe("the estimate helpers (screen 56)", () => {
   it("9 words read in about 6 s; an attempt adds a few seconds, never over the limit", () => {
@@ -96,7 +99,7 @@ describe("the question editor, Speaking (screen 56)", () => {
     const est = document.querySelector("[data-estimate]") as HTMLElement;
     expect(within(est).getByText("≈10 s")).toBeInTheDocument();
     expect(within(est).getByText("≈20 s")).toBeInTheDocument(); // 2 attempts by default
-    expect(within(est).getByText(/1 Speaking question in this course/)).toBeInTheDocument();
+    expect(within(est).queryByText(/in this course/)).toBeNull(); // the bank has no course: no course line
     expect((document.querySelector("[data-total]") as HTMLElement).textContent).toBe("10 points");
     fireEvent.change(screen.getByLabelText("Points for Accuracy"), { target: { value: "5" } });
     expect((document.querySelector("[data-total]") as HTMLElement).textContent).toBe("11 points");
@@ -192,72 +195,82 @@ describe("the AI minutes page (screens 57 and 58)", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("prices read in words in Arabic, from the pack's own currency", () => {
-    expect(priceText({ id: 1, minutes: 1000, price: "30.00", currency: "USD" }).big).toBe("$30");
-    expect(priceText({ id: 1, minutes: 1000, price: "12.50", currency: "USD" }).big).toBe("$12.50");
+  it("a pack without a price shows no price", () => {
+    expect(priceText({ minutes: 1000, price_usd: 30 })?.big).toBe("$30");
+    expect(priceText({ minutes: 1000, price_usd: "12.50" })?.big).toBe("$12.50");
+    expect(priceText({ minutes: 1000, price_usd: null })).toBeNull(); // the service has no prices yet
   });
 });
 
+// enrich_records (staff): status, attempt_no, points, evaluation, max_points, audio_url, transcript, word_errors, override_points
 const review: SpeakingReview = {
-  audio_url: "https://example.invalid/a.wav", duration_seconds: 14, transcript: "I would like to book a tabel for two pleas",
-  reference_text: "I would like to book a table for two, please.", unclear_words: ["table", "please"],
-  word_errors: [{ word: "table", message: "Heard “tabel”.", criterion: "accuracy" }, { word: "please", message: "The ending was cut.", criterion: "completeness" }],
-  evaluation: "قراءتك واضحة.", criteria_max: { accuracy: 4, fluency: 3, completeness: 3 }, ai_points: { accuracy: 3, fluency: 2, completeness: 3 },
-  override_points: null, teacher_note: "", attempt_no: 2, max_attempts: 3,
-  attempts: [{ attempt_no: 1, points: 6 }, { attempt_no: 2, points: 8 }, { attempt_no: 3, points: null }],
-  seconds_used: 41, assessment_title: "Exam 3", question_no: 2, question_count: 5, needs_decision: true, decision: null,
-  prev: null, next: { user_id: 52, attempt_id: 72, record_id: 502 },
+  recording_id: 9, status: "ready", attempt_no: 2, points: { accuracy: "3.00", fluency: "2.00", completeness: "3.00" },
+  max_points: { accuracy: "4.00", fluency: "3.00", completeness: "3.00" }, evaluation: "قراءتك واضحة.",
+  audio_url: "https://example.invalid/api/dashboard/speaking/audio/tok/", transcript: "I would like to book a tabel for two pleas",
+  word_errors: [{ word: "tabel", type: "mispronounced", index: 6 }, { word: "pleas", type: "incomplete", index: 9 }], override_points: null,
 };
 
 describe("review a Speaking attempt (screen 59)", () => {
   function open(over: Partial<SpeakingReview> = {}, canGrade = true) {
-    h.attempt = { id: 71, can_grade: canGrade, student: { user_id: 51, name: "Mona Ali" }, records: [{ id: 501, speaking: { ...review, ...over } }] };
+    h.attempt = { id: 71, can_grade: canGrade, assessment_title: "Exam 3", teacher_feedback: "", student: { user_id: 51, name: "Mona Ali" },
+      records: [{ id: 400, speaking: undefined }, { id: 501, marks_awarded: "7.00", feedback: "", speaking: { ...review, ...over } }] };
     return wrap(<Routes><Route path="/exams/review/:userId/speaking/:recordId" element={<SpeakingReviewPage />} /></Routes>, "v2", "/exams/review/51/speaking/501?attempt=71");
   }
 
-  it("shows the recording, the unclear words in red, the word errors, the AI score and the attempts", () => {
+  it("shows the recording, the words the AI flagged in red, the word errors, the evaluation and the AI score", () => {
     open();
     expect(screen.getByRole("heading", { name: "Mona Ali" })).toBeInTheDocument();
-    expect(screen.getByText("Review an attempt · Exam 3 · Question 2 of 5")).toBeInTheDocument();
-    expect([...document.querySelectorAll("[data-unclear]")].map((e) => e.textContent)).toEqual(["table", "please."]);
+    expect(screen.getByText("Review an attempt · Exam 3 · Question 2 of 2")).toBeInTheDocument();
+    expect([...document.querySelectorAll("[data-unclear]")].map((e) => e.textContent)).toEqual(["tabel", "pleas"]);
     expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
-    expect(document.querySelector("[data-transcript]")?.textContent).toContain("tabel");
-    expect(screen.getByText("Heard “tabel”.")).toBeInTheDocument();
+    expect(screen.getByText("incomplete")).toBeInTheDocument();
     expect(document.querySelector("[data-evaluation]")).toHaveAttribute("dir", "rtl");
-    expect(screen.getByText("Attempt 3 is not used yet.")).toBeInTheDocument();
-    expect(screen.getByText("Viewing")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Next student" })).toHaveAttribute("href", "/exams/review/52/speaking/502?attempt=72");
-    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(screen.getByText("AI 8/10")).toBeInTheDocument();
+    expect(screen.getByLabelText("Points for Accuracy")).toHaveValue(3);
   });
 
-  it("override: points per criterion are checked against their maximum, the sum is shown, and the save sends them with the note", async () => {
+  it("override: points per criterion are checked against their maximum; the save is the grade call with criteria_points and the note", async () => {
     open();
     fireEvent.change(screen.getByLabelText("Points for Accuracy"), { target: { value: "4" } });
     expect(screen.getByText("AI 8/10 → You 9/10")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Points for Fluency"), { target: { value: "9" } });
     fireEvent.click(screen.getByRole("button", { name: "Save override" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("between 0 and its maximum");
-    expect(h.overrides).toHaveLength(0);
+    expect(h.grades).toHaveLength(0);
     fireEvent.change(screen.getByLabelText("Points for Fluency"), { target: { value: "2" } });
     fireEvent.change(screen.getByRole("textbox", { name: /^Your note for the student/ }), { target: { value: "Accuracy should be 4." } });
     fireEvent.click(screen.getByRole("button", { name: "Save override" }));
-    await waitFor(() => expect(h.overrides).toEqual([{ attemptId: 71, recordId: 501, points: { accuracy: 4, fluency: 2, completeness: 3 }, note: "Accuracy should be 4." }]));
+    await waitFor(() => expect(h.grades).toEqual([{ id: 71, feedback: "", finalize: false,
+      answers: [{ question_id: 501, marks_awarded: "7.00", feedback: "Accuracy should be 4.", criteria_points: { accuracy: "4", fluency: "2", completeness: "3" } }] }]));
   });
 
-  it("the decision banner appears only when the teacher has to decide, and sends the chosen way", async () => {
-    open();
-    fireEvent.click(screen.getByLabelText("Count it as zero"));
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    await waitFor(() => expect(h.decisions).toEqual([{ attemptId: 71, recordId: 501, decision: "zero" }]));
+  it("a recording still being reviewed shows no scores; a record without a recording shows the used-up note", () => {
+    open({ status: "pending", points: undefined, max_points: undefined, evaluation: undefined, word_errors: undefined, transcript: undefined });
+    expect(screen.getByText("The AI is still reviewing this recording.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Points for Accuracy")).toBeNull();
     cleanup();
-    open({ needs_decision: false });
-    expect(document.querySelector("[data-decision]")).toBeNull();
+    open({ recording_id: null, status: undefined, points: undefined, max_points: undefined, minutes_used_up: true, policy: "teacher_decides" });
+    expect(document.querySelector("[data-decision]")).not.toBeNull();
   });
 
   it("read-only when the server does not let this teacher grade", () => {
     open({}, false);
     expect(screen.queryByRole("button", { name: "Save override" })).toBeNull();
     expect(screen.getByLabelText("Points for Accuracy")).toBeDisabled();
+  });
+});
+
+describe("the Speaking summary inside the grading screen", () => {
+  const summary = () => render(<MemoryRouter><SpeakingAnswerSummary review={review} userId={51} attemptId={71} questionId={501} /></MemoryRouter>);
+  it("reads the real fields and links to the review", () => {
+    summary();
+    expect(screen.getByText("AI 8/10")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Review the recording/ })).toHaveAttribute("href", "/exams/review/51/speaking/501?attempt=71");
+  });
+  it("feature off: a stored snapshot draws nothing", () => {
+    h.enabled = false;
+    summary();
+    expect(document.querySelector("[data-speaking-answer]")).toBeNull();
   });
 });
 

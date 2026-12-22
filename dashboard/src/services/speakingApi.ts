@@ -1,12 +1,10 @@
 import { baseApi } from "./baseApi";
 
 /**
- * AI Speaking Reviewer, staff side (docs: wt/AI_SPEAKING_LMS_CONTRACT.md). Every endpoint answers 404 while the
- * signed feature `ai_speaking` is off, and every screen that calls them is drawn only with the feature on
- * (useFeature("ai_speaking")), so with the feature off nothing here is ever called.
- *
- * Shapes marked "assumed" are not pinned by the contract yet (the backend track builds them in parallel) and are
- * to be confirmed when it lands; everything else follows the contract.
+ * AI Speaking Reviewer, staff side. The shapes are the real ones of the backend (backend/speaking/views.py,
+ * services.py, docs/AI_SPEAKING_LMS.md). Every endpoint answers 404 while the signed feature `ai_speaking` is off, and
+ * every screen that calls them is drawn only with the feature on (useFeature("ai_speaking")), so with the feature off
+ * nothing here is ever called. Minutes may be null while the reviewer service has no value yet.
  */
 
 export const CRITERIA = ["accuracy", "fluency", "completeness"] as const;
@@ -20,70 +18,63 @@ export interface SpeakingSettings {
   default_student_minutes: number;
   show_usage_page: boolean;
   out_of_minutes_policy: OutOfMinutesPolicy;
+  /** PUT only: whether the new default reached the reviewer service (the LMS value is a display copy) */
+  allowance_synced?: boolean | null;
 }
 
-/** GET dashboard/speaking/pool/: the client's monthly pool and where it stands. */
+/** GET dashboard/speaking/pool/: the client's pool this cycle (limit = the monthly pool). */
 export interface SpeakingPool {
-  total_minutes: number;
-  used_minutes: number;
-  remaining_minutes: number;
-  /** the next renewal day, ISO date */
-  renews_on: string;
-  /** students the default allowance is multiplied by in the "20 min × 1,000 students" line (assumed) */
-  students_count?: number;
+  limit_minutes: number | null;
+  used_minutes: number | null;
+  remaining_minutes: number | null;
+  /** the next renewal day, ISO date, or null */
+  resets_on: string | null;
 }
 
+/** One row of GET dashboard/speaking/students/?search=&page= (students who recorded, or who match the search). */
 export interface SpeakingStudentRow {
   user_id: number;
   name: string;
-  used_minutes: number;
-  limit_minutes: number;
-  /** the student's own limit differs from the default */
-  has_extra?: boolean;
-  /** Speaking is paused for this student (used all of the limit) */
-  paused: boolean;
+  used_minutes: number | null;
+  limit_minutes: number | null;
+  remaining_minutes: number | null;
+}
+export interface SpeakingStudentsPage { count: number; page: number; total_pages: number; results: SpeakingStudentRow[] }
+
+/** GET dashboard/speaking/packs/ -> { results }: the price is null until the reviewer service has prices. */
+export interface SpeakingPack { minutes: number; price_usd: number | string | null }
+/** GET/POST dashboard/speaking/extra-requests/: `ms` is the requested time in milliseconds. */
+export interface SpeakingExtraRequest {
+  id: string; ms: number; status: string; note: string; cycle_start: string | null; created_at: string; decided_at: string | null;
 }
 
-export interface SpeakingPack { id: string | number; minutes: number; price: string; currency: string }
-export interface SpeakingExtraRequest { id: number; minutes: number; note?: string; status: "pending" | "approved" | "rejected"; requested_at: string }
+/** GET dashboard/speaking/courses/<id>/estimate/ */
+export interface SpeakingEstimate { questions: number; minutes_per_student: number }
 
-/** GET dashboard/speaking/estimate/?exclude=<question>: totals of the Speaking questions already in use (assumed). */
-export interface SpeakingEstimate { questions: number; seconds_per_student: number; default_student_minutes?: number }
-
-/** The per-answer review payload of a SPEAKING answer (contract: the attempt review gains it per SPEAKING answer). */
-export interface SpeakingWordError { word: string; message: string; criterion: Criterion }
-export interface SpeakingNeighbor { user_id: number; attempt_id: number; record_id: number }
+/**
+ * A SPEAKING record's `speaking` object inside the staff attempt review (enrich_records). Points are decimal strings.
+ * A record without a recording carries only recording_id null plus minutes_used_up / policy / skipped.
+ */
+export interface SpeakingWordError { word: string; type?: string; index?: number }
+export type PointsMap = Partial<Record<Criterion, string | number>>;
 export interface SpeakingReview {
+  recording_id?: number | null;
+  status?: "pending" | "ready" | "failed";
+  attempt_no?: number;
   /** proxied, signed, staff-only */
-  audio_url: string | null;
-  duration_seconds: number | null;
-  transcript: string;
-  reference_text: string;
-  /** reference words the reviewer did not hear clearly, lower-case */
-  unclear_words: string[];
-  word_errors: SpeakingWordError[];
+  audio_url?: string;
+  transcript?: string;
+  word_errors?: SpeakingWordError[];
+  /** the AI's points per criterion (ready only) */
+  points?: PointsMap;
+  max_points?: PointsMap;
   /** the short Arabic evaluation the student sees */
-  evaluation: string;
-  criteria_max: CriteriaPoints;
-  /** the AI's points per criterion */
-  ai_points: CriteriaPoints;
-  /** the teacher's override, when there is one */
-  override_points: CriteriaPoints | null;
-  teacher_note: string;
-  attempt_no: number;
-  max_attempts: number;
-  /** every attempt of the student at this question: points (null = not used yet) */
-  attempts: { attempt_no: number; points: number | null }[];
-  seconds_used: number;
-  /** assessment position (assumed): "Exam 3 · Question 2 of 5" */
-  assessment_title: string;
-  question_no: number;
-  question_count: number;
-  /** policy teacher_decides and the student ran out: the teacher has not decided yet (assumed) */
-  needs_decision: boolean;
-  decision: "remove_from_total" | "zero" | null;
-  prev: SpeakingNeighbor | null;
-  next: SpeakingNeighbor | null;
+  evaluation?: string;
+  /** the teacher's points per criterion, once overridden */
+  override_points?: PointsMap | null;
+  minutes_used_up?: boolean;
+  policy?: OutOfMinutesPolicy;
+  skipped?: boolean;
 }
 
 export const speakingApi = baseApi.injectEndpoints({
@@ -100,18 +91,18 @@ export const speakingApi = baseApi.injectEndpoints({
       query: () => "dashboard/speaking/pool/",
       providesTags: ["Speaking"],
     }),
-    listSpeakingStudents: build.query<SpeakingStudentRow[], { search?: string } | void>({
+    listSpeakingStudents: build.query<SpeakingStudentsPage, { search?: string; page?: number } | void>({
       query: (params) => ({ url: "dashboard/speaking/students/", params: params ?? undefined }),
       providesTags: ["Speaking"],
     }),
-    setSpeakingStudentLimit: build.mutation<SpeakingStudentRow, { userId: number; minutes: number }>({
+    setSpeakingStudentLimit: build.mutation<{ user_id: number; limit_minutes: number | null; used_minutes: number | null }, { userId: number; minutes: number }>({
       query: ({ userId, minutes }) => ({ url: `dashboard/speaking/students/${userId}/limit/`, method: "PUT", body: { minutes } }),
       invalidatesTags: ["Speaking"],
     }),
-    getSpeakingPacks: build.query<SpeakingPack[], void>({
+    getSpeakingPacks: build.query<{ results: SpeakingPack[] }, void>({
       query: () => "dashboard/speaking/packs/",
     }),
-    listSpeakingExtraRequests: build.query<SpeakingExtraRequest[], void>({
+    listSpeakingExtraRequests: build.query<{ results: SpeakingExtraRequest[] }, void>({
       query: () => "dashboard/speaking/extra-requests/",
       providesTags: ["Speaking"],
     }),
@@ -119,22 +110,8 @@ export const speakingApi = baseApi.injectEndpoints({
       query: (body) => ({ url: "dashboard/speaking/extra-requests/", method: "POST", body }),
       invalidatesTags: ["Speaking"],
     }),
-    getSpeakingEstimate: build.query<SpeakingEstimate, { exclude?: number } | void>({
-      query: (params) => ({ url: "dashboard/speaking/estimate/", params: params ?? undefined }),
-    }),
-    /** The teacher's points per criterion and a note for the student (assumed route; an AnswerReview by a person wins). */
-    overrideSpeakingAnswer: build.mutation<SpeakingReview, { attemptId: number; recordId: number; points: CriteriaPoints; note: string }>({
-      query: ({ attemptId, recordId, points, note }) => ({
-        url: `dashboard/speaking/attempts/${attemptId}/answers/${recordId}/override/`, method: "POST", body: { criteria_points: points, note },
-      }),
-      invalidatesTags: ["Speaking"],
-    }),
-    /** Policy teacher_decides: how this answer counts for this attempt (assumed route). */
-    decideSpeakingAnswer: build.mutation<SpeakingReview, { attemptId: number; recordId: number; decision: "remove_from_total" | "zero" }>({
-      query: ({ attemptId, recordId, decision }) => ({
-        url: `dashboard/speaking/attempts/${attemptId}/answers/${recordId}/decision/`, method: "POST", body: { decision },
-      }),
-      invalidatesTags: ["Speaking"],
+    getSpeakingEstimate: build.query<SpeakingEstimate, number>({
+      query: (courseId) => `dashboard/speaking/courses/${courseId}/estimate/`,
     }),
   }),
 });
@@ -142,5 +119,5 @@ export const speakingApi = baseApi.injectEndpoints({
 export const {
   useGetSpeakingSettingsQuery, useUpdateSpeakingSettingsMutation, useGetSpeakingPoolQuery, useListSpeakingStudentsQuery,
   useSetSpeakingStudentLimitMutation, useGetSpeakingPacksQuery, useListSpeakingExtraRequestsQuery,
-  useCreateSpeakingExtraRequestMutation, useGetSpeakingEstimateQuery, useOverrideSpeakingAnswerMutation, useDecideSpeakingAnswerMutation,
+  useCreateSpeakingExtraRequestMutation, useGetSpeakingEstimateQuery,
 } = speakingApi;

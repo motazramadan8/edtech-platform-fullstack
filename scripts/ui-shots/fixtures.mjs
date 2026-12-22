@@ -875,35 +875,30 @@ const SPEAKING_ON = [
   ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
   ['GET', /^\/api\/features\/$/, ['ai_speaking', 'exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales', 'student_tracking']],
 ]
-const speakingStudent = (id, name, used, limit, over = {}) => ({ user_id: id, name, used_minutes: used, limit_minutes: limit, paused: used >= limit, ...over })
+// the REAL shapes of backend/speaking (views.py, services.py): minutes may be null, lists are paged or {results}
+const speakingStudent = (id, name, used, limit) => ({ user_id: id, name, used_minutes: used, limit_minutes: limit, remaining_minutes: Math.max(0, limit - used) })
 const SPEAKING_API = [
   ['GET', /^\/api\/dashboard\/speaking\/settings\/$/, { default_student_minutes: 20, show_usage_page: true, out_of_minutes_policy: 'remove_from_total' }],
-  ['GET', /^\/api\/dashboard\/speaking\/pool\/$/, { total_minutes: 20000, used_minutes: 7420, remaining_minutes: 12580, renews_on: '2027-01-14', students_count: 1000 }],
-  ['GET', /^\/api\/dashboard\/speaking\/students\/$/, [
-    speakingStudent(61, 'Fixture Student A', 20, 20), speakingStudent(62, 'Fixture Student B', 20, 20),
-    speakingStudent(63, 'Fixture Student C', 30, 30, { has_extra: true }), speakingStudent(64, 'Fixture Student D', 6, 20),
-  ]],
-  ['GET', /^\/api\/dashboard\/speaking\/extra-requests\/$/, [{ id: 1, minutes: 5000, status: 'pending', requested_at: '2026-12-20T10:00:00Z' }]],
-  ['GET', /^\/api\/dashboard\/speaking\/packs\/$/, [{ id: 1, minutes: 1000, price: '30.00', currency: 'USD' }, { id: 2, minutes: 5000, price: '150.00', currency: 'USD' }]],
-  ['GET', /^\/api\/dashboard\/speaking\/estimate\/$/, { questions: 11, seconds_per_student: 300, default_student_minutes: 20 }],
+  ['GET', /^\/api\/dashboard\/speaking\/pool\/$/, { limit_minutes: 20000, used_minutes: 7420, remaining_minutes: 12580, resets_on: '2027-01-14' }],
+  ['GET', /^\/api\/dashboard\/speaking\/students\/$/, {
+    count: 4, page: 1, total_pages: 1,
+    results: [speakingStudent(61, 'Fixture Student A', 20, 20), speakingStudent(62, 'Fixture Student B', 20, 20), speakingStudent(63, 'Fixture Student C', 30, 30), speakingStudent(64, 'Fixture Student D', 6, 20)],
+  }],
+  ['GET', /^\/api\/dashboard\/speaking\/extra-requests\/$/, { results: [{ id: '0b9d6e2a', ms: 300000000, status: 'pending', note: '', cycle_start: null, created_at: '2026-12-20T10:00:00Z', decided_at: null }] }],
+  ['GET', /^\/api\/dashboard\/speaking\/packs\/$/, { results: [{ minutes: 1000, price_usd: 30 }, { minutes: 5000, price_usd: 150 }] }],
 ]
 const speakingAttempt = {
   ...attemptDetail,
   records: [reviewAnswer(5, 'SPEAKING', 'Fixture question: read this sentence aloud.', {
     marks: '10', marks_awarded: '8', auto_marks_awarded: '8', needs_review: false, outcome: 'partial',
+    // enrich_records (staff review): status, attempt_no, points, max_points, evaluation, audio_url, transcript, word_errors, override_points
     speaking: {
-      audio_url: '/fixture-media/silence.wav', duration_seconds: 14, transcript: 'I would like to book a tabel for two, pleas',
-      reference_text: 'I would like to book a table for two, please.', unclear_words: ['table', 'please'],
-      word_errors: [
-        { word: 'table', message: 'Heard “tabel”. The “a” sound is short.', criterion: 'accuracy' },
-        { word: 'please', message: 'The ending was cut.', criterion: 'completeness' },
-      ],
+      recording_id: 31, status: 'ready', attempt_no: 2,
+      audio_url: '/fixture-media/silence.wav', transcript: 'I would like to book a tabel for two, pleas',
+      word_errors: [{ word: 'tabel', type: 'mispronounced', index: 6 }, { word: 'pleas', type: 'incomplete', index: 9 }],
       evaluation: 'قراءتك واضحة وسرعتك مناسبة. حاول تنطق كلمة table بشكل أوضح، وركّز على آخر كلمة please. كمّل كده، إنت قريب جدّا.',
-      criteria_max: { accuracy: 4, fluency: 3, completeness: 3 }, ai_points: { accuracy: 3, fluency: 2, completeness: 3 },
-      override_points: { accuracy: 4, fluency: 2, completeness: 3 }, teacher_note: 'The accent is clear. Accuracy should be 4.',
-      attempt_no: 2, max_attempts: 3, attempts: [{ attempt_no: 1, points: 6 }, { attempt_no: 2, points: 8 }, { attempt_no: 3, points: null }],
-      seconds_used: 41, assessment_title: 'Exam 3', question_no: 2, question_count: 5, needs_decision: true, decision: null,
-      prev: { user_id: 50, attempt_id: 70, record_id: 4 }, next: { user_id: 52, attempt_id: 72, record_id: 6 },
+      points: { accuracy: '3.00', fluency: '2.00', completeness: '3.00' }, max_points: { accuracy: '4.00', fluency: '3.00', completeness: '3.00' },
+      override_points: { accuracy: '4.00', fluency: '2.00', completeness: '3.00' },
     },
   })],
 }
@@ -1592,7 +1587,7 @@ export const SCREENS = {
       },
     },
     speakingReview: {
-      path: '/exams/review/51/speaking/5?attempt=71', ready: '[data-screen="speaking-review-v2"] [data-reference]',
+      path: '/exams/review/51/speaking/5?attempt=71', ready: '[data-screen="speaking-review-v2"] [data-transcript]',
       fixtures: [...SPEAKING_ON, ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, speakingAttempt]],
     },
     assessmentEditor: { path: '/assessments/9', ready: '[data-screen="assessment-editor-v2"] [data-assessment-summary]' },

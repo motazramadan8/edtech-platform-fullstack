@@ -14,7 +14,7 @@ import { useStaffUiVersion } from "@/lib/uiVersion";
 import { usePermissions } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { StaffSurface } from "@/components/StaffSurface";
-import { Alert, Btn, Card, Chip, Field, Select, StaffTopBar, Status } from "@/components/kit/ui";
+import { Alert, Btn, Card, Chip, Field, Input, Select, StaffTopBar, Status } from "@/components/kit/ui";
 import { FOCUS } from "@/components/kit/styles";
 import { Meter } from "@/components/kit/list";
 import { WriteAction } from "@/components/WriteAction";
@@ -23,7 +23,7 @@ import {
   useGetSpeakingPoolQuery, useGetSpeakingSettingsQuery, useListSpeakingExtraRequestsQuery, useListSpeakingStudentsQuery,
   useSetSpeakingStudentLimitMutation, useUpdateSpeakingSettingsMutation, type OutOfMinutesPolicy, type SpeakingSettings, type SpeakingStudentRow,
 } from "@/services/speakingApi";
-import { fmt, renewalDay } from "./format";
+import { fmt, minutesText, renewalDay } from "./format";
 import { RequestMinutesDialog } from "./RequestMinutesDialog";
 
 const POLICIES: OutOfMinutesPolicy[] = ["remove_from_total", "zero", "teacher_decides"];
@@ -89,8 +89,11 @@ function AiMinutesBody() {
   const canWrite = can("courses.change_course");
   const { data: pool } = useGetSpeakingPoolQuery();
   const { data: settings } = useGetSpeakingSettingsQuery();
-  const { data: students = [] } = useListSpeakingStudentsQuery();
-  const { data: requests = [] } = useListSpeakingExtraRequestsQuery();
+  const [search, setSearch] = useState("");
+  const { data: studentsPage } = useListSpeakingStudentsQuery(search.trim() ? { search: search.trim() } : undefined);
+  const students = useMemo(() => studentsPage?.results ?? [], [studentsPage]);
+  const { data: requestsData } = useListSpeakingExtraRequestsQuery();
+  const requests = requestsData?.results ?? [];
   const [saveSettings] = useUpdateSpeakingSettingsMutation();
   const [setLimit] = useSetSpeakingStudentLimitMutation();
   const [asking, setAsking] = useState(false);
@@ -98,9 +101,9 @@ function AiMinutesBody() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const pending = requests.find((r) => r.status === "pending");
-  const ranOut = useMemo(() => students.filter((s) => s.paused), [students]);
-  const total = pool?.total_minutes ?? 0;
-  const pct = total ? Math.round(((pool?.used_minutes ?? 0) / total) * 100) : 0;
+  const ranOut = useMemo(() => students.filter((s) => s.remaining_minutes !== null && s.remaining_minutes <= 0), [students]);
+  const total = pool?.limit_minutes ?? 0;
+  const pct = total ? Math.min(100, Math.round(((pool?.used_minutes ?? 0) / total) * 100)) : 0;
 
   async function run(p: Promise<unknown>, done: string) {
     setError(null); setNotice(null);
@@ -118,10 +121,10 @@ function AiMinutesBody() {
           <Alert message={error} />
           <Status>{notice}</Status>
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" data-tiles>
-            <Tile label={t("aiSpeaking.monthlyPool")} value={pool ? fmt(pool.total_minutes) : "—"} sub={t("aiSpeaking.minutes")} />
-            <Tile label={t("aiSpeaking.used")} value={pool ? fmt(pool.used_minutes) : "—"} sub={`${pct}%`} />
-            <Tile label={t("aiSpeaking.left")} value={pool ? fmt(pool.remaining_minutes) : "—"} sub={t("aiSpeaking.minutes")} />
-            <Tile label={t("aiSpeaking.renews")} value={pool ? renewalDay(pool.renews_on) : "—"} sub={t("aiSpeaking.renewalDay")} ltr={false} />
+            <Tile label={t("aiSpeaking.monthlyPool")} value={minutesText(pool?.limit_minutes)} sub={t("aiSpeaking.minutes")} />
+            <Tile label={t("aiSpeaking.used")} value={minutesText(pool?.used_minutes)} sub={`${pct}%`} />
+            <Tile label={t("aiSpeaking.left")} value={minutesText(pool?.remaining_minutes)} sub={t("aiSpeaking.minutes")} />
+            <Tile label={t("aiSpeaking.renews")} value={pool?.resets_on ? renewalDay(pool.resets_on) : "—"} sub={t("aiSpeaking.renewalDay")} ltr={false} />
           </div>
 
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_400px]">
@@ -137,7 +140,7 @@ function AiMinutesBody() {
                 </div>
                 {pending && (
                   <Note icon={<Clock size={15} />}>
-                    {t("aiSpeaking.pendingRequest", { minutes: fmt(pending.minutes), date: renewalDay(pending.requested_at) })}
+                    {t("aiSpeaking.pendingRequest", { minutes: fmt(Math.round(pending.ms / 60000)), date: renewalDay(pending.created_at) })}
                   </Note>
                 )}
                 <Note icon={<Info size={15} />}>{t("aiSpeaking.renewalNote")}</Note>
@@ -153,9 +156,9 @@ function AiMinutesBody() {
             </div>
 
             <div className="flex min-w-0 flex-col gap-4">
-              <DefaultMinutesCard settings={settings} pool={pool?.students_count} canWrite={canWrite}
+              <DefaultMinutesCard settings={settings} canWrite={canWrite}
                 onSave={(minutes) => run(saveSettings({ default_student_minutes: minutes }).unwrap(), t("aiSpeaking.saved"))} />
-              <ExtraMinutesCard students={students} canWrite={canWrite}
+              <ExtraMinutesCard students={students} search={search} onSearch={setSearch} fallback={settings?.default_student_minutes ?? 0} canWrite={canWrite}
                 onAdd={(userId, minutes) => run(setLimit({ userId, minutes }).unwrap(), t("aiSpeaking.extraAdded"))} />
               <Card className="flex flex-col gap-3.5 p-5">
                 <SectionTitle>{t("aiSpeaking.studentView")}</SectionTitle>
@@ -241,7 +244,7 @@ function RanOutTable({ rows }: { rows: SpeakingStudentRow[] }) {
               <td className="px-4 py-2.5">
                 <span className="flex items-center gap-2.5"><Initial name={s.name} /><span dir="auto" className="text-sm font-semibold text-ui-ink">{s.name}</span></span>
               </td>
-              <td className="px-3 py-2.5"><bdi dir="ltr" className="text-[13.5px] font-medium tabular-nums text-ui-ink-soft">{fmt(s.used_minutes)} / {fmt(s.limit_minutes)}</bdi></td>
+              <td className="px-3 py-2.5"><bdi dir="ltr" className="text-[13.5px] font-medium tabular-nums text-ui-ink-soft">{minutesText(s.used_minutes)} / {minutesText(s.limit_minutes)}</bdi></td>
               <td className="px-3 py-2.5"><Chip tone="warn" dot>{t("aiSpeaking.paused")}</Chip></td>
             </tr>
           ))}
@@ -252,7 +255,7 @@ function RanOutTable({ rows }: { rows: SpeakingStudentRow[] }) {
 }
 
 /* ── Default minutes per student ────────────────────────────────────── */
-function DefaultMinutesCard({ settings, pool, canWrite, onSave }: { settings: SpeakingSettings | undefined; pool: number | undefined; canWrite: boolean; onSave: (m: number) => void }) {
+function DefaultMinutesCard({ settings, canWrite, onSave }: { settings: SpeakingSettings | undefined; canWrite: boolean; onSave: (m: number) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   const value = typed ?? String(settings?.default_student_minutes ?? "");
   const minutes = Number(value);
@@ -268,17 +271,12 @@ function DefaultMinutesCard({ settings, pool, canWrite, onSave }: { settings: Sp
         </div>
         {canWrite && <WriteAction><Btn disabled={!settings || !valid} onClick={() => { onSave(minutes); setTyped(null); }}>{t("aiSpeaking.save")}</Btn></WriteAction>}
       </div>
-      {pool ? (
-        <span className="text-[12.5px] leading-relaxed text-ui-ink-muted">
-          {t("aiSpeaking.defaultSum", { minutes: fmt(settings?.default_student_minutes ?? 0), students: fmt(pool), total: fmt((settings?.default_student_minutes ?? 0) * pool) })}
-        </span>
-      ) : null}
     </Card>
   );
 }
 
 /* ── Extra minutes for one student ──────────────────────────────────── */
-function ExtraMinutesCard({ students, canWrite, onAdd }: { students: { user_id: number; name: string; limit_minutes: number }[]; canWrite: boolean; onAdd: (userId: number, minutes: number) => void }) {
+function ExtraMinutesCard({ students, search, onSearch, fallback, canWrite, onAdd }: { students: SpeakingStudentRow[]; search: string; onSearch: (v: string) => void; fallback: number; canWrite: boolean; onAdd: (userId: number, minutes: number) => void }) {
   const [userId, setUserId] = useState("");
   const [add, setAdd] = useState("10");
   const selected = students.find((s) => String(s.user_id) === userId) ?? students[0];
@@ -287,6 +285,9 @@ function ExtraMinutesCard({ students, canWrite, onAdd }: { students: { user_id: 
   return (
     <Card className="flex flex-col gap-3.5 p-5">
       <SectionTitle>{t("aiSpeaking.extraTitle")}</SectionTitle>
+      <Field label={t("aiSpeaking.searchStudent")}>
+        <Input value={search} onChange={(e) => onSearch(e.target.value)} dir="auto" />
+      </Field>
       <Field label={t("aiSpeaking.student")}>
         <Select value={selected ? String(selected.user_id) : ""} onChange={(e) => setUserId(e.target.value)} disabled={!students.length}>
           {students.map((s) => <option key={s.user_id} value={s.user_id}>{s.name}</option>)}
@@ -300,7 +301,7 @@ function ExtraMinutesCard({ students, canWrite, onAdd }: { students: { user_id: 
         </div>
         {canWrite && (
           <WriteAction>
-            <Btn disabled={!selected || !valid} onClick={() => selected && onAdd(selected.user_id, selected.limit_minutes + minutes)}>{t("aiSpeaking.addMinutes")}</Btn>
+            <Btn disabled={!selected || !valid} onClick={() => selected && onAdd(selected.user_id, (selected.limit_minutes ?? fallback) + minutes)}>{t("aiSpeaking.addMinutes")}</Btn>
           </WriteAction>
         )}
       </div>

@@ -9,8 +9,8 @@ import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Chip, Field, Input, Select, Textarea } from "@/components/kit/ui";
 import { FOCUS } from "@/components/kit/styles";
-import { useGetSpeakingEstimateQuery, CRITERIA } from "@/services/speakingApi";
-import { attemptSeconds, readingSeconds, roundMinutes, wordCount } from "./estimate";
+import { useGetSpeakingEstimateQuery, useGetSpeakingSettingsQuery, CRITERIA } from "@/services/speakingApi";
+import { attemptSeconds, readingSeconds, wordCount } from "./estimate";
 import { useSpeakingEnabled } from "./useSpeakingEnabled";
 import {
   ATTEMPT_OPTIONS, DEFAULT_RECORDING_SECONDS, MAX_RECORDING_SECONDS, MIN_RECORDING_SECONDS, num, speakingTotal, type SpeakingDraft,
@@ -88,17 +88,16 @@ export function SpeakingTop({ draft, onChange, difficulty, onDifficulty, difficu
 }
 
 /** Points per criterion with the total, the live time estimate with the course total, and where it can be used. */
-export function SpeakingBottom({ draft, onChange, questionId }: {
+export function SpeakingBottom({ draft, onChange, courseId }: {
   draft: SpeakingDraft;
   onChange: (d: SpeakingDraft) => void;
-  /** the question being edited: left out of the course total, which counts it from the draft */
-  questionId?: number;
+  /** the course the question is used in, when the editor knows one (the question bank has none: no course line) */
+  courseId?: number;
 }) {
   const enabled = useSpeakingEnabled();
-  const { data: course } = useGetSpeakingEstimateQuery({ exclude: questionId }, { skip: !enabled });
+  const { data: course } = useGetSpeakingEstimateQuery(courseId ?? 0, { skip: !enabled || !courseId });
+  const { data: settings } = useGetSpeakingSettingsQuery(undefined, { skip: !enabled });
   const { attempts, perAttempt, perQuestion, total } = useDraftMath(draft);
-  const courseQuestions = (course?.questions ?? 0) + 1;
-  const courseSeconds = (course?.seconds_per_student ?? 0) + perQuestion;
   return (
     <>
       <fieldset className="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0">
@@ -131,11 +130,13 @@ export function SpeakingBottom({ draft, onChange, questionId }: {
           <span className="text-ui-ink-muted">·</span>
           {t("aiSpeaking.attemptsCount", { count: attempts })} <Ltr className="font-bold">≈{perQuestion} {t("aiSpeaking.secShort")}</Ltr>
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-t border-ui-line-strong pt-2.5 text-[13.5px] text-ui-ink">
-          {t("aiSpeaking.courseQuestions", { count: courseQuestions })} <span className="text-ui-ink-muted rtl:rotate-180">→</span>
-          <Ltr className="font-bold">≈ {roundMinutes(courseSeconds)} {t("aiSpeaking.minShort")}</Ltr> {t("aiSpeaking.perStudent")}
-        </div>
-        <span className="text-xs leading-relaxed text-ui-ink-muted">{t("aiSpeaking.allowanceNote", { minutes: course?.default_student_minutes ?? 20 })}</span>
+        {course && (
+          <div className="flex flex-wrap items-center gap-2 border-t border-ui-line-strong pt-2.5 text-[13.5px] text-ui-ink">
+            {t("aiSpeaking.courseQuestions", { count: course.questions })} <span className="text-ui-ink-muted rtl:rotate-180">→</span>
+            <Ltr className="font-bold">≈ {course.minutes_per_student} {t("aiSpeaking.minShort")}</Ltr> {t("aiSpeaking.perStudent")}
+          </div>
+        )}
+        <span className="text-xs leading-relaxed text-ui-ink-muted">{t("aiSpeaking.allowanceNote", { minutes: settings?.default_student_minutes ?? 20 })}</span>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
