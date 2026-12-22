@@ -76,6 +76,12 @@
     "passRate": "نسبة النجاح",
     "pendingCol": "للتصحيح",
     "period": "الفترة",
+    "qTypeShort": {
+      "MCQ": "اختيار",
+      "MULTI_SELECT": "متعدد",
+      "TRUE_FALSE": "صح/خطأ",
+      "SHORT_ANSWER": "قصيرة"
+    },
     "reachPct": "نسبة الوصول %",
     "reasonRule_inactive": "لا نشاط منذ {{days}} أيام أو أكثر",
     "reasonRule_low_completion": "أقل من {{completion}}% من المحاضرات بعد {{grace}} يوماً من الاشتراك",
@@ -112,18 +118,13 @@
     "violationsPerDay": "المخالفات يومياً",
     "violationsShort": "المخالفات",
     "vsPrevious": "{{pct}}% مقارنة بالفترة السابقة",
+    "vsPreviousLabel": "مقارنة بالفترة السابقة",
     "watchHours": "ساعات المشاهدة",
     "watchMinutes": "وقت المشاهدة",
     "watchMinutesPerDay": "وقت المشاهدة يومياً",
     "whenStudentsStudy": "متى يذاكر الطلاب",
     "whenStudentsStudyHint": "مشاهدات الصفحات وتشغيل الفيديو حسب اليوم والساعة (بتوقيت القاهرة) — مناسب لتحديد مواعيد البث والإعلانات",
-    "why": "السبب",
-    "qTypeShort": {
-      "MCQ": "اختيار",
-      "MULTI_SELECT": "متعدد",
-      "TRUE_FALSE": "صح/خطأ",
-      "SHORT_ANSWER": "قصيرة"
-    }
+    "why": "السبب"
   },
   "appLayout": {
     "couldnTLoadYourAccount": "تعذّر تحميل حسابك.",
@@ -642,6 +643,17 @@
     "lectureTitle": "عنوان المحاضرة...",
     "lectures": "محاضرة ·",
     "lectures2": "المحاضرات",
+    "legacyActive": "مفعّل",
+    "legacyAddImage": "إضافة صورة",
+    "legacyDraft": "مسودة",
+    "legacyFree": "مجاني ومفتوح للجميع",
+    "legacyHidden": "مخفي",
+    "legacyLive": "منشور",
+    "legacyPaid": "كورس مدفوع",
+    "legacyPublished": "منشور",
+    "legacyReplace": "استبدال",
+    "legacyReplaceImage": "استبدال الصورة",
+    "legacyUpload": "رفع",
     "loadingCourse": "جارٍ تحميل الكورس...",
     "loadingQuestions": "جارٍ تحميل الأسئلة...",
     "maxSelections": "أقصى عدد اختيارات:",
@@ -1213,12 +1225,15 @@
     "videoWatchTime": "وقت مشاهدة الفيديو"
   },
   "requireArea": {
+    "askAdmin": "اتواصل مع مدير النظام لو محتاج صلاحية الوصول.",
     "askAnAdministratorIfYou": ". تواصل مع مدير النظام إذا احتجت إلى الوصول.",
     "backToOverview": "العودة إلى النظرة العامة",
     "noAccess": "لا يوجد وصول",
     "youDonTHavePermission": "ليس لديك صلاحية لعرض هذه الصفحة.",
     "yourRole": "دورك",
-    "yourRoleDoesnTInclude": "دورك لا يشمل هذا القسم"
+    "yourRoleDoesnTInclude": "دورك لا يشمل هذا القسم",
+    "yourRoleLine": "دورك: {{roles}}.",
+    "yourRolesLine": "أدوارك: {{roles}}."
   },
   "settings": {
     "active": "نشط",

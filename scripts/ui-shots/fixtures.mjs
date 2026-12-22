@@ -1563,6 +1563,16 @@ export const SCREENS = {
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner], ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, { ...attemptDetail, can_grade: false }]],
     },
     examsManage: { path: '/exams/manage', ready: '[data-screen="exams-manage-v2"] [data-assessment-title]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
+    // an assessment that sits in no course or unit: its title cell shows no "course › unit" line (no lone separator)
+    examsManageNoCourse: {
+      path: '/exams/manage', ready: '[data-screen="exams-manage-v2"] [data-assessment-title]',
+      fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner],
+        ['GET', /^\/api\/dashboard\/assessments\/$/, { ...bankPage([...staffAssessments, staffAssessment(13, 'Fixture loose quiz', 'QUIZ', { course_title: '', module_title: '' })]), page: 1 }]],
+    },
+    // a role without the area: the no-access card (v2 look)
+    noAccess: { path: '/students', ready: '[data-screen="no-access-v2"]' },
+    // the course editor kept in LegacySurface, reached by URL only
+    courseLegacy: { path: '/courses/3/legacy', ready: '[data-legacy-surface] h1, [data-legacy-surface] button', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]] },
     examsManageQuestions: {
       path: '/exams/manage?highlight=9', ready: '[data-screen="exams-manage-v2"] [data-question]', fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
       click: '[data-screen="exams-manage-v2"] [data-question] button[aria-expanded]',
