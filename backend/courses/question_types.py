@@ -11,12 +11,14 @@ MCQ = 'MCQ'
 MULTI_SELECT = 'MULTI_SELECT'
 TRUE_FALSE = 'TRUE_FALSE'
 SHORT_ANSWER = 'SHORT_ANSWER'
+SPEAKING = 'SPEAKING'   # only while the signed feature `ai_speaking` is on (speaking/)
 
 QUESTION_TYPE_CHOICES = [
     (MCQ, 'اختيار واحد'),
     (MULTI_SELECT, 'اختيار متعدد'),
     (TRUE_FALSE, 'صح أم خطأ'),
     (SHORT_ANSWER, 'إجابة قصيرة'),
+    (SPEAKING, 'نطق (مراجعة بالذكاء الاصطناعي)'),
 ]
 
 LEGACY_TYPE_MAP = {
@@ -35,7 +37,21 @@ TYPE_RULES = {
                  'correct': 'exactly_one'},
     SHORT_ANSWER: {'auto_graded': False, 'uses_choices': False, 'max_selected': 0, 'min_choices': 0,
                    'correct': 'none'},
+    # Not auto-graded here: the reviewer service scores it later (a pending answer like an essay, then an AnswerReview).
+    SPEAKING: {'auto_graded': False, 'uses_choices': False, 'max_selected': 0, 'min_choices': 0,
+               'correct': 'none', 'ai_reviewed': True},
 }
+
+
+def speaking_enabled():
+    from core.feature_entitlements import is_feature_enabled
+    return is_feature_enabled('ai_speaking')
+
+
+def offered_types():
+    """The question types a client may use: SPEAKING only while its feature is ON."""
+    on = speaking_enabled()
+    return [(v, label) for v, label in QUESTION_TYPE_CHOICES if v != SPEAKING or on]
 
 
 def normalize_question_type(value: str) -> str:

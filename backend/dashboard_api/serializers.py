@@ -157,6 +157,8 @@ class DashQuestionSerializer(serializers.ModelSerializer):
         return super().to_internal_value(data)
 
     def validate(self, attrs):
+        if attrs.get('question_type') == 'SPEAKING':   # needs its config: made in the question bank only
+            raise serializers.ValidationError({'question_type': 'أسئلة النطق تُنشأ من بنك الأسئلة.'})
         if self.instance is not None:
             ensure_shape_unchanged(self.instance, attrs)   # answered questions keep type + limit (400)
         return attrs

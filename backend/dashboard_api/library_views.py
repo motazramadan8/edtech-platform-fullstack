@@ -12,6 +12,7 @@ from accounts.security_log import log_event
 from core.feature_entitlements import is_feature_enabled
 from core.permissions import ContentOwnershipPermission, StaffPermission, can_manage_object
 from courses import tree
+from courses.question_types import speaking_enabled
 from courses.models import (
     Assessment, AssessmentQuestion, ContentPlacement, Course, CourseModule, Document, Lecture, Question,
     QuestionTopic,
@@ -298,6 +299,10 @@ class QuestionBankViewSet(viewsets.ModelViewSet):
         qs = Question.objects.select_related('topic', 'created_by').prefetch_related('choices')
         if is_feature_enabled('exams'):   # the bank is core; how many assessments use a question is exam data
             qs = qs.annotate(usage_count=Count('assessment_links', distinct=True))
+        if not speaking_enabled():   # a SPEAKING question belongs to its signed feature: invisible while it is off
+            qs = qs.exclude(question_type='SPEAKING')
+        else:
+            qs = qs.select_related('speaking_config')
         p = self.request.query_params
         if p.get('search'):
             qs = qs.filter(text__icontains=p['search'])

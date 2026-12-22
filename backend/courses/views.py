@@ -23,7 +23,7 @@ from .models import (
     Assessment, AssessmentAttempt, AssessmentStart, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture,
     LectureProgress,
 )
-from .question_types import QUESTION_TYPE_CHOICES, TYPE_RULES
+from .question_types import TYPE_RULES, offered_types
 from .serializers import (
     CourseListSerializer, CourseSerializer, DocumentSerializer, LectureSerializer, StudentAssessmentSerializer,
     serialize_legacy_module, serialize_node,
@@ -391,5 +391,5 @@ class SubmitAssessmentView(APIView):
 @api_view(['GET'])
 def question_types(request):
     """Registry of supported question types (single source of truth for both SPAs)."""
-    return Response([{'value': value, 'label': label, **TYPE_RULES[value]} for value, label in QUESTION_TYPE_CHOICES])
+    return Response([{'value': value, 'label': label, **TYPE_RULES[value]} for value, label in offered_types()])
 

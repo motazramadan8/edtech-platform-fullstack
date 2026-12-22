@@ -89,6 +89,15 @@ MODULES: dict[str, Module] = {
         models=('interactive.LectureCheckpoint', 'interactive.CheckpointAttempt'),
         per_view=True,
     ),
+    # Gated per view with requires_feature (speaking/views.py); needs `exams`. Its question type SPEAKING and the extra
+    # keys on exam review payloads follow the key too (courses.question_types.speaking_enabled).
+    'ai_speaking': Module(
+        routes=('speaking-recordings', 'speaking-recording', 'my-speaking-usage', 'speaking-settings', 'speaking-pool',
+                'speaking-students', 'speaking-student-limit', 'speaking-packs', 'speaking-extra-requests',
+                'speaking-course-estimate', 'speaking-audio'),
+        models=('speaking.SpeakingConfig', 'speaking.SpeakingAttempt', 'speaking.SpeakingSettings'),
+        per_view=True,
+    ),
     'lecture_studio': Module(
         routes=('studio-lecture-create', 'studio-lecture', 'studio-lecture-upload', 'studio-lecture-upload-file',
                 'studio-lecture-status', 'studio-lecture-duration', 'studio-lecture-publish'),
