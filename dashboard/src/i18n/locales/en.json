@@ -515,7 +515,19 @@
       "PURCHASE": "Purchase",
       "FREE": "Free",
       "ADMIN": "Admin grant"
-    }
+    },
+    "accessLabel": "Access duration",
+    "accessHint": "From the day the student's enrollment is approved. When it ends, the lessons close but the student's results stay; they can renew at the current price, and you can extend any student by hand. No grace period.",
+    "accessLifetime": "Lifetime (no end)",
+    "accessDays": "Number of days",
+    "accessUntil": "Fixed end date (same for everyone)",
+    "accessDaysInvalid": "Enter a whole number of days, 1 or more.",
+    "accessUntilInvalid": "Pick the end date.",
+    "expiresOn": "Ends {{date}}",
+    "expiredOn": "Ended {{date}}",
+    "extend": "Extend access",
+    "extendDays": "+{{count}} days",
+    "extendLifetime": "Lifetime"
   },
   "resetPassword": {
     "action": "Reset password",

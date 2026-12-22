@@ -649,6 +649,44 @@ class DashboardEnrollmentViewSet(NoPagination, StaffModelViewSet):
                   course=instance.course_id, source=instance.source)
         instance.delete()
 
+    @action(detail=True, methods=['post'])
+    def extend(self, request, pk=None):
+        """POST .../enrollments/<id>/extend/ {"days": N} | {"expires_at": ISO} | {"lifetime": true}.
+
+        Days are added to the later of now and the current end (an expired student gets N days from today). No grace
+        period exists by default: this is how a teacher gives one. Logged."""
+        from datetime import timedelta
+        from django.http import Http404
+        from django.utils import timezone
+        from django.utils.dateparse import parse_datetime
+        from core.feature_flags import is_enabled
+        if not is_enabled('course_access_duration'):
+            raise Http404()
+        from accounts.security_log import log_event
+        enrollment = self.get_object()
+        data = request.data
+        now = timezone.now()
+        if data.get('lifetime') is True:
+            new = None
+        elif data.get('expires_at'):
+            new = parse_datetime(str(data['expires_at']))
+            if new is None:
+                return Response({'detail': 'تاريخ غير صالح.'}, status=status.HTTP_400_BAD_REQUEST)
+            if timezone.is_naive(new):
+                new = timezone.make_aware(new)
+        else:
+            days = data.get('days')
+            if not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 3650:
+                return Response({'detail': 'عدد الأيام من 1 إلى 3650.'}, status=status.HTTP_400_BAD_REQUEST)
+            base = enrollment.expires_at if enrollment.expires_at and enrollment.expires_at > now else now
+            new = base + timedelta(days=days)
+        old = enrollment.expires_at
+        enrollment.expires_at = new
+        enrollment.save(update_fields=['expires_at'])
+        log_event('enrollment_extended', request, user=enrollment.user, by=request.user.pk, course=enrollment.course_id,
+                  old=old.isoformat() if old else None, new=new.isoformat() if new else None)
+        return Response(self.get_serializer(enrollment).data)
+
 
 # ─── Stats & reports ────────────────────────────────────────────────────────
 class DashboardStatsView(APIView):

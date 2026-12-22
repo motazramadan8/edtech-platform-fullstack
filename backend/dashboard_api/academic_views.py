@@ -365,7 +365,8 @@ class StudentProfileView(APIView):
             'contact': contact,
             'parents': None,
             'enrollments': [
-                {'course_id': e.course_id, 'title': e.course.title, 'source': e.source, 'since': e.created_at}
+                {'course_id': e.course_id, 'title': e.course.title, 'source': e.source, 'since': e.created_at,
+                 'expires_at': e.expires_at, 'expired': e.is_expired}
                 for e in Enrollment.objects.filter(user=student).select_related('course')
             ],
             'status': ('suspended' if student.is_suspended else 'approved' if profile is not None and profile.is_approved

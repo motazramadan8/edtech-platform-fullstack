@@ -36,6 +36,10 @@ class Enrollment(models.Model):
         related_name='enrollments', verbose_name='الطلب'
     )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name='تاريخ التفعيل')
+    # When access ends; empty = lifetime (every enrollment before this field, and every course without a time limit).
+    # Set from the course's rule when the enrollment is created (approval = the start), extended by staff, reset on
+    # renewal. After it passes, content access is closed; the student's data and results stay.
+    expires_at = models.DateTimeField(null=True, blank=True, db_index=True, verbose_name='ينتهي الوصول في')
 
     class Meta:
         verbose_name = 'ترخيص وصول'
@@ -45,6 +49,25 @@ class Enrollment(models.Model):
 
     def __str__(self):
         return f'{self.user} → {self.course}'
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.expires_at is None and self.course_id:
+            self.expires_at = self.course.access_end()
+        super().save(*args, **kwargs)
+
+    @property
+    def is_expired(self):
+        from core.feature_flags import is_enabled
+        return is_enabled('course_access_duration') and self.expires_at is not None and self.expires_at <= timezone.now()
+
+    def renew(self, order=None):
+        """A new purchase of an expired course: a fresh period under the course's CURRENT rule."""
+        self.expires_at = self.course.access_end()
+        fields = ['expires_at']
+        if order is not None:
+            self.order = order
+            fields.append('order')
+        self.save(update_fields=fields)
 
 
 class Cart(models.Model):
@@ -163,11 +186,13 @@ class Order(models.Model):
         self.paid_at = timezone.now()
         self.save(update_fields=['status', 'paid_at'])
         for item in self.items.select_related('course').all():
-            Enrollment.objects.get_or_create(
+            enrollment, created = Enrollment.objects.get_or_create(
                 user=self.user,
                 course=item.course,
                 defaults={'source': ENROLLMENT_SOURCE_PURCHASE, 'order': self},
             )
+            if not created and enrollment.is_expired:
+                enrollment.renew(order=self)   # price paid = the price at renewal time (the cart's course price)
 
 
 class OrderItem(models.Model):

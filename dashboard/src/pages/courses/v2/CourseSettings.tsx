@@ -66,6 +66,25 @@ export function PriceTab({ d }: { d: CourseDraft }) {
           <input className={INPUT} type="number" min={0} step="0.01" inputMode="decimal" dir="ltr" value={d.draft.price}
             onChange={(e) => d.set({ price: e.target.value })} aria-invalid={!!d.priceError} />
         </Field>
+        {d.accessAvailable && d.priceNum > 0 && (
+          <Field label={t("courseBuilderV2.accessLabel")} error={d.accessError ?? undefined} hint={t("courseBuilderV2.accessHint")}>
+            <div className="flex flex-col gap-2" data-access-limit>
+              <select className={INPUT} value={d.draft.accessMode} onChange={(e) => d.set({ accessMode: e.target.value as typeof d.draft.accessMode })}>
+                <option value="lifetime">{t("courseBuilderV2.accessLifetime")}</option>
+                <option value="days">{t("courseBuilderV2.accessDays")}</option>
+                <option value="until">{t("courseBuilderV2.accessUntil")}</option>
+              </select>
+              {d.draft.accessMode === "days" && (
+                <input className={INPUT} type="number" min={1} step={1} inputMode="numeric" dir="ltr" aria-label={t("courseBuilderV2.accessDays")}
+                  value={d.draft.accessDays} onChange={(e) => d.set({ accessDays: e.target.value })} />
+              )}
+              {d.draft.accessMode === "until" && (
+                <input className={INPUT} type="date" dir="ltr" aria-label={t("courseBuilderV2.accessUntil")}
+                  value={d.draft.accessUntil} onChange={(e) => d.set({ accessUntil: e.target.value })} />
+              )}
+            </div>
+          </Field>
+        )}
         <Muted>{t("courseBuilderV2.saveHint")}</Muted>
       </div>
     </Card>

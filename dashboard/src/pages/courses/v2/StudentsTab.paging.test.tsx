@@ -21,6 +21,7 @@ vi.mock("@/services/coursesApi", async (orig) => ({
   },
   useGrantEnrollmentMutation: () => [vi.fn(), { isLoading: false }],
   useRevokeEnrollmentMutation: () => [vi.fn()],
+  useExtendEnrollmentMutation: () => [vi.fn()],
 }));
 
 import { StudentsTab } from "./StudentsTab";
