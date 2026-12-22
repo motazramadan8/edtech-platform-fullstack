@@ -21,6 +21,7 @@ from courses.models import Lecture, Question
 from courses.question_types import normalize_question_type
 from courses.tasks import minutes_for, schedule_video_metadata
 from courses.video import apply_video_source
+from media_access.signing import signed_url
 from media_access.validators import validate_video_upload
 from media_access.video_storage import video_storage
 
@@ -247,6 +248,7 @@ def staff_checkpoint_payload(cp, attempts=0):
             'past_end': past_end(cp.at_seconds, services.lecture_duration(cp.lecture)),
             'feedback_correct': cp.feedback_correct, 'feedback_wrong': cp.feedback_wrong, 'attempts': attempts,
             'question': {'id': q.id, 'question_type': normalize_question_type(q.question_type), 'text': q.text,
+                         'image_url': signed_url(q.image, None),
                          'max_selections': q.max_selections,
                          'choices': [{'id': c.id, 'text': c.text, 'order': c.order, 'is_correct': c.is_correct}
                                      for c in q.choices.all()]}}

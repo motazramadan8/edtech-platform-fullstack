@@ -2054,5 +2054,19 @@
   "pageOutlet": {
     "loading": "Loading…",
     "loadFailed": "This page didn't load. Check your connection and try again."
+  },
+  "questionImage": {
+    "label": "Question photo (optional)",
+    "alt": "Question photo preview",
+    "none": "No photo yet",
+    "current": "Current photo",
+    "pending": "New photo, saved with the question: {{name}}",
+    "choose": "Choose photo",
+    "replace": "Replace photo",
+    "remove": "Remove photo",
+    "hint": "JPG, PNG, WEBP or GIF, up to {{mb}} MB. Students see it with the question.",
+    "badType": "This file is not a supported photo. Use JPG, PNG, WEBP or GIF.",
+    "tooLarge": "The photo is larger than {{mb}} MB. Choose a smaller one.",
+    "saveFailed": "The question was saved, but its photo was not."
   }
 }

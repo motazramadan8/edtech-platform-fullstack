@@ -350,10 +350,12 @@ const studioLecture = {
   has_video: true, preview: { kind: 'file', src: '/fixture-media/silence.wav' }, can_edit: true, out_of_range: { chapters: 0, checkpoints: 0 },
   published: false, metadata_status: 'READY', hls_status: 'READY', duration_seconds: 1085, renditions: [360, 720], video_source: 'UPLOAD',
 }
+// A made-up question photo (a plain drawn picture as a data: url, allowed by the apps' img-src; no network).
+const PHOTO = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="280" height="200"><rect width="280" height="200" fill="#cfd8e3"/><circle cx="90" cy="70" r="28" fill="#f2c94c"/><path d="M0 200 L110 90 L180 160 L220 120 L280 200 Z" fill="#6c8aa8"/></svg>')}`
 const checkpoint = (id, at, text, choices, extra = {}) => ({
   id, at_seconds: at, on_wrong: 'retry', is_active: true, past_end: false, attempts: 3,
   feedback_correct: 'Fixture feedback when correct.', feedback_wrong: 'Fixture feedback when wrong.',
-  question: { id: 100 + id, question_type: 'MCQ', text, max_selections: null,
+  question: { id: 100 + id, question_type: 'MCQ', text, max_selections: null, image_url: id === 2 ? PHOTO : null,
     choices: choices.map((c, i) => ({ id: id * 10 + i, text: c, order: i, is_correct: i === 2 })) },
   ...extra,
 })
@@ -693,7 +695,7 @@ const bankQuestion = (id, type, text, extra = {}) => ({
   ...extra,
 })
 const bankQuestions = [
-  bankQuestion(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { usage_count: 3 }),
+  bankQuestion(1, 'MCQ', 'Fixture question: choose the correct form of the verb.', { usage_count: 3, image_url: PHOTO }),
   bankQuestion(2, 'MULTI_SELECT', 'Fixture question: select every sentence in the past tense.', { difficulty: 'HARD', default_marks: '2.00', max_selections: 2 }),
   bankQuestion(3, 'TRUE_FALSE', 'Fixture question: the sentence is correct.', { difficulty: 'EASY', topic: null, topic_name: null }),
   bankQuestion(4, 'SHORT_ANSWER', 'Fixture question: write two sentences about your weekend.', { default_marks: '5.00', usage_count: 0 }),
