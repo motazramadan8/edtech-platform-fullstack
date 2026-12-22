@@ -440,7 +440,7 @@ class StudentUsageTests(_Base):
         self.client.force_authenticate(self.student)
         r = self.client.get('/api/students/me/speaking-usage/')
         self.assertEqual(r.json(), {'used_minutes': 0.0, 'remaining_minutes': 20.0, 'allowance_minutes': 20.0,
-                                    'resets_on': '2027-01-01'})
+                                    'resets_on': '2027-01-01', 'recent_recordings': []})
         row = SpeakingSettings.load()
         row.show_usage_page = False
         row.save()
