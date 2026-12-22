@@ -11,7 +11,7 @@ import { FOCUS } from "@/components/kit/styles";
 import {
   BarListV2, BarsV2, ChartCardV2, EmptyChartV2, HeatmapV2, KpiTileV2, PctChip, StackedDailyV2, Swatch, TrendChartV2,
 } from "@/components/charts/ChartsV2";
-import { fmt } from "@/components/charts/chartTheme";
+import { fmtV2 } from "@/components/charts/chartTheme";
 import { t } from "@/i18n";
 import { formatDate } from "@/lib/academic";
 import { useFeatureState, useModuleState } from "@/lib/features";
@@ -147,7 +147,7 @@ export function AtRiskV2({ course }: { course?: number }) {
       key: "grade", header: t("analytics.avgGrade"),
       cell: (r: AtRiskRow) => <span className="flex flex-col items-start gap-0.5"><PctChip pct={r.avg_grade ?? null} /><span className="text-[11px] text-ui-ink-muted">{t("analytics.examsCount", { count: r.exams ?? 0 })}</span></span>,
     }] : []),
-    { key: "completion", header: t("analytics.completion"), align: "end", cell: (r) => (r.completion_pct === null ? "—" : `${fmt(r.completion_pct, 1)}%`) },
+    { key: "completion", header: t("analytics.completion"), align: "end", cell: (r) => (r.completion_pct === null ? "—" : `${fmtV2(r.completion_pct, 1)}%`) },
     ...(tracking ? [{ key: "violations", header: t("analytics.violationsShort"), align: "end", cell: (r) => <span className={r.violations ? "font-semibold text-ui-bad" : "text-ui-ink-muted"}>{r.violations || "—"}</span> }] satisfies Column<AtRiskRow>[] : []),
   ];
 
@@ -160,7 +160,7 @@ export function AtRiskV2({ course }: { course?: number }) {
             className={cn("rounded-2xl border bg-ui-card p-4 text-start", FOCUS,
               reason === key ? "border-ui-primary ring-1 ring-ui-primary" : "border-ui-line hover:border-ui-line-strong")}>
             <Chip tone={tone}>{t(`analytics.reason_${key}`)}</Chip>
-            <div className="mt-2 font-ui-display text-2xl font-bold tabular-nums text-ui-ink">{data ? fmt(data.summary[key]) : "—"}</div>
+            <div className="mt-2 font-ui-display text-2xl font-bold tabular-nums text-ui-ink">{data ? fmtV2(data.summary[key]) : "—"}</div>
             <div className="mt-0.5 text-[11px] leading-relaxed text-ui-ink-muted">
               {th ? t(`analytics.reasonRule_${key}`, {
                 days: th.inactive_days, grade: th.low_grade, completion: th.low_completion,
@@ -210,13 +210,13 @@ export function CoursesV2({ days }: { days: number }) {
       ),
     },
     { key: "lectures", header: t("analytics.lecturesCol"), align: "end", cell: (r) => r.lectures },
-    { key: "enrolled", header: t("analytics.enrolled"), align: "end", cell: (r) => fmt(r.enrolled) },
-    { key: "active", header: t("analytics.activeLearners"), align: "end", cell: (r) => fmt(r.active_learners) },
-    { key: "completion", header: t("analytics.avgCompletion"), align: "end", cell: (r) => (r.avg_completion === null ? "—" : `${fmt(r.avg_completion, 1)}%`) },
-    { key: "started", header: t("analytics.lecturesStarted"), align: "end", cell: (r) => fmt(r.lectures_started) },
-    ...(tracking ? [{ key: "watch", header: t("analytics.watchHours"), align: "end", cell: (r) => fmt(r.watch_hours ?? 0, 1) }] satisfies Column<CourseRow>[] : []),
+    { key: "enrolled", header: t("analytics.enrolled"), align: "end", cell: (r) => fmtV2(r.enrolled) },
+    { key: "active", header: t("analytics.activeLearners"), align: "end", cell: (r) => fmtV2(r.active_learners) },
+    { key: "completion", header: t("analytics.avgCompletion"), align: "end", cell: (r) => (r.avg_completion === null ? "—" : `${fmtV2(r.avg_completion, 1)}%`) },
+    { key: "started", header: t("analytics.lecturesStarted"), align: "end", cell: (r) => fmtV2(r.lectures_started) },
+    ...(tracking ? [{ key: "watch", header: t("analytics.watchHours"), align: "end", cell: (r) => fmtV2(r.watch_hours ?? 0, 1) }] satisfies Column<CourseRow>[] : []),
     ...(exams ? [
-      { key: "exams", header: t("analytics.examSubmissions"), align: "end", cell: (r) => fmt(r.exam_submissions ?? 0) },
+      { key: "exams", header: t("analytics.examSubmissions"), align: "end", cell: (r) => fmtV2(r.exam_submissions ?? 0) },
       { key: "grade", header: t("analytics.avgGrade"), align: "end", cell: (r) => <PctChip pct={r.avg_grade ?? null} /> },
     ] satisfies Column<CourseRow>[] : []),
   ];
@@ -262,11 +262,11 @@ function LectureFunnelV2({ course, days }: { course: number; days: number }) {
       key: "lecture", header: t("analytics.lecture"),
       cell: (r) => <span className="flex flex-col"><bdi className="text-ui-ink">{r.title}</bdi>{r.module && <bdi className="text-[11px] text-ui-ink-muted">{r.module}</bdi>}</span>,
     },
-    { key: "students", header: t("analytics.studentsOpened"), align: "end", cell: (r) => fmt(r.students) },
-    { key: "reach", header: t("analytics.reachPct"), align: "end", cell: (r) => (r.reach_pct === null ? "—" : `${fmt(r.reach_pct, 1)}%`) },
+    { key: "students", header: t("analytics.studentsOpened"), align: "end", cell: (r) => fmtV2(r.students) },
+    { key: "reach", header: t("analytics.reachPct"), align: "end", cell: (r) => (r.reach_pct === null ? "—" : `${fmtV2(r.reach_pct, 1)}%`) },
     ...(tracking ? [
-      { key: "completed", header: t("analytics.videoCompleted"), align: "end", cell: (r) => fmt(r.completed_video ?? 0) },
-      { key: "watch", header: t("analytics.avgWatch"), align: "end", cell: (r) => (r.avg_watch_minutes == null ? "—" : `${fmt(r.avg_watch_minutes, 1)} ${t("analytics.min")}`) },
+      { key: "completed", header: t("analytics.videoCompleted"), align: "end", cell: (r) => fmtV2(r.completed_video ?? 0) },
+      { key: "watch", header: t("analytics.avgWatch"), align: "end", cell: (r) => (r.avg_watch_minutes == null ? "—" : `${fmtV2(r.avg_watch_minutes, 1)} ${t("analytics.min")}`) },
     ] satisfies Column<LectureFunnelRow>[] : []),
   ];
   return (
@@ -306,11 +306,11 @@ export function ExamsV2({ filters }: { filters: Filters }) {
         </span>
       ),
     },
-    { key: "attempts", header: t("analytics.attemptsLabel"), align: "end", cell: (r) => fmt(r.attempts) },
-    { key: "students", header: t("analytics.studentsTested"), align: "end", cell: (r) => fmt(r.students) },
+    { key: "attempts", header: t("analytics.attemptsLabel"), align: "end", cell: (r) => fmtV2(r.attempts) },
+    { key: "students", header: t("analytics.studentsTested"), align: "end", cell: (r) => fmtV2(r.students) },
     { key: "grade", header: t("analytics.avgGrade"), align: "end", cell: (r) => <PctChip pct={r.avg_grade} /> },
-    { key: "pass", header: t("analytics.passRate"), align: "end", cell: (r) => (r.pass_rate === null ? "—" : `${fmt(r.pass_rate, 1)}%`) },
-    { key: "time", header: t("analytics.avgTime"), align: "end", cell: (r) => `${fmt(r.avg_minutes, 1)} ${t("analytics.min")}` },
+    { key: "pass", header: t("analytics.passRate"), align: "end", cell: (r) => (r.pass_rate === null ? "—" : `${fmtV2(r.pass_rate, 1)}%`) },
+    { key: "time", header: t("analytics.avgTime"), align: "end", cell: (r) => `${fmtV2(r.avg_minutes, 1)} ${t("analytics.min")}` },
     {
       key: "pending", header: t("analytics.pendingCol"), align: "end",
       cell: (r) => (r.pending > 0 && reviewLinks
@@ -374,7 +374,7 @@ export function IntegrityV2({ days }: { days: number }) {
         </span>
       ),
     },
-    { key: "total", header: <span className="sr-only">{t("analytics.violationsShort")}</span>, align: "end", cell: (r) => <span className="font-bold text-ui-bad">{fmt(r.total)}</span> },
+    { key: "total", header: <span className="sr-only">{t("analytics.violationsShort")}</span>, align: "end", cell: (r) => <span className="font-bold text-ui-bad">{fmtV2(r.total)}</span> },
     { key: "last", header: t("analytics.lastAt"), align: "end", cell: (r) => <span className="whitespace-nowrap text-xs text-ui-ink-muted">{formatDate(r.last_at)}</span> },
   ];
 

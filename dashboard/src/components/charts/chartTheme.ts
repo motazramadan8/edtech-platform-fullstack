@@ -2,6 +2,7 @@
  *  Categorical dark steps validated on the dashboard surface #0F1E34 (dataviz validator: all checks pass). */
 import { uiLocale } from "@/i18n";
 import { formatDate } from "@/lib/dates";
+import { latinLocale } from "@/lib/money";
 
 export const SERIES = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181", "#9085e9"] as const;
 export const SEQ = ["#152640", "#104281", "#184f95", "#256abf", "#3987e5", "#6da7ec", "#9ec5f4"] as const; // low → high
@@ -24,3 +25,10 @@ export function fmt(n: number | null | undefined, digits = 0): string {
   return n.toLocaleString(uiLocale(), { maximumFractionDigits: digits });
 }
 
+
+/** fmt for the redesigned Reports: Latin digits in both languages, as every other number in the staff UI (lib/money.ts).
+ *  The current (v1) reports keep `fmt`. */
+export function fmtV2(n: number | null | undefined, digits = 0): string {
+  if (n === null || n === undefined) return "—";
+  return n.toLocaleString(latinLocale(), { maximumFractionDigits: digits });
+}

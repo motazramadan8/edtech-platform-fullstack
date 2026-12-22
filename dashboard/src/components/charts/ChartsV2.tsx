@@ -15,7 +15,7 @@ import { Card } from "@/components/kit/ui";
 import { t, uiLocale } from "@/i18n";
 import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
-import { fmt, shortDate } from "./chartTheme";
+import { fmtV2, shortDate } from "./chartTheme";
 
 /** Chart colour name → the redesign variable it reads (styles/tokens.css). Chart marks read --ui-chart-*: the brand colours in light, the
  *  dark ink steps in dark (styles/staff-tokens.css), where the raw brand fill sinks into the card (1.56:1). */
@@ -90,12 +90,12 @@ export function KpiTileV2({ label, value, change, suffix = "", invert = false, h
       <div title={hint} data-kpi>
         <div className="text-xs text-ui-ink-muted">{label}</div>
         <div className="mt-1.5 font-ui-display text-2xl font-bold tabular-nums text-ui-ink">
-          {value === null || value === undefined ? "—" : `${fmt(value, 1)}${suffix}`}
+          {value === null || value === undefined ? "—" : `${fmtV2(value, 1)}${suffix}`}
         </div>
         {change !== undefined && (
           <div className={cn("mt-1 flex items-center gap-1 text-xs", good === null ? "text-ui-ink-muted" : good ? "text-ui-good" : "text-ui-bad")}>
             <Icon size={13} aria-hidden="true" />
-            <span>{change === null ? t("analytics.noComparison") : t("analytics.vsPrevious", { pct: `${change > 0 ? "+" : ""}${fmt(change, 1)}` })}</span>
+            <span>{change === null ? t("analytics.noComparison") : <><bdi dir="ltr">{`${change > 0 ? "+" : ""}${fmtV2(change, 1)}%`}</bdi> {t("analytics.vsPreviousLabel")}</>}</span>
           </div>
         )}
       </div>
@@ -113,7 +113,7 @@ export function TrendChartV2<T extends { date: string }>({ data, dataKey, label,
   return (
     <div ref={ref}>
     {!total ? <EmptyChartV2 /> : (
-    <div role="img" aria-label={t("analytics.trendAria", { label, total: fmt(total) })} style={{ width: "100%", height }}>
+    <div role="img" aria-label={t("analytics.trendAria", { label, total: fmtV2(total) })} style={{ width: "100%", height }}>
       <ResponsiveContainer>
         <AreaChart data={data as Record<string, unknown>[]} margin={{ top: 6, right: 8, bottom: 0, left: -18 }}>
           <defs>
@@ -126,7 +126,7 @@ export function TrendChartV2<T extends { date: string }>({ data, dataKey, label,
           <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fill: c["ink-muted"], fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={24} />
           <YAxis allowDecimals={false} tick={{ fill: c["ink-muted"], fontSize: 10 }} axisLine={false} tickLine={false} />
           <Tooltip {...tooltipProps} cursor={{ stroke: c.line }} labelFormatter={(v) => shortDate(String(v))}
-            formatter={(v) => [`${fmt(Number(v))}${unit}`, label]} />
+            formatter={(v) => [`${fmtV2(Number(v))}${unit}`, label]} />
           <Area type="monotone" dataKey={dataKey as string} stroke={c.primary} strokeWidth={2} fill={`url(#${id})`}
             activeDot={{ r: 4, stroke: c.card, strokeWidth: 2 }} isAnimationActive={false} />
         </AreaChart>
@@ -158,7 +158,7 @@ export function BarsV2<T extends object>({ data, x, y, label, height = 200, unit
               const row = payload?.[0]?.payload as T | undefined;
               return row && tooltipTitle ? tooltipTitle(row) : String(v);
             }}
-            formatter={(v) => [`${fmt(Number(v), 1)}${unit}`, label]} />
+            formatter={(v) => [`${fmtV2(Number(v), 1)}${unit}`, label]} />
           {refLine && <ReferenceLine x={refLine.x} stroke={c.accent} strokeDasharray="4 3"
             label={{ value: refLine.label, fill: c.accent, fontSize: 10, position: "top" }} />}
           <Bar dataKey={y as string} fill={c.primary} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
@@ -188,7 +188,7 @@ export function StackedDailyV2({ data, keys, labels, height = 200 }: {
             <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fill: c["ink-muted"], fontSize: 10 }} axisLine={false} tickLine={false} minTickGap={24} />
             <YAxis allowDecimals={false} tick={{ fill: c["ink-muted"], fontSize: 10 }} axisLine={false} tickLine={false} />
             <Tooltip {...tooltipProps} cursor={{ fill: c.line, fillOpacity: 0.4 }} labelFormatter={(v) => shortDate(String(v))}
-              formatter={(v, name) => [fmt(Number(v)), labels[String(name)] ?? String(name)]} />
+              formatter={(v, name) => [fmtV2(Number(v)), labels[String(name)] ?? String(name)]} />
             {keys.map((k, i) => (
               <Bar key={k} dataKey={k} stackId="v" fill={color(i)} stroke={c.card} strokeWidth={1} maxBarSize={28} isAnimationActive={false} />
             ))}
@@ -234,7 +234,7 @@ export function BarListV2({ rows, max = 100, unit = "%", empty }: {
             <span className="block h-full rounded-full bg-ui-chart-primary"
               style={{ width: `${Math.max(0, Math.min(100, ((r.value ?? 0) / max) * 100))}%` }} />
           </div>
-          <span className="text-end text-[13px] tabular-nums text-ui-ink">{r.value === null ? "—" : `${fmt(r.value, 1)}${unit}`}</span>
+          <span className="text-end text-[13px] tabular-nums text-ui-ink">{r.value === null ? "—" : `${fmtV2(r.value, 1)}${unit}`}</span>
         </div>
       ))}
     </div>

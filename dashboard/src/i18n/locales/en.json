@@ -82,6 +82,12 @@
     "passRate": "Pass rate",
     "pendingCol": "To grade",
     "period": "Period",
+    "qTypeShort": {
+      "MCQ": "MCQ",
+      "MULTI_SELECT": "Multi",
+      "TRUE_FALSE": "T/F",
+      "SHORT_ANSWER": "Short"
+    },
     "reachPct": "Reach %",
     "reasonRule_inactive": "No activity for {{days}}+ days",
     "reasonRule_low_completion": "Under {{completion}}% of lectures after {{grace}} days enrolled",
@@ -119,18 +125,13 @@
     "violationsPerDay": "Violations per day",
     "violationsShort": "Violations",
     "vsPrevious": "{{pct}}% vs previous period",
+    "vsPreviousLabel": "vs previous period",
     "watchHours": "Watch hours",
     "watchMinutes": "Watch time",
     "watchMinutesPerDay": "Watch time per day",
     "whenStudentsStudy": "When students study",
     "whenStudentsStudyHint": "Page views and video plays by weekday and hour (Cairo time) — schedule live sessions and announcements here",
-    "why": "Why",
-    "qTypeShort": {
-      "MCQ": "MCQ",
-      "MULTI_SELECT": "Multi",
-      "TRUE_FALSE": "T/F",
-      "SHORT_ANSWER": "Short"
-    }
+    "why": "Why"
   },
   "appLayout": {
     "couldnTLoadYourAccount": "Couldn't load your account.",
@@ -659,6 +660,17 @@
     "lectureTitle": "Lecture title...",
     "lectures": "lectures ·",
     "lectures2": "Lectures",
+    "legacyActive": "Active",
+    "legacyAddImage": "Add image",
+    "legacyDraft": "Draft",
+    "legacyFree": "Free, open to all",
+    "legacyHidden": "Hidden",
+    "legacyLive": "Live",
+    "legacyPaid": "Paid course",
+    "legacyPublished": "Published",
+    "legacyReplace": "Replace",
+    "legacyReplaceImage": "Replace image",
+    "legacyUpload": "Upload",
     "loadingCourse": "Loading course...",
     "loadingQuestions": "Loading questions...",
     "maxSelections": "Max selections:",
@@ -1242,12 +1254,15 @@
     "videoWatchTime": "Video Watch Time"
   },
   "requireArea": {
+    "askAdmin": "Ask an administrator if you need access.",
     "askAnAdministratorIfYou": ". Ask an administrator if you need access.",
     "backToOverview": "Back to overview",
     "noAccess": "No access",
     "youDonTHavePermission": "You don't have permission to view this page.",
     "yourRole": "Your role",
-    "yourRoleDoesnTInclude": "Your role doesn't include this section"
+    "yourRoleDoesnTInclude": "Your role doesn't include this section",
+    "yourRoleLine": "Your role: {{roles}}.",
+    "yourRolesLine": "Your roles: {{roles}}."
   },
   "settings": {
     "active": "Active",
