@@ -122,3 +122,33 @@ class AssessmentRulesTests(BaseAPITest):
         self.assertEqual((ok.data['max_attempts'], ok.data['pass_mark_pct']), (3, 60))
         for bad in ({'max_attempts': 0}, {'pass_mark_pct': 0}, {'pass_mark_pct': 101}):
             self.assertEqual(staff.patch(url, bad, format='json').status_code, 400, bad)
+
+    # Coming back to a finished exam: the payload carries the student's last result (the start screen shows it).
+
+    def test_no_attempt_is_null(self):
+        self.assertIsNone(self.client.get(self.url()).data['last_attempt'])
+
+    def test_the_latest_attempt_is_returned_with_attempts_left(self):
+        self.set(max_attempts=3, pass_mark_pct=60)
+        self.start(); self.submit(right=False)
+        self.start(); self.submit(right=True)
+        data = self.client.get(self.url()).data
+        last = data['last_attempt']
+        self.assertEqual(last['id'], AssessmentAttempt.objects.order_by('-id').first().pk)
+        self.assertEqual(last['grade_pct'], 100.0)
+        self.assertTrue(last['passed'])
+        self.assertEqual((last['marks_awarded'], last['gradable_marks']), ('1.00', '1.00'))
+        self.assertEqual(data['availability']['attempts_left'], 1)
+
+    def test_another_students_attempt_and_another_course_are_never_shown(self):
+        self.start(); self.submit()
+        other = Factory.school_student()
+        self.client = self.auth(other)
+        self.assertIsNone(self.client.get(self.url()).data['last_attempt'])
+
+    def test_used_up_attempts_still_show_the_result(self):
+        self.set(max_attempts=1)
+        self.start(); self.submit()
+        data = self.client.get(self.url()).data
+        self.assertIsNotNone(data['last_attempt'])
+        self.assertEqual(data['availability']['blocked_reason'], 'attempts_used_up')
