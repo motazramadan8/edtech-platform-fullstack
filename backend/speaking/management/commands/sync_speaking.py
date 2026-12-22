@@ -15,5 +15,5 @@ class Command(BaseCommand):
         if not is_feature_enabled('ai_speaking'):
             self.stdout.write('ai_speaking is off: nothing to do.')
             return
-        checked, changed, dropped = services.refresh_pending(limit=options['limit'])
-        self.stdout.write(f'checked {checked}, updated {changed}, dropped {dropped} unsent.')
+        checked, changed, resent = services.refresh_pending(limit=options['limit'])
+        self.stdout.write(f'checked {checked}, updated {changed}, re-sent {resent}.')

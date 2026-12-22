@@ -53,6 +53,8 @@ class SpeakingAttempt(models.Model):
     # Normalised: {scores: {criterion: 0..1}, points: {criterion: points}, transcript, evaluation, word_errors}.
     result = models.JSONField(default=dict, blank=True)
     error = models.CharField(max_length=500, blank=True, default='')
+    # Private copy of the audio until the service has accepted it and its result is in (speaking/services.py).
+    audio_path = models.CharField(max_length=255, blank=True, default='')
     recording_seconds = models.PositiveSmallIntegerField(default=0)
     # The exam attempt this recording was submitted with (null until then). Not a FK cascade: history is kept.
     exam_attempt = models.ForeignKey('courses.AssessmentAttempt', on_delete=models.SET_NULL, null=True, blank=True,

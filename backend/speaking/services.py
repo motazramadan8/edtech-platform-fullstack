@@ -3,11 +3,16 @@
 The exam code (courses/grading.py, dashboard_api) only calls the functions marked HOOK, and only while the signed
 feature `ai_speaking` is on (`is_on()`); with it off none of this runs.
 """
+import io
 import logging
+import wave
 from datetime import date, timedelta
 from decimal import Decimal
 
 from django.core import signing
+from django.core.cache import cache
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.db import transaction
 from django.utils import timezone
 
@@ -23,8 +28,11 @@ logger = logging.getLogger(__name__)
 
 SPEAKING = 'SPEAKING'
 MS_PER_MIN = 60_000
-MAX_UPLOAD_BYTES = 8 * 1024 * 1024   # the service's own limit (config.max_upload_bytes)
-AUDIO_TYPES = ('audio/wav', 'audio/x-wav', 'audio/wave', 'audio/webm', 'audio/ogg')
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024   # the service takes WAV only, 16 kHz mono, <= 2 MiB
+WAV_TYPES = ('audio/wav', 'audio/x-wav', 'audio/wave', 'audio/vnd.wave')
+MAX_AUDIO_RESPONSE = 4 * 1024 * 1024
+AUDIO_DIR = 'speaking/audio'   # private storage (never in media_access.PUBLIC_PREFIXES)
+AUDIO_KEEP_FAILED_DAYS = 7
 AUDIO_TOKEN_SALT = 'speaking.audio'
 AUDIO_TOKEN_TTL = 15 * 60
 TWO = Decimal('0.01')
@@ -66,24 +74,23 @@ def _q(value):
 
 
 def normalize_result(raw, config):
-    """The service's result -> {scores (0..1), points per criterion, transcript, evaluation, word_errors}.
-
-    Scores may come as 0..1 or 0..100 (anything above 1 is read as a percentage), under `scores` or `criteria`."""
+    """The service's result (scores 0-100 {accuracy, fluency, completeness, overall}, transcript, evaluation,
+    word_errors [{word, type, index}], billed_seconds; extra keys ignored) -> scores as 0..1, points per criterion."""
     raw = raw if isinstance(raw, dict) else {}
-    scores_in = raw.get('scores') or raw.get('criteria') or {}
+    scores_in = raw.get('scores') if isinstance(raw.get('scores'), dict) else {}
     scores, points = {}, {}
     for name in CRITERIA:
         try:
-            value = float(scores_in.get(name, 0) or 0)
+            value = float(scores_in.get(name, 0) or 0) / 100
         except (TypeError, ValueError):
             value = 0.0
-        value = value / 100 if value > 1 else value
         value = max(0.0, min(1.0, value))
         scores[name] = round(value, 4)
         points[name] = str(_q(Decimal(str(value)) * Decimal(str(config.criteria_points.get(name, 0) or 0))))
     return {'scores': scores, 'points': points, 'transcript': str(raw.get('transcript') or '')[:2000],
             'evaluation': str(raw.get('evaluation') or '')[:1000],
-            'word_errors': raw.get('word_errors') if isinstance(raw.get('word_errors'), list) else []}
+            'word_errors': raw.get('word_errors') if isinstance(raw.get('word_errors'), list) else [],
+            'billed_seconds': raw.get('billed_seconds')}
 
 
 def total_points(points):
@@ -94,12 +101,16 @@ def _apply_remote(sa, data, config=None):
     """Copy a service answer ({id, status, result, error}) onto the attempt."""
     if data.get('id'):
         sa.remote_id = str(data['id'])
-    state = data.get('status')
+    state = data.get('status')   # queued | under_review | done | failed
     if state == 'done':
         config = config or SpeakingConfig.objects.filter(question_id=sa.question_id).first()
         sa.status = STATUS_READY
         sa.result = normalize_result(data.get('result'), config) if config else (data.get('result') or {})
         sa.error = ''
+        billed = (data.get('result') or {}).get('billed_seconds')
+        if isinstance(billed, (int, float)) and 0 < billed < 1000:
+            sa.recording_seconds = int(round(billed))
+        drop_audio(sa)
     elif state == 'failed':
         sa.status, sa.error = STATUS_FAILED, str(data.get('error') or '')[:500]
     else:
@@ -107,9 +118,19 @@ def _apply_remote(sa, data, config=None):
 
 
 # ── recordings ───────────────────────────────────────────────────────────────
+def current_rows(user, assessment_id, question_id):
+    """The recordings of the exam run in progress: not yet tied to a submitted attempt and made since the open start
+    (a retake never sees or re-links the recordings of an earlier attempt)."""
+    from courses.models import AssessmentStart
+    rows = SpeakingAttempt.objects.filter(user=user, assessment_id=assessment_id, question_id=question_id,
+                                          exam_attempt__isnull=True)
+    start = (AssessmentStart.objects.filter(user=user, assessment_id=assessment_id, attempt__isnull=True)
+             .order_by('-started_at', '-id').first())
+    return rows.filter(created_at__gte=start.started_at) if start is not None else rows
+
+
 def attempts_left(user, assessment, question_id, config):
-    used = SpeakingAttempt.objects.filter(user=user, assessment=assessment, question_id=question_id).count()
-    return max(0, config.max_attempts - used)
+    return max(0, config.max_attempts - current_rows(user, assessment.pk, question_id).count())
 
 
 def minutes_used_up(user, client=None):
@@ -123,55 +144,126 @@ def minutes_used_up(user, client=None):
         return False
 
 
-def submit_recording(*, user, course, assessment, link, upload, client, attempt_no=None, duration_seconds=None):
+def remember_standing(ref, standing):
+    cache.set(f'speaking:standing:{ref}', standing, 24 * 3600)
+
+
+def recall_standing(ref):
+    return cache.get(f'speaking:standing:{ref}')
+
+
+def check_wav(upload):
+    """Validate an uploaded WAV before anything is stored or sent. Returns (bytes, duration_seconds)."""
+    ctype = (getattr(upload, 'content_type', '') or '').split(';')[0].strip().lower()
+    if ctype not in WAV_TYPES:
+        raise SpeakingError('unsupported_audio', 'الملف لازم يكون تسجيل بصيغة WAV.', 415)
+    if upload.size is not None and upload.size > MAX_UPLOAD_BYTES:   # size is known before the body is read
+        raise SpeakingError('audio_too_large', 'حجم التسجيل أكبر من 2 ميجابايت.', 413)
+    data = upload.read(MAX_UPLOAD_BYTES + 1)
+    if not data:
+        raise SpeakingError('empty_audio', 'التسجيل فاضي.', 400)
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise SpeakingError('audio_too_large', 'حجم التسجيل أكبر من 2 ميجابايت.', 413)
+    try:
+        with wave.open(io.BytesIO(data)) as w:
+            rate, channels, frames = w.getframerate(), w.getnchannels(), w.getnframes()
+    except (wave.Error, EOFError):
+        raise SpeakingError('unsupported_audio', 'الملف مش تسجيل WAV (PCM) صالح.', 415) from None
+    if rate != 16000 or channels != 1:
+        raise SpeakingError('bad_audio_format', 'التسجيل لازم يكون 16 كيلو هرتز، قناة واحدة (mono).', 400)
+    return data, frames / rate
+
+
+def save_audio(sa, data):
+    path = f'{AUDIO_DIR}/{sa.attempt_key}.wav'
+    if default_storage.exists(path):
+        default_storage.delete(path)
+    sa.audio_path = default_storage.save(path, ContentFile(data))
+    sa.save(update_fields=['audio_path', 'updated_at'])
+
+
+def drop_audio(sa):
+    """The service has the audio and the result is in: the LMS copy is no longer needed."""
+    if sa.audio_path:
+        try:
+            default_storage.delete(sa.audio_path)
+        except Exception:   # a missing file is fine
+            logger.warning('speaking audio cleanup failed for %s', sa.pk)
+        sa.audio_path = ''
+
+
+def send(sa, client, data=None):
+    """Forward a stored recording to the service with its own attempt key (the service dedups on it). Returns True
+    when the service accepted it; False on a transient problem (the row stays pending and sync_speaking re-sends)."""
+    config = SpeakingConfig.objects.get(question_id=sa.question_id)
+    if data is None:
+        try:
+            with default_storage.open(sa.audio_path) as f:
+                data = f.read()
+        except Exception:
+            return False
+    out = client.submit(audio=data, content_type='audio/wav', student_ref=student_ref(sa.user), attempt_id=sa.attempt_key,
+                        reference_text=config.reference_text, language=config.language,
+                        criteria=config.criteria_points)
+    _apply_remote(sa, out, config)
+    sa.save()
+    return True
+
+
+def submit_recording(*, user, course, assessment, link, upload, client, attempt_no=None):
     """One recording of a student for one SPEAKING question. Returns (attempt, created).
 
     Idempotent per attempt number: sending the same `attempt_no` again returns that attempt (and only re-sends the
-    audio when the service never accepted it); the service dedups on attempt_key, so nothing is charged twice."""
+    audio when the service never accepted it). A service outage never loses the recording: it is kept privately, the
+    attempt stays pending and `sync_speaking` re-sends it with the same key (nothing is charged twice)."""
     config = link.question.speaking_config
     qid = link.question_id
-    ctype = (getattr(upload, 'content_type', '') or '').split(';')[0].strip().lower()
-    if ctype not in AUDIO_TYPES:
-        raise SpeakingError('unsupported_audio', 'نوع الملف الصوتي غير مدعوم.', 415)
-    data = upload.read(MAX_UPLOAD_BYTES + 1)
-    if not data:
-        raise SpeakingError('empty_audio', 'التسجيل فارغ.', 400)
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise SpeakingError('audio_too_large', 'حجم التسجيل كبير جدًا.', 413)
-    if duration_seconds is not None and duration_seconds > config.max_recording_seconds + 1:
+    data, seconds = check_wav(upload)
+    if seconds > config.max_recording_seconds + 1:
         raise SpeakingError('recording_too_long', f'أقصى مدة للتسجيل {config.max_recording_seconds} ثانية.', 400)
 
     with transaction.atomic():
         type(user).objects.select_for_update().filter(pk=user.pk).first()   # one submit at a time per student
-        rows = list(SpeakingAttempt.objects.filter(user=user, assessment=assessment, question_id=qid))
+        rows = list(current_rows(user, assessment.pk, qid))
         sa, created = None, False
         if attempt_no is not None:
             sa = next((r for r in rows if r.attempt_no == attempt_no), None)
         if sa is None:
             if len(rows) >= config.max_attempts:
                 raise SpeakingError('max_attempts', 'استنفدت عدد محاولات التسجيل المسموح بها لهذا السؤال.')
-            no = max((r.attempt_no for r in rows), default=0) + 1
+            last = SpeakingAttempt.objects.filter(user=user, assessment=assessment, question_id=qid) \
+                .order_by('-attempt_no').values_list('attempt_no', flat=True).first() or 0
+            no = last + 1
             sa = SpeakingAttempt.objects.create(
                 user=user, course=course, assessment=assessment, question_id=qid, attempt_no=no,
                 attempt_key=attempt_key(user.pk, assessment.pk, qid, no),
-                recording_seconds=min(duration_seconds or 0, config.max_recording_seconds))
+                recording_seconds=min(int(round(seconds)), config.max_recording_seconds))
             created = True
     if sa.remote_id:
         return sa, False   # already accepted by the service: nothing is sent again
     try:
-        out = client.submit(audio=data, content_type=ctype, student_ref=student_ref(user), attempt_id=sa.attempt_key,
-                            reference_text=config.reference_text, language=config.language,
-                            criteria=config.criteria_points)
+        save_audio(sa, data)
+    except Exception:
+        if created:
+            sa.delete()
+        raise SpeakingError('service_unavailable', 'تعذّر حفظ التسجيل، حاول مرة أخرى.', 503) from None
+    try:
+        send(sa, client, data)
     except reviewer.QuotaExhausted:
+        drop_audio(sa)
         if created:
             sa.delete()   # refused: it neither counts as an attempt nor costs minutes
         raise SpeakingError('minutes_used_up', 'انتهت دقائقك المتاحة لأسئلة النطق.') from None
-    except reviewer.ReviewerError:
+    except reviewer.AudioRejected as exc:
+        drop_audio(sa)
         if created:
             sa.delete()
-        raise SpeakingError('service_unavailable', 'خدمة مراجعة النطق غير متاحة الآن، حاول بعد قليل.', 503) from None
-    _apply_remote(sa, out, config)
-    sa.save()
+        code, msg, st = {413: ('audio_too_large', 'حجم التسجيل أكبر من المسموح.', 413),
+                         415: ('unsupported_audio', 'صيغة التسجيل غير مدعومة.', 415)}.get(
+            exc.status, ('bad_audio_format', 'التسجيل لازم يكون WAV بتردد 16 كيلو هرتز، mono.', 400))
+        raise SpeakingError(code, msg, st) from None
+    except reviewer.ReviewerError:
+        logger.warning('speaking recording %s kept for re-send (service unavailable)', sa.pk)   # stays pending
     return sa, created
 
 
@@ -197,17 +289,34 @@ def refresh(sa, client=None):
 
 
 def refresh_pending(limit=200, client=None):
-    """manage.py sync_speaking: refresh pending attempts; drop attempts the service never accepted (a crash between
-    creating the row and sending). Returns (checked, changed, dropped)."""
+    """manage.py sync_speaking: re-send recordings the service never accepted (same key), refresh pending ones, and
+    clean up kept audio. A recording is never dropped or scored zero here. Returns (checked, changed, resent)."""
     client = client or reviewer.get_client()
-    cutoff = timezone.now() - timedelta(minutes=15)
-    dropped = SpeakingAttempt.objects.filter(remote_id='', status=STATUS_PENDING, created_at__lt=cutoff,
-                                             exam_attempt__isnull=True).delete()[0]
-    checked = changed = 0
+    checked = changed = resent = 0
+    if client is not None:
+        for sa in SpeakingAttempt.objects.filter(status=STATUS_PENDING, remote_id='').exclude(audio_path='') \
+                .order_by('id')[:limit]:
+            try:
+                resent += bool(send(sa, client))
+            except reviewer.QuotaExhausted:
+                sa.status, sa.error = STATUS_FAILED, 'minutes_used_up'
+                drop_audio(sa)
+                sa.save()
+            except reviewer.AudioRejected as exc:
+                sa.status, sa.error = STATUS_FAILED, f'audio_rejected_{exc.status}'
+                drop_audio(sa)
+                sa.save()
+            except reviewer.ReviewerError:
+                break   # the service is down: try again on the next run
     for sa in SpeakingAttempt.objects.filter(status=STATUS_PENDING).exclude(remote_id='').order_by('id')[:limit]:
         checked += 1
         changed += bool(refresh(sa, client))
-    return checked, changed, dropped
+    # audio of finished recordings goes (ready ones are dropped on arrival; failed ones after a week)
+    old = timezone.now() - timedelta(days=AUDIO_KEEP_FAILED_DAYS)
+    for sa in SpeakingAttempt.objects.exclude(audio_path='').exclude(status=STATUS_PENDING).filter(updated_at__lt=old):
+        drop_audio(sa)
+        sa.save(update_fields=['audio_path'])
+    return checked, changed, resent
 
 
 def student_context(request, user):
@@ -223,6 +332,7 @@ def student_context(request, user):
     if client is not None:
         try:
             st = client.student_quota(student_ref(user))
+            remember_standing(student_ref(user), st)
             ctx.update(minutes_used_up=st.get('student_remaining_ms', 1) <= 0, resets_on=_resets_on(st))
         except reviewer.ReviewerError:
             pass
@@ -231,7 +341,7 @@ def student_context(request, user):
     return ctx
 
 
-def question_student_payload(question, user, request):
+def question_student_payload(question, assessment_id, user, request):
     """The `speaking` object of a student's question: the config plus this student's own progress."""
     cfg = question.speaking_config
     out = {'reference_text': cfg.reference_text, 'language': cfg.language,
@@ -239,7 +349,7 @@ def question_student_payload(question, user, request):
            'criteria_points': {k: str(v) for k, v in cfg.criteria_points.items()},
            'attempts_made': 0, 'latest_recording_id': None}
     if user is not None and getattr(user, 'is_authenticated', False):
-        rows = SpeakingAttempt.objects.filter(user=user, question_id=question.pk)
+        rows = current_rows(user, assessment_id, question.pk)
         out['attempts_made'] = rows.count()
         out['latest_recording_id'] = rows.order_by('-attempt_no').values_list('pk', flat=True).first()
         out.update(student_context(request, user))
@@ -286,6 +396,7 @@ def add_month(day):
 
 def usage_payload(user, client):
     st = client.student_quota(student_ref(user))
+    remember_standing(student_ref(user), st)
     return {'used_minutes': _minutes(st.get('student_used_ms')), 'remaining_minutes': _minutes(st.get('student_remaining_ms')),
             'allowance_minutes': _minutes(st.get('student_limit_ms')), 'resets_on': _resets_on(st)}
 
@@ -310,11 +421,12 @@ def prepare_records(user, assessment, result, answers_raw):
     (record, SpeakingAttempt or None, outcome) for `settle_after_submit`."""
     plan = []
     policy = None
+    used_up = None   # asked of the service at most once per submit
     for rec in result['records']:
         if rec.get('type') != SPEAKING:
             continue
         raw = (answers_raw or {}).get(str(rec['id'])) or {}
-        rows = SpeakingAttempt.objects.filter(user=user, assessment=assessment, question_id=rec['id'])
+        rows = current_rows(user, assessment.pk, rec['id'])   # this exam run's recordings only
         wanted = raw.get('recording_id')
         if wanted not in (None, ''):
             try:
@@ -331,7 +443,9 @@ def prepare_records(user, assessment, result, answers_raw):
             continue
         if policy is None:
             policy = SpeakingSettings.load().out_of_minutes_policy
-        if minutes_used_up(user):
+        if used_up is None:
+            used_up = minutes_used_up(user)
+        if used_up:
             rec['speaking'] = {'recording_id': None, 'minutes_used_up': True, 'policy': policy}
             if policy == POLICY_REMOVE:
                 result['total_marks'] = result['total_marks'] - Decimal(rec['marks'])
@@ -421,15 +535,17 @@ def maybe_finalize(attempt):
 
 
 # ── HOOK: review payloads ────────────────────────────────────────────────────
-def audio_token(sa):
-    return signing.dumps({'a': sa.pk}, salt=AUDIO_TOKEN_SALT)
+def audio_token(sa, staff_id):
+    return signing.dumps({'a': sa.pk, 'u': staff_id}, salt=AUDIO_TOKEN_SALT)
 
 
 def read_audio_token(token):
+    """(recording id, staff user id it was issued to) or (None, None)."""
     try:
-        return signing.loads(token, salt=AUDIO_TOKEN_SALT, max_age=AUDIO_TOKEN_TTL)['a']
+        data = signing.loads(token, salt=AUDIO_TOKEN_SALT, max_age=AUDIO_TOKEN_TTL)
+        return data['a'], data['u']
     except (signing.BadSignature, KeyError):
-        return None
+        return None, None
 
 
 def enrich_records(attempt, records, *, staff, request=None):
@@ -451,7 +567,7 @@ def enrich_records(attempt, records, *, staff, request=None):
         info.update(status=sa.status, attempt_no=sa.attempt_no, points=pts, evaluation=sa.result.get('evaluation', ''),
                     max_points=config.criteria_points if config else {})
         if staff:
-            path = f'/api/dashboard/speaking/audio/{audio_token(sa)}/'
+            path = f'/api/dashboard/speaking/audio/{audio_token(sa, request.user.pk if request is not None else 0)}/'
             info.update(audio_url=request.build_absolute_uri(path) if request is not None else path,
                         transcript=sa.result.get('transcript', ''), word_errors=sa.result.get('word_errors', []),
                         override_points=sa.override_points)

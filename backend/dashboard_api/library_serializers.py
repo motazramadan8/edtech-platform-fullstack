@@ -270,6 +270,12 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
         read_only_fields = ('created_by', 'created_at', 'updated_at')
         extra_kwargs = {'image': {'write_only': True, 'required': False}}
 
+    def get_fields(self):
+        fields = super().get_fields()
+        if not speaking_enabled():   # feature OFF: no field, no query (the Captain payload is unchanged)
+            fields.pop('speaking', None)
+        return fields
+
     def get_image_url(self, obj):
         return signed_url(obj.image, _req(self.context))
 

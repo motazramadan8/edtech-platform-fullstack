@@ -301,6 +301,8 @@ class QuestionBankViewSet(viewsets.ModelViewSet):
             qs = qs.annotate(usage_count=Count('assessment_links', distinct=True))
         if not speaking_enabled():   # a SPEAKING question belongs to its signed feature: invisible while it is off
             qs = qs.exclude(question_type='SPEAKING')
+        else:
+            qs = qs.select_related('speaking_config')
         p = self.request.query_params
         if p.get('search'):
             qs = qs.filter(text__icontains=p['search'])

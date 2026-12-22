@@ -27,9 +27,8 @@ Not configured (either empty): student/staff speaking calls answer `503 {code: '
 
 ## Endpoints
 Student (approved student, course licence, exam visible and not locked):
-- `GET|POST /api/courses/<c>/assessments/<a>/speaking/<q>/recordings/` (POST multipart `audio`, optional `attempt_no`
-  to retry the same request safely, `duration_seconds`): `201 {id, status, attempt_no, attempts_left}`;
-  `403 {code: 'max_attempts' | 'minutes_used_up' | 'exam_closed'}`, `415`, `413`, `503`.
+- `GET|POST /api/courses/<c>/assessments/<a>/speaking/<q>/recordings/` (POST multipart `audio`: **WAV only, 16 kHz mono PCM, <= 2 MiB** (the student app encodes it in the browser; no server transcoding), optional `attempt_no` to retry the same request safely): `201 {id, status, attempt_no, attempts_left}`;
+  `403 {code: 'max_attempts' | 'minutes_used_up' | 'exam_closed'}`, `415 unsupported_audio`, `413 audio_too_large`, `400 bad_audio_format | recording_too_long` (duration is read from the WAV header). Attempts, recordings and the exam answer are scoped per exam run: only recordings not yet tied to a submitted attempt and made since the open start can be chosen.
 - `GET .../recordings/<id>/`: status, and when ready points per criterion + evaluation (asks the service while pending).
 - Student question (`Question.speaking`): `{reference_text, language, max_recording_seconds, max_attempts, criteria_points, attempts_made,
   latest_recording_id, minutes_used_up, out_of_minutes_policy, resets_on}`. The service standing is read once per request and only
@@ -45,10 +44,23 @@ Student (approved student, course licence, exam visible and not locked):
 Staff (`courses.view_course` to read, `courses.change_course` to write) under `/api/dashboard/speaking/`:
 `settings/` (GET/PUT), `pool/`, `students/?search=&page=`, `students/<user_id>/limit/` (PUT `{minutes}`), `packs/`,
 `extra-requests/` (GET/POST `{minutes}`, packs 1000 / 5000), `courses/<id>/estimate/` ("≈ X minutes per student"),
-`audio/<token>/` (signed, 15 min, issued only inside the review payload). Question bank: the bank question gains `speaking`
+`audio/<token>/` (signed, 15 min, bound to the staff member the review payload was issued to, response capped at 4 MiB). Question bank: the bank question gains `speaking`
 (config). Exam review (`/api/dashboard/exam-review/attempts/<id>/`): each SPEAKING record gains `speaking`
 {status, audio_url, transcript, word_errors, points, max_points, evaluation, override_points}; the grade call accepts
 `criteria_points` per SPEAKING answer.
+
+## Outages never lose a recording
+The audio is kept in private storage (`speaking/audio/<attempt_key>.wav`, never publicly served) until the service has accepted it
+and its result is in. If the service is down or times out (connect 3 s, read 8 s), the attempt stays `pending` with an empty
+`remote_id` (the student sees "under review"), the exam submit waits for it like an essay (never auto-zero), and `sync_speaking`
+re-sends it with the SAME attempt key. A failed result's audio is removed after 7 days.
+
+## Quotas
+The service owns quotas. The staff students list makes ONE bulk call (`GET /v1/students/quota?refs=u1,u2`, assumed) and falls
+back to the last known values; the default allowance is pushed with `set_default_allowance` (isolated, assumed
+`PUT /v1/default-student-limit`; `allowance_synced` tells the UI whether it reached the service, the LMS value is only a display
+copy). Exam submit asks the service at most once. nginx: the API location allows large bodies already
+(`client_max_body_size 2100M`, deploy/nginx/api.conf); the 2 MiB cap is enforced by Django before the body is read.
 
 ## Refreshing results
 Lazily on every read, and `python manage.py sync_speaking` (cron, every 1 to 2 minutes) refreshes pending recordings and

@@ -1,6 +1,8 @@
 """AI speaking (docs/AI_SPEAKING_LMS.md): the feature OFF changes nothing; ON, against the fake reviewer service
 (no network anywhere)."""
+import io
 import json
+import wave
 from decimal import Decimal
 from io import StringIO
 from unittest import mock
@@ -22,8 +24,18 @@ ON, OFF = features('exams', 'ai_speaking'), features('exams')
 POINTS = {'accuracy': '3', 'fluency': '2', 'completeness': '1'}   # sums to the question's 6 marks
 
 
-def audio(name='a.webm', ctype='audio/webm', size=200):
-    return SimpleUploadedFile(name, b'x' * size, content_type=ctype)
+def wav(seconds=2, rate=16000, channels=1):
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as w:
+        w.setnchannels(channels)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(b'\x00\x00' * int(rate * seconds * channels))
+    return buf.getvalue()
+
+
+def audio(name='a.wav', ctype='audio/wav', seconds=2, **kw):
+    return SimpleUploadedFile(name, wav(seconds, **kw), content_type=ctype)
 
 
 class _Base(BaseAPITest):
@@ -132,7 +144,7 @@ class QuestionBankTests(_Base):
 @ON
 class RecordingTests(_Base):
     def test_record_then_pending_then_ready(self):
-        r = self.record(duration_seconds=10)
+        r = self.record()
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual((r.json()['status'], r.json()['attempt_no'], r.json()['attempts_left']), ('pending', 1, 1))
         sa = SpeakingAttempt.objects.get()
@@ -149,6 +161,7 @@ class RecordingTests(_Base):
         self.record()
         call = self.fake.calls[0]
         blob = json.dumps({k: v for k, v in call.items()})
+        self.assertEqual(call['content_type'], 'audio/wav')
         profile = self.student.student_profile
         for secret in (self.student.phone_number, profile.first_name, profile.last_name, profile.personal_phone):
             self.assertNotIn(secret, blob)
@@ -162,12 +175,76 @@ class RecordingTests(_Base):
         self.assertEqual(SpeakingAttempt.objects.count(), 1)
         self.assertEqual(len(self.fake.calls), 1)
 
-    def test_resend_when_the_service_never_accepted_it(self):
+    def test_outage_keeps_the_recording_and_sync_resends_with_the_same_key(self):
         self.fake.fail_with = reviewer.ReviewerError('down')
-        self.assertEqual(self.record().status_code, 503)
-        self.assertEqual(SpeakingAttempt.objects.count(), 0)   # a refused send is not an attempt
+        r = self.record()
+        self.assertEqual((r.status_code, r.json()['status']), (201, 'pending'))   # "under review", not an error
+        sa = SpeakingAttempt.objects.get()
+        self.assertEqual(sa.remote_id, '')
+        self.assertTrue(sa.audio_path)
+        sub = self.submit(sa.pk)   # submitting the exam now is not a zero: it waits like an essay
+        self.assertEqual(sub.status_code, 201)
+        self.assertFalse(AnswerReview.objects.exists())
+        out = StringIO()
+        call_command('sync_speaking', stdout=out)   # still down: nothing is dropped
+        self.assertTrue(SpeakingAttempt.objects.filter(pk=sa.pk, remote_id='').exists())
         self.fake.fail_with = None
-        self.assertEqual(self.record().json()['attempt_no'], 1)
+        call_command('sync_speaking', stdout=out)
+        sa.refresh_from_db()
+        self.assertTrue(sa.remote_id)
+        self.assertEqual([c['attempt_id'] for c in self.fake.calls], [sa.attempt_key])
+        self.assertTrue(self.finish(sa))
+        sa.refresh_from_db()
+        self.assertEqual(sa.audio_path, '')   # cleaned once the result is in
+        self.assertEqual(AnswerReview.objects.get().marks_awarded, Decimal('4.40'))
+
+    def test_the_service_refusing_the_audio_is_a_clear_4xx(self):
+        for status, expected in ((413, 413), (415, 415), (422, 400)):
+            self.fake.reject_audio = status
+            r = self.record()
+            self.assertEqual(r.status_code, expected)
+            self.assertEqual(SpeakingAttempt.objects.count(), 0)
+
+    def test_wav_only_16k_mono_2mib(self):
+        self.client.force_authenticate(self.student)
+        r = self.client.post(self.rec_url, {'audio': audio('a.webm', 'audio/webm')}, format='multipart')
+        self.assertEqual(r.status_code, 415)
+        r = self.client.post(self.rec_url, {'audio': audio(rate=44100)}, format='multipart')
+        self.assertEqual((r.status_code, r.json()['code']), (400, 'bad_audio_format'))
+        r = self.client.post(self.rec_url, {'audio': audio(channels=2)}, format='multipart')
+        self.assertEqual(r.status_code, 400)
+        junk = SimpleUploadedFile('a.wav', b'not a wav', content_type='audio/wav')
+        self.assertEqual(self.client.post(self.rec_url, {'audio': junk}, format='multipart').status_code, 415)
+        big = SimpleUploadedFile('a.wav', b'0' * (2 * 1024 * 1024 + 1), content_type='audio/wav')
+        r = self.client.post(self.rec_url, {'audio': big}, format='multipart')
+        self.assertEqual((r.status_code, r.json()['code']), (413, 'audio_too_large'))
+        self.assertEqual(self.fake.calls, [])
+
+    def test_a_retake_never_reuses_the_recordings_of_an_earlier_attempt(self):
+        self.record()
+        first = SpeakingAttempt.objects.get()
+        self.submit(first.pk)
+        first.refresh_from_db()
+        self.assertIsNotNone(first.exam_attempt_id)
+        self.client.force_authenticate(self.student)
+        self.client.post(f'{self.base}/start/')
+        self.assertEqual(self.submit(first.pk).status_code, 400)   # the old recording is not selectable
+        r = self.record()   # attempts are counted per exam run: a fresh budget
+        self.assertEqual((r.status_code, r.json()['attempt_no'], r.json()['attempts_left']), (201, 2, 1))
+        second = SpeakingAttempt.objects.get(attempt_no=2)
+        self.assertEqual(self.submit().status_code, 201)
+        second.refresh_from_db()
+        first.refresh_from_db()
+        self.assertEqual(second.exam_attempt.pk, AssessmentAttempt.objects.latest('id').pk)
+        self.assertNotEqual(first.exam_attempt_id, second.exam_attempt_id)
+
+    def test_one_quota_call_per_submit(self):
+        q2 = Question.objects.create(question_type='SPEAKING', text='Second', default_marks=6)
+        SpeakingConfig.objects.create(question=q2, reference_text='Hello', criteria_points=POINTS)
+        AssessmentQuestion.objects.create(assessment=self.exam, question=q2, marks=6, order=5)
+        with mock.patch.object(self.fake, 'student_quota', wraps=self.fake.student_quota) as quota:
+            self.submit()
+        self.assertEqual(quota.call_count, 1)
 
     def test_max_attempts(self):
         self.assertEqual(self.record().status_code, 201)
@@ -187,7 +264,7 @@ class RecordingTests(_Base):
         r = self.client.post(self.rec_url, {'audio': audio('a.txt', 'text/plain')}, format='multipart')
         self.assertEqual(r.status_code, 415)
         self.assertEqual(self.client.post(self.rec_url, {}, format='multipart').status_code, 400)
-        r = self.client.post(self.rec_url, {'audio': audio(), 'duration_seconds': 45}, format='multipart')
+        r = self.client.post(self.rec_url, {'audio': audio(seconds=45)}, format='multipart')
         self.assertEqual(r.json()['code'], 'recording_too_long')
         other = Factory.school_student()   # no licence for the course
         self.client.force_authenticate(other)
@@ -381,7 +458,7 @@ class StaffTests(_Base):
                                                                    'out_of_minutes_policy': 'zero',
                                                                    'default_student_minutes': 10}, format='json')
         self.assertEqual(r.json(), {'default_student_minutes': 10, 'show_usage_page': False,
-                                    'out_of_minutes_policy': 'zero'})
+                                    'out_of_minutes_policy': 'zero', 'allowance_synced': False})
         self.assertEqual(self.client.put('/api/dashboard/speaking/settings/', {'out_of_minutes_policy': 'x'},
                                          format='json').status_code, 400)
 
@@ -389,7 +466,10 @@ class StaffTests(_Base):
         self.record()
         self.client.force_authenticate(self.superuser)
         self.assertEqual(self.client.get('/api/dashboard/speaking/pool/').json()['limit_minutes'], 20000.0)
-        rows = self.client.get('/api/dashboard/speaking/students/').json()['results']
+        with mock.patch.object(self.fake, 'student_quota') as single:
+            rows = self.client.get('/api/dashboard/speaking/students/').json()['results']
+        single.assert_not_called()   # never one call per row
+        self.assertEqual(self.fake.bulk_calls, 1)
         self.assertEqual([(r['user_id'], r['limit_minutes']) for r in rows], [(self.student.pk, 20.0)])
         r = self.client.put(f'/api/dashboard/speaking/students/{self.student.pk}/limit/', {'minutes': 45}, format='json')
         self.assertEqual(r.json()['limit_minutes'], 45.0)
@@ -449,17 +529,14 @@ class StudentUsageTests(_Base):
 
 @ON
 class SyncCommandTests(_Base):
-    def test_sync_refreshes_pending_and_drops_unsent(self):
+    def test_sync_refreshes_pending(self):
         self.record()
         sa = SpeakingAttempt.objects.get()
         self.submit(sa.pk)
         self.fake.finish(sa.attempt_key)
-        stale = SpeakingAttempt.objects.create(user=self.student, assessment=self.exam, question_id=self.q.pk,
-                                               attempt_no=9, attempt_key='u1-a1-q1-n9')
-        SpeakingAttempt.objects.filter(pk=stale.pk).update(created_at='2020-01-01T00:00:00Z')
         out = StringIO()
         call_command('sync_speaking', stdout=out)
-        self.assertIn('checked 1, updated 1, dropped 1', out.getvalue())
+        self.assertIn('checked 1, updated 1, re-sent 0', out.getvalue())
         sa.refresh_from_db()
         self.assertEqual(sa.status, 'ready')
         self.assertEqual(AssessmentAttempt.objects.get().review_status, 'REVIEWED')
@@ -511,3 +588,54 @@ class StudentShapeTests(_Base):
         self.assertEqual([r['id'] for r in usage['recent_recordings']], [sa2.pk, sa.pk])
         self.assertEqual(sorted(usage['recent_recordings'][0]),
                          ['created_at', 'exam_title', 'id', 'question_id', 'recording_seconds', 'status'])
+
+
+@ON
+class StaffNetworkAndSettingsTests(_Base):
+    def test_students_page_falls_back_to_the_last_known_values(self):
+        self.record()
+        self.client.force_authenticate(self.superuser)
+        self.client.get('/api/dashboard/speaking/students/')   # fills the cache
+        with mock.patch.object(self.fake, 'students_quota', side_effect=reviewer.NotAvailable('bulk')), \
+                mock.patch.object(self.fake, 'student_quota') as single:
+            rows = self.client.get('/api/dashboard/speaking/students/').json()['results']
+        single.assert_not_called()
+        self.assertEqual(rows[0]['limit_minutes'], 20.0)
+
+    def test_default_allowance_goes_to_the_service_when_it_can(self):
+        self.client.force_authenticate(self.superuser)
+        r = self.client.put('/api/dashboard/speaking/settings/', {'default_student_minutes': 30}, format='json')
+        self.assertEqual((r.json()['default_student_minutes'], r.json()['allowance_synced']), (30, False))
+        self.fake.allowance_supported = True
+        r = self.client.put('/api/dashboard/speaking/settings/', {'default_student_minutes': 40}, format='json')
+        self.assertTrue(r.json()['allowance_synced'])
+        self.assertEqual(self.fake.default_limit_minutes, 40)
+
+    def test_audio_token_is_bound_to_the_staff_member_and_capped(self):
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        self.fake.audio_available = True
+        mine, other = self.superuser, Factory.staff(superuser=True)
+        token = services.audio_token(sa, mine.pk)
+        self.client.force_authenticate(other)
+        self.assertEqual(self.client.get(f'/api/dashboard/speaking/audio/{token}/').status_code, 403)
+        self.client.force_authenticate(mine)
+        self.assertEqual(self.client.get(f'/api/dashboard/speaking/audio/{token}/').status_code, 200)
+        with mock.patch.object(self.fake, 'audio', return_value=(b'x' * (services.MAX_AUDIO_RESPONSE + 1), 'audio/wav')):
+            self.assertEqual(self.client.get(f'/api/dashboard/speaking/audio/{token}/').status_code, 503)
+
+
+class OffBankQueriesTests(_Base):
+    def test_bank_list_makes_no_speaking_query_while_off(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.client.force_authenticate(self.superuser)
+        counts = []
+        for extra in (0, 5):
+            for i in range(extra):
+                Factory.question('MCQ', text=f'more {i}')
+            with OFF, CaptureQueriesContext(connection) as ctx:
+                self.assertEqual(self.client.get('/api/dashboard/library/questions/').status_code, 200)
+            self.assertFalse([q for q in ctx.captured_queries if 'speaking_' in q['sql']])
+            counts.append(len(ctx))
+        self.assertEqual(counts[0], counts[1])   # no per-question query

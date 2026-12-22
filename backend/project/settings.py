@@ -293,7 +293,7 @@ EXAM_SUBMIT_GRACE_SECONDS = config('EXAM_SUBMIT_GRACE_SECONDS', default=60, cast
 AI_SPEAKING = {
     'URL': config('AISR_URL', default=''),
     'API_KEY': config('AISR_API_KEY', default=''),
-    'TIMEOUT': config('AISR_TIMEOUT', default=20, cast=int),
+    'TIMEOUT': config('AISR_TIMEOUT', default=8, cast=int),
 }
 
 # ── Uploads ─────────────────────────────────────────────────────────────────

@@ -1,4 +1,6 @@
 """Speaking endpoints. Every view puts the signed feature `ai_speaking` FIRST (404 while it is off)."""
+import logging
+
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
@@ -20,6 +22,7 @@ from . import client as reviewer
 from . import services
 from .models import POLICY_CHOICES, SpeakingAttempt, SpeakingSettings
 
+logger = logging.getLogger(__name__)
 FeatureOn = requires_feature('ai_speaking')
 NOT_CONFIGURED = {'code': 'not_configured', 'detail': 'خدمة مراجعة النطق غير مفعّلة على هذه المنصة.'}
 UNAVAILABLE = {'code': 'service_unavailable', 'detail': 'خدمة مراجعة النطق غير متاحة الآن، حاول بعد قليل.'}
@@ -67,7 +70,7 @@ class _StudentRecording(APIView):
 
 class RecordingsView(_StudentRecording):
     """GET .../assessments/<a>/speaking/<q>/recordings/ -> my recordings of this question;
-    POST (multipart: audio, optional attempt_no, duration_seconds) -> a new recording."""
+    POST (multipart: audio, optional attempt_no; WAV 16 kHz mono, <= 2 MiB) -> a new recording."""
 
     def get(self, request, course_pk, pk, question_pk):
         course, assessment, link = self.setup_exam(request, course_pk, pk, question_pk)
@@ -92,11 +95,9 @@ class RecordingsView(_StudentRecording):
         if upload is None:
             return Response({'code': 'audio_required', 'detail': 'ملف التسجيل مطلوب.'}, status=400)
         attempt_no = _int_or_none(request.data.get('attempt_no'))
-        duration = _int_or_none(request.data.get('duration_seconds'))
         try:
             sa, created = services.submit_recording(user=request.user, course=course, assessment=assessment,
-                                                    link=link, upload=upload, client=client, attempt_no=attempt_no,
-                                                    duration_seconds=duration)
+                                                    link=link, upload=upload, client=client, attempt_no=attempt_no)
         except services.SpeakingError as exc:
             return _error(exc)
         config = link.question.speaking_config
@@ -169,6 +170,19 @@ def _settings_payload(row):
             'out_of_minutes_policy': row.out_of_minutes_policy}
 
 
+def _sync_allowance(minutes):
+    """Tell the service the new default allowance (it owns quotas). False while it cannot (not configured, down, or
+    the endpoint is not shipped yet): the value is then only the LMS's display copy."""
+    client = _client_or_none()
+    if client is None:
+        return False
+    try:
+        client.set_default_allowance(minutes)
+        return True
+    except reviewer.ReviewerError:
+        return False
+
+
 class SettingsView(_Staff):
     """GET/PUT /api/dashboard/speaking/settings/"""
 
@@ -178,13 +192,17 @@ class SettingsView(_Staff):
     def put(self, request):
         row = SpeakingSettings.load()
         errors = {}
+        synced = None
         data = request.data
         if 'default_student_minutes' in data:
             minutes = _int_or_none(data['default_student_minutes'])
             if minutes is None or not 1 <= minutes <= 10_000:
                 errors['default_student_minutes'] = 'يجب أن تكون عددًا من 1 إلى 10000.'
             else:
-                row.default_student_minutes = minutes
+                changed = minutes != row.default_student_minutes
+                row.default_student_minutes = minutes   # a cached display value: the service owns the quota
+                if changed:
+                    synced = _sync_allowance(minutes)
         if 'show_usage_page' in data:
             if not isinstance(data['show_usage_page'], bool):
                 errors['show_usage_page'] = 'قيمة غير صالحة.'
@@ -198,7 +216,7 @@ class SettingsView(_Staff):
         if errors:
             return Response(errors, status=status.HTTP_400_BAD_REQUEST)
         row.save()
-        return Response(_settings_payload(row))
+        return Response({**_settings_payload(row), 'allowance_synced': synced})
 
 
 class _NeedsClient(_Staff):
@@ -243,17 +261,21 @@ class StudentsView(_NeedsClient):
             users = users.filter(speaking_attempts__isnull=False).distinct()
         page = max(1, _int_or_none(request.query_params.get('page')) or 1)
         total = users.count()
+        page_users = list(users.order_by('id')[(page - 1) * 20: page * 20])
+        refs = [services.student_ref(u) for u in page_users]
+        try:   # ONE bulk call; never a call per row
+            standings = client.students_quota(refs) if refs else {}
+            for ref, st in (standings or {}).items():
+                services.remember_standing(ref, st)
+        except reviewer.ReviewerError:   # not shipped yet or down: the last known values (the page still loads)
+            standings = {}
         rows = []
-        for user in users.order_by('id')[(page - 1) * 20: page * 20]:
-            row = {'user_id': user.pk, 'name': _display_name(user, student_profile(user))}
-            try:
-                st = client.student_quota(services.student_ref(user))
-                row.update(used_minutes=services._minutes(st.get('student_used_ms')),
-                           limit_minutes=services._minutes(st.get('student_limit_ms')),
-                           remaining_minutes=services._minutes(st.get('student_remaining_ms')))
-            except reviewer.ReviewerError:
-                row.update(used_minutes=None, limit_minutes=None, remaining_minutes=None)
-            rows.append(row)
+        for user, ref in zip(page_users, refs):
+            st = (standings or {}).get(ref) or services.recall_standing(ref) or {}
+            rows.append({'user_id': user.pk, 'name': _display_name(user, student_profile(user)),
+                         'used_minutes': services._minutes(st.get('student_used_ms')),
+                         'limit_minutes': services._minutes(st.get('student_limit_ms')),
+                         'remaining_minutes': services._minutes(st.get('student_remaining_ms'))})
         return Response({'count': total, 'page': page, 'total_pages': max(1, -(-total // 20)), 'results': rows})
 
 
@@ -344,10 +366,13 @@ class AudioView(APIView):
     authentication_classes = []
 
     def get(self, request, token):
-        pk = services.read_audio_token(token)
+        pk, staff_id = services.read_audio_token(token)
         sa = SpeakingAttempt.objects.filter(pk=pk).first() if pk else None
         if sa is None or not sa.remote_id:
             raise NotFound()
+        if request.user.is_authenticated and request.user.pk != staff_id:   # issued to another staff member
+            raise PermissionDenied()
+        logger.info('speaking audio played: recording=%s staff=%s', sa.pk, staff_id)
         client = _client_or_none()
         if client is None:
             return _unconfigured()
@@ -356,6 +381,8 @@ class AudioView(APIView):
         except reviewer.NotAvailable:
             return Response({'code': 'audio_unavailable', 'detail': 'التسجيل غير متاح للتشغيل الآن.'}, status=404)
         except reviewer.ReviewerError:
+            return _unavailable()
+        if len(data) > services.MAX_AUDIO_RESPONSE:   # the service accepts 2 MiB: anything bigger is not ours
             return _unavailable()
         response = HttpResponse(data, content_type=ctype)
         response['Cache-Control'] = 'no-store, private'

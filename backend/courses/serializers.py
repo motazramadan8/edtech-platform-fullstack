@@ -43,7 +43,7 @@ def serialize_student_question(link, request):
     }
     if qtype == 'SPEAKING' and hasattr(q, 'speaking_config'):   # only offered while `ai_speaking` is on (get_questions)
         from speaking.services import question_student_payload
-        data['speaking'] = question_student_payload(q, getattr(request, 'user', None), request)
+        data['speaking'] = question_student_payload(q, link.assessment_id, getattr(request, 'user', None), request)
     return data
 
 

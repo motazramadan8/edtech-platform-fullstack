@@ -30,16 +30,24 @@ class QuotaExhausted(ReviewerError):
         self.code = code
 
 
+class AudioRejected(ReviewerError):
+    """The service refused the audio itself (413 too large, 415 wrong type, 422 not 16 kHz mono WAV): never retry."""
+
+    def __init__(self, status):
+        super().__init__(f'audio rejected {status}')
+        self.status = status
+
+
 class NotAvailable(ReviewerError):
     """The service does not offer this call yet (404/405/501)."""
 
 
 class ReviewerClient:
-    def __init__(self, base_url, api_key, timeout=20):
+    def __init__(self, base_url, api_key, timeout=8):
         import urllib3
         self.base_url = base_url.rstrip('/')
         self.api_key = api_key
-        self.timeout = timeout
+        self.timeout = urllib3.Timeout(connect=3, read=timeout)   # a slow service must not hold a request
         self._http = urllib3.PoolManager(retries=False)
 
     def _call(self, method, path, *, fields=None, body=None, raw=False):
@@ -56,12 +64,16 @@ class ReviewerClient:
             raise ReviewerError('unreachable') from None
         if resp.status == 429:
             raise QuotaExhausted(_detail(resp) or 'quota')
+        if resp.status in (413, 415, 422) and method == 'POST' and path == '/v1/assessments':
+            raise AudioRejected(resp.status)
         if resp.status in (404, 405, 501):
             raise NotAvailable(path)
         if resp.status >= 400:
             logger.warning('reviewer answered %s on %s %s', resp.status, method, path)
             raise ReviewerError(f'status {resp.status}')
-        return resp.data if raw else json.loads(resp.data or b'null')
+        if raw:
+            return resp.data, (resp.headers.get('Content-Type') or 'application/octet-stream').split(';')[0].strip()
+        return json.loads(resp.data or b'null')
 
     def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, language, criteria):
         fields = {'audio': ('recording', audio, content_type), 'student_ref': student_ref, 'attempt_id': attempt_id,
@@ -77,6 +89,19 @@ class ReviewerClient:
     def student_quota(self, student_ref):
         return self._call('GET', f'/v1/students/{student_ref}/quota')
 
+    def students_quota(self, refs):
+        """Standings of many students in ONE call (GET /v1/students/quota?refs=u1,u2): {ref: standing}. Assumed to
+        exist (asked of the service): NotAvailable until it does; callers fall back to their cached values."""
+        data = self._call('GET', '/v1/students/quota?refs=' + ','.join(refs))
+        if isinstance(data, dict) and 'results' in data:
+            data = {row.get('student_ref'): row for row in data['results']}
+        return data
+
+    def set_default_allowance(self, minutes):
+        """The per-student default allowance of this client (the service owns quotas). ISOLATED: the endpoint is not
+        shipped yet (PUT /v1/default-student-limit is the assumed path); NotAvailable until then."""
+        return self._call('PUT', '/v1/default-student-limit', body={'minutes': int(minutes)})
+
     def set_student_limit(self, student_ref, minutes):
         return self._call('PUT', f'/v1/students/{student_ref}/limit', body={'minutes': int(minutes)})
 
@@ -90,8 +115,8 @@ class ReviewerClient:
         return self._call('GET', '/v1/packs')
 
     def audio(self, remote_id):
-        """(bytes, content_type) of the stored recording; NotAvailable until the service offers it."""
-        return self._call('GET', f'/v1/assessments/{remote_id}/audio', raw=True), 'audio/webm'
+        """(bytes, response content type) of the stored recording; NotAvailable until the service offers it."""
+        return self._call('GET', f'/v1/assessments/{remote_id}/audio', raw=True)
 
 
 MS = 60_000
@@ -109,15 +134,18 @@ class FakeReviewerClient:
         self.tenant_limit_ms = tenant_minutes * MS
         self.used_ms = {}              # student_ref -> ms
         self.auto_done = auto_done
-        self.result = result or {
-            'scores': {'accuracy': 0.8, 'fluency': 0.5, 'completeness': 1.0},
+        self.result = result or {   # the service's fixed shape: scores 0-100
+            'scores': {'accuracy': 80, 'fluency': 50, 'completeness': 100, 'overall': 77},
             'transcript': 'I have been studying English', 'evaluation': 'أداء جيد، ركّز على الطلاقة.',
-            'word_errors': [{'word': 'studying', 'issue': 'pronunciation'}],
+            'word_errors': [{'word': 'studying', 'type': 'mispronunciation', 'index': 3}], 'billed_seconds': 6,
         }
+        self.default_limit_minutes = None
+        self.bulk_calls = 0
         self.fail_with = None          # an exception raised by submit / get_assessment
         self.extra = []
         self.pack_list = [{'minutes': 1000, 'price_usd': 30}, {'minutes': 5000, 'price_usd': 150}]
         self.audio_available = False
+        self.reject_audio = None
 
     def _limit(self, ref):
         return self.student_limit_ms.get(ref, self.default_student_ms)
@@ -132,6 +160,8 @@ class FakeReviewerClient:
             return self._out(self.jobs[attempt_id])
         if self.used_ms.get(student_ref, 0) >= self._limit(student_ref):
             raise QuotaExhausted('student_quota_exceeded')
+        if self.reject_audio:
+            raise AudioRejected(self.reject_audio)
         job = {'id': str(uuid.uuid4()), 'attempt_id': attempt_id, 'status': 'done' if self.auto_done else 'queued',
                'result': self.result if self.auto_done else None, 'error': '', 'student_ref': student_ref}
         self.jobs[attempt_id] = job
@@ -173,6 +203,19 @@ class FakeReviewerClient:
             raise self.fail_with
         return self._standing(student_ref)
 
+    def students_quota(self, refs):
+        if self.fail_with:
+            raise self.fail_with
+        self.bulk_calls += 1
+        return {ref: self._standing(ref) for ref in refs}
+
+    def set_default_allowance(self, minutes):
+        if not getattr(self, 'allowance_supported', False):
+            raise NotAvailable('default-student-limit')
+        self.default_limit_minutes = int(minutes)
+        self.default_student_ms = int(minutes) * MS
+        return {'minutes': int(minutes)}
+
     def set_student_limit(self, student_ref, minutes):
         self.student_limit_ms[student_ref] = int(minutes) * MS
         return self._standing(student_ref)
@@ -200,7 +243,7 @@ def get_client():
     cfg = getattr(settings, 'AI_SPEAKING', {}) or {}
     if not cfg.get('URL') or not cfg.get('API_KEY'):
         return None
-    return ReviewerClient(cfg['URL'], cfg['API_KEY'], cfg.get('TIMEOUT', 20))
+    return ReviewerClient(cfg['URL'], cfg['API_KEY'], cfg.get('TIMEOUT', 8))
 
 
 def _detail(resp):
