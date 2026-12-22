@@ -113,3 +113,50 @@ class LockAddedWhileRunningTests(Base):
         rule.targets.create(assessment=other)
         r = self.client.post(self.url(f'assessments/{other.pk}/submit/'), {'answers': {}}, format='json')
         self.assertEqual(r.status_code, 201, r.data)
+
+
+class AtomicAndStaleStartTests(Base):
+    def test_mark_paid_is_atomic(self):
+        """An error after the first grant rolls the status and the first enrollment back."""
+        from unittest import mock
+        second = Factory.course(price='100')
+        order = self.pending_order()
+        OrderItem.objects.create(order=order, course=second, title='c2', price=100)
+        real = Enrollment.objects.get_or_create
+        calls = []
+
+        def flaky(*a, **kw):
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError('boom')
+            return real(*a, **kw)
+        with mock.patch.object(Enrollment.objects, 'get_or_create', side_effect=flaky), self.assertRaises(RuntimeError):
+            order.mark_paid()
+        order.refresh_from_db()
+        self.assertEqual(order.status, 'PENDING')
+        self.assertFalse(Enrollment.objects.filter(user=self.student).exists())
+
+    @flags(course_access_duration=True)
+    def test_an_old_abandoned_start_cannot_be_submitted_after_access_ends(self):
+        from courses.models import AssessmentStart
+        self.course.access_days = 30
+        self.course.save()
+        Enrollment.objects.create(user=self.student, course=self.course)
+        self.assertEqual(self.client.post(self.url(f'assessments/{self.exam.pk}/start/'), {}, format='json').status_code, 201)
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(days=20))   # opened weeks ago, untimed
+        Enrollment.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
+        r = self.client.post(self.url(f'assessments/{self.exam.pk}/submit/'), {'answers': {}}, format='json')
+        self.assertEqual(r.status_code, 403)
+
+    @flags(course_access_duration=True)
+    def test_a_timed_exam_is_submittable_within_its_deadline_only(self):
+        from courses.models import AssessmentStart
+        self.exam.time_limit = 30
+        self.exam.save()
+        self.course.access_days = 30
+        self.course.save()
+        Enrollment.objects.create(user=self.student, course=self.course)
+        self.client.post(self.url(f'assessments/{self.exam.pk}/start/'), {}, format='json')
+        Enrollment.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(minutes=5))
+        self.assertEqual(self.client.post(self.url(f'assessments/{self.exam.pk}/submit/'), {'answers': {}}, format='json').status_code, 201)

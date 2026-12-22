@@ -180,12 +180,12 @@ class Order(models.Model):
                 # only a sale the panel was told about is reversed (an order paid before the outbox existed is not)
                 SaleEvent.record(self, SaleEvent.KIND_REVERSED, timezone.now(), total)
 
-    @transaction.atomic
     def closed_courses(self):
         """Titles of courses in this order whose fixed end date has already passed: an approval now would grant
         access that is already over (the teacher sets a new date, or the order is handled by hand)."""
         return [i.course.title for i in self.items.select_related('course') if i.course and i.course.access_closed()]
 
+    @transaction.atomic
     def mark_paid(self):
         """Grant licenses for every course in the order and mark it paid.
 

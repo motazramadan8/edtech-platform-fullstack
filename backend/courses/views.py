@@ -1,4 +1,6 @@
 """Student-facing course API (URLs unchanged from the pre-library API, plus /tree/ and /question-types/)."""
+from datetime import timedelta
+
 from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -284,14 +286,30 @@ class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
 AssessmentDetailViewSet = CourseAssessmentViewSet
 
 
+# An untimed exam has no deadline of its own: only a start this recent counts as "running" for the rule below.
+RUNNING_UNTIMED_HOURS = 3
+
+
+def _attempt_still_running(user, assessment_id, course):
+    """The student's latest open start of this exam is genuinely in progress: a timed exam within its deadline, an
+    untimed one started in the last RUNNING_UNTIMED_HOURS. An old abandoned start never counts."""
+    start = (AssessmentStart.objects.filter(user=user, assessment_id=assessment_id, course=course, attempt__isnull=True)
+             .select_related('assessment').order_by('-started_at', '-id').first())
+    if start is None:
+        return False
+    limit = deadline(start, start.assessment)
+    if limit is not None:
+        return timezone.now() <= limit
+    return timezone.now() - start.started_at <= timedelta(hours=RUNNING_UNTIMED_HOURS)
+
+
 def _submittable(request, course_pk, pk, submitting=False):
     """The course and assessment a student may start/submit, or an error Response (same checks for both).
 
     Submitting an attempt that is already running is always allowed past an access end or a lock added meanwhile:
     the student's answers are never lost (the time limit and the attempt rules still apply in submit_attempt)."""
     course = get_object_or_404(Course, pk=course_pk)
-    running = submitting and AssessmentStart.objects.filter(
-        user=request.user, assessment_id=pk, course=course, attempt__isnull=True).exists()
+    running = submitting and _attempt_still_running(request.user, pk, course)
     if not running and not has_course_access(request.user, course):
         raise access_denied(request.user, course.pk, 'يجب شراء هذا الكورس لتقديم هذا الاختبار.')
     if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
