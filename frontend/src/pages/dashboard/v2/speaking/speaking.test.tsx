@@ -1,0 +1,212 @@
+/**
+ * The Speaking answer of the redesigned exam and the My usage page (AI Speaking Reviewer): feature off = nothing and
+ * no request; the recorder states; upload, pending polling and the result; minutes used up; the 404 of a hidden
+ * usage page. A real store and base query; fetch, the feature list and the recorder hook are replaced.
+ */
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { Provider } from 'react-redux'
+import { configureStore } from '@reduxjs/toolkit'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { baseApi } from '@/services/baseApi'
+import type { Question } from '@/types/api'
+
+vi.mock('@/store', () => ({}))
+const h = vi.hoisted(() => ({
+  features: ['ai_speaking'] as string[],
+  recorder: { state: 'idle', seconds: 0, level: 0, blob: null as Blob | null, url: null as string | null, start: vi.fn(), stop: vi.fn(), reset: vi.fn() },
+}))
+vi.mock('@/services/featuresApi', () => ({ useFeaturesQuery: () => ({ data: h.features, isLoading: false }) }))
+vi.mock('@/components/dashboard/DashboardLayout', () => ({ DashboardLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
+vi.mock('./useRecorder', () => ({ useRecorder: () => h.recorder }))
+
+import i18n from '@/i18n'
+import { SpeakingQuestionV2 } from './SpeakingQuestionV2'
+import { MyUsagePageV2 } from '../MyUsagePageV2'
+
+const QUESTION: Question = {
+  id: 7, question_type: 'SPEAKING', text: 'Read this sentence aloud', image: null, order: 2, max_selections: null, marks: '10.00',
+  expected_time_seconds: null, choices: [],
+  speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', max_recording_seconds: 30, max_attempts: 3, attempts_made: 0 },
+}
+const RESULT = {
+  id: 91, status: 'ready', attempt_no: 1, attempts_left: 2,
+  result: {
+    criteria: [{ key: 'accuracy', points: 3, max_points: 4 }, { key: 'fluency', points: 2, max_points: 3 }, { key: 'completeness', points: 3, max_points: 3 }],
+    total: 8, max_total: 10, evaluation: 'قراءتك واضحة.', word_errors: ['table', 'please'],
+  },
+}
+
+type Call = { method: string; url: string }
+let calls: Call[] = []
+let answers: Record<string, { status: number; body: unknown }> = {}
+
+function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
+  const req = input instanceof Request ? input : new Request(input, init)
+  const url = new URL(req.url).pathname
+  calls.push({ method: req.method, url })
+  const a = answers[`${req.method} ${url}`] ?? { status: 404, body: {} }
+  return Promise.resolve(new Response(JSON.stringify(a.body), { status: a.status, headers: { 'Content-Type': 'application/json' } }))
+}
+
+const store = () => configureStore({
+  reducer: { [baseApi.reducerPath]: baseApi.reducer, auth: () => ({ token: 'fixture' }) },
+  middleware: (gdm) => gdm().concat(baseApi.middleware),
+})
+
+function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void) {
+  return render(
+    <Provider store={store()}>
+      <MemoryRouter initialEntries={['/courses/1/assessments/9']}>
+        <Routes>
+          <Route path="/courses/:courseId/assessments/:assessmentId" element={
+            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} />} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  )
+}
+
+const BASE = '/api/courses/1/assessments/9/speaking/7/recordings/'
+const USAGE = '/api/students/me/speaking-usage/'
+
+beforeEach(async () => {
+  calls = []
+  h.features = ['ai_speaking']
+  h.recorder = { state: 'idle', seconds: 0, level: 0, blob: null, url: null, start: vi.fn(), stop: vi.fn(), reset: vi.fn() }
+  answers = { [`GET ${USAGE}`]: { status: 200, body: { used_minutes: 12, remaining_minutes: 8, allowance_minutes: 20, resets_on: '2027-01-14' } } }
+  vi.stubGlobal('fetch', vi.fn(fakeFetch))
+  await i18n.changeLanguage('en')
+})
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+describe('feature off', () => {
+  it('renders nothing and makes no request', async () => {
+    h.features = []
+    const { container } = card()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(container.innerHTML).toBe('')
+    expect(calls).toEqual([])
+  })
+})
+
+describe('recorder', () => {
+  it('idle: the reference text, the hint with attempts and the cap, record enabled, send disabled', async () => {
+    card()
+    expect(await screen.findByText('Read this sentence aloud')).toBeTruthy()
+    expect(screen.getByText('Attempt 1 of 3 · up to 30 s. Silence at the start and end is trimmed.')).toBeTruthy()
+    expect(document.querySelector('[data-speaking-reference]')).toHaveTextContent('I would like to book a table for two, please.')
+    fireEvent.click(screen.getByRole('button', { name: 'Record' }))
+    expect(h.recorder.start).toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Send for review' })).toBeDisabled()
+  })
+
+  it('no microphone or MediaRecorder: a friendly message, the page stays', async () => {
+    h.recorder.state = 'unsupported'
+    card()
+    expect(await screen.findByText(/Recording is not available in this browser/)).toBeTruthy()
+    expect(screen.getByText('Read this sentence aloud')).toBeTruthy()
+  })
+
+  it('recording: the stop button and the Recording status', async () => {
+    h.recorder.state = 'recording'
+    h.recorder.seconds = 14
+    card()
+    expect(await screen.findByRole('button', { name: 'Stop recording' })).toBeTruthy()
+    expect(screen.getByText('Recording')).toBeTruthy()
+    expect(screen.getByText('0:14 / 0:30')).toBeTruthy()
+  })
+
+  it('recorded: send uploads to the LMS endpoint only and records the answer', async () => {
+    h.recorder.state = 'recorded'
+    h.recorder.seconds = 14
+    h.recorder.blob = new Blob(['x'], { type: 'audio/webm' })
+    h.recorder.url = 'blob:fixture'
+    answers[`POST ${BASE}`] = { status: 201, body: { id: 91, status: 'pending', attempt_no: 1, attempts_left: 2 } }
+    answers[`GET ${BASE}91/`] = { status: 200, body: { id: 91, status: 'pending', attempt_no: 1, attempts_left: 2 } }
+    const onChange = vi.fn()
+    card(QUESTION, onChange)
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({ selectedIds: [], text: '', recordingId: 91 }))
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.url)).toEqual([BASE])
+    expect(await screen.findByText('Your answer is under review')).toBeTruthy()
+  })
+})
+
+describe('result', () => {
+  it('ready: points per criterion, the score, words to practise, the Arabic evaluation and tries left', async () => {
+    answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
+    card({ ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91, attempts_made: 1 } })
+    expect(await screen.findByText('Accuracy')).toBeTruthy()
+    expect(screen.getByText('3/4')).toBeTruthy()
+    expect(document.querySelector('[data-speaking-score]')).toHaveTextContent('8/10')
+    expect(screen.getByText('قراءتك واضحة.')).toBeTruthy()
+    expect(screen.getByText('table')).toHaveClass('text-ui-bad')
+    expect(screen.getByRole('button', { name: 'Try again · 2 left' })).toBeTruthy()
+  })
+
+  it('failed: says so and offers to record again', async () => {
+    answers[`GET ${BASE}91/`] = { status: 200, body: { id: 91, status: 'failed', attempt_no: 1, attempts_left: 2 } }
+    card({ ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91 } })
+    expect(await screen.findByText(/could not review this recording/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Record again' })).toBeTruthy()
+  })
+})
+
+describe('minutes used up (screen 62)', () => {
+  it('pauses the question with the banner, the teacher policy line and a skip', async () => {
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 0, allowance_minutes: 20, resets_on: '2027-01-14' } }
+    const onNext = vi.fn()
+    card({ ...QUESTION, speaking: { ...QUESTION.speaking!, out_of_minutes_policy: 'zero' } }, vi.fn(), onNext)
+    expect(await screen.findByText('Your speaking minutes are used up')).toBeTruthy()
+    expect(document.querySelector('[data-speaking-policy]')).toHaveAttribute('data-speaking-policy', 'zero')
+    expect(screen.getByText('This question counts as zero in your exam score.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Record' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Skip to next question' }))
+    expect(onNext).toHaveBeenCalled()
+  })
+
+  it('the upload refused with minutes_used_up pauses the question', async () => {
+    h.recorder.state = 'recorded'
+    h.recorder.seconds = 9
+    h.recorder.blob = new Blob(['x'], { type: 'audio/webm' })
+    answers[`POST ${BASE}`] = { status: 403, body: { code: 'minutes_used_up', out_of_minutes_policy: 'remove_from_total' } }
+    card()
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    expect(await screen.findByText('Your speaking minutes are used up')).toBeTruthy()
+    expect(screen.getByText('This question is removed from the exam total, so your score is not affected.')).toBeTruthy()
+  })
+})
+
+describe('My usage page', () => {
+  const page = () => render(
+    <Provider store={store()}>
+      <MemoryRouter initialEntries={['/my-usage']}>
+        <Routes>
+          <Route path="/my-usage" element={<MyUsagePageV2 />} />
+          <Route path="/dashboard" element={<p>home</p>} />
+        </Routes>
+      </MemoryRouter>
+    </Provider>,
+  )
+
+  it('hidden by the teacher (404): the student is sent home', async () => {
+    answers[`GET ${USAGE}`] = { status: 404, body: {} }
+    page()
+    expect(await screen.findByText('home')).toBeTruthy()
+  })
+
+  it('shows the minutes used, left, the renewal date and the recent recordings', async () => {
+    answers[`GET ${USAGE}`] = { status: 200, body: {
+      used_minutes: 12, remaining_minutes: 8, allowance_minutes: 20, resets_on: '2027-01-14',
+      recent_recordings: [{ id: 1, question_title: 'Ordering at a restaurant', created_at: '2026-12-20T10:00:00Z', seconds: 14 }],
+    } }
+    page()
+    expect(await screen.findByText('of 20 min used this month')).toBeTruthy()
+    expect(document.querySelector('[data-usage-used]')).toHaveTextContent('12')
+    expect(document.querySelector('[data-usage-left]')).toHaveTextContent('Left 8 min')
+    expect(document.querySelector('[data-usage-renews]')).toHaveTextContent('Renews on 14 Jan')
+    expect(document.querySelectorAll('[data-usage-row]')).toHaveLength(1)
+    expect(screen.getByText('0:14')).toBeTruthy()
+  })
+})

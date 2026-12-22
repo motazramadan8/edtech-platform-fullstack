@@ -968,6 +968,53 @@ const registerConsentScript = (pickTrack) => `async () => {
   await until(() => document.querySelector('form [data-consent]'))
 }`
 
+
+// AI Speaking Reviewer (student): the exam with a Speaking question 2, the usage answer, and one recording per state.
+// Fixture text only. The feature list gains `ai_speaking` for these screens only, so no other screen shows the entry.
+const SPEAKING_FEATURES = ['GET', /^\/api\/features\/$/, ['ai_speaking', 'exams', 'interactive_questions', 'lecture_chapters', 'lecture_studio', 'online_sales', 'student_tracking']]
+const speakingExam = (speaking) => {
+  const a = assessment(9)
+  a.questions = a.questions.map((q) => q.id !== 502 ? q : {
+    id: 502, question_type: 'SPEAKING', text: 'Read this sentence aloud', image: null, order: 2, max_selections: null, marks: '10.00', expected_time_seconds: null, choices: [],
+    speaking: { reference_text: 'I would like to book a table for two, please.', language: 'en-US', max_recording_seconds: 30, max_attempts: 3, attempts_made: 0, ...speaking },
+  })
+  return a
+}
+const speakingUsage = (extra = {}) => ({
+  used_minutes: 12, remaining_minutes: 8, allowance_minutes: 20, resets_on: '2027-01-14',
+  recent_recordings: [
+    { id: 1, question_title: 'Ordering at a restaurant', created_at: '2026-12-20T10:00:00Z', seconds: 14 },
+    { id: 2, question_title: 'Ordering at a restaurant', created_at: '2026-12-20T09:50:00Z', seconds: 12 },
+    { id: 3, question_title: 'Introducing yourself', created_at: '2026-12-18T10:00:00Z', seconds: 22 },
+    { id: 4, question_title: 'Asking for directions', created_at: '2026-12-17T10:00:00Z', seconds: 19 },
+  ], ...extra,
+})
+const speakingRecording = (status) => ({
+  id: 91, status, attempt_no: 1, attempts_left: 2,
+  result: status !== 'ready' ? null : {
+    criteria: [{ key: 'accuracy', points: 3, max_points: 4 }, { key: 'fluency', points: 2, max_points: 3 }, { key: 'completeness', points: 3, max_points: 3 }],
+    total: 8, max_total: 10, word_errors: ['table', 'please'],
+    evaluation: 'قراءتك واضحة وسرعتك مناسبة. حاول تنطق كلمة table بشكل أوضح، وركّز على آخر كلمة please. كمّل كده، إنت قريب جدًا.',
+  },
+})
+/** Start the exam and open question 2 (the Speaking one). */
+const OPEN_SPEAKING = `async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const b = [...document.querySelectorAll('[data-ui="v2"] main button')].at(-1); b && b.click()
+  for (let i = 0; i < 50 && !document.querySelector('[aria-current="step"]'); i++) await sleep(100)
+  document.querySelector('[aria-current="step"]')?.nextElementSibling?.click()
+  for (let i = 0; i < 50 && !document.querySelector('[data-speaking-card]'); i++) await sleep(100)
+}`
+const speakingScreen = (speaking, extra = {}, fixtures = []) => ({
+  path: '/courses/1/assessments/9', ready: '[data-ui="v2"] main h1', watermark: 'exam', widths: [1440],
+  before: { script: extra.script ?? OPEN_SPEAKING, ready: '[data-speaking-card]' },
+  fixtures: [
+    ['GET', /^\/api\/courses\/\d+\/assessments\/9\/$/, speakingExam(speaking)],
+    ['GET', /^\/api\/students\/me\/speaking-usage\/$/, extra.usage ?? speakingUsage()],
+    SPEAKING_FEATURES, ...fixtures,
+  ],
+})
+
 export const SCREENS = {
   student: {
     home: { path: '/dashboard', ready: '[data-screen="home-v2"] [data-course-card]' },
@@ -1091,6 +1138,27 @@ export const SCREENS = {
         script: `() => { const b = [...document.querySelectorAll('[data-ui="v2"] main button')].at(-1); b && b.click() }`,
         ready: '[data-ui="v2"] main [aria-current="step"]',
       },
+    },
+    // AI Speaking Reviewer (boards LMS-60, 61, 62): the answer in each state, My usage, minutes used up
+    'speaking-idle': speakingScreen({}),
+    'speaking-recording': speakingScreen({}, { script: `async () => {
+      // a real MediaRecorder on a generated tone: headless Chrome has no microphone
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+      navigator.mediaDevices.getUserMedia = async () => {
+        const ctx = new AudioContext(); const dest = ctx.createMediaStreamDestination(); const osc = ctx.createOscillator(); osc.connect(dest); osc.start(); return dest.stream
+      }
+      await (${OPEN_SPEAKING})()
+      document.querySelector('[data-speaking-recorder] button')?.click()
+      await sleep(2300)
+    }` }),
+    'speaking-pending': speakingScreen({ latest_recording_id: 91, attempts_made: 1 }, {}, [
+      ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, speakingRecording('pending')]]),
+    'speaking-result': speakingScreen({ latest_recording_id: 91, attempts_made: 1 }, {}, [
+      ['GET', /^\/api\/courses\/1\/assessments\/9\/speaking\/502\/recordings\/91\/$/, speakingRecording('ready')]]),
+    'speaking-used-up': speakingScreen({ out_of_minutes_policy: 'remove_from_total' }, { usage: speakingUsage({ used_minutes: 20, remaining_minutes: 0 }) }),
+    'speaking-usage': {
+      path: '/my-usage', ready: '[data-screen="usage-v2"] [data-usage-row]',
+      fixtures: [['GET', /^\/api\/students\/me\/speaking-usage\/$/, speakingUsage()], SPEAKING_FEATURES],
     },
     account: { path: '/account', ready: '[data-screen="account-v2"] form' },
     // a parent's account: no edit hint, the linked children

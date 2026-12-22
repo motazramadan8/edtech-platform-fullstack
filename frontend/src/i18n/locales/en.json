@@ -388,7 +388,8 @@
     "orders": "My orders",
     "parent": "Student progress",
     "results": "My results",
-    "exams": "Exams"
+    "exams": "Exams",
+    "usage": "My usage"
   },
   "notFound": {
     "body": "The page you're looking for isn't available or has moved.",
@@ -930,5 +931,68 @@
   "kit": {
     "back": "Back",
     "breadcrumb": "You are here"
+  },
+  "speaking": {
+    "badge": "AI Speaking Reviewer",
+    "record": "Record",
+    "stop": "Stop recording",
+    "listen": "Listen to your recording",
+    "pause": "Pause",
+    "recordAgain": "Record again",
+    "send": "Send for review",
+    "sending": "Sending…",
+    "hint": "Attempt {{n}} of {{max}} · up to {{s}} s. Silence at the start and end is trimmed.",
+    "noAttempts": "You have used all your attempts for this question.",
+    "pendingTitle": "Your answer is under review",
+    "pendingBody": "The result will be ready in a few minutes. You can move on to the next question.",
+    "failed": "We could not review this recording. Please record it again.",
+    "sendFailed": "We could not send your recording. Check your connection and try again.",
+    "noRecorder": "Recording is not available in this browser. Try another browser or device, or ask your teacher.",
+    "micDenied": "The microphone is blocked. Allow it for this site in your browser settings, then try again.",
+    "micError": "We could not use your microphone. Check that it is connected, then try again.",
+    "score": "Score",
+    "wordsToPractise": "Words in red need practice",
+    "skipNext": "Skip to next question",
+    "recordingDisabled": "Recording is disabled until renewal.",
+    "status": {
+      "recording": "Recording",
+      "review": "Under review",
+      "result": "Result",
+      "paused": "Paused"
+    },
+    "criteria": {
+      "accuracy": "Accuracy",
+      "fluency": "Fluency",
+      "completeness": "Completeness"
+    },
+    "usedUp": {
+      "title": "Your speaking minutes are used up",
+      "body": "Speaking questions are paused until your minutes renew on {{date}}.",
+      "bodyNoDate": "Speaking questions are paused until your minutes renew.",
+      "seen": "Your teacher can see this. Other questions work as usual. An answer you had already started was still checked."
+    },
+    "policy": {
+      "remove_from_total": "This question is removed from the exam total, so your score is not affected.",
+      "zero": "This question counts as zero in your exam score.",
+      "teacher_decides": "Your teacher will decide how this question counts. You will see it in your results."
+    },
+    "tryAgain_zero": "Try again · {{count}} left",
+    "tryAgain_one": "Try again · {{count}} left",
+    "tryAgain_two": "Try again · {{count}} left",
+    "tryAgain_few": "Try again · {{count}} left",
+    "tryAgain_many": "Try again · {{count}} left",
+    "tryAgain_other": "Try again · {{count}} left"
+  },
+  "usage": {
+    "title": "My usage",
+    "usedOf": "of {{allowance}} min used this month",
+    "left": "Left <b>{{n}}</b> min",
+    "renews": "Renews on {{date}}",
+    "note": "Each recording counts by its length, and retries count too. Your teacher can add more minutes.",
+    "recent": "Recent recordings",
+    "question": "Question",
+    "date": "Date",
+    "minutesUsed": "Minutes used",
+    "progress": "Minutes used this month"
   }
 }
