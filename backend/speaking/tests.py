@@ -611,18 +611,75 @@ class StaffNetworkAndSettingsTests(_Base):
         self.assertTrue(r.json()['allowance_synced'])
         self.assertEqual(self.fake.default_limit_minutes, 40)
 
-    def test_audio_token_is_bound_to_the_staff_member_and_capped(self):
+    def test_audio_token_rechecks_the_staff_member_anonymously(self):
         self.record()
         sa = SpeakingAttempt.objects.get()
         self.fake.audio_available = True
-        mine, other = self.superuser, Factory.staff(superuser=True)
-        token = services.audio_token(sa, mine.pk)
-        self.client.force_authenticate(other)
-        self.assertEqual(self.client.get(f'/api/dashboard/speaking/audio/{token}/').status_code, 403)
-        self.client.force_authenticate(mine)
-        self.assertEqual(self.client.get(f'/api/dashboard/speaking/audio/{token}/').status_code, 200)
+        self.client.force_authenticate(None)   # as in production: an <audio> tag, no bearer header
+        url = lambda staff: f'/api/dashboard/speaking/audio/{services.audio_token(sa, staff.pk)}/'   # noqa: E731
+        ok = self.client.get(url(self.superuser))
+        self.assertEqual((ok.status_code, ok['X-Content-Type-Options']), (200, 'nosniff'))
+        gone = Factory.staff(superuser=True)
+        gone.is_active = False
+        gone.save()
+        self.assertEqual(self.client.get(url(gone)).status_code, 403)
+        self.assertEqual(self.client.get(url(Factory.staff())).status_code, 403)   # no role: no access
+        self.assertEqual(self.client.get(url(Factory.staff(roles=('Teacher',)))).status_code, 200)   # may view courses
+        self.assertEqual(self.client.get(url(self.student)).status_code, 403)
         with mock.patch.object(self.fake, 'audio', return_value=(b'x' * (services.MAX_AUDIO_RESPONSE + 1), 'audio/wav')):
-            self.assertEqual(self.client.get(f'/api/dashboard/speaking/audio/{token}/').status_code, 503)
+            self.assertEqual(self.client.get(url(self.superuser)).status_code, 503)
+        with mock.patch.object(self.fake, 'audio', return_value=(b'<html>', 'text/html')):
+            self.assertEqual(self.client.get(url(self.superuser)).status_code, 503)
+
+    def test_a_rejected_row_does_not_block_a_later_row(self):
+        self.fake.fail_with = reviewer.ReviewerError('down')
+        self.record()
+        self.record()
+        first, second = SpeakingAttempt.objects.order_by('attempt_no')
+        self.fake.fail_with = None
+        real = self.fake.submit
+
+        def submit(**kw):
+            if kw['attempt_id'] == first.attempt_key:
+                raise reviewer.AudioRejected(400)
+            return real(**kw)
+        with mock.patch.object(self.fake, 'submit', side_effect=submit):
+            call_command('sync_speaking', stdout=StringIO())
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.status, first.audio_path), ('failed', ''))
+        self.assertTrue(second.remote_id)
+
+    def test_only_transient_errors_stop_the_batch(self):
+        self.fake.fail_with = reviewer.ReviewerError('down')
+        self.record()
+        self.record()
+        first, second = SpeakingAttempt.objects.order_by('attempt_no')
+        real = self.fake.submit
+
+        def submit(**kw):
+            if kw['attempt_id'] == first.attempt_key:
+                raise reviewer.ReviewerError('status 401')   # transient is False
+            return real(**kw)
+        self.fake.fail_with = None
+        with mock.patch.object(self.fake, 'submit', side_effect=submit):
+            call_command('sync_speaking', stdout=StringIO())
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.remote_id, first.status), ('', 'pending'))   # kept, retried next run
+        self.assertTrue(second.remote_id)
+
+    def test_a_400_from_the_real_client_is_audio_rejected(self):
+        resp = mock.Mock(status=400, data=b'{}')
+        client = reviewer.ReviewerClient('http://x.invalid', 'k')
+        with mock.patch.object(client._http, 'request', return_value=resp):
+            with self.assertRaises(reviewer.AudioRejected):
+                client.submit(audio=b'x', content_type='audio/wav', student_ref='u1', attempt_id='a',
+                              reference_text='t', language='en-US', criteria={})
+            resp.status = 502
+            with self.assertRaises(reviewer.ReviewerError) as cm:
+                client.quota()
+            self.assertTrue(cm.exception.transient)
 
 
 class OffBankQueriesTests(_Base):

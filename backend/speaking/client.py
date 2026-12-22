@@ -19,7 +19,9 @@ logger = logging.getLogger(__name__)
 
 
 class ReviewerError(Exception):
-    """The service could not be reached or refused the call (transient, retry later)."""
+    """The service could not be reached or refused the call. `transient`: unreachable or a 5xx (the whole service is
+    unwell, so a batch stops); other refusals concern one request only."""
+    transient = False
 
 
 class QuotaExhausted(ReviewerError):
@@ -31,7 +33,7 @@ class QuotaExhausted(ReviewerError):
 
 
 class AudioRejected(ReviewerError):
-    """The service refused the audio itself (413 too large, 415 wrong type, 422 not 16 kHz mono WAV): never retry."""
+    """The service refused the audio itself (400/422 bad request or not 16 kHz mono WAV, 413 too large, 415 wrong type): never retry."""
 
     def __init__(self, status):
         super().__init__(f'audio rejected {status}')
@@ -61,16 +63,20 @@ class ReviewerClient:
                                       timeout=self.timeout, **kwargs)
         except Exception as exc:   # connection, DNS, timeout, TLS: never leak the URL or key
             logger.warning('reviewer unreachable: %s', type(exc).__name__)
-            raise ReviewerError('unreachable') from None
+            err = ReviewerError('unreachable')
+            err.transient = True
+            raise err from None
         if resp.status == 429:
             raise QuotaExhausted(_detail(resp) or 'quota')
-        if resp.status in (413, 415, 422) and method == 'POST' and path == '/v1/assessments':
+        if resp.status in (400, 413, 415, 422) and method == 'POST' and path == '/v1/assessments':
             raise AudioRejected(resp.status)
         if resp.status in (404, 405, 501):
             raise NotAvailable(path)
         if resp.status >= 400:
             logger.warning('reviewer answered %s on %s %s', resp.status, method, path)
-            raise ReviewerError(f'status {resp.status}')
+            err = ReviewerError(f'status {resp.status}')
+            err.transient = resp.status >= 500
+            raise err
         if raw:
             return resp.data, (resp.headers.get('Content-Type') or 'application/octet-stream').split(';')[0].strip()
         return json.loads(resp.data or b'null')

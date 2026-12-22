@@ -239,7 +239,7 @@ class PoolView(_NeedsClient):
 
 class StudentsView(_NeedsClient):
     """GET /api/dashboard/speaking/students/?search=&page= -> students who recorded (or match the search) with
-    their used minutes and limit. One service call per row (page size 20)."""
+    their used minutes and limit. One bulk service call per page (page size 20), last known values as the fallback."""
 
     def get(self, request):
         client = self.client()
@@ -361,7 +361,7 @@ class CourseEstimateView(_Staff):
 class AudioView(APIView):
     """GET /api/dashboard/speaking/audio/<token>/: the stored recording, proxied from the service. The token is a
     short-lived signed capability issued only inside the staff review payload (an <audio> tag cannot send a
-    bearer header). Until the service offers the audio call this answers 404 `audio_unavailable`."""
+    bearer header); the staff member it was issued to is re-checked (active, may view courses) on every request. Until the service offers the audio call this answers 404 `audio_unavailable`."""
     permission_classes = [FeatureOn]
     authentication_classes = []
 
@@ -370,7 +370,11 @@ class AudioView(APIView):
         sa = SpeakingAttempt.objects.filter(pk=pk).first() if pk else None
         if sa is None or not sa.remote_id:
             raise NotFound()
-        if request.user.is_authenticated and request.user.pk != staff_id:   # issued to another staff member
+        # The token alone is the capability (an <audio> tag sends no bearer header, so request.user is anonymous):
+        # re-check on the server that the staff member it was issued to is still active staff who may view courses.
+        from accounts.models import User
+        staff = User.objects.filter(pk=staff_id).first()
+        if staff is None or not is_content_staff(staff):
             raise PermissionDenied()
         logger.info('speaking audio played: recording=%s staff=%s', sa.pk, staff_id)
         client = _client_or_none()
@@ -382,8 +386,11 @@ class AudioView(APIView):
             return Response({'code': 'audio_unavailable', 'detail': 'التسجيل غير متاح للتشغيل الآن.'}, status=404)
         except reviewer.ReviewerError:
             return _unavailable()
+        if not str(ctype).startswith('audio/'):   # never relay anything else (html, json ...) to the browser
+            return _unavailable()
         if len(data) > services.MAX_AUDIO_RESPONSE:   # the service accepts 2 MiB: anything bigger is not ours
             return _unavailable()
         response = HttpResponse(data, content_type=ctype)
         response['Cache-Control'] = 'no-store, private'
+        response['X-Content-Type-Options'] = 'nosniff'
         return response

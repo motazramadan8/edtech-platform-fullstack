@@ -306,8 +306,10 @@ def refresh_pending(limit=200, client=None):
                 sa.status, sa.error = STATUS_FAILED, f'audio_rejected_{exc.status}'
                 drop_audio(sa)
                 sa.save()
-            except reviewer.ReviewerError:
-                break   # the service is down: try again on the next run
+            except reviewer.ReviewerError as exc:
+                if exc.transient:
+                    break   # the service is down: try again on the next run
+                logger.warning('speaking recording %s skipped by sync: %s', sa.pk, exc)   # one bad row never blocks the rest
     for sa in SpeakingAttempt.objects.filter(status=STATUS_PENDING).exclude(remote_id='').order_by('id')[:limit]:
         checked += 1
         changed += bool(refresh(sa, client))
