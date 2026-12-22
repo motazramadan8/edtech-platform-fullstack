@@ -549,6 +549,9 @@ class StudentActionView(APIView):
             if course is None:
                 raise ValidationError({'course': 'اختر كورساً.'})
             if action == 'grant_course':
+                held = Enrollment.objects.filter(user=student, course=course).first()
+                if (held is None or held.is_expired) and course.access_closed():
+                    raise ValidationError({'course': 'انتهى موعد الاشتراك في هذا الكورس. حدّد تاريخ انتهاء جديداً أولاً.'})
                 enrollment, created = Enrollment.objects.get_or_create(
                     user=student, course=course, defaults={'source': 'ADMIN'})
                 if not created:

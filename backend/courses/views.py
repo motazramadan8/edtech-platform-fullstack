@@ -299,7 +299,8 @@ def _attempt_still_running(user, assessment_id, course):
         return False
     limit = deadline(start, start.assessment)
     if limit is not None:
-        return timezone.now() <= limit
+        # past the deadline the normal late handling applies (submit_attempt marks it late), within a bounded window
+        return timezone.now() <= limit + timedelta(hours=RUNNING_UNTIMED_HOURS)
     return timezone.now() - start.started_at <= timedelta(hours=RUNNING_UNTIMED_HOURS)
 
 
@@ -311,9 +312,10 @@ def _submittable(request, course_pk, pk, submitting=False):
     course = get_object_or_404(Course, pk=course_pk)
     running = submitting and _attempt_still_running(request.user, pk, course)
     if running and not has_course_access(request.user, course):
-        # Only an EXPIRED licence keeps the running attempt alive (the row stays); a revoked one (row deleted) does not.
+        # Only an EXPIRED licence keeps the running attempt alive (row kept, is_expired); a revoked one (row deleted) does not.
         from payments.models import Enrollment
-        running = Enrollment.objects.filter(user=request.user, course=course).exists()
+        held = Enrollment.objects.filter(user=request.user, course=course).first()
+        running = held is not None and held.is_expired
     if not running and not has_course_access(request.user, course):
         raise access_denied(request.user, course.pk, 'يجب شراء هذا الكورس لتقديم هذا الاختبار.')
     if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):

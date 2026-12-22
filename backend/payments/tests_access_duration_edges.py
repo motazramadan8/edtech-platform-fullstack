@@ -115,6 +115,42 @@ class LockAddedWhileRunningTests(Base):
         self.assertEqual(r.status_code, 201, r.data)
 
 
+@flags(course_access_duration=True)
+class FreshGrantOnClosedCourseTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.course.access_until = timezone.localdate() - timedelta(days=1)
+        self.course.save()
+        self.client = self.auth(Factory.staff(superuser=True))
+
+    def test_enrollments_api_refuses_a_fresh_grant(self):
+        r = self.client.post('/api/dashboard/enrollments/', {'phone': self.student.phone_number, 'course': self.course.pk}, format='json')
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertFalse(Enrollment.objects.filter(user=self.student, course=self.course).exists())
+
+    def test_student_profile_action_refuses_a_fresh_grant(self):
+        r = self.client.post(f'/api/dashboard/student-profiles/{self.student.pk}/actions/',
+                             {'action': 'grant_course', 'course': self.course.pk}, format='json')
+        self.assertEqual(r.status_code, 400, r.data)
+        self.assertFalse(Enrollment.objects.filter(user=self.student, course=self.course).exists())
+
+
+@flags(course_access_duration=True)
+class TimedExamLateAfterAccessEndedTests(Base):
+    def test_timed_exam_submitted_after_its_deadline_gets_late_handling_not_403(self):
+        from courses.models import AssessmentStart
+        self.course.access_days = 30
+        self.course.save()
+        Enrollment.objects.create(user=self.student, course=self.course)
+        self.exam.time_limit = 10
+        self.exam.save()
+        self.assertEqual(self.client.post(self.url(f'assessments/{self.exam.pk}/start/'), {}, format='json').status_code, 201)
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(minutes=30))
+        Enrollment.objects.update(expires_at=timezone.now() - timedelta(minutes=5))
+        r = self.client.post(self.url(f'assessments/{self.exam.pk}/submit/'), {'answers': {}}, format='json')
+        self.assertEqual(r.status_code, 201, r.data)
+
+
 class RevokedWhileRunningTests(Base):
     def test_revoked_student_cannot_submit_a_running_exam(self):
         enr = Enrollment.objects.create(user=self.student, course=self.course)

@@ -421,7 +421,7 @@ class DashEnrollmentSerializer(serializers.ModelSerializer):
         existing = Enrollment.objects.filter(user=user, course=attrs['course']).first()
         if existing is not None and not existing.is_expired:
             raise serializers.ValidationError({'phone': 'هذا الطالب مشترك بالفعل في هذا الكورس.'})
-        if existing is not None and attrs['course'].access_closed():
+        if attrs['course'].access_closed():   # fresh grant or renewal: never create an already-expired licence
             raise serializers.ValidationError({'phone': 'انتهى موعد الاشتراك في هذا الكورس. حدّد تاريخ انتهاء جديداً أولاً.'})
         attrs['user'] = user
         return attrs
