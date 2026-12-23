@@ -66,6 +66,14 @@ copy). Exam submit asks the service at most once. nginx: the API location allows
 Lazily on every read, and `python manage.py sync_speaking` (cron, every 1 to 2 minutes) refreshes pending recordings and
 drops rows the service never accepted (crash between creating and sending).
 
+## Local demo (SPEAKING_DEMO)
+`seed_demo` seeds the speaking rows (course "Speaking Lab", a SPEAKING question, recordings ready / pending / failed, the
+settings); see docs/LOCAL_DEMO_DATA.md. A local demo has no reviewer service, so with `SPEAKING_DEMO=1` (setting
+`SPEAKING_DEMO`, env, default off; also needs `DEBUG` and no `DEPLOY_CLIENT_SLUG`) `get_client()` returns
+`DemoReviewerClient`: canned standings and pool, packs, extra-minute requests, new recordings scored at once and a generated
+WAV tone for the audio proxy. It is a `FakeReviewerClient` subclass and calls nothing. The signed feature `ai_speaking`
+still gates every endpoint first: with it OFF nothing changes, demo switch or not.
+
 ## Tests and gaps
 `speaking/tests.py` runs against `FakeReviewerClient` (no network). Needs the reviewer service: `GET /v1/assessments/{id}/audio`
 (audio for review; answers `audio_unavailable` until it exists), `GET /v1/packs` (prices; packs shown without prices

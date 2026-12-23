@@ -296,6 +296,11 @@ AI_SPEAKING = {
     'TIMEOUT': config('AISR_TIMEOUT', default=8, cast=int),
 }
 
+# LOCAL DEMO ONLY (docs/LOCAL_DEMO_DATA.md): serve canned reviewer data (minutes, packs, extra-minute requests, a tone as the
+# audio) instead of calling the service. Off unless SPEAKING_DEMO=1; also needs DEBUG and is never used on a deployed stack
+# (speaking/client.py demo_mode). Only the signed feature `ai_speaking` makes any speaking endpoint answer at all.
+SPEAKING_DEMO = config('SPEAKING_DEMO', default=False, cast=bool)
+
 # ── Uploads ─────────────────────────────────────────────────────────────────
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024

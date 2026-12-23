@@ -34,6 +34,7 @@ import random
 import secrets
 import stat
 import uuid
+from unittest import mock
 from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -248,6 +249,36 @@ def demo_ids(model):
 def demo_user_ids():
     return demo_ids(User)
 
+# AI speaking demo (seed_speaking): one SPEAKING question in its own exam course; results in the reviewer's own shape
+# (scores 0-100), normalised by speaking.services.normalize_result like a real answer.
+SPEAKING_COURSE = {
+    'title': 'Speaking Lab — معمل النطق', 'exam': 'Speaking Practice Exam — اختبار النطق',
+    'description': 'اقرأ الجملة بصوت عالٍ وسجّلها، ويراجع الذكاء الاصطناعي نطقك وطلاقتك واكتمال القراءة.',
+}
+SPEAKING_Q = {
+    'text': 'Read the sentence aloud: practising English every day makes you a more confident speaker.',
+    'config': {'reference_text': 'Practising English every day makes you a more confident speaker.', 'language': 'en-US',
+               'max_recording_seconds': 30, 'max_attempts': 3,
+               'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}},
+}
+SPEAKING_RESULTS = {
+    'good': {'scores': {'accuracy': 92, 'fluency': 85, 'completeness': 100, 'overall': 92},
+             'transcript': 'Practising English every day makes you a more confident speaker.',
+             'evaluation': 'أداء ممتاز: نطق واضح وطلاقة جيدة. حافظ على نفس الإيقاع.',
+             'word_errors': [{'word': 'confident', 'type': 'mispronunciation', 'index': 6}], 'billed_seconds': 12},
+    'fair': {'scores': {'accuracy': 78, 'fluency': 60, 'completeness': 90, 'overall': 76},
+             'transcript': 'Practising English every day makes you more confident speaker.',
+             'evaluation': 'نطق جيد لكن تخطّيت كلمة وتحتاج لتقليل التوقف بين الكلمات.',
+             'word_errors': [{'word': 'a', 'type': 'omission', 'index': 6},
+                             {'word': 'speaker', 'type': 'mispronunciation', 'index': 8}], 'billed_seconds': 12},
+    'weak': {'scores': {'accuracy': 45, 'fluency': 40, 'completeness': 70, 'overall': 52},
+             'transcript': 'Practicing English every day make you more confidence speaker.',
+             'evaluation': 'يحتاج إلى مزيد من التدريب على نطق الكلمات الطويلة وإكمال الجملة كاملة.',
+             'word_errors': [{'word': 'makes', 'type': 'mispronunciation', 'index': 4},
+                             {'word': 'a', 'type': 'omission', 'index': 6},
+                             {'word': 'confident', 'type': 'mispronunciation', 'index': 7}], 'billed_seconds': 17},
+}
+
 
 class Command(BaseCommand):
     help = 'Create or refresh (idempotent), or --remove, a complete demo academy for LOCAL demos.'
@@ -309,6 +340,7 @@ class Command(BaseCommand):
         with transaction.atomic():
             self.seed_today()
             self.seed_showcase()
+            self.seed_speaking()
             self.seed_staff_activity()
 
     # ── registry ─────────────────────────────────────────────────────────────
@@ -346,7 +378,8 @@ class Command(BaseCommand):
                 | Qx(document_id__in=ids[Document]) | Qx(assessment_id__in=ids[Assessment])).delete()
             blocked = []
             # lectures (and their chapters / in-video questions) before the questions those reference
-            for model in (Assessment, Lecture, Document, CourseModule, Question, QuestionTopic, Course):
+            from speaking.models import SpeakingSettings
+            for model in (Assessment, Lecture, Document, CourseModule, Question, QuestionTopic, Course, SpeakingSettings):
                 try:
                     model.objects.filter(pk__in=ids[model]).delete()
                 except ProtectedError as exc:
@@ -1243,6 +1276,99 @@ class Command(BaseCommand):
         if reset is not None:
             User.objects.filter(pk=reset.pk).update(must_change_password=True)
 
+    # ── AI speaking (docs/AI_SPEAKING_LMS.md) ────────────────────────────────
+    def seed_speaking(self):
+        """A demo exam course with a SPEAKING question, recordings in every state (ready with a result in the real
+        shape, pending, failed) for a few students, and the speaking settings. The rows exist whether or not the
+        signed feature `ai_speaking` is on (it only gates what is shown); the minutes, packs and extra-minute requests
+        the staff pages show come from the reviewer service, which a local demo does not have: run the demo server with
+        SPEAKING_DEMO=1 (speaking/client.py DemoReviewerClient)."""
+        from django.test.utils import override_settings
+
+        from core import feature_entitlements as fe
+        from courses.grading import submit_attempt
+        from courses.models import (
+            Assessment, AssessmentAttempt, AssessmentQuestion, ContentPlacement, Course, CourseModule, Question,
+            QuestionTopic,
+        )
+        from payments.models import Enrollment
+        from settings_app.models import EnglishLevel
+        from speaking import services as sp
+        from speaking.models import POLICY_TEACHER, SpeakingAttempt, SpeakingConfig, SpeakingSettings
+
+        topic = self.tracked(QuestionTopic, name='Speaking') or self.track(
+            QuestionTopic.objects.create(name='Speaking', name_ar='المحادثة'))
+        question = self.tracked(Question, text=SPEAKING_Q['text'])
+        if question is None:
+            question = self.track(Question.objects.create(
+                question_type='SPEAKING', text=SPEAKING_Q['text'], topic=topic, difficulty='MEDIUM',
+                created_by=self.teachers[0]))
+        SpeakingConfig.objects.update_or_create(question=question, defaults=SPEAKING_Q['config'])
+        config = SpeakingConfig.objects.get(question=question)
+        exam = self.tracked(Assessment, title=SPEAKING_COURSE['exam'])
+        if exam is None:
+            exam = self.track(Assessment.objects.create(
+                title=SPEAKING_COURSE['exam'], assessment_type='EXAM', time_limit=20, reveal_answers='AFTER_SUBMIT',
+                created_by=self.author))
+            mcqs = [q for q in self.bank['Vocabulary'] if q.question_type == 'MCQ'][:2]   # never an empty exam while the feature is off
+            for order, q in enumerate([*mcqs, question]):
+                AssessmentQuestion.objects.create(assessment=exam, question=q, order=order,
+                                                  marks=Decimal('10') if q.pk == question.pk else Decimal('2'))
+        course = self.tracked(Course, title=SPEAKING_COURSE['title'])
+        if course is None:
+            course = self.track(Course.objects.create(
+                title=SPEAKING_COURSE['title'], description=SPEAKING_COURSE['description'], price=Decimal('0'),
+                is_for_all_systems=True, english_level=EnglishLevel.objects.order_by('id').first(), order=len(COURSES),
+                created_by=self.author))
+            unit = self.track(CourseModule.objects.create(title='Read aloud — اقرأ بصوت عالٍ', created_by=self.author))
+            ContentPlacement.objects.create(course=course, module=unit, order=0, created_by=self.author)
+            ContentPlacement.objects.create(parent_module=unit, assessment=exam, order=0, created_by=self.author)
+        # the one settings row: set (and tracked, so --remove deletes it) only when this seed made it or made it before
+        existed = SpeakingSettings.objects.filter(pk=1).exists()
+        row = SpeakingSettings.load()
+        if not existed or demo_ids(SpeakingSettings):
+            row.default_student_minutes, row.show_usage_page, row.out_of_minutes_policy = 20, True, POLICY_TEACHER
+            row.save()
+            self.track(row)
+
+        SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).delete()   # rebuilt relative to now
+        takers = [u for u, persona, _t, _p, status in self.students if persona and status == 'approved'
+                  and u.pk != self.main.pk][:4]
+        people = [self.main, *takers]
+        for user in people:
+            Enrollment.objects.get_or_create(user=user, course=course, defaults={'source': 'FREE'})
+        plan = [  # (student, [(state, minutes ago, SPEAKING_RESULTS key)], submitted with the last recording?)
+            (people[0], [('ready', 3 * 1440, 'fair'), ('ready', 1440, 'good')], True),
+            (people[1], [('ready', 2 * 1440, 'weak')], True),
+            (people[2], [('pending', 90, None)], True),
+            (people[3], [('failed', 5 * 1440, None)], False),
+            (people[4], [('ready', 180, 'good')], False),
+        ] if len(people) == 5 else []
+        feature_on = frozenset(fe.enabled_features()) | {'exams', 'ai_speaking'}
+        with override_settings(SPEAKING_DEMO=True), mock.patch.object(fe, 'enabled_features', new=lambda: feature_on):
+            for user, recordings, submit in plan:
+                rows = []
+                for no, (state, ago, key) in enumerate(recordings, 1):
+                    sa = SpeakingAttempt.objects.create(
+                        user=user, course=course, assessment=exam, question_id=question.pk, attempt_no=no,
+                        attempt_key=sp.attempt_key(user.pk, exam.pk, question.pk, no), status=state,
+                        remote_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f'seed-speaking-{user.pk}-{no}')),
+                        recording_seconds=12 if key != 'weak' else 17)
+                    if state == 'ready':
+                        sa.result = sp.normalize_result(SPEAKING_RESULTS[key], config)
+                    elif state == 'failed':
+                        sa.error = 'audio_rejected_422'
+                    sa.save()
+                    SpeakingAttempt.objects.filter(pk=sa.pk).update(created_at=self.now - timedelta(minutes=ago),
+                                                                    updated_at=self.now - timedelta(minutes=ago))
+                    rows.append(sa)
+                if submit:
+                    attempt, _ = submit_attempt(user=user, assessment=exam, course=course, data={
+                        'answers': {str(question.pk): {'recording_id': rows[-1].pk}}, 'duration_seconds': 420})
+                    when = self.now - timedelta(minutes=recordings[-1][1] - 5)
+                    AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
+        self.stats['speaking'] = SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).count()
+
     def seed_staff_activity(self):
         for k, (ph, _role, _name) in enumerate(STAFF):
             User.objects.filter(phone_number=ph, pk__in=demo_user_ids()).update(
@@ -1262,6 +1388,8 @@ class Command(BaseCommand):
         w(f'  Activity ({self.days} days up to {timezone.localtime(self.now):%Y-%m-%d %H:%M}): {self.stats["sessions"]} '
           f'sessions, {self.stats["events"]} events, {self.stats["attempts"]} exam attempts ({self.stats["graded"]} '
           f'graded, {self.stats["pending_reviews"]} waiting for grading), {self.stats["notes"]} staff notes')
+        w(f'  AI speaking: {self.stats["speaking"]} recordings (ready, pending, failed). To see the pages sign the feature '
+          f'`ai_speaking` (with `exams`) and run the server with SPEAKING_DEMO=1: docs/LOCAL_DEMO_DATA.md')
         w(f'  Orders: paid {self.stats["orders_paid"]}, pending {self.stats["orders_pending"]}, '
           f'cancelled {self.stats["orders_cancelled"]}')
         if self.password is None:

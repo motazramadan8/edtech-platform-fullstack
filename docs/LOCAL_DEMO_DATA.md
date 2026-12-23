@@ -26,6 +26,18 @@ feature ships with its seed in the same PR**: the rows in `seed_demo`, and a Pro
   violations), lecture progress and study days, attempts graded by teachers or waiting, in-video answers, staff
   notes (shared and internal), notifications (read and unread), a weekly goal, a student whose password staff
   reset, and students online now.
+- **AI speaking** (`docs/AI_SPEAKING_LMS.md`): a free course "Speaking Lab" with an exam holding a SPEAKING question
+  (reference text, criteria points 4 / 3 / 3, three attempts) and two plain questions; five students enrolled, with
+  recordings that are ready (results in the reviewer's own 0-100 shape, normalised by `normalize_result`: transcript,
+  Arabic evaluation, word errors), pending and failed, three of them submitted with the exam (one waits for grading);
+  the speaking settings (20 minutes, usage page on, policy "teacher decides"). The rows exist always; the pages need
+  the signed feature `ai_speaking` (with `exams`: `features_dev sign --enable exams,ai_speaking ...` as for the other
+  features) and, for the minutes, packs and extra-minute requests that the reviewer service owns, the server env
+  `SPEAKING_DEMO=1`. That switch is off by default, needs `DEBUG=True` and is ignored on a deployed stack
+  (`DEPLOY_CLIENT_SLUG`); it makes `speaking.client.get_client()` return `DemoReviewerClient` (canned standings worked
+  out from the demo recordings, packs, three extra-minute requests, a generated tone as the audio) and talks to
+  nothing. `seed_coverage` turns it on for its own run. With the feature OFF and the switch unset nothing speaking is
+  reachable (the SPEAKING question is invisible, as in production).
 - **Not seeded:** HLS renditions and uploaded videos (the lectures use the external player, so no page is empty);
   the paused mode stays off (the coverage check asserts it).
 
@@ -63,5 +75,7 @@ OFF on this server are skipped.
 
 - `core.tests_seed_demo` runs `seed_demo`, then `seed_coverage`, and asserts zero empties. It also checks that a
   second run changes nothing.
+- Speaking probes are skipped while `ai_speaking` is OFF (as any module); `core.tests_seed_demo` enables it for its run.
+  Only the signed audio route and one recording's detail stay EXEMPT (a token link; a detail).
 - `core.tests_seed_coverage` fails when a GET list or aggregate route has neither a Probe nor an `EXEMPT` reason.
   It finds routes by URL name, so a GET route with no name escapes it: name every route.
