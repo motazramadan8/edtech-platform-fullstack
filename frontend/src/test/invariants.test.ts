@@ -58,6 +58,8 @@ describe('routes and guards (router/index.tsx)', () => {
       '/cart: FlagRoute flag="cart" > AuthGuard > FeatureRoute feature="online_sales" > CartPage',
       '/checkout: AuthGuard > FeatureRoute feature="online_sales" > CheckoutPage',
       '/orders: AuthGuard > FeatureRoute feature="online_sales" > OrdersPage',
+      // AI Speaking Reviewer: the student's My usage page (v2 only; the endpoint answers 404 when the teacher hides it)
+      '/my-usage: AuthGuard > FeatureRoute feature="ai_speaking" > MyUsagePage',
       '/account: AuthGuard > AccountPage',
       '/parent-dashboard: FlagRoute flag="parent_dashboard" > ParentGuard > ParentDashboard',
       '*: PageNotFound',
@@ -111,9 +113,12 @@ describe('feature and flag checks, per file', () => {
       // flags PR 5 + the board's exams entry (main, #113): it opens the exam list of /results, hidden while exams is OFF
       'components/dashboard/v2/SideNavV2.tsx menu exams',
       'components/dashboard/v2/SideNavV2.tsx menu online_sales',
+      'components/dashboard/v2/SpeakingNavEntry.tsx useFeature ai_speaking',
       'components/dashboard/v2/TopBarV2.tsx useFeature online_sales',
       // ui_v2 top bar: the same cart check as DashboardHeader (added with the redesign foundation)
       'components/dashboard/v2/TopBarV2.tsx useFlag cart',
+      // AI Speaking Reviewer (student): the menu entry's gate and the Speaking question card; nothing renders and no
+      // request is made while the feature is off
       'pages/auth/Login.tsx useFlag parent_dashboard',
       // ui_v2 auth screens: the same parent-portal check as Login and the same three track checks as
       // EducationTypeStep (added with the auth redesign)
@@ -139,7 +144,9 @@ describe('feature and flag checks, per file', () => {
       'pages/dashboard/v2/ResultsPageV2.tsx useFeatureState exams',
       // ui_v2 checkout: the same cart check as CheckoutPage (added with the shop redesign)
       'pages/dashboard/v2/shop/CheckoutPageV2.tsx useFlag cart',
+      'pages/dashboard/v2/speaking/SpeakingQuestionV2.tsx useFeature ai_speaking',
       'pages/landing/LandingPage.tsx useFlag landing_new_year_promo',
+      'router/index.tsx FeatureRoute ai_speaking',
       // flags PR 5: the assessment page
       'router/index.tsx FeatureRoute exams',
       // flags PR 6: /cart, /checkout and /orders

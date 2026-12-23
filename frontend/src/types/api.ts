@@ -93,7 +93,7 @@ export interface ApiValidationError {
 
 export type AssessmentType = 'EXAM' | 'QUIZ'
 /** Mirrors backend/courses/question_types.py (single source of truth). */
-export type QuestionType = 'MCQ' | 'MULTI_SELECT' | 'TRUE_FALSE' | 'SHORT_ANSWER'
+export type QuestionType = 'MCQ' | 'MULTI_SELECT' | 'TRUE_FALSE' | 'SHORT_ANSWER' | 'SPEAKING'
 /** Pre-2026 values that may still appear inside historical attempt snapshots. */
 export type LegacyQuestionType = 'CHOICES' | 'MULTI_CHOICES' | 'REWRITE'
 
@@ -111,6 +111,27 @@ export interface QuestionChoice {
   is_correct?: boolean
 }
 
+/** What a SPEAKING question carries for the student (AI Speaking Reviewer; contract wt/AI_SPEAKING_LMS_CONTRACT.md). */
+export type SpeakingPolicy = 'remove_from_total' | 'zero' | 'teacher_decides'
+export interface SpeakingQuestionConfig {
+  reference_text: string
+  /** BCP-47, default en-US: decides the direction of the reference text */
+  language: string
+  /** 5..30, the recording cap in seconds */
+  max_recording_seconds: number
+  max_attempts: number
+  /** points per criterion the teacher set; the per-criterion maximum, when the backend sends it */
+  criteria_points?: Record<string, string | number>
+  /** attempts already used and the newest recording (to resume after a reload); optional until the backend lands */
+  attempts_made?: number
+  latest_recording_id?: number | null
+  /** the student's minutes are used up: the question is paused (screen 62) */
+  minutes_used_up?: boolean
+  /** how the paused question counts in the exam total (settings, owner 17:38) and when the minutes renew */
+  out_of_minutes_policy?: SpeakingPolicy
+  resets_on?: string | null
+}
+
 export interface Question {
   id: number
   question_type: QuestionType
@@ -121,6 +142,8 @@ export interface Question {
   marks: string
   expected_time_seconds: number | null
   choices: QuestionChoice[]
+  /** SPEAKING questions only (ai_speaking feature): see services/speakingApi.ts */
+  speaking?: SpeakingQuestionConfig
   /** client-side, after submission: server verdict for this question */
   result?: boolean | null
   marks_awarded?: string
