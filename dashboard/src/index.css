@@ -393,3 +393,14 @@ a.person-chip:hover:where(:not([data-paused])) { color: var(--text-100); border-
   .today-strip { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .today-strip > div { border-inline-start: none !important; border-top: 1px solid var(--border-dim); }
 }
+
+/*
+ * The course editor kept in LegacySurface (v2 shell only: the wrapper does not exist with staff_ui_v2 off) draws its
+ * muted text in fixed dim blues that fall to 2.3-2.8:1 on the navy page. Lift them to the readable muted step.
+ */
+/* color-check: allow-start */
+[data-legacy-surface] .text-\[\#445A7A\],
+[data-legacy-surface] .text-\[\#2E5080\] { color: #8FA8CC; }
+[data-legacy-surface] .placeholder\:text-\[\#445A7A\]::placeholder,
+[data-legacy-surface] .placeholder\:text-\[\#2E5080\]::placeholder { color: #8FA8CC; }
+/* color-check: allow-end */

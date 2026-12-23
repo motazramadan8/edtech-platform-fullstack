@@ -17,6 +17,8 @@
 export interface DraftAnswer {
   selectedIds: number[]
   text: string
+  /** a Speaking answer: the recording the student chose */
+  recordingId?: number
 }
 
 export interface ExamDraft {
@@ -70,9 +72,9 @@ export function loadExamDraft(key: string): ExamDraft | null {
       for (const [qid, a] of Object.entries(answers as Record<string, unknown>)) {
         const id = Number(qid)
         if (!Number.isFinite(id) || !a || typeof a !== 'object') continue
-        const { selectedIds, text } = a as { selectedIds?: unknown; text?: unknown }
+        const { selectedIds, text, recordingId } = a as { selectedIds?: unknown; text?: unknown; recordingId?: unknown }
         if (!isIdList(selectedIds) || typeof text !== 'string') continue
-        out.answers[id] = { selectedIds, text }
+        out.answers[id] = { selectedIds, text, ...(typeof recordingId === 'number' && Number.isFinite(recordingId) ? { recordingId } : {}) }
       }
     }
     if (marked && typeof marked === 'object') {

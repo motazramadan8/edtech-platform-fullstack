@@ -17,3 +17,12 @@ describe("v1 output is unchanged by the v2 string work", () => {
     expect(ar.sidebar.superuserV2).toBe("مدير النظام");
   });
 });
+
+describe("v1 output is unchanged by the Reports digits work", () => {
+  it("fmt keeps the language's own digits; fmtV2 is always Latin", async () => {
+    const { fmt, fmtV2 } = await import("@/components/charts/chartTheme");
+    expect(fmt(1234.5, 1)).toBe((1234.5).toLocaleString("en-GB", { maximumFractionDigits: 1 }));
+    expect(fmtV2(1234.5, 1)).toBe("1,234.5");
+    expect(fmtV2(null)).toBe("—");
+  });
+});

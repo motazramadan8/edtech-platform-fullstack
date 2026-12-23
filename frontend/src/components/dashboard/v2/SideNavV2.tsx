@@ -2,7 +2,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BookOpen, ClipboardCheck, FileText, LayoutGrid, LifeBuoy, LineChart, LogOut, Moon, Receipt, Sun, User } from 'lucide-react'
+import { BookOpen, ClipboardCheck, FileText, LayoutGrid, LifeBuoy, LineChart, LogOut, Moon, Receipt, Sparkles, Sun, User } from 'lucide-react'
 import { BRAND } from '@client/brand'
 import { SITE_CONFIG } from '@/constants/siteConfig'
 import { useTheme } from '@/context/ThemeContext'
@@ -10,11 +10,12 @@ import { clearCredentials, selectCurrentToken } from '@/features/auth/authSlice'
 import { logout } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { useFeatureOff, type FeatureKey } from '@/lib/features'
+import { SpeakingNavEntry } from './SpeakingNavEntry'
 import type { AppDispatch } from '@/store'
 
 // The same destinations as the current sidebar (DashboardSidebar.tsx), plus the exams entry of the board (it opens a
 // part of /results, an existing route). The redesign changes the look only.
-type NavItem = { icon: typeof Receipt; key: string; to: string; feature?: FeatureKey }
+type NavItem = { icon: typeof Receipt; key: string; to: string; feature?: FeatureKey; speaking?: boolean }
 
 const EXAMS_HASH = '#results-all'
 
@@ -25,6 +26,8 @@ const STUDENT_NAV: NavItem[] = [
   // (owner's decision, 2026-12-07; ResultsPageV2 scrolls to #results-all).
   { icon: FileText, key: 'nav.exams', to: `/results${EXAMS_HASH}`, feature: 'exams' },
   { icon: ClipboardCheck, key: 'nav.results', to: '/results' },
+  // AI Speaking Reviewer: only while the feature is on and the usage endpoint answers (the teacher can hide the page)
+  { icon: Sparkles, key: 'nav.usage', to: '/my-usage', speaking: true },
   { icon: Receipt, key: 'nav.orders', to: '/orders', feature: 'online_sales' },
   { icon: User, key: 'nav.account', to: '/account' },
 ]
@@ -74,9 +77,9 @@ export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <div className="flex flex-col gap-1.5">
-        {nav.map(({ icon: Icon, key, to }) => {
+        {nav.map(({ icon: Icon, key, to, speaking }) => {
           const active = isActive(to)
-          return (
+          const link = (
             <Link key={to} to={to} onClick={onNavigate} aria-current={active ? 'page' : undefined}
               className={cn(rowClass, active
                 ? 'bg-ui-tint-primary font-semibold text-ui-primary-ink'
@@ -85,6 +88,7 @@ export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
               {t(key)}
             </Link>
           )
+          return speaking ? <SpeakingNavEntry key={to}>{link}</SpeakingNavEntry> : link
         })}
       </div>
 

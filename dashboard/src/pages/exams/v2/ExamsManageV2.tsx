@@ -41,6 +41,8 @@ const TYPE_LABEL: Record<Question["question_type"], () => string> = {
   TRUE_FALSE: () => t("exams.trueFalse"),
   SHORT_ANSWER: () => t("exams.shortAnswer"),
 };
+/** "Course › Module", whichever parts exist: an assessment with neither shows no line (no lone separator). */
+const trail = (a: Pick<Assessment, "course_title" | "module_title">) => [a.course_title, a.module_title].filter(Boolean).join(" › ");
 const kind = (type: Assessment["assessment_type"]) => t(`exams.kind.${type}`);
 
 /* ── A choice ─────────────────────────────────────────────────────────── */
@@ -202,7 +204,7 @@ function AssessmentQuestions({ assessment, onClose }: { assessment: Assessment; 
       <div className="flex flex-wrap items-center gap-2" data-assessment-meta>
         <Chip tone={assessment.assessment_type === "EXAM" ? "accent" : "primary"}>{kind(assessment.assessment_type)}</Chip>
         {assessment.time_limit && <Chip><Clock size={12} aria-hidden="true" /> {assessment.time_limit} {t("exams.min")}</Chip>}
-        <span dir="auto" className="text-xs text-ui-ink-muted">{assessment.course_title} › {assessment.module_title}</span>
+        {trail(assessment) && <span dir="auto" className="text-xs text-ui-ink-muted">{trail(assessment)}</span>}
       </div>
       {showAddQ && (
         <div className="flex flex-col gap-2 rounded-xl border border-ui-primary-ink/40 bg-ui-tint-primary p-3" data-add-question>
@@ -348,7 +350,7 @@ export function ExamsManageV2() {
       cell: (a) => (
         <div className="flex flex-col">
           <span dir="auto" data-assessment-title className="font-semibold">{a.title}</span>
-          <span dir="auto" className="text-xs text-ui-ink-muted">{a.course_title} › {a.module_title}</span>
+          {trail(a) && <span dir="auto" className="text-xs text-ui-ink-muted">{trail(a)}</span>}
           <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-ui-ink-muted">
             {a.time_limit && <span className="inline-flex items-center gap-1"><Clock size={12} aria-hidden="true" /> {a.time_limit} {t("exams.min")}</span>}
             <span>{a.question_count ?? 0} {t("exams.questions")}</span>

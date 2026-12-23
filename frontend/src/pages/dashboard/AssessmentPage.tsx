@@ -35,6 +35,7 @@ type Phase = "start" | "active" | "submitted";
 interface Answer {
   selectedIds: number[];
   text: string;
+  recordingId?: number;
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -671,9 +672,13 @@ export default function AssessmentPage() {
     setServerError(null);
     setSubmitting(true);
     const duration = Math.round((Date.now() - startTime) / 1000);
-    const payload: Record<number, { selected_choice_ids: number[]; text_answer: string }> = {};
+    const payload: Record<number, { selected_choice_ids: number[]; text_answer: string; recording_id?: number }> = {};
     for (const [qid, ans] of Object.entries(answers)) {
-      payload[Number(qid)] = { selected_choice_ids: ans.selectedIds, text_answer: ans.text };
+      // a Speaking answer is the recording the student chose (AI Speaking Reviewer); no other answer carries the key
+      payload[Number(qid)] = {
+        selected_choice_ids: ans.selectedIds, text_answer: ans.text,
+        ...(ans.recordingId !== undefined ? { recording_id: ans.recordingId } : {}),
+      };
     }
     try {
       // The server grades and returns the review; nothing is graded in the browser.

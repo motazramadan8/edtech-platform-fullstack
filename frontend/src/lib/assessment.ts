@@ -3,10 +3,12 @@ import type { AssessmentAttemptResult, Question } from "@/types/api";
 interface Answer {
   selectedIds: number[];
   text: string;
+  recordingId?: number;
 }
 
 export function isQuestionAnswered(q: Question, answer: Answer | undefined): boolean {
   if (!answer) return false;
+  if (q.question_type === "SPEAKING") return answer.recordingId !== undefined;
   if (q.question_type === "SHORT_ANSWER") return answer.text.trim() !== "";
   return answer.selectedIds.length > 0;
 }

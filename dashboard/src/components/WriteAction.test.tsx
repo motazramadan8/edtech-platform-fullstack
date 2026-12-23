@@ -199,6 +199,7 @@ const GUARDS: Record<string, number> = {
   "pages/courses/v2/CoursesListV2.tsx": 8,
   "pages/courses/v2/Curriculum.tsx": 3,
   "pages/courses/v2/Inspector.tsx": 7,
+  "pages/courses/v2/LocksTab.tsx": 5,
   "pages/courses/v2/StudentsTab.tsx": 2,
   "pages/exams/ExamsPage.tsx": 15,
   "pages/exams/StudentExamReviewPage.tsx": 4,

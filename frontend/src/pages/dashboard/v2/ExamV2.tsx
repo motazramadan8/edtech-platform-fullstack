@@ -16,10 +16,13 @@ import { isQuestionAnswered, scoreQuestion } from "@/lib/assessment";
 import type { Question } from "@/types/api";
 import type { AssessmentLastAttempt } from "@/types/api";
 import { closesLine, lastResultView } from "./examRules";
+import { SpeakingQuestionV2 } from "./speaking/SpeakingQuestionV2";
 
 export interface ExamAnswer {
   selectedIds: number[];
   text: string;
+  /** SPEAKING questions: the recording the student chose (AI Speaking Reviewer) */
+  recordingId?: number;
 }
 
 const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
@@ -169,7 +172,7 @@ function choiceClass({ selected, correct, wrong }: { selected: boolean; correct:
   return "border border-ui-line-strong bg-ui-card text-ui-ink hover:border-ui-primary-ink";
 }
 
-export function QuestionCardV2({ question, index, answer, submitted, marked, onChange, onMark }: {
+export function QuestionCardV2({ question, index, answer, submitted, marked, onChange, onMark, onNext }: {
   question: Question;
   index: number;
   answer: ExamAnswer | undefined;
@@ -177,12 +180,19 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
   marked: boolean;
   onChange: (a: ExamAnswer) => void;
   onMark: () => void;
+  /** a paused Speaking question offers "skip to next" */
+  onNext?: () => void;
 }) {
   const { t } = useTranslation();
   // The same reveal rules as the old screen: verdicts only after submission, from the server's review.
   const isCorrect = submitted ? scoreQuestion(question) : null;
   const multi = question.question_type === "MULTI_SELECT";
   const single = question.question_type === "MCQ" || question.question_type === "TRUE_FALSE";
+
+  // AI Speaking Reviewer: its own card (behind the ai_speaking feature, nothing without it)
+  if (question.question_type === "SPEAKING") {
+    return <SpeakingQuestionV2 question={question} index={index} answer={answer} marked={marked} onChange={onChange} onMark={onMark} onNext={onNext} />;
+  }
 
   return (
     <Card
@@ -396,6 +406,7 @@ export function ExamActiveV2({
               marked={!!marked[current.id]}
               onChange={(a) => onAnswer(current.id, a)}
               onMark={() => onMark(current.id)}
+              onNext={last ? undefined : () => onNavigate(Math.min(questions.length - 1, currentIdx + 1))}
             />
           )}
           <div className="flex items-center justify-between gap-3">

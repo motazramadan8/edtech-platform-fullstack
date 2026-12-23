@@ -36,6 +36,7 @@ import { apiErrorMessage } from "@/services/libraryApi";
 import { LegacySurface } from "@/components/LegacySurface";
 import { WriteAction } from "@/components/WriteAction";
 import { useReadOnly } from "@/lib/suspension";
+import { useLegacyText } from "./legacyText";
 
 /* ─── Helpers ──────────────────────────────────────────────────────────── */
 
@@ -408,6 +409,7 @@ function LectureRow({ lecture, onUpdate, onDelete }: {
   onUpdate: (data: Partial<Lecture>) => void;
   onDelete: () => void;
 }) {
+  const lt = useLegacyText();
   const durMin = lecture.duration ? Math.round(lecture.duration / 60) : null;
 
   return (
@@ -439,7 +441,7 @@ function LectureRow({ lecture, onUpdate, onDelete }: {
         </span>
       )}
       <Badge variant={lecture.is_active ? "success" : "outline"} className="text-[10px] shrink-0">
-        {lecture.is_active ? "Live" : "Hidden"}
+        {lecture.is_active ? lt("legacyLive", "Live") : lt("legacyHidden", "Hidden")}
       </Badge>
       <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
         <WriteAction><Button
@@ -532,6 +534,7 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
   onMoveUp: () => void;
   onMoveDown: () => void;
 }) {
+  const lt = useLegacyText();
   const readOnly = useReadOnly();
   const [expanded, setExpanded] = useState(false);
   const [addText, setAddText] = useState("");
@@ -615,7 +618,7 @@ export function QuestionItem({ question, index, total, onUpdate, onDelete, onMov
               onClick={() => imgRef.current?.click()}
               className="flex items-center gap-1.5 text-[10px] text-[#445A7A] hover:text-[#3A8DE8] transition-colors px-2 py-1 rounded border border-[#1C2E4A] hover:border-[#2270CC]"
             >
-              <Upload className="w-3 h-3" /> {question.image ? "Replace image" : "Add image"}
+              <Upload className="w-3 h-3" /> {question.image ? lt("legacyReplaceImage", "Replace image") : lt("legacyAddImage", "Add image")}
             </button></WriteAction>
             {question.image && (
               <WriteAction><button
@@ -1231,6 +1234,7 @@ function ModuleContentPanel({ moduleId, courseId }: { moduleId: number; courseId
 /* ─── Course info panel (shown when no module selected) ─────────────────── */
 
 function CourseInfoPanel({ courseId }: { courseId: number }) {
+  const lt = useLegacyText();
   const readOnly = useReadOnly();
   const { data: course } = useGetCourseQuery(courseId);
   const { data: eduSystems = [] } = useGetEducationSystemsQuery();
@@ -1315,7 +1319,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
               <p>{t("courseEditor.clickTheThumbnailToUpload")}</p>
               <p className="text-[#2E5080]">{t("courseEditor.recommended169AtLeast")}</p>
               <WriteAction><Button size="sm" variant="outline" onClick={() => thumbRef.current?.click()}>
-                <Upload className="w-3 h-3" /> {thumbSrc ? "Replace" : "Upload"}
+                <Upload className="w-3 h-3" /> {thumbSrc ? lt("legacyReplace", "Replace") : lt("legacyUpload", "Upload")}
               </Button></WriteAction>
             </div>
           </div>
@@ -1365,7 +1369,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
               {priceSaved ? <><Check className="w-3.5 h-3.5" /> {t("courseEditor.saved")}</> : <><Save className="w-3.5 h-3.5" /> {t("courseEditor.savePrice")}</>}
             </Button></WriteAction>
             <Badge variant={Number(price) > 0 ? "success" : "outline"} className="mb-1.5">
-              {Number(price) > 0 ? "Paid course" : "Free — open to all"}
+              {Number(price) > 0 ? lt("legacyPaid", "Paid course") : lt("legacyFree", "Free — open to all")}
             </Badge>
           </div>
           <p className="text-[11px] text-[#445A7A] mt-2">
@@ -1398,8 +1402,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
                 {eduSystems.map((es) => {
                   const on = (course.education_systems ?? []).includes(es.id);
                   return (
-                    <WriteAction><button
-                      key={es.id}
+                    <WriteAction key={es.id}><button
                       onClick={() => toggleEduSystem(es.id)}
                       className={cn(
                         "px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors",
@@ -1429,7 +1432,7 @@ function CourseInfoPanel({ courseId }: { courseId: number }) {
           <div className="grid grid-cols-3 gap-4">
             {[
               { label: t("courseEditor.modules"), value: course.module_count ?? 0 },
-              { label: t("courseEditor.status"), value: course.is_active ? "Active" : "Hidden" },
+              { label: t("courseEditor.status"), value: course.is_active ? lt("legacyActive", "Active") : lt("legacyHidden", "Hidden") },
               { label: t("courseEditor.created"), value: formatDate(course.created_at) },
             ].map(({ label, value }) => (
               <div key={label}>
@@ -1462,6 +1465,7 @@ export function CourseEditorPage() {
 }
 
 function CourseEditorPageBody() {
+  const lt = useLegacyText();
   const readOnly = useReadOnly();
   const { courseId } = useParams<{ courseId: string }>();
   const navigate = useNavigate();
@@ -1537,12 +1541,12 @@ function CourseEditorPageBody() {
             onCheckedChange={(v) => updateCourse({ id: numId!, is_active: v })}
           />
           <Label className="text-xs normal-case tracking-normal text-[#7A90B5]">
-            {course.is_active ? "Published" : "Draft"}
+            {course.is_active ? lt("legacyPublished", "Published") : lt("legacyDraft", "Draft")}
           </Label>
         </div>
 
         <Badge variant={course.is_active ? "success" : "outline"} className="shrink-0">
-          {course.is_active ? "Live" : "Hidden"}
+          {course.is_active ? lt("legacyLive", "Live") : lt("legacyHidden", "Hidden")}
         </Badge>
       </div>
 

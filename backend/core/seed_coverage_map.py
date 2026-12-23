@@ -15,6 +15,7 @@ Placeholders in `url`, filled from the demo data by seed_coverage:
   {document}    a PDF of that course
   {quiz}        the quiz of {module}
   {assessment}  the course's final exam
+  {speaking_course} {speaking_assessment} {speaking_question}   the AI speaking demo course, its exam and SPEAKING question
   {student}     the main demo student's user id;  {q} a word of that student's name (search)
 """
 from dataclasses import dataclass
@@ -209,6 +210,25 @@ PROBES: tuple[Probe, ...] = (
     Probe('parent /parent-dashboard', 'parent-dashboard', '/api/parent/dashboard/', PARENT, feature='parent_portal',
           fields=('students',)),
     Probe('parent /account · children', 'auth-profile', '/api/auth/profile/', PARENT, fields=('children',)),
+    # ── AI speaking (signed feature ai_speaking; minutes and packs come from DemoReviewerClient, SPEAKING_DEMO) ──
+    Probe('staff /speaking · tab Settings', 'speaking-settings', '/api/dashboard/speaking/settings/', CONTENT,
+          feature='ai_speaking', fields=('default_student_minutes', 'out_of_minutes_policy')),
+    Probe('staff /speaking · tab Minutes pool', 'speaking-pool', '/api/dashboard/speaking/pool/', CONTENT,
+          feature='ai_speaking', fields=('limit_minutes', 'used_minutes', 'remaining_minutes')),
+    Probe('staff /speaking · tab Students', 'speaking-students', '/api/dashboard/speaking/students/', CONTENT,
+          feature='ai_speaking'),
+    Probe('staff /speaking · tab Packs', 'speaking-packs', '/api/dashboard/speaking/packs/', CONTENT,
+          feature='ai_speaking'),
+    Probe('staff /speaking · tab Extra-minute requests', 'speaking-extra-requests',
+          '/api/dashboard/speaking/extra-requests/', CONTENT, feature='ai_speaking'),
+    Probe('staff /courses/:id · speaking estimate', 'speaking-course-estimate',
+          '/api/dashboard/speaking/courses/{speaking_course}/estimate/', CONTENT, feature='ai_speaking',
+          fields=('questions', 'minutes_per_student')),
+    Probe('student /exams/:id · my recordings of a speaking question', 'speaking-recordings',
+          '/api/courses/{speaking_course}/assessments/{speaking_assessment}/speaking/{speaking_question}/recordings/',
+          STUDENT, feature='ai_speaking'),
+    Probe('student /account · my speaking minutes', 'my-speaking-usage', '/api/students/me/speaking-usage/', STUDENT,
+          feature='ai_speaking', fields=('recent_recordings', 'allowance_minutes', 'used_minutes')),
 )
 
 # GET routes that no page lists as a table, chart or card: identity, plumbing, single-object details, media, and
@@ -259,14 +279,6 @@ EXEMPT: dict[str, str] = {
     'report-exam-time': 'reports API with no page yet (hook defined, unused)',
     'report-watch-time': 'reports API with no page yet (hook defined, unused)',
     'interactive-lecture-results': 'per-lecture in-video results API with no page yet',
-    'speaking-recordings': 'AI speaking: a student\'s recordings of one question (needs the reviewer service)',
     'speaking-recording': 'AI speaking: one recording (detail)',
-    'my-speaking-usage': 'AI speaking: the student\'s minutes, read from the reviewer service (not seeded)',
-    'speaking-settings': 'AI speaking: staff settings (a single object, no list)',
-    'speaking-pool': 'AI speaking: the client\'s minutes, read from the reviewer service (not seeded)',
-    'speaking-students': 'AI speaking: staff minutes per student, read from the reviewer service (not seeded)',
-    'speaking-packs': 'AI speaking: minute packs and prices, read from the reviewer service (not seeded)',
-    'speaking-extra-requests': 'AI speaking: extra-minute requests, read from the reviewer service (not seeded)',
-    'speaking-course-estimate': 'AI speaking: one number for a course (detail)',
-    'speaking-audio': 'AI speaking: a recording behind a signed link',
+    'speaking-audio': 'AI speaking: a recording behind a signed link (the staff review payload issues it; the demo serves a generated tone)',
 }
