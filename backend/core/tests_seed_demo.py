@@ -9,6 +9,7 @@ from io import StringIO
 from unittest import mock
 
 from django.apps import apps
+from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import TestCase, override_settings
@@ -93,6 +94,65 @@ class SeedDemoTests(TestCase):
         for ip in BehaviorSession.objects.filter(user__in=ids).values_list('ip_address', flat=True).distinct():
             self.assertTrue(any(ipaddress.ip_address(ip) in net for net in DOC_NETS), ip)
 
+    # ── AI speaking demo ─────────────────────────────────────────────────────
+    def test_speaking_rows_in_every_state_with_the_real_result_shape(self):
+        from speaking.models import SpeakingAttempt, SpeakingConfig, SpeakingSettings
+        rows = SpeakingAttempt.objects.filter(user__in=demo.demo_user_ids())
+        self.assertEqual(set(rows.values_list('status', flat=True)), {'pending', 'ready', 'failed'})
+        self.assertEqual(SpeakingConfig.objects.get().criteria_points, {'accuracy': 4, 'fluency': 3, 'completeness': 3})
+        ready = rows.filter(status='ready').first()
+        self.assertEqual(set(ready.result), {'scores', 'points', 'transcript', 'evaluation', 'word_errors', 'billed_seconds'})
+        self.assertTrue(all(0 <= v <= 1 for v in ready.result['scores'].values()))   # normalised from 0-100
+        self.assertTrue(ready.result['evaluation'] and ready.result['transcript'] and ready.result['word_errors'])
+        self.assertTrue(rows.filter(status='failed').exclude(error='').exists())
+        self.assertTrue(rows.filter(exam_attempt__isnull=False).exists())   # tied to a submitted exam attempt
+        self.assertEqual(SpeakingSettings.load().out_of_minutes_policy, 'teacher_decides')
+        self.assertTrue(AssessmentAttempt.objects.filter(user__in=demo.demo_user_ids(), review_status='PENDING',
+                                                         assessment__title=demo.SPEAKING_COURSE['exam']).exists())
+
+    def test_speaking_demo_is_never_on_by_itself(self):
+        from speaking import client
+        self.assertFalse(settings.SPEAKING_DEMO)
+        self.assertFalse(client.demo_mode())
+        self.assertIsNone(client.get_client())   # no AISR_URL / AISR_API_KEY: not configured, as before
+        with override_settings(SPEAKING_DEMO=True, DEBUG=False):
+            self.assertFalse(client.demo_mode())
+        with override_settings(SPEAKING_DEMO=True), mock.patch.dict(os.environ, {'DEPLOY_CLIENT_SLUG': 'x'}):
+            self.assertFalse(client.demo_mode())
+        with override_settings(SPEAKING_DEMO=True):
+            self.assertIsInstance(client.get_client(), client.DemoReviewerClient)
+
+    @override_settings(SPEAKING_DEMO=True)
+    def test_speaking_endpoints_stay_closed_while_the_feature_is_off(self):
+        main = User.objects.get(phone_number=demo.MAIN_STUDENT)
+        staff = User.objects.get(phone_number=demo.STAFF[0][0])
+        from rest_framework.test import APIClient
+        for user, url in ((main, '/api/students/me/speaking-usage/'), (staff, '/api/dashboard/speaking/pool/'),
+                          (staff, '/api/dashboard/speaking/packs/')):
+            hosts = [h for h in settings.ALLOWED_HOSTS if h and h != '*' and not h.startswith('.')]
+            c = APIClient(HTTP_HOST=hosts[0] if hosts else 'localhost')
+            c.force_authenticate(user)
+            with features('exams'):
+                self.assertEqual(c.get(url).status_code, 404, url)
+
+    @override_settings(SPEAKING_DEMO=True)
+    def test_the_demo_client_serves_canned_figures_and_a_tone(self):
+        import io
+        import wave
+        from speaking import client
+        demo_client = client.get_client()
+        main = User.objects.get(phone_number=demo.MAIN_STUDENT)
+        standing = demo_client.student_quota(f'u{main.pk}')
+        self.assertGreater(standing['student_used_ms'], 0)
+        self.assertEqual(standing['student_limit_ms'], 20 * 60_000)
+        self.assertGreater(demo_client.quota()['tenant_remaining_ms'], 0)
+        self.assertEqual({p['minutes'] for p in demo_client.packs()}, {1000, 5000})
+        self.assertEqual({r['status'] for r in demo_client.extra_requests()}, {'approved', 'pending', 'rejected'})
+        data, ctype = demo_client.audio('x')
+        self.assertEqual(ctype, 'audio/wav')
+        with wave.open(io.BytesIO(data)) as w:
+            self.assertEqual((w.getframerate(), w.getnchannels()), (16000, 1))
+
     def test_a_second_run_changes_nothing(self):
         users = dict(User.objects.filter(pk__in=demo.demo_user_ids()).values_list('phone_number', 'pk'))
         courses = sorted(Course.objects.values_list('pk', flat=True))
@@ -125,7 +185,7 @@ class SeedDemoTests(TestCase):
         self.assertFalse(pending.is_approved)
 
     def test_seed_coverage_finds_no_empty_page(self):
-        with features(*released_keys()):
+        with features(*released_keys(), 'ai_speaking'):
             cov = Coverage().run()
             out = StringIO()
             call_command('seed_coverage', stdout=out)
