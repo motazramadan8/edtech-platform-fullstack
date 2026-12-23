@@ -129,7 +129,8 @@ class SeedDemoTests(TestCase):
         from rest_framework.test import APIClient
         for user, url in ((main, '/api/students/me/speaking-usage/'), (staff, '/api/dashboard/speaking/pool/'),
                           (staff, '/api/dashboard/speaking/packs/')):
-            c = APIClient(HTTP_HOST='localhost')
+            hosts = [h for h in settings.ALLOWED_HOSTS if h and h != '*' and not h.startswith('.')]
+            c = APIClient(HTTP_HOST=hosts[0] if hosts else 'localhost')
             c.force_authenticate(user)
             with features('exams'):
                 self.assertEqual(c.get(url).status_code, 404, url)

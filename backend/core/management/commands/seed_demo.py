@@ -27,6 +27,7 @@ Refuses to run with DEBUG=False or on a deployed stack (DEPLOY_CLIENT_SLUG set),
 did not create (a phone of its layout that belongs to a real user, student, parent or staff).
 """
 import argparse
+import contextlib
 import io
 import logging
 import os
@@ -34,7 +35,6 @@ import random
 import secrets
 import stat
 import uuid
-from unittest import mock
 from collections import defaultdict
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -239,6 +239,18 @@ def student_status(track, i, count):
     if i == count - 4 and track == 'SCHOOL':
         return 'suspended'
     return 'approved'
+
+
+@contextlib.contextmanager
+def _features_on(module, keys):
+    """The signed-feature check answers `keys` inside the block (the seed submits exam answers through the real
+    speaking hooks, which exist only while `ai_speaking` is on); restored on exit, whatever happens."""
+    original = module.enabled_features
+    module.enabled_features = lambda: keys
+    try:
+        yield
+    finally:
+        module.enabled_features = original
 
 
 def demo_ids(model):
@@ -1345,7 +1357,7 @@ class Command(BaseCommand):
             (people[4], [('ready', 180, 'good')], False),
         ] if len(people) == 5 else []
         feature_on = frozenset(fe.enabled_features()) | {'exams', 'ai_speaking'}
-        with override_settings(SPEAKING_DEMO=True), mock.patch.object(fe, 'enabled_features', new=lambda: feature_on):
+        with override_settings(SPEAKING_DEMO=True), _features_on(fe, feature_on):
             for user, recordings, submit in plan:
                 rows = []
                 for no, (state, ago, key) in enumerate(recordings, 1):
