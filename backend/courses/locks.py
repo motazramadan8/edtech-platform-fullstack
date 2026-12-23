@@ -85,11 +85,11 @@ def locked_map(user, course_id):
     out = {}
     reach = None   # the course tree is read ONCE, and only when some rule is still locking this student
     for rule in rules:
+        if _unlocked(user, rule, now):
+            continue   # already passed: no unit-tree reads for this rule
         keys = set()
         for target in rule.targets.all():
             keys |= _target_keys(target)
-        if _unlocked(user, rule, now):
-            continue
         if reach is None:
             reach = tree.reachable(course_id, active_only=True)
         if not _exam_reachable(rule, keys, now, reach):
