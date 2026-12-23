@@ -2221,7 +2221,9 @@
     "attemptN": "المحاولة {{n}}",
     "viewing": "بتشوفها",
     "attemptUnused": "المحاولة {{n}} لسه ما اتستخدمتش.",
-    "openReview": "راجع التسجيل"
+    "openReview": "راجع التسجيل",
+    "errorTypes": { "other": "خطأ", "accuracy": "الدقة", "fluency": "الطلاقة", "completeness": "الاكتمال" },
+    "decideApplied": "اتطبّق القرار."
   },
   "locks": {
     "title": "أقفال الامتحانات",

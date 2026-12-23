@@ -16,12 +16,12 @@ import { useStaffUiVersion } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
 import { StaffSurface } from "@/components/StaffSurface";
 import { Alert, Btn, Card, Chip, Field, Muted, StaffTopBar, Status, Textarea } from "@/components/kit/ui";
-import { FOCUS } from "@/components/kit/styles";
+import { FOCUS, btnClass } from "@/components/kit/styles";
 import { Meter } from "@/components/kit/list";
 import { WriteAction } from "@/components/WriteAction";
-import { apiErrorMessage, useGetAttemptQuery, useGradeAttemptMutation, type AnswerRecord, type AttemptDetail } from "@/services/academicApi";
-import { CRITERIA, type SpeakingReview } from "@/services/speakingApi";
-import { hasRecording, pointOf, pointsTotal } from "./reviewData";
+import { apiErrorMessage, useGetAttemptQuery, useGetReviewStudentsQuery, useGradeAttemptMutation, type AnswerRecord, type AttemptDetail } from "@/services/academicApi";
+import { CRITERIA, type SpeakingAttemptRow, type SpeakingReview } from "@/services/speakingApi";
+import { errorTypeKey, hasRecording, pointOf, pointsTotal } from "./reviewData";
 import { useSpeakingEnabled } from "./useSpeakingEnabled";
 
 type Nums = Record<(typeof CRITERIA)[number], number>;
@@ -42,23 +42,25 @@ function Title({ icon, children }: { icon?: React.ReactNode; children: React.Rea
 /** Bars stand for the recording (no audio analysis: a fixed, even shape), filled as it plays. */
 const BARS = Array.from({ length: 64 }, (_, i) => 6 + Math.round(18 * Math.abs(Math.sin(i * 0.7) * Math.cos(i * 0.23)) + 8 * Math.abs(Math.sin(i * 1.9))));
 
-function Player({ url }: { url: string | undefined }) {
+function Player({ url, fallbackSeconds }: { url: string | undefined; fallbackSeconds?: number }) {
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [now, setNow] = useState(0);
-  const [length, setLength] = useState(0);
-  const done = length ? now / length : 0;
+  const [metaLength, setLength] = useState(0);
+  // the file's own length; a recording whose header has none (a browser-made file reads Infinity) uses the service's duration_seconds
+  const length = metaLength || (fallbackSeconds && Number.isFinite(fallbackSeconds) ? fallbackSeconds : 0);
+  const done = length ? Math.min(1, now / length) : 0;
   useEffect(() => () => audio.current?.pause(), []);
   if (!url) return <Muted>{t("aiSpeaking.noRecording")}</Muted>;
   return (
     <div className="flex items-center gap-3.5" data-player>
       <audio ref={audio} src={url} preload="metadata" onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => { if (Number.isFinite(e.currentTarget.duration)) setLength(e.currentTarget.duration); }}
+        onLoadedMetadata={(e) => { if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) setLength(e.currentTarget.duration); }}
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setNow(0); }} />
       <button type="button" aria-label={playing ? t("aiSpeaking.pause") : t("aiSpeaking.play")}
         onClick={() => { const a = audio.current; if (a) { if (a.paused) void a.play(); else a.pause(); } }}
         className={cn("grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-ui-primary text-ui-on-primary hover:opacity-90", FOCUS)}>
-        {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" className="rtl:rotate-180" />}
+        {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
       </button>
       <div dir="ltr" aria-hidden="true" className="flex h-11 min-w-0 flex-1 items-center gap-[3px]">
         {BARS.map((h, i) => (
@@ -106,11 +108,24 @@ function SpeakingReviewBody() {
     </Link>
   );
   const review = record?.speaking;
+  // السابق: the previous question of this attempt (a Speaking one opens its review, any other the grading screen). الطالب اللي بعده: the next student still waiting for a grade.
+  const prev = index > 0 ? attempt?.records[index - 1] : undefined;
+  const prevTo = prev ? (hasRecording(prev.speaking) ? `/exams/review/${userId}/speaking/${prev.id}?attempt=${attemptId}` : `/exams/review/${userId}?attempt=${attemptId}`) : undefined;
+  const { data: waiting } = useGetReviewStudentsQuery({ page: 1, status: "pending" }, { skip: !attempt || !enabled });
+  const nextStudent = waiting?.results.find((s) => s.user_id !== Number(userId));
+  const actions = record && review ? (
+    <>
+      {prevTo
+        ? <Link to={prevTo} className={btnClass("quiet", "md")}>{t("aiSpeaking.previous")}</Link>
+        : <span aria-disabled="true" className={cn(btnClass("quiet", "md"), "pointer-events-none opacity-50")}>{t("aiSpeaking.previous")}</span>}
+      {nextStudent && <Link to={`/exams/review/${nextStudent.user_id}`} className={btnClass("primary", "md")}>{t("aiSpeaking.nextStudent")}</Link>}
+    </>
+  ) : undefined;
 
   return (
     <StaffSurface className="flex flex-1 flex-col">
       <div data-staff-ui="v2" data-screen="speaking-review-v2" className="flex flex-1 flex-col">
-        <StaffTopBar back={back} title={attempt?.student.name ?? t("aiSpeaking.reviewTitle")}
+        <StaffTopBar back={back} actions={actions} title={attempt?.student.name ?? t("aiSpeaking.reviewTitle")}
           eyebrow={attempt && record ? t("aiSpeaking.reviewEyebrow", { exam: attempt.assessment_title, n: index + 1, total: attempt.records.length }) : t("aiSpeaking.reviewTitle")} />
         <div className="flex flex-col gap-4 px-7 py-6">
           {isError ? <Alert message={apiErrorMessage(error, t("examReview.loadError"))} />
@@ -157,7 +172,9 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
 
   const errors = useMemo(() => review.word_errors ?? [], [review.word_errors]);
   const bad = useMemo(() => new Set(errors.map((w) => norm(w.word))), [errors]);
-  const words = (review.transcript ?? "").split(/\s+/).filter(Boolean);
+  // the board shows the TARGET text with the unclear words in red; a service that sends no reference text shows what the AI heard
+  const shownText = review.reference_text || review.transcript || "";
+  const words = shownText.split(/\s+/).filter(Boolean);
   const label = (c: string) => t(`aiSpeaking.criterion.${c}`);
 
   async function save() {
@@ -172,12 +189,30 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
     } catch (e) { setError(apiErrorMessage(e, t("aiSpeaking.failed"))); }
   }
 
+  async function decide(choice: "remove_from_total" | "zero") {
+    setError(null); setSaved(null);
+    try {
+      await grade({
+        id: attempt.id, feedback: attempt.teacher_feedback, finalize: false,
+        answers: [{
+          question_id: record.id, marks_awarded: choice === "zero" ? "0" : record.marks_awarded, feedback: record.feedback ?? "", speaking_decision: choice,
+          ...(choice === "zero" ? { criteria_points: Object.fromEntries(CRITERIA.map((c) => [c, "0"])) } : {}),
+        }],
+      }).unwrap();
+      setSaved(t("aiSpeaking.decideApplied"));
+    } catch (e) { setError(apiErrorMessage(e, t("aiSpeaking.failed"))); }
+  }
+
   return (
     <>
+      {review.minutes_ran_out && review.policy === "teacher_decides" && (
+        <DecideBanner name={attempt.student.name} disabled={!canWrite || isLoading} onApply={decide} />
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <Chip tone="primary"><Mic size={12} aria-hidden="true" /> {t("aiSpeaking.speaking")}</Chip>
-        {review.attempt_no ? <span className="inline-flex items-center rounded-lg bg-ui-sunken px-2.5 py-0.5 text-xs font-semibold text-ui-ink-soft">{t("aiSpeaking.attemptN", { n: review.attempt_no })}</span> : null}
+        {review.attempt_no ? <span className="inline-flex items-center rounded-lg bg-ui-sunken px-2.5 py-0.5 text-xs font-semibold text-ui-ink-soft">{review.max_attempts ? t("aiSpeaking.attemptOf", { n: review.attempt_no, total: review.max_attempts }) : t("aiSpeaking.attemptN", { n: review.attempt_no })}</span> : null}
         {ready && <span className="inline-flex items-center rounded-lg bg-ui-sunken px-2.5 py-0.5 text-xs font-semibold text-ui-ink-soft">{t("aiSpeaking.aiScore", { score: `${aiTotal}/${max}` })}</span>}
+        {review.minutes_used_seconds !== undefined && <span className="inline-flex items-center rounded-lg bg-ui-sunken px-2.5 py-0.5 text-xs font-semibold text-ui-ink-soft"><bdi dir="ltr">{t("aiSpeaking.minutesUsed", { time: clock(review.minutes_used_seconds) })}</bdi></span>}
       </div>
 
       {review.status === "pending" && <Status>{t("aiSpeaking.recordingPending")}</Status>}
@@ -187,10 +222,10 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
         <div className="flex min-w-0 flex-col gap-4">
           <Card className="flex flex-col gap-3.5 p-5">
             <Title icon={<Mic size={18} />}>{t("aiSpeaking.recording")}</Title>
-            <Player url={review.audio_url} />
-            {review.transcript ? (
+            <Player url={review.audio_url} fallbackSeconds={review.duration_seconds} />
+            {shownText ? (
               <div className="flex flex-col gap-1.5 border-t border-ui-line pt-3.5" data-transcript>
-                <span className="text-[12.5px] text-ui-ink-muted">{t("aiSpeaking.heardTitle")}</span>
+                <span className="text-[12.5px] text-ui-ink-muted">{review.reference_text ? t("aiSpeaking.referenceUnclear") : t("aiSpeaking.heardTitle")}</span>
                 <span dir="ltr" lang="en" className="flex flex-wrap gap-x-[7px] text-lg leading-[1.7] text-ui-ink">
                   {words.map((w, i) => bad.has(norm(w))
                     ? <span key={i} data-unclear className="font-semibold text-ui-bad underline decoration-dotted underline-offset-[5px]">{w}</span>
@@ -208,7 +243,8 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
                   {errors.map((w, i) => (
                     <li key={`${w.word}-${i}`} className={cn("flex items-center gap-3 py-3", i > 0 && "border-t border-ui-line")}>
                       <bdi dir="ltr" className="min-w-16 text-sm font-bold text-ui-bad">{w.word}</bdi>
-                      {w.type ? <span className="ms-auto inline-flex items-center rounded-full bg-ui-warn-bg px-2.5 py-0.5 text-xs font-semibold text-ui-warn"><bdi dir="ltr">{w.type}</bdi></span> : null}
+                      {w.explanation ? <span dir="auto" data-explanation className="min-w-0 flex-1 text-[13px] text-ui-ink-soft">{w.explanation}</span> : null}
+                      <span data-error-type className={cn("inline-flex items-center rounded-full bg-ui-warn-bg px-2.5 py-0.5 text-xs font-semibold text-ui-warn", !w.explanation && "ms-auto")}>{t(errorTypeKey(w.type))}</span>
                     </li>
                   ))}
                 </ul>
@@ -266,8 +302,65 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
               </div>
             </Card>
           )}
+
+          {review.attempts && review.attempts.length > 0 && <AttemptsCard review={review} />}
         </div>
       </div>
     </>
+  );
+}
+
+const scoreText = (a: SpeakingAttemptRow) => (a.score === null || a.score === undefined ? "—" : a.max_score ? `${Number(a.score)}/${Number(a.max_score)}` : String(Number(a.score)));
+
+/** Every attempt of the question with its score (the teacher's when overridden, else the AI's); the one on screen is marked. */
+function AttemptsCard({ review }: { review: SpeakingReview }) {
+  const rows = review.attempts ?? [];
+  const total = Math.max(review.max_attempts ?? 0, rows.length);
+  const list = Array.from({ length: total }, (_, i) => rows.find((r) => r.attempt_no === i + 1) ?? { attempt_no: i + 1, score: null });
+  const firstUnused = list.find((r) => !rows.some((x) => x.attempt_no === r.attempt_no));
+  return (
+    <Card className="flex flex-col gap-3.5 p-5">
+      <Title>{t("aiSpeaking.attempts")}</Title>
+      <ul data-attempts className="m-0 flex list-none flex-col p-0">
+        {list.map((a, i) => {
+          const current = a.attempt_no === review.attempt_no;
+          return (
+            <li key={a.attempt_no} className={cn("flex items-center gap-3 py-2.5 text-[13.5px]", i > 0 && "border-t border-ui-line", current ? "font-bold text-ui-ink" : "text-ui-ink-soft")} aria-current={current ? "true" : undefined}>
+              <span>{t("aiSpeaking.attemptN", { n: a.attempt_no })}</span>
+              <span className="ms-auto flex items-center gap-2.5 font-normal">
+                {current && <Chip tone="primary">{t("aiSpeaking.viewing")}</Chip>}
+                <bdi dir="ltr" className="tabular-nums">{scoreText(a)}</bdi>
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {firstUnused && <span className="text-[12.5px] text-ui-ink-muted">{t("aiSpeaking.attemptUnused", { n: firstUnused.attempt_no })}</span>}
+    </Card>
+  );
+}
+
+/** Shown when the student ran out of minutes during the exam and the setting is "teacher decides" (screen 59, yellow). */
+function DecideBanner({ name, disabled, onApply }: { name: string; disabled: boolean; onApply: (choice: "remove_from_total" | "zero") => void }) {
+  const [choice, setChoice] = useState<"remove_from_total" | "zero">("remove_from_total");
+  return (
+    <div role="region" aria-label={t("aiSpeaking.decideTitle")} data-decision className="flex flex-col gap-3 rounded-2xl bg-ui-warn-bg px-5 py-[18px] text-ui-warn">
+      <div className="flex items-start gap-2.5">
+        <AlertTriangle size={20} aria-hidden="true" className="mt-0.5 shrink-0" />
+        <div className="flex flex-col gap-1">
+          <h2 className="m-0 font-ui-display text-[15px] font-bold">{t("aiSpeaking.decideTitle")}</h2>
+          <p className="m-0 text-[13.5px] leading-[1.7]">{t("aiSpeaking.decideBody", { name })}</p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-stretch gap-3">
+        {(["remove_from_total", "zero"] as const).map((k) => (
+          <label key={k} className={cn("flex min-w-[220px] flex-1 cursor-pointer items-center gap-2.5 rounded-xl border bg-ui-card px-4 py-3 text-[13.5px] font-medium text-ui-ink", choice === k ? "border-ui-primary" : "border-ui-line-strong")}>
+            <input type="radio" name="speaking-decision" value={k} checked={choice === k} disabled={disabled} onChange={() => setChoice(k)} className="accent-ui-primary" />
+            {t(`aiSpeaking.decide.${k}`)}
+          </label>
+        ))}
+        <WriteAction><Btn tone="primary" disabled={disabled} onClick={() => onApply(choice)}>{t("aiSpeaking.apply")}</Btn></WriteAction>
+      </div>
+    </div>
   );
 }

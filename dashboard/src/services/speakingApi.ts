@@ -55,7 +55,13 @@ export interface SpeakingEstimate { questions: number; minutes_per_student: numb
  * A SPEAKING record's `speaking` object inside the staff attempt review (enrich_records). Points are decimal strings.
  * A record without a recording carries only recording_id null plus minutes_used_up / policy / skipped.
  */
-export interface SpeakingWordError { word: string; type?: string; index?: number }
+export interface SpeakingWordError {
+  word: string; type?: string; index?: number;
+  /** a short Arabic note for the word ("اتسمعت تابل…"), shown under the type when the service sends one */
+  explanation?: string;
+}
+/** One row of a question's attempts list: the score is the teacher's when overridden, else the AI's. */
+export interface SpeakingAttemptRow { attempt_no: number; score: string | number | null; max_score?: string | number | null }
 export type PointsMap = Partial<Record<Criterion, string | number>>;
 export interface SpeakingReview {
   recording_id?: number | null;
@@ -72,6 +78,16 @@ export interface SpeakingReview {
   evaluation?: string;
   /** the teacher's points per criterion, once overridden */
   override_points?: PointsMap | null;
+  /** NOT SENT YET by backend/speaking (see the staff Speaking review notes): every field below is optional and its UI hidden when absent */
+  reference_text?: string;
+  /** the recording length in seconds (the player falls back to it when the browser cannot read the file's length) */
+  duration_seconds?: number;
+  max_attempts?: number;
+  attempts?: SpeakingAttemptRow[];
+  /** seconds of the student's allowance used so far */
+  minutes_used_seconds?: number;
+  /** the student ran out of minutes during this exam (with policy teacher_decides the teacher chooses) */
+  minutes_ran_out?: boolean;
   minutes_used_up?: boolean;
   policy?: OutOfMinutesPolicy;
   skipped?: boolean;

@@ -167,6 +167,8 @@ function silenceWav(seconds = 1080, rate = 8000) {
 /** Non-API files the fixture server answers (path → [content type, () => Buffer]). */
 export const MEDIA = {
   '/fixture-media/silence.wav': ['audio/wav', silenceWav],
+  // a 14-second student recording (the Speaking review player must read 0:14, not the 18-minute lecture stand-in)
+  '/fixture-media/speaking.wav': ['audio/wav', () => silenceWav(14)],
   // a stand-in scan for the staff Students screens' document thumbnails (no real document)
   '/fixture-media/document.svg': ['image/svg+xml', () => Buffer.from(
     '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200"><rect width="320" height="200" fill="#e9edf2"/>' +
@@ -887,21 +889,33 @@ const SPEAKING_API = [
   ['GET', /^\/api\/dashboard\/speaking\/extra-requests\/$/, { results: [{ id: '0b9d6e2a', ms: 300000000, status: 'pending', note: '', cycle_start: null, created_at: '2026-12-20T10:00:00Z', decided_at: null }] }],
   ['GET', /^\/api\/dashboard\/speaking\/packs\/$/, { results: [{ minutes: 1000, price_usd: 30 }, { minutes: 5000, price_usd: 150 }] }],
 ]
-const speakingAttempt = {
+// the review as the board shows it: attempt 2 of 3 viewed, the student out of minutes (policy "teacher decides").
+// reference_text, duration_seconds, max_attempts, attempts, minutes_used_seconds, minutes_ran_out and the per-word
+// explanation are NOT sent by backend/speaking yet: they are fixture-only until the backend adds them.
+const speakingAttemptWith = (over = {}) => ({
   ...attemptDetail,
-  records: [reviewAnswer(5, 'SPEAKING', 'Fixture question: read this sentence aloud.', {
-    marks: '10', marks_awarded: '8', auto_marks_awarded: '8', needs_review: false, outcome: 'partial',
+  records: [attemptDetail.records[0], reviewAnswer(5, 'SPEAKING', 'Fixture question: read this sentence aloud.', {
+    marks: '10', marks_awarded: '8', auto_marks_awarded: '8', needs_review: false, outcome: 'partial', feedback: 'اللهجة واضحة. الدقة المفروض 4.',
     // enrich_records (staff review): status, attempt_no, points, max_points, evaluation, audio_url, transcript, word_errors, override_points
     speaking: {
       recording_id: 31, status: 'ready', attempt_no: 2,
-      audio_url: '/fixture-media/silence.wav', transcript: 'I would like to book a tabel for two, pleas',
-      word_errors: [{ word: 'tabel', type: 'mispronounced', index: 6 }, { word: 'pleas', type: 'incomplete', index: 9 }],
+      audio_url: '/fixture-media/speaking.wav', duration_seconds: 14, transcript: 'I would like to book a tabel for two, pleas',
+      reference_text: 'I would like to book a table for two, please.',
+      word_errors: [
+        { word: 'table', type: 'mispronounced', index: 6, explanation: 'اتسمعت "تابل". صوت الـ a قصير.' },
+        { word: 'please', type: 'incomplete', index: 9, explanation: 'النهاية اتقطعت.' },
+      ],
       evaluation: 'قراءتك واضحة وسرعتك مناسبة. حاول تنطق كلمة table بشكل أوضح، وركّز على آخر كلمة please. كمّل كده، إنت قريب جدّا.',
       points: { accuracy: '3.00', fluency: '2.00', completeness: '3.00' }, max_points: { accuracy: '4.00', fluency: '3.00', completeness: '3.00' },
       override_points: { accuracy: '4.00', fluency: '2.00', completeness: '3.00' },
+      max_attempts: 3, minutes_used_seconds: 41, policy: 'teacher_decides', minutes_ran_out: true,
+      attempts: [{ attempt_no: 1, score: '6', max_score: '10' }, { attempt_no: 2, score: '8', max_score: '10' }],
+      ...over,
     },
-  })],
-}
+  }), ...attemptDetail.records.slice(1, 4)],
+})
+const speakingAttempt = speakingAttemptWith()
+const speakingAttemptNoBanner = speakingAttemptWith({ minutes_ran_out: false, policy: 'remove_from_total' })
 
 export const DASHBOARD = [
   ['GET', /^\/api\/dashboard\/features-state\/$/, featuresState],
@@ -1657,6 +1671,10 @@ export const SCREENS = {
     speakingReview: {
       path: '/exams/review/51/speaking/5?attempt=71', ready: '[data-screen="speaking-review-v2"] [data-transcript]',
       fixtures: [...SPEAKING_ON, ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, speakingAttempt]],
+    },
+    speakingReviewNoBanner: {
+      path: '/exams/review/51/speaking/5?attempt=71', ready: '[data-screen="speaking-review-v2"] [data-transcript]',
+      fixtures: [...SPEAKING_ON, ['GET', /^\/api\/dashboard\/exam-review\/attempts\/71\/$/, speakingAttemptNoBanner]],
     },
     assessmentEditor: { path: '/assessments/9', ready: '[data-screen="assessment-editor-v2"] [data-assessment-summary]' },
     assessmentEditorPicker: {

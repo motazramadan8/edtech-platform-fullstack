@@ -7,3 +7,11 @@ export const pointsTotal = (p: PointsMap | null | undefined) => CRITERIA.reduce(
 
 /** What the grading screen may show of a record's `speaking`: only a real recording, and only with the feature on. */
 export const hasRecording = (s: SpeakingReview | undefined): s is SpeakingReview => !!s && !!s.recording_id;
+
+/** The Arabic criterion a word error belongs to. The service's raw types are English; an unknown one is neutral ("other"). */
+const TYPE_CRITERION: Record<string, "accuracy" | "fluency" | "completeness"> = {
+  mispronounced: "accuracy", mispronunciation: "accuracy", accuracy: "accuracy", substitution: "accuracy", wrong: "accuracy",
+  incomplete: "completeness", omission: "completeness", omitted: "completeness", missing: "completeness", completeness: "completeness",
+  fluency: "fluency", pause: "fluency", unexpected_break: "fluency", monotone: "fluency", missing_break: "fluency",
+};
+export const errorTypeKey = (type: string | undefined): string => `aiSpeaking.errorTypes.${(type && TYPE_CRITERION[type.toLowerCase()]) || "other"}`;

@@ -2239,7 +2239,9 @@
     "attemptN": "Attempt {{n}}",
     "viewing": "Viewing",
     "attemptUnused": "Attempt {{n}} is not used yet.",
-    "openReview": "Review the recording"
+    "openReview": "Review the recording",
+    "errorTypes": { "other": "Error", "accuracy": "Accuracy", "fluency": "Fluency", "completeness": "Completeness" },
+    "decideApplied": "Decision applied."
   },
   "locks": {
     "title": "Exam locks",

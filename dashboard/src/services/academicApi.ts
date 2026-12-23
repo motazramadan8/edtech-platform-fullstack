@@ -76,7 +76,7 @@ export interface AttemptDetail extends AttemptSummary {
 
 export interface GradePayload {
   id: number;
-  answers: { question_id: number; marks_awarded: string; feedback: string; criteria_points?: Record<string, string> }[];
+  answers: { question_id: number; marks_awarded: string; feedback: string; criteria_points?: Record<string, string>; speaking_decision?: "remove_from_total" | "zero" }[];
   feedback: string;
   finalize: boolean;
 }

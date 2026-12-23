@@ -8,6 +8,8 @@
  * --build     builds the app first into <out>/dist-<pair> (VITE_CLIENT=_template, the API pointing at this script)
  * --dist DIR  use an existing build instead (must have been built with VITE_API_URL=http://127.0.0.1:<port>)
  * --port N    local port (default 4791); the build's VITE_API_URL must match it
+ * --height N  viewport height of a desktop/tablet shot (default 900); a staff page that scrolls inside its shell is
+ *             shot at this height, so a tall screen needs it (e.g. 1340)
  * --widths  comma-separated widths instead of the app's defaults (e.g. 390,1440) and of a screen's own `widths`
  * --ui v1|v2  v2 (default): the redesign, `ui_v2` and `staff_ui_v2` on, the screens of SCREENS. v1: the flags OFF,
  *             as every existing client runs today: the current screens of SCREENS_V1, one colour pair (the
@@ -351,7 +353,7 @@ try {
     // a screen may ask for its own widths (`widths`, e.g. a staff dialog at phone and desktop); --widths wins
     const widths = asked.length ? WIDTHS : screen.widths ?? WIDTHS
     for (const pair of PAIRS) for (const mode of MODES) for (const lang of LANGS) for (const width of widths) {
-      const combo = { pair, mode, lang, width, height: width < 600 ? 844 : 900 }
+      const combo = { pair, mode, lang, width, height: width < 600 ? 844 : Number(args.height) || 900 }
       const { height } = combo
       const { tab, ready, readySelector } = await openScreen(chrome, screen, combo)
       const file = `${name}__${pair}__${mode}__${lang}__${width}.png`

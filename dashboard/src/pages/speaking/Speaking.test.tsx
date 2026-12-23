@@ -38,6 +38,7 @@ vi.mock("@/services/libraryApi", async (orig) => ({
 vi.mock("@/services/academicApi", async (orig) => ({
   ...(await orig()),
   useGetAttemptQuery: () => ({ data: h.attempt, isError: false }),
+  useGetReviewStudentsQuery: () => ({ data: { results: [{ user_id: 51, name: "Mona Ali" }, { user_id: 52, name: "Omar Fixture" }] } }),
   useGradeAttemptMutation: () => [(b: unknown) => { h.grades.push(b); return { unwrap: async () => ({}) }; }, { isLoading: false }],
 }));
 vi.mock("@/services/speakingApi", async (orig) => {
@@ -223,10 +224,69 @@ describe("review a Speaking attempt (screen 59)", () => {
     expect(screen.getByText("Review an attempt · Exam 3 · Question 2 of 2")).toBeInTheDocument();
     expect([...document.querySelectorAll("[data-unclear]")].map((e) => e.textContent)).toEqual(["tabel", "pleas"]);
     expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
-    expect(screen.getByText("incomplete")).toBeInTheDocument();
+    expect([...document.querySelectorAll("[data-error-type]")].map((e) => e.textContent)).toEqual(["Accuracy", "Completeness"]);
     expect(document.querySelector("[data-evaluation]")).toHaveAttribute("dir", "rtl");
     expect(screen.getByText("AI 8/10")).toBeInTheDocument();
     expect(screen.getByLabelText("Points for Accuracy")).toHaveValue(3);
+  });
+
+  it("word errors: the type is shown as its criterion, an unknown type is neutral, the service's note is shown when sent", () => {
+    open({ word_errors: [{ word: "table", type: "mispronounced", explanation: "الصوت قصير." }, { word: "please", type: "weird_new_type" }] });
+    expect([...document.querySelectorAll("[data-error-type]")].map((e) => e.textContent)).toEqual(["Accuracy", "Error"]);
+    expect([...document.querySelectorAll("[data-explanation]")].map((e) => e.textContent)).toEqual(["الصوت قصير."]);
+  });
+
+  it("with a reference text the target text is shown (unclear words in red); without one, what the AI heard", () => {
+    open({ reference_text: "I would like to book a table for two, please.", word_errors: [{ word: "table" }, { word: "please" }] });
+    expect(screen.getByText("Reference text · words in red were not clear")).toBeInTheDocument();
+    expect([...document.querySelectorAll("[data-unclear]")].map((e) => e.textContent)).toEqual(["table", "please."]);
+    cleanup();
+    open();
+    expect(screen.getByText("What the AI heard")).toBeInTheDocument();
+  });
+
+  it("player length: the file's own length, else duration_seconds; never 18:00 for a 14-second recording", () => {
+    open({ duration_seconds: 14 });
+    expect(document.querySelector("[data-player] bdi")).toHaveTextContent("0:00 / 0:14");
+    const audio = document.querySelector("audio") as HTMLAudioElement;
+    Object.defineProperty(audio, "duration", { configurable: true, value: 12.4 });
+    fireEvent.loadedMetadata(audio);
+    expect(document.querySelector("[data-player] bdi")).toHaveTextContent("0:00 / 0:12");
+    Object.defineProperty(audio, "duration", { configurable: true, value: Infinity });
+    fireEvent.loadedMetadata(audio);
+    expect(document.querySelector("[data-player] bdi")).toHaveTextContent("0:00 / 0:12"); // an unreadable length keeps the last good one
+  });
+
+  it("chips, attempts card and header buttons use what the service sends", () => {
+    open({ max_attempts: 3, minutes_used_seconds: 41, attempts: [{ attempt_no: 1, score: "6", max_score: "10" }, { attempt_no: 2, score: "8", max_score: "10" }] });
+    expect(screen.getByText("Attempt 2 of 3")).toBeInTheDocument();
+    expect(screen.getByText("Minutes used so far: 0:41")).toBeInTheDocument();
+    const card = document.querySelector("[data-attempts]") as HTMLElement;
+    expect(card.textContent).toContain("6/10");
+    expect(within(card).getByText("Viewing")).toBeInTheDocument();
+    expect(screen.getByText("Attempt 3 is not used yet.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Next student" })).toHaveAttribute("href", "/exams/review/52");
+    expect(screen.getByRole("link", { name: "Previous" })).toHaveAttribute("href", "/exams/review/51?attempt=71");
+  });
+
+  it("nothing the service does not send is invented: no attempts card, no minutes chip, no banner", () => {
+    open();
+    expect(document.querySelector("[data-attempts]")).toBeNull();
+    expect(screen.queryByText(/Minutes used so far/)).toBeNull();
+    expect(document.querySelector("[data-decision]")).toBeNull();
+  });
+
+  it("out of minutes with the teacher-decides setting: the banner; Apply sends the decision (zero also zeroes the points)", async () => {
+    open({ minutes_ran_out: true, policy: "teacher_decides" });
+    const banner = document.querySelector("[data-decision]") as HTMLElement;
+    expect(within(banner).getByLabelText("Remove it from the exam total")).toBeChecked();
+    fireEvent.click(within(banner).getByLabelText("Count it as zero"));
+    fireEvent.click(within(banner).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(h.grades).toEqual([{ id: 71, feedback: "", finalize: false,
+      answers: [{ question_id: 501, marks_awarded: "0", feedback: "", speaking_decision: "zero", criteria_points: { accuracy: "0", fluency: "0", completeness: "0" } }] }]));
+    cleanup();
+    open({ minutes_ran_out: true, policy: "remove_from_total" });
+    expect(document.querySelector("[data-decision]")).toBeNull();
   });
 
   it("override: points per criterion are checked against their maximum; the save is the grade call with criteria_points and the note", async () => {
