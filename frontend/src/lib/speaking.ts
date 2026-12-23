@@ -30,10 +30,13 @@ export function isRtlLanguage(language: string | undefined): boolean {
 
 const stripWord = (w: string) => w.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
 
-/** The reference text split into words, each flagged when the reviewer listed it as a word to practise. */
-export function markWords(reference: string, errors: { word: string }[] | undefined): { word: string; bad: boolean }[] {
-  const bad = new Set((errors ?? []).map((e) => stripWord(e.word)).filter(Boolean))
-  return reference.split(/\s+/).filter(Boolean).map((word) => ({ word, bad: bad.has(stripWord(word)) }))
+/** The reference text split into words, each flagged when the reviewer listed it as a word to practise.
+ * An error that carries its word `index` marks only that position; one without it marks every matching word. */
+export function markWords(reference: string, errors: { word: string; index?: number }[] | undefined): { word: string; bad: boolean }[] {
+  const list = errors ?? []
+  const byIndex = new Set(list.filter((e) => Number.isInteger(e.index)).map((e) => e.index as number))
+  const byText = new Set(list.filter((e) => !Number.isInteger(e.index)).map((e) => stripWord(e.word)).filter(Boolean))
+  return reference.split(/\s+/).filter(Boolean).map((word, i) => ({ word, bad: byIndex.has(i) || byText.has(stripWord(word)) }))
 }
 
 export const CRITERIA = ['accuracy', 'fluency', 'completeness'] as const

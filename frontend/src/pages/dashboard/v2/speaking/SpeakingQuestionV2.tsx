@@ -82,6 +82,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const [usedUp, setUsedUp] = useState<{ resets_on?: string | null; out_of_minutes_policy?: SpeakingPolicy } | null>(null)
   const [sendError, setSendError] = useState<'send' | 'encode' | false>(false)
   const [sending, setSending] = useState(false)
+  const sendNo = useRef<number | null>(null) // the attempt number of an upload in flight, kept for a retry
   const [finalFor, setFinalFor] = useState<number | null>(null) // the recording whose answer is final: polling stops
 
   const { data: usage } = useGetSpeakingUsageQuery()
@@ -121,7 +122,9 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
     setSendError(false)
     try {
       const out = await encodeRecording(recorder.blob)
-      const res = await upload({ ...ref, audio: out.blob, filename: out.filename }).unwrap()
+      sendNo.current ??= attemptNo
+      const res = await upload({ ...ref, audio: out.blob, filename: out.filename, attemptNo: sendNo.current }).unwrap()
+      sendNo.current = null
       setUploaded(res)
       setRecId(res.id)
       setRetrying(false)

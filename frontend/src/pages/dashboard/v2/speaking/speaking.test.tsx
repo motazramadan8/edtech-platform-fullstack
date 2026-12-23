@@ -39,16 +39,23 @@ const RESULT = {
   evaluation: 'قراءتك واضحة.', transcript: 'I would like to book a table for two please', word_errors: [{ word: 'table', type: 'mispronunciation' }, { word: 'please', type: 'mispronunciation' }],
 }
 
-type Call = { method: string; url: string }
+type Call = { method: string; url: string; attemptNo?: string | null }
 let calls: Call[] = []
+// the attempt_no of each upload body, read where it is built (a FormData is opaque once it is a Request)
+const sentAttemptNos: (string | null)[] = []
+const realAppend = FormData.prototype.append
+FormData.prototype.append = function (this: FormData, name: string, ...rest: unknown[]) {
+  if (name === 'attempt_no') sentAttemptNos.push(String(rest[0]))
+  return (realAppend as (...a: unknown[]) => void).call(this, name, ...rest)
+} as typeof FormData.prototype.append
 let answers: Record<string, { status: number; body: unknown }> = {}
 
-function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
+async function fakeFetch(input: RequestInfo | URL, init?: RequestInit) {
   const req = input instanceof Request ? input : new Request(input, init)
   const url = new URL(req.url).pathname
-  calls.push({ method: req.method, url })
+  calls.push({ method: req.method, url, attemptNo: req.method === 'POST' ? sentAttemptNos.shift() : undefined })
   const a = answers[`${req.method} ${url}`] ?? { status: 404, body: {} }
-  return Promise.resolve(new Response(JSON.stringify(a.body), { status: a.status, headers: { 'Content-Type': 'application/json' } }))
+  return new Response(JSON.stringify(a.body), { status: a.status, headers: { 'Content-Type': 'application/json' } })
 }
 
 const store = () => configureStore({
@@ -132,6 +139,22 @@ describe('recorder', () => {
     await waitFor(() => expect(onChange).toHaveBeenCalledWith({ selectedIds: [], text: '', recordingId: 91 }))
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.url)).toEqual([BASE])
     expect(await screen.findByText('Your answer is under review')).toBeTruthy()
+  })
+})
+
+describe('a retry after a lost response', () => {
+  it('sends the SAME attempt_no again, so the backend does not spend a new attempt', async () => {
+    h.recorder.state = 'recorded'
+    h.recorder.seconds = 9
+    h.recorder.blob = new Blob(['x'], { type: 'audio/webm' })
+    answers[`POST ${BASE}`] = { status: 500, body: {} } // the response was lost / the call failed
+    card({ ...QUESTION, speaking: { ...QUESTION.speaking!, attempts_made: 1 } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1))
+    await screen.findByText(/could not send|try again/i)
+    fireEvent.click(screen.getByRole('button', { name: 'Send for review' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2))
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.attemptNo)).toEqual(['2', '2'])
   })
 })
 

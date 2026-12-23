@@ -19,6 +19,10 @@ describe('speaking helpers', () => {
     const w = markWords('I would like a table, please.', [{ word: 'Table' }, { word: 'please' }])
     expect(w.filter((x) => x.bad).map((x) => x.word)).toEqual(['table,', 'please.'])
   })
+  it('marks only the listed position when the error carries an index', () => {
+    const w = markWords('the table and the table', [{ word: 'table', index: 4 }])
+    expect(w.map((x) => x.bad)).toEqual([false, false, false, false, true])
+  })
   it('points to a percentage', () => {
     expect(pointsPct(3, 4)).toBe(75)
     expect(pointsPct(1, 0)).toBe(0)
