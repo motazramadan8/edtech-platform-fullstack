@@ -2223,6 +2223,17 @@
     "attemptUnused": "المحاولة {{n}} لسه ما اتستخدمتش.",
     "openReview": "راجع التسجيل",
     "errorTypes": { "other": "خطأ", "accuracy": "الدقة", "fluency": "الطلاقة", "completeness": "الاكتمال" },
+    "decidedTitle": "القرار اتطبّق",
+    "decided": {
+      "remove_from_total": "السؤال اتشال من مجموع الامتحان",
+      "zero": "السؤال اتحسب صفر"
+    },
+    "decidedOriginal": "كان السؤال بـ {{marks}} درجة.",
+    "decidedBy": "اتطبّق بواسطة {{name}} · {{when}}",
+    "decidedAt": "اتطبّق {{when}}",
+    "changeDecision": "غيّر القرار",
+    "ranOutSummary": "الدقايق خلصت ومفيش تسجيل",
+    "decide_open": "قرّر",
     "decideApplied": "اتطبّق القرار."
   },
   "locks": {

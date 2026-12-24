@@ -32,7 +32,7 @@ import { LateChip, PctChip, ReviewStatusChip } from "./chips";
 import { WriteAction } from "@/components/WriteAction";
 import { SpeakingAnswerSummary } from "@/pages/speaking/SpeakingAnswerSummary";
 import { useSpeakingEnabled } from "@/pages/speaking/useSpeakingEnabled";
-import { hasRecording } from "@/pages/speaking/reviewData";
+import { isSpeakingAnswer } from "@/pages/speaking/reviewData";
 
 const TYPE_LABEL: Record<string, () => string> = {
   MCQ: () => t("exams.multipleChoiceMcq"),
@@ -128,7 +128,7 @@ interface Draft { marks: string; feedback: string }
 function AnswerCard({ index, record, draft, onChange, editable, userId, attemptId }: {
   index: number; record: AnswerRecord; draft: Draft; onChange: (d: Draft) => void; editable: boolean; userId: number; attemptId: number;
 }) {
-  const speaking = useSpeakingEnabled() && hasRecording(record.speaking) ? record.speaking : null;
+  const speaking = useSpeakingEnabled() && isSpeakingAnswer(record.speaking) ? record.speaking : null;
   const max = Number(record.marks);
   const value = draft.marks === "" ? NaN : Number(draft.marks);
   const invalid = draft.marks !== "" && (Number.isNaN(value) || value < 0 || value > max);

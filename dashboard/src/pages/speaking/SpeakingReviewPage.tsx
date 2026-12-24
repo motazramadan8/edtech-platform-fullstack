@@ -9,7 +9,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, Mic, Pause, Play, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Mic, Pause, Play, Sparkles } from "lucide-react";
 import { Navigate } from "react-router-dom";
 import { t } from "@/i18n";
 import { useStaffUiVersion } from "@/lib/uiVersion";
@@ -20,8 +20,8 @@ import { FOCUS, btnClass } from "@/components/kit/styles";
 import { Meter } from "@/components/kit/list";
 import { WriteAction } from "@/components/WriteAction";
 import { apiErrorMessage, useGetAttemptQuery, useGetReviewStudentsQuery, useGradeAttemptMutation, type AnswerRecord, type AttemptDetail } from "@/services/academicApi";
-import { CRITERIA, type SpeakingAttemptRow, type SpeakingReview } from "@/services/speakingApi";
-import { errorTypeKey, hasRecording, pointOf, pointsTotal } from "./reviewData";
+import { CRITERIA, type SpeakingAttemptRow, type SpeakingDecision, type SpeakingReview } from "@/services/speakingApi";
+import { errorTypeKey, hasRecording, isSpeakingAnswer, pointOf, pointsTotal } from "./reviewData";
 import { useSpeakingEnabled } from "./useSpeakingEnabled";
 
 type Nums = Record<(typeof CRITERIA)[number], number>;
@@ -110,7 +110,7 @@ function SpeakingReviewBody() {
   const review = record?.speaking;
   // السابق: the previous question of this attempt (a Speaking one opens its review, any other the grading screen). الطالب اللي بعده: the next student still waiting for a grade.
   const prev = index > 0 ? attempt?.records[index - 1] : undefined;
-  const prevTo = prev ? (hasRecording(prev.speaking) ? `/exams/review/${userId}/speaking/${prev.id}?attempt=${attemptId}` : `/exams/review/${userId}?attempt=${attemptId}`) : undefined;
+  const prevTo = prev ? (isSpeakingAnswer(prev.speaking) ? `/exams/review/${userId}/speaking/${prev.id}?attempt=${attemptId}` : `/exams/review/${userId}?attempt=${attemptId}`) : undefined;
   const { data: waiting } = useGetReviewStudentsQuery({ page: 1, status: "pending" }, { skip: !attempt || !enabled });
   const nextStudent = waiting?.results.find((s) => s.user_id !== Number(userId));
   const actions = record && review ? (
@@ -131,7 +131,7 @@ function SpeakingReviewBody() {
           {isError ? <Alert message={apiErrorMessage(error, t("examReview.loadError"))} />
             : !attempt ? <Card className="p-10 text-center"><Muted>{t("examReview.loading")}</Muted></Card>
             : !record || !review ? <Card className="p-10 text-center"><Muted>{t("aiSpeaking.notSpeaking")}</Muted></Card>
-            : !hasRecording(review) ? <NoRecording review={review} />
+            : !hasRecording(review) ? <NoRecording attempt={attempt} record={record} review={review} />
             : <ReviewBody key={record.id} attempt={attempt} record={record} review={review} />}
         </div>
       </div>
@@ -139,16 +139,83 @@ function SpeakingReviewBody() {
   );
 }
 
-/** The student ran out of minutes (or skipped): there is no recording; the marks are given on the grading screen. */
-function NoRecording({ review }: { review: SpeakingReview }) {
+/** The grade call that applies the teacher's decision; the attempt is refetched through the ExamReview tag, so the page redraws from the saved state. */
+function useDecide(attempt: AttemptDetail, record: AnswerRecord) {
+  const [grade, { isLoading }] = useGradeAttemptMutation();
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  async function decide(choice: SpeakingDecision) {
+    setError(null); setSaved(null);
+    try {
+      await grade({
+        id: attempt.id, feedback: attempt.teacher_feedback, finalize: false,
+        answers: [{ question_id: record.id, marks_awarded: "0", feedback: record.feedback ?? "", speaking_decision: choice }],
+      }).unwrap();
+      setSaved(t("aiSpeaking.decideApplied"));
+    } catch (e) { setError(apiErrorMessage(e, t("aiSpeaking.failed"))); }
+  }
+  return { decide, isLoading, error, saved };
+}
+
+/** Header chips (attempt of N, minutes used) shared by the recorded and the no-recording views. */
+function Chips({ review, ready, aiTotal, max }: { review: SpeakingReview; ready?: boolean; aiTotal?: number; max?: number }) {
+  const pill = "inline-flex items-center rounded-lg bg-ui-sunken px-2.5 py-0.5 text-xs font-semibold text-ui-ink-soft";
   return (
-    <div role="region" aria-label={t("aiSpeaking.decideTitle")} data-decision className="flex items-start gap-3 rounded-2xl bg-ui-warn-bg px-5 py-[18px] text-ui-warn">
-      <AlertTriangle size={20} aria-hidden="true" className="mt-0.5 shrink-0" />
-      <div className="flex flex-col gap-1">
-        <h2 className="m-0 font-ui-display text-[15px] font-bold">{t("aiSpeaking.decideTitle")}</h2>
-        <p className="m-0 text-[13.5px] leading-[1.7]">{review.policy ? t("aiSpeaking.usedUpPolicy", { policy: t(`aiSpeaking.policy.${review.policy}`) }) : t("aiSpeaking.notSpeaking")}</p>
-      </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <Chip tone="primary"><Mic size={12} aria-hidden="true" /> {t("aiSpeaking.speaking")}</Chip>
+      {review.attempt_no ? <span className={pill}>{review.max_attempts ? t("aiSpeaking.attemptOf", { n: review.attempt_no, total: review.max_attempts }) : t("aiSpeaking.attemptN", { n: review.attempt_no })}</span> : null}
+      {ready && <span className={pill}>{t("aiSpeaking.aiScore", { score: `${aiTotal}/${max}` })}</span>}
+      {review.minutes_used_seconds !== undefined && !(review.minutes_ran_out && review.minutes_used_seconds === 0) && <span className={pill}><bdi dir="ltr">{t("aiSpeaking.minutesUsed", { time: clock(review.minutes_used_seconds) })}</bdi></span>}
     </div>
+  );
+}
+
+const when = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(document.documentElement.lang === "en" ? "en-GB" : "ar-EG-u-nu-latn", { dateStyle: "medium", timeStyle: "short" });
+};
+
+/**
+ * No recording: the student's minutes ran out at submit (or the question was skipped). With the setting "teacher decides"
+ * the banner takes the decision; once decided (`decision`, and who/when when the backend sends them) the choice is shown
+ * and can be switched. The other policies were applied automatically at submit: only the explanation is shown.
+ */
+function NoRecording({ attempt, record, review }: { attempt: AttemptDetail; record: AnswerRecord; review: SpeakingReview }) {
+  const { decide, isLoading, error, saved } = useDecide(attempt, record);
+  const canWrite = attempt.can_grade;
+  const [changing, setChanging] = useState(false);
+  const ranOut = review.minutes_ran_out || review.minutes_used_up;
+  const by = typeof review.decided_by === "string" ? review.decided_by : review.decided_by?.name;
+  const stamp = by && review.decided_at ? t("aiSpeaking.decidedBy", { name: by, when: when(review.decided_at) })
+    : review.decided_at ? t("aiSpeaking.decidedAt", { when: when(review.decided_at) }) : by ?? null;
+  return (
+    <>
+      <Chips review={review} />
+      <Alert message={error} />
+      {review.decision && !changing ? (
+        <div role="region" aria-label={t("aiSpeaking.decidedTitle")} data-decided={review.decision} className="flex flex-wrap items-start gap-3 rounded-2xl bg-ui-sunken px-5 py-[18px] text-ui-ink">
+          <CheckCircle2 size={20} aria-hidden="true" className="mt-0.5 shrink-0 text-ui-primary-ink" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <h2 className="m-0 font-ui-display text-[15px] font-bold">{t("aiSpeaking.decidedTitle")}</h2>
+            <p className="m-0 text-[13.5px] leading-[1.7]">{t(`aiSpeaking.decided.${review.decision}`)}{review.original_marks ? ` · ${t("aiSpeaking.decidedOriginal", { marks: Number(review.original_marks) })}` : ""}</p>
+            {stamp && <span data-decided-by className="text-[12.5px] text-ui-ink-muted">{stamp}</span>}
+            <Status>{saved}</Status>
+          </div>
+          {canWrite && review.policy === "teacher_decides" && <WriteAction><Btn tone="quiet" onClick={() => setChanging(true)}>{t("aiSpeaking.changeDecision")}</Btn></WriteAction>}
+        </div>
+      ) : ranOut && review.policy === "teacher_decides" ? (
+        <DecideBanner name={attempt.student.name} disabled={!canWrite || isLoading} initial={review.decision} onApply={async (c) => { await decide(c); setChanging(false); }} />
+      ) : (
+        <div role="region" aria-label={t("aiSpeaking.decideTitle")} data-decision className="flex items-start gap-3 rounded-2xl bg-ui-warn-bg px-5 py-[18px] text-ui-warn">
+          <AlertTriangle size={20} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <div className="flex flex-col gap-1">
+            <h2 className="m-0 font-ui-display text-[15px] font-bold">{t("aiSpeaking.decideTitle")}</h2>
+            <p className="m-0 text-[13.5px] leading-[1.7]">{review.policy ? t("aiSpeaking.usedUpPolicy", { policy: t(`aiSpeaking.policy.${review.policy}`) }) : t("aiSpeaking.notSpeaking")}</p>
+          </div>
+        </div>
+      )}
+      {review.attempts && review.attempts.length > 0 && <div className="max-w-[560px]"><AttemptsCard review={review} /></div>}
+    </>
   );
 }
 
@@ -189,31 +256,9 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
     } catch (e) { setError(apiErrorMessage(e, t("aiSpeaking.failed"))); }
   }
 
-  async function decide(choice: "remove_from_total" | "zero") {
-    setError(null); setSaved(null);
-    try {
-      await grade({
-        id: attempt.id, feedback: attempt.teacher_feedback, finalize: false,
-        answers: [{
-          question_id: record.id, marks_awarded: choice === "zero" ? "0" : record.marks_awarded, feedback: record.feedback ?? "", speaking_decision: choice,
-          ...(choice === "zero" ? { criteria_points: Object.fromEntries(CRITERIA.map((c) => [c, "0"])) } : {}),
-        }],
-      }).unwrap();
-      setSaved(t("aiSpeaking.decideApplied"));
-    } catch (e) { setError(apiErrorMessage(e, t("aiSpeaking.failed"))); }
-  }
-
   return (
     <>
-      {review.minutes_ran_out && review.policy === "teacher_decides" && (
-        <DecideBanner name={attempt.student.name} disabled={!canWrite || isLoading} onApply={decide} />
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Chip tone="primary"><Mic size={12} aria-hidden="true" /> {t("aiSpeaking.speaking")}</Chip>
-        {review.attempt_no ? <span className="inline-flex items-center rounded-lg bg-ui-sunken px-2.5 py-0.5 text-xs font-semibold text-ui-ink-soft">{review.max_attempts ? t("aiSpeaking.attemptOf", { n: review.attempt_no, total: review.max_attempts }) : t("aiSpeaking.attemptN", { n: review.attempt_no })}</span> : null}
-        {ready && <span className="inline-flex items-center rounded-lg bg-ui-sunken px-2.5 py-0.5 text-xs font-semibold text-ui-ink-soft">{t("aiSpeaking.aiScore", { score: `${aiTotal}/${max}` })}</span>}
-        {review.minutes_used_seconds !== undefined && <span className="inline-flex items-center rounded-lg bg-ui-sunken px-2.5 py-0.5 text-xs font-semibold text-ui-ink-soft"><bdi dir="ltr">{t("aiSpeaking.minutesUsed", { time: clock(review.minutes_used_seconds) })}</bdi></span>}
-      </div>
+      <Chips review={review} ready={ready} aiTotal={aiTotal} max={max} />
 
       {review.status === "pending" && <Status>{t("aiSpeaking.recordingPending")}</Status>}
       {review.status === "failed" && <Alert message={t("aiSpeaking.recordingFailed")} />}
@@ -312,18 +357,16 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
 
 const scoreText = (a: SpeakingAttemptRow) => (a.score === null || a.score === undefined ? "—" : a.max_score ? `${Number(a.score)}/${Number(a.max_score)}` : String(Number(a.score)));
 
-/** Every attempt of the question with its score (the teacher's when overridden, else the AI's); the one on screen is marked. */
+/** Every slot of the question's attempts as the backend sends them (score = the teacher's when overridden, else the AI's); the one on screen is marked. */
 function AttemptsCard({ review }: { review: SpeakingReview }) {
-  const rows = review.attempts ?? [];
-  const total = Math.max(review.max_attempts ?? 0, rows.length);
-  const list = Array.from({ length: total }, (_, i) => rows.find((r) => r.attempt_no === i + 1) ?? { attempt_no: i + 1, score: null });
-  const firstUnused = list.find((r) => !rows.some((x) => x.attempt_no === r.attempt_no));
+  const list = review.attempts ?? [];
+  const firstUnused = list.find((r) => !r.used);
   return (
     <Card className="flex flex-col gap-3.5 p-5">
       <Title>{t("aiSpeaking.attempts")}</Title>
       <ul data-attempts className="m-0 flex list-none flex-col p-0">
         {list.map((a, i) => {
-          const current = a.attempt_no === review.attempt_no;
+          const current = !!review.recording_id && a.recording_id === review.recording_id;
           return (
             <li key={a.attempt_no} className={cn("flex items-center gap-3 py-2.5 text-[13.5px]", i > 0 && "border-t border-ui-line", current ? "font-bold text-ui-ink" : "text-ui-ink-soft")} aria-current={current ? "true" : undefined}>
               <span>{t("aiSpeaking.attemptN", { n: a.attempt_no })}</span>
@@ -341,8 +384,8 @@ function AttemptsCard({ review }: { review: SpeakingReview }) {
 }
 
 /** Shown when the student ran out of minutes during the exam and the setting is "teacher decides" (screen 59, yellow). */
-function DecideBanner({ name, disabled, onApply }: { name: string; disabled: boolean; onApply: (choice: "remove_from_total" | "zero") => void }) {
-  const [choice, setChoice] = useState<"remove_from_total" | "zero">("remove_from_total");
+function DecideBanner({ name, disabled, initial, onApply }: { name: string; disabled: boolean; initial?: SpeakingDecision; onApply: (choice: SpeakingDecision) => void }) {
+  const [choice, setChoice] = useState<SpeakingDecision>(initial ?? "remove_from_total");
   return (
     <div role="region" aria-label={t("aiSpeaking.decideTitle")} data-decision className="flex flex-col gap-3 rounded-2xl bg-ui-warn-bg px-5 py-[18px] text-ui-warn">
       <div className="flex items-start gap-2.5">

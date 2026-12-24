@@ -60,9 +60,14 @@ export interface SpeakingWordError {
   /** a short Arabic note for the word ("اتسمعت تابل…"), shown under the type when the service sends one */
   explanation?: string;
 }
-/** One row of a question's attempts list: the score is the teacher's when overridden, else the AI's. */
-export interface SpeakingAttemptRow { attempt_no: number; score: string | number | null; max_score?: string | number | null }
+/** One slot of `attempts` (1..max_attempts, as the backend sends it): an unused slot has status/score null and `used: false`. */
+export interface SpeakingAttemptRow {
+  attempt_no: number; recording_id: number | null; status: "pending" | "ready" | "failed" | null;
+  score: string | null; max_score: string | null; used: boolean;
+}
 export type PointsMap = Partial<Record<Criterion, string | number>>;
+/** The teacher's decision about an answer whose recording is missing because the student's minutes ran out. */
+export type SpeakingDecision = "remove_from_total" | "zero";
 export interface SpeakingReview {
   recording_id?: number | null;
   status?: "pending" | "ready" | "failed";
@@ -78,19 +83,25 @@ export interface SpeakingReview {
   evaluation?: string;
   /** the teacher's points per criterion, once overridden */
   override_points?: PointsMap | null;
-  /** NOT SENT YET by backend/speaking (see the staff Speaking review notes): every field below is optional and its UI hidden when absent */
+  /** the question's target text (SpeakingConfig) */
   reference_text?: string;
-  /** the recording length in seconds (the player falls back to it when the browser cannot read the file's length) */
+  /** the shown recording's length in seconds (the player falls back to it when the browser cannot read the file's length) */
   duration_seconds?: number;
   max_attempts?: number;
   attempts?: SpeakingAttemptRow[];
-  /** seconds of the student's allowance used so far */
+  /** seconds of the student's allowance used in this exam run, every speaking question */
   minutes_used_seconds?: number;
-  /** the student ran out of minutes during this exam (with policy teacher_decides the teacher chooses) */
+  /** the answer has no recording because the student's minutes ran out at submit (any policy) */
   minutes_ran_out?: boolean;
   minutes_used_up?: boolean;
   policy?: OutOfMinutesPolicy;
   skipped?: boolean;
+  /** set once the teacher decided (grade call `speaking_decision`); `original_marks` only for remove_from_total */
+  decision?: SpeakingDecision;
+  original_marks?: string;
+  /** who and when, once the backend sends them (read as sent: an ISO time and a display name) */
+  decided_by?: string | { name?: string } | null;
+  decided_at?: string | null;
 }
 
 export const speakingApi = baseApi.injectEndpoints({
