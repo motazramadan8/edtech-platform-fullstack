@@ -16,6 +16,7 @@ Permissions (all enforced here, the dashboard UI only hides what the user can't 
 from collections import defaultdict
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Count, Max, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -254,8 +255,12 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
         data = request.data
         if is_feature_enabled('ai_speaking') and isinstance(data, dict) and isinstance(data.get('answers'), list):
             from speaking import services as speaking
-            data = {**data, 'answers': speaking.apply_override(attempt, data['answers'])}   # per-criterion points
-        attempt, records, summary = apply_review(attempt, request.user, data)
+            with transaction.atomic():   # a decision and the review that follows it are saved together
+                answers = speaking.apply_decisions(attempt, data['answers'])   # out-of-minutes decision, else 400
+                data = {**data, 'answers': speaking.apply_override(attempt, answers)}   # per-criterion points
+                attempt, records, summary = apply_review(attempt, request.user, data)
+        else:
+            attempt, records, summary = apply_review(attempt, request.user, data)
         attempt = self.get_queryset().get(pk=attempt.pk)
         return Response(self._detail(attempt, records, summary))
 
