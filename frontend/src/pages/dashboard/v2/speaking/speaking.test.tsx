@@ -110,6 +110,27 @@ describe('recorder', () => {
     expect(screen.getByRole('button', { name: 'Send for review' })).toBeDisabled()
   })
 
+  it('shows the question language as a chip and sets the text direction from it', async () => {
+    const fr: Question = { ...QUESTION, speaking: { ...QUESTION.speaking!, reference_text: 'Je voudrais un café.', language: 'fr-FR', language_name: 'Français' } }
+    const { unmount } = card(fr)
+    await screen.findByText('Read this sentence aloud')
+    const chip = document.querySelector('[data-speaking-language="fr-FR"]') as HTMLElement
+    expect(chip).toHaveTextContent('Français')
+    expect(document.querySelector('[data-speaking-reference]')).toHaveAttribute('dir', 'ltr')
+    unmount()
+    const ar: Question = { ...QUESTION, speaking: { ...QUESTION.speaking!, reference_text: 'مرحبا بكم', language: 'ar-EG', language_name: 'العربية (مصر)' } }
+    card(ar)
+    await screen.findByText('Read this sentence aloud')
+    expect(document.querySelector('[data-speaking-language="ar-EG"]')).toHaveTextContent('العربية (مصر)')
+    expect(document.querySelector('[data-speaking-reference]')).toHaveAttribute('dir', 'rtl')
+  })
+
+  it('an older backend without a language name still shows the code', async () => {
+    card()
+    await screen.findByText('Read this sentence aloud')
+    expect(document.querySelector('[data-speaking-language="en-US"]')).toHaveTextContent('en-US')
+  })
+
   it('no microphone or MediaRecorder: a friendly message, the page stays', async () => {
     h.recorder.state = 'unsupported'
     card()

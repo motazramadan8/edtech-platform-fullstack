@@ -99,7 +99,8 @@ class SeedDemoTests(TestCase):
         from speaking.models import SpeakingAttempt, SpeakingConfig, SpeakingSettings
         rows = SpeakingAttempt.objects.filter(user__in=demo.demo_user_ids())
         self.assertEqual(set(rows.values_list('status', flat=True)), {'pending', 'ready', 'failed'})
-        self.assertEqual(SpeakingConfig.objects.get().criteria_points, {'accuracy': 4, 'fluency': 3, 'completeness': 3})
+        self.assertEqual(SpeakingConfig.objects.get(language='en-US').criteria_points, {'accuracy': 4, 'fluency': 3, 'completeness': 3})
+        self.assertEqual(set(SpeakingConfig.objects.values_list('language', flat=True)), {'en-US', 'en-GB', 'fr-FR'})
         ready = rows.filter(status='ready').first()
         self.assertEqual(set(ready.result), {'scores', 'points', 'transcript', 'evaluation', 'word_errors', 'billed_seconds'})
         self.assertTrue(all(0 <= v <= 1 for v in ready.result['scores'].values()))   # normalised from 0-100

@@ -83,13 +83,17 @@ class ReviewerClient:
             return resp.data, (resp.headers.get('Content-Type') or 'application/octet-stream').split(';')[0].strip()
         return json.loads(resp.data or b'null')
 
-    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, language, criteria):
+    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, locale, criteria):
         fields = {'audio': ('recording', audio, content_type), 'student_ref': student_ref, 'attempt_id': attempt_id,
-                  'reference_text': reference_text, 'language': language, 'criteria': json.dumps(criteria)}
+                  'reference_text': reference_text, 'locale': locale, 'criteria': json.dumps(criteria)}
         return self._call('POST', '/v1/assessments', fields=fields)
 
     def get_assessment(self, remote_id):
         return self._call('GET', f'/v1/assessments/{remote_id}')
+
+    def locales(self):
+        """GET /v1/locales -> {default, locales: [{locale, language, label}]}: the languages a question can be assessed in."""
+        return self._call('GET', '/v1/locales')
 
     def quota(self):
         return self._call('GET', '/v1/quota')
@@ -128,6 +132,8 @@ class ReviewerClient:
 
 
 MS = 60_000
+FAKE_LOCALES = [('en-US', 'English (United States)'), ('en-GB', 'English (United Kingdom)'), ('fr-FR', 'French (France)'),
+                ('de-DE', 'German (Germany)'), ('es-ES', 'Spanish (Spain)'), ('it-IT', 'Italian'), ('ar-EG', 'Arabic (Egypt)')]
 
 
 class FakeReviewerClient:
@@ -154,15 +160,18 @@ class FakeReviewerClient:
         self.pack_list = [{'minutes': 1000, 'price_usd': 30}, {'minutes': 5000, 'price_usd': 150}]
         self.audio_available = False
         self.reject_audio = None
+        self.locale_payload = None     # GET /v1/locales answer; None = the default list
+        self.locales_fail = None       # an exception raised by locales()
+        self.locales_calls = 0
 
     def _limit(self, ref):
         return self.student_limit_ms.get(ref, self.default_student_ms)
 
-    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, language, criteria):
+    def submit(self, *, audio, content_type, student_ref, attempt_id, reference_text, locale, criteria):
         if self.fail_with:
             raise self.fail_with
         self.calls.append({'student_ref': student_ref, 'attempt_id': attempt_id, 'reference_text': reference_text,
-                           'language': language, 'criteria': criteria, 'content_type': content_type,
+                           'locale': locale, 'criteria': criteria, 'content_type': content_type,
                            'bytes': len(audio)})
         if attempt_id in self.jobs:    # the service's idempotency: same job, nothing charged again
             return self._out(self.jobs[attempt_id])
@@ -183,6 +192,13 @@ class FakeReviewerClient:
         """Test helper: the worker finished (or gave up on) a job."""
         job = self.jobs[attempt_id]
         job.update(status=status, result=(result or self.result) if status == 'done' else None, error=error)
+
+    def locales(self):
+        if self.locales_fail:
+            raise self.locales_fail
+        self.locales_calls += 1
+        return self.locale_payload or {'default': 'en-US', 'locales': [
+            {'locale': c, 'language': l.split(' (')[0], 'label': l} for c, l in FAKE_LOCALES]}
 
     def get_assessment(self, remote_id):
         if self.fail_with:

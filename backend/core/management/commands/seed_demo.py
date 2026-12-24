@@ -273,6 +273,17 @@ SPEAKING_Q = {
                'max_recording_seconds': 30, 'max_attempts': 3,
                'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}},
 }
+# The same exam carries one question per language so every language state shows (en-US above, then these).
+SPEAKING_EXTRA_Q = [
+    {'text': 'Read aloud (British English): the weather in London is rather changeable today.',
+     'config': {'reference_text': 'The weather in London is rather changeable today.', 'language': 'en-GB',
+                'max_recording_seconds': 20, 'max_attempts': 2,
+                'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}}},
+    {'text': 'Lisez à voix haute : je voudrais un café et un croissant, s\'il vous plaît.',
+     'config': {'reference_text': 'Je voudrais un café et un croissant, s\'il vous plaît.', 'language': 'fr-FR',
+                'max_recording_seconds': 20, 'max_attempts': 2,
+                'criteria_points': {'accuracy': 4, 'fluency': 3, 'completeness': 3}}},
+]
 SPEAKING_RESULTS = {
     'good': {'scores': {'accuracy': 92, 'fluency': 85, 'completeness': 100, 'overall': 92},
              'transcript': 'Practising English every day makes you a more confident speaker.',
@@ -1326,6 +1337,12 @@ class Command(BaseCommand):
             for order, q in enumerate([*mcqs, question]):
                 AssessmentQuestion.objects.create(assessment=exam, question=q, order=order,
                                                   marks=Decimal('10') if q.pk == question.pk else Decimal('2'))
+        for order, spec in enumerate(SPEAKING_EXTRA_Q, start=10):   # one more question per language (en-GB, fr-FR)
+            extra = self.tracked(Question, text=spec['text']) or self.track(Question.objects.create(
+                question_type='SPEAKING', text=spec['text'], topic=topic, difficulty='MEDIUM', created_by=self.teachers[0]))
+            SpeakingConfig.objects.update_or_create(question=extra, defaults=spec['config'])
+            AssessmentQuestion.objects.get_or_create(assessment=exam, question=extra,
+                                                     defaults={'order': order, 'marks': Decimal('10')})
         course = self.tracked(Course, title=SPEAKING_COURSE['title'])
         if course is None:
             course = self.track(Course.objects.create(

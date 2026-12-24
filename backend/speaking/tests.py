@@ -7,6 +7,7 @@ from decimal import Decimal
 from io import StringIO
 from unittest import mock
 
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 
@@ -16,7 +17,7 @@ from interactive.testing import features
 from payments.models import Enrollment
 
 from . import client as reviewer
-from . import services
+from . import locales, services
 from .models import SpeakingAttempt, SpeakingConfig, SpeakingSettings
 
 REAL_GET_CLIENT = reviewer.get_client
@@ -41,6 +42,7 @@ def audio(name='a.wav', ctype='audio/wav', seconds=2, **kw):
 class _Base(BaseAPITest):
     def setUp(self):
         super().setUp()
+        cache.delete_many([locales.FRESH_KEY, locales.LAST_KEY])
         self.fake = reviewer.FakeReviewerClient()
         patcher = mock.patch('speaking.client.get_client', lambda: self.fake)
         patcher.start()
@@ -93,7 +95,7 @@ class OffChangesNothingTests(_Base):
     def test_every_route_is_404(self):
         urls = [self.rec_url, f'{self.rec_url}1/', '/api/students/me/speaking-usage/',
                 '/api/dashboard/speaking/settings/', '/api/dashboard/speaking/pool/', '/api/dashboard/speaking/students/',
-                '/api/dashboard/speaking/packs/', '/api/dashboard/speaking/extra-requests/',
+                '/api/dashboard/speaking/packs/', '/api/dashboard/speaking/locales/', '/api/dashboard/speaking/extra-requests/',
                 f'/api/dashboard/speaking/courses/{self.course.pk}/estimate/', '/api/dashboard/speaking/audio/x/']
         with OFF:
             for user in (None, self.student, self.superuser):
@@ -698,7 +700,7 @@ class StaffNetworkAndSettingsTests(_Base):
         with mock.patch.object(client._http, 'request', return_value=resp):
             with self.assertRaises(reviewer.AudioRejected):
                 client.submit(audio=b'x', content_type='audio/wav', student_ref='u1', attempt_id='a',
-                              reference_text='t', language='en-US', criteria={})
+                              reference_text='t', locale='en-US', criteria={})
             resp.status = 502
             with self.assertRaises(reviewer.ReviewerError) as cm:
                 client.quota()
@@ -719,3 +721,89 @@ class OffBankQueriesTests(_Base):
             self.assertFalse([q for q in ctx.captured_queries if 'speaking_' in q['sql']])
             counts.append(len(ctx))
         self.assertEqual(counts[0], counts[1])   # no per-question query
+
+
+@ON
+class QuestionLanguageTests(_Base):
+    URL = '/api/dashboard/library/questions/'
+
+    def body(self, **speaking):
+        return {'question_type': 'SPEAKING', 'text': 'Say it',
+                'speaking': {'reference_text': 'Bonjour', 'criteria_points': POINTS, **speaking}}
+
+    def test_default_is_en_US_and_existing_rows_have_it(self):
+        self.assertEqual(SpeakingConfig.objects.get(question=self.q).language, 'en-US')
+        self.client.force_authenticate(self.superuser)
+        data = self.client.post(self.URL, self.body(), format='json').json()
+        self.assertEqual((data['speaking']['language'], data['speaking']['language_name']), ('en-US', 'English (US)'))
+
+    def test_a_listed_code_is_saved_canonical_and_an_unknown_one_is_400(self):
+        self.client.force_authenticate(self.superuser)
+        r = self.client.post(self.URL, self.body(language='fr-fr'), format='json')
+        self.assertEqual((r.status_code, r.json()['speaking']['language']), (201, 'fr-FR'))
+        self.assertEqual(r.json()['speaking']['language_name'], 'Français')
+        for bad in ('xx-YY', 'klingon', ''):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.client.post(self.URL, self.body(language=bad), format='json').status_code, 400)
+        qid = r.json()['id']
+        r = self.client.patch(f'{self.URL}{qid}/', {'speaking': {'language': 'tlh'}}, format='json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_the_language_is_sent_to_the_service_with_each_recording(self):
+        SpeakingConfig.objects.filter(question=self.q).update(language='fr-FR')
+        self.assertEqual(self.record().status_code, 201)
+        self.assertEqual(self.fake.calls[-1]['locale'], 'fr-FR')
+        self.assertEqual(self.client.get(f'{self.base}/').json()['questions'][0]['speaking']['language_name'], 'Français')
+
+    def test_the_real_client_sends_the_locale_field(self):
+        client = reviewer.ReviewerClient('http://x.invalid', 'k')
+        resp = mock.Mock(status=202, data=b'{}')
+        with mock.patch.object(client._http, 'request', return_value=resp) as req:
+            client.submit(audio=b'x', content_type='audio/wav', student_ref='u1', attempt_id='a', reference_text='t',
+                          locale='de-DE', criteria={})
+        fields = req.call_args.kwargs['fields']
+        self.assertEqual(fields['locale'], 'de-DE')
+        self.assertNotIn('language', fields)
+
+    def test_staff_lists_native_names_and_the_service_list_is_cached(self):
+        self.client.force_authenticate(self.superuser)
+        data = self.client.get('/api/dashboard/speaking/locales/').json()
+        by = {r['code']: r['native_name'] for r in data['results']}
+        self.assertEqual((data['default'], by['en-GB'], by['fr-FR'], by['de-DE'], by['es-ES']),
+                         ('en-US', 'English (UK)', 'Français', 'Deutsch', 'Español'))
+        self.client.get('/api/dashboard/speaking/locales/')
+        self.assertEqual(self.fake.locales_calls, 1)   # the second read came from the cache
+
+    def test_the_service_list_decides_what_is_valid(self):
+        self.fake.locale_payload = {'default': 'en-US', 'locales': [{'locale': 'en-US', 'language': 'English', 'label': 'English (US)'},
+                                                                      {'locale': 'ja-JP', 'language': 'Japanese', 'label': 'Japanese'}]}
+        self.client.force_authenticate(self.superuser)
+        self.assertEqual(self.client.post(self.URL, self.body(language='ja-JP'), format='json').status_code, 201)
+        self.assertEqual(self.client.post(self.URL, self.body(language='fr-FR'), format='json').status_code, 400)
+
+    def test_service_down_falls_back_to_the_last_good_list_then_the_builtin_set(self):
+        self.client.force_authenticate(self.superuser)
+        self.fake.locale_payload = {'locales': [{'locale': 'ja-JP', 'language': 'Japanese', 'label': 'Japanese'}]}
+        self.assertEqual([r['code'] for r in self.client.get('/api/dashboard/speaking/locales/').json()['results']], ['ja-JP'])
+        cache.delete(locales.FRESH_KEY)   # the short TTL ran out; the service is now down
+        self.fake.locales_fail = reviewer.ReviewerError('down')
+        self.assertEqual([r['code'] for r in self.client.get('/api/dashboard/speaking/locales/').json()['results']], ['ja-JP'])
+        cache.delete_many([locales.FRESH_KEY, locales.LAST_KEY])   # never reached at all
+        codes = [r['code'] for r in self.client.get('/api/dashboard/speaking/locales/').json()['results']]
+        self.assertEqual(codes, list(locales.BUILTIN_CODES))
+        self.assertEqual(self.client.post(self.URL, self.body(language='fr-FR'), format='json').status_code, 201)
+        # an old service without the endpoint behaves the same
+        cache.delete(locales.FRESH_KEY)
+        self.fake.locales_fail = reviewer.NotAvailable('/v1/locales')
+        self.assertIn('en-GB', [r['code'] for r in self.client.get('/api/dashboard/speaking/locales/').json()['results']])
+
+    def test_not_configured_still_offers_the_builtin_set(self):
+        self.client.force_authenticate(self.superuser)
+        with mock.patch('speaking.client.get_client', lambda: None):
+            r = self.client.get('/api/dashboard/speaking/locales/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([x['code'] for x in r.json()['results']], list(locales.BUILTIN_CODES))
+
+    def test_students_cannot_list_locales(self):
+        self.client.force_authenticate(self.student)
+        self.assertIn(self.client.get('/api/dashboard/speaking/locales/').status_code, (401, 403))

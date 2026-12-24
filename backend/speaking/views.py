@@ -318,6 +318,15 @@ class PacksView(_NeedsClient):
         return Response({'results': packs})
 
 
+class LocalesView(_Staff):
+    """GET /api/dashboard/speaking/locales/ -> {default, results: [{code, native_name, label}]}: what the question
+    editor's language dropdown offers. Never fails because the service is down: the last good list or a built-in set."""
+
+    def get(self, request):
+        from . import locales
+        return Response({'default': locales.DEFAULT_LOCALE, 'results': locales.available()})
+
+
 class ExtraRequestsView(_NeedsClient):
     """GET/POST /api/dashboard/speaking/extra-requests/ {minutes}: asks Khatwa for more minutes; nothing is charged."""
 

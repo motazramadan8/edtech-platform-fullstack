@@ -19,6 +19,7 @@ from django.utils import timezone
 from core.feature_entitlements import is_feature_enabled
 
 from . import client as reviewer
+from . import locales
 from .models import (
     CRITERIA, POLICY_REMOVE, POLICY_TEACHER, POLICY_ZERO, STATUS_FAILED, STATUS_PENDING, STATUS_READY,
     SpeakingAttempt, SpeakingConfig, SpeakingSettings,
@@ -203,7 +204,7 @@ def send(sa, client, data=None):
         except Exception:
             return False
     out = client.submit(audio=data, content_type='audio/wav', student_ref=student_ref(sa.user), attempt_id=sa.attempt_key,
-                        reference_text=config.reference_text, language=config.language,
+                        reference_text=config.reference_text, locale=config.language,
                         criteria=config.criteria_points)
     _apply_remote(sa, out, config)
     sa.save()
@@ -352,7 +353,7 @@ def student_context(request, user):
 def question_student_payload(question, assessment_id, user, request):
     """The `speaking` object of a student's question: the config plus this student's own progress."""
     cfg = question.speaking_config
-    out = {'reference_text': cfg.reference_text, 'language': cfg.language,
+    out = {'reference_text': cfg.reference_text, 'language': cfg.language, 'language_name': locales.name_of(cfg.language),
            'max_recording_seconds': cfg.max_recording_seconds, 'max_attempts': cfg.max_attempts,
            'criteria_points': {k: str(v) for k, v in cfg.criteria_points.items()},
            'attempts_made': 0, 'latest_recording_id': None}

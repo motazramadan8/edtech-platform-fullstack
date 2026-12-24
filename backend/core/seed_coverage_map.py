@@ -221,6 +221,8 @@ PROBES: tuple[Probe, ...] = (
           feature='ai_speaking'),
     Probe('staff /speaking · tab Extra-minute requests', 'speaking-extra-requests',
           '/api/dashboard/speaking/extra-requests/', CONTENT, feature='ai_speaking'),
+    Probe('staff /questions · speaking language dropdown', 'speaking-locales', '/api/dashboard/speaking/locales/', CONTENT,
+          feature='ai_speaking', fields=('results',)),
     Probe('staff /courses/:id · speaking estimate', 'speaking-course-estimate',
           '/api/dashboard/speaking/courses/{speaking_course}/estimate/', CONTENT, feature='ai_speaking',
           fields=('questions', 'minutes_per_student')),
