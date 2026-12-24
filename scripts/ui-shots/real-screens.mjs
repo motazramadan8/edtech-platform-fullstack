@@ -51,6 +51,9 @@ const APPLY_DECISION = `async () => {
 
 export async function realScreens(real, password, app) {
   if (app === 'student') {
+    // the newest recording of a student, as the student's own usage page lists it (ids change with every seed)
+    const recOf = async (phone) => (await api(real, await login(real, password, phone), '/api/students/me/speaking-usage/')).recent_recordings[0].id
+    const [okId, failId] = [await recOf(STUDENT_PHONES.result), await recOf(STUDENT_PHONES.failed)]
     const exam = { path: '/courses/6/assessments/13', ready: '[data-ui="v2"] main h1', widths: [1440] }
     const speakingOf = (over) => [/^\/api\/courses\/6\/assessments\/13\/$/, (j) => ({ ...j, questions: j.questions.map((q) => (q.question_type === 'SPEAKING' ? { ...q, speaking: { ...q.speaking, ...over } } : q)) })]
     const screen = (user, script, patch = [], ready = '[data-speaking-card]') => ({ ...exam, realUser: user, before: { script, ready }, patch })
@@ -59,10 +62,11 @@ export async function realScreens(real, password, app) {
       'speaking-recording': screen(STUDENT_PHONES.fresh, FAKE_MIC),
       // A recording belongs to the exam run that made it: starting the exam in the shot opens a new run (attempts_made 0). The
       // exam payload is patched to the run the recording was made in (latest_recording_id, attempts_made); the recording itself is the real JSON
-      'speaking-pending': screen(STUDENT_PHONES.result, OPEN_SPEAKING, [speakingOf({ latest_recording_id: 12, attempts_made: 1 }), [/\/recordings\/12\/$/, (j) => ({ id: j.id, status: 'pending', attempt_no: j.attempt_no, recording_seconds: j.recording_seconds, created_at: j.created_at, attempts_left: j.attempts_left })]], '[data-speaking-card="pending"]'),
-      'speaking-result': screen(STUDENT_PHONES.result, OPEN_SPEAKING, [speakingOf({ latest_recording_id: 12, attempts_made: 1 })], '[data-speaking-result]'),
-      'speaking-failed': screen(STUDENT_PHONES.failed, OPEN_SPEAKING, [speakingOf({ latest_recording_id: 11, attempts_made: 1 })], '[data-speaking-card="failed"]'),
-      'speaking-used-up': screen(STUDENT_PHONES.fresh, OPEN_SPEAKING, [speakingOf({ minutes_used_up: true }), [/\/speaking-usage\/$/, (j) => ({ ...j, used_minutes: j.allowance_minutes, remaining_minutes: 0 })]], '[data-speaking-used-up]'),
+      'speaking-pending': screen(STUDENT_PHONES.result, OPEN_SPEAKING, [speakingOf({ latest_recording_id: okId, attempts_made: 1 }), [new RegExp(`/recordings/${okId}/$`), (j) => ({ id: j.id, status: 'pending', attempt_no: j.attempt_no, recording_seconds: j.recording_seconds, created_at: j.created_at, attempts_left: j.attempts_left })]], '[data-speaking-card="pending"]'),
+      'speaking-result': screen(STUDENT_PHONES.result, OPEN_SPEAKING, [speakingOf({ latest_recording_id: okId, attempts_made: 1 })], '[data-speaking-result]'),
+      'speaking-failed': screen(STUDENT_PHONES.failed, OPEN_SPEAKING, [speakingOf({ latest_recording_id: failId, attempts_made: 1 })], '[data-speaking-card="failed"]'),
+      // 01000005106 has used all 20 minutes: the real usage locks the card, no patch
+      'speaking-used-up': screen(STUDENT_PHONES.ranOut, OPEN_SPEAKING, [], '[data-speaking-used-up]'),
       'speaking-usage': { path: '/my-usage', ready: '[data-screen="usage-v2"] [data-usage-row]', realUser: STUDENT_PHONES.ready2 },
     }
   }
