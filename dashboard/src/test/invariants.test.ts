@@ -40,7 +40,9 @@ describe("staff routes and guards (router/index.tsx)", () => {
       'exams: FeatureRoute feature="exams" > RequireArea area="exams" > ExamsHome',
       'exams/review: FeatureRoute feature="exams" > RequireArea area="examReview" > ExamReviewStudentsPage',
       'exams/review/:userId: FeatureRoute feature="exams" > RequireArea area="examReview" > StudentExamReviewPage',
+      'exams/review/:userId/speaking/:recordId: FeatureRoute feature="ai_speaking" > RequireArea area="examReview" > SpeakingReviewPage',
       'exams/manage: FeatureRoute feature="exams" > RequireArea area="examManage" > ExamsPage',
+      'speaking: FeatureRoute feature="ai_speaking" > RequireArea area="speaking" > AiMinutesPage',
       'students: RequireArea area="students" > StudentsPage',
       'students/:userId/profile: RequireArea area="studentProfile" > StudentProfilePage',
       'orders: FeatureRoute feature="online_sales" > RequireArea area="orders" > OrdersPage',
@@ -88,6 +90,9 @@ describe("feature, flag and area checks, per file", () => {
       "components/layout/Sidebar.tsx menu online_sales",
       // flags PR 7: the Behaviour menu entry follows the student_tracking key (and keeps its behavior_tracking flag)
       "components/layout/Sidebar.tsx menu student_tracking",
+      // ai_speaking (AI Speaking Reviewer, off by default): its menu entry, the one check behind the question type and the
+      // links to its pages (pages/speaking/useSpeakingEnabled.ts), and its two routes
+      "components/layout/v2/nav.ts menu ai_speaking",
       "components/layout/v2/nav.ts menu exams",
       "components/layout/v2/nav.ts menu online_sales",
       "components/layout/v2/nav.ts menu student_tracking",
@@ -115,6 +120,7 @@ describe("feature, flag and area checks, per file", () => {
       "pages/reports/useReports.ts useModuleOn student_tracking",
       "pages/reports/v2/ReportTabsV2.tsx useFeatureState exams ×2",
       "pages/reports/v2/ReportTabsV2.tsx useModuleState student_tracking ×3",
+      "pages/speaking/useSpeakingEnabled.ts useFeature ai_speaking",
       "pages/students/StudentProfilePage.tsx useFeature interactive_questions",
       "pages/students/StudentProfilePage.tsx useFeatureState exams",
       "pages/students/StudentProfilePage.tsx useModuleState student_tracking",
@@ -130,6 +136,7 @@ describe("feature, flag and area checks, per file", () => {
       "pages/studio/v2/LectureStudioV2.tsx useFeature interactive_questions",
       "pages/studio/v2/LectureStudioV2.tsx useFeature lecture_chapters",
       // flags PR 5: question bank, assessment editor and the four exams pages
+      "router/index.tsx FeatureRoute ai_speaking ×2",
       "router/index.tsx FeatureRoute exams ×5",
       // flags PR 6: the Orders page
       "router/index.tsx FeatureRoute online_sales",
@@ -139,13 +146,14 @@ describe("feature, flag and area checks, per file", () => {
       "router/index.tsx RequireArea behavior",
       "router/index.tsx RequireArea courses ×3",
       "router/index.tsx RequireArea examManage",
-      "router/index.tsx RequireArea examReview ×2",
+      "router/index.tsx RequireArea examReview ×3",
       "router/index.tsx RequireArea exams",
       "router/index.tsx RequireArea library ×2",
       "router/index.tsx RequireArea orders",
       "router/index.tsx RequireArea questionBank",
       "router/index.tsx RequireArea reports",
       "router/index.tsx RequireArea settings",
+      "router/index.tsx RequireArea speaking",
       "router/index.tsx RequireArea staff",
       "router/index.tsx RequireArea studentProfile",
       "router/index.tsx RequireArea students",

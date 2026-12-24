@@ -19,6 +19,9 @@ payload bytes are UTF-8 JSON:
 - `support_whatsapp_url` (optional, P2 "service paused"): the client's Khatwa Support WhatsApp group link, shown
   only to staff while the server is paused (core/suspension.py). Read after the signature and checked against
   SUPPORT_WHATSAPP; absent or not allow-listed is None and never fails the file (it cannot enable anything).
+- `powered_by_khatwa` (optional): the per-client "Powered by Khatwa" footer switch. Only the JSON literal `false`
+  hides it; absent or any other value (the string "false", 0, null, ...) shows it and never fails the file. The panel
+  writes the field only when the switch is OFF, so an ON file is byte-for-byte what it signed before the switch.
 - Other payload fields are ignored: only `enabled` can switch a feature on, so ignoring a field can never enable more.
 
 The signature is checked BEFORE any payload field is read, so nothing an attacker writes is trusted.
@@ -88,6 +91,7 @@ class Payload:
     expires_at: int
     enabled: tuple[str, ...]
     support_whatsapp_url: str | None = None   # optional, allow-listed (support_link); None when absent or invalid
+    powered_by_khatwa: bool = True            # False only for the literal JSON false; anything else shows it
 
 
 def b64url_decode(text: str) -> bytes:
@@ -146,7 +150,8 @@ def verify(raw: bytes, public_key: Ed25519PublicKey, *, client: str, now: float,
         raise FeatureFileError('expired', f'expired at {expires_at}')
     return Payload(client=data['client'], version=version, issued_at=issued_at, expires_at=expires_at,
                    enabled=tuple(dict.fromkeys(enabled)),
-                   support_whatsapp_url=support_link(data.get('support_whatsapp_url')))
+                   support_whatsapp_url=support_link(data.get('support_whatsapp_url')),
+                   powered_by_khatwa=data.get('powered_by_khatwa') is not False)
 
 
 def read_signed_payload(raw: bytes, public_key: Ed25519PublicKey, *, fmt: str = FORMAT,
@@ -191,13 +196,15 @@ def _read_envelope(raw: bytes, fmt: str, check) -> dict:
 
 
 def sign(private_key: Ed25519PrivateKey, *, client: str, version: int, issued_at: int, expires_at: int,
-         enabled: list[str], support_whatsapp_url: str | None = None) -> bytes:
+         enabled: list[str], support_whatsapp_url: str | None = None, powered_by_khatwa: bool = True) -> bytes:
     """Build a signed file (dev tooling and tests; the real signer is the control plane). `support_whatsapp_url`
-    None leaves the field out, so the payload is exactly the 5-field form."""
+    None leaves the field out, so the payload is exactly the 5-field form. `powered_by_khatwa` is written only when False (the ON file is unchanged)."""
     fields = {'client': client, 'version': version, 'issued_at': issued_at, 'expires_at': expires_at,
               'enabled': list(enabled)}
     if support_whatsapp_url is not None:
         fields['support_whatsapp_url'] = support_whatsapp_url
+    if powered_by_khatwa is False:
+        fields['powered_by_khatwa'] = False
     payload = json.dumps(fields, separators=(',', ':'), sort_keys=True).encode('utf-8')
     signature = private_key.sign(SIGNING_PREFIX + payload)
     envelope = {'format': FORMAT, 'payload': b64url_encode(payload), 'signature': b64url_encode(signature)}

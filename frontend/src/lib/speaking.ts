@@ -50,8 +50,8 @@ export function criterionRows(points: Record<string, string | undefined> | undef
   })
 }
 
-/** "3" / "3.5": backend decimals without trailing zeros. */
-export const pointsText = (n: number) => String(Math.round(n * 100) / 100)
+/** "3" / "3.5" / "3.7": backend decimals shown with at most one decimal and no trailing zero (display only). */
+export const pointsText = (n: number) => String(Math.round(n * 10) / 10)
 
 /** The share of a criterion's points, 0..100, for its bar. */
 export function pointsPct(points: number, max: number): number {

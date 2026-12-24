@@ -273,7 +273,7 @@ class PurgeTests(TestCase):
         quiz = track(Assessment.objects.create(title='Demo quiz', assessment_type='QUIZ'))
         real_q = Question.objects.create(question_type='SHORT_ANSWER', text='Real question?', assessment=quiz)
         plan = run()[0]
-        self.assertEqual(plan['counts']['set_null.courses_question_assessment'], 1)
+        self.assertEqual(plan['counts']['set_null.rows'], 1)
         self.assertNotIn('Real question', json.dumps(plan))
         run('--apply', '--expect-sha256', plan['plan_sha256'])
         real_q.refresh_from_db()
@@ -309,6 +309,51 @@ class PurgeTests(TestCase):
         result, code, _ = run('--apply')
         self.assertEqual((code, result['status']), (0, 'applied'))
         self.assertFalse(ContentLockRule.objects.exists())
+
+    def test_a_real_rule_with_a_target_that_is_a_demo_item_refuses_the_run(self):
+        from courses.models import ContentLockRule, ContentLockTarget
+        real_exam = Factory.assessment(title='Real exam')
+        rule = ContentLockRule.objects.create(course=self.real_course, assessment=real_exam)
+        for make in (lambda: Factory.lecture(title='Demo lecture'), lambda: Factory.module(title='Demo unit'),
+                     lambda: Factory.document(title='Demo doc'), lambda: Factory.assessment(title='Demo exam 2')):
+            item = track(make())
+            kind = {'Lecture': 'lecture', 'CourseModule': 'module', 'Document': 'document',
+                    'Assessment': 'assessment'}[type(item).__name__]
+            target = ContentLockTarget.objects.create(rule=rule, **{kind: item})
+            before = self.snapshot()
+            for args in ((), ('--apply',)):
+                result, code, _ = run(*args)
+                self.assertEqual((code, result['status'], result['reason']), (2, 'refused', 'real_lock_rule'), kind)
+            self.assertUntouched(before)
+            self.assertTrue(ContentLockTarget.objects.filter(pk=target.pk).exists())
+            target.delete()
+            DemoRecord.objects.filter(object_id=item.pk, content_type=ContentType.objects.get_for_model(item)).delete()
+            item.delete()
+
+    def test_a_target_inside_a_deleted_demo_course_goes_with_its_rule(self):
+        from courses.models import Assessment, ContentLockRule, ContentLockTarget
+        exam = track(Assessment.objects.create(title='Demo exam', assessment_type='EXAM'))
+        lecture = track(Factory.lecture(title='Demo lecture'))
+        rule = ContentLockRule.objects.create(course=self.course, assessment=exam)
+        ContentLockTarget.objects.create(rule=rule, lecture=lecture)
+        result, code, _ = run('--apply')
+        self.assertEqual((code, result['status']), (0, 'applied'))
+        self.assertFalse(ContentLockTarget.objects.exists())
+
+    def test_many_labels_are_summarised_not_failed(self):
+        rows = {(f'set_null.app_model_field{chr(97 + i % 26)}{chr(97 + i // 26)}', 1) for i in range(90)}
+        rows |= {(f'a_{chr(97 + i // 26)}.{chr(97 + i % 26)}', n) for i in range(80) for n in (1, 2)}
+        counts = purge.result_counts(rows)
+        self.assertLessEqual(len(counts), 64)
+        self.assertEqual(sum(counts.values()), len(rows))
+        self.assertEqual(counts['set_null.rows'], 90)
+        for label in counts:
+            self.assertRegex(label, r'^[a-z_]+\.[a-z_]+$')
+
+    def test_set_null_labels_are_grouped_in_the_result(self):
+        counts = purge.result_counts({('set_null.courses_question_assessment', 1), ('set_null.courses_lecture_module', 2),
+                                      ('accounts.user', 5)})
+        self.assertEqual(counts, {'accounts.user': 1, 'set_null.rows': 2})
 
     # ── nothing to do ──
     def test_an_empty_registry_is_nothing(self):
