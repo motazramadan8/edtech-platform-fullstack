@@ -230,3 +230,87 @@ class LocksOffTests(BaseAPITest):
         self.assertEqual(self.client.get(f'/api/courses/{course.pk}/lectures/{lec.pk}/').status_code, 200)
         self.client = self.auth(Factory.staff(superuser=True))
         self.assertEqual(self.client.get(f'/api/dashboard/courses/{course.pk}/locks/').status_code, 404)
+
+
+class HomeNextLessonLockTests(BaseAPITest):
+    """F11: the home's next_lesson / continue_lecture never point at a lecture that is locked for the student."""
+    def setUp(self):
+        super().setUp()
+        self.course = Factory.course()
+        self.lecs = [Factory.lecture(f'L{i}') for i in range(3)]
+        for i, lec in enumerate(self.lecs):
+            Factory.place(lec, course=self.course, order=i + 1)
+        self.exam = Factory.assessment([(Factory.question('MCQ', correct=(1,)), 1)], title='Gate')
+        Factory.place(self.exam, course=self.course, order=0)
+        self.student = Factory.school_student()
+        self.client = self.auth(self.student)
+
+    def lock(self, *lecs):
+        rule, _ = ContentLockRule.objects.get_or_create(course=self.course, assessment=self.exam)
+        for lec in lecs:
+            ContentLockTarget.objects.create(rule=rule, lecture=lec)
+
+    def overview(self):
+        return self.client.get('/api/students/me/overview/?v=2').data
+
+    def open_lecture(self, lec):
+        from courses.models import LectureProgress
+        LectureProgress.objects.create(user=self.student, course=self.course, lecture=lec,
+                                       last_opened_at=timezone.now())
+
+    @flags(content_locks=True)
+    def test_locked_next_lecture_is_skipped_to_the_first_unlocked_one(self):
+        self.open_lecture(self.lecs[2])   # the course shows on the home once the student has opened something
+        self.lock(self.lecs[0], self.lecs[1])
+        self.assertEqual(self.overview()['next_lesson']['lecture_id'], self.lecs[2].pk)
+
+    @flags(content_locks=True)
+    def test_everything_locked_gives_no_next_lesson_and_no_continue(self):
+        self.lock(*self.lecs)
+        self.open_lecture(self.lecs[0])
+        data = self.overview()
+        self.assertIsNone(data['next_lesson'])
+        self.assertIsNone(data['continue_lecture'])
+
+    @flags(content_locks=True)
+    def test_continue_lecture_skips_a_locked_one_for_an_older_unlocked_one(self):
+        from courses.models import LectureProgress
+        self.open_lecture(self.lecs[2])
+        self.open_lecture(self.lecs[0])
+        LectureProgress.objects.filter(lecture=self.lecs[2]).update(last_opened_at=timezone.now() - timedelta(hours=1))
+        self.lock(self.lecs[0])
+        self.assertEqual(self.overview()['continue_lecture']['lecture_id'], self.lecs[2].pk)
+
+    @flags(content_locks=True)
+    def test_unlocked_after_the_exam_is_submitted(self):
+        self.open_lecture(self.lecs[2])
+        self.lock(self.lecs[0])
+        self.assertEqual(self.overview()['next_lesson']['lecture_id'], self.lecs[1].pk)
+        from courses.models import AssessmentAttempt
+        AssessmentAttempt.objects.create(user=self.student, assessment=self.exam, course=self.course)
+        self.assertEqual(self.overview()['next_lesson']['lecture_id'], self.lecs[0].pk)
+
+    def test_flag_off_ignores_the_rule(self):
+        self.lock(*self.lecs)
+        self.open_lecture(self.lecs[1])
+        data = self.overview()
+        self.assertEqual(data['next_lesson']['lecture_id'], self.lecs[0].pk)
+        self.assertEqual(data['continue_lecture']['lecture_id'], self.lecs[1].pk)
+
+    @flags(content_locks=True)
+    def test_query_count_does_not_grow_with_the_number_of_lectures(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        self.open_lecture(self.lecs[2])
+        self.lock(self.lecs[0])
+
+        def count():
+            with CaptureQueriesContext(connection) as ctx:
+                self.overview()
+            return len(ctx.captured_queries)
+        base = count()
+        for i in range(10):
+            lec = Factory.lecture(f'Extra{i}')
+            Factory.place(lec, course=self.course, order=10 + i)
+            self.lock(lec)
+        self.assertEqual(count(), base)
