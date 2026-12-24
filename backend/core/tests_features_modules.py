@@ -43,7 +43,9 @@ class ModuleKeysTests(SimpleTestCase):
     def test_requirements(self):
         self.assertEqual(CATALOG['payment_gateway'].requires, ('online_sales',))
         self.assertEqual(CATALOG['ai_speaking'].requires, ('exams',))
-        self.assertEqual({k for k, f in CATALOG.items() if f.requires}, {'payment_gateway', 'ai_speaking'})
+        self.assertEqual(CATALOG['vstream_video'].requires, ('lecture_studio',))
+        self.assertEqual({k for k, f in CATALOG.items() if f.requires},
+                         {'payment_gateway', 'ai_speaking', 'vstream_video'})
 
     def test_suspended_mode_stays_a_control_switch_outside_all(self):
         f = CATALOG['suspended_mode']
