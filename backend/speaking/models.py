@@ -45,6 +45,8 @@ class SpeakingAttempt(models.Model):
     assessment = models.ForeignKey('courses.Assessment', on_delete=models.PROTECT, related_name='speaking_attempts')
     question_id = models.PositiveIntegerField()
     attempt_no = models.PositiveSmallIntegerField()
+    # Random id the student app gives each recording: the same id again is a resend, a new id is a new take.
+    take_id = models.CharField(max_length=64, blank=True, default='')
     # The reviewer's job id (a UUID string); empty until the service accepted the upload.
     remote_id = models.CharField(max_length=64, blank=True, default='', db_index=True)
     # Idempotency key sent to the service as attempt_id: u<user>-a<assessment>-q<question>-n<no>.

@@ -263,6 +263,18 @@ class RecordingTests(_Base):
         self.assertEqual((again.status_code, again.json()['id']), (200, one.json()['id']))
         self.assertEqual(len(self.fake.calls), sent)
 
+    def test_a_new_take_after_a_lost_answer_is_not_a_resend(self):
+        first = self.record(attempt_no=1, take_id='take-a')   # stored, but the answer never reached the phone
+        again = self.record(attempt_no=1, take_id='take-a')
+        self.assertEqual((again.status_code, again.json()['id']), (200, first.json()['id']))
+        new = self.record(attempt_no=1, take_id='take-b')   # recorded again: the app still counts it as the first
+        self.assertEqual((new.status_code, new.json()['attempt_no']), (201, 2))
+        self.assertNotEqual(new.json()['id'], first.json()['id'])
+        full = self.record(attempt_no=1, take_id='take-c')
+        self.assertEqual((full.json()['code'], full.json()['latest_recording_id']), ('max_attempts', new.json()['id']))
+        self.assertEqual(self.record(take_id='no spaces').json()['code'], 'bad_take_id')
+        self.assertEqual(len(self.fake.calls), 2)
+
     def test_staff_see_the_attempt_numbers_of_the_sitting(self):
         self.second_sitting()
         self.record(attempt_no=1)

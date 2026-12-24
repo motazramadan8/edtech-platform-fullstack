@@ -14,7 +14,7 @@ import { Card, Chip } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { useFeature } from '@/lib/features'
 import { uiLocale } from '@/lib/format'
-import { POLICY_KEY, capSeconds, clock, isRtlLanguage, EncodeError, encodeRecording, isExamSubmitted, usedUpFrom } from '@/lib/speaking'
+import { POLICY_KEY, capSeconds, clock, isRtlLanguage, EncodeError, encodeRecording, isExamSubmitted, lastTakeWhenFull, newTakeId, usedUpFrom } from '@/lib/speaking'
 import {
   useGetSpeakingRecordingQuery, useGetSpeakingUsageQuery, useUploadSpeakingRecordingMutation, type SpeakingRecording,
 } from '@/services/speakingApi'
@@ -89,7 +89,9 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const [usedUp, setUsedUp] = useState<{ resets_on?: string | null; out_of_minutes_policy?: SpeakingPolicy } | null>(null)
   const [sendError, setSendError] = useState<'send' | 'encode' | 'submitted' | false>(false)
   const [sending, setSending] = useState(false)
-  const sendNo = useRef<number | null>(null) // the attempt number of an upload in flight, kept for a retry
+  const [full, setFull] = useState(false) // the server said every attempt is used
+  // the recording being sent: a retry of the same audio keeps its id and number, new audio gets its own
+  const take = useRef<{ blob: Blob; id: string; no: number } | null>(null)
   const [finalFor, setFinalFor] = useState<number | null>(null) // the recording whose answer is final: polling stops
 
   const { data: usage } = useGetSpeakingUsageQuery()
@@ -108,6 +110,15 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
     reported.current = recId
     onResult?.()
   }, [settled, recId, onResult])
+
+  // The card shows a recording the exam has no answer for (its upload answer was lost, or this browser has no saved copy):
+  // it is the answer, or the submit would ask for one the student already gave.
+  const adopted = useRef<number | null>(null)
+  useEffect(() => {
+    if (submitted || !rec || answer?.recordingId === rec.id || adopted.current === rec.id) return
+    adopted.current = rec.id
+    onChange({ selectedIds: [], text: '', recordingId: rec.id })
+  }, [submitted, rec, answer?.recordingId, onChange])
 
   const recorder = useRecorder(cap)
   const audio = useRef<HTMLAudioElement | null>(null)
@@ -138,9 +149,9 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
     setSendError(false)
     try {
       const out = await encodeRecording(recorder.blob)
-      sendNo.current ??= attemptNo
-      const res = await upload({ ...ref, audio: out.blob, filename: out.filename, attemptNo: sendNo.current }).unwrap()
-      sendNo.current = null
+      if (take.current?.blob !== recorder.blob) take.current = { blob: recorder.blob, id: newTakeId(), no: attemptNo }
+      const res = await upload({ ...ref, audio: out.blob, filename: out.filename, attemptNo: take.current.no, takeId: take.current.id }).unwrap()
+      take.current = null
       setUploaded(res)
       setRecId(res.id)
       setRetrying(false)
@@ -150,7 +161,13 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
       onChange({ selectedIds: [], text: '', recordingId: res.id })
     } catch (e) {
       const used = usedUpFrom(e)
+      const last = lastTakeWhenFull(e)
       if (used) setUsedUp(used)
+      else if (last !== undefined) {
+        // earlier takes reached the server although their answers did not reach this page: show the last one
+        setFull(true)
+        if (last !== null) { setRecId(last); setRetrying(false); recorder.reset() }
+      }
       else setSendError(e instanceof EncodeError ? 'encode' : isExamSubmitted(e) ? 'submitted' : 'send')
     } finally {
       setSending(false)
@@ -242,6 +259,8 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
             )}
           </RecorderBoundary>
         )}
+
+        {full && !submitted && <p role="status" className="m-0 text-[13.5px] text-ui-ink-muted">{t('speaking.noAttempts')}</p>}
 
         {rec && !retrying && rec.status === 'pending' && <Pending />}
 

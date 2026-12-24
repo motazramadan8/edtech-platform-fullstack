@@ -43,9 +43,11 @@ type Call = { method: string; url: string; attemptNo?: string | null }
 let calls: Call[] = []
 // the attempt_no of each upload body, read where it is built (a FormData is opaque once it is a Request)
 const sentAttemptNos: (string | null)[] = []
+const sentTakeIds: string[] = []
 const realAppend = FormData.prototype.append
 FormData.prototype.append = function (this: FormData, name: string, ...rest: unknown[]) {
   if (name === 'attempt_no') sentAttemptNos.push(String(rest[0]))
+  if (name === 'take_id') sentTakeIds.push(String(rest[0]))
   return (realAppend as (...a: unknown[]) => void).call(this, name, ...rest)
 } as typeof FormData.prototype.append
 let answers: Record<string, { status: number; body: unknown }> = {}
@@ -155,6 +157,40 @@ describe('a retry after a lost response', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send for review' }))
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2))
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.attemptNo)).toEqual(['2', '2'])
+    const [a, b] = sentTakeIds.slice(-2)
+    expect(a).toMatch(/^[0-9a-f]{32}$/)
+    expect(b).toBe(a)
+    // "Record again" makes new audio: it is a new take, never a resend of the one that was lost
+    h.recorder.blob = new Blob(['y'], { type: 'audio/webm' })
+    fireEvent.click(screen.getByRole('button', { name: 'Record again' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(3))
+    expect(sentTakeIds.at(-1)).not.toBe(a)
+  })
+  it('every attempt was used by takes whose answers were lost: shows the last one and makes it the answer', async () => {
+    h.recorder.state = 'recorded'
+    h.recorder.seconds = 9
+    h.recorder.blob = new Blob(['x'], { type: 'audio/webm' })
+    answers[`POST ${BASE}`] = { status: 403, body: { code: 'max_attempts', latest_recording_id: 91 } }
+    answers[`GET ${BASE}91/`] = { status: 200, body: { ...RESULT, attempts_left: 0 } }
+    const onChange = vi.fn()
+    card(QUESTION, onChange)
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    await waitFor(() => expect(document.querySelector('[data-speaking-result]')).toBeTruthy())
+    expect(screen.getByText('You have used all your attempts for this question.')).toBeTruthy()
+    expect(onChange).toHaveBeenCalledWith({ selectedIds: [], text: '', recordingId: 91 })
+  })
+  it('a recording the page finds on load becomes the answer, once; a submitted card changes nothing', async () => {
+    answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
+    const q = { ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91 } }
+    const onChange = vi.fn()
+    card(q, onChange)
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1))
+    cleanup()
+    const after = vi.fn()
+    card(q, after, undefined, undefined, true)
+    await waitFor(() => expect(document.querySelector('[data-speaking-result]')).toBeTruthy())
+    expect(after).not.toHaveBeenCalled()
   })
 })
 
