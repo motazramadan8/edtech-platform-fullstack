@@ -107,6 +107,18 @@ def _transition(video, new, data, *, at, authoritative, now):
     return changed
 
 
+def _attach(video):
+    """READY -> the lecture this upload was for takes the video (vstream.upload.attach_ready). Never raises into the
+    webhook or the reconcile run: a failure is logged and the next poll or event retries (attach is idempotent)."""
+    if video is None or video.status != READY:
+        return
+    try:
+        from . import upload
+        upload.attach_ready(video)
+    except Exception:   # noqa: BLE001 - a lecture problem must not turn a delivery into a 500 (VStream would retry)
+        logger.exception('vstream: attaching a ready video to its lecture failed')
+
+
 def apply_status(video_uuid, remote_status, data=None, *, now=None):
     """Apply a polled status (`get_status`) to the local row: the reconcile path and the webhook share `_transition`.
     `remote_status` is VStream's word ('active', 'processing', ...). Returns the row, or None when unknown/unmapped."""
@@ -122,6 +134,7 @@ def apply_status(video_uuid, remote_status, data=None, *, now=None):
         _transition(video, new, data or {}, at=None, authoritative=True, now=now)
         video.last_synced_at = now
         video.save()
+    _attach(video)
     return video
 
 
@@ -164,6 +177,8 @@ def apply_event(body, *, expected_library, now=None):
                 video = locked
     except IntegrityError:                       # a concurrent delivery of the same id won the insert
         return RESULT_DUPLICATE, None
+    if result == RESULT_APPLIED:
+        _attach(video)
     return result, video
 
 

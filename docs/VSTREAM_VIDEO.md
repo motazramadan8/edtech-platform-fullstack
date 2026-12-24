@@ -85,6 +85,26 @@ Local demo: `seed_demo` adds four videos (ready, processing 60 %, failed with a 
 webhook events (all under the demo library uuid). Probe `staff /studio · VStream videos` in
 `core/seed_coverage_map.py`; sign `vstream_video` (`features_dev sign --enable ...,lecture_studio,vstream_video`) to see it.
 
+## Staff upload (V4, server)
+
+All routes need the signed feature (OFF is 404), dashboard access, the lecture studio's write permission and the right to
+edit that lecture.
+
+- `POST /api/vstream/upload-session/` `{lecture_id, filename, size_bytes, sha256?}` -> `{video_uuid, tus_upload_url,
+  tus_metadata, expires}` and nothing else. MP4 / MOV / MKV / WEBM up to 4 GB. The browser uploads to VStream directly
+  (TUS); it never gets the library key and never sends the staff token there. A new session replaces an unfinished one
+  (kept as ABANDONED); while a video is processing the answer is 409 `processing`.
+- `GET /api/vstream/upload-status/<uuid>/` for polling; asks VStream at most every 30 s while the video is not final.
+- READY puts the video on its lecture ONCE per upload (`attached_at`): a repeated event never undoes a later staff change,
+  and only the lecture's latest upload counts (an older one never comes back).
+- `POST /api/vstream/videos/<uuid>/reprocess/` for a failed video. `DELETE /api/vstream/videos/<uuid>/` detaches it and
+  marks the row DELETED (kept; a lecture that plays something else by now keeps it); `?remote=1` also deletes the copy on VStream.
+- Refusals: `{code, detail}`. Optional storage warning: `VSTREAM_STORAGE_QUOTA_BYTES`, `VSTREAM_STORAGE_WARN_PERCENT`
+  (both 0 = off).
+- Local demo only: `/api/vstream/demo-tus/<uuid>/` stands in for VStream's upload server and keeps no bytes.
+
+Keep the feature OFF for clients until V5: students cannot play a VStream lecture yet.
+
 ## Later PRs
 
 V2 client, fakes and signing; V3 models, webhook, reconcile, usage snapshots; V4 staff upload; V5 student playback;

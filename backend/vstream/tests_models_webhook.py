@@ -367,7 +367,9 @@ class StaffReadTests(_Base):
                 self.assertIn(self.client.get(url).status_code, (401, 403), (who, url))
         self.auth(self.staff)
         self.assertEqual(self.client.post('/api/vstream/videos/', {}, format='json').status_code, 405)
-        self.assertEqual(self.client.delete(f'/api/vstream/videos/{self.v.uuid}/').status_code, 405)
+        # DELETE is the staff soft-delete since V4 (row kept, lectures detached); other write verbs stay refused
+        self.assertEqual(self.client.put(f'/api/vstream/videos/{self.v.uuid}/', {}, format='json').status_code, 405)
+        self.assertEqual(self.client.patch(f'/api/vstream/videos/{self.v.uuid}/', {}, format='json').status_code, 405)
 
     def test_feature_off_is_404_for_every_route_even_for_staff_and_a_signed_post(self):
         ON.stop()
