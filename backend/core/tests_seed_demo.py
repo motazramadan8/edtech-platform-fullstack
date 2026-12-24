@@ -110,6 +110,23 @@ class SeedDemoTests(TestCase):
         self.assertTrue(AssessmentAttempt.objects.filter(user__in=demo.demo_user_ids(), review_status='PENDING',
                                                          assessment__title=demo.SPEAKING_COURSE['exam']).exists())
 
+    def test_seeded_word_errors_point_at_their_reference_word(self):
+        from speaking.models import SpeakingAttempt, SpeakingConfig
+        reference = [w.strip('.,;:!?"\'').lower() for w in SpeakingConfig.objects.get().reference_text.split()]
+        seen = 0
+        for sa in SpeakingAttempt.objects.filter(user__in=demo.demo_user_ids(), status='ready'):
+            for err in sa.result['word_errors']:
+                self.assertEqual(reference[err['index']], err['word'].lower(), err)
+                seen += 1
+        self.assertGreater(seen, 3)
+
+    def test_ran_out_student_has_no_minutes_left_in_the_demo_reviewer(self):
+        from speaking import client
+        cov = Coverage()
+        with override_settings(SPEAKING_DEMO=True):
+            standing = client.get_client().student_quota(f'u{cov.refs["speaking_ran_out_student"]}')
+        self.assertEqual(standing['student_remaining_ms'], 0)
+
     def test_speaking_demo_student_who_ran_out_of_minutes_gets_a_decision(self):
         cov = Coverage()
         student_id = cov.refs['speaking_ran_out_student']

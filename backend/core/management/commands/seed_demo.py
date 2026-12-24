@@ -277,19 +277,32 @@ SPEAKING_RESULTS = {
     'good': {'scores': {'accuracy': 92, 'fluency': 85, 'completeness': 100, 'overall': 92},
              'transcript': 'Practising English every day makes you a more confident speaker.',
              'evaluation': 'أداء ممتاز: نطق واضح وطلاقة جيدة. حافظ على نفس الإيقاع.',
-             'word_errors': [{'word': 'confident', 'type': 'mispronunciation', 'index': 6}], 'billed_seconds': 12},
+             'word_errors': [{'word': 'confident', 'type': 'mispronunciation'}], 'billed_seconds': 12},
     'fair': {'scores': {'accuracy': 78, 'fluency': 60, 'completeness': 90, 'overall': 76},
              'transcript': 'Practising English every day makes you more confident speaker.',
              'evaluation': 'نطق جيد لكن تخطّيت كلمة وتحتاج لتقليل التوقف بين الكلمات.',
-             'word_errors': [{'word': 'a', 'type': 'omission', 'index': 6},
-                             {'word': 'speaker', 'type': 'mispronunciation', 'index': 8}], 'billed_seconds': 12},
+             'word_errors': [{'word': 'a', 'type': 'omission'},
+                             {'word': 'speaker', 'type': 'mispronunciation'}], 'billed_seconds': 12},
     'weak': {'scores': {'accuracy': 45, 'fluency': 40, 'completeness': 70, 'overall': 52},
              'transcript': 'Practicing English every day make you more confidence speaker.',
              'evaluation': 'يحتاج إلى مزيد من التدريب على نطق الكلمات الطويلة وإكمال الجملة كاملة.',
-             'word_errors': [{'word': 'makes', 'type': 'mispronunciation', 'index': 4},
-                             {'word': 'a', 'type': 'omission', 'index': 6},
-                             {'word': 'confident', 'type': 'mispronunciation', 'index': 7}], 'billed_seconds': 17},
+             'word_errors': [{'word': 'makes', 'type': 'mispronunciation'},
+                             {'word': 'a', 'type': 'omission'},
+                             {'word': 'confident', 'type': 'mispronunciation'}], 'billed_seconds': 17},
 }
+
+
+def _with_indexes(results):
+    """word_errors[].index is the 0-based position among the reference's whitespace-separated words (what the student
+    app marks by): worked out from the reference text, never typed by hand."""
+    words = [w.strip('.,;:!?"\'').lower() for w in SPEAKING_Q['config']['reference_text'].split()]
+    for result in results.values():
+        for err in result['word_errors']:
+            err['index'] = words.index(err['word'].lower())
+    return results
+
+
+_with_indexes(SPEAKING_RESULTS)
 
 
 class Command(BaseCommand):
