@@ -50,6 +50,8 @@ def is_retired_host(url):
 
 def apply_video_source(lecture):
     """Normalize provider metadata from the chosen source (call before save)."""
+    if lecture.video_source != 'VSTREAM':
+        lecture.vstream_video = None
     if lecture.video_source == 'EXTERNAL':
         lecture.video_provider, lecture.external_video_id = parse_external_url(lecture.video_url)
     else:

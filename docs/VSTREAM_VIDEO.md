@@ -96,9 +96,9 @@ edit that lecture.
   (kept as ABANDONED); while a video is processing the answer is 409 `processing`.
 - `GET /api/vstream/upload-status/<uuid>/` for polling; asks VStream at most every 30 s while the video is not final.
 - READY puts the video on its lecture ONCE per upload (`attached_at`): a repeated event never undoes a later staff change,
-  and an older upload never replaces a newer one.
+  and only the lecture's latest upload counts (an older one never comes back).
 - `POST /api/vstream/videos/<uuid>/reprocess/` for a failed video. `DELETE /api/vstream/videos/<uuid>/` detaches it and
-  marks the row DELETED (kept); `?remote=1` also deletes the copy on VStream.
+  marks the row DELETED (kept; a lecture that plays something else by now keeps it); `?remote=1` also deletes the copy on VStream.
 - Refusals: `{code, detail}`. Optional storage warning: `VSTREAM_STORAGE_QUOTA_BYTES`, `VSTREAM_STORAGE_WARN_PERCENT`
   (both 0 = off).
 - Local demo only: `/api/vstream/demo-tus/<uuid>/` stands in for VStream's upload server and keeps no bytes.

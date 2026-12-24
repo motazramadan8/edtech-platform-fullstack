@@ -129,11 +129,34 @@ class AttachTests(_Upload):
         self.ready(first, event_id='evt_late')
         self.assertEqual(self.playing(), ('VSTREAM', second.pk))
 
-    def test_the_older_upload_is_used_when_the_newer_one_failed(self):
-        first, second = self.upload(), self.upload()
-        VStreamVideo.objects.filter(pk=second.pk).update(status='FAILED')
-        self.ready(first)
-        self.assertEqual(self.playing(), ('VSTREAM', first.pk))
+    def test_a_replaced_upload_never_comes_back(self):
+        for end in ('FAILED', 'DELETED'):
+            for early in (True, False):   # the older one became ready before or only after the newer one ended
+                with self.subTest(end=end, early=early):
+                    Lecture.objects.filter(pk=self.lecture.pk).update(video_source='NONE', vstream_video=None)
+                    VStreamVideo.objects.update(status='ABANDONED')
+                    first, second = self.upload(), self.upload()
+                    if early:
+                        self.ready(first)
+                    VStreamVideo.objects.filter(pk=second.pk).update(status=end)
+                    self.ready(first)
+                    self.assertEqual(self.playing(), ('NONE', None))
+
+    def test_deleting_an_old_video_leaves_what_the_lecture_plays_now(self):
+        for unlink in (True, False):   # False: a row whose link stayed although the source changed
+            with self.subTest(unlink=unlink):
+                v = self.upload()
+                self.ready(v)
+                yt = {'video_source': 'EXTERNAL', 'video_url': 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'}
+                if unlink:
+                    r = self.auth(self.staff).patch(f'/api/dashboard/library/lectures/{self.lecture.pk}/', yt, format='json')
+                    self.assertEqual(r.status_code, 200, r.content)
+                    self.assertEqual(self.playing(), ('EXTERNAL', None))
+                else:
+                    Lecture.objects.filter(pk=self.lecture.pk).update(**yt)
+                self.assertEqual(self.auth(self.staff).delete(f'/api/vstream/videos/{v.uuid}/').status_code, 200)
+                self.assertEqual(self.playing(), ('EXTERNAL', None))
+                self.assertEqual(self.lecture.video_url, yt['video_url'])
 
     def test_a_deleted_lecture_or_a_failure_does_not_break_the_webhook(self):
         v = self.upload()

@@ -145,8 +145,8 @@ def create_session(lecture, user, filename, size_bytes, sha256=None, *, client=N
 
 def attach_ready(video):
     """READY video -> its lecture takes it (source VSTREAM, length from the video), ONCE per upload: after that staff may
-    have chosen another video, and a repeated event must not undo it. A newer upload for the lecture that is on its way or
-    ready also wins. A missing lecture or a video that is not READY changes nothing.
+    have chosen another video, and a repeated event must not undo it. Only the
+    lecture's latest upload counts: an older one stays out even after the newer one failed or was deleted. A missing lecture or a video that is not READY changes nothing.
     The lecture's earlier upload/HLS is cleared like any source change (the Library form does the same)."""
     if video is None or video.status != READY or not video.target_lecture_id:
         return None
@@ -162,8 +162,7 @@ def attach_ready(video):
                 lecture.duration = minutes_for(video.duration_seconds)
                 lecture.save(update_fields=['duration_seconds', 'duration', 'updated_at'])
             return lecture
-        newer = VStreamVideo.objects.filter(target_lecture_id=lecture.pk, pk__gt=video.pk,
-                                            status__in=(UPLOADING, PROCESSING, READY))
+        newer = VStreamVideo.objects.filter(target_lecture_id=lecture.pk, pk__gt=video.pk)   # deleted ones included
         # claimed in the database: two deliveries at once attach it one time
         if newer.exists() or not VStreamVideo.objects.filter(pk=video.pk, attached_at__isnull=True) \
                 .update(attached_at=timezone.now()):
@@ -240,7 +239,9 @@ def remove(video, user, *, remote=False, client=None, now=None):
     from courses.models import Lecture
     with transaction.atomic():
         detached = list(Lecture.objects.filter(vstream_video=video).values_list('pk', flat=True))
-        Lecture.objects.filter(vstream_video=video).update(vstream_video=None, video_source='NONE', metadata_status='NA')
+        # a lecture that plays something else by now only loses the link
+        Lecture.objects.filter(vstream_video=video, video_source='VSTREAM').update(video_source='NONE', metadata_status='NA')
+        Lecture.objects.filter(vstream_video=video).update(vstream_video=None)
         VStreamVideo.objects.filter(pk=video.pk).update(status=DELETED, last_synced_at=now or timezone.now())
     video.refresh_from_db()
     log_event('vstream_removed', user=user, video=video.pk, remote=bool(remote), lectures=len(detached))
