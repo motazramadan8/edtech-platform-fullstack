@@ -4,6 +4,7 @@ import { LayoutGrid, BookOpen, User, LineChart, Receipt, ChevronLeft, ChevronRig
 import { SITE_CONFIG } from '@/constants/siteConfig'
 import { BRAND } from '@client/brand'
 import { useTranslation } from 'react-i18next'
+import { SupportedByKhatwa } from '@/components/common/SupportedByKhatwa'
 import { useFeatureOff, type FeatureKey } from '@/lib/features'
 
 type NavItem = { icon: typeof Receipt; key: string; to: string; feature?: FeatureKey }
@@ -148,6 +149,8 @@ export function DashboardSidebar({ drawer = false, onClose }: Props = {}) {
           <p className="text-[10px] text-concrete-white/20 text-center tracking-widest uppercase">
             © {BRAND.copy.rightsYear} {BRAND.name.primary} {BRAND.name.accent}
           </p>
+          {/* the signature (owner decision 24 Dec: landing AND dashboards); hidden by the signed powered_by_khatwa switch */}
+          <SupportedByKhatwa className="mt-2 justify-center text-white/40" />
         </div>
       )}
     </aside>

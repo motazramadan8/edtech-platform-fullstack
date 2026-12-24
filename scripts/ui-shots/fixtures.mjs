@@ -231,6 +231,8 @@ export const clientConfigWith = (flags) => ({
   slug: 'fixture', brand_name: 'Fixture Brand', legal_name: 'Fixture Brand', currency: 'EGP', phone_country: 'EG', flags,
 })
 const clientConfig = clientConfigWith(FLAGS)
+// the signed per-client switch off (PR #288): the "Powered by khatwa" signature is hidden
+const khatwaOff = ['GET', /^\/api\/client-config\/$/, { ...clientConfig, powered_by_khatwa: false }]
 
 /**
  * Service paused (backend core.suspension, design P2): /api/status/ says so and the server refuses every other call
@@ -1018,6 +1020,11 @@ const speakingScreen = (speaking, extra = {}, fixtures = []) => ({
 export const SCREENS = {
   student: {
     home: { path: '/dashboard', ready: '[data-screen="home-v2"] [data-course-card]' },
+    // the "Powered by khatwa" signature (owner decision 24 Dec: shows by default, per-client switch): the landing's
+    // footer and the dashboard nav's foot with the signed `powered_by_khatwa` switch on (the default) and off (hidden)
+    landing: { path: '/', ready: '.khatwa-signature', signedOut: true },
+    'landing-khatwa-off': { path: '/', ready: 'footer', signedOut: true, fixtures: [khatwaOff] },
+    'home-khatwa-off': { path: '/dashboard', ready: '[data-screen="home-v2"] [data-course-card]', fixtures: [khatwaOff] },
     // a new student: nothing opened, no results, no activity, so no side column (the main column is full width)
     'home-new': {
       path: '/dashboard',
@@ -1484,8 +1491,13 @@ export const SCREENS = {
     // the v2 staff shell (plan PR 15): side nav with the owner's items and badges from the overview counts,
     // open and collapsed (every shot runs light / dark, ar / en)
     shell: {
-      path: '/', ready: '[data-testid="staff-side-nav"] [data-badge]',
+      path: '/', ready: '[data-testid="staff-side-nav"]:has([data-badge]):has([data-khatwa-supported])',
       fixtures: [['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
+    },
+    // the same with the signed powered_by_khatwa switch off: the nav ends at the collapse button
+    'shell-khatwa-off': {
+      path: '/', ready: '[data-testid="staff-side-nav"] [data-badge]',
+      fixtures: [khatwaOff, ['GET', /^\/api\/dashboard\/staff\/me\/$/, staffOwner]],
     },
     shellCollapsed: {
       path: '/', ready: '[data-testid="staff-side-nav"] [data-badge]',

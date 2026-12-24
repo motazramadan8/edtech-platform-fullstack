@@ -1303,6 +1303,9 @@
     "search": "Search…",
     "settings": "Settings"
   },
+  "khatwa": {
+    "supportedBy": "Powered by"
+  },
   "sidebar": {
     "adminDashboard": "Admin Dashboard",
     "behaviorTracking": "Activity Monitoring",

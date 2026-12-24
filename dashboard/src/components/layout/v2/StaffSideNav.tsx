@@ -22,6 +22,7 @@ import { useStaffTheme } from "@/lib/uiVersion";
 import { cn } from "@/lib/utils";
 import { logout } from "@/services/authSlice";
 import { useClientConfigQuery } from "@/services/configApi";
+import { SupportedByKhatwa } from "@/components/layout/SupportedByKhatwa";
 import { useAppDispatch, useAppSelector } from "@/store/hooks";
 import { useFeatureOff } from "@/lib/features";
 import { NAV_COLLAPSED_KEY, NAV_ITEMS, savedCollapsed, useNavBadges } from "./nav";
@@ -143,6 +144,8 @@ export function StaffSideNav() {
           {collapsed ? <ChevronsRight size={17} className="flip-rtl" aria-hidden="true" /> : <ChevronsLeft size={17} className="flip-rtl" aria-hidden="true" />}
           {!collapsed && <span>{t("staffShell.collapse")}</span>}
         </button>
+        {/* the board's last line of the nav: "بدعم من khatwa" (hidden when collapsed to icons, and by the signed switch) */}
+        {!collapsed && <SupportedByKhatwa className="px-3 pt-1.5 text-ui-ink-muted" markClassName="text-ui-ink" />}
       </div>
     </aside>
   );
