@@ -13,7 +13,7 @@ from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.feature_entitlements import requires_feature
+from core.feature_entitlements import is_feature_enabled, requires_feature
 from core.permissions import can_manage_object
 from courses import hls
 from courses.hls_views import PREVIEW_COURSE_ID
@@ -93,12 +93,17 @@ def out_of_range(lecture):
 
 
 def studio_payload(lecture, request):
+    vstream = {}
+    if is_feature_enabled('vstream_video'):   # the key exists only while the feature is on
+        from vstream.upload import latest_for
+        vstream = {'vstream': latest_for(lecture)}
     return {'id': lecture.pk, 'title': lecture.title, 'description': lecture.description,
             'video_source': lecture.video_source, 'video_provider': lecture.video_provider,
-            'has_video': bool(lecture.video_file) or bool(lecture.video_url),
+            'has_video': (bool(lecture.video_file) or bool(lecture.video_url)
+                          or (lecture.video_source == 'VSTREAM' and lecture.vstream_video_id is not None)),
             **status_payload(lecture), 'preview': _preview(lecture, request),
             'can_edit': can_manage_object(request.user, lecture), 'out_of_range': out_of_range(lecture),
-            'published': lecture.is_active}
+            'published': lecture.is_active, **vstream}
 
 
 class StudioLectureCreateView(_Studio):

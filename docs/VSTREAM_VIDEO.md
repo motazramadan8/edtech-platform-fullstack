@@ -109,3 +109,16 @@ Keep the feature OFF for clients until V5: students cannot play a VStream lectur
 
 V2 client, fakes and signing; V3 models, webhook, reconcile, usage snapshots; V4 staff upload; V5 student playback;
 V6 tracking and library list; V7 usage screen; V8 release switch.
+
+### Studio screen (staff)
+
+With `vstream_video` on, the lecture studio (both layouts) shows `VStreamPanel` instead of the server upload. The browser
+sends the file straight to VStream (`dashboard/src/pages/studio/tusUpload.ts`: TUS 1.0.0, 10 MiB pieces, goes on after a
+dropped connection, never carries the staff token; https only, or the API's own origin for the local demo). Closing the
+page ends the upload; staff choose the file again. The studio payload has `vstream` only while the feature is on: the
+latest upload and `playing`, the uuid the lecture plays now ("remove" removes that one).
+
+**Before the feature is turned on for a client:** the dashboard's Content-Security-Policy (`deploy/nginx/dashboard.conf`,
+`connect-src`) must allow VStream's upload host (`https://ingest.v-stream.net` in VStream's own examples; confirm it in the
+sandbox), and that host must allow the dashboard's origin (CORS) and expose `Upload-Offset`. Today the browser would block
+the upload. Student playback and the studio preview are PR-V5.

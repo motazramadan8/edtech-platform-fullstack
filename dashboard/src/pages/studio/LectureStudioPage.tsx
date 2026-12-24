@@ -18,6 +18,7 @@ import { QuestionEditor } from "./QuestionEditor";
 import { StudioPlayer } from "./StudioPlayer";
 import { Timeline } from "./Timeline";
 import { UploadPanel } from "./UploadPanel";
+import { VStreamPanel } from "./VStreamPanel";
 import { fmtTime } from "./time";
 import { useStudioSession } from "./useStudioSession";
 import LectureStudioV2 from "./v2/LectureStudioV2";
@@ -59,6 +60,7 @@ function NewLecture() {
 
 function Studio({ lectureId }: { lectureId: number }) {
   const chaptersOn = useFeature("lecture_chapters");
+  const vstreamOn = useFeature("vstream_video");
   const questionsOn = useFeature("interactive_questions");
   const {
     lecture, isLoading, isError, refetch, processing, status, chapters, checkpoints, deleteCheckpoint,
@@ -103,8 +105,8 @@ function Studio({ lectureId }: { lectureId: number }) {
                 <StudioPlayer preview={lecture.preview} onTime={onTime} onControl={onControl} guard={studentView ? guard : undefined} renew={renewPreview}
                   overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} /> : null} />
               ) : (
-                <div style={{ aspectRatio: "16 / 9", borderRadius: 12, border: "1px dashed var(--border-dim)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-500)", fontSize: 13, gap: 8 }}>
-                  {processing ? <><Loader2 size={16} className="spin" /> {t("studio.processing")}</> : t("studio.noVideoYet")}
+                <div style={{ aspectRatio: "16 / 9", borderRadius: 12, border: "1px dashed var(--border-dim)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-500)", fontSize: 13, gap: 8, padding: "0 16px", textAlign: "center" }}>
+                  {processing ? <><Loader2 size={16} className="spin" /> {t("studio.processing")}</> : t(lecture.video_source === "VSTREAM" ? "studio.vstream.noPreview" : "studio.noVideoYet")}
                 </div>
               )}
               {processing && lecture.preview?.kind === "file" && (
@@ -131,7 +133,7 @@ function Studio({ lectureId }: { lectureId: number }) {
               <Panel title={lecture.has_video ? t("studio.replaceVideoTitle") : t("studio.uploadTitle")}>
                 {lecture.video_source === "EXTERNAL" && <p style={{ fontSize: 12, color: "var(--text-500)", marginBottom: 10 }}>{t("studio.externalNote")}</p>}
                 {lecture.preview?.kind === "vimeo" && <p role="note" data-testid="studio-vimeo-retired" style={{ fontSize: 12, color: "var(--gold-500)", marginBottom: 10 }}>{t("studio.vimeoRetiredNote")}</p>}
-                <UploadPanel lectureId={lectureId} replacing={lecture.has_video} onUploaded={() => refetch()} />
+                {vstreamOn ? <VStreamPanel key={lectureId} lecture={lecture} onChanged={() => refetch()} /> : <UploadPanel lectureId={lectureId} replacing={lecture.has_video} onUploaded={() => refetch()} />}
               </Panel>
             )}
 
