@@ -451,6 +451,8 @@ export interface AttemptAnswerRecord {
   teacher_marks?: string | null
   auto_marks_awarded?: string | null
   feedback?: string
+  /** a Speaking answer (AI speaking on): the recording and the AI's own evaluation, which is not the teacher's comment */
+  speaking?: { recording_id?: number | null; evaluation?: string }
   needs_review?: boolean
   outcome?: 'correct' | 'partial' | 'wrong' | 'pending'
   /** correct answers withheld: the exam is set to never reveal them */
@@ -475,6 +477,8 @@ export interface FamilyAttempt {
   marks_awarded: string
   total_marks: string | null
   review_status: ReviewStatus
+  /** final, and no person had a part in it (Speaking answers the AI marked) */
+  graded_by_ai?: boolean
   pending_count: number
   teacher_feedback: string
   reviewed_at: string | null

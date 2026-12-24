@@ -567,8 +567,8 @@ def settle(sa, *, finalize=True):
     from courses.models import AssessmentAttempt
     with transaction.atomic():
         locked = AssessmentAttempt.objects.select_for_update().get(pk=attempt.pk)
-        wrote = _write_auto_review(locked, sa.question_id, awarded_marks(sa, rec.get('marks') or '0'),
-                                   sa.result.get('evaluation', ''))
+        # the AI's evaluation is shown from the recording (enrich_records), never as the teacher's comment
+        wrote = _write_auto_review(locked, sa.question_id, awarded_marks(sa, rec.get('marks') or '0'), '')
         if finalize and wrote:   # a person's review of this question is theirs to finalize
             maybe_finalize(locked)
 
@@ -684,6 +684,8 @@ def enrich_records(attempt, records, *, staff, request=None):
             continue
         config = configs.get(sa.question_id)
         pts = sa.result.get('points', {})
+        if r.get('feedback') and r['feedback'] == sa.result.get('evaluation'):
+            r['feedback'] = ''   # older reviews kept a copy of the AI's text here: it is not the teacher's comment
         info = r['speaking'] = dict(info)   # never touch the stored snapshot
         info.update(status=sa.status, attempt_no=sa.attempt_no, points=pts, evaluation=sa.result.get('evaluation', ''),
                     max_points=config.criteria_points if config else {})

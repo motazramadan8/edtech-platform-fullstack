@@ -11,7 +11,7 @@ import type { AttemptAnswerRecord, FamilyNote, ReviewStatus, TopicAccuracy } fro
 
 const isAr = () => i18n.language === 'ar'
 
-export function ReviewStatusBadge({ status, pending = 0 }: { status?: ReviewStatus; pending?: number }) {
+export function ReviewStatusBadge({ status, pending = 0, byAi = false }: { status?: ReviewStatus; pending?: number; byAi?: boolean }) {
   const { t } = useTranslation()
   if (!status) return null
   if (status === 'PENDING') {
@@ -21,7 +21,7 @@ export function ReviewStatusBadge({ status, pending = 0 }: { status?: ReviewStat
       </span>
     )
   }
-  if (status === 'REVIEWED') {
+  if (status === 'REVIEWED' && !byAi) {
     return (
       <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
         <CheckCircle className="w-3 h-3" /> {t('results.gradedByTeacher')}
@@ -103,6 +103,15 @@ export function AnswerReviewList({ records }: { records: AttemptAnswerRecord[] }
                   {qa.text_answer || <span className="italic text-muted-foreground">{t('results.noAnswer')}</span>}
                 </p>
                 {qa.needs_review && <p className="text-[11px] text-gold mt-2">{t('results.notGradedYet')}</p>}
+              </div>
+            )}
+
+            {qa.speaking?.evaluation && (
+              <div className="ps-6">
+                <div className="rounded-lg bg-accent/60 px-3 py-2">
+                  <p className="text-[10px] font-bold text-muted-foreground mb-0.5">{t('results.aiEvaluation')}</p>
+                  <p className="text-xs text-foreground whitespace-pre-wrap" dir="auto">{qa.speaking.evaluation}</p>
+                </div>
               </div>
             )}
 

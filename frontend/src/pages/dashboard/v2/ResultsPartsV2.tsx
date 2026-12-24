@@ -86,6 +86,15 @@ export function AnswerReviewV2({ records }: { records: AttemptAnswerRecord[] }) 
               </div>
             )}
 
+            {qa.speaking?.evaluation && (
+              <div className="ps-9">
+                <div className="rounded-xl bg-ui-card shadow-ui-card px-3 py-2">
+                  <p className="m-0 mb-0.5 text-[11px] font-bold text-ui-ink-muted">{t('results.aiEvaluation')}</p>
+                  <p className="m-0 whitespace-pre-wrap text-xs text-ui-ink" dir="auto">{qa.speaking.evaluation}</p>
+                </div>
+              </div>
+            )}
+
             {qa.feedback && (
               <div className="ps-9">
                 <div className="rounded-xl bg-ui-tint-accent px-3 py-2">

@@ -833,6 +833,7 @@
   "results": {
     "allResults": "All exams and quizzes",
     "answersHidden": "Correct answers are hidden for this exam.",
+    "aiEvaluation": "AI evaluation",
     "autoGraded": "Auto-graded",
     "average": "Average grade",
     "best": "Best grade",

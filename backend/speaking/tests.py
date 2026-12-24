@@ -428,6 +428,31 @@ class ExamSubmitTests(_Base):
         self.assertFalse(AnswerReview.objects.exists())
         self.assertEqual(AssessmentAttempt.objects.get().review_status, 'PENDING')
 
+    def results(self):
+        self.client.force_authenticate(self.student)
+        row = self.client.get('/api/students/me/results/').json()
+        detail = self.client.get(f"/api/students/me/results/{row['results'][0]['id']}/").json()
+        return row, detail, next(r for r in detail['records'] if r['id'] == self.q.pk)
+
+    def test_the_ai_evaluation_is_not_the_teachers_comment(self):
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        self.submit(sa.pk)
+        self.assertTrue(self.finish(sa))
+        sa.refresh_from_db()
+        self.assertEqual(AnswerReview.objects.get().feedback, '')
+        for stored in ('', sa.result['evaluation']):   # the second: a review saved before this fix
+            with self.subTest(stored=stored):
+                AnswerReview.objects.update(feedback=stored)
+                row, detail, rec = self.results()
+                self.assertEqual((row['results'][0]['review_status'], row['results'][0]['graded_by_ai']), ('REVIEWED', True))
+                self.assertEqual(row['overview']['graded_by_teacher'], 0)
+                self.assertEqual((rec['feedback'], rec['speaking']['evaluation']), ('', sa.result['evaluation']))
+        AnswerReview.objects.update(feedback='Good work', reviewed_by=self.superuser)   # a person's note stays theirs
+        row, detail, rec = self.results()
+        self.assertFalse(row['results'][0]['graded_by_ai'])
+        self.assertEqual((rec['feedback'], row['overview']['graded_by_teacher']), ('Good work', 1))
+
     def test_student_result_shows_points_and_evaluation(self):
         sa = self.ready_recording(auto=True)
         attempt_id = self.submit(sa.pk).json()['id']

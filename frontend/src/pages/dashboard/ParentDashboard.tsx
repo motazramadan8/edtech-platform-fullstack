@@ -326,7 +326,7 @@ function AttemptCard({ attempt }: { attempt: ParentAssessmentScore }) {
               {isExam ? t('quiz.typeExam') : t('parent.quiz')}
             </span>
             <p className="text-sm font-bold text-foreground truncate">{attempt.title}</p>
-            <ReviewStatusBadge status={attempt.review_status} pending={attempt.pending_count} />
+            <ReviewStatusBadge status={attempt.review_status} pending={attempt.pending_count} byAi={attempt.graded_by_ai} />
           </div>
           <div className="flex items-center gap-3 text-xs text-muted-foreground flex-wrap">
             <span>
