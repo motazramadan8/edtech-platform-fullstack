@@ -372,6 +372,7 @@ class Command(BaseCommand):
         from courses.models import (
             Assessment, ContentPlacement, Course, CourseModule, Document, Lecture, Question, QuestionTopic,
         )
+        self.remove_vstream()
         ids = defaultdict(set)
         for ct_id, oid in DemoRecord.objects.values_list('content_type_id', 'object_id'):
             ids[ContentType.objects.get_for_id(ct_id).model_class()].add(oid)
@@ -1389,8 +1390,9 @@ class Command(BaseCommand):
     # ── VStream (docs/VSTREAM_VIDEO.md) ──────────────────────────────────────
     def seed_vstream(self):
         """Four demo videos (ready, processing 60 %, failed with a reason, abandoned), 30 days of usage and a few webhook
-        events, keyed by fixed ids so a rerun updates them. These tables are KEPT FOREVER: they are not tracked in
-        DemoRecord, so `--remove` never deletes them (a rerun refreshes the same rows). Rows exist whether or not the
+        events, keyed by fixed ids so a rerun updates them. These tables are KEPT FOREVER in the app (no code path
+        deletes them); only `--remove` of this LOCAL-demo command drops the rows of the demo library
+        (`remove_vstream`, a raw delete; seed_demo refuses production). Rows exist whether or not the
         signed feature `vstream_video` is on; it only gates what is shown."""
         import uuid as uuidlib
 
@@ -1428,6 +1430,15 @@ class Command(BaseCommand):
                 raw_json={'demo': True}, fetched_at=self.now if last else self.now - timedelta(days=29 - d)))
         self.stats['vstream'] = VStreamVideo.objects.filter(library_uuid=library).count()
 
+    @staticmethod
+    def remove_vstream():
+        """Local demos only: drop the rows of the demo library (fixed uuid below) and the demo webhook events. The models
+        refuse delete() on purpose, so this uses the raw SQL delete; real libraries never have this uuid."""
+        from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
+        library = '00000000-0000-4000-8000-00000000de30'
+        for model in (VStreamVideo, VStreamUsageSnapshot, VStreamWebhookEvent):
+            model.objects.filter(library_uuid=library)._raw_delete(model.objects.db)
+
     def seed_staff_activity(self):
         for k, (ph, _role, _name) in enumerate(STAFF):
             User.objects.filter(phone_number=ph, pk__in=demo_user_ids()).update(
@@ -1449,7 +1460,7 @@ class Command(BaseCommand):
           f'graded, {self.stats["pending_reviews"]} waiting for grading), {self.stats["notes"]} staff notes')
         w(f'  AI speaking: {self.stats["speaking"]} recordings (ready, pending, failed). To see the pages sign the feature '
           f'`ai_speaking` (with `exams`) and run the server with SPEAKING_DEMO=1: docs/LOCAL_DEMO_DATA.md')
-        w(f'  VStream: {self.stats["vstream"]} demo videos, 30 days of usage (sign `vstream_video` to see them; kept by --remove)')
+        w(f'  VStream: {self.stats["vstream"]} demo videos, 30 days of usage (sign `vstream_video` to see them)')
         w(f'  Orders: paid {self.stats["orders_paid"]}, pending {self.stats["orders_pending"]}, '
           f'cancelled {self.stats["orders_cancelled"]}')
         if self.password is None:

@@ -54,7 +54,7 @@ Four additive tables in app `vstream` (migration `0001_initial`, no `RunPython`,
 
 **Kept forever** (Supervisor 24 Dec 15:44): no purge, no TTL, no cascade. Every foreign key is `SET_NULL` (a deleted user or
 lecture nulls the link; `user_ref` / `lecture_ref` keep the ids), `Model.delete()` and `QuerySet.delete()` raise
-`vstream.models.KeptForever`, nothing in the code deletes these rows, and the seed does not track them for `--remove`.
+`vstream.models.KeptForever`, nothing in the code deletes these rows, ; the one exception is the LOCAL demo command `seed_demo --remove`, which raw-deletes only the demo library's rows (fixed demo library uuid; the command refuses production)).
 Any cleanup needs the Supervisor and the owner.
 
 `POST /api/vstream/webhook/` (name `vstream-webhook`): feature gate first (OFF = 404), no JWT, authorised only by
@@ -70,7 +70,7 @@ State machine (`vstream/services.py`, shared by the webhook and the reconcile ta
 The webhook does not call VStream (answers inside the time limit); a wrong `FAILED` is corrected by a later `video.ready`.
 
 Reconcile and usage (`vstream/tasks.py`, Celery tasks `vstream.tasks.reconcile_videos` and `vstream.tasks.snapshot_usage`,
-gated at run time by the feature): reconcile polls `get_status` for `UPLOADING|PROCESSING` videos older than 2 minutes, a 404
+checking the feature when they run, so OFF is a logged no-op): reconcile polls `get_status` for `UPLOADING|PROCESSING` videos older than 2 minutes, a 404
 marks the row `DELETED`, a 429 stops the run, a day-old `UPLOADING` row becomes `ABANDONED` (rows kept). The usage task stores one
 snapshot per day (idempotent upsert; the trend backfills missing days). **Scheduling:** this repository runs a Celery
 worker only (`docker/backend/entrypoint.sh`, role `worker`); there is no `celery beat` process and no beat schedule anywhere,
@@ -82,7 +82,7 @@ Staff reads (feature + dashboard access + `courses.view_lecture`, the lecture st
 (`?status=`, `?search=`, paginated) and `GET /api/vstream/videos/<uuid>/`. Students and anonymous get 401/403; OFF is 404.
 
 Local demo: `seed_demo` adds four videos (ready, processing 60 %, failed with a reason, abandoned), 30 days of usage and
-webhook events (kept by `--remove`: the tables are never deleted). Probe `staff /studio · VStream videos` in
+webhook events (all under the demo library uuid). Probe `staff /studio · VStream videos` in
 `core/seed_coverage_map.py`; sign `vstream_video` (`features_dev sign --enable ...,lecture_studio,vstream_video`) to see it.
 
 ## Later PRs
