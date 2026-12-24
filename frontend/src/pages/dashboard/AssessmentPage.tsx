@@ -872,7 +872,7 @@ export default function AssessmentPage() {
               maxAttempts={assessment.max_attempts}
               passMarkPct={assessment.pass_mark_pct}
               closesAt={assessment.closes_at}
-              blockedReason={assessment.availability && !assessment.availability.can_start
+              blockedReason={assessment.availability && !assessment.availability.can_start && !assessment.availability.can_resume
                 ? assessment.availability.blocked_reason ?? "closed" : null}
               lastAttempt={assessment.last_attempt}
               attemptsLeft={assessment.availability?.attempts_left}
@@ -971,7 +971,7 @@ export default function AssessmentPage() {
           timeLimit={assessment.time_limit}
           lastAttempt={assessment.last_attempt}
           attemptsLeft={assessment.availability?.attempts_left}
-          blocked={!!assessment.last_attempt && !!assessment.availability && !assessment.availability.can_start}
+          blocked={!!assessment.last_attempt && !!assessment.availability && !assessment.availability.can_start && !assessment.availability.can_resume}
           onStart={handleStart}
         />
       )}

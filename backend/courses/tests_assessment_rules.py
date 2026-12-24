@@ -44,7 +44,7 @@ class AssessmentRulesTests(BaseAPITest):
         detail = self.client.get(self.url()).data
         self.assertEqual((detail['closes_at'], detail['max_attempts'], detail['pass_mark_pct']), (None, None, None))
         self.assertEqual(detail['availability'], {'is_closed': False, 'attempts_used': None, 'attempts_left': None,
-                                                  'can_start': True, 'blocked_reason': None})
+                                                  'can_start': True, 'blocked_reason': None, 'can_resume': False})
 
     def test_closed_refuses_a_new_start_and_a_startless_submit(self):
         self.set(closes_at=timezone.now() - timedelta(minutes=1))
@@ -63,6 +63,35 @@ class AssessmentRulesTests(BaseAPITest):
         resp = self.submit()
         self.assertEqual(resp.status_code, 201)  # answers are never lost for an allowed start
         self.assertEqual(AssessmentStart.objects.get().attempt_id, resp.data['id'])
+
+    def test_can_resume_follows_the_server_after_the_close_date(self):
+        """QA I3: a sitting begun before closes_at is resumable after it, exactly while start() would return it."""
+        self.set(closes_at=timezone.now() + timedelta(minutes=5), time_limit=10)
+        self.assertEqual(self.start().status_code, 201)
+        self.assertTrue(self.client.get(self.url()).data['availability']['can_resume'])
+        self.set(closes_at=timezone.now() - timedelta(seconds=1))   # closed while the page was away
+        av = self.client.get(self.url()).data['availability']
+        self.assertEqual((av['can_start'], av['blocked_reason'], av['can_resume']), (False, 'closed', True))
+        self.assertEqual(self.start().status_code, 200)             # the server does resume it
+        # past its own time limit plus grace the server refuses, and so does the payload
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(hours=2))
+        self.assertFalse(self.client.get(self.url()).data['availability']['can_resume'])
+        self.assertEqual(self.start().status_code, 403)
+
+    def test_can_resume_is_false_without_an_open_start_or_once_submitted(self):
+        self.set(closes_at=timezone.now() - timedelta(minutes=1))
+        self.assertFalse(self.client.get(self.url()).data['availability']['can_resume'])
+        self.set(closes_at=None)
+        self.start()
+        self.submit()
+        self.assertFalse(self.client.get(self.url()).data['availability']['can_resume'])
+
+    def test_can_resume_with_no_attempts_left_matches_start(self):
+        self.set(max_attempts=1)
+        self.assertEqual(self.start().status_code, 201)
+        av = self.client.get(self.url()).data['availability']
+        self.assertTrue(av['can_resume'])
+        self.assertEqual(self.start().status_code, 200)
 
     def test_max_attempts(self):
         self.set(max_attempts=2)

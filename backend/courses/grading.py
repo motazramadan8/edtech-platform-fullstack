@@ -151,16 +151,26 @@ def _open_starts(user, assessment, course):
                                           attempt__isnull=True).order_by('-started_at', '-id')
 
 
+def resumable_start(user, assessment, course, now=None):
+    """The student's open start that a new start call would return unchanged (not submitted, and still within its
+    own time limit plus grace; a start with no time limit never runs out), or None. The one rule shared by
+    `start_attempt` and the exam payload's `availability.can_resume`, so the page and the server cannot disagree."""
+    now = now or timezone.now()
+    current = _open_starts(user, assessment, course).first()
+    if current is None:
+        return None
+    end = deadline(current, assessment)
+    return current if end is None or now <= end else None
+
+
 def start_attempt(*, user, assessment, course):
     """Record (or return) the student's current start. Idempotent: starting again while the current start is
     still running returns it unchanged (the clock is not reset). Only a start whose time (plus grace) is over
     is left as abandoned history and replaced by a new one. Returns (start, created)."""
     now = timezone.now()
-    current = _open_starts(user, assessment, course).first()
+    current = resumable_start(user, assessment, course, now)
     if current is not None:
-        end = deadline(current, assessment)
-        if end is None or now <= end:
-            return current, False
+        return current, False
     from .assessment_rules import start_refusal
     refusal = start_refusal(user, assessment, course, now)
     if refusal is not None:

@@ -11,6 +11,7 @@ const treeAsked: boolean[] = [];
 const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
 let timeLimit: number | null = null;
+let rules: Record<string, unknown> = {}; // optional assessment payload fields (availability, last_attempt)
 let startResult: unknown = {}; // what the start request resolves with (RTK shape: { data } or { error })
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
@@ -26,7 +27,7 @@ vi.mock("@/services/coursesApi", () => ({
     isLoading: false,
     isError: false,
     data: {
-      id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT",
+      id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT", ...rules,
       questions: [{ id: 1, question_type: "MCQ", text: "Q1", image: null, order: 1, max_selections: null, marks: "1.00",
         expected_time_seconds: null, choices: [{ id: 11, text: "A", order: 1 }, { id: 12, text: "B", order: 2 }] }],
     },
@@ -64,7 +65,7 @@ const start = () => fireEvent.click(screen.getByRole("button", { name: "quiz.sta
 const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ }));
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 
-beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; });
+beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("the exam waits for the server config", () => {
@@ -355,5 +356,21 @@ describe("v1 is unchanged by the Exam board work (design fix plan PR 11)", () =>
     renderQuiz("v1");
     expect(treeAsked.length).toBeGreaterThan(0);
     expect(treeAsked.every((asked) => !asked)).toBe(true);
+  });
+});
+
+describe("a sitting in progress resumes after the close date (QA I3)", () => {
+  const last = { id: 1, submitted_at: "2020-01-01T00:00:00Z", grade_pct: 50, marks_awarded: "1.00", total_marks: "2.00", gradable_marks: "2.00", passed: null };
+  const closed = { is_closed: true, attempts_used: 1, attempts_left: 0, can_start: false, blocked_reason: "closed" };
+
+  it("blocked with a resumable sitting: Start is enabled", () => {
+    rules = { last_attempt: last, availability: { ...closed, can_resume: true } };
+    renderQuiz();
+    expect(screen.getByRole("button", { name: "quiz.last.again" })).toBeEnabled();
+  });
+  it("blocked without a resumable sitting: Start stays disabled", () => {
+    rules = { last_attempt: last, availability: { ...closed, can_resume: false } };
+    renderQuiz();
+    expect(screen.getByRole("button", { name: "quiz.last.again" })).toBeDisabled();
   });
 });
