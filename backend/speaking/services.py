@@ -623,6 +623,8 @@ def enrich_records(attempt, records, *, staff, request=None):
         info = r.get('speaking')
         sa = rows.get(info.get('recording_id')) if info else None
         config = configs.get(r.get('id'))
+        if not staff and info and 'decided_by' in info:
+            info = r['speaking'] = {k: v for k, v in info.items() if k not in ('decided_by', 'decided_by_name', 'decided_at')}
         if sa is None:
             if staff and info:   # an answer without a recording (skipped, or minutes used up): the review still needs these
                 info = r['speaking'] = dict(info)
@@ -700,7 +702,7 @@ def apply_override(attempt, items):
 DECISIONS = (POLICY_REMOVE, POLICY_ZERO)
 
 
-def apply_decisions(attempt, items):
+def apply_decisions(attempt, items, by=None):
     """HOOK (staff grade): an item may carry `speaking_decision` ('remove_from_total' | 'zero') for a SPEAKING answer
     that has no recording because the student ran out of minutes under the `teacher_decides` policy (the snapshot has
     `minutes_used_up`, `policy: teacher_decides`, no recording). Anything else is a 400: a decision is never ignored.
@@ -709,8 +711,9 @@ def apply_decisions(attempt, items):
     remove_from_total the question leaves the exam total exactly like the automatic policy at submit
                       (courses/grading: attempt.total_marks -= marks, the snapshot's marks -> 0.00, `original_marks`
                       kept) and its review mark is 0.
-    The choice is stored in the snapshot (`speaking.decision`, shown to staff and in the student's result). Re-sending
-    the same decision changes nothing; the other one switches it (the removed marks come back first). Call it inside
+    The choice is stored in the snapshot (`speaking.decision`, shown to staff and in the student's result) with who
+    and when (`decided_by` user id, `decided_by_name`, `decided_at` ISO time: staff only, the student's result keeps just
+    the decision). Re-sending the same decision changes nothing (the first who/when stay); the other one switches it (the removed marks come back first). Call it inside
     the transaction that saves the review. Returns the items for `apply_review`."""
     from rest_framework.exceptions import ValidationError
     from courses.models import AssessmentAttempt
@@ -745,6 +748,9 @@ def apply_decisions(attempt, items):
                 info['original_marks'] = str(original.quantize(TWO))
                 rec['marks'] = '0.00'
             info['decision'] = choice
+            if by is not None:
+                info.update(decided_by=by.pk, decided_by_name=(by.full_name or '').strip() or by.phone_number)
+            info['decided_at'] = timezone.now().isoformat()
         out.append({'question_id': qid, 'marks_awarded': '0', 'feedback': item.get('feedback', '')})
     attempt_row.answers = answers
     attempt_row.save(update_fields=['answers', 'total_marks'])
