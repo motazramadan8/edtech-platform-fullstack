@@ -29,6 +29,7 @@ export function TrackerBridge() {
       apiUrl: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000',
       // Access token lives in memory (Redux); the tracker queues events until it's available.
       getToken: () => store.getState().auth.token,
+      userId: studentId,
     })
     return () => stopTracker()
   }, [studentId])

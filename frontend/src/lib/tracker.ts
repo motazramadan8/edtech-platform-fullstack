@@ -16,18 +16,78 @@ interface TrackerConfig {
   idleThreshold?: number;   // seconds before idle (default 30)
   flushInterval?: number;   // ms between batch flushes (default 10000)
   getToken: () => string | null;
+  /** Whose events these are. Events that could not be sent are kept in this browser under this id only, so that on a
+   *  shared computer they are never sent as another student's. Without it nothing is kept after the page closes. */
+  userId?: number;
 }
 
 // The same limit as MAX_EVENTS_PER_BATCH in backend/tracking/views.py.
 const MAX_BATCH = 200;
+// Browsers refuse a keepalive request above 64 KiB (all of them together), so the last request stays well below it.
+const MAX_UNLOAD_BYTES = 50_000;
+
+/** An event with the session it was recorded in: kept events are sent later, still under their own session. */
+interface Queued {
+  session: string;
+  event: TrackEvent;
+}
+
+const storeKey = (userId: number) => `behaviourQueue:${userId}`;
+
+function readKept(userId: number): Queued[] {
+  try {
+    const found: unknown = JSON.parse(localStorage.getItem(storeKey(userId)) ?? "[]");
+    return Array.isArray(found) ? found.filter((q) => typeof q?.session === "string" && typeof q?.event?.event_type === "string") : [];
+  } catch {
+    return [];   // storage blocked, or not ours
+  }
+}
+
+/** Adds events to those already kept. If the browser has no room, scroll events go first (many, and worth least), then
+ *  the oldest half until the rest fits. */
+function keep(userId: number, events: Queued[]) {
+  if (events.length === 0) return;
+  let rest = readKept(userId).concat(events);
+  const all = rest.length;
+  while (rest.length > 0) {
+    try {
+      localStorage.setItem(storeKey(userId), JSON.stringify(rest));
+      break;
+    } catch {
+      const important = rest.filter((q) => q.event.event_type !== "scroll");
+      rest = important.length < rest.length ? important : rest.slice(Math.ceil(rest.length / 2));
+    }
+  }
+  if (rest.length < all) console.warn(`[tracker] no room to keep ${all - rest.length} events`);
+}
+
+function takeKept(userId: number): Queued[] {
+  const found = readKept(userId);
+  try { localStorage.removeItem(storeKey(userId)); } catch { return []; }
+  return found;
+}
+
+/** The student a JWT was issued to; null when it cannot be read. */
+function tokenUser(token: string): number | null {
+  try {
+    const claims = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { user_id?: unknown };
+    const id = Number(claims.user_id);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
 
 class BehaviorTracker {
   private sessionId: string;
-  private queue: TrackEvent[] = [];
+  private queue: Queued[] = [];
+  /** Taken by the running flush and not yet accepted by the server. */
+  private inFlight = new Set<Queued>();
+  private flushing = false;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private idleStart: number | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
-  private config: Required<TrackerConfig>;
+  private config: Required<Omit<TrackerConfig, "userId">> & { userId?: number };
   private intervals: ReturnType<typeof setInterval>[] = [];
   private onUnload: (() => void) | null = null;
   private abort = new AbortController();
@@ -51,39 +111,83 @@ class BehaviorTracker {
 
   push(event_type: string, metadata: Record<string, unknown> = {}) {
     this.queue.push({
-      event_type,
-      page: window.location.pathname,
-      metadata,
-      timestamp: this.now(),
+      session: this.sessionId,
+      event: { event_type, page: window.location.pathname, metadata, timestamp: this.now() },
     });
   }
 
-  private async flush() {
-    if (this.queue.length === 0) return;
+  /** The access token, unless it already belongs to the next student who signed in on this browser. */
+  private token(): string | null {
     const token = this.config.getToken();
-    if (!token) return;
+    const owner = token && this.config.userId !== undefined ? tokenUser(token) : null;
+    return owner !== null && owner !== this.config.userId ? null : token;
+  }
 
-    // The server refuses a batch above MAX_BATCH, so send in chunks. What it could not take now (offline, expired
-    // token, rate limit, server error) goes back to the front of the queue for the next flush.
-    const pending = this.queue.splice(0, this.queue.length);
-    let sent = 0;
-    while (sent < pending.length) {
-      try {
-        const res = await fetch(`${this.config.apiUrl}/api/tracking/track/`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ session_id: this.sessionId, events: pending.slice(sent, sent + MAX_BATCH) }),
-        });
-        if (res.status === 401 || res.status === 429 || res.status >= 500) break;
-      } catch {
-        break;
+  private post(events: Queued[], token: string, keepalive = false) {
+    return fetch(`${this.config.apiUrl}/api/tracking/track/`, {
+      method: "POST",
+      ...(keepalive ? { keepalive } : {}),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ session_id: events[0].session, events: events.map((q) => q.event) }),
+    });
+  }
+
+  /** Sends one batch (same session, at most MAX_BATCH). False: stop for now, what was not accepted stays in flight. */
+  private async send(events: Queued[]): Promise<boolean> {
+    const token = this.token();
+    if (!token) return false;
+    let status: number;
+    try {
+      const res = await this.post(events, token);
+      if (res.ok) {
+        events.forEach((q) => this.inFlight.delete(q));
+        return true;
       }
-      sent += MAX_BATCH;
+      status = res.status;
+    } catch {
+      return false;   // offline
     }
-    if (sent < pending.length) this.queue = pending.slice(sent).concat(this.queue);
+    // One bad event makes the server refuse the whole batch: halve it until only that event is left, and drop just it.
+    if ((status === 400 || status === 413) && events.length > 1) {
+      const half = Math.ceil(events.length / 2);
+      return (await this.send(events.slice(0, half))) && (await this.send(events.slice(half)));
+    }
+    if (status === 400) {
+      console.warn(`[tracker] the server refused a "${events[0].event.event_type}" event`);
+      this.inFlight.delete(events[0]);
+      return true;
+    }
+    return false;   // expired token, not allowed, rate limit, server error: all of it is sent again later
+  }
+
+  private async flush() {
+    if (this.flushing || this.queue.length === 0 || !this.token()) return;
+    this.flushing = true;
+    const pending = this.queue.splice(0, this.queue.length);
+    pending.forEach((q) => this.inFlight.add(q));
+    let start = 0;
+    while (start < pending.length) {
+      let end = start + 1;
+      while (end < pending.length && end - start < MAX_BATCH && pending[end].session === pending[start].session) end++;
+      if (!(await this.send(pending.slice(start, end)))) break;
+      start = end;
+    }
+    // Back to the front of the queue, unless the closing page has kept them meanwhile (it empties inFlight).
+    this.queue = pending.filter((q) => this.inFlight.has(q)).concat(this.queue);
+    this.inFlight.clear();
+    this.flushing = false;
+  }
+
+  /** The page may be going away: everything not accepted yet, in flight included (the browser may cancel it). */
+  private takeUnsent(): Queued[] {
+    const all = [...this.inFlight, ...this.queue];
+    this.inFlight.clear();
+    this.queue = [];
+    return all;
+  }
+
+  private keepForLater(events: Queued[]) {
+    if (this.config.userId !== undefined) keep(this.config.userId, events);
   }
 
   private resetIdleTimer() {
@@ -103,6 +207,7 @@ class BehaviorTracker {
 
   start() {
     const signal = this.abort.signal;
+    if (this.config.userId !== undefined) this.queue = takeKept(this.config.userId);
     this.push("session_start", { referrer: document.referrer });
 
     const activity = () => this.resetIdleTimer();
@@ -167,20 +272,29 @@ class BehaviorTracker {
     this.push("page_view", { path: window.location.pathname });
 
     // Session end on unload. sendBeacon can't carry the JWT (the API answered 401), so use a
-    // keepalive fetch, which survives page unload and allows the Authorization header.
+    // keepalive fetch, which survives page unload and allows the Authorization header. It takes the newest events of
+    // this session that fit in one request; the rest is kept in this browser and sent on the next visit.
     this.onUnload = () => {
       this.push("session_end", {});
-      const token = this.config.getToken();
-      if (!token || this.queue.length === 0) return;
-      const batch = this.queue.splice(0, this.queue.length);
-      fetch(`${this.config.apiUrl}/api/tracking/track/`, {
-        method: "POST",
-        keepalive: true,
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ session_id: this.sessionId, events: batch.slice(-MAX_BATCH) }),
-      }).catch(() => { /* page is going away */ });
+      const all = this.takeUnsent();
+      let from = all.length;
+      let bytes = 0;
+      while (from > 0 && all.length - from < MAX_BATCH && all[from - 1].session === this.sessionId) {
+        bytes += new TextEncoder().encode(JSON.stringify(all[from - 1].event)).length + 1;
+        if (bytes > MAX_UNLOAD_BYTES) break;
+        from--;
+      }
+      const last = all.slice(from);
+      const token = this.token();
+      if (!token || last.length === 0) return this.keepForLater(all);
+      this.keepForLater(all.slice(0, from));
+      this.post(last, token, true).then((res) => { if (!res.ok) this.keepForLater(last); }, () => this.keepForLater(last));
     };
     window.addEventListener("pagehide", this.onUnload, { signal });
+    // Back to a page the browser had only frozen: it goes on, so what it kept on leaving is its own again.
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted && this.config.userId !== undefined) this.queue = takeKept(this.config.userId).concat(this.queue);
+    }, { signal });
 
     this.resetIdleTimer();
     this.flushTimer = setInterval(() => this.flush(), this.config.flushInterval);
@@ -192,7 +306,8 @@ class BehaviorTracker {
     this.intervals.forEach(clearInterval);
     this.intervals = [];
     this.abort.abort(); // detaches every listener added in start()
-    this.flush();
+    // Signed out: no token any more, or a last request that fails. What is left waits for this student's next visit.
+    void this.flush().then(() => this.keepForLater(this.takeUnsent()));
   }
 
   trackVideo(videoElement: HTMLVideoElement, metadata: Record<string, unknown> = {}) {
