@@ -63,13 +63,13 @@ const store = () => configureStore({
   middleware: (gdm) => gdm().concat(baseApi.middleware),
 })
 
-function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void) {
+function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onPaused?: (id: number, on: boolean) => void) {
   return render(
     <Provider store={store()}>
       <MemoryRouter initialEntries={['/courses/1/assessments/9']}>
         <Routes>
           <Route path="/courses/:courseId/assessments/:assessmentId" element={
-            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} />} />
+            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onPaused={onPaused} />} />
         </Routes>
       </MemoryRouter>
     </Provider>,
@@ -256,5 +256,18 @@ describe('My usage page', () => {
     expect(document.querySelector('[data-usage-renews]')).toHaveTextContent('Renews on 14 Jan')
     expect(document.querySelectorAll('[data-usage-row]')).toHaveLength(1)
     expect(screen.getByText('0:14')).toBeTruthy()
+  })
+})
+
+describe('the exam is told when the recorder is paused (QA B1)', () => {
+  it('paused with no minutes left, not paused with some', async () => {
+    const onPaused = vi.fn()
+    card(QUESTION, vi.fn(), undefined, onPaused)
+    await screen.findByRole('button', { name: 'Record' })
+    expect(onPaused).toHaveBeenLastCalledWith(7, false)
+    cleanup()
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 0, allowance_minutes: 20, resets_on: '2027-01-14' } }
+    card(QUESTION, vi.fn(), undefined, onPaused)
+    await waitFor(() => expect(onPaused).toHaveBeenLastCalledWith(7, true))
   })
 })

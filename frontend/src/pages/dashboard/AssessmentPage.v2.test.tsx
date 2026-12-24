@@ -20,6 +20,15 @@ vi.mock("@/components/dashboard/DashboardLayout", () => ({ DashboardLayout: ({ c
 vi.mock("@/components/dashboard/v2/FocusShellV2", () => ({
   FocusShellV2: ({ bar, children }: { bar: ReactNode; children: ReactNode }) => <div id="layout" data-shell="focus">{bar}{children}</div>,
 }));
+// the recorder has its own tests (speaking.test.tsx); here only what it tells the page
+vi.mock("./v2/speaking/SpeakingQuestionV2", () => ({
+  SpeakingQuestionV2: ({ question, onPaused }: { question: { id: number }; onPaused?: (id: number, on: boolean) => void }) => (
+    <div data-testid="speaking">
+      <button onClick={() => onPaused?.(question.id, true)}>pause</button>
+      <button onClick={() => onPaused?.(question.id, false)}>unpause</button>
+    </div>
+  ),
+}));
 vi.mock("@/lib/watermark", () => ({ watermarkText: () => "Fixture Student · 01000000001" }));
 vi.mock("@/services/authApi", () => ({ useMeQuery: () => ({ data: { id: 1, phone_number: "01000000001" } }) }));
 vi.mock("@/services/coursesApi", () => ({
@@ -32,9 +41,10 @@ vi.mock("@/services/coursesApi", () => ({
     isLoading: false,
     isError: false,
     data: {
-      id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT", ...rules,
+      id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT",
       questions: [{ id: 1, question_type: "MCQ", text: "Q1", image: null, order: 1, max_selections: null, marks: "1.00",
         expected_time_seconds: null, choices: [{ id: 11, text: "A", order: 1 }, { id: 12, text: "B", order: 2 }] }],
+      ...rules,
     },
   }),
   useStartAssessmentMutation: () => [(args: unknown) => { startCalls.push(args); return Promise.resolve(startResult); }],
@@ -386,5 +396,41 @@ describe("a refused start is shown, never a form that cannot be submitted (QA I1
     start();
     await flush();
     expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
+  });
+});
+
+describe("ui_v2 exam: out of speaking minutes (QA B1)", () => {
+  const speaking = (minutes_used_up: boolean) => ({ id: 2, question_type: "SPEAKING", text: "Read aloud", image: null, order: 2,
+    max_selections: null, marks: "10.00", expected_time_seconds: null, choices: [], speaking: { minutes_used_up } });
+  const mcq = { id: 1, question_type: "MCQ", text: "Q1", image: null, order: 1, max_selections: null, marks: "1.00",
+    expected_time_seconds: null, choices: [{ id: 11, text: "A", order: 1 }, { id: 12, text: "B", order: 2 }] };
+  const open = (usedUp: boolean) => { rules = { questions: [mcq, speaking(usedUp)] }; render(quiz()); start(); };
+  const toSpeaking = () => fireEvent.click(screen.getByRole("button", { name: /quiz\.next/ }));
+
+  it("minutes already used up: the exam is submitted without a recording", () => {
+    open(true); answer();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    expect((submitCalls[0] as { answers: Record<string, unknown> }).answers[2]).toBeUndefined();   // the server applies the policy
+  });
+
+  it("minutes that run out during the exam count too; the other questions are still required", () => {
+    open(false); toSpeaking();
+    fireEvent.click(screen.getByRole("button", { name: "pause" }));
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(0);   // question 1 has no answer
+    answer();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+  });
+
+  it("with minutes left the recording is still required", () => {
+    open(false); answer();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "pause" }));
+    fireEvent.click(screen.getByRole("button", { name: "unpause" }));   // the owner gave more minutes
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(0);
   });
 });

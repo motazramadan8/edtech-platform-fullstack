@@ -6,7 +6,7 @@
  *
  * Everything sits behind the `ai_speaking` feature: with it off this renders nothing and calls no API.
  */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Bookmark, BookmarkCheck, Clock, Sparkles } from 'lucide-react'
@@ -35,6 +35,8 @@ interface Props {
   onChange: (a: ExamAnswer) => void
   onMark: () => void
   onNext?: () => void
+  /** minutes used up: the question cannot be answered, so the exam may be submitted without it */
+  onPaused?: (questionId: number, on: boolean) => void
 }
 
 export function SpeakingQuestionV2(props: Props) {
@@ -68,7 +70,7 @@ function UsedUpBanner({ date, policy }: { date: string | null; policy?: Speaking
 
 const POLL_MS = 4000
 
-function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext }: Props) {
+function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, onPaused }: Props) {
   const { t } = useTranslation()
   const cfg = question.speaking!
   const params = useParams()
@@ -104,6 +106,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const attemptNo = Math.min(cfg.max_attempts, cfg.max_attempts - attemptsLeft + 1)
   const lockedByUsage = typeof usage?.remaining_minutes === 'number' && usage.remaining_minutes <= 0
   const locked = !settled && !rec && (!!cfg.minutes_used_up || usedUp !== null || lockedByUsage)
+  useEffect(() => { onPaused?.(question.id, locked) }, [onPaused, question.id, locked])
   const date = renewDate(usedUp?.resets_on ?? cfg.resets_on ?? usage?.resets_on)
   const policy = usedUp?.out_of_minutes_policy ?? cfg.out_of_minutes_policy
 

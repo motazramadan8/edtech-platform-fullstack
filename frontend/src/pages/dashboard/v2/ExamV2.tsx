@@ -174,7 +174,7 @@ function choiceClass({ selected, correct, wrong }: { selected: boolean; correct:
   return "border border-ui-line-strong bg-ui-card text-ui-ink hover:border-ui-primary-ink";
 }
 
-export function QuestionCardV2({ question, index, answer, submitted, marked, onChange, onMark, onNext }: {
+export function QuestionCardV2({ question, index, answer, submitted, marked, onChange, onMark, onNext, onPaused }: {
   question: Question;
   index: number;
   answer: ExamAnswer | undefined;
@@ -184,6 +184,8 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
   onMark: () => void;
   /** a paused Speaking question offers "skip to next" */
   onNext?: () => void;
+  /** the Speaking recorder is paused (minutes used up) or open again */
+  onPaused?: (questionId: number, on: boolean) => void;
 }) {
   const { t } = useTranslation();
   // The same reveal rules as the old screen: verdicts only after submission, from the server's review.
@@ -193,7 +195,8 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
 
   // AI Speaking Reviewer: its own card (behind the ai_speaking feature, nothing without it)
   if (question.question_type === "SPEAKING") {
-    return <SpeakingQuestionV2 question={question} index={index} answer={answer} marked={marked} onChange={onChange} onMark={onMark} onNext={onNext} />;
+    return <SpeakingQuestionV2 question={question} index={index} answer={answer} marked={marked} onChange={onChange} onMark={onMark} onNext={onNext}
+      onPaused={onPaused} />;
   }
 
   return (
@@ -323,7 +326,7 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
 // ── In the exam ───────────────────────────────────────────────────────────────
 
 export function ExamActiveV2({
-  title, isExam, questions, answers, marked, currentIdx, onNavigate, onAnswer, onMark, onTrySubmit,
+  title, isExam, questions, answers, marked, currentIdx, onNavigate, onAnswer, onMark, onPaused, onTrySubmit,
   submitError, serverError, submitting, timerFmt, timeLeft,
 }: {
   title: string;
@@ -335,6 +338,7 @@ export function ExamActiveV2({
   onNavigate: (idx: number) => void;
   onAnswer: (questionId: number, a: ExamAnswer) => void;
   onMark: (questionId: number) => void;
+  onPaused?: (questionId: number, on: boolean) => void;
   onTrySubmit: () => void;
   submitError: number[] | null;
   serverError: string | null;
@@ -408,6 +412,7 @@ export function ExamActiveV2({
               marked={!!marked[current.id]}
               onChange={(a) => onAnswer(current.id, a)}
               onMark={() => onMark(current.id)}
+              onPaused={onPaused}
               onNext={last ? undefined : () => onNavigate(Math.min(questions.length - 1, currentIdx + 1))}
             />
           )}
