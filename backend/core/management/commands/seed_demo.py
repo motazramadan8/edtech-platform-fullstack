@@ -353,6 +353,7 @@ class Command(BaseCommand):
             self.seed_today()
             self.seed_showcase()
             self.seed_speaking()
+            self.seed_vstream()
             self.seed_staff_activity()
 
     # ── registry ─────────────────────────────────────────────────────────────
@@ -1385,6 +1386,48 @@ class Command(BaseCommand):
                     AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
         self.stats['speaking'] = SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).count()
 
+    # ── VStream (docs/VSTREAM_VIDEO.md) ──────────────────────────────────────
+    def seed_vstream(self):
+        """Four demo videos (ready, processing 60 %, failed with a reason, abandoned), 30 days of usage and a few webhook
+        events, keyed by fixed ids so a rerun updates them. These tables are KEPT FOREVER: they are not tracked in
+        DemoRecord, so `--remove` never deletes them (a rerun refreshes the same rows). Rows exist whether or not the
+        signed feature `vstream_video` is on; it only gates what is shown."""
+        import uuid as uuidlib
+
+        from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
+        ns = uuidlib.UUID('6f1d2c3a-0000-4000-8000-00000000de30')
+        library = '00000000-0000-4000-8000-00000000de30'   # the Demo client's library
+        specs = (('READY', 'Demo lecture: grammar', 100, '', 754, 'READY', 220_000_000, 3),
+                 ('PROCESSING', 'Demo lecture: listening', 60, '', None, 'ENCODING', 90_000_000, 0),
+                 ('FAILED', 'Demo lecture: broken file', 20, 'unsupported codec', None, 'FAILED', 12_000_000, 2),
+                 ('ABANDONED', 'Demo lecture: never finished upload', 0, '', None, 'UPLOADING', None, 40))
+        videos = {}
+        for status, title, progress, reason, duration, stage, size, days_ago in specs:
+            created = self.now - timedelta(days=days_ago, hours=1)
+            video, _ = VStreamVideo.objects.update_or_create(uuid=str(uuidlib.uuid5(ns, title)), defaults=dict(
+                library_uuid=library, title=title, status=status, pipeline_stage=stage, progress=progress,
+                failed_reason=reason, duration_seconds=duration, size_bytes=size, created_by=self.author,
+                renditions=[{'height': 720}, {'height': 480}] if status == 'READY' else [],
+                ready_at=created + timedelta(minutes=9) if status == 'READY' else None,
+                last_event_at=created + timedelta(minutes=9) if status in ('READY', 'FAILED') else None,
+                last_synced_at=self.now))
+            VStreamVideo.objects.filter(pk=video.pk).update(created_at=created)   # auto_now_add: set the demo history
+            videos[status] = video
+        for n, (event, status, result) in enumerate((('video.uploaded', 'READY', 'applied'), ('video.ready', 'READY', 'applied'),
+                                                     ('video.ready', 'READY', 'duplicate'), ('video.failed', 'FAILED', 'applied'),
+                                                     ('security.event', 'READY', 'ignored'))):
+            VStreamWebhookEvent.objects.update_or_create(event_id=f'evt_demo_{n:02d}', defaults=dict(
+                event=event, video_uuid=videos[status].uuid, library_uuid=library, result=result,
+                created_at_remote=self.now - timedelta(hours=5 - n), payload={'id': f'evt_demo_{n:02d}', 'event': event}))
+        for d in range(30):
+            day = (self.now - timedelta(days=29 - d)).date()
+            last = d == 29
+            VStreamUsageSnapshot.objects.update_or_create(library_uuid=library, date=day, defaults=dict(
+                storage_bytes=300_000_000 + d * 5_000_000, bandwidth_bytes_day=800_000_000 + (d % 7) * 150_000_000,
+                views_day=20 + d % 9 * 4, play_seconds_total=40_000 + d * 1_500, videos_count=4,
+                raw_json={'demo': True}, fetched_at=self.now if last else self.now - timedelta(days=29 - d)))
+        self.stats['vstream'] = VStreamVideo.objects.filter(library_uuid=library).count()
+
     def seed_staff_activity(self):
         for k, (ph, _role, _name) in enumerate(STAFF):
             User.objects.filter(phone_number=ph, pk__in=demo_user_ids()).update(
@@ -1406,6 +1449,7 @@ class Command(BaseCommand):
           f'graded, {self.stats["pending_reviews"]} waiting for grading), {self.stats["notes"]} staff notes')
         w(f'  AI speaking: {self.stats["speaking"]} recordings (ready, pending, failed). To see the pages sign the feature '
           f'`ai_speaking` (with `exams`) and run the server with SPEAKING_DEMO=1: docs/LOCAL_DEMO_DATA.md')
+        w(f'  VStream: {self.stats["vstream"]} demo videos, 30 days of usage (sign `vstream_video` to see them; kept by --remove)')
         w(f'  Orders: paid {self.stats["orders_paid"]}, pending {self.stats["orders_pending"]}, '
           f'cancelled {self.stats["orders_cancelled"]}')
         if self.password is None:

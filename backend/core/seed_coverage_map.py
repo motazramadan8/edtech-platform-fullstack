@@ -242,6 +242,9 @@ PROBES: tuple[Probe, ...] = (
           STUDENT, feature='ai_speaking'),
     Probe('student /account · my speaking minutes', 'my-speaking-usage', '/api/students/me/speaking-usage/', STUDENT,
           feature='ai_speaking', fields=('recent_recordings', 'allowance_minutes', 'used_minutes')),
+    # ── VStream (signed feature vstream_video; the screen arrives with PR-V4, the read endpoint is seeded now) ──
+    Probe('staff /studio · VStream videos', 'vstream-videos', '/api/vstream/videos/', CONTENT, feature='vstream_video',
+          fields=('results',)),
 )
 
 # GET routes that no page lists as a table, chart or card: identity, plumbing, single-object details, media, and

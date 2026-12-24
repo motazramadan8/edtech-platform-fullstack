@@ -185,7 +185,7 @@ class SeedDemoTests(TestCase):
         self.assertFalse(pending.is_approved)
 
     def test_seed_coverage_finds_no_empty_page(self):
-        with features(*released_keys(), 'ai_speaking'):
+        with features(*released_keys(), 'ai_speaking', 'vstream_video'):
             cov = Coverage().run()
             out = StringIO()
             call_command('seed_coverage', stdout=out)
