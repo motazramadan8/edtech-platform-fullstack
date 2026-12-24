@@ -53,15 +53,16 @@ export async function realScreens(real, password, app) {
   if (app === 'student') {
     const exam = { path: '/courses/6/assessments/13', ready: '[data-ui="v2"] main h1', widths: [1440] }
     const speakingOf = (over) => [/^\/api\/courses\/6\/assessments\/13\/$/, (j) => ({ ...j, questions: j.questions.map((q) => (q.question_type === 'SPEAKING' ? { ...q, speaking: { ...q.speaking, ...over } } : q)) })]
-    const screen = (user, script, patch = []) => ({ ...exam, realUser: user, before: { script, ready: '[data-speaking-card]' }, patch })
+    const screen = (user, script, patch = [], ready = '[data-speaking-card]') => ({ ...exam, realUser: user, before: { script, ready }, patch })
     return {
       'speaking-idle': screen(STUDENT_PHONES.fresh, OPEN_SPEAKING),
       'speaking-recording': screen(STUDENT_PHONES.fresh, FAKE_MIC),
-      // 01000005103 has a recording still pending, but inside a submitted exam; the open run of 01000005105 is patched to the pending state
-      'speaking-pending': screen(STUDENT_PHONES.result, OPEN_SPEAKING, [[/\/recordings\/12\/$/, (j) => ({ id: j.id, status: 'pending', attempt_no: j.attempt_no, recording_seconds: j.recording_seconds, created_at: j.created_at, attempts_left: j.attempts_left })]]),
-      'speaking-result': screen(STUDENT_PHONES.result, OPEN_SPEAKING),
-      'speaking-failed': screen(STUDENT_PHONES.failed, OPEN_SPEAKING),
-      'speaking-used-up': screen(STUDENT_PHONES.fresh, OPEN_SPEAKING, [speakingOf({ minutes_used_up: true }), [/\/speaking-usage\/$/, (j) => ({ ...j, used_minutes: j.allowance_minutes, remaining_minutes: 0 })]]),
+      // A recording belongs to the exam run that made it: starting the exam in the shot opens a new run (attempts_made 0). The
+      // exam payload is patched to the run the recording was made in (latest_recording_id, attempts_made); the recording itself is the real JSON
+      'speaking-pending': screen(STUDENT_PHONES.result, OPEN_SPEAKING, [speakingOf({ latest_recording_id: 12, attempts_made: 1 }), [/\/recordings\/12\/$/, (j) => ({ id: j.id, status: 'pending', attempt_no: j.attempt_no, recording_seconds: j.recording_seconds, created_at: j.created_at, attempts_left: j.attempts_left })]], '[data-speaking-card="pending"]'),
+      'speaking-result': screen(STUDENT_PHONES.result, OPEN_SPEAKING, [speakingOf({ latest_recording_id: 12, attempts_made: 1 })], '[data-speaking-result]'),
+      'speaking-failed': screen(STUDENT_PHONES.failed, OPEN_SPEAKING, [speakingOf({ latest_recording_id: 11, attempts_made: 1 })], '[data-speaking-card="failed"]'),
+      'speaking-used-up': screen(STUDENT_PHONES.fresh, OPEN_SPEAKING, [speakingOf({ minutes_used_up: true }), [/\/speaking-usage\/$/, (j) => ({ ...j, used_minutes: j.allowance_minutes, remaining_minutes: 0 })]], '[data-speaking-used-up]'),
       'speaking-usage': { path: '/my-usage', ready: '[data-screen="usage-v2"] [data-usage-row]', realUser: STUDENT_PHONES.ready2 },
     }
   }
@@ -82,7 +83,9 @@ export async function realScreens(real, password, app) {
     const { user, attempt } = await attemptOf(phone)
     return { path: `/exams/review/${user}?attempt=${attempt}`, ready: '[data-speaking-answer]', realUser: OWNER }
   }
-  const fromFixtures = (name) => { const { fixtures: _f, ...rest } = SCREENS.dashboard[name]; return { ...rest, realUser: OWNER } }
+  const fromFixtures = (name) => { const { fixtures: _f, ...rest } = SCREENS.dashboard[name]
+    // the paused-students rows exist only while a student is paused; the demo has none: wait for the pool meter instead
+    return { ...rest, ready: rest.ready.replace('[data-student]', '[role="meter"]'), realUser: OWNER } }
   return {
     speakingQuestion: fromFixtures('speakingQuestion'),
     aiMinutes: fromFixtures('aiMinutes'),
