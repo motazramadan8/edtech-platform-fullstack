@@ -196,7 +196,7 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
   // AI Speaking Reviewer: its own card (behind the ai_speaking feature, nothing without it)
   if (question.question_type === "SPEAKING") {
     return <SpeakingQuestionV2 question={question} index={index} answer={answer} marked={marked} onChange={onChange} onMark={onMark} onNext={onNext}
-      onResult={submitted ? onSpeakingResult : undefined} />;
+      submitted={submitted} onResult={submitted ? onSpeakingResult : undefined} />;
   }
 
   return (

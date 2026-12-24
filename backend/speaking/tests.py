@@ -246,6 +246,18 @@ class RecordingTests(_Base):
             self.submit()
         self.assertEqual(quota.call_count, 1)
 
+    def test_no_recording_after_the_submit_until_the_exam_is_started_again(self):
+        self.client.force_authenticate(self.student)
+        self.client.post(f'{self.base}/start/')
+        self.assertEqual(self.record().status_code, 201)
+        self.assertEqual(self.submit().status_code, 201)
+        sent = len(self.fake.calls)
+        r = self.record()
+        self.assertEqual((r.status_code, r.json()['code']), (403, 'exam_submitted'))
+        self.assertEqual((SpeakingAttempt.objects.count(), len(self.fake.calls)), (1, sent))   # nothing stored or billed
+        self.client.post(f'{self.base}/start/')
+        self.assertEqual(self.record().status_code, 201)
+
     def test_max_attempts(self):
         self.assertEqual(self.record().status_code, 201)
         self.assertEqual(self.record().json()['attempts_left'], 0)
