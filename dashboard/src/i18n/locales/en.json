@@ -1911,6 +1911,8 @@
     "uploading": "Upload progress",
     "uploadingPct": "Uploading… {{pct}}%",
     "vstream": {
+      "offline": "The connection is down. The upload goes on when it is back.",
+      "stopped": "The upload stopped. Upload the same file again and it goes on from where it stopped.",
       "noPreview": "This lecture plays a VStream video. It cannot be previewed here yet.",
       "hint": "MP4, MOV, MKV or WEBM, up to 4 GB",
       "processing": "VStream is processing the video. You can leave this page.",
@@ -1918,7 +1920,7 @@
       "ready": "The video is ready and this lecture uses it.",
       "failed": "VStream could not process this video.",
       "reprocess": "Process again",
-      "unfinished": "The last upload did not finish. Choose the file and upload it again.",
+      "unfinished": "The last upload did not finish. Choose the same file again to go on, or another one.",
       "keepOpen": "Keep this page open until the upload ends.",
       "keepsCurrent": "The current video stays until the new one is ready.",
       "cancel": "Cancel upload",

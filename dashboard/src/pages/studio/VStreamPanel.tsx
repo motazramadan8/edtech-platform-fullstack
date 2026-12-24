@@ -9,7 +9,7 @@ import { Dropzone } from "@/components/lib/Dropzone";
 import { ErrorBox } from "@/components/lib/ui";
 import { WriteAction } from "@/components/WriteAction";
 import {
-  studioErrorMessage, useOpenVStreamUploadMutation, useGetVStreamUploadQuery, useRemoveVStreamVideoMutation, useReprocessVStreamVideoMutation,
+  studioErrorMessage, useLazyRenewStudioPreviewQuery, useOpenVStreamUploadMutation, useGetVStreamUploadQuery, useRemoveVStreamVideoMutation, useReprocessVStreamVideoMutation,
   type StudioLecture, type VStreamUpload,
 } from "@/services/studioApi";
 import { t } from "@/i18n";
@@ -19,9 +19,25 @@ const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 const POLL_MS = 5000;
 const NOTE = "m-0 text-[13px] leading-relaxed";
 
+/** An upload that did not end, kept for this tab: choosing the same file again goes on with it, also after a reload. */
+interface Kept { uuid: string; url: string; file: string }
+const keptKey = (lectureId: number) => `studio.vstream.upload.${lectureId}`;
+const fileId = (f: File) => [f.name, f.size, f.lastModified].join("|");
+function readKept(lectureId: number, file: File): Kept | null {
+  try {
+    const k = JSON.parse(sessionStorage.getItem(keptKey(lectureId)) ?? "null") as Kept | null;
+    return k?.file === fileId(file) ? k : null;
+  } catch { return null; }
+}
+function writeKept(lectureId: number, kept: Kept | null) {
+  try {
+    if (kept) sessionStorage.setItem(keptKey(lectureId), JSON.stringify(kept)); else sessionStorage.removeItem(keptKey(lectureId));
+  } catch { /* storage blocked: a new try starts from the beginning */ }
+}
+
 function tusMessage(e: unknown): string {
   if (e instanceof TusError) {
-    return e.kind === "network" ? t("studio.uploadNetwork") : e.kind === "gone" ? t("studio.vstream.expired") : t("studio.uploadFailed");
+    return e.kind === "network" ? t("studio.vstream.stopped") : e.kind === "gone" ? t("studio.vstream.expired") : t("studio.uploadFailed");
   }
   return studioErrorMessage(e, t("studio.uploadFailed"));
 }
@@ -34,6 +50,8 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
   const [removing, setRemoving] = useState(false);
   const [alsoRemote, setAlsoRemote] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [fetchLecture] = useLazyRenewStudioPreviewQuery();
   const [open] = useOpenVStreamUploadMutation();
   const [reprocess, { isLoading: retrying }] = useReprocessVStreamVideoMutation();
   const [remove, { isLoading: deleting }] = useRemoveVStreamVideoMutation();
@@ -65,6 +83,19 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
   }, [busy]);
   useEffect(() => () => abort.current?.abort(), []);
 
+  /** the upload to send `f` to: the unfinished one while it is still the lecture's latest, else a new one */
+  async function target(f: File) {
+    const kept = readKept(lecture.id, f);
+    if (kept) {
+      const now = (await fetchLecture(lecture.id, false).unwrap()).vstream;
+      if (now?.uuid === kept.uuid && now.status === "UPLOADING") return { uuid: kept.uuid, url: tusUrl(kept.url, API_URL) };
+    }
+    const ticket = await open({ lecture_id: lecture.id, filename: f.name, size_bytes: f.size }).unwrap();
+    const url = tusUrl(ticket.tus_upload_url, API_URL);
+    writeKept(lecture.id, { uuid: ticket.video_uuid, url, file: fileId(f) });
+    return { uuid: ticket.video_uuid, url };
+  }
+
   async function upload() {
     if (!file || busy) return;
     const ctl = new AbortController();
@@ -72,15 +103,18 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
     setError(null);
     setProgress(0);
     try {
-      const ticket = await open({ lecture_id: lecture.id, filename: file.name, size_bytes: file.size }).unwrap();
+      const to = await target(file);
       ctl.signal.throwIfAborted();
-      await tusUpload(tusUrl(ticket.tus_upload_url, API_URL), file, { onProgress: setProgress, signal: ctl.signal });
-      setMine(ticket.video_uuid);
+      await tusUpload(to.url, file, { onProgress: setProgress, onOffline: setOffline, signal: ctl.signal });
+      writeKept(lecture.id, null);
+      setMine(to.uuid);
       setFile(null);
     } catch (e) {
+      if (e instanceof TusError && e.kind !== "network") writeKept(lecture.id, null);   // it cannot go on
       if (!ctl.signal.aborted) setError(tusMessage(e));
     } finally {
       setProgress(null);
+      setOffline(false);
     }
   }
 
@@ -125,7 +159,7 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
             <div>
               {/* the drop zone draws the bar */}
               <div role="progressbar" className="sr-only" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-label={t("studio.uploading")} />
-              <p className={NOTE}>{t("studio.vstream.keepOpen")}</p>
+              <p role="status" className={NOTE}>{t(offline ? "studio.vstream.offline" : "studio.vstream.keepOpen")}</p>
             </div>
           )}
           {lecture.has_video && !busy && <p className={NOTE}>{t("studio.vstream.keepsCurrent")}</p>}

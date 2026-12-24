@@ -5,6 +5,7 @@
  */
 export const CHUNK_BYTES = 10 * 1024 * 1024;
 const RETRY_DELAYS = [0, 2000, 5000, 10000];
+const STALL_MS = 60_000;   // nothing moved for this long: drop the request and ask where the upload stands
 
 export class TusError extends Error {
   /** `gone`: the upload no longer exists there, start a new one; `network`: gave up after the retries */
@@ -26,6 +27,9 @@ export function tusUrl(url: string, apiBase: string): string {
 interface Options {
   onProgress: (pct: number) => void;
   signal: AbortSignal;
+  /** the browser went offline (the upload waits, however long) or came back */
+  onOffline?: (offline: boolean) => void;
+  stallMs?: number;
   delays?: number[];
   chunkBytes?: number;
 }
@@ -37,20 +41,32 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, re
   signal.addEventListener("abort", stop, { once: true });
 });
 
-export async function tusUpload(url: string, file: File, { onProgress, signal, delays = RETRY_DELAYS, chunkBytes = CHUNK_BYTES }: Options): Promise<void> {
+const online = (signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+  const done = () => { window.removeEventListener("online", back); signal.removeEventListener("abort", stop); };
+  const back = () => { done(); resolve(); };
+  const stop = () => { done(); reject(signal.reason); };
+  window.addEventListener("online", back);
+  signal.addEventListener("abort", stop);
+  if (signal.aborted) stop(); else if (navigator.onLine) back();
+});
+
+export async function tusUpload(url: string, file: File, { onProgress, signal, onOffline, stallMs = STALL_MS, delays = RETRY_DELAYS, chunkBytes = CHUNK_BYTES }: Options): Promise<void> {
   // XMLHttpRequest, because fetch cannot say how much of a piece has left: on a slow line one piece takes minutes
   const request = async (method: "HEAD" | "PATCH", headers: Record<string, string> = {}, body?: Blob, onSent?: (bytes: number) => void) => {
     const res = await new Promise<{ status: number; ok: boolean; offset: string | null }>((resolve, reject) => {
       if (signal.aborted) { reject(signal.reason); return; }
       const xhr = new XMLHttpRequest();
       const stop = () => { xhr.abort(); reject(signal.reason); };
+      let timer: ReturnType<typeof setTimeout>;
+      const alive = () => { clearTimeout(timer); timer = setTimeout(() => { signal.removeEventListener("abort", stop); xhr.abort(); reject(new Error("stalled")); }, stallMs); };
       signal.addEventListener("abort", stop, { once: true });
       xhr.open(method, url);
       for (const [k, v] of Object.entries({ "Tus-Resumable": "1.0.0", ...headers })) xhr.setRequestHeader(k, v);
-      if (onSent) xhr.upload.onprogress = (e) => onSent(e.loaded);
+      if (onSent) xhr.upload.onprogress = (e) => { alive(); onSent(e.loaded); };
       xhr.onload = () => resolve({ status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, offset: xhr.getResponseHeader("Upload-Offset") });
       xhr.onerror = () => reject(new Error("network"));
-      xhr.onloadend = () => signal.removeEventListener("abort", stop);
+      xhr.onloadend = () => { clearTimeout(timer); signal.removeEventListener("abort", stop); };
+      alive();
       xhr.send(body);
     });
     if (res.status === 404 || res.status === 410) throw new TusError("gone");
@@ -81,6 +97,13 @@ export async function tusUpload(url: string, file: File, { onProgress, signal, d
     } catch (e) {
       if (signal.aborted) throw signal.reason;
       if (e instanceof TusError) throw e;
+      if (!navigator.onLine) {   // no retry is spent on a line that is known to be down
+        onOffline?.(true);
+        await online(signal);
+        onOffline?.(false);
+        offset = null;
+        continue;
+      }
       if (failures >= delays.length) throw new TusError("network");
       await wait(delays[failures++], signal);
       offset = null;

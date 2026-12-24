@@ -4,13 +4,14 @@ import type { StudioLecture, VStreamUpload } from "@/services/studioApi";
 import { VStreamPanel } from "./VStreamPanel";
 
 const h = vi.hoisted(() => ({
-  open: vi.fn(), remove: vi.fn(), reprocess: vi.fn(), tus: vi.fn(),
+  open: vi.fn(), remove: vi.fn(), reprocess: vi.fn(), tus: vi.fn(), lecture: vi.fn(),
   status: undefined as unknown, polled: [] as { uuid: string; skip: boolean }[],
 }));
 const mutation = (fn: (...a: unknown[]) => unknown) => [(...a: unknown[]) => ({ unwrap: async () => fn(...a) }), { isLoading: false }];
 vi.mock("@/services/studioApi", async (orig) => ({
   ...(await orig<object>()),
   useOpenVStreamUploadMutation: () => mutation(h.open), useRemoveVStreamVideoMutation: () => mutation(h.remove),
+  useLazyRenewStudioPreviewQuery: () => mutation(h.lecture),
   useReprocessVStreamVideoMutation: () => mutation(h.reprocess),
   useGetVStreamUploadQuery: (uuid: string, o: { skip: boolean }) => { h.polled.push({ uuid, skip: o.skip }); return { currentData: o.skip ? undefined : h.status }; },
 }));
@@ -19,12 +20,12 @@ vi.mock("@/components/WriteAction", () => ({ WriteAction: ({ children }: { child
 
 const up = (uuid: string, status: VStreamUpload["status"], extra = {}): VStreamUpload => ({ uuid, status, progress: 0, failed_reason: "", ...extra });
 const lecture = (extra: Partial<StudioLecture> = {}) => ({ id: 4, video_source: "NONE", has_video: false, vstream: null, ...extra }) as StudioLecture;
-const pick = () => fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: [new File(["x"], "a.mp4", { type: "video/mp4" })] } });
+const pick = () => fireEvent.change(document.querySelector("input[type=file]")!, { target: { files: [new File(["x"], "a.mp4", { type: "video/mp4", lastModified: 5 })] } });
 const button = (name: RegExp) => screen.getByRole("button", { name });
 
 beforeEach(() => {
-  for (const f of [h.open, h.remove, h.reprocess, h.tus]) f.mockReset();
-  h.status = undefined; h.polled = [];
+  for (const f of [h.open, h.remove, h.reprocess, h.tus, h.lecture]) f.mockReset();
+  h.status = undefined; h.polled = []; sessionStorage.clear();
   h.open.mockResolvedValue({ video_uuid: "new", tus_upload_url: "https://ingest.test/files/new" });
 });
 afterEach(cleanup);
@@ -55,8 +56,36 @@ describe("VStreamPanel", () => {
     render(<VStreamPanel lecture={lecture()} onChanged={vi.fn()} />);
     pick();
     fireEvent.click(button(/^Upload$/));
-    await screen.findByText(/Check your connection/);
+    await screen.findByText(/goes on from where it stopped/);
     expect((button(/^Upload$/) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("the same file goes on with the unfinished upload, also after a reload; anything else starts a new one", async () => {
+    const { TusError } = await vi.importActual<typeof import("./tusUpload")>("./tusUpload");
+    const send = async () => { const n = h.tus.mock.calls.length; pick(); fireEvent.click(button(/^Upload$/)); await waitFor(() => expect(h.tus).toHaveBeenCalledTimes(n + 1)); };
+    const stop = () => h.tus.mockRejectedValueOnce(new TusError("network"));
+    stop();
+    const first = render(<VStreamPanel lecture={lecture()} onChanged={vi.fn()} />);
+    await send();
+    await screen.findByText(/goes on from where it stopped/);
+    first.unmount();
+    h.lecture.mockResolvedValue(lecture({ vstream: { ...up("new", "UPLOADING"), playing: null } }));
+    stop();
+    const second = render(<VStreamPanel lecture={lecture()} onChanged={vi.fn()} />);
+    await send();
+    expect(h.open).toHaveBeenCalledTimes(1);
+    expect(h.tus.mock.calls[1][0]).toBe("https://ingest.test/files/new");
+    await screen.findByText(/goes on from where it stopped/);
+    second.unmount();
+    // someone else uploaded for this lecture since: the old one would never be used
+    h.lecture.mockResolvedValue(lecture({ vstream: { ...up("other", "UPLOADING"), playing: null } }));
+    h.open.mockResolvedValue({ video_uuid: "new2", tus_upload_url: "https://ingest.test/files/new2" });
+    h.tus.mockRejectedValueOnce(new TusError("gone"));
+    render(<VStreamPanel lecture={lecture()} onChanged={vi.fn()} />);
+    await send();
+    expect(h.tus.mock.calls[2][0]).toBe("https://ingest.test/files/new2");
+    await screen.findByText(/no longer valid/);
+    expect(sessionStorage).toHaveLength(0);
   });
 
   it("cancels without an error message", async () => {

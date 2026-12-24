@@ -94,6 +94,28 @@ describe("tusUpload", () => {
     await expect(done).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it("waits while the browser is offline without spending a retry, then goes on", async () => {
+    const line = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    const s = server(25, (n) => (n === 3 ? "drop" : "ok"));
+    const offline: boolean[] = [];
+    const { done } = run(25, { delays: [], onOffline: (v: boolean) => offline.push(v) });
+    await vi.waitFor(() => expect(offline).toEqual([true]));
+    expect(s.calls).toHaveLength(3);
+    line.mockReturnValue(true);
+    window.dispatchEvent(new Event("online"));
+    await done;
+    expect(offline).toEqual([true, false]);
+    expect(s.got).toBe(25);
+    line.mockRestore();
+  });
+
+  it("a request that stands still is dropped and the upload goes on", async () => {
+    const s = server(25, (n) => (n === 2 ? "hang" : "ok"));
+    await run(25, { stallMs: 20 }).done;
+    expect(s.got).toBe(25);
+    expect(s.calls.map((c) => c.method).slice(0, 4)).toEqual(["HEAD", "PATCH", "HEAD", "PATCH"]);
+  });
+
   it("accepts https or the API's own origin only", () => {
     expect(tusUrl("https://ingest.test/files/1", "http://127.0.0.1:8000")).toBe("https://ingest.test/files/1");
     expect(tusUrl("http://127.0.0.1:8000/api/vstream/demo-tus/1/", "http://127.0.0.1:8000")).toContain("demo-tus");
