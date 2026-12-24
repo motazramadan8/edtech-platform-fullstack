@@ -3,15 +3,17 @@
 import io
 import json
 import wave
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.utils import timezone
 
 from core.testing import BaseAPITest, Factory
-from courses.models import AnswerReview, AssessmentAttempt, AssessmentQuestion, Question
+from courses.models import AnswerReview, AssessmentAttempt, AssessmentQuestion, AssessmentStart, Question
 from interactive.testing import features
 from payments.models import Enrollment
 
@@ -246,6 +248,18 @@ class RecordingTests(_Base):
             self.submit()
         self.assertEqual(quota.call_count, 1)
 
+    def test_no_recording_after_the_submit_until_the_exam_is_started_again(self):
+        self.client.force_authenticate(self.student)
+        self.client.post(f'{self.base}/start/')
+        self.assertEqual(self.record().status_code, 201)
+        self.assertEqual(self.submit().status_code, 201)
+        sent = len(self.fake.calls)
+        r = self.record()
+        self.assertEqual((r.status_code, r.json()['code']), (403, 'exam_submitted'))
+        self.assertEqual((SpeakingAttempt.objects.count(), len(self.fake.calls)), (1, sent))   # nothing stored or billed
+        self.client.post(f'{self.base}/start/')
+        self.assertEqual(self.record().status_code, 201)
+
     def test_max_attempts(self):
         self.assertEqual(self.record().status_code, 201)
         self.assertEqual(self.record().json()['attempts_left'], 0)
@@ -336,6 +350,27 @@ class ExamSubmitTests(_Base):
         attempt = AssessmentAttempt.objects.get()
         self.assertEqual(attempt.review_status, 'REVIEWED')
         self.assertEqual(AnswerReview.objects.get().marks_awarded, Decimal('4.40'))
+
+    def test_the_submit_answer_carries_the_final_grade_once_the_ai_marked_it(self):
+        self.exam.pass_mark_pct = 60
+        self.exam.save(update_fields=['pass_mark_pct'])
+        sa = self.ready_recording(auto=True)
+        body = self.submit(sa.pk, mcq_right=False).json()   # 4.40 of 6 for speaking, 0 of 1 for the MCQ
+        self.assertEqual((body['review_status'], body['marks_awarded'], body['gradable_marks'], body['total_marks']),
+                         ('REVIEWED', '4.40', '7.00', '7.00'))
+        self.assertEqual((body['score_pct'], body['passed']), (62.9, True))
+        self.assertEqual({r['question_id']: r['marks_awarded'] for r in body['review']},
+                         {self.q.pk: '4.40', self.mcq.pk: '0.00'})
+        # the same figures as the results list and the exam's start page
+        row = next(r for r in self.client.get('/api/students/me/results/').json()['results'] if r['id'] == body['id'])
+        self.assertEqual((row['marks_awarded'], row['total_marks'], row['grade_pct']), ('4.40', '7.00', 62.9))
+        last = self.client.get(f'{self.base}/').json()['last_attempt']
+        self.assertEqual((last['id'], last['marks_awarded'], last['grade_pct']), (body['id'], '4.40', 62.9))
+
+    def test_the_submit_answer_stays_automatic_while_the_ai_is_still_marking(self):
+        body = self.submit(self.ready_recording().pk).json()
+        self.assertEqual((body['review_status'], body['marks_awarded'], body['gradable_marks'], body['total_marks'],
+                          body['score_pct']), ('PENDING', '1.00', '1.00', '7.00', 100.0))
 
     def test_default_is_the_latest_recording(self):
         self.record()
@@ -462,6 +497,8 @@ class OutOfMinutesPolicyTests(_Base):
         for started in (False, True):   # a run with a start record, and one without
             with self.subTest(started=started):
                 MinutesRefusal.objects.all().delete()
+                if started:   # after a submit a recording needs a new start
+                    self.client.post(f'{self.base}/start/')
                 self.refused_with('student_quota_exceeded')
                 self.submit()
                 if started:
@@ -844,6 +881,37 @@ class StudentShapeTests(_Base):
         self.client.force_authenticate(self.student)
         qs = self.client.get(f'{self.base}/').json()['questions']
         return next(x for x in qs if x['id'] == self.q.pk)['speaking']
+
+    def progress(self):
+        sp = self.question()
+        return sp['attempts_made'], sp['latest_recording_id']
+
+    def test_a_retake_does_not_show_an_unsent_recording_of_the_submitted_sitting(self):
+        self.client.force_authenticate(self.student)
+        self.client.post(f'{self.base}/start/')
+        self.record()
+        self.record()   # two takes; the student sends the first, the second stays tied to no attempt
+        first, second = SpeakingAttempt.objects.order_by('attempt_no')
+        self.assertEqual(self.progress(), (2, second.pk))   # a reload inside the sitting still finds it
+        self.assertEqual(self.submit(first.pk).status_code, 201)
+        second.refresh_from_db()
+        self.assertIsNone(second.exam_attempt_id)
+        self.assertEqual(self.progress(), (0, None))   # before the retake starts
+        self.client.post(f'{self.base}/start/')
+        self.assertEqual(self.progress(), (0, None))
+
+    def test_a_sitting_whose_time_is_over_does_not_show_its_recording(self):
+        self.exam.time_limit = 10
+        self.exam.save()
+        self.client.force_authenticate(self.student)
+        self.client.post(f'{self.base}/start/')
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        self.assertEqual(self.progress(), (1, sa.pk))
+        old = timezone.now() - timedelta(hours=1)
+        AssessmentStart.objects.update(started_at=old)
+        SpeakingAttempt.objects.update(created_at=old + timedelta(minutes=1))
+        self.assertEqual(self.progress(), (0, None))
 
     def test_question_payload_and_one_service_call(self):
         sp = self.question()   # no recordings: the service is not asked at all

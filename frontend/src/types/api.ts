@@ -170,6 +170,8 @@ export interface AssessmentAvailability {
   attempts_left: number | null
   can_start: boolean
   blocked_reason: 'closed' | 'attempts_used_up' | null
+  /** a sitting already begun is still open (the server returns it even after closes_at / with no attempts left) */
+  can_resume?: boolean
 }
 
 /** The student's most recent submitted attempt in this course (null/absent: none yet). */
@@ -531,6 +533,8 @@ export interface AssessmentAttemptResult {
   gradable_marks: string
   total_marks: string
   submitted_at: string
+  /** REVIEWED: the grade is final (the AI marked the Speaking answers), the marks above cover every question */
+  review_status?: 'AUTO' | 'PENDING' | 'REVIEWED'
   /** Submitted after the server-side time limit + grace (accepted and graded, marked late). */
   late?: boolean
   review: AttemptReviewItem[]

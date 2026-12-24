@@ -63,13 +63,13 @@ const store = () => configureStore({
   middleware: (gdm) => gdm().concat(baseApi.middleware),
 })
 
-function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onPaused?: (id: number, on: boolean) => void) {
+function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void, submitted = false, onPaused?: (id: number, on: boolean) => void) {
   return render(
     <Provider store={store()}>
       <MemoryRouter initialEntries={['/courses/1/assessments/9']}>
         <Routes>
           <Route path="/courses/:courseId/assessments/:assessmentId" element={
-            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onPaused={onPaused} />} />
+            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} submitted={submitted} onPaused={onPaused} />} />
         </Routes>
       </MemoryRouter>
     </Provider>,
@@ -259,15 +259,70 @@ describe('My usage page', () => {
   })
 })
 
+describe('the result is in (QA SP1)', () => {
+  it('tells the exam once, and not while the recording is under review', async () => {
+    const q = { ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91 } }
+    const onResult = vi.fn()
+    answers[`GET ${BASE}91/`] = { status: 200, body: { id: 91, status: 'pending', attempt_no: 1, recording_seconds: 14, created_at: '', attempts_left: 2 } }
+    card(q, vi.fn(), undefined, onResult)
+    await waitFor(() => expect(document.querySelector('[data-speaking-pending]')).toBeTruthy())
+    expect(onResult).not.toHaveBeenCalled()
+    cleanup()
+    answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
+    card(q, vi.fn(), undefined, onResult)
+    await waitFor(() => expect(document.querySelector('[data-speaking-result]')).toBeTruthy())
+    await waitFor(() => expect(onResult).toHaveBeenCalledTimes(1))
+  })
+})
+
+describe('after the exam is submitted (QA SP2)', () => {
+  const withRec = { ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91 } }
+  const buttons = () => screen.queryAllByRole('button').map((b) => b.textContent || b.getAttribute('aria-label'))
+
+  it('the result shows with no way to record again', async () => {
+    answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
+    card(withRec, vi.fn(), undefined, undefined, true)
+    await waitFor(() => expect(document.querySelector('[data-speaking-result]')).toBeTruthy())
+    expect(buttons()).toEqual([])
+    cleanup()
+    card(withRec)   // the same recording inside the exam: attempts are left
+    expect(await screen.findByRole('button', { name: /Try again/ })).toBeTruthy()
+  })
+  it('a failed recording goes to the teacher, not back to the recorder', async () => {
+    answers[`GET ${BASE}91/`] = { status: 200, body: { id: 91, status: 'failed', attempt_no: 1, recording_seconds: 14, created_at: '', attempts_left: 2 } }
+    card(withRec, vi.fn(), undefined, undefined, true)
+    expect(await screen.findByText('We could not review this recording. Your teacher will mark it.')).toBeTruthy()
+    expect(buttons()).toEqual([])
+  })
+  it('no recording: says so, no recorder', () => {
+    card(QUESTION, vi.fn(), undefined, undefined, true)
+    expect(screen.getByText('No recording was sent for this question.')).toBeTruthy()
+    expect(document.querySelector('[data-speaking-recorder]')).toBeNull()
+  })
+})
+
 describe('the exam is told when the recorder is paused (QA B1)', () => {
   it('paused with no minutes left, not paused with some', async () => {
     const onPaused = vi.fn()
-    card(QUESTION, vi.fn(), undefined, onPaused)
+    card(QUESTION, vi.fn(), undefined, undefined, false, onPaused)
     await screen.findByRole('button', { name: 'Record' })
     expect(onPaused).toHaveBeenLastCalledWith(7, false)
     cleanup()
     answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 0, allowance_minutes: 20, resets_on: '2027-01-14' } }
-    card(QUESTION, vi.fn(), undefined, onPaused)
+    card(QUESTION, vi.fn(), undefined, undefined, false, onPaused)
     await waitFor(() => expect(onPaused).toHaveBeenLastCalledWith(7, true))
+  })
+})
+
+describe('the exam was submitted in another tab', () => {
+  it('says so instead of blaming the connection', async () => {
+    h.recorder.state = 'recorded'
+    h.recorder.seconds = 9
+    h.recorder.blob = new Blob(['x'], { type: 'audio/webm' })
+    answers[`POST ${BASE}`] = { status: 403, body: { code: 'exam_submitted' } }
+    card()
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    expect(await screen.findByText(/already submitted/)).toBeTruthy()
+    expect(screen.queryByText(/Check your connection/)).toBeNull()
   })
 })

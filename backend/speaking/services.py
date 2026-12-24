@@ -131,6 +131,29 @@ def current_rows(user, assessment_id, question_id):
     return rows.filter(created_at__gte=start.started_at) if start is not None else rows
 
 
+def sitting_over(user, assessment, course):
+    """The student submitted this exam and has not started it again: a recording now would belong to no sitting, use
+    minutes and count for nothing. A student with neither a start nor a submit (the start call failed) may record."""
+    from courses.models import AssessmentAttempt, AssessmentStart
+    mine = {'user': user, 'assessment': assessment, 'course': course}
+    return (AssessmentAttempt.objects.filter(**mine).exists()
+            and not AssessmentStart.objects.filter(attempt__isnull=True, **mine).exists())
+
+
+def next_start_is_new(user, assessment_id):
+    """Opening the exam now begins a new sitting: the last one was submitted, or its time is over (the same rule as
+    courses.grading.start_attempt). The page loads the question before it calls start, so the recordings of the old
+    sitting must already be gone from the payload. With neither a start nor a submit nothing is hidden."""
+    from courses.grading import deadline
+    from courses.models import AssessmentAttempt, AssessmentStart
+    start = (AssessmentStart.objects.filter(user=user, assessment_id=assessment_id, attempt__isnull=True)
+             .select_related('assessment').order_by('-started_at', '-id').first())
+    if start is None:
+        return AssessmentAttempt.objects.filter(user=user, assessment_id=assessment_id).exists()
+    end = deadline(start, start.assessment)
+    return end is not None and timezone.now() > end
+
+
 def attempts_left(user, assessment, question_id, config):
     return max(0, config.max_attempts - current_rows(user, assessment.pk, question_id).count())
 
@@ -382,6 +405,8 @@ def question_student_payload(question, assessment_id, user, request):
            'attempts_made': 0, 'latest_recording_id': None}
     if user is not None and getattr(user, 'is_authenticated', False):
         rows = current_rows(user, assessment_id, question.pk)
+        if next_start_is_new(user, assessment_id):
+            rows = rows.none()
         out['attempts_made'] = rows.count()
         out['latest_recording_id'] = rows.order_by('-attempt_no').values_list('pk', flat=True).first()
         out.update(student_context(request, user))

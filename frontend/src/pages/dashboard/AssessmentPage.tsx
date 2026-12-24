@@ -17,7 +17,7 @@ import { useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
 import { lastResultView } from "./v2/examRules";
 import type { Question } from "@/types/api";
-import { canSubmitWithout, isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
+import { canSubmitWithout, finalResult, isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
 import { examDraftKey, loadExamDraft, pruneExamDrafts, removeExamDraft, saveExamDraft } from "@/lib/examDraft";
 import { useTranslation } from "react-i18next";
 import { EmptyState, Skeleton, buttonClass } from "@/components/kit";
@@ -647,7 +647,7 @@ export default function AssessmentPage() {
   const { data: course } = useGetCourseQuery(cId);
   const { data: me } = useMeQuery();
   const { t } = useTranslation();
-  const { data: assessment, isLoading, isError, error: loadError } = useGetAssessmentDirectQuery({ courseId: cId, assessmentId: aId });
+  const { data: assessment, isLoading, isError, error: loadError, refetch } = useGetAssessmentDirectQuery({ courseId: cId, assessmentId: aId });
   const [submitAssessment] = useSubmitAssessmentMutation();
   const [startAssessment] = useStartAssessmentMutation();
 
@@ -659,7 +659,7 @@ export default function AssessmentPage() {
   const [currentIdx, setCurrentIdx] = useState(0);
   const [submitError, setSubmitError] = useState<number[] | null>(null);
   const [startTime, setStartTime] = useState<number>(0);
-  const [result, setResult] = useState<AssessmentAttemptResult | null>(null);
+  const [submitResult, setResult] = useState<AssessmentAttemptResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   // The server refused the start call itself (exam closed, attempts used up in another tab): its reason, shown on
@@ -883,6 +883,7 @@ export default function AssessmentPage() {
     );
   }
 
+  const result = finalResult(submitResult, assessment.last_attempt);
   const questions = withReview(assessment.questions ?? [], result);
   const correct = result?.score ?? 0;
   const total = result?.total_scoreable ?? 0;
@@ -917,7 +918,7 @@ export default function AssessmentPage() {
               maxAttempts={assessment.max_attempts}
               passMarkPct={assessment.pass_mark_pct}
               closesAt={assessment.closes_at}
-              blockedReason={assessment.availability && !assessment.availability.can_start
+              blockedReason={assessment.availability && !assessment.availability.can_start && !assessment.availability.can_resume
                 ? assessment.availability.blocked_reason ?? "closed" : null}
               refusal={startRefusal?.detail}
               lastAttempt={assessment.last_attempt}
@@ -953,6 +954,8 @@ export default function AssessmentPage() {
                 title={assessment.title}
                 correct={correct}
                 total={total}
+                final={result?.review_status === "REVIEWED"
+                  ? { pct: result.score_pct, awarded: Number(result.marks_awarded), total: Number(result.total_marks) } : null}
                 rewriteCount={rewriteCount}
                 courseId={cId}
                 onRetry={handleRetry}
@@ -976,6 +979,7 @@ export default function AssessmentPage() {
                     index={i}
                     answer={answers[q.id]}
                     submitted={true}
+                    onSpeakingResult={() => { if (result?.review_status !== "REVIEWED") void refetch(); }}
                     marked={false}
                     onChange={() => {}}
                     onMark={() => {}}
@@ -1018,7 +1022,7 @@ export default function AssessmentPage() {
           timeLimit={assessment.time_limit}
           lastAttempt={assessment.last_attempt}
           attemptsLeft={assessment.availability?.attempts_left}
-          blocked={!!assessment.last_attempt && !!assessment.availability && !assessment.availability.can_start}
+          blocked={!!assessment.last_attempt && !!assessment.availability && !assessment.availability.can_start && !assessment.availability.can_resume}
           refusal={startRefusal?.detail}
           onStart={handleStart}
         />

@@ -71,6 +71,12 @@ export function usedUpFrom(error: unknown): { resets_on?: string | null; out_of_
   return null
 }
 
+/** The server refused the recording: this exam was already submitted (in another tab, say) and not started again. */
+export function isExamSubmitted(error: unknown): boolean {
+  const e = error as { status?: number; data?: { code?: string } } | undefined
+  return e?.status === 403 && e.data?.code === 'exam_submitted'
+}
+
 // ── Silence trimming (the service trims too; this keeps the upload, and the minutes, short) ──────────────────
 
 /** First and last sample above the threshold, with a little padding kept so no word is clipped. */

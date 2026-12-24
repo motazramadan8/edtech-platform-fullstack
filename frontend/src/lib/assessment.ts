@@ -1,4 +1,4 @@
-import type { AssessmentAttemptResult, Question } from "@/types/api";
+import type { AssessmentAttemptResult, AssessmentLastAttempt, Question } from "@/types/api";
 
 interface Answer {
   selectedIds: number[];
@@ -24,6 +24,16 @@ export function canSubmitWithout(q: Question, paused: boolean | undefined): bool
 // server verdict (`result`) and, if the assessment reveals answers, `is_correct` on choices.
 export function scoreQuestion(q: Question): boolean | null {
   return q.result ?? null;
+}
+
+/** The result to show after the submit. A Speaking answer may still be with the AI when the exam is submitted: once
+ *  the server has the final grade of this same attempt (`last_attempt`), it replaces the submit answer's totals. */
+export function finalResult(result: AssessmentAttemptResult | null, last: AssessmentLastAttempt | null | undefined): AssessmentAttemptResult | null {
+  if (!result || !last || last.id !== result.id || last.review_status !== "REVIEWED" || last.total_marks === null) return result;
+  return {
+    ...result, review_status: "REVIEWED", score_pct: last.grade_pct,
+    marks_awarded: last.marks_awarded, gradable_marks: last.total_marks, total_marks: last.total_marks,
+  };
 }
 
 export function withReview(questions: Question[], result: AssessmentAttemptResult | null): Question[] {
