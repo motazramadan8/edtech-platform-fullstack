@@ -99,6 +99,32 @@ describe("server start record (SEC-3)", () => {
   });
 });
 
+describe("a submit names the sitting it belongs to (QA I4)", () => {
+  const flush = () => act(async () => { await Promise.resolve(); });
+
+  it("sends the started_at the server's start answered with", async () => {
+    startResult = { data: { started_at: "2026-12-24T10:00:00.123456Z", deadline: null, time_limit: null } };
+    renderQuiz(); start();
+    await flush();
+    answer();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    expect(submitCalls[0]).toMatchObject({ started_at: "2026-12-24T10:00:00.123456Z" });
+    await act(async () => { releaseSubmit(); });
+  });
+
+  it("sends none when the start has not answered (a retake whose start failed is graded as its own attempt)", async () => {
+    startResult = { error: { status: 500 } };
+    renderQuiz(); start();
+    await flush();
+    answer();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    expect(submitCalls[0]).not.toHaveProperty("started_at");
+    await act(async () => { releaseSubmit(); });
+  });
+});
+
 describe("quiz submission", () => {
   it("(a) a manual submit before time-up sends exactly one request", async () => {
     timeLimit = 1;

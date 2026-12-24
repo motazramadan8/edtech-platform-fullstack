@@ -10,7 +10,7 @@ from core.management.commands.seed_coverage import get_routes
 from core.seed_coverage_map import EXEMPT, PROBES
 
 ROLES = {'Owner', 'Administrator', 'Content Manager', 'Teacher', 'Student Affairs', 'Sales', 'student', 'parent'}
-PLACEHOLDERS = {'speaking_course', 'speaking_assessment', 'speaking_question', 'course', 'module', 'lecture', 'document', 'quiz', 'assessment', 'student', 'q'}
+PLACEHOLDERS = {'speaking_course', 'speaking_assessment', 'speaking_question', 'speaking_ran_out_student', 'course', 'module', 'lecture', 'document', 'quiz', 'assessment', 'student', 'q'}
 
 
 class SeedCoverageMapTests(SimpleTestCase):

@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { KHATWA_SITE_URL } from "@/constants/khatwa";
 import { PoweredByKhatwa } from "./PoweredByKhatwa";
 
@@ -10,8 +10,14 @@ vi.mock("@/constants/khatwa", async (importOriginal) => ({
   get KHATWA_SIGNATURE_ENABLED() { return site.enabled; },
 }));
 
+// the server's answer for GET /api/client-config/: undefined data + no error = not answered yet
+const config = vi.hoisted(() => ({ data: { powered_by_khatwa: true } as { powered_by_khatwa?: boolean } | undefined, isError: false }));
+vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ data: config.data, isError: config.isError }) }));
+
 afterEach(() => {
   cleanup();
+  config.data = { powered_by_khatwa: true };
+  config.isError = false;
   site.live = false;
   site.enabled = true;
   vi.unstubAllEnvs();
@@ -103,4 +109,41 @@ it("still shows the dev preview while the signature is off", () => {
   window.history.replaceState(null, "", "/?khatwaSig=mono-text");
   render(<PoweredByKhatwa />);
   expect(screen.getByText("Khatwa").closest(".khatwa-signature-text")).toBeTruthy();
+});
+
+describe("the server switch (powered_by_khatwa)", () => {
+  it("renders nothing when the server says false", () => {
+    config.data = { powered_by_khatwa: false };
+    const { container } = render(<PoweredByKhatwa />);
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("shows it when the server says true or sends no key (an older server)", () => {
+    render(<PoweredByKhatwa />);
+    expect(screen.getByText("Khatwa")).toBeTruthy();
+    cleanup();
+    config.data = {};
+    render(<PoweredByKhatwa />);
+    expect(screen.getByText("Khatwa")).toBeTruthy();
+  });
+
+  it("renders nothing before the config answers, so a hidden client never sees a flash", () => {
+    config.data = undefined;
+    const { container } = render(<PoweredByKhatwa />);
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("shows it when the config failed (default ON)", () => {
+    config.data = undefined;
+    config.isError = true;
+    render(<PoweredByKhatwa />);
+    expect(screen.getByText("Khatwa")).toBeTruthy();
+  });
+
+  it("uses the cached answer at once: a cached false stays hidden", () => {
+    config.data = { powered_by_khatwa: false };
+    config.isError = true; // a failed refetch must not override data already held
+    const { container } = render(<PoweredByKhatwa />);
+    expect(container.innerHTML).toBe("");
+  });
 });

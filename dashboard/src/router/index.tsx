@@ -31,6 +31,8 @@ const StudentProfilePage = page(() => import("@/pages/students/StudentProfilePag
 const CourseBuilderPage = page(() => import("@/pages/courses/CourseBuilderPage"), "CourseBuilderPage");
 const LibraryPage = page(() => import("@/pages/library/LibraryPage"), "LibraryPage");
 const QuestionBankPage = page(() => import("@/pages/questions/QuestionBankPage"), "QuestionBankPage");
+const AiMinutesPage = page(() => import("@/pages/speaking/AiMinutesPage"), "AiMinutesPage");
+const SpeakingReviewPage = page(() => import("@/pages/speaking/SpeakingReviewPage"), "SpeakingReviewPage");
 const AssessmentEditorPage = page(() => import("@/pages/assessments/AssessmentEditorPage"), "AssessmentEditorPage");
 
 export const router = createBrowserRouter([
@@ -60,7 +62,9 @@ export const router = createBrowserRouter([
       { path: "exams", element: <FeatureRoute feature="exams"><RequireArea area="exams"><ExamsHome /></RequireArea></FeatureRoute> },
       { path: "exams/review", element: <FeatureRoute feature="exams"><RequireArea area="examReview"><ExamReviewStudentsPage /></RequireArea></FeatureRoute> },
       { path: "exams/review/:userId", element: <FeatureRoute feature="exams"><RequireArea area="examReview"><StudentExamReviewPage /></RequireArea></FeatureRoute> },
+      { path: "exams/review/:userId/speaking/:recordId", element: <FeatureRoute feature="ai_speaking"><RequireArea area="examReview"><SpeakingReviewPage /></RequireArea></FeatureRoute> },
       { path: "exams/manage", element: <FeatureRoute feature="exams"><RequireArea area="examManage"><ExamsPage /></RequireArea></FeatureRoute> },
+      { path: "speaking", element: <FeatureRoute feature="ai_speaking"><RequireArea area="speaking"><AiMinutesPage /></RequireArea></FeatureRoute> },
       { path: "students", element: <RequireArea area="students"><StudentsPage /></RequireArea> },
       { path: "students/:userId/profile", element: <RequireArea area="studentProfile"><StudentProfilePage /></RequireArea> },
       { path: "orders", element: <FeatureRoute feature="online_sales"><RequireArea area="orders"><OrdersPage /></RequireArea></FeatureRoute> },

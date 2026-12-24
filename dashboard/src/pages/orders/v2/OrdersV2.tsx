@@ -85,7 +85,7 @@ export function OrdersV2() {
       key: "items", header: t("ordersV2.items"),
       cell: (o) => (
         <span className="flex max-w-[260px] flex-col">
-          <bdi className="truncate">{o.items[0]?.title ?? "—"}</bdi>
+          <bdi className="max-xl:line-clamp-3 xl:truncate">{o.items[0]?.title ?? "—"}</bdi>
           {o.items.length > 1 && <span className="text-xs text-ui-ink-muted">{t("ordersV2.moreItems", { count: o.items.length - 1 })}</span>}
         </span>
       ),

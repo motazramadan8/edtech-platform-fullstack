@@ -7,7 +7,7 @@ from core.testing import BaseAPITest, Factory
 from courses.models import AssessmentAttempt, AssessmentStart
 
 
-class AssessmentRulesTests(BaseAPITest):
+class _RulesBase(BaseAPITest):
     def setUp(self):
         super().setUp()
         self.mcq = Factory.question('MCQ', correct=(1,))
@@ -35,6 +35,7 @@ class AssessmentRulesTests(BaseAPITest):
             setattr(self.exam, k, v)
         self.exam.save(update_fields=list(fields))
 
+class AssessmentRulesTests(_RulesBase):
     def test_no_rules_is_the_old_behaviour(self):
         for _ in range(3):
             self.assertEqual(self.start().status_code, 201)
@@ -209,3 +210,114 @@ class AssessmentRulesTests(BaseAPITest):
         self.assertEqual(self.client.get(url).data['completed_assessment_ids'], [self.exam.pk])
         self.client = self.auth(Factory.school_student())   # another student: not done for them
         self.assertEqual(self.client.get(url).data['completed_assessment_ids'], [])
+
+
+class SecondTabSubmitTests(_RulesBase):
+    """I4: the same sitting submitted twice yields one attempt and one grade, decided only by the sitting the client
+    names (`started_at` from the start answer); a submit that names none behaves exactly as before."""
+
+    def count(self):
+        return AssessmentAttempt.objects.filter(user=self.student).count()
+
+    def begin(self):
+        resp = self.start()
+        return resp.data['started_at']
+
+    def submit_for(self, started_at, right=True):
+        choice = list(self.mcq.choices.order_by('order'))[1 if right else 0].id
+        body = {'answers': {str(self.mcq.id): {'selected_choice_ids': [choice]}}, 'duration_seconds': 5}
+        if started_at is not None:
+            body['started_at'] = started_at
+        return self.client.post(self.url('submit'), body, format='json')
+
+    def test_same_sitting_double_submit_is_idempotent(self):
+        self.set(max_attempts=2)
+        sitting = self.begin()
+        first = self.submit_for(sitting)
+        second = self.submit_for(sitting, right=False)  # the other tab sends different answers: the recorded one wins
+        self.assertEqual((first.status_code, second.status_code), (201, 200))
+        self.assertEqual(second.data['id'], first.data['id'])
+        self.assertEqual(second.data['score_pct'], first.data['score_pct'])
+        self.assertEqual(self.count(), 1)
+        self.assertEqual(self.client.get(self.url()).data['availability']['attempts_used'], 1)
+
+    def test_double_submit_of_the_last_allowed_attempt_replays_instead_of_refusing(self):
+        self.set(max_attempts=1)
+        sitting = self.begin()
+        first = self.submit_for(sitting)
+        again = self.submit_for(sitting)
+        self.assertEqual((first.status_code, again.status_code), (201, 200))
+        self.assertEqual(again.data['id'], first.data['id'])
+        self.assertEqual(self.count(), 1)
+
+    def test_a_submit_that_names_no_sitting_is_never_a_duplicate(self):
+        """The retake's start call failed (network), so the page has no new started_at: its answers are graded and
+        recorded as before, never silently replaced by the old score (supervisor review, data-loss case)."""
+        self.set(max_attempts=3)
+        self.submit_for(self.begin())
+        retake = self.submit_for(None, right=False)
+        self.assertEqual(retake.status_code, 201)
+        self.assertEqual(self.count(), 2)
+        self.assertEqual(retake.data['score_pct'], 0)
+
+    def test_unlimited_attempts_retake_without_a_start_is_recorded(self):
+        """Captain English style: no max_attempts. Every submit that does not name a finished sitting is a new attempt."""
+        sitting = self.begin()
+        self.assertEqual(self.submit_for(sitting).status_code, 201)
+        self.assertEqual(self.submit_for(None).status_code, 201)
+        self.assertEqual(self.submit_for(None).status_code, 201)
+        self.assertEqual(self.count(), 3)
+
+    def test_stale_tab_naming_a_finished_sitting_does_not_consume_the_new_one(self):
+        self.set(max_attempts=3)
+        old = self.begin()
+        first = self.submit_for(old)
+        new = self.begin()                                   # a retake is under way (open start)
+        self.assertNotEqual(new, old)
+        stale = self.submit_for(old, right=False)            # tab B still holds the first sitting
+        self.assertEqual((stale.status_code, stale.data['id']), (200, first.data['id']))
+        self.assertEqual(self.count(), 1)
+        self.assertEqual(AssessmentStart.objects.filter(attempt__isnull=True).count(), 1)   # the retake is still open
+        self.assertEqual(self.submit_for(new).status_code, 201)
+        self.assertEqual(self.count(), 2)
+
+    def test_new_sitting_after_a_finished_one_still_works_and_max_is_enforced(self):
+        self.set(max_attempts=2)
+        a = self.submit_for(self.begin())
+        self.assertEqual(self.start().status_code, 201)
+        b = self.submit_for(AssessmentStart.objects.filter(attempt__isnull=True).get().started_at.isoformat())
+        self.assertEqual(b.status_code, 201)
+        self.assertNotEqual(a.data['id'], b.data['id'])
+        self.assertEqual(self.count(), 2)
+        self.assertEqual(self.start().status_code, 403)       # attempts used up: no third start
+        self.assertEqual(self.submit_for(None).status_code, 403)   # nothing new
+        self.assertEqual(self.count(), 2)
+
+    def test_unreadable_started_at_is_ignored(self):
+        self.set(max_attempts=2)
+        self.submit_for(self.begin())
+        self.assertEqual(self.submit_for('not-a-date').status_code, 201)   # handled as a submit that names no sitting
+        self.assertEqual(self.count(), 2)
+
+    def test_startless_submits_still_count_and_respect_max(self):
+        self.set(max_attempts=2)
+        self.assertEqual(self.submit().status_code, 201)       # old client: no start record at all
+        self.assertEqual(self.submit().status_code, 201)
+        self.assertEqual(self.submit().status_code, 403)
+        self.assertEqual(self.count(), 2)
+
+    def test_a_duplicate_cannot_fail_on_its_speaking_recordings(self):
+        """prepare_records (speaking) runs only for a real new submit: a duplicate returns the recorded attempt even if
+        the recording in its answers has since been used or is invalid."""
+        from unittest import mock
+
+        from speaking import services as speaking
+        self.set(max_attempts=2)
+        sitting = self.begin()
+        first = self.submit_for(sitting)
+        boom = speaking.SpeakingError('bad_recording', 'recording already used')
+        with mock.patch('courses.grading.is_speaking_on', return_value=True), \
+                mock.patch.object(speaking, 'prepare_records', side_effect=boom) as prep:
+            again = self.submit_for(sitting)
+        self.assertEqual((again.status_code, again.data['id']), (200, first.data['id']))
+        prep.assert_not_called()

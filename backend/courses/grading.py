@@ -22,6 +22,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework.exceptions import ValidationError
 
 logger = logging.getLogger(__name__)
@@ -198,7 +199,37 @@ class StartRefused(Exception):
         self.code = code
 
 
+def _claimed_start(data):
+    """The `started_at` the client says this submit belongs to (the value the server's start answer gave it), or None
+    when it sent none or something unreadable (then the submit is handled exactly as before)."""
+    raw = data.get('started_at') if hasattr(data, 'get') else None
+    if not isinstance(raw, str) or not raw:
+        return None
+    parsed = parse_datetime(raw)
+    if parsed is None:
+        return None
+    return parsed if timezone.is_aware(parsed) else timezone.make_aware(parsed)
+
+
+def _recorded_sitting(user, assessment, course, claimed):
+    """I4: the start of an ALREADY SUBMITTED sitting that this submit explicitly names, or None. Only an explicit
+    match (the client echoes the start answer's `started_at` unchanged, microseconds included) counts: a submit that names no sitting, or a sitting that has no attempt yet, is never a duplicate, so a
+    retake whose start call failed can never have its answers dropped in favour of an older score. A recorded
+    attempt never changes, so this needs no lock."""
+    if claimed is None:
+        return None
+    return (AssessmentStart.objects.filter(user=user, assessment=assessment, course=course, attempt__isnull=False,
+                                           started_at=claimed)
+            .select_related('attempt').order_by('-started_at', '-id').first())
+
+
 def submit_attempt(*, user, assessment, course, data):
+    # I4: the same sitting submitted again (second tab, double click, retry after a network drop) returns the recorded
+    # attempt and its grade: nothing is created, no attempt is used up. Decided before anything else, so a duplicate
+    # can never fail on the answers it carries (e.g. a speaking recording that has since been used).
+    done = _recorded_sitting(user, assessment, course, _claimed_start(data))
+    if done is not None:
+        return done.attempt, _recorded_result(done.attempt, late=done.submitted_late)
     parsed, duration = parse_submission(data)
     links = assessment.assessment_questions.select_related('question').prefetch_related('question__choices') \
         .filter(question__is_active=True)
@@ -265,6 +296,16 @@ def submit_attempt(*, user, assessment, course, data):
         speaking.settle_after_submit(attempt, speaking_plan)
     result['late'] = late
     return attempt, result
+
+
+def _recorded_result(attempt, late=False):
+    """The result dict of an already-recorded attempt, shaped like grade()'s (for an idempotent re-submit)."""
+    return {
+        'records': attempt.answers or [], 'score': attempt.score, 'total_scoreable': attempt.total_scoreable,
+        'score_pct': attempt.score_pct, 'marks_awarded': attempt.marks_awarded,
+        'gradable_marks': attempt.gradable_marks, 'total_marks': attempt.total_marks,
+        'late': late, 'duplicate': True,
+    }
 
 
 def review_payload(assessment, records):
