@@ -203,6 +203,34 @@ class PurgeTests(TestCase):
                     self.assertTrue(Enrollment.objects.filter(user=self.real, course=self.course).exists())
                 transaction.set_rollback(True)
 
+    def test_a_real_users_only_trace_being_an_answer_keeps_the_demo_course(self):
+        from courses.models import Assessment, AssessmentAttempt
+        from interactive.models import CheckpointAttempt, LectureCheckpoint
+        from speaking.models import SpeakingAttempt
+        question = track(Factory.question())
+        exam = track(Factory.assessment([(question, 2)]))
+        lecture = track(Factory.lecture())
+        for item in (exam, lecture):
+            track(Factory.place(item, course=self.course))
+        checkpoint = track(LectureCheckpoint.objects.create(lecture=lecture, question=question, at_seconds=5))
+        who = {'user': self.real, 'course': self.course}
+        for make in (
+            lambda: AssessmentAttempt.objects.create(assessment=exam, answers=[], **who),
+            lambda: SpeakingAttempt.objects.create(assessment=exam, question_id=question.pk, attempt_no=1,
+                                                   attempt_key='real-1', **who),
+            lambda: CheckpointAttempt.objects.create(checkpoint=checkpoint, attempt_number=1, **who),
+        ):
+            with transaction.atomic():
+                row = make()
+                with self.subTest(type(row).__name__):
+                    plan = run()[0]
+                    result, code, _ = run('--apply', '--expect-sha256', plan['plan_sha256'])
+                    self.assertEqual((code, result['status'], result['kept']), (0, 'applied', 1))
+                    row.refresh_from_db()
+                    self.assertEqual(row.course_id, self.course.pk)
+                    self.assertTrue(Assessment.objects.filter(pk=exam.pk).exists())
+                transaction.set_rollback(True)
+
     # ── refusals: the whole run, nothing deleted ──
     def test_refuses_a_registry_row_of_an_unknown_model(self):
         track(Governorate.objects.create(name_ar='x', name_en='x'))

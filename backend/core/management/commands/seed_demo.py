@@ -442,17 +442,20 @@ class Command(BaseCommand):
     @staticmethod
     def _content_in_real_use(ids):
         """{model: pks} of demo content to keep: every demo course a remaining (real) user is enrolled in, has
-        progress, an exam start or a cart item on, or has ordered (any order status: a pending order could not be
-        approved without its course, a paid or rejected one is sales history), with everything placed in it and the questions it uses; and any
+        progress, an exam start or attempt, a speaking recording, an in-video answer or a cart item on, or has ordered
+        (any order status: a pending order could not be approved without its course, a paid or cancelled one is sales
+        history), with everything placed in it and the questions it uses; and any
         demo unit, lecture, document or assessment placed in a real (non-demo) course or unit, with what it holds."""
         from courses.models import (
-            Assessment, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseModule, Document,
-            Lecture, LectureProgress, Question, QuestionTopic,
+            Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseModule,
+            Document, Lecture, LectureProgress, Question, QuestionTopic,
         )
-        from interactive.models import LectureCheckpoint
+        from interactive.models import CheckpointAttempt, LectureCheckpoint
         from payments.models import CartItem, Enrollment, OrderItem
+        from speaking.models import SpeakingAttempt
         kept = defaultdict(set)
-        for model in (Enrollment, LectureProgress, AssessmentStart, CartItem, OrderItem):
+        for model in (Enrollment, LectureProgress, AssessmentStart, AssessmentAttempt, SpeakingAttempt, CheckpointAttempt,
+                      CartItem, OrderItem):
             kept[Course] |= set(model.objects.filter(course_id__in=ids[Course]).values_list('course_id', flat=True))
         # demo content placed (by staff) straight in a real course or a real unit stays too, with what it holds
         demo_item = (Qx(module_id__in=ids[CourseModule]) | Qx(lecture_id__in=ids[Lecture])
