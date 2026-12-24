@@ -25,8 +25,12 @@ def availability(user, assessment, course, now=None):
     closed = bool(assessment.closes_at and now > assessment.closes_at)
     left = max(0, assessment.max_attempts - used) if assessment.max_attempts else None
     reason = CLOSED if closed else (ATTEMPTS_USED_UP if left == 0 else None)
+    # can_resume: a start the student already began is still open, so the server returns it even after closes_at
+    # or with no attempts left (grading.start_attempt); the page offers Start/Resume then.
+    from .grading import resumable_start
     return {'is_closed': closed, 'attempts_used': used, 'attempts_left': left,
-            'can_start': reason is None, 'blocked_reason': reason}
+            'can_start': reason is None, 'blocked_reason': reason,
+            'can_resume': resumable_start(user, assessment, course, now) is not None}
 
 
 def start_refusal(user, assessment, course, now=None):
