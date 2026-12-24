@@ -954,6 +954,8 @@
     "pendingTitle": "Your answer is under review",
     "pendingBody": "The result will be ready in a few minutes. You can move on to the next question.",
     "failed": "We could not review this recording. Please record it again.",
+    "failedSubmitted": "We could not review this recording. Your teacher will mark it.",
+    "notRecorded": "No recording was sent for this question.",
     "sendFailed": "We could not send your recording. Check your connection and try again.",
     "noRecorder": "Recording is not available in this browser. Try another browser or device, or ask your teacher.",
     "micDenied": "The microphone is blocked. Allow it for this site in your browser settings, then try again.",
