@@ -213,7 +213,9 @@ function Row({ node, selected, onSelect, canEditContent, canDrag, drag, onToggle
         <span className={cn("flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-[10px]", isSelected && node.kind === "lecture" ? "bg-ui-primary text-ui-on-primary" : ICON_TILE[node.kind])}>
           <Icon size={17} aria-hidden="true" />
         </span>
-        <span className={cn("min-w-0 flex-1 break-words text-[14.5px] [overflow-wrap:anywhere] line-clamp-2", isSelected && "font-semibold", node.item.is_active ? "text-ui-ink" : "text-ui-ink-muted")}>
+        {/* below xl the chips sit under the title, so the title keeps the row's width; from xl they share one line */}
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-1 xl:contents">
+        <span className={cn("min-w-0 break-words text-[14.5px] xl:flex-1 [overflow-wrap:anywhere] line-clamp-2", isSelected && "font-semibold", node.item.is_active ? "text-ui-ink" : "text-ui-ink-muted")}>
           {node.item.title}
         </span>
         {!node.item.is_active && <Chip tone="warn">{t("courseBuilderV2.hiddenFromStudents")}</Chip>}
@@ -223,6 +225,7 @@ function Row({ node, selected, onSelect, canEditContent, canDrag, drag, onToggle
         {node.kind === "lecture" && !!item.checkpoint_count && (
           <span data-in-video><Chip tone="accent">{t("courseBuilderV2.inVideo", { count: item.checkpoint_count })}</Chip></span>
         )}
+        </span>
         <span data-row-kind className="hidden w-20 shrink-0 text-[13px] text-ui-ink-muted xl:inline">{rowKindLabel(node.kind, item)}</span>
         <span data-row-extra className="w-16 shrink-0 text-end text-[13px] tabular-nums text-ui-ink-muted" dir="ltr">
           {node.kind === "lecture" && typeof item.duration_seconds === "number" && item.duration_seconds > 0
