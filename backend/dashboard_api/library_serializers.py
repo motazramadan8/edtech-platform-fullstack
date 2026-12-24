@@ -492,9 +492,11 @@ class DashCourseSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         request = _req(self.context)
         user = getattr(request, 'user', None)
-        if 'is_active' in attrs and user and not (user.is_superuser or user.has_perm('courses.publish_course')):
+        if user and not (user.is_superuser or user.has_perm('courses.publish_course')):
             current = self.instance.is_active if self.instance else False
-            if attrs['is_active'] != current:
+            if self.instance is None:
+                attrs.setdefault('is_active', False)   # the model's default is active: a new course would go live
+            if attrs.get('is_active', current) != current:
                 raise serializers.ValidationError({'is_active': 'ليس لديك صلاحية نشر/إخفاء الكورسات.'})
         from core.feature_flags import is_enabled
         if not is_enabled('course_access_duration'):

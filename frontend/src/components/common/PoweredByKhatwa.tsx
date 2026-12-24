@@ -6,7 +6,7 @@ import {
   KHATWA_SITE_URL,
   type KhatwaSignatureVariant,
 } from "@/constants/khatwa";
-import { useClientConfigQuery } from "@/services/configApi";
+import { previewVariant, useShowKhatwa } from "@/lib/khatwaSwitch";
 import { backdropOf, contrastRatio, over, parseCssColor } from "@/lib/contrast";
 
 // The signature carries no colour of its own (index.css, .khatwa-signature): the mark and "Khatwa" take the
@@ -41,14 +41,6 @@ function accentFailsAA(root: HTMLElement): boolean {
   return contrastRatio(shown, backdrop) < AA;
 }
 
-function previewVariant(): KhatwaSignatureVariant | null {
-  if (!import.meta.env.DEV || typeof window === "undefined") return null;
-  const q = new URLSearchParams(window.location.search).get("khatwaSig");
-  if (q === "mono-pill" || q === "pill") return "pill";
-  if (q === "mono-text" || q === "text") return "text";
-  return null;
-}
-
 type PoweredByKhatwaProps = { variant?: KhatwaSignatureVariant };
 
 /**
@@ -60,8 +52,7 @@ type PoweredByKhatwaProps = { variant?: KhatwaSignatureVariant };
  * shows it: the default is ON.
  */
 function ServerGated({ variant }: { variant: KhatwaSignatureVariant }) {
-  const { data, isError } = useClientConfigQuery();
-  if (data ? data.powered_by_khatwa === false : !isError) return null;
+  if (!useShowKhatwa()) return null;
   return <Signature variant={variant} />;
 }
 

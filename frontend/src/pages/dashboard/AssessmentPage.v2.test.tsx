@@ -12,6 +12,7 @@ const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
 let timeLimit: number | null = null;
 let rules: Record<string, unknown> = {}; // optional assessment rules (#105)
+let submitExtra: Record<string, unknown> = {}; // overrides of the submit answer
 let startResult: unknown = {}; // what the start request resolves with (RTK shape: { data } or { error })
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
@@ -45,7 +46,7 @@ vi.mock("@/services/coursesApi", () => ({
         unwrap: () => new Promise((resolve) => {
           releaseSubmit = () => resolve({ id: 1, score: 1, total_scoreable: 1, score_pct: 100, marks_awarded: "1.00",
             gradable_marks: "1.00", total_marks: "1.00", submitted_at: "",
-            review: [{ question_id: 1, is_correct: true, marks: "1.00", marks_awarded: "1.00", selected_ids: [11], correct_choice_ids: [11] }] });
+            review: [{ question_id: 1, is_correct: true, marks: "1.00", marks_awarded: "1.00", selected_ids: [11], correct_choice_ids: [11] }], ...submitExtra });
         }),
       };
     },
@@ -69,7 +70,7 @@ const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ })
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 const watermarks = () => [...document.body.querySelectorAll<HTMLElement>('div[aria-hidden][dir="ltr"]')].filter((el) => el.querySelector(".grid-cols-3"));
 
-beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; });
+beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; submitExtra = {}; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("ui_v2 exam: the watermark", () => {
@@ -366,6 +367,36 @@ describe("ui_v2 exam start: coming back to a finished exam shows the last result
   });
 });
 
+describe("a sitting in progress resumes after the close date (QA I3)", () => {
+  const flush = () => act(async () => { await Promise.resolve(); });
+  const closed = { is_closed: true, attempts_used: null, attempts_left: null, can_start: false, blocked_reason: "closed" };
+
+  it("closed with a resumable sitting: Start is enabled, no blocked line, and it calls the start (resume) path", async () => {
+    rules = { closes_at: "2020-01-01T00:00:00Z", availability: { ...closed, can_resume: true } };
+    startResult = { data: { started_at: "2020-01-01T00:00:00Z", deadline: null, time_limit: null } };
+    const { container } = render(quiz());
+    expect(container.querySelector("[data-blocked]")).toBeNull();
+    start();
+    await flush();
+    expect(startCalls).toEqual([{ courseId: 3, assessmentId: 10 }]);
+    expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
+  });
+
+  it("closed without a resumable sitting stays blocked and never calls start", () => {
+    rules = { closes_at: "2020-01-01T00:00:00Z", availability: { ...closed, can_resume: false } };
+    const { container } = render(quiz());
+    expect(container.querySelector("[data-blocked]")).toHaveAttribute("data-blocked", "closed");
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeDisabled();
+    expect(startCalls).toHaveLength(0);
+  });
+
+  it("an older server payload without can_resume keeps the blocked behaviour", () => {
+    rules = { availability: closed };
+    const { container } = render(quiz());
+    expect(container.querySelector("[data-blocked]")).toHaveAttribute("data-blocked", "closed");
+  });
+});
+
 describe("a refused start is shown, never a form that cannot be submitted (QA I1)", () => {
   const flush = () => act(async () => { await Promise.resolve(); });
 
@@ -386,5 +417,48 @@ describe("a refused start is shown, never a form that cannot be submitted (QA I1
     start();
     await flush();
     expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
+  });
+});
+
+describe("ui_v2 exam: the grade after the submit covers the Speaking answers (QA SP1)", () => {
+  const ring = () => document.querySelector('span[dir="ltr"].text-ui-ink-muted')!.textContent;
+  // two wrong written questions, 7.7 of 10 for Speaking
+  const auto = { score: 0, total_scoreable: 2, score_pct: 0, marks_awarded: "0.00", gradable_marks: "4.00", total_marks: "14.00" };
+  const last = { id: 1, submitted_at: "2026-12-24T10:00:00Z", grade_pct: 55, marks_awarded: "7.70", gradable_marks: "4.00", total_marks: "14.00",
+    review_status: "REVIEWED", pending_count: 0, passed: null };
+  const submit = async () => {
+    const view = render(quiz()); start(); answer();
+    fireEvent.click(submitButton());
+    await act(async () => { releaseSubmit(); });
+    return view;
+  };
+
+  it("a final grade in the submit answer shows as marks and its percentage, not a count of written questions", async () => {
+    submitExtra = { ...auto, review_status: "REVIEWED", score_pct: 55, marks_awarded: "7.70", gradable_marks: "14.00" };
+    await submit();
+    expect(screen.getByText("55%")).toBeInTheDocument();
+    expect(ring()).toBe("7.7/14");
+    expect(screen.queryByText("quiz.scoreNote")).toBeNull();
+    expect(screen.getByText("quiz.result.good")).toBeInTheDocument();
+  });
+
+  it("the AI finishes after the submit: the page takes the final grade of this attempt", async () => {
+    submitExtra = { ...auto, review_status: "PENDING" };
+    const view = await submit();
+    expect(ring()).toBe("0/2");
+    rules = { last_attempt: last };
+    view.rerender(quiz());
+    expect(screen.getByText("55%")).toBeInTheDocument();
+    expect(ring()).toBe("7.7/14");
+  });
+
+  it("the last result of another attempt, or one still waiting, changes nothing", async () => {
+    submitExtra = { ...auto, review_status: "PENDING" };
+    const view = await submit();
+    for (const other of [{ ...last, id: 2 }, { ...last, review_status: "PENDING", pending_count: 1 }]) {
+      rules = { last_attempt: other };
+      view.rerender(quiz());
+      expect(ring()).toBe("0/2");
+    }
   });
 });

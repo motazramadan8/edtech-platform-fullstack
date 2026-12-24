@@ -130,6 +130,15 @@ def current_rows(user, assessment_id, question_id):
     return rows.filter(created_at__gte=start.started_at) if start is not None else rows
 
 
+def sitting_over(user, assessment, course):
+    """The student submitted this exam and has not started it again: a recording now would belong to no sitting, use
+    minutes and count for nothing. A student with neither a start nor a submit (the start call failed) may record."""
+    from courses.models import AssessmentAttempt, AssessmentStart
+    mine = {'user': user, 'assessment': assessment, 'course': course}
+    return (AssessmentAttempt.objects.filter(**mine).exists()
+            and not AssessmentStart.objects.filter(attempt__isnull=True, **mine).exists())
+
+
 def attempts_left(user, assessment, question_id, config):
     return max(0, config.max_attempts - current_rows(user, assessment.pk, question_id).count())
 

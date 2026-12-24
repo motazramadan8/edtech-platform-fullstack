@@ -87,8 +87,8 @@ function AccuracyList<R extends AccuracyRow>({ rows, labelOf, empty }: { rows: R
       {rows.map((r) => {
         const name = labelOf(r);
         return (
-          <div key={name} className="grid grid-cols-[minmax(0,1fr)_140px_72px] items-center gap-3">
-            <span className="truncate text-[13px] text-ui-ink-soft" dir="auto" title={name}>{name}</span>
+          <div key={name} className="grid grid-cols-[minmax(0,1fr)_80px_72px] items-center gap-3 xl:grid-cols-[minmax(0,1fr)_140px_72px]">
+            <span className="text-[13px] [overflow-wrap:anywhere] max-xl:line-clamp-2 xl:truncate text-ui-ink-soft" dir="auto" title={name}>{name}</span>
             <Meter pct={r.pct} label={name} />
             <span className="text-end text-[13px] tabular-nums text-ui-ink">{Math.round(r.pct)}% <span className="text-[11px] text-ui-ink-muted">({r.questions})</span></span>
           </div>
