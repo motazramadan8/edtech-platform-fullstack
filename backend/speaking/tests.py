@@ -601,6 +601,15 @@ class StaffReviewFieldsTests(_Base):
         switched, _ = self.staff_detail(attempt_id)
         self.assertEqual(switched['decided_by'], other.pk)
 
+    def test_students_never_get_any_one_of_the_who_when_keys(self):
+        attempt_id = self.out_of_minutes()
+        attempt = AssessmentAttempt.objects.get(pk=attempt_id)
+        for key, value in (('decided_at', '2026-12-24T10:00:00+00:00'), ('decided_by_name', 'Mr X'), ('decided_by', 7)):
+            with self.subTest(key=key):
+                rec = {'id': self.q.pk, 'speaking': {'recording_id': None, 'decision': 'zero', key: value}}
+                out = services.enrich_records(attempt, [rec], staff=False)[0]['speaking']
+                self.assertEqual(out, {'recording_id': None, 'decision': 'zero'})
+
     def test_invalid_decisions_are_400_never_a_silent_success(self):
         attempt_id = self.out_of_minutes()
         for bad in ('pass', '', None, 5, ['zero'], 'teacher_decides'):

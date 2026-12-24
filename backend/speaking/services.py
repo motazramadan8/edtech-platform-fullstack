@@ -623,8 +623,8 @@ def enrich_records(attempt, records, *, staff, request=None):
         info = r.get('speaking')
         sa = rows.get(info.get('recording_id')) if info else None
         config = configs.get(r.get('id'))
-        if not staff and info and 'decided_by' in info:
-            info = r['speaking'] = {k: v for k, v in info.items() if k not in ('decided_by', 'decided_by_name', 'decided_at')}
+        if not staff and info and any(k in info for k in STAFF_DECISION_KEYS):   # who/when is staff-only, any one of them
+            info = r['speaking'] = {k: v for k, v in info.items() if k not in STAFF_DECISION_KEYS}
         if sa is None:
             if staff and info:   # an answer without a recording (skipped, or minutes used up): the review still needs these
                 info = r['speaking'] = dict(info)
@@ -700,6 +700,7 @@ def apply_override(attempt, items):
 
 
 DECISIONS = (POLICY_REMOVE, POLICY_ZERO)
+STAFF_DECISION_KEYS = ('decided_by', 'decided_by_name', 'decided_at')
 
 
 def apply_decisions(attempt, items, by=None):
