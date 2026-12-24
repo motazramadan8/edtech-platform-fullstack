@@ -226,7 +226,7 @@ export function BarListV2({ rows, max = 100, unit = "%", empty }: {
       {rows.map((r) => (
         <div key={r.key} className="grid grid-cols-[minmax(0,1.4fr)_minmax(80px,1fr)_56px] items-center gap-3">
           <div className="min-w-0">
-            <div dir="auto" className="truncate text-[13px] text-ui-ink" title={r.label}><bdi>{r.label}</bdi></div>
+            <div dir="auto" className="text-[13px] text-ui-ink [overflow-wrap:anywhere] max-xl:line-clamp-2 xl:truncate" title={r.label}><bdi>{r.label}</bdi></div>
             {r.sub && <div className="text-[11px] text-ui-ink-muted">{r.sub}</div>}
           </div>
           <div role="meter" aria-valuemin={0} aria-valuemax={max} aria-valuenow={r.value ?? 0} aria-label={r.label}
