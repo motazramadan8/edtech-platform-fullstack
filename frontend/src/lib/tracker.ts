@@ -93,6 +93,15 @@ function tokenUser(token: string): number | null {
   }
 }
 
+/** A 400 about the whole batch, not about one of its events (TrackEventView). */
+async function isInvalidSession(res: Response): Promise<boolean> {
+  try {
+    return ((await res.json()) as { detail?: unknown }).detail === "invalid session";
+  } catch {
+    return false;
+  }
+}
+
 class BehaviorTracker {
   private sessionId: string;
   private queue: Queued[] = [];
@@ -159,6 +168,10 @@ class BehaviorTracker {
         return true;
       }
       status = res.status;
+      if (status === 400 && await isInvalidSession(res)) {
+        this.renameSession(events[0].session);
+        return false;
+      }
     } catch {
       return false;   // offline
     }
@@ -173,6 +186,14 @@ class BehaviorTracker {
       return true;
     }
     return false;   // expired token, not allowed, rate limit, server error: all of it is sent again later
+  }
+
+  /** The server will never take this session id (it belongs to someone else), whatever the events: they go under a new
+   *  one with the next flush. */
+  private renameSession(from: string) {
+    const to = this.generateSessionId();
+    for (const q of [...this.inFlight, ...this.queue]) if (q.session === from) q.session = to;
+    if (this.sessionId === from) this.sessionId = to;
   }
 
   private async flush() {

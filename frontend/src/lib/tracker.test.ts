@@ -78,6 +78,19 @@ describe('behaviour tracker: events are not lost', () => {
     expect(fetchMock.mock.calls.length).toBe(calls) // not tried again
   })
 
+  it('a session the server refuses is one answer for the whole batch: the events go under a new session', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 400, json: () => Promise.resolve({ detail: 'invalid session' }) })
+    start(); fill(98)
+    await tick()
+    expect(sizes()).toEqual([100]) // not halved
+    fill(3, 500)
+    await tick()
+    expect(sizes()).toEqual([100, 103])
+    expect(bodies()[1].session_id).not.toBe(bodies()[0].session_id)
+    expect(bodies()[1].events.slice(0, 100)).toEqual(bodies()[0].events)
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
   it('splits a batch that is too large (413) and never drops a single event for it', async () => {
     fetchMock.mockImplementation((_u: string, init: RequestInit) =>
       Promise.resolve((JSON.parse(init.body as string) as Sent).events.length > 50 ? no(413) : ok))
