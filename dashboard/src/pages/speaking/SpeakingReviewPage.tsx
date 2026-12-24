@@ -21,7 +21,7 @@ import { Meter } from "@/components/kit/list";
 import { WriteAction } from "@/components/WriteAction";
 import { apiErrorMessage, useGetAttemptQuery, useGetReviewStudentsQuery, useGradeAttemptMutation, type AnswerRecord, type AttemptDetail } from "@/services/academicApi";
 import { CRITERIA, type SpeakingAttemptRow, type SpeakingDecision, type SpeakingReview } from "@/services/speakingApi";
-import { errorTypeKey, hasRecording, isSpeakingAnswer, pointOf, pointsTotal } from "./reviewData";
+import { errorTypeKey, hasRecording, isSpeakingAnswer, pointOf, pointsText, pointsTotal } from "./reviewData";
 import { useSpeakingEnabled } from "./useSpeakingEnabled";
 
 type Nums = Record<(typeof CRITERIA)[number], number>;
@@ -77,7 +77,7 @@ function ScoreRow({ label, value, max }: { label: string; value: number; max: nu
     <div className="grid min-h-9 grid-cols-[110px_minmax(0,1fr)_48px] items-center gap-x-3.5">
       <span className="text-[13.5px] text-ui-ink-soft">{label}</span>
       <Meter pct={max ? (value / max) * 100 : 0} label={label} className="h-2" />
-      <bdi dir="ltr" className="text-end text-[13.5px] font-semibold tabular-nums text-ui-ink">{value}/{max}</bdi>
+      <bdi dir="ltr" className="text-end text-[13.5px] font-semibold tabular-nums text-ui-ink">{pointsText(value)}/{pointsText(max)}</bdi>
     </div>
   );
 }
@@ -164,7 +164,7 @@ function Chips({ review, ready, aiTotal, max }: { review: SpeakingReview; ready?
     <div className="flex flex-wrap items-center gap-2">
       <Chip tone="primary"><Mic size={12} aria-hidden="true" /> {t("aiSpeaking.speaking")}</Chip>
       {review.attempt_no ? <span className={pill}>{review.max_attempts ? t("aiSpeaking.attemptOf", { n: review.attempt_no, total: review.max_attempts }) : t("aiSpeaking.attemptN", { n: review.attempt_no })}</span> : null}
-      {ready && <span className={pill}>{t("aiSpeaking.aiScore", { score: `${aiTotal}/${max}` })}</span>}
+      {ready && <span className={pill}>{t("aiSpeaking.aiScore", { score: `${pointsText(aiTotal ?? 0)}/${pointsText(max ?? 0)}` })}</span>}
       {review.minutes_used_seconds !== undefined && !(review.minutes_ran_out && review.minutes_used_seconds === 0) && <span className={pill}><bdi dir="ltr">{t("aiSpeaking.minutesUsed", { time: clock(review.minutes_used_seconds) })}</bdi></span>}
     </div>
   );
@@ -226,14 +226,18 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
   const ai = review.points ?? {};
   const maxPts = review.max_points ?? {};
   const start = review.override_points ?? ai;
-  const [points, setPoints] = useState<Record<string, string>>(() => Object.fromEntries(CRITERIA.map((c) => [c, String(pointOf(start, c))])));
+  const [points, setPoints] = useState<Record<string, string>>(() => Object.fromEntries(CRITERIA.map((c) => [c, pointsText(pointOf(start, c))])));
+  // what the backend has per criterion: an input left as shown keeps this exact value (the display is rounded to one decimal)
+  const rawStart = Object.fromEntries(CRITERIA.map((c) => [c, String(pointOf(start, c))])) as Record<string, string>;
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const effective = (c: string) => (touched[c] ? points[c] : rawStart[c]);
   const [note, setNote] = useState(record.feedback ?? "");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
   const aiTotal = pointsTotal(ai);
   const max = pointsTotal(maxPts);
-  const typed = Object.fromEntries(CRITERIA.map((c) => [c, points[c] === "" ? NaN : Number(points[c])])) as Nums;
+  const typed = Object.fromEntries(CRITERIA.map((c) => [c, points[c] === "" ? NaN : Number(effective(c))])) as Nums;
   const invalid = CRITERIA.some((c) => Number.isNaN(typed[c]) || typed[c] < 0 || typed[c] > pointOf(maxPts, c));
   const youTotal = invalid ? null : sum(typed);
 
@@ -315,7 +319,7 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
               </div>
               <div className="flex items-center gap-2.5 border-t border-ui-line pt-3">
                 <span className="text-sm font-bold text-ui-ink">{t("aiSpeaking.total")}</span>
-                <bdi dir="ltr" className="ms-auto font-ui-display text-[22px] font-bold tabular-nums text-ui-ink">{aiTotal}/{max}</bdi>
+                <bdi dir="ltr" className="ms-auto font-ui-display text-[22px] font-bold tabular-nums text-ui-ink">{pointsText(aiTotal)}/{pointsText(max)}</bdi>
               </div>
             </Card>
           )}
@@ -330,9 +334,9 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
                     <div className="flex h-10 items-center gap-2 rounded-xl border border-ui-line-strong bg-ui-card px-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ui-primary-ink has-[:disabled]:opacity-60">
                       <input type="number" min={0} max={pointOf(maxPts, c)} step="0.5" dir="ltr" disabled={!canWrite} value={points[c]}
                         aria-label={t("aiSpeaking.pointsFor", { criterion: label(c) })} aria-invalid={Number.isNaN(typed[c]) || typed[c] > pointOf(maxPts, c) || typed[c] < 0}
-                        onChange={(e) => { setSaved(null); setPoints({ ...points, [c]: e.target.value }); }}
+                        onChange={(e) => { setSaved(null); setTouched({ ...touched, [c]: true }); setPoints({ ...points, [c]: e.target.value }); }}
                         className="min-w-0 flex-1 border-0 bg-transparent p-0 text-sm font-medium tabular-nums text-ui-ink outline-none" />
-                      <bdi dir="ltr" className="text-[12.5px] text-ui-ink-muted">/ {pointOf(maxPts, c)}</bdi>
+                      <bdi dir="ltr" className="text-[12.5px] text-ui-ink-muted">/ {pointsText(pointOf(maxPts, c))}</bdi>
                     </div>
                   </Field>
                 ))}
@@ -342,7 +346,7 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
               </Field>
               <Status>{saved}</Status>
               <div className="flex items-center gap-2.5">
-                <Chip tone="primary"><bdi dir="ltr">{t("aiSpeaking.aiVsYou", { ai: `${aiTotal}/${max}`, you: youTotal === null ? "—" : `${youTotal}/${max}` })}</bdi></Chip>
+                <Chip tone="primary"><bdi dir="ltr">{t("aiSpeaking.aiVsYou", { ai: `${pointsText(aiTotal)}/${pointsText(max)}`, you: youTotal === null ? "—" : `${pointsText(youTotal)}/${pointsText(max)}` })}</bdi></Chip>
                 {canWrite && <span className="ms-auto"><WriteAction><Btn tone="primary" disabled={isLoading} onClick={save}>{t("aiSpeaking.saveOverride")}</Btn></WriteAction></span>}
               </div>
             </Card>
@@ -355,7 +359,7 @@ function ReviewBody({ attempt, record, review }: { attempt: AttemptDetail; recor
   );
 }
 
-const scoreText = (a: SpeakingAttemptRow) => (a.score === null || a.score === undefined ? "—" : a.max_score ? `${Number(a.score)}/${Number(a.max_score)}` : String(Number(a.score)));
+const scoreText = (a: SpeakingAttemptRow) => (a.score === null || a.score === undefined ? "—" : a.max_score ? `${pointsText(Number(a.score))}/${pointsText(Number(a.max_score))}` : pointsText(Number(a.score)));
 
 /** Every slot of the question's attempts as the backend sends them (score = the teacher's when overridden, else the AI's); the one on screen is marked. */
 function AttemptsCard({ review }: { review: SpeakingReview }) {

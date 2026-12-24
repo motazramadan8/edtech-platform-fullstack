@@ -334,6 +334,16 @@ describe("review a Speaking attempt (screen 59)", () => {
       answers: [{ question_id: 501, marks_awarded: "7.00", feedback: "Accuracy should be 4.", criteria_points: { accuracy: "4", fluency: "2", completeness: "3" } }] }]));
   });
 
+  it("scores show at most one decimal; a value left as shown is sent exactly, a typed one as typed", async () => {
+    open({ points: { accuracy: "3.68", fluency: "2.55", completeness: "3.00" } });
+    expect(screen.getByLabelText("Points for Accuracy")).toHaveValue(3.7);
+    expect(screen.getByText("AI 9.2/10")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Points for Fluency"), { target: { value: "2.75" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save override" }));
+    await waitFor(() => expect(h.grades).toHaveLength(1));
+    expect((h.grades[0] as { answers: { criteria_points: unknown }[] }).answers[0].criteria_points).toEqual({ accuracy: "3.68", fluency: "2.75", completeness: "3" });
+  });
+
   it("a recording still being reviewed shows no scores; a record without a recording shows the used-up note", () => {
     open({ status: "pending", points: undefined, max_points: undefined, evaluation: undefined, word_errors: undefined, transcript: undefined });
     expect(screen.getByText("The AI is still reviewing this recording.")).toBeInTheDocument();
