@@ -152,7 +152,7 @@ export function Sidebar() {
           <LogOut size={14} />
           <span>{t("sidebar.signOut")}</span>
         </button>
-        <div style={{ marginTop: 8, color: "#4A6480" }}><SupportedByKhatwa className="justify-center" /></div>
+        <div style={{ marginTop: 8, color: "var(--text-500)" }}><SupportedByKhatwa className="justify-center" /></div>
       </div>
     </aside>
   );
