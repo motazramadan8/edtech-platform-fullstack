@@ -26,6 +26,7 @@ vi.mock('./useRecorder', () => ({ useRecorder: () => h.recorder }))
 
 import i18n from '@/i18n'
 import { SpeakingQuestionV2 } from './SpeakingQuestionV2'
+import type { ExamAnswer } from '../ExamV2'
 import { MyUsagePageV2 } from '../MyUsagePageV2'
 
 const QUESTION: Question = {
@@ -65,13 +66,13 @@ const store = () => configureStore({
   middleware: (gdm) => gdm().concat(baseApi.middleware),
 })
 
-function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void, submitted = false, onPaused?: (id: number, on: boolean) => void, sittingStart?: string) {
+function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void, submitted = false, onPaused?: (id: number, on: boolean) => void, sittingStart?: string, answer?: ExamAnswer) {
   return render(
     <Provider store={store()}>
       <MemoryRouter initialEntries={['/courses/1/assessments/9']}>
         <Routes>
           <Route path="/courses/:courseId/assessments/:assessmentId" element={
-            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} submitted={submitted} onPaused={onPaused} sittingStart={sittingStart} />} />
+            <SpeakingQuestionV2 question={q} index={1} answer={answer} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} submitted={submitted} onPaused={onPaused} sittingStart={sittingStart} />} />
         </Routes>
       </MemoryRouter>
     </Provider>,
@@ -190,6 +191,13 @@ describe('a retry after a lost response', () => {
     expect(document.querySelector('[data-speaking-result]')).toBeNull()
     expect(document.querySelector('[data-speaking-recorder]')).toBeTruthy()
     expect(onChange).not.toHaveBeenCalled()
+  })
+  it('a recording of the sitting before that already became the answer is taken out of it', async () => {
+    answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
+    const onChange = vi.fn()
+    card(QUESTION, onChange, undefined, undefined, false, undefined, '2026-12-20T10:00:01Z', { selectedIds: [], text: '', recordingId: 91 })
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith({ selectedIds: [], text: '' }))
+    expect(onChange).toHaveBeenCalledTimes(1)
   })
   it('a recording the page finds on load becomes the answer, once; a submitted card changes nothing', async () => {
     answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }

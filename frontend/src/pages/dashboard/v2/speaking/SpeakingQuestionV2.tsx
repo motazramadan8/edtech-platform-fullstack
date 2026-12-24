@@ -102,7 +102,8 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const found = polled?.id === recId ? polled : uploaded?.id === recId ? uploaded : null
   // The page may still hold the last sitting's recording (its refresh failed). The server takes only recordings made since
   // the sitting started, so an older one is not shown and never becomes the answer.
-  const rec = found && !submitted && sittingStart && Date.parse(found.created_at) < Date.parse(sittingStart) ? null : found
+  const outdated = !!found && !submitted && !!sittingStart && Date.parse(found.created_at) < Date.parse(sittingStart)
+  const rec = outdated ? null : found
   const polledStatus = polled?.id === recId ? polled.status : undefined
   const settled = rec?.status === 'ready' || rec?.status === 'failed'
 
@@ -119,6 +120,8 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   // The card shows a recording the exam has no answer for (its upload answer was lost, or this browser has no saved copy):
   // it is the answer, or the submit would ask for one the student already gave.
   const adopted = useRef<number | null>(null)
+  const staleAnswer = outdated && answer?.recordingId === found.id   // taken before the start call answered
+  useEffect(() => { if (staleAnswer) onChange({ selectedIds: [], text: '' }) }, [staleAnswer, onChange])
   useEffect(() => {
     if (submitted || !rec || answer?.recordingId === rec.id || adopted.current === rec.id) return
     adopted.current = rec.id
