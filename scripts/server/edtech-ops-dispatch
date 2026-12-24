@@ -15,12 +15,17 @@
 #   panel-endpoints show          runs `panel-endpoints.sh show` through sudo (GAP 15: the values that point at the
 #                                 panel; changes nothing)
 #   panel-endpoints set           runs `panel-endpoints.sh set` through sudo (the new values as one JSON line on stdin)
+#   purge-demo dry-run            runs `purge-demo.sh dry-run` through sudo (the demo data of this client: what would go;
+#                                 changes nothing; the request is one JSON line on stdin)
+#   purge-demo apply              runs `purge-demo.sh apply` through sudo (a database backup first, then the removal;
+#                                 the request, with the dry run's digest, is one JSON line on stdin)
 #   ping                          runs nothing: prints one JSON result line (the control panel's proof that the
 #                                 edtech-ops login works, R15 Prepare); no sudo, stdin not read
-# (a sudoers rule allows those four files, each pinned by sha256, and nothing else; features-install.sh only with no
-# argument or with exactly `rotate`; panel-endpoints.sh only with exactly `show` or `set`). The root-only break-glass features-trust-reset.sh is never reachable from here.
+# (a sudoers rule allows those five files, each pinned by sha256, and nothing else; features-install.sh only with no
+# argument or with exactly `rotate`; panel-endpoints.sh only with exactly `show` or `set`; purge-demo.sh only with exactly
+# `dry-run` or `apply`). The root-only break-glass features-trust-reset.sh is never reachable from here.
 # stdin (the registry token for deploy.sh, the reporting token for report-token-install.sh, the signed flags file
-# or the rotation pair for features-install.sh, the endpoints line for panel-endpoints.sh) is passed straight through, never read here.
+# or the rotation pair for features-install.sh, the endpoints line for panel-endpoints.sh, the request line for purge-demo.sh) is passed straight through, never read here.
 # Everything else (a shell, scp/sftp, other commands, `deploy v1.0.0; id`, extra spaces) is rejected with
 # exit 126 and logged to syslog (tag edtech-ops) with the request's length and a sanitized prefix.
 set -u
@@ -29,6 +34,7 @@ readonly DEPLOY=/usr/local/lib/edtech/deploy.sh
 readonly TOKEN_INSTALL=/usr/local/lib/edtech/report-token-install.sh
 readonly FEATURES_INSTALL=/usr/local/lib/edtech/features-install.sh
 readonly PANEL_ENDPOINTS=/usr/local/lib/edtech/panel-endpoints.sh
+readonly PURGE_DEMO=/usr/local/lib/edtech/purge-demo.sh
 readonly RE='^deploy (v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))( --dry-run)?$'
 
 request=${SSH_ORIGINAL_COMMAND-}
@@ -64,6 +70,11 @@ if [ "$request" = "panel-endpoints show" ] || [ "$request" = "panel-endpoints se
   exec sudo -n "$PANEL_ENDPOINTS" "${request#panel-endpoints }"
 fi
 
+if [ "$request" = "purge-demo dry-run" ] || [ "$request" = "purge-demo apply" ]; then
+  logger -t edtech-ops -p auth.notice -- "accepted: $request from ${client:-local}"
+  exec sudo -n "$PURGE_DEMO" "${request#purge-demo }"
+fi
+
 if [ "$request" = "ping" ]; then
   logger -t edtech-ops -p auth.notice -- "accepted: ping from ${client:-local}"
   printf '{"step":"result","tool":"edtech-ops-dispatch","status":"ok","exit_code":0,"changed":0,"reason":null,"verb":"ping"}\n'
@@ -75,8 +86,8 @@ shown=$(printf '%s' "$request" | tr -c '[:alnum:] ._/:=-' '?' | cut -c1-80)
 if [ -z "${SSH_ORIGINAL_COMMAND+x}" ]; then
   why="interactive session or subsystem without a command"
 else
-  why="not 'deploy <vX.Y.Z> [--dry-run]', 'report-token install', 'features install', 'features rotate', 'panel-endpoints show|set' or 'ping'"
+  why="not 'deploy <vX.Y.Z> [--dry-run]', 'report-token install', 'features install', 'features rotate', 'panel-endpoints show|set', 'purge-demo dry-run|apply' or 'ping'"
 fi
 logger -t edtech-ops -p auth.warning -- "rejected from ${client:-local}: $why (length ${#request}): $shown"
-printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run] | report-token install | features install | features rotate | panel-endpoints show | panel-endpoints set | ping"}\n'
+printf '{"step":"dispatch","status":"rejected","exit_code":126,"output":"only: deploy vX.Y.Z [--dry-run] | report-token install | features install | features rotate | panel-endpoints show | panel-endpoints set | purge-demo dry-run | purge-demo apply | ping"}\n'
 exit 126
