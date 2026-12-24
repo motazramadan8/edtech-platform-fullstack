@@ -3,15 +3,17 @@
 import io
 import json
 import wave
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.utils import timezone
 
 from core.testing import BaseAPITest, Factory
-from courses.models import AnswerReview, AssessmentAttempt, AssessmentQuestion, Question
+from courses.models import AnswerReview, AssessmentAttempt, AssessmentQuestion, AssessmentStart, Question
 from interactive.testing import features
 from payments.models import Enrollment
 
@@ -833,6 +835,37 @@ class StudentShapeTests(_Base):
         self.client.force_authenticate(self.student)
         qs = self.client.get(f'{self.base}/').json()['questions']
         return next(x for x in qs if x['id'] == self.q.pk)['speaking']
+
+    def progress(self):
+        sp = self.question()
+        return sp['attempts_made'], sp['latest_recording_id']
+
+    def test_a_retake_does_not_show_an_unsent_recording_of_the_submitted_sitting(self):
+        self.client.force_authenticate(self.student)
+        self.client.post(f'{self.base}/start/')
+        self.record()
+        self.record()   # two takes; the student sends the first, the second stays tied to no attempt
+        first, second = SpeakingAttempt.objects.order_by('attempt_no')
+        self.assertEqual(self.progress(), (2, second.pk))   # a reload inside the sitting still finds it
+        self.assertEqual(self.submit(first.pk).status_code, 201)
+        second.refresh_from_db()
+        self.assertIsNone(second.exam_attempt_id)
+        self.assertEqual(self.progress(), (0, None))   # before the retake starts
+        self.client.post(f'{self.base}/start/')
+        self.assertEqual(self.progress(), (0, None))
+
+    def test_a_sitting_whose_time_is_over_does_not_show_its_recording(self):
+        self.exam.time_limit = 10
+        self.exam.save()
+        self.client.force_authenticate(self.student)
+        self.client.post(f'{self.base}/start/')
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        self.assertEqual(self.progress(), (1, sa.pk))
+        old = timezone.now() - timedelta(hours=1)
+        AssessmentStart.objects.update(started_at=old)
+        SpeakingAttempt.objects.update(created_at=old + timedelta(minutes=1))
+        self.assertEqual(self.progress(), (0, None))
 
     def test_question_payload_and_one_service_call(self):
         sp = self.question()   # no recordings: the service is not asked at all
