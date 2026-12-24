@@ -41,6 +41,8 @@ interface Props {
   onResult?: () => void
   /** minutes used up: the question cannot be answered, so the exam may be submitted without it */
   onPaused?: (questionId: number, on: boolean) => void
+  /** the server's start of the sitting being answered */
+  sittingStart?: string | null
 }
 
 export function SpeakingQuestionV2(props: Props) {
@@ -75,7 +77,7 @@ function UsedUpBanner({ date, policy }: { date: string | null; policy?: Speaking
 const POLL_MS = 4000
 const SEND_ERROR = { send: 'speaking.sendFailed', encode: 'speaking.encodeFailed', submitted: 'speaking.examSubmitted' } as const
 
-function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, submitted = false, onResult, onPaused }: Props) {
+function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, submitted = false, sittingStart, onResult, onPaused }: Props) {
   const { t } = useTranslation()
   const cfg = question.speaking!
   const params = useParams()
@@ -97,7 +99,10 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const { data: usage } = useGetSpeakingUsageQuery()
   const [upload] = useUploadSpeakingRecordingMutation()
   const { data: polled } = useGetSpeakingRecordingQuery({ ...ref, id: recId ?? 0 }, { skip: recId === null, pollingInterval: finalFor === recId ? 0 : POLL_MS })
-  const rec = polled?.id === recId ? polled : uploaded?.id === recId ? uploaded : null
+  const found = polled?.id === recId ? polled : uploaded?.id === recId ? uploaded : null
+  // The page may still hold the last sitting's recording (its refresh failed). The server takes only recordings made since
+  // the sitting started, so an older one is not shown and never becomes the answer.
+  const rec = found && !submitted && sittingStart && Date.parse(found.created_at) < Date.parse(sittingStart) ? null : found
   const polledStatus = polled?.id === recId ? polled.status : undefined
   const settled = rec?.status === 'ready' || rec?.status === 'failed'
 

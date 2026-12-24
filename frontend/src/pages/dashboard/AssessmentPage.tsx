@@ -939,6 +939,7 @@ export default function AssessmentPage() {
               onAnswer={handleAnswerChange}
               onMark={handleToggleMark}
               onPaused={handlePaused}
+              sittingStart={startedAt}
               onTrySubmit={handleTrySubmit}
               submitError={submitError}
               serverError={serverError}

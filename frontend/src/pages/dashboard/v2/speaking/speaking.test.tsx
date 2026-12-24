@@ -65,13 +65,13 @@ const store = () => configureStore({
   middleware: (gdm) => gdm().concat(baseApi.middleware),
 })
 
-function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void, submitted = false, onPaused?: (id: number, on: boolean) => void) {
+function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void, submitted = false, onPaused?: (id: number, on: boolean) => void, sittingStart?: string) {
   return render(
     <Provider store={store()}>
       <MemoryRouter initialEntries={['/courses/1/assessments/9']}>
         <Routes>
           <Route path="/courses/:courseId/assessments/:assessmentId" element={
-            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} submitted={submitted} onPaused={onPaused} />} />
+            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} submitted={submitted} onPaused={onPaused} sittingStart={sittingStart} />} />
         </Routes>
       </MemoryRouter>
     </Provider>,
@@ -179,6 +179,17 @@ describe('a retry after a lost response', () => {
     await waitFor(() => expect(document.querySelector('[data-speaking-result]')).toBeTruthy())
     expect(screen.getByText('You have used all your attempts for this question.')).toBeTruthy()
     expect(onChange).toHaveBeenCalledWith({ selectedIds: [], text: '', recordingId: 91 })
+  })
+  it('a recording of the sitting before is neither shown nor made the answer', async () => {
+    answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
+    const q = { ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91 } }
+    const onChange = vi.fn()
+    card(q, onChange, undefined, undefined, false, undefined, '2026-12-20T10:00:01Z')   // RESULT was made at 10:00:00
+    await waitFor(() => expect(calls.some((c) => c.url === `${BASE}91/`)).toBe(true))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(document.querySelector('[data-speaking-result]')).toBeNull()
+    expect(document.querySelector('[data-speaking-recorder]')).toBeTruthy()
+    expect(onChange).not.toHaveBeenCalled()
   })
   it('a recording the page finds on load becomes the answer, once; a submitted card changes nothing', async () => {
     answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
