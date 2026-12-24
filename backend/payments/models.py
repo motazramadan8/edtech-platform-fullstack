@@ -67,13 +67,19 @@ class Enrollment(models.Model):
         from core.feature_flags import is_enabled
         return is_enabled('course_access_duration') and self.expires_at is not None and self.expires_at <= timezone.now()
 
-    def renew(self, order=None):
-        """A new purchase of an expired course: a fresh period under the course's CURRENT rule."""
+    def renew(self, order=None, source=None):
+        """A fresh period under the course's CURRENT rule: a new purchase (`order`), or a free staff re-grant
+        (`source`, e.g. ADMIN). A free re-grant records its true source and drops the link to the old purchase order
+        (that order stays as history); it is never recorded as a purchase."""
         self.expires_at = self.course.access_end()
         fields = ['expires_at']
         if order is not None:
             self.order = order
             fields.append('order')
+        elif source is not None and source != ENROLLMENT_SOURCE_PURCHASE:
+            self.source = source
+            self.order = None
+            fields += ['source', 'order']
         self.save(update_fields=fields)
 
 

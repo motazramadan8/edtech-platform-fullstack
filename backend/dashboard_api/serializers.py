@@ -432,6 +432,6 @@ class DashEnrollmentSerializer(serializers.ModelSerializer):
         from payments.choices import ENROLLMENT_SOURCE_ADMIN
         existing = Enrollment.objects.filter(user=validated_data['user'], course=validated_data['course']).first()
         if existing is not None:      # an expired one: granting again = a new period from today under the course's rule
-            existing.renew()
+            existing.renew(source=ENROLLMENT_SOURCE_ADMIN)
             return existing
         return Enrollment.objects.create(source=ENROLLMENT_SOURCE_ADMIN, **validated_data)

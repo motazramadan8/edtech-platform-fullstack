@@ -98,6 +98,32 @@ describe("server start record (SEC-3)", () => {
   });
 });
 
+describe("a submit names the sitting it belongs to (QA I4)", () => {
+  const flush = () => act(async () => { await Promise.resolve(); });
+
+  it("sends the started_at the server's start answered with", async () => {
+    startResult = { data: { started_at: "2026-12-24T10:00:00.123456Z", deadline: null, time_limit: null } };
+    renderQuiz(); start();
+    await flush();
+    answer();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    expect(submitCalls[0]).toMatchObject({ started_at: "2026-12-24T10:00:00.123456Z" });
+    await act(async () => { releaseSubmit(); });
+  });
+
+  it("sends none when the start has not answered (a retake whose start failed is graded as its own attempt)", async () => {
+    startResult = { error: { status: 500 } };
+    renderQuiz(); start();
+    await flush();
+    answer();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    expect(submitCalls[0]).not.toHaveProperty("started_at");
+    await act(async () => { releaseSubmit(); });
+  });
+});
+
 describe("quiz submission", () => {
   it("(a) a manual submit before time-up sends exactly one request", async () => {
     timeLimit = 1;
@@ -355,5 +381,37 @@ describe("v1 is unchanged by the Exam board work (design fix plan PR 11)", () =>
     renderQuiz("v1");
     expect(treeAsked.length).toBeGreaterThan(0);
     expect(treeAsked.every((asked) => !asked)).toBe(true);
+  });
+});
+
+describe("a refused start is shown, never a form that cannot be submitted (QA I1)", () => {
+  const flush = () => act(async () => { await Promise.resolve(); });
+  const refused = { error: { status: 403, data: { detail: "انتهى موعد هذا الاختبار.", code: "closed" } } };
+
+  it("a 403 from the start call returns to the start screen with the server's reason and no questions", async () => {
+    startResult = refused;
+    renderQuiz(); start();
+    await flush();
+    expect(screen.getByRole("alert")).toHaveTextContent("انتهى موعد هذا الاختبار.");
+    expect(screen.queryByRole("button", { name: /^A$/ })).toBeNull();   // no question form
+    expect(screen.queryByText("Q1")).toBeNull();
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeDisabled();
+    expect(submitCalls).toHaveLength(0);
+  });
+
+  it("a refusal without a reason falls back to the generic line", async () => {
+    startResult = { error: { status: 403, data: {} } };
+    renderQuiz(); start();
+    await flush();
+    expect(screen.getByRole("alert")).toHaveTextContent("quiz.blocked.refused");
+    expect(screen.queryByRole("button", { name: /^A$/ })).toBeNull();
+  });
+
+  it("a network error or a 5xx is not a refusal: the exam stays open as before", async () => {
+    startResult = { error: { status: 500 } };
+    renderQuiz(); start();
+    await flush();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
   });
 });
