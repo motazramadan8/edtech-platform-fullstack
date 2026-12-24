@@ -7,7 +7,7 @@ from core.testing import BaseAPITest, Factory
 from courses.models import AssessmentAttempt, AssessmentStart
 
 
-class AssessmentRulesTests(BaseAPITest):
+class _RulesBase(BaseAPITest):
     def setUp(self):
         super().setUp()
         self.mcq = Factory.question('MCQ', correct=(1,))
@@ -35,6 +35,7 @@ class AssessmentRulesTests(BaseAPITest):
             setattr(self.exam, k, v)
         self.exam.save(update_fields=list(fields))
 
+class AssessmentRulesTests(_RulesBase):
     def test_no_rules_is_the_old_behaviour(self):
         for _ in range(3):
             self.assertEqual(self.start().status_code, 201)
@@ -161,3 +162,49 @@ class AssessmentRulesTests(BaseAPITest):
         self.assertEqual(self.client.get(url).data['completed_assessment_ids'], [self.exam.pk])
         self.client = self.auth(Factory.school_student())   # another student: not done for them
         self.assertEqual(self.client.get(url).data['completed_assessment_ids'], [])
+
+
+class SecondTabSubmitTests(_RulesBase):
+    """I4: the same sitting submitted twice yields one attempt and one grade."""
+
+    def count(self):
+        return AssessmentAttempt.objects.filter(user=self.student).count()
+
+    def test_same_sitting_double_submit_is_idempotent(self):
+        self.set(max_attempts=2)
+        self.start()
+        first = self.submit()
+        second = self.submit(right=False)  # the other tab sends different answers: the recorded one wins
+        self.assertEqual((first.status_code, second.status_code), (201, 200))
+        self.assertEqual(second.data['id'], first.data['id'])
+        self.assertEqual(second.data['score_pct'], first.data['score_pct'])
+        self.assertEqual(self.count(), 1)
+        self.assertEqual(self.client.get(self.url()).data['availability']['attempts_used'], 1)
+
+    def test_double_submit_at_the_limit_is_refused_and_adds_nothing(self):
+        self.set(max_attempts=1)
+        self.start()
+        self.assertEqual(self.submit().status_code, 201)
+        self.assertEqual(self.submit().status_code, 403)
+        self.assertEqual(self.count(), 1)
+        self.assertEqual(self.client.get(self.url()).data['availability']['attempts_used'], 1)
+
+    def test_new_sitting_after_a_finished_one_still_works_and_max_is_enforced(self):
+        self.set(max_attempts=2)
+        self.start()
+        a = self.submit()
+        self.assertEqual(self.start().status_code, 201)
+        b = self.submit()
+        self.assertEqual(b.status_code, 201)
+        self.assertNotEqual(a.data['id'], b.data['id'])
+        self.assertEqual(self.count(), 2)
+        self.assertEqual(self.start().status_code, 403)       # attempts used up: no third start
+        self.assertEqual(self.submit().status_code, 403)       # nothing new
+        self.assertEqual(self.count(), 2)
+
+    def test_startless_submits_still_count_and_respect_max(self):
+        self.set(max_attempts=2)
+        self.assertEqual(self.submit().status_code, 201)       # old client: no start record at all
+        self.assertEqual(self.submit().status_code, 201)
+        self.assertEqual(self.submit().status_code, 403)
+        self.assertEqual(self.count(), 2)

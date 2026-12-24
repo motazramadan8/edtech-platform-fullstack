@@ -210,6 +210,15 @@ def submit_attempt(*, user, assessment, course, data):
                 if start is None or (newest is not None and start.started_at <= newest):
                     raise StartRefused(ATTEMPTS_USED_UP)
         if start is None:
+            # I4: no open start, but the student's newest start already produced an attempt: this is the same
+            # sitting submitted again (second tab, double click, retry after a network drop). Return the recorded
+            # result; never create another attempt or use up max_attempts. A new sitting begins with a new start.
+            # (With the attempts already used up the submit is refused above, as before.)
+            done = (AssessmentStart.objects.filter(user=user, assessment=assessment, course=course)
+                    .select_related('attempt').order_by('-started_at', '-id').first())
+            if done is not None and done.attempt_id is not None:
+                return done.attempt, _recorded_result(done.attempt, late=done.submitted_late)
+        if start is None:
             # No server start (old client or a direct call): the rules a start would have checked apply here.
             # A submit that belongs to an allowed start is never refused for the close date.
             refusal = start_refusal(user, assessment, course, now)
@@ -243,6 +252,16 @@ def submit_attempt(*, user, assessment, course, data):
         speaking.settle_after_submit(attempt, speaking_plan)
     result['late'] = late
     return attempt, result
+
+
+def _recorded_result(attempt, late=False):
+    """The result dict of an already-recorded attempt, shaped like grade()'s (for an idempotent re-submit)."""
+    return {
+        'records': attempt.answers or [], 'score': attempt.score, 'total_scoreable': attempt.total_scoreable,
+        'score_pct': attempt.score_pct, 'marks_awarded': attempt.marks_awarded,
+        'gradable_marks': attempt.gradable_marks, 'total_marks': attempt.total_marks,
+        'late': late, 'duplicate': True,
+    }
 
 
 def review_payload(assessment, records):
