@@ -365,3 +365,26 @@ describe("ui_v2 exam start: coming back to a finished exam shows the last result
     expect(screen.getByRole("button", { name: "quiz.start" })).toBeEnabled();
   });
 });
+
+describe("a refused start is shown, never a form that cannot be submitted (QA I1)", () => {
+  const flush = () => act(async () => { await Promise.resolve(); });
+
+  it("a 403 from the start call shows the server's reason on the start screen and no questions", async () => {
+    startResult = { error: { status: 403, data: { detail: "استنفدت عدد المحاولات المسموح بها لهذا الاختبار.", code: "attempts_used_up" } } };
+    const { container } = render(quiz());
+    start();
+    await flush();
+    expect(container.querySelector("[data-start-refused]")).toHaveTextContent("استنفدت عدد المحاولات المسموح بها لهذا الاختبار.");
+    expect(screen.queryByRole("button", { name: /^A$/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeDisabled();
+    expect(submitCalls).toHaveLength(0);
+  });
+
+  it("a 500 is not a refusal: the exam stays open as before", async () => {
+    startResult = { error: { status: 500 } };
+    render(quiz());
+    start();
+    await flush();
+    expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
+  });
+});
