@@ -334,8 +334,8 @@ digest.
 | login shell | `/usr/local/lib/edtech/edtech-ops-dispatch` | even `su edtech-ops` or a session without a command only reaches the dispatcher |
 | `~edtech-ops/.ssh/authorized_keys` | root-owned 0644, one line: `restrict,command="/usr/local/lib/edtech/edtech-ops-dispatch"[,from="<cp-ip>"] <key>` | `restrict` = no pty, no port/agent/X11 forwarding, no `~/.ssh/rc`; the key can only start the dispatcher; the user cannot edit the file |
 | `/etc/ssh/sshd_config.d/60-edtech-ops.conf` | `Match User edtech-ops`: publickey only, `PermitTTY no`, no TCP/stream/agent/X11 forwarding, no tunnel, `ForceCommand` = the dispatcher | the same limits again at the sshd level, independent of the key line; also covers sftp/scp subsystems |
-| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""`, `… features-install.sh rotate` (exactly that one argument), `… panel-endpoints.sh show` and `… panel-endpoints.sh set` | the privileged actions, see below |
-| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`, `panel-endpoints.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass, in no sudoers rule) | edtech-ops cannot change what it runs, and cannot run the break-glass at all |
+| `/etc/sudoers.d/60-edtech-ops` | `edtech-ops ALL=(root) NOPASSWD: sha256:<digest> /usr/local/lib/edtech/deploy.sh`, `… sha256:<digest> /usr/local/lib/edtech/report-token-install.sh ""` (no arguments), `… features-install.sh ""`, `… features-install.sh rotate` (exactly that one argument), `… panel-endpoints.sh show`, `… panel-endpoints.sh set`, `… purge-demo.sh dry-run` and `… purge-demo.sh apply` | the privileged actions, see below |
+| `/usr/local/lib/edtech/` | root-owned 0755: `deploy.sh`, `edtech-ops-dispatch`, `report-token-install.sh`, `features-install.sh`, `panel-endpoints.sh`, `purge-demo.sh`; root-owned **0700**: `features-trust-reset.sh` (the break-glass, in no sudoers rule) | edtech-ops cannot change what it runs, and cannot run the break-glass at all |
 | `/etc/edtech/features/` | root 0755, created when missing | the signed flags folder the stack mounts read-only |
 | `/etc/edtech/deploy.conf` | root 0600 | deploy.sh's server-specific values, not caller input |
 | `/etc/edtech/release_signers` | root 0644, one `allowed_signers` line `edtech-release namespaces="edtech-release-v1" ssh-ed25519 <base64>`, **only when `scripts/server/release-signing.pub` is next to the script** (one `ssh-ed25519` key line; checked with `ssh-keygen -l`) | the pinned release key (P10): deploy.sh then requires a release.json signed by it (DEPLOY_SCRIPT.md "Signed releases"). Without the file nothing is pinned (the transition: unsigned deploys with a WARNING). A run without the file never removes a pinned key; a new file (a rotation) replaces it |
@@ -391,6 +391,12 @@ that point at the control panel, so a panel move needs no hand edit per server. 
 `sudo -n /usr/local/lib/edtech/panel-endpoints.sh show|set` (the sudoers rules allow exactly those two arguments).
 See "Panel endpoints" below. Refused at the dispatcher: `panel-endpoints`, `panel-endpoints show x`,
 `panel-endpoints  show`, `panel-endpoints set; id`, `panel-endpoints reset` and every other spelling.
+
+**`purge-demo dry-run`** and **`purge-demo apply`** (exactly; demo purge before Go-Live) plan and carry out the removal
+of the client's demo data. The dispatcher `exec`s `sudo -n /usr/local/lib/edtech/purge-demo.sh dry-run|apply` (the sudoers
+rules allow exactly those two arguments); the request is one JSON line on stdin. See "Demo purge" below. Refused at the
+dispatcher: `purge-demo`, `purge-demo dry-run x`, `purge-demo  apply`, `purge-demo apply; id`, `purge-demo reset` and
+every other spelling.
 
 **The break-glass is never reachable from here.** `features-trust-reset.sh` (a suspected leak of the trusted key,
 signer.md §6.3) is root 0700, named in no sudoers rule and in no dispatcher verb: only the owner in the root shell
@@ -476,12 +482,67 @@ The values in the line are the ones in force after the run (on a refusal: the cu
 `null` when the report URL is missing or not `<base>/hooks/report/`; `agent` is `restarted`, `not_enabled` (no agent
 container), `restart_failed` or `not_run`. Undo = `set` with the old values (in the backup file).
 
+## Demo purge (before Go-Live)
+
+Needs `purge-demo.sh` on the server: re-run `edtech-ops-setup.sh` from the release that ships it first (an older server
+answers `purge-demo …` with the dispatcher's rejection, exit 126).
+
+`ssh edtech-ops@<server> purge-demo dry-run|apply`, with ONE JSON line on stdin (at most 1 KiB, keys in this order, nothing
+else is accepted):
+
+```
+{"schema":"edtech-purge-demo/1","request_id":"<uuid>","client":"<slug>"}                       (dry-run)
+{"schema":"edtech-purge-demo/1","request_id":"<uuid>","client":"<slug>","expect_sha256":"<64 hex>"}   (apply)
+```
+
+`client` must be the server's own `CLIENT_SLUG` (`$APP_DIR/.env`; compose passes it to django as `DEPLOY_CLIENT_SLUG`),
+else `wrong_client`. `expect_sha256` is the digest of the dry run: another plan now is `plan_changed`.
+
+What is removed: only the rows registered in `core.DemoRecord` (what a demo seed registered), by
+`manage.py purge_uat_demo` in the running django container (the same removal code as `seed_demo --remove`; no client
+name, phone prefix or title marker is involved). Users take their profiles, orders, enrollments, attempts, sessions and
+notes with them; stored files of the removed rows (documents, payment proofs, student documents, thumbnails, speaking
+audio) go after the commit; a demo course that a real user is enrolled in, has progress on, started an exam of or holds in
+a cart is KEPT with its content and counted in `kept`. Lookup tables (governorates, levels, ...), roles and real accounts are
+never touched. The command refuses the whole run, nothing deleted, when the registry holds a row of a model it does not
+know (`unknown_rows`), a registered user is staff or a superuser (`staff_in_registry`), or the set of other users would change
+(`users_would_change`). It is one database transaction, and the plan is what that transaction deletes (a dry run runs it and
+rolls it back), so the plan cannot differ from the apply. `plan_sha256` is the sha256 of the sorted
+`<app_label.model>:<pk>` list of the deleted rows, one per line (joined by `\n`, no trailing newline).
+
+`apply` order, with this script's lock (`.deploy/purge-demo.lock`, else `busy`) and deploy.sh's lock (`.deploy/deploy.lock`
+or an unfinished deploy, else `deploy_running`) held to the end: 1. compute the plan: no registered rows = `nothing`
+(a repeat of an apply: exit 0, no backup), a refusal is passed on, a digest other than `expect_sha256` is `plan_changed`;
+2. take a backup with `$APP_DIR/deploy/backup.sh` (`nightly-<stamp>` in `BACKUP_DIR`; it counts against the 7 nightly
+copies), which must succeed with a non-empty `db.dump`, else `backup_failed` and nothing is deleted; 3. run the command
+with `--apply --expect-sha256 <digest>`. Restoring after a wrong purge = that backup (`deploy/restore.sh`, a manual host job).
+
+Result: exactly one line on stdout, the last, only labels and numbers (never a name, phone, e-mail or title; a command
+answer that is not exactly this shape becomes `failed`):
+
+```
+{"step":"purge_demo","mode":"dry-run","status":"planned","request_id":"<uuid>","plan_sha256":"<hex>",
+ "counts":{"accounts.user":12,"courses.course":3},"kept":0,"backup":null,"reason":null,"exit_code":0}
+```
+
+`status` is `planned`, `applied`, `nothing`, `refused` or `failed`; `counts` has at most 64 labels `[a-z_]+.[a-z_]+` (the rest
+is summed in `other.rows`); `backup` on an applied run is `{"id":"nightly-...","stamp":"<UTC ISO 8601>","bytes":N,
+"sha256":"<hex>"}` of `db.dump` (an `applied` line without it is a failure for the caller). `reason`: `wrong_client`,
+`bad_request`, `unknown_rows`, `staff_in_registry`, `users_would_change`, `plan_changed`, `backup_failed`, `busy`,
+`deploy_running`, `command_missing` (the image has no `purge_uat_demo`), plus `apply_failed` / `plan_failed` (the command
+failed and rolled back), `command_failed` (no usable answer) and `config_error` (no deploy.conf, `.env`, `.deploy` or running
+version). Exit codes: 0 `planned` / `applied` / `nothing`; 2 `bad_request`, `wrong_client`; 3 `busy`, `deploy_running`; 4
+`config_error`; 5 `backup_failed`; 6 refused (`unknown_rows`, `staff_in_registry`, `users_would_change`, `plan_changed`); 7
+the command failed (`apply_failed`, `plan_failed`, `command_failed`, `command_missing`). A dispatcher that does not know the
+verb exits 126. Tests: `scripts/server/tests/purge-demo.sh` (fake `docker` and `backup.sh`, every case above), and
+`backend/core/tests_purge_uat_demo.py` for the command.
+
 ## How deploy.sh gets root: a pinned sudoers rule, not the docker group
 
-**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly four root-owned files as root, with no password:
+**Chosen: a sudoers drop-in.** It lets `edtech-ops` run exactly five root-owned files as root, with no password:
 `/usr/local/lib/edtech/deploy.sh`, the two installers `report-token-install.sh` and `features-install.sh` (these
 two with no argument at all, and `features-install.sh` also with exactly `rotate`), and `panel-endpoints.sh` (with
-exactly `show` or `set`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
+exactly `show` or `set`) and `purge-demo.sh` (with exactly `dry-run` or `apply`). Each rule pins its file's sha256: if a file changes, sudo refuses to run it until the
 setup script runs again. The rule has no wildcard and names no other command. Its only input is a version that
 both the dispatcher and the script validate.
 
@@ -524,3 +585,6 @@ over real SSH:
   restarted), setting it back restores `.env` byte for byte, and a signed deploy works afterwards. The input rules,
   the agent restart, the backups and every failure code have their own fast test:
   `scripts/server/tests/panel-endpoints.sh` (a fake `docker`, about a minute plus a 120 s lock wait).
+- `purge-demo dry-run|apply` over SSH: the sudo rules list exactly those two arguments, other spellings are refused at the
+  dispatcher (126) and through sudo, a modified copy is refused (digest pin), a request for another client or a malformed
+  one is refused (2) before the stack is touched. Every other case: `scripts/server/tests/purge-demo.sh`.

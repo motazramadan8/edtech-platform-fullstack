@@ -66,6 +66,20 @@ python manage.py seed_coverage
 course that a real user is enrolled in, has progress or an exam start on, or holds in a cart is kept, with its
 content, and a warning names it. Its registry entries stay, so a later `--remove` tries again.
 
+## Removing demo data on a UAT stack before Go-Live (`manage.py purge_uat_demo`)
+
+A client's UAT stack is seeded by a script outside this repository that registers every row it creates in
+`core.DemoRecord` (never a staff account). `purge_uat_demo` is the generic, client-neutral remover for it: it deletes only
+the registered rows, through the same code as `seed_demo --remove`, in one transaction; keeps a demo course a real user uses
+(counted in `kept`); and refuses the whole run (nothing deleted) for an unknown registered model, a registered staff user,
+or a change in the set of other users. Without `--apply` it changes nothing; `--json` prints the result line with
+counts per model (never a name, phone, e-mail or title) and `plan_sha256`. The Go-Live flow runs it on the server through
+`purge-demo dry-run|apply` (docs/EDTECH_OPS.md "Demo purge"), with a database backup first. `seed_demo` itself registers its
+staff, so a `seed_demo` database is refused by design (`staff_in_registry`): local demos use `seed_demo --remove`.
+What the seed makes outside the registry (lookup tables, roles) is shared data and stays; rows that hang off registered
+users or content (profiles, orders, attempts, notifications, speaking attempts, files) go with them. A new seeded model
+that is registered directly must be added to `KNOWN_MODELS` in `core/management/commands/purge_uat_demo.py`.
+
 ## The coverage check (`manage.py seed_coverage`)
 
 For each page and tab listed in `backend/core/seed_coverage_map.py`, and each role that opens it (every staff
