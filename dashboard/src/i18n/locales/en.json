@@ -1926,6 +1926,21 @@
         "noVideo": "This file has no picture. Choose another file.",
         "other": "Try again. If it fails again, contact support with the text below."
       },
+      "error": {
+        "filename_required": "The file has no name.",
+        "filename_invalid": "This file name is not allowed. Rename the file and try again.",
+        "extension_not_allowed": "This file type is not supported. Use MP4, MOV, MKV or WEBM.",
+        "size_invalid": "This file is empty. Choose another file.",
+        "too_large": "The file is larger than the 4 GB limit.",
+        "not_configured": "VStream is not set up on this platform. Contact support.",
+        "key_rejected": "VStream refused this platform's key. Contact support.",
+        "rate_limited": "Too many requests right now. Wait a little and try again.",
+        "video_gone": "This video no longer exists on VStream. Upload it again.",
+        "rejected": "VStream refused the request. Check the file and upload it again.",
+        "unavailable": "VStream is not available right now. Try again in a little while.",
+        "processing": "Another video is being processed for this lecture. Wait until it ends.",
+        "not_failed": "Only a video that failed can be processed again. Reload the page."
+      },
       "offline": "The connection is down. The upload goes on when it is back.",
       "stopped": "The upload stopped. Upload the same file again and it goes on from where it stopped.",
       "noPreview": "This lecture plays a VStream video. It cannot be previewed here yet.",

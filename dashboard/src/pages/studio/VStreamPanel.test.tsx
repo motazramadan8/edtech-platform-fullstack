@@ -25,7 +25,7 @@ const button = (name: RegExp) => screen.getByRole("button", { name });
 
 beforeEach(() => {
   for (const f of [h.open, h.remove, h.reprocess, h.tus, h.lecture]) f.mockReset();
-  h.status = undefined; h.polled = []; sessionStorage.clear();
+  h.status = undefined; h.polled = []; localStorage.clear();
   h.open.mockResolvedValue({ video_uuid: "new", tus_upload_url: "https://ingest.test/files/new" });
 });
 afterEach(cleanup);
@@ -85,7 +85,7 @@ describe("VStreamPanel", () => {
     await send();
     expect(h.tus.mock.calls[2][0]).toBe("https://ingest.test/files/new2");
     await screen.findByText(/no longer valid/);
-    expect(sessionStorage).toHaveLength(0);
+    expect(localStorage).toHaveLength(0);
   });
 
   it("cancels without an error message", async () => {
@@ -118,6 +118,36 @@ describe("VStreamPanel", () => {
     fireEvent.click(button(/Process again/));
     await screen.findByText(/VStream is processing/);
     expect(h.reprocess).toHaveBeenCalledWith("bad");
+  });
+
+  it("reloaded after the last byte but before VStream reported: processing, not unfinished", async () => {
+    const first = render(<VStreamPanel lecture={lecture()} onChanged={vi.fn()} />);
+    pick();
+    fireEvent.click(button(/^Upload$/));
+    await screen.findByText(/VStream is processing/);
+    first.unmount();
+    const same = lecture({ vstream: { ...up("new", "UPLOADING"), playing: null } });
+    const second = render(<VStreamPanel lecture={same} onChanged={vi.fn()} />);
+    expect(screen.getByText(/VStream is processing/)).toBeTruthy();
+    expect(h.polled.at(-1)).toEqual({ uuid: "new", skip: false });
+    second.unmount();
+    // VStream never reported: after an hour staff may go on by hand
+    vi.spyOn(Date, "now").mockReturnValue(new Date().getTime() + 2 * 3600_000);
+    render(<VStreamPanel lecture={same} onChanged={vi.fn()} />);
+    expect(screen.getByText(/did not finish/)).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  it("a refusal is said in the page's language, never as a code", async () => {
+    render(<VStreamPanel lecture={lecture()} onChanged={vi.fn()} />);
+    pick();
+    for (const [data, said] of [[{ code: "size_invalid", detail: "حجم الملف غير صالح." }, /This file is empty/], [{ code: "brand_new", detail: "Server words" }, /Server words/],
+      [{ code: "brand_new" }, /Upload failed/]] as const) {
+      h.open.mockRejectedValueOnce({ status: 400, data });
+      fireEvent.click(button(/^Upload$/));
+      await screen.findByText(said);
+      expect(screen.queryByText(new RegExp(data.code))).toBeNull();
+    }
   });
 
   it("says a failure in words; only an unknown one shows VStream's own text", () => {

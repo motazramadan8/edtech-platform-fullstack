@@ -19,19 +19,24 @@ const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 const POLL_MS = 5000;
 const NOTE = "m-0 text-[13px] leading-relaxed";
 
-/** An upload that did not end, kept for this tab: choosing the same file again goes on with it, also after a reload. */
-interface Kept { uuid: string; url: string; file: string }
+/** The lecture's last upload from this browser: choosing the same file again goes on with it, also after the page or the
+ *  browser was closed. `sent`: when the last byte left; until VStream reports, that is "processing", not "unfinished". */
+interface Kept { uuid: string; url: string; file: string; at: number; sent?: number }
+const KEEP_MS = 24 * 3600_000;   // the server gives an unfinished upload up after a day
+const SENT_MS = 3600_000;
 const keptKey = (lectureId: number) => `studio.vstream.upload.${lectureId}`;
 const fileId = (f: File) => [f.name, f.size, f.lastModified].join("|");
-function readKept(lectureId: number, file: File): Kept | null {
+function readKept(lectureId: number): Kept | null {
   try {
-    const k = JSON.parse(sessionStorage.getItem(keptKey(lectureId)) ?? "null") as Kept | null;
-    return k?.file === fileId(file) ? k : null;
+    const k = JSON.parse(localStorage.getItem(keptKey(lectureId)) ?? "null") as Kept | null;
+    if (k && Date.now() - k.at < KEEP_MS) return k;
+    localStorage.removeItem(keptKey(lectureId));
+    return null;
   } catch { return null; }
 }
 function writeKept(lectureId: number, kept: Kept | null) {
   try {
-    if (kept) sessionStorage.setItem(keptKey(lectureId), JSON.stringify(kept)); else sessionStorage.removeItem(keptKey(lectureId));
+    if (kept) localStorage.setItem(keptKey(lectureId), JSON.stringify(kept)); else localStorage.removeItem(keptKey(lectureId));
   } catch { /* storage blocked: a new try starts from the beginning */ }
 }
 
@@ -47,14 +52,23 @@ function tusMessage(e: unknown): string {
   if (e instanceof TusError) {
     return e.kind === "network" ? t("studio.vstream.stopped") : e.kind === "gone" ? t("studio.vstream.expired") : t("studio.uploadFailed");
   }
-  return studioErrorMessage(e, t("studio.uploadFailed"));
+  return vstreamMessage(e, t("studio.uploadFailed"));
+}
+
+/** The server's refusals by their code, in the page's language (its own `detail` is Arabic only). */
+function vstreamMessage(e: unknown, fallback: string): string {
+  const code = (e as { data?: { code?: unknown } } | null)?.data?.code;
+  return (typeof code === "string" && t(`studio.vstream.error.${code}`, { defaultValue: "" })) || studioErrorMessage(e, fallback);
 }
 
 export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; onChanged: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [mine, setMine] = useState<string | null>(null);   // the upload this page sent
+  const [mine, setMine] = useState<string | null>(() => {   // the upload this page sent, or sent just before a reload
+    const k = readKept(lecture.id);
+    return k?.sent && Date.now() - k.sent < SENT_MS && k.uuid === lecture.vstream?.uuid ? k.uuid : null;
+  });
   const [removing, setRemoving] = useState(false);
   const [alsoRemote, setAlsoRemote] = useState(false);
   const abort = useRef<AbortController | null>(null);
@@ -93,15 +107,16 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
 
   /** the upload to send `f` to: the unfinished one while it is still the lecture's latest, else a new one */
   async function target(f: File) {
-    const kept = readKept(lecture.id, f);
-    if (kept) {
+    const kept = readKept(lecture.id);
+    if (kept?.file === fileId(f)) {
       const now = (await fetchLecture(lecture.id, false).unwrap()).vstream;
-      if (now?.uuid === kept.uuid && now.status === "UPLOADING") return { uuid: kept.uuid, url: tusUrl(kept.url, API_URL) };
+      if (now?.uuid === kept.uuid && now.status === "UPLOADING") return { ...kept, url: tusUrl(kept.url, API_URL) };
     }
     const ticket = await open({ lecture_id: lecture.id, filename: f.name, size_bytes: f.size }).unwrap();
     const url = tusUrl(ticket.tus_upload_url, API_URL);
-    writeKept(lecture.id, { uuid: ticket.video_uuid, url, file: fileId(f) });
-    return { uuid: ticket.video_uuid, url };
+    const fresh: Kept = { uuid: ticket.video_uuid, url, file: fileId(f), at: Date.now() };
+    writeKept(lecture.id, fresh);
+    return fresh;
   }
 
   async function upload() {
@@ -114,7 +129,7 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
       const to = await target(file);
       ctl.signal.throwIfAborted();
       await tusUpload(to.url, file, { onProgress: setProgress, onOffline: setOffline, signal: ctl.signal });
-      writeKept(lecture.id, null);
+      writeKept(lecture.id, { ...to, sent: Date.now() });
       setMine(to.uuid);
       setFile(null);
     } catch (e) {
@@ -128,7 +143,7 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
 
   async function act(run: () => Promise<unknown>) {
     setError(null);
-    try { await run(); } catch (e) { setError(studioErrorMessage(e, t("studio.vstream.actionFailed"))); return; }
+    try { await run(); } catch (e) { setError(vstreamMessage(e, t("studio.vstream.actionFailed"))); return; }
     setRemoving(false);
     setAlsoRemote(false);
     onChanged();

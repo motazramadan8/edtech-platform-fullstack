@@ -115,8 +115,8 @@ V6 tracking and library list; V7 usage screen; V8 release switch.
 With `vstream_video` on, the lecture studio (both layouts) shows `VStreamPanel` instead of the server upload. The browser
 sends the file straight to VStream (`dashboard/src/pages/studio/tusUpload.ts`: TUS 1.0.0, 10 MiB pieces, goes on after a
 dropped connection, never carries the staff token; https only, or the API's own origin for the local demo). Closing the
-page stops the upload; choosing the same file again in that tab goes on with it (the upload URL is kept in
-`sessionStorage` until it ends). While the browser is offline it waits; a request that stands still for 60 s is dropped. The studio payload has `vstream` only while the feature is on: the
+page stops the upload; choosing the same file again in that browser within a day goes on with it (the upload URL is kept
+in `localStorage`). After the last byte the screen says "processing", also after a reload. While the browser is offline it waits; a request that stands still for 60 s is dropped. The studio payload has `vstream` only while the feature is on: the
 latest upload and `playing`, the uuid the lecture plays now ("remove" removes that one).
 
 **Before the feature is turned on for a client:** the dashboard's Content-Security-Policy (`deploy/nginx/dashboard.conf`,

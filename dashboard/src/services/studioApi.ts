@@ -168,14 +168,16 @@ export const {
   useOpenVStreamUploadMutation, useGetVStreamUploadQuery, useReprocessVStreamVideoMutation, useRemoveVStreamVideoMutation,
 } = studioApi;
 
-/** A readable message from a studio error, including nested field errors ({"chapters": {"2": "..."}}). */
+/** A readable message from a studio error: `detail` first, then nested field errors ({"chapters": {"2": "..."}}). The machine
+ *  `code` that may stand next to them is never shown. */
 export function studioErrorMessage(err: unknown, fallback: string): string {
   const data = (err as { data?: unknown })?.data;
   const first = (v: unknown): string | null => {
     if (typeof v === "string") return v;
     if (Array.isArray(v)) return v.map(first).filter(Boolean).join(" ") || null;
     if (v && typeof v === "object") {
-      for (const x of Object.values(v as Record<string, unknown>)) {
+      const { detail, ...rest } = v as Record<string, unknown>;
+      for (const x of [detail, ...Object.entries(rest).filter(([k]) => k !== "code").map(([, x]) => x)]) {
         const s = first(x);
         if (s) return s;
       }
