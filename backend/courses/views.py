@@ -18,7 +18,9 @@ from payments.access import HasCourseAccess, access_denied, has_course_access, v
 from . import tree
 from . import locks, progress
 from .assessment_rules import passed as rule_passed
-from .grading import StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt, submit_totals
+from .grading import (
+    EXAM_RUNNING_GRACE, StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt, submit_totals,
+)
 from .models import (
     Assessment, AssessmentAttempt, AssessmentStart, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture,
     LectureProgress,
@@ -268,7 +270,6 @@ class DocumentDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
 #   - an untimed exam has no deadline: only a start newer than EXAM_RUNNING_GRACE counts.
 # Access that staff REVOKED (enrolment row deleted) never keeps a sitting alive; only a natural expiry (row kept, is_expired)
 # does. A lock added mid-exam follows the same rule: the running sitting stays open. A never-started exam gets no help.
-EXAM_RUNNING_GRACE = timedelta(hours=3)
 
 
 def _attempt_still_running(user, assessment_id, course, submitting=False):
