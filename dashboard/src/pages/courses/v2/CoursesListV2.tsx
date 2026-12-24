@@ -76,6 +76,7 @@ function DeleteCourseDialog({ course, onClose }: { course: Course; onClose: () =
 
 function CreateCourseDialog({ onClose }: { onClose: () => void }) {
   const readOnly = useReadOnly();
+  const { can } = usePermissions()
   const navigate = useNavigate()
   const [createCourse, { isLoading }] = useCreateCourseMutation()
   const { data: courses = [] } = useGetCoursesQuery()
@@ -89,7 +90,9 @@ function CreateCourseDialog({ onClose }: { onClose: () => void }) {
   async function create() {
     if (!title.trim() || invalid) return
     setError(null)
-    const result = await createCourse({ title, description, price: n.toFixed(2), is_active: true, order: courses.length })
+    const result = await createCourse({ title, description, price: n.toFixed(2),
+      // The server refuses a published new course from staff without the publish permission.
+      is_active: can("courses.publish_course"), order: courses.length })
     if ("data" in result && result.data) { onClose(); navigate(`/courses/${result.data.id}`) }
     else if ("error" in result) setError(apiErrorMessage(result.error))
   }
