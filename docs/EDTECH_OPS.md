@@ -506,8 +506,8 @@ What is removed: only the rows registered in `core.DemoRecord` (what a demo seed
 `manage.py purge_uat_demo` in the running django container (the same removal code as `seed_demo --remove`; no client
 name, phone prefix or title marker is involved). Users take their profiles, orders, enrollments, attempts, sessions and
 notes with them; stored files of the removed rows (documents, payment proofs, student documents, thumbnails, speaking
-audio) go after the commit; a demo course that a real user is enrolled in, has progress on, started an exam of or holds in
-a cart is KEPT with its content and counted in `kept`. Lookup tables (governorates, levels, ...), roles and real accounts are
+audio) go after the commit; a demo course that a real user is enrolled in, has progress on, started or answered an exam of, recorded a speaking answer or answered an in-video question in, holds in
+a cart or has ordered (whatever the order's status) is KEPT with its content and counted in `kept`. Lookup tables (governorates, levels, ...), roles and real accounts are
 never touched. A real course's lock rule whose controlling exam is a demo exam would silently disappear with it, so the
 run is refused (`real_lock_rule`) until the teacher removes or changes that rule; the same holds for a real rule that has
 a demo unit, lecture, document or exam as a target (it would lose that target). The command refuses the whole run, nothing deleted, when the registry holds a row of a model it does not

@@ -2,6 +2,7 @@
 courses.views.exam_sitting_running: a sitting started with access can be read, resumed and submitted until its own
 deadline (submit: plus EXAM_RUNNING_GRACE); staff-revoked access never can; a never-started exam is refused."""
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.utils import timezone
 
@@ -53,6 +54,23 @@ class ExamSittingAfterAccessEndedTests(BaseAPITest):
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(AssessmentStart.objects.count(), 1)
         self.assertEqual(self.submit().status_code, 201)
+
+    def test_sitting_that_runs_out_between_the_check_and_the_start_is_not_replaced(self):
+        """The race at the deadline: the view saw a running sitting, but it is over when start_attempt looks."""
+        self.start()
+        self.expire()
+        self.age_start(timedelta(minutes=30))
+        with patch('courses.views.exam_sitting_running', return_value=True):
+            r = self.start()
+        self.assertEqual(r.status_code, 403, r.data)
+        self.assertEqual(r.data['code'], 'access_expired')   # the ordinary refusal, not a new kind
+        self.assertEqual(AssessmentStart.objects.count(), 1)
+
+    def test_a_student_with_access_still_gets_a_fresh_start_after_an_old_one_ran_out(self):
+        self.start()
+        self.age_start(timedelta(minutes=30))
+        self.assertEqual(self.start().status_code, 201)
+        self.assertEqual(AssessmentStart.objects.count(), 2)
 
     def test_after_the_deadline_page_and_start_are_refused_but_a_late_submit_within_grace_is_kept(self):
         self.start()
@@ -130,6 +148,15 @@ class ExamSittingLockAddedMidwayTests(BaseAPITest):
         self.assertEqual(self.client.post(self.url('submit/'), {'answers': {}}, format='json').status_code, 201)
         # the sitting is now submitted: the lock applies again
         self.assertEqual(self.client.get(self.url('')).status_code, 403)
+
+    def test_locked_sitting_that_runs_out_at_the_last_moment_is_not_replaced(self):
+        self.client.post(self.url('start/'), {}, format='json')
+        self.lock()
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(minutes=30))
+        with patch('courses.views.exam_sitting_running', return_value=True):
+            r = self.client.post(self.url('start/'), {}, format='json')
+        self.assertEqual(r.status_code, 403, r.data)
+        self.assertEqual(AssessmentStart.objects.filter(assessment=self.exam).count(), 1)
 
     def test_never_started_exam_stays_locked(self):
         self.lock()
