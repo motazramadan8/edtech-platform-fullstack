@@ -12,6 +12,7 @@ from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.contrib.contenttypes.models import ContentType
+from django.db import transaction
 from django.test import TestCase, override_settings
 
 from accounts.models import User
@@ -181,6 +182,26 @@ class PurgeTests(TestCase):
         self.assertFalse(User.objects.filter(pk=self.demo.pk).exists())
         again = run('--apply')[0]   # the kept course stays registered, but there is nothing left to delete
         self.assertEqual((again['status'], again['kept']), ('nothing', 1))
+
+    def test_a_real_users_order_in_any_status_keeps_the_demo_course(self):
+        for status in ('PENDING', 'PAID', 'CANCELLED'):
+            with self.subTest(status), transaction.atomic():
+                order = Order.objects.create(user=self.real, payment_method='DUMMY_CARD', total_amount=250, status=status)
+                item = OrderItem.objects.create(order=order, course=self.course, title=TITLE, price=250)
+                plan = run()[0]
+                self.assertEqual(plan['kept'], 1)
+                self.assertNotIn('courses.course', plan['counts'])
+                self.assertNotIn('set_null.payments_orderitem_course', plan['counts'])
+                result, code, _ = run('--apply', '--expect-sha256', plan['plan_sha256'])
+                self.assertEqual((code, result['status'], result['kept']), (0, 'applied', 1))
+                item.refresh_from_db()
+                self.assertEqual(item.course_id, self.course.pk)
+                self.assertFalse(Order.objects.filter(pk=self.order.pk).exists())   # the demo user's own order goes
+                if status == 'PENDING':
+                    order.refresh_from_db()
+                    order.mark_paid()   # staff can still approve it after the purge
+                    self.assertTrue(Enrollment.objects.filter(user=self.real, course=self.course).exists())
+                transaction.set_rollback(True)
 
     # ── refusals: the whole run, nothing deleted ──
     def test_refuses_a_registry_row_of_an_unknown_model(self):

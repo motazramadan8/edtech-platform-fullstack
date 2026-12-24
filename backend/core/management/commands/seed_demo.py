@@ -430,7 +430,7 @@ class Command(BaseCommand):
         if kept[Course]:
             titles = ', '.join(Course.objects.filter(pk__in=kept[Course]).values_list('title', flat=True))
             self.stdout.write(self.style.WARNING(f'Kept demo courses that real users use (enrolled, in progress, '
-                                                 f'in a cart or an exam): {titles}. Their content stays too.'))
+                                                 f'in a cart, an order or an exam): {titles}. Their content stays too.'))
         if defer_files:
             return storage_files
         self._delete_files(storage_files)
@@ -442,16 +442,17 @@ class Command(BaseCommand):
     @staticmethod
     def _content_in_real_use(ids):
         """{model: pks} of demo content to keep: every demo course a remaining (real) user is enrolled in, has
-        progress, an exam start or a cart item on, with everything placed in it and the questions it uses; and any
+        progress, an exam start or a cart item on, or has ordered (any order status: a pending order could not be
+        approved without its course, a paid or rejected one is sales history), with everything placed in it and the questions it uses; and any
         demo unit, lecture, document or assessment placed in a real (non-demo) course or unit, with what it holds."""
         from courses.models import (
             Assessment, AssessmentQuestion, AssessmentStart, ContentPlacement, Course, CourseModule, Document,
             Lecture, LectureProgress, Question, QuestionTopic,
         )
         from interactive.models import LectureCheckpoint
-        from payments.models import CartItem, Enrollment
+        from payments.models import CartItem, Enrollment, OrderItem
         kept = defaultdict(set)
-        for model in (Enrollment, LectureProgress, AssessmentStart, CartItem):
+        for model in (Enrollment, LectureProgress, AssessmentStart, CartItem, OrderItem):
             kept[Course] |= set(model.objects.filter(course_id__in=ids[Course]).values_list('course_id', flat=True))
         # demo content placed (by staff) straight in a real course or a real unit stays too, with what it holds
         demo_item = (Qx(module_id__in=ids[CourseModule]) | Qx(lecture_id__in=ids[Lecture])
