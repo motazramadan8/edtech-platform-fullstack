@@ -44,6 +44,7 @@ describe("VStreamPanel", () => {
     h.status = up("new", "READY");
     view.rerender(<VStreamPanel lecture={lecture()} onChanged={changed} />);
     await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    expect(localStorage).toHaveLength(0);   // the upload address is not kept once the video is ready
     view.rerender(<VStreamPanel lecture={lecture({ video_source: "VSTREAM", has_video: true, vstream: { ...up("new", "READY"), playing: "new" } })} onChanged={changed} />);
     expect(screen.getByText(/The video is ready/)).toBeTruthy();
     expect(changed).toHaveBeenCalledTimes(1);
@@ -125,6 +126,7 @@ describe("VStreamPanel", () => {
     pick();
     fireEvent.click(button(/^Upload$/));
     await screen.findByText(/VStream is processing/);
+    expect(JSON.stringify({ ...localStorage })).not.toContain("ingest.test");   // the address goes with the last byte
     first.unmount();
     const same = lecture({ vstream: { ...up("new", "UPLOADING"), playing: null } });
     const second = render(<VStreamPanel lecture={same} onChanged={vi.fn()} />);
@@ -136,6 +138,27 @@ describe("VStreamPanel", () => {
     render(<VStreamPanel lecture={same} onChanged={vi.fn()} />);
     expect(screen.getByText(/did not finish/)).toBeTruthy();
     vi.restoreAllMocks();
+  });
+
+  it("forgets the upload address once the video ended while the page was closed, and when it is removed", async () => {
+    const keep = () => localStorage.setItem("studio.vstream.upload.4", JSON.stringify({ uuid: "v", url: "u", file: "f", at: Date.now() }));
+    keep();
+    render(<VStreamPanel lecture={lecture({ vstream: { ...up("v", "UPLOADING"), playing: null } })} onChanged={vi.fn()} />);
+    expect(localStorage).toHaveLength(1);   // still unfinished: kept
+    cleanup();
+    render(<VStreamPanel lecture={lecture({ video_source: "VSTREAM", has_video: true, vstream: { ...up("v", "READY"), playing: "v" } })} onChanged={vi.fn()} />);
+    expect(localStorage).toHaveLength(0);
+    localStorage.setItem("studio.vstream.upload.77", JSON.stringify({ uuid: "o", url: "u", file: "f", at: Date.now() - 25 * 3600_000 }));
+    localStorage.setItem("other", "1");
+    cleanup();
+    render(<VStreamPanel lecture={lecture({ video_source: "VSTREAM", has_video: true, vstream: { ...up("v", "READY"), playing: "v" } })} onChanged={vi.fn()} />);
+    expect(Object.keys(localStorage)).toEqual(["other"]);   // a day old, of another lecture: dropped; the rest is not ours
+    localStorage.removeItem("other");
+    keep();
+    fireEvent.click(button(/Remove the video/));
+    fireEvent.click(button(/^Remove$/));
+    await waitFor(() => expect(h.remove).toHaveBeenCalled());
+    await waitFor(() => expect(localStorage).toHaveLength(0));
   });
 
   it("a refusal is said in the page's language, never as a code", async () => {

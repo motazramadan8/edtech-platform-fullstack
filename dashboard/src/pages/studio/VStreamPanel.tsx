@@ -20,12 +20,24 @@ const POLL_MS = 5000;
 const NOTE = "m-0 text-[13px] leading-relaxed";
 
 /** The lecture's last upload from this browser: choosing the same file again goes on with it, also after the page or the
- *  browser was closed. `sent`: when the last byte left; until VStream reports, that is "processing", not "unfinished". */
-interface Kept { uuid: string; url: string; file: string; at: number; sent?: number }
+ *  browser was closed. `sent`: when the last byte left; until VStream reports, that is "processing", not "unfinished". The address (`url`) may be
+ *  enough to write to the upload, so it goes as soon as it is not needed: with the last byte, or after a day. */
+interface Kept { uuid: string; url?: string; file: string; at: number; sent?: number }
 const KEEP_MS = 24 * 3600_000;   // the server gives an unfinished upload up after a day
 const SENT_MS = 3600_000;
-const keptKey = (lectureId: number) => `studio.vstream.upload.${lectureId}`;
+const KEPT = "studio.vstream.upload.";
+const keptKey = (lectureId: number) => `${KEPT}${lectureId}`;
 const fileId = (f: File) => [f.name, f.size, f.lastModified].join("|");
+/** Entries older than a day, of any lecture. */
+function dropOld() {
+  try {
+    for (const key of Object.keys(localStorage).filter((k) => k.startsWith(KEPT))) {
+      let at = 0;
+      try { at = (JSON.parse(localStorage.getItem(key) ?? "null") as Kept | null)?.at ?? 0; } catch { /* unreadable: dropped */ }
+      if (!(Date.now() - at < KEEP_MS)) localStorage.removeItem(key);
+    }
+  } catch { /* storage blocked: nothing is kept */ }
+}
 function readKept(lectureId: number): Kept | null {
   try {
     const k = JSON.parse(localStorage.getItem(keptKey(lectureId)) ?? "null") as Kept | null;
@@ -66,7 +78,9 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mine, setMine] = useState<string | null>(() => {   // the upload this page sent, or sent just before a reload
-    const k = readKept(lecture.id);
+    dropOld();
+    const k = readKept(lecture.id), known = lecture.vstream;
+    if (k && known?.uuid === k.uuid && known.status !== "UPLOADING" && known.status !== "PROCESSING") writeKept(lecture.id, null);   // it ended while we were away
     return k?.sent && Date.now() - k.sent < SENT_MS && k.uuid === lecture.vstream?.uuid ? k.uuid : null;
   });
   const [removing, setRemoving] = useState(false);
@@ -93,6 +107,7 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
     const key = `${seen.uuid}:${seen.status}`;
     if (told.current === key) return;
     told.current = key;
+    writeKept(lecture.id, null);
     onChanged();
   });
 
@@ -106,15 +121,15 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
   useEffect(() => () => abort.current?.abort(), []);
 
   /** the upload to send `f` to: the unfinished one while it is still the lecture's latest, else a new one */
-  async function target(f: File) {
+  async function target(f: File): Promise<Kept & { url: string }> {
     const kept = readKept(lecture.id);
-    if (kept?.file === fileId(f)) {
+    if (kept?.url && kept.file === fileId(f)) {
       const now = (await fetchLecture(lecture.id, false).unwrap()).vstream;
       if (now?.uuid === kept.uuid && now.status === "UPLOADING") return { ...kept, url: tusUrl(kept.url, API_URL) };
     }
     const ticket = await open({ lecture_id: lecture.id, filename: f.name, size_bytes: f.size }).unwrap();
     const url = tusUrl(ticket.tus_upload_url, API_URL);
-    const fresh: Kept = { uuid: ticket.video_uuid, url, file: fileId(f), at: Date.now() };
+    const fresh = { uuid: ticket.video_uuid, url, file: fileId(f), at: Date.now() };
     writeKept(lecture.id, fresh);
     return fresh;
   }
@@ -129,7 +144,7 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
       const to = await target(file);
       ctl.signal.throwIfAborted();
       await tusUpload(to.url, file, { onProgress: setProgress, onOffline: setOffline, signal: ctl.signal });
-      writeKept(lecture.id, { ...to, sent: Date.now() });
+      writeKept(lecture.id, { ...to, url: undefined, sent: Date.now() });
       setMine(to.uuid);
       setFile(null);
     } catch (e) {
@@ -202,7 +217,7 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
           </label>
           <div className="flex flex-wrap gap-2">
             <WriteAction><button type="button" className="btn-danger" disabled={deleting}
-              onClick={() => void act(async () => { await remove({ uuid: playing, remote: alsoRemote }).unwrap(); setMine(null); setSeen(null); })}>{t("studio.vstream.removeYes")}</button></WriteAction>
+              onClick={() => void act(async () => { await remove({ uuid: playing, remote: alsoRemote }).unwrap(); writeKept(lecture.id, null); setMine(null); setSeen(null); })}>{t("studio.vstream.removeYes")}</button></WriteAction>
             <button type="button" className="btn-secondary" onClick={() => { setRemoving(false); setAlsoRemote(false); }}>{t("studio.vstream.removeNo")}</button>
           </div>
         </div>
