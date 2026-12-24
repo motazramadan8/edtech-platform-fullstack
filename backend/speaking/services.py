@@ -99,17 +99,36 @@ def total_points(points):
     return sum((Decimal(str(v)) for v in points.values()), Decimal('0'))
 
 
+RESULT_FIELDS = ('scores', 'word_errors', 'evaluation', 'transcript', 'billed_seconds')
+
+
+def _service_result(data):
+    """The result fields of a service answer, or None without a number for every criterion. The service sends them at the
+    TOP LEVEL of the answer (AssessmentOut in its openapi.json); under `result`, as its API.md says, they are read too."""
+    raw = data['result'] if isinstance(data.get('result'), dict) else data
+    scores = raw.get('scores')
+    if not isinstance(scores, dict) or not all(
+            isinstance(scores.get(name), (int, float)) and not isinstance(scores[name], bool) for name in CRITERIA):
+        return None
+    return {name: raw.get(name) for name in RESULT_FIELDS}
+
+
 def _apply_remote(sa, data, config=None):
-    """Copy a service answer ({id, status, result, error}) onto the attempt."""
+    """Copy a service answer ({id, status, error, and the result fields when done}) onto the attempt."""
     if data.get('id'):
         sa.remote_id = str(data['id'])
     state = data.get('status')   # queued | under_review | done | failed
-    if state == 'done':
+    result = _service_result(data) if state == 'done' else None
+    if state == 'done' and result is None:
+        # an answer we cannot read is never a zero: the recording stays under review, and the next refresh asks again
+        logger.error('speaking recording %s: the service says done but gives no usable scores', sa.pk)
+        sa.status = STATUS_PENDING
+    elif state == 'done':
         config = config or SpeakingConfig.objects.filter(question_id=sa.question_id).first()
         sa.status = STATUS_READY
-        sa.result = normalize_result(data.get('result'), config) if config else (data.get('result') or {})
+        sa.result = normalize_result(result, config) if config else result
         sa.error = ''
-        billed = (data.get('result') or {}).get('billed_seconds')
+        billed = result['billed_seconds']
         if isinstance(billed, (int, float)) and 0 < billed < 1000:
             sa.recording_seconds = int(round(billed))
         drop_audio(sa)

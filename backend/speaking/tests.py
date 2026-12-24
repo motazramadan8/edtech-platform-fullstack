@@ -159,6 +159,47 @@ class RecordingTests(_Base):
         self.assertEqual(got['total_points'], '4.40')
         self.assertTrue(got['evaluation'])
 
+    def _service_says(self, **answer):
+        """One recording, then the real client reads this JSON from GET /v1/assessments/{id}."""
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        real = reviewer.ReviewerClient('https://ai.test', 'k')
+        body = json.dumps({'id': sa.remote_id, 'attempt_id': sa.attempt_key, 'error': '', **answer}).encode()
+        with mock.patch.object(real._http, 'request', return_value=mock.Mock(status=200, data=body)):
+            changed = services.refresh(sa, real)
+        sa.refresh_from_db()
+        return sa, changed
+
+    REAL = {'scores': {'accuracy': 90, 'fluency': 85, 'completeness': 100, 'overall': 91, 'prosody': None},
+            'word_errors': [{'word': 'been', 'type': 'omission', 'index': 2, 'explanation': 'الكلمة دي ناقصة.'}],
+            'evaluation': 'أداء ممتاز.', 'transcript': 'I have studying English', 'billed_seconds': 6.4}
+
+    def test_the_real_services_answer_with_the_result_at_the_top_level(self):
+        sa, changed = self._service_says(status='done', locale='en-US', **self.REAL)
+        self.assertEqual((changed, sa.status, sa.recording_seconds), (True, 'ready', 6))
+        self.assertEqual(sa.result['scores'], {'accuracy': 0.9, 'fluency': 0.85, 'completeness': 1.0})
+        self.assertEqual(sa.result['points'], {'accuracy': '2.70', 'fluency': '1.70', 'completeness': '1.00'})
+        self.assertEqual((sa.result['evaluation'], sa.result['transcript']), ('أداء ممتاز.', 'I have studying English'))
+        self.assertEqual(sa.result['word_errors'][0]['word'], 'been')
+
+    def test_the_same_result_under_result_is_read_too(self):
+        sa, _ = self._service_says(status='done', result=self.REAL)
+        self.assertEqual((sa.status, sa.result['points']['accuracy']), ('ready', '2.70'))
+
+    def test_real_zeros_are_a_result(self):
+        zeros = {'accuracy': 0, 'fluency': 0, 'completeness': 0, 'overall': 0}
+        sa, _ = self._service_says(status='done', **{**self.REAL, 'scores': zeros})
+        self.assertEqual((sa.status, sa.result['points']['accuracy']), ('ready', '0.00'))
+
+    def test_done_without_usable_scores_is_never_a_zero_and_heals_on_the_next_refresh(self):
+        for scores in (None, {}, {'accuracy': 90, 'fluency': 85}, {'accuracy': '', 'fluency': 85, 'completeness': 100}):
+            with self.subTest(scores=scores), self.assertLogs('speaking.services', 'ERROR'):
+                SpeakingAttempt.objects.all().delete()
+                sa, changed = self._service_says(status='done', **{**self.REAL, 'scores': scores})
+                self.assertEqual((changed, sa.status, sa.result), (False, 'pending', {}))
+        self.assertTrue(self.finish(sa))
+        self.assertEqual(sa.status, 'ready')
+
     def test_no_personal_data_reaches_the_service(self):
         self.record()
         call = self.fake.calls[0]
