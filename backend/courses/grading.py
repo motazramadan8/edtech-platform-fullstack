@@ -316,6 +316,17 @@ def _recorded_result(attempt, late=False):
     }
 
 
+def submit_totals(attempt, result):
+    """The totals and records of the submit answer. An attempt that is already final when the answer is built (a
+    Speaking answer the AI has marked, settled right after the submit) answers with its final grade, the one the
+    results list and the staff page show; any other attempt answers with the automatic grade, as before."""
+    if attempt.review_status != AssessmentAttempt.REVIEW_REVIEWED or attempt.final_pct is None:
+        return result
+    return {**result, 'score_pct': attempt.final_pct, 'marks_awarded': attempt.final_marks,
+            'gradable_marks': attempt.total_marks, 'total_marks': attempt.total_marks,
+            'records': effective_records(attempt)}
+
+
 def review_payload(assessment, records):
     """Per-question review returned after submission. Correct answers only if the assessment allows it."""
     reveal = assessment.reveal_answers == 'AFTER_SUBMIT'

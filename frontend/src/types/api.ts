@@ -533,6 +533,8 @@ export interface AssessmentAttemptResult {
   gradable_marks: string
   total_marks: string
   submitted_at: string
+  /** REVIEWED: the grade is final (the AI marked the Speaking answers), the marks above cover every question */
+  review_status?: 'AUTO' | 'PENDING' | 'REVIEWED'
   /** Submitted after the server-side time limit + grace (accepted and graded, marked late). */
   late?: boolean
   review: AttemptReviewItem[]
