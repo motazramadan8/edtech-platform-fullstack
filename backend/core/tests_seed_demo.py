@@ -118,6 +118,8 @@ class SeedDemoTests(TestCase):
             for err in sa.result['word_errors']:
                 self.assertEqual(reference[err['index']], err['word'].lower(), err)
                 self.assertTrue(str(err.get('explanation', '')).strip(), err)   # the review shows it per word
+                self.assertNotIn('اتسمعت', err['explanation'])   # a fix to make, never a claim of what was heard
+                self.assertNotIn('سمع', err['explanation'])
                 seen += 1
         self.assertGreater(seen, 3)
 
