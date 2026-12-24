@@ -56,7 +56,7 @@ class VStreamVideo(KeepForever):
     # lecture takes the video only once it is READY (vstream.upload.attach_ready), so an abandoned upload never
     # replaces a working video.
     target_lecture_id = models.BigIntegerField(null=True, blank=True, db_index=True)
-    original_filename = models.CharField(max_length=255, blank=True, default='')
+    original_filename = models.CharField(max_length=255, blank=True, default='', db_default='')
     # when the lecture took this video: it happens once, a later event never takes back a lecture staff changed since
     attached_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

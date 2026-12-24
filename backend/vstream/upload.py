@@ -146,8 +146,8 @@ def create_session(lecture, user, filename, size_bytes, sha256=None, *, client=N
 def attach_ready(video):
     """READY video -> its lecture takes it (source VSTREAM, length from the video), ONCE per upload: after that staff may
     have chosen another video, and a repeated event must not undo it. A newer upload for the lecture that is on its way or
-    ready also wins. A missing lecture or a video that is not READY changes nothing. The lecture's earlier upload/HLS is cleared like any source change (the
-    Library form does the same); a VStreamVideo row is never touched."""
+    ready also wins. A missing lecture or a video that is not READY changes nothing.
+    The lecture's earlier upload/HLS is cleared like any source change (the Library form does the same)."""
     if video is None or video.status != READY or not video.target_lecture_id:
         return None
     from courses.models import Lecture
