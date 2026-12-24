@@ -40,11 +40,6 @@ const ALLOW: { file: string; text: string; why: string }[] = [
   { file: "pages/students/v2/ProfileActions.tsx", text: "WhatsApp", why: "brand name" },
   { file: "pages/students/v2/ProfileActions.tsx", text: "`WhatsApp ${phone}`", why: "brand name and a phone number" },
   { file: "pages/reports/v2/ReportTabsV2.tsx", text: "IDM ×", why: "product name (Internet Download Manager)" },
-  { file: "pages/speaking/languages.ts", text: "English (US)", why: "a language written in itself (the question-language fallback list, used only while the service list has not loaded)" },
-  { file: "pages/speaking/languages.ts", text: "English (UK)", why: "a language written in itself (the question-language fallback list, used only while the service list has not loaded)" },
-  { file: "pages/speaking/languages.ts", text: "Français", why: "a language written in itself (the question-language fallback list, used only while the service list has not loaded)" },
-  { file: "pages/speaking/languages.ts", text: "Deutsch", why: "a language written in itself (the question-language fallback list, used only while the service list has not loaded)" },
-  { file: "pages/speaking/languages.ts", text: "Español", why: "a language written in itself (the question-language fallback list, used only while the service list has not loaded)" },
   { file: "lib/suspension.ts", text: "Khatwa", why: "the platform vendor's name in Latin letters (PLATFORM_VENDOR.en; Arabic has its own)" },
 ];
 

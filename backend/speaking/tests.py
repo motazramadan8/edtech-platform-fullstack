@@ -797,6 +797,25 @@ class QuestionLanguageTests(_Base):
         self.fake.locales_fail = reviewer.NotAvailable('/v1/locales')
         self.assertIn('en-GB', [r['code'] for r in self.client.get('/api/dashboard/speaking/locales/').json()['results']])
 
+    def test_a_malformed_service_answer_never_500s_and_a_bare_code_means_its_main_locale(self):
+        self.client.force_authenticate(self.superuser)
+        for bad in ([], 'oops', {'locales': 'x'}, {'locales': [None, 5, {'locale': ''}]}):
+            cache.delete(locales.FRESH_KEY)
+            self.fake.locale_payload = bad
+            r = self.client.get('/api/dashboard/speaking/locales/')
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual([x['code'] for x in r.json()['results']], list(locales.BUILTIN_CODES))
+        cache.delete(locales.FRESH_KEY)
+        self.fake.locale_payload = None
+        with mock.patch.object(self.fake, 'locales', side_effect=ValueError('not json')):
+            self.assertEqual(self.client.get('/api/dashboard/speaking/locales/').status_code, 200)
+        cache.delete_many([locales.FRESH_KEY, locales.LAST_KEY])
+        for bare, full in (('en', 'en-US'), ('fr', 'fr-FR'), ('FR', 'fr-FR'), ('de', 'de-DE')):
+            self.assertEqual(locales.canonical(bare), full)
+        self.assertIsNone(locales.canonical('xx'))
+        r = self.client.post(self.URL, self.body(language='fr'), format='json')
+        self.assertEqual((r.status_code, r.json()['speaking']['language']), (201, 'fr-FR'))
+
     def test_not_configured_still_offers_the_builtin_set(self):
         self.client.force_authenticate(self.superuser)
         with mock.patch('speaking.client.get_client', lambda: None):

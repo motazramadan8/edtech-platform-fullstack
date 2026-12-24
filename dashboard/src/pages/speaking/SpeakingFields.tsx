@@ -11,7 +11,7 @@ import { Chip, Field, Input, Select, Textarea } from "@/components/kit/ui";
 import { FOCUS } from "@/components/kit/styles";
 import { useGetSpeakingEstimateQuery, useGetSpeakingLocalesQuery, useGetSpeakingSettingsQuery, CRITERIA } from "@/services/speakingApi";
 import { attemptSeconds, readingSeconds, wordCount } from "./estimate";
-import { FALLBACK_LANGUAGES, isRtlLanguage } from "./languages";
+import { isRtlLanguage } from "./languages";
 import { useSpeakingEnabled } from "./useSpeakingEnabled";
 import {
   ATTEMPT_OPTIONS, DEFAULT_RECORDING_SECONDS, MAX_RECORDING_SECONDS, MIN_RECORDING_SECONDS, num, speakingTotal, type SpeakingDraft,
@@ -40,11 +40,10 @@ function useDraftMath(draft: SpeakingDraft) {
   return { maxSec, attempts, words, reading, perAttempt, perQuestion: perAttempt * attempts, total: speakingTotal(draft) };
 }
 
-/** Used while the list has not loaded (or failed): the academy's languages, so the teacher is never blocked. */
 /** «لغة السؤال»: the language the question is assessed in, listed with native names. */
 function LanguageField({ value, onChange }: { value: string; onChange: (code: string) => void }) {
   const { data } = useGetSpeakingLocalesQuery();
-  const options = data?.results?.length ? data.results : FALLBACK_LANGUAGES;
+  const options = data?.results?.length ? data.results : [];   // the backend list (service, last good or built-in) is the only source
   const shown = options.some((o) => o.code === value) ? options : [{ code: value, native_name: value }, ...options];
   return (
     <Field label={t("aiSpeaking.language")} hint={t("aiSpeaking.languageHint")}>

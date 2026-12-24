@@ -46,7 +46,8 @@ def builtin():
 
 def _parse(data):
     rows = []
-    for item in (data or {}).get('locales') or []:
+    items = data.get('locales') if isinstance(data, dict) else None
+    for item in items if isinstance(items, list) else []:
         code = item.get('locale') if isinstance(item, dict) else None
         if isinstance(code, str) and code:
             label = str(item.get('label') or code)
@@ -63,7 +64,7 @@ def available():
     if client is not None:
         try:
             rows = _parse(client.locales())
-        except reviewer.ReviewerError:
+        except Exception:   # unreachable, refused, or an answer that is not the documented JSON: never a 500
             rows = []
         if rows:
             cache.set(FRESH_KEY, rows, CACHE_SECONDS)
@@ -77,9 +78,14 @@ def available():
 def canonical(code):
     """The listed code a teacher's value means (case-insensitive: 'fr-fr' is 'fr-FR'), or None when it is not offered."""
     wanted = str(code or '').strip().lower()
-    for row in available():
+    rows = available()
+    for row in rows:
         if row['code'].lower() == wanted:
             return row['code']
+    if wanted and '-' not in wanted:   # a bare language ('fr', 'en'): its first listed locale (the service lists the main one first)
+        for row in rows:
+            if row['code'].lower().split('-')[0] == wanted:
+                return row['code']
     return None
 
 
