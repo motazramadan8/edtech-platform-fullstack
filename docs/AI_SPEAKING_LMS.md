@@ -29,7 +29,7 @@ Not configured (either empty): student/staff speaking calls answer `503 {code: '
 ## Endpoints
 Student (approved student, course licence, exam visible and not locked):
 - `GET|POST /api/courses/<c>/assessments/<a>/speaking/<q>/recordings/` (POST multipart `audio`: **WAV only, 16 kHz mono PCM, <= 2 MiB** (the student app encodes it in the browser; no server transcoding), optional `attempt_no` to retry the same request safely): `201 {id, status, attempt_no, attempts_left}`;
-  `403 {code: 'max_attempts' | 'minutes_used_up' | 'exam_closed'}`, `415 unsupported_audio`, `413 audio_too_large`, `400 bad_audio_format | recording_too_long` (duration is read from the WAV header). Attempts, recordings and the exam answer are scoped per exam run: only recordings not yet tied to a submitted attempt and made since the open start can be chosen.
+  `403 {code: 'max_attempts' | 'minutes_used_up' | 'exam_closed'}`, `415 unsupported_audio`, `413 audio_too_large`, `400 bad_audio_format | recording_too_long` (duration is read from the WAV header). `attempt_no` counts inside the exam run, from 1, in requests and answers. Attempts, recordings and the exam answer are scoped per exam run: only recordings not yet tied to a submitted attempt and made since the open start can be chosen.
 - `GET .../recordings/<id>/`: status, and when ready points per criterion + evaluation (asks the service while pending).
 - Student question (`Question.speaking`): `{reference_text, language, max_recording_seconds, max_attempts, criteria_points, attempts_made,
   latest_recording_id, minutes_used_up, out_of_minutes_policy, resets_on}`. The service standing is read once per request and only
@@ -41,6 +41,11 @@ Student (approved student, course licence, exam visible and not locked):
 - Exam submit: a SPEAKING answer is `{"<question id>": {"recording_id": <id>}}` (default: the latest recording). Pending =
   an essay awaiting review; when the result is ready the marks are written as `AnswerReview(reviewed_by=None)` and the
   attempt is finalized once nothing else needs a person. A review by a person always wins (never overwritten).
+
+- Out of minutes at submit: a SPEAKING question without a recording follows `out_of_minutes_policy` when the student's own
+  minutes or the academy's pool are at zero, or when the service refused a recording of that question for minutes in this
+  exam run (`MinutesRefusal`, written by the server; the service also refuses while earlier recordings still hold minutes).
+  Otherwise it was skipped: 0 marks.
 
 Staff (`courses.view_course` to read, `courses.change_course` to write) under `/api/dashboard/speaking/`:
 `settings/` (GET/PUT), `pool/`, `students/?search=&page=`, `students/<user_id>/limit/` (PUT `{minutes}`), `packs/`,

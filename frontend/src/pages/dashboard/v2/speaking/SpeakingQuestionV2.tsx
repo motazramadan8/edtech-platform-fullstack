@@ -6,7 +6,7 @@
  *
  * Everything sits behind the `ai_speaking` feature: with it off this renders nothing and calls no API.
  */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Bookmark, BookmarkCheck, Clock, Languages, Sparkles } from 'lucide-react'
@@ -14,7 +14,7 @@ import { Card, Chip } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { useFeature } from '@/lib/features'
 import { uiLocale } from '@/lib/format'
-import { POLICY_KEY, capSeconds, clock, isRtlLanguage, EncodeError, encodeRecording, usedUpFrom } from '@/lib/speaking'
+import { POLICY_KEY, capSeconds, clock, isRtlLanguage, EncodeError, encodeRecording, isExamSubmitted, usedUpFrom } from '@/lib/speaking'
 import {
   useGetSpeakingRecordingQuery, useGetSpeakingUsageQuery, useUploadSpeakingRecordingMutation, type SpeakingRecording,
 } from '@/services/speakingApi'
@@ -35,6 +35,12 @@ interface Props {
   onChange: (a: ExamAnswer) => void
   onMark: () => void
   onNext?: () => void
+  /** the exam is submitted: the card only shows the answer (no recorder, no new attempt, no review mark) */
+  submitted?: boolean
+  /** called once per recording when its result is in (ready or failed) */
+  onResult?: () => void
+  /** minutes used up: the question cannot be answered, so the exam may be submitted without it */
+  onPaused?: (questionId: number, on: boolean) => void
 }
 
 export function SpeakingQuestionV2(props: Props) {
@@ -67,8 +73,9 @@ function UsedUpBanner({ date, policy }: { date: string | null; policy?: Speaking
 }
 
 const POLL_MS = 4000
+const SEND_ERROR = { send: 'speaking.sendFailed', encode: 'speaking.encodeFailed', submitted: 'speaking.examSubmitted' } as const
 
-function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext }: Props) {
+function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, submitted = false, onResult, onPaused }: Props) {
   const { t } = useTranslation()
   const cfg = question.speaking!
   const params = useParams()
@@ -80,7 +87,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const [uploaded, setUploaded] = useState<SpeakingRecording | null>(null)
   const [retrying, setRetrying] = useState(false)
   const [usedUp, setUsedUp] = useState<{ resets_on?: string | null; out_of_minutes_policy?: SpeakingPolicy } | null>(null)
-  const [sendError, setSendError] = useState<'send' | 'encode' | false>(false)
+  const [sendError, setSendError] = useState<'send' | 'encode' | 'submitted' | false>(false)
   const [sending, setSending] = useState(false)
   const sendNo = useRef<number | null>(null) // the attempt number of an upload in flight, kept for a retry
   const [finalFor, setFinalFor] = useState<number | null>(null) // the recording whose answer is final: polling stops
@@ -95,6 +102,13 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   // poll only while the result is pending: a final answer stops it, a new recording (a new id) polls again
   if ((polledStatus === 'ready' || polledStatus === 'failed') && finalFor !== recId) setFinalFor(recId)
 
+  const reported = useRef<number | null>(null)
+  useEffect(() => {
+    if (!settled || recId === null || reported.current === recId) return
+    reported.current = recId
+    onResult?.()
+  }, [settled, recId, onResult])
+
   const recorder = useRecorder(cap)
   const audio = useRef<HTMLAudioElement | null>(null)
   const [playing, setPlaying] = useState(false)
@@ -104,10 +118,12 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const attemptNo = Math.min(cfg.max_attempts, cfg.max_attempts - attemptsLeft + 1)
   const lockedByUsage = typeof usage?.remaining_minutes === 'number' && usage.remaining_minutes <= 0
   const locked = !settled && !rec && (!!cfg.minutes_used_up || usedUp !== null || lockedByUsage)
+  useEffect(() => { onPaused?.(question.id, locked) }, [onPaused, question.id, locked])
   const date = renewDate(usedUp?.resets_on ?? cfg.resets_on ?? usage?.resets_on)
   const policy = usedUp?.out_of_minutes_policy ?? cfg.out_of_minutes_policy
 
-  const showRecorder = !locked && (!rec || retrying)
+  const showRecorder = !submitted && !locked && (!rec || retrying)
+  const canRetry = !submitted && attemptsLeft > 0
   const recording = recorder.state === 'recording'
   const recorded = recorder.state === 'recorded'
   const status = locked ? <StatusChip tone="warn">{t('speaking.status.paused')}</StatusChip>
@@ -135,7 +151,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
     } catch (e) {
       const used = usedUpFrom(e)
       if (used) setUsedUp(used)
-      else setSendError(e instanceof EncodeError ? 'encode' : 'send')
+      else setSendError(e instanceof EncodeError ? 'encode' : isExamSubmitted(e) ? 'submitted' : 'send')
     } finally {
       setSending(false)
     }
@@ -178,11 +194,11 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
               {status}
             </span>
           </div>
-          <button type="button" onClick={onMark} aria-pressed={marked} title={marked ? t('quiz.unmark') : t('quiz.mark')} aria-label={marked ? t('quiz.unmark') : t('quiz.mark')}
+          {!submitted && <button type="button" onClick={onMark} aria-pressed={marked} title={marked ? t('quiz.unmark') : t('quiz.mark')} aria-label={marked ? t('quiz.unmark') : t('quiz.mark')}
             className={cn('flex h-11 w-11 flex-none cursor-pointer items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-ui-primary-ink',
               marked ? 'bg-ui-tint-accent text-ui-accent-ink' : 'bg-ui-sunken text-ui-ink-soft hover:text-ui-accent-ink')}>
             {marked ? <BookmarkCheck className="h-5 w-5" /> : <Bookmark className="h-5 w-5" />}
-          </button>
+          </button>}
         </div>
 
         {cfg.reference_text && (!rec || retrying || locked) && (
@@ -194,7 +210,11 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
           </div>
         )}
 
-        {locked && (
+        {submitted && !rec && recId === null && (
+          <p data-speaking-none className="m-0 text-[13.5px] text-ui-ink-muted">{t('speaking.notRecorded')}</p>
+        )}
+
+        {locked && !submitted && (
           <>
             <RecorderRow disabled progress={0} label={`0:00 / ${clock(cap)}`} action={<RoundButton kind="mic" disabled label={t('speaking.record')} />} />
             <div className="flex flex-wrap items-center gap-3">
@@ -225,7 +245,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
                     {sending ? t('speaking.sending') : t('speaking.send')}
                   </ActionButton>
                 </HintRow>
-                {sendError && <p role="alert" className="m-0 rounded-xl bg-ui-bad-bg px-4 py-3 text-[13.5px] text-ui-bad">{sendError === 'encode' ? t('speaking.encodeFailed') : t('speaking.sendFailed')}</p>}
+                {sendError && <p role="alert" className="m-0 rounded-xl bg-ui-bad-bg px-4 py-3 text-[13.5px] text-ui-bad">{t(SEND_ERROR[sendError])}</p>}
               </>
             )}
           </RecorderBoundary>
@@ -235,14 +255,14 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
 
         {rec && !retrying && rec.status === 'failed' && (
           <>
-            <p role="alert" data-speaking-failed className="m-0 rounded-xl bg-ui-bad-bg px-4 py-3.5 text-[14px] leading-relaxed text-ui-bad">{t('speaking.failed')}</p>
-            {attemptsLeft > 0 && <div className="flex"><ActionButton variant="outline" className="ms-auto" onClick={() => setRetrying(true)}>{t('speaking.recordAgain')}</ActionButton></div>}
+            <p role="alert" data-speaking-failed className="m-0 rounded-xl bg-ui-bad-bg px-4 py-3.5 text-[14px] leading-relaxed text-ui-bad">{t(submitted ? 'speaking.failedSubmitted' : 'speaking.failed')}</p>
+            {canRetry && <div className="flex"><ActionButton variant="outline" className="ms-auto" onClick={() => setRetrying(true)}>{t('speaking.recordAgain')}</ActionButton></div>}
           </>
         )}
 
         {rec && !retrying && rec.status === 'ready' && rec.points && (
           <ResultView recording={rec} caps={cfg.criteria_points} referenceText={cfg.reference_text} isRtl={rtl}>
-            {attemptsLeft > 0 && (
+            {canRetry && (
               <div className="flex">
                 <ActionButton variant="outline" className="ms-auto" onClick={() => setRetrying(true)}>{t('speaking.tryAgain', { count: attemptsLeft })}</ActionButton>
               </div>

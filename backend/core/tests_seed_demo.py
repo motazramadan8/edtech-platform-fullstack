@@ -226,7 +226,7 @@ class SeedDemoTests(TestCase):
         self.assertFalse(pending.is_approved)
 
     def test_seed_coverage_finds_no_empty_page(self):
-        with features(*released_keys(), 'ai_speaking'):
+        with features(*released_keys(), 'ai_speaking', 'vstream_video'):
             cov = Coverage().run()
             out = StringIO()
             call_command('seed_coverage', stdout=out)
@@ -258,6 +258,38 @@ class SeedDemoTests(TestCase):
         self.assertFalse(DemoRecord.objects.exists())
         self.assertTrue(User.objects.filter(pk=self.real_student.pk).exists())
         self.assertTrue(Course.objects.filter(pk=self.real_course.pk).exists())
+
+    def test_remove_clears_only_the_demo_vstream_library(self):
+        from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
+        demo_library, real_library = '00000000-0000-4000-8000-00000000de30', '11111111-1111-4111-8111-111111111111'
+        VStreamVideo.objects.create(uuid='real-video', library_uuid=real_library, title='Real')
+        VStreamVideo.objects.create(uuid='no-library')   # an empty library is not the demo one
+        VStreamUsageSnapshot.objects.create(library_uuid=real_library, date=timezone.localdate(), fetched_at=timezone.now())
+        VStreamWebhookEvent.objects.create(event_id='evt_real', library_uuid=real_library)
+        models = (VStreamVideo, VStreamUsageSnapshot, VStreamWebhookEvent)
+        for model in models:
+            self.assertTrue(model.objects.filter(library_uuid=demo_library).exists(), model.__name__)
+        call_command('seed_demo', '--remove', stdout=StringIO())
+        for model in models:
+            self.assertFalse(model.objects.filter(library_uuid=demo_library).exists(), model.__name__)
+            self.assertEqual(model.objects.filter(library_uuid=real_library).count(), 1, model.__name__)
+        self.assertTrue(VStreamVideo.objects.filter(uuid='no-library').exists())
+
+    def test_the_demo_purge_applies_on_a_full_seed(self):
+        from core.tests_purge_uat_demo import run
+        self.assertEqual(run()[0]['reason'], 'staff_in_registry')   # seed_demo's own staff: never purged
+        staff = User.objects.filter(pk__in=demo.demo_user_ids(), is_staff=True)
+        kept_staff = staff.count()
+        DemoRecord.objects.filter(content_type__model='user', object_id__in=list(staff.values_list('pk', flat=True))).delete()
+        plan, code, _ = run()
+        self.assertEqual((code, plan['status'], plan['kept']), (0, 'planned', 0), plan)
+        done, code, _ = run('--apply', '--expect-sha256', plan['plan_sha256'])
+        self.assertEqual((code, done['status'], done['counts']), (0, 'applied', plan['counts']), done)
+        after = counts()
+        self.assertEqual(after[User._meta.label], self.before[User._meta.label] + kept_staff)
+        for label in self.before:
+            if label.split('.')[0] in ('courses', 'students', 'payments', 'interactive', 'speaking'):
+                self.assertEqual(after[label], self.before[label], label)
 
     def test_remove_keeps_a_demo_course_a_real_user_is_enrolled_in(self):
         grammar = Course.objects.get(pk__in=demo.demo_ids(Course), title__icontains='Grammar')

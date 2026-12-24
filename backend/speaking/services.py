@@ -22,6 +22,7 @@ from core.feature_entitlements import is_feature_enabled
 from . import client as reviewer
 from . import locales
 from .models import (
+    MinutesRefusal,
     CRITERIA, POLICY_REMOVE, POLICY_TEACHER, POLICY_ZERO, STATUS_FAILED, STATUS_PENDING, STATUS_READY,
     SpeakingAttempt, SpeakingConfig, SpeakingSettings,
 )
@@ -131,6 +132,37 @@ def current_rows(user, assessment_id, question_id):
     return rows.filter(created_at__gte=start.started_at) if start is not None else rows
 
 
+def sitting_over(user, assessment, course):
+    """The student submitted this exam and has not started it again: a recording now would belong to no sitting, use
+    minutes and count for nothing. A student with neither a start nor a submit (the start call failed) may record."""
+    from courses.models import AssessmentAttempt, AssessmentStart
+    mine = {'user': user, 'assessment': assessment, 'course': course}
+    return (AssessmentAttempt.objects.filter(**mine).exists()
+            and not AssessmentStart.objects.filter(attempt__isnull=True, **mine).exists())
+
+
+def sitting_number(sa, rows):
+    """The number of a recording inside its exam sitting (1, 2, ...), which is what people and the student app count by.
+    `rows`: that sitting's recordings of the question. The stored `attempt_no` runs across sittings (it makes the key
+    sent to the service unique), so it is only the answer for a recording that is not in `rows`."""
+    ids = [r.pk for r in sorted(rows, key=lambda r: r.attempt_no)]
+    return ids.index(sa.pk) + 1 if sa.pk in ids else sa.attempt_no
+
+
+def next_start_is_new(user, assessment_id):
+    """Opening the exam now begins a new sitting: the last one was submitted, or its time is over (the same rule as
+    courses.grading.start_attempt). The page loads the question before it calls start, so the recordings of the old
+    sitting must already be gone from the payload. With neither a start nor a submit nothing is hidden."""
+    from courses.grading import deadline
+    from courses.models import AssessmentAttempt, AssessmentStart
+    start = (AssessmentStart.objects.filter(user=user, assessment_id=assessment_id, attempt__isnull=True)
+             .select_related('assessment').order_by('-started_at', '-id').first())
+    if start is None:
+        return AssessmentAttempt.objects.filter(user=user, assessment_id=assessment_id).exists()
+    end = deadline(start, start.assessment)
+    return end is not None and timezone.now() > end
+
+
 def attempts_left(user, assessment, question_id, config):
     return max(0, config.max_attempts - current_rows(user, assessment.pk, question_id).count())
 
@@ -141,9 +173,30 @@ def minutes_used_up(user, client=None):
     if client is None:
         return False
     try:
-        return client.student_quota(student_ref(user)).get('student_remaining_ms', 1) <= 0
+        return no_minutes(client.student_quota(student_ref(user)))
     except reviewer.ReviewerError:
         return False
+
+
+def no_minutes(standing):
+    """The student's own minutes or the academy's pool are used up: the service refuses in both cases."""
+    return standing.get('student_remaining_ms', 1) <= 0 or standing.get('tenant_remaining_ms', 1) <= 0
+
+
+def sitting_refusals(user, assessment_id, question_id):
+    """The minutes refusals of the exam run in progress (since its open start, else since the last submit)."""
+    from courses.models import AssessmentAttempt, AssessmentStart
+    mine = {'user': user, 'assessment_id': assessment_id}
+    rows = MinutesRefusal.objects.filter(question_id=question_id, **mine)
+    since = (AssessmentStart.objects.filter(attempt__isnull=True, **mine).order_by('-started_at', '-id')
+             .values_list('started_at', flat=True).first()
+             or AssessmentAttempt.objects.filter(**mine).order_by('-submitted_at').values_list('submitted_at', flat=True).first())
+    return rows.filter(created_at__gte=since) if since is not None else rows
+
+
+def remember_refusal(user, assessment, question_id, code):
+    if not sitting_refusals(user, assessment.pk, question_id).exists():   # one per run is enough
+        MinutesRefusal.objects.create(user=user, assessment=assessment, question_id=question_id, code=str(code)[:64])
 
 
 def remember_standing(ref, standing):
@@ -215,7 +268,7 @@ def send(sa, client, data=None):
 def submit_recording(*, user, course, assessment, link, upload, client, attempt_no=None):
     """One recording of a student for one SPEAKING question. Returns (attempt, created).
 
-    Idempotent per attempt number: sending the same `attempt_no` again returns that attempt (and only re-sends the
+    Idempotent per attempt number (counted inside the sitting, see `sitting_number`): sending the same `attempt_no` again returns that attempt (and only re-sends the
     audio when the service never accepted it). A service outage never loses the recording: it is kept privately, the
     attempt stays pending and `sync_speaking` re-sends it with the same key (nothing is charged twice)."""
     config = link.question.speaking_config
@@ -226,10 +279,10 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
 
     with transaction.atomic():
         type(user).objects.select_for_update().filter(pk=user.pk).first()   # one submit at a time per student
-        rows = list(current_rows(user, assessment.pk, qid))
+        rows = list(current_rows(user, assessment.pk, qid).order_by('attempt_no'))
         sa, created = None, False
-        if attempt_no is not None:
-            sa = next((r for r in rows if r.attempt_no == attempt_no), None)
+        if attempt_no is not None and 1 <= attempt_no <= len(rows):
+            sa = rows[attempt_no - 1]
         if sa is None:
             if len(rows) >= config.max_attempts:
                 raise SpeakingError('max_attempts', 'استنفدت عدد محاولات التسجيل المسموح بها لهذا السؤال.')
@@ -251,7 +304,8 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
         raise SpeakingError('service_unavailable', 'تعذّر حفظ التسجيل، حاول مرة أخرى.', 503) from None
     try:
         send(sa, client, data)
-    except reviewer.QuotaExhausted:
+    except reviewer.QuotaExhausted as exc:
+        remember_refusal(user, assessment, qid, exc.code)
         drop_audio(sa)
         if created:
             sa.delete()   # refused: it neither counts as an attempt nor costs minutes
@@ -343,7 +397,7 @@ def student_context(request, user):
         try:
             st = client.student_quota(student_ref(user))
             remember_standing(student_ref(user), st)
-            ctx.update(minutes_used_up=st.get('student_remaining_ms', 1) <= 0, resets_on=_resets_on(st))
+            ctx.update(minutes_used_up=no_minutes(st), resets_on=_resets_on(st))
         except reviewer.ReviewerError:
             pass
     if request is not None:
@@ -360,6 +414,8 @@ def question_student_payload(question, assessment_id, user, request):
            'attempts_made': 0, 'latest_recording_id': None}
     if user is not None and getattr(user, 'is_authenticated', False):
         rows = current_rows(user, assessment_id, question.pk)
+        if next_start_is_new(user, assessment_id):
+            rows = rows.none()
         out['attempts_made'] = rows.count()
         out['latest_recording_id'] = rows.order_by('-attempt_no').values_list('pk', flat=True).first()
         out.update(student_context(request, user))
@@ -375,7 +431,8 @@ def recent_recordings(user, limit=10):
 
 
 def recording_payload(sa, config, *, attempts_left_=None):
-    out = {'id': sa.pk, 'status': sa.status, 'attempt_no': sa.attempt_no, 'recording_seconds': sa.recording_seconds,
+    number = sitting_number(sa, current_rows(sa.user, sa.assessment_id, sa.question_id))
+    out = {'id': sa.pk, 'status': sa.status, 'attempt_no': number, 'recording_seconds': sa.recording_seconds,
            'created_at': sa.created_at}
     if attempts_left_ is not None:
         out['attempts_left'] = attempts_left_
@@ -448,14 +505,14 @@ def prepare_records(user, assessment, result, answers_raw):
         else:
             sa = rows.order_by('-attempt_no').first()
         if sa is not None:
-            rec['speaking'] = {'recording_id': sa.pk, 'attempt_no': sa.attempt_no}
+            rec['speaking'] = {'recording_id': sa.pk, 'attempt_no': sitting_number(sa, rows)}
             plan.append((rec, sa, 'recorded'))
             continue
         if policy is None:
             policy = SpeakingSettings.load().out_of_minutes_policy
         if used_up is None:
             used_up = minutes_used_up(user)
-        if used_up:
+        if used_up or sitting_refusals(user, assessment.pk, rec['id']).exists():
             rec['speaking'] = {'recording_id': None, 'minutes_used_up': True, 'policy': policy}
             if policy == POLICY_REMOVE:
                 result['total_marks'] = result['total_marks'] - Decimal(rec['marks'])
@@ -587,8 +644,8 @@ def _score_of(sa, config):
 
 def attempts_payload(rows, config):
     """[{attempt_no, recording_id, status, score, max_score, used}] for 1..max_attempts: a slot nobody used is
-    `used: false` (status and score null). A recording numbered beyond max_attempts (the limit was lowered) is kept."""
-    by_no = {sa.attempt_no: sa for sa in rows}
+    `used: false` (status and score null). Numbers count inside the sitting; one beyond max_attempts (the limit was lowered) is kept."""
+    by_no = {sitting_number(sa, rows): sa for sa in rows}
     max_score = str(_q(total_points(config.criteria_points))) if config else None
     out = []
     for no in range(1, max(config.max_attempts if config else 0, max(by_no, default=0)) + 1):
@@ -637,7 +694,9 @@ def enrich_records(attempt, records, *, staff, request=None):
         config = configs.get(sa.question_id)
         pts = sa.result.get('points', {})
         info = r['speaking'] = dict(info)   # never touch the stored snapshot
-        info.update(status=sa.status, attempt_no=sa.attempt_no, points=pts, evaluation=sa.result.get('evaluation', ''),
+        if run is not None:   # older snapshots hold the number across sittings
+            info['attempt_no'] = sitting_number(sa, [x for x in run if x.question_id == sa.question_id])
+        info.update(status=sa.status, points=pts, evaluation=sa.result.get('evaluation', ''),
                     max_points=config.criteria_points if config else {})
         if staff:
             path = f'/api/dashboard/speaking/audio/{audio_token(sa, request.user.pk if request is not None else 0)}/'

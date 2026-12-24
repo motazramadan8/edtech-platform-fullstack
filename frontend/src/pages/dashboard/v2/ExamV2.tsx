@@ -174,7 +174,7 @@ function choiceClass({ selected, correct, wrong }: { selected: boolean; correct:
   return "border border-ui-line-strong bg-ui-card text-ui-ink hover:border-ui-primary-ink";
 }
 
-export function QuestionCardV2({ question, index, answer, submitted, marked, onChange, onMark, onNext }: {
+export function QuestionCardV2({ question, index, answer, submitted, marked, onChange, onMark, onNext, onPaused, onSpeakingResult }: {
   question: Question;
   index: number;
   answer: ExamAnswer | undefined;
@@ -184,6 +184,10 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
   onMark: () => void;
   /** a paused Speaking question offers "skip to next" */
   onNext?: () => void;
+  /** after the submit: the AI finished a Speaking answer, so the exam's grade may be final now */
+  onSpeakingResult?: () => void;
+  /** the Speaking recorder is paused (minutes used up) or open again */
+  onPaused?: (questionId: number, on: boolean) => void;
 }) {
   const { t } = useTranslation();
   // The same reveal rules as the old screen: verdicts only after submission, from the server's review.
@@ -193,7 +197,8 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
 
   // AI Speaking Reviewer: its own card (behind the ai_speaking feature, nothing without it)
   if (question.question_type === "SPEAKING") {
-    return <SpeakingQuestionV2 question={question} index={index} answer={answer} marked={marked} onChange={onChange} onMark={onMark} onNext={onNext} />;
+    return <SpeakingQuestionV2 question={question} index={index} answer={answer} marked={marked} onChange={onChange} onMark={onMark} onNext={onNext}
+      submitted={submitted} onPaused={onPaused} onResult={submitted ? onSpeakingResult : undefined} />;
   }
 
   return (
@@ -323,7 +328,7 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
 // ── In the exam ───────────────────────────────────────────────────────────────
 
 export function ExamActiveV2({
-  title, isExam, questions, answers, marked, currentIdx, onNavigate, onAnswer, onMark, onTrySubmit,
+  title, isExam, questions, answers, marked, currentIdx, onNavigate, onAnswer, onMark, onPaused, onTrySubmit,
   submitError, serverError, submitting, timerFmt, timeLeft,
 }: {
   title: string;
@@ -335,6 +340,7 @@ export function ExamActiveV2({
   onNavigate: (idx: number) => void;
   onAnswer: (questionId: number, a: ExamAnswer) => void;
   onMark: (questionId: number) => void;
+  onPaused?: (questionId: number, on: boolean) => void;
   onTrySubmit: () => void;
   submitError: number[] | null;
   serverError: string | null;
@@ -408,6 +414,7 @@ export function ExamActiveV2({
               marked={!!marked[current.id]}
               onChange={(a) => onAnswer(current.id, a)}
               onMark={() => onMark(current.id)}
+              onPaused={onPaused}
               onNext={last ? undefined : () => onNavigate(Math.min(questions.length - 1, currentIdx + 1))}
             />
           )}
@@ -484,17 +491,19 @@ export function ExamActiveV2({
 
 // ── After the submit ──────────────────────────────────────────────────────────
 
-export function ExamResultV2({ title, correct, total, scoreLine, rewriteCount, courseId, onRetry }: {
+export function ExamResultV2({ title, correct, total, final, scoreLine, rewriteCount, courseId, onRetry }: {
   title: string;
   correct: number;
   total: number;
+  /** the final grade, when it already covers every question (Speaking answers marked by the AI): marks, not a count */
+  final?: { pct: number; awarded: number; total: number } | null;
   scoreLine: ReactNode;
   rewriteCount: number;
   courseId: number;
   onRetry: () => void;
 }) {
   const { t } = useTranslation();
-  const pct = total > 0 ? Math.round((correct / total) * 100) : 0;
+  const pct = final ? Math.round(final.pct) : total > 0 ? Math.round((correct / total) * 100) : 0;
   const tone = pct >= 70 ? "text-ui-good" : pct >= 50 ? "text-ui-warn" : "text-ui-bad";
   const circumference = 2 * Math.PI * 42;
   return (
@@ -510,7 +519,7 @@ export function ExamResultV2({ title, correct, total, scoreLine, rewriteCount, c
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span dir="ltr" className={cn("font-ui-display text-3xl font-bold", tone)}>{pct}%</span>
-          <span dir="ltr" className="text-[13px] text-ui-ink-muted">{correct}/{total}</span>
+          <span dir="ltr" className="text-[13px] text-ui-ink-muted">{final ? `${final.awarded}/${final.total}` : `${correct}/${total}`}</span>
         </div>
       </div>
       <div>

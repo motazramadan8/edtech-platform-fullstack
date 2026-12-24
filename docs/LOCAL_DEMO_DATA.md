@@ -63,7 +63,7 @@ python manage.py seed_coverage
 ```
 
 `seed_demo --reset` rebuilds everything with new ids. `seed_demo --remove` deletes only the demo data. A demo
-course that a real user is enrolled in, has progress or an exam start on, or holds in a cart is kept, with its
+course that a real user is enrolled in, has progress, an exam start or any answer on, holds in a cart or has ordered is kept, with its
 content, and a warning names it. Its registry entries stay, so a later `--remove` tries again.
 
 ## Removing demo data on a UAT stack before Go-Live (`manage.py purge_uat_demo`)

@@ -145,7 +145,7 @@ describe("courses v2", () => {
   });
 
   it("create: the same call (order = number of courses) and opens the new course", async () => {
-    renderList();
+    renderList({ permissions: [...ALL, "courses.publish_course"] });
     fireEvent.click(screen.getByRole("button", { name: /New course/ }));
     const dialog = screen.getByRole("dialog");
     fireEvent.change(within(dialog).getByPlaceholderText("e.g. Grammar Essentials"), { target: { value: "Fixture new" } });
@@ -155,6 +155,19 @@ describe("courses v2", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /Create & Open/ }));
     await waitFor(() => expect(screen.getByText("builder page")).toBeInTheDocument());
     expect(h.create).toHaveBeenCalledWith({ title: "Fixture new", description: "", price: "150.00", is_active: true, order: 2 });
+  });
+
+  it("create without the publish permission: the course is created hidden", async () => {
+    renderList();
+    fireEvent.click(screen.getByRole("button", { name: /New course/ }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getByPlaceholderText("e.g. Grammar Essentials"), { target: { value: "Fixture new" } });
+    fireEvent.change(within(dialog).getByRole("spinbutton"), { target: { value: "-1" } });
+    expect(within(dialog).getByRole("button", { name: /Create & Open/ })).toBeDisabled();
+    fireEvent.change(within(dialog).getByRole("spinbutton"), { target: { value: "150" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: /Create & Open/ }));
+    await waitFor(() => expect(screen.getByText("builder page")).toBeInTheDocument());
+    expect(h.create).toHaveBeenCalledWith({ title: "Fixture new", description: "", price: "150.00", is_active: false, order: 2 });
   });
 
   it("empty and no-match states", () => {
@@ -179,7 +192,8 @@ describe("the same checks, permissions and calls as the current page (CoursesPag
   const v2 = SOURCES["./CoursesListV2.tsx"];
 
   it("permissions", () => {
-    expect(perms(v2)).toEqual(perms(v1));
+    // v2 also asks for publish_course: without it the server refuses a new course that is already published.
+    expect(perms(v2)).toEqual([...perms(v1), "courses.publish_course"]);
     expect(perms(v1)).toEqual(["courses.add_course", "courses.change_course", "courses.delete_course"]);
   });
   it("API hooks", () => {
