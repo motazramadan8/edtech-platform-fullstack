@@ -17,7 +17,7 @@ import { useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
 import { lastResultView } from "./v2/examRules";
 import type { Question } from "@/types/api";
-import { finalResult, isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
+import { canSubmitWithout, finalResult, isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
 import { examDraftKey, loadExamDraft, pruneExamDrafts, removeExamDraft, saveExamDraft } from "@/lib/examDraft";
 import { useTranslation } from "react-i18next";
 import { EmptyState, Skeleton, buttonClass } from "@/components/kit";
@@ -654,6 +654,8 @@ export default function AssessmentPage() {
   const [phase, setPhase] = useState<Phase>("start");
   const [answers, setAnswers] = useState<Record<number, Answer>>({});
   const [marked, setMarked] = useState<Record<number, boolean>>({});
+  /** Speaking questions whose recorder is paused (minutes used up), as the open question reports it */
+  const [paused, setPaused] = useState<Record<number, boolean>>({});
   const [currentIdx, setCurrentIdx] = useState(0);
   const [submitError, setSubmitError] = useState<number[] | null>(null);
   const [startTime, setStartTime] = useState<number>(0);
@@ -788,6 +790,10 @@ export default function AssessmentPage() {
     });
   }
 
+  const handlePaused = useCallback((id: number, on: boolean) => {
+    setPaused((p) => (!!p[id] === on ? p : { ...p, [id]: on }));
+  }, []);
+
   function handleRetry() {
     setDraftKey(null);
     setStartedAt(null);
@@ -795,6 +801,7 @@ export default function AssessmentPage() {
     setPhase("start");
     setAnswers({});
     setMarked({});
+    setPaused({});
     setCurrentIdx(0);
     setSubmitError(null);
   }
@@ -812,7 +819,7 @@ export default function AssessmentPage() {
     const questions = assessment?.questions ?? [];
     const unansweredNums = questions
       .map((q, i) => ({ q, i }))
-      .filter(({ q }) => !isQuestionAnswered(q, answers[q.id]))
+      .filter(({ q }) => !isQuestionAnswered(q, answers[q.id]) && !canSubmitWithout(q, paused[q.id]))
       .map(({ i }) => i + 1);
 
     if (unansweredNums.length > 0) {
@@ -931,6 +938,7 @@ export default function AssessmentPage() {
               onNavigate={setCurrentIdx}
               onAnswer={handleAnswerChange}
               onMark={handleToggleMark}
+              onPaused={handlePaused}
               onTrySubmit={handleTrySubmit}
               submitError={submitError}
               serverError={serverError}

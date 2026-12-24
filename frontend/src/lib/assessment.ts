@@ -13,6 +13,13 @@ export function isQuestionAnswered(q: Question, answer: Answer | undefined): boo
   return answer.selectedIds.length > 0;
 }
 
+/** May the exam be submitted without an answer to this question? Only a Speaking question whose recorder is paused
+ *  because the student's minutes are used up: they cannot answer it, and the server applies the teacher's
+ *  out-of-minutes policy. `paused` is what the open question reported (the minutes can run out during the exam). */
+export function canSubmitWithout(q: Question, paused: boolean | undefined): boolean {
+  return q.question_type === "SPEAKING" && (!!paused || !!q.speaking?.minutes_used_up);
+}
+
 // Grading is done ONLY by the server. After submission each question carries the
 // server verdict (`result`) and, if the assessment reveals answers, `is_correct` on choices.
 export function scoreQuestion(q: Question): boolean | null {

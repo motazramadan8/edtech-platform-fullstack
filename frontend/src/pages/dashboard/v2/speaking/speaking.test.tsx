@@ -63,13 +63,13 @@ const store = () => configureStore({
   middleware: (gdm) => gdm().concat(baseApi.middleware),
 })
 
-function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void, submitted = false) {
+function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void, submitted = false, onPaused?: (id: number, on: boolean) => void) {
   return render(
     <Provider store={store()}>
       <MemoryRouter initialEntries={['/courses/1/assessments/9']}>
         <Routes>
           <Route path="/courses/:courseId/assessments/:assessmentId" element={
-            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} submitted={submitted} />} />
+            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} submitted={submitted} onPaused={onPaused} />} />
         </Routes>
       </MemoryRouter>
     </Provider>,
@@ -298,5 +298,31 @@ describe('after the exam is submitted (QA SP2)', () => {
     card(QUESTION, vi.fn(), undefined, undefined, true)
     expect(screen.getByText('No recording was sent for this question.')).toBeTruthy()
     expect(document.querySelector('[data-speaking-recorder]')).toBeNull()
+  })
+})
+
+describe('the exam is told when the recorder is paused (QA B1)', () => {
+  it('paused with no minutes left, not paused with some', async () => {
+    const onPaused = vi.fn()
+    card(QUESTION, vi.fn(), undefined, undefined, false, onPaused)
+    await screen.findByRole('button', { name: 'Record' })
+    expect(onPaused).toHaveBeenLastCalledWith(7, false)
+    cleanup()
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 0, allowance_minutes: 20, resets_on: '2027-01-14' } }
+    card(QUESTION, vi.fn(), undefined, undefined, false, onPaused)
+    await waitFor(() => expect(onPaused).toHaveBeenLastCalledWith(7, true))
+  })
+})
+
+describe('the exam was submitted in another tab', () => {
+  it('says so instead of blaming the connection', async () => {
+    h.recorder.state = 'recorded'
+    h.recorder.seconds = 9
+    h.recorder.blob = new Blob(['x'], { type: 'audio/webm' })
+    answers[`POST ${BASE}`] = { status: 403, body: { code: 'exam_submitted' } }
+    card()
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    expect(await screen.findByText(/already submitted/)).toBeTruthy()
+    expect(screen.queryByText(/Check your connection/)).toBeNull()
   })
 })

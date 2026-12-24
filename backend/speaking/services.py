@@ -21,6 +21,7 @@ from core.feature_entitlements import is_feature_enabled
 
 from . import client as reviewer
 from .models import (
+    MinutesRefusal,
     CRITERIA, POLICY_REMOVE, POLICY_TEACHER, POLICY_ZERO, STATUS_FAILED, STATUS_PENDING, STATUS_READY,
     SpeakingAttempt, SpeakingConfig, SpeakingSettings,
 )
@@ -163,9 +164,30 @@ def minutes_used_up(user, client=None):
     if client is None:
         return False
     try:
-        return client.student_quota(student_ref(user)).get('student_remaining_ms', 1) <= 0
+        return no_minutes(client.student_quota(student_ref(user)))
     except reviewer.ReviewerError:
         return False
+
+
+def no_minutes(standing):
+    """The student's own minutes or the academy's pool are used up: the service refuses in both cases."""
+    return standing.get('student_remaining_ms', 1) <= 0 or standing.get('tenant_remaining_ms', 1) <= 0
+
+
+def sitting_refusals(user, assessment_id, question_id):
+    """The minutes refusals of the exam run in progress (since its open start, else since the last submit)."""
+    from courses.models import AssessmentAttempt, AssessmentStart
+    mine = {'user': user, 'assessment_id': assessment_id}
+    rows = MinutesRefusal.objects.filter(question_id=question_id, **mine)
+    since = (AssessmentStart.objects.filter(attempt__isnull=True, **mine).order_by('-started_at', '-id')
+             .values_list('started_at', flat=True).first()
+             or AssessmentAttempt.objects.filter(**mine).order_by('-submitted_at').values_list('submitted_at', flat=True).first())
+    return rows.filter(created_at__gte=since) if since is not None else rows
+
+
+def remember_refusal(user, assessment, question_id, code):
+    if not sitting_refusals(user, assessment.pk, question_id).exists():   # one per run is enough
+        MinutesRefusal.objects.create(user=user, assessment=assessment, question_id=question_id, code=str(code)[:64])
 
 
 def remember_standing(ref, standing):
@@ -273,7 +295,8 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
         raise SpeakingError('service_unavailable', 'تعذّر حفظ التسجيل، حاول مرة أخرى.', 503) from None
     try:
         send(sa, client, data)
-    except reviewer.QuotaExhausted:
+    except reviewer.QuotaExhausted as exc:
+        remember_refusal(user, assessment, qid, exc.code)
         drop_audio(sa)
         if created:
             sa.delete()   # refused: it neither counts as an attempt nor costs minutes
@@ -365,7 +388,7 @@ def student_context(request, user):
         try:
             st = client.student_quota(student_ref(user))
             remember_standing(student_ref(user), st)
-            ctx.update(minutes_used_up=st.get('student_remaining_ms', 1) <= 0, resets_on=_resets_on(st))
+            ctx.update(minutes_used_up=no_minutes(st), resets_on=_resets_on(st))
         except reviewer.ReviewerError:
             pass
     if request is not None:
@@ -479,7 +502,7 @@ def prepare_records(user, assessment, result, answers_raw):
             policy = SpeakingSettings.load().out_of_minutes_policy
         if used_up is None:
             used_up = minutes_used_up(user)
-        if used_up:
+        if used_up or sitting_refusals(user, assessment.pk, rec['id']).exists():
             rec['speaking'] = {'recording_id': None, 'minutes_used_up': True, 'policy': policy}
             if policy == POLICY_REMOVE:
                 result['total_marks'] = result['total_marks'] - Decimal(rec['marks'])

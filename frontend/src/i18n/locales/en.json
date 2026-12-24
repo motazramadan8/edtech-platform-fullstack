@@ -995,6 +995,7 @@
     "tryAgain_few": "Try again · {{count}} left",
     "tryAgain_many": "Try again · {{count}} left",
     "tryAgain_other": "Try again · {{count}} left",
+    "examSubmitted": "This exam was already submitted, so the recording was not sent. Reload the page to see where you are.",
     "encodeFailed": "We could not prepare this recording. Please record it again."
   },
   "usage": {

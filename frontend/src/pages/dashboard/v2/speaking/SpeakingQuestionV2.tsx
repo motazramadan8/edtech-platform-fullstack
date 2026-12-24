@@ -14,7 +14,7 @@ import { Card, Chip } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { useFeature } from '@/lib/features'
 import { uiLocale } from '@/lib/format'
-import { POLICY_KEY, capSeconds, clock, isRtlLanguage, EncodeError, encodeRecording, usedUpFrom } from '@/lib/speaking'
+import { POLICY_KEY, capSeconds, clock, isRtlLanguage, EncodeError, encodeRecording, isExamSubmitted, usedUpFrom } from '@/lib/speaking'
 import {
   useGetSpeakingRecordingQuery, useGetSpeakingUsageQuery, useUploadSpeakingRecordingMutation, type SpeakingRecording,
 } from '@/services/speakingApi'
@@ -39,6 +39,8 @@ interface Props {
   submitted?: boolean
   /** called once per recording when its result is in (ready or failed) */
   onResult?: () => void
+  /** minutes used up: the question cannot be answered, so the exam may be submitted without it */
+  onPaused?: (questionId: number, on: boolean) => void
 }
 
 export function SpeakingQuestionV2(props: Props) {
@@ -71,8 +73,9 @@ function UsedUpBanner({ date, policy }: { date: string | null; policy?: Speaking
 }
 
 const POLL_MS = 4000
+const SEND_ERROR = { send: 'speaking.sendFailed', encode: 'speaking.encodeFailed', submitted: 'speaking.examSubmitted' } as const
 
-function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, submitted = false, onResult }: Props) {
+function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, submitted = false, onResult, onPaused }: Props) {
   const { t } = useTranslation()
   const cfg = question.speaking!
   const params = useParams()
@@ -84,7 +87,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const [uploaded, setUploaded] = useState<SpeakingRecording | null>(null)
   const [retrying, setRetrying] = useState(false)
   const [usedUp, setUsedUp] = useState<{ resets_on?: string | null; out_of_minutes_policy?: SpeakingPolicy } | null>(null)
-  const [sendError, setSendError] = useState<'send' | 'encode' | false>(false)
+  const [sendError, setSendError] = useState<'send' | 'encode' | 'submitted' | false>(false)
   const [sending, setSending] = useState(false)
   const sendNo = useRef<number | null>(null) // the attempt number of an upload in flight, kept for a retry
   const [finalFor, setFinalFor] = useState<number | null>(null) // the recording whose answer is final: polling stops
@@ -115,6 +118,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
   const attemptNo = Math.min(cfg.max_attempts, cfg.max_attempts - attemptsLeft + 1)
   const lockedByUsage = typeof usage?.remaining_minutes === 'number' && usage.remaining_minutes <= 0
   const locked = !settled && !rec && (!!cfg.minutes_used_up || usedUp !== null || lockedByUsage)
+  useEffect(() => { onPaused?.(question.id, locked) }, [onPaused, question.id, locked])
   const date = renewDate(usedUp?.resets_on ?? cfg.resets_on ?? usage?.resets_on)
   const policy = usedUp?.out_of_minutes_policy ?? cfg.out_of_minutes_policy
 
@@ -147,7 +151,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
     } catch (e) {
       const used = usedUpFrom(e)
       if (used) setUsedUp(used)
-      else setSendError(e instanceof EncodeError ? 'encode' : 'send')
+      else setSendError(e instanceof EncodeError ? 'encode' : isExamSubmitted(e) ? 'submitted' : 'send')
     } finally {
       setSending(false)
     }
@@ -233,7 +237,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
                     {sending ? t('speaking.sending') : t('speaking.send')}
                   </ActionButton>
                 </HintRow>
-                {sendError && <p role="alert" className="m-0 rounded-xl bg-ui-bad-bg px-4 py-3 text-[13.5px] text-ui-bad">{sendError === 'encode' ? t('speaking.encodeFailed') : t('speaking.sendFailed')}</p>}
+                {sendError && <p role="alert" className="m-0 rounded-xl bg-ui-bad-bg px-4 py-3 text-[13.5px] text-ui-bad">{t(SEND_ERROR[sendError])}</p>}
               </>
             )}
           </RecorderBoundary>

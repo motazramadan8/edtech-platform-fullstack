@@ -19,7 +19,7 @@ from payments.models import Enrollment
 
 from . import client as reviewer
 from . import services
-from .models import SpeakingAttempt, SpeakingConfig, SpeakingSettings
+from .models import MinutesRefusal, SpeakingAttempt, SpeakingConfig, SpeakingSettings
 
 REAL_GET_CLIENT = reviewer.get_client
 ON, OFF = features('exams', 'ai_speaking'), features('exams')
@@ -467,6 +467,52 @@ class OutOfMinutesPolicyTests(_Base):
         body, attempt = self.run_policy('teacher_decides')
         self.assertEqual(attempt.review_status, 'PENDING')
         self.assertFalse(AnswerReview.objects.exists())
+
+    def refused_with(self, code):
+        """The service refuses for minutes although the student's balance is above zero."""
+        row = SpeakingSettings.load()
+        row.out_of_minutes_policy = 'teacher_decides'
+        row.save()
+        with mock.patch.object(self.fake, 'submit', side_effect=reviewer.QuotaExhausted(code)):
+            self.assertEqual(self.record().json()['code'], 'minutes_used_up')
+            self.record()
+        self.assertEqual([r.code for r in MinutesRefusal.objects.all()], [code])   # one per run
+
+    def test_refused_while_earlier_recordings_hold_the_minutes(self):
+        self.refused_with('student_quota_exceeded')
+        self.assertEqual(self.submit().status_code, 201)
+        attempt = AssessmentAttempt.objects.get()
+        self.assertEqual(attempt.review_status, 'PENDING')   # the teacher decides, not a silent zero
+        self.assertTrue(next(r for r in attempt.answers if r['id'] == self.q.pk)['speaking']['minutes_used_up'])
+
+    def test_a_recording_accepted_after_the_refusal_is_the_answer(self):
+        self.refused_with('student_quota_exceeded')
+        self.assertEqual(self.record().status_code, 201)
+        self.submit()
+        rec = next(r for r in AssessmentAttempt.objects.get().answers if r['id'] == self.q.pk)
+        self.assertEqual(rec['speaking']['recording_id'], SpeakingAttempt.objects.get().pk)
+
+    def test_a_refusal_does_not_reach_the_next_sitting(self):
+        self.client.force_authenticate(self.student)
+        for started in (False, True):   # a run with a start record, and one without
+            with self.subTest(started=started):
+                MinutesRefusal.objects.all().delete()
+                if started:   # after a submit a recording needs a new start
+                    self.client.post(f'{self.base}/start/')
+                self.refused_with('student_quota_exceeded')
+                self.submit()
+                if started:
+                    self.client.post(f'{self.base}/start/')
+                self.submit()   # skipped with minutes left
+                rec = next(r for r in AssessmentAttempt.objects.latest('id').answers if r['id'] == self.q.pk)
+                self.assertTrue(rec['speaking'].get('skipped'))
+
+    def test_the_academy_pool_is_empty(self):
+        self.fake.tenant_limit_ms = 0
+        body = self.submit().json()   # never tried to record: the pool alone says it
+        self.assertEqual(body['total_marks'], '1.00')
+        self.record()
+        self.assertTrue(services.minutes_used_up(self.student, self.fake))
 
     def test_skipped_with_minutes_left_is_zero(self):
         r = self.submit()
