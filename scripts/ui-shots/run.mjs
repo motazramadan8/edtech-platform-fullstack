@@ -124,6 +124,8 @@ async function proxyReal(req, res, url) {
   const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !['host', 'connection', 'content-length', 'accept-encoding'].includes(k)))
   const r = await fetch(`${real}${url.pathname}${url.search}`, { method: req.method, headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks), redirect: 'manual' })
   let body = Buffer.from(await r.arrayBuffer())
+  // absolute URLs the backend builds (the signed audio url) point at its own origin: here that is this server, as the API host is in production
+  if ((r.headers.get('content-type') ?? '').includes('json')) body = Buffer.from(body.toString().replaceAll(real, `http://127.0.0.1:${port}`))
   // a screen's `patch`: [[path regex, (json) => json]] for a state the demo cannot be in at shot time (named in the Differences table)
   for (const [re, fix] of realPatch) if (re.test(url.pathname) && r.ok && (r.headers.get('content-type') ?? '').includes('json')) body = Buffer.from(JSON.stringify(fix(JSON.parse(body.toString()))))
   const out = { 'content-type': r.headers.get('content-type') ?? 'application/json', 'content-length': body.length }
