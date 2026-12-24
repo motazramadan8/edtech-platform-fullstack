@@ -12,6 +12,7 @@ from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.contrib.contenttypes.models import ContentType
+from django.db import transaction
 from django.test import TestCase, override_settings
 
 from accounts.models import User
@@ -182,6 +183,54 @@ class PurgeTests(TestCase):
         again = run('--apply')[0]   # the kept course stays registered, but there is nothing left to delete
         self.assertEqual((again['status'], again['kept']), ('nothing', 1))
 
+    def test_a_real_users_order_in_any_status_keeps_the_demo_course(self):
+        for status in ('PENDING', 'PAID', 'CANCELLED'):
+            with self.subTest(status), transaction.atomic():
+                order = Order.objects.create(user=self.real, payment_method='DUMMY_CARD', total_amount=250, status=status)
+                item = OrderItem.objects.create(order=order, course=self.course, title=TITLE, price=250)
+                plan = run()[0]
+                self.assertEqual(plan['kept'], 1)
+                self.assertNotIn('courses.course', plan['counts'])
+                self.assertNotIn('set_null.payments_orderitem_course', plan['counts'])
+                result, code, _ = run('--apply', '--expect-sha256', plan['plan_sha256'])
+                self.assertEqual((code, result['status'], result['kept']), (0, 'applied', 1))
+                item.refresh_from_db()
+                self.assertEqual(item.course_id, self.course.pk)
+                self.assertFalse(Order.objects.filter(pk=self.order.pk).exists())   # the demo user's own order goes
+                if status == 'PENDING':
+                    order.refresh_from_db()
+                    order.mark_paid()   # staff can still approve it after the purge
+                    self.assertTrue(Enrollment.objects.filter(user=self.real, course=self.course).exists())
+                transaction.set_rollback(True)
+
+    def test_a_real_users_only_trace_being_an_answer_keeps_the_demo_course(self):
+        from courses.models import Assessment, AssessmentAttempt
+        from interactive.models import CheckpointAttempt, LectureCheckpoint
+        from speaking.models import SpeakingAttempt
+        question = track(Factory.question())
+        exam = track(Factory.assessment([(question, 2)]))
+        lecture = track(Factory.lecture())
+        for item in (exam, lecture):
+            track(Factory.place(item, course=self.course))
+        checkpoint = track(LectureCheckpoint.objects.create(lecture=lecture, question=question, at_seconds=5))
+        who = {'user': self.real, 'course': self.course}
+        for make in (
+            lambda: AssessmentAttempt.objects.create(assessment=exam, answers=[], **who),
+            lambda: SpeakingAttempt.objects.create(assessment=exam, question_id=question.pk, attempt_no=1,
+                                                   attempt_key='real-1', **who),
+            lambda: CheckpointAttempt.objects.create(checkpoint=checkpoint, attempt_number=1, **who),
+        ):
+            with transaction.atomic():
+                row = make()
+                with self.subTest(type(row).__name__):
+                    plan = run()[0]
+                    result, code, _ = run('--apply', '--expect-sha256', plan['plan_sha256'])
+                    self.assertEqual((code, result['status'], result['kept']), (0, 'applied', 1))
+                    row.refresh_from_db()
+                    self.assertEqual(row.course_id, self.course.pk)
+                    self.assertTrue(Assessment.objects.filter(pk=exam.pk).exists())
+                transaction.set_rollback(True)
+
     # ── refusals: the whole run, nothing deleted ──
     def test_refuses_a_registry_row_of_an_unknown_model(self):
         track(Governorate.objects.create(name_ar='x', name_en='x'))
@@ -339,6 +388,39 @@ class PurgeTests(TestCase):
         result, code, _ = run('--apply')
         self.assertEqual((code, result['status']), (0, 'applied'))
         self.assertFalse(ContentLockTarget.objects.exists())
+
+    # ── real content placed in a demo course or unit ──
+    def test_real_content_in_an_unused_demo_course_or_unit_refuses_the_run(self):
+        unit = track(Factory.module(title='Demo unit'))
+        track(Factory.place(unit, course=self.course))
+        for item in (Factory.lecture(title='Real lecture'), Factory.module(title='Real unit'),
+                     Factory.document(title='Real doc'), Factory.assessment(title='Real exam')):
+            for where, container in (({'course': self.course}, f'courses.course:{self.course.pk}'),
+                                     ({'module': unit}, f'courses.coursemodule:{unit.pk}')):
+                with self.subTest(item=type(item).__name__, container=container):
+                    placement = Factory.place(item, **where)
+                    before = self.snapshot()
+                    for args in ((), ('--apply',)):
+                        result, code, line = run(*args)
+                        self.assertEqual((code, result['status'], result['reason'], result['counts']),
+                                         (2, 'refused', 'real_content_in_demo', {}))
+                        self.assertNotIn('Real', line)
+                    self.assertUntouched(before)
+                    self.assertTrue(type(placement).objects.filter(pk=placement.pk).exists())
+                    out = StringIO()   # the plain output says which: ids, never titles
+                    with mock.patch.dict(os.environ, {'EDTECH_STAGE': 'uat'}), self.assertRaises(CommandError):
+                        call_command('purge_uat_demo', stdout=out, stderr=StringIO())
+                    self.assertIn(f'{container} holds real {item._meta.label_lower}:{item.pk}', out.getvalue())
+                    self.assertNotIn('Real', out.getvalue())
+                    placement.delete()   # staff moved it out: the purge may go on
+                    self.assertEqual(run()[0]['status'], 'planned')
+
+    def test_real_content_in_a_demo_course_that_is_kept_does_not_refuse(self):
+        placement = Factory.place(Factory.lecture(title='Real lecture'), course=self.course)
+        Enrollment.objects.create(user=self.real, course=self.course, source='FREE')
+        result, code, _ = run('--apply')
+        self.assertEqual((code, result['status'], result['kept']), (0, 'applied', 1))
+        self.assertTrue(type(placement).objects.filter(pk=placement.pk).exists())
 
     def test_many_labels_are_summarised_not_failed(self):
         rows = {(f'set_null.app_model_field{chr(97 + i % 26)}{chr(97 + i // 26)}', 1) for i in range(90)}

@@ -246,6 +246,18 @@ class RecordingTests(_Base):
             self.submit()
         self.assertEqual(quota.call_count, 1)
 
+    def test_no_recording_after_the_submit_until_the_exam_is_started_again(self):
+        self.client.force_authenticate(self.student)
+        self.client.post(f'{self.base}/start/')
+        self.assertEqual(self.record().status_code, 201)
+        self.assertEqual(self.submit().status_code, 201)
+        sent = len(self.fake.calls)
+        r = self.record()
+        self.assertEqual((r.status_code, r.json()['code']), (403, 'exam_submitted'))
+        self.assertEqual((SpeakingAttempt.objects.count(), len(self.fake.calls)), (1, sent))   # nothing stored or billed
+        self.client.post(f'{self.base}/start/')
+        self.assertEqual(self.record().status_code, 201)
+
     def test_max_attempts(self):
         self.assertEqual(self.record().status_code, 201)
         self.assertEqual(self.record().json()['attempts_left'], 0)
@@ -336,6 +348,27 @@ class ExamSubmitTests(_Base):
         attempt = AssessmentAttempt.objects.get()
         self.assertEqual(attempt.review_status, 'REVIEWED')
         self.assertEqual(AnswerReview.objects.get().marks_awarded, Decimal('4.40'))
+
+    def test_the_submit_answer_carries_the_final_grade_once_the_ai_marked_it(self):
+        self.exam.pass_mark_pct = 60
+        self.exam.save(update_fields=['pass_mark_pct'])
+        sa = self.ready_recording(auto=True)
+        body = self.submit(sa.pk, mcq_right=False).json()   # 4.40 of 6 for speaking, 0 of 1 for the MCQ
+        self.assertEqual((body['review_status'], body['marks_awarded'], body['gradable_marks'], body['total_marks']),
+                         ('REVIEWED', '4.40', '7.00', '7.00'))
+        self.assertEqual((body['score_pct'], body['passed']), (62.9, True))
+        self.assertEqual({r['question_id']: r['marks_awarded'] for r in body['review']},
+                         {self.q.pk: '4.40', self.mcq.pk: '0.00'})
+        # the same figures as the results list and the exam's start page
+        row = next(r for r in self.client.get('/api/students/me/results/').json()['results'] if r['id'] == body['id'])
+        self.assertEqual((row['marks_awarded'], row['total_marks'], row['grade_pct']), ('4.40', '7.00', 62.9))
+        last = self.client.get(f'{self.base}/').json()['last_attempt']
+        self.assertEqual((last['id'], last['marks_awarded'], last['grade_pct']), (body['id'], '4.40', 62.9))
+
+    def test_the_submit_answer_stays_automatic_while_the_ai_is_still_marking(self):
+        body = self.submit(self.ready_recording().pk).json()
+        self.assertEqual((body['review_status'], body['marks_awarded'], body['gradable_marks'], body['total_marks'],
+                          body['score_pct']), ('PENDING', '1.00', '1.00', '7.00', 100.0))
 
     def test_default_is_the_latest_recording(self):
         self.record()
