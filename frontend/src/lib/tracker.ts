@@ -18,6 +18,9 @@ interface TrackerConfig {
   getToken: () => string | null;
 }
 
+// The same limit as MAX_EVENTS_PER_BATCH in backend/tracking/views.py.
+const MAX_BATCH = 200;
+
 class BehaviorTracker {
   private sessionId: string;
   private queue: TrackEvent[] = [];
@@ -60,19 +63,27 @@ class BehaviorTracker {
     const token = this.config.getToken();
     if (!token) return;
 
-    const batch = this.queue.splice(0, this.queue.length);
-    try {
-      await fetch(`${this.config.apiUrl}/api/tracking/track/`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ session_id: this.sessionId, events: batch }),
-      });
-    } catch {
-      this.queue.unshift(...batch);
+    // The server refuses a batch above MAX_BATCH, so send in chunks. What it could not take now (offline, expired
+    // token, rate limit, server error) goes back to the front of the queue for the next flush.
+    const pending = this.queue.splice(0, this.queue.length);
+    let sent = 0;
+    while (sent < pending.length) {
+      try {
+        const res = await fetch(`${this.config.apiUrl}/api/tracking/track/`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ session_id: this.sessionId, events: pending.slice(sent, sent + MAX_BATCH) }),
+        });
+        if (res.status === 401 || res.status === 429 || res.status >= 500) break;
+      } catch {
+        break;
+      }
+      sent += MAX_BATCH;
     }
+    if (sent < pending.length) this.queue = pending.slice(sent).concat(this.queue);
   }
 
   private resetIdleTimer() {
@@ -166,7 +177,7 @@ class BehaviorTracker {
         method: "POST",
         keepalive: true,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ session_id: this.sessionId, events: batch.slice(-200) }),
+        body: JSON.stringify({ session_id: this.sessionId, events: batch.slice(-MAX_BATCH) }),
       }).catch(() => { /* page is going away */ });
     };
     window.addEventListener("pagehide", this.onUnload, { signal });
