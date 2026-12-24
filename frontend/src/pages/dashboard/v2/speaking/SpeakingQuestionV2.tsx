@@ -43,6 +43,8 @@ interface Props {
   onPaused?: (questionId: number, on: boolean) => void
   /** the server's start of the sitting being answered */
   sittingStart?: string | null
+  /** resolves once the server confirmed that start; a recording sent before it would count for no sitting */
+  confirmStart?: () => Promise<boolean>
 }
 
 export function SpeakingQuestionV2(props: Props) {
@@ -77,7 +79,7 @@ function UsedUpBanner({ date, policy }: { date: string | null; policy?: Speaking
 const POLL_MS = 4000
 const SEND_ERROR = { send: 'speaking.sendFailed', encode: 'speaking.encodeFailed', submitted: 'speaking.examSubmitted' } as const
 
-function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, submitted = false, sittingStart, onResult, onPaused }: Props) {
+function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, submitted = false, sittingStart, confirmStart, onResult, onPaused }: Props) {
   const { t } = useTranslation()
   const cfg = question.speaking!
   const params = useParams()
@@ -157,6 +159,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
     setSendError(false)
     try {
       const out = await encodeRecording(recorder.blob)
+      if (confirmStart && !(await confirmStart())) return setSendError('send')   // the recording stays, to send again
       if (take.current?.blob !== recorder.blob) take.current = { blob: recorder.blob, id: newTakeId(), no: attemptNo }
       const res = await upload({ ...ref, audio: out.blob, filename: out.filename, attemptNo: take.current.no, takeId: take.current.id }).unwrap()
       take.current = null
