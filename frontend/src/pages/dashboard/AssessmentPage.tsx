@@ -679,6 +679,9 @@ export default function AssessmentPage() {
   const startToken = useRef(0);
   // The saved copy of this start's answers (lib/examDraft.ts): known once the server start answers.
   const [draftKey, setDraftKey] = useState<string | null>(null);
+  // The server's started_at of the sitting being answered: sent with the submit so the server can tell a repeat of
+  // this same sitting (second tab, double click) from a new one (QA I4). Empty when the start has not answered.
+  const [startedAt, setStartedAt] = useState<string | null>(null);
   const { left: timeLeft, fmt: timerFmt, expired } = useTimer(
     phase === "active" ? timeLimitSeconds : null,
     phase === "active" && configReady,
@@ -701,7 +704,10 @@ export default function AssessmentPage() {
     }
     try {
       // The server grades and returns the review; nothing is graded in the browser.
-      const res = await submitAssessment({ courseId: cId, assessmentId: aId, duration_seconds: duration, answers: payload }).unwrap();
+      const res = await submitAssessment({
+        courseId: cId, assessmentId: aId, duration_seconds: duration, answers: payload,
+        ...(startedAt ? { started_at: startedAt } : {}),
+      }).unwrap();
       if (draftKey) removeExamDraft(draftKey);   // submitted: the saved copy is not needed any more
       setDraftKey(null);
       setResult(res);
@@ -711,7 +717,7 @@ export default function AssessmentPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, startTime, answers, draftKey, submitAssessment, cId, aId, t]);
+  }, [submitting, startTime, answers, draftKey, startedAt, submitAssessment, cId, aId, t]);
 
   // Autosave: every change to the answers (and review marks) of the open start is kept in this browser, so a
   // reload or a return restores them (lib/examDraft.ts). Nothing is saved before the server start answers.
@@ -748,6 +754,7 @@ export default function AssessmentPage() {
     const token = ++startToken.current;
     setServerClock(null);
     setDraftKey(null);
+    setStartedAt(null);
     setStartRefusal(null);
     const userId = me?.id ?? storedUserId();
     void Promise.resolve(startAssessment({ courseId: cId, assessmentId: aId })).then((res) => {
@@ -764,6 +771,7 @@ export default function AssessmentPage() {
         return;
       }
       const data = res && typeof res === "object" && "data" in res ? res.data : undefined;
+      setStartedAt(data && typeof data.started_at === "string" && data.started_at ? data.started_at : null);
       if (data && typeof data.started_at === "string" && data.started_at && userId != null) {
         const scope = { userId, courseId: cId, assessmentId: aId };
         const key = examDraftKey(scope, data.started_at);
@@ -782,6 +790,7 @@ export default function AssessmentPage() {
 
   function handleRetry() {
     setDraftKey(null);
+    setStartedAt(null);
     setResult(null);
     setPhase("start");
     setAnswers({});
