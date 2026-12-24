@@ -1295,6 +1295,8 @@ class Command(BaseCommand):
         signed feature `ai_speaking` is on (it only gates what is shown); the minutes, packs and extra-minute requests
         the staff pages show come from the reviewer service, which a local demo does not have: run the demo server with
         SPEAKING_DEMO=1 (speaking/client.py DemoReviewerClient)."""
+        from unittest import mock
+
         from django.test.utils import override_settings
 
         from core import feature_entitlements as fe
@@ -1345,7 +1347,7 @@ class Command(BaseCommand):
 
         SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).delete()   # rebuilt relative to now
         takers = [u for u, persona, _t, _p, status in self.students if persona and status == 'approved'
-                  and u.pk != self.main.pk][:4]
+                  and u.pk != self.main.pk][:5]
         people = [self.main, *takers]
         for user in people:
             Enrollment.objects.get_or_create(user=user, course=course, defaults={'source': 'FREE'})
@@ -1355,7 +1357,9 @@ class Command(BaseCommand):
             (people[2], [('pending', 90, None)], True),
             (people[3], [('failed', 5 * 1440, None)], False),
             (people[4], [('ready', 180, 'good')], False),
-        ] if len(people) == 5 else []
+            # no recording: the student's minutes ran out before the exam (policy teacher_decides: the teacher decides)
+            (people[5], [], True),
+        ] if len(people) == 6 else []
         feature_on = frozenset(fe.enabled_features()) | {'exams', 'ai_speaking'}
         with override_settings(SPEAKING_DEMO=True), _features_on(fe, feature_on):
             for user, recordings, submit in plan:
@@ -1375,9 +1379,11 @@ class Command(BaseCommand):
                                                                     updated_at=self.now - timedelta(minutes=ago))
                     rows.append(sa)
                 if submit:
-                    attempt, _ = submit_attempt(user=user, assessment=exam, course=course, data={
-                        'answers': {str(question.pk): {'recording_id': rows[-1].pk}}, 'duration_seconds': 420})
-                    when = self.now - timedelta(minutes=recordings[-1][1] - 5)
+                    answers = {str(question.pk): {'recording_id': rows[-1].pk}} if rows else {}
+                    with mock.patch.object(sp, 'minutes_used_up', return_value=not rows):   # no recording = out of minutes
+                        attempt, _ = submit_attempt(user=user, assessment=exam, course=course, data={
+                            'answers': answers, 'duration_seconds': 420})
+                    when = self.now - timedelta(minutes=(recordings[-1][1] if rows else 60) - 5)
                     AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
         self.stats['speaking'] = SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).count()
 
