@@ -25,7 +25,7 @@ class Migration(migrations.Migration):
                 ('user', models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name='+', to=settings.AUTH_USER_MODEL)),
             ],
             options={
-                'indexes': [models.Index(fields=['user', 'assessment', 'question_id'], name='speaking_refusal_uq_idx')],
+                'indexes': [models.Index(fields=['user', 'assessment', 'question_id'], name='speaking_refusal_idx')],
             },
         ),
     ]

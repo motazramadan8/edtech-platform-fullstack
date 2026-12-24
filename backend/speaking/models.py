@@ -83,7 +83,7 @@ class MinutesRefusal(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        indexes = [models.Index(fields=['user', 'assessment', 'question_id'], name='speaking_refusal_uq_idx')]
+        indexes = [models.Index(fields=['user', 'assessment', 'question_id'], name='speaking_refusal_idx')]
 
     def __str__(self):
         return f'u{self.user_id}-a{self.assessment_id}-q{self.question_id} {self.code}'
