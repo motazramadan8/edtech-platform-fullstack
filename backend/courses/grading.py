@@ -151,16 +151,27 @@ def _open_starts(user, assessment, course):
                                           attempt__isnull=True).order_by('-started_at', '-id')
 
 
+# How long after `closes_at` an UNTIMED sitting (no deadline of its own) may still be resumed. The same 3 h as the
+# running-sitting rule for access that ends mid-exam (courses/views.py, EXAM_RUNNING_GRACE).
+EXAM_RUNNING_GRACE = timedelta(hours=3)
+
+
 def resumable_start(user, assessment, course, now=None):
-    """The student's open start that a new start call would return unchanged (not submitted, and still within its
-    own time limit plus grace; a start with no time limit never runs out), or None. The one rule shared by
-    `start_attempt` and the exam payload's `availability.can_resume`, so the page and the server cannot disagree."""
+    """The student's open start that a new start call would return unchanged, or None. Not submitted, and:
+    a timed exam: still within its own time limit plus grace;
+    an untimed exam: before `closes_at` it never runs out, but once the exam has closed only a start younger than
+    EXAM_RUNNING_GRACE resumes (a start from days ago is abandoned, not a sitting in progress).
+    The one rule shared by `start_attempt` and the exam payload's `availability.can_resume`, so the page and the
+    server cannot disagree."""
     now = now or timezone.now()
     current = _open_starts(user, assessment, course).first()
     if current is None:
         return None
     end = deadline(current, assessment)
-    return current if end is None or now <= end else None
+    if end is None:
+        closed = bool(assessment.closes_at and now > assessment.closes_at)
+        return None if closed and now - current.started_at > EXAM_RUNNING_GRACE else current
+    return current if now <= end else None
 
 
 def start_attempt(*, user, assessment, course):

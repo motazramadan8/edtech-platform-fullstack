@@ -78,6 +78,25 @@ class AssessmentRulesTests(BaseAPITest):
         self.assertFalse(self.client.get(self.url()).data['availability']['can_resume'])
         self.assertEqual(self.start().status_code, 403)
 
+    def test_untimed_start_resumes_after_close_only_while_young(self):
+        """An untimed exam has no deadline: before closes_at a start never runs out, but once the exam has closed only
+        a start younger than EXAM_RUNNING_GRACE (3 h) resumes; one from days ago is abandoned (supervisor review)."""
+        self.set(time_limit=None, closes_at=timezone.now() + timedelta(days=30))
+        self.assertEqual(self.start().status_code, 201)
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(days=5))
+        self.assertTrue(self.client.get(self.url()).data['availability']['can_resume'])   # not closed: unchanged
+        self.assertEqual(self.start().status_code, 200)
+        self.set(closes_at=timezone.now() - timedelta(minutes=1))                          # closed days after the start
+        av = self.client.get(self.url()).data['availability']
+        self.assertEqual((av['can_start'], av['can_resume']), (False, False))
+        self.assertEqual(self.start().status_code, 403)
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(hours=2))     # a young sitting resumes
+        self.assertTrue(self.client.get(self.url()).data['availability']['can_resume'])
+        self.assertEqual(self.start().status_code, 200)
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(hours=3, minutes=1))
+        self.assertFalse(self.client.get(self.url()).data['availability']['can_resume'])
+        self.assertEqual(self.start().status_code, 403)
+
     def test_can_resume_is_false_without_an_open_start_or_once_submitted(self):
         self.set(closes_at=timezone.now() - timedelta(minutes=1))
         self.assertFalse(self.client.get(self.url()).data['availability']['can_resume'])
