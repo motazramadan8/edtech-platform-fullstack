@@ -33,6 +33,7 @@ REQ=00000000-0000-4000-8000-0000000000aa
 cat > /usr/local/bin/docker <<'EOF'
 #!/bin/bash
 echo "docker $*" >> /tmp/calls.log
+[[ $* == *pg_dump* ]] && { echo PGDMP-fake; exit 0; }
 [[ $* == *"purge_uat_demo"* ]] || exit 0
 apply=0; [[ $* == *" --apply"* ]] && apply=1
 mode=$(cat /tmp/mode)
@@ -47,6 +48,9 @@ case $mode in
   nothing) line nothing '"2222222222222222222222222222222222222222222222222222222222222222"' '{}' 0 null 0 ;;
   refused:*) line refused null '{}' 0 '"'${mode#refused:}'"' 2; exit 2 ;;
   apply_failed) if [ $apply = 1 ]; then line failed null '{}' 0 '"apply_failed"' 1; exit 1; else line planned '"'$(cat /tmp/plan)'"' "$COUNTS" 1 null 0; fi ;;
+  labels64|labels65) n=64; [ "$mode" = labels65 ] && n=65
+           c=$(python3 -c "import json,sys; print(json.dumps({'a_%s.b' % (chr(97+i//26)+chr(97+i%26)): 1 for i in range(int(sys.argv[1]))}, separators=(',',':')))" $n)
+           line planned '"'$(cat /tmp/plan)'"' "$c" 0 null 0 ;;
   junk) echo "not json at all" ;;
   named) line planned '"1111111111111111111111111111111111111111111111111111111111111111"' '{"Laila Ahmed":3}' 0 null 0 ;;
   nostack) echo "Error response from daemon: no such container" >&2; exit 1 ;;
@@ -196,6 +200,43 @@ sed -i 's|^echo x > "$b/media.tgz"|touch -d "2 hours ago" "$b/db.dump"; echo x >
 reset; o=$(app | bash $S apply); rc=$?
 check "a backup whose db.dump is not fresh (2 hours old): backup_failed (5), nothing deleted" bash -c "[ '$(summary $rc "$o")' = '5 failed backup_failed 5' ] && ! grep -q -e ' --apply' /tmp/calls.log"
 cp /tmp/backup.sh.keep /opt/app/deploy/backup.sh
+
+# ── labels: 64 are within the contract, 65 are not (the command never sends more) ──
+reset; echo labels64 > /tmp/mode; o=$(dry | bash $S dry-run); rc=$?
+check "64 count labels: planned (0)" test "$(summary $rc "$o")" = "0 planned null 0"
+reset; echo labels65 > /tmp/mode; o=$(dry | bash $S dry-run); rc=$?
+check "65 count labels: not the contract's shape: failed (7)" test "$(summary $rc "$o")" = "7 failed command_failed 7"
+
+# ── backup.sh rotation: purge-* older than 90 days go, the newest 3 always stay, nightly/predeploy rules untouched ──
+mkdir -p /opt/bk/deploy /opt/bk/.deploy /opt/bk/backend/media /opt/bk/backups
+cp /repo/deploy/backup.sh /opt/bk/deploy/backup.sh; chmod 755 /opt/bk/deploy/backup.sh
+printf 'DB_NAME=lms\nDB_USER=lms\n' > /opt/bk/.env; echo v1.4.0 > /opt/bk/.deploy/current_version
+NEW1=$(date -d '1 day ago' +%Y%m%d-%H%M%S); NEW2=$(date -d '2 days ago' +%Y%m%d-%H%M%S); NEW3=$(date -d '3 days ago' +%Y%m%d-%H%M%S)
+
+
+run_bk() { ( cd /opt/bk && BACKUP_DIR=/opt/bk/backups ./deploy/backup.sh ) > /tmp/bk.out 2>&1; }
+
+rm -rf /opt/bk/backups/*; mkdir -p /opt/bk/backups/purge-20200101-000000 /opt/bk/backups/purge-20200102-000000 /opt/bk/backups/purge-20200103-000000 \
+  "/opt/bk/backups/purge-$NEW1" "/opt/bk/backups/purge-$NEW2" "/opt/bk/backups/purge-$NEW3"
+run_bk
+check "rotation: 3 old + 3 recent purge-* folders: the 3 old are pruned, the newest 3 stay" bash -c "[ \"\$(ls -d /opt/bk/backups/purge-* | wc -l)\" = 3 ] && [ -d /opt/bk/backups/purge-$NEW1 ] && [ -d /opt/bk/backups/purge-$NEW3 ] && grep -q 'pruned purge-20200101-000000' /tmp/bk.out"
+rm -rf /opt/bk/backups/*; mkdir -p /opt/bk/backups/purge-20200101-000000 /opt/bk/backups/purge-20200102-000000 /opt/bk/backups/purge-20200103-000000 /opt/bk/backups/purge-20200104-000000
+run_bk
+check "rotation: 4 purge-* folders, all old: only the oldest goes, 3 stay" bash -c "[ \"\$(ls -d /opt/bk/backups/purge-* | wc -l)\" = 3 ] && [ ! -d /opt/bk/backups/purge-20200101-000000 ]"
+rm -rf /opt/bk/backups/*; mkdir -p /opt/bk/backups/purge-20200101-000000 /opt/bk/backups/purge-20200102-000000 /opt/bk/backups/purge-20200103-000000
+run_bk
+check "rotation: fewer than 4 purge-* folders: nothing is pruned, however old" test "$(ls -d /opt/bk/backups/purge-* | wc -l)" = 3
+rm -rf /opt/bk/backups/*; mkdir -p "/opt/bk/backups/purge-$NEW1" "/opt/bk/backups/purge-$NEW2" "/opt/bk/backups/purge-$NEW3" "/opt/bk/backups/purge-$(date -d '10 days ago' +%Y%m%d-%H%M%S)" "/opt/bk/backups/purge-$(date -d '20 days ago' +%Y%m%d-%H%M%S)"
+run_bk
+check "rotation: folders younger than 90 days are never pruned, even beyond the newest 3 (5 stay)" test "$(ls -d /opt/bk/backups/purge-* | wc -l)" = 5
+rm -rf /opt/bk/backups/*; mkdir -p /opt/bk/backups/nightly-20200101-000000 /opt/bk/backups/predeploy-20200101-000000 /opt/bk/backups/nginx-20200101 \
+  /opt/bk/backups/purge-20200101-000000 /opt/bk/backups/purge-20200102-000000 /opt/bk/backups/purge-20200103-000000 /opt/bk/backups/purge-20200104-000000
+run_bk
+check "rotation: the purge rule never touches nightly-*, predeploy-* or other folders (their own rules keep them: under the keep counts)" bash -c "[ -d /opt/bk/backups/nightly-20200101-000000 ] && [ -d /opt/bk/backups/predeploy-20200101-000000 ] && [ -d /opt/bk/backups/nginx-20200101 ]"
+rm -rf /opt/bk/backups/*; ( export BACKUP_PREFIX=purge; run_bk )
+check "backup.sh with BACKUP_PREFIX=purge makes a purge-<stamp> folder with a non-empty db.dump; unset makes nightly-<stamp>" bash -c "d=\$(ls -d /opt/bk/backups/purge-*) && [ -s \$d/db.dump ]"
+rm -rf /opt/bk/backups/*; run_bk
+check "backup.sh without BACKUP_PREFIX still makes nightly-<stamp>" bash -c "ls -d /opt/bk/backups/nightly-* > /dev/null"
 
 # ── locks ──
 reset

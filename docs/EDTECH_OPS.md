@@ -509,19 +509,22 @@ notes with them; stored files of the removed rows (documents, payment proofs, st
 audio) go after the commit; a demo course that a real user is enrolled in, has progress on, started an exam of or holds in
 a cart is KEPT with its content and counted in `kept`. Lookup tables (governorates, levels, ...), roles and real accounts are
 never touched. A real course's lock rule whose controlling exam is a demo exam would silently disappear with it, so the
-run is refused (`real_lock_rule`) until the teacher removes or changes that rule. The command refuses the whole run, nothing deleted, when the registry holds a row of a model it does not
+run is refused (`real_lock_rule`) until the teacher removes or changes that rule; the same holds for a real rule that has
+a demo unit, lecture, document or exam as a target (it would lose that target). The command refuses the whole run, nothing deleted, when the registry holds a row of a model it does not
 know (`unknown_rows`), a registered user is staff or a superuser (`staff_in_registry`), or the set of other users would change
 (`users_would_change`). It is one database transaction, and the plan is what that transaction deletes (a dry run runs it and
 rolls it back), so the plan cannot differ from the apply. `plan_sha256` is the sha256 of the sorted
 `<app_label.model>:<pk>` list of the deleted rows, one per line, plus rows that are only changed because a link to a deleted row
 is set to empty (`set_null.<app>_<model>_<field>:<pk>`, counted under that label; a real question that pointed at a demo exam
-loses that link), so the digest covers every change (joined by `\n`, no trailing newline).
+loses that link), so the digest covers every change. In `counts` every `set_null.*` label is summed as `set_null.rows`; if
+more than 64 labels remain, the 63 largest are kept and the rest summed in `other.rows` (the digest still covers every row) (joined by `\n`, no trailing newline).
 
 `apply` order, with this script's lock (`.deploy/purge-demo.lock`, else `busy`) and deploy.sh's lock (`.deploy/deploy.lock`
 or an unfinished deploy, else `deploy_running`) held to the end: 1. compute the plan: no registered rows = `nothing`
 (a repeat of an apply: exit 0, no backup), a refusal is passed on, a digest other than `expect_sha256` is `plan_changed`;
-2. take a backup with `$APP_DIR/deploy/backup.sh` (`BACKUP_PREFIX=purge`: a `purge-<stamp>` folder in `BACKUP_DIR` that the 7-nightly / 3-predeploy rotation never matches,
-so it is kept until a person removes it), which must succeed with a non-empty, fresh (under 10 minutes) `db.dump`, else `backup_failed` and nothing is deleted; 3. run the command
+2. take a backup with `$APP_DIR/deploy/backup.sh` (`BACKUP_PREFIX=purge`: a `purge-<stamp>` folder in `BACKUP_DIR` that the 7-nightly / 3-predeploy rotation never matches;
+`backup.sh`'s own purge rule prunes `purge-*` folders older than 90 days (`PURGE_MAX_DAYS`, by the stamp) but always keeps
+the newest 3 (`PURGE_KEEP`), and never prunes anything while fewer than 4 exist), which must succeed with a non-empty, fresh (under 10 minutes) `db.dump`, else `backup_failed` and nothing is deleted; 3. run the command
 with `--apply --expect-sha256 <digest>`. Restoring after a wrong purge = that backup (`deploy/restore.sh`, a manual host job).
 
 Result: exactly one line on stdout, the last, only labels and numbers (never a name, phone, e-mail or title; a command

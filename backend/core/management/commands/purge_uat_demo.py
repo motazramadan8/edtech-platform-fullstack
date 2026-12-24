@@ -13,8 +13,9 @@ Refuses the whole run, nothing deleted (status `refused`, exit 2), when
   * the stack is not marked UAT: the environment variable EDTECH_STAGE must be exactly `uat` (purge-demo.sh passes the
     server-owned EDTECH_STAGE of /etc/edtech/deploy.conf; a Live or unset stage refuses: `not_uat`);
   * --apply has no --backup-id (the fresh backup taken by purge-demo.sh; `backup_failed`);
-  * a real (non-registered) course holds a lock rule whose controlling exam is a demo exam that would be deleted, which
-    would silently drop that rule (`real_lock_rule`);
+  * a real (non-registered) course holds a lock rule whose controlling exam is a demo exam, or one of whose targets is a
+    demo unit, lecture, document or exam, that would be deleted, which would silently drop or change that rule
+    (`real_lock_rule`);
   * the registry holds a row of a model this command does not know (`unknown_rows`);
   * a registered user is staff or a superuser (`staff_in_registry`);
   * the removal would delete or change the set of non-registered users (`users_would_change`);
@@ -129,13 +130,19 @@ class Recorder:
 
 
 def result_counts(rows):
-    counts = Counter(label for label, _pk in rows)
-    valid = [(k, v) for k, v in sorted(counts.items()) if LABEL_RE.match(k)]
+    """label -> total, within the contract's limits (at most 64 labels of the shape [a-z_]+.[a-z_]+): every
+    `set_null.*` label is grouped into `set_null.rows`; if there are still too many, the largest are kept and the rest
+    summed in `other.rows`. The digest always covers every row."""
+    counts = Counter()
+    for (label, _pk) in rows:
+        counts['set_null.rows' if label.startswith('set_null.') else label] += 1
+    valid = {k: v for k, v in counts.items() if LABEL_RE.match(k)}
     if len(valid) == len(counts) and len(valid) <= MAX_LABELS:
-        return dict(valid)
-    kept = dict(valid[:MAX_LABELS - 1])
-    kept[OVERFLOW_LABEL] = sum(counts.values()) - sum(kept.values())
-    return kept
+        return dict(sorted(valid.items()))
+    largest = sorted(valid.items(), key=lambda kv: (-kv[1], kv[0]))[:MAX_LABELS - 1]
+    out = dict(sorted(largest))
+    out[OVERFLOW_LABEL] = sum(counts.values()) - sum(out.values())
+    return out
 
 
 def digest(rows):
@@ -204,9 +211,15 @@ class Command(BaseCommand):
         if not ids:
             result.update(status='nothing', plan_sha256=digest(set()), exit_code=0)
             return []
-        from courses.models import Assessment, ContentLockRule
+        from courses.models import Assessment, ContentLockRule, ContentLockTarget, CourseModule, Document, Lecture
         rules = dict(ContentLockRule.objects.filter(assessment_id__in=ids.get(Assessment, set()))
                      .values_list('pk', 'course_id'))
+        # a target of a rule that points at a demo item: (target pk, its rule pk, the rule's course)
+        target_q = models.Q()
+        for field, model in (('module', CourseModule), ('lecture', Lecture), ('document', Document),
+                             ('assessment', Assessment)):
+            target_q |= models.Q(**{f'{field}_id__in': ids.get(model, set())})
+        targets = list(ContentLockTarget.objects.filter(target_q).values_list('pk', 'rule_id', 'rule__course_id'))
         real_before = set(User.objects.exclude(pk__in=registered).values_list('pk', flat=True))
         recorder, refusal, files = Recorder(), None, []
         sink = io.StringIO()
@@ -222,8 +235,11 @@ class Command(BaseCommand):
                 result.update(plan_sha256=digest(recorder.rows), counts=result_counts(recorder.rows))
                 nothing = all(label == 'core.demorecord' for label, _pk in recorder.rows)
                 gone_courses = {pk for label, pk in recorder.rows if label == 'courses.course'}
-                if any(('courses.contentlockrule', pk) in recorder.rows and course not in gone_courses
-                       for pk, course in rules.items()):
+                if (any(('courses.contentlockrule', pk) in recorder.rows and course not in gone_courses
+                        for pk, course in rules.items())
+                        or any(('courses.contentlocktarget', pk) in recorder.rows
+                               and ('courses.contentlockrule', rule) not in recorder.rows and course not in gone_courses
+                               for pk, rule, course in targets)):
                     refusal = 'real_lock_rule'
                 elif (set(User.objects.exclude(pk__in=registered).values_list('pk', flat=True)) != real_before
                         or any(label == 'accounts.user' and pk not in registered for label, pk in recorder.rows)):
