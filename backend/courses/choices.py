@@ -20,6 +20,7 @@ VIDEO_SOURCE_CHOICES = [
     ('NONE', 'بدون فيديو'),
     ('UPLOAD', 'فيديو مرفوع'),
     ('EXTERNAL', 'رابط خارجي'),
+    ('VSTREAM', 'فيديو VStream'),   # PR-V4: only ever set by the staff upload while the signed feature vstream_video is on
 ]
 
 VIDEO_PROVIDER_CHOICES = [

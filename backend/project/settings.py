@@ -314,10 +314,20 @@ VSTREAM = {
     'SIGNING_SECRET': config('VSTREAM_SIGNING_SECRET', default=''),
     'WEBHOOK_SECRET': config('VSTREAM_WEBHOOK_SECRET', default=''),
     'API_BASE': config('VSTREAM_API_BASE', default=''),
+    # Storage warning in the studio (design: quota is not in the VStream panel yet): both OFF (0) by default. With a quota in
+    # bytes and a percentage (e.g. 80) the upload status route reports `storage_warning` once the latest usage snapshot
+    # reaches it. A warning only: it never blocks an upload.
+    'STORAGE_QUOTA_BYTES': config('VSTREAM_STORAGE_QUOTA_BYTES', default=0, cast=int),
+    'STORAGE_WARN_PERCENT': config('VSTREAM_STORAGE_WARN_PERCENT', default=0, cast=int),
 }
 # LOCAL DEMO ONLY: 'demo' serves a fake VStream with no network. Honoured only with DEBUG on and no DEPLOY_CLIENT_SLUG
 # (vstream.client.demo_mode); empty (default) = off.
 VSTREAM_MODE = config('VSTREAM_MODE', default='')
+if DEBUG and VSTREAM_MODE == 'demo':
+    # the demo's stub TUS endpoint is called cross-origin by the dashboard dev server: let its preflight carry the TUS headers
+    from corsheaders.defaults import default_headers
+    CORS_ALLOW_HEADERS = (*default_headers, 'tus-resumable', 'upload-offset', 'upload-length')
+    CORS_EXPOSE_HEADERS = ['Upload-Offset', 'Upload-Length', 'Tus-Resumable']
 
 # ── Uploads ─────────────────────────────────────────────────────────────────
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024

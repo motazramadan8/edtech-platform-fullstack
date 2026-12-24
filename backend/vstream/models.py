@@ -52,6 +52,11 @@ class VStreamVideo(KeepForever):
     drm_scheme = models.CharField(max_length=30, blank=True, default='')
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                    related_name='+')
+    # PR-V4: the lecture this upload is FOR. A plain id, not a foreign key (nothing may cascade into these rows); the
+    # lecture takes the video only once it is READY (vstream.upload.attach_ready), so an abandoned upload never
+    # replaces a working video.
+    target_lecture_id = models.BigIntegerField(null=True, blank=True, db_index=True)
+    original_filename = models.CharField(max_length=255, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     ready_at = models.DateTimeField(null=True, blank=True)
     last_event_at = models.DateTimeField(null=True, blank=True)

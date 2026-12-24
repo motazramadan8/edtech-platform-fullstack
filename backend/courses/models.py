@@ -195,6 +195,9 @@ class Lecture(LibraryEntityMixin):
     external_video_id = models.CharField(max_length=64, blank=True, default='', verbose_name='معرف الفيديو الخارجي')
     video_url = models.URLField(blank=True, verbose_name='رابط الفيديو')
     video_file = models.FileField(upload_to='courses/lectures/', blank=True, null=True, verbose_name='ملف الفيديو')
+    # The VStream video of a VSTREAM lecture (PR-V4). SET_NULL: the VStream rows are kept forever, never cascaded.
+    vstream_video = models.ForeignKey('vstream.VStreamVideo', null=True, blank=True, default=None,
+                                      on_delete=models.SET_NULL, related_name='lectures')
     duration = models.PositiveIntegerField(null=True, blank=True, verbose_name='المدة (بالدقائق)')
     # Extracted asynchronously (courses.tasks.extract_video_metadata)
     duration_seconds = models.PositiveIntegerField(null=True, blank=True, verbose_name='المدة (ثانية)')

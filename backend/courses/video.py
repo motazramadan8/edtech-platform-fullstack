@@ -4,6 +4,7 @@ A lecture has exactly one source:
   * NONE      – no video
   * UPLOAD    – `video_file` hosted by us (private storage, signed delivery)
   * EXTERNAL  – `video_url` on a supported provider (YouTube) or any https URL ("OTHER")
+  * VSTREAM   – `vstream_video` hosted on VStream (set only by vstream.services.attach, never typed in a form)
 New providers: add a parser to PROVIDERS and a renderer in the frontend VideoPlayer.
 
 Vimeo is no longer a lecture video source (YouTube + upload). It stays a valid stored provider so an existing Vimeo
@@ -76,3 +77,8 @@ def validate_video_source(lecture, previous_url=None):
             raise ValidationError({'video_file': 'ملف الفيديو مطلوب.'})
         if has_url:
             raise ValidationError('لا يمكن تحديد رابط خارجي وملف فيديو في نفس الوقت.')
+    if source == 'VSTREAM':
+        if not lecture.vstream_video_id:
+            raise ValidationError('فيديو VStream مطلوب.')
+        if has_url or has_file:
+            raise ValidationError('لا يمكن الجمع بين فيديو VStream ورابط أو ملف فيديو.')
