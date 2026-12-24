@@ -27,9 +27,9 @@ feature ships with its seed in the same PR**: the rows in `seed_demo`, and a Pro
   notes (shared and internal), notifications (read and unread), a weekly goal, a student whose password staff
   reset, and students online now.
 - **AI speaking** (`docs/AI_SPEAKING_LMS.md`): a free course "Speaking Lab" with an exam holding a SPEAKING question
-  (reference text, criteria points 4 / 3 / 3, three attempts) and two plain questions; five students enrolled, with
+  (reference text, criteria points 4 / 3 / 3, three attempts) and two plain questions; six students enrolled, with
   recordings that are ready (results in the reviewer's own 0-100 shape, normalised by `normalize_result`: transcript,
-  Arabic evaluation, word errors), pending and failed, three of them submitted with the exam (one waits for grading);
+  Arabic evaluation, word errors), pending and failed, four of them submitted with the exam (two wait for grading; one has no recording because the student's minutes ran out, so the teacher decides);
   the speaking settings (20 minutes, usage page on, policy "teacher decides"). The rows exist always; the pages need
   the signed feature `ai_speaking` (with `exams`: `features_dev sign --enable exams,ai_speaking ...` as for the other
   features) and, for the minutes, packs and extra-minute requests that the reviewer service owns, the server env

@@ -16,6 +16,7 @@ Placeholders in `url`, filled from the demo data by seed_coverage:
   {quiz}        the quiz of {module}
   {assessment}  the course's final exam
   {speaking_course} {speaking_assessment} {speaking_question}   the AI speaking demo course, its exam and SPEAKING question
+  {speaking_ran_out_student}   the demo student whose speaking answer ran out of minutes (teacher decides)
   {student}     the main demo student's user id;  {q} a word of that student's name (search)
 """
 from dataclasses import dataclass
@@ -224,6 +225,9 @@ PROBES: tuple[Probe, ...] = (
     Probe('staff /courses/:id · speaking estimate', 'speaking-course-estimate',
           '/api/dashboard/speaking/courses/{speaking_course}/estimate/', CONTENT, feature='ai_speaking',
           fields=('questions', 'minutes_per_student')),
+    Probe('staff /exams/review/:userId · speaking answer out of minutes (the teacher decides)', 'dash-exam-review-attempt:list',
+          '/api/dashboard/exam-review/attempts/?user={speaking_ran_out_student}&status=PENDING&page=1', TEACHING,
+          feature='ai_speaking'),
     Probe('student /exams/:id · my recordings of a speaking question', 'speaking-recordings',
           '/api/courses/{speaking_course}/assessments/{speaking_assessment}/speaking/{speaking_question}/recordings/',
           STUDENT, feature='ai_speaking'),

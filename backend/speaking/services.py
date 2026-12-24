@@ -14,6 +14,7 @@ from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from core.feature_entitlements import is_feature_enabled
@@ -556,18 +557,79 @@ def read_audio_token(token):
         return None, None
 
 
+def _run_rows(attempt, question_id=None):
+    """The recordings of THIS student made during the exam run that produced `attempt` (every recording of the run,
+    chosen or not: only the chosen one is linked to the attempt). The run starts at the attempt's AssessmentStart (or
+    the student's previous submit of the exam) and ends at its submit."""
+    from courses.models import AssessmentAttempt
+    rows = SpeakingAttempt.objects.filter(user_id=attempt.user_id, assessment_id=attempt.assessment_id)
+    if question_id is not None:
+        rows = rows.filter(question_id=question_id)
+    rows = rows.filter(Q(exam_attempt__isnull=True) | Q(exam_attempt=attempt))   # not another submit's recording
+    start = getattr(attempt, 'start', None)   # reverse one-to-one: None when the attempt has no start
+    lower = start.started_at if start is not None else (
+        AssessmentAttempt.objects.filter(user_id=attempt.user_id, assessment_id=attempt.assessment_id,
+                                         submitted_at__lt=attempt.submitted_at)
+        .order_by('-submitted_at').values_list('submitted_at', flat=True).first())
+    if lower is not None:
+        rows = rows.filter(created_at__gte=lower)
+    return rows.filter(created_at__lte=attempt.submitted_at).order_by('attempt_no', 'id')
+
+
+def _score_of(sa, config):
+    """A recording's score for the attempts list: the teacher's override total, else the AI total, else None."""
+    if config is None:
+        return None
+    points = sa.override_points if sa.override_points else (sa.result.get('points') if sa.status == STATUS_READY else None)
+    return str(_q(total_points(points))) if points else None
+
+
+def attempts_payload(rows, config):
+    """[{attempt_no, recording_id, status, score, max_score, used}] for 1..max_attempts: a slot nobody used is
+    `used: false` (status and score null). A recording numbered beyond max_attempts (the limit was lowered) is kept."""
+    by_no = {sa.attempt_no: sa for sa in rows}
+    max_score = str(_q(total_points(config.criteria_points))) if config else None
+    out = []
+    for no in range(1, max(config.max_attempts if config else 0, max(by_no, default=0)) + 1):
+        sa = by_no.get(no)
+        out.append({'attempt_no': no, 'recording_id': sa.pk if sa else None, 'status': sa.status if sa else None,
+                    'score': _score_of(sa, config) if sa else None, 'max_score': max_score, 'used': sa is not None})
+    return out
+
+
 def enrich_records(attempt, records, *, staff, request=None):
     """HOOK (family_records / staff review detail): add what a SPEAKING answer shows. Students: status, points,
-    evaluation. Staff: also transcript, word errors, the signed audio url and the override input."""
+    evaluation (+ the teacher's `decision` of an out-of-minutes answer, which is in the stored snapshot). Staff: also
+    transcript, word errors (each with `explanation` when the service sent one), the signed audio url, the override
+    input and, for the review screen (docs/AI_SPEAKING_LMS.md):
+      reference_text, max_attempts      from the question's SpeakingConfig;
+      duration_seconds                  length of the shown recording (`recording_seconds`: the service's billed_seconds
+                                        once its result is in, the uploaded WAV's length before that);
+      attempts                          see `attempts_payload` (this student's recordings of the question in this run);
+      minutes_used_seconds              sum of `recording_seconds` over every recording this student made for the exam
+                                        in this run, all its speaking questions, chosen or not (every one is billed);
+      minutes_ran_out                   true when the answer has no recording because the student's minutes were used
+                                        up at submit (the snapshot's `minutes_used_up`, any policy)."""
     if not is_on():
         return records
     ids = [r['speaking']['recording_id'] for r in records if (r.get('speaking') or {}).get('recording_id')]
     rows = {sa.pk: sa for sa in SpeakingAttempt.objects.filter(pk__in=ids)} if ids else {}
     configs = {c.question_id: c for c in SpeakingConfig.objects.filter(question_id__in=[r['id'] for r in records])}
+    run = None   # the run's recordings, loaded once, for staff
+    if staff and any(r.get('speaking') for r in records):
+        run = list(_run_rows(attempt))
+    minutes_used = sum(sa.recording_seconds for sa in run) if run is not None else 0
     for r in records:
         info = r.get('speaking')
         sa = rows.get(info.get('recording_id')) if info else None
+        config = configs.get(r.get('id'))
         if sa is None:
+            if staff and info:   # an answer without a recording (skipped, or minutes used up): the review still needs these
+                info = r['speaking'] = dict(info)
+                info.update(minutes_ran_out=bool(info.get('minutes_used_up')), minutes_used_seconds=minutes_used,
+                            attempts=attempts_payload([x for x in run if x.question_id == r.get('id')], config))
+                if config is not None:
+                    info.update(reference_text=config.reference_text, max_attempts=config.max_attempts)
             continue
         config = configs.get(sa.question_id)
         pts = sa.result.get('points', {})
@@ -576,9 +638,21 @@ def enrich_records(attempt, records, *, staff, request=None):
                     max_points=config.criteria_points if config else {})
         if staff:
             path = f'/api/dashboard/speaking/audio/{audio_token(sa, request.user.pk if request is not None else 0)}/'
+            word_errors = []
+            for w in sa.result.get('word_errors', []):
+                w = dict(w) if isinstance(w, dict) else w
+                if isinstance(w, dict):
+                    text = w.pop('evaluation', None) if 'explanation' not in w else None
+                    if text and isinstance(text, str):
+                        w['explanation'] = text
+                word_errors.append(w)
             info.update(audio_url=request.build_absolute_uri(path) if request is not None else path,
-                        transcript=sa.result.get('transcript', ''), word_errors=sa.result.get('word_errors', []),
-                        override_points=sa.override_points)
+                        transcript=sa.result.get('transcript', ''), word_errors=word_errors,
+                        override_points=sa.override_points, duration_seconds=sa.recording_seconds,
+                        minutes_used_seconds=minutes_used, minutes_ran_out=bool(info.get('minutes_used_up')),
+                        attempts=attempts_payload([x for x in run if x.question_id == sa.question_id], config))
+            if config is not None:
+                info.update(reference_text=config.reference_text, max_attempts=config.max_attempts)
     return records
 
 
@@ -620,4 +694,59 @@ def apply_override(attempt, items):
         sa.override_points = clean
         sa.save(update_fields=['override_points', 'updated_at'])
         out.append({**item, 'marks_awarded': str(_q(total_points(clean) * marks / max_pts) if max_pts > 0 else 0)})
+    return out
+
+
+DECISIONS = (POLICY_REMOVE, POLICY_ZERO)
+
+
+def apply_decisions(attempt, items):
+    """HOOK (staff grade): an item may carry `speaking_decision` ('remove_from_total' | 'zero') for a SPEAKING answer
+    that has no recording because the student ran out of minutes under the `teacher_decides` policy (the snapshot has
+    `minutes_used_up`, `policy: teacher_decides`, no recording). Anything else is a 400: a decision is never ignored.
+
+    zero              marks 0 (the item's marks_awarded becomes 0 and its criteria_points are dropped);
+    remove_from_total the question leaves the exam total exactly like the automatic policy at submit
+                      (courses/grading: attempt.total_marks -= marks, the snapshot's marks -> 0.00, `original_marks`
+                      kept) and its review mark is 0.
+    The choice is stored in the snapshot (`speaking.decision`, shown to staff and in the student's result). Re-sending
+    the same decision changes nothing; the other one switches it (the removed marks come back first). Call it inside
+    the transaction that saves the review. Returns the items for `apply_review`."""
+    from rest_framework.exceptions import ValidationError
+    from courses.models import AssessmentAttempt
+    wanted = [it for it in items if isinstance(it, dict) and 'speaking_decision' in it]
+    if not wanted:
+        return items
+    attempt_row = AssessmentAttempt.objects.select_for_update().get(pk=attempt.pk)
+    answers = [dict(r) if isinstance(r, dict) else r for r in attempt_row.answers or []]
+    out = []
+    for item in items:
+        if not (isinstance(item, dict) and 'speaking_decision' in item):
+            out.append(item)
+            continue
+        qid, choice = item.get('question_id'), item['speaking_decision']
+        if choice not in DECISIONS:
+            raise ValidationError({'answers': f'قرار غير صالح للسؤال {qid}.'})
+        rec = next((r for r in answers if isinstance(r, dict) and r.get('id') == qid), None)
+        info = (rec or {}).get('speaking') or {}
+        if (rec is None or rec.get('type') != SPEAKING or info.get('recording_id') or not info.get('minutes_used_up')
+                or info.get('policy') != POLICY_TEACHER):
+            raise ValidationError({'answers': f'لا يمكن تطبيق قرار على السؤال {qid}: لم تنتهِ دقائق الطالب فيه.'})
+        info = rec['speaking'] = dict(info)
+        previous = info.get('decision')
+        if previous != choice:
+            original = Decimal(str(info.get('original_marks') or rec.get('marks') or '0'))
+            if previous == POLICY_REMOVE:   # switching away: the marks come back to the total
+                attempt_row.total_marks = (attempt_row.total_marks or Decimal('0')) + original
+                rec['marks'] = str(original.quantize(TWO))
+                info.pop('original_marks', None)
+            if choice == POLICY_REMOVE:
+                attempt_row.total_marks = (attempt_row.total_marks or Decimal('0')) - original
+                info['original_marks'] = str(original.quantize(TWO))
+                rec['marks'] = '0.00'
+            info['decision'] = choice
+        out.append({'question_id': qid, 'marks_awarded': '0', 'feedback': item.get('feedback', '')})
+    attempt_row.answers = answers
+    attempt_row.save(update_fields=['answers', 'total_marks'])
+    attempt.answers, attempt.total_marks = attempt_row.answers, attempt_row.total_marks
     return out
