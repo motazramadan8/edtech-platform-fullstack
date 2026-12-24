@@ -72,7 +72,7 @@ A client's UAT stack is seeded by a script outside this repository that register
 `core.DemoRecord` (never a staff account). `purge_uat_demo` is the generic, client-neutral remover for it: it deletes only
 the registered rows, through the same code as `seed_demo --remove`, in one transaction; keeps a demo course a real user uses
 (counted in `kept`); and refuses the whole run (nothing deleted) for an unknown registered model, a registered staff user,
-or a change in the set of other users. Without `--apply` it changes nothing; `--json` prints the result line with
+or a change in the set of other users, a stack not marked UAT (`EDTECH_STAGE=uat`), and a real lock rule on a demo exam. Without `--apply` it changes nothing; `--json` prints the result line with
 counts per model (never a name, phone, e-mail or title) and `plan_sha256`. The Go-Live flow runs it on the server through
 `purge-demo dry-run|apply` (docs/EDTECH_OPS.md "Demo purge"), with a database backup first. `seed_demo` itself registers its
 staff, so a `seed_demo` database is refused by design (`staff_in_registry`): local demos use `seed_demo --remove`.

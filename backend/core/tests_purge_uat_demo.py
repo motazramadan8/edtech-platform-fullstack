@@ -1,6 +1,7 @@
 """purge_uat_demo: generic, registry-only, one transaction, a dry run changes nothing, every refusal leaves the data
 as it was, the result line never carries personal data (docs/EDTECH_OPS.md "Demo purge")."""
 import json
+import os
 import re
 import tempfile
 from decimal import Decimal
@@ -33,12 +34,18 @@ def track(row):
     return row
 
 
-def run(*args):
+def run(*args, stage=None, backup=True):
     """(result dict, exit code) of `purge_uat_demo --json ...`; the one printed line is the result."""
     out = StringIO()
     code = 0
+    env = {'EDTECH_STAGE': 'uat'} if stage is None else ({'EDTECH_STAGE': stage} if stage else {})
+    if '--apply' in args and '--backup-id' not in args and backup:
+        args = (*args, '--backup-id', 'purge-20261224-101500')
     try:
-        call_command('purge_uat_demo', '--json', *args, stdout=out, stderr=StringIO())
+        with mock.patch.dict(os.environ, env):
+            if stage == '':
+                os.environ.pop('EDTECH_STAGE', None)
+            call_command('purge_uat_demo', '--json', *args, stdout=out, stderr=StringIO())
     except CommandError as exc:
         code = exc.returncode
     lines = out.getvalue().splitlines()
@@ -82,7 +89,8 @@ class PurgeTests(TestCase):
 
     def test_plain_output_without_json_says_the_same_and_changes_nothing(self):
         before, out = self.snapshot(), StringIO()
-        call_command('purge_uat_demo', stdout=out)
+        with mock.patch.dict(os.environ, {'EDTECH_STAGE': 'uat'}):
+            call_command('purge_uat_demo', stdout=out)
         self.assertIn('dry-run: planned', out.getvalue())
         self.assertNotIn(NAME, out.getvalue())
         self.assertUntouched(before)
@@ -234,6 +242,73 @@ class PurgeTests(TestCase):
         self.assertNotIn(NAME, line)
         self.assertUntouched(before)
         self.assertTrue(User.objects.filter(pk=self.demo.pk).exists())
+
+    # ── the stage marker and the backup: the old --confirm / --backup-taken protections ──
+    def test_only_a_uat_stack_may_be_purged(self):
+        before = self.snapshot()
+        for stage in ('', 'live', 'UAT', 'uat '):
+            for args in ((), ('--apply',)):
+                result, code, _ = run(*args, stage=stage)
+                self.assertEqual((code, result['status'], result['reason']), (2, 'refused', 'not_uat'), stage)
+                self.assertEqual((result['counts'], result['plan_sha256']), ({}, None))
+        self.assertUntouched(before)
+        DemoRecord.objects.all().delete()   # even with nothing registered a Live stack is refused, not "nothing"
+        self.assertEqual(run(stage='live')[0]['reason'], 'not_uat')
+
+    def test_apply_needs_the_backup_id(self):
+        before = self.snapshot()
+        for bad in ('', 'a b', '../x', 'x' * 121):
+            out = StringIO()
+            with mock.patch.dict(os.environ, {'EDTECH_STAGE': 'uat'}), self.assertRaises(CommandError):
+                call_command('purge_uat_demo', '--json', '--apply', '--backup-id', bad, stdout=out, stderr=StringIO())
+            self.assertEqual(json.loads(out.getvalue())['reason'], 'backup_failed')
+        result, code, _ = run('--apply', backup=False)
+        self.assertEqual((code, result['status'], result['reason']), (2, 'refused', 'backup_failed'))
+        self.assertUntouched(before)
+        self.assertEqual(run()[0]['status'], 'planned')   # a dry run needs no backup
+
+    # ── links set to empty are part of the plan ──
+    def test_a_link_set_to_empty_is_in_the_plan_and_the_digest(self):
+        from courses.models import Assessment, Question
+        quiz = track(Assessment.objects.create(title='Demo quiz', assessment_type='QUIZ'))
+        real_q = Question.objects.create(question_type='SHORT_ANSWER', text='Real question?', assessment=quiz)
+        plan = run()[0]
+        self.assertEqual(plan['counts']['set_null.courses_question_assessment'], 1)
+        self.assertNotIn('Real question', json.dumps(plan))
+        run('--apply', '--expect-sha256', plan['plan_sha256'])
+        real_q.refresh_from_db()
+        self.assertIsNone(real_q.assessment_id)
+        # the same plan without that link has another digest
+        quiz2 = track(Assessment.objects.create(title='Demo quiz 2', assessment_type='QUIZ'))
+        first = run()[0]['plan_sha256']
+        Question.objects.create(question_type='SHORT_ANSWER', text='Another?', assessment=quiz2)
+        self.assertNotEqual(first, run()[0]['plan_sha256'])
+
+    def test_a_link_on_a_row_that_is_deleted_anyway_is_not_counted(self):
+        plan = run()[0]
+        self.assertFalse([k for k in plan['counts'] if k.startswith('set_null.') and 'order' in k])
+
+    # ── a real lock rule whose controlling exam is a demo exam ──
+    def test_a_real_lock_rule_on_a_demo_exam_refuses_the_run(self):
+        from courses.models import Assessment, ContentLockRule
+        exam = track(Assessment.objects.create(title='Demo exam', assessment_type='EXAM'))
+        rule = ContentLockRule.objects.create(course=self.real_course, assessment=exam)
+        before = self.snapshot()
+        for args in ((), ('--apply',)):
+            result, code, _ = run(*args)
+            self.assertEqual((code, result['status'], result['reason']), (2, 'refused', 'real_lock_rule'))
+        self.assertUntouched(before)
+        self.assertTrue(ContentLockRule.objects.filter(pk=rule.pk).exists())
+        rule.delete()   # the teacher removed the rule: the purge may go on
+        self.assertEqual(run()[0]['status'], 'planned')
+
+    def test_a_lock_rule_inside_a_deleted_demo_course_goes_with_it(self):
+        from courses.models import Assessment, ContentLockRule
+        exam = track(Assessment.objects.create(title='Demo exam', assessment_type='EXAM'))
+        ContentLockRule.objects.create(course=self.course, assessment=exam)
+        result, code, _ = run('--apply')
+        self.assertEqual((code, result['status']), (0, 'applied'))
+        self.assertFalse(ContentLockRule.objects.exists())
 
     # ── nothing to do ──
     def test_an_empty_registry_is_nothing(self):

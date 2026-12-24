@@ -10,10 +10,17 @@ KEPT with its content and counted in `kept`. The plan is what the removal itself
 transaction that a dry run always rolls back, so the plan cannot differ from the apply.
 
 Refuses the whole run, nothing deleted (status `refused`, exit 2), when
+  * the stack is not marked UAT: the environment variable EDTECH_STAGE must be exactly `uat` (purge-demo.sh passes the
+    server-owned EDTECH_STAGE of /etc/edtech/deploy.conf; a Live or unset stage refuses: `not_uat`);
+  * --apply has no --backup-id (the fresh backup taken by purge-demo.sh; `backup_failed`);
+  * a real (non-registered) course holds a lock rule whose controlling exam is a demo exam that would be deleted, which
+    would silently drop that rule (`real_lock_rule`);
   * the registry holds a row of a model this command does not know (`unknown_rows`);
   * a registered user is staff or a superuser (`staff_in_registry`);
   * the removal would delete or change the set of non-registered users (`users_would_change`);
   * --expect-sha256 is given and the plan is another one now (`plan_changed`).
+Rows that are only changed, not deleted (a link set to empty, SET_NULL) are part of the plan and its digest as
+`set_null.<app>_<model>_<field>:<pk>` and are counted under that label.
 A failure rolls the transaction back (status `failed`, exit 1). Stored files are deleted only after the commit.
 
 --json prints exactly one line, the result of docs/EDTECH_OPS.md "Demo purge": counts per model label, never a name,
@@ -24,6 +31,7 @@ a repeated apply safe.
 import hashlib
 import io
 import json as jsonlib
+import os
 import re
 from collections import Counter
 
@@ -32,10 +40,12 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand, CommandError
 from django.db import models, transaction
+from django.db.models.deletion import Collector
 from django.db.models.signals import pre_delete
 
 from core.management.commands.seed_demo import Command as SeedDemoCommand
 from core.models import DemoRecord
+from courses.models import Course
 
 User = get_user_model()
 # Every model a demo seed registers (labels are app_label.model_name, lower case). A registry row of any other model is
@@ -59,6 +69,34 @@ class Refused(Exception):
     def __init__(self, reason):
         super().__init__(reason)
         self.reason = reason
+
+
+class NullLinks:
+    """While active, notes every row whose field the removal sets to empty (Collector.field_updates) in `rows`."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.owners = {}   # (set_null label, pk) -> the owner row's (model label, pk)
+
+    def __enter__(self):
+        self.original = Collector.delete
+        rows, owners, original = self.rows, self.owners, self.original
+
+        def delete(collector):
+            for (field, _value), groups in collector.field_updates.items():
+                meta = field.model._meta
+                label = f'set_null.{meta.app_label}_{meta.model_name}_{field.name}'
+                for group in groups:
+                    pks = group.values_list('pk', flat=True) if isinstance(group, models.QuerySet) else [o.pk for o in group]
+                    for pk in list(pks):
+                        rows.add((label, pk))
+                        owners[(label, pk)] = (meta.label_lower, pk)
+            return original(collector)
+        Collector.delete = delete
+        return self
+
+    def __exit__(self, *exc):
+        Collector.delete = self.original
 
 
 class Seed(SeedDemoCommand):
@@ -110,16 +148,17 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('--apply', action='store_true', help='Delete. Without it nothing changes.')
         parser.add_argument('--expect-sha256', default='', help='Apply only if the plan digest is this one.')
+        parser.add_argument('--backup-id', default='', help='The backup taken just before (apply only).')
         parser.add_argument('--json', action='store_true', help='Print the one result line.')
 
-    def handle(self, *args, apply=False, expect_sha256='', json=False, **options):
+    def handle(self, *args, apply=False, expect_sha256='', backup_id='', json=False, **options):
         if expect_sha256 and not re.fullmatch(r'[0-9a-f]{64}', expect_sha256):
             raise CommandError('--expect-sha256 must be 64 lower-case hex digits.')
         result = dict(step='purge_demo', mode='apply' if apply else 'dry-run', status='failed', request_id=None,
                       plan_sha256=None, counts={}, kept=0, backup=None, reason=None, exit_code=1)
         files = []
         try:
-            files = self.run(result, apply, expect_sha256)
+            files = self.run(result, apply, expect_sha256, backup_id)
         except Refused as exc:
             result.update(status='refused', reason=exc.reason, exit_code=2)
         except Exception as exc:  # noqa: BLE001 - never echo the message: it could carry a name
@@ -144,8 +183,12 @@ class Command(BaseCommand):
             self.stdout.write(f'  {label}: {n}')
         self.stdout.write(f"kept demo courses: {result['kept']}; plan sha256: {result['plan_sha256']}")
 
-    def run(self, result, apply, expect):
+    def run(self, result, apply, expect, backup_id=''):
         """Fill `result` and return the files to delete after the commit. One transaction; a dry run rolls it back."""
+        if os.environ.get('EDTECH_STAGE') != 'uat':
+            raise Refused('not_uat')
+        if apply and not re.fullmatch(r'[A-Za-z0-9._-]{1,120}', backup_id):
+            raise Refused('backup_failed')
         ids, unknown = {}, False
         for ct_id, oid in DemoRecord.objects.values_list('content_type_id', 'object_id'):
             model = ContentType.objects.get_for_id(ct_id).model_class()
@@ -161,18 +204,28 @@ class Command(BaseCommand):
         if not ids:
             result.update(status='nothing', plan_sha256=digest(set()), exit_code=0)
             return []
+        from courses.models import Assessment, ContentLockRule
+        rules = dict(ContentLockRule.objects.filter(assessment_id__in=ids.get(Assessment, set()))
+                     .values_list('pk', 'course_id'))
         real_before = set(User.objects.exclude(pk__in=registered).values_list('pk', flat=True))
         recorder, refusal, files = Recorder(), None, []
         sink = io.StringIO()
         pre_delete.connect(recorder, dispatch_uid='purge_uat_demo')
         try:
-            with transaction.atomic():
+            with transaction.atomic(), NullLinks(recorder.rows) as links:
                 seed = Seed(stdout=sink, stderr=sink)
                 files = seed.remove(defer_files=True)
                 result['kept'] = seed.kept_courses
+                # a link set to empty on a row that is itself deleted is no change of its own
+                recorder.rows = {row for row in recorder.rows if row not in links.owners
+                                 or links.owners[row] not in recorder.rows}
                 result.update(plan_sha256=digest(recorder.rows), counts=result_counts(recorder.rows))
                 nothing = all(label == 'core.demorecord' for label, _pk in recorder.rows)
-                if (set(User.objects.exclude(pk__in=registered).values_list('pk', flat=True)) != real_before
+                gone_courses = {pk for label, pk in recorder.rows if label == 'courses.course'}
+                if any(('courses.contentlockrule', pk) in recorder.rows and course not in gone_courses
+                       for pk, course in rules.items()):
+                    refusal = 'real_lock_rule'
+                elif (set(User.objects.exclude(pk__in=registered).values_list('pk', flat=True)) != real_before
                         or any(label == 'accounts.user' and pk not in registered for label, pk in recorder.rows)):
                     refusal = 'users_would_change'
                 elif apply and not nothing and expect and expect != result['plan_sha256']:

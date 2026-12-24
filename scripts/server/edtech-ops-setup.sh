@@ -2,7 +2,7 @@
 # edtech-ops-setup.sh: create the edtech-ops automation user on a client server (docs/EDTECH_OPS.md).
 #
 # Run as root by the control plane's bootstrap (never by hand on a live server without the owner's approval):
-#   edtech-ops-setup.sh --pubkey /path/control-plane.pub --app-dir /opt/<app> [--backup-dir /root/backups]
+#   edtech-ops-setup.sh --pubkey /path/control-plane.pub --app-dir /opt/<app> [--backup-dir /root/backups] [--stage uat|live]
 #                       [--from <cidr>] [--no-reload]
 # Idempotent: every file is rewritten only when its content differs; re-running changes nothing.
 # Unattended: every input is a flag, nothing is ever asked. The LAST line on stdout is always one JSON result line,
@@ -32,7 +32,8 @@
 #                    on a server that never had one (folder /var/lib/edtech/features root 0700): the highest of the
 #                    verified installed flags file and the suspended marker, or 0. A floor removed later is never
 #                    recreated here: this script then fails at the end (docs/FEATURES_INSTALL.md, restore by hand).
-#   /etc/edtech/deploy.conf                       root:root 0600  only setup's own keys are written
+#   /etc/edtech/deploy.conf                       root:root 0600  only setup's own keys are written (EDTECH_STAGE=uat|live
+#                    only when --stage is given, else an existing line is kept; purge-demo.sh needs uat)
 #                    (docs/SERVER_CONTRACT.md §4.3): APP_DIR and BACKUP_DIR from the arguments (BACKUP_DIR falls back
 #                    to /root/backups: pass --backup-dir on every run of a server that uses another folder);
 #                    HEALTH_TIMEOUT is KEPT when it is a whole number from 30 to 3600 (an operator may tune it),
@@ -86,7 +87,7 @@ REPORT_KEY_GROUP=edtech-report-key
 REPORT_KEY_GID=10931  # fixed: docker-compose.agent.yml group_add names it
 SRC=$(cd "$(dirname "$0")" && pwd)
 
-PUBKEY=""; APP_DIR=""; BACKUP_DIR=/root/backups; FROM=""; RELOAD=1
+PUBKEY=""; APP_DIR=""; STAGE=""; BACKUP_DIR=/root/backups; FROM=""; RELOAD=1
 REASON=""; FLOOR=not_run; REPORT_KEY_FP=""; changed=()
 json_str() {  # a JSON string, or null when empty; control characters dropped, \ and " escaped
   [ -n "$1" ] || { printf 'null'; return; }
@@ -129,6 +130,7 @@ while [ $# -gt 0 ]; do
     --pubkey) PUBKEY=$2; shift 2 ;;
     --app-dir) APP_DIR=$2; shift 2 ;;
     --backup-dir) BACKUP_DIR=$2; shift 2 ;;
+    --stage) STAGE=$2; shift 2 ;;
     --from) FROM=$2; shift 2 ;;
     --no-reload) RELOAD=0; shift ;;
     *) echo "unknown argument: $1" >&2; REASON="unknown argument"; exit 2 ;;
@@ -139,6 +141,7 @@ die() { echo "edtech-ops-setup: $*" >&2; REASON=$*; exit 1; }
 [ -n "$PUBKEY" ] && [ -f "$PUBKEY" ] || die "--pubkey <file> is required"
 [[ $APP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $APP_DIR != *..* ]] || die "--app-dir must be an absolute path"
 [[ $BACKUP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $BACKUP_DIR != *..* ]] || die "--backup-dir must be an absolute path"
+[ -z "$STAGE" ] || [[ $STAGE =~ ^(uat|live)$ ]] || die "--stage must be uat or live"
 [ -z "$FROM" ] || [[ $FROM =~ ^[0-9a-fA-F.:/,]+$ ]] || die "--from must be IP addresses / CIDRs"
 for tool in sshd sudo visudo ssh-keygen flock docker logger base64 getent groupadd; do command -v "$tool" > /dev/null || die "missing $tool"; done
 [ -f "$SRC/deploy.sh" ] && [ -f "$SRC/edtech-ops-dispatch" ] && [ -f "$SRC/report-token-install.sh" ] \
@@ -187,11 +190,11 @@ if [ -f "$CONF" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
     case $line in
-      APP_DIR=*|BACKUP_DIR=*|HEALTH_TIMEOUT=*)   # setup's keys: one line each, at the first one's place
+      APP_DIR=*|BACKUP_DIR=*|HEALTH_TIMEOUT=*|EDTECH_STAGE=*)   # setup's keys: one line each, at the first one's place
         k=${line%%=*}
         if [[ $seen == *" $k "* ]]; then echo "deploy.conf: line $n: a second $k line, dropped"; continue; fi
         seen="$seen$k "
-        case $k in APP_DIR) line="APP_DIR=$APP_DIR" ;; BACKUP_DIR) line="BACKUP_DIR=$BACKUP_DIR" ;; *) line="HEALTH_TIMEOUT=$ht" ;; esac ;;
+        case $k in APP_DIR) line="APP_DIR=$APP_DIR" ;; BACKUP_DIR) line="BACKUP_DIR=$BACKUP_DIR" ;; EDTECH_STAGE) [ -z "$STAGE" ] || line="EDTECH_STAGE=$STAGE" ;; *) line="HEALTH_TIMEOUT=$ht" ;; esac ;;
       *) [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*=|[[:space:]]*#|[[:space:]]*$) ]] \
            || echo "deploy.conf: line $n is not KEY=value or a comment: kept as it is (no script reads it)" ;;
     esac
@@ -201,6 +204,8 @@ fi
 [[ $seen == *" APP_DIR "* ]] || conf_new+="APP_DIR=$APP_DIR"$'\n'
 [[ $seen == *" BACKUP_DIR "* ]] || conf_new+="BACKUP_DIR=$BACKUP_DIR"$'\n'
 [[ $seen == *" HEALTH_TIMEOUT "* ]] || conf_new+="HEALTH_TIMEOUT=$ht"$'\n'
+# EDTECH_STAGE (uat|live) is written only when --stage is given; an existing line is otherwise kept. Unset = not UAT.
+[[ $seen == *" EDTECH_STAGE "* || -z "$STAGE" ]] || conf_new+="EDTECH_STAGE=$STAGE"$'\n'
 # put never on the right of a pipe: that runs it in a subshell and its changed+= is lost (PR 172). Use < <(...).
 put "$CONF" 0600 root:root < <(printf '%s' "$conf_new")
 # The release key (P10): pinned from the repo's scripts/server/release-signing.pub when it exists. A rotation is a new

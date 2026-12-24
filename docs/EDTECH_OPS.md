@@ -496,7 +496,11 @@ else is accepted):
 ```
 
 `client` must be the server's own `CLIENT_SLUG` (`$APP_DIR/.env`; compose passes it to django as `DEPLOY_CLIENT_SLUG`),
-else `wrong_client`. `expect_sha256` is the digest of the dry run: another plan now is `plan_changed`.
+else `wrong_client`. **The stack must also be marked UAT by the server's owner**: `EDTECH_STAGE=uat` in
+`/etc/edtech/deploy.conf`, written by `edtech-ops-setup.sh --stage uat` (`--stage live` for a Live server; without
+`--stage` an existing line is kept and none is added). Live, unset or anything else is `not_uat`, before any lock, backup or
+command. The script hands `EDTECH_STAGE=uat` to the command, which checks it again, and the command refuses `--apply`
+without the `--backup-id` of the fresh backup (the intent of the old `--confirm` / `--backup-taken`). `expect_sha256` is the digest of the dry run: another plan now is `plan_changed`.
 
 What is removed: only the rows registered in `core.DemoRecord` (what a demo seed registered), by
 `manage.py purge_uat_demo` in the running django container (the same removal code as `seed_demo --remove`; no client
@@ -504,17 +508,20 @@ name, phone prefix or title marker is involved). Users take their profiles, orde
 notes with them; stored files of the removed rows (documents, payment proofs, student documents, thumbnails, speaking
 audio) go after the commit; a demo course that a real user is enrolled in, has progress on, started an exam of or holds in
 a cart is KEPT with its content and counted in `kept`. Lookup tables (governorates, levels, ...), roles and real accounts are
-never touched. The command refuses the whole run, nothing deleted, when the registry holds a row of a model it does not
+never touched. A real course's lock rule whose controlling exam is a demo exam would silently disappear with it, so the
+run is refused (`real_lock_rule`) until the teacher removes or changes that rule. The command refuses the whole run, nothing deleted, when the registry holds a row of a model it does not
 know (`unknown_rows`), a registered user is staff or a superuser (`staff_in_registry`), or the set of other users would change
 (`users_would_change`). It is one database transaction, and the plan is what that transaction deletes (a dry run runs it and
 rolls it back), so the plan cannot differ from the apply. `plan_sha256` is the sha256 of the sorted
-`<app_label.model>:<pk>` list of the deleted rows, one per line (joined by `\n`, no trailing newline).
+`<app_label.model>:<pk>` list of the deleted rows, one per line, plus rows that are only changed because a link to a deleted row
+is set to empty (`set_null.<app>_<model>_<field>:<pk>`, counted under that label; a real question that pointed at a demo exam
+loses that link), so the digest covers every change (joined by `\n`, no trailing newline).
 
 `apply` order, with this script's lock (`.deploy/purge-demo.lock`, else `busy`) and deploy.sh's lock (`.deploy/deploy.lock`
 or an unfinished deploy, else `deploy_running`) held to the end: 1. compute the plan: no registered rows = `nothing`
 (a repeat of an apply: exit 0, no backup), a refusal is passed on, a digest other than `expect_sha256` is `plan_changed`;
-2. take a backup with `$APP_DIR/deploy/backup.sh` (`nightly-<stamp>` in `BACKUP_DIR`; it counts against the 7 nightly
-copies), which must succeed with a non-empty `db.dump`, else `backup_failed` and nothing is deleted; 3. run the command
+2. take a backup with `$APP_DIR/deploy/backup.sh` (`BACKUP_PREFIX=purge`: a `purge-<stamp>` folder in `BACKUP_DIR` that the 7-nightly / 3-predeploy rotation never matches,
+so it is kept until a person removes it), which must succeed with a non-empty, fresh (under 10 minutes) `db.dump`, else `backup_failed` and nothing is deleted; 3. run the command
 with `--apply --expect-sha256 <digest>`. Restoring after a wrong purge = that backup (`deploy/restore.sh`, a manual host job).
 
 Result: exactly one line on stdout, the last, only labels and numbers (never a name, phone, e-mail or title; a command
@@ -526,13 +533,13 @@ answer that is not exactly this shape becomes `failed`):
 ```
 
 `status` is `planned`, `applied`, `nothing`, `refused` or `failed`; `counts` has at most 64 labels `[a-z_]+.[a-z_]+` (the rest
-is summed in `other.rows`); `backup` on an applied run is `{"id":"nightly-...","stamp":"<UTC ISO 8601>","bytes":N,
+is summed in `other.rows`); `backup` on an applied run is `{"id":"purge-...","stamp":"<UTC ISO 8601>","bytes":N,
 "sha256":"<hex>"}` of `db.dump` (an `applied` line without it is a failure for the caller). `reason`: `wrong_client`,
-`bad_request`, `unknown_rows`, `staff_in_registry`, `users_would_change`, `plan_changed`, `backup_failed`, `busy`,
+`not_uat`, `bad_request`, `unknown_rows`, `staff_in_registry`, `users_would_change`, `real_lock_rule`, `plan_changed`, `backup_failed`, `busy`,
 `deploy_running`, `command_missing` (the image has no `purge_uat_demo`), plus `apply_failed` / `plan_failed` (the command
 failed and rolled back), `command_failed` (no usable answer) and `config_error` (no deploy.conf, `.env`, `.deploy` or running
 version). Exit codes: 0 `planned` / `applied` / `nothing`; 2 `bad_request`, `wrong_client`; 3 `busy`, `deploy_running`; 4
-`config_error`; 5 `backup_failed`; 6 refused (`unknown_rows`, `staff_in_registry`, `users_would_change`, `plan_changed`); 7
+`config_error`; 5 `backup_failed`; 6 refused (`not_uat`, `unknown_rows`, `staff_in_registry`, `users_would_change`, `real_lock_rule`, `plan_changed`); 7
 the command failed (`apply_failed`, `plan_failed`, `command_failed`, `command_missing`). A dispatcher that does not know the
 verb exits 126. Tests: `scripts/server/tests/purge-demo.sh` (fake `docker` and `backup.sh`, every case above), and
 `backend/core/tests_purge_uat_demo.py` for the command.

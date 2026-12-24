@@ -59,7 +59,7 @@ cat > /opt/app/deploy/backup.sh <<'EOF'
 #!/bin/bash
 echo "backup" >> /tmp/calls.log
 [ -e /tmp/backup-fails ] && { echo "pg_dump: error" >&2; exit 1; }
-b=${BACKUP_DIR:?}/nightly-20261224-101500
+b=${BACKUP_DIR:?}/${BACKUP_PREFIX:?}-20261224-101500
 mkdir -p "$b"
 if [ -e /tmp/backup-empty ]; then : > "$b/db.dump"; else printf 'PGDMP-fake-dump-content\n' > "$b/db.dump"; fi
 echo x > "$b/media.tgz"
@@ -67,7 +67,7 @@ echo "backup ok: $b (4.0K)"
 EOF
 chmod 755 /opt/app/deploy/backup.sh
 reset() {
-  printf 'APP_DIR=/opt/app\nBACKUP_DIR=/opt/app/backups\nHEALTH_TIMEOUT=300\n' > /etc/edtech/deploy.conf; chmod 600 /etc/edtech/deploy.conf
+  printf 'APP_DIR=/opt/app\nBACKUP_DIR=/opt/app/backups\nHEALTH_TIMEOUT=300\nEDTECH_STAGE=uat\n' > /etc/edtech/deploy.conf; chmod 600 /etc/edtech/deploy.conf
   printf 'CLIENT_SLUG=demo-client\nDB_USER=app\n' > /opt/app/.env
   echo v1.4.0 > /opt/app/.deploy/current_version; rm -f /opt/app/.deploy/in_progress /opt/app/.deploy/*.lock
   echo "services: {}" > /opt/app/docker-compose.prod.yml
@@ -126,7 +126,7 @@ reset; o=$(dry | bash $S dry-run); rc=$?
 check "dry-run: exit 0, planned, digest, counts, kept, request id, backup null" test "$rc $(field step <<< "$o") $(field mode <<< "$o") $(field status <<< "$o") $(field plan_sha256 <<< "$o") $(field counts <<< "$o") $(field kept <<< "$o") $(field request_id <<< "$o") $(field backup <<< "$o") $(field reason <<< "$o") $(field exit_code <<< "$o")" \
   = "0 purge_demo dry-run planned $D1 {\"accounts.user\":12,\"courses.course\":3} 1 $REQ null null 0"
 check "dry-run: exactly one line on stdout (a stray line of the command is dropped)" one_line "$o"
-check "dry-run: one command call (dry), no backup, no --apply" bash -c "[ \$(grep -c . /tmp/calls.log) = 1 ] && ! grep -q -e backup -e ' --apply' /tmp/calls.log && grep -q 'compose .* exec -T django python manage.py purge_uat_demo --json\$' /tmp/calls.log"
+check "dry-run: one command call (dry), no backup, no --apply" bash -c "[ \$(grep -c . /tmp/calls.log) = 1 ] && ! grep -q -e backup -e ' --apply' /tmp/calls.log && grep -q 'compose .* exec -T -e EDTECH_STAGE=uat django python manage.py purge_uat_demo --json\$' /tmp/calls.log && grep -q -e '-e EDTECH_STAGE=uat django' /tmp/calls.log"
 reset; echo nothing > /tmp/mode; o=$(dry | bash $S dry-run); rc=$?
 check "dry-run with an empty registry: nothing, exit 0" test "$(summary $rc "$o")" = "0 nothing null 0"
 reset; echo refused:staff_in_registry > /tmp/mode; o=$(dry | bash $S dry-run); rc=$?
@@ -138,14 +138,14 @@ rm -f /opt/app/docker-compose.agent.yml
 
 # ── apply ──
 reset; o=$(app | bash $S apply); rc=$?
-dump=/opt/app/backups/nightly-20261224-101500/db.dump
+dump=/opt/app/backups/purge-20261224-101500/db.dump
 check "apply: exit 0, applied, the plan's counts, request id, no reason" test "$rc $(field mode <<< "$o") $(field status <<< "$o") $(field plan_sha256 <<< "$o") $(field counts <<< "$o") $(field kept <<< "$o") $(field request_id <<< "$o") $(field reason <<< "$o") $(field exit_code <<< "$o")" \
   = "0 apply applied $D1 {\"accounts.user\":12,\"courses.course\":3} 1 $REQ null 0"
 check "apply: exactly one line" one_line "$o"
 check "apply: the backup is in the result: id, UTC stamp, bytes and sha256 of the real db.dump" bash -c \
-  "b='$(field backup <<< "$o")' && [ \"\$b\" = \"{\\\"id\\\":\\\"nightly-20261224-101500\\\",\\\"stamp\\\":\\\"\$(date -u -d @\$(stat -c %Y $dump) +%Y-%m-%dT%H:%M:%SZ)\\\",\\\"bytes\\\":\$(stat -c %s $dump),\\\"sha256\\\":\\\"\$(sha256sum $dump | cut -d' ' -f1)\\\"}\" ]"
+  "b='$(field backup <<< "$o")' && [ \"\$b\" = \"{\\\"id\\\":\\\"purge-20261224-101500\\\",\\\"stamp\\\":\\\"\$(date -u -d @\$(stat -c %Y $dump) +%Y-%m-%dT%H:%M:%SZ)\\\",\\\"bytes\\\":\$(stat -c %s $dump),\\\"sha256\\\":\\\"\$(sha256sum $dump | cut -d' ' -f1)\\\"}\" ]"
 check "apply: order = plan check (dry), backup, deletion with the same digest" bash -c \
-  "[ \$(grep -c . /tmp/calls.log) = 3 ] && sed -n 1p /tmp/calls.log | grep -q 'purge_uat_demo --json\$' && [ \"\$(sed -n 2p /tmp/calls.log)\" = backup ] && sed -n 3p /tmp/calls.log | grep -q 'purge_uat_demo --json --apply --expect-sha256 $D1\$'"
+  "[ \$(grep -c . /tmp/calls.log) = 3 ] && sed -n 1p /tmp/calls.log | grep -q 'purge_uat_demo --json\$' && [ \"\$(sed -n 2p /tmp/calls.log)\" = backup ] && sed -n 3p /tmp/calls.log | grep -q 'purge_uat_demo --json --apply --expect-sha256 $D1 --backup-id purge-20261224-101500\$'"
 check "apply: nothing in the result but labels, numbers and the backup (no path)" bash -c "! grep -q '/opt/app' <<< '$o'"
 : > /tmp/calls.log
 o=$(app | bash $S apply); rc=$?
@@ -178,6 +178,24 @@ for m in junk named nostack missing; do
   check "apply, command answer '$m': failed, nothing deleted, no backup" bash -c "[ '$(summary $rc "$o")' = '$want' ] && ! grep -q -e backup -e ' --apply' /tmp/calls.log"
 done
 check "a name in counts never reaches the output" bash -c "! grep -q Laila <<< '$o'"
+
+# ── the stage marker and the backup folder ──
+for st in "" "EDTECH_STAGE=live" "EDTECH_STAGE=UAT" "EDTECH_STAGE=uat;id" "EDTECH_STAGE="; do
+  for mode in dry apply; do
+    reset; grep -v '^EDTECH_STAGE=' /etc/edtech/deploy.conf > /tmp/dc; [ -z "$st" ] || echo "$st" >> /tmp/dc; cp /tmp/dc /etc/edtech/deploy.conf
+    if [ $mode = dry ]; then o=$(dry | bash $S dry-run); else o=$(app | bash $S apply); fi; rc=$?
+    check "stage '${st:-unset}', $mode: not_uat (6), no backup, no command" bash -c "[ '$(summary $rc "$o")' = '6 refused not_uat 6' ] && [ ! -s /tmp/calls.log ] && [ ! -e /opt/app/backups/purge-20261224-101500 ]"
+  done
+done
+reset; echo refused:real_lock_rule > /tmp/mode; o=$(app | bash $S apply); rc=$?
+check "a real lock rule on a demo exam (command refusal) is passed on (6), no backup" test "$(summary $rc "$o")" = "6 refused real_lock_rule 6"
+reset; o=$(app | bash $S apply)
+check "the backup is a purge-<stamp> folder and no nightly-* is made (the nightly rotation cannot prune it)" bash -c "[ -d /opt/app/backups/purge-20261224-101500 ] && ! ls /opt/app/backups | grep -q '^nightly-'"
+cp /opt/app/deploy/backup.sh /tmp/backup.sh.keep
+sed -i 's|^echo x > "$b/media.tgz"|touch -d "2 hours ago" "$b/db.dump"; echo x > "$b/media.tgz"|' /opt/app/deploy/backup.sh
+reset; o=$(app | bash $S apply); rc=$?
+check "a backup whose db.dump is not fresh (2 hours old): backup_failed (5), nothing deleted" bash -c "[ '$(summary $rc "$o")' = '5 failed backup_failed 5' ] && ! grep -q -e ' --apply' /tmp/calls.log"
+cp /tmp/backup.sh.keep /opt/app/deploy/backup.sh
 
 # ── locks ──
 reset

@@ -11,6 +11,9 @@
 # order, spaces, escapes or a second line are refused: bad_request):
 #   dry-run: {"schema":"edtech-purge-demo/1","request_id":"<uuid>","client":"<slug>"}
 #   apply:   {"schema":"edtech-purge-demo/1","request_id":"<uuid>","client":"<slug>","expect_sha256":"<64 hex>"}
+# The stack must be marked UAT by the server's owner: EDTECH_STAGE=uat in /etc/edtech/deploy.conf (edtech-ops-setup.sh
+# --stage uat); Live, unset or anything else = not_uat, before any lock, backup or command. The command checks the same
+# marker itself (the script hands it EDTECH_STAGE=uat) and refuses apply without --backup-id.
 # "client" must be this server's own CLIENT_SLUG (the app's .env; compose passes it to django as DEPLOY_CLIENT_SLUG),
 # else wrong_client. "expect_sha256" is the plan digest of the dry run; another plan now = plan_changed.
 #
@@ -20,7 +23,7 @@
 #   apply, in this order, under two locks held to the end (this script's own, and deploy.sh's, so no deploy starts):
 #     1. the plan is computed; no registered rows (a repeat of an apply) = `nothing`, no backup, nothing changed;
 #        a refusal of the command or a digest that is not the plan's = that refusal, no backup;
-#     2. a database backup by $APP_DIR/deploy/backup.sh (db.dump + media.tgz in BACKUP_DIR, nightly-<stamp>); it must
+#     2. a database backup by $APP_DIR/deploy/backup.sh (db.dump + media.tgz in BACKUP_DIR as purge-<stamp>, never pruned by the nightly rotation); it must
 #        succeed, and db.dump must be non-empty: else backup_failed and nothing is deleted;
 #     3. the command applies with the same digest (it recomputes the plan inside its own transaction and deletes
 #        only when it is the same); `applied` carries the backup {id,stamp,bytes,sha256} of db.dump, never without.
@@ -29,14 +32,15 @@
 # Output: exactly one line on stdout, the last one:
 #   {"step":"purge_demo","mode":"dry-run"|"apply","status":"planned"|"applied"|"nothing"|"refused"|"failed",
 #    "request_id":"<uuid>"|null,"plan_sha256":"<hex>"|null,"counts":{"<app.model>":N,...},"kept":N,
-#    "backup":{"id":"nightly-...","stamp":"<UTC ISO 8601>","bytes":N,"sha256":"<hex>"}|null,"reason":null|"<code>","exit_code":N}
+#    "backup":{"id":"purge-...","stamp":"<UTC ISO 8601>","bytes":N,"sha256":"<hex>"}|null,"reason":null|"<code>","exit_code":N}
 # counts hold model labels and numbers only, never a name, phone, e-mail or title; the line from the command is
 # checked against that exact shape before it is passed on, anything else is `failed`.
-# reason: wrong_client bad_request unknown_rows staff_in_registry users_would_change plan_changed backup_failed busy
-#         deploy_running command_missing, plus apply_failed / plan_failed (the command failed and rolled back) and
+# reason: wrong_client not_uat bad_request unknown_rows staff_in_registry users_would_change real_lock_rule plan_changed
+#         backup_failed busy deploy_running command_missing, plus apply_failed / plan_failed (the command failed and rolled back) and
 #         command_failed (no usable answer from the command), config_error (no deploy.conf, APP_DIR, .env or CLIENT_SLUG)
 # Exit: 0 planned / applied / nothing; 2 bad_request or wrong_client; 3 busy or deploy_running; 4 config_error;
-#       5 backup_failed; 6 refused by the command (unknown_rows staff_in_registry users_would_change plan_changed);
+#       5 backup_failed; 6 refused: not_uat (this script) or by the command
+#       (unknown_rows staff_in_registry users_would_change real_lock_rule plan_changed);
 #       7 the command failed (apply_failed plan_failed command_failed command_missing).
 set -uo pipefail
 umask 077
@@ -76,11 +80,13 @@ APP_DIR=$(conf_get "$CONF" APP_DIR)
 BACKUP_DIR=$(conf_get "$CONF" BACKUP_DIR); BACKUP_DIR=${BACKUP_DIR:-/root/backups}
 [[ $BACKUP_DIR =~ ^/[A-Za-z0-9._/-]+$ && $BACKUP_DIR != *..* ]] || fail_line failed config_error 4
 REPORTING_AGENT=$(conf_get "$CONF" REPORTING_AGENT)
+STAGE=$(conf_get "$CONF" EDTECH_STAGE)   # server-owned (edtech-ops-setup.sh --stage); anything but uat refuses
 ENV_FILE=$APP_DIR/.env
 [ -f "$ENV_FILE" ] && [ ! -L "$ENV_FILE" ] || fail_line failed config_error 4
 OWN_SLUG=$(conf_get "$ENV_FILE" CLIENT_SLUG)
 [[ $OWN_SLUG =~ ^$SLUG$ ]] || fail_line failed config_error 4
 [ "$CLIENT" = "$OWN_SLUG" ] || fail_line refused wrong_client 2
+[ "$STAGE" = uat ] || fail_line refused not_uat 6
 
 STATE_DIR=$APP_DIR/.deploy
 BACKUP_SH=${EDTECH_PURGE_BACKUP_SH:-$APP_DIR/deploy/backup.sh}
@@ -113,7 +119,7 @@ CMD_LINE=""; CMD_STATUS=""; CMD_REASON=""; CMD_PLAN=""
 run_command() {  # run_command [--apply --expect-sha256 <hex>] : sets CMD_LINE / CMD_STATUS / CMD_REASON; 0 = usable line
   local out err
   err=$(mktemp) || return 1
-  out=$(compose exec -T django python manage.py purge_uat_demo --json "$@" < /dev/null 2> "$err")
+  out=$(compose exec -T -e EDTECH_STAGE=uat django python manage.py purge_uat_demo --json "$@" < /dev/null 2> "$err")
   CMD_LINE=$(printf '%s\n' "$out" | grep -E '^\{"step":"purge_demo"' | tail -n 1)
   if [[ $CMD_LINE =~ $LINE_RE ]]; then
     CMD_STATUS=${BASH_REMATCH[2]}; CMD_PLAN=${BASH_REMATCH[3]//\"/}
@@ -162,10 +168,10 @@ PLAN=$CMD_PLAN
 
 # 2. The backup, before anything is deleted: backup.sh must succeed and its db.dump must not be empty.
 [ -x "$BACKUP_SH" ] || fail_line failed backup_failed 5
-bk_out=$(cd "$APP_DIR" && BACKUP_DIR=$BACKUP_DIR "$BACKUP_SH" < /dev/null 2>&1) || fail_line failed backup_failed 5
+bk_out=$(cd "$APP_DIR" && BACKUP_DIR=$BACKUP_DIR BACKUP_PREFIX=purge "$BACKUP_SH" < /dev/null 2>&1) || fail_line failed backup_failed 5
 bk_dir=$(printf '%s\n' "$bk_out" | sed -n 's/^backup ok: \(\/[A-Za-z0-9._\/-]*\) (.*$/\1/p' | tail -n 1)
-[[ $bk_dir == "$BACKUP_DIR"/nightly-* && $bk_dir != *..* ]] || fail_line failed backup_failed 5
-[ -d "$bk_dir" ] && [ ! -L "$bk_dir" ] && [ -s "$bk_dir/db.dump" ] && [ ! -L "$bk_dir/db.dump" ] || fail_line failed backup_failed 5
+[[ $bk_dir == "$BACKUP_DIR"/purge-* && $bk_dir != *..* ]] || fail_line failed backup_failed 5
+[ -d "$bk_dir" ] && [ ! -L "$bk_dir" ] && [ -s "$bk_dir/db.dump" ] && [ "$(( $(date +%s) - $(stat -c %Y "$bk_dir/db.dump") ))" -lt 600 ] && [ ! -L "$bk_dir/db.dump" ] || fail_line failed backup_failed 5
 bk_id=$(basename "$bk_dir")
 [[ $bk_id =~ ^[A-Za-z0-9._-]{1,120}$ ]] || fail_line failed backup_failed 5
 bk_bytes=$(stat -c %s "$bk_dir/db.dump")
@@ -177,6 +183,6 @@ logger -t edtech-ops -p auth.notice -- "purge-demo apply: backup $bk_id taken, p
 
 # 3. The deletion, with the same digest: the command recomputes the plan in its own transaction and deletes only when
 #    it is that plan.
-run_command --apply --expect-sha256 "$PLAN" || command_unusable
+run_command --apply --expect-sha256 "$PLAN" --backup-id "$bk_id" || command_unusable
 logger -t edtech-ops -p auth.notice -- "purge-demo apply: $CMD_STATUS${CMD_REASON:+ ($CMD_REASON)}, backup $bk_id" 2> /dev/null || true
 print_result "$BACKUP_JSON"
