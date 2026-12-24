@@ -23,6 +23,7 @@ import type { BankQuestion } from "@/types/library";
 import { QuestionForm } from "./QuestionForm";
 import { DIFFICULTIES, TYPE_KEYS, topicLabel } from "./labels";
 import { WriteAction } from "@/components/WriteAction";
+import { useSpeakingEnabled } from "@/pages/speaking/useSpeakingEnabled";
 
 const DIFFICULTY_TONE = { EASY: "good", MEDIUM: "neutral", HARD: "warn" } as const;
 
@@ -38,6 +39,7 @@ export function QuestionBankV2() {
   const [del] = useDeleteQuestionMutation();
   const confirm = useConfirm();
   const set = (k: string, v: string) => { setFilters({ ...filters, [k]: v || undefined } as Record<string, string>); };
+  const typeKeys = useSpeakingEnabled() ? [...TYPE_KEYS, "SPEAKING" as const] : TYPE_KEYS; // Speaking only while ai_speaking is on
   const canChange = can("courses.change_question");
   const canDelete = can("courses.delete_question");
 
@@ -105,7 +107,7 @@ export function QuestionBankV2() {
                 <SearchInput label={t("questionBank.searchText")} onChange={(e) => set("search", e.target.value)} className="min-w-[220px] flex-1" />
                 <Select aria-label={t("questionBank.type")} className="w-auto" onChange={(e) => set("question_type", e.target.value)}>
                   <option value="">{t("questionBank.allTypes")}</option>
-                  {TYPE_KEYS.map((k) => <option key={k} value={k}>{t(`questionBankV2.type.${k}`)}</option>)}
+                  {typeKeys.map((k) => <option key={k} value={k}>{t(`questionBankV2.type.${k}`)}</option>)}
                 </Select>
                 <Select aria-label={t("questionBank.difficulty")} className="w-auto" onChange={(e) => set("difficulty", e.target.value)}>
                   <option value="">{t("questionBank.anyDifficulty")}</option>

@@ -50,7 +50,7 @@ export function StaffSideNav() {
 
   const isOff = useFeatureOff();
   const items = NAV_ITEMS.filter((item) => canArea(item.area) && (!item.flag || isFlagOn(clientConfig?.flags, item.flag))
-    && !isOff(item.feature));
+    && !isOff(item.feature, item.untilOn));
   const dark = theme === "dark";
   const nextLang = currentLanguage() === "ar" ? "en" : "ar";
   // the signed-in user: the auth slice only holds the phone right after a login, so after a reload the profile
