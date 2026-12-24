@@ -117,6 +117,7 @@ class SeedDemoTests(TestCase):
         for sa in SpeakingAttempt.objects.filter(user__in=demo.demo_user_ids(), status='ready'):
             for err in sa.result['word_errors']:
                 self.assertEqual(reference[err['index']], err['word'].lower(), err)
+                self.assertTrue(str(err.get('explanation', '')).strip(), err)   # the review shows it per word
                 seen += 1
         self.assertGreater(seen, 3)
 
