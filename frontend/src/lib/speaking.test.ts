@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { WAV_RATE, capSeconds, clock, encodeWav, resample, toMono, markWords, minutesText, pointsPct, trimRange, usedUpFrom } from './speaking'
+import { WAV_RATE, capSeconds, clock, encodeWav, resample, toMono, markWords, minutesText, pointsPct, pointsText, trimRange, usedUpFrom } from './speaking'
 
 describe('speaking helpers', () => {
+  it('shows points with at most one decimal and no trailing zero', () => {
+    expect([3.68, 9.23, 4, 2.55, 0].map(pointsText)).toEqual(['3.7', '9.2', '4', '2.6', '0'])
+  })
   it('caps a recording to 5..30 seconds', () => {
     expect(capSeconds(30)).toBe(30)
     expect(capSeconds(12)).toBe(12)

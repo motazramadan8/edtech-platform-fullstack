@@ -12,6 +12,9 @@ import { apiErrorMessage, useCreateTopicMutation, useListTopicsQuery, useSaveQue
 import type { BankChoice, BankQuestion, QuestionType } from "@/types/library";
 import { DIFFICULTIES, TYPE_KEYS, topicLabel } from "./labels";
 import { WriteAction } from "@/components/WriteAction";
+import { SpeakingBadge, SpeakingBottom, SpeakingTop } from "@/pages/speaking/SpeakingFields";
+import { speakingBody, speakingDraft, speakingProblem, speakingTotal } from "@/pages/speaking/speakingDraft";
+import { useSpeakingEnabled } from "@/pages/speaking/useSpeakingEnabled";
 
 export function QuestionForm({ question, onClose, onSaved }: {
   question: BankQuestion | null;
@@ -27,11 +30,16 @@ export function QuestionForm({ question, onClose, onSaved }: {
   const [newTopic, setNewTopic] = useState("");
   const [maxSel, setMaxSel] = useState(String(question?.max_selections ?? ""));
   const [choices, setChoices] = useState<BankChoice[]>(question?.choices ?? [{ text: "", is_correct: true }, { text: "", is_correct: false }]);
+  const [speaking, setSpeaking] = useState(() => speakingDraft(question));
   const [error, setError] = useState<string | null>(null);
+  const speakingOn = useSpeakingEnabled();
+  // a Speaking question is offered while the feature is on (and stays editable if one already exists)
+  const typeKeys: QuestionType[] = speakingOn || type === "SPEAKING" ? [...TYPE_KEYS, "SPEAKING"] : TYPE_KEYS;
   const { data: topics = [] } = useListTopicsQuery();
   const [save, { isLoading }] = useSaveQuestionMutation();
   const [createTopic] = useCreateTopicMutation();
   const single = type === "MCQ" || type === "TRUE_FALSE";
+  const isSpeaking = type === "SPEAKING";
 
   function changeType(next: QuestionType) {
     setType(next);
@@ -45,6 +53,10 @@ export function QuestionForm({ question, onClose, onSaved }: {
 
   async function submit() {
     setError(null);
+    if (isSpeaking) {
+      const problem = speakingProblem(speaking);
+      if (problem) { setError(problem); return; }
+    }
     let topicId = topic ? Number(topic) : null;
     try {
       if (newTopic.trim()) topicId = (await createTopic(newTopic.trim()).unwrap()).id;
@@ -52,8 +64,13 @@ export function QuestionForm({ question, onClose, onSaved }: {
         question_type: type, text, difficulty, default_marks: marks, topic: topicId,
         expected_time_seconds: expected ? Number(expected) : null,
         max_selections: type === "MULTI_SELECT" && maxSel ? Number(maxSel) : null,
-        choices: type === "SHORT_ANSWER" ? [] : choices.map((c, i) => ({ ...c, order: i })),
+        choices: type === "SHORT_ANSWER" || isSpeaking ? [] : choices.map((c, i) => ({ ...c, order: i })),
       };
+      if (isSpeaking) {
+        body.default_marks = String(speakingTotal(speaking));
+        body.expected_time_seconds = null;
+        body.speaking = speakingBody(speaking);
+      }
       const saved = await save({ id: question?.id, body }).unwrap();
       onSaved?.(saved);
       onClose();
@@ -70,12 +87,17 @@ export function QuestionForm({ question, onClose, onSaved }: {
       <Alert message={error} />
       <Field label={t("questionBank.type")}>
         <Select value={type} onChange={(e) => changeType(e.target.value as QuestionType)}>
-          {TYPE_KEYS.map((k) => <option key={k} value={k}>{t(`questionBankV2.type.${k}`)}</option>)}
+          {typeKeys.map((k) => <option key={k} value={k}>{t(`questionBankV2.type.${k}`)}</option>)}
         </Select>
       </Field>
+      {isSpeaking && <SpeakingBadge />}
       <Field label={t("questionBank.question")}>
         <Textarea rows={3} dir="auto" value={text} onChange={(e) => setText(e.target.value)} />
       </Field>
+      {isSpeaking ? (
+        <SpeakingTop draft={speaking} onChange={setSpeaking} difficulty={difficulty} onDifficulty={(v) => setDifficulty(v as typeof difficulty)}
+          difficulties={DIFFICULTIES.map((d) => ({ value: d, label: t(`questionBank.${d.toLowerCase()}`) }))} />
+      ) : (
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("questionBank.difficulty")}>
           <Select value={difficulty} onChange={(e) => setDifficulty(e.target.value as typeof difficulty)}>
@@ -89,6 +111,7 @@ export function QuestionForm({ question, onClose, onSaved }: {
           <Input type="number" min={0} value={expected} onChange={(e) => setExpected(e.target.value)} />
         </Field>
       </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label={t("questionBank.topic")}>
           <Select value={topic} onChange={(e) => setTopic(e.target.value)}>
@@ -105,7 +128,7 @@ export function QuestionForm({ question, onClose, onSaved }: {
           <Input type="number" min={1} value={maxSel} onChange={(e) => setMaxSel(e.target.value)} />
         </Field>
       )}
-      {type !== "SHORT_ANSWER" ? (
+      {isSpeaking ? <SpeakingBottom draft={speaking} onChange={setSpeaking}/> : type !== "SHORT_ANSWER" ? (
         <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend className="mb-2 p-0 text-[13px] font-semibold text-ui-ink-soft">
             {single ? t("questionBankV2.choicesOne") : t("questionBankV2.choicesMany")}
@@ -131,9 +154,10 @@ export function QuestionForm({ question, onClose, onSaved }: {
           )}
         </fieldset>
       ) : <Muted>{t("questionBank.shortAnswerQuestionsAreNot")}</Muted>}
-      <div className="flex flex-wrap gap-2">
+      <div className={cn("flex flex-wrap gap-2", isSpeaking && "justify-end border-t border-ui-line pt-4")}>
+        {isSpeaking && <Btn onClick={onClose}>{t("questionBankV2.cancel")}</Btn>}
         <WriteAction><Btn tone="primary" disabled={isLoading} onClick={submit}>{isLoading ? t("questionBankV2.saving") : t("questionBankV2.save")}</Btn></WriteAction>
-        <Btn onClick={onClose}>{t("questionBankV2.cancel")}</Btn>
+        {!isSpeaking && <Btn onClick={onClose}>{t("questionBankV2.cancel")}</Btn>}
       </div>
     </div>
   );

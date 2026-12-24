@@ -277,19 +277,41 @@ SPEAKING_RESULTS = {
     'good': {'scores': {'accuracy': 92, 'fluency': 85, 'completeness': 100, 'overall': 92},
              'transcript': 'Practising English every day makes you a more confident speaker.',
              'evaluation': 'أداء ممتاز: نطق واضح وطلاقة جيدة. حافظ على نفس الإيقاع.',
-             'word_errors': [{'word': 'confident', 'type': 'mispronunciation', 'index': 6}], 'billed_seconds': 12},
+             'word_errors': [{'word': 'confident', 'type': 'mispronunciation',
+                              'explanation': 'الضغط يكون على أول مقطع: CON-fi-dent.'}],
+             'billed_seconds': 12},
     'fair': {'scores': {'accuracy': 78, 'fluency': 60, 'completeness': 90, 'overall': 76},
              'transcript': 'Practising English every day makes you more confident speaker.',
              'evaluation': 'نطق جيد لكن تخطّيت كلمة وتحتاج لتقليل التوقف بين الكلمات.',
-             'word_errors': [{'word': 'a', 'type': 'omission', 'index': 6},
-                             {'word': 'speaker', 'type': 'mispronunciation', 'index': 8}], 'billed_seconds': 12},
+             'word_errors': [{'word': 'a', 'type': 'omission',
+                              'explanation': 'الكلمة دي ناقصة، قولها قبل more.'},
+                             {'word': 'speaker', 'type': 'mispronunciation',
+                              'explanation': 'اطّول صوت الـ ea وخلّي الضغط على أول مقطع.'}],
+             'billed_seconds': 12},
     'weak': {'scores': {'accuracy': 45, 'fluency': 40, 'completeness': 70, 'overall': 52},
              'transcript': 'Practicing English every day make you more confidence speaker.',
              'evaluation': 'يحتاج إلى مزيد من التدريب على نطق الكلمات الطويلة وإكمال الجملة كاملة.',
-             'word_errors': [{'word': 'makes', 'type': 'mispronunciation', 'index': 4},
-                             {'word': 'a', 'type': 'omission', 'index': 6},
-                             {'word': 'confident', 'type': 'mispronunciation', 'index': 7}], 'billed_seconds': 17},
+             'word_errors': [{'word': 'makes', 'type': 'mispronunciation',
+                              'explanation': 'انطق الـ s في آخر الكلمة بوضوح.'},
+                             {'word': 'a', 'type': 'omission',
+                              'explanation': 'الكلمة دي ناقصة، قولها قبل more.'},
+                             {'word': 'confident', 'type': 'mispronunciation',
+                              'explanation': 'الكلمة بتخلص بـ dent مش dence.'}],
+             'billed_seconds': 17},
 }
+
+
+def _with_indexes(results):
+    """word_errors[].index is the 0-based position among the reference's whitespace-separated words (what the student
+    app marks by): worked out from the reference text, never typed by hand."""
+    words = [w.strip('.,;:!?"\'').lower() for w in SPEAKING_Q['config']['reference_text'].split()]
+    for result in results.values():
+        for err in result['word_errors']:
+            err['index'] = words.index(err['word'].lower())
+    return results
+
+
+_with_indexes(SPEAKING_RESULTS)
 
 
 class Command(BaseCommand):
@@ -1301,6 +1323,8 @@ class Command(BaseCommand):
         signed feature `ai_speaking` is on (it only gates what is shown); the minutes, packs and extra-minute requests
         the staff pages show come from the reviewer service, which a local demo does not have: run the demo server with
         SPEAKING_DEMO=1 (speaking/client.py DemoReviewerClient)."""
+        from unittest import mock
+
         from django.test.utils import override_settings
 
         from core import feature_entitlements as fe
@@ -1351,7 +1375,7 @@ class Command(BaseCommand):
 
         SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).delete()   # rebuilt relative to now
         takers = [u for u, persona, _t, _p, status in self.students if persona and status == 'approved'
-                  and u.pk != self.main.pk][:4]
+                  and u.pk != self.main.pk][:5]
         people = [self.main, *takers]
         for user in people:
             Enrollment.objects.get_or_create(user=user, course=course, defaults={'source': 'FREE'})
@@ -1361,7 +1385,9 @@ class Command(BaseCommand):
             (people[2], [('pending', 90, None)], True),
             (people[3], [('failed', 5 * 1440, None)], False),
             (people[4], [('ready', 180, 'good')], False),
-        ] if len(people) == 5 else []
+            # no recording: the student's minutes ran out before the exam (policy teacher_decides: the teacher decides)
+            (people[5], [], True),
+        ] if len(people) == 6 else []
         feature_on = frozenset(fe.enabled_features()) | {'exams', 'ai_speaking'}
         with override_settings(SPEAKING_DEMO=True), _features_on(fe, feature_on):
             for user, recordings, submit in plan:
@@ -1381,9 +1407,11 @@ class Command(BaseCommand):
                                                                     updated_at=self.now - timedelta(minutes=ago))
                     rows.append(sa)
                 if submit:
-                    attempt, _ = submit_attempt(user=user, assessment=exam, course=course, data={
-                        'answers': {str(question.pk): {'recording_id': rows[-1].pk}}, 'duration_seconds': 420})
-                    when = self.now - timedelta(minutes=recordings[-1][1] - 5)
+                    answers = {str(question.pk): {'recording_id': rows[-1].pk}} if rows else {}
+                    with mock.patch.object(sp, 'minutes_used_up', return_value=not rows):   # no recording = out of minutes
+                        attempt, _ = submit_attempt(user=user, assessment=exam, course=course, data={
+                            'answers': answers, 'duration_seconds': 420})
+                    when = self.now - timedelta(minutes=(recordings[-1][1] if rows else 60) - 5)
                     AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
         self.stats['speaking'] = SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).count()
 

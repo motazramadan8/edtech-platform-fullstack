@@ -49,6 +49,19 @@ Staff (`courses.view_course` to read, `courses.change_course` to write) under `/
 {status, audio_url, transcript, word_errors, points, max_points, evaluation, override_points}; the grade call accepts
 `criteria_points` per SPEAKING answer.
 
+Staff-only review fields (never sent to students): `reference_text`, `max_attempts` (from the question's config),
+`duration_seconds` (the shown recording's `recording_seconds`, the service's billed seconds once its result is in),
+`attempts` (`[{attempt_no, recording_id, status, score, max_score, used}]` for 1..max_attempts: this student's recordings of
+the question in this exam run, `score` = the teacher's override total else the AI total else null, unused slots `used: false`),
+`minutes_used_seconds` (sum of `recording_seconds` over every recording the student made for this exam in this run, chosen or
+not), `minutes_ran_out` (the answer has no recording because the minutes were used up at submit; such an answer also gets
+`reference_text`, `max_attempts`, `attempts`), and `word_errors[].explanation` when the service sends one (`explanation`, or
+`evaluation` renamed). Out-of-minutes decision: under the `teacher_decides` policy the grade call takes
+`speaking_decision: "zero" | "remove_from_total"` on that answer (400 for any other value or any other state; a decision is
+never ignored). `zero` gives 0; `remove_from_total` takes the question out of `total_marks` like the automatic policy (marks
+`0.00`, `original_marks` kept). It is saved in the snapshot as `speaking.decision` (staff and the student's result), is idempotent,
+and the other value switches it; the decision and the review are saved in one transaction.
+
 ## Outages never lose a recording
 The audio is kept in private storage (`speaking/audio/<attempt_key>.wav`, never publicly served) until the service has accepted it
 and its result is in. If the service is down or times out (connect 3 s, read 8 s), the attempt stays `pending` with an empty
