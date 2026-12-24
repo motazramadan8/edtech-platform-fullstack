@@ -679,6 +679,8 @@ export default function AssessmentPage() {
   const timeLimitSeconds = assessment?.time_limit ? assessment.time_limit * 60 : null;
   const [serverClock, setServerClock] = useState<ServerClock | null>(null);
   const startToken = useRef(0);
+  // the start call of this sitting: resolves to whether the server confirmed it
+  const startCall = useRef<Promise<boolean> | null>(null);
   // The saved copy of this start's answers (lib/examDraft.ts): known once the server start answers.
   const [draftKey, setDraftKey] = useState<string | null>(null);
   // The server's started_at of the sitting being answered: sent with the submit so the server can tell a repeat of
@@ -744,8 +746,13 @@ export default function AssessmentPage() {
     setMarked({});
     setSubmitError(null);
     setStartTime(Date.now());
-    // Server start record (the server enforces the time limit from it). Fire-and-forget: the page does not wait
-    // for it and a failure changes nothing on screen (the server then keeps the pre-start-record behaviour).
+    startCall.current = openSitting();
+  }
+
+  function openSitting(): Promise<boolean> {
+    // Server start record (the server enforces the time limit from it). The page does not wait
+    // for it and a failure changes nothing on screen (the server then keeps the pre-start-record behaviour); only a
+    // Speaking recording waits for it (confirmStart).
     // Every exam screen (v1 here, and any v2 one) must make this call when the student starts.
     // SEC-3b: once it answers, the visible clock counts down to the server's started_at + time limit (a reload
     // resumes the same start, so the clock resumes too). No answer / no deadline: the local countdown stays.
@@ -759,8 +766,8 @@ export default function AssessmentPage() {
     setStartedAt(null);
     setStartRefusal(null);
     const userId = me?.id ?? storedUserId();
-    void Promise.resolve(startAssessment({ courseId: cId, assessmentId: aId })).then((res) => {
-      if (token !== startToken.current) return;   // a newer start (or retry) owns the clock
+    return Promise.resolve(startAssessment({ courseId: cId, assessmentId: aId })).then((res) => {
+      if (token !== startToken.current) return false;   // a newer start (or retry) owns the clock
       const refused = refusalOf(res);
       if (refused) {
         // The server will not take answers for this sitting: back to the start screen with its reason, nothing typed is kept.
@@ -770,7 +777,7 @@ export default function AssessmentPage() {
         setSubmitError(null);
         setServerClock(null);
         setStartRefusal({ code: refused.code, detail: refused.detail || t('quiz.blocked.refused') });
-        return;
+        return false;
       }
       const data = res && typeof res === "object" && "data" in res ? res.data : undefined;
       setStartedAt(data && typeof data.started_at === "string" && data.started_at ? data.started_at : null);
@@ -787,7 +794,16 @@ export default function AssessmentPage() {
         setDraftKey(key);
       }
       setServerClock(serverClockFrom(data, performance.now()));
+      return !!data?.started_at;
     });
+  }
+
+  /** Before a recording is sent: the server counts only recordings made after the sitting's start, so wait for the start
+   *  call, and make it again if it failed (the server returns the open start, it never opens a second one). */
+  async function confirmStart(): Promise<boolean> {
+    if (await startCall.current) return true;
+    startCall.current = openSitting();
+    return startCall.current;
   }
 
   const handlePaused = useCallback((id: number, on: boolean) => {
@@ -940,6 +956,7 @@ export default function AssessmentPage() {
               onMark={handleToggleMark}
               onPaused={handlePaused}
               sittingStart={startedAt}
+              confirmStart={confirmStart}
               onTrySubmit={handleTrySubmit}
               submitError={submitError}
               serverError={serverError}

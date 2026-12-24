@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const submitCalls: unknown[] = [];
 const startCalls: unknown[] = [];
+const confirmed: boolean[] = []; // what the page answered a recording that waits for the start
 let releaseSubmit: () => void = () => {};
 let timeLimit: number | null = null;
 let rules: Record<string, unknown> = {}; // optional assessment rules (#105)
@@ -23,10 +24,11 @@ vi.mock("@/components/dashboard/v2/FocusShellV2", () => ({
 }));
 // the recorder has its own tests (speaking.test.tsx); here only what it tells the page
 vi.mock("./v2/speaking/SpeakingQuestionV2", () => ({
-  SpeakingQuestionV2: ({ question, onPaused }: { question: { id: number }; onPaused?: (id: number, on: boolean) => void }) => (
+  SpeakingQuestionV2: ({ question, onPaused, confirmStart }: { question: { id: number }; onPaused?: (id: number, on: boolean) => void; confirmStart?: () => Promise<boolean> }) => (
     <div data-testid="speaking">
       <button onClick={() => onPaused?.(question.id, true)}>pause</button>
       <button onClick={() => onPaused?.(question.id, false)}>unpause</button>
+      <button onClick={() => void confirmStart?.().then((ok) => confirmed.push(ok))}>confirm</button>
     </div>
   ),
 }));
@@ -80,7 +82,7 @@ const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ })
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 const watermarks = () => [...document.body.querySelectorAll<HTMLElement>('div[aria-hidden][dir="ltr"]')].filter((el) => el.querySelector(".grid-cols-3"));
 
-beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; submitExtra = {}; });
+beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; confirmed.length = 0; timeLimit = null; startResult = {}; rules = {}; submitExtra = {}; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("ui_v2 exam: the watermark", () => {
@@ -165,6 +167,47 @@ function renderStartAnd(then: () => void) {
   start();
   then();
 }
+
+describe("a recording waits for the start of the exam", () => {
+  const SPEAKING = { questions: [{ id: 1, question_type: "SPEAKING", text: "Read", image: null, order: 1, max_selections: null,
+    marks: "1.00", expected_time_seconds: null, choices: [], speaking: { max_attempts: 3 } }] };
+  const OK = { data: { started_at: "2026-12-24T10:00:00Z", deadline: null, time_limit: null } };
+  const confirm = () => act(async () => { fireEvent.click(screen.getByText("confirm")); });
+
+  it("a slow start: nothing is confirmed before it answers, and it is asked once", async () => {
+    rules = SPEAKING;
+    let land: (r: unknown) => void = () => {};
+    startResult = new Promise((r) => { land = r; });
+    render(quiz()); start();
+    await confirm();
+    expect(confirmed).toEqual([]);
+    await act(async () => { land(OK); });
+    expect(confirmed).toEqual([true]);
+    expect(startCalls).toHaveLength(1);
+  });
+  it("a failed start is asked again; while it keeps failing nothing is confirmed", async () => {
+    rules = SPEAKING;
+    startResult = { error: { status: "FETCH_ERROR" } };
+    render(quiz()); start();
+    await confirm();
+    expect([confirmed, startCalls.length]).toEqual([[false], 2]);
+    startResult = OK;
+    await confirm();
+    expect([confirmed, startCalls.length]).toEqual([[false, true], 3]);
+    await confirm();
+    expect([confirmed, startCalls.length]).toEqual([[false, true, true], 3]);   // confirmed: not asked again
+  });
+  it("a refused start is not confirmed: back to the start screen with the reason", async () => {
+    rules = SPEAKING;
+    startResult = { error: { status: "FETCH_ERROR" } };
+    render(quiz()); start();
+    await act(async () => {});
+    startResult = { error: { status: 403, data: { code: "closed", detail: "closed now" } } };
+    await confirm();
+    expect(confirmed).toEqual([false]);
+    expect(screen.getByText("closed now")).toBeInTheDocument();
+  });
+});
 
 describe("server start record (SEC-3), v2", () => {
   it("start tells the server once, like v1, never while the config loads", () => {
