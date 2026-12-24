@@ -111,6 +111,46 @@ class SeedDemoTests(TestCase):
         self.assertTrue(AssessmentAttempt.objects.filter(user__in=demo.demo_user_ids(), review_status='PENDING',
                                                          assessment__title=demo.SPEAKING_COURSE['exam']).exists())
 
+    def test_seeded_word_errors_point_at_their_reference_word(self):
+        from speaking.models import SpeakingAttempt, SpeakingConfig
+        references = {c.question_id: [w.strip('.,;:!?"\'').lower() for w in c.reference_text.split()]
+                      for c in SpeakingConfig.objects.all()}   # one per question (each language has its own)
+        seen = 0
+        for sa in SpeakingAttempt.objects.filter(user__in=demo.demo_user_ids(), status='ready'):
+            for err in sa.result['word_errors']:
+                self.assertEqual(references[sa.question_id][err['index']], err['word'].lower(), err)
+                self.assertTrue(str(err.get('explanation', '')).strip(), err)   # the review shows it per word
+                self.assertNotIn('اتسمعت', err['explanation'])   # a fix to make, never a claim of what was heard
+                self.assertNotIn('سمع', err['explanation'])
+                seen += 1
+        self.assertGreater(seen, 3)
+
+    def test_ran_out_student_has_no_minutes_left_in_the_demo_reviewer(self):
+        from speaking import client
+        cov = Coverage()
+        with override_settings(SPEAKING_DEMO=True):
+            standing = client.get_client().student_quota(f'u{cov.refs["speaking_ran_out_student"]}')
+        self.assertEqual(standing['student_remaining_ms'], 0)
+
+    def test_speaking_demo_student_who_ran_out_of_minutes_gets_a_decision(self):
+        cov = Coverage()
+        student_id = cov.refs['speaking_ran_out_student']
+        self.assertTrue(student_id)
+        attempt = AssessmentAttempt.objects.get(user_id=student_id, assessment__title=demo.SPEAKING_COURSE['exam'])
+        self.assertEqual(attempt.review_status, 'PENDING')
+        client = cov._client(cov.users['Teacher'])
+        url = f'/api/dashboard/exam-review/attempts/{attempt.pk}/'
+        with features('exams', 'ai_speaking'):
+            detail = client.get(url).json()
+            info = next(r for r in detail['records'] if r['type'] == 'SPEAKING')['speaking']
+            self.assertIs(info['minutes_ran_out'], True)
+            self.assertEqual((info['policy'], info['max_attempts']), ('teacher_decides', 3))
+            qid = next(r['id'] for r in detail['records'] if r['type'] == 'SPEAKING')
+            r = client.post(url + 'grade/', {'answers': [{'question_id': qid, 'marks_awarded': '0', 'speaking_decision': 'zero'}],
+                                             'finalize': False}, format='json')
+            self.assertEqual(r.status_code, 200, r.content)
+            self.assertEqual(next(x for x in r.json()['records'] if x['id'] == qid)['speaking']['decision'], 'zero')
+
     def test_speaking_demo_is_never_on_by_itself(self):
         from speaking import client
         self.assertFalse(settings.SPEAKING_DEMO)
@@ -193,6 +233,16 @@ class SeedDemoTests(TestCase):
         self.assertEqual(cov.empties, [], '\n'.join(cov.lines))
         self.assertEqual(cov.skipped, [])
         self.assertIn(' 0 empty', out.getvalue())
+
+    def test_seed_coverage_finds_no_empty_page_with_no_feature_signed(self):
+        # a plain local demo has no signed features file: the home pages leave out every OFF module's figures, so
+        # the probes for those figures are skipped, never reported empty (regression: 7 false empties on the homes)
+        with features():
+            cov = Coverage().run()
+        self.assertEqual(cov.empties, [], '\n'.join(cov.lines))
+        homes = [ln for ln in cov.lines if '(home)' in ln]
+        self.assertTrue(any(ln.startswith('ok') for ln in homes), homes)
+        self.assertTrue(any(ln.startswith('SKIP') and 'student_tracking' in ln for ln in homes), homes)
 
     def test_seed_coverage_flags_an_empty_tab_and_exits_non_zero(self):
         BehaviorEvent.objects.all().delete()

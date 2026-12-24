@@ -120,6 +120,8 @@ export const coursesApi = baseApi.injectEndpoints({
         assessmentId: number
         duration_seconds: number
         answers: Record<number, { selected_choice_ids: number[]; text_answer: string }>
+        /** the server's started_at of this sitting: lets the server recognise a repeat of the same submit */
+        started_at?: string
       }
     >({
       query: ({ courseId, assessmentId, ...body }) => ({

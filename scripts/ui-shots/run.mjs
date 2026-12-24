@@ -11,6 +11,11 @@
  * --height N  viewport height of a desktop/tablet shot (default 900); a staff page that scrolls inside its shell is
  *             shot at this height, so a tall screen needs it (e.g. 1340)
  * --widths  comma-separated widths instead of the app's defaults (e.g. 390,1440) and of a screen's own `widths`
+ * --real URL  answer /api/ from a REAL backend at URL (a local demo: docs/LOCAL_DEMO_DATA.md) instead of fixtures.mjs, and
+ *             shoot the screens of real-screens.mjs (their ids are looked up in the backend). The client config (brand,
+ *             the two redesign flags) stays the fixtures'; the sign-in is a real login. The password comes from the
+ *             file --real-login (JSON {"password": "..."}), never from the command line. --pairs template|stress limits
+ *             the colour pairs. Screen names: --screens as usual.
  * --ui v1|v2  v2 (default): the redesign, `ui_v2` and `staff_ui_v2` on, the screens of SCREENS. v1: the flags OFF,
  *             as every existing client runs today: the current screens of SCREENS_V1, one colour pair (the
  *             template's), the clock pinned to the fixtures' date so two runs on different days match
@@ -52,9 +57,13 @@ if (!['v1', 'v2'].includes(ui)) throw new Error('--ui v1|v2')
 // v1: one clock for the fixtures (read when fixtures.mjs loads) and the page (bootScript), pinned to the fixtures' NOW
 if (ui === 'v1') process.env.UI_SHOTS_PIN_CLOCK = '1'
 const { PINNED_NOW, DASHBOARD, FLAGS_V1, MEDIA, SCREENS, SCREENS_V1, SESSION, STUDENT, clientConfigWith, themeStorage } = await import('./fixtures.mjs')
+const real = args.real ? String(args.real).replace(/\/$/, '') : null
+if (real && ui !== 'v2') throw new Error('--real needs --ui v2')
+const realPassword = real ? JSON.parse(readFileSync(String(args['real-login']), 'utf8')).password : null
 const out = path.resolve(args.out ?? path.join(os.tmpdir(), 'ui-shots'))
 const port = Number(args.port ?? 4791)
-const screens = Object.entries((ui === 'v1' ? SCREENS_V1 : SCREENS)[app])
+const realScreens = real ? (await import('./real-screens.mjs')).realScreens(real, realPassword, app) : null
+const screens = Object.entries(real ? await realScreens : (ui === 'v1' ? SCREENS_V1 : SCREENS)[app])
   .filter(([name]) => !args.screens || String(args.screens).split(',').includes(name))
 // v1: the same fixtures, with the client config answering the two redesign flags OFF (first match wins)
 const fixtures = [
@@ -75,7 +84,7 @@ const CSP = (() => {
 const STRESS = deriveColors('#f4d35e', '#1b2a41')
 // v1 (flags off): the template pair only, the colours existing clients' screens are built on; the stress pair
 // exercises the redesign's contrast fallback. The current staff app has one theme (staffTheme is v2 only).
-const PAIRS = ui === 'v1' ? ['template'] : ['template', 'stress']
+const PAIRS = ui === 'v1' ? ['template'] : args.pairs ? String(args.pairs).split(',') : ['template', 'stress']
 const MODES = ui === 'v1' && app === 'dashboard' ? ['light'] : ['light', 'dark']
 const LANGS = ['ar', 'en']
 // --widths 390,1440 overrides the app's default widths (a staff screen's phone layout, for example)
@@ -101,8 +110,39 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const media = new Map()
 // Per-screen fixtures (SCREENS[app][name].fixtures), checked before the shared list; screens are shot one at a time.
 let screenFixtures = []
-const server = createServer((req, res) => {
+// --real: a real login per screen (the refresh token rotates and is blacklisted after one use, so a session is never reused)
+let realSession = {}
+let realPatch = []
+async function realLogin(phone) {
+  const r = await fetch(`${real}/api/auth/login/`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone_number: phone, password: realPassword }) })
+  if (!r.ok) throw new Error(`real login failed for ${phone}: ${r.status}`)
+  return r.json()
+}
+async function proxyReal(req, res, url) {
+  const chunks = []
+  for await (const c of req) chunks.push(c)
+  const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !['host', 'connection', 'content-length', 'accept-encoding'].includes(k)))
+  const r = await fetch(`${real}${url.pathname}${url.search}`, { method: req.method, headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks), redirect: 'manual' })
+  let body = Buffer.from(await r.arrayBuffer())
+  // absolute URLs the backend builds (the signed audio url) point at its own origin: here that is this server, as the API host is in production
+  if ((r.headers.get('content-type') ?? '').includes('json')) body = Buffer.from(body.toString().replaceAll(real, `http://127.0.0.1:${port}`))
+  // a screen's `patch`: [[path regex, (json) => json]] for a state the demo cannot be in at shot time (named in the Differences table)
+  for (const [re, fix] of realPatch) if (re.test(url.pathname) && r.ok && (r.headers.get('content-type') ?? '').includes('json')) body = Buffer.from(JSON.stringify(fix(JSON.parse(body.toString()))))
+  const out = { 'content-type': r.headers.get('content-type') ?? 'application/json', 'content-length': body.length }
+  for (const h of ['content-range', 'accept-ranges']) if (r.headers.get(h)) out[h] = r.headers.get(h)
+  res.writeHead(r.status, out).end(body)
+}
+const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${port}`)
+  if (real && url.pathname.startsWith('/api/') && !/^\/api\/client-config\/$/.test(url.pathname)) {
+    try {
+      if (/^\/api\/auth\/(token\/)?refresh\/$/.test(url.pathname)) {
+        const fresh = await realLogin(realSession.phone)
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ access: fresh.access, refresh: fresh.refresh }))
+      } else await proxyReal(req, res, url)
+    } catch (e) { res.writeHead(502, { 'content-type': 'application/json' }).end(JSON.stringify({ detail: String(e) })) }
+    return
+  }
   if (MEDIA[url.pathname]) {
     const [type, make] = MEDIA[url.pathname]
     if (!media.has(url.pathname)) media.set(url.pathname, make())
@@ -248,7 +288,7 @@ const TAMPER_TEXTS = app === 'student'
 const PIN_WATERMARK = 'div[aria-hidden][dir="ltr"].pointer-events-none > div:not(.grid-cols-3){left:12%!important;top:14%!important;transition:none!important}'
 
 function bootScript({ mode, lang, pair, signedOut = false, storage: extra = {} }) {
-  const storage = { ...(signedOut ? {} : SESSION[app]), ...extra, ...themeStorage(app, mode, lang) }
+  const storage = { ...(signedOut ? {} : real ? realSession.storage : SESSION[app]), ...extra, ...themeStorage(app, mode, lang) }
   const stress = pair === 'stress'
     ? Object.entries({
       ...brandColorVars(STRESS), '--color-atlantic': STRESS.primary, '--color-gold': STRESS.accent,
@@ -271,6 +311,12 @@ function bootScript({ mode, lang, pair, signedOut = false, storage: extra = {} }
 
 /** Opens one screen in a new tab of `browser` and brings it to the state to shoot. */
 async function openScreen(browser, screen, { pair, mode, lang, width, height }) {
+  if (real) {
+    // the screen's own account (a student with a recording, a student out of minutes, a teacher)
+    const phone = screen.realUser
+    const tokens = await realLogin(phone)
+    realSession = { phone, storage: app === 'dashboard' ? { dashboard_access: tokens.access, dashboard_refresh: tokens.refresh } : { refreshToken: tokens.refresh, userType: 'STUDENT', sessionUserId: String(JSON.parse(Buffer.from(tokens.access.split('.')[1], 'base64url').toString()).user_id ?? 1) } }
+  }
   const tab = await openTab(browser)
   await tab.send('Page.enable')
   await tab.send('Runtime.enable')
@@ -350,6 +396,7 @@ let failed = false
 try {
   for (const [name, screen] of screens) {
     screenFixtures = screen.fixtures ?? []
+    realPatch = screen.patch ?? []
     // a screen may ask for its own widths (`widths`, e.g. a staff dialog at phone and desktop); --widths wins
     const widths = asked.length ? WIDTHS : screen.widths ?? WIDTHS
     for (const pair of PAIRS) for (const mode of MODES) for (const lang of LANGS) for (const width of widths) {

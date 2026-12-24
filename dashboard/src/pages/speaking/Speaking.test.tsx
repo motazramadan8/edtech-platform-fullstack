@@ -288,7 +288,10 @@ describe("review a Speaking attempt (screen 59)", () => {
   });
 
   it("chips, attempts card and header buttons use what the service sends", () => {
-    open({ max_attempts: 3, minutes_used_seconds: 41, attempts: [{ attempt_no: 1, score: "6", max_score: "10" }, { attempt_no: 2, score: "8", max_score: "10" }] });
+    open({ max_attempts: 3, minutes_used_seconds: 41, attempts: [
+      { attempt_no: 1, recording_id: 8, status: "ready", score: "6.00", max_score: "10.00", used: true },
+      { attempt_no: 2, recording_id: 9, status: "ready", score: "8.00", max_score: "10.00", used: true },
+      { attempt_no: 3, recording_id: null, status: null, score: null, max_score: "10.00", used: false }] });
     expect(screen.getByText("Attempt 2 of 3")).toBeInTheDocument();
     expect(screen.getByText("Minutes used so far: 0:41")).toBeInTheDocument();
     const card = document.querySelector("[data-attempts]") as HTMLElement;
@@ -306,17 +309,44 @@ describe("review a Speaking attempt (screen 59)", () => {
     expect(document.querySelector("[data-decision]")).toBeNull();
   });
 
-  it("out of minutes with the teacher-decides setting: the banner; Apply sends the decision (zero also zeroes the points)", async () => {
-    open({ minutes_ran_out: true, policy: "teacher_decides" });
+  const ranOut: Partial<SpeakingReview> = {
+    recording_id: null, status: undefined, points: undefined, max_points: undefined, evaluation: undefined, transcript: undefined, word_errors: undefined,
+    attempt_no: undefined, minutes_ran_out: true, minutes_used_up: true, policy: "teacher_decides", max_attempts: 2, minutes_used_seconds: 1200,
+    attempts: [{ attempt_no: 1, recording_id: null, status: null, score: null, max_score: "10.00", used: false }, { attempt_no: 2, recording_id: null, status: null, score: null, max_score: "10.00", used: false }],
+  };
+
+  it("out of minutes with the teacher-decides setting (no recording): the banner and the unused attempts; Apply sends the decision only", async () => {
+    open(ranOut);
     const banner = document.querySelector("[data-decision]") as HTMLElement;
     expect(within(banner).getByLabelText("Remove it from the exam total")).toBeChecked();
+    expect(screen.getByText("Minutes used so far: 20:00")).toBeInTheDocument();
+    expect(document.querySelectorAll("[data-attempts] li")).toHaveLength(2);
     fireEvent.click(within(banner).getByLabelText("Count it as zero"));
     fireEvent.click(within(banner).getByRole("button", { name: "Apply" }));
     await waitFor(() => expect(h.grades).toEqual([{ id: 71, feedback: "", finalize: false,
-      answers: [{ question_id: 501, marks_awarded: "0", feedback: "", speaking_decision: "zero", criteria_points: { accuracy: "0", fluency: "0", completeness: "0" } }] }]));
+      answers: [{ question_id: 501, marks_awarded: "0", feedback: "", speaking_decision: "zero" }] }]));
     cleanup();
-    open({ minutes_ran_out: true, policy: "remove_from_total" });
+    open({ ...ranOut, policy: "remove_from_total" });
+    expect(document.querySelector("[data-decision]")).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+  });
+
+  it("after the decision: the saved choice, the original marks and who/when (when sent) replace the banner; it can be changed", () => {
+    open({ ...ranOut, decision: "remove_from_total", original_marks: "6.00", decided_by: 4, decided_by_name: "Mr Samir", decided_at: "2026-12-24T10:30:00Z" });
+    const done = document.querySelector("[data-decided]") as HTMLElement;
+    expect(done).toHaveAttribute("data-decided", "remove_from_total");
+    expect(done.textContent).toContain("The question was removed from the exam total");
+    expect(done.textContent).toContain("worth 6 marks");
+    expect(document.querySelector("[data-decided-by]")?.textContent).toContain("Applied by Mr Samir");
     expect(document.querySelector("[data-decision]")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Change decision" }));
+    expect(within(document.querySelector("[data-decision]") as HTMLElement).getByLabelText("Remove it from the exam total")).toBeChecked();
+  });
+
+  it("decided without who/when: only the choice is shown", () => {
+    open({ ...ranOut, decision: "zero" });
+    expect(document.querySelector("[data-decided]")?.textContent).toContain("counted as zero");
+    expect(document.querySelector("[data-decided-by]")).toBeNull();
   });
 
   it("override: points per criterion are checked against their maximum; the save is the grade call with criteria_points and the note", async () => {
@@ -332,6 +362,16 @@ describe("review a Speaking attempt (screen 59)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save override" }));
     await waitFor(() => expect(h.grades).toEqual([{ id: 71, feedback: "", finalize: false,
       answers: [{ question_id: 501, marks_awarded: "7.00", feedback: "Accuracy should be 4.", criteria_points: { accuracy: "4", fluency: "2", completeness: "3" } }] }]));
+  });
+
+  it("scores show at most one decimal; a value left as shown is sent exactly, a typed one as typed", async () => {
+    open({ points: { accuracy: "3.68", fluency: "2.55", completeness: "3.00" } });
+    expect(screen.getByLabelText("Points for Accuracy")).toHaveValue(3.7);
+    expect(screen.getByText("AI 9.2/10")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Points for Fluency"), { target: { value: "2.75" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save override" }));
+    await waitFor(() => expect(h.grades).toHaveLength(1));
+    expect((h.grades[0] as { answers: { criteria_points: unknown }[] }).answers[0].criteria_points).toEqual({ accuracy: "3.68", fluency: "2.75", completeness: "3" });
   });
 
   it("a recording still being reviewed shows no scores; a record without a recording shows the used-up note", () => {
@@ -356,6 +396,15 @@ describe("the Speaking summary inside the grading screen", () => {
     summary();
     expect(screen.getByText("AI 8/10")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Review the recording/ })).toHaveAttribute("href", "/exams/review/51/speaking/501?attempt=71");
+  });
+  it("an answer without a recording (minutes ran out) links to the decision, or shows the saved one", () => {
+    const base = { recording_id: null, minutes_ran_out: true, policy: "teacher_decides" } as const;
+    const { unmount } = render(<MemoryRouter><SpeakingAnswerSummary review={base} userId={51} attemptId={71} questionId={501} /></MemoryRouter>);
+    expect(screen.getByText("Minutes ran out, no recording")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Decide" })).toHaveAttribute("href", "/exams/review/51/speaking/501?attempt=71");
+    unmount();
+    render(<MemoryRouter><SpeakingAnswerSummary review={{ ...base, decision: "zero" }} userId={51} attemptId={71} questionId={501} /></MemoryRouter>);
+    expect(screen.getByText("The question was counted as zero")).toBeInTheDocument();
   });
   it("feature off: a stored snapshot draws nothing", () => {
     h.enabled = false;

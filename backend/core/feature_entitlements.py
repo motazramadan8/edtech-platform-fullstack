@@ -78,6 +78,7 @@ class _Verdict:
     trust_source: str | None = None          # the trust read with this verdict (health_block): the same cached read
     trusted_fingerprint: str | None = None
     support_whatsapp_url: str | None = None  # the accepted file's allow-listed link (core/suspension.py), never logged
+    powered_by_khatwa: bool = True           # the accepted file's footer switch; False only when the file says false
 
 
 _lock = threading.Lock()
@@ -263,7 +264,8 @@ def _evaluate_checked(identity: tuple, path: str, key_text: str, client: str, no
     _log(logging.INFO, f'features: flags file version {payload.version} accepted, enabled: '
                        f'{", ".join(sorted(enabled)) or "(none)"}; expires at {payload.expires_at}')
     return _Verdict(identity, enabled, float(payload.expires_at), payload.version, now_mono, False, 'valid',
-                    support_whatsapp_url=payload.support_whatsapp_url)
+                    support_whatsapp_url=payload.support_whatsapp_url,
+                    powered_by_khatwa=payload.powered_by_khatwa)
 
 
 def _grace_alert(v: _Verdict, now: float) -> None:
@@ -348,6 +350,17 @@ def accepted_verdict() -> _Verdict | None:
     if _now() >= v.expires_at + GRACE_SECONDS:
         return None
     return v
+
+
+def powered_by_khatwa() -> bool:
+    """Whether the "Powered by Khatwa" signature is shown: the accepted file's value (valid, or in its grace), and
+    True (shown) when no file is accepted (none, invalid, wrong client, rollback, past grace, not configured).
+    Never raises."""
+    try:
+        v = accepted_verdict()
+        return True if v is None else v.powered_by_khatwa
+    except Exception:   # noqa: BLE001 — a failure shows the signature (default ON)
+        return True
 
 
 def installed_envelope() -> str | None:

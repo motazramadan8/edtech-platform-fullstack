@@ -319,6 +319,11 @@
     "notFound": "Lecture not found",
     "length": "Length"
   },
+  "expired": {
+    "title": "Your access to this course ended",
+    "body": "The lessons are closed, and your results and progress are kept. Renew from the course page to continue.",
+    "go": "Go to the course"
+  },
   "locked": {
     "title": "This lesson is locked",
     "body": "Finish “{{title}}” first to open it.",
@@ -677,7 +682,8 @@
     },
     "blocked": {
       "closed": "This exam has closed; it can't be started.",
-      "attemptsUsedUp": "You have used all the attempts for this exam."
+      "attemptsUsedUp": "You have used all the attempts for this exam.",
+      "refused": "This exam can't be started right now."
     }
   },
   "register": {

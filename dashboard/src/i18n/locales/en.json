@@ -2243,6 +2243,17 @@
     "attemptUnused": "Attempt {{n}} is not used yet.",
     "openReview": "Review the recording",
     "errorTypes": { "other": "Error", "accuracy": "Accuracy", "fluency": "Fluency", "completeness": "Completeness" },
+    "decidedTitle": "Decision applied",
+    "decided": {
+      "remove_from_total": "The question was removed from the exam total",
+      "zero": "The question was counted as zero"
+    },
+    "decidedOriginal": "The question was worth {{marks}} marks.",
+    "decidedBy": "Applied by {{name}} · {{when}}",
+    "decidedAt": "Applied {{when}}",
+    "changeDecision": "Change decision",
+    "ranOutSummary": "Minutes ran out, no recording",
+    "decide_open": "Decide",
     "decideApplied": "Decision applied."
   },
   "locks": {

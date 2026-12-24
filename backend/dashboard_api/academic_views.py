@@ -16,6 +16,7 @@ Permissions (all enforced here, the dashboard UI only hides what the user can't 
 from collections import defaultdict
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.db.models import Count, Max, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -254,8 +255,15 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
         data = request.data
         if is_feature_enabled('ai_speaking') and isinstance(data, dict) and isinstance(data.get('answers'), list):
             from speaking import services as speaking
-            data = {**data, 'answers': speaking.apply_override(attempt, data['answers'])}   # per-criterion points
-        attempt, records, summary = apply_review(attempt, request.user, data)
+            with transaction.atomic():   # a decision and the review that follows it are saved together
+                answers = speaking.apply_decisions(attempt, data['answers'], by=request.user)   # out-of-minutes decision, else 400
+                data = {**data, 'answers': speaking.apply_override(attempt, answers)}   # per-criterion points
+                attempt, records, summary = apply_review(attempt, request.user, data)
+        else:
+            if isinstance(data, dict) and isinstance(data.get('answers'), list) and any(
+                    isinstance(i, dict) and 'speaking_decision' in i for i in data['answers']):
+                raise ValidationError({'answers': 'قرار النطق غير متاح: الميزة غير مفعّلة.'})   # never ignored silently
+            attempt, records, summary = apply_review(attempt, request.user, data)
         attempt = self.get_queryset().get(pk=attempt.pk)
         return Response(self._detail(attempt, records, summary))
 
@@ -571,7 +579,7 @@ class StudentActionView(APIView):
                         raise ValidationError({'course': 'الطالب مشترك بالفعل في هذا الكورس.'})
                     if course.access_closed():
                         raise ValidationError({'course': 'انتهى موعد الاشتراك في هذا الكورس. حدّد تاريخ انتهاء جديداً أولاً.'})
-                    enrollment.renew()    # expired: granting again = a new period from today
+                    enrollment.renew(source='ADMIN')    # expired: granting again = a new period from today
                 log_event('enrollment_granted', request, user=student, by=request.user.pk, course=course.pk)
             else:
                 deleted, _ = Enrollment.objects.filter(user=student, course=course).delete()

@@ -93,7 +93,7 @@ function LastResultV2({ last, attemptsLeft }: { last: AssessmentLastAttempt; att
   );
 }
 
-export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, blockedReason, lastAttempt, attemptsLeft, onStart }: {
+export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, blockedReason, refusal, lastAttempt, attemptsLeft, onStart }: {
   title: string;
   /** the unit that holds it (Exam board: "امتحان · الوحدة الأولى"); absent at the course root or without the tree */
   unit?: string | null;
@@ -107,6 +107,8 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
   closesAt?: string | null;
   /** the server's availability for this student (PR 105): when set, Start is disabled and the reason shown */
   blockedReason?: "closed" | "attempts_used_up" | null;
+  /** the server's own reason when the start call was refused: shown in place of the generic line, Start disabled */
+  refusal?: string | null;
   /** the student's last submitted attempt here, and how many attempts remain (null: no limit) */
   lastAttempt?: AssessmentLastAttempt | null;
   attemptsLeft?: number | null;
@@ -145,12 +147,12 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
         ))}
       </ul>
 
-      {blockedReason && (
-        <p data-blocked={blockedReason} role="status" className="m-0 w-full rounded-[14px] bg-ui-bad-bg px-4 py-3 text-center text-[14px] font-semibold text-ui-bad">
-          {t(blockedReason === "closed" ? "quiz.blocked.closed" : "quiz.blocked.attemptsUsedUp")}
+      {(blockedReason || refusal) && (
+        <p data-blocked={blockedReason ?? "refused"} {...(refusal ? { "data-start-refused": true } : {})} role={refusal ? "alert" : "status"} className="m-0 w-full rounded-[14px] bg-ui-bad-bg px-4 py-3 text-center text-[14px] font-semibold text-ui-bad">
+          {refusal ?? t(blockedReason === "closed" ? "quiz.blocked.closed" : "quiz.blocked.attemptsUsedUp")}
         </p>
       )}
-      <Button onClick={onStart} disabled={!!blockedReason} className="w-full rounded-[18px] py-4 text-[17px]">
+      <Button onClick={onStart} disabled={!!blockedReason || !!refusal} className="w-full rounded-[18px] py-4 text-[17px]">
         {lastAttempt ? t("quiz.last.again") : isExam ? t("quiz.startExam") : t("quiz.start")}
         <ChevronLeft aria-hidden="true" className="h-5 w-5 ltr:rotate-180" />
       </Button>

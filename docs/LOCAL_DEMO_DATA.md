@@ -27,9 +27,9 @@ feature ships with its seed in the same PR**: the rows in `seed_demo`, and a Pro
   notes (shared and internal), notifications (read and unread), a weekly goal, a student whose password staff
   reset, and students online now.
 - **AI speaking** (`docs/AI_SPEAKING_LMS.md`): a free course "Speaking Lab" with an exam holding a SPEAKING question
-  (reference text, criteria points 4 / 3 / 3, three attempts) and two plain questions; five students enrolled, with
+  (reference text, criteria points 4 / 3 / 3, three attempts) and two plain questions; six students enrolled, with
   recordings that are ready (results in the reviewer's own 0-100 shape, normalised by `normalize_result`: transcript,
-  Arabic evaluation, word errors), pending and failed, three of them submitted with the exam (one waits for grading);
+  Arabic evaluation, word errors), pending and failed, four of them submitted with the exam (two wait for grading; one has no recording because the student's minutes ran out, so the teacher decides);
   two more SPEAKING questions in the same exam (en-GB and fr-FR; the first is en-US) so every question language shows, and the speaking settings (20 minutes, usage page on, policy "teacher decides"). The rows exist always; the pages need
   the signed feature `ai_speaking` (with `exams`: `features_dev sign --enable exams,ai_speaking ...` as for the other
   features) and, for the minutes, packs and extra-minute requests that the reviewer service owns, the server env
@@ -65,6 +65,20 @@ python manage.py seed_coverage
 `seed_demo --reset` rebuilds everything with new ids. `seed_demo --remove` deletes only the demo data. A demo
 course that a real user is enrolled in, has progress or an exam start on, or holds in a cart is kept, with its
 content, and a warning names it. Its registry entries stay, so a later `--remove` tries again.
+
+## Removing demo data on a UAT stack before Go-Live (`manage.py purge_uat_demo`)
+
+A client's UAT stack is seeded by a script outside this repository that registers every row it creates in
+`core.DemoRecord` (never a staff account). `purge_uat_demo` is the generic, client-neutral remover for it: it deletes only
+the registered rows, through the same code as `seed_demo --remove`, in one transaction; keeps a demo course a real user uses
+(counted in `kept`); and refuses the whole run (nothing deleted) for an unknown registered model, a registered staff user,
+or a change in the set of other users, a stack not marked UAT (`EDTECH_STAGE=uat`), and a real lock rule on a demo exam. Without `--apply` it changes nothing; `--json` prints the result line with
+counts per model (never a name, phone, e-mail or title) and `plan_sha256`. The Go-Live flow runs it on the server through
+`purge-demo dry-run|apply` (docs/EDTECH_OPS.md "Demo purge"), with a database backup first. `seed_demo` itself registers its
+staff, so a `seed_demo` database is refused by design (`staff_in_registry`): local demos use `seed_demo --remove`.
+What the seed makes outside the registry (lookup tables, roles) is shared data and stays; rows that hang off registered
+users or content (profiles, orders, attempts, notifications, speaking attempts, files) go with them. A new seeded model
+that is registered directly must be added to `KNOWN_MODELS` in `core/management/commands/purge_uat_demo.py`.
 
 ## The coverage check (`manage.py seed_coverage`)
 

@@ -1,4 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
+import { AccessProblem } from '@/components/LockedNotice'
+import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy'
 import { useTranslation } from 'react-i18next'
 import { BookOpen, Check, ClipboardCheck, FileText, Layers, Lock, Play, Video } from 'lucide-react'
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout'
@@ -32,6 +34,8 @@ export function ModuleDetailV2() {
   const doneAssessments = new Set(tree?.completed_assessment_ids ?? [])
 
   const locked = (error as { status?: number } | undefined)?.status === 403
+  // an exam lock or an ended access is explained by its own notice, not by "buy the course"
+  const refusedByRule = !!lockedByOf(error) || accessExpiredOf(error)
   const items = module?.items ?? []
   const lectures = leaves(items).filter((l) => l.kind === 'lecture')
   const doneCount = done ? lectures.filter((l) => done.has(l.item.id)).length : 0
@@ -66,7 +70,8 @@ export function ModuleDetailV2() {
           </div>
         )}
 
-        {isError && locked && (
+        {isError && <AccessProblem courseId={cId} error={error} v2 />}
+        {isError && locked && !refusedByRule && (
           <div data-module-locked>
             <EmptyState icon={<Lock className="h-7 w-7" />} title={t('module.lockedBody')}
               action={<Link to={`/courses/${cId}`} className={buttonClass('primary')}>{t('module.goToPurchase')}</Link>} />

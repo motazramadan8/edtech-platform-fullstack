@@ -6,6 +6,7 @@ import {
   KHATWA_SITE_URL,
   type KhatwaSignatureVariant,
 } from "@/constants/khatwa";
+import { useClientConfigQuery } from "@/services/configApi";
 import { backdropOf, contrastRatio, over, parseCssColor } from "@/lib/contrast";
 
 // The signature carries no colour of its own (index.css, .khatwa-signature): the mark and "Khatwa" take the
@@ -50,10 +51,25 @@ function previewVariant(): KhatwaSignatureVariant | null {
 
 type PoweredByKhatwaProps = { variant?: KhatwaSignatureVariant };
 
+/**
+ * The per-client switch (the signed features file -> `powered_by_khatwa` on GET /api/client-config/, public).
+ * Only the server's literal `false` hides the signature. While the config has not answered and nothing is cached
+ * the signature is NOT drawn, so a client that hides it never sees it flash in and out; a client that shows it
+ * gets it one request later (the landing already waits on this query for its flags, and RTK Query keeps the answer
+ * for an hour, so later footers are instant). A failed or unavailable config (no answer after the query's retries)
+ * shows it: the default is ON.
+ */
+function ServerGated({ variant }: { variant: KhatwaSignatureVariant }) {
+  const { data, isError } = useClientConfigQuery();
+  if (data ? data.powered_by_khatwa === false : !isError) return null;
+  return <Signature variant={variant} />;
+}
+
 export function PoweredByKhatwa(props: PoweredByKhatwaProps) {
   const preview = previewVariant();
-  if (!KHATWA_SIGNATURE_ENABLED && !preview) return null;
-  return <Signature variant={preview ?? props.variant ?? KHATWA_SIGNATURE_VARIANT} />;
+  if (preview) return <Signature variant={preview} />;
+  if (!KHATWA_SIGNATURE_ENABLED) return null;
+  return <ServerGated variant={props.variant ?? KHATWA_SIGNATURE_VARIANT} />;
 }
 
 function Signature({ variant: shape }: { variant: KhatwaSignatureVariant }) {

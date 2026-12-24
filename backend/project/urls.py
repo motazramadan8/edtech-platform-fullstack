@@ -28,6 +28,8 @@ urlpatterns = [
     path('api/media/', include('media_access.urls')),
     path('api/client-config/', include('core.urls')),
     path('api/students/me/', include(speaking_urls.me_urlpatterns)),
+    # VStream webhook placeholder (404 unless the signed feature `vstream_video` is on).
+    path('api/vstream/', include('vstream.urls')),
     path('api/features/', core_views.features, name='features'),
     path('api/interactive/', include(interactive_urls.me_urlpatterns)),
     path('api/notifications/', include('notifications.urls')),
