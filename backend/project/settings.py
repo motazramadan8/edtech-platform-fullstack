@@ -196,6 +196,8 @@ REST_FRAMEWORK = {
         'student_password_reset_student': config('THROTTLE_STUDENT_PASSWORD_RESET_STUDENT', default='5/hour'),
         'tracking': config('THROTTLE_TRACKING', default='120/min'),
         'media_sign': config('THROTTLE_MEDIA', default='300/min'),
+        # VStream webhook deliveries (signature-gated; the limit only caps a flood, VStream bursts are far below).
+        'vstream_webhook': config('THROTTLE_VSTREAM_WEBHOOK', default='600/min'),
         # In-video question answers per student (interactive.throttling.CheckpointAnswerThrottle).
         'checkpoint_answer': config('THROTTLE_CHECKPOINT_ANSWER', default='30/min'),
     },

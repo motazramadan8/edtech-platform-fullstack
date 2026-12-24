@@ -224,7 +224,7 @@ class SeedDemoTests(TestCase):
         self.assertFalse(pending.is_approved)
 
     def test_seed_coverage_finds_no_empty_page(self):
-        with features(*released_keys(), 'ai_speaking'):
+        with features(*released_keys(), 'ai_speaking', 'vstream_video'):
             cov = Coverage().run()
             out = StringIO()
             call_command('seed_coverage', stdout=out)
@@ -256,6 +256,22 @@ class SeedDemoTests(TestCase):
         self.assertFalse(DemoRecord.objects.exists())
         self.assertTrue(User.objects.filter(pk=self.real_student.pk).exists())
         self.assertTrue(Course.objects.filter(pk=self.real_course.pk).exists())
+
+    def test_remove_clears_only_the_demo_vstream_library(self):
+        from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
+        demo_library, real_library = '00000000-0000-4000-8000-00000000de30', '11111111-1111-4111-8111-111111111111'
+        VStreamVideo.objects.create(uuid='real-video', library_uuid=real_library, title='Real')
+        VStreamVideo.objects.create(uuid='no-library')   # an empty library is not the demo one
+        VStreamUsageSnapshot.objects.create(library_uuid=real_library, date=timezone.localdate(), fetched_at=timezone.now())
+        VStreamWebhookEvent.objects.create(event_id='evt_real', library_uuid=real_library)
+        models = (VStreamVideo, VStreamUsageSnapshot, VStreamWebhookEvent)
+        for model in models:
+            self.assertTrue(model.objects.filter(library_uuid=demo_library).exists(), model.__name__)
+        call_command('seed_demo', '--remove', stdout=StringIO())
+        for model in models:
+            self.assertFalse(model.objects.filter(library_uuid=demo_library).exists(), model.__name__)
+            self.assertEqual(model.objects.filter(library_uuid=real_library).count(), 1, model.__name__)
+        self.assertTrue(VStreamVideo.objects.filter(uuid='no-library').exists())
 
     def test_the_demo_purge_applies_on_a_full_seed(self):
         from core.tests_purge_uat_demo import run
