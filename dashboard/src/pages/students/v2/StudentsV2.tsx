@@ -162,7 +162,7 @@ export function StudentsV2() {
         </div>
       </div>
     ) },
-    { key: "grade", header: t("students.grade"), cell: (s) => <span className="whitespace-nowrap text-ui-ink-soft">{label(GRADES, s.academic_grade)}</span> },
+    { key: "grade", header: t("students.grade"), cell: (s) => <span className="text-ui-ink-soft xl:whitespace-nowrap">{label(GRADES, s.academic_grade)}</span> },
     { key: "status", header: t("students.status"), cell: (s) => <StatusChip student={s} /> },
     { key: "joined", header: t("students.joined"), cell: (s) => <bdi className="whitespace-nowrap text-ui-ink-muted">{formatDate(s.created_at)}</bdi> },
     { key: "actions", header: <span className="sr-only">{t("students.actions")}</span>, align: "end", cell: (s) => (
