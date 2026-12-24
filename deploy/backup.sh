@@ -38,7 +38,11 @@ mkdir -p "$DEST"; chmod 700 "$DEST"
 exec 9>"$DEST/.backup.lock"
 flock -n 9 || { echo "another backup is running"; exit 1; }
 
-B="$DEST/nightly-$(date +%Y%m%d-%H%M%S)"
+# BACKUP_PREFIX=purge: the one-off backup scripts/server/purge-demo.sh takes before a demo purge. Its folder is
+# purge-<stamp>, which the retention below never matches, so the 7-nightly rotation cannot delete it. Unset = nightly.
+PREFIX=${BACKUP_PREFIX:-nightly}
+[[ $PREFIX == nightly || $PREFIX == purge ]] || { echo "backup.sh: BACKUP_PREFIX must be nightly or purge" >&2; exit 2; }
+B="$DEST/$PREFIX-$(date +%Y%m%d-%H%M%S)"
 mkdir "$B.partial"
 trap 'rm -rf -- "$B.partial"' ERR
 

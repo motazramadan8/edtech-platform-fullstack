@@ -1,0 +1,351 @@
+"""purge_uat_demo: generic, registry-only, one transaction, a dry run changes nothing, every refusal leaves the data
+as it was, the result line never carries personal data (docs/EDTECH_OPS.md "Demo purge")."""
+import json
+import os
+import re
+import tempfile
+from decimal import Decimal
+from io import StringIO
+from unittest import mock
+
+from django.core.files.base import ContentFile
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.contrib.contenttypes.models import ContentType
+from django.test import TestCase, override_settings
+
+from accounts.models import User
+from core.management.commands import purge_uat_demo as purge
+from core.management.commands.seed_demo import Command as SeedDemoCommand
+from core.models import DemoRecord
+from core.testing import Factory
+from courses.models import Course
+from payments.models import Enrollment, Order, OrderItem
+from settings_app.models import Governorate
+
+NAME = 'ليلى المتدربة'
+PHONE = '01077700001'
+EMAIL = 'leila.private@example.com'
+TITLE = 'Private Demo Course Title'
+
+
+def track(row):
+    DemoRecord.objects.get_or_create(content_type=ContentType.objects.get_for_model(row), object_id=row.pk)
+    return row
+
+
+def run(*args, stage=None, backup=True):
+    """(result dict, exit code) of `purge_uat_demo --json ...`; the one printed line is the result."""
+    out = StringIO()
+    code = 0
+    env = {'EDTECH_STAGE': 'uat'} if stage is None else ({'EDTECH_STAGE': stage} if stage else {})
+    if '--apply' in args and '--backup-id' not in args and backup:
+        args = (*args, '--backup-id', 'purge-20261224-101500')
+    try:
+        with mock.patch.dict(os.environ, env):
+            if stage == '':
+                os.environ.pop('EDTECH_STAGE', None)
+            call_command('purge_uat_demo', '--json', *args, stdout=out, stderr=StringIO())
+    except CommandError as exc:
+        code = exc.returncode
+    lines = out.getvalue().splitlines()
+    assert len(lines) == 1, out.getvalue()
+    return json.loads(lines[0]), code, lines[0]
+
+
+class PurgeTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.owner = Factory.staff(superuser=True)
+        cls.real = Factory.school_student()
+        cls.real_course = Factory.course(title='Real course')
+        Enrollment.objects.create(user=cls.real, course=cls.real_course, source='FREE')
+        cls.demo = track(User.objects.create(phone_number=PHONE, user_type='STUDENT', student_type='ADULT',
+                                             full_name=NAME))
+        cls.course = track(Course.objects.create(title=TITLE, price=Decimal(250)))
+        track(Enrollment.objects.create(user=cls.demo, course=cls.course, source='FREE'))
+        order = Order.objects.create(user=cls.demo, payment_method='DUMMY_CARD', total_amount=250, status='PENDING')
+        track(order)
+        track(OrderItem.objects.create(order=order, course=cls.course, title=TITLE, price=250))
+        cls.order = order
+
+    def snapshot(self):
+        return (User.objects.count(), Course.objects.count(), Order.objects.count(), Enrollment.objects.count(),
+                DemoRecord.objects.count())
+
+    def assertUntouched(self, before):
+        self.assertEqual(before, self.snapshot())
+
+    # ── dry run ──
+    def test_dry_run_plans_and_changes_nothing(self):
+        before = self.snapshot()
+        result, code, _ = run()
+        self.assertEqual((code, result['status'], result['mode'], result['reason']), (0, 'planned', 'dry-run', None))
+        self.assertEqual((result['step'], result['exit_code'], result['kept'], result['backup']), ('purge_demo', 0, 0, None))
+        self.assertEqual(result['counts']['accounts.user'], 1)
+        self.assertEqual(result['counts']['courses.course'], 1)
+        self.assertRegex(result['plan_sha256'], r'^[0-9a-f]{64}$')
+        self.assertUntouched(before)
+
+    def test_plain_output_without_json_says_the_same_and_changes_nothing(self):
+        before, out = self.snapshot(), StringIO()
+        with mock.patch.dict(os.environ, {'EDTECH_STAGE': 'uat'}):
+            call_command('purge_uat_demo', stdout=out)
+        self.assertIn('dry-run: planned', out.getvalue())
+        self.assertNotIn(NAME, out.getvalue())
+        self.assertUntouched(before)
+
+    def test_digest_is_stable_and_changes_with_the_plan(self):
+        first = run()[0]['plan_sha256']
+        self.assertEqual(first, run()[0]['plan_sha256'])
+        extra = track(User.objects.create(phone_number='01077700002', user_type='STUDENT', student_type='ADULT'))
+        second = run()[0]
+        self.assertNotEqual(first, second['plan_sha256'])
+        self.assertEqual(second['counts']['accounts.user'], 2)
+        pk = extra.pk
+        extra.delete()
+        DemoRecord.objects.filter(object_id=pk, content_type=ContentType.objects.get_for_model(User)).delete()
+        self.assertEqual(first, run()[0]['plan_sha256'])
+
+    def test_digest_is_the_sha256_of_the_sorted_label_pk_list(self):
+        rows = {('accounts.user', 1), ('courses.course', 2), ('accounts.user', 10)}
+        import hashlib
+        self.assertEqual(purge.digest(rows), hashlib.sha256(b'accounts.user:1\naccounts.user:10\ncourses.course:2').hexdigest())
+
+    def test_the_result_never_carries_personal_data(self):
+        for args in ((), ('--apply',)):
+            _, _, line = run(*args)
+            for secret in (NAME, PHONE, EMAIL, TITLE, 'Real course'):
+                self.assertNotIn(secret, line)
+            result = json.loads(line)
+            self.assertLessEqual(len(result['counts']), 64)
+            for label, n in result['counts'].items():
+                self.assertRegex(label, r'^[a-z_]+\.[a-z_]+$')
+                self.assertIsInstance(n, int)
+            self.assertTrue(re.fullmatch(r'[a-z0-9_]{1,40}', result['reason'] or 'x'))
+
+    def test_counts_are_folded_when_a_label_does_not_fit_the_contract(self):
+        rows = {(f'app.m{i}', 1) for i in range(70)} | {('a.b', 1), ('c.d', 2)}
+        counts = purge.result_counts(rows)
+        self.assertEqual(sum(counts.values()), 72)
+        self.assertEqual(counts['other.rows'], 70)
+        self.assertEqual(set(counts) - {'other.rows'}, {'a.b', 'c.d'})
+        valid = {(f'a_{chr(97 + i // 26)}.{chr(97 + i % 26)}', 1) for i in range(100)}
+        folded = purge.result_counts(valid)
+        self.assertEqual((len(folded), sum(folded.values())), (64, 100))
+
+    # ── apply ──
+    def test_apply_removes_only_the_registered_rows(self):
+        plan = run()[0]
+        result, code, _ = run('--apply', '--expect-sha256', plan['plan_sha256'])
+        self.assertEqual((code, result['status'], result['mode'], result['counts']), (0, 'applied', 'apply', plan['counts']))
+        self.assertEqual(result['plan_sha256'], plan['plan_sha256'])
+        self.assertFalse(User.objects.filter(pk=self.demo.pk).exists())
+        self.assertFalse(Course.objects.filter(pk=self.course.pk).exists())
+        self.assertEqual(Order.objects.count(), 0)
+        self.assertFalse(DemoRecord.objects.exists())
+        for survivor in (self.owner, self.real):
+            self.assertTrue(User.objects.filter(pk=survivor.pk).exists())
+        self.assertTrue(Course.objects.filter(pk=self.real_course.pk).exists())
+        self.assertTrue(Enrollment.objects.filter(user=self.real, course=self.real_course).exists())
+
+    def test_apply_without_a_digest_still_applies_and_a_second_apply_is_nothing(self):
+        self.assertEqual(run('--apply')[0]['status'], 'applied')
+        before = self.snapshot()
+        result, code, _ = run('--apply')
+        self.assertEqual((code, result['status'], result['counts'], result['reason']), (0, 'nothing', {}, None))
+        self.assertUntouched(before)
+        result, code, _ = run()
+        self.assertEqual((code, result['status']), (0, 'nothing'))
+
+    def test_a_changed_plan_is_refused_and_nothing_is_deleted(self):
+        before = self.snapshot()
+        result, code, _ = run('--apply', '--expect-sha256', '0' * 64)
+        self.assertEqual((code, result['status'], result['reason']), (2, 'refused', 'plan_changed'))
+        self.assertRegex(result['plan_sha256'], r'^[0-9a-f]{64}$')
+        self.assertUntouched(before)
+
+    def test_a_bad_digest_is_a_command_error(self):
+        with self.assertRaisesRegex(CommandError, 'expect-sha256'):
+            call_command('purge_uat_demo', '--apply', '--expect-sha256', 'nope', stdout=StringIO())
+
+    def test_a_real_users_enrolment_keeps_the_demo_course_and_counts_it(self):
+        Enrollment.objects.create(user=self.real, course=self.course, source='FREE')
+        plan = run()[0]
+        self.assertEqual(plan['kept'], 1)
+        self.assertNotIn('courses.course', plan['counts'])
+        result, code, _ = run('--apply', '--expect-sha256', plan['plan_sha256'])
+        self.assertEqual((code, result['status'], result['kept']), (0, 'applied', 1))
+        self.assertTrue(Course.objects.filter(pk=self.course.pk).exists())
+        self.assertTrue(Enrollment.objects.filter(user=self.real, course=self.course).exists())
+        self.assertFalse(User.objects.filter(pk=self.demo.pk).exists())
+        again = run('--apply')[0]   # the kept course stays registered, but there is nothing left to delete
+        self.assertEqual((again['status'], again['kept']), ('nothing', 1))
+
+    # ── refusals: the whole run, nothing deleted ──
+    def test_refuses_a_registry_row_of_an_unknown_model(self):
+        track(Governorate.objects.create(name_ar='x', name_en='x'))
+        before = self.snapshot()
+        for args in ((), ('--apply',)):
+            result, code, _ = run(*args)
+            self.assertEqual((code, result['status'], result['reason']), (2, 'refused', 'unknown_rows'))
+            self.assertEqual(result['counts'], {})
+        self.assertUntouched(before)
+
+    def test_refuses_a_registry_row_whose_model_is_gone(self):
+        DemoRecord.objects.create(content_type=ContentType.objects.get_for_model(Course), object_id=999999)
+        ContentType.objects.create(app_label='gone', model='nomodel')
+        DemoRecord.objects.create(content_type=ContentType.objects.get(app_label='gone', model='nomodel'), object_id=1)
+        before = self.snapshot()
+        self.assertEqual(run('--apply')[0]['reason'], 'unknown_rows')
+        self.assertUntouched(before)
+
+    def test_refuses_a_registered_staff_account(self):
+        for kw in ({'is_staff': True}, {'is_superuser': True}):
+            User.objects.filter(pk=self.demo.pk).update(**kw)
+            before = self.snapshot()
+            for args in ((), ('--apply',)):
+                result, code, _ = run(*args)
+                self.assertEqual((code, result['status'], result['reason']), (2, 'refused', 'staff_in_registry'))
+            self.assertUntouched(before)
+            User.objects.filter(pk=self.demo.pk).update(is_staff=False, is_superuser=False)
+        track(self.owner)
+        self.assertEqual(run()[0]['reason'], 'staff_in_registry')
+
+    def test_refuses_when_the_set_of_other_users_would_change(self):
+        real_pk = self.real.pk
+        original = SeedDemoCommand.remove
+
+        def removes_a_real_user_too(inner, *a, **kw):
+            files = original(inner, *a, **kw)
+            User.objects.filter(pk=real_pk).delete()
+            return files
+        before = self.snapshot()
+        with mock.patch.object(SeedDemoCommand, 'remove', removes_a_real_user_too):
+            for args in ((), ('--apply',)):
+                result, code, _ = run(*args)
+                self.assertEqual((code, result['status'], result['reason']), (2, 'refused', 'users_would_change'))
+                self.assertEqual((result['counts'], result['plan_sha256']), ({}, None))
+        self.assertUntouched(before)
+        self.assertTrue(User.objects.filter(pk=real_pk).exists())
+
+    def test_a_failure_rolls_everything_back(self):
+        original = SeedDemoCommand.remove
+
+        def fails_late(inner, *a, **kw):
+            original(inner, *a, **kw)
+            raise RuntimeError(f'boom {NAME}')
+        before = self.snapshot()
+        with mock.patch.object(SeedDemoCommand, 'remove', fails_late):
+            result, code, line = run('--apply')
+        self.assertEqual((code, result['status'], result['reason']), (1, 'failed', 'apply_failed'))
+        self.assertNotIn(NAME, line)
+        self.assertUntouched(before)
+        self.assertTrue(User.objects.filter(pk=self.demo.pk).exists())
+
+    # ── the stage marker and the backup: the old --confirm / --backup-taken protections ──
+    def test_only_a_uat_stack_may_be_purged(self):
+        before = self.snapshot()
+        for stage in ('', 'live', 'UAT', 'uat '):
+            for args in ((), ('--apply',)):
+                result, code, _ = run(*args, stage=stage)
+                self.assertEqual((code, result['status'], result['reason']), (2, 'refused', 'not_uat'), stage)
+                self.assertEqual((result['counts'], result['plan_sha256']), ({}, None))
+        self.assertUntouched(before)
+        DemoRecord.objects.all().delete()   # even with nothing registered a Live stack is refused, not "nothing"
+        self.assertEqual(run(stage='live')[0]['reason'], 'not_uat')
+
+    def test_apply_needs_the_backup_id(self):
+        before = self.snapshot()
+        for bad in ('', 'a b', '../x', 'x' * 121):
+            out = StringIO()
+            with mock.patch.dict(os.environ, {'EDTECH_STAGE': 'uat'}), self.assertRaises(CommandError):
+                call_command('purge_uat_demo', '--json', '--apply', '--backup-id', bad, stdout=out, stderr=StringIO())
+            self.assertEqual(json.loads(out.getvalue())['reason'], 'backup_failed')
+        result, code, _ = run('--apply', backup=False)
+        self.assertEqual((code, result['status'], result['reason']), (2, 'refused', 'backup_failed'))
+        self.assertUntouched(before)
+        self.assertEqual(run()[0]['status'], 'planned')   # a dry run needs no backup
+
+    # ── links set to empty are part of the plan ──
+    def test_a_link_set_to_empty_is_in_the_plan_and_the_digest(self):
+        from courses.models import Assessment, Question
+        quiz = track(Assessment.objects.create(title='Demo quiz', assessment_type='QUIZ'))
+        real_q = Question.objects.create(question_type='SHORT_ANSWER', text='Real question?', assessment=quiz)
+        plan = run()[0]
+        self.assertEqual(plan['counts']['set_null.courses_question_assessment'], 1)
+        self.assertNotIn('Real question', json.dumps(plan))
+        run('--apply', '--expect-sha256', plan['plan_sha256'])
+        real_q.refresh_from_db()
+        self.assertIsNone(real_q.assessment_id)
+        # the same plan without that link has another digest
+        quiz2 = track(Assessment.objects.create(title='Demo quiz 2', assessment_type='QUIZ'))
+        first = run()[0]['plan_sha256']
+        Question.objects.create(question_type='SHORT_ANSWER', text='Another?', assessment=quiz2)
+        self.assertNotEqual(first, run()[0]['plan_sha256'])
+
+    def test_a_link_on_a_row_that_is_deleted_anyway_is_not_counted(self):
+        plan = run()[0]
+        self.assertFalse([k for k in plan['counts'] if k.startswith('set_null.') and 'order' in k])
+
+    # ── a real lock rule whose controlling exam is a demo exam ──
+    def test_a_real_lock_rule_on_a_demo_exam_refuses_the_run(self):
+        from courses.models import Assessment, ContentLockRule
+        exam = track(Assessment.objects.create(title='Demo exam', assessment_type='EXAM'))
+        rule = ContentLockRule.objects.create(course=self.real_course, assessment=exam)
+        before = self.snapshot()
+        for args in ((), ('--apply',)):
+            result, code, _ = run(*args)
+            self.assertEqual((code, result['status'], result['reason']), (2, 'refused', 'real_lock_rule'))
+        self.assertUntouched(before)
+        self.assertTrue(ContentLockRule.objects.filter(pk=rule.pk).exists())
+        rule.delete()   # the teacher removed the rule: the purge may go on
+        self.assertEqual(run()[0]['status'], 'planned')
+
+    def test_a_lock_rule_inside_a_deleted_demo_course_goes_with_it(self):
+        from courses.models import Assessment, ContentLockRule
+        exam = track(Assessment.objects.create(title='Demo exam', assessment_type='EXAM'))
+        ContentLockRule.objects.create(course=self.course, assessment=exam)
+        result, code, _ = run('--apply')
+        self.assertEqual((code, result['status']), (0, 'applied'))
+        self.assertFalse(ContentLockRule.objects.exists())
+
+    # ── nothing to do ──
+    def test_an_empty_registry_is_nothing(self):
+        DemoRecord.objects.all().delete()
+        for args in ((), ('--apply',)):
+            result, code, _ = run(*args)
+            self.assertEqual((code, result['status'], result['counts'], result['reason']), (0, 'nothing', {}, None))
+            self.assertRegex(result['plan_sha256'], r'^[0-9a-f]{64}$')
+        self.assertTrue(User.objects.filter(pk=self.demo.pk).exists())
+
+    def test_registry_rows_of_deleted_objects_are_cleaned_by_apply_and_reported_as_nothing(self):
+        self.demo.delete()
+        DemoRecord.objects.exclude(content_type=ContentType.objects.get_for_model(Course)).delete()
+        Course.objects.filter(pk=self.course.pk).delete()
+        self.assertTrue(DemoRecord.objects.exists())
+        self.assertEqual(run()[0]['status'], 'nothing')
+        self.assertTrue(DemoRecord.objects.exists())   # a dry run cleans nothing
+        self.assertEqual(run('--apply')[0]['status'], 'nothing')
+        self.assertFalse(DemoRecord.objects.exists())
+
+    # ── stored files ──
+    def test_files_go_after_the_commit_only(self):
+        with tempfile.TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            Order.objects.filter(pk=self.order.pk).update(payment_proof='')
+            order = Order.objects.get(pk=self.order.pk)
+            order.payment_proof.save('proof.png', ContentFile(b'x'), save=True)
+            name = order.payment_proof.name
+            storage = order.payment_proof.storage
+            run()
+            self.assertTrue(storage.exists(name), 'a dry run deletes no file')
+            original = SeedDemoCommand.remove
+
+            def fails_late(inner, *a, **kw):
+                original(inner, *a, **kw)
+                raise RuntimeError('boom')
+            with mock.patch.object(SeedDemoCommand, 'remove', fails_late):
+                run('--apply')
+            self.assertTrue(storage.exists(name), 'a rolled-back run deletes no file')
+            self.assertEqual(run('--apply')[0]['status'], 'applied')
+            self.assertFalse(storage.exists(name))

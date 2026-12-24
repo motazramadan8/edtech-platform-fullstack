@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for scripts/server (deploy.sh, edtech-ops-setup.sh, edtech-ops-dispatch, report-token-install.sh,
-# features-install.sh, panel-endpoints.sh over SSH; its own cases: tests/panel-endpoints.sh) in
+# features-install.sh, panel-endpoints.sh, purge-demo.sh over SSH; their own cases: tests/panel-endpoints.sh,
+# tests/purge-demo.sh) in
 # throwaway containers.
 #
 #   scripts/server/tests/run.sh            needs Docker (privileged containers); about 35 minutes
@@ -217,7 +218,7 @@ assert changed == '-' or d['changed'] == int(changed), d
 assert floor == '-' or d['floor'] == floor, d
 assert want is None or want in (d['reason'] or ''), d
 assert (d['reason'] is None) == (status == 'ok'), d
-for k in ('setup', 'deploy', 'dispatch', 'features_install', 'report_token_install', 'panel_endpoints'):
+for k in ('setup', 'deploy', 'dispatch', 'features_install', 'report_token_install', 'panel_endpoints', 'purge_demo'):
     assert d['sha256'][k] is None or len(d['sha256'][k]) == 64, d
 PY
 }
@@ -301,13 +302,14 @@ sleep 1
 expect "user: no password (shadow '*'), login shell is the dispatcher" sx "[ \"\$(getent shadow edtech-ops | cut -d: -f2)\" = '*' ] && [ \"\$(getent passwd edtech-ops | cut -d: -f7)\" = /usr/local/lib/edtech/edtech-ops-dispatch ]"
 expect "user: in no group but its own (not docker, not sudo)" sx "[ \"\$(id -Gn edtech-ops)\" = edtech-ops ]"
 expect "authorized_keys: root-owned, restrict + forced command" sx "stat -c '%U %a' /var/lib/edtech-ops/.ssh/authorized_keys | grep -qx 'root 644' && grep -q '^restrict,command=\"/usr/local/lib/edtech/edtech-ops-dispatch\" ssh-ed25519 ' /var/lib/edtech-ops/.ssh/authorized_keys"
-expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh, features-install.sh (\"\" or rotate) and panel-endpoints.sh (show or set), each pinned by sha256" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh rotate' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh show' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh set' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 6 ]"
+expect "sudo: edtech-ops may run only deploy.sh, report-token-install.sh, features-install.sh (\"\" or rotate), panel-endpoints.sh (show or set) and purge-demo.sh (dry-run or apply), each pinned by sha256" sx "sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/deploy.sh' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/report-token-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh \"\"' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/features-install.sh rotate' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh show' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/panel-endpoints.sh set' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/purge-demo.sh dry-run' && sudo -l -U edtech-ops | grep -qx '    (root) NOPASSWD: sha256:[0-9a-f]\{64\} /usr/local/lib/edtech/purge-demo.sh apply' && [ \$(sudo -l -U edtech-ops | grep -c NOPASSWD) = 8 ]"
 expect "P-ROT case 1: break-glass features-trust-reset.sh is root:root 0700 and in no sudoers rule; /etc/edtech/features is root 0755" sx "[ \"\$(stat -c '%U:%G %a' /usr/local/lib/edtech/features-trust-reset.sh)\" = 'root:root 700' ] && ! sudo -l -U edtech-ops | grep -q trust-reset && ! grep -rq trust-reset /etc/sudoers /etc/sudoers.d/ && [ \"\$(stat -c '%U %a' /etc/edtech/features)\" = 'root 755' ]"
 expect "sudo: features-install.sh rotate --without-paired-file is refused (root shell only)" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh rotate --without-paired-file' < /dev/null > /dev/null 2>&1"
 expect "sudo: the break-glass is refused for edtech-ops" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-trust-reset.sh --pubkey x --fingerprint y' < /dev/null > /dev/null 2>&1"
 expect "sudo: features-install.sh with any argument (--init-floor) is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/features-install.sh --init-floor' < /dev/null > /dev/null 2>&1"
 expect "setup: features floor written once at install: version 0, root:root 0600 in a root 0700 folder" sx "[ \"\$(cat /var/lib/edtech/features/floor)\" = 0 ] && [ \"\$(stat -c '%U:%G %a' /var/lib/edtech/features/floor)\" = 'root:root 600' ] && [ \"\$(stat -c '%U %a' /var/lib/edtech/features)\" = 'root 700' ]"
 expect "sudo: panel-endpoints.sh with another argument (or none, or two) is refused" sx "for a in '' x 'show x' 'set --force'; do ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/panel-endpoints.sh \$a\" < /dev/null > /dev/null 2>&1 || exit 1; done"
+expect "sudo: purge-demo.sh with another argument (or none, or two) is refused" sx "for a in '' x 'dry-run x' 'apply --force' 'show'; do ! su -s /bin/bash edtech-ops -c \"sudo -n /usr/local/lib/edtech/purge-demo.sh \$a\" < /dev/null > /dev/null 2>&1 || exit 1; done"
 expect "sudo: report-token-install.sh with any argument is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/report-token-install.sh x' < /dev/null > /dev/null 2>&1"
 expect "sudo: any other command is refused" sx "! su -s /bin/bash edtech-ops -c 'sudo -n /bin/id' 2>/dev/null"
 expect "sudo: a modified deploy.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/deploy.sh /tmp/d.bak && echo '# tampered' >> /usr/local/lib/edtech/deploy.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/deploy.sh v1.0.0 --dry-run' > /dev/null 2>&1; rc=\$?; cp -a /tmp/d.bak /usr/local/lib/edtech/deploy.sh; exit \$rc"
@@ -329,6 +331,8 @@ for cmd in "report-token" "report-token install x" "report-token  install" "repo
            "features rotate x" "features  rotate" "features rotate --without-paired-file" "features rotate; id" "features trust-reset" "features reset" "sudo -n /usr/local/lib/edtech/features-trust-reset.sh" "features uninstall" "features status" "sudo -n /usr/local/lib/edtech/features-install.sh" \
            "panel-endpoints" "panel-endpoints show x" "panel-endpoints  show" "panel-endpoints set; id" "panel-endpoints set --force" \
            "panel-endpoints reset" "panel-endpoints restore" "panel-endpoints show set" "sudo -n /usr/local/lib/edtech/panel-endpoints.sh show" \
+           "purge-demo" "purge-demo x" "purge-demo dry-run x" "purge-demo  dry-run" "purge-demo apply; id" "purge-demo apply --force" \
+           "purge-demo dry-run apply" "purge-demo Apply" "purge-demo reset" "sudo -n /usr/local/lib/edtech/purge-demo.sh apply" \
            "ping x" "ping; id" " ping" "ping " "Ping" "ping --sudo" $'ping\n'; do
   out=$(ops "$cmd" < /dev/null 2>&1); rc=$?
   if [ $rc -eq 126 ] && ! grep -q 'uid=' <<< "$out"; then pass "ssh refused: '$cmd'"; else fail "ssh refused: '$cmd' (rc=$rc: $out)"; fi
@@ -369,6 +373,13 @@ printf '%s\n' "$PE_SAME" | ops "panel-endpoints set" > "$WORK/pe-set2.out" 2>&1;
 printf '%s\n' '{"registry_host":"reg.example;id","hooks_base_url":"https://hooks.test.example"}' | ops "panel-endpoints set" > "$WORK/pe-bad.out" 2>&1; rc=$?
 [ $rc -eq 2 ] && [ "$(pe_field "$WORK/pe-bad.out" status)" = refused ] && sx "cmp -s $APP/.env /tmp/pe-env.before" && pass "panel-endpoints set: bad input over SSH refused (2), nothing changed" || fail "panel-endpoints bad input (rc=$rc)"
 expect "sudo: a modified panel-endpoints.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/panel-endpoints.sh /tmp/pe.bak && echo '# tampered' >> /usr/local/lib/edtech/panel-endpoints.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/panel-endpoints.sh show' < /dev/null > /dev/null 2>&1; rc=\$?; cp -a /tmp/pe.bak /usr/local/lib/edtech/panel-endpoints.sh; exit \$rc"
+say "purge-demo over SSH (demo purge before Go-Live): requests that are refused before the stack is touched"
+pd_field() { python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).read().rstrip().split("\n")[-1]); print(r[sys.argv[2]])' "$@"; }
+printf '%s\n' '{"schema":"edtech-purge-demo/1","request_id":"00000000-0000-4000-8000-000000000042","client":"not-'"$C"'"}' | ops "purge-demo dry-run" > "$WORK/pd-wrong.out" 2>&1; rc=$?
+[ $rc -eq 2 ] && [ "$(pd_field "$WORK/pd-wrong.out" reason)" = wrong_client ] && [ "$(pd_field "$WORK/pd-wrong.out" step)" = purge_demo ] && pass "purge-demo dry-run: another client's slug refused (2, wrong_client)" || fail "purge-demo wrong client (rc=$rc: $(cat "$WORK/pd-wrong.out"))"
+printf '%s\n' '{"schema":"edtech-purge-demo/1","request_id":"x","client":"'"$C"'","extra":1}' | ops "purge-demo apply" > "$WORK/pd-bad.out" 2>&1; rc=$?
+[ $rc -eq 2 ] && [ "$(pd_field "$WORK/pd-bad.out" reason)" = bad_request ] && pass "purge-demo apply: a bad request refused (2, bad_request)" || fail "purge-demo bad request (rc=$rc: $(cat "$WORK/pd-bad.out"))"
+expect "sudo: a modified purge-demo.sh is refused (digest pin)" sx "cp -a /usr/local/lib/edtech/purge-demo.sh /tmp/pd.bak && echo '# tampered' >> /usr/local/lib/edtech/purge-demo.sh && ! su -s /bin/bash edtech-ops -c 'sudo -n /usr/local/lib/edtech/purge-demo.sh dry-run' < /dev/null > /dev/null 2>&1; rc=\$?; cp -a /tmp/pd.bak /usr/local/lib/edtech/purge-demo.sh; exit \$rc"
 expect "rejected requests are logged to syslog" sx "grep -c 'edtech-ops.*rejected' /var/log/auth.log | grep -qv '^0$'"
 out=$(ssh "${SSH_OPTS[@]}" -tt edtech-ops@127.0.0.1 'deploy v1.0.0 --dry-run' < /dev/null 2>&1)
 if grep -q 'PTY allocation request failed' <<< "$out"; then pass "pty request refused"; else fail "pty request refused ($out)"; fi

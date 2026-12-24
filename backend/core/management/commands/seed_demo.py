@@ -387,7 +387,9 @@ class Command(BaseCommand):
         """The demo row of `model` matching `lookup` (DemoRecord-tracked rows only), or None."""
         return model.objects.filter(pk__in=demo_ids(model), **lookup).order_by('pk').first()
 
-    def remove(self):
+    def remove(self, defer_files=False):
+        """Delete the registered demo rows. With defer_files the stored files are not deleted here: the caller
+        gets the list back and deletes them once its own transaction has committed (core purge_uat_demo)."""
         from courses.models import (
             Assessment, ContentPlacement, Course, CourseModule, Document, Lecture, Question, QuestionTopic,
         )
@@ -396,7 +398,7 @@ class Command(BaseCommand):
             ids[ContentType.objects.get_for_id(ct_id).model_class()].add(oid)
         if not ids:
             self.stdout.write('No demo data found.')
-            return
+            return []
         users = User.objects.filter(pk__in=ids[User])
         storage_files = self._user_files(users)
         with transaction.atomic():
@@ -429,6 +431,8 @@ class Command(BaseCommand):
             titles = ', '.join(Course.objects.filter(pk__in=kept[Course]).values_list('title', flat=True))
             self.stdout.write(self.style.WARNING(f'Kept demo courses that real users use (enrolled, in progress, '
                                                  f'in a cart or an exam): {titles}. Their content stays too.'))
+        if defer_files:
+            return storage_files
         self._delete_files(storage_files)
         self.stdout.write(self.style.SUCCESS(f'Removed demo data ({n_users} users and their activity, '
                                              f'{len(ids[Course])} courses, {len(ids[Question])} questions).'))

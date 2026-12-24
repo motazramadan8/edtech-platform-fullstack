@@ -45,16 +45,25 @@ class Probe:
 PROBES: tuple[Probe, ...] = (
     # ── staff dashboard (5184) ───────────────────────────────────────────────
     # the home shows the sections each role may read: one probe per group of roles
-    Probe('staff / (home) · KPIs, trend, feed, completion', 'dashboard-overview', '/api/dashboard/overview/',
-          ('Owner', 'Administrator'), fields=('attention', 'feed', 'trend', 'lecture_views', 'completion',
-                                              'today.active_students', 'today.online_now', 'kpis.active_students.value')),
-    Probe('staff / (home) · feed, lectures today, completion', 'dashboard-overview', '/api/dashboard/overview/',
-          ('Content Manager', 'Teacher'), fields=('attention', 'feed', 'completion', 'today.lectures_started')),
-    Probe('staff / (home) · feed, students online, trend', 'dashboard-overview', '/api/dashboard/overview/',
-          ('Student Affairs',), fields=('attention', 'feed', 'trend', 'lecture_views', 'today.active_students',
-                                        'today.online_now')),
-    Probe('staff / (home) · feed, revenue, completion', 'dashboard-overview', '/api/dashboard/overview/', ('Sales',),
-          fields=('attention', 'feed', 'completion', 'today.revenue_month', 'today.paid_orders_month')),
+    # Home sections of an OFF module are left out of the answer (all-modules-behind-flags.md §3.1), so the fields a
+    # module owns sit in their own probe with `feature=` (skipped while OFF, checked when signed ON): the plain
+    # demo then reports no false empties, and a signed run still checks every figure.
+    Probe('staff / (home) · KPIs, feed, completion', 'dashboard-overview', '/api/dashboard/overview/',
+          ('Owner', 'Administrator'), fields=('attention', 'feed', 'completion',
+                                              'today.active_students', 'kpis.active_students.value')),
+    Probe('staff / (home) · trend, lecture views, students online', 'dashboard-overview', '/api/dashboard/overview/',
+          ('Owner', 'Administrator', 'Student Affairs'), feature='student_tracking',
+          fields=('trend', 'lecture_views', 'today.online_now')),
+    Probe('staff / (home) · attention, feed, active today', 'dashboard-overview', '/api/dashboard/overview/',
+          ('Student Affairs',), fields=('attention', 'feed', 'today.active_students')),
+    Probe('staff / (home) · completion, lectures today', 'dashboard-overview', '/api/dashboard/overview/',
+          ('Content Manager', 'Teacher'), fields=('completion', 'today.lectures_started')),
+    Probe('staff / (home) · attention, feed (exams)', 'dashboard-overview', '/api/dashboard/overview/',
+          ('Content Manager', 'Teacher'), feature='exams', fields=('attention', 'feed')),
+    Probe('staff / (home) · attention, feed, completion', 'dashboard-overview', '/api/dashboard/overview/', ('Sales',),
+          fields=('attention', 'feed', 'completion')),
+    Probe('staff / (home) · revenue, paid orders this month', 'dashboard-overview', '/api/dashboard/overview/', ('Sales',),
+          feature='online_sales', fields=('today.revenue_month', 'today.paid_orders_month')),
     Probe('staff / (home) · header search (students)', 'dashboard-search', '/api/dashboard/search/?q={q}',
           ('Owner', 'Administrator', 'Student Affairs', 'Sales'), fields=('students.items',)),
     Probe('staff / (home) · header search (courses)', 'dashboard-search', '/api/dashboard/search/?q=Grammar',
@@ -182,7 +191,11 @@ PROBES: tuple[Probe, ...] = (
 
     # ── student app (5183), the main demo student ────────────────────────────
     Probe('student /dashboard (home)', 'my-overview', '/api/students/me/overview/?v=2', STUDENT,
-          fields=('courses', 'this_week', 'latest_results', 'todo', 'study_minutes_week', 'continue_lecture')),
+          fields=('courses', 'continue_lecture')),
+    Probe('student /dashboard (home) · results, to-do', 'my-overview', '/api/students/me/overview/?v=2', STUDENT,
+          feature='exams', fields=('latest_results', 'todo')),
+    Probe('student /dashboard (home) · this week, study minutes', 'my-overview', '/api/students/me/overview/?v=2', STUDENT,
+          feature='student_tracking', fields=('this_week', 'study_minutes_week')),
     Probe('student /dashboard · weekly goal', 'my-goal', '/api/students/me/goal/', STUDENT,
           fields=('weekly_minutes', 'minutes_this_week')),
     Probe('student /courses and home · my courses', 'course:list', '/api/courses/', STUDENT),
