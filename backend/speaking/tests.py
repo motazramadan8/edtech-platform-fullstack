@@ -232,13 +232,47 @@ class RecordingTests(_Base):
         self.client.post(f'{self.base}/start/')
         self.assertEqual(self.submit(first.pk).status_code, 400)   # the old recording is not selectable
         r = self.record()   # attempts are counted per exam run: a fresh budget
-        self.assertEqual((r.status_code, r.json()['attempt_no'], r.json()['attempts_left']), (201, 2, 1))
+        self.assertEqual((r.status_code, r.json()['attempt_no'], r.json()['attempts_left']), (201, 1, 1))
         second = SpeakingAttempt.objects.get(attempt_no=2)
         self.assertEqual(self.submit().status_code, 201)
         second.refresh_from_db()
         first.refresh_from_db()
         self.assertEqual(second.exam_attempt.pk, AssessmentAttempt.objects.latest('id').pk)
         self.assertNotEqual(first.exam_attempt_id, second.exam_attempt_id)
+
+    def second_sitting(self):
+        self.record(attempt_no=1)
+        self.submit()
+        self.client.force_authenticate(self.student)
+        self.client.post(f'{self.base}/start/')
+
+    def test_the_second_take_of_a_retake_is_a_new_recording(self):
+        self.second_sitting()
+        one = self.record(attempt_no=1)   # the app numbers the takes of each sitting from 1
+        two = self.record(attempt_no=2)
+        self.assertEqual((one.status_code, two.status_code), (201, 201))
+        self.assertNotEqual(one.json()['id'], two.json()['id'])
+        self.assertEqual((one.json()['attempt_no'], two.json()['attempt_no'], two.json()['attempts_left']), (1, 2, 0))
+        self.assertEqual(self.client.get(f"{self.rec_url}{two.json()['id']}/").json()['attempt_no'], 2)
+
+    def test_a_resend_in_a_retake_is_not_charged_twice(self):
+        self.second_sitting()
+        one = self.record(attempt_no=1)
+        sent = len(self.fake.calls)
+        again = self.record(attempt_no=1)   # the answer was lost
+        self.assertEqual((again.status_code, again.json()['id']), (200, one.json()['id']))
+        self.assertEqual(len(self.fake.calls), sent)
+
+    def test_staff_see_the_attempt_numbers_of_the_sitting(self):
+        self.second_sitting()
+        self.record(attempt_no=1)
+        self.submit()
+        attempt = AssessmentAttempt.objects.latest('id')
+        self.client.force_authenticate(self.superuser)
+        records = self.client.get(f'/api/dashboard/exam-review/attempts/{attempt.pk}/').json()['records']
+        info = next(r for r in records if r['id'] == self.q.pk)['speaking']
+        self.assertEqual((info['attempt_no'], [(a['attempt_no'], a['used']) for a in info['attempts']]),
+                         (1, [(1, True), (2, False)]))
 
     def test_one_quota_call_per_submit(self):
         q2 = Question.objects.create(question_type='SPEAKING', text='Second', default_marks=6)

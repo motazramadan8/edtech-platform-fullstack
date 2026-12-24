@@ -140,6 +140,14 @@ def sitting_over(user, assessment, course):
             and not AssessmentStart.objects.filter(attempt__isnull=True, **mine).exists())
 
 
+def sitting_number(sa, rows):
+    """The number of a recording inside its exam sitting (1, 2, ...), which is what people and the student app count by.
+    `rows`: that sitting's recordings of the question. The stored `attempt_no` runs across sittings (it makes the key
+    sent to the service unique), so it is only the answer for a recording that is not in `rows`."""
+    ids = [r.pk for r in sorted(rows, key=lambda r: r.attempt_no)]
+    return ids.index(sa.pk) + 1 if sa.pk in ids else sa.attempt_no
+
+
 def next_start_is_new(user, assessment_id):
     """Opening the exam now begins a new sitting: the last one was submitted, or its time is over (the same rule as
     courses.grading.start_attempt). The page loads the question before it calls start, so the recordings of the old
@@ -259,7 +267,7 @@ def send(sa, client, data=None):
 def submit_recording(*, user, course, assessment, link, upload, client, attempt_no=None):
     """One recording of a student for one SPEAKING question. Returns (attempt, created).
 
-    Idempotent per attempt number: sending the same `attempt_no` again returns that attempt (and only re-sends the
+    Idempotent per attempt number (counted inside the sitting, see `sitting_number`): sending the same `attempt_no` again returns that attempt (and only re-sends the
     audio when the service never accepted it). A service outage never loses the recording: it is kept privately, the
     attempt stays pending and `sync_speaking` re-sends it with the same key (nothing is charged twice)."""
     config = link.question.speaking_config
@@ -270,10 +278,10 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
 
     with transaction.atomic():
         type(user).objects.select_for_update().filter(pk=user.pk).first()   # one submit at a time per student
-        rows = list(current_rows(user, assessment.pk, qid))
+        rows = list(current_rows(user, assessment.pk, qid).order_by('attempt_no'))
         sa, created = None, False
-        if attempt_no is not None:
-            sa = next((r for r in rows if r.attempt_no == attempt_no), None)
+        if attempt_no is not None and 1 <= attempt_no <= len(rows):
+            sa = rows[attempt_no - 1]
         if sa is None:
             if len(rows) >= config.max_attempts:
                 raise SpeakingError('max_attempts', 'استنفدت عدد محاولات التسجيل المسموح بها لهذا السؤال.')
@@ -422,7 +430,8 @@ def recent_recordings(user, limit=10):
 
 
 def recording_payload(sa, config, *, attempts_left_=None):
-    out = {'id': sa.pk, 'status': sa.status, 'attempt_no': sa.attempt_no, 'recording_seconds': sa.recording_seconds,
+    number = sitting_number(sa, current_rows(sa.user, sa.assessment_id, sa.question_id))
+    out = {'id': sa.pk, 'status': sa.status, 'attempt_no': number, 'recording_seconds': sa.recording_seconds,
            'created_at': sa.created_at}
     if attempts_left_ is not None:
         out['attempts_left'] = attempts_left_
@@ -495,7 +504,7 @@ def prepare_records(user, assessment, result, answers_raw):
         else:
             sa = rows.order_by('-attempt_no').first()
         if sa is not None:
-            rec['speaking'] = {'recording_id': sa.pk, 'attempt_no': sa.attempt_no}
+            rec['speaking'] = {'recording_id': sa.pk, 'attempt_no': sitting_number(sa, rows)}
             plan.append((rec, sa, 'recorded'))
             continue
         if policy is None:
@@ -634,8 +643,8 @@ def _score_of(sa, config):
 
 def attempts_payload(rows, config):
     """[{attempt_no, recording_id, status, score, max_score, used}] for 1..max_attempts: a slot nobody used is
-    `used: false` (status and score null). A recording numbered beyond max_attempts (the limit was lowered) is kept."""
-    by_no = {sa.attempt_no: sa for sa in rows}
+    `used: false` (status and score null). Numbers count inside the sitting; one beyond max_attempts (the limit was lowered) is kept."""
+    by_no = {sitting_number(sa, rows): sa for sa in rows}
     max_score = str(_q(total_points(config.criteria_points))) if config else None
     out = []
     for no in range(1, max(config.max_attempts if config else 0, max(by_no, default=0)) + 1):
@@ -684,7 +693,9 @@ def enrich_records(attempt, records, *, staff, request=None):
         config = configs.get(sa.question_id)
         pts = sa.result.get('points', {})
         info = r['speaking'] = dict(info)   # never touch the stored snapshot
-        info.update(status=sa.status, attempt_no=sa.attempt_no, points=pts, evaluation=sa.result.get('evaluation', ''),
+        if run is not None:   # older snapshots hold the number across sittings
+            info['attempt_no'] = sitting_number(sa, [x for x in run if x.question_id == sa.question_id])
+        info.update(status=sa.status, points=pts, evaluation=sa.result.get('evaluation', ''),
                     max_points=config.criteria_points if config else {})
         if staff:
             path = f'/api/dashboard/speaking/audio/{audio_token(sa, request.user.pk if request is not None else 0)}/'
