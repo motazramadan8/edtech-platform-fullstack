@@ -442,6 +442,10 @@ class OutOfMinutesPolicyTests(_Base):
 @ON
 class StaffReviewFieldsTests(_Base):
     """The staff review detail (docs/AI_SPEAKING_LMS.md): extra fields for staff only, and the out-of-minutes decision."""
+    def setUp(self):
+        super().setUp()
+        self.teacher = Factory.staff(roles=('Teacher',))
+
     STAFF_ONLY = ('reference_text', 'duration_seconds', 'max_attempts', 'attempts', 'minutes_used_seconds',
                   'minutes_ran_out', 'audio_url', 'transcript')
 
@@ -449,7 +453,7 @@ class StaffReviewFieldsTests(_Base):
         return f'/api/dashboard/exam-review/attempts/{attempt_id}/{tail}'
 
     def staff_detail(self, attempt_id):
-        self.client.force_authenticate(Factory.staff(roles=('Teacher',)))
+        self.client.force_authenticate(self.teacher)
         detail = self.client.get(self.url(attempt_id)).json()
         return next(r for r in detail['records'] if r['id'] == self.q.pk)['speaking'], detail
 
@@ -539,7 +543,7 @@ class StaffReviewFieldsTests(_Base):
 
     def test_zero(self):
         attempt_id = self.out_of_minutes()
-        r = self.decide(attempt_id, 'zero', criteria_points={'accuracy': '0', 'fluency': '0', 'completeness': '0'})
+        r = self.decide(attempt_id, 'zero', user=self.teacher, criteria_points={'accuracy': '0', 'fluency': '0', 'completeness': '0'})
         self.assertEqual(r.status_code, 200, r.content)
         body = r.json()
         rec = next(x for x in body['records'] if x['id'] == self.q.pk)
@@ -550,7 +554,12 @@ class StaffReviewFieldsTests(_Base):
         self.assertEqual(info['decision'], 'zero')
         self.client.force_authenticate(self.student)
         mine = self.client.get(f'/api/students/me/results/{attempt_id}/').json()
-        self.assertEqual(next(x for x in mine['records'] if x['id'] == self.q.pk)['speaking']['decision'], 'zero')
+        mine_info = next(x for x in mine['records'] if x['id'] == self.q.pk)['speaking']
+        self.assertEqual(mine_info['decision'], 'zero')
+        for key in ('decided_by', 'decided_by_name', 'decided_at'):   # who decided is staff-only
+            self.assertNotIn(key, mine_info)
+        self.assertEqual(info['decided_by'], self.teacher.pk)
+        self.assertTrue(info['decided_by_name'] and info['decided_at'])
 
     def test_remove_from_total_matches_the_automatic_policy(self):
         auto_id = self.out_of_minutes('remove_from_total')
@@ -579,6 +588,18 @@ class StaffReviewFieldsTests(_Base):
         rec = next(x for x in attempt.answers if x['id'] == self.q.pk)
         self.assertEqual((attempt.total_marks, rec['marks'], rec['speaking']['decision']), (Decimal('7.00'), '6.00', 'zero'))
         self.assertNotIn('original_marks', rec['speaking'])
+
+    def test_who_and_when_stay_on_an_idempotent_resend(self):
+        attempt_id = self.out_of_minutes()
+        self.decide(attempt_id, 'zero', user=self.teacher)
+        first, _ = self.staff_detail(attempt_id)
+        other = Factory.staff(roles=('Teacher',))
+        self.decide(attempt_id, 'zero', user=other)
+        again, _ = self.staff_detail(attempt_id)
+        self.assertEqual((again['decided_by'], again['decided_at']), (first['decided_by'], first['decided_at']))
+        self.decide(attempt_id, 'remove_from_total', user=other)   # a switch is a new decision
+        switched, _ = self.staff_detail(attempt_id)
+        self.assertEqual(switched['decided_by'], other.pk)
 
     def test_invalid_decisions_are_400_never_a_silent_success(self):
         attempt_id = self.out_of_minutes()
@@ -635,6 +656,17 @@ class StaffReviewFieldsTests(_Base):
 
 
 class OffDecisionTests(_Base):
+    def test_flag_off_decision_is_400_but_a_plain_grade_is_unchanged(self):
+        with OFF:
+            self.client.force_authenticate(self.student)
+            attempt_id = self.submit().json()['id']
+            self.client.force_authenticate(Factory.staff(roles=('Teacher',)))
+            url = f'/api/dashboard/exam-review/attempts/{attempt_id}/grade/'
+            item = {'question_id': self.mcq.pk, 'marks_awarded': '1', 'feedback': ''}
+            bad = self.client.post(url, {'answers': [{**item, 'speaking_decision': 'zero'}]}, format='json')
+            self.assertEqual(bad.status_code, 400)
+            self.assertEqual(self.client.post(url, {'answers': [item]}, format='json').status_code, 200)
+
     def test_flag_off_review_detail_has_no_speaking_data(self):
         with OFF:
             self.client.force_authenticate(self.student)

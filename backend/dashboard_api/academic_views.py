@@ -256,10 +256,13 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
         if is_feature_enabled('ai_speaking') and isinstance(data, dict) and isinstance(data.get('answers'), list):
             from speaking import services as speaking
             with transaction.atomic():   # a decision and the review that follows it are saved together
-                answers = speaking.apply_decisions(attempt, data['answers'])   # out-of-minutes decision, else 400
+                answers = speaking.apply_decisions(attempt, data['answers'], by=request.user)   # out-of-minutes decision, else 400
                 data = {**data, 'answers': speaking.apply_override(attempt, answers)}   # per-criterion points
                 attempt, records, summary = apply_review(attempt, request.user, data)
         else:
+            if isinstance(data, dict) and isinstance(data.get('answers'), list) and any(
+                    isinstance(i, dict) and 'speaking_decision' in i for i in data['answers']):
+                raise ValidationError({'answers': 'قرار النطق غير متاح: الميزة غير مفعّلة.'})   # never ignored silently
             attempt, records, summary = apply_review(attempt, request.user, data)
         attempt = self.get_queryset().get(pk=attempt.pk)
         return Response(self._detail(attempt, records, summary))
