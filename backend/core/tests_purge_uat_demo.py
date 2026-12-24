@@ -389,6 +389,39 @@ class PurgeTests(TestCase):
         self.assertEqual((code, result['status']), (0, 'applied'))
         self.assertFalse(ContentLockTarget.objects.exists())
 
+    # ── real content placed in a demo course or unit ──
+    def test_real_content_in_an_unused_demo_course_or_unit_refuses_the_run(self):
+        unit = track(Factory.module(title='Demo unit'))
+        track(Factory.place(unit, course=self.course))
+        for item in (Factory.lecture(title='Real lecture'), Factory.module(title='Real unit'),
+                     Factory.document(title='Real doc'), Factory.assessment(title='Real exam')):
+            for where, container in (({'course': self.course}, f'courses.course:{self.course.pk}'),
+                                     ({'module': unit}, f'courses.coursemodule:{unit.pk}')):
+                with self.subTest(item=type(item).__name__, container=container):
+                    placement = Factory.place(item, **where)
+                    before = self.snapshot()
+                    for args in ((), ('--apply',)):
+                        result, code, line = run(*args)
+                        self.assertEqual((code, result['status'], result['reason'], result['counts']),
+                                         (2, 'refused', 'real_content_in_demo', {}))
+                        self.assertNotIn('Real', line)
+                    self.assertUntouched(before)
+                    self.assertTrue(type(placement).objects.filter(pk=placement.pk).exists())
+                    out = StringIO()   # the plain output says which: ids, never titles
+                    with mock.patch.dict(os.environ, {'EDTECH_STAGE': 'uat'}), self.assertRaises(CommandError):
+                        call_command('purge_uat_demo', stdout=out, stderr=StringIO())
+                    self.assertIn(f'{container} holds real {item._meta.label_lower}:{item.pk}', out.getvalue())
+                    self.assertNotIn('Real', out.getvalue())
+                    placement.delete()   # staff moved it out: the purge may go on
+                    self.assertEqual(run()[0]['status'], 'planned')
+
+    def test_real_content_in_a_demo_course_that_is_kept_does_not_refuse(self):
+        placement = Factory.place(Factory.lecture(title='Real lecture'), course=self.course)
+        Enrollment.objects.create(user=self.real, course=self.course, source='FREE')
+        result, code, _ = run('--apply')
+        self.assertEqual((code, result['status'], result['kept']), (0, 'applied', 1))
+        self.assertTrue(type(placement).objects.filter(pk=placement.pk).exists())
+
     def test_many_labels_are_summarised_not_failed(self):
         rows = {(f'set_null.app_model_field{chr(97 + i % 26)}{chr(97 + i // 26)}', 1) for i in range(90)}
         rows |= {(f'a_{chr(97 + i // 26)}.{chr(97 + i % 26)}', n) for i in range(80) for n in (1, 2)}

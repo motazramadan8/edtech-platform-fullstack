@@ -257,6 +257,22 @@ class SeedDemoTests(TestCase):
         self.assertTrue(User.objects.filter(pk=self.real_student.pk).exists())
         self.assertTrue(Course.objects.filter(pk=self.real_course.pk).exists())
 
+    def test_the_demo_purge_applies_on_a_full_seed(self):
+        from core.tests_purge_uat_demo import run
+        self.assertEqual(run()[0]['reason'], 'staff_in_registry')   # seed_demo's own staff: never purged
+        staff = User.objects.filter(pk__in=demo.demo_user_ids(), is_staff=True)
+        kept_staff = staff.count()
+        DemoRecord.objects.filter(content_type__model='user', object_id__in=list(staff.values_list('pk', flat=True))).delete()
+        plan, code, _ = run()
+        self.assertEqual((code, plan['status'], plan['kept']), (0, 'planned', 0), plan)
+        done, code, _ = run('--apply', '--expect-sha256', plan['plan_sha256'])
+        self.assertEqual((code, done['status'], done['counts']), (0, 'applied', plan['counts']), done)
+        after = counts()
+        self.assertEqual(after[User._meta.label], self.before[User._meta.label] + kept_staff)
+        for label in self.before:
+            if label.split('.')[0] in ('courses', 'students', 'payments', 'interactive', 'speaking'):
+                self.assertEqual(after[label], self.before[label], label)
+
     def test_remove_keeps_a_demo_course_a_real_user_is_enrolled_in(self):
         grammar = Course.objects.get(pk__in=demo.demo_ids(Course), title__icontains='Grammar')
         items = len(demo.Command._items(course=grammar))
