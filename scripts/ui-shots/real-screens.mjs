@@ -8,9 +8,6 @@
  */
 import { SCREENS } from './fixtures.mjs'
 
-/** PATCHED: the demo reviewer sends no word_errors[].explanation; these are the texts a service would send (the exact seed change is in the Differences table). */
-const EXPLAIN = { mispronunciation: (w) => `اتسمعت "${w}" مش واضحة. الصوت محتاج يبقى أوضح.`, omission: (w) => `كلمة "${w}" اتنسيت أو اتقالت بسرعة.` }
-const withExplanations = [/\/exam-review\/attempts\/\d+\/$/, (j) => ({ ...j, records: j.records.map((r) => (r.speaking?.word_errors ? { ...r, speaking: { ...r.speaking, word_errors: r.speaking.word_errors.map((w) => ({ ...w, explanation: w.explanation ?? EXPLAIN[w.type]?.(w.word) })) } } : r)) })]
 const OWNER = '01000005001'
 const STUDENT_PHONES = { ready2: '01000005101', weak: '01000005102', pending: '01000005103', failed: '01000005104', result: '01000005105', ranOut: '01000005106', fresh: '01000005107' }
 
@@ -97,8 +94,8 @@ export async function realScreens(real, password, app) {
     speakingQuestion: fromFixtures('speakingQuestion'),
     aiMinutes: fromFixtures('aiMinutes'),
     aiMinutesRequest: fromFixtures('aiMinutesRequest'),
-    speakingReview: await review(STUDENT_PHONES.ready2, { patch: [withExplanations] }),
-    speakingReviewWeak: await review(STUDENT_PHONES.weak, { patch: [withExplanations] }),
+    speakingReview: await review(STUDENT_PHONES.ready2),
+    speakingReviewWeak: await review(STUDENT_PHONES.weak),
     speakingReviewPending: await review(STUDENT_PHONES.pending),
     grading: await grading(STUDENT_PHONES.ready2),
     gradingRanOut: await grading(STUDENT_PHONES.ranOut),
