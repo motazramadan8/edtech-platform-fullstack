@@ -28,3 +28,12 @@ describe('locked notice colours', () => {
     expect(container.querySelector('[data-locked]')?.className).toContain('text-muted-foreground')
   })
 })
+
+describe('access problems', () => {
+  it('knows an ended access from any other 403', async () => {
+    const { accessExpiredOf } = await import('./lockedBy')
+    expect(accessExpiredOf({ status: 403, data: { code: 'access_expired' } })).toBe(true)
+    expect(accessExpiredOf({ status: 403, data: {} })).toBe(false)
+    expect(accessExpiredOf({ status: 404, data: { code: 'access_expired' } })).toBe(false)
+  })
+})

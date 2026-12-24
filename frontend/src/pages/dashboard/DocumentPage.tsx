@@ -1,4 +1,6 @@
 import { useParams, Link } from "react-router-dom";
+import { AccessProblem } from '@/components/LockedNotice';
+import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy';
 import { ArrowRight, BookOpen, Download, FileText, AlertCircle } from "lucide-react";
 import { useGetDocumentQuery, useGetCourseQuery } from "@/services/coursesApi";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
@@ -18,7 +20,7 @@ export default function DocumentPage() {
   const dId = Number(documentId);
 
   const { data: course } = useGetCourseQuery(cId);
-  const { data: document, isLoading, isError } = useGetDocumentQuery({ courseId: cId, documentId: dId });
+  const { data: document, isLoading, isError, error } = useGetDocumentQuery({ courseId: cId, documentId: dId });
 
   const fileUrl = mediaUrl(document?.file);
 
@@ -32,6 +34,10 @@ export default function DocumentPage() {
         </div>
       </DashboardLayout>
     );
+  }
+
+  if (isError && (lockedByOf(error) || accessExpiredOf(error))) {
+    return <DashboardLayout><AccessProblem courseId={cId} error={error} /></DashboardLayout>;
   }
 
   if (isError || !document) {
