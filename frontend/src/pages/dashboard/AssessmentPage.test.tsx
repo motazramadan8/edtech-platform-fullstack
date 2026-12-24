@@ -374,3 +374,35 @@ describe("a sitting in progress resumes after the close date (QA I3)", () => {
     expect(screen.getByRole("button", { name: "quiz.last.again" })).toBeDisabled();
   });
 });
+
+describe("a refused start is shown, never a form that cannot be submitted (QA I1)", () => {
+  const flush = () => act(async () => { await Promise.resolve(); });
+  const refused = { error: { status: 403, data: { detail: "انتهى موعد هذا الاختبار.", code: "closed" } } };
+
+  it("a 403 from the start call returns to the start screen with the server's reason and no questions", async () => {
+    startResult = refused;
+    renderQuiz(); start();
+    await flush();
+    expect(screen.getByRole("alert")).toHaveTextContent("انتهى موعد هذا الاختبار.");
+    expect(screen.queryByRole("button", { name: /^A$/ })).toBeNull();   // no question form
+    expect(screen.queryByText("Q1")).toBeNull();
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeDisabled();
+    expect(submitCalls).toHaveLength(0);
+  });
+
+  it("a refusal without a reason falls back to the generic line", async () => {
+    startResult = { error: { status: 403, data: {} } };
+    renderQuiz(); start();
+    await flush();
+    expect(screen.getByRole("alert")).toHaveTextContent("quiz.blocked.refused");
+    expect(screen.queryByRole("button", { name: /^A$/ })).toBeNull();
+  });
+
+  it("a network error or a 5xx is not a refusal: the exam stays open as before", async () => {
+    startResult = { error: { status: 500 } };
+    renderQuiz(); start();
+    await flush();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
+  });
+});

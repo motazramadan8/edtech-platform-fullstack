@@ -151,8 +151,9 @@ def _open_starts(user, assessment, course):
                                           attempt__isnull=True).order_by('-started_at', '-id')
 
 
-# How long after `closes_at` an UNTIMED sitting (no deadline of its own) may still be resumed. The same 3 h as the
-# running-sitting rule for access that ends mid-exam (courses/views.py, EXAM_RUNNING_GRACE).
+# How long a sitting with no deadline of its own counts as "running": an UNTIMED exam may still be resumed this long after
+# `closes_at`, and a late submit is accepted this long after the deadline when access ended mid-exam (courses/views.py
+# uses the same constant for the running-sitting rule).
 EXAM_RUNNING_GRACE = timedelta(hours=3)
 
 

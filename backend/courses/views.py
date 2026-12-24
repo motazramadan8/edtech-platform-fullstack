@@ -18,7 +18,7 @@ from payments.access import HasCourseAccess, access_denied, has_course_access, v
 from . import tree
 from . import locks, progress
 from .assessment_rules import passed as rule_passed
-from .grading import StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt
+from .grading import EXAM_RUNNING_GRACE, StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt
 from .models import (
     Assessment, AssessmentAttempt, AssessmentStart, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture,
     LectureProgress,
@@ -144,13 +144,14 @@ class _CourseContentMixin:
             raise NotFound
         return course
 
-    def require_in_course(self, kind, obj_id):
+    def require_in_course(self, kind, obj_id, keep_open=False):
         if not tree.course_contains(self.kwargs['course_pk'], kind, obj_id,
                                     active_only=not is_content_staff(self.request.user)):
             raise NotFound
         # exam locks (courses/locks.py): computed once per request and kept for the serializer
         self.lock_map = locks.locked_map(self.request.user, self.kwargs['course_pk'])
-        locks.ensure_open(self.request.user, self.kwargs['course_pk'], kind, obj_id, locks=self.lock_map)
+        if not keep_open:   # keep_open: an exam sitting already running (exam_sitting_running) ignores a lock added meanwhile
+            locks.ensure_open(self.request.user, self.kwargs['course_pk'], kind, obj_id, locks=self.lock_map)
 
 
 class CourseModuleViewSet(_CourseContentMixin, viewsets.ViewSet):
@@ -259,6 +260,60 @@ class DocumentDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
         return Response(DocumentSerializer(get_object_or_404(Document, pk=pk), context={'request': request}).data)
 
 
+# H4: one rule, in one place, for a sitting that is already under way when the student's access ends or a lock appears.
+# A sitting STARTED while the student still had access stays usable (read the exam page, resume via start, submit) while it
+# is genuinely running:
+#   - a timed exam: until its own deadline (time limit + the 60 s submit grace) to read/resume, and for a LATE submit
+#     (normal late handling in submit_attempt) up to EXAM_RUNNING_GRACE after the deadline;
+#   - an untimed exam has no deadline: only a start newer than EXAM_RUNNING_GRACE counts.
+# Access that staff REVOKED (enrolment row deleted) never keeps a sitting alive; only a natural expiry (row kept, is_expired)
+# does. A lock added mid-exam follows the same rule: the running sitting stays open. A never-started exam gets no help.
+
+
+def _attempt_still_running(user, assessment_id, course, submitting=False):
+    """The student's latest open start of this exam is genuinely in progress (see EXAM_RUNNING_GRACE above). An old
+    abandoned start never counts. Reading/resuming needs the sitting inside its deadline; only a submit may be late."""
+    start = (AssessmentStart.objects.filter(user=user, assessment_id=assessment_id, course=course, attempt__isnull=True)
+             .select_related('assessment').order_by('-started_at', '-id').first())
+    if start is None:
+        return False
+    limit = deadline(start, start.assessment)
+    now = timezone.now()
+    if limit is not None:
+        return now <= limit + (EXAM_RUNNING_GRACE if submitting else timedelta(0))
+    return now - start.started_at <= EXAM_RUNNING_GRACE
+
+
+def exam_sitting_running(user, course, assessment_id, submitting=False):
+    """True when `user` has no (current) access to `course` but a sitting of this exam is running and was kept alive by a
+    natural expiry only. Staff-revoked access, no start, or an old start: False. The one helper behind the exam page,
+    start/resume and submit."""
+    if not (user and user.is_authenticated) or not _attempt_still_running(user, assessment_id, course, submitting):
+        return False
+    if has_course_access(user, course):
+        return True
+    from payments.models import Enrollment
+    held = Enrollment.objects.filter(user=user, course=course).first()   # a revoked licence has no row
+    return held is not None and held.is_expired
+
+
+class _HasAccessOrRunningExam(HasCourseAccess):
+    """HasCourseAccess, except a running exam sitting stays readable after a natural access expiry."""
+    def has_permission(self, request, view):
+        try:
+            return super().has_permission(request, view)
+        except PermissionDenied:
+            if self._running(request, view):
+                return True
+            raise
+
+    def _running(self, request, view):
+        pk = view.kwargs.get('pk')
+        course = Course.objects.filter(pk=view.kwargs.get('course_pk')).first()
+        return (view.action == 'retrieve' and pk is not None and course is not None
+                and exam_sitting_running(request.user, course, pk))
+
+
 class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
     def list(self, request, course_pk=None, module_pk=None):
         self.course()
@@ -276,9 +331,11 @@ class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
         return Response(StudentAssessmentSerializer(qs, many=True, context={
             'request': request, 'course_id': self.kwargs['course_pk']}).data)
 
+    permission_classes = [*STUDENT_PERMS, _HasAccessOrRunningExam]
+
     def retrieve(self, request, course_pk=None, pk=None, module_pk=None):
-        self.course()
-        self.require_in_course('assessment', pk)
+        course = self.course()
+        self.require_in_course('assessment', pk, keep_open=exam_sitting_running(request.user, course, pk))
         assessment = get_object_or_404(Assessment, pk=pk)
         return Response(StudentAssessmentSerializer(assessment, context={
             'request': request, 'course_id': course_pk}).data)
@@ -288,36 +345,13 @@ class CourseAssessmentViewSet(_CourseContentMixin, viewsets.ViewSet):
 AssessmentDetailViewSet = CourseAssessmentViewSet
 
 
-# An untimed exam has no deadline of its own: only a start this recent counts as "running" for the rule below.
-RUNNING_UNTIMED_HOURS = 3
-
-
-def _attempt_still_running(user, assessment_id, course):
-    """The student's latest open start of this exam is genuinely in progress: a timed exam within its deadline, an
-    untimed one started in the last RUNNING_UNTIMED_HOURS. An old abandoned start never counts."""
-    start = (AssessmentStart.objects.filter(user=user, assessment_id=assessment_id, course=course, attempt__isnull=True)
-             .select_related('assessment').order_by('-started_at', '-id').first())
-    if start is None:
-        return False
-    limit = deadline(start, start.assessment)
-    if limit is not None:
-        # past the deadline the normal late handling applies (submit_attempt marks it late), within a bounded window
-        return timezone.now() <= limit + timedelta(hours=RUNNING_UNTIMED_HOURS)
-    return timezone.now() - start.started_at <= timedelta(hours=RUNNING_UNTIMED_HOURS)
-
-
 def _submittable(request, course_pk, pk, submitting=False):
     """The course and assessment a student may start/submit, or an error Response (same checks for both).
 
-    Submitting an attempt that is already running is always allowed past an access end or a lock added meanwhile:
+    A sitting that is still running (exam_sitting_running) is allowed past an access end or a lock added meanwhile:
     the student's answers are never lost (the time limit and the attempt rules still apply in submit_attempt)."""
     course = get_object_or_404(Course, pk=course_pk)
-    running = submitting and _attempt_still_running(request.user, pk, course)
-    if running and not has_course_access(request.user, course):
-        # Only an EXPIRED licence keeps the running attempt alive (row kept, is_expired); a revoked one (row deleted) does not.
-        from payments.models import Enrollment
-        held = Enrollment.objects.filter(user=request.user, course=course).first()
-        running = held is not None and held.is_expired
+    running = exam_sitting_running(request.user, course, pk, submitting)
     if not running and not has_course_access(request.user, course):
         raise access_denied(request.user, course.pk, 'يجب شراء هذا الكورس لتقديم هذا الاختبار.')
     if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
