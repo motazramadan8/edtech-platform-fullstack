@@ -1189,6 +1189,20 @@ class QuestionLanguageTests(_Base):
         self.fake.locales_fail = reviewer.NotAvailable('/v1/locales')
         self.assertIn('en-GB', [r['code'] for r in self.client.get('/api/dashboard/speaking/locales/').json()['results']])
 
+    def test_a_question_keeps_its_language_while_the_list_does_not_have_it(self):
+        self.client.force_authenticate(self.superuser)
+        SpeakingConfig.objects.filter(question=self.q).update(language='ja-JP')
+        self.fake.locales_fail = reviewer.ReviewerError('down')   # nothing cached: only the built-in set is known
+        url = f'{self.URL}{self.q.pk}/'
+        r = self.client.patch(url, {'speaking': {'reference_text': 'New text', 'criteria_points': POINTS, 'language': 'ja-JP'}},
+                              format='json')
+        self.assertEqual((r.status_code, r.json()['speaking']['language'], r.json()['speaking']['reference_text']),
+                         (200, 'ja-JP', 'New text'))
+        # another unlisted language is still refused, here and on a new question
+        speaking = {'reference_text': 'x', 'criteria_points': POINTS}
+        self.assertEqual(self.client.patch(url, {'speaking': {**speaking, 'language': 'ko-KR'}}, format='json').status_code, 400)
+        self.assertEqual(self.client.post(self.URL, self.body(language='ja-JP'), format='json').status_code, 400)
+
     def test_a_malformed_service_answer_never_500s_and_a_bare_code_means_its_main_locale(self):
         self.client.force_authenticate(self.superuser)
         for bad in ([], 'oops', {'locales': 'x'}, {'locales': [None, 5, {'locale': ''}]}):

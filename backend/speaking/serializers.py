@@ -24,6 +24,11 @@ class SpeakingConfigSerializer(serializers.ModelSerializer):
         return locales.name_of(obj.language)
 
     def validate_language(self, value):
+        # The question's own language stays valid when the list no longer has it (the service is down and only the
+        # built-in set is known, or it dropped the language): otherwise no other change to the question could be saved.
+        cfg = getattr(getattr(self.parent, 'instance', None), 'speaking_config', None)
+        if cfg is not None and value == cfg.language:
+            return value
         code = locales.canonical(value)
         if code is None:   # not on the service's list (GET /v1/locales), or its built-in fallback while it is down
             raise serializers.ValidationError('لغة السؤال غير مدعومة.')
