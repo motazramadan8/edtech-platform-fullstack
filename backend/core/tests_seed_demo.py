@@ -193,6 +193,16 @@ class SeedDemoTests(TestCase):
         self.assertEqual(cov.skipped, [])
         self.assertIn(' 0 empty', out.getvalue())
 
+    def test_seed_coverage_finds_no_empty_page_with_no_feature_signed(self):
+        # a plain local demo has no signed features file: the home pages leave out every OFF module's figures, so
+        # the probes for those figures are skipped, never reported empty (regression: 7 false empties on the homes)
+        with features():
+            cov = Coverage().run()
+        self.assertEqual(cov.empties, [], '\n'.join(cov.lines))
+        homes = [ln for ln in cov.lines if '(home)' in ln]
+        self.assertTrue(any(ln.startswith('ok') for ln in homes), homes)
+        self.assertTrue(any(ln.startswith('SKIP') and 'student_tracking' in ln for ln in homes), homes)
+
     def test_seed_coverage_flags_an_empty_tab_and_exits_non_zero(self):
         BehaviorEvent.objects.all().delete()
         with features(*released_keys()), self.assertRaisesMessage(CommandError, 'Empty pages / tabs'):
