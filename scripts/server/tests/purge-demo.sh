@@ -193,6 +193,8 @@ for st in "" "EDTECH_STAGE=live" "EDTECH_STAGE=UAT" "EDTECH_STAGE=uat;id" "EDTEC
 done
 reset; echo refused:real_lock_rule > /tmp/mode; o=$(app | bash $S apply); rc=$?
 check "a real lock rule on a demo exam (command refusal) is passed on (6), no backup" test "$(summary $rc "$o")" = "6 refused real_lock_rule 6"
+reset; echo refused:real_content_in_demo > /tmp/mode; o=$(app | bash $S apply); rc=$?
+check "real content placed in a demo course (command refusal) is passed on (6), no backup" test "$(summary $rc "$o")" = "6 refused real_content_in_demo 6"
 reset; o=$(app | bash $S apply)
 check "the backup is a purge-<stamp> folder and no nightly-* is made (the nightly rotation cannot prune it)" bash -c "[ -d /opt/app/backups/purge-20261224-101500 ] && ! ls /opt/app/backups | grep -q '^nightly-'"
 cp /opt/app/deploy/backup.sh /tmp/backup.sh.keep
