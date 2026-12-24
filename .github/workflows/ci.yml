@@ -151,7 +151,8 @@ jobs:
         run: pip install pip-audit && pip-audit -r requirements-prod.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   color-check:
-    # Blocking: every student-app colour must come from a brand-overridable variable.
+    # Blocking: no new colour literal in frontend/src or dashboard/src (existing ones: scripts/hardcoded-colors.allowlist.mjs).
+    # The job name still says "frontend" so that the check name stays the same.
     name: hard-coded colours (frontend)
     runs-on: ubuntu-latest
     steps:
