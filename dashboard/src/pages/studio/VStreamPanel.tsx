@@ -35,6 +35,14 @@ function writeKept(lectureId: number, kept: Kept | null) {
   } catch { /* storage blocked: a new try starts from the beginning */ }
 }
 
+/** VStream publishes no list of its reasons, so the common ones are told by their words; "other" shows VStream's own text. */
+function failReason(text: string): "format" | "damaged" | "noVideo" | "other" {
+  if (/no (video|visual) (stream|track)|without (a )?video|audio.only/i.test(text)) return "noVideo";
+  if (/codec|unsupported|format|container/i.test(text)) return "format";
+  if (/corrupt|damaged|truncated|unreadable|moov|invalid data|could not be read/i.test(text)) return "damaged";
+  return "other";
+}
+
 function tusMessage(e: unknown): string {
   if (e instanceof TusError) {
     return e.kind === "network" ? t("studio.vstream.stopped") : e.kind === "gone" ? t("studio.vstream.expired") : t("studio.uploadFailed");
@@ -127,6 +135,7 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
   }
 
   const status = busy ? undefined : video?.status;
+  const reason = failReason(video?.failed_reason ?? "");
   const processing = poll;
   const playing = lecture.vstream?.playing ?? null;   // may be older than `video`: a failed replacement leaves it
   return (
@@ -144,7 +153,8 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
       {status === "FAILED" && (
         <div role="alert" className="flex flex-col gap-2 rounded-xl p-3">
           <p className={`${NOTE} flex items-center gap-2`}><AlertCircle size={15} className="shrink-0" aria-hidden="true" />{t("studio.vstream.failed")}</p>
-          {video?.failed_reason && <p dir="auto" className={NOTE}>{video.failed_reason}</p>}
+          <p className={NOTE}>{t(`studio.vstream.reason.${reason}`)}</p>
+          {reason === "other" && video?.failed_reason && <p dir="ltr" className="m-0 text-start text-[11px] opacity-80">{video.failed_reason}</p>}
           <WriteAction><button type="button" className="btn-secondary self-start" disabled={retrying}
             onClick={() => void act(async () => { const v = await reprocess(video!.uuid).unwrap(); told.current = null; setSeen(v); })}>{t("studio.vstream.reprocess")}</button></WriteAction>
         </div>
@@ -154,18 +164,15 @@ export function VStreamPanel({ lecture, onChanged }: { lecture: StudioLecture; o
       {!processing && (
         <>
           <Dropzone file={file} onFile={setFile} accept=".mp4,.mov,.mkv,.webm,video/mp4,video/quicktime,video/x-matroska,video/webm" maxSizeMb={4096}
-            hint={t("studio.vstream.hint")} label={lecture.has_video ? t("studio.replaceVideo") : t("studio.dropVideo")} progress={progress} />
+            hint={t("studio.vstream.hint")} label={lecture.has_video ? t("studio.vstream.dropNew") : t("studio.vstream.drop")} progress={progress}
+            detail={(size) => (busy ? t("studio.vstream.detailUploading", { size, pct: progress }) : t("studio.vstream.detailReplace", { size }))} />
           {busy && (
-            <div>
-              {/* the drop zone draws the bar */}
-              <div role="progressbar" className="sr-only" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-label={t("studio.uploading")} />
-              <p role="status" className={NOTE}>{t(offline ? "studio.vstream.offline" : "studio.vstream.keepOpen")}</p>
-            </div>
+            <p role="status" className={NOTE}>{t(offline ? "studio.vstream.offline" : "studio.vstream.keepOpen")}</p>
           )}
           {lecture.has_video && !busy && <p className={NOTE}>{t("studio.vstream.keepsCurrent")}</p>}
           <div className="flex flex-wrap gap-2">
             <WriteAction><button type="button" className="btn-primary" disabled={!file || busy} onClick={() => void upload()}>
-              {busy ? t("studio.uploadingPct", { pct: progress }) : t("studio.upload")}
+              {busy ? t("studio.vstream.uploading", { pct: progress }) : t("studio.upload")}
             </button></WriteAction>
             {busy && <button type="button" className="btn-secondary" onClick={() => abort.current?.abort()}>{t("studio.vstream.cancel")}</button>}
           </div>

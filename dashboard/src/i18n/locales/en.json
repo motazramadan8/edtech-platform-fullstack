@@ -1914,6 +1914,18 @@
     "uploading": "Upload progress",
     "uploadingPct": "Uploading… {{pct}}%",
     "vstream": {
+      "noVideo": "No video yet. Upload one to start.",
+      "drop": "Drag & drop the lecture video",
+      "dropNew": "Drag & drop a new video to replace the current one",
+      "uploading": "Uploading… {{pct}}%",
+      "detailUploading": "{{size}} · uploading {{pct}}%",
+      "detailReplace": "{{size}} · click or drop to replace",
+      "reason": {
+        "format": "This video format is not supported. Export it as MP4 (H.264) and upload it again.",
+        "damaged": "The file is damaged or incomplete. Export it again and upload it.",
+        "noVideo": "This file has no picture. Choose another file.",
+        "other": "Try again. If it fails again, contact support with the text below."
+      },
       "offline": "The connection is down. The upload goes on when it is back.",
       "stopped": "The upload stopped. Upload the same file again and it goes on from where it stopped.",
       "noPreview": "This lecture plays a VStream video. It cannot be previewed here yet.",

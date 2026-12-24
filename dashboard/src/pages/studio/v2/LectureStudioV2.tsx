@@ -339,7 +339,7 @@ function StudioV2({ lectureId }: { lectureId: number }) {
               </>
             ) : (
               <div className="flex aspect-video items-center justify-center gap-2 rounded-2xl border border-dashed border-ui-line-strong bg-ui-card px-4 text-center text-[13px] text-ui-ink-muted">
-                {processing ? <><Loader2 size={16} className="spin" /> {t("studio.processing")}</> : t(lecture.video_source === "VSTREAM" ? "studio.vstream.noPreview" : "studio.noVideoYet")}
+                {processing ? <><Loader2 size={16} className="spin" /> {t("studio.processing")}</> : t(lecture.video_source === "VSTREAM" ? "studio.vstream.noPreview" : vstreamOn ? "studio.vstream.noVideo" : "studio.noVideoYet")}
               </div>
             )}
           </div>

@@ -108,7 +108,8 @@ describe("VStreamPanel", () => {
     h.reprocess.mockResolvedValue(up("bad", "PROCESSING"));
     const l = lecture({ video_source: "VSTREAM", has_video: true, vstream: { ...up("bad", "FAILED", { failed_reason: "bad codec" }), playing: "good" } });
     render(<VStreamPanel lecture={l} onChanged={vi.fn()} />);
-    expect(screen.getByText("bad codec")).toBeTruthy();
+    expect(screen.getByText(/format is not supported/)).toBeTruthy();
+    expect(screen.queryByText("bad codec")).toBeNull();
     fireEvent.click(button(/Remove the video/));
     expect(h.remove).not.toHaveBeenCalled();
     fireEvent.click(button(/^Remove$/));
@@ -117,6 +118,16 @@ describe("VStreamPanel", () => {
     fireEvent.click(button(/Process again/));
     await screen.findByText(/VStream is processing/);
     expect(h.reprocess).toHaveBeenCalledWith("bad");
+  });
+
+  it("says a failure in words; only an unknown one shows VStream's own text", () => {
+    for (const [raw, said, shown] of [["unsupported codec", /format is not supported/, false], ["moov atom not found", /damaged or incomplete/, false],
+      ["no video stream", /has no picture/, false], ["E_WORKER_17", /contact support/, true]] as const) {
+      render(<VStreamPanel lecture={lecture({ vstream: { ...up("x", "FAILED", { failed_reason: raw }), playing: null } })} onChanged={vi.fn()} />);
+      expect(screen.getByText(said)).toBeTruthy();
+      expect(screen.queryByText(raw) !== null).toBe(shown);
+      cleanup();
+    }
   });
 
   it("deletes the VStream copy only when that is ticked", async () => {

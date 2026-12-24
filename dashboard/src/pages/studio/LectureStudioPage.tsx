@@ -106,7 +106,7 @@ function Studio({ lectureId }: { lectureId: number }) {
                   overlay={studentView && asked ? <PreviewQuestion key={asked.id} checkpoint={asked} onDone={() => finishAsked(asked.id)} /> : null} />
               ) : (
                 <div style={{ aspectRatio: "16 / 9", borderRadius: 12, border: "1px dashed var(--border-dim)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-500)", fontSize: 13, gap: 8, padding: "0 16px", textAlign: "center" }}>
-                  {processing ? <><Loader2 size={16} className="spin" /> {t("studio.processing")}</> : t(lecture.video_source === "VSTREAM" ? "studio.vstream.noPreview" : "studio.noVideoYet")}
+                  {processing ? <><Loader2 size={16} className="spin" /> {t("studio.processing")}</> : t(lecture.video_source === "VSTREAM" ? "studio.vstream.noPreview" : vstreamOn ? "studio.vstream.noVideo" : "studio.noVideoYet")}
                 </div>
               )}
               {processing && lecture.preview?.kind === "file" && (
