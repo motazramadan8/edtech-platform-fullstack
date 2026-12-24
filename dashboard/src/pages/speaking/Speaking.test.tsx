@@ -302,7 +302,7 @@ describe("review a Speaking attempt (screen 59)", () => {
   });
 
   it("after the decision: the saved choice, the original marks and who/when (when sent) replace the banner; it can be changed", () => {
-    open({ ...ranOut, decision: "remove_from_total", original_marks: "6.00", decided_by: "Mr Samir", decided_at: "2026-12-24T10:30:00Z" });
+    open({ ...ranOut, decision: "remove_from_total", original_marks: "6.00", decided_by: 4, decided_by_name: "Mr Samir", decided_at: "2026-12-24T10:30:00Z" });
     const done = document.querySelector("[data-decided]") as HTMLElement;
     expect(done).toHaveAttribute("data-decided", "remove_from_total");
     expect(done.textContent).toContain("The question was removed from the exam total");

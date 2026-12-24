@@ -99,8 +99,9 @@ export interface SpeakingReview {
   /** set once the teacher decided (grade call `speaking_decision`); `original_marks` only for remove_from_total */
   decision?: SpeakingDecision;
   original_marks?: string;
-  /** who and when, once the backend sends them (read as sent: an ISO time and a display name) */
-  decided_by?: string | { name?: string } | null;
+  /** who (user id and display name) and when (ISO time), staff only; the first decision's stamp stays when the same one is re-sent */
+  decided_by?: number | null;
+  decided_by_name?: string | null;
   decided_at?: string | null;
 }
 

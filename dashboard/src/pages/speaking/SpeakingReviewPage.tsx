@@ -185,7 +185,7 @@ function NoRecording({ attempt, record, review }: { attempt: AttemptDetail; reco
   const canWrite = attempt.can_grade;
   const [changing, setChanging] = useState(false);
   const ranOut = review.minutes_ran_out || review.minutes_used_up;
-  const by = typeof review.decided_by === "string" ? review.decided_by : review.decided_by?.name;
+  const by = review.decided_by_name || null;
   const stamp = by && review.decided_at ? t("aiSpeaking.decidedBy", { name: by, when: when(review.decided_at) })
     : review.decided_at ? t("aiSpeaking.decidedAt", { when: when(review.decided_at) }) : by ?? null;
   return (
