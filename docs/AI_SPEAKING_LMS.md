@@ -41,6 +41,11 @@ Student (approved student, course licence, exam visible and not locked):
   an essay awaiting review; when the result is ready the marks are written as `AnswerReview(reviewed_by=None)` and the
   attempt is finalized once nothing else needs a person. A review by a person always wins (never overwritten).
 
+- Out of minutes at submit: a SPEAKING question without a recording follows `out_of_minutes_policy` when the student's own
+  minutes or the academy's pool are at zero, or when the service refused a recording of that question for minutes in this
+  exam run (`MinutesRefusal`, written by the server; the service also refuses while earlier recordings still hold minutes).
+  Otherwise it was skipped: 0 marks.
+
 Staff (`courses.view_course` to read, `courses.change_course` to write) under `/api/dashboard/speaking/`:
 `settings/` (GET/PUT), `pool/`, `students/?search=&page=`, `students/<user_id>/limit/` (PUT `{minutes}`), `packs/`,
 `extra-requests/` (GET/POST `{minutes}`, packs 1000 / 5000), `courses/<id>/estimate/` ("≈ X minutes per student"),

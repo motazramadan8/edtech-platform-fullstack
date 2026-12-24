@@ -72,6 +72,23 @@ class SpeakingAttempt(models.Model):
         return self.attempt_key
 
 
+class MinutesRefusal(models.Model):
+    """The service refused a student's recording because of minutes. Kept because the balance alone does not show it at
+    submit: the service also refuses while earlier recordings hold minutes or when the academy's pool is empty.
+    Written by the server only; at submit it makes an unrecorded question follow the out-of-minutes policy."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    assessment = models.ForeignKey('courses.Assessment', on_delete=models.CASCADE, related_name='+')
+    question_id = models.PositiveIntegerField()
+    code = models.CharField(max_length=64, blank=True, default='')   # the service's own code (whose minutes)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['user', 'assessment', 'question_id'], name='speaking_refusal_uq_idx')]
+
+    def __str__(self):
+        return f'u{self.user_id}-a{self.assessment_id}-q{self.question_id} {self.code}'
+
+
 class SpeakingSettings(models.Model):
     """One row per client (pk=1; use SpeakingSettings.load())."""
     default_student_minutes = models.PositiveIntegerField(default=20, validators=[MinValueValidator(1)])
