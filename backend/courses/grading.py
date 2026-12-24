@@ -176,19 +176,27 @@ def resumable_start(user, assessment, course, now=None):
     return current if now <= end else None
 
 
-def start_attempt(*, user, assessment, course):
+def start_attempt(*, user, assessment, course, resume_only=False):
     """Record (or return) the student's current start. Idempotent: starting again while the current start is
     still running returns it unchanged (the clock is not reset). Only a start whose time (plus grace) is over
-    is left as abandoned history and replaced by a new one. Returns (start, created)."""
+    is left as abandoned history and replaced by a new one. Returns (start, created).
+
+    `resume_only`: the student may only continue a running sitting (their access ended or a lock appeared while they
+    were inside), so a sitting that ran out since the caller checked is refused, never replaced by a fresh one."""
     now = timezone.now()
     current = resumable_start(user, assessment, course, now)
     if current is not None:
         return current, False
+    if resume_only:
+        raise StartRefused(SITTING_OVER)
     from .assessment_rules import start_refusal
     refusal = start_refusal(user, assessment, course, now)
     if refusal is not None:
         raise StartRefused(refusal)
     return AssessmentStart.objects.create(user=user, assessment=assessment, course=course, started_at=now), True
+
+
+SITTING_OVER = 'sitting_over'   # resume_only: there is no running sitting left to resume
 
 
 class StartRefused(Exception):

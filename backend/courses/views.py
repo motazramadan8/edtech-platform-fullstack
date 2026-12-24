@@ -346,19 +346,27 @@ AssessmentDetailViewSet = CourseAssessmentViewSet
 
 
 def _submittable(request, course_pk, pk, submitting=False):
-    """The course and assessment a student may start/submit, or an error Response (same checks for both).
+    """(course, assessment, denied, error Response) for an exam a student wants to start/submit (same checks for both).
 
     A sitting that is still running (exam_sitting_running) is allowed past an access end or a lock added meanwhile:
-    the student's answers are never lost (the time limit and the attempt rules still apply in submit_attempt)."""
+    the student's answers are never lost (the time limit and the attempt rules still apply in submit_attempt).
+    `denied` is then the refusal that would otherwise apply: the caller may continue that sitting, not begin another."""
     course = get_object_or_404(Course, pk=course_pk)
-    running = exam_sitting_running(request.user, course, pk, submitting)
-    if not running and not has_course_access(request.user, course):
-        raise access_denied(request.user, course.pk, 'يجب شراء هذا الكورس لتقديم هذا الاختبار.')
+    denied = None
+    if not has_course_access(request.user, course):
+        denied = access_denied(request.user, course.pk, 'يجب شراء هذا الكورس لتقديم هذا الاختبار.')
+        if not exam_sitting_running(request.user, course, pk, submitting):
+            raise denied
     if not tree.course_contains(course.pk, 'assessment', pk, active_only=not is_content_staff(request.user)):
-        return None, None, Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
-    if not running:
-        locks.ensure_open(request.user, course.pk, 'assessment', pk)
-    return course, get_object_or_404(Assessment, pk=pk), None
+        return None, None, None, Response({'detail': 'الاختبار غير موجود.'}, status=status.HTTP_404_NOT_FOUND)
+    if denied is None:
+        try:
+            locks.ensure_open(request.user, course.pk, 'assessment', pk)
+        except locks.ContentLocked as locked:
+            if not exam_sitting_running(request.user, course, pk, submitting):
+                raise
+            denied = locked
+    return course, get_object_or_404(Assessment, pk=pk), denied, None
 
 
 _REFUSAL_TEXT = {
@@ -379,12 +387,15 @@ class StartAssessmentView(APIView):
     permission_classes = STUDENT_PERMS
 
     def post(self, request, course_pk, pk):
-        course, assessment, error = _submittable(request, course_pk, pk)
+        course, assessment, denied, error = _submittable(request, course_pk, pk)
         if error is not None:
             return error
         try:
-            start, created = start_attempt(user=request.user, assessment=assessment, course=course)
+            start, created = start_attempt(user=request.user, assessment=assessment, course=course,
+                                           resume_only=denied is not None)
         except StartRefused as refused:
+            if denied is not None:   # the sitting ran out since the check above: the ordinary refusal applies again
+                raise denied
             return _refused(refused)
         return Response({
             'started_at': start.started_at,
@@ -400,7 +411,7 @@ class SubmitAssessmentView(APIView):
     permission_classes = STUDENT_PERMS
 
     def post(self, request, course_pk, pk):
-        course, assessment, error = _submittable(request, course_pk, pk, submitting=True)
+        course, assessment, _, error = _submittable(request, course_pk, pk, submitting=True)
         if error is not None:
             return error
         try:
