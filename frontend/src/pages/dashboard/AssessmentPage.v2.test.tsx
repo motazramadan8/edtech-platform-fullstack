@@ -41,6 +41,7 @@ vi.mock("@/services/coursesApi", () => ({
   useGetAssessmentDirectQuery: () => ({
     isLoading: false,
     isError: false,
+    refetch: refetchAssessment,
     data: {
       id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT",
       questions: [{ id: 1, question_type: "MCQ", text: "Q1", image: null, order: 1, max_selections: null, marks: "1.00",
@@ -63,6 +64,7 @@ vi.mock("@/services/coursesApi", () => ({
   ],
 }));
 
+const refetchAssessment = vi.fn();
 const { default: AssessmentPage } = await import("./AssessmentPage");
 const { UiVersionContext } = await import("@/lib/uiVersion");
 
@@ -506,5 +508,21 @@ describe("ui_v2 exam: out of speaking minutes (QA B1)", () => {
     fireEvent.click(screen.getByRole("button", { name: "unpause" }));   // the owner gave more minutes
     fireEvent.click(submitButton());
     expect(submitCalls).toHaveLength(0);
+  });
+});
+
+describe("ui_v2 exam: the start asks for the speaking minutes again (QA G2)", () => {
+  const speaking = { id: 2, question_type: "SPEAKING", text: "Read aloud", image: null, order: 1, max_selections: null, marks: "10.00",
+    expected_time_seconds: null, choices: [], speaking: { minutes_used_up: true } };
+  const begin = async () => { refetchAssessment.mockClear(); render(quiz()); await act(async () => { start(); }); };
+
+  it("an exam with a Speaking question loads its questions again after the start", async () => {
+    rules = { questions: [speaking] };
+    await begin();
+    expect(refetchAssessment).toHaveBeenCalledTimes(1);
+  });
+  it("an exam without one makes no extra request", async () => {
+    await begin();
+    expect(refetchAssessment).not.toHaveBeenCalled();
   });
 });

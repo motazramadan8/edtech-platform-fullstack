@@ -772,6 +772,8 @@ export default function AssessmentPage() {
         setStartRefusal({ code: refused.code, detail: refused.detail || t('quiz.blocked.refused') });
         return;
       }
+      // the page was loaded before this start: the teacher may have added speaking minutes since
+      if (assessment?.questions?.some((q) => q.question_type === "SPEAKING")) void refetch();
       const data = res && typeof res === "object" && "data" in res ? res.data : undefined;
       setStartedAt(data && typeof data.started_at === "string" && data.started_at ? data.started_at : null);
       if (data && typeof data.started_at === "string" && data.started_at && userId != null) {
