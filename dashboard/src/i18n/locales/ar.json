@@ -1276,6 +1276,9 @@
     "search": "بحث…",
     "settings": "الإعدادات"
   },
+  "khatwa": {
+    "supportedBy": "بدعم من"
+  },
   "sidebar": {
     "adminDashboard": "لوحة الإدارة",
     "behaviorTracking": "مراقبة النشاط",

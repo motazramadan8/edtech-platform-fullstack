@@ -91,6 +91,9 @@ class RecordingsView(_StudentRecording):
         if start_refusal(request.user, assessment, course) is not None:
             return Response({'code': 'exam_closed', 'detail': 'هذا الاختبار غير متاح للتسجيل الآن.'},
                             status=status.HTTP_403_FORBIDDEN)
+        if services.sitting_over(request.user, assessment, course):
+            return Response({'code': 'exam_submitted', 'detail': 'سلّمت الاختبار بالفعل، ابدأه من جديد لتسجيل إجابة.'},
+                            status=status.HTTP_403_FORBIDDEN)
         upload = request.FILES.get('audio')
         if upload is None:
             return Response({'code': 'audio_required', 'detail': 'ملف التسجيل مطلوب.'}, status=400)
