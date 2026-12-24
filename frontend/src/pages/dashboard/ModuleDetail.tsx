@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { AccessProblem } from '@/components/LockedNotice'
+import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy'
 import { useParams, Link } from 'react-router-dom'
 import {
   BookOpen, Video, FileText, ClipboardList,
@@ -244,6 +246,7 @@ function ModuleDetailV1() {
   const { data: module, isLoading, isError, error } = useGetCourseModuleQuery({ courseId: cId, moduleId: mId })
 
   const locked = (error as { status?: number } | undefined)?.status === 403
+  const refusedByRule = !!lockedByOf(error) || accessExpiredOf(error)   // not "buy the course"
   const hasChildren = (module?.children.length ?? 0) > 0
   const direct = module ? directItemCount(module) : 0
 
@@ -285,7 +288,8 @@ function ModuleDetailV1() {
         </div>
       )}
 
-      {isError && locked && (
+      {isError && <AccessProblem courseId={cId} error={error} />}
+      {isError && locked && !refusedByRule && (
         <div className="flex flex-col items-center justify-center py-24 text-muted-foreground border border-dashed border-gold/40 rounded-2xl bg-gold/5">
           <Lock className="w-12 h-12 mb-4 text-gold/50" />
           <p className="font-medium text-foreground">{t('module.lockedTitle')}</p>

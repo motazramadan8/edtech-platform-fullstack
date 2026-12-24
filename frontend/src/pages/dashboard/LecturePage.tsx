@@ -1,6 +1,6 @@
 import { useParams, Link } from 'react-router-dom'
-import { LockedNotice } from '@/components/LockedNotice'
-import { lockedByOf } from '@/lib/lockedBy'
+import { AccessProblem } from '@/components/LockedNotice'
+import { accessExpiredOf, lockedByOf } from '@/lib/lockedBy'
 import { useTranslation } from 'react-i18next'
 import { ArrowRight, Clock, Video, BookOpen } from 'lucide-react'
 import { useGetLectureQuery, useGetCourseQuery } from '@/services/coursesApi'
@@ -56,8 +56,8 @@ function LecturePageV1() {
         </div>
       )}
 
-      {isError && lockedBy && <LockedNotice courseId={cId} by={lockedBy} />}
-      {isError && !lockedBy && (
+      {isError && <AccessProblem courseId={cId} error={error} />}
+      {isError && !lockedBy && !accessExpiredOf(error) && (
         <div className="flex flex-col items-center justify-center py-24 border border-dashed border-border rounded-2xl text-muted-foreground">
           <BookOpen className="w-12 h-12 mb-4 opacity-30" />
           <p className="font-medium">{t('lecture.notFound')}</p>
