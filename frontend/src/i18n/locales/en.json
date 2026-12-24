@@ -682,7 +682,8 @@
     },
     "blocked": {
       "closed": "This exam has closed; it can't be started.",
-      "attemptsUsedUp": "You have used all the attempts for this exam."
+      "attemptsUsedUp": "You have used all the attempts for this exam.",
+      "refused": "This exam can't be started right now."
     }
   },
   "register": {

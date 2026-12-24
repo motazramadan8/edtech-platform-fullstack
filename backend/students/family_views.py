@@ -139,9 +139,16 @@ def home_extras(user, courses, monday):
     titles = {c['course_id']: c['title'] for c in courses}
     reach = tree.reachable_many(open_ids)
 
+    from courses.locks import locked_map
+    lock_cache = {}   # one locked_map per course, only for courses a candidate row belongs to ({} while locks are off)
+
     continue_lecture = None
     for row in (LectureProgress.objects.filter(user=user, course_id__in=open_ids)
                 .select_related('lecture').order_by('-last_opened_at')[:20]):
+        if row.course_id not in lock_cache:
+            lock_cache[row.course_id] = locked_map(user, row.course_id)
+        if ('lecture', row.lecture_id) in lock_cache[row.course_id]:
+            continue   # locked behind an exam for this student: offer the next most recent one instead
         if row.lecture_id in reach[row.course_id].lectures:
             continue_lecture = {'course_id': row.course_id, 'course_title': titles.get(row.course_id, ''),
                                 'lecture_id': row.lecture_id, 'title': row.lecture.title}
@@ -188,6 +195,7 @@ def next_lesson(user, course_progress):
     """The first lecture, in course order, that the student has not completed: in the course used most recently
     first, then the other courses in course_progress order. None when everything is done."""
     from courses import tree
+    from courses.locks import locked_map
     from courses.models import Course, LectureProgress
     rows = list(LectureProgress.objects.filter(user=user))
     done = {(r.course_id, r.lecture_id) for r in rows if r.completed_at}
@@ -204,11 +212,12 @@ def next_lesson(user, course_progress):
     ordered = recent + [i for i in ids if i not in last_used]
     courses = Course.objects.in_bulk(ordered)
 
-    def first_open(nodes, course_id):
+    def first_open(nodes, course_id, locks):
         for node in nodes:
-            if node['kind'] == 'lecture' and (course_id, node['obj'].pk) not in done:
+            if (node['kind'] == 'lecture' and (course_id, node['obj'].pk) not in done
+                    and ('lecture', node['obj'].pk) not in locks):   # a lecture locked for this student is skipped
                 return node['obj']
-            found = first_open(node['children'], course_id)
+            found = first_open(node['children'], course_id, locks)
             if found is not None:
                 return found
         return None
@@ -217,7 +226,7 @@ def next_lesson(user, course_progress):
         course = courses.get(course_id)
         if course is None:
             continue
-        lecture = first_open(tree.load_tree(course=course), course.pk)
+        lecture = first_open(tree.load_tree(course=course), course.pk, locked_map(user, course.pk))
         if lecture is not None:
             row = next((r for r in rows if r.course_id == course.pk and r.lecture_id == lecture.pk), None)
             return {'course_id': course.pk, 'course_title': course.title, 'lecture_id': lecture.pk,

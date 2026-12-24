@@ -471,6 +471,7 @@ function StartScreen({
   lastAttempt,
   attemptsLeft,
   blocked,
+  refusal,
   onStart,
 }: {
   title: string;
@@ -483,6 +484,8 @@ function StartScreen({
   attemptsLeft?: number | null;
   /** the server refuses a new start (attempts used up, or closed) */
   blocked?: boolean;
+  /** the server's reason when the start call itself was refused (shown; Start is disabled, no questions) */
+  refusal?: string | null;
   onStart: () => void;
 }) {
   const isExam = type === "EXAM";
@@ -543,10 +546,11 @@ function StartScreen({
         <p>{t('quiz.rule.mark')}</p>
       </div>
 
-      {blocked && lastAttempt && <p className="text-xs text-muted-foreground">{t('quiz.blocked.attemptsUsedUp')}</p>}
+      {blocked && lastAttempt && !refusal && <p className="text-xs text-muted-foreground">{t('quiz.blocked.attemptsUsedUp')}</p>}
+      {refusal && <p data-start-refused role="alert" className="text-sm font-semibold text-[var(--status-bad)]">{refusal}</p>}
       <button
         onClick={onStart}
-        disabled={blocked}
+        disabled={blocked || !!refusal}
         className="w-full py-3.5 rounded-xl bg-atlantic text-concrete-white font-bold text-base hover:bg-astral transition-colors duration-200 cursor-pointer shadow-md shadow-atlantic/20 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {lastAttempt ? t('quiz.last.again') : t('quiz.start')}
@@ -623,6 +627,16 @@ function ResultsScreen({
   );
 }
 
+/** A refused start (HTTP 403 from the start call: exam closed, attempts used up): the server's code and reason. A
+ *  network error or a 5xx is not a refusal: the page keeps its old behaviour for those. */
+function refusalOf(res: unknown): { code: string | null; detail: string } | null {
+  const error = res && typeof res === "object" && "error" in res ? (res as { error?: unknown }).error : undefined;
+  if (!error || typeof error !== "object" || (error as { status?: unknown }).status !== 403) return null;
+  const body = (error as { data?: unknown }).data;
+  const data = body && typeof body === "object" ? (body as { detail?: unknown; code?: unknown }) : {};
+  return { code: typeof data.code === "string" ? data.code : null, detail: typeof data.detail === "string" ? data.detail : "" };
+}
+
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function AssessmentPage() {
@@ -646,6 +660,9 @@ export default function AssessmentPage() {
   const [result, setResult] = useState<AssessmentAttemptResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
+  // The server refused the start call itself (exam closed, attempts used up in another tab): its reason, shown on
+  // the start screen. The question form is never shown for a sitting the server did not open.
+  const [startRefusal, setStartRefusal] = useState<{ code: string | null; detail: string } | null>(null);
 
   // Nothing about an attempt starts until the server config has answered (the ui_v2 choice is made then):
   // the start does nothing and no timer runs while it is loading (docs/design/redesign.md §6.2).
@@ -738,9 +755,21 @@ export default function AssessmentPage() {
     setServerClock(null);
     setDraftKey(null);
     setStartedAt(null);
+    setStartRefusal(null);
     const userId = me?.id ?? storedUserId();
     void Promise.resolve(startAssessment({ courseId: cId, assessmentId: aId })).then((res) => {
       if (token !== startToken.current) return;   // a newer start (or retry) owns the clock
+      const refused = refusalOf(res);
+      if (refused) {
+        // The server will not take answers for this sitting: back to the start screen with its reason, nothing typed is kept.
+        setPhase("start");
+        setAnswers({});
+        setMarked({});
+        setSubmitError(null);
+        setServerClock(null);
+        setStartRefusal({ code: refused.code, detail: refused.detail || t('quiz.blocked.refused') });
+        return;
+      }
       const data = res && typeof res === "object" && "data" in res ? res.data : undefined;
       setStartedAt(data && typeof data.started_at === "string" && data.started_at ? data.started_at : null);
       if (data && typeof data.started_at === "string" && data.started_at && userId != null) {
@@ -883,6 +912,7 @@ export default function AssessmentPage() {
               closesAt={assessment.closes_at}
               blockedReason={assessment.availability && !assessment.availability.can_start
                 ? assessment.availability.blocked_reason ?? "closed" : null}
+              refusal={startRefusal?.detail}
               lastAttempt={assessment.last_attempt}
               attemptsLeft={assessment.availability?.attempts_left}
               onStart={handleStart}
@@ -981,6 +1011,7 @@ export default function AssessmentPage() {
           lastAttempt={assessment.last_attempt}
           attemptsLeft={assessment.availability?.attempts_left}
           blocked={!!assessment.last_attempt && !!assessment.availability && !assessment.availability.can_start}
+          refusal={startRefusal?.detail}
           onStart={handleStart}
         />
       )}
