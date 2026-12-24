@@ -32,54 +32,54 @@ const MAX_UNLOAD_BYTES = 50_000;
 interface Queued {
   session: string;
   event: TrackEvent;
+  /** the storage entry that holds it; undefined: only in memory so far */
+  entry?: string;
 }
 
 /** getRandomValues also works on plain http, randomUUID does not. */
 const newEventId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-const storeKey = (userId: number) => `behaviourQueue:${userId}`;
+// How often new events are written to storage: what a crash or a killed tab can cost.
+const KEEP_EVERY_MS = 2000;
+
+/** Unsent events, kept in this browser until the server has them. Each write is an entry of its own, so an entry is
+ *  small and never rewritten; it is removed when all its events were accepted. Reading removes nothing. */
+const storePrefix = (userId: number) => `behaviourQueue:${userId}:`;
 
 function readKept(userId: number): Queued[] {
+  const found: Queued[] = [];
   try {
-    const found: unknown = JSON.parse(localStorage.getItem(storeKey(userId)) ?? "[]");
-    return Array.isArray(found) ? found.filter((q) => typeof q?.session === "string" && typeof q?.event?.event_type === "string") : [];
-  } catch {
-    return [];   // storage blocked, or not ours
-  }
+    const entries = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i))
+      .filter((k): k is string => k !== null && k.startsWith(storePrefix(userId))).sort();
+    for (const entry of entries) {
+      try {
+        const events: unknown = JSON.parse(localStorage.getItem(entry) ?? "");
+        if (!Array.isArray(events)) throw new Error("not a list");
+        for (const q of events) if (typeof q?.session === "string" && typeof q?.event?.event_type === "string") found.push({ session: q.session, event: q.event, entry });
+      } catch {
+        localStorage.removeItem(entry);   // damaged: it can never be sent
+      }
+    }
+  } catch { /* storage blocked */ }
+  return found;
 }
 
-/** Adds events to those already kept. If the browser has no room, scroll events go first (many, and worth least), then
- *  the oldest half until the rest fits. */
+/** Writes events as one entry. If the browser has no room, scroll events are left out first (many, and worth least), then
+ *  the oldest half until the rest fits; what is left out stays in memory and is still sent if the page lives. */
 function keep(userId: number, events: Queued[]) {
-  if (events.length === 0) return;
-  let rest = readKept(userId).concat(events);
-  const all = rest.length;
+  const entry = `${storePrefix(userId)}${Date.now().toString().padStart(15, "0")}-${newEventId().slice(0, 8)}`;
+  let rest = events;
   while (rest.length > 0) {
     try {
-      localStorage.setItem(storeKey(userId), JSON.stringify(rest));
+      localStorage.setItem(entry, JSON.stringify(rest.map(({ session, event }) => ({ session, event }))));
+      for (const q of rest) q.entry = entry;
       break;
     } catch {
       const important = rest.filter((q) => q.event.event_type !== "scroll");
       rest = important.length < rest.length ? important : rest.slice(Math.ceil(rest.length / 2));
     }
   }
-  if (rest.length < all) console.warn(`[tracker] no room to keep ${all - rest.length} events`);
-}
-
-/** The server has these: they need not be kept any more. */
-function forget(userId: number, events: Queued[]) {
-  const done = new Set(events.map((q) => q.event.event_id));
-  const rest = readKept(userId).filter((q) => !done.has(q.event.event_id));
-  try {
-    if (rest.length > 0) localStorage.setItem(storeKey(userId), JSON.stringify(rest));
-    else localStorage.removeItem(storeKey(userId));
-  } catch { /* storage blocked: they are sent again, and the server ignores them */ }
-}
-
-function takeKept(userId: number): Queued[] {
-  const found = readKept(userId);
-  try { localStorage.removeItem(storeKey(userId)); } catch { return []; }
-  return found;
+  if (rest.length < events.length) console.warn(`[tracker] no room to keep ${events.length - rest.length} events`);
 }
 
 /** The student a JWT was issued to; null when it cannot be read. */
@@ -108,6 +108,7 @@ class BehaviorTracker {
   /** Taken by the running flush and not yet accepted by the server. */
   private inFlight = new Set<Queued>();
   private flushing = false;
+  private keepTimer: ReturnType<typeof setInterval> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private idleStart: number | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
@@ -164,7 +165,7 @@ class BehaviorTracker {
     try {
       const res = await this.post(events, token);
       if (res.ok) {
-        events.forEach((q) => this.inFlight.delete(q));
+        this.done(events);
         return true;
       }
       status = res.status;
@@ -182,7 +183,7 @@ class BehaviorTracker {
     }
     if (status === 400) {
       console.warn(`[tracker] the server refused a "${events[0].event.event_type}" event`);
-      this.inFlight.delete(events[0]);
+      this.done(events);
       return true;
     }
     return false;   // expired token, not allowed, rate limit, server error: all of it is sent again later
@@ -208,22 +209,27 @@ class BehaviorTracker {
       if (!(await this.send(pending.slice(start, end)))) break;
       start = end;
     }
-    // Back to the front of the queue, unless the closing page has kept them meanwhile (it empties inFlight).
+    // Back to the front of the queue; without those the closing page's last request brought meanwhile.
     this.queue = pending.filter((q) => this.inFlight.has(q)).concat(this.queue);
     this.inFlight.clear();
     this.flushing = false;
   }
 
-  /** The page may be going away: everything not accepted yet, in flight included (the browser may cancel it). */
-  private takeUnsent(): Queued[] {
-    const all = [...this.inFlight, ...this.queue];
-    this.inFlight.clear();
-    this.queue = [];
-    return all;
+  /** The server has these, or will never take them: forget them, and each storage entry nothing else is waiting in. */
+  private done(events: Queued[]) {
+    const gone = new Set(events);
+    for (const q of events) this.inFlight.delete(q);
+    this.queue = this.queue.filter((q) => !gone.has(q));
+    const entries = new Set(events.map((q) => q.entry).filter((e) => e !== undefined));
+    for (const q of [...this.inFlight, ...this.queue]) if (q.entry !== undefined) entries.delete(q.entry);
+    try { for (const e of entries) localStorage.removeItem(e); } catch { /* sent again, and the server ignores them */ }
   }
 
-  private keepForLater(events: Queued[]) {
-    if (this.config.userId !== undefined) keep(this.config.userId, events);
+  /** Writes what is only in memory to storage. */
+  private keepNew() {
+    if (this.config.userId === undefined) return;
+    const fresh = [...this.inFlight, ...this.queue].filter((q) => q.entry === undefined);
+    if (fresh.length > 0) keep(this.config.userId, fresh);
   }
 
   private resetIdleTimer() {
@@ -243,7 +249,7 @@ class BehaviorTracker {
 
   start() {
     const signal = this.abort.signal;
-    if (this.config.userId !== undefined) this.queue = takeKept(this.config.userId);
+    if (this.config.userId !== undefined) this.queue = readKept(this.config.userId);
     this.push("session_start", { referrer: document.referrer });
 
     const activity = () => this.resetIdleTimer();
@@ -309,12 +315,13 @@ class BehaviorTracker {
 
     // Session end on unload. sendBeacon can't carry the JWT (the API answered 401), so use a
     // keepalive fetch, which survives page unload and allows the Authorization header. It takes the newest events of
-    // this session that fit in one request. Everything is kept in this browser BEFORE it: once the page is gone nobody
-    // learns whether it arrived. What did arrive is dropped if the page is still there to see it, else the next visit
-    // sends it again and the server ignores it.
+    // this session that fit in one request. Everything is in storage BEFORE it: once the page is gone nobody learns
+    // whether it arrived. What did arrive is forgotten if the page is still there to see it, else the next visit sends it
+    // again and the server ignores it. A page the browser only froze simply goes on.
     this.onUnload = () => {
       this.push("session_end", {});
-      const all = this.takeUnsent();
+      this.keepNew();
+      const all = [...this.inFlight, ...this.queue];
       let from = all.length;
       let bytes = 0;
       while (from > 0 && all.length - from < MAX_BATCH && all[from - 1].session === this.sessionId) {
@@ -323,31 +330,27 @@ class BehaviorTracker {
         from--;
       }
       const last = all.slice(from);
-      this.keepForLater(all);
       const token = this.token();
       if (!token || last.length === 0) return;
-      this.post(last, token, true).then((res) => {
-        if (res.ok && this.config.userId !== undefined) forget(this.config.userId, last);
-      }, () => { /* kept already */ });
+      this.post(last, token, true).then((res) => { if (res.ok) this.done(last); }, () => { /* kept already */ });
     };
     window.addEventListener("pagehide", this.onUnload, { signal });
-    // Back to a page the browser had only frozen: it goes on, so what it kept on leaving is its own again.
-    window.addEventListener("pageshow", (e) => {
-      if (e.persisted && this.config.userId !== undefined) this.queue = takeKept(this.config.userId).concat(this.queue);
-    }, { signal });
 
     this.resetIdleTimer();
     this.flushTimer = setInterval(() => this.flush(), this.config.flushInterval);
+    this.keepTimer = setInterval(() => this.keepNew(), KEEP_EVERY_MS);
   }
 
   stop() {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     if (this.flushTimer) clearInterval(this.flushTimer);
+    if (this.keepTimer) clearInterval(this.keepTimer);
     this.intervals.forEach(clearInterval);
     this.intervals = [];
     this.abort.abort(); // detaches every listener added in start()
     // Signed out: no token any more, or a last request that fails. What is left waits for this student's next visit.
-    void this.flush().then(() => this.keepForLater(this.takeUnsent()));
+    this.keepNew();
+    void this.flush();
   }
 
   trackVideo(videoElement: HTMLVideoElement, metadata: Record<string, unknown> = {}) {

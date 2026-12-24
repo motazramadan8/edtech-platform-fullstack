@@ -3,7 +3,7 @@ import { getTracker, initTracker, stopTracker } from './tracker'
 
 type Sent = { session_id: string; events: { event_id: string; event_type: string; metadata: { y?: number } }[] }
 const jwt = (id: number) => `h.${btoa(JSON.stringify({ user_id: String(id) }))}.s`
-const KEY = 'behaviourQueue:7'
+const KEY = 'behaviourQueue:7:'
 const ok = { ok: true, status: 201 }
 const no = (status: number) => ({ ok: false, status })
 
@@ -13,7 +13,11 @@ describe('behaviour tracker: events are not lost', () => {
 
   const bodies = () => fetchMock.mock.calls.map((c) => JSON.parse((c[1] as RequestInit).body as string) as Sent)
   const sizes = () => bodies().map((b) => b.events.length)
-  const kept = () => JSON.parse(localStorage.getItem(KEY) ?? '[]') as { session: string; event: Sent['events'][number] }[]
+  const entries = () => Object.keys(localStorage).filter((k) => k.startsWith(KEY)).sort()
+  const kept = () => entries().flatMap((k) => JSON.parse(localStorage.getItem(k)!) as { session: string; event: Sent['events'][number] }[])
+  const ids = (b: Sent[]) => new Set(b.flatMap((x) => x.events).map((e) => e.event_id))
+  /** The tab dies: no pagehide, no stop, and nothing it had in memory is left. */
+  const crash = () => { const t = getTracker()!; clearInterval(t['flushTimer']!); clearInterval(t['keepTimer']!); t['intervals'].forEach(clearInterval); t['abort'].abort(); t['queue'] = []; t['inFlight'].clear() }
   const start = (userId: number | undefined = 7) => initTracker({ apiUrl: '', getToken: () => token, userId, idleThreshold: 9999 })
   // The tracker itself queues session_start and page_view on start.
   const fill = (n: number, from = 0) => { for (let i = 0; i < n; i++) getTracker()!.push('scroll', { y: from + i }) }
@@ -142,16 +146,16 @@ describe('behaviour tracker: events are not lost', () => {
     expect((fetchMock.mock.calls[0][1] as RequestInit).keepalive).toBe(true)
     expect(bodies()[0].events.at(-1)!.event_type).toBe('session_end')
     expect(kept()).toHaveLength(501)
-    await vi.advanceTimersByTimeAsync(0) // the page is still there and sees that it arrived
-    expect(kept()).toHaveLength(301)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(getTracker()!['queue']).toHaveLength(301) // the page is still there and saw that 200 arrived
 
     stopTracker(); fetchMock.mockClear()
     start()
-    expect(localStorage.getItem(KEY)).toBeNull()
     await tick()
     const old = bodies().filter((b) => b.session_id === session)
-    expect(old.flatMap((b) => b.events)).toHaveLength(301) // under the session they were recorded in
-    expect(bodies().filter((b) => b.session_id !== session).flatMap((b) => b.events)).toHaveLength(2)
+    expect(ids(old).size).toBe(501) // under the session they were recorded in; the server ignores the 200 it has
+    expect(ids(bodies().filter((b) => b.session_id !== session)).size).toBe(2)
+    expect(entries()).toEqual([])
   })
 
   it('on leaving: events of a request still in flight are kept, and not queued a second time', async () => {
@@ -164,8 +168,11 @@ describe('behaviour tracker: events are not lost', () => {
     expect(kept()).toHaveLength(11) // 10 in flight + session_end: the last request failed too
     answer(no(500))
     await vi.advanceTimersByTimeAsync(0)
-    expect(getTracker()!['queue']).toHaveLength(0)
+    expect(getTracker()!['queue']).toHaveLength(11)
     expect(kept()).toHaveLength(11)
+    fetchMock.mockResolvedValue(ok)
+    await tick()
+    expect([getTracker()!['queue'].length, entries()]).toEqual([0, []])
   })
 
   it('on leaving: the last request stays below what browsers allow', async () => {
@@ -174,7 +181,52 @@ describe('behaviour tracker: events are not lost', () => {
     leave()
     expect(new TextEncoder().encode((fetchMock.mock.calls[0][1] as RequestInit).body as string).length).toBeLessThan(64 * 1024)
     await vi.advanceTimersByTimeAsync(0)
-    expect(sizes()[0] + kept().length).toBe(153)
+    expect(sizes()[0]).toBeLessThan(153)
+    expect(kept()).toHaveLength(153)
+  })
+
+  it('a crash costs at most the last 2 seconds', async () => {
+    fetchMock.mockReturnValue(new Promise(() => {})) // the request that is open when the tab dies
+    start(); fill(100)
+    await tick()
+    fill(50, 1000)
+    await vi.advanceTimersByTimeAsync(2000)
+    fill(1, 5000)
+    crash()
+    expect(kept()).toHaveLength(152)
+    fetchMock.mockClear().mockResolvedValue(ok)
+    start()
+    await tick()
+    expect(scrolls(bodies())).toHaveLength(150)
+    expect(entries()).toEqual([])
+  })
+
+  it('a page that crashes right after it was opened again loses nothing that was safe', async () => {
+    token = null
+    start(); fill(390)
+    leave(); crash()
+    token = jwt(7)
+    for (let i = 0; i < 3; i++) { start(); crash() }
+    expect(scrolls(kept().map((q) => ({ session_id: q.session, events: [q.event] })))).toHaveLength(390)
+  })
+
+  it('an entry is removed only when all its events were accepted', async () => {
+    fetchMock.mockResolvedValueOnce(ok).mockResolvedValueOnce(no(500))
+    start(); fill(248)
+    await tick()
+    expect(kept()).toHaveLength(250)
+    await tick()
+    expect(entries()).toEqual([])
+  })
+
+  it('nothing is written again and again while offline', async () => {
+    fetchMock.mockRejectedValue(new TypeError('offline'))
+    start(); fill(20)
+    await vi.advanceTimersByTimeAsync(2000)
+    const write = vi.spyOn(Storage.prototype, 'setItem')
+    await tick(); await tick()
+    expect(write).not.toHaveBeenCalled()
+    expect(kept()).toHaveLength(22)
   })
 
   it('a page the browser had only frozen goes on with what it kept', async () => {
@@ -182,9 +234,9 @@ describe('behaviour tracker: events are not lost', () => {
     leave()
     expect(kept().length).toBeGreaterThan(0)
     window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
-    expect(localStorage.getItem(KEY)).toBeNull()
     await tick()
-    expect(new Set(bodies().flatMap((b) => b.events).map((e) => e.event_id)).size).toBe(301) // sent twice at most, stored once
+    expect(ids(bodies()).size).toBe(301)
+    expect(entries()).toEqual([])
   })
 
   it('on a shared computer nothing is sent as the next student', async () => {
@@ -224,10 +276,11 @@ describe('behaviour tracker: events are not lost', () => {
   })
 
   it('damaged or blocked storage changes nothing for the student', async () => {
-    localStorage.setItem(KEY, '{broken')
+    localStorage.setItem(`${KEY}1`, '{broken')
     start()
     await tick()
     expect(sizes()).toEqual([2])
+    expect(entries()).toEqual([])
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
     fill(300)
