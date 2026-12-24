@@ -63,13 +63,13 @@ const store = () => configureStore({
   middleware: (gdm) => gdm().concat(baseApi.middleware),
 })
 
-function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void) {
+function card(q: Question = QUESTION, onChange = vi.fn(), onNext?: () => void, onResult?: () => void) {
   return render(
     <Provider store={store()}>
       <MemoryRouter initialEntries={['/courses/1/assessments/9']}>
         <Routes>
           <Route path="/courses/:courseId/assessments/:assessmentId" element={
-            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} />} />
+            <SpeakingQuestionV2 question={q} index={1} answer={undefined} marked={false} onChange={onChange} onMark={() => undefined} onNext={onNext} onResult={onResult} />} />
         </Routes>
       </MemoryRouter>
     </Provider>,
@@ -256,5 +256,21 @@ describe('My usage page', () => {
     expect(document.querySelector('[data-usage-renews]')).toHaveTextContent('Renews on 14 Jan')
     expect(document.querySelectorAll('[data-usage-row]')).toHaveLength(1)
     expect(screen.getByText('0:14')).toBeTruthy()
+  })
+})
+
+describe('the result is in (QA SP1)', () => {
+  it('tells the exam once, and not while the recording is under review', async () => {
+    const q = { ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91 } }
+    const onResult = vi.fn()
+    answers[`GET ${BASE}91/`] = { status: 200, body: { id: 91, status: 'pending', attempt_no: 1, recording_seconds: 14, created_at: '', attempts_left: 2 } }
+    card(q, vi.fn(), undefined, onResult)
+    await waitFor(() => expect(document.querySelector('[data-speaking-pending]')).toBeTruthy())
+    expect(onResult).not.toHaveBeenCalled()
+    cleanup()
+    answers[`GET ${BASE}91/`] = { status: 200, body: RESULT }
+    card(q, vi.fn(), undefined, onResult)
+    await waitFor(() => expect(document.querySelector('[data-speaking-result]')).toBeTruthy())
+    await waitFor(() => expect(onResult).toHaveBeenCalledTimes(1))
   })
 })

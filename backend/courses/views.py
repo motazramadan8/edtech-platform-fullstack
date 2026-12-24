@@ -18,7 +18,7 @@ from payments.access import HasCourseAccess, access_denied, has_course_access, v
 from . import tree
 from . import locks, progress
 from .assessment_rules import passed as rule_passed
-from .grading import StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt
+from .grading import StartRefused, deadline, fmt, review_payload, start_attempt, submit_attempt, submit_totals
 from .models import (
     Assessment, AssessmentAttempt, AssessmentStart, ContentPlacement, Course, CourseAudience, CourseModule, Document, Lecture,
     LectureProgress,
@@ -409,8 +409,10 @@ class SubmitAssessmentView(APIView):
                                              data=request.data)
         except StartRefused as refused:
             return _refused(refused)
+        result = submit_totals(attempt, result)
         return Response({
             'id': attempt.id,
+            'review_status': attempt.review_status,
             'score': result['score'],
             'total_scoreable': result['total_scoreable'],
             'score_pct': result['score_pct'],

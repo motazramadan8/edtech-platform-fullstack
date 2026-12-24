@@ -6,7 +6,7 @@
  *
  * Everything sits behind the `ai_speaking` feature: with it off this renders nothing and calls no API.
  */
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Bookmark, BookmarkCheck, Clock, Sparkles } from 'lucide-react'
@@ -35,6 +35,8 @@ interface Props {
   onChange: (a: ExamAnswer) => void
   onMark: () => void
   onNext?: () => void
+  /** called once per recording when its result is in (ready or failed) */
+  onResult?: () => void
 }
 
 export function SpeakingQuestionV2(props: Props) {
@@ -68,7 +70,7 @@ function UsedUpBanner({ date, policy }: { date: string | null; policy?: Speaking
 
 const POLL_MS = 4000
 
-function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext }: Props) {
+function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMark, onNext, onResult }: Props) {
   const { t } = useTranslation()
   const cfg = question.speaking!
   const params = useParams()
@@ -94,6 +96,13 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
 
   // poll only while the result is pending: a final answer stops it, a new recording (a new id) polls again
   if ((polledStatus === 'ready' || polledStatus === 'failed') && finalFor !== recId) setFinalFor(recId)
+
+  const reported = useRef<number | null>(null)
+  useEffect(() => {
+    if (!settled || recId === null || reported.current === recId) return
+    reported.current = recId
+    onResult?.()
+  }, [settled, recId, onResult])
 
   const recorder = useRecorder(cap)
   const audio = useRef<HTMLAudioElement | null>(null)
