@@ -16,6 +16,9 @@ Refuses the whole run, nothing deleted (status `refused`, exit 2), when
   * a real (non-registered) course holds a lock rule whose controlling exam is a demo exam, or one of whose targets is a
     demo unit, lecture, document or exam, that would be deleted, which would silently drop or change that rule
     (`real_lock_rule`);
+  * a real (non-registered) unit, lecture, document or exam is placed in a demo course or unit that would be deleted, so
+    it would lose its place there (`real_content_in_demo`). Without --json the containers and the real items are listed
+    by id; the --json line carries the code only (its fields are fixed by the contract);
   * the registry holds a row of a model this command does not know (`unknown_rows`);
   * a registered user is staff or a superuser (`staff_in_registry`);
   * the removal would delete or change the set of non-registered users (`users_would_change`);
@@ -67,9 +70,10 @@ OVERFLOW_LABEL = 'other.rows'   # labels that do not fit the contract's shape, o
 
 
 class Refused(Exception):
-    def __init__(self, reason):
+    def __init__(self, reason, details=()):
         super().__init__(reason)
         self.reason = reason
+        self.details = details   # "<label>:<pk>" lines for the plain output: ids only, never a title
 
 
 class NullLinks:
@@ -163,11 +167,12 @@ class Command(BaseCommand):
             raise CommandError('--expect-sha256 must be 64 lower-case hex digits.')
         result = dict(step='purge_demo', mode='apply' if apply else 'dry-run', status='failed', request_id=None,
                       plan_sha256=None, counts={}, kept=0, backup=None, reason=None, exit_code=1)
-        files = []
+        files, details = [], ()
         try:
             files = self.run(result, apply, expect_sha256, backup_id)
         except Refused as exc:
             result.update(status='refused', reason=exc.reason, exit_code=2)
+            details = exc.details
         except Exception as exc:  # noqa: BLE001 - never echo the message: it could carry a name
             self.stderr.write(f'purge_uat_demo failed: {type(exc).__name__}')
             result.update(status='failed', reason='apply_failed' if apply else 'plan_failed', exit_code=1)
@@ -177,15 +182,17 @@ class Command(BaseCommand):
                     storage.delete(name)
                 except Exception:  # noqa: BLE001 - best effort, as seed_demo --remove
                     pass
-        self.emit(result, json)
+        self.emit(result, json, details)
         if result['exit_code']:
             raise CommandError(f"{result['status']}: {result['reason']}", returncode=result['exit_code'])
 
-    def emit(self, result, as_json):
+    def emit(self, result, as_json, details=()):
         if as_json:
             self.stdout.write(jsonlib.dumps(result, separators=(',', ':')))
             return
         self.stdout.write(f"{result['mode']}: {result['status']}" + (f" ({result['reason']})" if result['reason'] else ''))
+        for line in details:
+            self.stdout.write(f'  {line}')
         for label, n in result['counts'].items():
             self.stdout.write(f'  {label}: {n}')
         self.stdout.write(f"kept demo courses: {result['kept']}; plan sha256: {result['plan_sha256']}")
@@ -211,7 +218,9 @@ class Command(BaseCommand):
         if not ids:
             result.update(status='nothing', plan_sha256=digest(set()), exit_code=0)
             return []
-        from courses.models import Assessment, ContentLockRule, ContentLockTarget, CourseModule, Document, Lecture
+        from courses.models import (
+            Assessment, ContentLockRule, ContentLockTarget, ContentPlacement, CourseModule, Document, Lecture,
+        )
         rules = dict(ContentLockRule.objects.filter(assessment_id__in=ids.get(Assessment, set()))
                      .values_list('pk', 'course_id'))
         # a target of a rule that points at a demo item: (target pk, its rule pk, the rule's course)
@@ -220,8 +229,20 @@ class Command(BaseCommand):
                              ('assessment', Assessment)):
             target_q |= models.Q(**{f'{field}_id__in': ids.get(model, set())})
         targets = list(ContentLockTarget.objects.filter(target_q).values_list('pk', 'rule_id', 'rule__course_id'))
+        # where real content sits in a demo course or unit: placement pk -> (its container, the real item)
+        real_placed = {}
+        for field, model in (('module', CourseModule), ('lecture', Lecture), ('document', Document),
+                             ('assessment', Assessment)):
+            for pk, item, course, unit in (
+                    ContentPlacement.objects.filter(**{f'{field}__isnull': False})
+                    .exclude(**{f'{field}_id__in': ids.get(model, set())})
+                    .filter(models.Q(course_id__in=ids.get(Course, set()))
+                            | models.Q(parent_module_id__in=ids.get(CourseModule, set())))
+                    .values_list('pk', f'{field}_id', 'course_id', 'parent_module_id')):
+                container = f'courses.course:{course}' if course else f'courses.coursemodule:{unit}'
+                real_placed[pk] = (container, f'{model._meta.label_lower}:{item}')
         real_before = set(User.objects.exclude(pk__in=registered).values_list('pk', flat=True))
-        recorder, refusal, files = Recorder(), None, []
+        recorder, refusal, files, details = Recorder(), None, [], ()
         sink = io.StringIO()
         pre_delete.connect(recorder, dispatch_uid='purge_uat_demo')
         try:
@@ -241,6 +262,10 @@ class Command(BaseCommand):
                                and ('courses.contentlockrule', rule) not in recorder.rows and course not in gone_courses
                                for pk, rule, course in targets)):
                     refusal = 'real_lock_rule'
+                elif lost := sorted(where for pk, where in real_placed.items()
+                                    if ('courses.contentplacement', pk) in recorder.rows):
+                    refusal = 'real_content_in_demo'
+                    details = [f'{container} holds real {item}' for container, item in lost]
                 elif (set(User.objects.exclude(pk__in=registered).values_list('pk', flat=True)) != real_before
                         or any(label == 'accounts.user' and pk not in registered for label, pk in recorder.rows)):
                     refusal = 'users_would_change'
@@ -253,7 +278,7 @@ class Command(BaseCommand):
         if refusal:
             if refusal != 'plan_changed':
                 result.update(plan_sha256=None, counts={}, kept=0)
-            raise Refused(refusal)
+            raise Refused(refusal, details)
         if nothing:
             result.update(status='nothing', exit_code=0)
             return []
