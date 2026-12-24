@@ -2209,7 +2209,7 @@
     "backToAttempt": "Back to the attempt",
     "notSpeaking": "This answer has no Speaking review.",
     "decideTitle": "Minutes ran out: decide",
-    "decideBody": "{{name}} ran out of minutes during this exam, and your setting is “I decide for each case”. Choose how this question counts for this attempt.",
+    "decideBody": "The speaking minutes ran out for {{name}} during this exam (their own or the academy's), and your setting is “I decide for each case”. Choose how this question counts for this attempt.",
     "decide": {
       "remove_from_total": "Remove it from the exam total",
       "zero": "Count it as zero"
@@ -2255,7 +2255,8 @@
     "changeDecision": "Change decision",
     "ranOutSummary": "Minutes ran out, no recording",
     "decide_open": "Decide",
-    "decideApplied": "Decision applied."
+    "gradeFinal": "The grade is final.",
+    "gradeOpen": "The grade is not final yet: finish it on the grading screen."
   },
   "locks": {
     "title": "Exam locks",

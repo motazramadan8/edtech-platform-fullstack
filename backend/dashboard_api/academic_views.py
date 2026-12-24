@@ -259,6 +259,8 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
                 answers = speaking.apply_decisions(attempt, data['answers'], by=request.user)   # out-of-minutes decision, else 400
                 data = {**data, 'answers': speaking.apply_override(attempt, answers)}   # per-criterion points
                 attempt, records, summary = apply_review(attempt, request.user, data)
+                if speaking.decision_completes(attempt, request.data['answers'], summary):
+                    attempt, records, summary = apply_review(attempt, request.user, {'finalize': True})
         else:
             if isinstance(data, dict) and isinstance(data.get('answers'), list) and any(
                     isinstance(i, dict) and 'speaking_decision' in i for i in data['answers']):

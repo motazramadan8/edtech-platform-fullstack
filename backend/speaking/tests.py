@@ -647,6 +647,22 @@ class StaffReviewFieldsTests(_Base):
         self.assertEqual([a['used'] for a in info['attempts']], [False, False])
         self.assertNotIn('decision', info)
 
+    def test_the_last_decision_makes_the_grade_final(self):
+        attempt_id = self.out_of_minutes()
+        body = self.decide(attempt_id, 'zero', user=self.teacher).json()
+        self.assertEqual((body['review_status'], body['summary']['pending_count']), ('REVIEWED', 0))
+        attempt = AssessmentAttempt.objects.get(pk=attempt_id)
+        self.assertEqual((attempt.reviewed_by_id, attempt.final_marks), (self.teacher.pk, 1))
+        body = self.decide(attempt_id, 'remove_from_total', user=self.teacher).json()   # changing it stays final
+        attempt.refresh_from_db()
+        self.assertEqual((body['review_status'], attempt.total_marks, attempt.final_pct), ('REVIEWED', 1, 100))
+
+    def test_a_decision_does_not_publish_a_teachers_draft(self):
+        attempt_id = self.out_of_minutes()
+        AnswerReview.objects.create(attempt_id=attempt_id, question_id=self.mcq.pk, marks_awarded=0, reviewed_by=self.teacher)
+        body = self.decide(attempt_id, 'zero', user=self.teacher).json()
+        self.assertEqual((body['review_status'], body['summary']['pending_count']), ('PENDING', 0))
+
     def test_zero(self):
         attempt_id = self.out_of_minutes()
         r = self.decide(attempt_id, 'zero', user=self.teacher, criteria_points={'accuracy': '0', 'fluency': '0', 'completeness': '0'})
