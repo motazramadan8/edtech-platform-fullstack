@@ -366,6 +366,36 @@ describe("ui_v2 exam start: coming back to a finished exam shows the last result
   });
 });
 
+describe("a sitting in progress resumes after the close date (QA I3)", () => {
+  const flush = () => act(async () => { await Promise.resolve(); });
+  const closed = { is_closed: true, attempts_used: null, attempts_left: null, can_start: false, blocked_reason: "closed" };
+
+  it("closed with a resumable sitting: Start is enabled, no blocked line, and it calls the start (resume) path", async () => {
+    rules = { closes_at: "2020-01-01T00:00:00Z", availability: { ...closed, can_resume: true } };
+    startResult = { data: { started_at: "2020-01-01T00:00:00Z", deadline: null, time_limit: null } };
+    const { container } = render(quiz());
+    expect(container.querySelector("[data-blocked]")).toBeNull();
+    start();
+    await flush();
+    expect(startCalls).toEqual([{ courseId: 3, assessmentId: 10 }]);
+    expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
+  });
+
+  it("closed without a resumable sitting stays blocked and never calls start", () => {
+    rules = { closes_at: "2020-01-01T00:00:00Z", availability: { ...closed, can_resume: false } };
+    const { container } = render(quiz());
+    expect(container.querySelector("[data-blocked]")).toHaveAttribute("data-blocked", "closed");
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeDisabled();
+    expect(startCalls).toHaveLength(0);
+  });
+
+  it("an older server payload without can_resume keeps the blocked behaviour", () => {
+    rules = { availability: closed };
+    const { container } = render(quiz());
+    expect(container.querySelector("[data-blocked]")).toHaveAttribute("data-blocked", "closed");
+  });
+});
+
 describe("a refused start is shown, never a form that cannot be submitted (QA I1)", () => {
   const flush = () => act(async () => { await Promise.resolve(); });
 

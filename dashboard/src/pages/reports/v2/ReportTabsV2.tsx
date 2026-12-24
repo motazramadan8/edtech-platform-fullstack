@@ -223,7 +223,7 @@ export function CoursesV2({ days }: { days: number }) {
 
   return (
     <div data-report="courses" className="grid gap-4">
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 xl:grid-cols-2">
         <ChartCardV2 title={t("analytics.avgCompletionByCourse")} hint={t("analytics.avgCompletionHint")}>
           <BarListV2 empty={t("analytics.noCourses")} rows={rows.map((r) => ({
             key: r.course_id, label: r.title, value: r.avg_completion,
@@ -328,7 +328,7 @@ export function ExamsV2({ filters }: { filters: Filters }) {
         <KpiTileV2 label={t("analytics.kpi_pending_grading")} value={data.totals.pending} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
+      <div className="grid gap-4 xl:grid-cols-[1.2fr_1fr]">
         <ChartCardV2 title={t("analytics.gradeDistribution")} hint={t("analytics.gradeDistributionHint", { scope, pass: data.pass_mark })}
           actions={assessment ? <Btn size="sm" onClick={() => setAssessment()}>{t("analytics.showAll")}</Btn> : undefined}>
           <BarsV2 data={data.distribution} x="range" y="count" label={t("analytics.attemptsLabel")} height={220}

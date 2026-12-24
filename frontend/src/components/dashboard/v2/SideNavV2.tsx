@@ -10,6 +10,7 @@ import { clearCredentials, selectCurrentToken } from '@/features/auth/authSlice'
 import { logout } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { useFeatureOff, type FeatureKey } from '@/lib/features'
+import { SupportedByKhatwa } from '@/components/common/SupportedByKhatwa'
 import { SpeakingNavEntry } from './SpeakingNavEntry'
 import type { AppDispatch } from '@/store'
 
@@ -109,6 +110,7 @@ export function SideNavV2({ onNavigate }: { onNavigate?: () => void }) {
           {t('common.logout')}
         </button>
         <p className="px-4 pt-2 text-[11px] text-ui-ink-muted">© {BRAND.copy.rightsYear} {BRAND.name.primary} {BRAND.name.accent}</p>
+        <SupportedByKhatwa className="px-4 text-ui-ink-muted" markClassName="text-ui-ink" />
       </div>
     </nav>
   )

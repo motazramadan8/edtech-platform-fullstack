@@ -62,6 +62,8 @@ jobs:
         run: scripts/server/tests/agent-switch.sh self
       - name: Panel endpoints (GAP 15; scripts/server/tests/panel-endpoints.sh)
         run: scripts/server/tests/panel-endpoints.sh
+      - name: Demo purge (fake docker and backup; scripts/server/tests/purge-demo.sh)
+        run: scripts/server/tests/purge-demo.sh
       - id: changed
         name: Did this pull request change the server side?
         if: github.event_name == 'pull_request'
@@ -151,7 +153,8 @@ jobs:
         run: pip install pip-audit && pip-audit -r requirements-prod.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   color-check:
-    # Blocking: every student-app colour must come from a brand-overridable variable.
+    # Blocking: no new colour literal in frontend/src or dashboard/src (existing ones: scripts/hardcoded-colors.allowlist.mjs).
+    # The job name still says "frontend" so that the check name stays the same.
     name: hard-coded colours (frontend)
     runs-on: ubuntu-latest
     steps:

@@ -11,7 +11,7 @@ import { useGetSpeakingUsageQuery } from '@/services/speakingApi'
 function shortDate(iso: string | null | undefined, month: 'short' | 'long'): string | null {
   if (!iso) return null
   const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(uiLocale(), { day: 'numeric', month })
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleDateString(`${uiLocale()}-u-nu-latn`, { day: 'numeric', month }) // Latin digits in both languages, as the board
 }
 
 /**

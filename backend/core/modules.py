@@ -98,6 +98,12 @@ MODULES: dict[str, Module] = {
         models=('speaking.SpeakingConfig', 'speaking.SpeakingAttempt', 'speaking.SpeakingSettings'),
         per_view=True,
     ),
+    # Gated per view with requires_feature (vstream/views.py); needs `lecture_studio`. Models arrive with PR-V3.
+    'vstream_video': Module(
+        routes=('vstream-webhook',),
+        per_view=True,
+        note='placeholder gate only (docs/VSTREAM_VIDEO.md); tables and more routes arrive in later PRs',
+    ),
     'lecture_studio': Module(
         routes=('studio-lecture-create', 'studio-lecture', 'studio-lecture-upload', 'studio-lecture-upload-file',
                 'studio-lecture-status', 'studio-lecture-duration', 'studio-lecture-publish'),

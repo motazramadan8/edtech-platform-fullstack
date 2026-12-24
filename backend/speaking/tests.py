@@ -440,6 +440,252 @@ class OutOfMinutesPolicyTests(_Base):
 
 
 @ON
+class StaffReviewFieldsTests(_Base):
+    """The staff review detail (docs/AI_SPEAKING_LMS.md): extra fields for staff only, and the out-of-minutes decision."""
+    def setUp(self):
+        super().setUp()
+        self.teacher = Factory.staff(roles=('Teacher',))
+
+    STAFF_ONLY = ('reference_text', 'duration_seconds', 'max_attempts', 'attempts', 'minutes_used_seconds',
+                  'minutes_ran_out', 'audio_url', 'transcript')
+
+    def url(self, attempt_id, tail=''):
+        return f'/api/dashboard/exam-review/attempts/{attempt_id}/{tail}'
+
+    def staff_detail(self, attempt_id):
+        self.client.force_authenticate(self.teacher)
+        detail = self.client.get(self.url(attempt_id)).json()
+        return next(r for r in detail['records'] if r['id'] == self.q.pk)['speaking'], detail
+
+    def set_attempts(self, n):
+        SpeakingConfig.objects.filter(question=self.q).update(max_attempts=n)
+
+    def test_fields_for_staff_not_for_students(self):
+        self.set_attempts(3)
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        self.finish(sa, result={**self.fake.result, 'billed_seconds': 7})
+        attempt_id = self.submit(sa.pk).json()['id']
+        info, _ = self.staff_detail(attempt_id)
+        self.assertEqual(info['reference_text'], 'I have been studying English')
+        self.assertEqual((info['max_attempts'], info['duration_seconds'], info['minutes_used_seconds']), (3, 7, 7))
+        self.assertIs(info['minutes_ran_out'], False)
+        self.assertEqual(info['attempts'], [
+            {'attempt_no': 1, 'recording_id': sa.pk, 'status': 'ready', 'score': '4.40', 'max_score': '6.00', 'used': True},
+            {'attempt_no': 2, 'recording_id': None, 'status': None, 'score': None, 'max_score': '6.00', 'used': False},
+            {'attempt_no': 3, 'recording_id': None, 'status': None, 'score': None, 'max_score': '6.00', 'used': False}])
+        self.client.force_authenticate(self.student)
+        mine = self.client.get(f'/api/students/me/results/{attempt_id}/').json()
+        rec = next(r for r in mine['records'] if r['id'] == self.q.pk)['speaking']
+        for key in self.STAFF_ONLY:
+            self.assertNotIn(key, rec)
+
+    def test_attempts_list_with_one_two_three_and_the_override(self):
+        self.set_attempts(3)
+        for n in (1, 2, 3):
+            self.record()
+            self.assertEqual(SpeakingAttempt.objects.count(), n)
+        first, second, third = SpeakingAttempt.objects.order_by('attempt_no')
+        self.finish(first)
+        self.finish(second, status='failed', error='x')
+        attempt_id = self.submit(third.pk).json()['id']
+        info, _ = self.staff_detail(attempt_id)
+        self.assertEqual([(a['attempt_no'], a['status'], a['score'], a['used']) for a in info['attempts']],
+                         [(1, 'ready', '4.40', True), (2, 'failed', None, True), (3, 'pending', None, True)])
+        third = SpeakingAttempt.objects.get(pk=third.pk)
+        third.override_points = {'accuracy': '1.00', 'fluency': '1.00', 'completeness': '1.00'}
+        third.save()
+        info, _ = self.staff_detail(attempt_id)
+        self.assertEqual(info['attempts'][2]['score'], '3.00')   # the teacher's override wins
+        self.assertEqual(info['minutes_used_seconds'], sum(SpeakingAttempt.objects.values_list('recording_seconds', flat=True)))
+
+    def test_a_retake_does_not_list_the_earlier_run(self):
+        self.record()
+        first_id = self.submit(SpeakingAttempt.objects.get().pk).json()['id']
+        info, _ = self.staff_detail(first_id)
+        self.assertEqual([a['used'] for a in info['attempts']], [True, False])
+
+    def test_word_explanation_only_when_sent(self):
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        self.finish(sa)
+        sa.refresh_from_db()
+        sa.result['word_errors'] = [{'word': 'studying', 'type': 'mispronunciation', 'index': 3, 'explanation': 'اتسمعت تابل'},
+                                    {'word': 'have', 'type': 'omission', 'index': 1}]
+        sa.save()
+        attempt_id = self.submit(sa.pk).json()['id']
+        info, _ = self.staff_detail(attempt_id)
+        self.assertEqual(info['word_errors'][0]['explanation'], 'اتسمعت تابل')
+        self.assertNotIn('explanation', info['word_errors'][1])
+
+    # ── the out-of-minutes decision ─────────────────────────────────────────
+    def out_of_minutes(self, policy='teacher_decides'):
+        row = SpeakingSettings.load()
+        row.out_of_minutes_policy = policy
+        row.save()
+        self.fake.used_ms[f'u{self.student.pk}'] = 20 * 60_000
+        r = self.submit()
+        self.assertEqual(r.status_code, 201, r.content)
+        return r.json()['id']
+
+    def decide(self, attempt_id, decision, user=False, **extra):
+        self.client.force_authenticate(Factory.staff(roles=('Teacher',)) if user is False else user)
+        item = {'question_id': self.q.pk, 'marks_awarded': '3', 'feedback': 'n', 'speaking_decision': decision, **extra}
+        return self.client.post(self.url(attempt_id, 'grade/'), {'answers': [item], 'finalize': False}, format='json')
+
+    def test_ran_out_state_is_shown(self):
+        attempt_id = self.out_of_minutes()
+        info, _ = self.staff_detail(attempt_id)
+        self.assertIs(info['minutes_ran_out'], True)
+        self.assertEqual((info['policy'], info['max_attempts']), ('teacher_decides', 2))
+        self.assertEqual([a['used'] for a in info['attempts']], [False, False])
+        self.assertNotIn('decision', info)
+
+    def test_zero(self):
+        attempt_id = self.out_of_minutes()
+        r = self.decide(attempt_id, 'zero', user=self.teacher, criteria_points={'accuracy': '0', 'fluency': '0', 'completeness': '0'})
+        self.assertEqual(r.status_code, 200, r.content)
+        body = r.json()
+        rec = next(x for x in body['records'] if x['id'] == self.q.pk)
+        self.assertEqual((rec['speaking']['decision'], rec['marks_awarded'], rec['marks']), ('zero', '0.00', '6.00'))
+        self.assertEqual(body['summary']['total_marks'], '7.00')
+        self.assertEqual(AnswerReview.objects.get().marks_awarded, 0)
+        info, _ = self.staff_detail(attempt_id)   # shows on re-open
+        self.assertEqual(info['decision'], 'zero')
+        self.client.force_authenticate(self.student)
+        mine = self.client.get(f'/api/students/me/results/{attempt_id}/').json()
+        mine_info = next(x for x in mine['records'] if x['id'] == self.q.pk)['speaking']
+        self.assertEqual(mine_info['decision'], 'zero')
+        for key in ('decided_by', 'decided_by_name', 'decided_at'):   # who decided is staff-only
+            self.assertNotIn(key, mine_info)
+        self.assertEqual(info['decided_by'], self.teacher.pk)
+        self.assertTrue(info['decided_by_name'] and info['decided_at'])
+
+    def test_remove_from_total_matches_the_automatic_policy(self):
+        auto_id = self.out_of_minutes('remove_from_total')
+        auto = AssessmentAttempt.objects.get(pk=auto_id)
+        AssessmentAttempt.objects.all().delete()
+        attempt_id = self.out_of_minutes()
+        r = self.decide(attempt_id, 'remove_from_total')
+        self.assertEqual(r.status_code, 200, r.content)
+        attempt = AssessmentAttempt.objects.get(pk=attempt_id)
+        self.assertEqual(attempt.total_marks, auto.total_marks)
+        rec = next(x for x in attempt.answers if x['id'] == self.q.pk)
+        self.assertEqual((rec['marks'], rec['speaking']['original_marks'], rec['speaking']['decision']),
+                         ('0.00', '6.00', 'remove_from_total'))
+        self.assertEqual(r.json()['summary']['total_marks'], '1.00')
+        info, _ = self.staff_detail(attempt_id)
+        self.assertEqual(info['decision'], 'remove_from_total')
+
+    def test_idempotent_and_switchable(self):
+        attempt_id = self.out_of_minutes()
+        for _ in range(2):
+            self.assertEqual(self.decide(attempt_id, 'remove_from_total').status_code, 200)
+        self.assertEqual(AssessmentAttempt.objects.get(pk=attempt_id).total_marks, Decimal('1.00'))   # not 1 - 6 twice
+        r = self.decide(attempt_id, 'zero')
+        self.assertEqual(r.status_code, 200)
+        attempt = AssessmentAttempt.objects.get(pk=attempt_id)
+        rec = next(x for x in attempt.answers if x['id'] == self.q.pk)
+        self.assertEqual((attempt.total_marks, rec['marks'], rec['speaking']['decision']), (Decimal('7.00'), '6.00', 'zero'))
+        self.assertNotIn('original_marks', rec['speaking'])
+
+    def test_who_and_when_stay_on_an_idempotent_resend(self):
+        attempt_id = self.out_of_minutes()
+        self.decide(attempt_id, 'zero', user=self.teacher)
+        first, _ = self.staff_detail(attempt_id)
+        other = Factory.staff(roles=('Teacher',))
+        self.decide(attempt_id, 'zero', user=other)
+        again, _ = self.staff_detail(attempt_id)
+        self.assertEqual((again['decided_by'], again['decided_at']), (first['decided_by'], first['decided_at']))
+        self.decide(attempt_id, 'remove_from_total', user=other)   # a switch is a new decision
+        switched, _ = self.staff_detail(attempt_id)
+        self.assertEqual(switched['decided_by'], other.pk)
+
+    def test_students_never_get_any_one_of_the_who_when_keys(self):
+        attempt_id = self.out_of_minutes()
+        attempt = AssessmentAttempt.objects.get(pk=attempt_id)
+        for key, value in (('decided_at', '2026-12-24T10:00:00+00:00'), ('decided_by_name', 'Mr X'), ('decided_by', 7)):
+            with self.subTest(key=key):
+                rec = {'id': self.q.pk, 'speaking': {'recording_id': None, 'decision': 'zero', key: value}}
+                out = services.enrich_records(attempt, [rec], staff=False)[0]['speaking']
+                self.assertEqual(out, {'recording_id': None, 'decision': 'zero'})
+
+    def test_invalid_decisions_are_400_never_a_silent_success(self):
+        attempt_id = self.out_of_minutes()
+        for bad in ('pass', '', None, 5, ['zero'], 'teacher_decides'):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.decide(attempt_id, bad).status_code, 400)
+        self.assertFalse(AnswerReview.objects.exists())
+        self.assertNotIn('decision', next(x for x in AssessmentAttempt.objects.get(pk=attempt_id).answers
+                                          if x['id'] == self.q.pk)['speaking'])
+
+    def test_wrong_state_is_400(self):
+        # recorded answer
+        self.record()
+        sa = SpeakingAttempt.objects.get()
+        recorded_id = self.submit(sa.pk).json()['id']
+        self.assertEqual(self.decide(recorded_id, 'zero').status_code, 400)
+        # a question that is not speaking, and a question outside the attempt
+        self.client.force_authenticate(Factory.staff(roles=('Teacher',)))
+        for qid in (self.mcq.pk, 999999):
+            r = self.client.post(self.url(recorded_id, 'grade/'), {'answers': [
+                {'question_id': qid, 'marks_awarded': '0', 'speaking_decision': 'zero'}]}, format='json')
+            self.assertEqual(r.status_code, 400, qid)
+        # out of minutes under another policy, and skipped with minutes left
+        for policy in ('zero', 'remove_from_total'):
+            AssessmentAttempt.objects.all().delete()
+            SpeakingAttempt.objects.all().delete()
+            attempt_id = self.out_of_minutes(policy)
+            self.assertEqual(self.decide(attempt_id, 'zero').status_code, 400, policy)
+        AssessmentAttempt.objects.all().delete()
+        self.fake.used_ms.clear()
+        skipped_id = self.submit().json()['id']
+        self.assertEqual(self.decide(skipped_id, 'zero').status_code, 400)
+
+    def test_a_failed_review_rolls_the_decision_back(self):
+        attempt_id = self.out_of_minutes()
+        self.client.force_authenticate(Factory.staff(roles=('Teacher',)))
+        r = self.client.post(self.url(attempt_id, 'grade/'), {'answers': [
+            {'question_id': self.q.pk, 'marks_awarded': '0', 'speaking_decision': 'remove_from_total'},
+            {'question_id': self.mcq.pk, 'marks_awarded': '99'}]}, format='json')
+        self.assertEqual(r.status_code, 400)
+        attempt = AssessmentAttempt.objects.get(pk=attempt_id)
+        self.assertEqual(attempt.total_marks, Decimal('7.00'))
+        self.assertNotIn('decision', next(x for x in attempt.answers if x['id'] == self.q.pk)['speaking'])
+
+    def test_permissions(self):
+        attempt_id = self.out_of_minutes()
+        for user in (None, self.student, Factory.staff()):   # anonymous, a student, staff with no role
+            self.assertIn(self.decide(attempt_id, 'zero', user=user).status_code, (401, 403), user)
+        self.client.force_authenticate(None)
+        self.assertIn(self.client.post(self.url(attempt_id, 'grade/'), {'answers': [
+            {'question_id': self.q.pk, 'marks_awarded': '0', 'speaking_decision': 'zero'}]}, format='json').status_code, (401, 403))
+        self.assertNotIn('decision', next(x for x in AssessmentAttempt.objects.get(pk=attempt_id).answers
+                                          if x['id'] == self.q.pk)['speaking'])
+
+
+class OffDecisionTests(_Base):
+    def test_flag_off_decision_is_400_but_a_plain_grade_is_unchanged(self):
+        with OFF:
+            self.client.force_authenticate(self.student)
+            attempt_id = self.submit().json()['id']
+            self.client.force_authenticate(Factory.staff(roles=('Teacher',)))
+            url = f'/api/dashboard/exam-review/attempts/{attempt_id}/grade/'
+            item = {'question_id': self.mcq.pk, 'marks_awarded': '1', 'feedback': ''}
+            bad = self.client.post(url, {'answers': [{**item, 'speaking_decision': 'zero'}]}, format='json')
+            self.assertEqual(bad.status_code, 400)
+            self.assertEqual(self.client.post(url, {'answers': [item]}, format='json').status_code, 200)
+
+    def test_flag_off_review_detail_has_no_speaking_data(self):
+        with OFF:
+            self.client.force_authenticate(self.student)
+            attempt_id = self.submit().json()['id']
+            self.client.force_authenticate(Factory.staff(roles=('Teacher',)))
+            detail = self.client.get(f'/api/dashboard/exam-review/attempts/{attempt_id}/').json()
+            self.assertTrue(all('speaking' not in r for r in detail['records']))
+
+
+@ON
 class StaffTests(_Base):
     def test_permissions(self):
         for user, code in ((None, 401), (self.student, 403), (Factory.staff(), 403)):

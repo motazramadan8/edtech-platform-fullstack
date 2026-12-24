@@ -152,21 +152,51 @@ def _open_starts(user, assessment, course):
                                           attempt__isnull=True).order_by('-started_at', '-id')
 
 
-def start_attempt(*, user, assessment, course):
+# How long a sitting with no deadline of its own counts as "running": an UNTIMED exam may still be resumed this long after
+# `closes_at`, and a late submit is accepted this long after the deadline when access ended mid-exam (courses/views.py
+# uses the same constant for the running-sitting rule).
+EXAM_RUNNING_GRACE = timedelta(hours=3)
+
+
+def resumable_start(user, assessment, course, now=None):
+    """The student's open start that a new start call would return unchanged, or None. Not submitted, and:
+    a timed exam: still within its own time limit plus grace;
+    an untimed exam: before `closes_at` it never runs out, but once the exam has closed only a start younger than
+    EXAM_RUNNING_GRACE resumes (a start from days ago is abandoned, not a sitting in progress).
+    The one rule shared by `start_attempt` and the exam payload's `availability.can_resume`, so the page and the
+    server cannot disagree."""
+    now = now or timezone.now()
+    current = _open_starts(user, assessment, course).first()
+    if current is None:
+        return None
+    end = deadline(current, assessment)
+    if end is None:
+        closed = bool(assessment.closes_at and now > assessment.closes_at)
+        return None if closed and now - current.started_at > EXAM_RUNNING_GRACE else current
+    return current if now <= end else None
+
+
+def start_attempt(*, user, assessment, course, resume_only=False):
     """Record (or return) the student's current start. Idempotent: starting again while the current start is
     still running returns it unchanged (the clock is not reset). Only a start whose time (plus grace) is over
-    is left as abandoned history and replaced by a new one. Returns (start, created)."""
+    is left as abandoned history and replaced by a new one. Returns (start, created).
+
+    `resume_only`: the student may only continue a running sitting (their access ended or a lock appeared while they
+    were inside), so a sitting that ran out since the caller checked is refused, never replaced by a fresh one."""
     now = timezone.now()
-    current = _open_starts(user, assessment, course).first()
+    current = resumable_start(user, assessment, course, now)
     if current is not None:
-        end = deadline(current, assessment)
-        if end is None or now <= end:
-            return current, False
+        return current, False
+    if resume_only:
+        raise StartRefused(SITTING_OVER)
     from .assessment_rules import start_refusal
     refusal = start_refusal(user, assessment, course, now)
     if refusal is not None:
         raise StartRefused(refusal)
     return AssessmentStart.objects.create(user=user, assessment=assessment, course=course, started_at=now), True
+
+
+SITTING_OVER = 'sitting_over'   # resume_only: there is no running sitting left to resume
 
 
 class StartRefused(Exception):

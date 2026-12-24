@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     'core',
     'interactive',
     'speaking',
+    'vstream',
     'accounts',
     'students',
     'settings_app',
@@ -300,6 +301,21 @@ AI_SPEAKING = {
 # audio) instead of calling the service. Off unless SPEAKING_DEMO=1; also needs DEBUG and is never used on a deployed stack
 # (speaking/client.py demo_mode). Only the signed feature `ai_speaking` makes any speaking endpoint answer at all.
 SPEAKING_DEMO = config('SPEAKING_DEMO', default=False, cast=bool)
+
+# VStream video hosting (vstream/client.py, docs/VSTREAM_VIDEO.md). Used only while the signed feature `vstream_video` is
+# on. One library per client; every value is EMPTY by default and comes from this server's .env (never from git).
+# Any empty required value = not configured: get_client() returns None and the endpoints answer 503.
+VSTREAM = {
+    'API_KEY': config('VSTREAM_API_KEY', default=''),
+    'LIBRARY_UUID': config('VSTREAM_LIBRARY_UUID', default=''),
+    'SIGNING_KEY_ID': config('VSTREAM_SIGNING_KEY_ID', default=''),
+    'SIGNING_SECRET': config('VSTREAM_SIGNING_SECRET', default=''),
+    'WEBHOOK_SECRET': config('VSTREAM_WEBHOOK_SECRET', default=''),
+    'API_BASE': config('VSTREAM_API_BASE', default=''),
+}
+# LOCAL DEMO ONLY: 'demo' serves a fake VStream with no network. Honoured only with DEBUG on and no DEPLOY_CLIENT_SLUG
+# (vstream.client.demo_mode); empty (default) = off.
+VSTREAM_MODE = config('VSTREAM_MODE', default='')
 
 # ── Uploads ─────────────────────────────────────────────────────────────────
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024

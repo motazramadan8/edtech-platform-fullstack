@@ -43,6 +43,8 @@ _FEATURES = (
     Feature('interactive_questions', 'Questions that pause a lecture video until the student answers.', released=True),
     Feature('lecture_chapters', 'Chapter markers and a chapter list on lecture videos.', released=True),
     Feature('ai_speaking', 'AI review of a student\'s recorded speaking answer.', requires=('exams',)),
+    Feature('vstream_video', 'Videos hosted on VStream: upload from the studio, protected per-student playback.',
+            requires=('lecture_studio',)),
     Feature('payment_gateway', 'Online card / wallet payment at checkout through a payment gateway.',
             requires=('online_sales',)),
     Feature('suspended_mode', 'The platform is suspended: students see a notice instead of their content.', control=True),
