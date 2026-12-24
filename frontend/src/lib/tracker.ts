@@ -5,6 +5,8 @@
  */
 
 interface TrackEvent {
+  /** random; the server stores an event with the same id once, so sending again is always safe */
+  event_id: string;
   event_type: string;
   page: string;
   metadata: Record<string, unknown>;
@@ -31,6 +33,9 @@ interface Queued {
   session: string;
   event: TrackEvent;
 }
+
+/** getRandomValues also works on plain http, randomUUID does not. */
+const newEventId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 const storeKey = (userId: number) => `behaviourQueue:${userId}`;
 
@@ -59,6 +64,16 @@ function keep(userId: number, events: Queued[]) {
     }
   }
   if (rest.length < all) console.warn(`[tracker] no room to keep ${all - rest.length} events`);
+}
+
+/** The server has these: they need not be kept any more. */
+function forget(userId: number, events: Queued[]) {
+  const done = new Set(events.map((q) => q.event.event_id));
+  const rest = readKept(userId).filter((q) => !done.has(q.event.event_id));
+  try {
+    if (rest.length > 0) localStorage.setItem(storeKey(userId), JSON.stringify(rest));
+    else localStorage.removeItem(storeKey(userId));
+  } catch { /* storage blocked: they are sent again, and the server ignores them */ }
 }
 
 function takeKept(userId: number): Queued[] {
@@ -112,7 +127,7 @@ class BehaviorTracker {
   push(event_type: string, metadata: Record<string, unknown> = {}) {
     this.queue.push({
       session: this.sessionId,
-      event: { event_type, page: window.location.pathname, metadata, timestamp: this.now() },
+      event: { event_id: newEventId(), event_type, page: window.location.pathname, metadata, timestamp: this.now() },
     });
   }
 
@@ -273,7 +288,9 @@ class BehaviorTracker {
 
     // Session end on unload. sendBeacon can't carry the JWT (the API answered 401), so use a
     // keepalive fetch, which survives page unload and allows the Authorization header. It takes the newest events of
-    // this session that fit in one request; the rest is kept in this browser and sent on the next visit.
+    // this session that fit in one request. Everything is kept in this browser BEFORE it: once the page is gone nobody
+    // learns whether it arrived. What did arrive is dropped if the page is still there to see it, else the next visit
+    // sends it again and the server ignores it.
     this.onUnload = () => {
       this.push("session_end", {});
       const all = this.takeUnsent();
@@ -285,10 +302,12 @@ class BehaviorTracker {
         from--;
       }
       const last = all.slice(from);
+      this.keepForLater(all);
       const token = this.token();
-      if (!token || last.length === 0) return this.keepForLater(all);
-      this.keepForLater(all.slice(0, from));
-      this.post(last, token, true).then((res) => { if (!res.ok) this.keepForLater(last); }, () => this.keepForLater(last));
+      if (!token || last.length === 0) return;
+      this.post(last, token, true).then((res) => {
+        if (res.ok && this.config.userId !== undefined) forget(this.config.userId, last);
+      }, () => { /* kept already */ });
     };
     window.addEventListener("pagehide", this.onUnload, { signal });
     // Back to a page the browser had only frozen: it goes on, so what it kept on leaving is its own again.

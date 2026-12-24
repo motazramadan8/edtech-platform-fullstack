@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getTracker, initTracker, stopTracker } from './tracker'
 
-type Sent = { session_id: string; events: { event_type: string; metadata: { y?: number } }[] }
+type Sent = { session_id: string; events: { event_id: string; event_type: string; metadata: { y?: number } }[] }
 const jwt = (id: number) => `h.${btoa(JSON.stringify({ user_id: String(id) }))}.s`
 const KEY = 'behaviourQueue:7'
 const ok = { ok: true, status: 201 }
@@ -101,6 +101,26 @@ describe('behaviour tracker: events are not lost', () => {
     expect(sizes()).toEqual([10, 5])
   })
 
+  it('gives every event its own id, and the same one when it is sent again', async () => {
+    fetchMock.mockResolvedValueOnce(no(500))
+    start(); fill(8)
+    await tick(); await tick()
+    const [first, again] = bodies().map((b) => b.events.map((e) => e.event_id))
+    expect(new Set(first).size).toBe(10)
+    expect(first[0]).toMatch(/^[0-9a-f]{32}$/)
+    expect(again).toEqual(first)
+  })
+
+  it('on leaving: everything is kept before the last request, for a page that never sees its answer', () => {
+    let keptAtSend = -1
+    fetchMock.mockImplementation(() => { keptAtSend = kept().length; return new Promise(() => {}) })
+    start(); fill(48)
+    leave()
+    expect(sizes()).toEqual([51])
+    expect(keptAtSend).toBe(51)
+    expect(kept().map((q) => q.event.event_id)).toEqual(bodies()[0].events.map((e) => e.event_id))
+  })
+
   it('on leaving: one last request with the newest events, the rest is sent on the next visit', async () => {
     start(); fill(498)
     const session = getTracker()!['sessionId']
@@ -108,6 +128,8 @@ describe('behaviour tracker: events are not lost', () => {
     expect(sizes()).toEqual([200])
     expect((fetchMock.mock.calls[0][1] as RequestInit).keepalive).toBe(true)
     expect(bodies()[0].events.at(-1)!.event_type).toBe('session_end')
+    expect(kept()).toHaveLength(501)
+    await vi.advanceTimersByTimeAsync(0) // the page is still there and sees that it arrived
     expect(kept()).toHaveLength(301)
 
     stopTracker(); fetchMock.mockClear()
@@ -133,11 +155,12 @@ describe('behaviour tracker: events are not lost', () => {
     expect(kept()).toHaveLength(11)
   })
 
-  it('on leaving: the last request stays below what browsers allow', () => {
+  it('on leaving: the last request stays below what browsers allow', async () => {
     start()
     for (let i = 0; i < 150; i++) getTracker()!.push('click', { text: 'ض'.repeat(400), y: i })
     leave()
     expect(new TextEncoder().encode((fetchMock.mock.calls[0][1] as RequestInit).body as string).length).toBeLessThan(64 * 1024)
+    await vi.advanceTimersByTimeAsync(0)
     expect(sizes()[0] + kept().length).toBe(153)
   })
 
@@ -148,7 +171,7 @@ describe('behaviour tracker: events are not lost', () => {
     window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
     expect(localStorage.getItem(KEY)).toBeNull()
     await tick()
-    expect(sizes().reduce((a, b) => a + b, 0)).toBe(301)
+    expect(new Set(bodies().flatMap((b) => b.events).map((e) => e.event_id)).size).toBe(301) // sent twice at most, stored once
   })
 
   it('on a shared computer nothing is sent as the next student', async () => {
