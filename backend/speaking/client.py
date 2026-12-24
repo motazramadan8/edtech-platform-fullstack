@@ -295,6 +295,13 @@ class DemoReviewerClient(FakeReviewerClient):
         self.used_ms = {f'u{row["user_id"]}': (row['s'] or 0) * 1000 for row in
                         SpeakingAttempt.objects.values('user_id').annotate(s=Sum('recording_seconds'))}
         self.default_student_ms = self._default_minutes() * MS
+        # a student whose exam answer ran out of minutes has used the whole allowance (on other work: the review's
+        # `minutes_used_seconds` counts only the recordings made for that exam, so it stays 0)
+        from courses.models import AssessmentAttempt
+        for user_id, answers in AssessmentAttempt.objects.filter(
+                assessment__assessment_questions__question__question_type='SPEAKING').values_list('user_id', 'answers'):
+            if any(isinstance(r, dict) and (r.get('speaking') or {}).get('minutes_used_up') for r in answers or []):
+                self.used_ms[f'u{user_id}'] = max(self.used_ms.get(f'u{user_id}', 0), self.default_student_ms)
         self.tenant_limit_ms = 1000 * MS
         self.audio_available = True
         self.pack_list = [{'minutes': 1000, 'price_usd': 30}, {'minutes': 5000, 'price_usd': 150}]
