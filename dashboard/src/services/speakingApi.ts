@@ -57,7 +57,7 @@ export interface SpeakingEstimate { questions: number; minutes_per_student: numb
  */
 export interface SpeakingWordError {
   word: string; type?: string; index?: number;
-  /** a short Arabic note for the word ("اتسمعت تابل…"), shown under the type when the service sends one */
+  /** a short Arabic note saying what to fix in the word, shown under the type when the service sends one */
   explanation?: string;
 }
 /** One slot of `attempts` (1..max_attempts, as the backend sends it): an unused slot has status/score null and `used: false`. */
