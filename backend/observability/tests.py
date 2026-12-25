@@ -325,6 +325,63 @@ class PrivacyTests(TestCase):
                 self.assertTrue(value is None or isinstance(value, (bool, int, float)), where)
         walk(body, '$')
 
+    @mock.patch('courses.question_types.speaking_enabled', return_value=True)
+    def test_usage_counts(self, _on):
+        """The figures of edtech-report/4: students only, the same way; demo and staff accounts are in none of them."""
+        from core.models import DemoRecord
+        from core.testing import Factory
+        from courses.models import AssessmentAttempt, LectureProgress
+        from payments.models import Enrollment, Order
+        from speaking.models import MinutesRefusal, SpeakingAttempt, SpeakingConfig
+        base = stats.business_stats()
+        self.assertEqual((base['speaking']['students_total'], base['speaking']['minutes_day'], base['speaking']['score_avg_day']), (0, 0, None))
+        now, old = timezone.now(), timezone.now() - timedelta(days=40)
+        course, lecture, exam = Factory.course(), Factory.lecture(), Factory.assessment()
+        question = Factory.question('SHORT_ANSWER')
+        SpeakingConfig.objects.create(question=question, reference_text='x', criteria_points={'accuracy': 6, 'fluency': 4})
+        kinds = {'one': Factory.school_student(), 'two': Factory.school_student(), 'demo': Factory.school_student(),
+                 'staff': Factory.staff(roles=('Teacher',))}
+        DemoRecord.objects.create(obj=kinds['demo'])
+
+        def record(user, n, seconds, **extra):
+            return SpeakingAttempt.objects.create(user=user, assessment=exam, question_id=question.pk, attempt_no=n,
+                                                  attempt_key=f'{user.pk}-{n}', recording_seconds=seconds, **extra)
+        for user in kinds.values():
+            record(user, 1, 30, status='ready', result={'points': {'accuracy': '6', 'fluency': '2'}})
+            record(user, 2, 15, status='ready', result={'points': {'accuracy': '3', 'fluency': '1'}})
+            MinutesRefusal.objects.create(user=user, assessment=exam, question_id=question.pk, code='x')
+            LectureProgress.objects.create(user=user, course=course, lecture=lecture, last_heartbeat_at=now, completed_at=now)
+            AssessmentAttempt.objects.create(user=user, assessment=exam, course=course)
+            order = Order.objects.create(user=user, status='PAID', payment_method='INSTAPAY', total_amount=100, paid_at=now)
+            Enrollment.objects.create(user=user, course=course, source='PURCHASE', order=order)
+        record(kinds['one'], 3, 30, status='failed', error='minutes_used_up')      # refused: not use
+        record(kinds['one'], 4, 30, status='failed', error='audio_rejected_422')
+        SpeakingAttempt.objects.filter(user=kinds['two']).update(created_at=old)    # used it, but not this month
+        free = Factory.school_student()
+        Enrollment.objects.create(user=free, course=course, source='ADMIN')
+        nothing_paid = Order.objects.create(user=free, status='PAID', payment_method='INSTAPAY', total_amount=0)
+        Enrollment.objects.create(user=free, course=Factory.course(), source='PURCHASE', order=nothing_paid)
+
+        got = stats.business_stats()
+        self.assertEqual({k: got[k] - base[k] for k in (
+            'students_total', 'active_1d', 'paying_students', 'enrollments_total', 'enrollments_day', 'courses_published',
+            'lectures_watched_day', 'lecture_completions_day', 'exam_submissions_day', 'exam_attempts_day')},
+            {'students_total': 3, 'active_1d': 2, 'paying_students': 2, 'enrollments_total': 4, 'enrollments_day': 4,
+             'courses_published': 2, 'lectures_watched_day': 2, 'lecture_completions_day': 2, 'exam_submissions_day': 2,
+             'exam_attempts_day': 2})
+        self.assertEqual(got['speaking'], {
+            'students_day': 1, 'students_30d': 1, 'students_month': 1, 'students_total': 2, 'attempts_day': 2,
+            'minutes_day': 0.75, 'refused_no_minutes_day': 2, 'refused_service_day': None, 'score_avg_day': 60.0})
+        self.assertEqual(got['courses'][0], {'id': course.pk, 'title': None, 'enrolled': 3})
+        self.assertIn({'gateway': 'instapay', 'status': 'paid', 'currency': 'EGP', 'count': 4, 'amount': 349.5}, got['orders_by'])
+
+    def test_speaking_is_null_when_off_or_unreadable_and_the_rest_stays(self):
+        self.assertIsNone(stats.business_stats()['speaking'])
+        with mock.patch('observability.stats.speaking_stats', side_effect=RuntimeError('01000000071')):
+            b = stats.business_stats()
+        self.assertIsNone(b['speaking'])
+        self.assertEqual(b['students_total'], 2)
+
     def test_a_failing_section_hides_its_error(self):
         with mock.patch('observability.stats.business_stats', side_effect=RuntimeError('01000000071 leak')), \
                 mock.patch.object(stats, 'SECTIONS', (('app', stats.app_stats), ('database', stats.database_stats),

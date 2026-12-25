@@ -14,7 +14,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.db import connection, transaction
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 from observability import metrics
@@ -204,11 +204,63 @@ def jobs_stats(now=None):
 
 
 # ── business (decision 33: counts and sums only) ─────────────────────────────
+def _students(path=''):
+    """The one meaning of "student" in these figures: a student account that is not staff and not made by `seed_demo`.
+    A suspended student still counts (what they did happened); a deleted account is gone with its rows.
+    `path`: the way to the user from the rows being counted, e.g. 'user__'."""
+    from django.contrib.contenttypes.models import ContentType
+    from core.models import DemoRecord
+    demo = (DemoRecord.objects.filter(content_type=ContentType.objects.get_for_model(get_user_model()))
+            .order_by().values('object_id'))
+    return Q(**{f'{path}user_type': 'STUDENT', f'{path}is_staff': False}) & ~Q(**{f'{path}pk__in': demo})
+
+
+def speaking_stats(now, start_today):
+    """AI Speaking use, None while the module is off. A recording the service refused (no minutes left, unusable audio) is
+    not use; the refusals for minutes are counted on their own. `minutes_day` is what the service charged for a
+    reviewed recording, and the audio's length until its result is in."""
+    from courses.question_types import speaking_enabled
+    if not speaking_enabled():
+        return None
+    from speaking.models import STATUS_READY, MinutesRefusal, SpeakingAttempt, SpeakingConfig
+    from speaking.services import total_points
+    today, days30 = Q(created_at__gte=start_today), Q(created_at__gte=now - timedelta(days=30))
+    month = Q(created_at__gte=start_today - timedelta(days=timezone.localdate(now).day - 1))
+    used = (SpeakingAttempt.objects.filter(_students('user__')).order_by()
+            .exclude(error='minutes_used_up').exclude(error__startswith='audio_rejected'))
+    n = used.aggregate(total=Count('user', distinct=True), day=Count('user', distinct=True, filter=today),
+                       days30=Count('user', distinct=True, filter=days30), month=Count('user', distinct=True, filter=month),
+                       attempts=Count('id', filter=today),
+                       seconds=Sum('recording_seconds', filter=today))
+    # The average of the AI's own scores, each as a share of its question's points (a teacher's change is not in it).
+    ready = list(used.filter(today, status=STATUS_READY).values_list('question_id', 'result__points'))
+    full = {c.question_id: total_points(c.criteria_points)
+            for c in SpeakingConfig.objects.filter(question_id__in={q for q, _ in ready})}
+    scores = [total_points(points) / full[q] * 100 for q, points in ready if points and full.get(q)]
+    return {
+        'students_day': n['day'], 'students_30d': n['days30'], 'students_month': n['month'], 'students_total': n['total'],
+        'attempts_day': n['attempts'], 'minutes_day': round((n['seconds'] or 0) / 60, 2),
+        'refused_no_minutes_day': MinutesRefusal.objects.filter(_students('user__'), today).count(),
+        'refused_service_day': None,   # not recorded yet: an upload that failed because the service was down leaves no row
+        'score_avg_day': round(float(sum(scores) / len(scores)), 1) if scores else None,
+    }
+
+
+def _speaking_or_none(now, start_today):
+    """A failure here must not take the other business figures with it."""
+    try:
+        with transaction.atomic():
+            return speaking_stats(now, start_today)
+    except Exception:  # noqa: BLE001 - None = could not be read; the error text is never shown
+        return None
+
+
 def business_stats():
-    from courses.models import AssessmentAttempt, LectureProgress
+    from courses.models import AssessmentAttempt, Course, LectureProgress
     from dashboard_api.reports_views import WATCH_EVENTS, _watch_seconds
     from interactive.models import CheckpointAttempt
-    from payments.choices import ORDER_STATUS_PAID
+    from payments.access import valid_enrollments
+    from payments.choices import ENROLLMENT_SOURCE_PURCHASE, ORDER_STATUS_PAID
     from payments.models import Order
     from tracking.models import BehaviorEvent, BehaviorSession
 
@@ -217,14 +269,16 @@ def business_stats():
     today = timezone.localdate(now)
     start_today = timezone.make_aware(datetime.combine(today, dtime.min))
 
+    student = _students('user__')
+
     def active_since(since):
         # Same definition as the staff Reports page (dashboard_api/reports_views.py): opened the platform, opened
         # a lecture or submitted an exam. A union of id columns, counted by the database: no id leaves it.
         def ids(qs):
             return qs.values('user_id').order_by()  # no ORDER BY inside a UNION
-        sessions = ids(BehaviorSession.objects.filter(started_at__gte=since, user__user_type='STUDENT'))
-        lectures = ids(LectureProgress.objects.filter(last_opened_at__gte=since, user__is_staff=False))
-        exams = ids(AssessmentAttempt.objects.filter(submitted_at__gte=since, user__is_staff=False))
+        sessions = ids(BehaviorSession.objects.filter(student, started_at__gte=since))
+        lectures = ids(LectureProgress.objects.filter(student, last_opened_at__gte=since))
+        exams = ids(AssessmentAttempt.objects.filter(student, submitted_at__gte=since))
         return sessions.union(lectures, exams).count()
 
     paid = (Order.objects.filter(status=ORDER_STATUS_PAID, paid_at__gte=start_today)
@@ -232,18 +286,40 @@ def business_stats():
     currency = str(settings.CLIENT['CURRENCY'] or '').upper()
     currency = currency if CURRENCY_RE.match(currency) else 'XXX'  # ISO 4217 "no currency"
     videos = BehaviorEvent.objects.filter(event_type__in=WATCH_EVENTS, timestamp__gte=start_today)
+    enrolled = valid_enrollments().filter(student).order_by()
+    submissions = AssessmentAttempt.objects.filter(student, submitted_at__gte=start_today).count()
     return {
         'day': today.isoformat(),
-        'students_total': User.objects.filter(user_type='STUDENT').count(),
+        'students_total': User.objects.filter(_students()).count(),
+        'active_1d': active_since(now - timedelta(days=1)),
         'active_7d': active_since(now - timedelta(days=7)),
         'active_30d': active_since(now - timedelta(days=30)),
-        'registrations_day': User.objects.filter(user_type='STUDENT', date_joined__gte=start_today).count(),
+        'registrations_day': User.objects.filter(_students(), date_joined__gte=start_today).count(),
         'orders': [{'currency': currency, 'count': paid['n'], 'amount': float(paid['s'] or 0)}],
         'watch_hours_day': round(_watch_seconds(videos) / 3600, 2),
-        'exam_attempts_day': AssessmentAttempt.objects.filter(submitted_at__gte=start_today,
-                                                              user__is_staff=False).count(),
+        'exam_attempts_day': submissions,
+        'exam_submissions_day': submissions,   # the same figure: `exam_attempts_day` always counted submissions
         'interactive_answers_day': CheckpointAttempt.objects.filter(created_at__gte=start_today).count(),
         'daily_actions': BehaviorEvent.objects.filter(timestamp__gte=start_today).count(),
+        # A bought course whose access has not ended, paid with more than zero and not reversed. Free and staff-granted
+        # courses are in `enrollments_total` only.
+        'paying_students': (enrolled.filter(source=ENROLLMENT_SOURCE_PURCHASE, order__status=ORDER_STATUS_PAID,
+                                            order__total_amount__gt=0).aggregate(n=Count('user', distinct=True))['n']),
+        'enrollments_total': enrolled.count(),
+        'enrollments_day': enrolled.filter(created_at__gte=start_today).count(),
+        'courses_published': Course.objects.filter(is_active=True).count(),
+        # One per student and lecture: played (the player's heartbeat, not only opened), and newly completed.
+        'lectures_watched_day': LectureProgress.objects.filter(student, last_heartbeat_at__gte=start_today).count(),
+        'lecture_completions_day': LectureProgress.objects.filter(student, completed_at__gte=start_today).count(),
+        # `title` stays None until it is decided that a course's name may leave the server.
+        'courses': [{'id': c['course'], 'title': None, 'enrolled': c['n']} for c in
+                    enrolled.values('course').annotate(n=Count('id')).order_by('-n', 'course')[:20]],
+        # Orders made today, by how they are to be paid and where they stand now.
+        'orders_by': [{'gateway': o['payment_method'].lower(), 'status': o['status'].lower(), 'currency': currency,
+                       'count': o['n'], 'amount': float(o['s'] or 0)}
+                      for o in Order.objects.filter(student, created_at__gte=start_today).values('payment_method', 'status')
+                      .annotate(n=Count('id'), s=Sum('total_amount')).order_by('payment_method', 'status')[:60]],
+        'speaking': _speaking_or_none(now, start_today),
     }
 
 
