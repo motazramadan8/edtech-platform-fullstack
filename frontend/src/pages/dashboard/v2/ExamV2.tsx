@@ -93,7 +93,7 @@ function LastResultV2({ last, attemptsLeft }: { last: AssessmentLastAttempt; att
   );
 }
 
-export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, blockedReason, refusal, lastAttempt, attemptsLeft, starting, startFailed, onStart }: {
+export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, blockedReason, refusal, lastAttempt, attemptsLeft, starting, startFailed, unsent, unsentWaits, onStart }: {
   title: string;
   /** the unit that holds it (Exam board: "امتحان · الوحدة الأولى"); absent at the course root or without the tree */
   unit?: string | null;
@@ -115,6 +115,9 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
   /** a timed exam opens only when the server confirmed its start: waiting for it, or it could not be reached */
   starting?: boolean;
   startFailed?: boolean;
+  /** the answers of the sitting before, not sent yet or just sent; nothing starts while they wait */
+  unsent?: ReactNode;
+  unsentWaits?: boolean;
   onStart: () => void;
 }) {
   const { t } = useTranslation();
@@ -160,7 +163,8 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
           {t("quiz.startFailed")}
         </p>
       )}
-      <Button onClick={onStart} aria-busy={starting} disabled={!!blockedReason || !!refusal || starting} className="w-full rounded-[18px] py-4 text-[17px]">
+      {unsent && <div className="w-full rounded-[14px] bg-ui-tint-primary px-4 py-3 text-center text-[14px] font-semibold text-ui-ink">{unsent}</div>}
+      <Button onClick={onStart} aria-busy={starting} disabled={!!blockedReason || !!refusal || starting || unsentWaits} className="w-full rounded-[18px] py-4 text-[17px]">
         {starting ? t("quiz.starting") : startFailed ? t("quiz.startAgain") : lastAttempt ? t("quiz.last.again") : isExam ? t("quiz.startExam") : t("quiz.start")}
         <ChevronLeft aria-hidden="true" className="h-5 w-5 ltr:rotate-180" />
       </Button>

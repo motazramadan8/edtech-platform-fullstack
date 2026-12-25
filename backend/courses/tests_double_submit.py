@@ -96,6 +96,18 @@ class SubmittedMeanwhileTests(_Exam, BaseAPITest):
         self.assertEqual(len({r.json()['id'] for r in answers}), 1)
         self.assertEqual(AssessmentAttempt.objects.filter(assessment=self.exam).count(), 1)
 
+    def test_late_answers_take_the_start_they_name_not_a_newer_one(self):
+        self.make(time_limit=10)
+        old = AssessmentStart.objects.create(user=self.student, assessment=self.exam, course=self.course,
+                                             started_at=timezone.now() - timedelta(minutes=40))
+        new = self.call('start').json()['started_at']
+        first = self.call('submit', self.body(old.started_at.isoformat()))
+        self.assertEqual((first.status_code, first.json()['late']), (201, True))
+        old.refresh_from_db()
+        self.assertEqual(old.attempt_id, first.json()['id'])
+        second = self.call('submit', self.body(new))   # the newer sitting is still open and on time
+        self.assertEqual((second.status_code, second.json()['late']), (201, False))
+
     def test_another_key_is_another_sitting(self):
         self.make()
         ids = {self.call('submit', self.keyed(k)).json()['id'] for k in (self.KEY, self.OTHER)}

@@ -649,6 +649,12 @@
     "score": "Score: {{awarded}} / {{total}}",
     "scoreNote": " (out of {{total}} — written questions are marked manually)",
     "sendFailed": "Your answers couldn't be sent. Check your connection and try again.",
+    "unsent": {
+      "sending": "Sending your answers from last time. One moment.",
+      "retrying": "Your answers from last time couldn't be sent. We keep trying: do not close this page.",
+      "sent": "Your answers from last time have been handed in.",
+      "refused": "Your answers from last time were not accepted."
+    },
     "sendRetrying": "Your answers couldn't be sent. We keep trying: do not close this page.",
     "sendNow": "Send now",
     "sendingNow": "Sending…",
