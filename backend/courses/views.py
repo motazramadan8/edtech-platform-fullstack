@@ -219,7 +219,8 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
                                                           active_only=not is_content_staff(request.user))})
 
     def progress(self, request, course_pk=None, pk=None):
-        """POST .../lectures/<pk>/progress/ {"position": seconds}: the player's heartbeat (courses.progress)."""
+        """POST .../lectures/<pk>/progress/ {"position": seconds, "segments": [[from, to], ...]}: the player's heartbeat
+        (courses.progress)."""
         lecture = self._student_lecture(course_pk, pk)
         try:
             position = float(request.data.get('position'))
@@ -227,7 +228,11 @@ class LectureDetailViewSet(_CourseContentMixin, viewsets.ViewSet):
             return Response({'position': 'رقم بالثواني مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)
         if position != position or position < 0:  # NaN or negative
             return Response({'position': 'رقم بالثواني مطلوب.'}, status=status.HTTP_400_BAD_REQUEST)
-        row = progress.heartbeat(request.user, int(course_pk), lecture, position)
+        try:
+            segments = progress.parse_segments(request.data.get('segments'))
+        except ValueError:
+            return Response({'segments': 'أجزاء الفيديو غير صالحة.'}, status=status.HTTP_400_BAD_REQUEST)
+        row = progress.heartbeat(request.user, int(course_pk), lecture, position, segments)
         return Response(progress.progress_payload(row, lecture))
 
     def complete(self, request, course_pk=None, pk=None):
