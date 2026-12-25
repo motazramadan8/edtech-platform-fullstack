@@ -882,6 +882,20 @@ describe.each(["v1", "v2"] as const)("answers left behind by an earlier visit go
     await act(async () => { releaseSubmit(); });
     expect(localStorage.getItem(NAME)).toBeNull();
   });
+  it("two sittings wait: both go out, one after the other", async () => {
+    const later = { ...LEFT, started_at: undefined, sitting_key: "f".repeat(32) };
+    localStorage.setItem(NAME, JSON.stringify(LEFT));
+    localStorage.setItem(`${NAME}:${later.sitting_key}`, JSON.stringify(later));
+    render(quiz(version)); await pass(0);
+    expect(submitCalls).toHaveLength(1);
+    await act(async () => { releaseSubmit(); }); await pass(0);
+    expect(submitCalls).toHaveLength(2);
+    expect(submitCalls[1]).toMatchObject({ sitting_key: later.sitting_key });
+    await act(async () => { releaseSubmit(); }); await pass(120_000);
+    expect(submitCalls).toHaveLength(2);
+    expect(note()).toBe("sent");
+    expect(Object.keys(localStorage).filter((k) => k.startsWith("examUnsent:"))).toEqual([]);
+  });
   it.each(PASSING)("%s when the time ends: the exam stops asking and the answers stay", async (_name, error) => {
     failWith = error;
     timeLimit = 1;
