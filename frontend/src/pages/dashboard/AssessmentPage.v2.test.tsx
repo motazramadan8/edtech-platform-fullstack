@@ -30,6 +30,7 @@ vi.mock("./v2/speaking/SpeakingQuestionV2", () => ({
     </div>
   ),
 }));
+vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ isError: false, refetch: () => {} }) }));
 vi.mock("@/lib/watermark", () => ({ watermarkText: () => "Fixture Student · 01000000001" }));
 vi.mock("@/services/authApi", () => ({ useMeQuery: () => ({ data: { id: 1, phone_number: "01000000001" } }) }));
 vi.mock("@/services/coursesApi", () => ({
@@ -66,7 +67,7 @@ vi.mock("@/services/coursesApi", () => ({
 const { default: AssessmentPage } = await import("./AssessmentPage");
 const { UiVersionContext } = await import("@/lib/uiVersion");
 
-function quiz(version: "loading" | "v2" = "v2") {
+function quiz(version: "loading" | "v1" | "v2" = "v2") {
   return (
     <UiVersionContext.Provider value={version}>
       <MemoryRouter initialEntries={["/courses/3/assessments/10"]}>
@@ -506,5 +507,77 @@ describe("ui_v2 exam: out of speaking minutes (QA B1)", () => {
     fireEvent.click(screen.getByRole("button", { name: "unpause" }));   // the owner gave more minutes
     fireEvent.click(submitButton());
     expect(submitCalls).toHaveLength(0);
+  });
+});
+
+describe("a Speaking question on the current screens (ui_v2 off, or the config request failed)", () => {
+  const SPEAKING = { id: 2, question_type: "SPEAKING", text: "Say it", image: null, order: 2, max_selections: null, marks: "10.00", expected_time_seconds: null, choices: [],
+    speaking: { reference_text: "x", max_attempts: 3, max_recording_seconds: 30, criteria_points: {} } };
+  it("never starts an exam it cannot draw: a message and a reload, no start call", () => {
+    rules = { questions: [SPEAKING] };
+    render(quiz("v1"));
+    expect(screen.getByRole("alert")).toHaveTextContent("quiz.speakingBlocked");
+    expect(screen.getByRole("button", { name: "quiz.speakingReload" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "quiz.start" })).toBeNull();
+    expect(startCalls).toEqual([]);
+  });
+  it("the redesigned screens start it; other exams start on the current ones; nothing is said while the config loads", () => {
+    rules = { questions: [SPEAKING] };
+    const { unmount } = render(quiz("v2"));
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeTruthy();
+    unmount();
+    const loading = render(quiz("loading"));
+    expect(screen.queryByText("quiz.speakingBlocked")).toBeNull();
+    loading.unmount();
+    rules = {};
+    render(quiz("v1"));
+    expect(screen.queryByText("quiz.speakingBlocked")).toBeNull();
+    expect(screen.getByRole("button", { name: /quiz\.start/ })).toBeTruthy();
+  });
+  const RESUME = { is_closed: false, attempts_used: 0, attempts_left: 1, can_start: true, blocked_reason: null, can_resume: true };
+  const running = (latest: number | null) => ({ ...SPEAKING, speaking: { ...SPEAKING.speaking, latest_recording_id: latest } });
+  it.each([[7, "quiz.speakingSaved"], [null, "quiz.speakingNoRecorder"]])("a running exam can be finished there (recording on the server: %s)", async (latest, note) => {
+    rules = { questions: [running(latest)], availability: RESUME };
+    render(quiz("v1"));
+    fireEvent.click(screen.getByRole("button", { name: "quiz.speakingContinue" }));
+    fireEvent.click(screen.getByRole("button", { name: /quiz\.start/ }));
+    await act(async () => {});
+    expect(screen.getByText(note)).toBeTruthy();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    expect(submitCalls[0]).toMatchObject({ answers: {} });   // the server takes the newest recording itself
+  });
+  it("a finished exam keeps its last score, with the message in place of Start", () => {
+    rules = { questions: [SPEAKING], last_attempt: { score_pct: 80, marks_awarded: "8.00", total_marks: "10.00", gradable_marks: "10.00", passed: true, submitted_at: "2026-12-24T10:00:00Z", pending_review: false } };
+    const { container } = render(quiz("v1"));
+    expect(container.querySelector("[data-last-result]")).toBeTruthy();
+    expect(screen.getByRole("alert")).toHaveTextContent("quiz.speakingBlocked");
+    expect(screen.queryByRole("button", { name: "quiz.last.again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "quiz.speakingContinue" })).toBeNull();
+  });
+  it("the redesigned screens count a recording the server holds as the answer, and still ask for a missing one", async () => {
+    rules = { questions: [running(7)] };
+    const { unmount } = render(quiz("v2"));
+    start(); await act(async () => {});
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    unmount();
+    submitCalls.length = 0;
+    rules = { questions: [running(null)] };
+    render(quiz("v2"));
+    start(); await act(async () => {});
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(0);
+  });
+  it("a new sitting never counts the recording of the one just submitted, even while the cached exam still names it", async () => {
+    rules = { questions: [running(7)] };
+    render(quiz("v2"));
+    start(); await act(async () => {});
+    fireEvent.click(submitButton());
+    await act(async () => { releaseSubmit(); });
+    fireEvent.click(screen.getByRole("button", { name: /quiz\.(retry|last\.again|tryAgain)/ }));   // the cache still says 7
+    fireEvent.click(screen.getByRole("button", { name: /quiz\.(start|last\.again)/ })); await act(async () => {});
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
   });
 });
