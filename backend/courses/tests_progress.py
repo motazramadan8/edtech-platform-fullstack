@@ -70,12 +70,38 @@ class ProgressTests(BaseAPITest):
     def test_no_more_video_than_twice_the_time_that_passed(self):
         self.play(0)
         r = self.play(10, (0, 100))
-        self.assertEqual((r.data['watched_seconds'], r.data['completed']), (25, False))   # 2 x 10 s + 5 s for the network
-        self.assertEqual(self.play(10, (25, 100)).data['watched_seconds'], 30)            # again at once: the slack only
+        self.assertEqual((r.data['watched_seconds'], r.data['completed']), (20, False))
+        self.assertEqual(self.play(10, (20, 100)).data['watched_seconds'], 20)            # again at once: nothing
+
+    def test_many_beats_at_once_earn_nothing(self):
+        for i in range(20):   # forged: no time passes, each beat asks for five more seconds
+            r = self.play(0, (5 * i, 5 * i + 5))
+        self.assertEqual((r.data['watched_seconds'], r.data['completed'], self.studied()), (0, False, 0))
+        for i in range(100):   # and spread over one second: two seconds of video, not more
+            r = self.play((i + 1) / 100, (i, i + 1))
+        self.assertLessEqual(r.data['watched_seconds'], 2)
+
+    def test_gaps_between_tiny_parts_are_not_credited(self):
+        self.play(0)
+        r = self.play(60, *[(round(i * 1.1, 1), round(i * 1.1 + 0.1, 1)) for i in range(90)])   # forged: 9 s in 90 parts
+        self.assertEqual((r.data['watched_seconds'], r.data['completed']), (9, False))
+
+    def test_beats_that_arrive_unevenly_lose_nothing_at_2x(self):
+        self.play(0)
+        self.play(18, (0, 30))          # 3 s late
+        self.assertEqual(self.play(30, (30, 60)).data['watched_seconds'], 60)
+
+    def test_an_empty_part_does_not_stop_the_ones_after_it(self):
+        self.play(0)
+        self.assertEqual(self.play(15, (0, 5), (50, 50), (60, 70)).data['watched_seconds'], 15)
 
     def test_the_first_beat_of_a_lecture_has_no_time_behind_it(self):
-        self.assertEqual(self.play(0, (0, 100)).data['watched_seconds'], 5)
+        self.assertEqual(self.play(0, (0, 100)).data['watched_seconds'], 0)
         self.assertEqual(self.studied(), 0)
+
+    def test_the_furthest_position_is_inside_the_video(self):
+        self.beat(self.l1, 5000, 0)
+        self.assertEqual(LectureProgress.objects.get(user=self.student, lecture=self.l1).max_position_seconds, 100)
 
     def test_parts_past_the_end_are_cut(self):
         self.play(0)

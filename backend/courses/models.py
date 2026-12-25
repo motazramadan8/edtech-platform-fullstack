@@ -575,6 +575,8 @@ class LectureProgress(models.Model):
     watched_seconds = models.PositiveIntegerField(default=0, db_default=0)
     # The parts of the video played so far: [[start, end], ...] in seconds, merged and sorted.
     covered = models.JSONField(default=list, db_default=models.Value([], models.JSONField()), blank=True)
+    # Seconds of video the server still believes without new time passing (courses.progress); 0 on the first beat.
+    watch_credit = models.FloatField(default=0, db_default=0)
     last_position_seconds = models.PositiveIntegerField(default=0, db_default=0)
     max_position_seconds = models.PositiveIntegerField(default=0, db_default=0)
     last_heartbeat_at = models.DateTimeField(null=True, blank=True)
@@ -613,7 +615,8 @@ class LectureProgress(models.Model):
 class WatchBeat(models.Model):
     """One heartbeat of the player as it was received (courses.progress): the raw record behind `covered` and the study
     time. Usage data: rows are never deleted or trimmed, also not with the student, course or lecture they name."""
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+',
+                             db_index=False)   # the index below starts with it
     course = models.ForeignKey(Course, on_delete=models.SET_NULL, null=True, related_name='+')
     lecture = models.ForeignKey(Lecture, on_delete=models.SET_NULL, null=True, related_name='+')
     created_at = models.DateTimeField(default=timezone.now)

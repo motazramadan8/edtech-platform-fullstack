@@ -1,8 +1,7 @@
 /**
  * Watch progress of the lecture on screen (backend/courses/progress.py): the student's position is sent every
- * BEAT_MS while the video plays, when it stops and when the student leaves; with the parts of the video that were played (each second counts
- * once, a skipped part does not). The next
- * visit starts where they stopped.
+ * BEAT_MS while the video plays, when it stops and when the student leaves, with the parts of the video that were
+ * played (each second counts once, a skipped part does not). The next visit starts where they stopped.
  *
  * Only the redesigned lecture page provides it (WatchProgressProvider), and only for a student: without a provider the
  * player sends nothing and always starts at 0, exactly as before.
