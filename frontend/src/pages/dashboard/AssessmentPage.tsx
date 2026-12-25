@@ -18,7 +18,7 @@ import { useExamRunning, useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
 import { lastResultView } from "./v2/examRules";
 import type { Question } from "@/types/api";
-import { canSubmitWithout, finalResult, isQuestionAnswered, scoreQuestion, withReview } from "@/lib/assessment";
+import { canSubmitWithout, finalResult, isQuestionAnswered, withoutSent, scoreQuestion, withReview } from "@/lib/assessment";
 import { examDraftKey, loadExamDraft, pruneExamDrafts, removeExamDraft, saveExamDraft } from "@/lib/examDraft";
 import { useTranslation } from "react-i18next";
 import { EmptyState, Skeleton, buttonClass } from "@/components/kit";
@@ -683,6 +683,8 @@ export default function AssessmentPage() {
   const v2 = useUiVersion() === "v2";
   useExamRunning(phase !== "start");
   // The student chose to finish a running exam on the current screens, which have no recorder (SpeakingBlocked).
+  // Speaking recordings sent with an earlier sitting on this page: they never answer the next one (lib/assessment.ts).
+  const [sentRecordings, setSentRecordings] = useState<number[]>([]);
   const [goOnWithout, setGoOnWithout] = useState(false);
   // v2 only: the course tree names the exam's unit (Exam board chip and breadcrumb); the course page's call, cached
   const { data: tree } = useGetCourseTreeQuery(cId, { skip: !v2 || !assessment });
@@ -725,13 +727,15 @@ export default function AssessmentPage() {
       if (draftKey) removeExamDraft(draftKey);   // submitted: the saved copy is not needed any more
       setDraftKey(null);
       setResult(res);
+      const named = (assessment?.questions ?? []).map((q) => q.speaking?.latest_recording_id);
+      setSentRecordings((prev) => [...prev, ...[...named, ...Object.values(answers).map((a) => a.recordingId)].filter((id) => id != null)]);
       setPhase("submitted");
     } catch {
       setServerError(t('quiz.sendFailed'));
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, startTime, answers, draftKey, startedAt, submitAssessment, cId, aId, t]);
+  }, [submitting, startTime, answers, assessment, draftKey, startedAt, submitAssessment, cId, aId, t]);
 
   // Autosave: every change to the answers (and review marks) of the open start is kept in this browser, so a
   // reload or a return restores them (lib/examDraft.ts). Nothing is saved before the server start answers.
@@ -829,7 +833,7 @@ export default function AssessmentPage() {
   }
 
   function handleTrySubmit() {
-    const questions = assessment?.questions ?? [];
+    const questions = withoutSent(assessment?.questions ?? [], sentRecordings);
     const unansweredNums = questions
       .map((q, i) => ({ q, i }))
       .filter(({ q }) => !isQuestionAnswered(q, answers[q.id]) && !canSubmitWithout(q, paused[q.id] || !v2))
@@ -897,7 +901,8 @@ export default function AssessmentPage() {
   }
 
   const result = finalResult(submitResult, assessment.last_attempt);
-  const questions = withReview(assessment.questions ?? [], result);
+  const questions = phase === "submitted"
+    ? withReview(assessment.questions ?? [], result) : withoutSent(withReview(assessment.questions ?? [], result), sentRecordings);
   const correct = result?.score ?? 0;
   const total = result?.total_scoreable ?? 0;
   const rewriteCount = questions.filter((q) => q.question_type === "SHORT_ANSWER").length;

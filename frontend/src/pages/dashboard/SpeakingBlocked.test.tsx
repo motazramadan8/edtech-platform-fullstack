@@ -15,7 +15,9 @@ afterEach(() => { cleanup(); vi.useRealTimers() })
 it('asks for the config again by itself after a failure, and stops when it is left', () => {
   config.isError = true
   const view = show()
-  act(() => { vi.advanceTimersByTime(5000) })
+  act(() => { vi.advanceTimersByTime(4999) })
+  expect(config.refetch).not.toHaveBeenCalled()
+  act(() => { vi.advanceTimersByTime(5001) })
   expect(config.refetch).toHaveBeenCalledTimes(1)
   view.unmount()
   vi.advanceTimersByTime(20000)

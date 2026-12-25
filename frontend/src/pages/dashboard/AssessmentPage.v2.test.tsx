@@ -569,4 +569,15 @@ describe("a Speaking question on the current screens (ui_v2 off, or the config r
     fireEvent.click(submitButton());
     expect(submitCalls).toHaveLength(0);
   });
+  it("a new sitting never counts the recording of the one just submitted, even while the cached exam still names it", async () => {
+    rules = { questions: [running(7)] };
+    render(quiz("v2"));
+    start(); await act(async () => {});
+    fireEvent.click(submitButton());
+    await act(async () => { releaseSubmit(); });
+    fireEvent.click(screen.getByRole("button", { name: /quiz\.(retry|last\.again|tryAgain)/ }));   // the cache still says 7
+    fireEvent.click(screen.getByRole("button", { name: /quiz\.(start|last\.again)/ })); await act(async () => {});
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+  });
 });

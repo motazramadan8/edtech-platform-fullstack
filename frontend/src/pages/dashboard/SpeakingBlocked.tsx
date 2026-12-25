@@ -9,14 +9,14 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useClientConfigQuery } from '@/services/configApi'
 
-const ASK_AGAIN_MS = 5000
+const ASK_AGAIN_MS = 5000   // plus up to as much again at random: after an outage the pages do not all ask at once
 
 export function SpeakingBlocked({ courseId, onContinue }: { courseId: number; onContinue?: () => void }) {
   const { t } = useTranslation()
   const { isError, refetch } = useClientConfigQuery()
   useEffect(() => {
     if (!isError) return
-    const timer = setTimeout(() => void refetch(), ASK_AGAIN_MS)
+    const timer = setTimeout(() => void refetch(), ASK_AGAIN_MS * (1 + Math.random()))
     return () => clearTimeout(timer)
   }, [isError, refetch])
   return (

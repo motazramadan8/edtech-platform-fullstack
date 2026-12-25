@@ -12,6 +12,14 @@ export function hasSavedRecording(q: Question): boolean {
   return q.question_type === "SPEAKING" && q.speaking?.latest_recording_id != null;
 }
 
+/** The questions of a new sitting without the recordings already sent in an earlier one: the exam in the cache may still
+ *  name them until it is read again after the submit. */
+export function withoutSent(questions: Question[], sent: readonly number[]): Question[] {
+  if (sent.length === 0) return questions;
+  return questions.map((q) => (q.speaking?.latest_recording_id != null && sent.includes(q.speaking.latest_recording_id)
+    ? { ...q, speaking: { ...q.speaking, latest_recording_id: null, attempts_made: 0 } } : q));
+}
+
 export function isQuestionAnswered(q: Question, answer: Answer | undefined): boolean {
   if (q.question_type === "SPEAKING") return answer?.recordingId !== undefined || hasSavedRecording(q);
   if (!answer) return false;
