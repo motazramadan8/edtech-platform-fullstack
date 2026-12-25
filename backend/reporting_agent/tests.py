@@ -71,6 +71,7 @@ STATS = {
                  'registrations_day': 7, 'orders': [{'currency': 'EGP', 'count': 3, 'amount': 147.0}],
                  'watch_hours_day': 310.5, 'exam_attempts_day': 85, 'interactive_answers_day': 1900,
                  'daily_actions': 12000},
+    'ui': {'student_v2': True, 'staff_v2': False},
     'unavailable': [],
 }
 
@@ -196,6 +197,16 @@ class BuildReportTests(unittest.TestCase):
         self.assertEqual(report['containers'], [])
         self.assertIsNone(report['database']['connected'])
         rs.parse(ag.to_wire(report, now=T0, captured=T0, late=False))  # /2 accepts the unknown (null) ports
+
+    def test_the_screens_stay_home_until_the_vendored_schema_knows_them(self):
+        """A panel refuses a whole report with an unknown key: under edtech-report/2 nothing new is sent."""
+        self.assertNotIn('ui', self.build()['release'])
+
+    def test_the_screens_are_two_real_booleans_or_unknown(self):
+        self.assertEqual(ag._ui(STATS), {'student_v2': True, 'staff_v2': False})
+        self.assertEqual(ag._ui({'ui': {'student_v2': True, 'staff_v2': True, 'x': 1}}), {'student_v2': True, 'staff_v2': True})
+        for bad in ({}, {'ui': None}, {'ui': {}}, {'ui': {'student_v2': True}}, {'ui': {'student_v2': 1, 'staff_v2': True}}):
+            self.assertIsNone(ag._ui(bad), bad)
 
     def test_unknown_ports_are_null_not_empty(self):
         report = self.build(snapshot=snapshot(ports=None))
