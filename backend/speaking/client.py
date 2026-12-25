@@ -177,7 +177,9 @@ class FakeReviewerClient:
 
     @staticmethod
     def _out(job):
-        return {k: job[k] for k in ('id', 'attempt_id', 'status', 'result', 'error')}
+        """The real service's answer: the result fields at the top level, null or empty until it is done."""
+        empty = {'scores': None, 'word_errors': [], 'evaluation': None, 'transcript': None, 'billed_seconds': None}
+        return {**{k: job[k] for k in ('id', 'attempt_id', 'status', 'error')}, **empty, **(job['result'] or {})}
 
     def finish(self, attempt_id, result=None, status='done', error=''):
         """Test helper: the worker finished (or gave up on) a job."""

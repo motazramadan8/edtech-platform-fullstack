@@ -81,6 +81,9 @@ copy). Exam submit asks the service at most once. nginx: the API location allows
 (`client_max_body_size 2100M`, deploy/nginx/api.conf); the 2 MiB cap is enforced by Django before the body is read.
 
 ## Refreshing results
+The service sends the result fields (`scores` 0..100, `word_errors`, `evaluation`, `transcript`, `billed_seconds`) at the TOP LEVEL
+of `GET /v1/assessments/{id}`; its `openapi.json` is right, its `API.md` (`result`) is not. Both are read. An answer that says `done`
+without a number for every criterion is never stored as zero: it is logged as an error and the recording stays `pending`.
 Lazily on every read, and `python manage.py sync_speaking` (cron, every 1 to 2 minutes) refreshes pending recordings and
 drops rows the service never accepted (crash between creating and sending).
 
