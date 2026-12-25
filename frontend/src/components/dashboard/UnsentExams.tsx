@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import type { DraftScope } from "@/lib/examDraft";
@@ -7,6 +7,9 @@ import { unsentExams, type UnsentSubmit } from "@/lib/unsentExam";
 import { useUnsentSubmit } from "@/pages/dashboard/useUnsentSubmit";
 import { useMeQuery } from "@/services/authApi";
 import { useSubmitAssessmentMutation } from "@/services/coursesApi";
+
+/** Not taken for a reason that may pass (paused, access ended…): not asked again until the app is loaded anew. */
+const held = new Set<string>();
 
 function signedInAs(): string | null {
   try { return localStorage.getItem("sessionUserId") || null; } catch { return null; }
@@ -22,7 +25,10 @@ function UnsentExam({ scope }: { scope: DraftScope }) {
   const send = useCallback((body: UnsentSubmit) => submit({ courseId, assessmentId, ...body }).unwrap(), [submit, courseId, assessmentId]);
   // never under another account than the one that wrote them
   const unsent = useUnsentSubmit(scope, on && String(me?.id) === String(scope.userId), send);
-  if (!unsent || unsent.kind === "sending") return null;   // usually over in a moment: nothing to say yet
+  const isHeld = unsent?.kind === "held";
+  useEffect(() => { if (isHeld) held.add(`${courseId}:${assessmentId}`); }, [isHeld, courseId, assessmentId]);
+  // "sending" is usually over in a moment; what is held is said on the exam's own page, not on every page for weeks
+  if (!unsent || unsent.kind === "sending" || unsent.kind === "held") return null;
   return (
     <p data-unsent-exam={unsent.kind} role={unsent.kind === "refused" ? "alert" : "status"}
       className="m-0 mb-4 rounded-xl border border-border bg-card px-4 py-3 text-sm font-semibold text-foreground">
@@ -40,7 +46,7 @@ export function UnsentExams() {
   const { pathname } = useLocation();
   const [exams] = useState(() => {   // read once per page: a line stays while its answer is shown
     const user = signedInAs();
-    return user ? unsentExams(user) : [];
+    return user ? unsentExams(user).filter((e) => !held.has(`${e.courseId}:${e.assessmentId}`)) : [];
   });
   if (/^\/courses\/\d+\/assessments\//.test(pathname)) return null;
   return <>{exams.map((e) => <UnsentExam key={`${e.courseId}:${e.assessmentId}`} scope={e} />)}</>;

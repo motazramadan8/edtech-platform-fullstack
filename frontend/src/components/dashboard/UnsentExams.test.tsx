@@ -49,11 +49,20 @@ describe("exam answers that wait in the browser go out from any page", () => {
   });
   it("a refusal shows the server's reason once and stops", async () => {
     keep(1, 3, 10);
-    answer = () => Promise.reject({ status: 403, data: { detail: "closed" } });
+    answer = () => Promise.reject({ status: 403, data: { detail: "closed", code: "closed" } });
     page(); await pass(60_000);
     expect(sent).toHaveLength(1);
     expect(notes()).toEqual(["refused"]);
     expect(screen.getByText("closed")).toBeInTheDocument();
+  });
+  it("not taken for now (service paused): kept, quiet, and not asked again on every page", async () => {
+    keep(1, 7, 70);
+    answer = () => Promise.reject({ status: 403, data: { detail: "paused", code: "service_suspended" } });
+    page(); await pass(60_000);
+    expect(notes()).toEqual([]);
+    cleanup(); page("/courses"); await pass(60_000);
+    expect(sent).toHaveLength(1);
+    expect(localStorage.getItem("examUnsent:1:7:70")).not.toBeNull();
   });
   it("never another student's, nor before the account is known, nor on an exam page, nor while exams are off", async () => {
     keep(2, 3, 10);

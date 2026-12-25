@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { examDraftKey, removeExamDraft, type DraftScope } from "@/lib/examDraft";
-import { isRefusal, sendProblem, type SendProblem } from "@/lib/submitRetry";
+import { sendProblem, type SendProblem } from "@/lib/submitRetry";
 import { dropUnsent, loadUnsent, type UnsentSubmit } from "@/lib/unsentExam";
 
 /** What the start screen says about the answers of the sitting before (lib/unsentExam.ts). */
@@ -8,10 +8,21 @@ export type UnsentState =
   | { kind: "sending" | "retrying"; busy: boolean; sendNow: () => void }
   | { kind: "sent" }
   | { kind: "refused"; message: string | null }
+  /** not taken now, for a reason that may pass: still in this browser, tried again on the next visit */
+  | { kind: "held"; message: string | null; busy: boolean; sendNow: () => void }
   | null;
 
-/** Is this answer final for the stored submit? A sign-out (401) is not: it goes out after the next sign-in. */
-export const settles = (error: unknown) => isRefusal(error) && (error as { status?: unknown }).status !== 401;
+/**
+ * Is this answer the server's decision about these answers? Only then may the stored submit go: it looked at them (400), or
+ * the exam's own rules refuse them (courses/views.py `_REFUSAL_TEXT`). Everything else can pass: signed out, the service
+ * paused, exams switched off, content hidden or locked, access that ended and is renewed, a proxy's own 403.
+ */
+const FINAL_CODES = ["closed", "attempts_used_up"];
+export function settles(error: unknown): boolean {
+  const { status, data } = (error && typeof error === "object" ? error : {}) as { status?: unknown; data?: unknown };
+  const code = data && typeof data === "object" ? (data as { code?: unknown }).code : undefined;
+  return status === 400 || (status === 403 && FINAL_CODES.includes(code as string));
+}
 
 /** Sends what an earlier visit left behind, with the same waits as the exam itself. `look`: the start screen is shown. */
 export function useUnsentSubmit(scope: DraftScope, look: boolean, send: (body: UnsentSubmit) => Promise<unknown>): UnsentState {
@@ -61,6 +72,7 @@ export function useUnsentSubmit(scope: DraftScope, look: boolean, send: (body: U
     return () => clearTimeout(id);
   }, [waiting, busy, fail, sendIt]);
 
+  if (waiting && fail?.kind === "refused") return { kind: "held", message: fail.message, busy, sendNow: () => void sendIt() };
   if (waiting) return { kind: fail ? "retrying" : "sending", busy, sendNow: () => void sendIt() };
   return end;
 }
