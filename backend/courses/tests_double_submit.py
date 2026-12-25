@@ -121,13 +121,13 @@ class SubmittedMeanwhileTests(_Exam, BaseAPITest):
                     late = [True, False]
                     for body, is_late in list(zip(bodies, late))[::1 if old_first else -1]:
                         first, again = self.call('submit', body), self.call('submit', body)
-                        if first.status_code == 403:   # the one attempt is used up: said so, never answered with the other's
-                            self.assertEqual((limits, first.json()['code']), ({'max_attempts': 1}, 'attempts_used_up'))
+                        if first.status_code == 403:   # the one attempt is the newer sitting's, whichever comes first
+                            self.assertEqual((limits, is_late, first.json()['code']), (
+                                {'max_attempts': 1}, True, 'newer_sitting_open' if old_first else 'attempts_used_up'))
                             continue
                         self.assertEqual((first.status_code, first.json()['late']), (201, is_late))
                         self.assertEqual((again.status_code, again.json()['id']), (200, first.json()['id']))
-                    if not limits:
-                        self.assertEqual(AssessmentAttempt.objects.filter(assessment=self.exam).count(), 2)
+                    self.assertEqual(AssessmentAttempt.objects.filter(assessment=self.exam).count(), 1 if limits else 2)
 
     def test_another_key_is_another_sitting(self):
         self.make()

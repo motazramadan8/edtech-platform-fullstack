@@ -396,10 +396,11 @@ def _submit_attempt(user, assessment, course, data, since=None):
         # The one this submit names, if it is still open: answers sent long after their time must not take a newer sitting.
         opens = _open_starts(user, assessment, course).select_for_update()
         start = (opens.filter(started_at=claimed).first() if claimed is not None else None) or opens.first()
-        from .assessment_rules import ATTEMPTS_USED_UP, attempts_used, start_refusal
+        from .assessment_rules import ATTEMPTS_USED_UP, NEWER_SITTING, attempts_used, start_refusal
         if assessment.max_attempts:
             # The student's row is locked: two tabs (or an old expired start reused after a newer one) cannot both pass.
-            if attempts_used(user, assessment, course) >= assessment.max_attempts:
+            used = attempts_used(user, assessment, course)
+            if used >= assessment.max_attempts:
                 newest = (AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course)
                           .order_by('-submitted_at').values_list('submitted_at', flat=True).first())
                 # Refuse only a start that predates the latest submission (an old expired start reused after a
@@ -407,6 +408,12 @@ def _submit_attempt(user, assessment, course, data, since=None):
                 # the student was answering: its answers are kept.
                 if start is None or (newest is not None and start.started_at <= newest):
                     raise StartRefused(ATTEMPTS_USED_UP)
+            elif used + 1 == assessment.max_attempts and start is not None and assessment.time_limit:
+                # A forgotten tab whose time is long over must not take the last attempt from the sitting the student is
+                # in now. The page keeps these answers and sends them again later: they count if that one is never handed in.
+                newer = opens.filter(started_at__gt=start.started_at).first()
+                if now > deadline(start, assessment) and newer is not None and now <= deadline(newer, assessment):
+                    raise StartRefused(NEWER_SITTING)
         if start is None and assessment.time_limit:
             if not any(_answered(record) for record in result['records']):
                 # Nothing was started and nothing answered: there is no work to keep, and no attempt is used up.

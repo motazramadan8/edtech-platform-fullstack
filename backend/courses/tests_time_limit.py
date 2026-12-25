@@ -1,12 +1,13 @@
 """SEC-3: the assessment time limit is enforced on the server (start record + server-measured duration)."""
 from datetime import timedelta
 
+from django.db import transaction
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from core.testing import BaseAPITest, Factory
-from courses.models import AssessmentAttempt, AssessmentQuestion, AssessmentStart
+from courses.models import Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart
 
 
 @override_settings(EXAM_SUBMIT_GRACE_SECONDS=60)
@@ -92,6 +93,34 @@ class ExamTimeLimitTests(BaseAPITest):
         listing = self.client.get('/api/students/me/results/')
         self.assertEqual((detail.status_code, listing.status_code), (200, 200))
         return detail.data, listing.data, learning_analytics(self.student)
+
+    def test_a_forgotten_tab_does_not_take_the_last_attempt_from_the_sitting_in_progress(self):
+        """One attempt allowed: a tab past its end wakes up while the student works in a newer sitting."""
+        self.exam.max_attempts = 1
+        self.exam.save()
+        now = timezone.now()
+        old, new = (AssessmentStart.objects.create(user=self.student, assessment=self.exam, course=self.course,
+                                                   started_at=now - timedelta(minutes=m))
+                    for m in (self.exam.time_limit * 3, 1))
+        choice = self.mcq.choices.order_by('order')[1].id
+        body = {'answers': {str(self.mcq.id): {'selected_choice_ids': [choice]}}, 'duration_seconds': 5}
+
+        def send(start):
+            return self.client.post(self.url('submit'), {**body, 'started_at': start.started_at.isoformat()}, format='json')
+        resp = send(old)
+        self.assertEqual((resp.status_code, resp.json()['code']), (403, 'newer_sitting_open'))
+        self.assertFalse(AssessmentAttempt.objects.exists())
+        with self.subTest('the newer sitting is handed in: the attempt is its own'), transaction.atomic():
+            self.assertEqual(send(new).status_code, 201)
+            self.assertEqual(send(old).json()['code'], 'attempts_used_up')
+            transaction.set_rollback(True)
+        with self.subTest('two attempts allowed: both count'), transaction.atomic():
+            Assessment.objects.filter(pk=self.exam.pk).update(max_attempts=2)
+            self.assertEqual((send(old).status_code, send(new).status_code), (201, 201))
+            transaction.set_rollback(True)
+        # The newer one ran out without a submit: the older answers count after all.
+        AssessmentStart.objects.filter(pk=new.pk).update(started_at=now - timedelta(minutes=self.exam.time_limit * 2))
+        self.assertEqual(send(old).status_code, 201)
 
     def submit_wrong(self):
         type(self.mcq).objects.filter(pk=self.mcq.pk).update(text='SECRET question')

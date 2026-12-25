@@ -379,6 +379,7 @@ def _submittable(request, course_pk, pk, submitting=False):
 _REFUSAL_TEXT = {
     'closed': 'انتهى موعد هذا الاختبار.',
     'attempts_used_up': 'استنفدت عدد المحاولات المسموح بها لهذا الاختبار.',
+    'newer_sitting_open': 'بدأت محاولة أحدث لهذا الاختبار ولم تُسلَّم بعد. إجاباتك السابقة محفوظة على هذا الجهاز.',
 }
 
 
