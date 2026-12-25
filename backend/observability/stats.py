@@ -291,7 +291,7 @@ def business_stats():
     return {
         'day': today.isoformat(),
         'students_total': User.objects.filter(_students()).count(),
-        'active_1d': active_since(now - timedelta(days=1)),
+        'active_1d': active_since(start_today),
         'active_7d': active_since(now - timedelta(days=7)),
         'active_30d': active_since(now - timedelta(days=30)),
         'registrations_day': User.objects.filter(_students(), date_joined__gte=start_today).count(),

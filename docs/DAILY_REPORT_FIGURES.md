@@ -14,7 +14,7 @@ new key reaches the panel only with the schema that has it (`backend/reporting_a
 | Key | Meaning |
 |---|---|
 | `students_total`, `registrations_day` | student accounts; those made today |
-| `active_1d`, `active_7d`, `active_30d` | distinct students who opened the platform or a lecture, or submitted an exam, in the last 24 hours, 7 or 30 days |
+| `active_1d`, `active_7d`, `active_30d` | distinct students who opened the platform or a lecture, or submitted an exam, today, or in the last 7 or 30 days |
 | `paying_students` | distinct students with a bought course whose access has not ended, on a paid order above zero (a reversed order does not count) |
 | `enrollments_total`, `enrollments_day` | running enrolments of any kind (bought, free, granted by staff); those first made today (a renewal is not a new one) |
 | `courses_published` | active courses |
