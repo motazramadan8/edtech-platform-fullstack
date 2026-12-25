@@ -16,6 +16,8 @@ export interface DropzoneProps {
   currentName?: string | null;
   /** 0–100 while uploading */
   progress?: number | null;
+  /** the line under the file's name, from its readable size; default: size and progress, or how to replace it */
+  detail?: (size: string) => string;
 }
 
 function formatBytes(n: number) {
@@ -34,7 +36,7 @@ function matchesAccept(file: File, accept?: string) {
 }
 
 /** Drag-and-drop file area (also click / Enter / Space to browse). */
-export function Dropzone({ file, onFile, accept, hint, maxSizeMb, disabled, label = t("dropzone.dragDropAFile"), currentName, progress }: DropzoneProps) {
+export function Dropzone({ file, onFile, accept, hint, maxSizeMb, disabled, label = t("dropzone.dragDropAFile"), currentName, progress, detail }: DropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const hintId = useId();
   const [over, setOver] = useState(false);
@@ -80,7 +82,7 @@ export function Dropzone({ file, onFile, accept, hint, maxSizeMb, disabled, labe
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13, color: "var(--text-100)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file.name}</div>
               <div style={{ fontSize: 11, color: "var(--text-500)" }}>
-                {formatBytes(file.size)}{uploading ? t("dropzone.uploadingProgress", { progress }) : t("dropzone.clickOrDropToReplace")}
+                {detail ? detail(formatBytes(file.size)) : <>{formatBytes(file.size)}{uploading ? t("dropzone.uploadingProgress", { progress }) : t("dropzone.clickOrDropToReplace")}</>}
               </div>
               {uploading && (
                 <div role="progressbar" aria-valuenow={progress ?? 0} aria-valuemin={0} aria-valuemax={100}
