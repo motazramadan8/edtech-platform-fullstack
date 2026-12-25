@@ -212,8 +212,8 @@ const review: SpeakingReview = {
 };
 
 describe("review a Speaking attempt (screen 59)", () => {
-  function open(over: Partial<SpeakingReview> = {}, canGrade = true) {
-    h.attempt = { id: 71, can_grade: canGrade, assessment_title: "Exam 3", teacher_feedback: "", student: { user_id: 51, name: "Mona Ali" },
+  function open(over: Partial<SpeakingReview> = {}, canGrade = true, reviewStatus = "PENDING") {
+    h.attempt = { id: 71, review_status: reviewStatus, can_grade: canGrade, assessment_title: "Exam 3", teacher_feedback: "", student: { user_id: 51, name: "Mona Ali" },
       records: [{ id: 400, speaking: undefined }, { id: 501, marks_awarded: "7.00", feedback: "", speaking: { ...review, ...over } }] };
     return wrap(<Routes><Route path="/exams/review/:userId/speaking/:recordId" element={<SpeakingReviewPage />} /></Routes>, "v2", "/exams/review/51/speaking/501?attempt=71");
   }
@@ -311,6 +311,14 @@ describe("review a Speaking attempt (screen 59)", () => {
     expect(document.querySelector("[data-decision]")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Change decision" }));
     expect(within(document.querySelector("[data-decision]") as HTMLElement).getByLabelText("Remove it from the exam total")).toBeChecked();
+  });
+
+  it("after the decision it says whether the grade is final, also on a later visit", () => {
+    open({ ...ranOut, decision: "zero" }, true, "REVIEWED");
+    expect(screen.getByText("The grade is final.")).toBeInTheDocument();
+    cleanup();
+    open({ ...ranOut, decision: "zero" }, true, "PENDING");
+    expect(screen.getByText(/The grade is not final yet/)).toBeInTheDocument();
   });
 
   it("decided without who/when: only the choice is shown", () => {

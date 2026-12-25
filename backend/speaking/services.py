@@ -859,6 +859,15 @@ DECISIONS = (POLICY_REMOVE, POLICY_ZERO)
 STAFF_DECISION_KEYS = ('decided_by', 'decided_by_name', 'decided_at')
 
 
+def decision_completes(attempt, items, summary):
+    """A decision was the last thing this attempt waited for, so the grade can be final without another click. Not when
+    a person gave marks to another question: those may be a draft, and the teacher finalizes it."""
+    from courses.models import AssessmentAttempt
+    decided = {it.get('question_id') for it in items if isinstance(it, dict) and 'speaking_decision' in it}
+    return bool(decided and attempt.review_status == AssessmentAttempt.REVIEW_PENDING and not summary['pending_count']
+                and not attempt.answer_reviews.filter(reviewed_by__isnull=False).exclude(question_id__in=decided).exists())
+
+
 def apply_decisions(attempt, items, by=None):
     """HOOK (staff grade): an item may carry `speaking_decision` ('remove_from_total' | 'zero') for a SPEAKING answer
     that has no recording because the student ran out of minutes under the `teacher_decides` policy (the snapshot has

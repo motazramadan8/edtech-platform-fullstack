@@ -62,9 +62,9 @@ function Player({ url, fallbackSeconds }: { url: string | undefined; fallbackSec
         className={cn("grid size-11 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-ui-primary text-ui-on-primary hover:opacity-90", FOCUS)}>
         {playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
       </button>
-      <div dir="ltr" aria-hidden="true" className="flex h-11 min-w-0 flex-1 items-center gap-[3px]">
+      <div dir="ltr" aria-hidden="true" data-wave className="flex h-11 min-w-0 flex-1 items-center gap-px overflow-hidden xl:gap-[3px]">
         {BARS.map((h, i) => (
-          <span key={i} style={{ height: h }} className={cn("w-[3px] shrink-0 rounded-sm", i / BARS.length < done ? "bg-ui-primary" : "bg-ui-line-strong")} />
+          <span key={i} style={{ height: h }} className={cn("min-w-px max-w-[3px] flex-1 rounded-sm", i / BARS.length < done ? "bg-ui-primary" : "bg-ui-line-strong")} />
         ))}
       </div>
       <bdi dir="ltr" className="text-[12.5px] font-medium tabular-nums text-ui-ink-muted">{clock(now)} / {clock(length)}</bdi>
@@ -143,18 +143,16 @@ function SpeakingReviewBody() {
 function useDecide(attempt: AttemptDetail, record: AnswerRecord) {
   const [grade, { isLoading }] = useGradeAttemptMutation();
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
   async function decide(choice: SpeakingDecision) {
-    setError(null); setSaved(null);
+    setError(null);
     try {
       await grade({
         id: attempt.id, feedback: attempt.teacher_feedback, finalize: false,
         answers: [{ question_id: record.id, marks_awarded: "0", feedback: record.feedback ?? "", speaking_decision: choice }],
       }).unwrap();
-      setSaved(t("aiSpeaking.decideApplied"));
     } catch (e) { setError(apiErrorMessage(e, t("aiSpeaking.failed"))); }
   }
-  return { decide, isLoading, error, saved };
+  return { decide, isLoading, error };
 }
 
 /** Header chips (attempt of N, minutes used) shared by the recorded and the no-recording views. */
@@ -181,7 +179,7 @@ const when = (iso: string) => {
  * and can be switched. The other policies were applied automatically at submit: only the explanation is shown.
  */
 function NoRecording({ attempt, record, review }: { attempt: AttemptDetail; record: AnswerRecord; review: SpeakingReview }) {
-  const { decide, isLoading, error, saved } = useDecide(attempt, record);
+  const { decide, isLoading, error } = useDecide(attempt, record);
   const canWrite = attempt.can_grade;
   const [changing, setChanging] = useState(false);
   const ranOut = review.minutes_ran_out || review.minutes_used_up;
@@ -199,7 +197,7 @@ function NoRecording({ attempt, record, review }: { attempt: AttemptDetail; reco
             <h2 className="m-0 font-ui-display text-[15px] font-bold">{t("aiSpeaking.decidedTitle")}</h2>
             <p className="m-0 text-[13.5px] leading-[1.7]">{t(`aiSpeaking.decided.${review.decision}`)}{review.original_marks ? ` · ${t("aiSpeaking.decidedOriginal", { marks: Number(review.original_marks) })}` : ""}</p>
             {stamp && <span data-decided-by className="text-[12.5px] text-ui-ink-muted">{stamp}</span>}
-            <Status>{saved}</Status>
+            <Status>{t(attempt.review_status === "PENDING" ? "aiSpeaking.gradeOpen" : "aiSpeaking.gradeFinal")}</Status>
           </div>
           {canWrite && review.policy === "teacher_decides" && <WriteAction><Btn tone="quiet" onClick={() => setChanging(true)}>{t("aiSpeaking.changeDecision")}</Btn></WriteAction>}
         </div>
