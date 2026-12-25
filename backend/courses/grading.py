@@ -353,6 +353,10 @@ def submit_attempt(*, user, assessment, course, data):
                 # the student was answering: its answers are kept.
                 if start is None or (newest is not None and start.started_at <= newest):
                     raise StartRefused(ATTEMPTS_USED_UP)
+        if start is None and assessment.time_limit and not parsed and any(
+                link.question.question_type != 'SPEAKING' for link in links):
+            # Nothing was started and nothing answered: there is no work to keep.
+            raise ValidationError({'answers': 'لم تصل أي إجابة. أعد تحميل الصفحة لتبدأ الاختبار.'})
         if start is None:
             # No server start (old client or a direct call): the rules a start would have checked apply here.
             # A submit that belongs to an allowed start is never refused for the close date.
@@ -417,8 +421,17 @@ def submit_totals(attempt, result):
             'records': effective_records(attempt)}
 
 
-def review_payload(assessment, records):
+def questions_withheld(attempt):
+    """A timed exam handed in with no start on record is graded, but its questions and answers are not shown to the
+    student or parent: a junk submit would otherwise be a way to read them before a clean start. Staff see everything."""
+    start = getattr(attempt, 'start', None)
+    return start is not None and start.made_at_submit
+
+
+def review_payload(assessment, records, attempt=None):
     """Per-question review returned after submission. Correct answers only if the assessment allows it."""
+    if attempt is not None and questions_withheld(attempt):
+        return []
     reveal = assessment.reveal_answers == 'AFTER_SUBMIT'
     return [{
         'question_id': r['id'],
@@ -579,8 +592,10 @@ def family_records(attempt):
 
     Correct answers are withheld when the assessment is set to never reveal them
     (assessment.reveal_answers == 'NEVER'); the student's own answer and the teacher's comment
-    are always shown.
+    are always shown. Empty for an attempt whose questions are withheld (`questions_withheld`).
     """
+    if questions_withheld(attempt):
+        return []
     hide = attempt.assessment.reveal_answers == 'NEVER'
     records = effective_records(attempt)
     if is_speaking_on():

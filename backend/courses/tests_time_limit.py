@@ -84,6 +84,51 @@ class ExamTimeLimitTests(BaseAPITest):
         self.assertEqual((attempt.start.submitted_late, attempt.start.made_at_submit), (True, True))
         self.assertIn('without a server start record', logs.output[0])
 
+    def family_answers(self):
+        """Everything a student and a parent can read about the attempts, as (results detail, student list, parent page)."""
+        from accounts.parent_views import learning_analytics
+        attempt = AssessmentAttempt.objects.get()
+        detail = self.client.get(f'/api/students/me/results/{attempt.pk}/')
+        listing = self.client.get('/api/students/me/results/')
+        self.assertEqual((detail.status_code, listing.status_code), (200, 200))
+        return detail.data, listing.data, learning_analytics(self.student)
+
+    def submit_wrong(self):
+        type(self.mcq).objects.filter(pk=self.mcq.pk).update(text='SECRET question')
+        for c in self.mcq.choices.all():
+            type(c).objects.filter(pk=c.pk).update(text=f'SECRET choice {c.order}')
+        choice = list(self.mcq.choices.order_by('order'))[0].id
+        return self.client.post(self.url('submit'), {'answers': {str(self.mcq.id): {'selected_choice_ids': [choice]}},
+                                                     'duration_seconds': 5}, format='json')
+
+    def test_a_junk_submit_without_a_start_shows_no_question(self):
+        resp = self.submit_wrong()
+        self.assertEqual(resp.status_code, 201)   # kept and graded
+        self.assertEqual((resp.data['review'], resp.data['total_marks']), ([], '1.00'))
+        again = self.submit_wrong()
+        self.assertEqual(again.data['review'], [])
+        AssessmentAttempt.objects.exclude(pk=resp.data['id']).delete()
+        detail, listing, parent = self.family_answers()
+        self.assertEqual((detail['records'], detail['summary']['total_marks']), ([], '1.00'))   # the grade is still right
+        self.assertEqual(listing['overview']['mistakes'], [])
+        for data in (detail, listing, parent):
+            self.assertNotIn('SECRET', str(data))
+
+    def test_an_attempt_with_a_start_still_shows_its_questions(self):
+        self.start()
+        resp = self.submit_wrong()
+        self.assertEqual(len(resp.data['review']), 1)
+        detail, listing, parent = self.family_answers()
+        self.assertEqual(len(detail['records']), 1)
+        self.assertEqual(len(listing['overview']['mistakes']), 1)
+        self.assertIn('SECRET', str(parent))
+
+    def test_an_empty_submit_without_a_start_is_refused_and_uses_no_attempt(self):
+        resp = self.client.post(self.url('submit'), {'answers': {}, 'duration_seconds': 5}, format='json')
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual((AssessmentAttempt.objects.count(), AssessmentStart.objects.count()), (0, 0))
+        self.assertEqual(self.start().status_code, 201)
+
     def test_no_time_limit_is_unchanged(self):
         self.exam.time_limit = None
         self.exam.save(update_fields=['time_limit'])
