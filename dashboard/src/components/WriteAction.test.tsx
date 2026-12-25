@@ -238,6 +238,7 @@ const GUARDS: Record<string, number> = {
   "pages/studio/QuestionEditor.tsx": 2,
   "pages/studio/Timeline.tsx": 1,
   "pages/studio/UploadPanel.tsx": 1,
+  "pages/studio/VStreamPanel.tsx": 4,
   "pages/studio/v2/LectureStudioV2.tsx": 2,
   "pages/studio/v2/QuestionInspector.tsx": 3,
   "pages/studio/v2/StudioOutline.tsx": 2,

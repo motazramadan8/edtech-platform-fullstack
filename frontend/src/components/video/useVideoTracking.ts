@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 import { getTracker } from '@/lib/tracker'
 import type { EngineState } from './engines'
 
@@ -13,9 +13,10 @@ const SEEK_JUMP = 3      // seconds jumped between two state updates that counts
  * Events (metadata.duration = seconds actually watched, which the watch-time reports sum):
  *   video_play · video_pause · video_seek · video_complete (once, at 95%)
  * The tracker is looked up at event time, so a player that mounts before the tracker starts
- * is still tracked.
+ * is still tracked. `resumingRef`: the position the player itself is going back to (watchProgress.ts); that jump is not
+ * a seek of the student.
  */
-export function useVideoTracking(state: EngineState) {
+export function useVideoTracking(state: EngineState, resumingRef?: RefObject<number | null>) {
   const ids = useRef(lectureIds())
   const watchStart = useRef<number | null>(null)
   const lastPos = useRef(0)
@@ -53,7 +54,9 @@ export function useVideoTracking(state: EngineState) {
   // seeks + completion (position updates)
   useEffect(() => {
     const pos = state.current
-    if (Math.abs(pos - lastPos.current) > SEEK_JUMP + 1) {
+    const back = resumingRef?.current != null && Math.abs(pos - resumingRef.current) <= SEEK_JUMP
+    if (back) resumingRef.current = null
+    if (!back && Math.abs(pos - lastPos.current) > SEEK_JUMP + 1) {
       push('video_seek', { ...base(), from: Math.round(lastPos.current), to: Math.round(pos) })
     }
     lastPos.current = pos

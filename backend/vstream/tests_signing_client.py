@@ -14,6 +14,7 @@ import logging
 import socket
 from unittest import mock
 
+from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 
 from . import client as vc
@@ -422,7 +423,13 @@ class FakeAndDemoClientTests(NoSocketMixin, SimpleTestCase):
         self.assertEqual([v['uuid'] for v in d1.list_videos()['items']], [v['uuid'] for v in d2.list_videos()['items']])
         self.assertEqual({v['status'] for v in d1.list_videos()['items']}, {'active', 'processing', 'failed'})
         out = d1.create_upload_session(title='x', original_filename='f.mp4', size_bytes=9)
-        self.assertEqual(d1.get_status(out['video']['uuid'])['status'], 'active')   # "uploads" finish instantly
+        vid = out['video']['uuid']
+        self.assertEqual(d2.get_status(vid)['status'], 'uploading')     # another client knows the upload too
+        cache.set(f'vstream:demo-tus:{vid}', 9)                         # the stub route received all of it
+        self.assertEqual(vc.DemoVStreamClient().get_status(vid)['status'], 'active')
+        d1.delete_video(vid)
+        with self.assertRaises(vc.NotFound):
+            vc.DemoVStreamClient().get_status(vid)
         self.assertTrue(out['tus_upload_url'].startswith('/api/vstream/demo-tus/'))
         self.assertEqual(len(d1.analytics()['bandwidth_trend_daily']), 30)
 
