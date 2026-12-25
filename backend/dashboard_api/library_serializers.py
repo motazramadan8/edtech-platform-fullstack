@@ -313,6 +313,9 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
                 raise serializers.ValidationError({'question_type': 'نوع السؤال غير متاح.'})
             if speaking is None and (self.instance is None or not hasattr(self.instance, 'speaking_config')):
                 raise serializers.ValidationError({'speaking': 'إعدادات سؤال النطق مطلوبة.'})
+            if (self.instance and self.instance.question_type != 'SPEAKING'
+                    and self.instance.checkpoints.filter(is_active=True).exists()):
+                raise serializers.ValidationError({'question_type': 'السؤال مستخدم داخل فيديو محاضرة، ولا يمكن تحويله إلى سؤال نطق.'})
             if speaking is not None:   # the question's marks are the sum of its criteria points
                 attrs['default_marks'] = sum((Decimal(v) for v in speaking['criteria_points'].values()), Decimal('0'))
         elif speaking is not None:
