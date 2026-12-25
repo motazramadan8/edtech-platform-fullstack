@@ -82,6 +82,28 @@ export const coursesApi = baseApi.injectEndpoints({
         dispatch(resultsApi.util.invalidateTags(["MyResults"]));
       },
     }),
+    // The player's watch beat (components/video/watchProgress.ts). `keepalive`: the last one outlives the page. The answer
+    // updates the open lecture; the outline and the home overview only when the lesson completed or playback stopped.
+    sendWatchBeat: builder.mutation<LectureProgressState, { courseId: number; lectureId: number; position: number; last: boolean }>({
+      query: ({ courseId, lectureId, position }) => ({
+        url: `/api/courses/${courseId}/lectures/${lectureId}/progress/`,
+        method: "POST",
+        body: { position },
+        keepalive: true,
+      }),
+      async onQueryStarted({ courseId, lectureId, last }, { dispatch, queryFulfilled }) {
+        const { data } = await queryFulfilled.catch(() => ({ data: null }));
+        if (!data) return; // a lost beat is not an error for the student: the next one carries the position
+        dispatch(coursesApi.util.updateQueryData("getLecture", { courseId, lectureId }, (draft) => { draft.progress = data; }));
+        if (data.completed) {
+          dispatch(coursesApi.util.updateQueryData("getCourseTree", courseId, (draft) => {
+            const done = draft.completed_lecture_ids;
+            if (done && !done.includes(lectureId)) draft.completed_lecture_ids = [...done, lectureId].sort((a, b) => a - b);
+          }));
+        }
+        if (last) dispatch(resultsApi.util.invalidateTags(["MyResults"]));
+      },
+    }),
     // Fresh signed video URLs for an open lecture (the player renews them before they expire; nothing cached).
     getLecturePlayback: builder.query<{ video: LectureVideo }, { courseId: number; lectureId: number }>({
       query: ({ courseId, lectureId }) =>
@@ -147,7 +169,7 @@ export const {
   useGetDocumentQuery,
   useGetLectureQuery,
   useLazyGetLecturePlaybackQuery,
-  useSetLectureDoneMutation,
+  useSetLectureDoneMutation, useSendWatchBeatMutation,
   useGetAssessmentDirectQuery,
   useGetAssessmentQuery,
   useStartAssessmentMutation,
