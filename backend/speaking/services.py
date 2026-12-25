@@ -5,6 +5,7 @@ feature `ai_speaking` is on (`is_on()`); with it off none of this runs.
 """
 import io
 import logging
+import math
 import wave
 from datetime import date, timedelta
 from decimal import Decimal
@@ -13,7 +14,7 @@ from django.core import signing
 from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -102,27 +103,59 @@ def total_points(points):
 RESULT_FIELDS = ('scores', 'word_errors', 'evaluation', 'transcript', 'billed_seconds')
 
 
+def _storable(value):
+    """The service's answer as PostgreSQL can keep it: a NaN or infinite number (never a score) becomes None, and NUL
+    characters and lone surrogates leave the text. Either one would make the save fail."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, str):
+        return value.replace('\x00', '').encode('utf-8', 'ignore').decode('utf-8')
+    if isinstance(value, dict):
+        return {_storable(k): _storable(v) for k, v in value.items()}
+    return [_storable(v) for v in value] if isinstance(value, list) else value
+
+
 def _service_result(data):
     """The result fields of a service answer, or None without a number for every criterion. The service sends them at the
     TOP LEVEL of the answer (AssessmentOut in its openapi.json); under `result`, as its API.md says, they are read too."""
-    raw = data['result'] if isinstance(data.get('result'), dict) else data
+    raw = _storable(data['result'] if isinstance(data.get('result'), dict) else data)
     scores = raw.get('scores')
     if not isinstance(scores, dict) or not all(
-            isinstance(scores.get(name), (int, float)) and not isinstance(scores[name], bool) for name in CRITERIA):
+            isinstance(scores.get(name), (int, float)) and not isinstance(scores[name], bool) and abs(scores[name]) < 1e6
+            for name in CRITERIA):
         return None
     return {name: raw.get(name) for name in RESULT_FIELDS}
 
 
+NO_SCORES = 'no_scores:'        # `error` of a pending recording: how often the service said done without usable scores
+NO_SCORES_WAIT_MINUTES = 60    # the longest wait between two questions about such a recording
+
+
+def _no_scores_count(sa):
+    tail = sa.error[len(NO_SCORES):] if sa.error.startswith(NO_SCORES) else ''
+    return int(tail) if tail.isdigit() else 0
+
+
+def backing_off(sa):
+    """The service keeps saying done without scores: ask again after 2, 4, 8 ... minutes, at most every hour."""
+    n = _no_scores_count(sa)
+    return n > 0 and timezone.now() < sa.updated_at + timedelta(minutes=min(2 ** min(n, 10), NO_SCORES_WAIT_MINUTES))
+
+
 def _apply_remote(sa, data, config=None):
     """Copy a service answer ({id, status, error, and the result fields when done}) onto the attempt."""
+    data = _storable(data)
     if data.get('id'):
         sa.remote_id = str(data['id'])
     state = data.get('status')   # queued | under_review | done | failed
     result = _service_result(data) if state == 'done' else None
     if state == 'done' and result is None:
-        # an answer we cannot read is never a zero: the recording stays under review, and the next refresh asks again
-        logger.error('speaking recording %s: the service says done but gives no usable scores', sa.pk)
-        sa.status = STATUS_PENDING
+        # an answer we cannot read is never a zero: the recording stays under review and is asked about again, ever
+        # more rarely (backing_off); one error in the log per recording, not one per cron run
+        n = _no_scores_count(sa) + 1
+        if n == 1:
+            logger.error('speaking recording %s: the service says done but gives no usable scores', sa.pk)
+        sa.status, sa.error = STATUS_PENDING, f'{NO_SCORES}{n}'
     elif state == 'done':
         config = config or SpeakingConfig.objects.filter(question_id=sa.question_id).first()
         sa.status = STATUS_READY
@@ -279,7 +312,7 @@ def send(sa, client, data=None):
                         reference_text=config.reference_text, language=config.language,
                         criteria=config.criteria_points)
     _apply_remote(sa, out, config)
-    sa.save()
+    _store(sa)
     return True
 
 
@@ -347,9 +380,30 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
     return sa, created
 
 
+def _exam_attempt_id(sa):
+    return SpeakingAttempt.objects.filter(pk=sa.pk).values_list('exam_attempt_id', flat=True).first()
+
+
+def _store(sa):
+    """Save the service's answer and, when the recording is an exam's answer, its marks. The exam attempt is locked before the
+    recording, like staff grading and speaking.heal do. The student may submit the exam while the service is being asked:
+    the link is read again on both sides of the save and never written here, so no result is left without its marks."""
+    from courses.models import AssessmentAttempt
+    with transaction.atomic():
+        sa.exam_attempt_id = _exam_attempt_id(sa)
+        if sa.exam_attempt_id is not None:
+            AssessmentAttempt.objects.select_for_update().filter(pk=sa.exam_attempt_id).first()
+        sa.save(update_fields=['remote_id', 'status', 'result', 'error', 'recording_seconds', 'audio_path', 'updated_at'])
+        settle(sa)
+        linked = _exam_attempt_id(sa)   # the save waited for a submit that was linking this recording
+    if linked != sa.exam_attempt_id:
+        sa.exam_attempt_id = linked
+        settle(sa)
+
+
 def refresh(sa, client=None):
     """Ask the service about a pending attempt (idempotent). Returns True when it changed."""
-    if sa.status != STATUS_PENDING or not sa.remote_id:
+    if sa.status != STATUS_PENDING or not sa.remote_id or backing_off(sa):
         return False
     client = client or reviewer.get_client()
     if client is None:
@@ -358,13 +412,13 @@ def refresh(sa, client=None):
         data = client.get_assessment(sa.remote_id)
     except reviewer.ReviewerError:
         return False
-    before = sa.status
+    before, error = sa.status, sa.error
     _apply_remote(sa, data)
     if sa.status == before:
+        if sa.error != error:
+            sa.save(update_fields=['error', 'updated_at'])   # updated_at: when the wait begins
         return False
-    sa.save()
-    if sa.status == STATUS_READY:
-        settle(sa)
+    _store(sa)
     return True
 
 
@@ -381,18 +435,27 @@ def refresh_pending(limit=200, client=None):
             except reviewer.QuotaExhausted:
                 sa.status, sa.error = STATUS_FAILED, 'minutes_used_up'
                 drop_audio(sa)
-                sa.save()
+                sa.save(update_fields=['status', 'error', 'audio_path', 'updated_at'])
             except reviewer.AudioRejected as exc:
                 sa.status, sa.error = STATUS_FAILED, f'audio_rejected_{exc.status}'
                 drop_audio(sa)
-                sa.save()
+                sa.save(update_fields=['status', 'error', 'audio_path', 'updated_at'])
             except reviewer.ReviewerError as exc:
                 if exc.transient or str(exc) in ('status 401', 'status 403'):
                     break   # the service is down or the key is wrong: every row would fail alike, try next run
                 logger.warning('speaking recording %s skipped by sync: %s', sa.pk, exc)   # one bad row never blocks the rest
-    for sa in SpeakingAttempt.objects.filter(status=STATUS_PENDING).exclude(remote_id='').order_by('id')[:limit]:
+            except DatabaseError:
+                logger.exception('speaking recording %s could not be saved', sa.pk)
+    for sa in SpeakingAttempt.objects.filter(status=STATUS_PENDING).exclude(remote_id='').order_by('id').iterator():
+        if backing_off(sa):
+            continue   # not counted: many of these never keep newer recordings waiting
+        if checked >= limit:
+            break
         checked += 1
-        changed += bool(refresh(sa, client))
+        try:
+            changed += bool(refresh(sa, client))
+        except DatabaseError:   # one recording that cannot be saved never keeps the others waiting
+            logger.exception('speaking recording %s could not be saved', sa.pk)
     # audio of finished recordings goes (ready ones are dropped on arrival; failed ones after a week)
     old = timezone.now() - timedelta(days=AUDIO_KEEP_FAILED_DAYS)
     for sa in SpeakingAttempt.objects.exclude(audio_path='').exclude(status=STATUS_PENDING).filter(updated_at__lt=old):
@@ -549,7 +612,7 @@ def settle_after_submit(attempt, plan):
     for rec, sa, outcome in plan:
         if sa is not None:
             SpeakingAttempt.objects.filter(pk=sa.pk).update(exam_attempt=attempt)
-            sa.exam_attempt = attempt
+            sa.refresh_from_db()   # its result may have arrived since the submit began
             if sa.status == STATUS_READY:
                 settle(sa, finalize=False)
         elif outcome in (POLICY_REMOVE, POLICY_ZERO, 'skipped'):
@@ -601,22 +664,25 @@ def settle(sa, *, finalize=True):
 
 
 def maybe_finalize(attempt):
-    """Nothing left for a person to mark: record the grade (reviewed_by stays empty: it was graded by the AI)."""
+    """Nothing left for a person to mark: record the grade (reviewed_by stays empty: it was graded by the AI). Decided on the
+    locked row: the submit and an arriving result may both get here, and the student is told once."""
     from courses.grading import effective_records, summarize
     from courses.models import AssessmentAttempt
-    attempt.refresh_from_db()
-    if attempt.review_status != AssessmentAttempt.REVIEW_PENDING:
-        return
-    summary = summarize(effective_records(attempt))
-    if summary['pending_count']:
-        return
-    attempt.review_status = AssessmentAttempt.REVIEW_REVIEWED
-    attempt.final_marks = Decimal(summary['marks_awarded'])
-    attempt.final_pct = summary['pct']
-    attempt.reviewed_at = timezone.now()
-    attempt.save(update_fields=['review_status', 'final_marks', 'final_pct', 'reviewed_at'])
-    from notifications.services import exam_graded
-    exam_graded(attempt)
+    with transaction.atomic():
+        AssessmentAttempt.objects.select_for_update().filter(pk=attempt.pk).first()
+        attempt.refresh_from_db()
+        if attempt.review_status != AssessmentAttempt.REVIEW_PENDING:
+            return
+        summary = summarize(effective_records(attempt))
+        if summary['pending_count']:
+            return
+        attempt.review_status = AssessmentAttempt.REVIEW_REVIEWED
+        attempt.final_marks = Decimal(summary['marks_awarded'])
+        attempt.final_pct = summary['pct']
+        attempt.reviewed_at = timezone.now()
+        attempt.save(update_fields=['review_status', 'final_marks', 'final_pct', 'reviewed_at'])
+        from notifications.services import exam_graded
+        exam_graded(attempt)
 
 
 # ── HOOK: review payloads ────────────────────────────────────────────────────
