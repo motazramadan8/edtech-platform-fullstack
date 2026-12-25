@@ -34,6 +34,20 @@ export function loadUnsent(scope: DraftScope): UnsentSubmit | null {
   }
 }
 
+/** Every exam of this student that still has one waiting in this browser. */
+export function unsentExams(userId: number | string): DraftScope[] {
+  const prefix = `${PREFIX}${userId}:`
+  try {
+    return Object.keys(localStorage).filter((name) => name.startsWith(prefix)).flatMap((name) => {
+      const [courseId, assessmentId] = name.slice(prefix.length).split(':').map(Number)
+      const scope = { userId, courseId, assessmentId }
+      return Number.isInteger(courseId) && Number.isInteger(assessmentId) && loadUnsent(scope) ? [scope] : []
+    })
+  } catch {
+    return []
+  }
+}
+
 /** Only the submit that was answered: another tab may have stored the one of a later sitting. */
 export function dropUnsent(scope: DraftScope, submit: UnsentSubmit): void {
   const stored = loadUnsent(scope)
