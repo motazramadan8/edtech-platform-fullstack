@@ -814,6 +814,7 @@ export default function AssessmentPage() {
   }
 
   function handleAnswerChange(questionId: number, answer: Answer) {
+    if (expired) return;   // the time is up: every try sends the answers as they were then
     setAnswers((prev) => ({ ...prev, [questionId]: answer }));
     if (submitError) setSubmitError(null);
   }
@@ -823,6 +824,10 @@ export default function AssessmentPage() {
   }
 
   function handleTrySubmit() {
+    if (expired) {
+      void handleSubmit();   // nothing can be answered any more: send what there is
+      return;
+    }
     const questions = assessment?.questions ?? [];
     const unansweredNums = questions
       .map((q, i) => ({ q, i }))
@@ -959,6 +964,7 @@ export default function AssessmentPage() {
               onPaused={handlePaused}
               onTrySubmit={handleTrySubmit}
               submitError={submitError}
+              locked={expired}
               serverError={serverError}
               sendAction={sendAction}
               submitting={submitting}
@@ -1203,6 +1209,7 @@ export default function AssessmentPage() {
 
             {/* Current question */}
             {currentQuestion && (
+              <div data-exam-question inert={expired}>
               <QuestionCard
                 key={currentQuestion.id}
                 question={currentQuestion}
@@ -1213,6 +1220,7 @@ export default function AssessmentPage() {
                 onChange={(a) => handleAnswerChange(currentQuestion.id, a)}
                 onMark={() => handleToggleMark(currentQuestion.id)}
               />
+              </div>
             )}
 
             {/* Navigation */}

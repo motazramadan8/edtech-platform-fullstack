@@ -540,6 +540,14 @@ describe("a failing auto submit is not repeated without a pause", () => {
     expect(screen.queryByText(/quiz\.sendRetrying/)).toBeNull();
     expect((submitCalls[3] as { answers: unknown }).answers).toEqual({ 1: { selected_choice_ids: [11], text_answer: "" } });
   });
+  it("the answers are locked when the time is up: a later try sends them as they were", async () => {
+    await timeUp({ status: "FETCH_ERROR" });
+    expect(document.querySelector("[data-exam-question]")).toHaveAttribute("inert");
+    fireEvent.click(screen.getByRole("button", { name: /^B$/, hidden: true }));
+    await pass(2100);
+    expect(submitCalls).toHaveLength(2);
+    expect((submitCalls[1] as { answers: unknown }).answers).toEqual({ 1: { selected_choice_ids: [11], text_answer: "" } });
+  });
   it("send now does not wait", async () => {
     await timeUp({ status: 500 });
     failWith = null;
