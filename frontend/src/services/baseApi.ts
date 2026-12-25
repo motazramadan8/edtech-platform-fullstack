@@ -10,7 +10,7 @@ import { setCredentials, clearCredentials } from '@/features/auth/authSlice'
 import { clearLocalSession, hardRedirectToLogin } from '@/lib/session'
 import { currentLanguage } from '@/i18n'
 import { isServiceSuspendedError, serviceSuspended } from '@/lib/suspension'
-import { AUTH_APP, inCookieMode, storedRefresh, storeRefresh, wantsCookie } from '@/lib/authSession'
+import { AUTH_APP, inCookieMode, oneTabAtATime, refreshRefused, storedRefresh, storeRefresh, wantsCookie } from '@/lib/authSession'
 
 const fetchQuery = fetchBaseQuery({
   baseUrl: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000',
@@ -32,7 +32,8 @@ const rawBaseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError
 }
 
 // Prevents multiple simultaneous refresh calls
-let refreshPromise: Promise<void> | null = null
+// Resolves to the error of a refresh that did not get through (the session stays), else null.
+let refreshPromise: Promise<FetchBaseQueryError | null> | null = null
 
 const baseQueryWithReauth: BaseQueryFn<
   string | FetchArgs,
@@ -43,22 +44,28 @@ const baseQueryWithReauth: BaseQueryFn<
 
   if (result.error?.status === 401) {
     if (!refreshPromise) {
-      refreshPromise = (async () => {
-        const refreshToken = storedRefresh()
+      refreshPromise = oneTabAtATime(async () => {
+        const refreshToken = storedRefresh()   // read inside the lock: another tab may have just stored a new one
         if (!refreshToken && !inCookieMode()) {
           api.dispatch(clearCredentials())
-          return
+          return null
         }
-        const refreshResult = await rawBaseQuery(
+        const renew = (token: string | null) => rawBaseQuery(
           // cookie mode: no body token, the browser sends the app's httpOnly cookie
-          { url: '/api/auth/token/refresh/', method: 'POST', body: refreshToken ? { refresh: refreshToken } : {} },
+          { url: '/api/auth/token/refresh/', method: 'POST', body: token ? { refresh: token } : {} },
           api,
           extraOptions,
         )
+        let refreshResult = await renew(refreshToken)
+        // Refused because another tab renewed it in the same moment (a token works once): use the one it stored.
+        const newer = storedRefresh()
+        if (refreshRefused(refreshResult.error) && newer && newer !== refreshToken) refreshResult = await renew(newer)
         if (refreshResult.data) {
           const data = refreshResult.data as { access: string; refresh?: string; refresh_in_cookie?: boolean }
           api.dispatch(setCredentials({ token: data.access }))
           storeRefresh(data)
+        } else if (!refreshRefused(refreshResult.error)) {
+          return refreshResult.error ?? null
         } else {
           // The session is over (refresh token expired or revoked, e.g. logged out elsewhere):
           // clear everything and reload into /login rather than keep showing the old user's data.
@@ -66,11 +73,13 @@ const baseQueryWithReauth: BaseQueryFn<
           clearLocalSession()
           if (window.location.pathname !== '/login') hardRedirectToLogin()
         }
-      })()
+        return null
+      })
     }
 
-    await refreshPromise
+    const hiccup = await refreshPromise
     refreshPromise = null
+    if (hiccup) return { error: hiccup }   // not the 401: the caller may try again
     result = await rawBaseQuery(args, api, extraOptions)
   }
 
