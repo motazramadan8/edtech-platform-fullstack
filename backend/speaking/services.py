@@ -580,6 +580,18 @@ def pool_payload(client):
 
 
 # ── HOOK: exam submit ────────────────────────────────────────────────────────
+def bad_recording(question_id):
+    return SpeakingError('bad_recording', 'التسجيل المختار غير صالح.', 400, question_id=question_id)
+
+
+def refuse_taken(plan):
+    """Under the lock on the student's row: a recording of this plan went to another sitting's submit since it was read."""
+    ids = {sa.pk: rec['id'] for rec, sa, _ in plan if sa is not None}
+    taken = SpeakingAttempt.objects.filter(pk__in=ids, exam_attempt__isnull=False).values_list('pk', flat=True).first() if ids else None
+    if taken is not None:
+        raise bad_recording(ids[taken])
+
+
 def prepare_records(user, assessment, result, answers_raw, start=None):
     """HOOK (courses.grading.submit_attempt, before the attempt row is made). For each SPEAKING record: chosen
     recording (`{recording_id}`, default the latest), or the policy when the student has none. Returns a list of
@@ -600,7 +612,7 @@ def prepare_records(user, assessment, result, answers_raw, start=None):
             except (TypeError, ValueError):
                 sa = None
             if sa is None:
-                raise SpeakingError('bad_recording', 'التسجيل المختار غير صالح.', 400)
+                raise bad_recording(rec['id'])
         else:
             own = before_next_start(rows, start) if start is not None else rows
             sa = own.order_by('-attempt_no').first()

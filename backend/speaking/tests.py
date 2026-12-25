@@ -577,6 +577,29 @@ class ExamSubmitTests(_Base):
                         sa.refresh_from_db()
                         self.assertEqual(sa.exam_attempt_id, resp.json()['id'])
 
+    def test_an_unusable_recording_is_named_so_the_rest_can_be_sent(self):
+        resp = self.submit(999_999)
+        self.assertEqual((resp.status_code, resp.json()['code'], str(resp.json()['question_id'])),
+                         (400, 'bad_recording', str(self.q.pk)))
+        self.assertEqual(self.submit().status_code, 201)
+
+    def test_a_recording_that_another_submit_took_meanwhile_is_refused(self):
+        sa = SpeakingAttempt.objects.get(pk=self.record().json()['id'])
+        other = AssessmentAttempt.objects.create(user=self.student, assessment=self.exam, course=self.course, score=0,
+                                                 total_scoreable=0, score_pct=0, answers=[], duration_seconds=1,
+                                                 submitted_at=timezone.now() - timedelta(hours=1))
+        AssessmentAttempt.objects.filter(pk=other.pk).update(submitted_at=timezone.now() - timedelta(hours=1))
+        real = services.prepare_records
+
+        def taken_meanwhile(*args):
+            plan = real(*args)
+            SpeakingAttempt.objects.filter(pk=sa.pk).update(exam_attempt=other)
+            return plan
+        with mock.patch.object(services, 'prepare_records', taken_meanwhile):
+            resp = self.submit(sa.pk)
+        self.assertEqual((resp.status_code, resp.json()['code']), (400, 'bad_recording'))
+        self.assertEqual(AssessmentAttempt.objects.count(), 1)
+
     def test_a_chosen_recording_must_be_the_students_own(self):
         self.assertEqual(self.submit(999999).status_code, 400)
         self.assertFalse(AssessmentAttempt.objects.exists())

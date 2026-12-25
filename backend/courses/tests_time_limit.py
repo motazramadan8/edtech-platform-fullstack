@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from core.testing import BaseAPITest, Factory
-from courses.models import AssessmentAttempt, AssessmentStart
+from courses.models import AssessmentAttempt, AssessmentQuestion, AssessmentStart
 
 
 @override_settings(EXAM_SUBMIT_GRACE_SECONDS=60)
@@ -129,9 +129,12 @@ class ExamTimeLimitTests(BaseAPITest):
         self.assertIn('SECRET', str(parent))
 
     def test_a_submit_without_a_start_and_without_a_usable_answer_uses_no_attempt(self):
+        written = Factory.question('SHORT_ANSWER')
+        AssessmentQuestion.objects.create(assessment=self.exam, question=written, order=1, marks=1)
         q, other = str(self.mcq.id), Factory.question('MCQ').choices.first().pk
         for answers in ({}, {q: {}}, {q: {'selected_choice_ids': [], 'text_answer': '', 'recording_id': None}},
-                        {q: {'text_answer': '  '}}, {q: {'text_answer': 'not a choice'}}, {q: {'selected_choice_ids': [other]}},
+                        {q: {'text_answer': '  '}}, {str(written.id): {'text_answer': ' \u200b\u200d\n'}},
+                        {q: {'text_answer': 'not a choice'}}, {q: {'selected_choice_ids': [other]}},
                         {'999999': {'selected_choice_ids': [1], 'text_answer': 'x'}}):
             with self.subTest(answers=answers):
                 resp = self.client.post(self.url('submit'), {'answers': answers, 'duration_seconds': 5}, format='json')

@@ -311,7 +311,13 @@ def _answered(record):
     """Does this graded record hold an answer: a choice of the question, some text, or a recording?"""
     if record['type'] == 'SPEAKING':
         return bool((record.get('speaking') or {}).get('recording_id'))
-    return bool(record['selected_ids'] or record['text_answer'].strip())
+    # (isprintable: text of invisible characters only is not an answer)
+    return bool(record['selected_ids'] or any(c.isprintable() and not c.isspace() for c in record['text_answer']))
+
+
+def _speaking_refusal(exc):
+    """With the code and the question, so the page can send the other answers without that recording."""
+    return ValidationError({'answers': exc.message, 'code': exc.code, **exc.extra})
 
 
 def submit_attempt(*, user, assessment, course, data):
@@ -346,7 +352,7 @@ def submit_attempt(*, user, assessment, course, data):
             done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key)   # its recording was used just now
             if done is not None:
                 return done
-            raise ValidationError({'answers': exc.message})
+            raise _speaking_refusal(exc)
     with transaction.atomic():
         # One submit at a time per student. The same sitting submitted twice at the same moment (two tabs whose time ends
         # together, a retry while the first request still runs): the second one waited here, and gets the first one's
@@ -355,6 +361,11 @@ def submit_attempt(*, user, assessment, course, data):
         done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key)
         if done is not None:
             return done
+        if speaking_plan:
+            try:
+                speaking.refuse_taken(speaking_plan)
+            except speaking.SpeakingError as exc:
+                raise _speaking_refusal(exc)
         now = timezone.now()
         # Lock the current start so two simultaneous submits cannot both claim it.
         # The one this submit names, if it is still open: answers sent long after their time must not take a newer sitting.

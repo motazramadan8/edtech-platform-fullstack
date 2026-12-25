@@ -15,7 +15,7 @@ import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
 import { agreeSittingKey, confirmSittingKey, openSittingKey, sentSittingKey, type SittingKey } from "@/lib/sittingKey";
-import { dropUnsent, keepUnsent, type UnsentSubmit } from "@/lib/unsentExam";
+import { dropUnsent, keepUnsent, sendFinal, type UnsentSubmit } from "@/lib/unsentExam";
 import { settles, useUnsentSubmit, type UnsentState } from "./useUnsentSubmit";
 import { isRefusal, sendProblem, type SendProblem } from "@/lib/submitRetry";
 import { useExamRunning, useUiVersion } from "@/lib/uiVersion";
@@ -784,7 +784,8 @@ export default function AssessmentPage() {
     if (expired && scope) keepUnsent(scope, body);
     try {
       // The server grades and returns the review; nothing is graded in the browser.
-      const res = await submitAssessment({ courseId: cId, assessmentId: aId, ...body }).unwrap();
+      const send = (b: UnsentSubmit) => submitAssessment({ courseId: cId, assessmentId: aId, ...b }).unwrap();
+      const res = await (expired ? sendFinal(scope, body, send) : send(body));
       if (scope) dropUnsent(scope, body);
       if (draftKey) removeExamDraft(draftKey);   // submitted: the saved copy is not needed any more
       setDraftKey(null);
