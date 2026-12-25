@@ -65,8 +65,14 @@ class AccessTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
         self.assertEqual(body['schema'], stats.SCHEMA)
-        self.assertEqual(set(body), {'schema', 'generated_at', 'app', 'database', 'jobs', 'business', 'unavailable'})
+        self.assertEqual(set(body), {'schema', 'generated_at', 'app', 'database', 'jobs', 'business', 'ui', 'unavailable'})
         self.assertIn('no-store', resp['Cache-Control'])
+
+    def test_says_which_screens_the_running_backend_shows(self):
+        from core.feature_flags import flags
+        for student, staff in ((False, True), (True, True), (True, False)):
+            with flags(ui_v2=student, staff_ui_v2=staff):
+                self.assertEqual(self.client.get(URL, **HEADER).json()['ui'], {'student_v2': student, 'staff_v2': staff})
 
     def test_missing_secret_is_404(self):
         self.assert_hidden(self.client.get(URL))

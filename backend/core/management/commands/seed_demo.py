@@ -727,10 +727,24 @@ class Command(BaseCommand):
                                                   created_by=self.author)
             if not LectureCheckpoint.objects.filter(lecture=first).exists():
                 choice_qs = [q for t in (topic, 'Reading') for q in self.bank[t] if q.question_type in ('MCQ', 'TRUE_FALSE')]
-                for at, q, rule in ((0.5, choice_qs[0], ON_WRONG_CONTINUE), (0.8, choice_qs[1], ON_WRONG_RETRY)):
+                for at, source, rule in ((0.5, choice_qs[0], ON_WRONG_CONTINUE), (0.8, choice_qs[1], ON_WRONG_RETRY)):
+                    q = self._in_video_question(source)
                     LectureCheckpoint.objects.create(
                         lecture=first, at_seconds=int(total * at), question=q, on_wrong=rule, created_by=self.author,
                         feedback_correct='أحسنت! إجابة صحيحة.', feedback_wrong='راجع هذا الجزء من الشرح ثم أكمل.')
+
+    def _in_video_question(self, source):
+        """The question's own in-video copy. The bank's originals sit in the quizzes, and an exam question can never be
+        an in-video one (interactive.services.validate_checkpoint): the studio would refuse every edit of it."""
+        from courses.models import Question, QuestionChoice
+        text = f'Quick check: {source.text}'
+        q = self.tracked(Question, text=text, topic=source.topic)
+        if q is None:
+            q = self.track(Question.objects.create(question_type=source.question_type, text=text, topic=source.topic,
+                                                   difficulty=source.difficulty, created_by=source.created_by))
+            for c in source.choices.order_by('order', 'id'):
+                QuestionChoice.objects.create(question=q, text=c.text, is_correct=c.is_correct, order=c.order)
+        return q
 
     def _exam_rules(self):
         """The grammar final exam shows the optional rules: a pass mark and a close date a few days ahead."""

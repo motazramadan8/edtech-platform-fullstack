@@ -23,6 +23,10 @@ class OrderCourseClosed(Exception):
         self.titles = titles
 
 
+class OrderNotPending(Exception):
+    """The order does not wait for a decision any more (it was cancelled): staff cannot approve it."""
+
+
 class Enrollment(models.Model):
     """A granted license: this user may access this course's content."""
     user = models.ForeignKey(
@@ -190,6 +194,15 @@ class Order(models.Model):
         """Titles of courses in this order whose fixed end date has already passed: an approval now would grant
         access that is already over (the teacher sets a new date, or the order is handled by hand)."""
         return [i.course.title for i in self.items.select_related('course') if i.course and i.course.access_closed()]
+
+    @transaction.atomic
+    def approve(self):
+        """Staff approve a request: only one that still waits, decided on the locked row (another staff member may have
+        cancelled it since the page was opened). A paid order stays as it is. Raises OrderNotPending."""
+        self.refresh_from_db(from_queryset=Order.objects.select_for_update(of=('self',)))
+        if self.status not in (ORDER_STATUS_PENDING, ORDER_STATUS_PAID):
+            raise OrderNotPending(self.status)
+        self.mark_paid()
 
     @transaction.atomic
     def mark_paid(self):

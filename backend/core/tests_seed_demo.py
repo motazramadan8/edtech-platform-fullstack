@@ -84,6 +84,18 @@ class SeedDemoTests(TestCase):
         self.assertLessEqual({'PENDING', 'REVIEWED'},
                              set(AssessmentAttempt.objects.filter(user__in=users).values_list('review_status', flat=True)))
 
+    def test_in_video_questions_can_be_edited_in_the_studio(self):
+        """An exam question can never be an in-video one, so the studio refuses every edit of such a checkpoint."""
+        from interactive.models import LectureCheckpoint
+        from interactive.services import question_in_assessment, validate_checkpoint
+        rows = list(LectureCheckpoint.objects.select_related('lecture', 'question'))
+        self.assertTrue(rows)
+        for cp in rows:
+            self.assertFalse(question_in_assessment(cp.question), cp.question.text)
+            self.assertGreater(cp.question.choices.filter(is_correct=True).count(), 0)
+            validate_checkpoint(lecture=cp.lecture, at_seconds=cp.at_seconds, question=cp.question, on_wrong=cp.on_wrong,
+                                exclude_id=cp.pk)
+
     def test_made_up_data_only(self):
         ids = demo.demo_user_ids()
         for ph in User.objects.filter(pk__in=ids).values_list('phone_number', flat=True):

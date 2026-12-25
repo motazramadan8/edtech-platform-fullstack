@@ -247,7 +247,15 @@ def business_stats():
     }
 
 
-SECTIONS = (('app', app_stats), ('database', database_stats), ('jobs', jobs_stats), ('business', business_stats))
+def ui_stats():
+    """Which screens this server shows, as the running backend uses them (after defaults and validation). The panel
+    refuses `ai_speaking` unless both are on: Speaking has no screens in the previous ones."""
+    from core.feature_flags import is_enabled
+    return {'student_v2': is_enabled('ui_v2'), 'staff_v2': is_enabled('staff_ui_v2')}
+
+
+SECTIONS = (('app', app_stats), ('database', database_stats), ('jobs', jobs_stats), ('business', business_stats),
+            ('ui', ui_stats))
 
 
 def collect():

@@ -180,13 +180,15 @@ class FakeReviewerClient:
         if self.reject_audio:
             raise AudioRejected(self.reject_audio)
         job = {'id': str(uuid.uuid4()), 'attempt_id': attempt_id, 'status': 'done' if self.auto_done else 'queued',
-               'result': self.result if self.auto_done else None, 'error': '', 'student_ref': student_ref}
+               'result': self.result if self.auto_done else None, 'error': '', 'student_ref': student_ref, 'locale': language}
         self.jobs[attempt_id] = job
         return self._out(job)
 
     @staticmethod
     def _out(job):
-        return {k: job[k] for k in ('id', 'attempt_id', 'status', 'result', 'error')}
+        """The real service's answer (its AssessmentOut): the result fields at the top level, null or empty until done."""
+        empty = {'locale': job.get('locale', 'en-US'), 'scores': None, 'word_errors': [], 'evaluation': None, 'transcript': None, 'billed_seconds': None}
+        return {**{k: job[k] for k in ('id', 'attempt_id', 'status', 'error')}, **empty, **(job['result'] or {})}
 
     def finish(self, attempt_id, result=None, status='done', error=''):
         """Test helper: the worker finished (or gave up on) a job."""
