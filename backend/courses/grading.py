@@ -458,6 +458,8 @@ def _submit_attempt(user, assessment, course, data, since=None):
             if late:
                 logger.info('late exam submission accepted and marked late: attempt=%s start=%s',
                             attempt.pk, start.pk)
+        if speaking_plan:   # before the lock is released: no other sitting can take these recordings from here on
+            speaking.link_recordings(attempt, speaking_plan)
     if speaking_plan:
         speaking.settle_after_submit(attempt, speaking_plan)
     result['late'] = late

@@ -597,6 +597,17 @@ class ExamSubmitTests(_Base):
             return plan
         return mock.patch.object(services, 'prepare_records', prepare)
 
+    def test_the_recording_is_linked_before_the_students_lock_is_released(self):
+        """Seen from the moment after the transaction: another sitting waiting for the lock must find it taken."""
+        sa = self.record().json()['id']
+        seen = []
+
+        def settle(attempt, plan):
+            seen.append(SpeakingAttempt.objects.get(pk=sa).exam_attempt_id == attempt.pk)
+        with mock.patch.object(services, 'settle_after_submit', settle):
+            self.assertEqual(self.submit(sa).status_code, 201)
+        self.assertEqual(seen, [True])
+
     def test_a_named_recording_that_another_submit_took_meanwhile_is_refused(self):
         taken = self.record().json()['id']
         with self.taken_meanwhile(taken):

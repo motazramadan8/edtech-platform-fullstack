@@ -647,12 +647,16 @@ def prepare_records(user, assessment, result, answers_raw, start=None):
     return plan
 
 
+def link_recordings(attempt, plan):
+    """HOOK (as soon as the AssessmentAttempt exists, under the lock on the student's row): these recordings are its own."""
+    SpeakingAttempt.objects.filter(pk__in=[sa.pk for _, sa, _ in plan if sa is not None]).update(exam_attempt=attempt)
+
+
 def settle_after_submit(attempt, plan):
-    """HOOK (after the AssessmentAttempt exists): link each recording to it, write the marks that are already known
+    """HOOK (after `link_recordings`, outside the lock): write the marks that are already known
     (AnswerReview with reviewed_by=None) and finalize the attempt when nothing is left to review."""
     for rec, sa, outcome in plan:
         if sa is not None:
-            SpeakingAttempt.objects.filter(pk=sa.pk).update(exam_attempt=attempt)
             sa.refresh_from_db()   # its result may have arrived since the submit began
             if sa.status == STATUS_READY:
                 settle(sa, finalize=False)
