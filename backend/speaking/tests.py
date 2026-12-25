@@ -1266,6 +1266,15 @@ class StudentShapeTests(_Base):
         SpeakingAttempt.objects.update(created_at=old + timedelta(minutes=1))
         self.assertEqual(self.progress(), (0, None))
 
+    def test_a_first_recording_refused_for_an_empty_pool_still_shows_after_a_reload(self):
+        self.assertFalse(self.question()['minutes_used_up'])
+        self.fake.tenant_limit_ms = 0
+        self.assertEqual(self.record().json()['code'], 'minutes_used_up')
+        self.assertFalse(SpeakingAttempt.objects.exists())
+        self.assertTrue(self.question()['minutes_used_up'])
+        self.fake.tenant_limit_ms = 1000 * 60_000   # the academy bought minutes: open again
+        self.assertFalse(self.question()['minutes_used_up'])
+
     def test_question_payload_and_one_service_call(self):
         sp = self.question()   # no recordings: the service is not asked at all
         self.assertEqual((sp['attempts_made'], sp['latest_recording_id'], sp['minutes_used_up'], sp['resets_on']),

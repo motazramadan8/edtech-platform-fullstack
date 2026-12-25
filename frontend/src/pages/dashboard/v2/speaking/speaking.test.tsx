@@ -360,3 +360,24 @@ describe('the exam was submitted in another tab', () => {
     expect(screen.queryByText(/Check your connection/)).toBeNull()
   })
 })
+
+describe('minutes added since the last answer (QA G2)', () => {
+  it('opening the question again asks for the minutes and shows the recorder', async () => {
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 0, allowance_minutes: 20, resets_on: '2027-01-14' } }
+    const same = store()
+    const open = () => render(
+      <Provider store={same}>
+        <MemoryRouter initialEntries={['/courses/1/assessments/9']}>
+          <Routes><Route path="/courses/:courseId/assessments/:assessmentId" element={
+            <SpeakingQuestionV2 question={QUESTION} index={1} answer={undefined} marked={false} onChange={vi.fn()} onMark={() => undefined} />} /></Routes>
+        </MemoryRouter>
+      </Provider>)
+    const view = open()
+    expect(await screen.findByText('Your speaking minutes are used up')).toBeTruthy()
+    view.unmount()
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 10, allowance_minutes: 30, resets_on: '2027-01-14' } }
+    open()
+    await waitFor(() => expect(screen.queryByText('Your speaking minutes are used up')).toBeNull())
+    expect((screen.getByRole('button', { name: 'Record' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})

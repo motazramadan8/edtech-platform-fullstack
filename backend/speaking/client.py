@@ -168,6 +168,8 @@ class FakeReviewerClient:
             return self._out(self.jobs[attempt_id])
         if self.used_ms.get(student_ref, 0) >= self._limit(student_ref):
             raise QuotaExhausted('student_quota_exceeded')
+        if self._standing(student_ref)['tenant_remaining_ms'] <= 0:
+            raise QuotaExhausted('tenant_quota_exceeded')
         if self.reject_audio:
             raise AudioRejected(self.reject_audio)
         job = {'id': str(uuid.uuid4()), 'attempt_id': attempt_id, 'status': 'done' if self.auto_done else 'queued',
