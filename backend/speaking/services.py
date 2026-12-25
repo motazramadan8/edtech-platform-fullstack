@@ -5,6 +5,7 @@ feature `ai_speaking` is on (`is_on()`); with it off none of this runs.
 """
 import io
 import logging
+import math
 import wave
 from datetime import date, timedelta
 from decimal import Decimal
@@ -102,15 +103,40 @@ def total_points(points):
 RESULT_FIELDS = ('scores', 'word_errors', 'evaluation', 'transcript', 'billed_seconds')
 
 
+def _finite(value):
+    """The same value with every NaN or infinite number as None: neither is a score, and PostgreSQL's JSON refuses them."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: _finite(v) for k, v in value.items()}
+    return [_finite(v) for v in value] if isinstance(value, list) else value
+
+
 def _service_result(data):
     """The result fields of a service answer, or None without a number for every criterion. The service sends them at the
     TOP LEVEL of the answer (AssessmentOut in its openapi.json); under `result`, as its API.md says, they are read too."""
-    raw = data['result'] if isinstance(data.get('result'), dict) else data
+    raw = _finite(data['result'] if isinstance(data.get('result'), dict) else data)
     scores = raw.get('scores')
     if not isinstance(scores, dict) or not all(
-            isinstance(scores.get(name), (int, float)) and not isinstance(scores[name], bool) for name in CRITERIA):
+            isinstance(scores.get(name), (int, float)) and not isinstance(scores[name], bool) and abs(scores[name]) < 1e6
+            for name in CRITERIA):
         return None
     return {name: raw.get(name) for name in RESULT_FIELDS}
+
+
+NO_SCORES = 'no_scores:'        # `error` of a pending recording: how often the service said done without usable scores
+NO_SCORES_WAIT_MINUTES = 60    # the longest wait between two questions about such a recording
+
+
+def _no_scores_count(sa):
+    tail = sa.error[len(NO_SCORES):] if sa.error.startswith(NO_SCORES) else ''
+    return int(tail) if tail.isdigit() else 0
+
+
+def backing_off(sa):
+    """The service keeps saying done without scores: ask again after 2, 4, 8 ... minutes, at most every hour."""
+    n = _no_scores_count(sa)
+    return n > 0 and timezone.now() < sa.updated_at + timedelta(minutes=min(2 ** min(n, 10), NO_SCORES_WAIT_MINUTES))
 
 
 def _apply_remote(sa, data, config=None):
@@ -120,9 +146,12 @@ def _apply_remote(sa, data, config=None):
     state = data.get('status')   # queued | under_review | done | failed
     result = _service_result(data) if state == 'done' else None
     if state == 'done' and result is None:
-        # an answer we cannot read is never a zero: the recording stays under review, and the next refresh asks again
-        logger.error('speaking recording %s: the service says done but gives no usable scores', sa.pk)
-        sa.status = STATUS_PENDING
+        # an answer we cannot read is never a zero: the recording stays under review and is asked about again, ever
+        # more rarely (backing_off); one error in the log per recording, not one per cron run
+        n = _no_scores_count(sa) + 1
+        if n == 1:
+            logger.error('speaking recording %s: the service says done but gives no usable scores', sa.pk)
+        sa.status, sa.error = STATUS_PENDING, f'{NO_SCORES}{n}'
     elif state == 'done':
         config = config or SpeakingConfig.objects.filter(question_id=sa.question_id).first()
         sa.status = STATUS_READY
@@ -349,7 +378,7 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
 
 def refresh(sa, client=None):
     """Ask the service about a pending attempt (idempotent). Returns True when it changed."""
-    if sa.status != STATUS_PENDING or not sa.remote_id:
+    if sa.status != STATUS_PENDING or not sa.remote_id or backing_off(sa):
         return False
     client = client or reviewer.get_client()
     if client is None:
@@ -358,9 +387,11 @@ def refresh(sa, client=None):
         data = client.get_assessment(sa.remote_id)
     except reviewer.ReviewerError:
         return False
-    before = sa.status
+    before, error = sa.status, sa.error
     _apply_remote(sa, data)
     if sa.status == before:
+        if sa.error != error:
+            sa.save(update_fields=['error', 'updated_at'])   # updated_at: when the wait begins
         return False
     sa.save()
     if sa.status == STATUS_READY:
@@ -390,7 +421,11 @@ def refresh_pending(limit=200, client=None):
                 if exc.transient or str(exc) in ('status 401', 'status 403'):
                     break   # the service is down or the key is wrong: every row would fail alike, try next run
                 logger.warning('speaking recording %s skipped by sync: %s', sa.pk, exc)   # one bad row never blocks the rest
-    for sa in SpeakingAttempt.objects.filter(status=STATUS_PENDING).exclude(remote_id='').order_by('id')[:limit]:
+    for sa in SpeakingAttempt.objects.filter(status=STATUS_PENDING).exclude(remote_id='').order_by('id').iterator():
+        if backing_off(sa):
+            continue   # not counted: many of these never keep newer recordings waiting
+        if checked >= limit:
+            break
         checked += 1
         changed += bool(refresh(sa, client))
     # audio of finished recordings goes (ready ones are dropped on arrival; failed ones after a week)
