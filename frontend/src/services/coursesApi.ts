@@ -1,4 +1,5 @@
 import { baseApi } from "./baseApi";
+import { isRefusal } from "@/lib/submitRetry";
 import { resultsApi } from "./resultsApi";
 import type {
   Course,
@@ -154,7 +155,9 @@ export const coursesApi = baseApi.injectEndpoints({
         body,
       }),
       // a submitted attempt changes this exam's last result / attempts left and the course outline's done mark
-      invalidatesTags: (_r, _e, { courseId, assessmentId }) => [
+      // (one that did not get through changed nothing: no extra reads while the server is in trouble. A refusal does read
+      // again: the exam was perhaps handed in from another tab)
+      invalidatesTags: (_r, error, { courseId, assessmentId }) => error && !isRefusal(error) ? [] : [
         { type: 'Assessment', id: `${courseId}-${assessmentId}` },
         { type: 'CourseModule', id: courseId },
       ],

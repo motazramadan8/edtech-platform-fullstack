@@ -14,7 +14,7 @@ import { unitOfLeaf } from "./v2/lectureOutline";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
-import { sendProblem, type SendProblem } from "@/lib/submitRetry";
+import { isRefusal, sendProblem, type SendProblem } from "@/lib/submitRetry";
 import { useExamRunning, useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
 import { lastResultView } from "./v2/examRules";
@@ -880,7 +880,13 @@ export default function AssessmentPage() {
   }
 
   function handleAnswerChange(questionId: number, answer: Answer) {
-    if (expired) return;   // the time is up: every try sends the answers as they were then
+    if (expired) {
+      // The time is up: every try sends the answers as they were then. Only a recording sent before it, whose upload has
+      // just finished, still joins its answer (nothing new can be recorded or sent: the question is locked).
+      const id = answer.recordingId;
+      if (id !== undefined) setAnswers((prev) => ({ ...prev, [questionId]: { ...(prev[questionId] ?? answer), recordingId: id } }));
+      return;
+    }
     setAnswers((prev) => ({ ...prev, [questionId]: answer }));
     if (submitError) setSubmitError(null);
   }
@@ -912,9 +918,7 @@ export default function AssessmentPage() {
   // The exam is read again after a submit. When that read fails (network, server down) the exam already here stays, and
   // so does the result: the marks are saved. Only a refusal (locked, expired, gone) closes the page, and never over the
   // result just given.
-  const status = loadError && "status" in loadError ? loadError.status : null;
-  const refused = typeof status === "number" && status >= 400 && status < 500;
-  const failed = isError && (!assessment || (refused && !submitResult));
+  const failed = isError && isRefusal(loadError) && !submitResult;
 
   const resending = expired && sendFail?.kind === "retry";
   const serverError = !sendFail || (submitting && !resending) ? null
@@ -949,11 +953,14 @@ export default function AssessmentPage() {
     );
   }
 
-  if ((failed || !assessment) && (lockedByOf(loadError) || accessExpiredOf(loadError))) {
+  // An exam that is being answered is never closed by a failed read, whatever its status: the submit's own answer decides
+  // (access may end at the same moment, and the server still takes the answers of a running sitting).
+  const closed = !assessment || (failed && phase !== "active");
+  if (closed && (lockedByOf(loadError) || accessExpiredOf(loadError))) {
     return <DashboardLayout><AccessProblem courseId={cId} error={loadError} v2={v2} /></DashboardLayout>;
   }
 
-  if ((failed || !assessment) && v2) {
+  if (closed && v2) {
     return (
       <DashboardLayout>
         <EmptyState
@@ -965,7 +972,7 @@ export default function AssessmentPage() {
     );
   }
 
-  if (failed || !assessment) {
+  if (closed) {
     return (
       <DashboardLayout>
         <div className="flex flex-col items-center justify-center py-24 border border-dashed border-border rounded-2xl text-muted-foreground">

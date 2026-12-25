@@ -10,6 +10,7 @@ const submitCalls: unknown[] = [];
 const treeAsked: boolean[] = [];
 const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
+let readFails: number | null = null; // the exam is read again and that read fails with this status (the loaded exam stays in the cache)
 let failWith: unknown = null; // the submit fails at once with this error
 let timeLimit: number | null = null;
 let rules: Record<string, unknown> = {}; // optional assessment payload fields (availability, last_attempt)
@@ -26,7 +27,8 @@ vi.mock("@/services/coursesApi", () => ({
   useGetCourseTreeQuery: (_id: number, opts: { skip?: boolean }) => { treeAsked.push(!opts?.skip); return { data: undefined }; },
   useGetAssessmentDirectQuery: () => ({
     isLoading: false,
-    isError: false,
+    isError: readFails !== null && submitCalls.length > 0,
+    error: readFails !== null && submitCalls.length > 0 ? { status: readFails, data: {} } : undefined,
     data: {
       id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT",
       questions: [{ id: 1, question_type: "MCQ", text: "Q1", image: null, order: 1, max_selections: null, marks: "1.00",
@@ -70,7 +72,7 @@ const startTimed = async () => { start(); await act(async () => { await Promise.
 const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ }));
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 
-beforeEach(() => { submitCalls.length = 0; failWith = null; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; });
+beforeEach(() => { submitCalls.length = 0; failWith = null; readFails = null; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("the exam waits for the server config", () => {
@@ -531,6 +533,13 @@ describe("a failing auto submit is not repeated without a pause", () => {
     await pass(2100);
     expect(submitCalls).toHaveLength(2);
     expect((submitCalls[1] as { answers: unknown }).answers).toEqual({ 1: { selected_choice_ids: [11], text_answer: "" } });
+  });
+  it.each([500, 429, 403])("the exam stays on screen while it waits, also when reading it again fails (%i)", async (status) => {
+    readFails = status;
+    await timeUp({ status: "FETCH_ERROR" });
+    expect(screen.getByText(/quiz\.sendRetrying/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "quiz.sendNow" })).toBeInTheDocument();
+    expect(screen.queryByText("quiz.notFound")).toBeNull();
   });
   it("send now does not wait", async () => {
     await timeUp({ status: 500 });

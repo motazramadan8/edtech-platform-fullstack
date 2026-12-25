@@ -11,9 +11,15 @@ export type SendProblem =
   /** afterTime: refused when the time was already up, so the page does not send it by itself again */
   | { kind: 'refused'; message: string | null; handedIn: boolean; afterTime: boolean }
 
+/** The server refused it: asking again changes nothing. Anything else may pass. */
+export function isRefusal(error: unknown): boolean {
+  const status = error && typeof error === 'object' ? (error as { status?: unknown }).status : undefined
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429
+}
+
 export function sendProblem(error: unknown, before: SendProblem | null, afterTime: boolean, random = Math.random): SendProblem {
   const { status, data } = (error && typeof error === 'object' ? error : {}) as { status?: unknown; data?: unknown }
-  if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+  if (isRefusal(error)) {
     const body = (data && typeof data === 'object' ? data : {}) as { detail?: unknown; answers?: unknown; code?: unknown }
     const said = [body.detail, body.answers].flat().find((m): m is string => typeof m === 'string' && m !== '')
     return { kind: 'refused', message: said ?? null, handedIn: body.code === 'attempts_used_up', afterTime }
