@@ -14,7 +14,7 @@ from django.core import signing
 from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -103,19 +103,22 @@ def total_points(points):
 RESULT_FIELDS = ('scores', 'word_errors', 'evaluation', 'transcript', 'billed_seconds')
 
 
-def _finite(value):
-    """The same value with every NaN or infinite number as None: neither is a score, and PostgreSQL's JSON refuses them."""
+def _storable(value):
+    """The service's answer as PostgreSQL can keep it: a NaN or infinite number (never a score) becomes None, and NUL
+    characters and lone surrogates leave the text. Either one would make the save fail."""
     if isinstance(value, float) and not math.isfinite(value):
         return None
+    if isinstance(value, str):
+        return value.replace('\x00', '').encode('utf-8', 'ignore').decode('utf-8')
     if isinstance(value, dict):
-        return {k: _finite(v) for k, v in value.items()}
-    return [_finite(v) for v in value] if isinstance(value, list) else value
+        return {_storable(k): _storable(v) for k, v in value.items()}
+    return [_storable(v) for v in value] if isinstance(value, list) else value
 
 
 def _service_result(data):
     """The result fields of a service answer, or None without a number for every criterion. The service sends them at the
     TOP LEVEL of the answer (AssessmentOut in its openapi.json); under `result`, as its API.md says, they are read too."""
-    raw = _finite(data['result'] if isinstance(data.get('result'), dict) else data)
+    raw = _storable(data['result'] if isinstance(data.get('result'), dict) else data)
     scores = raw.get('scores')
     if not isinstance(scores, dict) or not all(
             isinstance(scores.get(name), (int, float)) and not isinstance(scores[name], bool) and abs(scores[name]) < 1e6
@@ -141,6 +144,7 @@ def backing_off(sa):
 
 def _apply_remote(sa, data, config=None):
     """Copy a service answer ({id, status, error, and the result fields when done}) onto the attempt."""
+    data = _storable(data)
     if data.get('id'):
         sa.remote_id = str(data['id'])
     state = data.get('status')   # queued | under_review | done | failed
@@ -427,7 +431,11 @@ def refresh_pending(limit=200, client=None):
         if checked >= limit:
             break
         checked += 1
-        changed += bool(refresh(sa, client))
+        try:
+            with transaction.atomic():
+                changed += bool(refresh(sa, client))
+        except DatabaseError:   # one recording that cannot be saved never keeps the others waiting
+            logger.exception('speaking recording %s could not be saved', sa.pk)
     # audio of finished recordings goes (ready ones are dropped on arrival; failed ones after a week)
     old = timezone.now() - timedelta(days=AUDIO_KEEP_FAILED_DAYS)
     for sa in SpeakingAttempt.objects.exclude(audio_path='').exclude(status=STATUS_PENDING).filter(updated_at__lt=old):

@@ -10,6 +10,7 @@ from unittest import mock
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
+from django.db import DatabaseError
 from django.utils import timezone
 
 from core.testing import BaseAPITest, Factory
@@ -212,6 +213,31 @@ class RecordingTests(_Base):
         sa, _ = self._service_says(status='done', **{**self.REAL, 'billed_seconds': float('nan'),
                                                      'word_errors': [{'word': 'been', 'type': 'omission', 'score': float('inf')}]})
         self.assertEqual((sa.status, sa.result['billed_seconds'], sa.result['word_errors'][0]['score']), ('ready', None, None))
+
+    def test_text_that_postgres_cannot_keep_is_cleaned(self):
+        sa, _ = self._service_says(status='done', **{**self.REAL, 'transcript': 'I have\x00 been \ud800here', 'evaluation': '\x00جيد',
+                                                     'word_errors': [{'wo\x00rd': 'be\x00en', 'type': 'omission'}]})
+        self.assertEqual((sa.status, sa.result['transcript'], sa.result['evaluation'], sa.result['word_errors']),
+                         ('ready', 'I have been here', 'جيد', [{'word': 'been', 'type': 'omission'}]))
+        SpeakingAttempt.objects.all().delete()
+        sa, _ = self._service_says(status='failed', error='bad\x00 audio')
+        self.assertEqual((sa.status, sa.error), ('failed', 'bad audio'))
+
+    def test_a_recording_that_cannot_be_saved_does_not_stop_the_others(self):
+        self.record()
+        self.record()
+        bad, good = SpeakingAttempt.objects.order_by('id')
+        for sa in (bad, good):
+            self.fake.finish(sa.attempt_key)
+        real = SpeakingAttempt.save
+
+        def save(sa, *args, **kwargs):
+            if sa.pk == bad.pk:
+                raise DatabaseError('refused')
+            return real(sa, *args, **kwargs)
+        with mock.patch.object(SpeakingAttempt, 'save', save), self.assertLogs('speaking.services', 'ERROR'):
+            self.assertEqual(services.refresh_pending()[:2], (2, 1))
+        self.assertEqual(list(SpeakingAttempt.objects.order_by('id').values_list('status', flat=True)), ['pending', 'ready'])
 
     def test_a_service_that_never_sends_scores_is_asked_ever_more_rarely_and_logged_once(self):
         self.record()
