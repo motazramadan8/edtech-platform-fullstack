@@ -654,7 +654,13 @@
       "retrying": "Your answers from last time couldn't be sent. We keep trying: do not close this page.",
       "sent": "Your answers from last time have been handed in.",
       "refused": "Your answers from last time were not accepted.",
-      "held": "Your answers from last time can't be handed in right now. They are still saved on this device."
+      "held": "Your answers from last time can't be handed in right now. They are still saved on this device.",
+      "elsewhere": {
+        "retrying": "The answers of a test whose time ended have not arrived yet. We keep sending them.",
+        "sent": "The answers of the test whose time ended have been handed in.",
+        "refused": "The answers of a test whose time ended were not accepted.",
+        "open": "Open the test"
+      }
     },
     "sendRetrying": "Your answers couldn't be sent. We keep trying: do not close this page.",
     "sendNow": "Send now",

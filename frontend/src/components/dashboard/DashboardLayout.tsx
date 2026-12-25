@@ -5,6 +5,7 @@ import { Loader2, X } from 'lucide-react'
 import { DashboardSidebar } from './DashboardSidebar'
 import { DashboardHeader } from './DashboardHeader'
 import { ShellV2 } from './v2/ShellV2'
+import { UnsentExams } from './UnsentExams'
 import { useUiVersion } from '@/lib/uiVersion'
 
 interface Props {
@@ -28,7 +29,7 @@ export function DashboardLayout({ children }: Props) {
       </div>
     )
   }
-  if (version === 'v2') return <ShellV2>{children}</ShellV2>
+  if (version === 'v2') return <ShellV2><UnsentExams />{children}</ShellV2>
   return (
     <div className="flex min-h-screen bg-background">
       {/* md and up: the sidebar beside the page, as before. Below md (phones) it would take 240 px of the row
@@ -39,6 +40,7 @@ export function DashboardLayout({ children }: Props) {
       <div className="flex-1 flex flex-col min-w-0">
         <DashboardHeader onMenu={() => setMenuOn(pathname)} />
         <main className="flex-1 overflow-auto p-6">
+          <UnsentExams />
           {children}
         </main>
       </div>
