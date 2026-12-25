@@ -329,7 +329,7 @@ export function QuestionCardV2({ question, index, answer, submitted, marked, onC
 
 export function ExamActiveV2({
   title, isExam, questions, answers, marked, currentIdx, onNavigate, onAnswer, onMark, onPaused, onTrySubmit,
-  submitError, serverError, submitting, timerFmt, timeLeft,
+  submitError, serverError, sendAction, submitting, timerFmt, timeLeft,
 }: {
   title: string;
   isExam: boolean;
@@ -344,6 +344,8 @@ export function ExamActiveV2({
   onTrySubmit: () => void;
   submitError: number[] | null;
   serverError: string | null;
+  /** beside that message: send now, or the link to the results */
+  sendAction?: ReactNode;
   submitting: boolean;
   timerFmt: string | null;
   timeLeft: number | null;
@@ -388,7 +390,7 @@ export function ExamActiveV2({
 
       {(serverError || submitting) && (
         <div role="status" className={cn("rounded-2xl px-4 py-3 text-[14px]", serverError ? "bg-ui-bad-bg text-ui-bad" : "bg-ui-sunken text-ui-ink-soft")}>
-          {serverError ?? t("quiz.grading")}
+          {serverError ?? t("quiz.grading")} {sendAction}
         </div>
       )}
 
