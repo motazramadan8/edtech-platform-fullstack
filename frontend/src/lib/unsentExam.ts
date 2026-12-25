@@ -62,8 +62,11 @@ function read(name: string): UnsentSubmit | null {
 export function unsentExams(userId: number | string): DraftScope[] {
   const prefix = `${PREFIX}${userId}:`
   try {
-    return Object.keys(localStorage).filter((name) => name.startsWith(prefix)).flatMap((name) => {
-      const [courseId, assessmentId] = name.slice(prefix.length).split(':').map(Number)
+    const names = Object.keys(localStorage).filter((name) => name.startsWith(prefix))
+    // two sittings of one exam have two names: one entry, whose hook sends both in turn
+    const exams = new Set(names.map((name) => name.slice(prefix.length).split(':', 2).join(':')))
+    return [...exams].flatMap((exam) => {
+      const [courseId, assessmentId] = exam.split(':').map(Number)
       const scope = { userId, courseId, assessmentId }
       return Number.isInteger(courseId) && Number.isInteger(assessmentId) && loadUnsent(scope) ? [scope] : []
     })

@@ -38,6 +38,13 @@ describe("exam answers that wait in the browser go out from any page", () => {
     expect(screen.getAllByRole("link")[0]).toHaveAttribute("href", "/results");
     expect(Object.keys(localStorage).filter((k) => k.startsWith("examUnsent"))).toEqual([]);
   });
+  it("two sittings of one exam: one line, both sent", async () => {
+    keep(1, 3, 10);
+    localStorage.setItem(`examUnsent:1:3:10:${"b".repeat(32)}`, JSON.stringify({ ...LEFT, sitting_key: "b".repeat(32) }));
+    page(); await pass(0); await pass(0);
+    expect(sent.map((s) => (s as typeof LEFT).sitting_key)).toEqual(["a".repeat(32), "b".repeat(32)]);
+    expect(notes()).toEqual(["sent"]);
+  });
   it("keeps trying, says so, and links to the exam", async () => {
     keep(1, 3, 10);
     answer = () => Promise.reject({ status: "FETCH_ERROR" });
