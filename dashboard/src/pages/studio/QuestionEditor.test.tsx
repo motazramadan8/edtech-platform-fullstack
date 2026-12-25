@@ -74,4 +74,17 @@ describe("studio Add question: + New question", () => {
     await act(async () => { fireEvent.click(within(dialogTitled("Add question")).getByRole("button", { name: "Save question" })); });
     expect(h.createCheckpoint).toHaveBeenCalledWith({ id: 4, body: expect.objectContaining({ question: 99, at_seconds: 30 }) });
   });
+
+  it("shows the server's words when the save is refused, not its code", async () => {
+    h.saveQuestion.mockImplementation(() => ({ unwrap: async () => ({ id: 99, question_type: "MCQ", text: "Which is correct?" }) }));
+    h.createCheckpoint.mockImplementation(() => ({ unwrap: () => Promise.reject({ status: 400, data: { code: "question_in_assessment", detail: "Fixture refusal" } }) }));
+    renderEditor(["lecture_studio"], [...STUDIO_STAFF, "courses.add_question"]);
+    fireEvent.click(newQuestionButton()!);
+    const bank = dialogTitled("New question");
+    fireEvent.change(within(bank).getAllByRole("textbox")[0], { target: { value: "Which is correct?" } });
+    await act(async () => { fireEvent.click(within(bank).getByRole("button", { name: "Save question" })); });
+    await act(async () => { fireEvent.click(within(dialogTitled("Add question")).getByRole("button", { name: "Save question" })); });
+    expect(screen.getByText("Fixture refusal")).toBeInTheDocument();
+    expect(screen.queryByText(/question_in_assessment/)).toBeNull();
+  });
 });

@@ -35,6 +35,7 @@ vi.mock("@/services/coursesApi", () => ({
     data: { id: 7, title: "Fixture lecture", description: "Fixture description", ...lengths,
       video: { source: "EXTERNAL", provider: "OTHER", external_id: "", url: "data:," }, progress: lectureProgress },
   }),
+  useSendWatchBeatMutation: () => [() => {}],
   useSetLectureDoneMutation: () => [vi.fn(), { isLoading: false, isError: false }],
   useGetCourseTreeQuery: (...a: unknown[]) => { treeCalls.push(a); return { data: tree }; },
   // signed-URL renewal (SEC-7): the page provides it to the player, which only uses it for uploads

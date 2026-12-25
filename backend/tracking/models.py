@@ -67,6 +67,9 @@ class BehaviorEvent(models.Model):
     page = models.CharField(max_length=500, blank=True, verbose_name="الصفحة")
     metadata = models.JSONField(default=dict, verbose_name="بيانات إضافية")
     timestamp = models.DateTimeField(verbose_name="الوقت")
+    # Random id the student app gives each event, so one that is sent twice is stored once. Null: sent without one
+    # (every row before this field, and pages loaded before the app had it).
+    event_id = models.UUIDField(null=True, blank=True, editable=False)
 
     class Meta:
         verbose_name = "حدث سلوكي"
@@ -76,6 +79,10 @@ class BehaviorEvent(models.Model):
             models.Index(fields=["user", "event_type"]),
             models.Index(fields=["session_key"]),
             models.Index(fields=["timestamp"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "event_id"], condition=models.Q(event_id__isnull=False),
+                                    name="uniq_behaviorevent_user_event_id"),
         ]
 
     def __str__(self):

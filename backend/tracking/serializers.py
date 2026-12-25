@@ -14,6 +14,7 @@ class BehaviorEventInSerializer(serializers.Serializer):
     page = serializers.CharField(max_length=500, default="", allow_blank=True)
     metadata = serializers.DictField(default=dict)
     timestamp = serializers.DateTimeField()
+    event_id = serializers.UUIDField(required=False, allow_null=True, default=None)
 
     def validate_metadata(self, value):
         import json

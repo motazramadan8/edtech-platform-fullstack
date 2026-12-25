@@ -279,6 +279,40 @@ describe('minutes used up (screen 62)', () => {
     expect(await screen.findByText('Your speaking minutes are used up')).toBeTruthy()
     expect(screen.getByText('This question is removed from the exam total, so your score is not affected.')).toBeTruthy()
   })
+
+  const READY = { id: 91, status: 'ready', attempt_no: 1, recording_seconds: 14, created_at: '2026-12-20T10:00:00Z', attempts_left: 2, points: { accuracy: '3', fluency: '2', completeness: '3' }, evaluation: 'x' }
+  const answered = { ...QUESTION, speaking: { ...QUESTION.speaking!, latest_recording_id: 91 } }
+
+  it('a retake refused for minutes: says so, goes back to the answer that counts, and offers no other try', async () => {
+    h.recorder.state = 'recorded'
+    h.recorder.seconds = 9
+    h.recorder.blob = new Blob(['x'], { type: 'audio/webm' })
+    answers[`GET ${BASE}91/`] = { status: 200, body: READY }
+    answers[`POST ${BASE}`] = { status: 403, body: { code: 'minutes_used_up', out_of_minutes_policy: 'zero' } }
+    const onPaused = vi.fn(), onChange = vi.fn()
+    card(answered, onChange, undefined, undefined, false, onPaused)
+    fireEvent.click(await screen.findByRole('button', { name: /Try again/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Send for review' }))
+    expect(await screen.findByText('Your speaking minutes are used up')).toBeTruthy()
+    expect(screen.getByText('Your last recording stays as your answer to this question.')).toBeTruthy()
+    expect(document.querySelector('[data-speaking-policy]')).toBeNull()   // the policy is for a question without an answer
+    expect(document.querySelector('[data-speaking-card]')).toHaveAttribute('data-speaking-card', 'ready')
+    expect(screen.queryByRole('button', { name: /Try again|Send for review/ })).toBeNull()
+    expect(h.recorder.reset).toHaveBeenCalled()
+    expect(onPaused).not.toHaveBeenCalledWith(7, true)   // the question has an answer: the submit asks for nothing
+  })
+
+  it('no minutes left and an answer is in: no retake is offered; once submitted nothing is said', async () => {
+    answers[`GET ${USAGE}`] = { status: 200, body: { used_minutes: 20, remaining_minutes: 0, allowance_minutes: 20, resets_on: '2027-01-14' } }
+    answers[`GET ${BASE}91/`] = { status: 200, body: READY }
+    const { unmount } = card(answered)
+    expect(await screen.findByText('Your last recording stays as your answer to this question.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Try again/ })).toBeNull()
+    unmount()
+    card(answered, vi.fn(), undefined, undefined, true)
+    await waitFor(() => expect(document.querySelector('[data-speaking-card="ready"]')).not.toBeNull())
+    expect(screen.queryByText('Your speaking minutes are used up')).toBeNull()
+  })
 })
 
 describe('My usage page', () => {
