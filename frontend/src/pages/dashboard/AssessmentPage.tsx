@@ -14,13 +14,14 @@ import { unitOfLeaf } from "./v2/lectureOutline";
 import { DashboardLayout } from "@/components/dashboard/DashboardLayout";
 import { MovingWatermark } from "@/components/video/Watermark";
 import { useMeQuery } from "@/services/authApi";
+import { agreeSittingKey, openSittingKey, sentSittingKey, type SittingKey } from "@/lib/sittingKey";
 import { isRefusal, sendProblem, type SendProblem } from "@/lib/submitRetry";
 import { useExamRunning, useUiVersion } from "@/lib/uiVersion";
 import type { AssessmentAttemptResult, AssessmentLastAttempt } from "@/types/api";
 import { lastResultView } from "./v2/examRules";
 import type { Question } from "@/types/api";
 import { canSubmitWithout, finalResult, isQuestionAnswered, withoutSent, scoreQuestion, withReview } from "@/lib/assessment";
-import { examDraftKey, loadExamDraft, pruneExamDrafts, removeExamDraft, saveExamDraft } from "@/lib/examDraft";
+import { examDraftKey, loadExamDraft, pruneExamDrafts, removeExamDraft, saveExamDraft, type DraftScope } from "@/lib/examDraft";
 import { useTranslation } from "react-i18next";
 import { EmptyState, Skeleton, buttonClass } from "@/components/kit";
 import { ExamActiveV2, ExamCrumbsV2, ExamResultV2, ExamStartV2, QuestionCardV2 } from "./v2/ExamV2";
@@ -727,6 +728,11 @@ export default function AssessmentPage() {
   );
 
   const finalDuration = useRef<number | null>(null);
+  // This sitting's name in every submit of it: the server knows a repeat by it when it has no start on record.
+  const sitting = useRef<{ scope: DraftScope; key: SittingKey } | null>(null);
+  const agreeOnKey = useCallback(() => {
+    if (sitting.current) sitting.current.key = agreeSittingKey(sitting.current.scope, sitting.current.key);
+  }, []);
   const handleSubmit = useCallback(async () => {
     if (submitting) return;
     setSubmitError(null);
@@ -742,11 +748,14 @@ export default function AssessmentPage() {
         ...(ans.recordingId !== undefined ? { recording_id: ans.recordingId } : {}),
       };
     }
+    agreeOnKey();
+    if (sitting.current) sentSittingKey(sitting.current.scope, sitting.current.key);
     try {
       // The server grades and returns the review; nothing is graded in the browser.
       const res = await submitAssessment({
         courseId: cId, assessmentId: aId, duration_seconds: duration, answers: payload,
         ...(startedAt ? { started_at: startedAt } : {}),
+        ...(sitting.current ? { sitting_key: sitting.current.key.key } : {}),
       }).unwrap();
       if (draftKey) removeExamDraft(draftKey);   // submitted: the saved copy is not needed any more
       setDraftKey(null);
@@ -760,7 +769,7 @@ export default function AssessmentPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, expired, startTime, answers, examQuestions, draftKey, startedAt, submitAssessment, cId, aId]);
+  }, [submitting, expired, startTime, answers, examQuestions, draftKey, startedAt, submitAssessment, cId, aId, agreeOnKey]);
   const submitNow = useRef(handleSubmit);
   useEffect(() => { submitNow.current = handleSubmit; });
 
@@ -795,6 +804,9 @@ export default function AssessmentPage() {
     setSubmitError(null);
     setStartTime(Date.now());
     finalDuration.current = null;
+    const scope = { userId: me?.id ?? storedUserId() ?? "", courseId: cId, assessmentId: aId };
+    sitting.current = { scope, key: openSittingKey(scope) };
+    setTimeout(agreeOnKey, 1000);   // another tab that started in the same moment has stored its key by now
     startCall.current = openSitting(waits);
   }
 

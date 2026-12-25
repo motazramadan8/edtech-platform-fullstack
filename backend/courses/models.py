@@ -389,6 +389,9 @@ class AssessmentAttempt(models.Model):
     grading_version = models.PositiveSmallIntegerField(default=1)
     duration_seconds = models.PositiveIntegerField(default=0, verbose_name='المدة (ثانية)')
     submitted_at = models.DateTimeField(auto_now_add=True, verbose_name='وقت التسليم')
+    # The page's own name for the sitting (frontend lib/sittingKey.ts): a repeat of the same submit is known by it when
+    # the server has no start on record. Empty for older pages.
+    sitting_key = models.CharField(max_length=64, blank=True, default='', db_default='', verbose_name='مفتاح الجلسة')
     # Snapshot of every question at submission time (text, choices, marks, result).
     answers = models.JSONField(default=list, verbose_name='الإجابات')
 

@@ -19,6 +19,7 @@ took is unknown. (Next release: refused. It is accepted for pages opened before 
 A timed exam's questions are sent only inside a running sitting (`questions_open`): with the start answer, and with the
 exam while that sitting runs. Before it the student sees the number of questions, the marks and the rules.
 """
+import re
 import logging
 from datetime import timedelta
 from decimal import Decimal
@@ -242,6 +243,30 @@ def _claimed_start(data):
     return parsed if timezone.is_aware(parsed) else timezone.make_aware(parsed)
 
 
+SITTING_KEY = re.compile(r'[A-Za-z0-9-]{16,64}')
+
+
+def _sitting_key(data):
+    """The page's own name for the sitting, or '' when it sent none or something else (handled as before keys)."""
+    raw = data.get('sitting_key') if hasattr(data, 'get') else None
+    return raw if isinstance(raw, str) and SITTING_KEY.fullmatch(raw) else ''
+
+
+def _recorded_key(user, assessment, course, key, claimed):
+    """(attempt, result) already recorded under this sitting's key, or None. A sitting whose confirmed start is newer than
+    that attempt is another sitting, whatever its key says: its answers are never dropped for an older score."""
+    if not key:
+        return None
+    attempts = AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course, sitting_key=key)
+    if claimed is not None:
+        attempts = attempts.filter(submitted_at__gte=claimed)
+    attempt = attempts.select_related('start').order_by('submitted_at', 'id').first()
+    if attempt is None:
+        return None
+    start = getattr(attempt, 'start', None)
+    return attempt, _recorded_result(attempt, late=bool(start and start.submitted_late))
+
+
 def _recorded_sitting(user, assessment, course, claimed):
     """I4: the start of an ALREADY SUBMITTED sitting that this submit explicitly names, or None. Only an explicit
     match (the client echoes the start answer's `started_at` unchanged, microseconds included) counts: a submit that names no sitting, or a sitting that has no attempt yet, is never a duplicate, so a
@@ -254,10 +279,13 @@ def _recorded_sitting(user, assessment, course, claimed):
             .select_related('attempt').order_by('-started_at', '-id').first())
 
 
-def _submitted_meanwhile(user, assessment, course, claimed, opened, arrived):
+def _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key):
     """(attempt, result) of this sitting when another submit of it finished after this one arrived, or None. A submit that
     names no sitting belongs to the start that was open when it arrived (`opened`); with no start at all, to the attempt
     recorded since (`arrived`), which nobody could have made in another sitting in that moment."""
+    named = _recorded_key(user, assessment, course, key, claimed)
+    if named is not None:
+        return named
     if claimed is not None:
         done = _recorded_sitting(user, assessment, course, claimed)
     elif opened is not None:
@@ -278,6 +306,10 @@ def submit_attempt(*, user, assessment, course, data):
     done = _recorded_sitting(user, assessment, course, claimed)
     if done is not None:
         return done.attempt, _recorded_result(done.attempt, late=done.submitted_late)
+    key = _sitting_key(data)
+    named = _recorded_key(user, assessment, course, key, claimed)
+    if named is not None:   # before looking for an open start: an old abandoned one would be taken for this sitting
+        return named
     opened = _open_starts(user, assessment, course).values_list('pk', flat=True).first()
     parsed, duration = parse_submission(data)
     links = assessment.assessment_questions.select_related('question').prefetch_related('question__choices') \
@@ -293,7 +325,7 @@ def submit_attempt(*, user, assessment, course, data):
         try:
             speaking_plan = speaking.prepare_records(user, assessment, result, parsed)
         except speaking.SpeakingError as exc:
-            done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived)   # its recording was used just now
+            done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key)   # its recording was used just now
             if done is not None:
                 return done
             raise ValidationError({'answers': exc.message})
@@ -302,7 +334,7 @@ def submit_attempt(*, user, assessment, course, data):
         # together, a retry while the first request still runs): the second one waited here, and gets the first one's
         # attempt. PostgreSQL would otherwise skip the start the first one took, and this would become a second attempt.
         type(user).objects.select_for_update(no_key=True).filter(pk=user.pk).first()
-        done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived)
+        done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key)
         if done is not None:
             return done
         now = timezone.now()
@@ -348,7 +380,7 @@ def submit_attempt(*, user, assessment, course, data):
             score=result['score'], total_scoreable=result['total_scoreable'], score_pct=result['score_pct'],
             marks_awarded=result['marks_awarded'], gradable_marks=result['gradable_marks'],
             total_marks=result['total_marks'], grading_version=2,
-            duration_seconds=duration, answers=result['records'],
+            duration_seconds=duration, answers=result['records'], sitting_key=key,
             review_status=(AssessmentAttempt.REVIEW_PENDING
                            if any(r['is_correct'] is None for r in result['records'])
                            else AssessmentAttempt.REVIEW_AUTO),
