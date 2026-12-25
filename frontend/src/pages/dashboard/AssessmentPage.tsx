@@ -782,7 +782,8 @@ export default function AssessmentPage() {
   }, [expired, phase, submitting, sendFail]);
 
   function handleStart() {
-    if (!configReady || starting) return;
+    if (!configReady) return;
+    if (starting) return;
     const waits = !!timeLimitSeconds;   // opened by openSitting, once the server confirmed the start
     setStarting(waits);
     setStartFailed(false);
