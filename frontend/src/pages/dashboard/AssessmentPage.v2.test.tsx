@@ -81,6 +81,9 @@ function quiz(version: "loading" | "v1" | "v2" = "v2") {
   );
 }
 const start = () => fireEvent.click(screen.getByRole("button", { name: "quiz.start" }));
+const OPENED = { data: { started_at: "2026-12-24T10:00:00Z", deadline: null, time_limit: 1 } }; // a confirmed start, no server clock
+/** A timed exam opens once the server confirmed the start. */
+const startTimed = async () => { start(); await act(async () => { await Promise.resolve(); }); };
 const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ }));
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 const watermarks = () => [...document.body.querySelectorAll<HTMLElement>('div[aria-hidden][dir="ltr"]')].filter((el) => el.querySelector(".grid-cols-3"));
@@ -109,7 +112,7 @@ describe("ui_v2 exam: the watermark", () => {
 });
 
 describe("ui_v2 exam: the same rules", () => {
-  it("while the config loads, start does nothing and no timer runs (the current screen shows meanwhile)", () => {
+  it("while the config loads, start does nothing and no timer runs (the current screen shows meanwhile)", async () => {
     vi.useFakeTimers();
     timeLimit = 1;
     const view = render(quiz("loading"));
@@ -118,7 +121,8 @@ describe("ui_v2 exam: the same rules", () => {
     act(() => { vi.advanceTimersByTime(120_000); });
     expect(submitCalls).toHaveLength(0);
     view.rerender(quiz("v2"));
-    start();
+    startResult = OPENED;
+    await startTimed();
     expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
     expect(screen.getByText("01:00")).toBeInTheDocument();
   });
@@ -144,8 +148,8 @@ describe("ui_v2 exam: the same rules", () => {
 
   it("the auto submit at time-up sends exactly one request", async () => {
     vi.useFakeTimers();
-    timeLimit = 1;
-    render(quiz()); start(); answer();
+    timeLimit = 1; startResult = OPENED;
+    render(quiz()); await startTimed(); answer();
     await act(async () => { vi.advanceTimersByTime(59_000); });
     expect(submitCalls).toHaveLength(0);
     await act(async () => { vi.advanceTimersByTime(1_000); });
@@ -649,5 +653,62 @@ describe("the exam cannot be read again after an accepted submit", () => {
     await submitted("v2", 404);
     fireEvent.click(screen.getByRole("button", { name: "quiz.retry" }));
     expect(screen.getByText("quiz.notFound")).toBeTruthy();
+  });
+});
+
+/* A timed exam's questions come with the server's start: before it the page has only their number. */
+describe("a timed exam opens only when the server confirmed the start", () => {
+  const Q = [{ id: 1, question_type: "MCQ", text: "Q1", image: null, order: 1, max_selections: null, marks: "1.00",
+    expected_time_seconds: null, choices: [{ id: 11, text: "A", order: 1 }, { id: 12, text: "B", order: 2 }] }];
+  const settle = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const failed = () => document.querySelector("[data-start-failed]");
+  beforeEach(() => { vi.useFakeTimers(); timeLimit = 1; rules = { questions: [], question_count: 7 }; });
+
+  it("shows the number of questions, waits for the start, then the questions that came with it; they stay for the review", async () => {
+    let land: (r: unknown) => void = () => {};
+    startResult = new Promise((r) => { land = r; });
+    render(quiz());
+    expect(screen.getByText("7")).toBeInTheDocument();
+    start(); await settle(5000);
+    const button = screen.getByRole("button", { name: "quiz.starting" });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(startCalls).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: /^A$/ })).toBeNull();
+    await act(async () => { land({ data: { ...OPENED.data, questions: Q } }); });
+    expect(screen.getByText("01:00")).toBeInTheDocument();   // the page's own clock starts here, not at the click
+    answer(); fireEvent.click(submitButton());
+    expect((submitCalls[0] as { answers: unknown }).answers).toEqual({ 1: { selected_choice_ids: [11], text_answer: "" } });
+    await act(async () => { releaseSubmit(); });
+    expect(screen.getByText("Q1")).toBeInTheDocument();
+  });
+  it("no answer or an error: says so, stays closed, and trying again opens it", async () => {
+    startResult = { error: { status: "FETCH_ERROR" } };
+    render(quiz()); start(); await settle();
+    expect(failed()).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /^A$/ })).toBeNull();
+    startResult = { data: { ...OPENED.data, questions: Q } };
+    fireEvent.click(screen.getByRole("button", { name: "quiz.startAgain" }));
+    expect(failed()).toBeNull();
+    await settle();
+    expect(screen.getByRole("button", { name: /^A$/ })).toBeInTheDocument();
+    expect(startCalls).toHaveLength(2);
+    for (let i = 0; i < 61; i++) await settle(1000);   // the time runs from the start that worked
+    expect(submitCalls).toHaveLength(1);
+  });
+  it("a start that never answers ends in the same message; its late answer opens nothing by itself", async () => {
+    let land: (r: unknown) => void = () => {};
+    startResult = new Promise((r) => { land = r; });
+    render(quiz()); start(); await settle(20_000);
+    expect(failed()).not.toBeNull();
+    await act(async () => { land({ data: { ...OPENED.data, questions: Q } }); });
+    expect(screen.queryByRole("button", { name: /^A$/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "quiz.startAgain" })).toBeEnabled();
+  });
+  it("refused: the server's reason, no questions", async () => {
+    startResult = { error: { status: 403, data: { detail: "closed now", code: "closed" } } };
+    render(quiz()); start(); await settle();
+    expect(screen.getByText("closed now")).toBeInTheDocument();
+    expect(failed()).toBeNull();
   });
 });

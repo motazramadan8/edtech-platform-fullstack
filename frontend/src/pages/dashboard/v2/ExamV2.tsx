@@ -93,7 +93,7 @@ function LastResultV2({ last, attemptsLeft }: { last: AssessmentLastAttempt; att
   );
 }
 
-export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, blockedReason, refusal, lastAttempt, attemptsLeft, onStart }: {
+export function ExamStartV2({ title, description, isExam, questionCount, timeLimit, unit, maxAttempts, passMarkPct, closesAt, blockedReason, refusal, lastAttempt, attemptsLeft, starting, startFailed, onStart }: {
   title: string;
   /** the unit that holds it (Exam board: "امتحان · الوحدة الأولى"); absent at the course root or without the tree */
   unit?: string | null;
@@ -112,6 +112,9 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
   /** the student's last submitted attempt here, and how many attempts remain (null: no limit) */
   lastAttempt?: AssessmentLastAttempt | null;
   attemptsLeft?: number | null;
+  /** a timed exam opens only when the server confirmed its start: waiting for it, or it could not be reached */
+  starting?: boolean;
+  startFailed?: boolean;
   onStart: () => void;
 }) {
   const { t } = useTranslation();
@@ -152,8 +155,13 @@ export function ExamStartV2({ title, description, isExam, questionCount, timeLim
           {refusal ?? t(blockedReason === "closed" ? "quiz.blocked.closed" : "quiz.blocked.attemptsUsedUp")}
         </p>
       )}
-      <Button onClick={onStart} disabled={!!blockedReason || !!refusal} className="w-full rounded-[18px] py-4 text-[17px]">
-        {lastAttempt ? t("quiz.last.again") : isExam ? t("quiz.startExam") : t("quiz.start")}
+      {startFailed && !blockedReason && !refusal && (
+        <p data-start-failed role="alert" className="m-0 w-full rounded-[14px] bg-ui-bad-bg px-4 py-3 text-center text-[14px] font-semibold text-ui-bad">
+          {t("quiz.startFailed")}
+        </p>
+      )}
+      <Button onClick={onStart} aria-busy={starting} disabled={!!blockedReason || !!refusal || starting} className="w-full rounded-[18px] py-4 text-[17px]">
+        {starting ? t("quiz.starting") : startFailed ? t("quiz.startAgain") : lastAttempt ? t("quiz.last.again") : isExam ? t("quiz.startExam") : t("quiz.start")}
         <ChevronLeft aria-hidden="true" className="h-5 w-5 ltr:rotate-180" />
       </Button>
       {closes && (

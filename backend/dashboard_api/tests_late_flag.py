@@ -6,7 +6,7 @@ from courses.models import AssessmentStart
 
 from .tests_academic import ATTEMPTS, AcademicBase, profile_url
 
-# The exam-review attempt payload before §12 (pinned): only `submitted_late` is added.
+# The exam-review attempt payload before §12 (pinned): only `submitted_late` and `late_reason` are added.
 LIST_KEYS = {
     'id', 'user', 'assessment', 'assessment_title', 'assessment_type', 'course', 'course_title', 'score',
     'total_scoreable', 'score_pct', 'marks_awarded', 'gradable_marks', 'total_marks', 'final_marks', 'final_pct',
@@ -27,11 +27,18 @@ class LateFlagTests(AcademicBase):
         c = self.auth(self.teacher)
         rows = c.get(ATTEMPTS, {'user': self.student.id}).data
         rows = rows['results'] if isinstance(rows, dict) else rows
-        self.assertEqual(set(rows[0]), LIST_KEYS | {'submitted_late'})
+        self.assertEqual(set(rows[0]), LIST_KEYS | {'submitted_late', 'late_reason'})
         self.assertIs(rows[0]['submitted_late'], True)
         detail = c.get(f'{ATTEMPTS}{self.attempt.id}/').data
-        self.assertEqual(set(detail), DETAIL_KEYS | {'submitted_late'})
+        self.assertEqual(set(detail), DETAIL_KEYS | {'submitted_late', 'late_reason'})
         self.assertIs(detail['submitted_late'], True)
+        self.assertEqual((rows[0]['late_reason'], detail['late_reason']), ('time', 'time'))
+
+    def test_the_reason_when_it_was_handed_in_without_a_start(self):
+        self.start.made_at_submit = True
+        self.start.save(update_fields=['made_at_submit'])
+        detail = self.auth(self.teacher).get(f'{ATTEMPTS}{self.attempt.id}/').data
+        self.assertEqual((detail['submitted_late'], detail['late_reason']), (True, 'no_start'))
 
     def test_on_time_and_no_start_record_are_not_late(self):
         c = self.auth(self.teacher)

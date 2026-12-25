@@ -78,8 +78,10 @@ class ExamTimeLimitTests(BaseAPITest):
         with self.assertLogs('courses.grading', level='WARNING') as logs:
             resp = self.submit(duration=42)
         self.assertEqual(resp.status_code, 201)
-        self.assertFalse(resp.data['late'])
-        self.assertEqual(AssessmentAttempt.objects.get().duration_seconds, 42)
+        self.assertTrue(resp.data['late'])   # graded, never lost, but the time it took is unknown: marked, with the reason
+        attempt = AssessmentAttempt.objects.get()
+        self.assertEqual(attempt.duration_seconds, 42)
+        self.assertEqual((attempt.start.submitted_late, attempt.start.made_at_submit), (True, True))
         self.assertIn('without a server start record', logs.output[0])
 
     def test_no_time_limit_is_unchanged(self):
@@ -115,7 +117,7 @@ class ExamTimeLimitTests(BaseAPITest):
         self.age_start(start, 4 * 60)
         start.refresh_from_db()
         again = self.start()
-        self.assertEqual(set(again.data), {'started_at', 'deadline', 'time_limit', 'server_now'})
+        self.assertEqual(set(again.data), {'started_at', 'deadline', 'time_limit', 'server_now', 'questions'})
         self.assertGreaterEqual(first.data['server_now'], before)
         self.assertEqual(again.data['time_limit'], 10)
         remaining = start.started_at + timedelta(minutes=10) - again.data['server_now']
@@ -146,8 +148,8 @@ class ExamTimeLimitTests(BaseAPITest):
         theirs = AssessmentStart.objects.get(user=other)
         self.age_start(theirs, 2 * 3600)
         with self.assertLogs('courses.grading', level='WARNING'):
-            resp = self.submit(duration=42)  # no start of MY own: old behaviour, not late
-        self.assertFalse(resp.data['late'])
+            resp = self.submit(duration=42)  # no start of MY own: graded and marked
+        self.assertTrue(resp.data['late'])
         self.assertEqual(AssessmentAttempt.objects.get(user=self.student).duration_seconds, 42)
         theirs.refresh_from_db()
         self.assertIsNone(theirs.attempt)  # my submit did not consume their start
@@ -170,3 +172,66 @@ class ExamTimeLimitTests(BaseAPITest):
 
     def anon_start(self):
         return APIClient().post(self.url('start'), {}, format='json')
+
+    # ── the questions of a timed exam are sent only inside a running sitting (grading.questions_open) ──
+    def page(self, client=None):
+        client = client or self.client
+        one = client.get(f'/api/courses/{self.course.pk}/assessments/{self.exam.pk}/')
+        rows = client.get(f'/api/courses/{self.course.pk}/assessments/')
+        listed = next(r for r in rows.data if r['id'] == self.exam.pk)
+        self.assertEqual(listed['questions'], one.data['questions'])
+        return one
+
+    def leaks(self, resp):
+        body = resp.content.decode()
+        return [t for t in (self.mcq.text, *self.mcq.choices.values_list('text', flat=True)) if t in body]
+
+    def test_before_the_start_only_the_count_and_the_marks(self):
+        page = self.page()
+        self.assertEqual((page.data['questions'], page.data['question_count'], page.data['total_marks'],
+                          page.data['has_speaking']), ([], 1, '1.00', False))
+        self.assertEqual(self.leaks(page), [])
+
+    def test_they_come_with_the_start_and_stay_while_it_runs(self):
+        started = self.start()
+        self.assertEqual([q['id'] for q in started.data['questions']], [self.mcq.pk])
+        self.assertNotIn('is_correct', started.content.decode())
+        self.assertEqual(self.page().data['questions'], started.data['questions'])   # a reload
+        self.assertEqual(self.start().data['questions'], started.data['questions'])  # resumed
+
+    def test_none_after_the_submit_or_after_the_time(self):
+        self.start()
+        self.submit()
+        self.assertEqual(self.leaks(self.page()), [])
+        self.start()
+        self.age_start(AssessmentStart.objects.get(attempt__isnull=True), 10 * 60 + 61)
+        self.assertEqual(self.leaks(self.page()), [])
+
+    def test_another_students_start_opens_nothing_for_me(self):
+        other = APIClient()
+        other.force_authenticate(user=Factory.school_student())
+        self.start(client=other)
+        self.assertEqual(self.leaks(self.page()), [])
+
+    def test_a_refused_start_sends_none(self):
+        self.exam.closes_at = timezone.now() - timedelta(hours=1)
+        self.exam.save(update_fields=['closes_at'])
+        resp = self.start()
+        self.assertEqual((resp.status_code, self.leaks(resp)), (403, []))
+
+    def test_staff_and_exams_without_a_time_limit_get_them_as_before(self):
+        staff = APIClient()
+        staff.force_authenticate(user=Factory.staff(superuser=True))
+        self.assertEqual(len(self.page(staff).data['questions']), 1)
+        self.exam.time_limit = None
+        self.exam.save(update_fields=['time_limit'])
+        self.assertEqual(len(self.page().data['questions']), 1)
+        self.assertNotIn('questions', self.start().data)
+
+    def test_an_empty_submit_before_the_time_ends_records_nothing(self):
+        # a page from before a deploy draws an empty exam: after a reload the sitting goes on
+        self.start()
+        resp = self.client.post(self.url('submit'), {'answers': {}}, format='json')
+        self.assertEqual((resp.status_code, AssessmentAttempt.objects.count()), (400, 0))
+        self.age_start(AssessmentStart.objects.get(), 10 * 60 + 5)   # the time is up: an unanswered exam is handed in
+        self.assertEqual(self.client.post(self.url('submit'), {'answers': {}}, format='json').status_code, 201)

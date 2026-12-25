@@ -12,6 +12,7 @@ import type {
   Assessment,
   AssessmentAttemptResult,
   PaginatedResponse,
+  Question,
 } from "@/types/api";
 
 export const coursesApi = baseApi.injectEndpoints({
@@ -127,7 +128,8 @@ export const coursesApi = baseApi.injectEndpoints({
     }),
     // Server record of when the student starts (the server enforces the time limit from it). Idempotent.
     startAssessment: builder.mutation<
-      { started_at: string; deadline: string | null; time_limit: number | null; server_now?: string },
+      /** questions: only a timed exam's, whose questions are sent with the start and not before */
+      { started_at: string; deadline: string | null; time_limit: number | null; server_now?: string; questions?: Question[] },
       { courseId: number; assessmentId: number }
     >({
       query: ({ courseId, assessmentId }) => ({

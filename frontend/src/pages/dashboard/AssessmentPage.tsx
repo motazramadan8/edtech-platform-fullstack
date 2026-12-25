@@ -479,6 +479,8 @@ function StartScreen({
   blocked,
   refusal,
   notice,
+  starting,
+  startFailed,
   onStart,
 }: {
   title: string;
@@ -495,6 +497,9 @@ function StartScreen({
   refusal?: string | null;
   /** stands in place of the Start button: the exam cannot be started on these screens */
   notice?: ReactNode;
+  /** a timed exam opens only when the server confirmed its start: waiting for it, or it could not be reached */
+  starting?: boolean;
+  startFailed?: boolean;
   onStart: () => void;
 }) {
   const isExam = type === "EXAM";
@@ -557,12 +562,14 @@ function StartScreen({
 
       {blocked && lastAttempt && !refusal && <p className="text-xs text-muted-foreground">{t('quiz.blocked.attemptsUsedUp')}</p>}
       {refusal && <p data-start-refused role="alert" className="text-sm font-semibold text-[var(--status-bad)]">{refusal}</p>}
+      {startFailed && !refusal && <p data-start-failed role="alert" className="text-sm font-semibold text-[var(--status-bad)]">{t('quiz.startFailed')}</p>}
       {notice ?? <button
         onClick={onStart}
-        disabled={blocked || !!refusal}
+        aria-busy={starting}
+        disabled={blocked || !!refusal || starting}
         className="w-full py-3.5 rounded-xl bg-atlantic text-concrete-white font-bold text-base hover:bg-astral transition-colors duration-200 cursor-pointer shadow-md shadow-atlantic/20 disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        {lastAttempt ? t('quiz.last.again') : t('quiz.start')}
+        {starting ? t('quiz.starting') : startFailed ? t('quiz.startAgain') : lastAttempt ? t('quiz.last.again') : t('quiz.start')}
       </button>}
     </div>
   );
@@ -646,6 +653,11 @@ function refusalOf(res: unknown): { code: string | null; detail: string } | null
   return { code: typeof data.code === "string" ? data.code : null, detail: typeof data.detail === "string" ? data.detail : "" };
 }
 
+/** How long a timed exam waits for the answer to its start before it offers to try again (the server keeps the same start). */
+const NO_QUESTIONS: Question[] = [];
+const START_WAIT_MS = 20_000;
+const timedOut = () => new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), START_WAIT_MS));
+
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function AssessmentPage() {
@@ -686,6 +698,12 @@ export default function AssessmentPage() {
   // Speaking recordings sent with an earlier sitting on this page: they never answer the next one (lib/assessment.ts).
   const [sentRecordings, setSentRecordings] = useState<number[]>([]);
   const [goOnWithout, setGoOnWithout] = useState(false);
+  // A timed exam: its questions come with the start answer (the server sends none before), and the exam opens only then.
+  // They stay for the review after the submit, when the server sends none again. Any other exam uses its own.
+  const [sittingQuestions, setSittingQuestions] = useState<Question[] | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startFailed, setStartFailed] = useState(false);
+  const examQuestions = sittingQuestions ?? assessment?.questions ?? NO_QUESTIONS;
   // v2 only: the course tree names the exam's unit (Exam board chip and breadcrumb); the course page's call, cached
   const { data: tree } = useGetCourseTreeQuery(cId, { skip: !v2 || !assessment });
   const unitNode = tree && assessment ? unitOfLeaf(tree, "assessment", assessment.id) : null;
@@ -729,7 +747,7 @@ export default function AssessmentPage() {
       if (draftKey) removeExamDraft(draftKey);   // submitted: the saved copy is not needed any more
       setDraftKey(null);
       setResult(res);
-      const named = (assessment?.questions ?? []).map((q) => q.speaking?.latest_recording_id);
+      const named = examQuestions.map((q) => q.speaking?.latest_recording_id);
       setSentRecordings((prev) => [...prev, ...[...named, ...Object.values(answers).map((a) => a.recordingId)].filter((id) => id != null)]);
       setPhase("submitted");
     } catch {
@@ -737,7 +755,7 @@ export default function AssessmentPage() {
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, startTime, answers, assessment, draftKey, startedAt, submitAssessment, cId, aId, t]);
+  }, [submitting, startTime, answers, examQuestions, draftKey, startedAt, submitAssessment, cId, aId, t]);
 
   // Autosave: every change to the answers (and review marks) of the open start is kept in this browser, so a
   // reload or a return restores them (lib/examDraft.ts). Nothing is saved before the server start answers.
@@ -755,20 +773,23 @@ export default function AssessmentPage() {
   }, [expired, phase, handleSubmit]);
 
   function handleStart() {
-    if (!configReady) return;
-    setPhase("active");
+    if (!configReady || starting) return;
+    const waits = !!timeLimitSeconds;   // opened by openSitting, once the server confirmed the start
+    setStarting(waits);
+    setStartFailed(false);
+    if (!waits) setPhase("active");
     setCurrentIdx(0);
     setAnswers({});
     setMarked({});
     setSubmitError(null);
     setStartTime(Date.now());
-    startCall.current = openSitting();
+    startCall.current = openSitting(waits);
   }
 
-  function openSitting(): Promise<boolean> {
-    // Server start record (the server enforces the time limit from it). The page does not wait
-    // for it and a failure changes nothing on screen (the server then keeps the pre-start-record behaviour); only a
-    // Speaking recording waits for it (confirmStart).
+  function openSitting(waits = false): Promise<boolean> {
+    // Server start record (the server enforces the time limit from it). A timed exam opens only when it is confirmed
+    // (`waits`: its questions come with the answer; without one the student can try again). An exam without a time limit
+    // does not wait for it and a failure changes nothing on screen; only a Speaking recording waits for it (confirmStart).
     // Every exam screen (v1 here, and any v2 one) must make this call when the student starts.
     // SEC-3b: once it answers, the visible clock counts down to the server's started_at + time limit (a reload
     // resumes the same start, so the clock resumes too). No answer / no deadline: the local countdown stays.
@@ -782,8 +803,10 @@ export default function AssessmentPage() {
     setStartedAt(null);
     setStartRefusal(null);
     const userId = me?.id ?? storedUserId();
-    return Promise.resolve(startAssessment({ courseId: cId, assessmentId: aId })).then((res) => {
+    const call = Promise.resolve(startAssessment({ courseId: cId, assessmentId: aId }));
+    return (waits ? Promise.race([call, timedOut()]) : call).then((res) => {
       if (token !== startToken.current) return false;   // a newer start (or retry) owns the clock
+      setStarting(false);
       const refused = refusalOf(res);
       if (refused) {
         // The server will not take answers for this sitting: back to the start screen with its reason, nothing typed is kept.
@@ -796,6 +819,15 @@ export default function AssessmentPage() {
         return false;
       }
       const data = res && typeof res === "object" && "data" in res ? res.data : undefined;
+      if (waits) {
+        if (!data?.started_at) {
+          setStartFailed(true);
+          return false;
+        }
+        setSittingQuestions(data.questions ?? null);
+        setStartTime(Date.now());
+        setPhase("active");
+      }
       setStartedAt(data && typeof data.started_at === "string" && data.started_at ? data.started_at : null);
       if (data && typeof data.started_at === "string" && data.started_at && userId != null) {
         const scope = { userId, courseId: cId, assessmentId: aId };
@@ -828,6 +860,7 @@ export default function AssessmentPage() {
 
   function handleRetry() {
     setGoOnWithout(false);
+    setSittingQuestions(null);
     setDraftKey(null);
     setStartedAt(null);
     setResult(null);
@@ -849,7 +882,7 @@ export default function AssessmentPage() {
   }
 
   function handleTrySubmit() {
-    const questions = withoutSent(assessment?.questions ?? [], sentRecordings);
+    const questions = withoutSent(examQuestions, sentRecordings);
     const unansweredNums = questions
       .map((q, i) => ({ q, i }))
       .filter(({ q }) => !isQuestionAnswered(q, answers[q.id]) && !canSubmitWithout(q, paused[q.id] || !v2))
@@ -925,7 +958,9 @@ export default function AssessmentPage() {
 
   const result = finalResult(submitResult, assessment.last_attempt);
   const questions = phase === "submitted"
-    ? withReview(assessment.questions ?? [], result) : withoutSent(withReview(assessment.questions ?? [], result), sentRecordings);
+    ? withReview(examQuestions, result) : withoutSent(withReview(examQuestions, result), sentRecordings);
+  // before the start a timed exam has no questions here, only their number
+  const questionCount = questions.length || (assessment.question_count ?? 0);
   const correct = result?.score ?? 0;
   const total = result?.total_scoreable ?? 0;
   const rewriteCount = questions.filter((q) => q.question_type === "SHORT_ANSWER").length;
@@ -936,7 +971,7 @@ export default function AssessmentPage() {
   // Only the redesigned screens can draw a Speaking question. The current ones are shown when ui_v2 is off, and also when
   // the config request failed (lib/uiVersion.ts): such an exam could be started but never answered or submitted, with its
   // timer running. So it is not started at all; one that is already running may be finished without the recorder.
-  const speakingNotice = configReady && !v2 && !goOnWithout && questions.some((q) => q.question_type === "SPEAKING")
+  const speakingNotice = configReady && !v2 && !goOnWithout && (assessment.has_speaking ?? questions.some((q) => q.question_type === "SPEAKING"))
     ? <SpeakingBlocked courseId={cId} onContinue={assessment.availability?.can_resume ? () => { setGoOnWithout(true); handleStart(); } : undefined} />
     : null;
 
@@ -960,7 +995,7 @@ export default function AssessmentPage() {
               title={assessment.title}
               description={assessment.description || undefined}
               isExam={isExam}
-              questionCount={questions.length}
+              questionCount={questionCount}
               timeLimit={assessment.time_limit}
               unit={unitTitle}
               maxAttempts={assessment.max_attempts}
@@ -971,6 +1006,8 @@ export default function AssessmentPage() {
               refusal={startRefusal?.detail}
               lastAttempt={assessment.last_attempt}
               attemptsLeft={assessment.availability?.attempts_left}
+              starting={starting}
+              startFailed={startFailed}
               onStart={handleStart}
             />
           )}
@@ -1068,13 +1105,15 @@ export default function AssessmentPage() {
           title={assessment.title}
           description={assessment.description || undefined}
           type={assessment.assessment_type}
-          questionCount={questions.length}
+          questionCount={questionCount}
           timeLimit={assessment.time_limit}
           lastAttempt={assessment.last_attempt}
           attemptsLeft={assessment.availability?.attempts_left}
           blocked={!!assessment.last_attempt && !!assessment.availability && !assessment.availability.can_start && !assessment.availability.can_resume}
           refusal={startRefusal?.detail}
           notice={speakingNotice}
+          starting={starting}
+          startFailed={startFailed}
           onStart={handleStart}
         />
       )}

@@ -648,7 +648,7 @@ def _run_rows(attempt, question_id=None):
         rows = rows.filter(question_id=question_id)
     rows = rows.filter(Q(exam_attempt__isnull=True) | Q(exam_attempt=attempt))   # not another submit's recording
     start = getattr(attempt, 'start', None)   # reverse one-to-one: None when the attempt has no start
-    lower = start.started_at if start is not None else (
+    lower = start.started_at if start is not None and not start.made_at_submit else (
         AssessmentAttempt.objects.filter(user_id=attempt.user_id, assessment_id=attempt.assessment_id,
                                          submitted_at__lt=attempt.submitted_at)
         .order_by('-submitted_at').values_list('submitted_at', flat=True).first())

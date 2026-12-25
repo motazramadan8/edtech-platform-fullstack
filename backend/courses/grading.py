@@ -12,8 +12,12 @@ Submitted attempts store a full snapshot and are never re-graded when content ch
 Time limit (SEC-3): the exam page records a server start (`start_attempt`) when the student starts. On submit,
 for an assessment with a time limit, the stored duration is measured by the server from that start, and a
 submission after start + time_limit + EXAM_SUBMIT_GRACE_SECONDS is still accepted and graded (no student work is
-lost) but marked late on its start record (`AssessmentStart.submitted_late`). A submit with no start record (a
-client from before this change, mid-deploy) keeps the old behaviour (client-sent duration) and is logged.
+lost) but marked late on its start record (`AssessmentStart.submitted_late`). A submit of a timed exam with no start on
+record is graded too, but always marked late, with the reason (`AssessmentStart.made_at_submit`), and logged: the time it
+took is unknown. (Next release: refused. It is accepted for pages opened before a deploy.)
+
+A timed exam's questions are sent only inside a running sitting (`questions_open`): with the start answer, and with the
+exam while that sitting runs. Before it the student sees the number of questions, the marks and the rules.
 """
 import logging
 from datetime import timedelta
@@ -32,6 +36,8 @@ TWO = Decimal('0.01')
 
 def fmt(value):
     return str(Decimal(value or 0).quantize(TWO))
+
+from core.permissions import is_content_staff
 
 from .models import AnswerReview, AssessmentAttempt, AssessmentStart
 from .question_types import TYPE_RULES, normalize_question_type
@@ -196,6 +202,23 @@ def start_attempt(*, user, assessment, course, resume_only=False):
     return AssessmentStart.objects.create(user=user, assessment=assessment, course=course, started_at=now), True
 
 
+def questions_open(user, assessment, course):
+    """May this user see the questions now? Always without a time limit, and for content staff; else only while the
+    student's sitting runs: reading a timed exam before the start would be time that nobody counts."""
+    if not assessment.time_limit or is_content_staff(user):
+        return True
+    return course is not None and user.is_authenticated and resumable_start(user, assessment, course) is not None
+
+
+def sitting_to_record_in(user, assessment, course):
+    """False when a recording for this timed exam belongs to no sitting: never started, or its time ended long ago
+    (EXAM_RUNNING_GRACE after the deadline: a recording that was on its way when the time ended still arrives)."""
+    if not assessment.time_limit:
+        return True
+    start = _open_starts(user, assessment, course).first()
+    return start is not None and timezone.now() <= deadline(start, assessment) + EXAM_RUNNING_GRACE
+
+
 SITTING_OVER = 'sitting_over'   # resume_only: there is no running sitting left to resume
 
 
@@ -231,18 +254,26 @@ def _recorded_sitting(user, assessment, course, claimed):
             .select_related('attempt').order_by('-started_at', '-id').first())
 
 
-def _submitted_meanwhile(user, assessment, course, claimed, opened):
-    """The start of this sitting when another submit of it finished after this one arrived, or None. A submit that names no
-    sitting belongs to the start that was open when it arrived (`opened`)."""
+def _submitted_meanwhile(user, assessment, course, claimed, opened, arrived):
+    """(attempt, result) of this sitting when another submit of it finished after this one arrived, or None. A submit that
+    names no sitting belongs to the start that was open when it arrived (`opened`); with no start at all, to the attempt
+    recorded since (`arrived`), which nobody could have made in another sitting in that moment."""
     if claimed is not None:
-        return _recorded_sitting(user, assessment, course, claimed)
-    return AssessmentStart.objects.filter(pk=opened, attempt__isnull=False).select_related('attempt').first()
+        done = _recorded_sitting(user, assessment, course, claimed)
+    elif opened is not None:
+        done = AssessmentStart.objects.filter(pk=opened, attempt__isnull=False).select_related('attempt').first()
+    else:
+        attempt = (AssessmentAttempt.objects.filter(user=user, assessment=assessment, course=course,
+                                                    submitted_at__gte=arrived).order_by('submitted_at', 'id').first())
+        return attempt and (attempt, _recorded_result(attempt, late=bool(assessment.time_limit)))
+    return done and (done.attempt, _recorded_result(done.attempt, late=done.submitted_late))
 
 
 def submit_attempt(*, user, assessment, course, data):
     # I4: the same sitting submitted again (second tab, double click, retry after a network drop) returns the recorded
     # attempt and its grade: nothing is created, no attempt is used up. Decided before anything else, so a duplicate
     # can never fail on the answers it carries (e.g. a speaking recording that has since been used).
+    arrived = timezone.now()
     claimed = _claimed_start(data)
     done = _recorded_sitting(user, assessment, course, claimed)
     if done is not None:
@@ -262,18 +293,18 @@ def submit_attempt(*, user, assessment, course, data):
         try:
             speaking_plan = speaking.prepare_records(user, assessment, result, parsed)
         except speaking.SpeakingError as exc:
-            done = _submitted_meanwhile(user, assessment, course, claimed, opened)   # its recording was used a moment ago
+            done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived)   # its recording was used just now
             if done is not None:
-                return done.attempt, _recorded_result(done.attempt, late=done.submitted_late)
+                return done
             raise ValidationError({'answers': exc.message})
     with transaction.atomic():
         # One submit at a time per student. The same sitting submitted twice at the same moment (two tabs whose time ends
         # together, a retry while the first request still runs): the second one waited here, and gets the first one's
         # attempt. PostgreSQL would otherwise skip the start the first one took, and this would become a second attempt.
         type(user).objects.select_for_update(no_key=True).filter(pk=user.pk).first()
-        done = _submitted_meanwhile(user, assessment, course, claimed, opened)
+        done = _submitted_meanwhile(user, assessment, course, claimed, opened, arrived)
         if done is not None:
-            return done.attempt, _recorded_result(done.attempt, late=done.submitted_late)
+            return done
         now = timezone.now()
         # Lock the current start so two simultaneous submits cannot both claim it.
         start = _open_starts(user, assessment, course).select_for_update().first()
@@ -298,9 +329,16 @@ def submit_attempt(*, user, assessment, course, data):
         if start is not None and assessment.time_limit:
             duration = max(0, min(int((now - start.started_at).total_seconds()), MAX_DURATION_SECONDS))
             late = now > deadline(start, assessment)
+            if not parsed and now < start.started_at + timedelta(minutes=assessment.time_limit) and any(
+                    link.question.question_type != 'SPEAKING' for link in links):
+                # A page from before the questions moved to the start answer shows an empty exam. The current page never
+                # sends one empty before the time ends, so nothing is recorded: after a reload the sitting goes on.
+                raise ValidationError({'answers': 'لم تصل أي إجابة. أعد تحميل الصفحة لتكمل الاختبار.'})
         elif start is None and assessment.time_limit:
-            logger.warning('exam submit without a server start record (old client?): user=%s assessment=%s '
-                           'course=%s; client duration kept', user.pk, assessment.pk, getattr(course, 'pk', None))
+            start, late = AssessmentStart(user=user, assessment=assessment, course=course, started_at=now,
+                                          made_at_submit=True), True
+            logger.warning('exam submit without a server start record, marked late: user=%s assessment=%s course=%s; '
+                           'client duration kept', user.pk, assessment.pk, getattr(course, 'pk', None))
         attempt = AssessmentAttempt.objects.create(
             user=user, assessment=assessment, course=course,
             score=result['score'], total_scoreable=result['total_scoreable'], score_pct=result['score_pct'],
@@ -314,7 +352,7 @@ def submit_attempt(*, user, assessment, course, data):
         if start is not None:
             start.attempt = attempt
             start.submitted_late = late
-            start.save(update_fields=['attempt', 'submitted_late'])
+            start.save(**({} if start._state.adding else {'update_fields': ['attempt', 'submitted_late']}))
             if late:
                 logger.info('late exam submission accepted and marked late: attempt=%s start=%s',
                             attempt.pk, start.pk)

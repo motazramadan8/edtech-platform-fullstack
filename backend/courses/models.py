@@ -438,6 +438,8 @@ class AssessmentStart(models.Model):
     attempt = models.OneToOneField(AssessmentAttempt, on_delete=models.CASCADE, null=True, blank=True,
                                    related_name='start', verbose_name='المحاولة')
     submitted_late = models.BooleanField(default=False, verbose_name='سُلّم بعد انتهاء الوقت')
+    # Made by the submit itself: a timed exam was handed in with no start on record, so its time is unknown. Always late.
+    made_at_submit = models.BooleanField(default=False, db_default=False, verbose_name='سُلّم بدون تسجيل بدء')
 
     class Meta:
         verbose_name = 'بدء اختبار'

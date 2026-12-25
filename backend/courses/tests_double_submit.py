@@ -60,6 +60,14 @@ class SubmittedMeanwhileTests(_Exam, BaseAPITest):
                     self.assertEqual((second.json()['id'], second.json()['score']), (first.json()['id'], 1))
                     self.assertEqual(AssessmentAttempt.objects.filter(assessment=self.exam).count(), 1)
 
+    def test_two_at_once_without_any_start_are_one_attempt(self):
+        for limits in ({}, {'time_limit': 10}):
+            with self.subTest(limits=limits):
+                self.make(**limits)
+                second, first = self.submit_while_another_finishes(self.body(right=False), self.body())
+                self.assertEqual((first.status_code, second.status_code), (201, 200))
+                self.assertEqual((second.json()['id'], second.json()['late']), (first.json()['id'], bool(limits)))
+
     def test_answers_of_another_sitting_are_never_dropped(self):
         self.make()
         old = self.call('start').json()['started_at']

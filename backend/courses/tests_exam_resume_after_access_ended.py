@@ -38,7 +38,9 @@ class ExamSittingAfterAccessEndedTests(BaseAPITest):
         return self.client.get(f'/api/courses/{self.course.pk}/assessments/{self.exam.pk}/')
 
     def submit(self):
-        return self.client.post(self.url('submit/'), {'answers': {}}, format='json')
+        question = self.exam.questions.first()
+        answers = {str(question.pk): {'selected_choice_ids': [question.choices.first().pk]}}
+        return self.client.post(self.url('submit/'), {'answers': answers}, format='json')
 
     def expire(self):
         Enrollment.objects.update(expires_at=timezone.now() - timedelta(minutes=1))
