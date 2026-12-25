@@ -53,7 +53,7 @@ vi.mock("@/services/speakingApi", async (orig) => {
       { user_id: 2, name: "Omar Fixture", used_minutes: 5, limit_minutes: 20, remaining_minutes: 15 },
     ] },
     useListSpeakingExtraRequestsQuery: { results: [{ id: "6f1c", ms: 300000000, status: "pending", note: "", cycle_start: null, created_at: "2026-12-20T10:00:00Z", decided_at: null }] },
-    useGetSpeakingPacksQuery: { results: [{ minutes: 1000, price_usd: 30 }, { minutes: 5000, price_usd: 150 }] },
+    useGetSpeakingPacksQuery: { results: [{ id: "a", minutes: 1000, price_usd: 30 }, { id: "b", minutes: 5000, price_usd: 150 }] },
   }, {
     useUpdateSpeakingSettingsMutation: vi.fn((b: unknown) => { h.updates.push(b); return { unwrap: async () => ({}) }; }),
     useSetSpeakingStudentLimitMutation: vi.fn((b: unknown) => { h.limits.push(b); return { unwrap: async () => ({}) }; }),
@@ -192,7 +192,7 @@ describe("the AI minutes page (screens 57 and 58)", () => {
     expect(within(dialog).getByText("5,000 min for $150.")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Finals start next week." } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Send request" }));
-    await waitFor(() => expect(h.requests).toEqual([{ minutes: 5000, note: "Finals start next week." }]));
+    await waitFor(() => expect(h.requests).toEqual([{ pack_id: "b", minutes: 5000, note: "Finals start next week.", key: expect.stringMatching(/^[0-9a-f]{32}$/) }]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 

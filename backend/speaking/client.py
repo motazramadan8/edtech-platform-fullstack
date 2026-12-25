@@ -54,8 +54,10 @@ class ReviewerClient:
         self.timeout = urllib3.Timeout(connect=3, read=timeout)   # a slow service must not hold a request
         self._http = urllib3.PoolManager(retries=False)
 
-    def _call(self, method, path, *, fields=None, body=None, raw=False):
+    def _call(self, method, path, *, fields=None, body=None, raw=False, key=None):
         headers = {'X-Api-Key': self.api_key}
+        if key:
+            headers['Idempotency-Key'] = key
         kwargs = {}
         if body is not None:
             headers['Content-Type'] = 'application/json'
@@ -113,13 +115,17 @@ class ReviewerClient:
     def set_student_limit(self, student_ref, minutes):
         return self._call('PUT', f'/v1/students/{student_ref}/limit', body={'minutes': int(minutes)})
 
-    def request_extra(self, minutes, note=''):
-        return self._call('POST', '/v1/extra-requests', body={'minutes': int(minutes), 'note': note})
+    def request_extra(self, minutes, note='', pack_id=None, key=None):
+        """With `pack_id` the service stores the pack's price with the request. `key`: a repeated send (a double click,
+        a lost answer) gets the first request back instead of a second one."""
+        body = {'minutes': int(minutes), 'note': note, **({'pack_id': pack_id} if pack_id else {})}
+        return self._call('POST', '/v1/extra-requests', body=body, key=key)
 
     def extra_requests(self):
         return self._call('GET', '/v1/extra-requests')
 
     def packs(self):
+        """{version, currency, packs: [{id, minutes, price_minor}]}; `packs` is empty until Khatwa sets them."""
         return self._call('GET', '/v1/packs')
 
     def audio(self, remote_id):
@@ -151,7 +157,9 @@ class FakeReviewerClient:
         self.bulk_calls = 0
         self.fail_with = None          # an exception raised by submit / get_assessment
         self.extra = []
-        self.pack_list = [{'minutes': 1000, 'price_usd': 30}, {'minutes': 5000, 'price_usd': 150}]
+        self.pack_list = [{'id': 'p1000', 'minutes': 1000, 'price_minor': 3000},
+                          {'id': 'p5000', 'minutes': 5000, 'price_minor': 15000}]
+        self.extra_keys = {}           # Idempotency-Key -> the request it made
         self.audio_available = False
         self.reject_audio = None
 
@@ -228,17 +236,25 @@ class FakeReviewerClient:
         self.student_limit_ms[student_ref] = int(minutes) * MS
         return self._standing(student_ref)
 
-    def request_extra(self, minutes, note=''):
+    def request_extra(self, minutes, note='', pack_id=None, key=None):
+        if key and key in self.extra_keys:
+            return self.extra_keys[key]
+        pack = next((p for p in self.pack_list if p['id'] == pack_id), None)
+        if pack_id and (pack is None or pack['minutes'] != minutes):
+            raise ReviewerError('status 422')
         row = {'id': str(uuid.uuid4()), 'ms': int(minutes) * MS, 'status': 'pending', 'note': note,
-               'cycle_start': None, 'created_at': '2026-12-22T10:00:00Z', 'decided_at': None}
+               'cycle_start': None, 'created_at': '2026-12-22T10:00:00Z', 'decided_at': None, 'pack_id': pack_id,
+               'price_minor': pack['price_minor'] if pack else None, 'currency': 'USD' if pack else None}
         self.extra.append(row)
+        if key:
+            self.extra_keys[key] = row
         return row
 
     def extra_requests(self):
         return list(self.extra)
 
     def packs(self):
-        return list(self.pack_list)
+        return {'version': 1, 'currency': 'USD', 'packs': list(self.pack_list)}
 
     def audio(self, remote_id):
         if not self.audio_available:
@@ -304,7 +320,6 @@ class DemoReviewerClient(FakeReviewerClient):
                 self.used_ms[f'u{user_id}'] = max(self.used_ms.get(f'u{user_id}', 0), self.default_student_ms)
         self.tenant_limit_ms = 1000 * MS
         self.audio_available = True
-        self.pack_list = [{'minutes': 1000, 'price_usd': 30}, {'minutes': 5000, 'price_usd': 150}]
         self.extra = [
             {'id': '00000000-0000-4000-8000-000000000001', 'ms': 1000 * MS, 'status': 'approved', 'note': 'باقة الشهر الماضي',
              'cycle_start': None, 'created_at': '2026-11-02T09:30:00Z', 'decided_at': '2026-11-02T11:00:00Z'},
@@ -338,9 +353,14 @@ class DemoReviewerClient(FakeReviewerClient):
         cache.set(f'speaking:demo:limit:{student_ref}', int(minutes) * MS, 24 * 3600)
         return self._standing(student_ref)
 
-    def request_extra(self, minutes, note=''):
-        row = super().request_extra(minutes, note)
+    def request_extra(self, minutes, note='', pack_id=None, key=None):
+        sent = cache.get(f'speaking:demo:extra:{key}') if key else None   # every call makes a new client: kept in the cache
+        if sent:
+            return sent
+        row = super().request_extra(minutes, note, pack_id)
         cache.set('speaking:demo:extra', [*cache.get('speaking:demo:extra', []), row], 24 * 3600)
+        if key:
+            cache.set(f'speaking:demo:extra:{key}', row, 24 * 3600)
         return row
 
     def audio(self, remote_id):

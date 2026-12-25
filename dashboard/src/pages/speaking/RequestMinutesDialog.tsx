@@ -3,7 +3,7 @@
  * client in the control panel; nothing is hard-coded here), an optional note, and a request that Khatwa approves
  * before any minutes are added. Nothing is charged automatically.
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Info } from "lucide-react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -11,8 +11,11 @@ import { Alert, Btn, Field, Textarea } from "@/components/kit/ui";
 import { Dialog } from "@/components/kit/list";
 import { WriteAction } from "@/components/WriteAction";
 import { apiErrorMessage } from "@/services/academicApi";
-import { useCreateSpeakingExtraRequestMutation, useGetSpeakingPacksQuery } from "@/services/speakingApi";
+import { useCreateSpeakingExtraRequestMutation, useGetSpeakingPacksQuery, type SpeakingPack } from "@/services/speakingApi";
 import { fmt, priceText } from "./format";
+
+const packKey = (p: SpeakingPack) => p.id ?? String(p.minutes);
+const newKey = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16).padStart(8, "0")).join("");
 
 export function RequestMinutesDialog({ onClose, onSent }: { onClose: () => void; onSent: () => void }) {
   const { data, isLoading } = useGetSpeakingPacksQuery();
@@ -21,13 +24,17 @@ export function RequestMinutesDialog({ onClose, onSent }: { onClose: () => void;
   const [picked, setPicked] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const pack = packs.find((p) => String(p.minutes) === picked) ?? packs[0];
+  const pack = packs.find((p) => packKey(p) === picked) ?? packs[0];
+
+  const sent = useRef({ what: "", key: "" });   // the same request sent again keeps its key: one request, not two
 
   async function submit() {
     if (!pack) return;
     setError(null);
     try {
-      await send({ minutes: pack.minutes, note: note.trim() || undefined }).unwrap();
+      const what = `${packKey(pack)}|${note.trim()}`;
+      if (sent.current.what !== what) sent.current = { what, key: newKey() };
+      await send({ pack_id: pack.id ?? undefined, minutes: pack.minutes, note: note.trim() || undefined, key: sent.current.key }).unwrap();
       onSent();
       onClose();
     } catch (e) { setError(apiErrorMessage(e, t("aiSpeaking.failed"))); }
@@ -47,13 +54,13 @@ export function RequestMinutesDialog({ onClose, onSent }: { onClose: () => void;
         {isLoading ? <p className="m-0 text-[13px] text-ui-ink-muted">{t("aiSpeaking.loading")}</p> : (
           <div role="radiogroup" aria-label={t("aiSpeaking.packs")} className="grid gap-3 sm:grid-cols-2">
             {packs.map((p) => {
-              const on = pack && p.minutes === pack.minutes;
+              const on = pack && packKey(p) === packKey(pack);
               const price = priceText(p);
               return (
-                <label key={p.minutes} data-pack={p.minutes}
+                <label key={packKey(p)} data-pack={p.minutes}
                   className={cn("flex cursor-pointer items-center gap-3 rounded-xl border-[1.5px] px-3.5 py-3.5 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ui-primary-ink",
                     on ? "border-ui-primary-ink bg-ui-tint-primary" : "border-ui-line bg-ui-card hover:bg-ui-sunken")}>
-                  <input type="radio" name="pack" value={String(p.minutes)} checked={!!on} onChange={() => setPicked(String(p.minutes))} className="sr-only" />
+                  <input type="radio" name="pack" value={packKey(p)} checked={!!on} onChange={() => setPicked(packKey(p))} className="sr-only" />
                   <span aria-hidden="true" className={cn("grid size-5 shrink-0 place-items-center rounded-full border-[1.5px]", on ? "border-ui-primary-ink" : "border-ui-line-strong")}>
                     {on && <span className="size-[9px] rounded-full bg-ui-primary-ink" />}
                   </span>

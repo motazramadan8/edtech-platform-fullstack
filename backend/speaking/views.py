@@ -1,5 +1,6 @@
 """Speaking endpoints. Every view puts the signed feature `ai_speaking` FIRST (404 while it is off)."""
 import logging
+import re
 
 from django.db.models import Q
 from django.http import HttpResponse
@@ -302,27 +303,43 @@ class StudentLimitView(_NeedsClient):
                          'used_minutes': services._minutes(st.get('student_used_ms'))})
 
 
-PACKS = (1000, 5000)
+PACKS = (1000, 5000)   # the standard sizes, shown while the service has no packs for this academy
+EXTRA_KEY = re.compile(r'[A-Za-z0-9_-]{8,64}')
+
+
+def offered_packs(client):
+    """[{id, minutes, price_usd}] in the service's order. It has no packs for this academy yet (an empty list, or an older
+    service without the call): the standard sizes without a price, so that running out of minutes is never a dead end."""
+    try:
+        data = client.packs()
+    except reviewer.NotAvailable:
+        data = None
+    data = data if isinstance(data, dict) else {}
+    rows = []
+    for p in data.get('packs') or []:
+        minutes, price = p.get('minutes'), p.get('price_minor')
+        if type(minutes) is not int or minutes <= 0:
+            continue
+        usd = price / 100 if data.get('currency') == 'USD' and type(price) is int else None   # the screen speaks of dollars
+        rows.append({'id': p.get('id'), 'minutes': minutes, 'price_usd': usd})
+    return rows or [{'id': None, 'minutes': m, 'price_usd': None} for m in PACKS]
 
 
 class PacksView(_NeedsClient):
-    """GET /api/dashboard/speaking/packs/ -> [{minutes, price_usd}]: prices come from the service (control panel)."""
+    """GET /api/dashboard/speaking/packs/ -> [{id, minutes, price_usd}]: set by Khatwa in the service (control panel)."""
 
     def get(self, request):
         client = self.client()
         if client is None:
             return _unconfigured()
         try:
-            packs = client.packs()
-        except reviewer.NotAvailable:
-            packs = [{'minutes': m, 'price_usd': None} for m in PACKS]   # the service has no prices yet
+            return Response({'results': offered_packs(client)})
         except reviewer.ReviewerError:
             return _unavailable()
-        return Response({'results': packs})
 
 
 class ExtraRequestsView(_NeedsClient):
-    """GET/POST /api/dashboard/speaking/extra-requests/ {minutes}: asks Khatwa for more minutes; nothing is charged."""
+    """GET/POST /api/dashboard/speaking/extra-requests/ {pack_id or minutes, note, key}: asks Khatwa for more minutes; nothing is charged."""
 
     def get(self, request):
         client = self.client()
@@ -337,12 +354,17 @@ class ExtraRequestsView(_NeedsClient):
         client = self.client()
         if client is None:
             return _unconfigured()
-        minutes = _int_or_none(request.data.get('minutes'))
-        if minutes not in PACKS:
-            return Response({'minutes': 'اختر باقة: 1000 أو 5000 دقيقة.'}, status=400)
+        minutes, pack_id = _int_or_none(request.data.get('minutes')), request.data.get('pack_id')
         note = str(request.data.get('note') or '')[:500]
+        key = str(request.data.get('key') or '')
         try:
-            return Response(client.request_extra(minutes, note), status=status.HTTP_201_CREATED)
+            pack = next((p for p in offered_packs(client)
+                         if (p['id'] == pack_id if pack_id else p['minutes'] == minutes)), None)
+            if pack is None:
+                return Response({'minutes': 'الباقة دي مش متاحة. اختار باقة من القائمة.'}, status=400)
+            return Response(client.request_extra(pack['minutes'], note, pack_id=pack['id'],
+                                                 key=key if EXTRA_KEY.fullmatch(key) else None),
+                            status=status.HTTP_201_CREATED)
         except reviewer.ReviewerError:
             return _unavailable()
 
