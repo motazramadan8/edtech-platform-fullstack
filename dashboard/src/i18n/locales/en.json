@@ -2218,6 +2218,7 @@
     "speaking": "Speaking",
     "attemptOf": "Attempt {{n}} of {{total}}",
     "aiScore": "AI {{score}}",
+    "aiNotScored": "Not scored by the AI",
     "minutesUsed": "Minutes used so far: {{time}}",
     "recording": "Recording",
     "play": "Play",
