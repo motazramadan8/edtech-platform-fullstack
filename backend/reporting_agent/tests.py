@@ -12,11 +12,12 @@ from reporting_agent import report_schema as rs
 from reporting_agent.hostinfo import HostSampler
 
 HERE = Path(__file__).resolve().parent
-VENDORED_SHA256 = {  # VENDORED.md: control-plane 01b2635
-    'report_schema.py': '6e4f29d1e3fd62e326afbb57fb4bad44993e803c80ac97e5740511ca07058c43',
+VENDORED_SHA256 = {  # VENDORED.md: control-plane 0b08135
+    'report_schema.py': '2de55d7576a75b6b136b4ce07f641fb474bd74841c68c59c8f13b742756803b7',
     'schema/report-v1.json': '6a3da8c69ed28e01512b25ae9e4bd79e184f1e8489e87ca5fec22a8f7c46e1c3',
     'schema/report-v2.json': 'cabc4500d5eab0059af26ead85a1ccdd600a13004fa7ec405e0569028b003031',
     'schema/report-v3.json': 'ca95ffe61ad0cf61fa6714962d223e02cfa3c10d3d1186ec32b0a7b4558de5fb',
+    'schema/report-v4.json': 'bf7539b2478e61c3d10730cc57d7990f0e9be3317e200ccce0143bad5ca782c0',
 }
 SERVER = '00000000-0000-4000-8000-000000000001'
 TOKEN = 'abcdefghijkl.' + 'A' * 43
@@ -128,12 +129,12 @@ class VendoredSchemaTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256((HERE / name).read_bytes()).hexdigest(), digest, name)
 
     def test_shared_vectors_are_valid(self):
-        for name in ('report-v1.json', 'report-v2.json', 'report-v3.json'):
+        for name in ('report-v1.json', 'report-v2.json', 'report-v3.json', 'report-v4.json'):
             with self.subTest(name=name):
                 rs.parse((HERE / 'schema' / name).read_bytes())
 
     def test_the_agent_sends_the_current_version(self):
-        self.assertEqual(rs.SCHEMA, 'edtech-report/3')
+        self.assertEqual(rs.SCHEMA, 'edtech-report/4')
 
 
 class HostSamplerTests(unittest.TestCase):
@@ -179,7 +180,7 @@ class BuildReportTests(unittest.TestCase):
         body = ag.to_wire(report, now=T0, captured=T0, late=False)
         rs.parse(body)
         # edtech-report/2 (QUESTIONS §20): the backup-session values are sent as the platform computes them
-        self.assertEqual(report['schema'], 'edtech-report/3')
+        self.assertEqual(report['schema'], 'edtech-report/4')
         self.assertEqual((report['database']['backup_role_dedicated'], report['database']['backup_session_s'],
                           report['database']['backup_overdue']), (True, 40, False))
         self.assertEqual([c['name'] for c in report['containers']], ['django', 'pgdb'])  # no state: left out
@@ -199,8 +200,33 @@ class BuildReportTests(unittest.TestCase):
         self.assertIsNone(report['database']['connected'])
         rs.parse(ag.to_wire(report, now=T0, captured=T0, late=False))  # /2 accepts the unknown (null) ports
 
+    def test_business_detail(self):
+        """edtech-report/4: the detailed figures go through; what was not measured stays null, never [] or 0."""
+        b = self.build()['business']   # a backend from before the figures
+        self.assertEqual([b[k] for k in ('courses', 'orders_by', 'speaking', 'paying_students')], [None] * 4)
+        detail = {
+            'active_1d': 3, 'paying_students': 2, 'courses_published': 4, 'enrollments_total': 9, 'enrollments_day': 1,
+            'lectures_watched_day': 5, 'lecture_completions_day': 2, 'exam_submissions_day': 1,
+            'courses': [{'id': 12, 'title': None, 'enrolled': 9}],
+            'orders_by': [{'gateway': 'instapay', 'status': 'paid', 'currency': 'EGP', 'count': 1, 'amount': 100.0}],
+            'speaking': {'students_day': 1, 'students_30d': 2, 'students_month': 2, 'students_total': 3, 'attempts_day': 4,
+                         'minutes_day': 1.5, 'refused_no_minutes_day': 0, 'refused_service_day': None, 'score_avg_day': 71.4}}
+        full = dict(STATS['business'], **detail)
+        self.assertEqual({k: v for k, v in ag.conform(rs.REPORT.fields['business'], full, ('business',)).items() if k in detail}, detail)
+        self.assertEqual(ag.conform(rs.REPORT.fields['business'], dict(full, courses=[]), ('business',))['courses'], [])
+
+    def test_a_refused_value_is_logged_once_by_its_key_only(self):
+        ag._dropped.clear()
+        spec = rs.REPORT.fields['business']
+        with self.assertLogs('reporting_agent', 'WARNING') as logs:
+            for _ in range(2):
+                self.assertIsNone(ag.conform(spec, {'paying_students': 'secret-7'}, ('business',))['paying_students'])
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn('key=business.paying_students', logs.output[0])
+        self.assertNotIn('secret-7', logs.output[0])
+
     def test_the_screens_are_sent_and_unknown_is_null(self):
-        """edtech-report/3: which screens the server shows; null when the backend did not say (never a guess)."""
+        """Since edtech-report/3: which screens the server shows; null when the backend did not say (never a guess)."""
         self.assertEqual(self.build()['release']['ui'], {'student_v2': True, 'staff_v2': False})
 
     def test_the_screens_are_two_real_booleans_or_unknown(self):
