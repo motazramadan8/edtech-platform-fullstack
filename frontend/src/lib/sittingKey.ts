@@ -16,6 +16,8 @@ export interface SittingKey {
 
 interface Stored extends SittingKey {
   sent?: boolean
+  /** the server's started_at of the sitting this key was made for, once the start is confirmed */
+  start?: string
 }
 
 const PREFIX = 'examSitting:'
@@ -34,7 +36,7 @@ function newKey(): string {
 function read(scope: DraftScope): Stored | null {
   try {
     const v = JSON.parse(localStorage.getItem(nameOf(scope)) ?? 'null') as Partial<Stored> | null
-    return v && typeof v.key === 'string' && typeof v.at === 'number' ? { key: v.key, at: v.at, sent: v.sent === true } : null
+    return v && typeof v.key === 'string' && typeof v.at === 'number' ? { key: v.key, at: v.at, sent: v.sent === true, ...(typeof v.start === 'string' ? { start: v.start } : {}) } : null
   } catch {
     return null
   }
@@ -51,6 +53,22 @@ export function openSittingKey(scope: DraftScope): SittingKey {
   if (stored && !stored.sent && age >= 0 && age < MAX_AGE_MS) return { key: stored.key, at: stored.at }
   const mine = { key: newKey(), at: Date.now() }
   write(scope, mine)
+  return mine
+}
+
+/**
+ * The server confirmed the start. A key taken over from another tab whose sitting was a different one (its time ran out
+ * meanwhile, and nobody submitted it) is left to that tab: this sitting gets its own.
+ */
+export function confirmSittingKey(scope: DraftScope, mine: SittingKey, startedAt: string): SittingKey {
+  const stored = read(scope)
+  if (stored && stored.key !== mine.key) return mine
+  if (stored?.start && stored.start !== startedAt) {
+    const own = { key: newKey(), at: Date.now() }
+    write(scope, { ...own, start: startedAt })
+    return own
+  }
+  write(scope, { ...mine, ...(stored?.sent ? { sent: true } : {}), start: startedAt })
   return mine
 }
 

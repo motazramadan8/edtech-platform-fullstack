@@ -549,6 +549,34 @@ class ExamSubmitTests(_Base):
         rec = next(r for r in attempt.answers if r['id'] == self.q.pk)
         self.assertEqual(rec['speaking']['recording_id'], latest.pk)
 
+    def two_sittings(self):
+        """An old sitting with a recording, then a newer one with its own: ((start, recording), (start, recording))."""
+        out = []
+        for minutes in (120, 5):
+            start = AssessmentStart.objects.create(user=self.student, assessment=self.exam, course=self.course,
+                                                   started_at=timezone.now() - timedelta(minutes=minutes))
+            sa = SpeakingAttempt.objects.get(pk=self.record().json()['id'])
+            SpeakingAttempt.objects.filter(pk=sa.pk).update(created_at=start.started_at + timedelta(minutes=1))
+            out.append((start, sa))
+        return out
+
+    def test_a_submit_takes_the_recording_of_the_sitting_it_names(self):
+        for named in (True, False):         # the recording: chosen by the page, or the latest one of the sitting
+            for first in (0, 1):            # which sitting is handed in first
+                with self.subTest(named=named, first=first):
+                    SpeakingAttempt.objects.all().delete()
+                    AssessmentAttempt.objects.all().delete()
+                    AssessmentStart.objects.all().delete()
+                    pairs = self.two_sittings()
+                    for start, sa in (pairs[first], pairs[1 - first]):
+                        answers = {str(self.mcq.pk): {'selected_choice_ids': [self.mcq.choices.get(order=0).pk]},
+                                   **({str(self.q.pk): {'recording_id': sa.pk}} if named else {})}
+                        resp = self.client.post(f'{self.base}/submit/', {
+                            'answers': answers, 'duration_seconds': 30, 'started_at': start.started_at.isoformat()}, format='json')
+                        self.assertEqual(resp.status_code, 201, resp.content)
+                        sa.refresh_from_db()
+                        self.assertEqual(sa.exam_attempt_id, resp.json()['id'])
+
     def test_a_chosen_recording_must_be_the_students_own(self):
         self.assertEqual(self.submit(999999).status_code, 400)
         self.assertFalse(AssessmentAttempt.objects.exists())
