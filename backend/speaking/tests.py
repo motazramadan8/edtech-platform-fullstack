@@ -845,11 +845,50 @@ class StaffTests(_Base):
                                           format='json').status_code, 400)
         self.assertEqual(len(self.client.get('/api/dashboard/speaking/extra-requests/').json()['results']), 1)
 
+    def test_packs_are_the_services_own_and_the_request_carries_the_pack(self):
+        self.client.force_authenticate(self.superuser)
+        packs, extra = '/api/dashboard/speaking/packs/', '/api/dashboard/speaking/extra-requests/'
+        self.assertEqual(self.client.get(packs).json()['results'], [{'id': 'p1000', 'minutes': 1000, 'price_usd': '30.00'},
+                                                                    {'id': 'p5000', 'minutes': 5000, 'price_usd': '150.00'}])
+        self.fake.pack_list = [{'id': 'small', 'minutes': 250, 'price_minor': 1250}]
+        self.assertEqual(self.client.get(packs).json()['results'], [{'id': 'small', 'minutes': 250, 'price_usd': '12.50'}])
+        body = {'pack_id': 'small', 'minutes': 250, 'note': 'n', 'key': 'click-0001'}
+        first = self.client.post(extra, body, format='json')
+        self.assertEqual((first.status_code, first.json()['price_minor'], first.json()['pack_id']), (201, 1250, 'small'))
+        again = self.client.post(extra, body, format='json')   # a double click, or a lost answer sent again
+        self.assertEqual((again.json()['id'], len(self.fake.extra)), (first.json()['id'], 1))
+        # a dashboard from before sends only the minutes: the pack of that size; a size not offered is refused
+        self.assertEqual(self.client.post(extra, {'minutes': 250}, format='json').json()['pack_id'], 'small')
+        # a price that changed after the window opened is said, not stored behind the person's back
+        self.assertEqual(self.client.post(extra, {**body, 'price_usd': '12.50', 'key': 'click-0002'}, format='json').status_code, 201)
+        for bad in ({'minutes': 1000}, {'pack_id': 'gone', 'minutes': 250}, {}, {**body, 'price_usd': '10.00', 'key': 'click-0003'}):
+            self.assertEqual(self.client.post(extra, bad, format='json').status_code, 400, bad)
+
+    def test_no_packs_set_yet_offers_the_standard_sizes_without_a_price(self):
+        self.client.force_authenticate(self.superuser)
+        self.fake.pack_list = []   # the real service answers an empty list, not a 404
+        self.assertEqual(self.client.get('/api/dashboard/speaking/packs/').json()['results'],
+                         [{'id': None, 'minutes': 1000, 'price_usd': None}, {'id': None, 'minutes': 5000, 'price_usd': None}])
+        r = self.client.post('/api/dashboard/speaking/extra-requests/', {'pack_id': None, 'minutes': 5000}, format='json')
+        self.assertEqual((r.status_code, r.json()['ms'], r.json()['pack_id']), (201, 5000 * 60_000, None))
+
+    def test_the_real_client_sends_the_pack_and_the_key(self):
+        client = reviewer.ReviewerClient('https://service.test', 'k')
+        with mock.patch.object(client._http, 'request') as req:
+            req.return_value = mock.Mock(status=201, data=b'{}', headers={})
+            client.request_extra(250, 'n', pack_id='small', key='click-0001')
+            client.request_extra(1000)
+        (one, two) = req.call_args_list
+        self.assertEqual(json.loads(one.kwargs['body']), {'minutes': 250, 'note': 'n', 'pack_id': 'small'})
+        self.assertEqual(one.kwargs['headers']['Idempotency-Key'], 'click-0001')
+        self.assertEqual(json.loads(two.kwargs['body']), {'minutes': 1000, 'note': ''})
+        self.assertNotIn('Idempotency-Key', two.kwargs['headers'])
+
     def test_packs_without_service_prices(self):
         with mock.patch.object(self.fake, 'packs', side_effect=reviewer.NotAvailable('packs')):
             self.client.force_authenticate(self.superuser)
             packs = self.client.get('/api/dashboard/speaking/packs/').json()['results']
-        self.assertEqual(packs, [{'minutes': 1000, 'price_usd': None}, {'minutes': 5000, 'price_usd': None}])
+        self.assertEqual(packs, [{'id': None, 'minutes': 1000, 'price_usd': None}, {'id': None, 'minutes': 5000, 'price_usd': None}])
 
     def test_review_payload_and_audio_proxy(self):
         self.record()

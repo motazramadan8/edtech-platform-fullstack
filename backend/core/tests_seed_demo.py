@@ -197,7 +197,7 @@ class SeedDemoTests(TestCase):
         self.assertGreater(standing['student_used_ms'], 0)
         self.assertEqual(standing['student_limit_ms'], 20 * 60_000)
         self.assertGreater(demo_client.quota()['tenant_remaining_ms'], 0)
-        self.assertEqual({p['minutes'] for p in demo_client.packs()}, {1000, 5000})
+        self.assertEqual({p['minutes'] for p in demo_client.packs()['packs']}, {1000, 5000})
         self.assertEqual({r['status'] for r in demo_client.extra_requests()}, {'approved', 'pending', 'rejected'})
         data, ctype = demo_client.audio('x')
         self.assertEqual(ctype, 'audio/wav')

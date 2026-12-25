@@ -48,7 +48,7 @@ Student (approved student, course licence, exam visible and not locked):
 
 Staff (`courses.view_course` to read, `courses.change_course` to write) under `/api/dashboard/speaking/`:
 `settings/` (GET/PUT), `pool/`, `students/?search=&page=`, `students/<user_id>/limit/` (PUT `{minutes}`), `packs/`,
-`extra-requests/` (GET/POST `{minutes}`, packs 1000 / 5000), `courses/<id>/estimate/` ("≈ X minutes per student"),
+`extra-requests/` (GET/POST `{pack_id or minutes, note, key}`: a pack from `packs/`; the same `key` never makes a second request), `courses/<id>/estimate/` ("≈ X minutes per student"),
 `audio/<token>/` (signed, 15 min, bound to the staff member the review payload was issued to, response capped at 4 MiB). Question bank: the bank question gains `speaking`
 (config). Exam review (`/api/dashboard/exam-review/attempts/<id>/`): each SPEAKING record gains `speaking`
 {status, audio_url, transcript, word_errors, points, max_points, evaluation, override_points}; the grade call accepts
@@ -92,8 +92,12 @@ settings); see docs/LOCAL_DEMO_DATA.md. A local demo has no reviewer service, so
 WAV tone for the audio proxy. It is a `FakeReviewerClient` subclass and calls nothing. The signed feature `ai_speaking`
 still gates every endpoint first: with it OFF nothing changes, demo switch or not.
 
+## Extra-minute packs
+`GET /v1/packs` answers `{version, currency, packs: [{id, minutes, price_minor}]}`; the LMS shows exactly those (USD prices). While
+Khatwa has set none for the academy it offers 1000 and 5000 minutes without a price. A request sends the `pack_id`, so the service
+stores the price with it, and an `Idempotency-Key`, so a double click makes one request.
+
 ## Tests and gaps
 `speaking/tests.py` runs against `FakeReviewerClient` (no network). Needs the reviewer service: `GET /v1/assessments/{id}/audio`
-(audio for review; answers `audio_unavailable` until it exists), `GET /v1/packs` (prices; packs shown without prices
-until then), the result field names (read tolerantly from `scores`/`criteria`, 0..1 or 0..100), and a tenant default
+(audio for review; answers `audio_unavailable` until it exists), the result field names (read tolerantly from `scores`/`criteria`, 0..1 or 0..100), and a tenant default
 student allowance the LMS can set (today only per-student `PUT /v1/students/<ref>/limit`).

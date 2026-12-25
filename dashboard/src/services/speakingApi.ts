@@ -41,8 +41,8 @@ export interface SpeakingStudentRow {
 }
 export interface SpeakingStudentsPage { count: number; page: number; total_pages: number; results: SpeakingStudentRow[] }
 
-/** GET dashboard/speaking/packs/ -> { results }: the price is null until the reviewer service has prices. */
-export interface SpeakingPack { minutes: number; price_usd: number | string | null }
+/** GET dashboard/speaking/packs/ -> { results }: id and price are null until Khatwa sets packs for this academy. */
+export interface SpeakingPack { id?: string | null; minutes: number; price_usd: number | string | null }
 /** GET/POST dashboard/speaking/extra-requests/: `ms` is the requested time in milliseconds. */
 export interface SpeakingExtraRequest {
   id: string; ms: number; status: string; note: string; cycle_start: string | null; created_at: string; decided_at: string | null;
@@ -134,7 +134,7 @@ export const speakingApi = baseApi.injectEndpoints({
       query: () => "dashboard/speaking/extra-requests/",
       providesTags: ["Speaking"],
     }),
-    createSpeakingExtraRequest: build.mutation<SpeakingExtraRequest, { minutes: number; note?: string }>({
+    createSpeakingExtraRequest: build.mutation<SpeakingExtraRequest, { pack_id?: string; minutes: number; note?: string; key?: string; price_usd?: number | string }>({
       query: (body) => ({ url: "dashboard/speaking/extra-requests/", method: "POST", body }),
       invalidatesTags: ["Speaking"],
     }),

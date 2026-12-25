@@ -2151,6 +2151,8 @@
     "packsNote": "Packs and prices are set for your platform by Khatwa. Selected:",
     "packSelected": "{{minutes}} min for {{price}}.",
     "packSelectedNoPrice": "{{minutes}} min (price set by Khatwa).",
+    "packGone": "This pack is no longer offered. Pick one from the list.",
+    "packPriceChanged": "The price of this pack changed. Check the new price and send the request again.",
     "currency": { "USD": "USD" },
     "recordingPending": "The AI is still reviewing this recording.",
     "recordingFailed": "The AI could not review this recording. Give the marks by hand on the grading screen.",
