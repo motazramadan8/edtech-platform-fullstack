@@ -38,8 +38,10 @@ export function RequestMinutesDialog({ onClose, onSent }: { onClose: () => void;
       onSent();
       onClose();
     } catch (e) {
-      setError(apiErrorMessage(e, t("aiSpeaking.failed")));
-      if ((e as { status?: unknown }).status === 400) void refetch();   // the pack is gone or its price changed: show today's list
+      const { status, data: said } = e as { status?: unknown; data?: { price_usd?: unknown; minutes?: unknown } };
+      const known = status !== 400 ? null : said?.price_usd ? "aiSpeaking.packPriceChanged" : said?.minutes ? "aiSpeaking.packGone" : null;
+      setError(known ? t(known) : apiErrorMessage(e, t("aiSpeaking.failed")));
+      if (status === 400) void refetch();   // the pack is gone or its price changed: show today's list
     }
   }
 

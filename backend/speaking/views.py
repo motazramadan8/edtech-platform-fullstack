@@ -1,6 +1,7 @@
 """Speaking endpoints. Every view puts the signed feature `ai_speaking` FIRST (404 while it is off)."""
 import logging
 import re
+from decimal import Decimal
 
 from django.db.models import Q
 from django.http import HttpResponse
@@ -320,7 +321,8 @@ def offered_packs(client):
         minutes, price = p.get('minutes'), p.get('price_minor')
         if type(minutes) is not int or minutes <= 0:
             continue
-        usd = price / 100 if data.get('currency') == 'USD' and type(price) is int else None   # the screen speaks of dollars
+        # an exact decimal string ("12.50"), never a float: it is also compared with what the person saw
+        usd = f'{Decimal(price) / 100:.2f}' if data.get('currency') == 'USD' and type(price) is int else None
         rows.append({'id': p.get('id'), 'minutes': minutes, 'price_usd': usd})
     return rows or [{'id': None, 'minutes': m, 'price_usd': None} for m in PACKS]
 
@@ -363,7 +365,7 @@ class ExtraRequestsView(_NeedsClient):
             if pack is None:
                 return Response({'minutes': 'الباقة دي مش متاحة. اختار باقة من القائمة.'}, status=400)
             seen = request.data.get('price_usd')   # what the person was shown; the service stores today's price
-            if seen is not None and seen != pack['price_usd']:
+            if seen is not None and str(seen) != pack['price_usd']:
                 return Response({'price_usd': 'سعر الباقة اتغيّر. راجع السعر الجديد وابعت الطلب تاني.'}, status=400)
             return Response(client.request_extra(pack['minutes'], note, pack_id=pack['id'],
                                                  key=key if EXTRA_KEY.fullmatch(key) else None),

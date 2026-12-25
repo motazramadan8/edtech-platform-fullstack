@@ -889,7 +889,7 @@ const SPEAKING_API = [
     results: [speakingStudent(61, 'Fixture Student A', 20, 20), speakingStudent(62, 'Fixture Student B', 20, 20), speakingStudent(63, 'Fixture Student C', 30, 30), speakingStudent(64, 'Fixture Student D', 6, 20)],
   }],
   ['GET', /^\/api\/dashboard\/speaking\/extra-requests\/$/, { results: [{ id: '0b9d6e2a', ms: 300000000, status: 'pending', note: '', cycle_start: null, created_at: '2026-12-20T10:00:00Z', decided_at: null }] }],
-  ['GET', /^\/api\/dashboard\/speaking\/packs\/$/, { results: [{ id: 'p1000', minutes: 1000, price_usd: 30 }, { id: 'p5000', minutes: 5000, price_usd: 150 }] }],
+  ['GET', /^\/api\/dashboard\/speaking\/packs\/$/, { results: [{ id: 'p1000', minutes: 1000, price_usd: '30.00' }, { id: 'p5000', minutes: 5000, price_usd: '150.00' }] }],
 ]
 // the review as the board shows it: attempt 2 of 3 viewed, the student out of minutes (policy "teacher decides").
 // reference_text, duration_seconds, max_attempts, attempts, minutes_used_seconds, minutes_ran_out and the per-word

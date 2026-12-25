@@ -848,10 +848,10 @@ class StaffTests(_Base):
     def test_packs_are_the_services_own_and_the_request_carries_the_pack(self):
         self.client.force_authenticate(self.superuser)
         packs, extra = '/api/dashboard/speaking/packs/', '/api/dashboard/speaking/extra-requests/'
-        self.assertEqual(self.client.get(packs).json()['results'], [{'id': 'p1000', 'minutes': 1000, 'price_usd': 30.0},
-                                                                    {'id': 'p5000', 'minutes': 5000, 'price_usd': 150.0}])
+        self.assertEqual(self.client.get(packs).json()['results'], [{'id': 'p1000', 'minutes': 1000, 'price_usd': '30.00'},
+                                                                    {'id': 'p5000', 'minutes': 5000, 'price_usd': '150.00'}])
         self.fake.pack_list = [{'id': 'small', 'minutes': 250, 'price_minor': 1250}]
-        self.assertEqual(self.client.get(packs).json()['results'], [{'id': 'small', 'minutes': 250, 'price_usd': 12.5}])
+        self.assertEqual(self.client.get(packs).json()['results'], [{'id': 'small', 'minutes': 250, 'price_usd': '12.50'}])
         body = {'pack_id': 'small', 'minutes': 250, 'note': 'n', 'key': 'click-0001'}
         first = self.client.post(extra, body, format='json')
         self.assertEqual((first.status_code, first.json()['price_minor'], first.json()['pack_id']), (201, 1250, 'small'))
@@ -860,8 +860,8 @@ class StaffTests(_Base):
         # a dashboard from before sends only the minutes: the pack of that size; a size not offered is refused
         self.assertEqual(self.client.post(extra, {'minutes': 250}, format='json').json()['pack_id'], 'small')
         # a price that changed after the window opened is said, not stored behind the person's back
-        self.assertEqual(self.client.post(extra, {**body, 'price_usd': 12.5, 'key': 'click-0002'}, format='json').status_code, 201)
-        for bad in ({'minutes': 1000}, {'pack_id': 'gone', 'minutes': 250}, {}, {**body, 'price_usd': 10, 'key': 'click-0003'}):
+        self.assertEqual(self.client.post(extra, {**body, 'price_usd': '12.50', 'key': 'click-0002'}, format='json').status_code, 201)
+        for bad in ({'minutes': 1000}, {'pack_id': 'gone', 'minutes': 250}, {}, {**body, 'price_usd': '10.00', 'key': 'click-0003'}):
             self.assertEqual(self.client.post(extra, bad, format='json').status_code, 400, bad)
 
     def test_no_packs_set_yet_offers_the_standard_sizes_without_a_price(self):

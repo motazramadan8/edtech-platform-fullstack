@@ -45,7 +45,7 @@ vi.mock("@/services/academicApi", async (orig) => ({
 }));
 vi.mock("@/services/speakingApi", async (orig) => {
   const real = await orig<Record<string, unknown>>();
-  const packs = { results: [{ id: "a", minutes: 1000, price_usd: 30 }, { id: "b", minutes: 5000, price_usd: 150 }] };
+  const packs = { results: [{ id: "a", minutes: 1000, price_usd: "30.00" }, { id: "b", minutes: 5000, price_usd: "150.00" }] };
   return { ...stubHooks(real, {
     // the REAL shapes of backend/speaking (views.py, services.py), copied from its tests and serializers
     useGetSpeakingEstimateQuery: undefined,
@@ -194,18 +194,21 @@ describe("the AI minutes page (screens 57 and 58)", () => {
     expect(within(dialog).getByText("5,000 min for $150.")).toBeInTheDocument();
     fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Finals start next week." } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Send request" }));
-    await waitFor(() => expect(h.requests).toEqual([{ pack_id: "b", minutes: 5000, note: "Finals start next week.", key: expect.stringMatching(/^[0-9a-f]{32}$/), price_usd: 150 }]));
+    await waitFor(() => expect(h.requests).toEqual([{ pack_id: "b", minutes: 5000, note: "Finals start next week.", key: expect.stringMatching(/^[0-9a-f]{32}$/), price_usd: "150.00" }]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("a refused pack (gone, or another price): says why, reads the list again and stays open", async () => {
-    h.refuse = { status: 400, data: { price_usd: "The price changed." } };
+    h.refuse = { status: 400, data: { price_usd: "كلام السيرفر" } };
     page();
     fireEvent.click(screen.getAllByRole("button", { name: /Request more minutes/ })[0]);
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Send request" }));
-    expect(await within(dialog).findByText("The price changed.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("The price of this pack changed. Check the new price and send the request again.")).toBeInTheDocument();
     expect(h.refetch).toHaveBeenCalledTimes(1);
+    h.refuse = { status: 400, data: { minutes: "كلام السيرفر" } };
+    fireEvent.click(within(dialog).getByRole("button", { name: "Send request" }));
+    expect(await within(dialog).findByText("This pack is no longer offered. Pick one from the list.")).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
