@@ -331,11 +331,12 @@ class PrivacyTests(TestCase):
         from core.models import DemoRecord
         from core.testing import Factory
         from courses.models import AssessmentAttempt, LectureProgress
-        from payments.models import Enrollment, Order
+        from payments.models import Enrollment, Order, OrderItem
         from speaking.models import MinutesRefusal, SpeakingAttempt, SpeakingConfig
         base = stats.business_stats()
         self.assertEqual((base['speaking']['students_total'], base['speaking']['minutes_day'], base['speaking']['score_avg_day']), (0, 0, None))
         now, old = timezone.now(), timezone.now() - timedelta(days=40)
+        second = Factory.course()
         course, lecture, exam = Factory.course(), Factory.lecture(), Factory.assessment()
         question = Factory.question('SHORT_ANSWER')
         SpeakingConfig.objects.create(question=question, reference_text='x', criteria_points={'accuracy': 6, 'fluency': 4})
@@ -347,20 +348,23 @@ class PrivacyTests(TestCase):
             return SpeakingAttempt.objects.create(user=user, assessment=exam, question_id=question.pk, attempt_no=n,
                                                   attempt_key=f'{user.pk}-{n}', recording_seconds=seconds, **extra)
         for user in kinds.values():
-            record(user, 1, 30, status='ready', result={'points': {'accuracy': '6', 'fluency': '2'}})
-            record(user, 2, 15, status='ready', result={'points': {'accuracy': '3', 'fluency': '1'}})
+            record(user, 1, 30, status='ready', result={'scores': {'accuracy': 1, 'fluency': 0.5}})
+            record(user, 2, 15, status='ready', result={'scores': {'accuracy': 0.5, 'fluency': 0.25}})
             MinutesRefusal.objects.create(user=user, assessment=exam, question_id=question.pk, code='x')
             LectureProgress.objects.create(user=user, course=course, lecture=lecture, last_heartbeat_at=now, completed_at=now)
             AssessmentAttempt.objects.create(user=user, assessment=exam, course=course)
             order = Order.objects.create(user=user, status='PAID', payment_method='INSTAPAY', total_amount=100, paid_at=now)
-            Enrollment.objects.create(user=user, course=course, source='PURCHASE', order=order)
+            OrderItem.objects.create(order=order, course=course, price=100)
+            Enrollment.objects.create(user=user, course=course, source='ADMIN')   # free access first, bought later
+            LectureProgress.objects.create(user=user, course=second, lecture=lecture, last_heartbeat_at=now, completed_at=now)
         record(kinds['one'], 3, 30, status='failed', error='minutes_used_up')      # refused: not use
         record(kinds['one'], 4, 30, status='failed', error='audio_rejected_422')
         SpeakingAttempt.objects.filter(user=kinds['two']).update(created_at=old)    # used it, but not this month
         free = Factory.school_student()
         Enrollment.objects.create(user=free, course=course, source='ADMIN')
         nothing_paid = Order.objects.create(user=free, status='PAID', payment_method='INSTAPAY', total_amount=0)
-        Enrollment.objects.create(user=free, course=Factory.course(), source='PURCHASE', order=nothing_paid)
+        OrderItem.objects.create(order=nothing_paid, course=course, price=0)
+        Enrollment.objects.create(user=free, course=second, source='PURCHASE', order=nothing_paid)
 
         got = stats.business_stats()
         self.assertEqual({k: got[k] - base[k] for k in (
@@ -374,6 +378,27 @@ class PrivacyTests(TestCase):
             'minutes_day': 0.75, 'refused_no_minutes_day': 2, 'refused_service_day': None, 'score_avg_day': 60.0})
         self.assertEqual(got['courses'][0], {'id': course.pk, 'title': None, 'enrolled': 3})
         self.assertIn({'gateway': 'instapay', 'status': 'paid', 'currency': 'EGP', 'count': 4, 'amount': 349.5}, got['orders_by'])
+
+    def test_the_score_average_stays_within_100_and_skips_what_is_not_a_number(self):
+        self.assertAlmostEqual(stats._share({'accuracy': 0.8, 'fluency': 0.8}, {'accuracy': '3', 'fluency': 1}), 0.8)
+        self.assertEqual(stats._share({'accuracy': 7}, {'accuracy': 1}), 1.0)
+        for scores, weights in ((None, None), ({}, None), ({'accuracy': 'x'}, None), ({'accuracy': float('nan')}, None),
+                                ({'accuracy': 1}, {'accuracy': 0})):
+            self.assertIsNone(stats._share(scores, weights), (scores, weights))
+
+    def test_order_codes_are_clean_merged_and_cut_by_size(self):
+        def row(method, n, status='PAID'):
+            return {'payment_method': method, 'status': status, 'n': n, 's': Decimal(n)}
+        got = stats._orders_by([row('INSTAPAY', 2), row('instapay', 1), row('', 1), row('a/b', 1), row('محفظة', 1)], 'EGP')
+        self.assertEqual([(o['gateway'], o['count'], o['amount']) for o in got], [('instapay', 3, 3.0), ('other', 3, 3.0)])
+        many = stats._orders_by([row(f'm{i:02}', i + 1) for i in range(70)], 'EGP')
+        self.assertEqual((len(many), many[0]['gateway'], many[-1]['gateway']), (60, 'm69', 'm10'))
+
+    def test_one_figure_that_cannot_be_read_does_not_hide_the_others(self):
+        with mock.patch('interactive.models.CheckpointAttempt.objects.filter', side_effect=RuntimeError('01000000071')):
+            b = stats.business_stats()
+        self.assertIsNone(b['interactive_answers_day'])
+        self.assertEqual(b['students_total'], 2)
 
     def test_speaking_is_null_when_off_or_unreadable_and_the_rest_stays(self):
         self.assertIsNone(stats.business_stats()['speaking'])
