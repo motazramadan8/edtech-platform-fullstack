@@ -30,14 +30,56 @@ export function isRtlLanguage(language: string | undefined): boolean {
 
 const stripWord = (w: string) => w.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
 
-/** The reference text split into words, each flagged when the reviewer listed it as a word to practise.
- * An error that carries its word `index` marks only that position; one without it marks every matching word. */
-export function markWords(reference: string, errors: { word: string; index?: number }[] | undefined): { word: string; bad: boolean }[] {
-  const list = errors ?? []
-  const byIndex = new Set(list.filter((e) => Number.isInteger(e.index)).map((e) => e.index as number))
-  const byText = new Set(list.filter((e) => !Number.isInteger(e.index)).map((e) => stripWord(e.word)).filter(Boolean))
-  return reference.split(/\s+/).filter(Boolean).map((word, i) => ({ word, bad: byIndex.has(i) || byText.has(stripWord(word)) }))
+export interface WordError { word: string; type?: string; index?: number; explanation?: string }
+export interface MarkedWord { word: string; error?: WordError; /** left out by the student */ missing?: boolean }
+
+/** Pairs of positions [reference, heard] of the cheapest edit from one text to the other; -1 = no counterpart. */
+function align(a: string[], b: string[]): [number, number][] {
+  const cost = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)))
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      cost[i][j] = Math.min(cost[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1), cost[i - 1][j] + 1, cost[i][j - 1] + 1)
+    }
+  }
+  const out: [number, number][] = []
+  let i = a.length
+  let j = b.length
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && cost[i][j] === cost[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)) out.push([--i, --j])
+    else if (i > 0 && cost[i][j] === cost[i - 1][j] + 1) out.push([--i, -1])
+    else out.push([-1, --j])
+  }
+  return out.reverse()
 }
+
+/** What the student said, word by word, each wrong word with its error. A wrong word they never said stands in its
+ * place, `missing`. An error's `index` is its place in the reference text; without a usable one it marks every matching
+ * word. With no transcript the reference text is shown instead. */
+export function markTranscript(reference: string, transcript: string, errors: WordError[] | undefined): MarkedWord[] {
+  const list = (errors ?? []).filter((e) => typeof e?.word === 'string')
+  const split = (s: string) => s.split(/\s+/).filter(Boolean)
+  const ref = split(reference)
+  const refKeys = ref.map(stripWord)
+  const byRef = new Map<number, WordError>()
+  const byText = new Map<string, WordError>()
+  for (const e of list) {
+    const key = stripWord(e.word)
+    if (Number.isInteger(e.index) && refKeys[e.index as number] === key) byRef.set(e.index as number, e)
+    else if (key) byText.set(key, e)
+  }
+  refKeys.forEach((key, i) => { const e = byText.get(key); if (e && !byRef.has(i)) byRef.set(i, e) })
+  const heard = split(transcript)
+  if (!heard.length) return ref.map((word, i) => ({ word, error: byRef.get(i) }))
+  return align(refKeys, heard.map(stripWord)).flatMap(([r, h]): MarkedWord[] => {
+    const error = r >= 0 ? byRef.get(r) : undefined
+    if (h < 0) return error ? [{ word: ref[r], error, missing: true }] : []
+    return [{ word: heard[h], error: error ?? byText.get(stripWord(heard[h])) }]
+  })
+}
+
+const OMITTED = /^(omission|omitted|missing|incomplete)$/i
+/** What to say about a wrong word when the reviewer sent no explanation. */
+export const wordErrorKey = (type?: string) => (OMITTED.test(type ?? '') ? 'speaking.wordMissing' : 'speaking.wordUnclear')
 
 export const CRITERIA = ['accuracy', 'fluency', 'completeness'] as const
 

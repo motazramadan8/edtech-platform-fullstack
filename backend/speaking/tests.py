@@ -462,6 +462,19 @@ class ExamSubmitTests(_Base):
         self.assertEqual(rec['speaking']['status'], 'ready')
         self.assertEqual(rec['speaking']['points']['accuracy'], '2.40')
         self.assertNotIn('audio_url', rec['speaking'])   # staff only
+        self.assertEqual(rec['speaking']['transcript'], 'I have been studying English')
+        self.assertTrue(rec['speaking']['reference_text'])
+        self.assertEqual([w['word'] for w in rec['speaking']['word_errors']], ['studying'])
+
+    def test_the_student_gets_each_wrong_word_with_its_explanation_and_the_whole_comment(self):
+        long = 'أ' * 3000
+        self.fake.result.update(evaluation=long, word_errors=[
+            {'word': 'studying', 'type': 'mispronunciation', 'index': 3, 'evaluation': 'شرح'}, {'word': 'been', 'explanation': 'x'}])
+        sa = self.ready_recording(auto=True)
+        got = services.recording_payload(sa, services.SpeakingConfig.objects.get(question=self.q))
+        self.assertEqual([w.get('explanation') for w in got['word_errors']], ['شرح', 'x'])
+        self.assertNotIn('evaluation', got['word_errors'][0])
+        self.assertEqual(got['evaluation'], long)
 
 
 @ON
@@ -552,8 +565,8 @@ class StaffReviewFieldsTests(_Base):
         super().setUp()
         self.teacher = Factory.staff(roles=('Teacher',))
 
-    STAFF_ONLY = ('reference_text', 'duration_seconds', 'max_attempts', 'attempts', 'minutes_used_seconds',
-                  'minutes_ran_out', 'audio_url', 'transcript')
+    STAFF_ONLY = ('duration_seconds', 'max_attempts', 'attempts', 'minutes_used_seconds',
+                  'minutes_ran_out', 'audio_url', )
 
     def url(self, attempt_id, tail=''):
         return f'/api/dashboard/exam-review/attempts/{attempt_id}/{tail}'

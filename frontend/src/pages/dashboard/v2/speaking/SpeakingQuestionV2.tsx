@@ -254,7 +254,7 @@ function SpeakingQuestionInner({ question, index, answer, marked, onChange, onMa
         )}
 
         {rec && !retrying && rec.status === 'ready' && rec.points && (
-          <ResultView recording={rec} caps={cfg.criteria_points} referenceText={cfg.reference_text} isRtl={rtl}>
+          <ResultView recording={rec} caps={cfg.criteria_points} referenceText={cfg.reference_text}>
             {canRetry && (
               <div className="flex">
                 <ActionButton variant="outline" className="ms-auto" onClick={() => setRetrying(true)}>{t('speaking.tryAgain', { count: attemptsLeft })}</ActionButton>

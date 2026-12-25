@@ -451,8 +451,12 @@ export interface AttemptAnswerRecord {
   teacher_marks?: string | null
   auto_marks_awarded?: string | null
   feedback?: string
-  /** a Speaking answer (AI speaking on): the recording and the AI's own evaluation, which is not the teacher's comment */
-  speaking?: { recording_id?: number | null; evaluation?: string }
+  /** a Speaking answer (AI speaking on): the recording and the AI's own feedback, which is not the teacher's comment */
+  speaking?: {
+    recording_id?: number | null; evaluation?: string; transcript?: string; reference_text?: string
+    points?: Record<string, string>; max_points?: Record<string, string | number>
+    word_errors?: { word: string; type?: string; index?: number; explanation?: string }[]
+  }
   needs_review?: boolean
   outcome?: 'correct' | 'partial' | 'wrong' | 'pending'
   /** correct answers withheld: the exam is set to never reveal them */

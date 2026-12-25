@@ -214,6 +214,20 @@ describe('a Speaking answer the AI marked (QA B2)', () => {
     expect(screen.getByText(i18n.t('results.aiEvaluation'))).toBeInTheDocument()
     expect(screen.queryByText(i18n.t('results.teacherComment'))).toBeNull()
   })
+  it.each(['v2', 'loading'] as UiVersion[])('%s: the whole feedback: scores, what was heard with the wrong words red and explained, the comment', (version) => {
+    DETAIL.records = [{ ...speaking, speaking: { ...speaking.speaking, transcript: 'I like the tea', reference_text: 'I like tea', points: { accuracy: '3.00', fluency: '1.50' },
+      max_points: { accuracy: 4, fluency: 3 }, word_errors: [{ word: 'tea', type: 'mispronunciation', index: 2, explanation: 'شرح الكلمة' }] } }]
+    renderResults(version)
+    fireEvent.click(screen.getByRole('button', { name: /Quiz eleven/ }))
+    const box = document.querySelector<HTMLElement>('[data-speaking-feedback]')!
+    expect(box).toHaveTextContent('3/4')
+    expect(box).toHaveTextContent('1.5/3')
+    expect([...box.querySelectorAll('[data-wrong-word]')].map((w) => w.textContent)).toEqual(['tea'])
+    expect(box).not.toHaveTextContent('شرح الكلمة')
+    fireEvent.click(within(box).getByRole('button', { name: 'tea' }))
+    expect(box).toHaveTextContent('tea: شرح الكلمة')
+    expect(box).toHaveTextContent('AI words')
+  })
   it('the chip says auto-graded, and graded by teacher only when a person did it', () => {
     const { rerender } = render(<ReviewChip status="REVIEWED" byAi />)
     expect(screen.getByText(i18n.t('results.autoGraded'))).toBeInTheDocument()
