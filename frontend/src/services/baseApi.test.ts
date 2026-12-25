@@ -62,6 +62,23 @@ describe("a token refresh that does not get through", () => {
     expect(store.getState().auth.token).toBe("a3");
     expect(redirect).not.toHaveBeenCalled();
   });
+  it("waits for another tab that is renewing, then uses the token it stored", async () => {
+    let free: () => void = () => {};
+    const other = new Promise<void>((r) => { free = r; });
+    vi.stubGlobal("navigator", { ...navigator, locks: { request: async (_n: string, _o: unknown, run: () => Promise<unknown>) => { await other; return run(); } } });
+    const sent: unknown[] = [];
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (r: Request) => { if (r.url.includes("token/refresh")) sent.push(await r.clone().json()); return real(r); });
+    refresh = () => Promise.resolve(json(200, { access: "a3", refresh: "r3" }));
+    const { run } = call();
+    const asked = run();
+    await new Promise((r) => setTimeout(r, 5));
+    expect(sent).toEqual([]);
+    storeRefresh({ refresh: "r2" });   // the other tab is done
+    free();
+    expect((await asked).data).toEqual({ ok: true });
+    expect(sent).toEqual([{ refresh: "r2" }]);
+  });
   it.each([401, 400, 403])("refused with %i: the session is over", async (status) => {
     refresh = () => Promise.resolve(json(status, {}));
     const { store, run } = call();

@@ -10,7 +10,7 @@ import { setCredentials, clearCredentials } from '@/features/auth/authSlice'
 import { clearLocalSession, hardRedirectToLogin } from '@/lib/session'
 import { currentLanguage } from '@/i18n'
 import { isServiceSuspendedError, serviceSuspended } from '@/lib/suspension'
-import { AUTH_APP, inCookieMode, refreshRefused, storedRefresh, storeRefresh, wantsCookie } from '@/lib/authSession'
+import { AUTH_APP, inCookieMode, oneTabAtATime, refreshRefused, storedRefresh, storeRefresh, wantsCookie } from '@/lib/authSession'
 
 const fetchQuery = fetchBaseQuery({
   baseUrl: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000',
@@ -44,8 +44,8 @@ const baseQueryWithReauth: BaseQueryFn<
 
   if (result.error?.status === 401) {
     if (!refreshPromise) {
-      refreshPromise = (async () => {
-        const refreshToken = storedRefresh()
+      refreshPromise = oneTabAtATime(async () => {
+        const refreshToken = storedRefresh()   // read inside the lock: another tab may have just stored a new one
         if (!refreshToken && !inCookieMode()) {
           api.dispatch(clearCredentials())
           return null
@@ -74,7 +74,7 @@ const baseQueryWithReauth: BaseQueryFn<
           if (window.location.pathname !== '/login') hardRedirectToLogin()
         }
         return null
-      })()
+      })
     }
 
     const hiccup = await refreshPromise

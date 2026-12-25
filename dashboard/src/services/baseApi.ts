@@ -3,7 +3,7 @@ import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from "@reduxjs/toolk
 import type { RootState } from "@/store";
 import { hardRedirectToLogin } from "@/lib/session";
 import { currentLanguage } from "@/i18n";
-import { AUTH_APP, inCookieMode, refreshRefused, storedRefresh, wantsCookie } from "@/lib/authSession";
+import { AUTH_APP, inCookieMode, oneTabAtATime, refreshRefused, storedRefresh, wantsCookie } from "@/lib/authSession";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
@@ -38,8 +38,9 @@ const baseQueryWithRefresh: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQu
   let result = await rawBase(args, api, extra);
   if (result.error?.status === 401) {
     if (!refreshPromise) {
-      refreshPromise = (async () => {
-        const refresh = (api.getState() as RootState).auth.refreshToken;
+      refreshPromise = oneTabAtATime(async (): Promise<boolean | FetchBaseQueryError> => {
+        // read inside the lock: another tab may have just stored a new one
+        const refresh = storedRefresh() ?? (api.getState() as RootState).auth.refreshToken;
         const { setTokens, logout } = await import("@/services/authSlice");
         if (!refresh && !inCookieMode()) {
           api.dispatch(logout());
@@ -64,7 +65,7 @@ const baseQueryWithRefresh: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQu
         api.dispatch(logout());
         hardRedirectToLogin();
         return false;
-      })().finally(() => {
+      }).finally(() => {
         setTimeout(() => { refreshPromise = null; }, 0);
       });
     }
