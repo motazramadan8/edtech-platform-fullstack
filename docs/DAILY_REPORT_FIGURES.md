@@ -7,8 +7,8 @@ new key reaches the panel only with the schema that has it (`backend/reporting_a
 - **Day**: the server's local day (Africa/Cairo) so far, the same for every `*_day` key. The figures grow until midnight; the
   last report of a day holds the day's figures. A report sent late keeps the figures it was made with.
 - **Student**: a student account that is not staff and not made by `seed_demo`. A suspended student still counts. A deleted
-  account is gone from all figures, with its rows. (`watch_hours_day`, `interactive_answers_day` and `daily_actions` count
-  every account, as before.)
+  account is gone from all figures, with its rows. (`orders`, `watch_hours_day`, `interactive_answers_day` and
+  `daily_actions` count staff and parents too, but no account made by `seed_demo`.)
 - **null**: not measured, or could not be read. Never 0 for that. One figure that cannot be read does not hide the others.
 
 | Key | Meaning |
@@ -22,7 +22,7 @@ new key reaches the panel only with the schema that has it (`backend/reporting_a
 | `lectures_watched_day` | distinct student + lecture that played today (the player's heartbeat; opening the page is not enough) |
 | `lecture_completions_day` | lectures completed today |
 | `exam_submissions_day`, `exam_attempts_day` | recorded exam submissions today: the same figure twice. A double send is one |
-| `orders`, `orders_by` | `orders`: paid today, every account. `orders_by`: made today by students, by payment method and present status, the 60 biggest groups. The two do not add up. An unknown code is `other` |
+| `orders`, `orders_by` | `orders`: paid today, every account but the demo ones. `orders_by`: made today by students, by payment method and present status, the 60 biggest groups. The two do not add up. An unknown code is `other` |
 | `speaking` | null while AI Speaking is off |
 | `speaking.students_day`, `_30d`, `_month`, `_total` | distinct students with at least one recording the service took (`month` = this calendar month) |
 | `speaking.attempts_day` | recordings the service took today |

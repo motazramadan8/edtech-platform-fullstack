@@ -206,15 +206,20 @@ def jobs_stats(now=None):
 
 
 # ── business (decision 33: counts and sums only) ─────────────────────────────
-def _students(path=''):
-    """The one meaning of "student" in these figures: a student account that is not staff and not made by `seed_demo`.
-    A suspended student still counts (what they did happened); a deleted account is gone with its rows.
-    `path`: the way to the user from the rows being counted, e.g. 'user__'."""
+def _not_demo(path=''):
+    """Every account but those made by `seed_demo`. `path`: as in `_students`."""
     from django.contrib.contenttypes.models import ContentType
     from core.models import DemoRecord
     demo = (DemoRecord.objects.filter(content_type=ContentType.objects.get_for_model(get_user_model()))
             .order_by().values('object_id'))
-    return Q(**{f'{path}user_type': 'STUDENT', f'{path}is_staff': False}) & ~Q(**{f'{path}pk__in': demo})
+    return ~Q(**{f'{path}pk__in': demo})
+
+
+def _students(path=''):
+    """The one meaning of "student" in these figures: a student account that is not staff and not made by `seed_demo`.
+    A suspended student still counts (what they did happened); a deleted account is gone with its rows.
+    `path`: the way to the user from the rows being counted, e.g. 'user__'."""
+    return Q(**{f'{path}user_type': 'STUDENT', f'{path}is_staff': False}) & _not_demo(path)
 
 
 def _share(scores, weights):
@@ -301,7 +306,7 @@ def business_stats():
     today = timezone.localdate(now)
     start_today = timezone.make_aware(datetime.combine(today, dtime.min))
 
-    student = _students('user__')
+    student, real = _students('user__'), _not_demo('user__')   # `real`: staff and parents too
 
     def active_since(since):
         # Same definition as the staff Reports page (dashboard_api/reports_views.py): opened the platform, opened
@@ -314,7 +319,7 @@ def business_stats():
         return sessions.union(lectures, exams).count()
 
     def orders_paid():
-        paid = (Order.objects.filter(status=ORDER_STATUS_PAID, paid_at__gte=start_today)
+        paid = (Order.objects.filter(real, status=ORDER_STATUS_PAID, paid_at__gte=start_today)
                 .aggregate(n=Count('id'), s=Sum('total_amount')))
         return [{'currency': currency, 'count': paid['n'], 'amount': float(paid['s'] or 0)}]
 
@@ -326,7 +331,7 @@ def business_stats():
 
     currency = str(settings.CLIENT['CURRENCY'] or '').upper()
     currency = currency if CURRENCY_RE.match(currency) else 'XXX'  # ISO 4217 "no currency"
-    videos = BehaviorEvent.objects.filter(event_type__in=WATCH_EVENTS, timestamp__gte=start_today)
+    videos = BehaviorEvent.objects.filter(real, event_type__in=WATCH_EVENTS, timestamp__gte=start_today)
     bought = OrderItem.objects.filter(order__user=OuterRef('user'), course=OuterRef('course'),
                                       order__status=ORDER_STATUS_PAID, order__total_amount__gt=0)
     submissions = _read(lambda: AssessmentAttempt.objects.filter(student, submitted_at__gte=start_today).count())
@@ -338,8 +343,8 @@ def business_stats():
         'registrations_day': lambda: User.objects.filter(_students(), date_joined__gte=start_today).count(),
         'orders': orders_paid,
         'watch_hours_day': lambda: round(_watch_seconds(videos) / 3600, 2),
-        'interactive_answers_day': lambda: CheckpointAttempt.objects.filter(created_at__gte=start_today).count(),
-        'daily_actions': lambda: BehaviorEvent.objects.filter(timestamp__gte=start_today).count(),
+        'interactive_answers_day': lambda: CheckpointAttempt.objects.filter(real, created_at__gte=start_today).count(),
+        'daily_actions': lambda: BehaviorEvent.objects.filter(real, timestamp__gte=start_today).count(),
         # Running access to a course that is on a paid order of theirs above zero, however the access first came.
         'paying_students': lambda: (enrolled().filter(Exists(bought)).aggregate(n=Count('user', distinct=True))['n']),
         'enrollments_total': lambda: enrolled().count(),

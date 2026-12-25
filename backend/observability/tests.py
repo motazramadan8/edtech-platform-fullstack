@@ -379,6 +379,34 @@ class PrivacyTests(TestCase):
         self.assertEqual(got['courses'][0], {'id': course.pk, 'title': None, 'enrolled': 3})
         self.assertIn({'gateway': 'instapay', 'status': 'paid', 'currency': 'EGP', 'count': 4, 'amount': 349.5}, got['orders_by'])
 
+    def test_demo_accounts_are_not_in_orders_watching_answers_and_actions(self):
+        from core.models import DemoRecord
+        from core.testing import Factory
+        from interactive.models import CheckpointAttempt, LectureCheckpoint
+        from payments.models import Order
+        from tracking.models import BehaviorEvent
+        now = timezone.now()
+        checkpoint = LectureCheckpoint.objects.create(lecture=Factory.lecture(), question=Factory.question(), at_seconds=5)
+
+        def acts(user):
+            Order.objects.create(user=user, status='PAID', payment_method='INSTAPAY', total_amount=100, paid_at=now)
+            BehaviorEvent.objects.create(user=user, session_key=f's{user.pk}', event_type='video_pause',
+                                         metadata={'duration': 3600}, timestamp=now)
+            CheckpointAttempt.objects.create(user=user, checkpoint=checkpoint, attempt_number=1)
+
+        def figures():
+            b = stats.business_stats()
+            return {'orders': b['orders'][0]['count'], 'amount': b['orders'][0]['amount'], 'hours': b['watch_hours_day'],
+                    'answers': b['interactive_answers_day'], 'actions': b['daily_actions']}
+        base = figures()
+        demo = Factory.school_student()
+        DemoRecord.objects.create(obj=demo)
+        acts(demo)
+        self.assertEqual(figures(), base)
+        acts(Factory.staff(roles=('Teacher',)))   # not a student, and still counted
+        got = figures()
+        self.assertEqual({k: got[k] - base[k] for k in got}, {'orders': 1, 'amount': 100, 'hours': 1, 'answers': 1, 'actions': 1})
+
     def test_the_score_average_stays_within_100_and_skips_what_is_not_a_number(self):
         self.assertAlmostEqual(stats._share({'accuracy': 0.8, 'fluency': 0.8}, {'accuracy': '3', 'fluency': 1}), 0.8)
         self.assertEqual(stats._share({'accuracy': 7}, {'accuracy': 1}), 1.0)
