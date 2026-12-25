@@ -58,3 +58,10 @@ export function wantsCookie(url: string): boolean {
 
 /** fetch options for a cookie-mode /api/auth/* request. */
 export const COOKIE_INIT = { credentials: 'include' as RequestCredentials, headers: { 'X-Auth-App': AUTH_APP } }
+
+/** Did the server refuse the refresh token (4xx)? Then the session is over. No connection, a server error, "timeout" or "too
+ *  many requests" says nothing about the session: the student or staff member stays signed in and the call can be made again. */
+export function refreshRefused(error: { status: unknown; originalStatus?: number } | undefined): boolean {
+  const status = typeof error?.status === 'number' ? error.status : error?.originalStatus
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429
+}

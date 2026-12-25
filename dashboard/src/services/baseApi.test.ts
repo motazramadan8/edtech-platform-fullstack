@@ -1,0 +1,58 @@
+import { configureStore } from "@reduxjs/toolkit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/* An access token lasts 30 minutes. A refresh that does not get through (server error, no connection) must not sign the
+   user out; only a refused refresh ends the session. */
+const redirect = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/session", async (load) => ({ ...(await load<object>()), hardRedirectToLogin: redirect }));
+
+const { baseApi } = await import("./baseApi");
+const { default: authReducer, setTokens } = await import("@/services/authSlice");
+const api = baseApi.injectEndpoints({ endpoints: (b) => ({ probe: b.query<{ ok: boolean }, void>({ query: () => "probe/" }) }) });
+
+let refresh: () => Promise<Response>;
+let refreshed: boolean;
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+function call() {
+  const store = configureStore({ reducer: { auth: authReducer, [baseApi.reducerPath]: baseApi.reducer }, middleware: (d) => d().concat(baseApi.middleware) });
+  store.dispatch(setTokens({ access: "a1", refresh: "r1" }));
+  return { store, run: () => store.dispatch(api.endpoints.probe.initiate(undefined, { forceRefetch: true })) };
+}
+
+beforeEach(() => {
+  refreshed = false;
+  redirect.mockReset();
+  
+  vi.stubGlobal("fetch", vi.fn(async (r: Request) => {
+    if (r.url.includes("token/refresh")) { const answer = await refresh(); refreshed = answer.ok; return answer; }
+    return refreshed ? json(200, { ok: true }) : json(401, { detail: "expired" });
+  }));
+});
+afterEach(async () => { vi.unstubAllGlobals(); localStorage.clear(); await new Promise((r) => setTimeout(r, 1)); }); // the shared refresh is let go a tick later
+
+describe("a token refresh that does not get through", () => {
+  it.each([
+    ["500", () => Promise.resolve(json(500, {})), 500],
+    ["503 with an HTML page", () => Promise.resolve(new Response("<html>", { status: 503 })), "PARSING_ERROR"],
+    ["429", () => Promise.resolve(json(429, {})), 429],
+    ["no connection", () => Promise.reject(new TypeError("down")), "FETCH_ERROR"],
+  ])("%s: still signed in, the caller gets that error (not the 401), and the next call works", async (_n, answer, status) => {
+    refresh = answer;
+    const { store, run } = call();
+    const first = await run();
+    expect(first.error).toMatchObject({ status });
+    expect(store.getState().auth.accessToken).toBeTruthy();
+    expect(redirect).not.toHaveBeenCalled();
+    refresh = () => Promise.resolve(json(200, { access: "a2", refresh: "r2" }));
+    await new Promise((r) => setTimeout(r, 1));
+    expect((await run()).data).toEqual({ ok: true });
+  });
+  it.each([401, 400, 403])("refused with %i: the session is over", async (status) => {
+    refresh = () => Promise.resolve(json(status, {}));
+    const { store, run } = call();
+    await run();
+    expect(store.getState().auth.accessToken).toBeFalsy();
+    expect(redirect).toHaveBeenCalledTimes(1);
+  });
+});
