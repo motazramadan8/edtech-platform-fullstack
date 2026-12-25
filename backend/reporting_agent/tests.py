@@ -12,10 +12,11 @@ from reporting_agent import report_schema as rs
 from reporting_agent.hostinfo import HostSampler
 
 HERE = Path(__file__).resolve().parent
-VENDORED_SHA256 = {  # VENDORED.md: control-plane af67601
-    'report_schema.py': '5d19ba000395ec09a7cce61a8ac7d85efde084f2cf830a4f950696a6b0ff580d',
+VENDORED_SHA256 = {  # VENDORED.md: control-plane 01b2635
+    'report_schema.py': '6e4f29d1e3fd62e326afbb57fb4bad44993e803c80ac97e5740511ca07058c43',
     'schema/report-v1.json': '6a3da8c69ed28e01512b25ae9e4bd79e184f1e8489e87ca5fec22a8f7c46e1c3',
     'schema/report-v2.json': 'cabc4500d5eab0059af26ead85a1ccdd600a13004fa7ec405e0569028b003031',
+    'schema/report-v3.json': 'ca95ffe61ad0cf61fa6714962d223e02cfa3c10d3d1186ec32b0a7b4558de5fb',
 }
 SERVER = '00000000-0000-4000-8000-000000000001'
 TOKEN = 'abcdefghijkl.' + 'A' * 43
@@ -127,12 +128,12 @@ class VendoredSchemaTests(unittest.TestCase):
             self.assertEqual(hashlib.sha256((HERE / name).read_bytes()).hexdigest(), digest, name)
 
     def test_shared_vectors_are_valid(self):
-        for name in ('report-v1.json', 'report-v2.json'):
+        for name in ('report-v1.json', 'report-v2.json', 'report-v3.json'):
             with self.subTest(name=name):
                 rs.parse((HERE / 'schema' / name).read_bytes())
 
     def test_the_agent_sends_the_current_version(self):
-        self.assertEqual(rs.SCHEMA, 'edtech-report/2')
+        self.assertEqual(rs.SCHEMA, 'edtech-report/3')
 
 
 class HostSamplerTests(unittest.TestCase):
@@ -178,7 +179,7 @@ class BuildReportTests(unittest.TestCase):
         body = ag.to_wire(report, now=T0, captured=T0, late=False)
         rs.parse(body)
         # edtech-report/2 (QUESTIONS §20): the backup-session values are sent as the platform computes them
-        self.assertEqual(report['schema'], 'edtech-report/2')
+        self.assertEqual(report['schema'], 'edtech-report/3')
         self.assertEqual((report['database']['backup_role_dedicated'], report['database']['backup_session_s'],
                           report['database']['backup_overdue']), (True, 40, False))
         self.assertEqual([c['name'] for c in report['containers']], ['django', 'pgdb'])  # no state: left out
@@ -198,9 +199,9 @@ class BuildReportTests(unittest.TestCase):
         self.assertIsNone(report['database']['connected'])
         rs.parse(ag.to_wire(report, now=T0, captured=T0, late=False))  # /2 accepts the unknown (null) ports
 
-    def test_the_screens_stay_home_until_the_vendored_schema_knows_them(self):
-        """A panel refuses a whole report with an unknown key: under edtech-report/2 nothing new is sent."""
-        self.assertNotIn('ui', self.build()['release'])
+    def test_the_screens_are_sent_and_unknown_is_null(self):
+        """edtech-report/3: which screens the server shows; null when the backend did not say (never a guess)."""
+        self.assertEqual(self.build()['release']['ui'], {'student_v2': True, 'staff_v2': False})
 
     def test_the_screens_are_two_real_booleans_or_unknown(self):
         self.assertEqual(ag._ui(STATS), {'student_v2': True, 'staff_v2': False})

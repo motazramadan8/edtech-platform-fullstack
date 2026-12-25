@@ -1,7 +1,7 @@
 """The reporting agent (control-plane design docs/design/observability.md §2.2, §5, §8.1 A3).
 
 Every 60 s it reads the host (hostinfo.py), the checker's snapshot (scripts/server/edtech-checker.sh, A2) and the
-backend's internal stats (GET /internal/stats/, A1), builds one `edtech-report/2` report and POSTs it to the
+backend's internal stats (GET /internal/stats/, A1), builds one `edtech-report/3` report and POSTs it to the
 panel with this server's token. Standard library only (the sales sender, sales.py, also imports `cryptography`
 to sign, CP 13:40 (6)); no Django import; runs as a non-root user in its own container (docker-compose.agent.yml)
 with no Docker socket. When EDTECH_SALES_URL is set, sales.py sends the backend's sales events in a thread of its own.
@@ -122,8 +122,6 @@ def build_report(*, server, stream, seq, captured, host, snapshot, stats, versio
             seen.add((c['image'], c['digest']))
             images.append({'name': c['image'], 'digest': c['digest']})
     database = stats.get('database')
-    # `release.ui` (edtech-report/3) leaves the server only once the vendored schema knows it: `conform`
-    # drops it under /2, whose panel would refuse the whole report.
     raw = {
         'schema': rs.SCHEMA, 'server': server, 'stream': stream, 'seq': seq,
         'sent_at': utc_stamp(captured), 'age_s': 0, 'late': False,
