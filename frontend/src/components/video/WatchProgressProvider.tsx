@@ -1,7 +1,7 @@
 import { useMemo, useRef, useEffect, type ReactNode } from 'react'
 import { useSendWatchBeatMutation } from '@/services/coursesApi'
 import type { LectureProgressState } from '@/types/api'
-import { WatchProgressContext } from './watchProgress'
+import { WatchProgressContext, type Part } from './watchProgress'
 
 /** Lets the lecture's player report the watching (watchProgress.ts). `progress` is absent for staff: nothing is sent. */
 export function WatchProgressProvider({ courseId, lectureId, progress, children }: {
@@ -14,7 +14,7 @@ export function WatchProgressProvider({ courseId, lectureId, progress, children 
   const startAt = progress?.last_position_seconds ?? 0
   const sink = useMemo(() => (student ? {
     startAt,
-    beat: (position: number, last: boolean) => { void latest.current({ courseId, lectureId, position, last }) },
+    beat: async (position: number, parts: Part[], last: boolean) => !('error' in await latest.current({ courseId, lectureId, position, parts, last })),
   } : null), [student, startAt, courseId, lectureId])
   return <WatchProgressContext.Provider value={sink}>{children}</WatchProgressContext.Provider>
 }

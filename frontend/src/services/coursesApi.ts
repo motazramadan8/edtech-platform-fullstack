@@ -84,11 +84,11 @@ export const coursesApi = baseApi.injectEndpoints({
     }),
     // The player's watch beat (components/video/watchProgress.ts). `keepalive`: the last one outlives the page. The answer
     // updates the open lecture; the outline and the home overview only when the lesson completed or playback stopped.
-    sendWatchBeat: builder.mutation<LectureProgressState, { courseId: number; lectureId: number; position: number; last: boolean }>({
-      query: ({ courseId, lectureId, position }) => ({
+    sendWatchBeat: builder.mutation<LectureProgressState, { courseId: number; lectureId: number; position: number; parts: [number, number][]; last: boolean }>({
+      query: ({ courseId, lectureId, position, parts }) => ({
         url: `/api/courses/${courseId}/lectures/${lectureId}/progress/`,
         method: "POST",
-        body: { position },
+        body: { position, segments: parts },
         keepalive: true,
       }),
       async onQueryStarted({ courseId, lectureId, last }, { dispatch, queryFulfilled }) {
