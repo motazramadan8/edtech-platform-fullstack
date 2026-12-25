@@ -66,7 +66,7 @@ vi.mock("@/services/coursesApi", () => ({
 const { default: AssessmentPage } = await import("./AssessmentPage");
 const { UiVersionContext } = await import("@/lib/uiVersion");
 
-function quiz(version: "loading" | "v2" = "v2") {
+function quiz(version: "loading" | "v1" | "v2" = "v2") {
   return (
     <UiVersionContext.Provider value={version}>
       <MemoryRouter initialEntries={["/courses/3/assessments/10"]}>
@@ -506,5 +506,31 @@ describe("ui_v2 exam: out of speaking minutes (QA B1)", () => {
     fireEvent.click(screen.getByRole("button", { name: "unpause" }));   // the owner gave more minutes
     fireEvent.click(submitButton());
     expect(submitCalls).toHaveLength(0);
+  });
+});
+
+describe("a Speaking question on the current screens (ui_v2 off, or the config request failed)", () => {
+  const SPEAKING = { id: 2, question_type: "SPEAKING", text: "Say it", image: null, order: 2, max_selections: null, marks: "10.00", expected_time_seconds: null, choices: [],
+    speaking: { reference_text: "x", max_attempts: 3, max_recording_seconds: 30, criteria_points: {} } };
+  it("never starts an exam it cannot draw: a message and a reload, no start call", () => {
+    rules = { questions: [SPEAKING] };
+    render(quiz("v1"));
+    expect(screen.getByRole("alert")).toHaveTextContent("quiz.speakingBlocked");
+    expect(screen.getByRole("button", { name: "quiz.speakingReload" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "quiz.start" })).toBeNull();
+    expect(startCalls).toEqual([]);
+  });
+  it("the redesigned screens start it; other exams start on the current ones; nothing is said while the config loads", () => {
+    rules = { questions: [SPEAKING] };
+    const { unmount } = render(quiz("v2"));
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeTruthy();
+    unmount();
+    const loading = render(quiz("loading"));
+    expect(screen.queryByText("quiz.speakingBlocked")).toBeNull();
+    loading.unmount();
+    rules = {};
+    render(quiz("v1"));
+    expect(screen.queryByText("quiz.speakingBlocked")).toBeNull();
+    expect(screen.getByRole("button", { name: /quiz\.start/ })).toBeTruthy();
   });
 });

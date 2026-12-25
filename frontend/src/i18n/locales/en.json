@@ -585,6 +585,8 @@
     "paid": "Paid content"
   },
   "quiz": {
+    "speakingBlocked": "This exam has speaking questions, and this page can't show them right now. The exam has not started. Reload the page. If it still doesn't open, tell your teacher.",
+    "speakingReload": "Reload page",
     "allAnswered": "You've answered every question ✓",
     "answerPlaceholder": "Type your answer here...",
     "answeredOf_few": "{{count}} / {{total}} answered",

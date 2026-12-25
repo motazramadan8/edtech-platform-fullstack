@@ -892,6 +892,23 @@ export default function AssessmentPage() {
   const isExam = assessment.assessment_type === "EXAM";
   const currentQuestion = questions[currentIdx];
 
+  // Only the redesigned screens can draw a Speaking question. The current ones are shown when ui_v2 is off, and also when
+  // the config request failed (lib/uiVersion.ts): such an exam could be started but never answered or submitted, with its
+  // timer running. So it is not started at all; a reload asks for the config again.
+  if (configReady && !v2 && !submitResult && questions.some((q) => q.question_type === "SPEAKING")) {
+    return (
+      <DashboardLayout>
+        <div role="alert" data-speaking-blocked className="flex flex-col items-center justify-center gap-3 px-6 py-24 border border-dashed border-border rounded-2xl text-center">
+          <ClipboardList className="w-12 h-12 text-muted-foreground opacity-30" aria-hidden="true" />
+          <h1 className="text-base font-bold text-foreground">{assessment.title}</h1>
+          <p className="max-w-md text-sm text-muted-foreground leading-relaxed">{t('quiz.speakingBlocked')}</p>
+          <button type="button" onClick={() => window.location.reload()} className="text-sm font-semibold text-gold hover:underline cursor-pointer">{t('quiz.speakingReload')}</button>
+          <Link to={`/courses/${cId}`} className="text-sm text-muted-foreground hover:underline cursor-pointer">{t('lecture.backToCourse')}</Link>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
   if (v2) {
     const crumbs = [
       { label: t('nav.courses'), to: "/courses" },
