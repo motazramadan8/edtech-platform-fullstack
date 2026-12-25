@@ -72,7 +72,9 @@ class CriticalJourneyTest(BaseAPITest):
         self.assertEqual(listed[0]['lecture_count'], 1)
         self.assertEqual(c.get(f'/api/courses/{cid}/lectures/{lec.data["id"]}/').data['video']['provider'],
                          'YOUTUBE')
-        quiz_view = c.get(f'/api/courses/{cid}/assessments/{aid}/').data
+        before = c.get(f'/api/courses/{cid}/assessments/{aid}/').data
+        self.assertEqual((before['questions'], before['question_count']), ([], 2))   # timed: they come with the start
+        quiz_view = c.post(f'/api/courses/{cid}/assessments/{aid}/start/', {}, format='json').data
         self.assertEqual([q['marks'] for q in quiz_view['questions']], ['3.00', '7.00'])
         correct = {q['id']: [ch['id'] for ch in q['choices'] if ch['text'] in ('4', 'T')]
                    for q in quiz_view['questions']}
