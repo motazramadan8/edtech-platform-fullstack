@@ -1,7 +1,7 @@
 """The reporting agent (control-plane design docs/design/observability.md §2.2, §5, §8.1 A3).
 
 Every 60 s it reads the host (hostinfo.py), the checker's snapshot (scripts/server/edtech-checker.sh, A2) and the
-backend's internal stats (GET /internal/stats/, A1), builds one `edtech-report/3` report and POSTs it to the
+backend's internal stats (GET /internal/stats/, A1), builds one `edtech-report/4` report and POSTs it to the
 panel with this server's token. Standard library only (the sales sender, sales.py, also imports `cryptography`
 to sign, CP 13:40 (6)); no Django import; runs as a non-root user in its own container (docker-compose.agent.yml)
 with no Docker socket. When EDTECH_SALES_URL is set, sales.py sends the backend's sales events in a thread of its own.
@@ -45,7 +45,9 @@ TOKEN_RE = re.compile(r'^[A-Za-z0-9]{12}\.[A-Za-z0-9_-]{40,64}$')
 SECRET_RE = re.compile(r'^\S{32,256}$')
 # Lists the panel must see as "unknown" (null), never as empty: [] public ports would clear the port alert
 # (control-plane PHASES.md O2b note 6). edtech-report/2 accepts the null (QUESTIONS §20, control-plane PR 43).
-NULL_WHEN_UNKNOWN = {('security', 'public_ports')}
+# The same for the day's courses and orders: [] would say "none" and erase what the panel has for that day.
+NULL_WHEN_UNKNOWN = {('security', 'public_ports'), ('business', 'courses'), ('business', 'orders_by')}
+_dropped = set()   # keys whose value was refused and logged, once each
 CODE_RE = re.compile(r'^[a-z_]{1,40}$')
 
 
@@ -60,6 +62,13 @@ def _ok(spec, value):
         return True
     except rs.ReportInvalid:
         return False
+
+
+def _log_dropped(where):
+    """Which key held a value the schema refuses; never the value."""
+    if where not in _dropped:
+        _dropped.add(where)
+        log.warning('event=value_dropped key=%s', '.'.join(where))
 
 
 def conform(spec, value, where=()):
@@ -78,6 +87,8 @@ def conform(spec, value, where=()):
             item = conform(spec.item, item, where + ('[]',)) if isinstance(spec.item, rs.Obj) else item
             if _ok(spec.item, item):
                 out.append(item)
+            else:
+                _log_dropped(where + ('[]',))
             if len(out) == spec.cap:
                 break
         return out
@@ -85,7 +96,11 @@ def conform(spec, value, where=()):
         value = int(value)
     if isinstance(spec, rs.Num) and not spec.integer and isinstance(value, int) and not isinstance(value, bool):
         value = float(value)
-    return value if _ok(spec, value) else None
+    if _ok(spec, value):
+        return value
+    if value is not None:
+        _log_dropped(where)
+    return None
 
 
 def _container(c):
