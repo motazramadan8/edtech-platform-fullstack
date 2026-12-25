@@ -664,22 +664,25 @@ def settle(sa, *, finalize=True):
 
 
 def maybe_finalize(attempt):
-    """Nothing left for a person to mark: record the grade (reviewed_by stays empty: it was graded by the AI)."""
+    """Nothing left for a person to mark: record the grade (reviewed_by stays empty: it was graded by the AI). Decided on the
+    locked row: the submit and an arriving result may both get here, and the student is told once."""
     from courses.grading import effective_records, summarize
     from courses.models import AssessmentAttempt
-    attempt.refresh_from_db()
-    if attempt.review_status != AssessmentAttempt.REVIEW_PENDING:
-        return
-    summary = summarize(effective_records(attempt))
-    if summary['pending_count']:
-        return
-    attempt.review_status = AssessmentAttempt.REVIEW_REVIEWED
-    attempt.final_marks = Decimal(summary['marks_awarded'])
-    attempt.final_pct = summary['pct']
-    attempt.reviewed_at = timezone.now()
-    attempt.save(update_fields=['review_status', 'final_marks', 'final_pct', 'reviewed_at'])
-    from notifications.services import exam_graded
-    exam_graded(attempt)
+    with transaction.atomic():
+        AssessmentAttempt.objects.select_for_update().filter(pk=attempt.pk).first()
+        attempt.refresh_from_db()
+        if attempt.review_status != AssessmentAttempt.REVIEW_PENDING:
+            return
+        summary = summarize(effective_records(attempt))
+        if summary['pending_count']:
+            return
+        attempt.review_status = AssessmentAttempt.REVIEW_REVIEWED
+        attempt.final_marks = Decimal(summary['marks_awarded'])
+        attempt.final_pct = summary['pct']
+        attempt.reviewed_at = timezone.now()
+        attempt.save(update_fields=['review_status', 'final_marks', 'final_pct', 'reviewed_at'])
+        from notifications.services import exam_graded
+        exam_graded(attempt)
 
 
 # ── HOOK: review payloads ────────────────────────────────────────────────────
