@@ -111,7 +111,8 @@ class SeedDemoTests(TestCase):
         from speaking.models import SpeakingAttempt, SpeakingConfig, SpeakingSettings
         rows = SpeakingAttempt.objects.filter(user__in=demo.demo_user_ids())
         self.assertEqual(set(rows.values_list('status', flat=True)), {'pending', 'ready', 'failed'})
-        self.assertEqual(SpeakingConfig.objects.get().criteria_points, {'accuracy': 4, 'fluency': 3, 'completeness': 3})
+        self.assertEqual(SpeakingConfig.objects.get(language='en-US').criteria_points, {'accuracy': 4, 'fluency': 3, 'completeness': 3})
+        self.assertEqual(set(SpeakingConfig.objects.values_list('language', flat=True)), {'en-US', 'en-GB', 'fr-FR'})
         ready = rows.filter(status='ready').first()
         self.assertEqual(set(ready.result), {'scores', 'points', 'transcript', 'evaluation', 'word_errors', 'billed_seconds'})
         self.assertTrue(all(0 <= v <= 1 for v in ready.result['scores'].values()))   # normalised from 0-100
@@ -124,11 +125,12 @@ class SeedDemoTests(TestCase):
 
     def test_seeded_word_errors_point_at_their_reference_word(self):
         from speaking.models import SpeakingAttempt, SpeakingConfig
-        reference = [w.strip('.,;:!?"\'').lower() for w in SpeakingConfig.objects.get().reference_text.split()]
+        references = {c.question_id: [w.strip('.,;:!?"\'').lower() for w in c.reference_text.split()]
+                      for c in SpeakingConfig.objects.all()}   # one per question (each language has its own)
         seen = 0
         for sa in SpeakingAttempt.objects.filter(user__in=demo.demo_user_ids(), status='ready'):
             for err in sa.result['word_errors']:
-                self.assertEqual(reference[err['index']], err['word'].lower(), err)
+                self.assertEqual(references[sa.question_id][err['index']], err['word'].lower(), err)
                 self.assertTrue(str(err.get('explanation', '')).strip(), err)   # the review shows it per word
                 self.assertNotIn('اتسمعت', err['explanation'])   # a fix to make, never a claim of what was heard
                 self.assertNotIn('سمع', err['explanation'])

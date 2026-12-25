@@ -8,6 +8,8 @@ export type QuestionType = "MCQ" | "MULTI_SELECT" | "TRUE_FALSE" | "SHORT_ANSWER
 export interface SpeakingConfig {
   reference_text: string;
   language: string;
+  /** the language in its own name ("Français"); read only */
+  language_name?: string;
   max_recording_seconds: number;
   max_attempts: number;
   criteria_points: { accuracy: number; fluency: number; completeness: number };

@@ -2163,6 +2163,8 @@
     "cancel": "Cancel",
     "sendRequest": "Send request",
     "reviewedBy": "Reviewed by AI Speaking Reviewer",
+    "language": "Question language",
+    "languageHint": "Students are assessed in this language. The feedback they read stays in Arabic.",
     "referenceText": "Reference text",
     "referenceFits": "Students read this aloud. {{words}} words, about {{seconds}} s: fits in the {{max}} s limit.",
     "referenceLong": "Students read this aloud. {{words}} words, about {{seconds}} s: longer than the {{max}} s limit. Shorten it or raise the limit.",

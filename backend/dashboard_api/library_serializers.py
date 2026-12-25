@@ -371,7 +371,8 @@ class BankQuestionSerializer(OwnerFieldsMixin, serializers.ModelSerializer):
         instance = super().update(instance, validated_data)
         self._write_choices(instance, choices)
         if speaking is not None:
-            SpeakingConfig.objects.update_or_create(question=instance, defaults=speaking)
+            # set on the instance: validation may have read the old row, and the answer shows this one
+            instance.speaking_config = SpeakingConfig.objects.update_or_create(question=instance, defaults=speaking)[0]
         return instance
 
 
