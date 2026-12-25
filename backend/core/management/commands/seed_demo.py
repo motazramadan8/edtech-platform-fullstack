@@ -1068,7 +1068,7 @@ class Command(BaseCommand):
                                                     data={'answers': self._answers(obj, skill),
                                                           'duration_seconds': minutes * 60})
                         t += timedelta(minutes=minutes)
-                        AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=t)
+                        self._handed_in(attempt, t)
                         ev('exam_submit' if is_exam else 'quiz_submit', path,
                            {'assessment_id': obj.pk, 'title': obj.title, 'duration': minutes * 60})
                         attempts_to_date.append((attempt.pk, t, skill))
@@ -1304,13 +1304,13 @@ class Command(BaseCommand):
             cid, quiz = written[-1]
             attempt, _ = submit_attempt(user=me, assessment=quiz, course=enrolled[cid],
                                         data={'answers': self._answers(quiz, 0.9), 'duration_seconds': 540})
-            AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=self.now - timedelta(hours=5))
+            self._handed_in(attempt, self.now - timedelta(hours=5))
         if written and not AssessmentAttempt.objects.filter(user=me, reviewed_by__isnull=False).exists():
             cid, quiz = written[0]
             attempt, _ = submit_attempt(user=me, assessment=quiz, course=enrolled[cid],
                                         data={'answers': self._answers(quiz, 0.9), 'duration_seconds': 600})
             when = self.now - timedelta(days=4)
-            AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
+            self._handed_in(attempt, when)
             self._grade(AssessmentAttempt.objects.get(pk=attempt.pk), when, 0.9)
         # notes for the family and an internal one; the bell: graded results and a shared note (some read)
         cats = self._note_categories()
@@ -1333,6 +1333,15 @@ class Command(BaseCommand):
         reset = next((u for u, p, _t, _pr, s in self.students if p and p[0] == 'steady' and u.pk != me.pk), None)
         if reset is not None:
             User.objects.filter(pk=reset.pk).update(must_change_password=True)
+
+    @staticmethod
+    def _handed_in(attempt, when):
+        """Date a seeded attempt, and give a timed one the start a student's page would have recorded (else it is marked late
+        and its questions stay hidden, courses.grading.questions_withheld)."""
+        from courses.models import AssessmentAttempt, AssessmentStart
+        AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
+        AssessmentStart.objects.filter(attempt=attempt).update(
+            started_at=when - timedelta(seconds=attempt.duration_seconds), submitted_late=False, made_at_submit=False)
 
     # ── AI speaking (docs/AI_SPEAKING_LMS.md) ────────────────────────────────
     def seed_speaking(self):
@@ -1425,12 +1434,14 @@ class Command(BaseCommand):
                                                                     updated_at=self.now - timedelta(minutes=ago))
                     rows.append(sa)
                 if submit:
-                    answers = {str(question.pk): {'recording_id': rows[-1].pk}} if rows else {}
+                    answers = {str(question.pk): {'recording_id': rows[-1].pk}} if rows else {
+                        str(link.question_id): {'selected_choice_ids': [link.question.choices.filter(is_correct=True).first().pk]}
+                        for link in exam.assessment_questions.filter(question__question_type='MCQ')}
                     with mock.patch.object(sp, 'minutes_used_up', return_value=not rows):   # no recording = out of minutes
                         attempt, _ = submit_attempt(user=user, assessment=exam, course=course, data={
                             'answers': answers, 'duration_seconds': 420})
                     when = self.now - timedelta(minutes=(recordings[-1][1] if rows else 60) - 5)
-                    AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
+                    self._handed_in(attempt, when)
         self.stats['speaking'] = SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).count()
 
     # ── VStream (docs/VSTREAM_VIDEO.md) ──────────────────────────────────────

@@ -84,6 +84,17 @@ class SeedDemoTests(TestCase):
         self.assertLessEqual({'PENDING', 'REVIEWED'},
                              set(AssessmentAttempt.objects.filter(user__in=users).values_list('review_status', flat=True)))
 
+    def test_every_timed_attempt_has_an_ordinary_start(self):
+        # Without one it would be marked late, and the student would see its grade but not its questions.
+        from courses.models import AssessmentAttempt, AssessmentStart
+        timed = AssessmentAttempt.objects.filter(assessment__time_limit__isnull=False)
+        self.assertTrue(timed.exists())
+        self.assertFalse(timed.filter(start__isnull=True).exists())
+        self.assertFalse(AssessmentStart.objects.filter(attempt__in=timed, made_at_submit=True).exists())
+        self.assertFalse(AssessmentStart.objects.filter(attempt__in=timed, submitted_late=True).exists())
+        for start in AssessmentStart.objects.filter(attempt__in=timed).select_related('attempt'):
+            self.assertLess(start.started_at, start.attempt.submitted_at)
+
     def test_in_video_questions_can_be_edited_in_the_studio(self):
         """An exam question can never be an in-video one, so the studio refuses every edit of such a checkpoint."""
         from interactive.models import LectureCheckpoint

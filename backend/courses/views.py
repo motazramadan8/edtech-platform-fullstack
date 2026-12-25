@@ -443,7 +443,7 @@ class SubmitAssessmentView(APIView):
             'late': result['late'],
             'passed': rule_passed(assessment, result['score_pct']),
             'pass_mark_pct': assessment.pass_mark_pct,
-            'review': review_payload(assessment, result['records']),
+            'review': review_payload(assessment, result['records'], attempt),
         }, status=status.HTTP_200_OK if result.get('duplicate') else status.HTTP_201_CREATED)
 
 
