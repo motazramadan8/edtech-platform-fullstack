@@ -952,7 +952,7 @@
     "recordAgain": "Record again",
     "send": "Send for review",
     "sending": "Sending…",
-    "hint": "Attempt {{n}} of {{max}} · up to {{s}} s. Silence at the start and end is trimmed.",
+    "hint": "Attempt {{n}} of {{max}} · up to {{s}} s.",
     "noAttempts": "You have used all your attempts for this question.",
     "pendingTitle": "Your answer is under review",
     "pendingBody": "The result will be ready in a few minutes. You can move on to the next question.",

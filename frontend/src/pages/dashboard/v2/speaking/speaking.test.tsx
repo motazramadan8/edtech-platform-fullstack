@@ -106,7 +106,7 @@ describe('recorder', () => {
   it('idle: the reference text, the hint with attempts and the cap, record enabled, send disabled', async () => {
     card()
     expect(await screen.findByText('Read this sentence aloud')).toBeTruthy()
-    expect(screen.getByText('Attempt 1 of 3 · up to 30 s. Silence at the start and end is trimmed.')).toBeTruthy()
+    expect(screen.getByText('Attempt 1 of 3 · up to 30 s.')).toBeTruthy()
     expect(document.querySelector('[data-speaking-reference]')).toHaveTextContent('I would like to book a table for two, please.')
     fireEvent.click(screen.getByRole('button', { name: 'Record' }))
     expect(h.recorder.start).toHaveBeenCalled()
