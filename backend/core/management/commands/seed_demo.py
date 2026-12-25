@@ -375,6 +375,7 @@ class Command(BaseCommand):
             self.seed_today()
             self.seed_showcase()
             self.seed_speaking()
+            self.seed_vstream()
             self.seed_staff_activity()
 
     # ── registry ─────────────────────────────────────────────────────────────
@@ -393,6 +394,7 @@ class Command(BaseCommand):
         from courses.models import (
             Assessment, ContentPlacement, Course, CourseModule, Document, Lecture, Question, QuestionTopic,
         )
+        self.remove_vstream()
         ids = defaultdict(set)
         for ct_id, oid in DemoRecord.objects.values_list('content_type_id', 'object_id'):
             ids[ContentType.objects.get_for_id(ct_id).model_class()].add(oid)
@@ -714,10 +716,24 @@ class Command(BaseCommand):
                                                   created_by=self.author)
             if not LectureCheckpoint.objects.filter(lecture=first).exists():
                 choice_qs = [q for t in (topic, 'Reading') for q in self.bank[t] if q.question_type in ('MCQ', 'TRUE_FALSE')]
-                for at, q, rule in ((0.5, choice_qs[0], ON_WRONG_CONTINUE), (0.8, choice_qs[1], ON_WRONG_RETRY)):
+                for at, source, rule in ((0.5, choice_qs[0], ON_WRONG_CONTINUE), (0.8, choice_qs[1], ON_WRONG_RETRY)):
+                    q = self._in_video_question(source)
                     LectureCheckpoint.objects.create(
                         lecture=first, at_seconds=int(total * at), question=q, on_wrong=rule, created_by=self.author,
                         feedback_correct='أحسنت! إجابة صحيحة.', feedback_wrong='راجع هذا الجزء من الشرح ثم أكمل.')
+
+    def _in_video_question(self, source):
+        """The question's own in-video copy. The bank's originals sit in the quizzes, and an exam question can never be
+        an in-video one (interactive.services.validate_checkpoint): the studio would refuse every edit of it."""
+        from courses.models import Question, QuestionChoice
+        text = f'Quick check: {source.text}'
+        q = self.tracked(Question, text=text, topic=source.topic)
+        if q is None:
+            q = self.track(Question.objects.create(question_type=source.question_type, text=text, topic=source.topic,
+                                                   difficulty=source.difficulty, created_by=source.created_by))
+            for c in source.choices.order_by('order', 'id'):
+                QuestionChoice.objects.create(question=q, text=c.text, is_correct=c.is_correct, order=c.order)
+        return q
 
     def _exam_rules(self):
         """The grammar final exam shows the optional rules: a pass mark and a close date a few days ahead."""
@@ -1417,6 +1433,58 @@ class Command(BaseCommand):
                     AssessmentAttempt.objects.filter(pk=attempt.pk).update(submitted_at=when)
         self.stats['speaking'] = SpeakingAttempt.objects.filter(user_id__in=demo_user_ids()).count()
 
+    # ── VStream (docs/VSTREAM_VIDEO.md) ──────────────────────────────────────
+    def seed_vstream(self):
+        """Four demo videos (ready, processing 60 %, failed with a reason, abandoned), 30 days of usage and a few webhook
+        events, keyed by fixed ids so a rerun updates them. These tables are KEPT FOREVER in the app (no code path
+        deletes them); only `--remove` of this LOCAL-demo command drops the rows of the demo library
+        (`remove_vstream`, a raw delete; seed_demo refuses production). Rows exist whether or not the
+        signed feature `vstream_video` is on; it only gates what is shown."""
+        import uuid as uuidlib
+
+        from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
+        ns = uuidlib.UUID('6f1d2c3a-0000-4000-8000-00000000de30')
+        library = '00000000-0000-4000-8000-00000000de30'   # the Demo client's library
+        specs = (('READY', 'Demo lecture: grammar', 100, '', 754, 'READY', 220_000_000, 3),
+                 ('PROCESSING', 'Demo lecture: listening', 60, '', None, 'ENCODING', 90_000_000, 0),
+                 ('FAILED', 'Demo lecture: broken file', 20, 'unsupported codec', None, 'FAILED', 12_000_000, 2),
+                 ('ABANDONED', 'Demo lecture: never finished upload', 0, '', None, 'UPLOADING', None, 40))
+        videos = {}
+        for status, title, progress, reason, duration, stage, size, days_ago in specs:
+            created = self.now - timedelta(days=days_ago, hours=1)
+            video, _ = VStreamVideo.objects.update_or_create(uuid=str(uuidlib.uuid5(ns, title)), defaults=dict(
+                library_uuid=library, title=title, status=status, pipeline_stage=stage, progress=progress,
+                failed_reason=reason, duration_seconds=duration, size_bytes=size, created_by=self.author,
+                renditions=[{'height': 720}, {'height': 480}] if status == 'READY' else [],
+                ready_at=created + timedelta(minutes=9) if status == 'READY' else None,
+                last_event_at=created + timedelta(minutes=9) if status in ('READY', 'FAILED') else None,
+                last_synced_at=self.now))
+            VStreamVideo.objects.filter(pk=video.pk).update(created_at=created)   # auto_now_add: set the demo history
+            videos[status] = video
+        for n, (event, status, result) in enumerate((('video.uploaded', 'READY', 'applied'), ('video.ready', 'READY', 'applied'),
+                                                     ('video.ready', 'READY', 'duplicate'), ('video.failed', 'FAILED', 'applied'),
+                                                     ('security.event', 'READY', 'ignored'))):
+            VStreamWebhookEvent.objects.update_or_create(event_id=f'evt_demo_{n:02d}', defaults=dict(
+                event=event, video_uuid=videos[status].uuid, library_uuid=library, result=result,
+                created_at_remote=self.now - timedelta(hours=5 - n), payload={'id': f'evt_demo_{n:02d}', 'event': event}))
+        for d in range(30):
+            day = (self.now - timedelta(days=29 - d)).date()
+            last = d == 29
+            VStreamUsageSnapshot.objects.update_or_create(library_uuid=library, date=day, defaults=dict(
+                storage_bytes=300_000_000 + d * 5_000_000, bandwidth_bytes_day=800_000_000 + (d % 7) * 150_000_000,
+                views_day=20 + d % 9 * 4, play_seconds_total=40_000 + d * 1_500, videos_count=4,
+                raw_json={'demo': True}, fetched_at=self.now if last else self.now - timedelta(days=29 - d)))
+        self.stats['vstream'] = VStreamVideo.objects.filter(library_uuid=library).count()
+
+    @staticmethod
+    def remove_vstream():
+        """Local demos only: drop the rows of the demo library (fixed uuid below) and the demo webhook events. The models
+        refuse delete() on purpose, so this uses the raw SQL delete; real libraries never have this uuid."""
+        from vstream.models import VStreamUsageSnapshot, VStreamVideo, VStreamWebhookEvent
+        library = '00000000-0000-4000-8000-00000000de30'
+        for model in (VStreamVideo, VStreamUsageSnapshot, VStreamWebhookEvent):
+            model.objects.filter(library_uuid=library)._raw_delete(model.objects.db)
+
     def seed_staff_activity(self):
         for k, (ph, _role, _name) in enumerate(STAFF):
             User.objects.filter(phone_number=ph, pk__in=demo_user_ids()).update(
@@ -1438,6 +1506,7 @@ class Command(BaseCommand):
           f'graded, {self.stats["pending_reviews"]} waiting for grading), {self.stats["notes"]} staff notes')
         w(f'  AI speaking: {self.stats["speaking"]} recordings (ready, pending, failed). To see the pages sign the feature '
           f'`ai_speaking` (with `exams`) and run the server with SPEAKING_DEMO=1: docs/LOCAL_DEMO_DATA.md')
+        w(f'  VStream: {self.stats["vstream"]} demo videos, 30 days of usage (sign `vstream_video` to see them)')
         w(f'  Orders: paid {self.stats["orders_paid"]}, pending {self.stats["orders_pending"]}, '
           f'cancelled {self.stats["orders_cancelled"]}')
         if self.password is None:

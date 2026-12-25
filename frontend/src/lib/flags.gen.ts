@@ -20,7 +20,7 @@ export const FLAG_DEFAULTS = {
   registration_track_ig: true,
   /** Self-registration for adult learners. */
   registration_track_adult: true,
-  /** Student app: the redesigned screens (docs/design/redesign.md). Off: the current screens, unchanged. Chosen once above the shell and kept while a lecture or exam is open. */
+  /** Student app: the redesigned screens (docs/design/redesign.md). Off: the current screens, unchanged. Chosen once above the shell and kept while a lecture or exam is open. The backend only reports it to the panel. */
   ui_v2: false,
 } as const satisfies Record<string, boolean>
 

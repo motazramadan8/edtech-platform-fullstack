@@ -28,7 +28,7 @@ Not configured (either empty): student/staff speaking calls answer `503 {code: '
 ## Endpoints
 Student (approved student, course licence, exam visible and not locked):
 - `GET|POST /api/courses/<c>/assessments/<a>/speaking/<q>/recordings/` (POST multipart `audio`: **WAV only, 16 kHz mono PCM, <= 2 MiB** (the student app encodes it in the browser; no server transcoding), optional `attempt_no` to retry the same request safely): `201 {id, status, attempt_no, attempts_left}`;
-  `403 {code: 'max_attempts' | 'minutes_used_up' | 'exam_closed'}`, `415 unsupported_audio`, `413 audio_too_large`, `400 bad_audio_format | recording_too_long` (duration is read from the WAV header). Attempts, recordings and the exam answer are scoped per exam run: only recordings not yet tied to a submitted attempt and made since the open start can be chosen.
+  `403 {code: 'max_attempts' | 'minutes_used_up' | 'exam_closed'}`, `415 unsupported_audio`, `413 audio_too_large`, `400 bad_audio_format | recording_too_long` (duration is read from the WAV header). `attempt_no` counts inside the exam run, from 1, in requests and answers. Attempts, recordings and the exam answer are scoped per exam run: only recordings not yet tied to a submitted attempt and made since the open start can be chosen.
 - `GET .../recordings/<id>/`: status, and when ready points per criterion + evaluation (asks the service while pending).
 - Student question (`Question.speaking`): `{reference_text, language, max_recording_seconds, max_attempts, criteria_points, attempts_made,
   latest_recording_id, minutes_used_up, out_of_minutes_policy, resets_on}`. The service standing is read once per request and only
@@ -81,6 +81,16 @@ copy). Exam submit asks the service at most once. nginx: the API location allows
 (`client_max_body_size 2100M`, deploy/nginx/api.conf); the 2 MiB cap is enforced by Django before the body is read.
 
 ## Refreshing results
+The service sends the result fields (`scores` 0..100, `word_errors`, `evaluation`, `transcript`, `billed_seconds`) at the TOP LEVEL
+of `GET /v1/assessments/{id}`; its `openapi.json` is right, its `API.md` (`result`) is not. Both are read. An answer that says `done`
+without a number for every criterion is never stored as zero (NaN and infinite numbers are not scores): it is logged as an error once, the recording stays `pending`
+and is asked about again after 2, 4, 8 ... minutes, at most every hour.
+
+**Recordings stored as 0 before that fix:** `python manage.py speaking_heal_zero_results` lists the ready recordings whose
+criteria are all 0 with no text at all, asks the service for each result again and shows what would change. It writes nothing
+without `--apply`. The old result, mark and grade stay in `result.superseded`; a mark or a grade that a person set is never
+changed (such an exam is listed, to be checked by hand); students are not notified again. Nothing is deleted.
+
 Lazily on every read, and `python manage.py sync_speaking` (cron, every 1 to 2 minutes) refreshes pending recordings and
 drops rows the service never accepted (crash between creating and sending).
 
