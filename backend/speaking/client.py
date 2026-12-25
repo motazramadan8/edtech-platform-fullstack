@@ -180,7 +180,7 @@ class FakeReviewerClient:
         if self.reject_audio:
             raise AudioRejected(self.reject_audio)
         job = {'id': str(uuid.uuid4()), 'attempt_id': attempt_id, 'status': 'done' if self.auto_done else 'queued',
-               'result': self.result if self.auto_done else None, 'error': '', 'student_ref': student_ref, 'locale': language}
+               'result': self.result if self.auto_done else None, 'error': '', 'student_ref': student_ref, 'locale': locale}
         self.jobs[attempt_id] = job
         return self._out(job)
 
