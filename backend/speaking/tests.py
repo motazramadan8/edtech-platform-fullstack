@@ -1090,6 +1090,50 @@ class HealZeroResultsTests(_Base):
         self.assertIn('mark kept', self.heal('--apply'))
         self.assertEqual(self.everything()[1:], before)
 
+    def untouched(self, said):
+        before = self.everything()[1:]
+        self.assertIn(said, self.heal('--apply'))
+        self.assertEqual(self.everything()[1:], before)
+
+    def grade(self, teacher, **item):
+        self.client.force_authenticate(teacher)
+        r = self.client.post(f'/api/dashboard/exam-review/attempts/{self.attempt.pk}/grade/', {
+            'answers': [{'question_id': self.q.pk, 'marks_awarded': '0', **item}], 'finalize': True}, format='json')
+        self.assertEqual(r.status_code, 200, r.content)
+
+    def test_the_plain_zero_of_a_teacher_deleted_since_stays(self):
+        teacher = Factory.staff(roles=('Teacher',))
+        with mock.patch('django.utils.timezone.now', return_value=timezone.now() + timedelta(hours=5)):
+            self.grade(teacher)
+        teacher.delete()
+        self.assertIsNone(AnswerReview.objects.get().reviewed_by_id)
+        self.untouched('mark kept')
+
+    def test_the_zero_points_of_a_teacher_deleted_since_stay(self):
+        teacher = Factory.staff(roles=('Teacher',))
+        self.grade(teacher, criteria_points={'accuracy': '0', 'fluency': '0', 'completeness': '0'})   # the same minute
+        teacher.delete()
+        self.untouched('mark kept')
+
+    def test_a_zero_given_before_the_ai_answered_stays(self):
+        AnswerReview.objects.update(updated_at=timezone.now() - timedelta(hours=2))
+        self.untouched('mark kept')
+
+    def test_a_grade_confirmed_by_a_teacher_deleted_since_is_listed(self):
+        AssessmentAttempt.objects.update(reviewed_at=timezone.now() + timedelta(hours=5))
+        self.untouched('check it by hand')
+        AssessmentAttempt.objects.update(reviewed_at=self.attempt.reviewed_at)
+        AnswerReview.objects.create(attempt=self.attempt, question_id=self.mcq.pk, marks_awarded=1)
+        SpeakingAttempt.objects.update(result=dict(self.ZERO))
+        self.untouched('check it by hand')
+
+    def test_the_fault_long_ago_with_the_result_ready_before_the_submit_is_healed(self):
+        old = timezone.now() - timedelta(days=3)
+        SpeakingAttempt.objects.update(updated_at=old - timedelta(minutes=20))
+        AssessmentAttempt.objects.update(submitted_at=old, reviewed_at=old)
+        AnswerReview.objects.update(updated_at=old)
+        self.assertIn('grade 14.3% -> 77.1%', self.heal('--apply'))
+
     def test_a_grade_a_person_confirmed_is_listed_not_changed(self):
         AssessmentAttempt.objects.update(reviewed_by=Factory.staff(roles=('Teacher',)))
         before = self.everything()[1:]

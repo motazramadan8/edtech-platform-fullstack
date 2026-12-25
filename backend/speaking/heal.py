@@ -4,6 +4,7 @@ wrong place (fixed in `services._service_result`). The service still has the rea
 Nothing is deleted. The old result, mark and grade are kept in `result['superseded']`. What a person marked, or a grade a
 person confirmed, is never changed: such an attempt is only listed.
 """
+from datetime import timedelta
 from decimal import Decimal
 
 from django.db import transaction
@@ -35,16 +36,38 @@ def _exam(sa):
     return attempt, rec
 
 
+SAME_MOMENT = timedelta(minutes=1)
+
+
+def _marked_by_a_person(sa, attempt, review):
+    """`reviewed_by` is also empty when the staff account was deleted since. The fault wrote a bare 0 at one moment: when the
+    result came in, or at the submit if that was later. Any other mark, comment, points or moment is a person's."""
+    written = max(sa.updated_at, attempt.submitted_at)
+    return (review.reviewed_by_id is not None or review.marks_awarded != 0 or bool(review.feedback)
+            or bool(sa.override_points) or abs(review.updated_at - written) > SAME_MOMENT)
+
+
+def _confirmed_by_a_person(attempt):
+    """The same for the exam's grade: nobody but a person comments, marks another kind of question, or confirms the grade
+    later than the last mark was written."""
+    if attempt.reviewed_by_id is not None or attempt.teacher_feedback:
+        return True
+    reviews = list(attempt.answer_reviews.all())
+    spoken = {r.get('id') for r in attempt.answers or [] if isinstance(r, dict) and r.get('type') == services.SPEAKING}
+    if any(r.reviewed_by_id is None and r.question_id not in spoken for r in reviews):
+        return True
+    return attempt.reviewed_at is None or attempt.reviewed_at - max(r.updated_at for r in reviews) > SAME_MOMENT
+
+
 def _regrade(sa, attempt, rec):
     """Write the real mark in place of the fault's 0. Returns (what happened, the old values to keep)."""
     from courses.grading import effective_records, summarize
     from courses.models import AnswerReview, AssessmentAttempt
     review = AnswerReview.objects.select_for_update().filter(attempt=attempt, question_id=sa.question_id).first()
-    # `reviewed_by` is also empty when the staff account was deleted: a mark or a comment then shows a person
-    if review is None or review.reviewed_by_id is not None or review.marks_awarded != 0 or review.feedback:
+    if review is None or _marked_by_a_person(sa, attempt, review):
         return 'mark kept (a person marked it, or there is none)', {}
     final = attempt.review_status == AssessmentAttempt.REVIEW_REVIEWED
-    if final and (attempt.reviewed_by_id is not None or attempt.teacher_feedback):
+    if final and _confirmed_by_a_person(attempt):
         return 'mark and grade kept: a person confirmed this exam with the 0, check it by hand', {}
     old = {'marks_awarded': str(review.marks_awarded)}
     review.marks_awarded = services.awarded_marks(sa, rec.get('marks') or '0')
