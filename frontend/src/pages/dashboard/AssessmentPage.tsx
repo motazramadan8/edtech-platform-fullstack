@@ -474,10 +474,10 @@ function QuestionCard({
 function UnsentNote({ unsent }: { unsent: NonNullable<UnsentState> }) {
   const { t } = useTranslation();
   return (
-    <p data-unsent={unsent.kind} role={unsent.kind === "refused" ? "alert" : "status"} className="m-0">
+    <p data-unsent={unsent.kind} role={unsent.kind === "refused" || unsent.kind === "held" ? "alert" : "status"} className="m-0">
       {t(`quiz.unsent.${unsent.kind}`)}
-      {unsent.kind === "refused" && unsent.message ? <> <bdi>{unsent.message}</bdi></> : null}
-      {unsent.kind === "retrying" && (
+      {(unsent.kind === "refused" || unsent.kind === "held") && unsent.message ? <> <bdi>{unsent.message}</bdi></> : null}
+      {(unsent.kind === "retrying" || unsent.kind === "held") && (
         <> <button type="button" data-send-now disabled={unsent.busy} onClick={unsent.sendNow} className="font-bold underline cursor-pointer disabled:cursor-default disabled:opacity-60">
           {unsent.busy ? t('quiz.sendingNow') : t('quiz.sendNow')}
         </button></>

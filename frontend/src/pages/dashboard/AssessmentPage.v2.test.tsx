@@ -855,7 +855,7 @@ describe.each(["v1", "v2"] as const)("answers left behind by an earlier visit go
   });
   it("a refusal is final: the server's reason, and the exam can be started", async () => {
     localStorage.setItem(NAME, JSON.stringify(LEFT));
-    failWith = { status: 403, data: { detail: "closed now" } };
+    failWith = { status: 403, data: { detail: "closed now", code: "closed" } };
     render(quiz(version)); await pass(0);
     expect(note()).toBe("refused");
     expect(screen.getByText("closed now")).toBeInTheDocument();
@@ -863,10 +863,35 @@ describe.each(["v1", "v2"] as const)("answers left behind by an earlier visit go
     expect(startButton()).toBeEnabled();
     await pass(120_000); expect(submitCalls).toHaveLength(1);
   });
-  it("a sign-out keeps them for the next sign-in", async () => {
+  const PASSING = [
+    ["signed out", { status: 401 }], ["service paused", { status: 403, data: { detail: "paused", code: "service_suspended" } }],
+    ["exams off, or hidden", { status: 404, data: { detail: "x" } }], ["access ended", { status: 403, data: { detail: "x", code: "access_expired" } }],
+    ["a proxy", { status: 403, data: "<html>" }],
+  ] as const;
+  it.each(PASSING)("%s: kept, not asked again by itself, and it goes out on the next visit", async (_name, error) => {
     localStorage.setItem(NAME, JSON.stringify(LEFT));
-    failWith = { status: 401 };
+    failWith = error;
+    const page = render(quiz(version)); await pass(120_000);
+    expect(submitCalls).toHaveLength(1);
+    expect(note()).toBe("held");
+    expect(JSON.parse(localStorage.getItem(NAME)!)).toEqual(LEFT);
+    page.unmount();
+    failWith = null;
     render(quiz(version)); await pass(0);
+    expect(submitCalls).toHaveLength(2);
+    await act(async () => { releaseSubmit(); });
+    expect(localStorage.getItem(NAME)).toBeNull();
+  });
+  it.each(PASSING)("%s when the time ends: the exam stops asking and the answers stay", async (_name, error) => {
+    failWith = error;
+    timeLimit = 1;
+    startResult = OPENED;
+    render(quiz(version));
+    start(); await pass(0);
+    answer();
+    for (let i = 0; i < 61; i++) await pass(1000);
+    await pass(120_000);
+    expect(submitCalls).toHaveLength(1);
     expect(localStorage.getItem(NAME)).not.toBeNull();
   });
   it("sends nothing of another student or another exam", async () => {
