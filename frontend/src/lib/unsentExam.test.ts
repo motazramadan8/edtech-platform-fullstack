@@ -24,6 +24,18 @@ describe('an exam submit that did not reach the server', () => {
     localStorage.setItem('examUnsent:7:1:9', raw)
     expect(loadUnsent(EXAM)).toBeNull()
   })
+  it('a second sitting does not write over the first: both wait, each goes on its own answer', () => {
+    const later = { ...SUBMIT, sitting_key: 'b'.repeat(32) }
+    keepUnsent(EXAM, SUBMIT)
+    keepUnsent(EXAM, later)
+    keepUnsent(EXAM, SUBMIT)   // the same sitting again takes no second place
+    expect(localStorage.length).toBe(2)
+    expect(loadUnsent({ ...EXAM, assessmentId: 90 })).toBeNull()
+    dropUnsent(EXAM, SUBMIT)
+    expect(loadUnsent(EXAM)).toEqual(later)
+    dropUnsent(EXAM, later)
+    expect(localStorage.length).toBe(0)
+  })
   it('is removed on logout', () => {
     keepUnsent(EXAM, SUBMIT)
     clearUnsent()

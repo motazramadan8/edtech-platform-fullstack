@@ -19,14 +19,38 @@ export interface UnsentSubmit {
 const PREFIX = 'examUnsent:'
 const nameOf = ({ userId, courseId, assessmentId }: DraftScope) => `${PREFIX}${userId}:${courseId}:${assessmentId}`
 
-export function keepUnsent(scope: DraftScope, submit: UnsentSubmit): void {
-  try { localStorage.setItem(nameOf(scope), JSON.stringify(submit)) } catch { /* storage full or unavailable */ }
+export const sameSitting = (a: UnsentSubmit, b: UnsentSubmit) => a.started_at === b.started_at && a.sitting_key === b.sitting_key
+
+/** The names used for this exam: its own, then one per further sitting (an earlier one may still wait for its turn). */
+function namesFor(scope: DraftScope): string[] {
+  const own = nameOf(scope)
+  try {
+    return [own, ...Object.keys(localStorage).filter((name) => name.startsWith(`${own}:`)).sort()]
+  } catch {
+    return [own]
+  }
 }
 
-/** The submit that is still waiting, or null. Without a sitting it cannot be sent safely twice, so it is not used. */
+export function keepUnsent(scope: DraftScope, submit: UnsentSubmit): void {
+  const own = nameOf(scope)
+  const first = read(own)
+  const name = !first || sameSitting(first, submit) ? own : `${own}:${submit.sitting_key ?? submit.started_at}`
+  try { localStorage.setItem(name, JSON.stringify(submit)) } catch { /* storage full or unavailable */ }
+}
+
+/** A submit of this exam that is still waiting, or null. */
 export function loadUnsent(scope: DraftScope): UnsentSubmit | null {
+  for (const name of namesFor(scope)) {
+    const submit = read(name)
+    if (submit) return submit
+  }
+  return null
+}
+
+/** Without a sitting it cannot be sent safely twice, so it is not used. */
+function read(name: string): UnsentSubmit | null {
   try {
-    const v = JSON.parse(localStorage.getItem(nameOf(scope)) ?? 'null') as Partial<UnsentSubmit> | null
+    const v = JSON.parse(localStorage.getItem(name) ?? 'null') as Partial<UnsentSubmit> | null
     if (!v || typeof v !== 'object' || !v.answers || typeof v.answers !== 'object' || typeof v.duration_seconds !== 'number') return null
     return typeof v.started_at === 'string' || typeof v.sitting_key === 'string' ? (v as UnsentSubmit) : null
   } catch {
@@ -36,9 +60,11 @@ export function loadUnsent(scope: DraftScope): UnsentSubmit | null {
 
 /** Only the submit that was answered: another tab may have stored the one of a later sitting. */
 export function dropUnsent(scope: DraftScope, submit: UnsentSubmit): void {
-  const stored = loadUnsent(scope)
-  if (!stored || stored.started_at !== submit.started_at || stored.sitting_key !== submit.sitting_key) return
-  try { localStorage.removeItem(nameOf(scope)) } catch { /* storage unavailable */ }
+  for (const name of namesFor(scope)) {
+    const stored = read(name)
+    if (!stored || !sameSitting(stored, submit)) continue
+    try { localStorage.removeItem(name) } catch { /* storage unavailable */ }
+  }
 }
 
 export function clearUnsent(): void {
