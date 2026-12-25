@@ -585,6 +585,12 @@
     "paid": "Paid content"
   },
   "quiz": {
+    "speakingBlocked": "This exam has speaking questions, and this page can't show them right now. Reload the page. If it still doesn't open, tell your teacher. Anything you already answered or recorded is kept.",
+    "speakingRunning": "Your exam is already running. You can finish it here without recording. A speaking question that has no recording gets no marks.",
+    "speakingContinue": "Continue my exam",
+    "speakingSaved": "Your recording for this question is saved.",
+    "speakingNoRecorder": "You can't record on this page. You can submit the exam without this answer.",
+    "speakingReload": "Reload page",
     "allAnswered": "You've answered every question ✓",
     "answerPlaceholder": "Type your answer here...",
     "answeredOf_few": "{{count}} / {{total}} answered",
@@ -643,6 +649,10 @@
     "score": "Score: {{awarded}} / {{total}}",
     "scoreNote": " (out of {{total}} — written questions are marked manually)",
     "sendFailed": "Your answers couldn't be sent. Check your connection and try again.",
+    "sendRetrying": "Your answers couldn't be sent. We keep trying: do not close this page.",
+    "sendNow": "Send now",
+    "sendingNow": "Sending…",
+    "myResults": "My results",
     "start": "Start",
     "submit": "Submit",
     "submitShort": "Submit",
@@ -987,7 +997,8 @@
       "title": "Your speaking minutes are used up",
       "body": "Speaking questions are paused until your minutes renew on {{date}}.",
       "bodyNoDate": "Speaking questions are paused until your minutes renew.",
-      "seen": "Your teacher can see this. Other questions work as usual. An answer you had already started was still checked."
+      "seen": "Your teacher can see this. Other questions work as usual. An answer you had already started was still checked.",
+      "kept": "Your last recording stays as your answer to this question."
     },
     "policy": {
       "remove_from_total": "This question is removed from the exam total, so your score is not affected.",

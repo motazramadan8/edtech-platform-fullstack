@@ -10,9 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const submitCalls: unknown[] = [];
 const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
+let readFails: number | null = null; // the exam is read again and that read fails with this status (the loaded exam stays in the cache)
+let failWith: unknown = null; // the submit fails at once with this error
 let timeLimit: number | null = null;
 let rules: Record<string, unknown> = {}; // optional assessment rules (#105)
 let submitExtra: Record<string, unknown> = {}; // overrides of the submit answer
+let refreshFails: false | number | string = false; // the read after the submit fails (the cached exam stays)
 let startResult: unknown = {}; // what the start request resolves with (RTK shape: { data } or { error })
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }), initReactI18next: { type: "3rdParty", init: () => {} } }));
@@ -23,13 +26,15 @@ vi.mock("@/components/dashboard/v2/FocusShellV2", () => ({
 }));
 // the recorder has its own tests (speaking.test.tsx); here only what it tells the page
 vi.mock("./v2/speaking/SpeakingQuestionV2", () => ({
-  SpeakingQuestionV2: ({ question, onPaused }: { question: { id: number }; onPaused?: (id: number, on: boolean) => void }) => (
+  SpeakingQuestionV2: ({ question, onChange, onPaused }: { question: { id: number }; onChange: (a: unknown) => void; onPaused?: (id: number, on: boolean) => void }) => (
     <div data-testid="speaking">
       <button onClick={() => onPaused?.(question.id, true)}>pause</button>
       <button onClick={() => onPaused?.(question.id, false)}>unpause</button>
+      <button onClick={() => onChange({ selectedIds: [], text: "", recordingId: 77 })}>uploaded</button>
     </div>
   ),
 }));
+vi.mock("@/services/configApi", () => ({ useClientConfigQuery: () => ({ isError: false, refetch: () => {} }) }));
 vi.mock("@/lib/watermark", () => ({ watermarkText: () => "Fixture Student · 01000000001" }));
 vi.mock("@/services/authApi", () => ({ useMeQuery: () => ({ data: { id: 1, phone_number: "01000000001" } }) }));
 vi.mock("@/services/coursesApi", () => ({
@@ -40,7 +45,8 @@ vi.mock("@/services/coursesApi", () => ({
       { placement_id: 2, kind: "assessment", order: 2, item: { id: 10, title: "Quiz" }, children: [] }] }] } }),
   useGetAssessmentDirectQuery: () => ({
     isLoading: false,
-    isError: false,
+    isError: (readFails !== null || !!refreshFails) && submitCalls.length > 0,
+    error: (readFails !== null || refreshFails) && submitCalls.length > 0 ? { status: readFails ?? refreshFails, data: {} } : undefined,
     refetch: refetchAssessment,
     data: {
       id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT",
@@ -54,7 +60,7 @@ vi.mock("@/services/coursesApi", () => ({
     (args: unknown) => {
       submitCalls.push(args);
       return {
-        unwrap: () => new Promise((resolve) => {
+        unwrap: () => failWith ? Promise.reject(failWith) : new Promise((resolve) => {
           releaseSubmit = () => resolve({ id: 1, score: 1, total_scoreable: 1, score_pct: 100, marks_awarded: "1.00",
             gradable_marks: "1.00", total_marks: "1.00", submitted_at: "",
             review: [{ question_id: 1, is_correct: true, marks: "1.00", marks_awarded: "1.00", selected_ids: [11], correct_choice_ids: [11] }], ...submitExtra });
@@ -68,7 +74,7 @@ const refetchAssessment = vi.fn();
 const { default: AssessmentPage } = await import("./AssessmentPage");
 const { UiVersionContext } = await import("@/lib/uiVersion");
 
-function quiz(version: "loading" | "v2" = "v2") {
+function quiz(version: "loading" | "v1" | "v2" = "v2") {
   return (
     <UiVersionContext.Provider value={version}>
       <MemoryRouter initialEntries={["/courses/3/assessments/10"]}>
@@ -82,7 +88,7 @@ const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ })
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 const watermarks = () => [...document.body.querySelectorAll<HTMLElement>('div[aria-hidden][dir="ltr"]')].filter((el) => el.querySelector(".grid-cols-3"));
 
-beforeEach(() => { submitCalls.length = 0; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; submitExtra = {}; });
+beforeEach(() => { submitCalls.length = 0; failWith = null; readFails = null; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; submitExtra = {}; refreshFails = false; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("ui_v2 exam: the watermark", () => {
@@ -524,5 +530,188 @@ describe("ui_v2 exam: the start asks for the speaking minutes again (QA G2)", ()
   it("an exam without one makes no extra request", async () => {
     await begin();
     expect(refetchAssessment).not.toHaveBeenCalled();
+  });
+});
+
+/* The time is up and the submit fails: before, the page sent it again at once, about 8 times a second, with no end. */
+describe("a failing auto submit is not repeated without a pause", () => {
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  async function timeUp(error: unknown) {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    failWith = error;
+    timeLimit = 1;
+    render(quiz()); start(); answer();
+    for (let i = 0; i < 60; i++) await pass(1000);
+    await pass(10);
+  }
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("no connection: 2, 5, 10 s apart, says so, and the answers arrive when it is back", async () => {
+    await timeUp({ status: "FETCH_ERROR" });
+    expect(submitCalls).toHaveLength(1);
+    expect(screen.getByText(/quiz\.sendRetrying/)).toBeInTheDocument();
+    await pass(1900); expect(submitCalls).toHaveLength(1);
+    await pass(200); expect(submitCalls).toHaveLength(2);
+    await pass(5000); expect(submitCalls).toHaveLength(3);
+    failWith = null;
+    await pass(9000); expect(submitCalls).toHaveLength(3);
+    await pass(1100); expect(submitCalls).toHaveLength(4);
+    await act(async () => { releaseSubmit(); });
+    await pass(120_000);
+    expect(submitCalls).toHaveLength(4);
+    expect(screen.queryByText(/quiz\.sendRetrying/)).toBeNull();
+    const took = submitCalls.map((c) => (c as { duration_seconds: number }).duration_seconds);
+    expect(took).toEqual([took[0], took[0], took[0], took[0]]);   // the same time each try
+    expect((submitCalls[3] as { answers: unknown }).answers).toEqual({ 1: { selected_choice_ids: [11], text_answer: "" } });
+  });
+  it("the answers are locked when the time is up: a later try sends them as they were", async () => {
+    await timeUp({ status: "FETCH_ERROR" });
+    expect(document.querySelector("[data-exam-question]")).toHaveAttribute("inert");
+    fireEvent.click(screen.getByRole("button", { name: /^B$/, hidden: true }));
+    await pass(2100);
+    expect(submitCalls).toHaveLength(2);
+    expect((submitCalls[1] as { answers: unknown }).answers).toEqual({ 1: { selected_choice_ids: [11], text_answer: "" } });
+  });
+  it.each([500, 429, 403])("the exam stays on screen while it waits, also when reading it again fails (%i)", async (status) => {
+    readFails = status;
+    await timeUp({ status: "FETCH_ERROR" });
+    expect(screen.getByText(/quiz\.sendRetrying/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "quiz.sendNow" })).toBeInTheDocument();
+    expect(screen.queryByText("quiz.notFound")).toBeNull();
+  });
+  it("a recording sent before the end, whose upload finishes after it, joins the next try", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    failWith = { status: "FETCH_ERROR" };
+    timeLimit = 1;
+    rules = { questions: [{ id: 2, question_type: "SPEAKING", text: "Read", image: null, order: 1, max_selections: null, marks: "1.00",
+      expected_time_seconds: null, choices: [], speaking: { minutes_used_up: false } }] };
+    render(quiz()); start();
+    for (let i = 0; i < 61; i++) await pass(1000);
+    fireEvent.click(screen.getByText("uploaded"));
+    await pass(2100);
+    expect((submitCalls.at(-1) as { answers: unknown }).answers).toEqual({ 2: { selected_choice_ids: [], text_answer: "", recording_id: 77 } });
+  });
+  it("send now does not wait", async () => {
+    await timeUp({ status: 500 });
+    failWith = null;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "quiz.sendNow" })); });
+    expect(submitCalls).toHaveLength(2);
+    await act(async () => { releaseSubmit(); });
+  });
+  it("a refusal stops it: the server's reason and the link to the results", async () => {
+    await timeUp({ status: 403, data: { detail: "already handed in", code: "attempts_used_up" } });
+    await pass(300_000);
+    expect(submitCalls).toHaveLength(1);
+    expect(screen.getByText(/already handed in/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "quiz.myResults" })).toHaveAttribute("href", "/results");
+  });
+  it("a refusal before the time is up does not stop the submit at the end", async () => {
+    vi.useFakeTimers();
+    failWith = { status: 400, data: { answers: "bad" } };
+    timeLimit = 1;
+    render(quiz()); start(); answer();
+    await act(async () => { fireEvent.click(submitButton()); });
+    expect(screen.getByText(/^bad/)).toBeInTheDocument();
+    for (let i = 0; i < 61; i++) await pass(1000);
+    expect(submitCalls).toHaveLength(2);
+  });
+});
+
+describe("a Speaking question on the current screens (ui_v2 off, or the config request failed)", () => {
+  const SPEAKING = { id: 2, question_type: "SPEAKING", text: "Say it", image: null, order: 2, max_selections: null, marks: "10.00", expected_time_seconds: null, choices: [],
+    speaking: { reference_text: "x", max_attempts: 3, max_recording_seconds: 30, criteria_points: {} } };
+  it("never starts an exam it cannot draw: a message and a reload, no start call", () => {
+    rules = { questions: [SPEAKING] };
+    render(quiz("v1"));
+    expect(screen.getByRole("alert")).toHaveTextContent("quiz.speakingBlocked");
+    expect(screen.getByRole("button", { name: "quiz.speakingReload" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "quiz.start" })).toBeNull();
+    expect(startCalls).toEqual([]);
+  });
+  it("the redesigned screens start it; other exams start on the current ones; nothing is said while the config loads", () => {
+    rules = { questions: [SPEAKING] };
+    const { unmount } = render(quiz("v2"));
+    expect(screen.getByRole("button", { name: "quiz.start" })).toBeTruthy();
+    unmount();
+    const loading = render(quiz("loading"));
+    expect(screen.queryByText("quiz.speakingBlocked")).toBeNull();
+    loading.unmount();
+    rules = {};
+    render(quiz("v1"));
+    expect(screen.queryByText("quiz.speakingBlocked")).toBeNull();
+    expect(screen.getByRole("button", { name: /quiz\.start/ })).toBeTruthy();
+  });
+  const RESUME = { is_closed: false, attempts_used: 0, attempts_left: 1, can_start: true, blocked_reason: null, can_resume: true };
+  const running = (latest: number | null) => ({ ...SPEAKING, speaking: { ...SPEAKING.speaking, latest_recording_id: latest } });
+  it.each([[7, "quiz.speakingSaved"], [null, "quiz.speakingNoRecorder"]])("a running exam can be finished there (recording on the server: %s)", async (latest, note) => {
+    rules = { questions: [running(latest)], availability: RESUME };
+    render(quiz("v1"));
+    fireEvent.click(screen.getByRole("button", { name: "quiz.speakingContinue" }));   // straight into the exam: it is running
+    expect(startCalls).toHaveLength(1);
+    await act(async () => {});
+    expect(screen.getByText(note)).toBeTruthy();
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    expect(submitCalls[0]).toMatchObject({ answers: {} });   // the server takes the newest recording itself
+  });
+  it("a finished exam keeps its last score, with the message in place of Start", () => {
+    rules = { questions: [SPEAKING], last_attempt: { score_pct: 80, marks_awarded: "8.00", total_marks: "10.00", gradable_marks: "10.00", passed: true, submitted_at: "2026-12-24T10:00:00Z", pending_review: false } };
+    const { container } = render(quiz("v1"));
+    expect(container.querySelector("[data-last-result]")).toBeTruthy();
+    expect(screen.getByRole("alert")).toHaveTextContent("quiz.speakingBlocked");
+    expect(screen.queryByRole("button", { name: "quiz.last.again" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "quiz.speakingContinue" })).toBeNull();
+  });
+  it("the redesigned screens count a recording the server holds as the answer, and still ask for a missing one", async () => {
+    rules = { questions: [running(7)] };
+    const { unmount } = render(quiz("v2"));
+    start(); await act(async () => {});
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+    unmount();
+    submitCalls.length = 0;
+    rules = { questions: [running(null)] };
+    render(quiz("v2"));
+    start(); await act(async () => {});
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(0);
+  });
+  it("a new sitting never counts the recording of the one just submitted, even while the cached exam still names it", async () => {
+    rules = { questions: [running(7)] };
+    render(quiz("v2"));
+    start(); await act(async () => {});
+    fireEvent.click(submitButton());
+    await act(async () => { releaseSubmit(); });
+    fireEvent.click(screen.getByRole("button", { name: /quiz\.(retry|last\.again|tryAgain)/ }));   // the cache still says 7
+    fireEvent.click(screen.getByRole("button", { name: /quiz\.(start|last\.again)/ })); await act(async () => {});
+    fireEvent.click(submitButton());
+    expect(submitCalls).toHaveLength(1);
+  });
+});
+
+describe("the exam cannot be read again after an accepted submit", () => {
+  const submitted = async (version: "v1" | "v2", status: number | string) => {
+    refreshFails = status;
+    render(quiz(version));
+    fireEvent.click(screen.getByRole("button", { name: /quiz\.start/ })); await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: /^A$/ }));
+    fireEvent.click(submitButton());
+    await act(async () => { releaseSubmit(); });
+  };
+  it.each([["v1", "FETCH_ERROR"], ["v2", "FETCH_ERROR"], ["v1", 503], ["v2", 404]] as const)("%s, %s: the result stays, not \"not found\"", async (version, status) => {
+    await submitted(version, status);
+    expect(screen.queryByText("quiz.notFound")).toBeNull();
+    expect(screen.getAllByText(/quiz\.retry/).length).toBeGreaterThan(0);
+  });
+  it("Try again: a network failure does not hide the exam, a refusal does", async () => {
+    await submitted("v2", "FETCH_ERROR");
+    fireEvent.click(screen.getByRole("button", { name: "quiz.retry" }));
+    expect(screen.queryByText("quiz.notFound")).toBeNull();
+    cleanup(); submitCalls.length = 0;
+    await submitted("v2", 404);
+    fireEvent.click(screen.getByRole("button", { name: "quiz.retry" }));
+    expect(screen.getByText("quiz.notFound")).toBeTruthy();
   });
 });

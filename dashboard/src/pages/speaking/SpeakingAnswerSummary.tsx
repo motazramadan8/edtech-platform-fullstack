@@ -13,7 +13,8 @@ export function SpeakingAnswerSummary({ review, userId, attemptId, questionId }:
   const enabled = useSpeakingEnabled();
   if (!enabled || !isSpeakingAnswer(review)) return null;
   const noRecording = !review.recording_id;
-  const ai = review.points ? pointsTotal(review.points) : null;
+  // no points ({}): the recording is still being reviewed, or the AI could not score it. That is not a zero.
+  const ai = review.points && Object.keys(review.points).length > 0 ? pointsTotal(review.points) : null;
   const max = review.max_points ? pointsTotal(review.max_points) : null;
   return (
     <div data-speaking-answer className="flex flex-wrap items-center gap-3 rounded-xl border border-ui-line bg-ui-sunken px-3.5 py-3">
@@ -21,6 +22,7 @@ export function SpeakingAnswerSummary({ review, userId, attemptId, questionId }:
       {noRecording && <span className="text-[13.5px] text-ui-ink">{review.decision ? t(`aiSpeaking.decided.${review.decision}`) : t("aiSpeaking.ranOutSummary")}</span>}
       {review.attempt_no ? <span className="text-[13.5px] text-ui-ink">{t("aiSpeaking.attemptN", { n: review.attempt_no })}</span> : null}
       {ai !== null && max !== null && <span className="text-[13.5px] text-ui-ink-soft">{t("aiSpeaking.aiScore", { score: `${pointsText(ai)}/${pointsText(max)}` })}</span>}
+      {review.status === "failed" && ai === null && <span className="text-[13.5px] text-ui-ink-soft">{t("aiSpeaking.aiNotScored")}</span>}
       {review.status === "pending" && <span className="text-[13.5px] text-ui-ink-soft">{t("aiSpeaking.recordingPending")}</span>}
       <Link to={href} className={btnClass("quiet", "sm") + " ms-auto"}>{noRecording ? (review.decision ? t("aiSpeaking.changeDecision") : t("aiSpeaking.decide_open")) : t("aiSpeaking.openReview")}</Link>
     </div>
