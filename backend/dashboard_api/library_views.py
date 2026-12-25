@@ -311,6 +311,8 @@ class QuestionBankViewSet(viewsets.ModelViewSet):
                 qs = qs.filter(**{field: p[field]})
         if p.get('is_active') is not None:
             qs = qs.filter(is_active=_bool(p['is_active']))
+        if p.get('exclude_type'):   # the video picker: no SPEAKING (interactive.services.validate_checkpoint)
+            qs = qs.exclude(question_type=p['exclude_type'])
         if p.get('exclude_assessment'):
             qs = qs.exclude(assessment_links__assessment_id=p['exclude_assessment'])
         return qs.order_by('-updated_at', '-id')

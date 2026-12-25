@@ -8,7 +8,7 @@ from rest_framework.exceptions import APIException, NotFound, ValidationError
 
 from courses.grading import grade_one
 from courses.models import Question
-from courses.question_types import TYPE_RULES, normalize_question_type
+from courses.question_types import SPEAKING, TYPE_RULES, normalize_question_type
 from media_access.signing import signed_url
 
 from .models import ON_WRONG_CONTINUE, ON_WRONG_RETRY, CheckpointAttempt, LectureChapter, LectureCheckpoint
@@ -76,7 +76,10 @@ def student_question_payload(question, request) -> dict:
 
 
 def active_checkpoints(lecture):
+    """What the student is asked. A SPEAKING question in a video from before it was refused (validate_checkpoint) is
+    left out: the player has no recorder, so asking it would hold the lesson there for good."""
     return list(LectureCheckpoint.objects.filter(lecture=lecture, is_active=True)
+                .exclude(question__question_type=SPEAKING)
                 .select_related('question').prefetch_related('question__choices').order_by('at_seconds', 'id'))
 
 
@@ -145,7 +148,7 @@ def submit_answer(*, user, course, checkpoint, data) -> dict:
                 # both be graded against a stale copy, and a staff edit in flight is never graded around.
                 question = Question.objects.prefetch_related('choices').get(pk=checkpoint.question_id)
                 rules = TYPE_RULES.get(normalize_question_type(question.question_type))
-                if rules is None:   # a question type this build does not know: a clear 400, never a 500
+                if rules is None or rules.get('ai_reviewed'):   # unknown to this build, or SPEAKING (no recorder here)
                     raise ValidationError({'detail': 'نوع السؤال غير مدعوم.', 'code': 'unsupported_question_type'})
                 if not rules['uses_choices'] and not text.strip():
                     # A blank / whitespace-only short answer is not an answer: rejected (400) BEFORE any grading, no
@@ -239,6 +242,9 @@ def validate_checkpoint(*, lecture, at_seconds, question, on_wrong, exclude_id=N
         raise ValidationError({'question': 'هذا السؤال مستخدم في امتحان أو اختبار، ولا يمكن وضعه داخل الفيديو. '
                                            'اختر سؤالاً آخر أو انسخه سؤالاً جديداً.', 'code': 'question_in_assessment'})
     qtype = normalize_question_type(question.question_type)
+    if qtype == SPEAKING:   # the player has no recorder
+        raise ValidationError({'question': 'سؤال النطق مكانه الامتحان، ولا يمكن وضعه داخل الفيديو. اختر سؤالاً من نوع آخر.',
+                               'code': 'speaking_in_video'})
     if not TYPE_RULES.get(qtype, {}).get('auto_graded') and on_wrong == ON_WRONG_RETRY:
         raise ValidationError({'on_wrong': 'سؤال الإجابة القصيرة يحتاج "متابعة" (يصححه المعلم).'})
     clash = LectureCheckpoint.objects.filter(lecture=lecture, is_active=True, at_seconds=at_seconds)
