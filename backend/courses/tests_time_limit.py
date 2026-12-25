@@ -134,6 +134,7 @@ class ExamTimeLimitTests(BaseAPITest):
         q, other = str(self.mcq.id), Factory.question('MCQ').choices.first().pk
         for answers in ({}, {q: {}}, {q: {'selected_choice_ids': [], 'text_answer': '', 'recording_id': None}},
                         {q: {'text_answer': '  '}}, {str(written.id): {'text_answer': ' \u200b\u200d\n'}},
+                        {str(written.id): {'text_answer': '\u3164\u2800\ufe0f'}},
                         {q: {'text_answer': 'not a choice'}}, {q: {'selected_choice_ids': [other]}},
                         {'999999': {'selected_choice_ids': [1], 'text_answer': 'x'}}):
             with self.subTest(answers=answers):

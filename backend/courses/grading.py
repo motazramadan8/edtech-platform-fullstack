@@ -19,6 +19,7 @@ took is unknown. (Next release: refused. It is accepted for pages opened before 
 A timed exam's questions are sent only inside a running sitting (`questions_open`): with the start answer, and with the
 exam while that sitting runs. Before it the student sees the number of questions, the marks and the rules.
 """
+import unicodedata
 import re
 import logging
 from datetime import timedelta
@@ -307,12 +308,20 @@ def _submitted_meanwhile(user, assessment, course, claimed, opened, arrived, key
     return done and (done.attempt, _recorded_result(done.attempt, late=done.submitted_late))
 
 
+# Blank although Unicode calls them letters or symbols: the Hangul fillers and the empty Braille pattern.
+_BLANK = '\u115f\u1160\u3164\uffa0\u2800'
+
+
+def _visible(char):
+    """Not a space, a control or format character, a bare mark (accent, variation selector) or a blank."""
+    return unicodedata.category(char)[0] not in 'CZM' and char not in _BLANK
+
+
 def _answered(record):
     """Does this graded record hold an answer: a choice of the question, some text, or a recording?"""
     if record['type'] == 'SPEAKING':
         return bool((record.get('speaking') or {}).get('recording_id'))
-    # (isprintable: text of invisible characters only is not an answer)
-    return bool(record['selected_ids'] or any(c.isprintable() and not c.isspace() for c in record['text_answer']))
+    return bool(record['selected_ids'] or any(_visible(c) for c in record['text_answer']))
 
 
 def _speaking_refusal(exc):
@@ -321,10 +330,24 @@ def _speaking_refusal(exc):
 
 
 def submit_attempt(*, user, assessment, course, data):
+    since = None
+    while True:   # again only when another sitting took a recording that the server had chosen: each round has one less
+        try:
+            return _submit_attempt(user, assessment, course, data, since)
+        except _ChooseAgain as exc:
+            since = exc.since
+
+
+class _ChooseAgain(Exception):
+    def __init__(self, since):
+        self.since = since
+
+
+def _submit_attempt(user, assessment, course, data, since=None):
     # I4: the same sitting submitted again (second tab, double click, retry after a network drop) returns the recorded
     # attempt and its grade: nothing is created, no attempt is used up. Decided before anything else, so a duplicate
     # can never fail on the answers it carries (e.g. a speaking recording that has since been used).
-    arrived = timezone.now()
+    arrived = since[0] if since else timezone.now()
     claimed = _claimed_start(data)
     done = _recorded_sitting(user, assessment, course, claimed)
     if done is not None:
@@ -333,7 +356,7 @@ def submit_attempt(*, user, assessment, course, data):
     named = _recorded_key(user, assessment, course, key, claimed)
     if named is not None:   # before looking for an open start: an old abandoned one would be taken for this sitting
         return named
-    opened = _open_starts(user, assessment, course).values_list('pk', flat=True).first()
+    opened = since[1] if since else _open_starts(user, assessment, course).values_list('pk', flat=True).first()
     parsed, duration = parse_submission(data)
     links = assessment.assessment_questions.select_related('question').prefetch_related('question__choices') \
         .filter(question__is_active=True)
@@ -364,6 +387,8 @@ def submit_attempt(*, user, assessment, course, data):
         if speaking_plan:
             try:
                 speaking.refuse_taken(speaking_plan)
+            except speaking.TakenMeanwhile:
+                raise _ChooseAgain((arrived, opened))   # out of the lock: choosing may ask the service for the minutes
             except speaking.SpeakingError as exc:
                 raise _speaking_refusal(exc)
         now = timezone.now()
