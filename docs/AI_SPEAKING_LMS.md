@@ -83,7 +83,14 @@ copy). Exam submit asks the service at most once. nginx: the API location allows
 ## Refreshing results
 The service sends the result fields (`scores` 0..100, `word_errors`, `evaluation`, `transcript`, `billed_seconds`) at the TOP LEVEL
 of `GET /v1/assessments/{id}`; its `openapi.json` is right, its `API.md` (`result`) is not. Both are read. An answer that says `done`
-without a number for every criterion is never stored as zero: it is logged as an error and the recording stays `pending`.
+without a number for every criterion is never stored as zero (NaN and infinite numbers are not scores): it is logged as an error once, the recording stays `pending`
+and is asked about again after 2, 4, 8 ... minutes, at most every hour.
+
+**Recordings stored as 0 before that fix:** `python manage.py speaking_heal_zero_results` lists the ready recordings whose
+criteria are all 0 with no text at all, asks the service for each result again and shows what would change. It writes nothing
+without `--apply`. The old result, mark and grade stay in `result.superseded`; a mark or a grade that a person set is never
+changed (such an exam is listed, to be checked by hand); students are not notified again. Nothing is deleted.
+
 Lazily on every read, and `python manage.py sync_speaking` (cron, every 1 to 2 minutes) refreshes pending recordings and
 drops rows the service never accepted (crash between creating and sending).
 

@@ -263,6 +263,8 @@ class ExamReviewAttemptViewSet(ReadOnlyModelViewSet):
         if is_feature_enabled('ai_speaking') and isinstance(data, dict) and isinstance(data.get('answers'), list):
             from speaking import services as speaking
             with transaction.atomic():   # a decision and the review that follows it are saved together
+                # the attempt first, then its recordings: the order in which arriving results lock them (speaking._store)
+                AssessmentAttempt.objects.select_for_update().filter(pk=attempt.pk).first()
                 answers = speaking.apply_decisions(attempt, data['answers'], by=request.user)   # out-of-minutes decision, else 400
                 data = {**data, 'answers': speaking.apply_override(attempt, answers)}   # per-criterion points
                 attempt, records, summary = apply_review(attempt, request.user, data)
