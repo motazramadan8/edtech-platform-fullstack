@@ -130,7 +130,8 @@ export const coursesApi = baseApi.injectEndpoints({
         body,
       }),
       // a submitted attempt changes this exam's last result / attempts left and the course outline's done mark
-      invalidatesTags: (_r, _e, { courseId, assessmentId }) => [
+      // (a failed submit changed nothing: no extra reads while the server is in trouble)
+      invalidatesTags: (_r, error, { courseId, assessmentId }) => error ? [] : [
         { type: 'Assessment', id: `${courseId}-${assessmentId}` },
         { type: 'CourseModule', id: courseId },
       ],

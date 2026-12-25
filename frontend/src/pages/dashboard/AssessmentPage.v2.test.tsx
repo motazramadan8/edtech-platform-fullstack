@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const submitCalls: unknown[] = [];
 const startCalls: unknown[] = [];
 let releaseSubmit: () => void = () => {};
+let readFails: number | null = null; // the exam is read again and that read fails with this status (the loaded exam stays in the cache)
 let failWith: unknown = null; // the submit fails at once with this error
 let timeLimit: number | null = null;
 let rules: Record<string, unknown> = {}; // optional assessment rules (#105)
@@ -24,10 +25,11 @@ vi.mock("@/components/dashboard/v2/FocusShellV2", () => ({
 }));
 // the recorder has its own tests (speaking.test.tsx); here only what it tells the page
 vi.mock("./v2/speaking/SpeakingQuestionV2", () => ({
-  SpeakingQuestionV2: ({ question, onPaused }: { question: { id: number }; onPaused?: (id: number, on: boolean) => void }) => (
+  SpeakingQuestionV2: ({ question, onChange, onPaused }: { question: { id: number }; onChange: (a: unknown) => void; onPaused?: (id: number, on: boolean) => void }) => (
     <div data-testid="speaking">
       <button onClick={() => onPaused?.(question.id, true)}>pause</button>
       <button onClick={() => onPaused?.(question.id, false)}>unpause</button>
+      <button onClick={() => onChange({ selectedIds: [], text: "", recordingId: 77 })}>uploaded</button>
     </div>
   ),
 }));
@@ -41,7 +43,8 @@ vi.mock("@/services/coursesApi", () => ({
       { placement_id: 2, kind: "assessment", order: 2, item: { id: 10, title: "Quiz" }, children: [] }] }] } }),
   useGetAssessmentDirectQuery: () => ({
     isLoading: false,
-    isError: false,
+    isError: readFails !== null && submitCalls.length > 0,
+    error: readFails !== null && submitCalls.length > 0 ? { status: readFails, data: {} } : undefined,
     data: {
       id: 10, title: "Quiz", description: "", assessment_type: "QUIZ", time_limit: timeLimit, reveal_answers: "AFTER_SUBMIT",
       questions: [{ id: 1, question_type: "MCQ", text: "Q1", image: null, order: 1, max_selections: null, marks: "1.00",
@@ -81,7 +84,7 @@ const answer = () => fireEvent.click(screen.getByRole("button", { name: /^A$/ })
 const submitButton = () => screen.getAllByRole("button", { name: /quiz\.submit/ })[0];
 const watermarks = () => [...document.body.querySelectorAll<HTMLElement>('div[aria-hidden][dir="ltr"]')].filter((el) => el.querySelector(".grid-cols-3"));
 
-beforeEach(() => { submitCalls.length = 0; failWith = null; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; submitExtra = {}; });
+beforeEach(() => { submitCalls.length = 0; failWith = null; readFails = null; startCalls.length = 0; timeLimit = null; startResult = {}; rules = {}; submitExtra = {}; });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("ui_v2 exam: the watermark", () => {
@@ -547,6 +550,26 @@ describe("a failing auto submit is not repeated without a pause", () => {
     await pass(2100);
     expect(submitCalls).toHaveLength(2);
     expect((submitCalls[1] as { answers: unknown }).answers).toEqual({ 1: { selected_choice_ids: [11], text_answer: "" } });
+  });
+  it.each([500, 429, 403])("the exam stays on screen while it waits, also when reading it again fails (%i)", async (status) => {
+    readFails = status;
+    await timeUp({ status: "FETCH_ERROR" });
+    expect(screen.getByText(/quiz\.sendRetrying/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "quiz.sendNow" })).toBeInTheDocument();
+    expect(screen.queryByText("quiz.notFound")).toBeNull();
+  });
+  it("a recording sent before the end, whose upload finishes after it, joins the next try", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    failWith = { status: "FETCH_ERROR" };
+    timeLimit = 1;
+    rules = { questions: [{ id: 2, question_type: "SPEAKING", text: "Read", image: null, order: 1, max_selections: null, marks: "1.00",
+      expected_time_seconds: null, choices: [], speaking: { minutes_used_up: false } }] };
+    render(quiz()); start();
+    for (let i = 0; i < 61; i++) await pass(1000);
+    fireEvent.click(screen.getByText("uploaded"));
+    await pass(2100);
+    expect((submitCalls.at(-1) as { answers: unknown }).answers).toEqual({ 2: { selected_choice_ids: [], text_answer: "", recording_id: 77 } });
   });
   it("send now does not wait", async () => {
     await timeUp({ status: 500 });

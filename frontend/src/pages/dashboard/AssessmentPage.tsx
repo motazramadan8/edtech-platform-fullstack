@@ -814,7 +814,13 @@ export default function AssessmentPage() {
   }
 
   function handleAnswerChange(questionId: number, answer: Answer) {
-    if (expired) return;   // the time is up: every try sends the answers as they were then
+    if (expired) {
+      // The time is up: every try sends the answers as they were then. Only a recording sent before it, whose upload has
+      // just finished, still joins its answer (nothing new can be recorded or sent: the question is locked).
+      const id = answer.recordingId;
+      if (id !== undefined) setAnswers((prev) => ({ ...prev, [questionId]: { ...(prev[questionId] ?? answer), recordingId: id } }));
+      return;
+    }
     setAnswers((prev) => ({ ...prev, [questionId]: answer }));
     if (submitError) setSubmitError(null);
   }
@@ -876,11 +882,14 @@ export default function AssessmentPage() {
     );
   }
 
-  if ((isError || !assessment) && (lockedByOf(loadError) || accessExpiredOf(loadError))) {
+  // An exam that is being answered is never closed by a failed read, whatever its status: the submit's own answer decides
+  // (access may end at the same moment, and the server still takes the answers of a running sitting).
+  const closed = !assessment || (isError && phase !== "active");
+  if (closed && (lockedByOf(loadError) || accessExpiredOf(loadError))) {
     return <DashboardLayout><AccessProblem courseId={cId} error={loadError} v2={v2} /></DashboardLayout>;
   }
 
-  if ((isError || !assessment) && v2) {
+  if (closed && v2) {
     return (
       <DashboardLayout>
         <EmptyState
@@ -892,7 +901,7 @@ export default function AssessmentPage() {
     );
   }
 
-  if (isError || !assessment) {
+  if (closed) {
     return (
       <DashboardLayout>
         <div className="flex flex-col items-center justify-center py-24 border border-dashed border-border rounded-2xl text-muted-foreground">
