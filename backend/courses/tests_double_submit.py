@@ -94,3 +94,27 @@ class ParallelSubmitTests(_Exam, TransactionTestCase):
                 self.assertEqual(sorted(code for code, _ in out), [200, 200, 200, 200, 201], out)
                 self.assertEqual(len({pk for _, pk in out}), 1)
                 self.assertEqual(AssessmentAttempt.objects.filter(assessment=self.exam).count(), 1)
+
+
+@skipUnlessDBFeature('has_select_for_update')
+class ParallelStartTests(_Exam, TransactionTestCase):
+    def test_starts_at_the_same_moment_open_one_sitting(self):
+        for limits in ({}, {'time_limit': 10}, {'time_limit': 10, 'max_attempts': 1}):
+            with self.subTest(limits=limits):
+                self.make(**limits)
+                go, out = threading.Barrier(5), []
+
+                def start():
+                    try:
+                        go.wait()
+                        out.append(self.call('start'))
+                    finally:
+                        connections.close_all()
+                threads = [threading.Thread(target=start) for _ in range(5)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join()
+                self.assertEqual(sorted(r.status_code for r in out), [200] * 4 + [201])
+                self.assertEqual(len({r.json()['started_at'] for r in out}), 1)
+                self.assertEqual(AssessmentStart.objects.filter(assessment=self.exam).count(), 1)

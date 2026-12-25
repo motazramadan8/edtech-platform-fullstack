@@ -176,6 +176,7 @@ def resumable_start(user, assessment, course, now=None):
     return current if now <= end else None
 
 
+@transaction.atomic
 def start_attempt(*, user, assessment, course, resume_only=False):
     """Record (or return) the student's current start. Idempotent: starting again while the current start is
     still running returns it unchanged (the clock is not reset). Only a start whose time (plus grace) is over
@@ -183,6 +184,8 @@ def start_attempt(*, user, assessment, course, resume_only=False):
 
     `resume_only`: the student may only continue a running sitting (their access ended or a lock appeared while they
     were inside), so a sitting that ran out since the caller checked is refused, never replaced by a fresh one."""
+    # One start at a time per student (the lock of `submit_attempt`): two tabs or a double click open one sitting, one clock.
+    type(user).objects.select_for_update(no_key=True).filter(pk=user.pk).first()
     now = timezone.now()
     current = resumable_start(user, assessment, course, now)
     if current is not None:
