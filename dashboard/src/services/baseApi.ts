@@ -3,7 +3,7 @@ import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from "@reduxjs/toolk
 import type { RootState } from "@/store";
 import { hardRedirectToLogin } from "@/lib/session";
 import { currentLanguage } from "@/i18n";
-import { AUTH_APP, inCookieMode, refreshRefused, wantsCookie } from "@/lib/authSession";
+import { AUTH_APP, inCookieMode, refreshRefused, storedRefresh, wantsCookie } from "@/lib/authSession";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 
@@ -45,12 +45,16 @@ const baseQueryWithRefresh: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQu
           api.dispatch(logout());
           return false;
         }
-        const refreshResult = await rawBase(
+        const renew = (token: string | null) => rawBase(
           // cookie mode: no body token, the browser sends the staff app's httpOnly cookie
-          { url: "auth/token/refresh/", method: "POST", body: refresh ? { refresh } : {} },
+          { url: "auth/token/refresh/", method: "POST", body: token ? { refresh: token } : {} },
           api,
           extra
         );
+        let refreshResult = await renew(refresh);
+        // Refused because another tab renewed it in the same moment (a token works once): use the one it stored.
+        const newer = storedRefresh();
+        if (refreshRefused(refreshResult.error) && newer && newer !== refresh) refreshResult = await renew(newer);
         if (refreshResult.data) {
           api.dispatch(setTokens(refreshResult.data as { access: string; refresh?: string; refresh_in_cookie?: boolean }));
           return true;

@@ -49,6 +49,19 @@ describe("a token refresh that does not get through", () => {
     await new Promise((r) => setTimeout(r, 1));
     expect((await run()).data).toEqual({ ok: true });
   });
+  it("refused because another tab renewed it in the same moment: the token that tab stored is used", async () => {
+    let asked = 0;
+    refresh = () => {
+      if (++asked > 1) return Promise.resolve(json(200, { access: "a3", refresh: "r3" }));
+      storeRefresh({ refresh: "r2" });   // the other tab
+      return Promise.resolve(json(401, {}));
+    };
+    const { store, run } = call();
+    expect((await run()).data).toEqual({ ok: true });
+    expect(asked).toBe(2);
+    expect(store.getState().auth.token).toBe("a3");
+    expect(redirect).not.toHaveBeenCalled();
+  });
   it.each([401, 400, 403])("refused with %i: the session is over", async (status) => {
     refresh = () => Promise.resolve(json(status, {}));
     const { store, run } = call();

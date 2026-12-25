@@ -50,12 +50,16 @@ const baseQueryWithReauth: BaseQueryFn<
           api.dispatch(clearCredentials())
           return null
         }
-        const refreshResult = await rawBaseQuery(
+        const renew = (token: string | null) => rawBaseQuery(
           // cookie mode: no body token, the browser sends the app's httpOnly cookie
-          { url: '/api/auth/token/refresh/', method: 'POST', body: refreshToken ? { refresh: refreshToken } : {} },
+          { url: '/api/auth/token/refresh/', method: 'POST', body: token ? { refresh: token } : {} },
           api,
           extraOptions,
         )
+        let refreshResult = await renew(refreshToken)
+        // Refused because another tab renewed it in the same moment (a token works once): use the one it stored.
+        const newer = storedRefresh()
+        if (refreshRefused(refreshResult.error) && newer && newer !== refreshToken) refreshResult = await renew(newer)
         if (refreshResult.data) {
           const data = refreshResult.data as { access: string; refresh?: string; refresh_in_cookie?: boolean }
           api.dispatch(setCredentials({ token: data.access }))
