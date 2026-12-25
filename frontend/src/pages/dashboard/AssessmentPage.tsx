@@ -726,11 +726,14 @@ export default function AssessmentPage() {
     phase === "active" ? serverClock : null,
   );
 
+  const finalDuration = useRef<number | null>(null);
   const handleSubmit = useCallback(async () => {
     if (submitting) return;
     setSubmitError(null);
     setSubmitting(true);
-    const duration = Math.round((Date.now() - startTime) / 1000);
+    // Once the time is up the exam took what it took: every later try sends the same number.
+    const took = Math.round((Date.now() - startTime) / 1000);
+    const duration = expired ? (finalDuration.current ??= took) : took;
     const payload: Record<number, { selected_choice_ids: number[]; text_answer: string; recording_id?: number }> = {};
     for (const [qid, ans] of Object.entries(answers)) {
       // a Speaking answer is the recording the student chose (AI Speaking Reviewer); no other answer carries the key
@@ -790,6 +793,7 @@ export default function AssessmentPage() {
     setSendFail(null);
     setSubmitError(null);
     setStartTime(Date.now());
+    finalDuration.current = null;
     startCall.current = openSitting(waits);
   }
 

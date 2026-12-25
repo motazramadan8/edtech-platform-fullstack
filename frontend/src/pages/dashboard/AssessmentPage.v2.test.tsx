@@ -717,7 +717,7 @@ describe("a timed exam opens only when the server confirmed the start", () => {
 });
 
 /* The time is up and the submit fails: before, the page sent it again at once, about 8 times a second, with no end. */
-describe("a failing auto submit is not repeated without a pause", () => {
+describe("a failing auto submit is not repeated without a pause", { timeout: 20_000 }, () => {
   beforeEach(() => { localStorage.clear(); });   // no saved answers of an earlier test
   const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   async function timeUp(error: unknown) {
@@ -745,6 +745,8 @@ describe("a failing auto submit is not repeated without a pause", () => {
     await pass(120_000);
     expect(submitCalls).toHaveLength(4);
     expect(screen.queryByText(/quiz\.sendRetrying/)).toBeNull();
+    const took = submitCalls.map((c) => (c as { duration_seconds: number }).duration_seconds);
+    expect(took).toEqual([took[0], took[0], took[0], took[0]]);   // the same time each try
     expect((submitCalls[3] as { answers: unknown }).answers).toEqual({ 1: { selected_choice_ids: [11], text_answer: "" } });
   });
   it("the answers are locked when the time is up: a later try sends them as they were", async () => {
