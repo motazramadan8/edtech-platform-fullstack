@@ -75,12 +75,13 @@ class AssessmentListSerializer(serializers.ModelSerializer):
 
 class StudentAssessmentSerializer(AssessmentListSerializer):
     """Assessment with questions for taking it. No answer keys."""
-    questions = serializers.SerializerMethodField()
+    questions = serializers.SerializerMethodField()   # a timed exam: empty until its sitting runs (grading.questions_open)
+    has_speaking = serializers.SerializerMethodField()
     availability = serializers.SerializerMethodField()
     last_attempt = serializers.SerializerMethodField()
 
     class Meta(AssessmentListSerializer.Meta):
-        fields = AssessmentListSerializer.Meta.fields + ('questions', 'reveal_answers', 'availability', 'last_attempt')
+        fields = AssessmentListSerializer.Meta.fields + ('questions', 'has_speaking', 'reveal_answers', 'availability', 'last_attempt')
 
     def get_availability(self, obj):
         """This student's view of the rules in this course (courses.assessment_rules); None without a course."""
@@ -111,14 +112,37 @@ class StudentAssessmentSerializer(AssessmentListSerializer):
                 'review_status': row['review_status'], 'pending_count': row['pending_count'],
                 'passed': passed(obj, row['grade_pct'])}
 
+    def _links(self, obj):
+        """The questions a student gets, as links (read once per exam)."""
+        cached = self.__dict__.setdefault('_visible_links', {})
+        if obj.pk not in cached:
+            cached[obj.pk] = self._read_links(obj)
+        return cached[obj.pk]
+
+    def get_question_count(self, obj):
+        return len(self._links(obj))
+
+    def get_has_speaking(self, obj):
+        return any(link.question.question_type == 'SPEAKING' for link in self._links(obj))
+
     def get_questions(self, obj):
+        request, course_id = self.context.get('request'), self.context.get('course_id')
+        from .grading import questions_open
+        from .models import Course
+        if obj.time_limit and (request is None or not questions_open(
+                request.user, obj, Course(pk=int(course_id)) if course_id is not None else None)):
+            return []
+        return [serialize_student_question(link, _request(self.context)) for link in self._links(obj)]
+
+    @staticmethod
+    def _read_links(obj):
         links = (obj.assessment_questions.select_related('question')
                  .prefetch_related('question__choices').filter(question__is_active=True))
         if is_speaking_on():
             links = links.select_related('question__speaking_config')
         else:   # a SPEAKING question is invisible while its feature is off
             links = links.exclude(question__question_type='SPEAKING')
-        return [serialize_student_question(link, _request(self.context)) for link in links]
+        return list(links)
 
 
 class LectureSerializer(serializers.ModelSerializer):

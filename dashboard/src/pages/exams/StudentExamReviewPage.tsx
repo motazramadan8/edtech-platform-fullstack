@@ -75,7 +75,7 @@ function AttemptList({ userId, selected, onSelect, onLoaded }: {
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
             {reviewStatusBadge(a.review_status)}
-            {a.submitted_late && <span className="badge badge-red" title={t("examReview.lateHint")}>{t("examReview.late")}</span>}
+            {a.submitted_late && <span className="badge badge-red" title={t(a.late_reason === "no_start" ? "examReview.lateNoStart" : "examReview.lateHint")}>{t("examReview.late")}</span>}
             <span style={{ fontSize: 11, color: "var(--text-500)" }}>{formatDate(a.submitted_at)}</span>
           </div>
         </button>
@@ -260,7 +260,7 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
             <h2 style={{ fontSize: 16, fontWeight: 700, color: "var(--text-100)" }}>{attempt.assessment_title}</h2>
             <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 6, flexWrap: "wrap", fontSize: 12, color: "var(--text-500)" }}>
               {reviewStatusBadge(attempt.review_status)}
-              {attempt.submitted_late && <span className="badge badge-red" title={t("examReview.lateHint")}>{t("examReview.late")}</span>}
+              {attempt.submitted_late && <span className="badge badge-red" title={t(attempt.late_reason === "no_start" ? "examReview.lateNoStart" : "examReview.lateHint")}>{t("examReview.late")}</span>}
               {attempt.course_title && <span>{attempt.course_title}</span>}
               <span>{formatDate(attempt.submitted_at)}</span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Clock size={12} /> {Math.round(attempt.duration_seconds / 60)} {t("examReview.minutes")}</span>
@@ -280,6 +280,9 @@ function AttemptGrader({ attempt }: { attempt: AttemptDetail }) {
             </div>
           </div>
         </div>
+        {attempt.late_reason === "no_start" && (
+          <p style={{ fontSize: 12, color: "var(--text-500)", marginTop: 12 }}>{t("examReview.lateNoStart")}</p>
+        )}
         {!editable && (
           <p style={{ fontSize: 12, color: "var(--text-500)", marginTop: 12 }}>{t("examReview.readOnly")}</p>
         )}

@@ -44,8 +44,9 @@ TWO = Decimal('0.01')
 class SpeakingError(Exception):
     """A refusal the view turns into a response: `code` is machine-readable, `message` is Arabic."""
 
-    def __init__(self, code, message, status=403):
+    def __init__(self, code, message, status=403, **extra):
         super().__init__(code)
+        self.extra = extra   # more keys of the answer
         self.code, self.message, self.status = code, message, status
 
 
@@ -316,11 +317,12 @@ def send(sa, client, data=None):
     return True
 
 
-def submit_recording(*, user, course, assessment, link, upload, client, attempt_no=None):
+def submit_recording(*, user, course, assessment, link, upload, client, attempt_no=None, take_id=''):
     """One recording of a student for one SPEAKING question. Returns (attempt, created).
 
-    Idempotent per attempt number (counted inside the sitting, see `sitting_number`): sending the same `attempt_no` again returns that attempt (and only re-sends the
-    audio when the service never accepted it). A service outage never loses the recording: it is kept privately, the
+    Idempotent per recording: sending the same `take_id` again returns that attempt (and only re-sends the audio when
+    the service never accepted it). A caller without a take_id (an app loaded before it existed) is matched by
+    `attempt_no`, counted inside the sitting (see `sitting_number`), which cannot tell a new take from a resend. A service outage never loses the recording: it is kept privately, the
     attempt stays pending and `sync_speaking` re-sends it with the same key (nothing is charged twice)."""
     config = link.question.speaking_config
     qid = link.question_id
@@ -332,16 +334,19 @@ def submit_recording(*, user, course, assessment, link, upload, client, attempt_
         type(user).objects.select_for_update().filter(pk=user.pk).first()   # one submit at a time per student
         rows = list(current_rows(user, assessment.pk, qid).order_by('attempt_no'))
         sa, created = None, False
-        if attempt_no is not None and 1 <= attempt_no <= len(rows):
+        if take_id:
+            sa = next((r for r in rows if r.take_id == take_id), None)
+        elif attempt_no is not None and 1 <= attempt_no <= len(rows):
             sa = rows[attempt_no - 1]
         if sa is None:
             if len(rows) >= config.max_attempts:
-                raise SpeakingError('max_attempts', 'استنفدت عدد محاولات التسجيل المسموح بها لهذا السؤال.')
+                raise SpeakingError('max_attempts', 'استنفدت عدد محاولات التسجيل المسموح بها لهذا السؤال.',
+                                    latest_recording_id=rows[-1].pk if rows else None)
             last = SpeakingAttempt.objects.filter(user=user, assessment=assessment, question_id=qid) \
                 .order_by('-attempt_no').values_list('attempt_no', flat=True).first() or 0
             no = last + 1
             sa = SpeakingAttempt.objects.create(
-                user=user, course=course, assessment=assessment, question_id=qid, attempt_no=no,
+                user=user, course=course, assessment=assessment, question_id=qid, attempt_no=no, take_id=take_id,
                 attempt_key=attempt_key(user.pk, assessment.pk, qid, no),
                 recording_seconds=min(int(round(seconds)), config.max_recording_seconds))
             created = True
@@ -709,7 +714,7 @@ def _run_rows(attempt, question_id=None):
         rows = rows.filter(question_id=question_id)
     rows = rows.filter(Q(exam_attempt__isnull=True) | Q(exam_attempt=attempt))   # not another submit's recording
     start = getattr(attempt, 'start', None)   # reverse one-to-one: None when the attempt has no start
-    lower = start.started_at if start is not None else (
+    lower = start.started_at if start is not None and not start.made_at_submit else (
         AssessmentAttempt.objects.filter(user_id=attempt.user_id, assessment_id=attempt.assessment_id,
                                          submitted_at__lt=attempt.submitted_at)
         .order_by('-submitted_at').values_list('submitted_at', flat=True).first())

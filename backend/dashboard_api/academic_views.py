@@ -168,13 +168,15 @@ class AttemptListSerializer(serializers.ModelSerializer):
     pending_count = serializers.SerializerMethodField()
     # SEC-3 §12: the server marked the submission late (after the time limit + grace). Read-only, staff only.
     submitted_late = serializers.SerializerMethodField()
+    # Why: 'time' (after the limit) or 'no_start' (handed in with no start on record: the time taken is unknown); null: on time.
+    late_reason = serializers.SerializerMethodField()
 
     class Meta:
         model = AssessmentAttempt
         fields = ['id', 'user', 'assessment', 'assessment_title', 'assessment_type', 'course', 'course_title',
                   'score', 'total_scoreable', 'score_pct', 'marks_awarded', 'gradable_marks', 'total_marks',
                   'final_marks', 'final_pct', 'grade_pct', 'review_status', 'pending_count',
-                  'duration_seconds', 'submitted_at', 'reviewed_at', 'reviewed_by_name', 'submitted_late']
+                  'duration_seconds', 'submitted_at', 'reviewed_at', 'reviewed_by_name', 'submitted_late', 'late_reason']
 
     def get_reviewed_by_name(self, obj):
         u = obj.reviewed_by
@@ -185,6 +187,11 @@ class AttemptListSerializer(serializers.ModelSerializer):
             return bool(obj.start.submitted_late)
         except AssessmentStart.DoesNotExist:   # submitted without a start record (before SEC-3, or no time limit)
             return False
+
+    def get_late_reason(self, obj):
+        if not self.get_submitted_late(obj):
+            return None
+        return 'no_start' if obj.start.made_at_submit else 'time'
 
     def get_grade_pct(self, obj):
         return attempt_grade(obj)

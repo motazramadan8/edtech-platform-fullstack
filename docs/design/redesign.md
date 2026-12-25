@@ -348,6 +348,8 @@ today:
 - Added by SEC-3 (server-side exam time limit): the exam screen calls `startAssessment`
   (`POST /api/courses/<c>/assessments/<id>/start/`) when the student starts, before `submitAssessment`. The v1
   screen does; any v2 exam screen must make the same call at the same moment.
+  A timed exam opens only when that call is confirmed: its questions come with the answer (before it the server sends only
+  their number, the marks and `has_speaking`). When it fails the student stays on the start screen and can try again.
 
 ### 4.5 Every permission, feature and flag check
 

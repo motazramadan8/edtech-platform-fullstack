@@ -408,6 +408,9 @@ class StartAssessmentView(APIView):
             'started_at': start.started_at,
             'deadline': deadline(start, assessment),
             'time_limit': assessment.time_limit,
+            # A timed exam's questions come with its start (grading.questions_open); any other exam already has them.
+            **({'questions': StudentAssessmentSerializer(context={'request': request, 'course_id': course.pk})
+                .get_questions(assessment)} if assessment.time_limit else {}),
             # SEC-3b: the server's clock, so the page counts down from the server's times, not the device's.
             'server_now': timezone.now(),
         }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
@@ -440,7 +443,7 @@ class SubmitAssessmentView(APIView):
             'late': result['late'],
             'passed': rule_passed(assessment, result['score_pct']),
             'pass_mark_pct': assessment.pass_mark_pct,
-            'review': review_payload(assessment, result['records']),
+            'review': review_payload(assessment, result['records'], attempt),
         }, status=status.HTTP_200_OK if result.get('duplicate') else status.HTTP_201_CREATED)
 
 

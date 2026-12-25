@@ -44,6 +44,8 @@ export interface AttemptSummary {
   reviewed_by_name: string | null;
   /** §12: the server marked the submission late (after the time limit + grace). */
   submitted_late?: boolean;
+  /** why it is late: after the time limit, or handed in with no start on record (the time taken is unknown) */
+  late_reason?: 'time' | 'no_start' | null;
 }
 
 export interface AnswerRecord {

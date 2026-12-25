@@ -14,7 +14,7 @@ from django.db import DatabaseError
 from django.utils import timezone
 
 from core.testing import BaseAPITest, Factory
-from courses.models import AnswerReview, AssessmentAttempt, AssessmentQuestion, AssessmentStart, Question
+from courses.models import AnswerReview, Assessment, AssessmentAttempt, AssessmentQuestion, AssessmentStart, Question
 from interactive.testing import features
 from payments.models import Enrollment
 
@@ -347,6 +347,21 @@ class RecordingTests(_Base):
         self.assertEqual(second.exam_attempt.pk, AssessmentAttempt.objects.latest('id').pk)
         self.assertNotEqual(first.exam_attempt_id, second.exam_attempt_id)
 
+    def test_a_timed_exam_takes_no_recording_without_a_start(self):
+        Assessment.objects.filter(pk=self.exam.pk).update(time_limit=10)
+        r = self.record()
+        self.assertEqual((r.status_code, r.json()['code'], SpeakingAttempt.objects.count()), (403, 'start_required', 0))
+        self.client.force_authenticate(self.student)
+        page = self.client.get(f'{self.base}/').json()
+        self.assertEqual((page['questions'], page['has_speaking']), ([], True))   # the page can still say it needs a recorder
+        started = self.client.post(f'{self.base}/start/').json()
+        self.assertIn('speaking', started['questions'][0])
+        self.assertEqual(self.record().status_code, 201)
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(minutes=12))   # sent as the time ended
+        self.assertEqual(self.record().status_code, 201)
+        AssessmentStart.objects.update(started_at=timezone.now() - timedelta(hours=5))
+        self.assertEqual(self.record().status_code, 403)
+
     def second_sitting(self):
         self.record(attempt_no=1)
         self.submit()
@@ -369,6 +384,18 @@ class RecordingTests(_Base):
         again = self.record(attempt_no=1)   # the answer was lost
         self.assertEqual((again.status_code, again.json()['id']), (200, one.json()['id']))
         self.assertEqual(len(self.fake.calls), sent)
+
+    def test_a_new_take_after_a_lost_answer_is_not_a_resend(self):
+        first = self.record(attempt_no=1, take_id='take-a')   # stored, but the answer never reached the phone
+        again = self.record(attempt_no=1, take_id='take-a')
+        self.assertEqual((again.status_code, again.json()['id']), (200, first.json()['id']))
+        new = self.record(attempt_no=1, take_id='take-b')   # recorded again: the app still counts it as the first
+        self.assertEqual((new.status_code, new.json()['attempt_no']), (201, 2))
+        self.assertNotEqual(new.json()['id'], first.json()['id'])
+        full = self.record(attempt_no=1, take_id='take-c')
+        self.assertEqual((full.json()['code'], full.json()['latest_recording_id']), ('max_attempts', new.json()['id']))
+        self.assertEqual(self.record(take_id='no spaces').json()['code'], 'bad_take_id')
+        self.assertEqual(len(self.fake.calls), 2)
 
     def test_staff_see_the_attempt_numbers_of_the_sitting(self):
         self.second_sitting()
@@ -1264,6 +1291,8 @@ class StudentShapeTests(_Base):
         old = timezone.now() - timedelta(hours=1)
         AssessmentStart.objects.update(started_at=old)
         SpeakingAttempt.objects.update(created_at=old + timedelta(minutes=1))
+        self.assertEqual(self.client.get(f'{self.base}/').json()['questions'], [])   # nothing at all before a new start
+        self.client.post(f'{self.base}/start/')
         self.assertEqual(self.progress(), (0, None))
 
     def test_question_payload_and_one_service_call(self):
